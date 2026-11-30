@@ -10,6 +10,11 @@ import permissions
 EXTRA = 'extra_kosher'
 SUMMARY_FIELDS = ('kosher_tier', 'kosher_label', 'transaction_kosher_downgrade',
                   'kosher_attested_by_actor_id', 'kosher_attested_at')
+# Candidate queries use alias l. Keep this inside their existing balance query.
+RELEASED_LOT_SQL = """NOT EXISTS (SELECT 1 FROM exceptions held
+    WHERE held.lot_id=l.id AND held.kind='KOSHER_ATTESTATION'
+      AND held.detail @> '{"posted_oats_hold":true}'::jsonb
+      AND held.resolution_kind IS DISTINCT FROM 'approved')"""
 LOT_RECEIPT_ACTIONS = frozenset({'adjust', 'ship_order', 'ship_standalone', 'ship_bulk'})
 
 
@@ -226,3 +231,87 @@ def sale_lots(cur, product_id, lots):
     if not product or tier(product)!=EXTRA:
         return lots
     return [lot for lot in lots if tier(lot)==EXTRA]
+
+
+def hold_posted_oats(api, cur, product, response, request, ticket_id, receipt_number, inputs):
+    """Reuse KOSHER_ATTESTATION for a physical make already recorded on the floor.
+
+    The ticket stays committed (idempotent replay). Only release of the resulting
+    lot awaits the owner; approval never runs the make again or edits its lines.
+    """
+    require_ticket(ticket_id)
+    actor = api.request_actor(request)
+    if not actor or actor.get('id') is None:
+        raise HTTPException(403, {'error_code': 'ACTOR_REQUIRED', 'message': 'A named person must record this make.'})
+    cur.execute('SELECT payload_hash FROM write_tickets WHERE id=%s', (ticket_id,))
+    detail = {'posted_oats_hold': True, 'payload_hash': cur.fetchone()['payload_hash'],
+              'prepared_by_actor_id': actor['id'], 'product_id': product['id'],
+              'regular_oats_inputs': inputs, 'reason': 'Regular oats used where extra-kosher oats are required.'}
+    cur.execute('''INSERT INTO exceptions(kind,severity,product_id,lot_id,transaction_id,ticket_id,
+        receipt_number,detail,owner_actor_id)
+        VALUES ('KOSHER_ATTESTATION','block',%s,%s,%s,%s,%s,%s,%s) RETURNING id''',
+        (product['id'], response.get('lot_id') or response['output_lot_id'], response['transaction_id'], ticket_id, receipt_number,
+         Json(detail), permissions.owner_actor_id(cur)))
+    response.update(posted=True, held=True, status='awaiting_approval', exception_id=cur.fetchone()['id'],
+        error_code='KOSHER_ATTESTATION_REQUIRED',
+        message="RECORDED — batch HELD because regular oats were used. Michael must approve before it can be used.",
+        message_es='REGISTRADO — lote EN ESPERA porque se usó avena regular. Michael debe aprobarlo antes de usarlo.')
+
+
+def require_released(cur, lot_ids):
+    """Held physical stock cannot be packed, shipped or consumed through any API."""
+    if not lot_ids:
+        return
+    cur.execute("""SELECT id,lot_id FROM exceptions WHERE kind='KOSHER_ATTESTATION'
+        AND lot_id=ANY(%s) AND detail @> '{"posted_oats_hold":true}'::jsonb
+        AND resolution_kind IS DISTINCT FROM 'approved' LIMIT 1""", (list(lot_ids),))
+    held = cur.fetchone()
+    if held:
+        raise HTTPException(409, {'error_code': 'KOSHER_BATCH_HELD',
+            'message': 'This batch is recorded but HELD for Michael’s oats approval; it cannot be used yet.',
+            'exception_id': held['id'], 'lot_id': held['lot_id']})
+
+
+def decide_posted_oats(api, cur, row, ticket, owner_identity, decision, note):
+    """Existing owner approve/reject routes, with no second inventory posting."""
+    if not (row['detail'] or {}).get('posted_oats_hold'):
+        return None
+    import exceptions_enforcement as enforcement
+    import write_tickets
+    if not owner(cur, owner_identity):
+        raise HTTPException(403, {'error_code': 'KOSHER_ATTESTATION_REQUIRED', 'message': 'Only the signed-in owner may decide this hold.'})
+    if row['status'] not in ('open', 'escalated'):
+        if row['resolution_kind'] == decision:
+            return {**current_posted_oats(cur, ticket['response']), 'replayed': True}
+        raise HTTPException(409, {'error_code': 'EXCEPTION_CLOSED', 'message': 'This oats hold already has an owner decision.'})
+    if ticket['status'] != 'committed' or ticket['response'].get('transaction_id') != row['transaction_id']:
+        raise HTTPException(409, {'error_code': 'TICKET_NOT_COMMITTABLE', 'message': 'The recorded batch no longer matches this hold.'})
+    response = dict(ticket['response'], posted=True, held=decision != 'approved',
+                    status='committed' if decision == 'approved' else 'held_rejected', rejected=decision=='declined',
+                    approval={'approved_by': owner_identity, 'decision': decision, 'note': note})
+    if decision == 'approved':
+        attestation = attest(cur, owner_identity)
+        record_attestation(cur, row['lot_id'], row['transaction_id'], ticket['id'], attestation)
+        response.update(kosher_attested_by_actor_id=attestation['actor_id'], kosher_attested_at=attestation['attested_at'])
+        response.pop('error_code', None)
+        response['message'] = 'RECORDED — Michael approved this batch for use. No new inventory was posted.'
+        response['message_es'] = 'REGISTRADO — Michael aprobó el uso del lote. No se registró inventario nuevo.'
+    else:
+        response['message'] = 'RECORDED — approval declined. Keep this batch HELD; record any disposal as a separate correction.'
+        response['message_es'] = 'REGISTRADO — aprobación rechazada. El lote sigue EN ESPERA; registra cualquier desecho como una corrección separada.'
+    enforcement.release_hold(cur, ticket['id'], resolution_kind=decision, actor_id=owner_identity['id'], note=note, response=response)
+    resolution = enforcement._record_resolution(api, cur, enforcement._one(cur, row['id']), owner_identity, decision)
+    response['resolution_receipt_number'] = resolution['resolution_receipt_number']
+    response = write_tickets.json_value(api, response)
+    cur.execute('UPDATE exceptions SET detail=detail || %s::jsonb WHERE id=%s',
+                (Json({'oats_decision_response': response}), row['id']))
+    return response
+
+
+def current_posted_oats(cur, response):
+    """Project the owner decision alongside an immutable original Make receipt."""
+    if not response or not (response.get('posted') and response.get('held') and response.get('exception_id')):
+        return response
+    cur.execute("SELECT detail FROM exceptions WHERE id=%s AND kind='KOSHER_ATTESTATION'", (response['exception_id'],))
+    row = cur.fetchone()
+    return (row['detail'].get('oats_decision_response') or response) if row else response

@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-11-30 15:26 — Row 324: rebase extra-kosher oats PR 249 onto current main
+- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `docs/validation/extra-kosher-oats.json`
+- **What changed:** Preserve main row 323 and both project log histories; final feature row is 324, superseding provisional branch allocation 320. Rebased from a915df9 onto b2cb975; that main update changed only changelogs, so the tested runtime and tests remain byte-for-byte unchanged.
+- **Why:** Main advanced while the feature was being built; PR 249 must remain reviewable and use the next sequential changelog number. No merge or deployment performed.
+
+---
+
+## 2026-11-30 15:20 — Row 320: finish recorded-held receipt card and phone verification
+- **File(s) changed:** `dashboard/ledger-ticket.js`, `dashboard/entry.html`, `dashboard/receipt.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `tests/test_pilot_ticket_ui.js`, `docs/validation/extra-kosher-oats.json`
+- **What changed:** Replace the draft with a finished recorded-held card, preserve its receipt/owner queue/dashboard links, and remove Record/Cancel draft controls after the physical post. Phone component inspected at 390px in English and Spanish; 51 card tests pass and the full 755-JS suite is repeated on the final source.
+- **Why:** A recorded batch awaiting release must never still look like a draft or invite a second make.
+
+---
+
+## 2026-11-30 15:17 — Row 320: complete extra-kosher oats feature and validation (not deployed)
+- **File(s) changed:** `extra_kosher_oats.py`, `main.py`, `kosher_tiers.py`, `ticket_actions.py`, `write_tickets.py`, `exceptions_enforcement.py`, `oat_bran_substitution.py`, `scripts/reclass_ek_oats_2026-11-25.py`, `migrations/100_extra_kosher_oats.sql`, `lot_trace.py`, `lot_trace_backward.py`, `dashboard`, `tests`, `docs/ARCHITECTURE-MAP.md`, `docs/validation/extra-kosher-oats.json`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Separate ingredient and product setting; FIFO suggestions, posted owner holds, shared-source packing guard, EK bran substitution, truthful bilingual floor/owner screens, and a dry-run staging-only correction. Full Python 7843 passed plus seven failures reproduced unchanged on main; all 755 JS passed including four browser suites. Migration 100 applied only on fl-staging; exact 36-product offline catalog list recorded.
+- **Why:** Owner requires Sunshine and Setton to use extra-kosher oats without changing kosher tiers or blocking recording. No production access, merge, deploy or production correction authorized.
+
+---
+
 ## 2026-11-30 15:02 — Record TX 3187 void of 2026-11-30 (changelog row 323)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added FACTORY_LEDGER_CHANGELOG row 323: Arturo's Found-inventory entry TX 3187 FND-261130-002 (120 lb of Coconut Sweetened Flake CNS 10 LB, product 156, lot 1828 OCT 26 2026) was voided in production as VD-261130-001 with the owner key after a BACKUP OK and a check that nothing had consumed it; lot 1828 back to 0 lb. Also notes, as observed only, Arturo's own re-entry TX 3188 FND-261130-003 (300 lb of CNS 25 LB, product 157, on existing lot 1800). Docs only; no database write in this change.

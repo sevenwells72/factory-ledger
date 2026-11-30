@@ -8,6 +8,7 @@ from decimal import Decimal
 import json
 
 from fastapi import HTTPException
+import extra_kosher_oats
 
 
 BRAN_CODE, OATS_CODE = '11031', '11032'
@@ -27,10 +28,11 @@ def eligible(product, cur):
 def identities(cur, product):
     if not eligible(product, cur):
         return None
+    oats_code = extra_kosher_oats.EXTRA_CODE if product.get('requires_extra_kosher_oats') else OATS_CODE
     cur.execute("SELECT id,name,odoo_code FROM products WHERE odoo_code=ANY(%s) "
-                "AND type='ingredient' AND active IS DISTINCT FROM false", ([BRAN_CODE, OATS_CODE],))
+                "AND type='ingredient' AND active IS DISTINCT FROM false", ([BRAN_CODE, oats_code],))
     rows = {r['odoo_code']: dict(r) for r in cur.fetchall()}
-    return (rows[BRAN_CODE], rows[OATS_CODE]) if len(rows) == 2 else None
+    return (rows[BRAN_CODE], rows[oats_code]) if len(rows) == 2 else None
 
 
 def lots(api, cur, product_id, lot_id=None, lot_code=None):
@@ -60,6 +62,9 @@ def messages(row, *, posted=False):
     else:
         en = f"Only {bran} lb oat bran in stock — {'used' if posted else 'will use'} it first, then {extra} lb extra oats instead."
         es = f"Solo hay {bran} lb de salvado de avena en inventario — {'se usaron' if posted else 'se usarán'} primero, y luego {extra} lb adicionales de avena en su lugar."
+    if row.get('substitute_name') == 'Oats – Extra Kosher':
+        en += ' Oats: EXTRA-KOSHER.'
+        es += ' Avena: EXTRA KOSHER.'
     return dict(row, message_en=en, message_es=es)
 
 

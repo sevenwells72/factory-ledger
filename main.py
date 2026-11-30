@@ -39,6 +39,7 @@ import write_tickets
 import attachments
 import ship_tickets
 import kosher_tiers
+import extra_kosher_oats
 import shift_summary
 import lot_confirmation
 import oat_bran_substitution
@@ -503,6 +504,7 @@ def fifo_lot_balances(cur, product_id: int, include_empty: bool = False) -> list
         FROM lots l
         LEFT JOIN {POSTED_LINES} tl ON tl.lot_id = l.id
         WHERE l.product_id = %s
+          {"" if include_empty else "AND " + kosher_tiers.RELEASED_LOT_SQL}
         GROUP BY l.id
         {having}
         ORDER BY {FIFO_LOT_ORDER_SQL}
@@ -1884,6 +1886,7 @@ def validate_lot_deduction(cur, lot_id: int, lot_code: str, requested_lb: float)
 
     NOT used for adjust transactions — adjustments are the escape hatch for corrections.
     """
+    kosher_tiers.require_released(cur, [lot_id])
     balance = lot_on_hand(cur, lot_id)
 
     # Snap near-zero balances to zero
@@ -4615,7 +4618,7 @@ def resolve_product_full(cur, product_name: str) -> dict:
     cur.execute(
         """SELECT id, name, type, odoo_code, default_batch_lb, case_size_lb,
                   COALESCE(yield_multiplier, 1.0) as yield_multiplier,
-                  verification_notes, verification_notes_es, kosher_tier
+                  verification_notes, verification_notes_es, kosher_tier, requires_extra_kosher_oats
            FROM products WHERE id = %s""",
         (product_id,)
     )
@@ -8890,6 +8893,7 @@ def _post_prepared_inputs(cur, txn_id, product_id, needed, plan):
         cur.execute('SELECT id, lot_code FROM lots WHERE id=%s FOR UPDATE', (item['lot_id'],))
         lot = cur.fetchone()
         qty = item['quantity_lb']
+        kosher_tiers.require_released(cur, [lot['id']])
         # A3b (R3): no validate_lot_deduction here. ticket_actions.validate(lock=True)
         # measured the shortfall against this lot under the same FOR UPDATE lock and
         # ticket_actions.post records the shortage flag; the balance may go negative.
@@ -8927,7 +8931,7 @@ def _make_preview_core(cur, req, *, product=None, auto_substitute=True):
         JOIN products p ON p.id = bf.ingredient_product_id
         WHERE bf.product_id = %s
     """, (product['id'],))
-    formula = cur.fetchall()
+    formula = extra_kosher_oats.recipe(cur, product, cur.fetchall())
     _require_recipe_inputs(formula, product, manual_excluded_ids)
 
     auto_excluded_ids = set()
@@ -9064,9 +9068,15 @@ def _make_preview_core(cur, req, *, product=None, auto_substitute=True):
 def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, product=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, substitutions=None, auto_substitutions=None, kosher_attestation=None, note=None, required_lb=None):
     product = product if product is not None else resolve_product_full(cur, req.product_name)
 
+    wrong_oats = any(w['code'] == 'REGULAR_OATS_REQUIRES_OWNER_APPROVAL'
+                     for w in extra_kosher_oats.preview_warnings(cur, product, input_plan or []))
     if kosher_tiers.tier(product)==kosher_tiers.EXTRA:
         kosher_tiers.require_ticket(ticket_id)
-        kosher_attestation = kosher_attestation or kosher_tiers.attest(cur, _actor_identity(request))
+        if not wrong_oats:
+            kosher_attestation = kosher_attestation or kosher_tiers.attest(cur, _actor_identity(request))
+    if product.get('requires_extra_kosher_oats') and ticket_id is None:
+        raise HTTPException(409, {'error_code': 'OATS_TICKET_REQUIRED',
+            'message': 'Use /make/prepare and the ticket commit path for this product so any oats hold has a named actor and receipt.'})
     siblings = get_sibling_skus(cur, product['id'])
     if siblings and not req.confirmed_sku:
         sibling_names = [s['name'] for s in siblings]
@@ -9087,7 +9097,7 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
                COALESCE(bf.exclude_from_inventory, false) as exclude_from_inventory
         FROM batch_formulas bf WHERE bf.product_id = %s
     """, (product['id'],))
-    formula = cur.fetchall()
+    formula = extra_kosher_oats.recipe(cur, product, cur.fetchall())
     _require_recipe_inputs(formula, product, req.excluded_ingredients or [])
 
     now = get_plant_now()
@@ -9272,6 +9282,7 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
                 if remaining <= BALANCE_EPSILON: break
                 avail = float(lot['available'])
                 if avail < BALANCE_EPSILON: continue
+                kosher_tiers.require_released(cur, [lot['id']])
                 take = min(avail, remaining)
                 cur.execute("INSERT INTO transaction_lines (transaction_id, product_id, lot_id, quantity_lb) VALUES (%s, %s, %s, %s)", (txn_id, ing_id, lot['id'], -take))
                 cur.execute("INSERT INTO ingredient_lot_consumption (transaction_id, ingredient_product_id, ingredient_lot_id, quantity_lb) VALUES (%s, %s, %s, %s)", (txn_id, ing_id, lot['id'], take))
@@ -9312,6 +9323,7 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
         "ingredients_consumed_grouped": list(consumed_by_ingredient.values()),
         "message": f"Produced {_fmt_quantity(total_output)} lb as lot {lot_code}"
     }
+    extra_kosher_oats.check_posted(sys.modules[__name__], cur, product, response, request, ticket_id, receipt_number)
     if oat_bran_substitution.eligible(product, cur):
         response['auto_substitutions'] = posted_substitutions
     if posted_substitutions:
@@ -9473,6 +9485,8 @@ def _pack_preview_core(cur, req, *, source=None, target=None):
 def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, source=None, target=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, note=None):
     source = source if source is not None else resolve_product_full(cur, req.source_product)
     target = target if target is not None else resolve_product_full(cur, req.target_product)
+    if target.get('requires_extra_kosher_oats') and ticket_id is None:
+        raise HTTPException(409, {'error_code': 'OATS_TICKET_REQUIRED', 'message': 'Use /pack/prepare so an oats hold has a named person and receipt.'})
     kosher_tiers.refuse_batch_pack(target)
     case_weight = req.case_weight_lb
     if case_weight is None:
@@ -9599,6 +9613,7 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
     consumed = []
     trace_inputs = []  # (lot_id, 'input', -qty) mirroring each ILC row
     for lot, qty in alloc_plan:
+        kosher_tiers.require_released(cur, [lot['lot_id']])
         cur.execute("INSERT INTO transaction_lines (transaction_id, product_id, lot_id, quantity_lb) VALUES (%s, %s, %s, %s)", (txn_id, source['id'], lot['lot_id'], -qty))
         cur.execute("INSERT INTO ingredient_lot_consumption (transaction_id, ingredient_product_id, ingredient_lot_id, quantity_lb) VALUES (%s, %s, %s, %s)", (txn_id, source['id'], lot['lot_id'], qty))
         trace_inputs.append((lot['lot_id'], 'input', -qty))
@@ -9689,6 +9704,7 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
         "batch_lots_consumed": consumed,
         "message": f"Packed {req.cases} cases ({_fmt_quantity(total_lb)} lb) of {target['name']} as lot {output_lot_code}"
     }
+    extra_kosher_oats.check_posted(sys.modules[__name__], cur, target, response, request, ticket_id, receipt_number)
     if code_similarity:
         response.setdefault("warnings", []).append(code_similarity)
     if allocation_warning:

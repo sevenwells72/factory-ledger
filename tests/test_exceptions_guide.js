@@ -74,3 +74,11 @@ test('exceptions page loads the guide before the page script and offers the no-c
   assert.match(page,/unverified:\['Resolve without count','Resolver sin conteo'\]/);
   assert.match(page,/status=resolved&resolution_kind=unverified/);
 });
+
+test('posted oats approval explains release, not another stock post',()=>{
+  const item={id:7,kind:'KOSHER_ATTESTATION',detail:{posted_oats_hold:true}};
+  assert.match(g.explain(item,'en'),/Inventory has already changed/);
+  assert.match(g.confirmLine(item,'approved',{},'en'),/no new stock/);
+  assert.match(g.confirmLine(item,'declined',{},'en'),/keep.*held/);
+  assert.match(g.option('approved','en',item).effect,/Posts no new stock/);
+});

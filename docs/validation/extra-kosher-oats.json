@@ -1,0 +1,366 @@
+{
+  "base_commit": "a915df95ae2519315f535bfd701158d89b456c2e",
+  "production_access": false,
+  "deployment": false,
+  "reclassification_script_run_against_production": false,
+  "catalog_review_source": "Verified 2026-11-26-pre-sugar local backup, offline; not a current production audit",
+  "expected_flagged_products_from_backup": [
+    {
+      "id": 109,
+      "name": "Batch Setton Cinnamon Almond Granola #14"
+    },
+    {
+      "id": 110,
+      "name": "Batch Setton Coffee Granola #12"
+    },
+    {
+      "id": 111,
+      "name": "Batch Setton Cocoa Crunch Granola #13"
+    },
+    {
+      "id": 114,
+      "name": "Batch SS Chocolate Chip Granola #2"
+    },
+    {
+      "id": 115,
+      "name": "Batch SS Chocolate Chip Granola #5"
+    },
+    {
+      "id": 116,
+      "name": "Batch SS Original Granola #1"
+    },
+    {
+      "id": 117,
+      "name": "Batch SS Original Granola #4"
+    },
+    {
+      "id": 118,
+      "name": "Batch SS Cranberry Granola #3"
+    },
+    {
+      "id": 119,
+      "name": "Batch SS Low Carb Chocolate Chip Granola #8"
+    },
+    {
+      "id": 120,
+      "name": "Batch SS Low Carb Original Granola #7"
+    },
+    {
+      "id": 129,
+      "name": "Granola Setton Good Ol 25 LB"
+    },
+    {
+      "id": 130,
+      "name": "Granola Setton Morning Latte Crunch 25 LB"
+    },
+    {
+      "id": 131,
+      "name": "Granola Setton Cinnamon Spice Almond 25 LB"
+    },
+    {
+      "id": 132,
+      "name": "Granola Setton Cocoa Crunch 25 LB"
+    },
+    {
+      "id": 133,
+      "name": "Granola Setton French Vanilla 25 LB"
+    },
+    {
+      "id": 145,
+      "name": "Granola SS Chocolate Chip 12x10 OZ Case"
+    },
+    {
+      "id": 146,
+      "name": "Granola SS Original 12x10 OZ Case"
+    },
+    {
+      "id": 147,
+      "name": "Granola SS Cranberry 12x10 OZ Case"
+    },
+    {
+      "id": 148,
+      "name": "Granola SS Chocolate Chip Low Carb 12x10 OZ Case"
+    },
+    {
+      "id": 149,
+      "name": "Granola SS Original Low Carb 12x10 OZ Case"
+    },
+    {
+      "id": 183,
+      "name": "Granola SS Original Bulk per/lb"
+    },
+    {
+      "id": 184,
+      "name": "Granola SS B'gan Chocolate per/lb"
+    },
+    {
+      "id": 185,
+      "name": "Granola SS Mini 100"
+    },
+    {
+      "id": 186,
+      "name": "Granola SS Evergreen 12 pack"
+    },
+    {
+      "id": 283,
+      "name": "Batch Classic Granola #9 — EXTRA-KOSHER (SS)"
+    },
+    {
+      "id": 284,
+      "name": "Batch Classic Chocolate Chip Granola #9 — EXTRA-KOSHER (SS)"
+    },
+    {
+      "id": 285,
+      "name": "Granola SS Classic #9 Bulk per/lb — EXTRA-KOSHER (SS)"
+    },
+    {
+      "id": 286,
+      "name": "Granola SS Classic #9 25 LB — EXTRA-KOSHER (SS)"
+    },
+    {
+      "id": 287,
+      "name": "Granola SS Classic #9 10 LB — EXTRA-KOSHER (SS)"
+    },
+    {
+      "id": 288,
+      "name": "Granola SS Classic Chocolate Chip #9 Bulk per/lb — EXTRA-KOSHER (SS)"
+    },
+    {
+      "id": 289,
+      "name": "Granola SS Classic Chocolate Chip #9 25 LB — EXTRA-KOSHER (SS)"
+    },
+    {
+      "id": 290,
+      "name": "Granola SS Classic Chocolate Chip #9 10 LB — EXTRA-KOSHER (SS)"
+    },
+    {
+      "id": 293,
+      "name": "Batch Cocoa Crunch Granola #13 — EXTRA-KOSHER (SS)"
+    },
+    {
+      "id": 294,
+      "name": "Granola SS Cocoa Crunch #13 Bulk per/lb — EXTRA-KOSHER (SS)"
+    },
+    {
+      "id": 295,
+      "name": "Batch SS Chocolate Chip Granola #2 — TRIAL"
+    },
+    {
+      "id": 296,
+      "name": "Granola SS Chocolate Chip 32x10 OZ Case — TRIAL"
+    }
+  ],
+  "expected_count": 36,
+  "newer_products_not_present_in_staging": [
+    {
+      "id": 293,
+      "name": "Batch Cocoa Crunch Granola #13 — EXTRA-KOSHER (SS)"
+    },
+    {
+      "id": 294,
+      "name": "Granola SS Cocoa Crunch #13 Bulk per/lb — EXTRA-KOSHER (SS)"
+    },
+    {
+      "id": 295,
+      "name": "Batch SS Chocolate Chip Granola #2 — TRIAL"
+    },
+    {
+      "id": 296,
+      "name": "Granola SS Chocolate Chip 32x10 OZ Case — TRIAL"
+    }
+  ],
+  "staging": {
+    "project": "fl-staging",
+    "project_ref": "jygmyvxnxdjiiilhxseq",
+    "migration": "100_extra_kosher_oats",
+    "ingredient": {
+      "id": 1000000234,
+      "name": "Oats – Extra Kosher",
+      "uom": "lb",
+      "case_size_lb": null,
+      "default_case_weight_lb": null,
+      "kosher_tier": "regular"
+    },
+    "flagged_products": [
+      {
+        "id": 109,
+        "name": "Batch Setton Cinnamon Almond Granola #14"
+      },
+      {
+        "id": 110,
+        "name": "Batch Setton Coffee Granola #12"
+      },
+      {
+        "id": 111,
+        "name": "Batch Setton Cocoa Crunch Granola #13"
+      },
+      {
+        "id": 114,
+        "name": "Batch SS Chocolate Chip Granola #2"
+      },
+      {
+        "id": 115,
+        "name": "Batch SS Chocolate Chip Granola #5"
+      },
+      {
+        "id": 116,
+        "name": "Batch SS Original Granola #1"
+      },
+      {
+        "id": 117,
+        "name": "Batch SS Original Granola #4"
+      },
+      {
+        "id": 118,
+        "name": "Batch SS Cranberry Granola #3"
+      },
+      {
+        "id": 119,
+        "name": "Batch SS Low Carb Chocolate Chip Granola #8"
+      },
+      {
+        "id": 120,
+        "name": "Batch SS Low Carb Original Granola #7"
+      },
+      {
+        "id": 129,
+        "name": "Granola Setton Good Ol 25 LB"
+      },
+      {
+        "id": 130,
+        "name": "Granola Setton Morning Latte Crunch 25 LB"
+      },
+      {
+        "id": 131,
+        "name": "Granola Setton Cinnamon Spice Almond 25 LB"
+      },
+      {
+        "id": 132,
+        "name": "Granola Setton Cocoa Crunch 25 LB"
+      },
+      {
+        "id": 133,
+        "name": "Granola Setton French Vanilla 25 LB"
+      },
+      {
+        "id": 145,
+        "name": "Granola SS Chocolate Chip 12x10 OZ Case"
+      },
+      {
+        "id": 146,
+        "name": "Granola SS Original 12x10 OZ Case"
+      },
+      {
+        "id": 147,
+        "name": "Granola SS Cranberry 12x10 OZ Case"
+      },
+      {
+        "id": 148,
+        "name": "Granola SS Chocolate Chip Low Carb 12x10 OZ Case"
+      },
+      {
+        "id": 149,
+        "name": "Granola SS Original Low Carb 12x10 OZ Case"
+      },
+      {
+        "id": 183,
+        "name": "Granola SS Original Bulk per/lb"
+      },
+      {
+        "id": 184,
+        "name": "Granola SS B'gan Chocolate per/lb"
+      },
+      {
+        "id": 185,
+        "name": "Granola SS Mini 100"
+      },
+      {
+        "id": 186,
+        "name": "Granola SS Evergreen 12 pack"
+      },
+      {
+        "id": 283,
+        "name": "Batch Classic Granola #9 — EXTRA-KOSHER (SS)"
+      },
+      {
+        "id": 284,
+        "name": "Batch Classic Chocolate Chip Granola #9 — EXTRA-KOSHER (SS)"
+      },
+      {
+        "id": 285,
+        "name": "Granola SS Classic #9 Bulk per/lb — EXTRA-KOSHER (SS)"
+      },
+      {
+        "id": 286,
+        "name": "Granola SS Classic #9 25 LB — EXTRA-KOSHER (SS)"
+      },
+      {
+        "id": 287,
+        "name": "Granola SS Classic #9 10 LB — EXTRA-KOSHER (SS)"
+      },
+      {
+        "id": 288,
+        "name": "Granola SS Classic Chocolate Chip #9 Bulk per/lb — EXTRA-KOSHER (SS)"
+      },
+      {
+        "id": 289,
+        "name": "Granola SS Classic Chocolate Chip #9 25 LB — EXTRA-KOSHER (SS)"
+      },
+      {
+        "id": 290,
+        "name": "Granola SS Classic Chocolate Chip #9 10 LB — EXTRA-KOSHER (SS)"
+      }
+    ],
+    "transactions_before_and_after": 1212,
+    "existing_kosher_tiers_unchanged": true
+  },
+  "validation": {
+    "python": {
+      "tests": 7850,
+      "passed": 7843,
+      "failures": 7,
+      "errors": 0,
+      "skipped": 0,
+      "new_oats_tests_passed": 23,
+      "seconds": 166.669,
+      "failure_cases": [
+        "tests.test_order_create_review::test_legacy_stuck_partial_order_finishes_without_new_shipment[False]",
+        "tests.test_order_create_review::test_legacy_stuck_partial_order_finishes_without_new_shipment[True]",
+        "tests.test_sales_order_state_model.TestNoDeadlock::test_multi_product_ship_and_exit_do_not_deadlock",
+        "tests.test_ship_order_idempotency::test_before_migration_088_the_commit_runs_unguarded",
+        "tests.test_ship_order_service_line::test_commit_route_preserves_already_fulfilled_409s",
+        "tests.test_trusted_browsers::test_flag_on_without_migration_reports_mode_on_but_unavailable_and_blocks",
+        "tests.test_write_tickets::test_migration_up_down_up_and_marker_stability"
+      ]
+    },
+    "unmodified_main_baseline": {
+      "tests": 472,
+      "passed": 465,
+      "failed": 7,
+      "same_failure_cases": true
+    },
+    "javascript": {
+      "tests": 755,
+      "passed": 755,
+      "failed": 0,
+      "skipped": 0,
+      "browser_suites": 4
+    },
+    "architecture_map_problems": 0,
+    "key_literal_findings": 0,
+    "phone_component_visual": {
+      "width": 390,
+      "languages": [
+        "en",
+        "es"
+      ],
+      "recorded_held_state_verified": true,
+      "draft_controls_removed": true,
+      "overflow": false,
+      "scope": "Shared production presentation code with a stubbed already-posted held response; full backend behavior covered by real local HTTP/ledger tests."
+    }
+  },
+  "rebased_onto": "b2cb97539c8d3c3afc515abe55d2928af214cfd7",
+  "changelog_row": 324,
+  "base_update_changed_only_changelogs": true
+}

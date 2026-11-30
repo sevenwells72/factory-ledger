@@ -247,3 +247,17 @@ test('a draft of a Make already waiting for the owner says so',async()=>{
   assert.match(allText(h.find(node=>node.dataset.entryStatus==='held')),/already waiting for owner approval/);
   assert.equal(h.button('Record').disabled,true);
 });
+
+for(const language of ['en','es'])test(`posted oats hold is recorded, locked and linked in ${language}`,async()=>{
+  const h=await harness({language,formula:true,draft:formulaDraft(true),payload:{formula_entry:true},result:{receipt_number:'MK-261130-001',success:true,posted:true,held:true,exception_id:7,status:'awaiting_approval'}});
+  const record=h.button(language==='en'?'Record':'Registrar');
+  await record.onclick();
+  assert.match(allText(h.host),language==='en'?/RECORDED — batch HELD/:/REGISTRADO — lote EN ESPERA/);
+  assert.doesNotMatch(allText(h.host),/NOT RECORDED YET|AÚN NO REGISTRADO/);
+  assert.equal(record.disabled,true);
+  assert.equal(h.button(language==='en'?'Record':'Registrar'),undefined);
+  assert.doesNotMatch(allText(h.host),/Draft —|Borrador —/);
+  assert.ok(h.find(n=>n.tag==='a'&&n.href==='receipt.html?number=MK-261130-001'));
+  await record.onclick();
+  assert.equal(h.requests.filter(r=>r.url.includes('/commit')).length,1);
+});

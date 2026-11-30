@@ -54,7 +54,7 @@
       example:['A late entry was for a real delivery that came on Friday.','Un registro tardío era de una entrega real que llegó el viernes.'],
       effect:['Changes no stock. Closes the exception as reviewed.','No cambia el inventario. Cierra la excepción como revisada.']},
   };
-  function option(kind,lang){const o=OPTIONS[kind];return o?{use:pick(o.use,lang),example:pick(o.example,lang),effect:pick(o.effect,lang)}:null;}
+  function option(kind,lang,item){if(item?.detail?.posted_oats_hold&&['approved','declined'].includes(kind))return {use:pick(['Review the recorded batch and its actual oats.','Revisa el lote registrado y la avena realmente usada.'],lang),example:pick(['Regular oats were used in a Sunshine batch.','Se usó avena regular en un lote Sunshine.'],lang),effect:pick(kind==='approved'?['Releases the already-recorded batch for use. Posts no new stock.','Libera el lote ya registrado para usarlo. No registra inventario nuevo.']:['Keeps the already-recorded batch held. Any disposal is a separate entry.','Mantiene retenido el lote ya registrado. Cualquier desecho se registra por separado.'],lang)};const o=OPTIONS[kind];return o?{use:pick(o.use,lang),example:pick(o.example,lang),effect:pick(o.effect,lang)}:null;}
 
   // Short helper lines under fields (always visible, so they work on phones).
   const FIELDS={
@@ -96,6 +96,7 @@
   function explain(item,lang='en'){
     const d=item?.detail||{},{product,lot}=names(item),es=lang==='es';
     const what=[product,lot&&(es?'lote ':'lot ')+lot].filter(Boolean).join(es?' del ':' from ')||(es?'este lote':'this lot');
+    if(d.posted_oats_hold)return es?'REGISTRADO — este lote usó avena regular y necesita la aprobación de Michael antes de usarse. El inventario ya cambió.':'RECORDED — this batch used regular oats and needs Michael’s approval before use. Inventory has already changed.';
     if(item?.kind==='SHORTAGE'||item?.kind==='NEGATIVE_BALANCE'){
       const used=num(d.needed_lb),had=num(d.on_hand_before_lb),after=num(d.balance_after_lb),short=num(d.short_lb??item?.shortage_flag?.short_lb);
       const act=pick(ACTIONS[d.action]||['The entry','La entrada'],lang);
@@ -136,6 +137,7 @@
     const {product,lot,id}=names(item),es=lang==='es';
     const lotName=es?(lot?`el lote ${lot}${product?' de '+product:''}`:'el lote'):([product,lot&&'lot '+lot].filter(Boolean).join(' ')||'the lot');
     const head=es?'Estás a punto de: ':'You are about to: ';
+    if(item?.detail?.posted_oats_hold&&['approved','declined'].includes(kind))return head+(kind==='approved'?(es?'liberar el lote ya registrado para usarlo; no se registra inventario nuevo.':'release the already-recorded batch for use; no new stock is posted.'):(es?'mantener retenido el lote ya registrado; cualquier desecho necesita otra entrada.':'keep the already-recorded batch held; any disposal needs a separate entry.'));
     const lines={
       counted:()=>es?`poner ${lotName} en ${num(values.counted_lb)??'?'} lb y cerrar la excepción #${id}.`:`set ${lotName} to ${num(values.counted_lb)??'?'} lb and close exception #${id}.`,
       missing_movement:()=>es?`usar el recibo ${values.receipt_number||'?'} para explicar el faltante de ${lotName} y cerrar la excepción #${id} (sigue abierta si el recibo cubre menos). El inventario no cambia.`:`use receipt ${values.receipt_number||'?'} to explain the shortage on ${lotName} and close exception #${id} (it stays open if the receipt covers less). Stock does not change.`,

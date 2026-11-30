@@ -9,6 +9,7 @@ import exceptions_enforcement as a3b
 import stock_by_hand
 import formula_entry as formula
 import oat_bran_substitution as oat_bran
+import extra_kosher_oats
 
 from fastapi import HTTPException
 
@@ -66,8 +67,8 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False):
                 p.name AS product_name,COALESCE(sum(tl.quantity_lb),0) AS on_hand_lb
             FROM lots l JOIN products p ON p.id=l.product_id
             LEFT JOIN {api.POSTED_LINES} tl ON tl.lot_id=l.id
-            WHERE (l.product_id=ANY(%s::int[]) AND l.status IS DISTINCT FROM 'merged')
-               OR l.id=ANY(%s::int[])
+            WHERE ((l.product_id=ANY(%s::int[]) AND l.status IS DISTINCT FROM 'merged')
+               OR l.id=ANY(%s::int[])) AND {a12.RELEASED_LOT_SQL}
             GROUP BY l.id,p.name
             ORDER BY l.product_id,COALESCE(l.received_at,l.created_at),l.id''',
             (automatic, explicit_ids))
@@ -176,6 +177,7 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
             # Make screen only: one suggested lot per ingredient; every other caller is unchanged.
             input_plan = (choose_inputs(api, cur, automatic, overrides, single_lot=True) + formula_state['plan']
                           if formula_state else choose_inputs(api, cur, automatic, overrides))
+        draft['oats_warnings'] = extra_kosher_oats.preview_warnings(cur, p, input_plan)
         output_product, output_code = p, draft['lot_code']
         options = {'product': p, 'input_plan': input_plan, 'substitutions': substitutions,
                    'auto_substitutions': auto_substitutions}
@@ -350,6 +352,8 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
     # Balance-only changes are allowed if all exact pinned inputs remain sufficient.
     if output_product:
         specification['kosher_tier'] = a12.tier(output_product)
+        if output_product.get('requires_extra_kosher_oats'):
+            specification['requires_extra_kosher_oats'] = True
     specification = json.loads(json.dumps(specification, cls=api.DecimalSafeEncoder))
     if 'specification' in payload and specification != payload['specification']:
         fail('INPUT_PLAN_CHANGED', 'The product or recipe changed the draft quantities; prepare again.')
@@ -360,6 +364,8 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
             products.append(product(api, cur, pid, lock))
     totals = {}
     for item in sorted(input_plan or [], key=lambda i: i['lot_id']):
+        if action in ('make', 'pack'):
+            a12.require_released(cur, [item['lot_id']])
         current = lot(api, cur, item['lot_id'], item['product_id'], lock)
         totals[item['product_id']] = totals.get(item['product_id'], 0) + item['quantity_lb']
         states.append(current)
@@ -414,6 +420,7 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
             # inputs stay regular; only extra-kosher input identity is refused.
             different_lot_product_ids={current['id'] for current in products
                 if current['id'] in requirements and a12.tier(current) != a12.EXTRA
+                and current.get('odoo_code') != extra_kosher_oats.EXTRA_CODE
                 and not any(state['product_id'] == current['id'] and a12.tier(state) == a12.EXTRA
                             for state in states)})
         draft['input_plan'] = input_plan
@@ -424,6 +431,8 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
             draft['formula_entry'] = formula.draft_block(api, cur, p, req.batches, formula_state, requirements, input_plan,
                                                          substitutions, auto_substitutions)
             draft['blockers'] = formula_state['blockers'] + draft['blockers']
+    if action == 'pack':
+        draft['oats_warnings'] = extra_kosher_oats.preview_warnings(cur, output_product, input_plan)
     if action == 'found':
         a5.identity_draft(api, cur, payload, draft)
     if output_product:

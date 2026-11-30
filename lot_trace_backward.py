@@ -92,7 +92,7 @@ class BackwardTrace:
         cur.execute("""
             SELECT t.id, t.type, t.timestamp
             FROM ledger_current_transactions t
-            WHERE t.effective_status = 'posted' AND t.type IN ('make', 'pack')
+            WHERE t.effective_status = 'posted' AND (t.type IN ('make','pack') OR (t.type='adjust' AND EXISTS (SELECT 1 FROM transaction_substitutions r WHERE r.transaction_id=t.id AND r.reason_code='data_entry_error' AND r.ingredient_product_id<>r.substitute_product_id)))
               AND EXISTS (
                   SELECT 1 FROM ledger_current_transaction_lines o
                   WHERE o.transaction_id = t.id AND o.lot_id = %s AND o.quantity_lb > 0)

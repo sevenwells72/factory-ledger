@@ -1091,7 +1091,7 @@ def allowed_actions(row, actor, *, unverified=True):
     if row['kind'] in OWNER_KINDS and not owner:
         return []
     if row['kind'] in ('LARGE_CORRECTION', 'KOSHER_ATTESTATION'):
-        return ['approve', 'reject'] if row.get('ticket_status') == HELD and owner else []
+        return ['approve', 'reject'] if owner and (row.get('ticket_status') == HELD or (row.get('detail') or {}).get('posted_oats_hold')) else []
     return [kind for kind in RESOLUTION_KINDS.get(row['kind'], DEFAULT_RESOLUTIONS)
             if (kind not in OWNER_RESOLUTIONS or owner) and (kind != UNVERIFIED or unverified)]
 
@@ -1356,6 +1356,11 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             row, ticket = _held(cur, exception_id)
             owner = _current_approver(cur, owner)
+            import kosher_tiers
+            posted_decision = kosher_tiers.decide_posted_oats(api, cur, row, ticket, owner, 'approved', body.note)
+            if posted_decision is not None:
+                api._record_actor_write(cur, request, 'exceptions', exception_id)
+                return posted_decision
             if ticket['status'] == 'committed' and ticket['response']:
                 # Approved already, or a photo released the hold first: same receipt, nothing posts twice.
                 return {**ticket['response'], 'replayed': True}
@@ -1402,6 +1407,11 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             row, ticket = _held(cur, exception_id)
             owner = _current_approver(cur, owner)
+            import kosher_tiers
+            posted_decision = kosher_tiers.decide_posted_oats(api, cur, row, ticket, owner, 'declined', body.note)
+            if posted_decision is not None:
+                api._record_actor_write(cur, request, 'exceptions', exception_id)
+                return posted_decision
             if row['status'] == 'resolved' and row['resolution_kind'] == 'declined' and ticket['status'] == 'rejected':
                 if row['resolution_receipt_number']:
                     cur.execute('SELECT response FROM write_tickets WHERE receipt_number=%s', (row['resolution_receipt_number'],))

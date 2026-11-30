@@ -30,7 +30,7 @@ def forward(cur, lot_id, api):
             SELECT t.id, t.type, t.timestamp, i.lot_id, i.product_id, i.quantity_lb
             FROM ledger_current_transactions t
             JOIN ledger_current_transaction_lines i ON i.transaction_id=t.id
-            WHERE t.effective_status='posted' AND t.type IN ('make','pack')
+            WHERE t.effective_status='posted' AND (t.type IN ('make','pack') OR (t.type='adjust' AND EXISTS (SELECT 1 FROM transaction_substitutions r WHERE r.transaction_id=t.id AND r.reason_code='data_entry_error' AND r.ingredient_product_id<>r.substitute_product_id)))
         ), consumed AS MATERIALIZED (
             SELECT id, type, timestamp, lot_id, -SUM(quantity_lb) AS quantity_used
             FROM posted WHERE quantity_lb<0 GROUP BY id,type,timestamp,lot_id

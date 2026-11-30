@@ -550,7 +550,7 @@ def receipt_detail(api, cur, number, actor=None):
         shipment = cur.fetchone()
     import attachments
     photos = attachments.for_receipt(cur, ticket['id'])
-    draft, response = ticket['draft'], ticket['response']
+    draft, response = ticket['draft'], kosher_tiers.current_posted_oats(cur, ticket['response'])
     if ticket['action'] == 'create_order':
         # Earlier receipts omitted the order note from their saved display
         # snapshots. Recover the original note from the immutable payload,
@@ -705,7 +705,8 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
             fail(409, 'LOT_CODE_TAKEN',
                  f'{name} lot {code} is now in use; prepare again for a fresh draft.')
         import kosher_tiers as a12
-        if row['action'] in ('make', 'found') and draft.get('kosher_tier') == a12.EXTRA:
+        wrong_oats = any(w['code'] == 'REGULAR_OATS_REQUIRES_OWNER_APPROVAL' for w in draft.get('oats_warnings', []))
+        if row['action'] in ('make', 'found') and draft.get('kosher_tier') == a12.EXTRA and not wrong_oats:
             approver = approval['approved_by'] if approval else actor
             # Found always needs a separate approval, even when the owner prepared it.
             if (row['action'] == 'found' and not approval) or not a12.owner(cur, approver):
@@ -950,6 +951,8 @@ def register_routes(app, api):
             if late:
                 warnings.append(late)
             warnings.extend(a3b.shortage_warnings(draft))   # A3b hook (R3): warns, never blocks
+            if action in ('make', 'pack'):
+                warnings.extend(draft.get('oats_warnings', []))
             if action == 'make':
                 warnings.extend(formula.warnings(draft))     # spec 3.8: > 10% off recipe
             draft['entry_timing'] = entry_timing
@@ -1007,7 +1010,8 @@ def register_routes(app, api):
             if body.payload_hash != row['payload_hash'] or canonical_hash(row['payload']) != row['payload_hash']:
                 fail(409, 'TICKET_PAYLOAD_MISMATCH', 'The payload hash does not match the prepared draft.')
             if row['status'] == 'committed':
-                return {**row['response'], 'replayed': True}
+                import kosher_tiers
+                return {**kosher_tiers.current_posted_oats(cur, row['response']), 'replayed': True}
             # A2 hook: enforce again at commit on the stored action, with the
             # role and active flag as they are NOW, read FOR SHARE so the row
             # cannot change between this check and the post (the lock is held

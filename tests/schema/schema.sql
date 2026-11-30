@@ -2090,6 +2090,7 @@ CREATE TABLE public.products (
     pack_format text,
     low_stock_threshold numeric,
     kosher_tier text DEFAULT 'regular'::text NOT NULL,
+    requires_extra_kosher_oats boolean DEFAULT false NOT NULL,
     archived_at timestamp with time zone,
     archived_by text,
     CONSTRAINT products_kosher_tier_check CHECK ((kosher_tier = ANY (ARRAY['regular'::text, 'extra_kosher'::text]))),

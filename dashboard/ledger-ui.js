@@ -19,7 +19,7 @@
   // Rejection can record an XR while posted=false / ticket_status=rejected for the held stock.
   function decisionOutcome(action,result){
     const receipt=result?.resolution_receipt_number;
-    if(typeof receipt!=='string'||!/^XR-\d{6}-\d{3,}$/.test(receipt)||result.success===false||result.held)return {tone:'bad'};
+    if(typeof receipt!=='string'||!/^XR-\d{6}-\d{3,}$/.test(receipt)||result.success===false||(result.held&&!(action==='reject'&&result.posted===true&&result.rejected)))return {tone:'bad'};
     let status;
     if(action==='approve'){if(!recorded(result))return {tone:'bad'};status='approved';}
     else if(action==='reject'){if(!result.rejected)return {tone:'bad'};status='declined';}
@@ -53,6 +53,7 @@
     const voidReceipt=receipt.void_receipt_number||txns.map(t=>t.void_receipt_number).find(Boolean)||null;
     if(receipt.effective_status==='voided'||(txns.length&&voided===txns.length))return {tone:'voided',state:'voided',voidReceipt};
     if(receipt.effective_status==='partially_voided'||voided)return {tone:'voided',state:'partly_voided',voidReceipt};
+    if(receipt.response?.posted===true&&receipt.response?.held)return {tone:'held',state:'recorded_held'};
     return {tone:'good',state:'recorded'};
   }
   const TIMEOUT=['No answer from FL within 20 seconds — this is NOT confirmed. Press Record again to check: it reuses the same ticket and cannot record twice.','FL no respondió en 20 segundos — esto NO está confirmado. Presiona Registrar otra vez para verificar: usa el mismo ticket y no puede registrarse dos veces.'];

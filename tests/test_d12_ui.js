@@ -92,3 +92,9 @@ test('automatic substitution notices escape backend strings as text',()=>{
  assert.ok(html.includes('&lt;img')&&html.includes('&quot;&lt;script&gt;'));
  assert.equal(ui.autoSubstitutionsHtml([]),'');
 });
+
+test('a recorded oats batch remains held after its rejection receipt',()=>{
+  const held={success:true,posted:true,held:true,rejected:true,resolution_receipt_number:'XR-261130-001'};
+  assert.equal(ui.decisionOutcome('reject',held).tone,'good');
+  assert.deepEqual(ui.receiptState({status:'committed',response:held,transactions:[]}),{tone:'held',state:'recorded_held'});
+});

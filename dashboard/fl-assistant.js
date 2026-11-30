@@ -402,7 +402,7 @@
     node.replaceChildren(); node.className = 'card';
     const warning = el('div', undefined, 'warning'); warning.setAttribute('role', 'status');
     warning.append(el('h3', t('Waiting for owner approval', 'En espera de la aprobación del dueño')),
-      el('p', t('NOT recorded. FL is holding this correction for the owner to review.',
+      el('p', result.posted===true ? t(result.message,result.message_es||result.message) : t('NOT recorded. FL is holding this correction for the owner to review.',
         'NO registrado. FL retiene esta corrección para que el dueño la revise.')));
     node.append(warning);
     fields(node, [[t('Exception', 'Excepción'), result.exception_id]]);
