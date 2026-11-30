@@ -35,6 +35,23 @@ try {
     },theme);
     const page=await context.newPage();
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await context.clock.setFixedTime(new Date('2026-11-06T17:00:00Z'));
+    await page.goto(origin+'/dashboard/index.html?section=operations',{waitUntil:'domcontentloaded'});
+    // The real backend's rolling window uses its own clock; select the fixed
+    // fixture month through the actual UI rather than stubbing API responses.
+    await page.locator('#cal-toggle').tap();
+    await page.locator('[data-production-date="2026-11-06"]').tap();
+    await page.locator('.production-view-toggle button[data-view="full"]').tap();
+    const made=page.locator(`.production-trace[data-kind="make"][data-product-id="${info.label_batch[0]}"]`);
+    await made.locator(':scope > summary').tap();
+    await made.locator('.ingredient-table').waitFor();
+    const labels=await made.locator('.ingredient-lot').allTextContents();
+    assert(labels.some(t=>t.includes('Supplier: Linked supplier <b>literal</b>') && t.includes('Supplier lot: SOURCE-LOT')));
+    assert(labels.some(t=>t.includes('Supplier: none on record') && t.includes('Supplier lot: SOURCE-LOT')));
+    assert.equal(await made.locator('.ingredient-lots b, .ingredient-lots script').count(),0);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await page.screenshot({path:path.join(out,`supplier-labels-${width}-${theme}.png`),fullPage:true});
+
     await page.goto(origin+'/dashboard/index.html?section=operations',{waitUntil:'domcontentloaded'});
     const history=page.locator('#ingredients-panels .lot-history-action').filter({hasText:'Lot history'}).first();
     await history.waitFor({state:'attached'});
@@ -99,7 +116,7 @@ try {
   const observed=(await (await fetch(origin+'/__lot_history_test')).json()).requests;
   for(const required of ['/dashboard/api/inventory/ingredients','/dashboard/api/inventory/finished-goods',
     `/dashboard/api/inventory/${info.oats[0]}/lot-history`,`/dashboard/api/inventory/${info.finished[0]}/lot-history`,
-    '/dashboard/api/lot-report/LH-BROWSER-OATS','/dashboard/api/lot-report/LH-BROWSER-FINISHED','/audit/integrity','/dashboard/api/lot/LH-BROWSER-FINISHED']) {
+    '/dashboard/api/production/trace','/dashboard/api/lot-report/LH-BROWSER-OATS','/dashboard/api/lot-report/LH-BROWSER-FINISHED','/audit/integrity','/dashboard/api/lot/LH-BROWSER-FINISHED']) {
     assert(observed.some(r=>r.path===required && r.status===200),`real server saw ${required}`);
   }
   assert(observed.length>20);

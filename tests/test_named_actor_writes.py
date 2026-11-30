@@ -117,6 +117,7 @@ def _payload(cur, route, seed):
         base.update(product_name=seed['product_name'], cases=2, case_size_lb=25,
                     shipper_name='Actor Test Supplier', bol_reference='ACTOR-TEST', supplier_lot_code='ACTOR-SUP-LOT')
     elif route == '/ship':
+        base['bol_reference'] = 'BOL-ACTOR-TEST'
         base.update(product_name=seed['product_name'], quantity_lb=10,
                     customer_name=seed['customer_name'], order_reference='ACTOR-TEST',
                     lot_code=seed['lot_code'], force_standalone=True)
@@ -147,7 +148,7 @@ def _payload(cur, route, seed):
     elif route.endswith('/cancel'):
         return None
     elif route.endswith('/ship'):
-        base.update(ship_all=True)
+        base.update(ship_all=True, bol_reference='BOL-ACTOR-TEST')
     return base
 
 

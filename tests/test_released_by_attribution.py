@@ -262,7 +262,7 @@ def test_ship_commit_records_the_caller_surface(client, db_cursor, key, expected
 
     resp = client.post(
         f"/sales/orders/{seeded['order_id']}/ship/commit",
-        json={"lines": [{"line_id": seeded["line_id"], "quantity_lb": 10}]},
+        json={"bol_reference": "BOL-TEST", "lines": [{"line_id": seeded["line_id"], "quantity_lb": 10}]},
         headers=_headers(key),
     )
     if key == "dashboard":
@@ -336,7 +336,7 @@ def test_manual_release_and_ship_agree(client, db_cursor, actors):
                       source="auto_fifo", expired=True)
     resp = client.post(
         f"/sales/orders/{ship_seed['order_id']}/ship/commit",
-        json={"lines": [{"line_id": ship_seed["line_id"], "quantity_lb": 10}]},
+        json={"bol_reference": "BOL-TEST", "lines": [{"line_id": ship_seed["line_id"], "quantity_lb": 10}]},
         headers=office,
     )
     assert resp.status_code == 200, resp.text

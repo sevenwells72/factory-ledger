@@ -51,7 +51,7 @@ class BackwardTrace:
             FROM ledger_current_transactions t
             JOIN ledger_current_transaction_lines tl ON tl.transaction_id = t.id
             JOIN transactions tx ON tx.id = t.id
-            LEFT JOIN suppliers s ON s.id = tx.supplier_id
+            LEFT JOIN suppliers s ON s.id = (t.effective_record->>'supplier_id')::integer
             WHERE t.type = 'receive' AND t.effective_status = 'posted'
               AND tl.lot_id = %s AND tl.quantity_lb > 0
             GROUP BY t.id, t.timestamp, t.shipper_name, s.name, t.bol_reference, tx.receipt_number

@@ -351,3 +351,20 @@ def test_order_ship_duplicate_created_after_prepare_is_rechecked_at_commit(clien
     r=commit(client,newer,key);assert r.status_code==200,r.text
     error(commit(client,older,key),409,'WARNING_NOT_ACKNOWLEDGED')
     r=commit(client,older,key,acknowledged_warnings=['POSSIBLE_DUPLICATE']);assert r.status_code==200,r.text
+
+
+@pytest.mark.parametrize('action', ['ship_order', 'ship_standalone', 'ship_bulk'])
+@pytest.mark.parametrize('bol', ['', '   ', 'NO BOL', 'no bol', ' No  BoL ', 'N/A', 'n/a', 'NA', 'na', 'NONE', 'none', '-'])
+def test_placeholder_bol_cannot_record_new_shipment(client, db_cursor, shipping, actors, action, bol):
+    key = actors['office']['key']
+    db_cursor.execute('SELECT count(*) AS n FROM shipments')
+    before = db_cursor.fetchone()['n']
+    p = prepared(client, shipping, key, action, bol_reference=bol)
+    assert not p['can_commit']
+    blocker = next(b for b in p['blockers'] if b['code'] == 'BOL_REQUIRED')
+    assert 'real BOL number' in blocker['message']
+    r = commit(client, p, key)
+    error(r, 422, 'BOL_REQUIRED')
+    assert 'real BOL number' in r.json()['detail']['message']
+    db_cursor.execute('SELECT count(*) AS n FROM shipments')
+    assert db_cursor.fetchone()['n'] == before

@@ -1,5 +1,103 @@
 # Change Log
 
+## 2026-11-30 13:41 — Remove the automatic PR preview and preserve the no-production-change hold
+- **File(s) changed:** `docs/validation/trace-display-bol.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Record PR 247, its automatic Netlify preview deletion (204 then 404), unchanged production published deploy and the PR-title skip marker; clarify pending Claude review and future custom squash subject.
+- **Why:** Netlify PR previews require the skip marker in the PR title; the commit marker alone did not honor the requested no-deploy hold.
+
+---
+
+## 2026-11-30 13:36 — Add final regression-guard validation for row 320
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Append final suite counts, real-HTTP header proof, source GPT compatibility and the unapplied-migration and pending-review limits to the regression log.
+- **Why:** Keep all three required change logs current with the reviewable result.
+
+---
+
+## 2026-11-30 13:36 — Record final trace-display and BOL verification
+- **File(s) changed:** `docs/validation/trace-display-bol.md`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Record 7907 Python passes with the same seven main failures, 752 JavaScript passes, authenticated real-HTTP Playwright proof, parsed-only migration status and pending Claude review; add new test pointers to the map.
+- **Why:** Make the PR reviewable with explicit validation evidence and the owner-required hold on merge, deploy and migration application.
+
+---
+
+## 2026-11-30 13:34 — Complete the production calendar browser fixture
+- **File(s) changed:** `tests/visual/lot_history_server.py`
+- **What changed:** Give the synthetic label-check batch a recognized production family and a 20 lb standard batch size so the calendar exposes its Made detail.
+- **Why:** The real calendar draws interactive production rows only for countable production; the original audit fixture had no batch size.
+
+---
+
+## 2026-11-30 13:33 — Select the fixture month in the real-HTTP browser regression
+- **File(s) changed:** `tests/visual/run-lot-history.mjs`
+- **What changed:** Open month view before selecting the November 6 fixture so real API calendar filtering does not depend on the server clock.
+- **Why:** The browser clock controls the UI but the live local backend computes its own rolling five-day window.
+
+---
+
+## 2026-11-30 13:29 — Complete historical BOL fixture timestamp
+- **File(s) changed:** `tests/test_shipping_bol.py`
+- **What changed:** Give the independently inserted historical shipment its required shipped_at timestamp.
+- **Why:** The history-preservation test must seed a complete valid historical row before exercising a new shipment.
+
+---
+
+## 2026-11-30 13:28 — Verify real BOL persistence and unchanged historical shipments
+- **File(s) changed:** `tests/test_shipping_bol.py`, `tests/test_order_create_review.py`, `tests/test_sales_order_allocations.py`, `tests/test_supplies.py`, `tests/test_trace_emission.py`
+- **What changed:** Test both direct commit paths saving trimmed real BOLs while preserving a historical NO BOL shipment, pin pre-BOL replay compatibility, verify source GPT BOL fields and clean test whitespace.
+- **Why:** The new rule applies to new shipments while existing records and legitimate retries remain intact; repeat the logging step after iCloud interrupted the first attempt.
+
+---
+
+## 2026-11-30 13:27 — Expose the real BOL field in both legacy GPT shipping schemas
+- **File(s) changed:** `openapi-gpt-v3.yaml`, `gpt-configs/schemas/openapi-floor.yaml`, `tests/test_floor_gpt_receive_contract.py`
+- **What changed:** Add bol_reference to shipping request schemas, bump source schema versions to 3.5.2 and 4.3.1, and preserve all operations and GPT instruction rules; Office remains exactly 30 operations.
+- **Why:** Legacy GPT shipping actions need a way to supply the newly required real BOL number; no live GPT configuration was changed.
+
+---
+
+## 2026-11-30 13:20 — Refresh legacy named-shipping fixtures for required BOL capture
+- **File(s) changed:** `tests/test_named_actor_writes.py`, `tests/test_supplier_correction_reads.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_actor_attribution.py`, `tests/test_direct_order_close_guard.py`, `tests/test_floor_packing_slip.py`, `tests/test_order_create_contract.py`, `tests/test_order_create_review.py`, `tests/test_readonly_tripwire.py`, `tests/test_released_by_attribution.py`, `tests/test_sales_order_allocations.py`, `tests/test_sales_order_state_model.py`, `tests/test_ship_order_idempotency.py`, `tests/test_ship_tickets.py`, `tests/test_supplies.py`, `tests/test_trace_emission.py`
+- **What changed:** Supply real BOL fixtures through dynamic named-actor routes, simplify literal test bodies, and regenerate the deliberate legacy-API BOL field contract.
+- **Why:** Preserve actor attribution and shipping regression coverage under the new required BOL rule.
+
+---
+
+## 2026-11-30 13:19 — Preserve historical retries and document the unapplied supplier merge
+- **File(s) changed:** `main.py`, `fl_assistant.py`, `migrations/100_merge_a1_bakery_suppliers.sql`, `tests/test_supplier_correction_reads.py`, `tests/test_ship_order_service_line.py`, `docs/deployments/a1-supplier-merge.md`
+- **What changed:** Keep legacy retry hashes for BOL-less existing receipts, rank suppliers by corrected identities, test correction reads without running migration 100, and document pending runtime rehearsal and merge guards.
+- **Why:** Existing shipments must remain unchanged and readable while new shipments require real BOL numbers; the merge must remain review-only.
+
+---
+
+## 2026-11-30 13:17 — Verify supplier labels over real local HTTP in Playwright
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/visual/run-production-detail.mjs`, `tests/visual/lot_history_server.py`, `tests/visual/run-lot-history.mjs`, `tests/test_production_detail_browser.js`, `tests/test_order_create_review.py`, `tests/test_ship_tickets.py`
+- **What changed:** Extend real-HTTP browser coverage with linked and absent supplier names, literal HTML text and actual API-key headers; include detail browser checks in npm test and refine legacy shipment fixtures.
+- **Why:** Confirm the new labels reach the real browser through authenticated application routes without applying the supplier merge.
+
+---
+
+## 2026-11-30 13:15 — Cover supplier labels and BOL rejection with regression tests
+- **File(s) changed:** `tests/test_production_trace.py`, `tests/test_shipping_bol.py`, `tests/test_ship_tickets.py`, `tests/test_supplier_merge_migration.py`, `tests/visual/run-production-detail.mjs`, `tests/visual/run-production-trace.mjs`, `tests/test_ship_order_idempotency.py`, `tests/test_actor_attribution.py`, `tests/test_direct_order_close_guard.py`, `tests/test_floor_packing_slip.py`, `tests/test_order_create_review.py`, `tests/test_readonly_tripwire.py`, `tests/test_released_by_attribution.py`, `tests/test_sales_order_allocations.py`, `tests/test_sales_order_state_model.py`, `tests/test_ship_order_service_line.py`, `tests/test_supplies.py`, `tests/test_trace_emission.py`
+- **What changed:** Add placeholder rejection and linked-supplier API tests, browser label and API-key assertions, non-executing migration guards, and explicit BOLs in existing shipping fixtures.
+- **Why:** Exercise all new shipment paths and keep existing shipping, replay, allocation and trace regressions valid under required BOL capture.
+
+---
+
+## 2026-11-30 13:13 — Draft audited A1 supplier merge migration without applying it
+- **File(s) changed:** `migrations/100_merge_a1_bakery_suppliers.sql`, `main.py`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Add review-only transactional merge with named-owner gate, metadata before images and append-only receipt corrections; save BOL on legacy order shipments; update architecture and regression guard.
+- **Why:** Merge approved same-company supplier identities while preserving original transactions and leaving every database untouched by this migration.
+
+---
+
+## 2026-11-30 13:13 — Separate supplier labels and require real shipment BOL numbers
+- **File(s) changed:** `main.py`, `ship_tickets.py`, `lot_confirmation.py`, `lot_trace.py`, `lot_trace_backward.py`, `dashboard/dashboard.js`, `dashboard/index.html`
+- **What changed:** Read linked supplier names for production detail, reject placeholder BOLs on ticket and legacy commits, and honor append-only supplier corrections in receipt readers.
+- **Why:** Owner requested accurate supplier labels, real BOL capture on new shipments, and a pending supplier merge without rewriting transaction history.
+
+---
+
 ## 2026-11-26 00:26 — Record PR 239 deploy, migration 099 applied, Cocoa Vibes pack-source link (changelog row 319)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** Added changelog row 319: PR #239 deployed, migration 099 applied on staging then production, link row 139 <- 293.

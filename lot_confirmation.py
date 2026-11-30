@@ -442,18 +442,18 @@ def real_supplier(cur, supplier_id, *, lock=False):
 
 
 def supplier_receipt(cur, response):
-    cur.execute('''SELECT t.supplier_id,s.name AS supplier_name,t.bol_reference,
+    cur.execute('''SELECT (t.effective_record->>'supplier_id')::integer AS supplier_id,s.name AS supplier_name,t.bol_reference,
             (SELECT l.supplier_lot_code FROM transaction_lines tl JOIN lots l ON l.id=tl.lot_id
              WHERE tl.transaction_id=t.id AND tl.quantity_lb>0 ORDER BY tl.id LIMIT 1) AS supplier_lot_code
-        FROM transactions t JOIN suppliers s ON s.id=t.supplier_id WHERE t.id=%s''', (response['transaction_id'],))
+        FROM ledger_current_transactions t JOIN suppliers s ON s.id=(t.effective_record->>'supplier_id')::integer WHERE t.id=%s''', (response['transaction_id'],))
     response.update(dict(cur.fetchone()))
 
 
 def receipt_evidence(cur, transactions, lots):
     """Read identities from FK columns, never from a lot label prefix."""
     for transaction in transactions:
-        cur.execute('''SELECT t.supplier_id,s.name AS supplier_name,t.bol_reference FROM transactions t
-            LEFT JOIN suppliers s ON s.id=t.supplier_id WHERE t.id=%s''', (transaction['id'],))
+        cur.execute('''SELECT (t.effective_record->>'supplier_id')::integer AS supplier_id,s.name AS supplier_name,t.bol_reference FROM ledger_current_transactions t
+            LEFT JOIN suppliers s ON s.id=(t.effective_record->>'supplier_id')::integer WHERE t.id=%s''', (transaction['id'],))
         transaction.update(dict(cur.fetchone()))
         cur.execute('SELECT lot_id,method,value,actor_id,move_id,created_at FROM transaction_lot_confirmations WHERE transaction_id=%s ORDER BY lot_id', (transaction['id'],))
         transaction['lot_confirmations'] = [dict(row) for row in cur.fetchall()]

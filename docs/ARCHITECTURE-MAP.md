@@ -75,8 +75,8 @@ Pointer syntax: file::text means search that file for that exact text (a section
 - Code:
   - `main.py::# SHIP ENDPOINTS`, `main.py::def _ship_order_commit_core`
   - Retry guard: `main.py::def _ship_order_retry_guard` (migration `migrations/088_ship_order_idempotency.sql`)
-  - `ship_tickets.py`
-- Tests: `tests/test_ship_*`
+  - `ship_tickets.py` (`valid_bol` / `require_bol`: real BOL required for every new ticket or legacy commit; previews may show blockers)
+- Tests: `tests/test_ship_*`, `tests/test_shipping_bol.py`
 - Risk: **High**
 
 ### Sales orders and customers
@@ -94,13 +94,13 @@ Pointer syntax: file::text means search that file for that exact text (a section
 - Contract: `docs/order-create-contract.md`
 
 ### Traceability
-- Code: `main.py::# TRACE ENDPOINTS`; trace tables come from migration 048
-- Existing GPT traces: `main.py::def trace_batch`, `main.py::def trace_ingredient`, `main.py::def trace_supplier_lot` and their helpers retain origin/main behavior and response shapes; `ingredients` keeps `ingredient_lot_consumption` per row 270. No complete forward payload is attached to those routes.
+- Code: `main.py::# TRACE ENDPOINTS`; trace tables come from migration 048. Receipt supplier reads use `effective_record.supplier_id` to honor append-only company corrections. Pending merge: `migrations/100_merge_a1_bakery_suppliers.sql` (review only, never auto-applied); before images in `supplier_merge_audit`
+- Existing GPT traces: `main.py::def trace_batch`, `main.py::def trace_ingredient`, `main.py::def trace_supplier_lot` and their helpers retain response shapes; receipt supplier names honor append-only company corrections; `ingredients` keeps `ingredient_lot_consumption` per row 270. No complete forward payload is attached to those routes.
 - Explicit audit API: `main.py::def dashboard_api_lot_report` serves `GET /dashboard/api/lot-report/{lot_code}` with version 1, completeness and direction; authentication required. `lot_trace.py::def forward` uses five set-based queries (recursive closure plus four batch reads), no date/depth/fanout cap. `lot_trace_backward.py::class BackwardTrace` supplies the corrected current-ledger backward tree only for audit reports.
 - Lot history: `lot_trace.py::def history`, called by `main.py::def dashboard_api_lot_history`; `GET /dashboard/api/inventory/{product_id}/lot-history` includes depleted stock and all receipts/production. Both new endpoints require the dashboard API key.
 - Audit workflow UI: `dashboard/lot-history.html`, `dashboard/lot-history.js`, `dashboard/lot-history.css` opens from inventory and supplies rows; `dashboard/trace-report.js` shares complete transaction evidence across screen, print/PDF and text. Tests: `tests/test_lot_history_trace.py`, `tests/test_trace_report.js`, `tests/visual/run-lot-history.mjs` (real local HTTP/PostgreSQL and API-key header assertions; no route stubs), invoked by `tests/test_lot_history_browser.js` in the default Node suite / npm test. Run JS after pytest, not concurrently against the local test database. The report page accepts only the versioned report shape, with a report-only 120-second timeout and visible building/error states.
-- UI: `dashboard/traceability.html`; the Production calendar's Made/Packed drill-down (`GET /dashboard/api/production/trace`) renders in `dashboard/dashboard.js::function renderProductionTrace` (Made rows: Ingredient | Quantity | Lot Information table and the Summary / Full Traceability toggle, `localStorage` `fl-production-detail-view`; Packed rows keep the text lines). Each Made transaction also carries `recorded_inputs` from `main.py::def _recorded_make_inputs` (signed ticket `payload.specification.requirements`, else `ingredient_lot_consumption`; null when neither); `dashboard/dashboard.js::function reconcileIngredients` shows a warning icon when they differ from the lot lines, while Quantity stays the lots total
-- Tests: `tests/test_trace_*`, `tests/test_production_trace.py`, `tests/visual/run-production-trace.mjs`, `tests/visual/run-production-detail.mjs` (real 2026-11-06 data in `tests/visual/fixtures/production-detail-2026-11-06.json`), `tests/test_trace_batch_input_tree.py`, `tests/visual/run-traceability-backward.mjs` (BB110927 report rendering and stale/incomplete API-shape refusal)
+- UI: `dashboard/traceability.html`; the Production calendar's Made/Packed drill-down (`GET /dashboard/api/production/trace`) renders in `dashboard/dashboard.js::function renderProductionTrace` (Made rows: Ingredient | Quantity | Lot Information table, with linked `supplier_name` and separate supplier-lot label and the Summary / Full Traceability toggle, `localStorage` `fl-production-detail-view`; Packed rows keep the text lines). Each Made transaction also carries `recorded_inputs` from `main.py::def _recorded_make_inputs` (signed ticket `payload.specification.requirements`, else `ingredient_lot_consumption`; null when neither); `dashboard/dashboard.js::function reconcileIngredients` shows a warning icon when they differ from the lot lines, while Quantity stays the lots total
+- Tests: `tests/test_trace_*`, `tests/test_supplier_correction_reads.py`, `tests/test_supplier_merge_migration.py`, `tests/test_production_trace.py`, `tests/test_production_detail_browser.js`, `tests/visual/run-production-trace.mjs`, `tests/visual/run-production-detail.mjs` (real 2026-11-06 data in `tests/visual/fixtures/production-detail-2026-11-06.json`), `tests/test_trace_batch_input_tree.py`, `tests/visual/run-traceability-backward.mjs` (BB110927 report rendering and stale/incomplete API-shape refusal)
 - Docs: `docs/traceability/`
 - Risk: **High**
 

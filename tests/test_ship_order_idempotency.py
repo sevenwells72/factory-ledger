@@ -40,7 +40,7 @@ def _shipped_lb(cur, line_id):
 
 
 def _commit(client, order_id, body):
-    return client.post(f"/sales/orders/{order_id}/ship/commit", json=body)
+    return client.post(f"/sales/orders/{order_id}/ship/commit", json={"bol_reference": "BOL-TEST", **(body)})
 
 
 @pytest.mark.db
@@ -118,8 +118,8 @@ def test_refused_commit_stores_no_receipt(db_cursor, client, receipts):
 def test_mode_commit_route_is_guarded_too(db_cursor, client, receipts):
     order_id, line_id = _order(db_cursor)
     body = {"mode": "commit", "lines": [{"line_id": line_id, "quantity_lb": 25}]}
-    assert client.post(f"/sales/orders/{order_id}/ship", json=body).status_code == 200
-    again = client.post(f"/sales/orders/{order_id}/ship", json=body)
+    assert client.post(f"/sales/orders/{order_id}/ship", json={"bol_reference": "BOL-TEST", **(body)}).status_code == 200
+    again = client.post(f"/sales/orders/{order_id}/ship", json={"bol_reference": "BOL-TEST", **(body)})
     assert again.status_code == 200 and again.json()["idempotent_replay"] is True
     assert _shipped_lb(db_cursor, line_id) == 25
 

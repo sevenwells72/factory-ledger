@@ -304,7 +304,7 @@ def test_ship_all_no_remaining_lines_cannot_forge_shipped(client, db_cursor, act
     if path == "legacy":
         body["mode"] = "commit"
     before = _snapshot(db_cursor, oid)
-    response = client.post(f"/sales/orders/{oid}/ship" + ("/commit" if path == "commit" else ""), json=body, headers=headers(key))
+    response = client.post(f"/sales/orders/{oid}/ship" + ("/commit" if path == "commit" else ""), json={"bol_reference": "BOL-TEST", **(body)}, headers=headers(key))
     if role == "dashboard":
         _assert_refused(response, 403)
     elif path == "commit" and note:
@@ -336,7 +336,7 @@ def test_fulfilled_counter_plus_service_line_is_not_a_recorded_physical_ship(cli
     if path == "legacy":
         body["mode"] = "commit"
     before = _snapshot(db_cursor, order["id"])
-    response = client.post(f"/sales/orders/{order['id']}/ship" + ("/commit" if path == "commit" else ""), json=body, headers=headers(actors["office"]["key"]))
+    response = client.post(f"/sales/orders/{order['id']}/ship" + ("/commit" if path == "commit" else ""), json={"bol_reference": "BOL-TEST", **(body)}, headers=headers(actors["office"]["key"]))
     if recorded:
         assert response.status_code == 200, response.text
         assert response.json()["order_status"] == "shipped"
@@ -355,7 +355,7 @@ def test_service_only_shipping_records_a_header_and_can_close_after_cutoff(clien
         body["mode"] = "commit"
     key = actors["office"]["key"]
     before = _snapshot(db_cursor, order["id"])
-    response = client.post(f"/sales/orders/{order['id']}/ship" + ("/commit" if path == "commit" else ""), json=body, headers=headers(key))
+    response = client.post(f"/sales/orders/{order['id']}/ship" + ("/commit" if path == "commit" else ""), json={"bol_reference": "BOL-TEST", **(body)}, headers=headers(key))
     assert response.status_code == 200, response.text
     assert response.json()["order_status"] == "shipped"
     assert response.json()["shipment_id"] is not None

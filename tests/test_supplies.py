@@ -291,7 +291,7 @@ def test_lots_order_matches_ship_multi_lot_fifo_allocation(client, cur):
     for lot in (lot_a, lot_b, lot_c):
         _post_line(cur, pid, lot, 10)
 
-    ship = client.post("/ship", json={
+    ship = client.post("/ship", json={"bol_reference": "BOL-TEST",
         "mode": "preview", "product_name": pname, "quantity_lb": 25,
         "customer_name": "SUP Nobody Customer Inc", "order_reference": "SUP-TEST",
     })

@@ -185,7 +185,7 @@ def test_full_stock_plus_service_ships_order(db_cursor, ship_order_db):
     resp = commit_ship_order(
         request=_StubRequest(),
         order_id=seeded["order_id"],
-        req=CommitShipOrderRequest(ship_all=True),
+        req=CommitShipOrderRequest(bol_reference="BOL-TEST", ship_all=True),
         _=True,
     )
 
@@ -215,7 +215,7 @@ def test_partial_stock_plus_service_still_fulfills_service(db_cursor, ship_order
     resp = commit_ship_order(
         request=_StubRequest(),
         order_id=seeded["order_id"],
-        req=CommitShipOrderRequest(ship_all=True),
+        req=CommitShipOrderRequest(bol_reference="BOL-TEST", ship_all=True),
         _=True,
     )
 
@@ -241,7 +241,7 @@ def test_service_only_order_fulfills_without_inventory(db_cursor, ship_order_db)
     result = ship_order(
         request=_StubRequest(),
         order_id=seeded["order_id"],
-        req=ShipOrderRequest(mode="commit", ship_all=True),
+        req=ShipOrderRequest(bol_reference="BOL-TEST", mode="commit", ship_all=True),
         _=True,
     )
     assert result['order_status'] == 'shipped'
@@ -260,7 +260,7 @@ def test_ship_order_preview_makes_no_changes(db_cursor, ship_order_db):
     resp = ship_order_preview(
         request=_StubRequest(),
         order_id=seeded["order_id"],
-        req=ShipOrderRequest(mode="preview", ship_all=True),
+        req=ShipOrderRequest(bol_reference="BOL-TEST", mode="preview", ship_all=True),
         _=True,
     )
 
@@ -280,7 +280,7 @@ def test_commit_route_rejects_quantity_over_remaining(db_cursor, ship_order_db):
         commit_ship_order(
             request=_StubRequest(),
             order_id=seeded["order_id"],
-            req=CommitShipOrderRequest(
+            req=CommitShipOrderRequest(bol_reference="BOL-TEST",
                 lines=[ShipOrderLineRequest(line_id=seeded["physical_line_id"], quantity_lb=101)]
             ),
             _=True,
@@ -297,7 +297,7 @@ def test_commit_route_preserves_already_fulfilled_409s(db_cursor, ship_order_db)
     commit_ship_order(
         request=_StubRequest(),
         order_id=seeded["order_id"],
-        req=CommitShipOrderRequest(ship_all=True),
+        req=CommitShipOrderRequest(bol_reference="BOL-TEST", ship_all=True),
         _=True,
     )
 
@@ -305,7 +305,7 @@ def test_commit_route_preserves_already_fulfilled_409s(db_cursor, ship_order_db)
         commit_ship_order(
             request=_StubRequest(),
             order_id=seeded["order_id"],
-            req=CommitShipOrderRequest(
+            req=CommitShipOrderRequest(bol_reference="BOL-TEST",
                 lines=[ShipOrderLineRequest(line_id=seeded["physical_line_id"], quantity_lb=1)]
             ),
             _=True,
@@ -317,7 +317,7 @@ def test_commit_route_preserves_already_fulfilled_409s(db_cursor, ship_order_db)
         commit_ship_order(
             request=_StubRequest(),
             order_id=seeded["order_id"],
-            req=CommitShipOrderRequest(ship_all=True),
+            req=CommitShipOrderRequest(bol_reference="BOL-TEST", ship_all=True),
             _=True,
         )
     assert order_exc.value.status_code == 409

@@ -1108,7 +1108,7 @@ def test_http_allocate_ship_40_void_restore_cycle(db_cursor, allocation_client):
 
     shipped = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 40}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 40}]},
     )
     assert shipped.status_code == 200, shipped.text
     ship_line = shipped.json()["lines_shipped"][0]
@@ -1190,7 +1190,7 @@ def test_sku_level_allocation_is_consumed_and_split_on_ship(db_cursor, allocatio
     assert allocated.status_code == 200, allocated.text
     shipped = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 40}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 40}]},
     )
     assert shipped.status_code == 200, shipped.text
     cur.execute(
@@ -1335,7 +1335,7 @@ def test_line_edit_rejects_quantity_below_effective_shipped(db_cursor, allocatio
     _post_stock(cur, product_id, lot_id, 100)
     shipped = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 40}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 40}]},
     )
     assert shipped.status_code == 200, shipped.text
     rejected = allocation_client.patch(
@@ -1500,7 +1500,7 @@ def test_standalone_ship_observe_mode_proceeds_warns_and_shrinks_stolen_pin(
 
     shipped = allocation_client.post(
         "/ship/commit",
-        json={
+        json={"bol_reference": "BOL-TEST",
             "product_name": product_name,
             "quantity_lb": 80,
             "customer_name": f"T044 PR4 Standalone {order_id}",
@@ -1601,7 +1601,7 @@ def test_standalone_ship_commit_shrinks_sku_level_pin(db_cursor, allocation_clie
 
     shipped = allocation_client.post(
         "/ship/commit",
-        json={
+        json={"bol_reference": "BOL-TEST",
             "product_name": product_name,
             "quantity_lb": 80,
             "customer_name": f"T044 FIX SKU {order_id}",
@@ -1690,7 +1690,7 @@ def test_standalone_ship_commit_persists_expired_auto_fifo_release(
 
     shipped = allocation_client.post(
         "/ship/commit",
-        json={
+        json={"bol_reference": "BOL-TEST",
             "product_name": product_name,
             "quantity_lb": 50,
             "customer_name": f"T044 FIX EXP {order_id}",
@@ -1814,12 +1814,12 @@ def test_standalone_ship_pinned_lot_never_spills(db_cursor, allocation_client):
     # Pinned-lot physical insufficiency is a 400 even though the product has
     # 150 lb: pinned pounds never spill to other lots.
     short = allocation_client.post(
-        "/ship/commit", json={**base, "quantity_lb": 120, "lot_code": "T044-FIX-PIN-A"}
+        "/ship/commit", json={"bol_reference": "BOL-TEST", **base, "quantity_lb": 120, "lot_code": "T044-FIX-PIN-A"}
     )
     assert short.status_code == 400, short.text
 
     shipped = allocation_client.post(
-        "/ship/commit", json={**base, "quantity_lb": 50, "lot_code": "T044-FIX-PIN-A"}
+        "/ship/commit", json={"bol_reference": "BOL-TEST", **base, "quantity_lb": 50, "lot_code": "T044-FIX-PIN-A"}
     )
     assert shipped.status_code == 200, shipped.text
     payload = shipped.json()
@@ -1939,7 +1939,7 @@ def test_void_partial_reship_restore_keeps_leftover_active_and_reconciles_ledger
 
     ship_a = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
     )
     assert ship_a.status_code == 200, ship_a.text
     txn_a = ship_a.json()["lines_shipped"][0]["transaction_id"]
@@ -1956,7 +1956,7 @@ def test_void_partial_reship_restore_keeps_leftover_active_and_reconciles_ledger
 
     ship_b = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 40}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 40}]},
     )
     assert ship_b.status_code == 200, ship_b.text
     _allocation_checkpoint(
@@ -2000,7 +2000,7 @@ def test_void_partial_reship_restore_reports_split_missing_when_stock_covers(db_
 
     ship_a = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
     )
     assert ship_a.status_code == 200, ship_a.text
     txn_a = ship_a.json()["lines_shipped"][0]["transaction_id"]
@@ -2017,7 +2017,7 @@ def test_void_partial_reship_restore_reports_split_missing_when_stock_covers(db_
 
     ship_b = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 40}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 40}]},
     )
     assert ship_b.status_code == 200, ship_b.text
     _allocation_checkpoint(
@@ -2060,7 +2060,7 @@ def test_void_b_then_restore_a_consumes_coalesced_live_quantity(db_cursor, alloc
 
     ship_a = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
     )
     assert ship_a.status_code == 200, ship_a.text
     txn_a = ship_a.json()["lines_shipped"][0]["transaction_id"]
@@ -2076,7 +2076,7 @@ def test_void_b_then_restore_a_consumes_coalesced_live_quantity(db_cursor, alloc
 
     ship_b = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 40}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 40}]},
     )
     assert ship_b.status_code == 200, ship_b.text
     txn_b = ship_b.json()["lines_shipped"][0]["transaction_id"]
@@ -2147,7 +2147,7 @@ def test_partial_void_reship_restore_consumes_recorded_reactivation_only(db_curs
 
     ship_t = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 40}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 40}]},
     )
     assert ship_t.status_code == 200, ship_t.text
     txn_t = ship_t.json()["lines_shipped"][0]["transaction_id"]
@@ -2163,7 +2163,7 @@ def test_partial_void_reship_restore_consumes_recorded_reactivation_only(db_curs
 
     ship_c = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 30}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 30}]},
     )
     assert ship_c.status_code == 200, ship_c.text
     txn_c = ship_c.json()["lines_shipped"][0]["transaction_id"]
@@ -2212,7 +2212,7 @@ def test_unallocated_ship_void_restore_records_zero_and_succeeds(db_cursor, allo
 
     shipped = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
     )
     assert shipped.status_code == 200, shipped.text
     transaction_id = shipped.json()["lines_shipped"][0]["transaction_id"]
@@ -2265,7 +2265,7 @@ def test_partial_allocation_ship_void_restore_consumes_recorded_fifty(db_cursor,
 
     shipped = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
     )
     assert shipped.status_code == 200, shipped.text
     transaction_id = shipped.json()["lines_shipped"][0]["transaction_id"]
@@ -2307,7 +2307,7 @@ def test_restore_missing_reactivation_record_warns_and_uses_zero(db_cursor, allo
     _post_stock(cur, product_id, lot_id, 100)
     shipped = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
     )
     assert shipped.status_code == 200, shipped.text
     transaction_id = shipped.json()["lines_shipped"][0]["transaction_id"]
@@ -2355,7 +2355,7 @@ def test_restore_stock_missing_after_competing_ship_is_atomic(db_cursor, allocat
 
     shipped = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
     )
     assert shipped.status_code == 200, shipped.text
     transaction_id = shipped.json()["lines_shipped"][0]["transaction_id"]
@@ -2374,7 +2374,7 @@ def test_restore_stock_missing_after_competing_ship_is_atomic(db_cursor, allocat
 
     competing = allocation_client.post(
         "/ship/commit",
-        json={
+        json={"bol_reference": "BOL-TEST",
             "product_name": product_name,
             "quantity_lb": 100,
             "customer_name": f"TEST-044 Competing {order_id}",
@@ -2413,7 +2413,7 @@ def test_restore_shrinks_other_order_pin_with_inventory_restored_reason(db_curso
     _post_stock(cur, product_id, lot_id, 100)
     shipped = allocation_client.post(
         f"/sales/orders/{order_a}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_a, "quantity_lb": 100}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_a, "quantity_lb": 100}]},
     )
     assert shipped.status_code == 200, shipped.text
     transaction_id = shipped.json()["lines_shipped"][0]["transaction_id"]
@@ -2713,7 +2713,7 @@ def test_enforced_standalone_ship_lot_and_sku_steals_409_atomically(
     assert "commit will be blocked" in warning["message"]
 
     before = _pr5_atomic_state(cur, product_id)
-    shipped = allocation_client.post("/ship/commit", json=ship_request)
+    shipped = allocation_client.post("/ship/commit", json={"bol_reference": "BOL-TEST", **(ship_request)})
     assert shipped.status_code == 409, shipped.text
     _assert_stock_allocated_detail(
         shipped.json()["detail"], requested=80, can_take=40, reserved_taken=40
@@ -2776,7 +2776,7 @@ def test_enforced_order_ship_against_own_allocation_succeeds(
 
     shipped = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 100}]},
     )
     assert shipped.status_code == 200, shipped.text
     assert shipped.json()["lines_shipped"][0]["shipped_lb"] == pytest.approx(100)
@@ -2828,7 +2828,7 @@ def test_enforced_order_ship_sibling_and_other_pins_block_atomically(
     before = _pr5_atomic_state(cur, product_id)
     shipped = allocation_client.post(
         f"/sales/orders/{order_id}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 80}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_id, "quantity_lb": 80}]},
     )
     assert shipped.status_code == 409, shipped.text
     detail = shipped.json()["detail"]
@@ -2866,7 +2866,7 @@ def test_order_ship_negative_lot_cannot_hide_foreign_reservation_steal(
     monkeypatch.setenv("ALLOCATIONS_ENFORCED", "true")
     before = _pr5_atomic_state(cur, product_id)
     blocked = allocation_client.post(
-        f"/sales/orders/{order_id}/ship/commit", json=request
+        f"/sales/orders/{order_id}/ship/commit", json={"bol_reference": "BOL-TEST", **(request)}
     )
     assert blocked.status_code == 409, blocked.text
     _assert_stock_allocated_detail(
@@ -2876,7 +2876,7 @@ def test_order_ship_negative_lot_cannot_hide_foreign_reservation_steal(
 
     monkeypatch.setenv("ALLOCATIONS_ENFORCED", "false")
     shipped = allocation_client.post(
-        f"/sales/orders/{order_id}/ship/commit", json=request
+        f"/sales/orders/{order_id}/ship/commit", json={"bol_reference": "BOL-TEST", **(request)}
     )
     assert shipped.status_code == 200, shipped.text
     result = shipped.json()["lines_shipped"][0]
@@ -2900,7 +2900,7 @@ def test_enforced_restore_steal_409_precedes_shrink_and_is_atomic(
     _post_stock(cur, product_id, lot_id, 100)
     shipped = allocation_client.post(
         f"/sales/orders/{order_a}/ship/commit",
-        json={"ship_all": False, "lines": [{"line_id": line_a, "quantity_lb": 100}]},
+        json={"bol_reference": "BOL-TEST", "ship_all": False, "lines": [{"line_id": line_a, "quantity_lb": 100}]},
     )
     assert shipped.status_code == 200, shipped.text
     transaction_id = shipped.json()["lines_shipped"][0]["transaction_id"]

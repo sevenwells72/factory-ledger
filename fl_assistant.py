@@ -459,12 +459,12 @@ def register_routes(app, api):
         if status != 200:
             return []
         with api.get_transaction() as cur:
-            cur.execute("""SELECT raw.supplier_id,count(*) AS uses,max(raw.timestamp) AS latest
+            cur.execute("""SELECT (t.effective_record->>'supplier_id')::integer AS supplier_id,count(*) AS uses,max(raw.timestamp) AS latest
                 FROM ledger_current_transactions t JOIN transactions raw ON raw.id=t.id
                 JOIN ledger_current_transaction_lines l ON l.transaction_id=t.id
                 WHERE t.effective_status='posted' AND t.type='receive'
-                  AND l.product_id=%s AND raw.supplier_id IS NOT NULL
-                GROUP BY raw.supplier_id""", (product_id,))
+                  AND l.product_id=%s AND (t.effective_record->>'supplier_id') IS NOT NULL
+                GROUP BY (t.effective_record->>'supplier_id')::integer""", (product_id,))
             history = {r['supplier_id']: (int(r['uses']), str(r['latest'])) for r in cur.fetchall()}
             cur.execute('SELECT DISTINCT supplier_id FROM supplier_product_aliases WHERE product_id=%s', (product_id,))
             related = {r['supplier_id'] for r in cur.fetchall()}

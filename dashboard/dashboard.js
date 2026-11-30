@@ -1161,8 +1161,9 @@
       if (!group.lots.length) traceText(lots, 'span', 'No lot lines recorded').className = 'ingredient-lot';
       for (const lot of group.lots) {
         const parts = [lot.lot_code];
-        // No-break spaces keep "Supplier 260901" and "80 lb" whole; lines wrap at the dots.
-        if (lot.supplier_lot_code) parts.push('Supplier\u00a0' + lot.supplier_lot_code);
+        // Supplier identity comes only from the linked record, never a lot-code prefix.
+        parts.push('Supplier: ' + (lot.supplier_name || 'none on record'));
+        parts.push('Supplier lot: ' + (lot.supplier_lot_code || 'none on record'));
         if (group.lots.length > 1) parts.push(traceQuantity(lot).replace(' ', '\u00a0'));
         traceText(lots, 'span', parts.join(' · ')).className = 'ingredient-lot';
       }

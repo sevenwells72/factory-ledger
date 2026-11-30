@@ -48,7 +48,7 @@ try {
   await made.locator('.ingredient-table').waitFor();
   assert.equal(await made.getByText('Ingredient subtotals',{exact:true}).count(),0);
   const madeText=async()=>(await made.innerText()).replace(/\u00a0/g,' ');
-  assert((await madeText()).includes('LOT<&> · Supplier SUP<&>'));
+  assert((await madeText()).includes('LOT<&> · Supplier: none on record · Supplier lot: SUP<&>'));
   assert((await madeText()).includes('SUP<&>'));
   assert((await madeText()).includes('18.1234 lb'));
   assert.equal(await made.locator('img').count(),0);

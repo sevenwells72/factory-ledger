@@ -106,12 +106,12 @@ def test_reduced_partial_line_does_not_block_other_line_completion(client, db_cu
     first, second = [line['line_id'] for line in created['lines']]
     url = f"/sales/orders/{created['order_id']}/ship"
     stock(db_cursor, catalog[1][0], 90)
-    response = client.post(url, json={'mode': 'commit', 'lines': [{'line_id': first, 'quantity_lb': 40}]})
+    response = client.post(url, json={"bol_reference": "BOL-TEST", 'mode': 'commit', 'lines': [{'line_id': first, 'quantity_lb': 40}]})
     assert response.status_code == 200, response.text
     assert response.json()['order_status'] == 'partial_ship'
     response = client.patch(f"/sales/orders/{created['order_id']}/lines/{first}/update", params={'quantity_lb': 40})
     assert response.status_code == 200, response.text
-    response = client.post(url, json={'mode': 'commit', 'lines': [{'line_id': second, 'quantity_lb': 50}]})
+    response = client.post(url, json={"bol_reference": "BOL-TEST", 'mode': 'commit', 'lines': [{'line_id': second, 'quantity_lb': 50}]})
     assert response.status_code == 200, response.text
     assert response.json()['order_status'] == 'shipped'
     db_cursor.execute('SELECT status FROM sales_orders WHERE id=%s', (created['order_id'],))
@@ -125,7 +125,7 @@ def test_legacy_stuck_partial_order_finishes_without_new_shipment(
     line_id = created['lines'][0]['line_id']
     url = f"/sales/orders/{created['order_id']}/ship"
     stock(db_cursor, catalog[1][0], 40)
-    assert client.post(url, json={'mode': 'commit', 'ship_all': True}).status_code == 200
+    assert client.post(url, json={"bol_reference": "BOL-TEST", 'mode': 'commit', 'ship_all': True}).status_code == 200
     # Persist the exact pre-fix stuck state: partial status but nothing remaining.
     db_cursor.execute('UPDATE sales_order_lines SET quantity_lb=40 WHERE id=%s', (line_id,))
     before = counts(db_cursor)
@@ -135,7 +135,7 @@ def test_legacy_stuck_partial_order_finishes_without_new_shipment(
         def fail(cur, *args):
             cur.execute('SELECT 1 / 0')
         monkeypatch.setattr(main, '_record_actor_write', fail)
-    response = client.post(url, json={'mode': 'commit', 'ship_all': True},
+    response = client.post(url, json={"bol_reference": "BOL-TEST", 'mode': 'commit', 'ship_all': True},
                            headers={'X-API-Key': named_actors['Miriam']['key']})
     assert response.status_code == (500 if fail_audit else 200), response.text
     db_cursor.execute('SELECT status FROM sales_orders WHERE id=%s', (created['order_id'],))
@@ -144,7 +144,7 @@ def test_legacy_stuck_partial_order_finishes_without_new_shipment(
         assert response.json()['shipment_id'] is None
         assert response.json()['lines_shipped'] == []
         before['actor_write_audit'] += 1
-        repeated = client.post(url, json={'mode': 'commit', 'ship_all': True})
+        repeated = client.post(url, json={"bol_reference": "BOL-TEST", 'mode': 'commit', 'ship_all': True})
         assert repeated.status_code == 409
     assert counts(db_cursor) == before
     db_cursor.execute('SELECT count(*) AS n FROM shipments')
@@ -201,7 +201,7 @@ def test_shipping_rejections_explain_cancelled_and_service_lines(client, db_curs
     before = counts(db_cursor)
     db_cursor.execute('SELECT line_status FROM sales_order_lines WHERE id=%s', (line['line_id'],))
     status = db_cursor.fetchone()['line_status']
-    response = client.post(f"/sales/orders/{created['order_id']}/ship", json={
+    response = client.post(f"/sales/orders/{created['order_id']}/ship", json={"bol_reference": "BOL-TEST",
         'mode': 'commit', 'lines': [{'line_id': line['line_id'], 'quantity_lb': quantity}]})
     assert response.status_code == 409, response.text
     assert response.json()['detail']['error_code'] == code
@@ -230,7 +230,7 @@ def test_packing_slip_renders_service_counts_before_and_after_ship(client, db_cu
     created = post(client, payload(catalog))
     if shipped:
         stock(db_cursor, catalog[1][0])
-        response = client.post(f"/sales/orders/{created['order_id']}/ship", json={'mode': 'commit', 'ship_all': True})
+        response = client.post(f"/sales/orders/{created['order_id']}/ship", json={"bol_reference": "BOL-TEST", 'mode': 'commit', 'ship_all': True})
         assert response.status_code == 200, response.text
     response = client.get(f"/sales/orders/{created['order_id']}/packing-slip")
     assert response.status_code == 200, response.text
@@ -247,22 +247,22 @@ def test_services_finish_without_more_physical_inventory(client, db_cursor, cata
     url = f'/sales/orders/{order_id}/ship'
     stock(db_cursor, catalog[1][0])
     if finish != 'all_at_once':
-        response = client.post(url, json={'mode': 'commit', 'lines': [
+        response = client.post(url, json={"bol_reference": "BOL-TEST", 'mode': 'commit', 'lines': [
             {'line_id': created['lines'][0]['line_id'], 'quantity_lb': 50}]})
         assert response.status_code == 200, response.text
         assert response.json()['order_status'] == 'partial_ship'
         before = counts(db_cursor)
     if finish == 'individual':
         for line, expected in zip(created['lines'][1:], ('partial_ship', 'shipped')):
-            response = client.post(url, json={'mode': 'commit', 'lines': [
+            response = client.post(url, json={"bol_reference": "BOL-TEST", 'mode': 'commit', 'lines': [
                 {'line_id': line['line_id'], 'quantity_lb': 0}]})
             assert response.status_code == 200, response.text
             assert response.json()['order_status'] == expected
-        repeated = client.post(url, json={'mode': 'commit', 'lines': [
+        repeated = client.post(url, json={"bol_reference": "BOL-TEST", 'mode': 'commit', 'lines': [
             {'line_id': created['lines'][1]['line_id'], 'quantity_lb': 0}]})
         assert repeated.status_code == 409
     else:
-        response = client.post(url, json={'mode': 'commit', 'ship_all': True})
+        response = client.post(url, json={"bol_reference": "BOL-TEST", 'mode': 'commit', 'ship_all': True})
         assert response.status_code == 200, response.text
         assert response.json()['order_status'] == 'shipped'
     if finish != 'all_at_once':
@@ -278,7 +278,7 @@ def test_services_finish_without_more_physical_inventory(client, db_cursor, cata
 def test_zero_shipment_still_rolls_back_with_unfulfilled_physical_lines(client, db_cursor, catalog):
     created = post(client, payload(catalog))
     before = counts(db_cursor)
-    response = client.post(f"/sales/orders/{created['order_id']}/ship", json={'mode': 'commit', 'ship_all': True})
+    response = client.post(f"/sales/orders/{created['order_id']}/ship", json={"bol_reference": "BOL-TEST", 'mode': 'commit', 'ship_all': True})
     assert response.status_code == 409, response.text
     assert response.json()['detail']['error_code'] == 'ZERO_SHIPMENT'
     assert counts(db_cursor) == before
@@ -292,7 +292,7 @@ def test_shipping_one_physical_line_does_not_finish_other_pending_lines(client, 
     created = post(client, body)
     stock(db_cursor, catalog[1][0], 100)
     url = f"/sales/orders/{created['order_id']}/ship"
-    response = client.post(url, json={'mode': 'commit', 'lines': [
+    response = client.post(url, json={"bol_reference": "BOL-TEST", 'mode': 'commit', 'lines': [
         {'line_id': created['lines'][0]['line_id'], 'quantity_lb': 50}]})
     assert response.status_code == 200, response.text
     assert response.json()['order_status'] == 'partial_ship'
@@ -300,7 +300,7 @@ def test_shipping_one_physical_line_does_not_finish_other_pending_lines(client, 
     # The cancellation path is tested elsewhere; include cancelled rows in the
     # same completion query via a separate service-only finishing request.
     db_cursor.execute("INSERT INTO sales_order_lines(sales_order_id,product_id,quantity_lb,ordered_quantity,ordered_unit) VALUES (%s,%s,0,1,'each')", (created['order_id'], catalog[1][1]))
-    response = client.post(url, json={'mode': 'commit', 'ship_all': True})
+    response = client.post(url, json={"bol_reference": "BOL-TEST", 'mode': 'commit', 'ship_all': True})
     assert response.status_code == 200, response.text
     assert response.json()['order_status'] == 'shipped'
 

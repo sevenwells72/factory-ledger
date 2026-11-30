@@ -90,7 +90,7 @@ def forward(cur, lot_id, api):
                t.bol_reference,tx.receipt_number,SUM(i.quantity_lb) AS quantity
         FROM ledger_current_transactions t
         JOIN ledger_current_transaction_lines i ON i.transaction_id=t.id
-        JOIN transactions tx ON tx.id=t.id LEFT JOIN suppliers s ON s.id=tx.supplier_id
+        JOIN transactions tx ON tx.id=t.id LEFT JOIN suppliers s ON s.id=(t.effective_record->>'supplier_id')::integer
         WHERE t.effective_status='posted' AND t.type='receive'
           AND i.lot_id=ANY(%s) AND i.quantity_lb>0
         GROUP BY i.lot_id,t.id,t.timestamp,t.shipper_name,s.name,t.bol_reference,tx.receipt_number
