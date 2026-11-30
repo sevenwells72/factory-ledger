@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-11-30 15:02 — Record TX 3187 void of 2026-11-30 (changelog row 323)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added FACTORY_LEDGER_CHANGELOG row 323: Arturo's Found-inventory entry TX 3187 FND-261130-002 (120 lb of Coconut Sweetened Flake CNS 10 LB, product 156, lot 1828 OCT 26 2026) was voided in production as VD-261130-001 with the owner key after a BACKUP OK and a check that nothing had consumed it; lot 1828 back to 0 lb. Also notes, as observed only, Arturo's own re-entry TX 3188 FND-261130-003 (300 lb of CNS 25 LB, product 157, on existing lot 1800). Docs only; no database write in this change.
+- **Why:** Michael approved the void on 2026-11-30 (wrong case size: the 12 cases are 25 lb cases) and asked for a record PR with a changelog row.
+
+---
+
 ## 2026-11-26 19:21 — Ship form: shipping document type (BOL, pickup receipt, packing slip); NO BOL refused
 - **File(s) changed:** `dashboard/entry.js`, `dashboard/entry.html`, `tests/test_pilot_entry_ui.js`
 - **What changed:** Ship form gets a 'Shipping document' choice (BOL / Customer pickup receipt / Packing slip). A non-BOL type is written into bol_reference as a prefix ('PICKUP RECEIPT 4471', 'PACKING SLIP ...'; a typed prefix is not doubled). 'NO BOL' typed as a BOL is refused with a prompt to pick the right document. Field and photo labels name all three documents. Server unchanged; the signed-document photo is still enforced by BOL_PHOTO_MISSING. entry.js v17->v18. 1 Node test added.
