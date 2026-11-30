@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Factory Ledger System
-  version: 3.5.1
+  version: 3.5.2
   description: Inventory management, production tracking, and sales order fulfillment for food manufacturing.
 servers:
   - url: https://fastapi-production-b73a.up.railway.app
@@ -131,6 +131,10 @@ components:
       type: object
       required: [product_name, quantity_lb, customer_name, order_reference]
       properties:
+        bol_reference:
+          type: string
+          maxLength: 200
+          description: "Enter the real BOL number before committing. Blank, NO BOL, N/A, NA, NONE and - are rejected, ignoring case. Preview may omit it."
         mode:
           type: string
           enum: [preview, commit]
@@ -378,6 +382,10 @@ components:
     ShipOrderRequest:
       type: object
       properties:
+        bol_reference:
+          type: string
+          maxLength: 200
+          description: "Enter the real BOL number before committing. Blank, NO BOL, N/A, NA, NONE and - are rejected, ignoring case. Preview may omit it."
         mode:
           type: string
           enum: [preview, commit]

@@ -317,13 +317,13 @@ def test_both_pallet_products_and_other_services_ship_without_inventory(client, 
     db_cursor.execute("INSERT INTO transactions(type,timestamp) VALUES ('receive',now()) RETURNING id")
     transaction_id = db_cursor.fetchone()['id']
     db_cursor.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,50)', (transaction_id,catalog[1][0],lot_id))
-    preview = client.post(f'/sales/orders/{order_id}/ship', json={'mode': 'preview', 'ship_all': True})
+    preview = client.post(f'/sales/orders/{order_id}/ship', json={"bol_reference": "BOL-TEST", 'mode': 'preview', 'ship_all': True})
     assert preview.status_code == 200, preview.text
     assert len(preview.json()['lines']) == 3
     service_preview = [line for line in preview.json()['lines'] if line.get('is_service')]
     assert len(service_preview) == 2
     assert all(line['on_hand_lb'] is None for line in service_preview)
-    response = client.post(f'/sales/orders/{order_id}/ship', json={'mode': 'commit', 'ship_all': True})
+    response = client.post(f'/sales/orders/{order_id}/ship', json={"bol_reference": "BOL-TEST", 'mode': 'commit', 'ship_all': True})
     assert response.status_code == 200, response.text
     assert response.json()['order_status'] == 'shipped'
     detail = client.get(f'/sales/orders/{order_id}').json()

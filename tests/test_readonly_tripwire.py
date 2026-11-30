@@ -212,7 +212,7 @@ async def test_readonly_ship_commit_returns_503_with_diagnostics(
     with caplog.at_level(logging.ERROR, logger="main"):
         resp = await client.post(
             "/sales/orders/1/ship",
-            json={"mode": "commit", "ship_all": True},
+            json={"bol_reference": "BOL-TEST", "mode": "commit", "ship_all": True},
             headers={"X-API-Key": api_key},
         )
 
@@ -261,7 +261,7 @@ async def test_generic_runtimeerror_in_ship_commit_uses_per_route_500(
     with caplog.at_level(logging.ERROR, logger="main"):
         resp = await client.post(
             "/sales/orders/1/ship",
-            json={"mode": "commit", "ship_all": True},
+            json={"bol_reference": "BOL-TEST", "mode": "commit", "ship_all": True},
             headers={"X-API-Key": api_key},
         )
 
@@ -412,7 +412,7 @@ async def test_readonly_503_is_wrapped_by_write_response_envelope(
     with caplog.at_level(logging.ERROR, logger="main"):
         resp = await client.post(
             "/sales/orders/1/ship",
-            json={"mode": "commit", "ship_all": True},
+            json={"bol_reference": "BOL-TEST", "mode": "commit", "ship_all": True},
             headers={"X-API-Key": api_key},
         )
 

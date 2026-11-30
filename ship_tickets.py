@@ -27,6 +27,19 @@ import write_tickets as wt
 ACTIONS=('ship_order','ship_standalone','ship_bulk')
 ROUTES=frozenset({('POST','/ship/prepare'),('POST','/ship/bulk/prepare'),('POST','/sales/orders/{order_id}/ship/prepare')})
 
+BOL_REQUIRED_MESSAGE = 'Enter the real BOL number before recording this shipment; placeholders are not accepted.'
+
+
+def valid_bol(value):
+    return isinstance(value, str) and ' '.join(value.split()).upper() not in ('', 'NO BOL', 'N/A', 'NA', 'NONE', '-')
+
+
+def require_bol(value):
+    if not valid_bol(value):
+        wt.fail(422, 'BOL_REQUIRED', BOL_REQUIRED_MESSAGE)
+    return value.strip()
+
+
 class ShipBase(wt.IdInput):
     occurred_at: Optional[datetime]=None
     backfill: bool=False
@@ -189,9 +202,9 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
                         'cases':qty/float(p['case_size_lb']) if p.get('case_size_lb') else None,'is_service':p['is_service'],'lots':allocated})
     evidence_plan=[{'lot_id':lid,'quantity_lb':qty} for lid,qty in sorted(totals.items())]
     evidence,blockers=a5.validate_plan(api,cur,evidence_plan,list(states.values()),payload['lot_confirmations'],commit=lock)
-    if not payload['bol_reference']:
-        if lock: wt.fail(422,'BOL_REQUIRED','BOL number is required before recording a shipment.')
-        blockers.append({'code':'BOL_REQUIRED','message':'Enter the BOL number before recording.'})
+    if not valid_bol(payload['bol_reference']):
+        if lock: require_bol(payload['bol_reference'])
+        blockers.append({'code':'BOL_REQUIRED','message':BOL_REQUIRED_MESSAGE})
     photo=False
     for ref in payload.get('attachment_ids',[]):
         att=attachments.verified(cur,ref,actor,ticket_id=ticket_id,kinds=('bol','truck_photo','signed_packing_slip'),claim=lock)

@@ -23,7 +23,7 @@ pytestmark = pytest.mark.db
 def _commit(client, seeded, qty=10):
     return client.post(
         f"/sales/orders/{seeded['order_id']}/ship/commit",
-        json={"lines": [{"line_id": seeded["line_id"], "quantity_lb": qty}]},
+        json={"bol_reference": "BOL-TEST", "lines": [{"line_id": seeded["line_id"], "quantity_lb": qty}]},
         headers={"X-API-Key": NAMED_OWNER_KEY},
     )
 
@@ -108,7 +108,7 @@ def test_public_base_comes_from_configuration_not_the_host_header(client, db_cur
         monkeypatch.setenv(k, v)
     r = client.post(
         f"/sales/orders/{_seed(db_cursor)['order_id']}/ship/commit",
-        json={"ship_all": True}, headers={"X-API-Key": NAMED_OWNER_KEY, "Host": "evil.example"})
+        json={"bol_reference": "BOL-TEST", "ship_all": True}, headers={"X-API-Key": NAMED_OWNER_KEY, "Host": "evil.example"})
     assert r.status_code == 200, r.text
     assert r.json()["packing_slip_url"].startswith(expected)
 

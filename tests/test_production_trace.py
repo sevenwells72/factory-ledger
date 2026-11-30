@@ -187,3 +187,22 @@ def test_no_recorded_inputs_is_null_not_zero(trace_client, db_cursor):
     event(db_cursor, 'pack', '2026-09-16 16:00', [(finished, 20), (batch, -20)])
     assert row_trace(trace_client, batch[0])['transactions'][0]['recorded_inputs'] is None
     assert row_trace(trace_client, finished[0], 'pack')['transactions'][0]['recorded_inputs'] is None
+
+
+@pytest.mark.db
+def test_production_trace_reads_linked_supplier_not_receipt_text(trace_client, db_cursor):
+    batch = product(db_cursor, 'Supplier-label batch', 'batch')
+    db_cursor.execute("INSERT INTO suppliers(name,active) VALUES ('Supplier <script>literal</script>',false) RETURNING id")
+    sid = db_cursor.fetchone()['id']
+    db_cursor.execute("INSERT INTO products(name,type) VALUES ('Supplier-label ingredient','ingredient') RETURNING id")
+    pid = db_cursor.fetchone()['id']
+    lots = []
+    for supplier in (sid, None):
+        db_cursor.execute("INSERT INTO lots(product_id,lot_code,supplier_id,supplier_lot_code) VALUES (%s,%s,%s,'EXACT-LOT') RETURNING id",
+                          (pid, 'LINKED-LOT' if supplier else 'UNLINKED-LOT', supplier))
+        lots.append((pid, db_cursor.fetchone()['id']))
+    event(db_cursor, 'make', '2026-09-16 15:00', [(batch, 20), (lots[0], -10), (lots[1], -10)])
+    result = row_trace(trace_client, batch[0])['transactions'][0]['consumed']
+    assert [r['supplier_name'] for r in result] == ['Supplier <script>literal</script>', None]
+    assert all(r['supplier_lot_code'] == 'EXACT-LOT' for r in result)
+    assert sum(r['quantity'] for r in result) == 20

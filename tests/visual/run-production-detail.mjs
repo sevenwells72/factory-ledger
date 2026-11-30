@@ -11,13 +11,18 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { startStaticServer } from './lib/server.mjs';
-import { API_HOST, buildTokenTable, installApiStub } from './lib/stub.mjs';
+import { API_HOST, FIXTURE_DASHBOARD_KEY, buildTokenTable, installApiStub } from './lib/stub.mjs';
 
 const root = path.resolve(process.argv[2] || 'dashboard');
 const out = path.resolve(process.argv[3] || 'docs/screenshots/production-detail');
 const label = process.argv[4] || 'after';
 const checking = label !== 'before';
 const fixture = JSON.parse(await fs.readFile(new URL('./fixtures/production-detail-2026-11-06.json', import.meta.url), 'utf8'));
+for (const trace of Object.values(fixture.trace)) {
+  for (const tx of trace.transactions) for (const lot of tx.consumed) {
+    lot.supplier_name = lot.supplier_lot_code ? 'Fixture supplier <script>literal</script>' : null;
+  }
+}
 const DAY = '2026-11-06';
 const GRANOLA = 114;   // Batch SS Chocolate Chip Granola #2 (Made #2965)
 const COCONUT = 125;   // Batch Coconut Sweetened Fancy (Made #2966)
@@ -69,6 +74,7 @@ try {
     await context.route(`**://${API_HOST}/dashboard/api/production**`, async route => {
       const url = new URL(route.request().url());
       assert.equal(route.request().method(), 'GET');
+      assert.equal(route.request().headers()['x-api-key'], FIXTURE_DASHBOARD_KEY);
       if (url.pathname.endsWith('/trace')) {
         const data = traceFor(url.searchParams);
         assert(data, `no fixture for ${url.search}`);
@@ -103,11 +109,13 @@ try {
       const rows = await rowsOf(granola);
       const chips = rows.find(r => r.ingredient.startsWith('Chocolate Chips'));
       assert.equal(chips.quantity, '304 lb');
-      assert.deepEqual(chips.lots, ['26-09-16-ABAK-001 · Supplier 260901 · 80 lb',
-                                    '26-10-06-ABAK-001 · Supplier 260914 · 224 lb']);
+      assert.deepEqual(chips.lots, ['26-09-16-ABAK-001 · Supplier: Fixture supplier <script>literal</script> · Supplier lot: 260901 · 80 lb',
+                                    '26-10-06-ABAK-001 · Supplier: Fixture supplier <script>literal</script> · Supplier lot: 260914 · 224 lb']);
       assert.equal(rows.find(r => r.ingredient === 'Oats').quantity, '1,832 lb');
-      assert.deepEqual(rows.find(r => r.ingredient === 'Honey').lots, ['26-10-27-FOUND-006']);
-      assert.deepEqual(rows.find(r => r.ingredient.startsWith('Almonds')).lots, ['26-11-05-NATI-001 · Supplier 236268101']);
+      assert.deepEqual(rows.find(r => r.ingredient === 'Honey').lots, ['26-10-27-FOUND-006 · Supplier: none on record · Supplier lot: none on record']);
+      assert.deepEqual(rows.find(r => r.ingredient.startsWith('Almonds')).lots, ['26-11-05-NATI-001 · Supplier: Fixture supplier <script>literal</script> · Supplier lot: 236268101']);
+      assert.equal(await granola.locator('.ingredient-lots script').count(), 0);
+      assert(!rows.some(r => r.lots.some(l => l.includes('Supplier: N/A'))));
       assert.equal(rows.length, 7, 'one row per ingredient; recorded 0 lb Oat Bran with no lots is not a row');
       assert.equal(await page.locator('.production-trace[data-product-id="114"] .qty-warning, .production-trace[data-product-id="125"] .qty-warning').count(), 0,
         'real records reconcile with their signed tickets: no warning icons');

@@ -378,7 +378,7 @@ def test_ship_commit_emits_event_multi_lot(client, _db_connection):
     lot_a = _seed_stocked_lot(_db_connection, fg["id"], 30.0, f"TE-A-{_token()}")
     lot_b = _seed_stocked_lot(_db_connection, fg["id"], 100.0, f"TE-B-{_token()}")
     customer = f"Trace Emit Customer {_token()}"
-    resp = client.post("/ship", json={
+    resp = client.post("/ship", json={"bol_reference": "BOL-TEST",
         "mode": "commit", "product_name": fg["name"], "quantity_lb": 50.0,
         "customer_name": customer, "order_reference": "TE-REF-1",
     })
@@ -407,7 +407,7 @@ def test_ship_preview_emits_nothing(client, _db_connection):
     with _cur(_db_connection) as cur:
         cur.execute("SELECT COUNT(*) AS n FROM trace_events")
         before = cur.fetchone()["n"]
-    resp = client.post("/ship", json={
+    resp = client.post("/ship", json={"bol_reference": "BOL-TEST",
         "mode": "preview", "product_name": fg["name"], "quantity_lb": 50.0,
         "customer_name": f"Preview Customer {_token()}",
         "order_reference": "TE-REF-2",
@@ -452,7 +452,7 @@ def test_so_ship_commit_emits_event_per_line_transaction(client, _db_connection)
     order_id, _, customer_id = _seed_order(
         _db_connection, [(fg1["id"], 40.0), (fg2["id"], 25.0)])
     resp = client.post(f"/sales/orders/{order_id}/ship",
-                       json={"mode": "commit", "ship_all": True})
+                       json={"bol_reference": "BOL-TEST", "mode": "commit", "ship_all": True})
     assert resp.status_code == 200, resp.text
     body = resp.json()
     shipped = [r for r in body["lines_shipped"] if r.get("shipped_lb", 0) > 0]
@@ -474,7 +474,7 @@ def test_so_ship_preview_emits_nothing(client, _db_connection):
     with _cur(_db_connection) as cur:
         cur.execute("SELECT COUNT(*) AS n FROM trace_events")
         before = cur.fetchone()["n"]
-    resp = client.post(f"/sales/orders/{order_id}/ship", json={"mode": "preview"})
+    resp = client.post(f"/sales/orders/{order_id}/ship", json={"bol_reference": "BOL-TEST", "mode": "preview"})
     assert resp.status_code == 200, resp.text
     with _cur(_db_connection) as cur:
         cur.execute("SELECT COUNT(*) AS n FROM trace_events")
@@ -653,7 +653,7 @@ def test_flag_off_commit_succeeds_with_zero_trace_rows(client, _db_connection, m
 def _ship_and_void(client, conn):
     fg = _seed_product(conn, ptype="finished")
     _seed_stocked_lot(conn, fg["id"], 100.0)
-    resp = client.post("/ship", json={
+    resp = client.post("/ship", json={"bol_reference": "BOL-TEST",
         "mode": "commit", "product_name": fg["name"], "quantity_lb": 20.0,
         "customer_name": f"Void Customer {_token()}", "order_reference": "TE-V-1",
     })
@@ -770,7 +770,7 @@ def test_so_ship_with_expired_allocation_and_foreign_pin(client, _db_connection)
 
     own_order, _, customer_id = _seed_order(_db_connection, [(fg["id"], 50.0)])
     resp = client.post(f"/sales/orders/{own_order}/ship",
-                       json={"mode": "commit", "ship_all": True})
+                       json={"bol_reference": "BOL-TEST", "mode": "commit", "ship_all": True})
     assert resp.status_code == 200, resp.text
     result = resp.json()["lines_shipped"][0]
     assert result["shipped_lb"] == 50.0

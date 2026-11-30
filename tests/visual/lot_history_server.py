@@ -43,6 +43,20 @@ with conn.cursor(cursor_factory=RealDictCursor) as cur:
     cur.execute("INSERT INTO lots(product_id,lot_code,entry_source) VALUES (%s,'LH-BROWSER-FOUND','found_inventory') RETURNING id", (oats[0],))
     found = (oats[0],cur.fetchone()['id'])
     post(cur,'adjust','2026-11-04 14:00',[(found,10)])
+    # Independent production-detail fixture; no migration is loaded or executed.
+    cur.execute("INSERT INTO suppliers(name) VALUES ('Linked supplier <b>literal</b>') RETURNING id")
+    label_supplier = cur.fetchone()['id']
+    label_batch = item(cur, 'Batch Granola label fixture', 'batch', 'LABEL-BATCH', 'production_output')
+    cur.execute('UPDATE products SET default_batch_lb=20 WHERE id=%s', (label_batch[0],))
+    label_inputs = []
+    for name, supplier in [('Linked label ingredient', label_supplier), ('Unlinked label ingredient', None)]:
+        cur.execute("INSERT INTO products(name,type) VALUES (%s,'ingredient') RETURNING id", (name,))
+        pid = cur.fetchone()['id']
+        cur.execute("INSERT INTO lots(product_id,lot_code,supplier_id,supplier_lot_code) VALUES (%s,%s,%s,'SOURCE-LOT') RETURNING id",
+                    (pid, 'LABEL-LINKED' if supplier else 'LABEL-UNLINKED', supplier))
+        label_inputs.append((pid, cur.fetchone()['id']))
+    post(cur, 'make', '2026-11-06 14:00', [(label_batch,20),(label_inputs[0],-10),(label_inputs[1],-10)])
+
 
 
 @contextmanager
@@ -97,7 +111,7 @@ async def observe_real_requests(request, call_next):
 
 @main.app.get('/__lot_history_test')
 def observations():
-    return {'oats':oats, 'finished':finished, 'makes':makes, 'packed':packed, 'shipped':shipped, 'requests':requests}
+    return {'label_batch':label_batch, 'oats':oats, 'finished':finished, 'makes':makes, 'packed':packed, 'shipped':shipped, 'requests':requests}
 
 
 try:

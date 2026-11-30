@@ -4097,6 +4097,7 @@ class ExpectedReceiptUpdate(BaseModel):
 
 
 class ShipRequest(InventoryWriteRequest):
+    bol_reference: str = Field("", max_length=200)
     mode: Literal["preview", "commit"] = "preview"
     product_name: str
     quantity_lb: float
@@ -4450,6 +4451,7 @@ class ShipOrderLineRequest(BaseModel):
     quantity_lb: float
 
 class ShipOrderRequest(InventoryWriteRequest):
+    bol_reference: str = Field("", max_length=200)
     mode: Literal["preview", "commit"] = "preview"
     ship_all: Optional[bool] = False
     lines: Optional[List[ShipOrderLineRequest]] = None
@@ -4468,6 +4470,7 @@ class SalesOrderAllocationCreate(BaseModel):
 
 class CommitShipOrderRequest(InventoryWriteRequest):
     """Mode-less request for the dedicated sales-order shipment commit route."""
+    bol_reference: str = Field("", max_length=200)
     ship_all: Optional[bool] = False
     lines: Optional[List[ShipOrderLineRequest]] = None
 
@@ -8212,6 +8215,7 @@ def check_open_orders_for_ship(cur, customer_id: int, customer_name: str) -> dic
 
 def _ship_commit_core(cur, req, request, occurred_at, created_at_source, *, product=None, customer=None, ticket_id=None, receipt_number=None, bol_reference=None):
     """Existing ship commit body; caller owns the transaction (A6)."""
+    bol_reference = ship_tickets.require_bol(bol_reference if bol_reference is not None else req.bol_reference)
     product = product or resolve_product_full(cur, req.product_name)
 
     if customer is not None:
@@ -8337,9 +8341,9 @@ def _ship_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
 
     # ── Create shipment + shipment_lines (unified shipping model) ──
     cur.execute("""
-        INSERT INTO shipments (transaction_id, shipped_at, customer_id)
-        VALUES (%s, %s, %s) RETURNING id
-    """, (txn_id, occurred_at or now, customer_id))
+        INSERT INTO shipments (transaction_id, shipped_at, customer_id, bol_reference)
+        VALUES (%s, %s, %s, %s) RETURNING id
+    """, (txn_id, occurred_at or now, customer_id, bol_reference))
     shipment_id = cur.fetchone()['id']
 
     for sl in shipped_lots:
@@ -8422,6 +8426,7 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
         prior = _ship_order_prior_receipt(cur, order_id, retry_guard["request_hash"])
         if prior:
             return _ship_order_replay(prior)
+    bol_reference = ship_tickets.require_bol(bol_reference if bol_reference is not None else getattr(req, 'bol_reference', ''))
     _require_open_state(order_row['state'], order_row['order_number'],
                         order_id, "shipping")
     # Step 2 of the normative lock order: the order's line rows,
@@ -8561,9 +8566,9 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
 
     # Create shipment record (v3.0.0)
     cur.execute("""
-        INSERT INTO shipments (sales_order_id, shipped_at, customer_id)
-        VALUES (%s, %s, %s) RETURNING id
-    """, (order_id, occurred_at or now, order_row['customer_id']))
+        INSERT INTO shipments (sales_order_id, shipped_at, customer_id, bol_reference)
+        VALUES (%s, %s, %s, %s) RETURNING id
+    """, (order_id, occurred_at or now, order_row['customer_id'], bol_reference))
     shipment_id = cur.fetchone()['id']
 
     results = []
@@ -10602,7 +10607,7 @@ def _trace_lot_receipts(cur, lot_id):
         FROM ledger_current_transactions t
         JOIN ledger_current_transaction_lines tl ON tl.transaction_id = t.id
         JOIN transactions tx ON tx.id = t.id
-        LEFT JOIN suppliers s ON s.id = tx.supplier_id
+        LEFT JOIN suppliers s ON s.id = (t.effective_record->>'supplier_id')::integer
         WHERE t.type = 'receive' AND t.effective_status = 'posted'
           AND tl.lot_id = %s AND tl.quantity_lb > 0
         GROUP BY t.id, t.timestamp, t.shipper_name, s.name, t.bol_reference, tx.receipt_number
@@ -16784,6 +16789,10 @@ def _ship_order_request_hash(order_id, req):
     lines = None if ship_all else sorted((int(l.line_id), round(float(l.quantity_lb), 4)) for l in (req.lines or []))
     body = {"order_id": int(order_id), "ship_all": ship_all, "lines": lines,
             "occurred_at": str(req.occurred_at) if req.occurred_at else None, "backfill": bool(req.backfill)}
+    # Keep the old hash for BOL-less historical retries: replaying an existing
+    # receipt is a read, while a fresh BOL-less commit is refused by the core.
+    if req.bol_reference.strip():
+        body['bol_reference'] = req.bol_reference.strip()
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
 
 
@@ -17039,6 +17048,7 @@ def commit_ship_order(
     commit_req = ShipOrderRequest(
         mode="commit",
         ship_all=req.ship_all,
+        bol_reference=req.bol_reference,
         lines=req.lines,
         occurred_at=req.occurred_at,
         backfill=req.backfill,
@@ -17905,16 +17915,17 @@ def dashboard_api_production_trace(
             cur.execute("""
                 SELECT tl.transaction_id, tl.product_id, tl.lot_id,
                        p.name AS product_name, p.type AS product_type, p.uom,
-                       l.lot_code, l.supplier_lot_code,
+                       l.lot_code, l.supplier_lot_code, s.name AS supplier_name,
                        SUM(tl.quantity_lb) AS quantity
                 FROM ledger_current_transaction_lines tl
                 JOIN ledger_current_transactions t ON t.id = tl.transaction_id
                 JOIN products p ON p.id = tl.product_id
                 JOIN lots l ON l.id = tl.lot_id
+                LEFT JOIN suppliers s ON s.id = l.supplier_id
                 WHERE t.effective_status = 'posted' AND t.type = %s
                   AND tl.transaction_id = ANY(%s) AND tl.quantity_lb < 0
                 GROUP BY tl.transaction_id, tl.product_id, tl.lot_id,
-                         p.name, p.type, p.uom, l.lot_code, l.supplier_lot_code
+                         p.name, p.type, p.uom, l.lot_code, l.supplier_lot_code, s.name
                 ORDER BY tl.transaction_id, p.name, tl.lot_id
             """, (kind, ids))
             lines = cur.fetchall()
@@ -17926,7 +17937,7 @@ def dashboard_api_production_trace(
         quantity = abs(row['quantity'])
         item = {key: row[key] for key in (
             'product_id', 'product_name', 'product_type', 'lot_id',
-            'lot_code', 'supplier_lot_code')}
+            'lot_code', 'supplier_lot_code', 'supplier_name')}
         item.update(quantity=float(quantity), unit=unit)
         by_transaction[row['transaction_id']].append(item)
         key = (row['product_id'], unit)

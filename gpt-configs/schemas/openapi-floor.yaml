@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Factory Ledger — Floor & Fulfillment
-  version: 4.3.0
+  version: 4.3.1
   description: Physical production, packing, shipping, and inbound receipts for CNS Confectionery Products. Scoped to floor operator workflow.
 servers:
   - url: https://fastapi-production-b73a.up.railway.app
@@ -74,6 +74,10 @@ components:
       type: object
       required: [product_name, quantity_lb, customer_name, order_reference]
       properties:
+        bol_reference:
+          type: string
+          maxLength: 200
+          description: "Enter the real BOL number before committing. Blank, NO BOL, N/A, NA, NONE and - are rejected, ignoring case. Preview may omit it."
         mode:
           type: string
           enum: [preview, commit]
@@ -223,6 +227,10 @@ components:
       type: object
       required: [mode]
       properties:
+        bol_reference:
+          type: string
+          maxLength: 200
+          description: "Enter the real BOL number before committing. Blank, NO BOL, N/A, NA, NONE and - are rejected, ignoring case. Preview may omit it."
         mode:
           type: string
           enum: [preview]
@@ -254,9 +262,14 @@ components:
           description: "Set true only for an intentional occurred_at more than 14 days old. The entry will be marked backfilled."
     CommitShipOrderRequest:
       type: object
+      required: [bol_reference]
       additionalProperties: false
       description: "Shipment selection for an approved commit. Do not include mode."
       properties:
+        bol_reference:
+          type: string
+          maxLength: 200
+          description: "Enter the real BOL number before committing. Blank, NO BOL, N/A, NA, NONE and - are rejected, ignoring case. Preview may omit it."
         ship_all:
           type: boolean
           default: false

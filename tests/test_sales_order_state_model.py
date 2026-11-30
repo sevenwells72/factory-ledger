@@ -2598,7 +2598,7 @@ def test_shipping_a_closed_or_cancelled_order_is_rejected(db_cursor, client, exi
             else {"reason": "customer_cancelled", "mode": "commit"})
     assert client.post(f"/sales/orders/{order_id}/{exit_kind}", json=body).status_code == 200
 
-    resp = client.post(f"/sales/orders/{order_id}/ship/commit", json={"ship_all": True})
+    resp = client.post(f"/sales/orders/{order_id}/ship/commit", json={"bol_reference": "BOL-TEST", "ship_all": True})
     assert resp.status_code == 409, resp.text
     detail = resp.json()["detail"]
     assert detail["error_code"] == "ORDER_NOT_OPEN"
@@ -3749,7 +3749,7 @@ class TestStateRaces:
             seed_kwargs={"status": "ready", "with_alloc": True},
             call=lambda i: main.ship_order(
                 _StubRequest(), i["order_id"],
-                main.ShipOrderRequest(mode="commit", ship_all=True), True),
+                main.ShipOrderRequest(bol_reference="BOL-TEST", mode="commit", ship_all=True), True),
             conflicting_sql=self.CANCEL_SQL,
         )
         try:
@@ -4016,7 +4016,7 @@ class TestNoDeadlock:
             # "both reached the step we need".
             threads.append(_spawn("ship", lambda: main.ship_order(
                 _StubRequest(), a_id,
-                main.ShipOrderRequest(mode="commit", ship_all=True), True), out))
+                main.ShipOrderRequest(bol_reference="BOL-TEST", mode="commit", ship_all=True), True), out))
             with seed.cursor(cursor_factory=RealDictCursor) as sc:
                 ship_q = _wait_until_reaches(sc, conns["ship"].pid, h_low.pid,
                                              participants=[conns["close"].pid])
