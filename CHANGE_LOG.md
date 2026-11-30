@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-11-30 15:02 — Record TX 3187 void of 2026-11-30 (changelog row 323)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added FACTORY_LEDGER_CHANGELOG row 323: Arturo's Found-inventory entry TX 3187 FND-261130-002 (120 lb of Coconut Sweetened Flake CNS 10 LB, product 156, lot 1828 OCT 26 2026) was voided in production as VD-261130-001 with the owner key after a BACKUP OK and a check that nothing had consumed it; lot 1828 back to 0 lb. Also notes, as observed only, Arturo's own re-entry TX 3188 FND-261130-003 (300 lb of CNS 25 LB, product 157, on existing lot 1800). Docs only; no database write in this change.
+- **Why:** Michael approved the void on 2026-11-30 (wrong case size: the 12 cases are 25 lb cases) and asked for a record PR with a changelog row.
+
+---
+
 ## 2026-11-26 19:59 — Make screen records the weighed batch output (sweetened coconut yield)
 - **File(s) changed:** `main.py`, `write_tickets.py`, `ticket_actions.py`, `formula_entry.py`, `reconciliation.py`, `assistant_tools.py`, `dashboard/entry.js`, `dashboard/make-formula.js`, `dashboard/ledger-ui.js`, `dashboard/ledger-forms.css`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_weighed_make_output.py`, `tests/test_weighed_make_browser.js`, `tests/visual/run-weighed-make.mjs`, `tests/visual/person_selection_fixture.py`, `tests/fixtures/route_contract/openapi.jsonl`, `docs/ARCHITECTURE-MAP.md`, `docs/production/formula-driven-entry.md`, `docs/production/yield-variance-recommendation-2026-11-02.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Optional weighed_output_lb on /make/prepare and a Weighed output field on the Make screen: the output lot gets the scale reading while ingredients stay recipe x pans; >5% off standard needs an acknowledgement, >25% is refused; blank keeps the old payload and posting; reconciliation checks weighed makes against their pans; legacy /make, GPT schema and the Assistant unchanged. Changelog row 322.
