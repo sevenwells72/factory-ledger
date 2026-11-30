@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-11-30 13:41 — Remove the automatic PR preview and preserve the no-production-change hold
+- **File(s) changed:** `docs/validation/trace-display-bol.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Record PR 247, its automatic Netlify preview deletion (204 then 404), unchanged production published deploy and the PR-title skip marker; clarify pending Claude review and future custom squash subject.
+- **Why:** Netlify PR previews require the skip marker in the PR title; the commit marker alone did not honor the requested no-deploy hold.
+
+---
+
 ## 2026-11-30 13:36 — Add final regression-guard validation for row 320
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Append final suite counts, real-HTTP header proof, source GPT compatibility and the unapplied-migration and pending-review limits to the regression log.
