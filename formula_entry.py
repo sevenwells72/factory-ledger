@@ -10,6 +10,7 @@ Only requests with `formula_entry: true` (the Make screen) use this module.
 from fastapi import HTTPException
 
 import lot_confirmation as a5
+import kosher_oats
 
 # Blubber, 2026-11-01 (spec D3). The note is required only for 'other'.
 REASONS = (
@@ -255,7 +256,7 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
     candidates, planned_lots = {}, {}
     planned = sorted({item['lot_id'] for item in input_plan})
     if pids:
-        cur.execute(f'''SELECT l.product_id,l.id AS lot_id,l.lot_code,l.supplier_lot_code,l.lot_type,
+        cur.execute(f'''SELECT l.product_id,l.id AS lot_id,l.lot_code,l.supplier_lot_code,l.lot_type,l.kosher_tier,
                 (COALESCE(l.received_at,l.created_at) AT TIME ZONE 'America/New_York')::date AS received_on,
                 COALESCE(sum(tl.quantity_lb),0) AS book_lb
             FROM lots l LEFT JOIN {api.POSTED_LINES} tl ON tl.lot_id=l.id
@@ -267,11 +268,17 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
             detail = {'lot_id': row['lot_id'], 'lot_code': row['lot_code'],
                       'supplier_lot': supplier_lot(row),
                       'received_on': row['received_on'].isoformat() if row['received_on'] else None,
-                      'book_lb': round(book, 2), 'available_lb': round(max(book, 0.0), 2)}
+                      'book_lb': round(book, 2), 'available_lb': round(max(book, 0.0), 2),
+                      # Kosher oats guard (101): a lot this batch may not use stays listed
+                      # (a pick shows the reason and Override), after the allowed ones.
+                      'kosher_tier': row['kosher_tier'] or 'regular',
+                      'kosher_allowed': kosher_oats.lot_allowed(cur, product, row['product_id'], row['kosher_tier'])}
             if book > 0:
                 candidates.setdefault(row['product_id'], []).append(detail)
             else:
                 planned_lots.setdefault(row['product_id'], []).append(detail)
+    for pid, rows_ in candidates.items():
+        rows_.sort(key=lambda c: not c['kosher_allowed'])
     substituted = {s['substitute_product_id']: s for s in substitutions}
     rows = review(standard, requirements, substitutions, entry['reasons'], names, swap)
     flagged = {r['product_id']: r for r in rows}

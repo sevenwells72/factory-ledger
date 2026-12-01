@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-01 13:08 — Kosher oats guard: Sunshine/Setton batches use only extra-kosher oats, overridable with a typed reason (PR, not deployed)
+- **File(s) changed:** `kosher_oats.py`, `main.py`, `ticket_actions.py`, `write_tickets.py`, `formula_entry.py`, `oat_bran_substitution.py`, `adjustment_alerts.py`, `exceptions_enforcement.py`, `shift_summary.py`, `ledger-ticket.js`, `make-formula.js`, `exceptions-guide.js`, `ledger-ui.js`, `101_kosher_oats_guard.sql`, `102_kosher_oats_catalog.sql`, `101_kosher_oats_guard_down.sql`, `102_kosher_oats_catalog_down.sql`, `test_kosher_oats_guard.py`, `test_batch_lot_balances_round_d.py`, `routes.jsonl`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** New kosher_oats.py: batches that are extra_kosher or brand Sunshine/Setton use only extra-kosher lots of kosher-controlled ingredients (Oats), other batches never; suggestions, worker picks, legacy routes, oat-bran swap and pack source all checked; refusals are overridable with a typed reason by a named person, recorded in kosher_overrides, a lot event, an owner exception and an owner email. Owner-only POST /lots/{id}/kosher-upgrade. Migration 101 (schema, off until marker) and 102 (catalog: 295 brand Sunshine, Vanilla Crisp #16 EK batch, Setton 129/133 pack sources). Dashboard Override control and lot labels. Route contract fixtures regenerated; regression row 325.
+- **Why:** Michael's 2026-12-01 decisions: the Semican extra-kosher oats (lot 26-11-25-QUAL-002) may only go into Sunshine and Setton products, and FL had no ingredient-level kosher check. Nothing deployed, no migration applied, no lot upgraded.
+
+---
+
 ## 2026-11-30 15:02 — Record TX 3187 void of 2026-11-30 (changelog row 323)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added FACTORY_LEDGER_CHANGELOG row 323: Arturo's Found-inventory entry TX 3187 FND-261130-002 (120 lb of Coconut Sweetened Flake CNS 10 LB, product 156, lot 1828 OCT 26 2026) was voided in production as VD-261130-001 with the owner key after a BACKUP OK and a check that nothing had consumed it; lot 1828 back to 0 lb. Also notes, as observed only, Arturo's own re-entry TX 3188 FND-261130-003 (300 lb of CNS 25 LB, product 157, on existing lot 1800). Docs only; no database write in this change.
