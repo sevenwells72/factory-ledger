@@ -119,6 +119,8 @@ _KINDS = {
                            'atestaciones kosher pendientes', 'KOSHER ATTESTATION', 'ATESTACIÓN KOSHER'),
     'PRE_MAKE_ADJUST': ('pre-make adjust', 'pre-make adjusts', 'ajuste previo a producción',
                         'ajustes previos a producción', 'PRE-MAKE ADJUST', 'AJUSTE PREVIO'),
+    'KOSHER_OVERRIDE': ('kosher override', 'kosher overrides', 'excepción kosher', 'excepciones kosher',
+                        'KOSHER OVERRIDE', 'EXCEPCIÓN KOSHER'),
 }
 
 

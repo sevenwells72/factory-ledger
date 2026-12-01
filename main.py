@@ -43,6 +43,7 @@ import shift_summary
 import lot_confirmation
 import oat_bran_substitution
 import product_archive
+import kosher_oats
 import reconciliation
 import exceptions_enforcement
 import stock_by_hand
@@ -8990,6 +8991,10 @@ def _make_preview_core(cur, req, *, product=None, auto_substitute=True, weighed_
             if pid not in ingredient_lots_map:
                 ingredient_lots_map[pid] = []
             ingredient_lots_map[pid].append(dict(row))
+        # Kosher oats guard (101): show only the lots this batch may use.
+        for pid in list(ingredient_lots_map):
+            ingredient_lots_map[pid] = kosher_oats.pick(cur, product, pid, ingredient_lots_map[pid],
+                                                        stock_key='available', raise_on_empty=False)
 
     for ing in formula:
         ing_id = ing['ingredient_product_id']
@@ -9096,7 +9101,7 @@ def _make_preview_core(cur, req, *, product=None, auto_substitute=True, weighed_
     return response
 
 
-def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, product=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, substitutions=None, auto_substitutions=None, kosher_attestation=None, note=None, required_lb=None, weighed_output_lb=None):
+def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, product=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, substitutions=None, auto_substitutions=None, kosher_attestation=None, note=None, required_lb=None, kosher_override=None, weighed_output_lb=None):
     product = product if product is not None else resolve_product_full(cur, req.product_name)
 
     if kosher_tiers.tier(product)==kosher_tiers.EXTRA:
@@ -9306,6 +9311,8 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
                 HAVING COALESCE(SUM(tl.quantity_lb), 0) > 0 ORDER BY COALESCE(l.received_at, l.created_at) ASC
             """, (lot_ids,))
             lots = cur.fetchall()
+            # Kosher oats guard (101): oldest first among the lots this batch may use.
+            lots = kosher_oats.pick(cur, product, ing_id, lots, override=kosher_override, stock_key='available')
             remaining = needed
             for lot in lots:
                 if remaining <= BALANCE_EPSILON: break
@@ -9322,6 +9329,12 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
                 raise HTTPException(status_code=400, detail=f"Insufficient inventory for ingredient ID {ing_id}. Missing {remaining:.2f} lb")
 
     oat_bran_substitution.record(cur, txn_id, auto_substitutions, _entered_by_actor_id(request))
+    # Kosher oats guard (101): the lines actually written, whatever path chose them.
+    # Refused without an override (the whole make rolls back); recorded with one.
+    kosher_override_record = kosher_oats.enforce_posted(
+        sys.modules[__name__], cur, action='make', product=product, transaction_id=txn_id,
+        output_lot_id=output_lot_id, override=kosher_override, request=request, ticket_id=ticket_id,
+        receipt_number=receipt_number, exclude_product_ids=[product['id']])
 
     # Trace emission (§4): after every transaction_lines/ILC
     # write, fail-hard. /make has no allocation side-writes.
@@ -9362,6 +9375,8 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
         response['message_es'] = f"Se produjeron {_fmt_quantity(total_output)} lb como lote {lot_code}. " + ' '.join(row['message_es'] for row in posted_substitutions)
     if code_similarity:
         response.setdefault("warnings", []).append(code_similarity)
+    if kosher_override_record:
+        response["kosher_override"] = kosher_override_record
     production_warning = build_production_warning(product)
     if production_warning:
         response["production_warning"] = production_warning
@@ -9513,10 +9528,14 @@ def _pack_preview_core(cur, req, *, source=None, target=None):
     return result
 
 
-def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, source=None, target=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, note=None):
+def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, source=None, target=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, note=None, kosher_override=None):
     source = source if source is not None else resolve_product_full(cur, req.source_product)
     target = target if target is not None else resolve_product_full(cur, req.target_product)
     kosher_tiers.refuse_batch_pack(target)
+    # Kosher oats guard (101): a Sunshine/Setton product from a regular batch needs an override.
+    pack_source_violation = kosher_oats.pack_source_violation(cur, source, target)
+    if pack_source_violation and not kosher_override:
+        raise kosher_oats.refusal([pack_source_violation], target)
     case_weight = req.case_weight_lb
     if case_weight is None:
         case_weight = float(target.get('case_size_lb') or 0)
@@ -9686,6 +9705,8 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
                 ORDER BY COALESCE(l.received_at, l.created_at) ASC
             """, (lot_ids,))
             ing_lots = cur.fetchall()
+            # Kosher oats guard (101): add-ins follow the packed product's rule.
+            ing_lots = kosher_oats.pick(cur, target, ing_id, ing_lots, override=kosher_override, stock_key='available')
             remaining = needed
             cur.execute("SELECT name FROM products WHERE id = %s", (ing_id,))
             ing_name = cur.fetchone()['name']
@@ -9703,6 +9724,12 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
                 remaining -= take
             if remaining > BALANCE_EPSILON:
                 raise HTTPException(400, f"Insufficient inventory for add-in ingredient {ing_name}: need {_fmt_quantity(needed)} lb, could only allocate {needed - remaining:.2f} lb")
+
+    kosher_override_record = kosher_oats.enforce_posted(
+        sys.modules[__name__], cur, action='pack', product=target, transaction_id=txn_id,
+        output_lot_id=output_lot_id, override=kosher_override, request=request, ticket_id=ticket_id,
+        receipt_number=receipt_number, exclude_product_ids=[source['id'], target['id']],
+        extra=[pack_source_violation] if pack_source_violation else [])
 
     # Trace emission (§4, §10): after the source + add-in ILC
     # writes and the allocation expiry that ran inside
@@ -9747,6 +9774,8 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
         if add_in_info.get('warning_es'):
             response["warning_es"] = add_in_info["warning_es"]
     response.update(kosher_tiers.fields(target),transaction_kosher_downgrade=is_downgrade)
+    if kosher_override_record:
+        response["kosher_override"] = kosher_override_record
     response["daily_production_summary"] = get_daily_production_summary(cur)
     return response
 
@@ -21789,3 +21818,5 @@ ship_tickets.register_routes(app, sys.modules[__name__])
 fl_assistant.register_routes(app, sys.modules[__name__])
 # A9: GET /reports/shift-summary + POST /reports/shift-summary/confirm (docs/contracts/shift-summary.md).
 shift_summary.register_routes(app, sys.modules[__name__])
+# Kosher oats guard: POST /lots/{lot_id}/kosher-upgrade (Michael only, migration 101).
+kosher_oats.register_routes(app, sys.modules[__name__])

@@ -92,7 +92,8 @@ ACTOR_ROUTES = frozenset({
 })
 # §4.3: large-correction approval, late-entry acceptance, proof waiver and the
 # pre-make-adjust tag are the owner's to close.
-OWNER_KINDS = frozenset({'KOSHER_ATTESTATION', 'LARGE_CORRECTION', 'LATE_ENTRY', 'SHIPMENT_PROOF_MISSING', 'BOL_PHOTO_MISSING', 'PRE_MAKE_ADJUST', 'ASSISTANT_OFFLINE'})
+OWNER_KINDS = frozenset({'KOSHER_ATTESTATION', 'LARGE_CORRECTION', 'LATE_ENTRY', 'SHIPMENT_PROOF_MISSING', 'BOL_PHOTO_MISSING', 'PRE_MAKE_ADJUST', 'ASSISTANT_OFFLINE',
+                         'KOSHER_OVERRIDE'})
 RESOLUTION_KINDS = {
     'SHORTAGE': ('counted', 'missing_movement', 'voided', 'unverified'),
     'NEGATIVE_BALANCE': ('counted', 'missing_movement', 'voided'),
@@ -101,6 +102,7 @@ RESOLUTION_KINDS = {
     'SHIPMENT_PROOF_MISSING': ('photo_attached', 'waived'),
     'BOL_PHOTO_MISSING': ('photo_attached', 'waived'),
     'PRE_MAKE_ADJUST': ('acknowledged',),
+    'KOSHER_OVERRIDE': ('acknowledged',),   # migration 101: owner reviews every kosher override
     'ASSISTANT_OFFLINE': ('acknowledged',),
 }
 DEFAULT_RESOLUTIONS = ('resolved', 'waived')

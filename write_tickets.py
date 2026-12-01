@@ -13,6 +13,7 @@ import ticket_actions as actions
 import lot_confirmation as a5
 import exceptions_enforcement as a3b
 import formula_entry as formula
+import kosher_oats
 from datetime import date, datetime
 from typing import List, Literal, Optional
 
@@ -214,6 +215,8 @@ class MakePrepareRequest(ActionPrepareRequest):
     # Omitted = pans x pan weight (default_batch_lb x yield_multiplier), as before.
     # Ingredient pounds stay recipe x pans; only the output lot's pounds change.
     weighed_output_lb: Optional[confloat(gt=0, le=1000000)] = None
+    # Kosher oats guard (migration 101): a typed reason that lets a refused oats pick through.
+    kosher_override: Optional[kosher_oats.KosherOverride] = None
 
 
 class LotAllocation(IdInput):
@@ -230,6 +233,8 @@ class PackPrepareRequest(ActionPrepareRequest):
     case_weight_lb: Optional[confloat(gt=0)] = None
     lot_allocations: Optional[List[LotAllocation]] = None
     target_lot_code: Optional[str] = None
+    # Kosher oats guard (migration 101): packing a Sunshine/Setton product from a regular batch.
+    kosher_override: Optional[kosher_oats.KosherOverride] = None
 
 
 class AdjustPrepareRequest(ActionPrepareRequest):
@@ -887,6 +892,11 @@ def register_routes(app, api):
             payload.pop('entry_attempt_id', None)
         if action == 'make' and payload.get('weighed_output_lb') is None:
             payload.pop('weighed_output_lb', None)  # unchanged payload/hash for unweighed makes
+        if action in ('make', 'pack'):
+            if payload.get('kosher_override') is None:
+                payload.pop('kosher_override', None)     # unchanged payload/hash without an override
+            else:
+                kosher_oats.require_named(actor['id'], payload['kosher_override'])
         if lot_id is not None:
             payload['lot_id'] = lot_id
         event_time = req.occurred_at or api.get_plant_now()

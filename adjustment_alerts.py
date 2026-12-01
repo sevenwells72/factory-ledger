@@ -103,6 +103,36 @@ def queue_if_large(api, cur, transaction_id, action, product, quantity, uom=None
     return queued
 
 
+def queue_kosher_override(api, cur, transaction_id, action, lb):
+    """Queue the owner email for a kosher override (migration 101). Returns True when queued.
+
+    Called by kosher_oats.record inside the posting transaction. Same savepoint
+    discipline as `queue_if_large`: a failure here never undoes the make/pack;
+    the review list and the batch mark still show the override."""
+    queued = False
+    try:
+        cur.execute('SAVEPOINT kosher_alert_sp')
+        cur.execute("""INSERT INTO adjustment_alerts(transaction_id, action, lb, kind)
+                       VALUES (%s,%s,%s,'kosher_override') ON CONFLICT (transaction_id) DO NOTHING""",
+                    (transaction_id, action, lb))
+        cur.execute('RELEASE SAVEPOINT kosher_alert_sp')
+        queued = True
+    except Exception:
+        logger.exception('KOSHER_OVERRIDE_ALERT_QUEUE_FAILED transaction_id=%s (post preserved)', transaction_id)
+        try:
+            cur.execute('ROLLBACK TO SAVEPOINT kosher_alert_sp')
+            cur.execute('RELEASE SAVEPOINT kosher_alert_sp')
+        except Exception:
+            logger.exception('KOSHER_OVERRIDE_ALERT_QUEUE_FAILED could not restore the savepoint, transaction_id=%s', transaction_id)
+        return False
+    logger.info('KOSHER_OVERRIDE_ALERT queued transaction_id=%s action=%s', transaction_id, action)
+    try:
+        kick(api)
+    except Exception:
+        logger.exception('KOSHER_OVERRIDE_ALERT could not start the sender; the nightly job will send it')
+    return queued
+
+
 # ---------------------------------------------------------------------------
 # 2. The email, built from the ledger once, at the first attempt.
 # ---------------------------------------------------------------------------
@@ -114,6 +144,8 @@ def _lb(value):
 def facts(cur, alert, env=None):
     """Product, lot, pounds, person, reason, destination and photo for one alert."""
     env = os.environ if env is None else env
+    if alert.get('kind') == 'kosher_override':
+        return kosher_facts(cur, alert, env)
     cur.execute('''SELECT t.id, t.receipt_number, t.ticket_id, t.adjust_reason, t.reason_code, t.notes, t.operator_id,
                           t.created_at, a.name AS actor_name, r.label_en AS reason_label, r.removal_destination,
                           ct.effective_status
@@ -177,10 +209,64 @@ def compose(item, env=None):
     env = os.environ if env is None else env
     stage = env.get('ENVIRONMENT', '').strip().lower()
     tag = '' if stage in ('', 'production') else f'[{stage}] '
+    if item.get('kind') == 'kosher_override':
+        return _compose_kosher(item, tag)
     subject = f'{tag}Large inventory adjustment: {item["change"].split(" (")[0]} {item["product"]}, lot {item["lot"]}'
     intro = (f'An inventory adjustment over {int(a3b.LARGE_CORRECTION_LB)} lb was recorded. It counted in stock right away; '
              'nothing is waiting for your approval.')
     rows = [(label, item[key]) for label, key in _ROWS if item.get(key)]
+    if not item['still_counts']:
+        rows.append(('Status', 'This entry has since been voided.'))
+    text = '\n'.join([intro, ''] + [f'{label}: {value}' for label, value in rows] + [''])
+    html = (f'<p style="font:14px sans-serif">{escape(intro)}</p>\n'
+            '<table style="font:14px sans-serif;border-collapse:collapse;margin:0 0 16px">' + ''.join(
+                f'<tr><td style="padding:2px 12px 2px 0;color:#555">{escape(label)}</td><td style="padding:2px 0">{escape(str(value))}</td></tr>'
+                for label, value in rows) + '</table>')
+    return {'subject': subject, 'text': text, 'html': html}
+
+
+_KOSHER_ROWS = (('Batch / product', 'product'), ('Output lot', 'lot'), ('Rule set aside', 'rules'),
+                ('Lots used', 'lots'), ('Pounds', 'pounds'), ('Person', 'person'), ('Reason typed', 'reason'),
+                ('Receipt', 'receipt_number'), ('Entered', 'entered'))
+
+
+def kosher_facts(cur, alert, env=None):
+    """What the owner needs to judge one kosher override (migration 101)."""
+    env = os.environ if env is None else env
+    cur.execute('''SELECT k.*, p.name AS product_name, l.lot_code AS output_lot_code, a.name AS actor_name,
+                          ct.effective_status
+                   FROM kosher_overrides k JOIN products p ON p.id = k.product_id
+                   LEFT JOIN lots l ON l.id = k.output_lot_id
+                   LEFT JOIN actors a ON a.id = k.actor_id
+                   LEFT JOIN ledger_current_transactions ct ON ct.id = k.transaction_id
+                   WHERE k.transaction_id = %s''', (alert['transaction_id'],))
+    row = cur.fetchone()
+    if not row:
+        return None
+    import kosher_oats
+    base = (env.get('DASHBOARD_URL', '').strip() or DEFAULT_DASHBOARD_URL).rstrip('/')
+    link = f'{base}/receipt.html?number={row["receipt_number"]}' if row['receipt_number'] else None
+    lots = ', '.join(dict.fromkeys(v.get('lot_code') or v.get('source_name') or '?' for v in row['violations']))
+    return {
+        'kind': 'kosher_override', 'transaction_id': row['transaction_id'], 'action': row['action'],
+        'receipt_number': row['receipt_number'], 'receipt_link': link,
+        'product': row['product_name'], 'lot': row['output_lot_code'] or 'not recorded',
+        'rules': ' '.join(kosher_oats.describe(v) for v in row['violations']), 'lots': lots or 'see receipt',
+        'pounds': (f'{float(row["overridden_lb"]):,.2f}'.rstrip('0').rstrip('.') + ' lb') if row['overridden_lb'] else 'not applicable',
+        'person': reconciliation._who(row['actor_name'], row['operator_id']) or 'unknown', 'reason': row['reason'],
+        'entered': row['created_at'].astimezone(a3b.PLANT_TIMEZONE).strftime('%b %-d, %Y %-I:%M %p ET'),
+        'still_counts': row['effective_status'] in (None, 'posted'),
+    }
+
+
+def _compose_kosher(item, tag):
+    verb = 'made' if item['action'] == 'make' else 'packed'
+    subject = f'{tag}Kosher override: {item["product"]}, lot {item["lot"]}'
+    intro = (f'A batch was {verb} with a kosher override. It counted in stock right away and is marked '
+             '"kosher override"; it is on your review list until you acknowledge it.')
+    rows = [(label, item[key]) for label, key in _KOSHER_ROWS if item.get(key)]
+    if item.get('receipt_link'):
+        rows.append(('Open', item['receipt_link']))
     if not item['still_counts']:
         rows.append(('Status', 'This entry has since been voided.'))
     text = '\n'.join([intro, ''] + [f'{label}: {value}' for label, value in rows] + [''])
@@ -207,7 +293,8 @@ def _claim(transaction, env):
     The attempt is on record — count, time, `unconfirmed_since` — before any email
     leaves, so an interrupted send is still known to be in doubt afterwards."""
     with transaction() as cur:
-        cur.execute("""SELECT id, transaction_id, action, lb, idempotency_key, message, unconfirmed_since,
+        cur.execute("""SELECT id, transaction_id, action, lb, to_jsonb(adjustment_alerts)->>'kind' AS kind,
+                              idempotency_key, message, unconfirmed_since,
                               (unconfirmed_since IS NOT NULL
                                AND unconfirmed_since <= clock_timestamp() - %s::interval) AS lapsed
                        FROM adjustment_alerts

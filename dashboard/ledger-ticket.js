@@ -29,6 +29,17 @@
         if(make)status('bad','NOT RECORDED — FL could not prepare the draft: '+(error.transport?error.message:ui.errorText(error.result||{detail:{message:error.message}},'en'))+' Your entries are kept.','NO REGISTRADO — FL no pudo preparar el borrador: '+(error.transport?error.message:ui.errorText(error.result||{detail:{message:error.message}},'es'))+' Tus datos se conservan.');
         const retry=ui.el('button',ui.t('Try prepare again','Preparar de nuevo'),card);retry.type='button';retry.onclick=()=>prepare();editButton();}finally{busy=false;if(refresh){card.setAttribute('aria-busy','false');card.classList?.remove('updating');}}}
     function keepInView(){if(!anchor)return;const box=[...(card.querySelectorAll?.('.formula-ingredient')||[])].find(b=>b.dataset.productId===anchor.id),top=box?.getBoundingClientRect?.().top;if(top!=null&&anchor.top!=null)root.scrollBy?.(0,top-anchor.top);anchor=null;}
+    // Kosher oats guard (migration 101): a refused pick can be overridden with a typed reason by a named
+    // person. FL records who and why, emails the owner and marks the batch; the browser decides nothing.
+    function kosherOverride(blocker){const box=ui.el('div',undefined,card);box.className='kosher-override';box.dataset.kosherOverrideFor=blocker.code||'';
+      const open=ui.el('button',ui.t('Override','Excepción'),box);open.type='button';open.className='secondary';open.dataset.kosherOverrideOpen='';
+      const form=ui.el('div',undefined,box);form.hidden=true;
+      const label=ui.el('label',ui.t('Why is this override needed? (required — Michael is emailed)','¿Por qué se necesita esta excepción? (obligatorio — se avisa a Michael por correo)'),form);
+      const reason=ui.el('textarea',undefined,label);reason.rows=2;reason.maxLength=1000;reason.dataset.kosherOverrideReason='';
+      const go=ui.el('button',ui.t('Override and check again','Aplicar excepción y verificar'),form);go.type='button';go.className='primary';go.disabled=true;go.dataset.kosherOverrideApply='';
+      reason.oninput=()=>{go.disabled=reason.value.trim().length<5;};
+      open.onclick=()=>{form.hidden=false;open.hidden=true;reason.focus?.();};
+      go.onclick=()=>{const typed=reason.value.trim();if(typed.length<5||busy||finished||uploading)return;payload.kosher_override={reason:typed};prepare(make?{refresh:true}:{});};}
     function render(){card.replaceChildren();statusBox=null;
       if(make){const done=prepared.draft.already_recorded;if(done?.receipt_number&&done.status==='committed')status('good','Already RECORDED as '+done.receipt_number+'. Nothing new will be recorded.','Ya REGISTRADO como '+done.receipt_number+'. No se registrará nada nuevo.',receiptLink(done.receipt_number));else if(done?.status==='awaiting_approval')status('held','NOT RECORDED YET — this Make is already waiting for owner approval. Nothing new will be recorded.','AÚN NO REGISTRADO — esta producción ya espera la aprobación del dueño. No se registrará nada nuevo.');else status('draft','NOT RECORDED YET — this is a draft. Inventory changes only when you tap Record.','AÚN NO REGISTRADO — esto es un borrador. El inventario cambia solo cuando tocas Registrar.');}
       editButton();ui.el('h2',ui.t('Draft — review before recording','Borrador — revisa antes de registrar'),card);ui.el('p',ui.t('Recording as '+(prepared.actor?.name||prepared.draft.actor?.name||'—'),'Registrando como '+(prepared.actor?.name||prepared.draft.actor?.name||'—')),card);ui.el('p',ui.t('Expires: '+ui.plantTime(prepared.expires_at,'en'),'Vence: '+ui.plantTime(prepared.expires_at,'es')),card);
@@ -46,7 +57,10 @@
       const tapLater=make&&prepared.draft.formula_entry,otherBlockers=(prepared.blockers||[]).filter(b=>!(tapLater&&b.code==='LOT_NOT_CONFIRMED'));
       if(prepared.can_commit!==true&&(!tapLater||otherBlockers.length)){const state=ui.el('p',ui.t('NOT recorded — resolve the blockers below.','NO registrado — resuelve los bloqueos abajo.'),card);state.className='bad';}
       const blockers=otherBlockers;
-      blockers.forEach(b=>{const p=ui.el('p',ui.t(ui.text(b,'en'),ui.text(b,'es')),card);p.className='bad';p.dataset.blocker=b.code||'';});
+      blockers.forEach(b=>{const p=ui.el('p',ui.t(ui.text(b,'en'),ui.text(b,'es')),card);p.className='bad';p.dataset.blocker=b.code||'';if(b.overridable)kosherOverride(b);});
+      // Kosher oats guard (migration 101): an override FL accepted is shown on the draft, with a way back.
+      const accepted=prepared.draft.kosher_override;if(accepted){const note=ui.el('p',ui.t(accepted.message,accepted.message_es||accepted.message),card);note.className='notice';note.dataset.kosherOverride='';
+        const undo=ui.el('button',ui.t('Remove the override','Quitar la excepción'),card);undo.type='button';undo.className='secondary';undo.dataset.kosherOverrideRemove='';undo.onclick=()=>{if(busy||finished||uploading)return;delete payload.kosher_override;prepare(make?{refresh:true}:{});};}
       if(prepared.draft.input_plan?.length)lastLots=prepared.draft.input_plan;
       // Formula-driven Make: ingredient cards replace the per-lot rows (make-formula.js).
       if(prepared.draft.formula_entry)lastFormula=prepared.draft.formula_entry;const formula=path==='/make/prepare'&&ui.formulaEntry?lastFormula:null;
