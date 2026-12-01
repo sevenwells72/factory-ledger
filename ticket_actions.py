@@ -9,6 +9,7 @@ import exceptions_enforcement as a3b
 import stock_by_hand
 import formula_entry as formula
 import oat_bran_substitution as oat_bran
+import kosher_oats
 
 from fastapi import HTTPException
 
@@ -50,7 +51,7 @@ def response_dict(response):
     return response
 
 
-def choose_inputs(api, cur, requirements, overrides, *, single_lot=False):
+def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=None, kosher_override=None):
     # single_lot (Make screen): suggest ONE lot per ingredient — the oldest with book
     # stock — for the whole amount. FL never spills into a second lot on book
     # balances alone; a real second lot is added by the worker with its pounds.
@@ -91,6 +92,10 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False):
             rows = [row]
         else:
             rows = by_product.get(pid, [])
+            if batch is not None:
+                # Kosher oats guard (101): suggestions use only the lots this batch may use.
+                rows = kosher_oats.pick(cur, batch, pid, rows, override=kosher_override, stock_key='on_hand_lb',
+                                        ingredient_name=rows[0]['product_name'] if rows else None)
         remaining = needed
         if single_lot and pid not in overrides:
             rows = [r for r in rows if float(r['on_hand_lb']) > api.BALANCE_EPSILON][:1] or rows
@@ -135,6 +140,7 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
     output_code = None
     options = {}
     formula_state = None
+    kosher_override = kosher_oats.override_of(payload.get('kosher_override')) if action in ('make', 'pack') else None
     if action == 'make':
         p = product(api, cur, payload['product_id'], lock)
         products.append(p)
@@ -174,8 +180,10 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
         if input_plan is None:
             automatic = {pid: qty for pid, qty in requirements.items() if not formula_state or pid not in formula_state['line_pids']}
             # Make screen only: one suggested lot per ingredient; every other caller is unchanged.
-            input_plan = (choose_inputs(api, cur, automatic, overrides, single_lot=True) + formula_state['plan']
-                          if formula_state else choose_inputs(api, cur, automatic, overrides))
+            input_plan = (choose_inputs(api, cur, automatic, overrides, single_lot=True, batch=p,
+                                        kosher_override=kosher_override) + formula_state['plan']
+                          if formula_state else choose_inputs(api, cur, automatic, overrides, batch=p,
+                                                              kosher_override=kosher_override))
         output_product, output_code = p, draft['lot_code']
         options = {'product': p, 'input_plan': input_plan, 'substitutions': substitutions,
                    'auto_substitutions': auto_substitutions}
@@ -235,7 +243,7 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
         for ingredient in draft.get('add_in_ingredients', []):
             requirements[ingredient['ingredient_id']] = ingredient['needed_lb']
         if input_plan is None:
-            input_plan = primary + choose_inputs(api, cur, requirements, {})
+            input_plan = primary + choose_inputs(api, cur, requirements, {}, batch=target, kosher_override=kosher_override)
         requirements[source['id']] = draft['total_lb']
         a12.require_sources(cur, target, [i['lot_id'] for i in primary])
         draft['transaction_kosher_downgrade'] = a12.downgrade(cur, target, [i['lot_id'] for i in primary])
@@ -424,6 +432,20 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
             draft['formula_entry'] = formula.draft_block(api, cur, p, req.batches, formula_state, requirements, input_plan,
                                                          substitutions, auto_substitutions)
             draft['blockers'] = formula_state['blockers'] + draft['blockers']
+        # Kosher oats guard (101): the worker's own picks and the pack source. A refusal
+        # is a draft blocker (Override offered); at commit it is raised.
+        if action == 'make':
+            subject, violations = p, kosher_oats.plan_violations(cur, p, input_plan)
+        else:
+            subject = target
+            violations = [v for v in [kosher_oats.pack_source_violation(cur, source, target)] if v]
+            violations += kosher_oats.plan_violations(cur, target, [i for i in input_plan if i['product_id'] != source['id']])
+        draft['blockers'] = draft['blockers'] + kosher_oats.blockers(violations, subject, kosher_override, lock=lock)
+        notice = kosher_oats.draft_notice(violations, kosher_override)
+        if notice:
+            draft['kosher_override'] = notice
+        if kosher_override:
+            options['kosher_override'] = kosher_override
     if action == 'found':
         a5.identity_draft(api, cur, payload, draft)
     if output_product:

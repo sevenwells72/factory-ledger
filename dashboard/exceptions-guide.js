@@ -125,6 +125,7 @@
       BOL_PHOTO_MISSING:['A shipment has no photo of its signed BOL yet.','Un envío aún no tiene foto de su BOL firmado.'],
       SHIPMENT_PROOF_MISSING:['A shipment has no proof photo yet.','Un envío aún no tiene foto de prueba.'],
       PRE_MAKE_ADJUST:['Stock was added to a lot shortly before a make used it. The owner checks it was real.','Se agregó inventario a un lote poco antes de que una producción lo usara. El dueño revisa que fuera real.'],
+      KOSHER_OVERRIDE:['A batch was made or packed with a kosher override (oats or pack source). It counted in stock; the owner reviews the typed reason.','Una tanda se produjo o empacó con una excepción kosher (avena o tanda de origen). Ya cuenta en inventario; el dueño revisa el motivo escrito.'],
       ASSISTANT_OFFLINE:['The Assistant was offline. The owner reviews what happened meanwhile.','El Asistente estuvo sin conexión. El dueño revisa lo que pasó mientras tanto.'],
     }[item?.kind];
     const message=es?d.message_es||d.message:d.message;

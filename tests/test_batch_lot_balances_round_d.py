@@ -25,8 +25,10 @@ class CountCursor:
         return getattr(self.cursor, name)
 
 
-def prior_choose_inputs(api, cur, requirements, overrides):
-    """Frozen before implementation: same reads and policy as reviewed C head."""
+def prior_choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=None, kosher_override=None):
+    """Frozen before implementation: same reads and policy as reviewed C head.
+    The keyword arguments are accepted and ignored: the kosher oats guard (101) is off
+    in this test (no marker), where choose_inputs behaves exactly as before."""
     plan = []
     for pid, needed in sorted(requirements.items()):
         if pid in overrides:

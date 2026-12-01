@@ -1,0 +1,387 @@
+"""Kosher oats guard (owner decisions 2026-12-01, migration 101).
+
+Which batches use which oats
+  * A batch "uses kosher oats" when it is extra_kosher OR its brand is Sunshine or
+    Setton (`uses_kosher_oats`). Those batches may use ONLY extra-kosher lots of a
+    kosher-controlled ingredient (products.kosher_controlled; only Oats, 11032).
+  * Every other batch may NEVER use an extra-kosher lot of a controlled ingredient.
+  * Oldest-first suggestions pick only among the allowed lots (`pick`). With no
+    allowed stock FL blocks with a clear message; it never falls back silently.
+  * A worker's own pick (lot override, bag on the Make screen, physical tag) of a
+    lot the rule refuses is a blocker (`plan_blockers`); the posting cores check
+    the lines actually written once more (`enforce_posted`), so no path skips it.
+  * Packing a Sunshine or Setton product from a batch that does not use kosher
+    oats is refused the same way (`pack_source_violation`).
+
+Override
+  Every refusal above carries `overridable: true`. Re-preparing with
+  `kosher_override: {reason}` (typed, at least 5 characters, by a NAMED person,
+  never a shared key) lets it through. The make/pack that posts with an override
+  writes, in the posting transaction: one `kosher_overrides` row, a
+  `kosher_override` lot event on the output lot (the batch is marked), one open
+  KOSHER_OVERRIDE exception for Michael's review list, and one owner email
+  (adjustment_alerts kind 'kosher_override', sent by the 096 outbox).
+
+Lot upgrade
+  `POST /lots/{lot_id}/kosher-upgrade` (Michael's own signed-in identity only):
+  a regular lot of a controlled ingredient becomes extra_kosher once, attested,
+  with a `kosher_upgrade` lot event. Never back; never batch or finished lots.
+
+Off until migration 101's marker exists: every function returns "no rule".
+The caller owns the transaction.
+"""
+from typing import Optional
+
+from fastapi import Depends, HTTPException, Request
+from psycopg2.extras import Json
+from pydantic import BaseModel, Field, field_validator
+
+import kosher_tiers as a12
+import permissions
+
+MARKER = '101_kosher_oats_guard'
+BRANDS = ('Sunshine', 'Setton')
+MIN_REASON = 5
+EPSILON = 0.0001
+REGULAR = 'regular'
+
+# Refusal codes (all overridable).
+REQUIRED = 'KOSHER_OATS_REQUIRED'                # kosher-oats batch, regular lot picked
+RESERVED = 'KOSHER_OATS_RESERVED'                # regular batch, extra-kosher lot picked
+NONE_IN_STOCK = 'KOSHER_OATS_NONE_IN_STOCK'      # kosher-oats batch, no extra-kosher stock
+ONLY_KOSHER = 'KOSHER_OATS_ONLY_KOSHER_IN_STOCK' # regular batch, only extra-kosher stock
+PACK_SOURCE = 'KOSHER_PACK_SOURCE_REQUIRED'      # Sunshine/Setton product from a regular batch
+RULES = (REQUIRED, RESERVED, NONE_IN_STOCK, ONLY_KOSHER, PACK_SOURCE)
+
+
+class KosherOverride(BaseModel):
+    reason: str = Field(min_length=1, max_length=1000)
+
+    @field_validator('reason')
+    @classmethod
+    def typed(cls, value):
+        value = ' '.join(value.split())
+        if len(value) < MIN_REASON:
+            raise ValueError(f'type the reason for the override (at least {MIN_REASON} characters)')
+        return value
+
+
+def active(cur):
+    cur.execute('SELECT 1 FROM migration_markers WHERE name=%s', (MARKER,))
+    return cur.fetchone() is not None
+
+
+def uses_kosher_oats(product):
+    return a12.tier(product) == a12.EXTRA or (product.get('brand') or '').strip() in BRANDS
+
+
+def _full(cur, product):
+    """Some callers resolve products without brand/tier; read them when missing."""
+    if product is None or ('brand' in product and 'kosher_tier' in product) or product.get('id') is None:
+        return product
+    cur.execute('SELECT brand,kosher_tier FROM products WHERE id=%s', (product['id'],))
+    row = cur.fetchone() or {}
+    return dict(product, brand=row.get('brand'), kosher_tier=row.get('kosher_tier'))
+
+
+def override_of(value):
+    """The validated override dict from a payload value, or None."""
+    if not value:
+        return None
+    if isinstance(value, KosherOverride):
+        return value.model_dump()
+    return KosherOverride(**value).model_dump()
+
+
+def _fail(status, code, en, es, **extra):
+    raise HTTPException(status, {'error_code': code, 'message': en, 'message_es': es, **extra})
+
+
+def require_named(actor_id, override):
+    if override and actor_id is None:
+        _fail(403, 'KOSHER_OVERRIDE_NAMED_PERSON_REQUIRED',
+              'A kosher override must be entered by a named person, not a shared key. Nothing was recorded.',
+              'Una excepción kosher la debe registrar una persona con nombre, no una clave compartida. No se registró nada.')
+
+
+def _product(cur, product_id):
+    cur.execute('SELECT id,name,type,brand,kosher_tier,kosher_controlled FROM products WHERE id=%s', (product_id,))
+    return cur.fetchone()
+
+
+def _controlled(cur, ids):
+    ids = sorted({int(i) for i in ids if i is not None})
+    if not ids:
+        return {}
+    cur.execute('SELECT id,name FROM products WHERE id=ANY(%s) AND kosher_controlled', (ids,))
+    return {r['id']: r['name'] for r in cur.fetchall()}
+
+
+def required_tier(cur, batch, ingredient_id):
+    """'extra_kosher' / 'regular' for a controlled ingredient of this batch, else None."""
+    if not active(cur) or not _controlled(cur, [ingredient_id]):
+        return None
+    return a12.EXTRA if uses_kosher_oats(_full(cur, batch)) else REGULAR
+
+
+def _label(batch):
+    return batch.get('name') or 'this batch'
+
+
+def _stock(row, key):
+    value = row.get(key)
+    if value is None:
+        value = row.get('available', row.get('on_hand_lb', row.get('available_lb', 0)))
+    return float(value or 0)
+
+
+def _tiers(cur, rows, id_key):
+    missing = [r[id_key] for r in rows if 'kosher_tier' not in r]
+    if missing:
+        cur.execute('SELECT id,kosher_tier FROM lots WHERE id=ANY(%s)', (missing,))
+        tiers = {r['id']: r['kosher_tier'] for r in cur.fetchall()}
+        rows = [dict(r, kosher_tier=tiers.get(r[id_key], REGULAR)) if 'kosher_tier' not in r else r for r in rows]
+    return rows
+
+
+def pick(cur, batch, ingredient_id, rows, *, override=None, id_key='id', stock_key=None, raise_on_empty=True,
+         ingredient_name=None):
+    """The candidate lots (oldest first, as given) a suggestion may use.
+
+    Kosher-oats batch: extra-kosher lots only; none in stock -> NONE_IN_STOCK, or
+    with an override, those lots then the regular ones. Regular batch: regular
+    lots only; when only extra-kosher stock exists -> ONLY_KOSHER, or with an
+    override every lot. `raise_on_empty=False` (previews) never raises.
+    """
+    required = required_tier(cur, batch, ingredient_id)
+    if required is None:
+        return rows
+    rows = _tiers(cur, list(rows), id_key)
+    allowed = [r for r in rows if (r.get('kosher_tier') or REGULAR) == required]
+    others = [r for r in rows if (r.get('kosher_tier') or REGULAR) != required]
+    has = lambda group: any(_stock(r, stock_key) > EPSILON for r in group)
+    if has(allowed):
+        return allowed
+    if override:
+        return allowed + others
+    if not raise_on_empty:
+        return allowed
+    name = ingredient_name or (_product(cur, ingredient_id) or {}).get('name') or 'Oats'
+    if required == a12.EXTRA:
+        _fail(409, NONE_IN_STOCK,
+              f'{_label(batch)} must use extra-kosher {name}, and none is in stock. Nothing was recorded. '
+              'Receive or upgrade an extra-kosher lot first, or use Override with a reason.',
+              f'{_label(batch)} debe usar {name} extra kosher y no hay en inventario. No se registró nada. '
+              'Primero recibe o aprueba un lote extra kosher, o usa Excepción con un motivo.',
+              overridable=True, rules=[NONE_IN_STOCK], ingredient_product_id=ingredient_id,
+              violations=[{'rule': NONE_IN_STOCK, 'ingredient_product_id': ingredient_id, 'ingredient_name': name}])
+    if has(others):
+        _fail(409, ONLY_KOSHER,
+              f'Only extra-kosher {name} is in stock. It is reserved for Sunshine and Setton batches, so '
+              f'{_label(batch)} cannot use it. Nothing was recorded. Receive regular {name}, or use Override with a reason.',
+              f'Solo hay {name} extra kosher en inventario. Está reservada para Sunshine y Setton, así que '
+              f'{_label(batch)} no la puede usar. No se registró nada. Recibe {name} regular, o usa Excepción con un motivo.',
+              overridable=True, rules=[ONLY_KOSHER], ingredient_product_id=ingredient_id,
+              violations=[{'rule': ONLY_KOSHER, 'ingredient_product_id': ingredient_id, 'ingredient_name': name}])
+    return allowed
+
+
+def lot_allowed(cur, batch, ingredient_id, lot_tier):
+    required = required_tier(cur, batch, ingredient_id)
+    return required is None or (lot_tier or REGULAR) == required
+
+
+def plan_violations(cur, batch, items):
+    """Plan lines whose lot tier the rule refuses: [{rule, lot_id, lot_code, ...}]."""
+    if not active(cur) or not items:
+        return []
+    names = _controlled(cur, [i['product_id'] for i in items])
+    lines = [i for i in items if i['product_id'] in names and i.get('lot_id')]
+    if not lines:
+        return []
+    cur.execute('SELECT id,lot_code,kosher_tier FROM lots WHERE id=ANY(%s)', (sorted({i['lot_id'] for i in lines}),))
+    lots = {r['id']: r for r in cur.fetchall()}
+    required = a12.EXTRA if uses_kosher_oats(_full(cur, batch)) else REGULAR
+    found = []
+    for item in lines:
+        lot = lots.get(item['lot_id'])
+        tier = (lot or {}).get('kosher_tier') or REGULAR
+        if tier == required:
+            continue
+        found.append({'rule': REQUIRED if required == a12.EXTRA else RESERVED,
+                      'ingredient_product_id': item['product_id'], 'ingredient_name': names[item['product_id']],
+                      'lot_id': item['lot_id'], 'lot_code': (lot or {}).get('lot_code'), 'lot_tier': tier,
+                      'required_tier': required, 'quantity_lb': round(abs(float(item.get('quantity_lb') or 0)), 4)})
+    return found
+
+
+def pack_source_violation(cur, source, target):
+    if not active(cur):
+        return None
+    source, target = _full(cur, source), _full(cur, target)
+    if (target.get('brand') or '').strip() not in BRANDS or uses_kosher_oats(source):
+        return None
+    return {'rule': PACK_SOURCE, 'source_product_id': source['id'], 'source_name': source['name'],
+            'target_product_id': target['id'], 'target_name': target['name'], 'target_brand': target.get('brand')}
+
+
+def describe(violation, lang='en'):
+    rule = violation['rule']
+    if rule == PACK_SOURCE:
+        if lang == 'es':
+            return (f"{violation['target_name']} es de {violation['target_brand']} y debe empacarse de una tanda con avena "
+                    f"extra kosher; {violation['source_name']} usa avena regular.")
+        return (f"{violation['target_name']} is a {violation['target_brand']} product and must be packed from a batch made "
+                f"with extra-kosher oats; {violation['source_name']} uses regular oats.")
+    name, code = violation.get('ingredient_name') or 'Oats', violation.get('lot_code')
+    if rule == REQUIRED:
+        return (f'{name} lot {code} es regular; esta tanda debe usar {name} extra kosher.' if lang == 'es' else
+                f'{name} lot {code} is regular; this batch must use extra-kosher {name}.')
+    if rule == RESERVED:
+        return (f'{name} lote {code} es extra kosher, reservado para Sunshine y Setton.' if lang == 'es' else
+                f'{name} lot {code} is extra-kosher, reserved for Sunshine and Setton.')
+    return rule
+
+
+def refusal(violations, batch):
+    rules = sorted({v['rule'] for v in violations}, key=RULES.index)
+    en = ' '.join(describe(v) for v in violations)
+    es = ' '.join(describe(v, 'es') for v in violations)
+    return HTTPException(409, {
+        'error_code': rules[0], 'overridable': True, 'rules': rules, 'violations': violations,
+        'message': f'{en} Nothing was recorded. Choose an allowed lot, or use Override with a reason.',
+        'message_es': f'{es} No se registró nada. Elige un lote permitido, o usa Excepción con un motivo.'})
+
+
+def blockers(violations, batch, override, *, lock):
+    """Draft blockers for these violations; under the commit lock a refusal is raised."""
+    if not violations or override:
+        return []
+    exc = refusal(violations, batch)
+    if lock:
+        raise exc
+    return [{**exc.detail, 'code': exc.detail['error_code']}]
+
+
+def draft_notice(violations, override):
+    if not violations or not override:
+        return None
+    return {'reason': override['reason'], 'rules': sorted({v['rule'] for v in violations}, key=RULES.index),
+            'violations': violations,
+            'message': 'Kosher override: ' + ' '.join(describe(v) for v in violations) + f' Reason: {override["reason"]}. '
+                       'Michael is emailed and the batch is marked "kosher override".',
+            'message_es': 'Excepción kosher: ' + ' '.join(describe(v, 'es') for v in violations) +
+                          f' Motivo: {override["reason"]}. Se avisa a Michael por correo y la tanda queda marcada "excepción kosher".'}
+
+
+def posted_violations(cur, product, transaction_id, *, exclude_product_ids=()):
+    """Violations among the input lines this transaction actually wrote."""
+    if not active(cur):
+        return []
+    cur.execute('''SELECT product_id,lot_id,-quantity_lb AS quantity_lb FROM transaction_lines
+                   WHERE transaction_id=%s AND quantity_lb<0 AND lot_id IS NOT NULL
+                     AND NOT (product_id=ANY(%s))''',
+                (transaction_id, list(exclude_product_ids) or [0]))
+    return plan_violations(cur, product, [dict(r) for r in cur.fetchall()])
+
+
+def enforce_posted(api, cur, *, action, product, transaction_id, output_lot_id, override, request, ticket_id=None,
+                   receipt_number=None, exclude_product_ids=(), extra=()):
+    """Final check inside the posting transaction. Refuses (rolls back the post)
+    without an override; with one, records it everywhere it must be seen."""
+    violations = list(extra) + posted_violations(cur, product, transaction_id, exclude_product_ids=exclude_product_ids)
+    if not violations:
+        return None
+    if not override:
+        raise refusal(violations, product)
+    actor_id = api._entered_by_actor_id(request)
+    require_named(actor_id, override)
+    return record(api, cur, action=action, product=product, transaction_id=transaction_id, output_lot_id=output_lot_id,
+                  violations=violations, override=override, actor_id=actor_id, operator_id=api._operator_id(request),
+                  ticket_id=ticket_id, receipt_number=receipt_number)
+
+
+def record(api, cur, *, action, product, transaction_id, output_lot_id, violations, override, actor_id, operator_id,
+           ticket_id, receipt_number):
+    rules = sorted({v['rule'] for v in violations}, key=RULES.index)
+    pounds = round(sum(float(v.get('quantity_lb') or 0) for v in violations), 4)
+    cur.execute('SELECT occurred_at,created_at FROM transactions WHERE id=%s', (transaction_id,))
+    txn = cur.fetchone()
+    cur.execute('''INSERT INTO kosher_overrides(transaction_id,action,product_id,output_lot_id,rules,violations,
+                       overridden_lb,reason,actor_id,operator_id,ticket_id,receipt_number)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id''',
+                (transaction_id, action, product['id'], output_lot_id, rules, Json(violations), pounds,
+                 override['reason'], actor_id, operator_id, ticket_id, receipt_number))
+    override_id = cur.fetchone()['id']
+    evidence = {'kosher_override': True, 'override_id': override_id, 'rules': rules, 'reason': override['reason'],
+                'violations': violations, 'actor_id': actor_id, 'action': action}
+    if output_lot_id is not None:
+        cur.execute('''INSERT INTO lot_events(lot_id,event,old,new,happened_at,entered_by_actor_id,ticket_id,transaction_id)
+                       VALUES (%s,'kosher_override',%s,%s,%s,%s,%s,%s)''',
+                    (output_lot_id, Json({}), Json(evidence), txn['occurred_at'], actor_id, ticket_id, transaction_id))
+    cur.execute('''INSERT INTO exceptions(kind,status,severity,product_id,lot_id,transaction_id,receipt_number,
+                       ticket_id,detail,owner_actor_id,opened_at)
+                   VALUES ('KOSHER_OVERRIDE','open','warn',%s,%s,%s,%s,%s,%s,%s,%s)
+                   ON CONFLICT (transaction_id) WHERE kind='KOSHER_OVERRIDE' DO NOTHING RETURNING id''',
+                (product['id'], output_lot_id, transaction_id, receipt_number, ticket_id,
+                 Json(dict(evidence, product_name=product['name'], overridden_lb=pounds)),
+                 permissions.owner_actor_id(cur), txn['created_at']))
+    exception = cur.fetchone()
+    import adjustment_alerts
+    emailed = adjustment_alerts.queue_kosher_override(api, cur, transaction_id, action, pounds)
+    return {'override_id': override_id, 'rules': rules, 'reason': override['reason'], 'violations': violations,
+            'overridden_lb': pounds, 'exception_id': exception['id'] if exception else None,
+            'owner_email': 'queued' if emailed else 'manual_check', 'marked': output_lot_id is not None}
+
+
+# ---------------------------------------------------------------------------
+# Lot upgrade: regular -> extra_kosher, once, Michael only.
+# ---------------------------------------------------------------------------
+class UpgradeRequest(KosherOverride):
+    """The owner's typed reason for upgrading the lot."""
+
+
+def upgrade(api, cur, lot_id, reason, identity):
+    if not active(cur):
+        _fail(503, 'KOSHER_UPGRADE_UNAVAILABLE', 'Kosher lot upgrades are not switched on yet. Nothing changed.',
+              'La aprobación kosher de lotes todavía no está activada. No se cambió nada.')
+    attestation = a12.attest(cur, identity)
+    cur.execute('''SELECT l.id,l.lot_code,l.kosher_tier,l.status,l.kosher_attested_by_actor_id,p.id AS product_id,
+                          p.name AS product_name,p.type,p.kosher_controlled
+                   FROM lots l JOIN products p ON p.id=l.product_id WHERE l.id=%s FOR UPDATE OF l''', (lot_id,))
+    lot = cur.fetchone()
+    if not lot:
+        _fail(404, 'LOT_NOT_FOUND', 'Lot not found. Nothing changed.', 'Lote no encontrado. No se cambió nada.')
+    label = f'{lot["product_name"]} lot {lot["lot_code"]}'
+    if lot['type'] != 'ingredient' or not lot['kosher_controlled']:
+        _fail(409, 'KOSHER_UPGRADE_NOT_ALLOWED', f'{label} is not a kosher-controlled ingredient; only those lots can be upgraded. Nothing changed.',
+              f'{label} no es un ingrediente con control kosher; solo esos lotes se pueden aprobar. No se cambió nada.')
+    if lot['status'] == 'merged':
+        _fail(409, 'LOT_MERGED', f'{label} was merged. Nothing changed.', f'{label} fue fusionado. No se cambió nada.')
+    if lot['kosher_tier'] == a12.EXTRA:
+        _fail(409, 'KOSHER_ALREADY_EXTRA', f'{label} is already extra-kosher. Nothing changed.',
+              f'{label} ya es extra kosher. No se cambió nada.')
+    cur.execute('''UPDATE lots SET kosher_tier=%s,kosher_attested_by_actor_id=%s,kosher_attested_at=%s
+                   WHERE id=%s RETURNING kosher_tier,kosher_attested_by_actor_id,kosher_attested_at''',
+                (a12.EXTRA, attestation['actor_id'], attestation['attested_at'], lot_id))
+    after = dict(cur.fetchone())
+    cur.execute('''INSERT INTO lot_events(lot_id,event,old,new,happened_at,entered_by_actor_id)
+                   VALUES (%s,'kosher_upgrade',%s,%s,%s,%s) RETURNING id''',
+                (lot_id, Json({'kosher_tier': REGULAR}),
+                 Json({'kosher_tier': a12.EXTRA, 'reason': reason, 'attested_by_actor_id': attestation['actor_id']}),
+                 attestation['attested_at'], attestation['actor_id']))
+    event_id = cur.fetchone()['id']
+    return {'success': True, 'lot_id': lot_id, 'lot_code': lot['lot_code'], 'product_id': lot['product_id'],
+            'product_name': lot['product_name'], 'kosher_tier': after['kosher_tier'], 'kosher_label': 'EXTRA-KOSHER (SS)',
+            'kosher_attested_by_actor_id': after['kosher_attested_by_actor_id'],
+            'kosher_attested_at': after['kosher_attested_at'], 'lot_event_id': event_id, 'reason': reason,
+            'on_hand_lb': api.lot_on_hand(cur, lot_id),
+            'message': f'{label} is now extra-kosher (attested by {attestation["actor_name"]}).',
+            'message_es': f'{label} ahora es extra kosher (aprobado por {attestation["actor_name"]}).'}
+
+
+def register_routes(app, api):
+    @app.post('/lots/{lot_id}/kosher-upgrade')
+    def kosher_upgrade(lot_id: int, req: UpgradeRequest, request: Request, _: bool = Depends(api.verify_api_key)):
+        with api.get_transaction() as cur:
+            return upgrade(api, cur, lot_id, req.reason, api._actor_identity(request))
