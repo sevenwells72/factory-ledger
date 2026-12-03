@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-03 18:27 — Held kosher Make screen: say Saved, hide Record, show the 7-day hold deadline
+- **File(s) changed:** `ledger-ticket.js`, `formula_entry.py`, `test_pilot_ticket_ui.js`, `test_kosher_tiers.py`
+- **What changed:** When a Make is held for the owner's kosher approval (on Record, or when the same Make is opened again), the dashboard Make draft now shows 'Saved. Waiting for Michael's approval. Nothing more for you to do.' with the hold's real deadline, hides the Record bar, the 30-minute draft expiry, the red NOT recorded banner, blockers and the owner-queue link. formula_entry.attempt_recorded returns hold_expires_at for held Makes. Tests updated/added (EN+ES).
+- **Why:** Dec 3 2026: Arturo saw a dead Record button and a stale 4:45 PM expiry on held ticket 778 (MK-261203-002) and could not tell the entry was saved. Owner approved building the fix.
+
+---
+
 ## 2026-12-01 13:08 — Kosher oats guard: Sunshine/Setton batches use only extra-kosher oats, overridable with a typed reason (PR, not deployed)
 - **File(s) changed:** `kosher_oats.py`, `main.py`, `ticket_actions.py`, `write_tickets.py`, `formula_entry.py`, `oat_bran_substitution.py`, `adjustment_alerts.py`, `exceptions_enforcement.py`, `shift_summary.py`, `ledger-ticket.js`, `make-formula.js`, `exceptions-guide.js`, `ledger-ui.js`, `101_kosher_oats_guard.sql`, `102_kosher_oats_catalog.sql`, `101_kosher_oats_guard_down.sql`, `102_kosher_oats_catalog_down.sql`, `test_kosher_oats_guard.py`, `test_batch_lot_balances_round_d.py`, `routes.jsonl`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** New kosher_oats.py: batches that are extra_kosher or brand Sunshine/Setton use only extra-kosher lots of kosher-controlled ingredients (Oats), other batches never; suggestions, worker picks, legacy routes, oat-bran swap and pack source all checked; refusals are overridable with a typed reason by a named person, recorded in kosher_overrides, a lot event, an owner exception and an owner email. Owner-only POST /lots/{id}/kosher-upgrade. Migration 101 (schema, off until marker) and 102 (catalog: 295 brand Sunshine, Vanilla Crisp #16 EK batch, Setton 129/133 pack sources). Dashboard Override control and lot labels. Route contract fixtures regenerated; regression row 325.

@@ -62,12 +62,19 @@ def attempt_recorded(cur, attempt_id, *, exclude_ticket_id=None):
     or an expired draft carries the same id, so FL can refuse a second post."""
     if not attempt_id:
         return None
-    cur.execute("""SELECT id,receipt_number,status FROM write_tickets
+    cur.execute("""SELECT id,receipt_number,status,expires_at FROM write_tickets
         WHERE action='make' AND status IN ('committed','awaiting_approval')
           AND payload->>'entry_attempt_id'=%s AND id IS DISTINCT FROM %s
         ORDER BY id LIMIT 1""", (attempt_id, exclude_ticket_id))
     row = cur.fetchone()
-    return dict(row) if row else None
+    if not row:
+        return None
+    prior = dict(row)
+    expires_at = prior.pop('expires_at')
+    # A held Make shows its real deadline (the 7-day kosher hold), not the new draft's 30 minutes.
+    if prior['status'] == 'awaiting_approval' and expires_at is not None:
+        prior['hold_expires_at'] = expires_at.isoformat()
+    return prior
 
 
 def already_recorded(prior):
