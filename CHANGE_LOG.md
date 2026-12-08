@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 23:54 — Spell Yoshon in the season-date messages
+- **File(s) changed:** `yashan_season.py`
+- **What changed:** Season status and refusal messages now say Yoshon. Table/route/code names unchanged.
+- **Why:** Owner decided 2026-12-08: Yoshon spelling everywhere (B78).
+
+---
+
 ## 2026-12-08 17:32 — Yashan season judged on the batch's own date (PR 264 review)
 - **File(s) changed:** `yashan_season.py`, `kosher_oats.py`, `ticket_actions.py`, `main.py`, `tests/test_yashan_season.py`
 - **What changed:** in_season now takes the entry's plant date: ticket make/pack drafts and commits run under yashan_season.entry_date(occurred_at); the legacy /make and /pack routes set it from occurred_at; the posting check (posted_violations) passes the transaction's business_date. Today is used only when no date is known (status route, formula suggestion list).
@@ -25,6 +32,13 @@
 - **File(s) changed:** `kosher_oats.py`, `tests/test_kosher_oats_guard.py`, `tests/test_lot_holds.py`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** kosher_oats.required_tier is None for batches that do not use kosher oats, so the KOSHER_OATS_RESERVED and KOSHER_OATS_ONLY_KOSHER_IN_STOCK refusals no longer fire; regular batches pick oldest-first across every oats lot. The codes stay only to describe overrides already on record. Sunshine/Setton/extra-kosher rules unchanged.
 - **Why:** Requirements card 02.5 (option B, owner 2026-12-03): Yashan is a fact about a delivery, not a reserved stock. Build list B03.
+
+---
+
+## 2026-12-08 23:53 — Spell Yoshon (not Yashan) in the wrong-oats hold wording
+- **File(s) changed:** `adjustment_alerts.py`, `lot_holds.py`, `ship_tickets.py`, `dashboard/exceptions-guide.js`, `dashboard/make-formula.js`
+- **What changed:** User-facing hold, ship-refusal, pack-warning, alert-email and Make picker text now says 'not Yoshon' / 'no es Yoshon'. Code names (KOSHER_OATS_NOT_YASHAN etc.) unchanged.
+- **Why:** Owner decided 2026-12-08: one spelling, Yoshon, everywhere (build list B78).
 
 ---
 

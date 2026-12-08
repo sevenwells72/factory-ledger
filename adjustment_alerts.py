@@ -436,7 +436,7 @@ def hold_facts(cur, alert, env=None):
 def _compose_oats_hold(item, tag):
     verb = 'made' if item['action'] == 'make' else 'packed'
     subject = f'{tag}On hold, wrong oats: {item["product"]}, lot {item["lot"]}'
-    intro = (f'A batch was {verb} with oats that are not Yashan. It was saved and counts in stock, but it is ON HOLD: '
+    intro = (f'A batch was {verb} with oats that are not Yoshon. It was saved and counts in stock, but it is ON HOLD: '
              'it cannot ship until you release it. Release it from your review list in Factory Ledger.')
     rows = [(label, item[key]) for label, key in _OATS_HOLD_ROWS if item.get(key)]
     if item.get('receipt_link'):
