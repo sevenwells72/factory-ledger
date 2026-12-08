@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 11:47 — Order pricing follows the entered unit: pounds per pound, cases per case
+- **File(s) changed:** `main.py`, `tests/test_order_create_review.py`, `docs/order-create-contract.md`, `scripts/fix_lb_priced_amounts_2026_12_08.sql`
+- **What changed:** _order_line_contract now multiplies the price by the entered quantity: pounds for a line entered in lb, the count for cases/bags/boxes/each. Before, a lb-entered line on a cased product was priced per case (cases x price), so orders typed with per-pound prices were saved 10x to 25x too low. A priced lb line no longer has to be whole cases; a priced cases line still does. Order detail price_basis reports per_lb for lb-entered lines. Added a guarded one-time SQL script that recalculates amount on the lines saved under the old rule (50 lines on 26 orders, 13,019.69 -> 199,917.55 at the time of writing); not run.
+- **Why:** Owner 2026-12-08: CNS orders entered in pounds carry per-pound prices (Inter-County Bakers SO-261207-001 was saved as 133.25 instead of 2,063.75); he chose 'price follows how the quantity was entered'
+
+---
+
 ## 2026-12-08 11:13 — Order detail save: review fixes for PR #257
 - **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_order_create_review.js`
 - **What changed:** Cleared notes are sent as empty text (FL ignores null, so the clear was silently dropped and the receipt claimed notes were updated). Clearing the ship-by date is refused with a message because the order ticket cannot remove a date. An unanswered commit is retried once (FL replays the same ticket safely) and then reported as 'may or may not be saved' with the order reloaded from FL, never as 'Not saved'. Success message names the receipt(s). Edit order puts the cursor in the first quantity box. dashboard.js v88 -> v89.
