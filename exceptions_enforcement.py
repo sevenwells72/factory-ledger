@@ -262,6 +262,15 @@ def destination_note(reason):
 OWN_WORDS_MIN = 5
 
 
+def require_own_words(note, **extra):
+    """Card 03.3 (B10): a count correction says why, in the person's own words. Check
+    only what the person typed, never a prefix or prefill FL adds."""
+    if len((note or '').strip()) < OWN_WORDS_MIN:
+        fail(422, 'REASON_WORDS_REQUIRED', 'Say why the amount is off, in your own words (a few words at least).',
+             message_es='Di por qué la cantidad no cuadra, con tus propias palabras (al menos unas palabras).',
+             min_length=OWN_WORDS_MIN, **extra)
+
+
 def resolve_reason(cur, source, raw, *, note=None, delta_lb=None, sales_order_id=None, destination_exempt=False,
                    held_reason=None):
     """The fixed-list reason for a ticket correction, or a 422.
@@ -364,10 +373,8 @@ def resolve_reason(cur, source, raw, *, note=None, delta_lb=None, sales_order_id
     # Card 03.3 (build list B10): every count correction carries the reason in the
     # person's own words. The list still sorts it; a prefilled legacy note does not
     # count. A held ticket is approved as it was prepared.
-    if source == 'adjust' and not held_reason and len((note or '').strip()) < OWN_WORDS_MIN:
-        fail(422, 'REASON_WORDS_REQUIRED', 'Say why the amount is off, in your own words (a few words at least).',
-             message_es='Di por qué la cantidad no cuadra, con tus propias palabras (al menos unas palabras).',
-             reason_code=row['code'], min_length=OWN_WORDS_MIN)
+    if source == 'adjust' and not held_reason:
+        require_own_words(note, reason_code=row['code'])
     if source == 'adjust' and not held_reason:
         result['note_required'] = True
     return result
@@ -938,6 +945,7 @@ def shortage_evidence(api, cur, request, actor, row, body):
         if row['lot_id'] is None:
             fail(409, 'LOT_REQUIRED', 'This exception names no lot to count.')
         permissions.require('adjust', actor)
+        require_own_words(body.note)          # B10: the person's words, not FL's "Shortage #n counted" prefix
         cur.execute('SELECT id, lot_code, product_id, status FROM lots WHERE id=%s FOR UPDATE', (row['lot_id'],))
         lot = cur.fetchone()
         if not lot or lot['status'] == 'merged':

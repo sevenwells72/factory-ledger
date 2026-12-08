@@ -143,6 +143,34 @@ def test_every_count_correction_needs_the_reason_in_own_words(client, db_cursor,
     assert commit(client, prepared).status_code == 200
 
 
+@pytest.mark.parametrize('stock_rules', [False, True])
+def test_direct_adjust_route_needs_own_words_whatever_098_says(client, db_cursor, items, stock_rules):
+    # Review of #271: the Floor GPT's /adjust skipped the check while 098 was off.
+    if not stock_rules:
+        db_cursor.execute("DELETE FROM migration_markers WHERE name='098_no_stock_by_hand'")
+    db_cursor.execute('SELECT lot_code FROM lots WHERE id=%s', (items['ingredient']['lot_id'],))
+    data = {'mode': 'commit', 'product_name': items['ingredient']['name'], 'lot_code': db_cursor.fetchone()['lot_code'],
+            'adjustment_lb': -2, 'reason': 'damaged_thrown_out', 'reason_es': 'daño'}
+    before = main.lot_on_hand(db_cursor, items['ingredient']['lot_id'])
+    for note in (None, 'x', '    '):
+        error(client.post('/adjust', json=data | {'note': note}, headers=headers()), 422, 'REASON_WORDS_REQUIRED')
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == before
+    posted = client.post('/adjust', json=data | {'note': 'Bag torn on the shelf'}, headers=headers())
+    assert posted.status_code == 200, posted.text
+
+
+def test_counted_shortage_needs_own_words_not_the_fl_prefix(client, db_cursor, items, actors):
+    # Review of #271: FL's "Shortage #n counted" prefix used to satisfy the 5-character minimum.
+    exc, _ = open_shortage(client, db_cursor, items, actors)
+    key = actors['floor']['key']
+    for route in ('resolve', 'resolve/prepare'):
+        error(client.post(f'/exceptions/{exc}/{route}', json={'resolution_kind': 'counted', 'counted_lb': 0, 'note': 'x'},
+                          headers=headers(key)), 422, 'REASON_WORDS_REQUIRED')
+    done = client.post(f'/exceptions/{exc}/resolve', json={'resolution_kind': 'counted', 'counted_lb': 0,
+                                                           'note': 'Shelf is empty, counted twice'}, headers=headers(key))
+    assert done.status_code == 200, done.text
+
+
 def test_legacy_codes_translate_with_note_prefill(client, db_cursor, items):
     # B10: a count correction needs the person's own words; the legacy prefill does not count.
     error(client.post('/adjust/prepare', json=adjust(items, -3, 'hydration_yield', note=None), headers=headers()), 422,

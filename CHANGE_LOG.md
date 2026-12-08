@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 18:29 — Own-words rule also on the Floor GPT /adjust route and on counted shortages (PR 271 review)
+- **File(s) changed:** `main.py`, `exceptions_enforcement.py`, `resolution_receipts.py`, `openapi-gpt-v3.yaml`, `gpt-configs/schemas/openapi-floor.yaml`, `tests/test_exceptions_enforcement.py`, `tests/test_adjust_destinations.py`
+- **What changed:** require_own_words helper; direct /adjust commit (Floor GPT) checks the person's note whatever migration 098 says; counted shortage resolution (resolve and prepare) checks body.note before FL adds its prefix. Both GPT schemas' AdjustRequest gain a required note (min 5); operation counts unchanged (30). Tests for both paths; legacy direct-route email test sends a note.
+- **Why:** Independent review of #271: GPT route skipped the check while 098 is off and had no note field; FL's 'Shortage #n counted' prefix satisfied the minimum.
+
+---
+
 ## 2026-12-08 18:19 — Count corrections need the reason in the person's own words (B10)
 - **File(s) changed:** `exceptions_enforcement.py`, `assistant_replies.py`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `docs/ARCHITECTURE-MAP.md`, `tests (7 files)`
 - **What changed:** resolve_reason refuses any adjustment without at least 5 typed characters saying why (REASON_WORDS_REQUIRED, a prepare refusal; legacy note prefill does not count; held tickets approve as prepared). The fixed reason list stays. Adjust form note box is always required and relabelled. Assistant reply text added. Tests send a note and new tests cover the rule.

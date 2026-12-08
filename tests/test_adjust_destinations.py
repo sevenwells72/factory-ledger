@@ -344,7 +344,7 @@ def test_direct_legacy_adjust_route_also_queues_the_email(client, db_cursor, ite
     db_cursor.execute('SELECT lot_code FROM lots WHERE id=%s', (items['ingredient']['lot_id'],))
     response = client.post('/adjust', headers=headers(), json={
         'mode': 'commit', 'product_name': items['ingredient']['name'], 'lot_code': db_cursor.fetchone()['lot_code'],
-        'adjustment_lb': -650, 'reason': 'damaged_thrown_out', 'reason_es': 'daño'})
+        'adjustment_lb': -650, 'reason': 'damaged_thrown_out', 'reason_es': 'daño', 'note': 'Pallet dropped by the forklift'})
     assert response.status_code == 200, response.text
     [alert] = alerts(db_cursor)
     assert alert['transaction_id'] == response.json()['transaction_id'] and float(alert['lb']) == -650.0
