@@ -12770,7 +12770,13 @@ def _order_request_hash(req, customer_id):
 
 
 def _order_line_contract(line, product, product_name):
-    """Separate service count from pounds; retain existing per-case pricing."""
+    """Separate service count from pounds and price the line per the unit it was entered in.
+
+    Owner rule (2026-12-08): a quantity entered in pounds is priced per pound; a
+    quantity entered in cases, bags or boxes is priced per that unit; a service
+    is priced per unit. Until then a pound-entered line on a cased product was
+    priced per case, which understated orders typed with per-pound prices.
+    """
     service = bool(product['is_service'])
     unit = line.get('unit') or ('each' if service else 'lb')
     quantity = line.get('quantity')
@@ -12807,14 +12813,13 @@ def _order_line_contract(line, product, product_name):
         price = Decimal(str(price))
         if price < 0 or price != price.quantize(Decimal('0.0001')):
             raise HTTPException(422, 'unit_price must be non-negative with at most four decimal places')
-        priced_quantity = quantity
-        if not service and unit in ('lb', 'cases') and weight:
-            priced_quantity = pounds / weight if unit == 'lb' else quantity
-            if priced_quantity != priced_quantity.to_integral_value():
-                raise HTTPException(422, detail={
-                    'error_code': 'WHOLE_CASE_QUANTITY_REQUIRED',
-                    'message': f"'{product_name}' is priced per case. Specify whole cases or whole-case pounds (multiples of {weight} lb).",
-                })
+        # Price times the entered quantity: pounds for 'lb', the count for cases/bags/boxes/each.
+        priced_quantity = Decimal(str(quantity))
+        if not service and unit == 'cases' and priced_quantity != priced_quantity.to_integral_value():
+            raise HTTPException(422, detail={
+                'error_code': 'WHOLE_CASE_QUANTITY_REQUIRED',
+                'message': f"'{product_name}' is priced per case on this line. Specify whole cases (multiples of {weight} lb).",
+            })
         amount = (priced_quantity * price).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
     if line.get('amount') is not None:
         supplied = Decimal(str(line['amount']))
@@ -15715,6 +15720,9 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
 
                 if is_non_weight:
                     price_basis = "per_unit"
+                elif new_style:
+                    # Saved lines are priced per the unit they were entered in.
+                    price_basis = "per_lb" if r['ordered_unit'] == 'lb' else "per_case"
                 elif case_size:
                     price_basis = "per_case"
                 else:
