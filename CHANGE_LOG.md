@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-12-08 13:06 — Changelog row 332: database step done by Michael and verified (292 linked to batch 300)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Updated row 332: the direct database update (brand CNS and yields 12/30 on product 300; product 292 linked to batch 300) was run by Michael and verified read-only; the Pack picker now offers 292 under batch 300. Removed the not-done-yet wording.
+- **Why:** Michael ran the update himself after the session was not permitted to; the record must show the final verified state.
+
+---
+
+## 2026-12-08 12:57 — Record toasted coconut recipe corrections and Macaroon batch 300 (changelog row 332)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added regression changelog row 332: recipes on batch products 128 and 297 corrected in production to the floor formula (200 coconut, 100 Sugar 6X, 10 Light Brown sugar, 2 salt per 300 lb pan; glycol and corn starch lines removed); new batch product 300 Batch Coconut Toasted Sweetened Macaroon with the same formula; packaging links and verification on product 292. One database step (brand and yields on 300, link 292 to 300) is recorded as not done yet.
+- **Why:** Michael approved the catalog changes on 2026-12-08 and asked for a record pull request; the floor could not record Toasted Macaroon and the toasted recipes on file were wrong.
+
+---
+
+## 2026-12-08 12:24 — Amount correction script: accept only the approved 49-line list
+- **File(s) changed:** `fix_lb_priced_amounts_2026_12_08.sql`
+- **What changed:** scripts/fix_lb_priced_amounts_2026_12_08.sql now runs only when it finds exactly 49 lines with totals 12,970.94 -> 198,698.80 (was: any 50 to 60 lines). Any other result stops with the found count and totals and changes nothing; zero lines still means already run. Header comment updated with the reason. Not run on production.
+- **Why:** After PR #263 went live, SO-261207-001's coconut line was edited under the new code and corrected itself, so the list is 49 lines and the old guard (50-60) refuses. Owner approved the 49-line figures on 2026-12-08 and wants a stop if the preview differs
+
+---
+
 ## 2026-12-08 12:18 — Record PR #263 and #259 production deploys (changelog rows 330, 331)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added FACTORY_LEDGER_CHANGELOG rows 330 and 331. Row 330: PR #263 (order pricing follows the entered unit) live as main fc45022, with backup, deploy and look-only production check; the one-time amount correction script was NOT run because production no longer matched the approved list (49 lines instead of 50 after two edits of SO-261207-001). Row 331: PR #259 (order detail cases beside pounds, price basis label, full names) live as main 7338a3c, dashboard.js v90 confirmed on the live site; also notes the #261 and #262 merges.
