@@ -1037,7 +1037,10 @@ def register_routes(app, api):
                 current_actor = cur.fetchone()
                 if current_actor:
                     actor['role'] = current_actor['role']
-            permissions.require(row['action'], actor)
+            if row['action'] == 'resolve_exception':
+                a3b.require_resolver(actor)   # row check re-runs under the lock (resolution_state)
+            else:
+                permissions.require(row['action'], actor)
             entry_timing = permissions.require_backdating(
                 actor, datetime.fromisoformat(row['payload']['occurred_at']), api.get_plant_now())
             # A3b: a held correction (awaiting_approval) is committable again — with a

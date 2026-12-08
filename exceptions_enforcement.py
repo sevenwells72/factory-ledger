@@ -1088,6 +1088,8 @@ def allowed_actions(row, actor, *, unverified=True):
     """The same A2 policy as the write gate; evidence is still checked on write.
     `unverified=False` (migration 092 not applied) hides the no-count close."""
     role = permissions.role_of(actor)
+    if row['status'] in ('open', 'escalated') and self_ack(row, actor):
+        return [SELF_ACK_RESOLUTION]
     if row['status'] not in ('open', 'escalated') or not permissions.allowed('resolve_exception', role):
         return []
     owner = permissions.allowed('approve_exception', role)
@@ -1166,9 +1168,33 @@ def _record_resolution(api, cur, row, actor, kind, *, prepared=None):
         {'exception_id': row['id'], 'transaction_ids': [], 'lot_ids': []})
 
 
+# Owner decision 2026-12-08: Luz closes her own review items. An office person may
+# acknowledge a NO_SIGNED_COPY item assigned to them (owner_actor_id), and nothing else;
+# every other exception keeps the resolve_exception / approve_exception matrix.
+SELF_ACK_KINDS = frozenset({'NO_SIGNED_COPY'})
+SELF_ACK_RESOLUTION = 'acknowledged'
+
+
+def self_ack(row, actor, kind=SELF_ACK_RESOLUTION):
+    return (row['kind'] in SELF_ACK_KINDS and kind == SELF_ACK_RESOLUTION
+            and permissions.role_of(actor) == permissions.OFFICE
+            and actor.get('id') is not None and row.get('owner_actor_id') == actor.get('id'))
+
+
+def require_resolver(actor):
+    """Route-level gate before the exception is read: office may go on to the
+    row check (`require_resolution`, which allows only `self_ack`); others need
+    resolve_exception as before."""
+    if permissions.role_of(actor) == permissions.OFFICE and actor.get('id') is not None:
+        return permissions.OFFICE
+    return permissions.require('resolve_exception', actor)
+
+
 def require_resolution(row, actor, kind):
-    permissions.require('resolve_exception', actor)
-    if row['kind'] in OWNER_KINDS or kind in OWNER_RESOLUTIONS:
+    mine = self_ack(row, actor, kind)
+    if not mine:
+        permissions.require('resolve_exception', actor)
+    if not mine and (row['kind'] in OWNER_KINDS or kind in OWNER_RESOLUTIONS):
         permissions.require('approve_exception', actor)
     if row['kind'] in ('LARGE_CORRECTION', 'KOSHER_ATTESTATION'):
         fail(409, 'USE_APPROVE_OR_REJECT', 'A held correction is approved or rejected, not resolved.',
@@ -1180,7 +1206,7 @@ def require_resolution(row, actor, kind):
     choices = RESOLUTION_KINDS.get(row['kind'], DEFAULT_RESOLUTIONS)
     if kind not in choices:
         fail(422, 'RESOLUTION_KIND_INVALID', f"{row['kind']} resolves as one of {', '.join(choices)}.", allowed=list(choices))
-    if kind not in allowed_actions(row, actor):
+    if not mine and kind not in allowed_actions(row, actor):
         permissions.require('approve_exception', actor)
 
 
@@ -1194,7 +1220,7 @@ def lock_resolution(cur, exception_id):
 
 
 def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prepared=None):
-    permissions.require('resolve_exception', actor)
+    require_resolver(actor)   # the row check (require_resolution) follows under the lock
     import resolution_receipts
     actor = resolution_receipts.current_actor(cur, actor)
     row = lock_resolution(cur, exception_id)
@@ -1285,7 +1311,7 @@ def register_routes(app, api):
     @app.post('/exceptions/{exception_id}/resolve')
     def resolve_exception(exception_id: int, body: ResolveRequest, request: Request, _: bool = Depends(api.verify_api_key)):
         actor = who(request)
-        permissions.require('resolve_exception', actor)
+        require_resolver(actor)
         with api.get_transaction() as cur:
             return resolve_in_transaction(api, cur, exception_id, body, request, actor)
 

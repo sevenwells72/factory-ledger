@@ -1,8 +1,12 @@
 """Signed paperwork photo required before Shipped (migration 107; card 06.2, build list B05)."""
 from pathlib import Path
 
+from hashlib import sha256
+
 import psycopg2
 import pytest
+
+import main
 
 import ship_proof
 from tests.test_actor_attribution import client, actors
@@ -15,15 +19,18 @@ DOWN = Path(__file__).resolve().parents[1] / 'migrations' / 'down' / '107_ship_p
 ACTIONS = ['ship_order', 'ship_standalone', 'ship_bulk']
 
 
+LUZ_KEY = 'actor-key-luz-b05'
+
+
 @pytest.fixture
 def proof_on(db_cursor):
     db_cursor.execute(MIGRATION.read_text())
-    db_cursor.execute("SELECT id FROM actors WHERE active AND lower(name)='luz' ORDER BY id LIMIT 1")
-    row = db_cursor.fetchone()
-    if row:
-        return row['id']
-    db_cursor.execute("INSERT INTO actors(name,role,active,key_hash) VALUES ('Luz','office',true,md5(random()::text)) RETURNING id")
-    return db_cursor.fetchone()['id']
+    db_cursor.execute("UPDATE actors SET active=false WHERE lower(name)='luz'")
+    db_cursor.execute("INSERT INTO actors(name,role,active,key_hash) VALUES ('Luz','office',true,%s) RETURNING id",
+                      (sha256(LUZ_KEY.encode()).hexdigest(),))
+    luz = db_cursor.fetchone()['id']
+    main._reset_actor_cache()
+    return luz
 
 
 def codes(prepared_ticket):
@@ -116,18 +123,41 @@ def test_no_signed_copy_posts_and_tells_luz(client, db_cursor, shipping, actors,
     assert shipment(db_cursor, s['id'])['proof_status'] == 'no_signed_copy'
 
 
-def test_notice_is_on_luz_list_and_owner_acknowledges(client, db_cursor, shipping, actors, proof_on):
+def test_luz_acknowledges_her_own_notice(client, db_cursor, shipping, actors, proof_on):
     key = actors['office']['key']
     p = prepared(client, shipping, key, no_signed_copy_note='Customer picked up, no receipt')
     r = commit(client, p, key)
     assert r.status_code == 200, r.text
     exc = r.json()['no_signed_copy']['exception_id']
-    seen = client.get(f'/exceptions/{exc}', headers=headers(key))
+    seen = client.get(f'/exceptions/{exc}', headers=headers(LUZ_KEY))
     assert seen.status_code == 200, seen.text
-    assert seen.json()['owner']['id'] == proof_on and seen.json()['kind'] == 'NO_SIGNED_COPY'
-    # Office cannot close exceptions today (permissions unchanged); the owner acknowledges.
-    owner = client.get(f'/exceptions/{exc}', headers=headers(actors['owner']['key']))
-    assert owner.json()['allowed_actions'] == ['acknowledged']
+    assert seen.json()['owner']['id'] == proof_on and seen.json()['allowed_actions'] == ['acknowledged']
+    # Another office person sees it but cannot close it.
+    other = client.get(f'/exceptions/{exc}', headers=headers(key))
+    assert other.json()['allowed_actions'] == []
+    error(client.post(f'/exceptions/{exc}/resolve', json={'resolution_kind': 'acknowledged', 'note': 'Seen it, thanks'},
+                      headers=headers(key)), 403, 'ROLE_NOT_ALLOWED')
+    error(client.post(f'/exceptions/{exc}/resolve', json={'resolution_kind': 'waived', 'note': 'Not needed here'},
+                      headers=headers(LUZ_KEY)), 403, 'ROLE_NOT_ALLOWED')   # only acknowledging is hers
+    # Luz closes it through the receipt flow the review list uses (prepare, then Record).
+    prep = client.post(f'/exceptions/{exc}/resolve/prepare', json={'resolution_kind': 'acknowledged', 'note': 'Called the customer'},
+                       headers=headers(LUZ_KEY))
+    assert prep.status_code == 200, prep.text
+    done = commit(client, prep.json(), LUZ_KEY)
+    assert done.status_code == 200, done.text
+    db_cursor.execute('SELECT status,resolution_kind,resolved_by_actor_id FROM exceptions WHERE id=%s', (exc,))
+    assert dict(db_cursor.fetchone()) == {'status': 'resolved', 'resolution_kind': 'acknowledged', 'resolved_by_actor_id': proof_on}
+
+
+def test_office_still_cannot_close_other_kinds(client, db_cursor, shipping, actors, proof_on):
+    db_cursor.execute("""INSERT INTO exceptions(kind,status,severity,owner_actor_id,detail)
+                         VALUES ('LATE_ENTRY','open','warn',%s,'{}') RETURNING id""", (proof_on,))
+    exc = db_cursor.fetchone()['id']
+    assert client.get(f'/exceptions/{exc}', headers=headers(LUZ_KEY)).json()['allowed_actions'] == []
+    error(client.post(f'/exceptions/{exc}/resolve', json={'resolution_kind': 'acknowledged', 'note': 'Seen it, thanks'},
+                      headers=headers(LUZ_KEY)), 403, 'ROLE_NOT_ALLOWED')
+    error(client.post(f'/exceptions/{exc}/resolve/prepare', json={'resolution_kind': 'acknowledged', 'note': 'Seen it, thanks'},
+                      headers=headers(LUZ_KEY)), 403, 'ROLE_NOT_ALLOWED')
 
 
 def test_owner_gets_notice_when_no_luz(client, db_cursor, shipping, actors, proof_on):

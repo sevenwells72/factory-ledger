@@ -307,6 +307,8 @@ def require_route(route_key, identity):
     if identity.get('key_kind') != 'actor':
         return None
     action = ROUTE_ACTIONS.get(route_key)
+    if action == 'resolve_exception' and role_of(identity) == OFFICE:
+        return OFFICE   # the handler allows only the office person's own NO_SIGNED_COPY item (exceptions_enforcement.self_ack)
     return require(action, identity) if action else None
 
 
