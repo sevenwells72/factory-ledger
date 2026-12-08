@@ -14,6 +14,13 @@
 
 ---
 
+## 2026-12-08 11:39 — Record PR #257 production deploy (changelog row 328)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added FACTORY_LEDGER_CHANGELOG row 328: PR #257 (order detail Edit order saves on the order page) went live on 2026-12-08 as main dec2b39, Netlify only; backup, merge, verification and staging proof recorded. 326 and 327 are claimed by open PRs #252 and #253.
+- **Why:** Regression Guard step 4: record every deploy; Michael approved the release and this record on 2026-12-08
+
+---
+
 ## 2026-12-08 11:24 — CLAUDE.md: staging proof only for posting/void logic, migrations and sign-in
 - **File(s) changed:** `CLAUDE.md`
 - **What changed:** Replaced the High-tier rule 'Prove it on staging before any production step' with: staging proof is required only for changes to posting/void calculation, migrations/startup DDL, and sign-in/keys/roles/PINs; every other change is tested on production right after the approved merge, with a real task or a TEST-marked entry that is voided on the spot.
