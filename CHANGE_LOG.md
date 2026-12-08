@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 13:11 — Changelog row 330: amount correction run and verified (49 lines, 12,970.94 -> 198,698.80)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Updated row 330 (not yet merged) to say the one-time amount correction ran on production on 2026-12-08 13:10 ET: 49 pound-entered order lines on 26 orders, amount total 12,970.94 -> 198,698.80, after guard PR #268, a fresh verified backup and the owner's 'run the correction'. Records the checks: second run changed nothing, all 49 lines equal pounds x price, quantities and prices unchanged, SO-261207-001 totals 2,876.25. Also merged main into the record branch keeping rows 332, 331, 330 in order.
+- **Why:** Owner asked for row 330 in PR #267 to be updated after the correction ran, with the final line count and totals; he approves that merge afterwards
+
+---
+
 ## 2026-12-08 13:06 — Changelog row 332: database step done by Michael and verified (292 linked to batch 300)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Updated row 332: the direct database update (brand CNS and yields 12/30 on product 300; product 292 linked to batch 300) was run by Michael and verified read-only; the Pack picker now offers 292 under batch 300. Removed the not-done-yet wording.
