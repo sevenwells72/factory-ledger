@@ -26,7 +26,7 @@ test('edit mode renders service counts read-only and physical pounds editable', 
     bindOrderInventoryToggles: noop, bindOrderDetailEditControls: noop,
     bindOrderDetailActions: noop, bindAllocationControls: noop,
   });
-  vm.runInContext(functionSource('orderLineQuantities') + functionSource('renderOrderDetail'), context);
+  vm.runInContext(['orderLineQuantities','orderLinePriceBasis','orderLineCaseSize','orderCasesText','renderOrderDetail'].map(name => functionSource(name)).join('\n'), context);
   const container = { innerHTML: '' };
   context.renderOrderDetail({ order_id: 1, state: 'open', lines: [
     { line_id: 11, product: 'Pallet', unit: 'each', quantity: 3, unit_quantity: 3,
@@ -39,6 +39,56 @@ test('edit mode renders service counts read-only and physical pounds editable', 
   assert.match(service, /order-line-price-input/);
   const physical = container.innerHTML.match(/<tr[^>]*data-line-id="12">([\s\S]*?)<\/tr>/)[1];
   assert.match(physical, /order-line-qty-input[^>]*value="50"/);
+});
+
+test('edit mode offers cases beside pounds and names what the price is per', () => {
+  const noop = () => '';
+  const context = vm.createContext({
+    state: { orderDetailEditMode: true, orderReadyWrites: new Set() },
+    SOList: { closeExplanation: noop, number: String, paragraph: String,
+      explanation: () => ({ attrs: '', content: '' }), trigger: (id, label) => label,
+      healthContent: noop, bindExplanations: noop },
+    canEditOrderHeader: () => true, canEditOrderLines: () => true,
+    orderDetailFlag: () => ({ ready: false, metadataKnown: true }),
+    orderDetailShipDate: noop, escHtml: String, escAttr: String,
+    PalletCalculations: { calculateLinePallets: () => ({ calculatedPallets: null }) },
+    renderOrderEditActions: noop, renderAllocationSection: noop, renderShippingPreviewSection: noop,
+    bindOrderInventoryToggles: noop, bindOrderDetailEditControls: noop,
+    bindOrderDetailActions: noop, bindAllocationControls: noop,
+  });
+  vm.runInContext(['orderLineQuantities','orderLinePriceBasis','orderLineCaseSize','orderCasesText','renderOrderDetail'].map(name => functionSource(name)).join('\n'), context);
+  const order = { order_id: 1, state: 'open', lines: [
+    { line_id: 21, product: 'Coconut 25 LB', quantity_lb: 375, case_size_lb: 25, unit: 'cases', case_price: 3.25, line_status: 'pending' },
+    { line_id: 22, product: 'Bulk oats', quantity_lb: 80, case_size_lb: null, unit: 'lb', case_price: 1.1, line_status: 'pending' },
+    { line_id: 23, product: 'Pallet', unit: 'each', quantity: 2, unit_quantity: 2, quantity_lb: 0, is_service: true, case_size_lb: 40, case_price: 12, line_status: 'pending' },
+  ] };
+  const container = { innerHTML: '' };
+  context.renderOrderDetail(order, container, true);
+  const row = id => container.innerHTML.match(new RegExp('<tr[^>]*data-line-id="' + id + '"[^>]*>([\\s\\S]*?)</tr>'))[0];
+  assert.match(row(21), /data-case-size-lb="25"/);
+  assert.match(row(21), /order-line-cases-input[^>]*value="15"/);
+  assert.match(row(21), /order-line-qty-input[^>]*value="375"/);
+  assert.match(row(21), /Price per case/);
+  assert.doesNotMatch(row(22), /order-line-cases-input/);
+  assert.match(row(22), /Price per lb/);
+  assert.doesNotMatch(row(23), /order-line-cases-input|data-case-size-lb/);
+  assert.match(row(23), /Price per unit/);
+  context.renderOrderDetail(order, container, false);
+  assert.match(row(21), /375 lb <span class="order-cases">· 15 cases<\/span>/);
+  assert.doesNotMatch(row(22), /order-cases/);
+});
+
+test('typing cases fills pounds and typing pounds fills cases', () => {
+  const context = vm.createContext({});
+  vm.runInContext(functionSource('syncOrderLineQuantity'), context);
+  const cases = { value: '25' }, pounds = { value: '375' };
+  const row = { dataset: { caseSizeLb: '25' }, querySelector: selector => selector === '.order-line-cases-input' ? cases : pounds };
+  context.syncOrderLineQuantity(row, cases);
+  assert.equal(pounds.value, '625');
+  pounds.value = '500'; context.syncOrderLineQuantity(row, pounds);
+  assert.equal(cases.value, '20');
+  cases.value = ''; context.syncOrderLineQuantity(row, cases);
+  assert.equal(pounds.value, '');
 });
 
 function editContext(order, extra = {}) {

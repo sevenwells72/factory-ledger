@@ -2973,12 +2973,45 @@
     return order.state === 'open' && (order.lines || []).some(line => !['fulfilled', 'cancelled'].includes(line.line_status));
   }
 
+  // What the saved price is per, following FL's own pricing rule: a product with
+  // a case weight is priced per case even when the line is written in pounds.
+  function orderLinePriceBasis(line) {
+    if (line.is_service || line.is_non_weight || line.unit === 'each') return 'per unit';
+    if (line.unit === 'bags') return 'per bag';
+    if (line.unit === 'boxes') return 'per box';
+    return Number(line.case_size_lb) > 0 ? 'per case' : 'per lb';
+  }
+
+  function orderLineCaseSize(line) {
+    const size = Number(line.case_size_lb);
+    return !line.is_service && !line.is_non_weight && Number.isFinite(size) && size > 0 ? size : null;
+  }
+
+  function orderCasesText(pounds, caseSize) {
+    if (!caseSize || !Number.isFinite(Number(pounds))) return '';
+    const cases = Math.round(Number(pounds) / caseSize * 100) / 100;
+    return `${SOList.number(cases, Number.isInteger(cases) ? 'number' : 'pallets')} ${cases === 1 ? 'case' : 'cases'}`;
+  }
+
+  // Cases and pounds boxes on one line stay in step; pounds is what FL saves.
+  function syncOrderLineQuantity(row, source) {
+    const cases = row.querySelector('.order-line-cases-input');
+    const pounds = row.querySelector('.order-line-qty-input');
+    const size = Number(row.dataset.caseSizeLb);
+    if (!cases || !pounds || !(size > 0)) return;
+    if (source === cases) {
+      pounds.value = cases.value === '' || !Number.isFinite(Number(cases.value)) ? '' : String(Math.round(Number(cases.value) * size * 10000) / 10000);
+    } else {
+      cases.value = pounds.value === '' || !Number.isFinite(Number(pounds.value)) ? '' : String(Math.round(Number(pounds.value) / size * 100) / 100);
+    }
+  }
+
   function renderOrderEditActions(order, editMode) {
     if (!canEditOrderHeader(order) && !canEditOrderLines(order)) return '';
     if (editMode) {
       return '<div class="order-detail-actions">' +
         '<button type="button" class="btn-secondary order-save-btn">Save changes</button>' +
-        '<button type="button" class="btn-secondary order-cancel-edit-btn">Cancel</button></div>';
+        '<button type="button" class="btn-secondary order-cancel-edit-btn">Discard changes</button></div>';
     }
     return '<div class="order-detail-actions"><button type="button" class="btn-secondary order-edit-toggle-btn">Edit order</button></div>';
   }
@@ -3112,6 +3145,9 @@
     if (saveBtn) {
       saveBtn.addEventListener('click', () => saveOrderEdits(container));
       // Enter in a quantity, price or date field saves; Enter in the notes box stays a new line.
+      container.querySelectorAll('.order-line-cases-input, .order-line-qty-input').forEach(input => input.addEventListener('input', () => {
+        syncOrderLineQuantity(input.closest('tr'), input);
+      }));
       container.querySelectorAll('input.order-edit-input').forEach(input => input.addEventListener('keydown', event => {
         if (event.key === 'Enter') { event.preventDefault(); saveOrderEdits(container); }
       }));
@@ -3577,7 +3613,7 @@
     html += `<div class="order-edit-message${successMessage ? ' success' : ''}" role="status" aria-live="polite">${escHtml(successMessage)}</div></header>`;
 
     if (lines.length) {
-      html += '<div class="order-detail-table-wrap"><table class="orders-table so-detail-lines-table"><thead><tr><th>Product</th><th class="num">Ordered lb</th>';
+      html += '<div class="order-detail-table-wrap"><table class="orders-table so-detail-lines-table' + (editMode ? ' is-editing' : '') + '"><thead><tr><th>Product</th><th class="num">Ordered</th>';
       if (editMode) html += '<th class="num">Price</th>';
       html += '<th class="num">Shipped effective lb</th><th class="num">Remaining lb</th><th class="num">Allocated lb</th><th class="num">Unallocated lb</th><th>Health</th><th>Line status</th></tr></thead><tbody>';
       for (const line of lines) {
@@ -3592,16 +3628,18 @@
         const status = SOList.trigger('line-state-' + line.line_id, statusText, 'Line status tracks work on this individual order line.', SOList.paragraph(line.line_status === 'cancelled' ? 'This cancelled line stays in the order history and is excluded from physical totals.' : q.remaining == null ? 'A remaining quantity is not recorded for this line.' : `${product}: ${SOList.number(q.remaining)} ${unit} remains on this line.`), 'so-line-status');
         const palletResult = PalletCalculations.calculateLinePallets(line, line.unit_count);
         const productContent = (line.sku ? SOList.paragraph('SKU: ' + line.sku) : '') + (q.service ? SOList.paragraph('This service or non-weight line uses units and is excluded from physical-weight totals.') : SOList.paragraph(palletResult.calculatedPallets == null ? 'Pallet estimate unavailable.' : SOList.number(palletResult.calculatedPallets, 'pallets') + ' pallets ordered.'));
-        html += `<tr class="${lineEditable ? 'order-line-edit-row ' : ''}${line.line_status === 'cancelled' ? 'so-line-cancelled' : ''}" data-line-id="${escAttr(line.line_id)}">`;
+        const caseSize = orderLineCaseSize(line);
+        const basis = orderLinePriceBasis(line);
+        html += `<tr class="${lineEditable ? 'order-line-edit-row ' : ''}${line.line_status === 'cancelled' ? 'so-line-cancelled' : ''}" data-line-id="${escAttr(line.line_id)}"${lineEditable && caseSize ? ` data-case-size-lb="${escAttr(caseSize)}"` : ''}>`;
         html += `<td data-label="Product"><div class="order-product-cell">${SOList.trigger('line-product-' + line.line_id, escHtml(product), 'The product or service ordered on this line.', productContent, 'so-line-product')}${q.service ? '' : `<button type="button" class="btn-sm order-inventory-toggle" data-line-id="${escAttr(line.line_id)}" aria-expanded="false" aria-controls="order-inventory-${escAttr(line.line_id)}">Inventory</button>`}</div></td>`;
         if (lineEditable) {
           html += line.unit === 'each'
             ? `<td class="num" data-label="Ordered units">${SOList.number(line.quantity)} units</td>`
-            : `<td class="num order-edit-num-cell" data-label="Ordered ${unit}"><input type="number" class="order-edit-input order-line-qty-input" aria-label="Ordered ${unit}: ${escAttr(product)}" min="0.0001" step="0.0001" value="${escAttr(line.quantity_lb ?? '')}"></td>`;
-          html += `<td class="num order-edit-num-cell" data-label="Price"><input type="number" class="order-edit-input order-line-price-input" aria-label="Price: ${escAttr(product)}" min="0" step="0.01" value="${escAttr(line.case_price ?? '')}"></td>`;
+            : `<td class="num order-edit-num-cell" data-label="Ordered"><div class="order-edit-quantity">${caseSize ? `<label class="order-edit-unit"><input type="number" class="order-edit-input order-line-cases-input" aria-label="Ordered cases: ${escAttr(product)}" min="0" step="1" value="${escAttr(line.quantity_lb == null ? '' : Math.round(Number(line.quantity_lb) / caseSize * 100) / 100)}"><span>cases</span></label>` : ''}<label class="order-edit-unit"><input type="number" class="order-edit-input order-line-qty-input" aria-label="Ordered ${unit}: ${escAttr(product)}" min="0.0001" step="0.0001" value="${escAttr(line.quantity_lb ?? '')}"><span>lb</span></label></div>${caseSize ? `<span class="order-edit-hint">${SOList.number(caseSize, Number.isInteger(caseSize) ? 'number' : 'pallets')} lb per case</span>` : ''}</td>`;
+          html += `<td class="num order-edit-num-cell" data-label="Price ${basis}"><label class="order-edit-unit"><input type="number" class="order-edit-input order-line-price-input" aria-label="Price ${basis}: ${escAttr(product)}" min="0" step="0.01" value="${escAttr(line.case_price ?? '')}"><span>${basis}</span></label></td>`;
         } else {
-          html += `<td class="num" data-label="Ordered ${unit}">${SOList.number(q.ordered)}${suffix}</td>`;
-          if (editMode) html += `<td class="num" data-label="Price">${line.case_price == null ? '' : SOList.number(line.case_price, 'money')}</td>`;
+          html += `<td class="num" data-label="Ordered">${SOList.number(q.ordered)}${q.service ? suffix : ' lb'}${caseSize ? ` <span class="order-cases">· ${orderCasesText(q.ordered, caseSize)}</span>` : ''}</td>`;
+          if (editMode) html += `<td class="num" data-label="Price">${line.case_price == null ? '' : SOList.number(line.case_price, 'money') + ' ' + basis}</td>`;
         }
         html += `<td class="num" data-label="Shipped effective ${unit}">${q.shipped == null ? 'Not tracked' : SOList.number(q.shipped) + suffix}</td><td class="num" data-label="Remaining ${unit}">${q.remaining == null ? 'Not tracked' : SOList.number(q.remaining) + suffix}</td>`;
         html += `<td class="num" data-label="Allocated lb">${q.service ? '' : SOList.number(q.allocated)}</td><td class="num" data-label="Unallocated lb">${q.service ? '' : SOList.number(q.unallocated)}</td><td data-label="Health">${health}</td><td data-label="Line status">${status}</td></tr>`;

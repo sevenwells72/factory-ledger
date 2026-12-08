@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 11:10 — Order detail: cases beside pounds, price basis label, full product names
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/so-detail.css`, `dashboard/index.html`, `tests/test_order_create_review.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Order detail lines: cased products show cases next to pounds (read view '375 lb · 15 cases'; edit view has a cases box and a pounds box that fill each other, pounds is what is saved); the price shows what it is per (per case / per lb / per unit, following FL's pricing rule); product names wrap instead of being cut off; the edit Cancel button is renamed Discard changes so it is not confused with Cancel order. dashboard.js v88 -> v89, so-detail.css v2 -> v3. Display and entry only; no backend change. Stacked on fix/order-detail-inline-save (PR #257).
+- **Why:** Michael asked for the order page to be less clumsy after walking the Inter-County Bakers order: quantities had to be worked out in pounds, the price had no unit, names were truncated
+
+---
+
 ## 2026-12-08 10:55 — Order detail: edit and save on the order page
 - **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_order_create_review.js`, `tests/test_office_ui.js`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** The order detail's Edit order now has one Save changes button that records changed line quantities/prices, ship-by date and notes in place through the existing order tickets (prepare then commit, under the selected person) and refreshes the order. Removed the old Save header / Save lines buttons, which discarded the typed changes and opened a blank Office form. Enter in a field saves. dashboard.js cache version 87 -> 88. No backend change.
