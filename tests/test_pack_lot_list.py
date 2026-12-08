@@ -34,6 +34,14 @@ def test_lot_with_nothing_on_books_still_gets_a_share():
     assert [r['quantity_lb'] for r in rows] == [3.33, 3.33, 3.34]
 
 
+def test_no_listed_lot_gets_a_zero_line():
+    # A crumb on the books counts as nothing; a tiny lot beside a huge one still gets 0.01 lb.
+    rows, empty = pack_lot_list.spread(50, [{'lot_id': 1, 'on_hand': 0.004}, {'lot_id': 2, 'on_hand': 200}])
+    assert rows == [{'lot_id': 1, 'quantity_lb': 25.0}, {'lot_id': 2, 'quantity_lb': 25.0}] and empty == [1]
+    rows, _ = pack_lot_list.spread(10, [{'lot_id': 1, 'on_hand': 0.02}, {'lot_id': 2, 'on_hand': 100000}])
+    assert rows == [{'lot_id': 1, 'quantity_lb': 0.01}, {'lot_id': 2, 'quantity_lb': 9.99}]
+
+
 def test_newest_is_by_date_not_id():
     rows, _ = pack_lot_list.spread(100, [{'lot_id': 9, 'on_hand': 30, 'made_at': '2026-12-01'},
                                          {'lot_id': 3, 'on_hand': 20, 'made_at': '2026-12-05'}])

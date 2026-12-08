@@ -58,8 +58,9 @@ def spread(total_lb, lots):
     ids of listed lots with nothing on the books)."""
     total = round(float(total_lb), 2)
     newest = _newest(lots)
-    empty = [lot['lot_id'] for lot in lots if float(lot['on_hand']) <= 0]
-    stocked = [(lot['lot_id'], float(lot['on_hand'])) for lot in lots if float(lot['on_hand']) > 0]
+    # Under half a hundredth of a pound on the books counts as nothing (it would round to 0.00).
+    empty = [lot['lot_id'] for lot in lots if round(float(lot['on_hand']), 2) <= 0]
+    stocked = [(lot['lot_id'], float(lot['on_hand'])) for lot in lots if lot['lot_id'] not in empty]
     if not stocked:
         shares = _even(total, [lot['lot_id'] for lot in lots], newest)
     else:
@@ -78,6 +79,14 @@ def spread(total_lb, lots):
                 shares[lot_id] = round(rest * on_hand / have, 2)
             biggest = max(stocked, key=lambda s: (s[1], s[0]))[0]
             shares[biggest] = round(shares[biggest] + total - sum(shares.values()), 2)
+    # Every listed lot keeps at least 0.01 lb so it is never posted as a 0.00 line;
+    # the difference comes off the lot with the biggest share.
+    low = [lot_id for lot_id, share in shares.items() if share < STEP]
+    if low:
+        for lot_id in low:
+            shares[lot_id] = STEP
+        top = max(shares, key=lambda lot_id: (shares[lot_id], lot_id))
+        shares[top] = round(shares[top] + total - sum(shares.values()), 2)
     rows = [{'lot_id': lot['lot_id'], 'quantity_lb': shares[lot['lot_id']]} for lot in lots]
     return rows, empty
 

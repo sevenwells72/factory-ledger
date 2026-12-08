@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 18:00 — Pack lot list never posts a 0.00 lb line (PR 269 review follow-up)
+- **File(s) changed:** `pack_lot_list.py`, `tests/test_pack_lot_list.py`
+- **What changed:** A listed lot with under 0.005 lb on the books counts as having nothing (equal share, flagged short); any listed lot whose share would round below 0.01 lb gets 0.01 lb, taken from the biggest share. Unit test added.
+- **Why:** Review follow-up: a lot with a crumb on the books got a 0.00 lb line.
+
+---
+
 ## 2026-12-08 17:51 — Pack lot list links every listed lot, even one at 0 lb (PR 269 review)
 - **File(s) changed:** `pack_lot_list.py`, `tests/test_pack_lot_list.py`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** spread() now gives every listed lot a share: a lot with nothing on the books takes an equal share (total / lots listed) and goes short, so the A3b shortage flag fires at Record; the rest is split by book stock as before. Newest lot for any shortfall is by received/made date, then id. Draft note and lot_split now say the amounts are an estimate, not weighed. Tests updated plus a DB test that the empty lot is posted, traced and flagged SHORTAGE.
