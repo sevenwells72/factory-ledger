@@ -10066,6 +10066,7 @@ def make(req: MakeRequest, _: bool = Depends(verify_api_key), request: Request =
     occurred_at, created_at_source = validate_inventory_occurred_at(
         req.occurred_at, req.backfill, request
     )
+    yashan_season.set_entry_date(occurred_at)   # 106: season judged on the batch's own date
     if req.mode == "preview":
         try:
             with get_transaction() as cur:
@@ -10210,6 +10211,7 @@ def pack(req: PackRequest, _: bool = Depends(verify_api_key), request: Request =
     occurred_at, created_at_source = validate_inventory_occurred_at(
         req.occurred_at, req.backfill, request
     )
+    yashan_season.set_entry_date(occurred_at)   # 106: season judged on the batch's own date
     if req.mode == "preview":
         try:
             with get_transaction() as cur:

@@ -12,8 +12,11 @@ Dates are never edited in place: `set_seasons` marks the current rows replaced
 Before 106's marker the rule applies all year (as with migration 101 alone).
 The caller owns the transaction.
 """
-from datetime import date
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import date, datetime
 from typing import List, Optional
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
@@ -43,11 +46,43 @@ def current(cur):
     return [dict(r) for r in cur.fetchall()]
 
 
+PLANT_TZ = ZoneInfo('America/New_York')
+# The plant date of the make/pack being drafted or posted (review of PR 264): an entry
+# may be back-dated up to 14 days, and the season is judged on the day the batch was
+# made, not the day it is typed in. Set per request (`entry_date`); posting checks pass
+# the transaction's business_date explicitly.
+_ENTRY_DATE = ContextVar('yashan_entry_date', default=None)
+
+
+def plant_date(value):
+    """Plant (New York) date of an occurred_at value; a naive value is plant time."""
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value)
+    if isinstance(value, datetime):
+        return value.date() if value.tzinfo is None else value.astimezone(PLANT_TZ).date()
+    return value
+
+
+@contextmanager
+def entry_date(value):
+    token = _ENTRY_DATE.set(plant_date(value) if value else None)
+    try:
+        yield
+    finally:
+        _ENTRY_DATE.reset(token)
+
+
+def set_entry_date(value):
+    """For a route handler: the var lives in the request's own copied context."""
+    _ENTRY_DATE.set(plant_date(value) if value else None)
+
+
 def in_season(cur, on=None):
-    """True when the kosher oats rule applies on this plant date (today by default)."""
+    """True when the kosher oats rule applies on this plant date: `on`, else the
+    entry being drafted (`entry_date`), else today."""
     if not active(cur):
         return True
-    on = on or today(cur)
+    on = on or _ENTRY_DATE.get() or today(cur)
     cur.execute('''SELECT 1 FROM yashan_seasons WHERE replaced_at IS NULL AND starts_on<=%s
                      AND (ends_on IS NULL OR %s<ends_on) LIMIT 1''', (on, on))
     return cur.fetchone() is not None

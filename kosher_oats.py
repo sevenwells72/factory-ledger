@@ -240,9 +240,10 @@ def lot_holds_batch(cur, batch, ingredient_id, lot_tier):
     return required == a12.EXTRA and (lot_tier or REGULAR) != required and holds_on(cur)
 
 
-def plan_violations(cur, batch, items):
-    """Plan lines whose lot tier the rule refuses: [{rule, lot_id, lot_code, ...}]."""
-    if not active(cur) or not items or not uses_kosher_oats(_full(cur, batch)) or not yashan_season.in_season(cur):
+def plan_violations(cur, batch, items, *, on=None):
+    """Plan lines whose lot tier the rule refuses: [{rule, lot_id, lot_code, ...}].
+    `on`: the batch's plant date for the season check (default: the entry date, else today)."""
+    if not active(cur) or not items or not uses_kosher_oats(_full(cur, batch)) or not yashan_season.in_season(cur, on):
         return []          # card 02.5: a regular batch may use any oats; out of season (106) every batch may
     names = _controlled(cur, [i['product_id'] for i in items])
     lines = [i for i in items if i['product_id'] in names and i.get('lot_id')]
@@ -331,7 +332,11 @@ def posted_violations(cur, product, transaction_id, *, exclude_product_ids=()):
                    WHERE transaction_id=%s AND quantity_lb<0 AND lot_id IS NOT NULL
                      AND NOT (product_id=ANY(%s))''',
                 (transaction_id, list(exclude_product_ids) or [0]))
-    return plan_violations(cur, product, [dict(r) for r in cur.fetchall()])
+    lines = [dict(r) for r in cur.fetchall()]
+    cur.execute('SELECT business_date FROM transactions WHERE id=%s', (transaction_id,))
+    made = cur.fetchone()
+    # PR 264 review: the season is judged on the day the batch was made (its business date).
+    return plan_violations(cur, product, lines, on=made['business_date'] if made else None)
 
 
 def enforce_posted(api, cur, *, action, product, transaction_id, output_lot_id, override, request, ticket_id=None,

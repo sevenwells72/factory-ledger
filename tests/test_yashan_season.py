@@ -4,13 +4,14 @@ Owner (2026-12-08): this Yashan season ends Apr 20, 2027 and the next starts Sep
 2027; the dates change each year. Out of season, Sunshine/Setton batches may use
 regular oats (card 02.5-08); they still draw Yashan oats first.
 """
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import psycopg2
 import pytest
 
 import kosher_oats
+import main
 import yashan_season
 from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
 from tests.test_kosher_oats_guard import world, make_body, prepare, oats_lots, codes, _empty  # noqa: F401
@@ -94,6 +95,50 @@ def test_off_season_regular_pick_is_not_held(client, db_cursor, seasons_world, a
     assert kosher_oats.plan_violations(db_cursor, seasons_world['sunshine'],
                                        [{'product_id': seasons_world['oats']['id'], 'lot_id': seasons_world['reg']['id'],
                                          'quantity_lb': 5}]) == []
+
+
+def _dates(client, actors, seasons):
+    response = client.put(PATH, json={'seasons': seasons, 'note': 'Test: season edge around today'},
+                          headers=headers(actors['owner']['key']))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_back_dated_batch_made_in_season_is_judged_in_season(client, db_cursor, seasons_world, actors):
+    """PR 264 review: made Apr 15 (in season), typed in Apr 21 (after the end) -> the rule applies."""
+    today = main.get_plant_now()
+    ended = (today - timedelta(days=2)).date().isoformat()
+    assert _dates(client, actors, [{'starts_on': '2025-09-25', 'ends_on': ended},
+                                   {'starts_on': '2099-09-25'}])['in_season'] is False
+    _empty(db_cursor, seasons_world['ek']['id'], seasons_world['oats']['id'])
+    made = (today - timedelta(days=5)).isoformat()
+    prepared = prepare(client, '/make/prepare', make_body(seasons_world['sunshine'], occurred_at=made), actors['floor']['key'])
+    assert codes(prepared) == ['KOSHER_OATS_NONE_IN_STOCK']
+    now = prepare(client, '/make/prepare', make_body(seasons_world['sunshine']), actors['floor']['key'])
+    assert codes(now) == [] and oats_lots(now, seasons_world) == {seasons_world['reg']['id']}
+
+
+def test_back_dated_batch_made_before_season_start_is_free(client, db_cursor, seasons_world, actors):
+    today = main.get_plant_now()
+    started = (today - timedelta(days=1)).date().isoformat()
+    assert _dates(client, actors, [{'starts_on': '2025-09-25', 'ends_on': '2026-04-20'},
+                                   {'starts_on': started}])['in_season'] is True
+    _empty(db_cursor, seasons_world['ek']['id'], seasons_world['oats']['id'])
+    made = (today - timedelta(days=3)).isoformat()
+    prepared = prepare(client, '/make/prepare', make_body(seasons_world['sunshine'], occurred_at=made), actors['floor']['key'])
+    assert codes(prepared) == [] and oats_lots(prepared, seasons_world) == {seasons_world['reg']['id']}
+
+
+def test_posting_check_uses_the_transaction_business_date(db_cursor, seasons_world):
+    reg = seasons_world['reg']
+    items = [{'product_id': seasons_world['oats']['id'], 'lot_id': reg['id'], 'quantity_lb': 1}]
+    batch = seasons_world['sunshine']
+    assert kosher_oats.plan_violations(db_cursor, batch, items, on=date(2027, 4, 19))
+    assert kosher_oats.plan_violations(db_cursor, batch, items, on=date(2027, 4, 20)) == []
+    with yashan_season.entry_date('2027-04-25T09:00:00-04:00'):
+        assert kosher_oats.plan_violations(db_cursor, batch, items) == []
+        assert kosher_oats.plan_violations(db_cursor, batch, items, on=date(2027, 4, 19))
+    assert yashan_season._ENTRY_DATE.get() is None
 
 
 def test_only_michael_sets_dates(client, seasons_world, actors):
