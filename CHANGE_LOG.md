@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 16:21 — Regular batches may use any oats (B03, card 02.5)
+- **File(s) changed:** `kosher_oats.py`, `tests/test_kosher_oats_guard.py`, `tests/test_lot_holds.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** kosher_oats.required_tier is None for batches that do not use kosher oats, so the KOSHER_OATS_RESERVED and KOSHER_OATS_ONLY_KOSHER_IN_STOCK refusals no longer fire; regular batches pick oldest-first across every oats lot. The codes stay only to describe overrides already on record. Sunshine/Setton/extra-kosher rules unchanged.
+- **Why:** Requirements card 02.5 (option B, owner 2026-12-03): Yashan is a fact about a delivery, not a reserved stock. Build list B03.
+
+---
+
 ## 2026-12-08 16:04 — Wrong oats in a Sunshine/Setton batch: save, hold, notify (B02, migration 105)
 - **File(s) changed:** `lot_holds.py`, `migrations/105_lot_holds.sql`, `migrations/down/105_lot_holds_down.sql`, `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `ticket_actions.py`, `write_tickets.py`, `ship_tickets.py`, `exceptions_enforcement.py`, `adjustment_alerts.py`, `formula_entry.py`, `shift_summary.py`, `dashboard/exceptions.js`, `dashboard/exceptions-guide.js`, `dashboard/ledger-ui.js`, `dashboard/make-formula.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_lot_holds.py`
 - **What changed:** New lot_holds table and module (migration 105, off until its marker). A kosher-oats batch made with non-Yashan oats is saved instead of refused: the output lot is held, a KOSHER_OATS_HOLD owner exception opens, Michael is emailed (adjustment_alerts kind kosher_oats_hold), and holds carry to lots made or packed from it. Held lots are left out of ship/allocation picks, explicit picks get LOT_ON_HOLD, and a DB trigger refuses ship lines on them. Michael releases by resolving the exception as released with a note. Regular batches taking Yashan oats and the pack-source rule still refuse with Override.

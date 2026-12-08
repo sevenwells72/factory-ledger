@@ -123,12 +123,17 @@ def test_yashan_oats_batch_is_not_held(client, db_cursor, held_world, actors):
     assert db_cursor.fetchone()['n'] == 0
 
 
-def test_regular_batch_taking_yashan_oats_still_refused(client, db_cursor, held_world, actors):
+def test_regular_batch_taking_yashan_oats_is_not_held(client, db_cursor, held_world, actors):
     body = make_body(held_world['regular'], ingredient_lots=[{'ingredient_product_id': held_world['oats']['id'],
                                                               'lot_id': held_world['ek']['id']}])
     prepared = prepare(client, '/make/prepare', body, actors['floor']['key'])
-    assert 'KOSHER_OATS_RESERVED' in codes(prepared) and prepared['can_commit'] is False
-    refused(_hold_commit(client, prepared, actors['floor']['key']), 'KOSHER_OATS_RESERVED')
+    assert prepared['can_commit'], prepared['blockers']
+    assert not [w for w in prepared['warnings'] if w['code'] == 'KOSHER_OATS_HOLD']
+    made = commit(client, prepared, actors['floor']['key'],
+                  lot_confirmations=[{'lot_id': i['lot_id'], 'method': 'full_code', 'value': i['lot_code']}
+                                     for i in prepared['draft']['input_plan']])
+    assert made.status_code == 200, made.text
+    assert 'lot_hold' not in made.json()
 
 
 def test_make_screen_marks_the_lot_that_would_hold(client, held_world, actors):

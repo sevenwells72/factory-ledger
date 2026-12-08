@@ -129,16 +129,18 @@ def test_sunshine_batch_suggests_only_extra_kosher_oats(client, world, actors):
     assert prepared['can_commit'], prepared['blockers']
 
 
-def test_regular_batch_skips_older_extra_kosher_lot(client, world, actors):
+def test_regular_batch_uses_any_oats_oldest_first(client, world, actors):
+    # Card 02.5 (owner 2026-12-03): Yashan is a fact about a delivery, not a reserved
+    # stock. The extra-kosher lot is the older one, so plain oldest-first takes it.
     prepared = prepare(client, '/make/prepare', make_body(world['regular']), actors['floor']['key'])
-    assert oats_lots(prepared, world) == {world['reg']['id']}
+    assert oats_lots(prepared, world) == {world['ek']['id']}
     assert prepared['can_commit'], prepared['blockers']
 
 
 def test_extra_kosher_tier_batch_counts_as_kosher_oats(db_cursor, world):
     batch = dict(world['regular'], brand='CNS', kosher_tier='extra_kosher')
     assert kosher_oats.required_tier(db_cursor, batch, world['oats']['id']) == 'extra_kosher'
-    assert kosher_oats.required_tier(db_cursor, world['regular'], world['oats']['id']) == 'regular'
+    assert kosher_oats.required_tier(db_cursor, world['regular'], world['oats']['id']) is None   # any oats
     assert kosher_oats.required_tier(db_cursor, world['sunshine'], world['sugar']['id']) is None
 
 
@@ -149,13 +151,24 @@ def test_setton_brand_counts_as_kosher_oats(db_cursor, world):
     assert not kosher_oats.uses_kosher_oats({'brand': None, 'kosher_tier': 'regular'})
 
 
-def test_make_screen_lists_refused_lot_after_allowed_ones(client, world, actors):
+def test_make_screen_lists_refused_lot_after_allowed_ones(client, db_cursor, world, actors):
+    # A Sunshine batch: the regular lot is listed after the extra-kosher one, marked not allowed.
+    # Make the regular lot the older one so the order proves the rule, not FIFO.
+    db_cursor.execute("UPDATE lots SET received_at=clock_timestamp()-interval '20 days' WHERE id=%s", (world['reg']['id'],))
+    prepared = prepare(client, '/make/prepare', make_body(world['sunshine'], formula_entry=True), actors['floor']['key'],
+                       confirm=False)
+    card = next(i for i in prepared['draft']['formula_entry']['ingredients'] if i['product_id'] == world['oats']['id'])
+    assert [c['lot_id'] for c in card['candidates']] == [world['ek']['id'], world['reg']['id']]
+    assert [c['kosher_allowed'] for c in card['candidates']] == [True, False]
+    assert card['candidates'][1]['kosher_tier'] == 'regular'
+
+
+def test_make_screen_allows_every_oats_lot_for_a_regular_batch(client, world, actors):
     prepared = prepare(client, '/make/prepare', make_body(world['regular'], formula_entry=True), actors['floor']['key'],
                        confirm=False)
     card = next(i for i in prepared['draft']['formula_entry']['ingredients'] if i['product_id'] == world['oats']['id'])
-    assert [c['lot_id'] for c in card['candidates']] == [world['reg']['id'], world['ek']['id']]
-    assert [c['kosher_allowed'] for c in card['candidates']] == [True, False]
-    assert card['candidates'][1]['kosher_tier'] == 'extra_kosher'
+    assert {c['lot_id']: c['kosher_allowed'] for c in card['candidates']} == {world['ek']['id']: True,
+                                                                             world['reg']['id']: True}
 
 
 # ── Blocks, never a silent fallback ──────────────────────────────────────────
@@ -175,15 +188,26 @@ def test_no_kosher_oats_in_stock_blocks_with_override_offer(client, db_cursor, w
     assert blocker['message_es']
 
 
-def test_regular_batch_with_only_kosher_stock_blocks(client, db_cursor, world, actors):
+def test_regular_batch_with_only_kosher_stock_uses_it(client, db_cursor, world, actors):
     _empty(db_cursor, world['reg']['id'], world['oats']['id'])
     prepared = prepare(client, '/make/prepare', make_body(world['regular']), actors['floor']['key'])
-    assert codes(prepared) == ['KOSHER_OATS_ONLY_KOSHER_IN_STOCK']
-    assert next(b for b in prepared['blockers'] if b['code'] == 'KOSHER_OATS_ONLY_KOSHER_IN_STOCK')['overridable']
+    assert codes(prepared) == [] and prepared['can_commit'], prepared['blockers']
+    assert oats_lots(prepared, world) == {world['ek']['id']}
 
 
-@pytest.mark.parametrize('batch,lot,code', [('regular', 'ek', 'KOSHER_OATS_RESERVED'),
-                                            ('sunshine', 'reg', 'KOSHER_OATS_REQUIRED')])
+def test_regular_batch_may_pick_extra_kosher_oats(client, db_cursor, world, actors):
+    body = make_body(world['regular'], ingredient_lots=[{'ingredient_product_id': world['oats']['id'],
+                                                         'lot_id': world['ek']['id']}])
+    prepared = prepare(client, '/make/prepare', body, actors['floor']['key'])
+    assert prepared['can_commit'], prepared['blockers']
+    made = confirmed_commit(client, prepared, actors['floor']['key'])
+    assert made.status_code == 200, made.text
+    assert 'kosher_override' not in made.json()
+    db_cursor.execute('SELECT count(*) AS n FROM kosher_overrides')
+    assert db_cursor.fetchone()['n'] == 0
+
+
+@pytest.mark.parametrize('batch,lot,code', [('sunshine', 'reg', 'KOSHER_OATS_REQUIRED')])
 def test_manual_pick_of_refused_lot_is_a_blocker_and_commit_refuses(client, db_cursor, world, actors, batch, lot, code):
     body = make_body(world[batch], ingredient_lots=[{'ingredient_product_id': world['oats']['id'],
                                                      'lot_id': world[lot]['id']}])
@@ -197,11 +221,11 @@ def test_manual_pick_of_refused_lot_is_a_blocker_and_commit_refuses(client, db_c
 
 
 def test_formula_bag_of_refused_lot_is_blocked(client, world, actors):
-    lines = [{'ingredient_product_id': world['oats']['id'], 'bags': [{'lot_id': world['ek']['id'], 'quantity_lb': 5}]},
+    lines = [{'ingredient_product_id': world['oats']['id'], 'bags': [{'lot_id': world['reg']['id'], 'quantity_lb': 5}]},
              {'ingredient_product_id': world['sugar']['id'], 'bags': [{'lot_id': world['sugar_lot']['id'], 'quantity_lb': 5}]}]
-    prepared = prepare(client, '/make/prepare', make_body(world['regular'], formula_entry=True, ingredient_lines=lines),
+    prepared = prepare(client, '/make/prepare', make_body(world['sunshine'], formula_entry=True, ingredient_lines=lines),
                        actors['floor']['key'], confirm=False)
-    assert 'KOSHER_OATS_RESERVED' in codes(prepared)
+    assert 'KOSHER_OATS_REQUIRED' in codes(prepared)
 
 
 # ── Override ────────────────────────────────────────────────────────────────
@@ -282,14 +306,21 @@ def test_override_without_violation_records_nothing(client, db_cursor, world, ac
 
 
 def test_manual_pick_with_override_posts_marked(client, db_cursor, world, actors):
-    body = make_body(world['regular'], ingredient_lots=[{'ingredient_product_id': world['oats']['id'],
-                                                         'lot_id': world['ek']['id']}],
-                     kosher_override={'reason': 'Regular oats wet, owner said use kosher'})
+    body = make_body(world['sunshine'], ingredient_lots=[{'ingredient_product_id': world['oats']['id'],
+                                                          'lot_id': world['reg']['id']}],
+                     kosher_override={'reason': 'Kosher oats wet, owner said use regular'})
     prepared = prepare(client, '/make/prepare', body, actors['floor']['key'])
     assert prepared['can_commit'], prepared['blockers']
-    made = commit(client, prepared, actors['floor']['key'])
+    made = confirmed_commit(client, prepared, actors['floor']['key'])
     assert made.status_code == 200, made.text
-    assert made.json()['kosher_override']['rules'] == ['KOSHER_OATS_RESERVED']
+    assert made.json()['kosher_override']['rules'] == ['KOSHER_OATS_REQUIRED']
+
+
+def test_retired_reserved_rule_still_describes_old_overrides():
+    # Two production overrides (2026-12-02) carry KOSHER_OATS_RESERVED; their emails and
+    # review items must still read correctly.
+    text = kosher_oats.describe({'rule': 'KOSHER_OATS_RESERVED', 'ingredient_name': 'Oats', 'lot_code': 'X-1'})
+    assert 'X-1' in text and 'extra-kosher' in text
 
 
 # ── Pack ────────────────────────────────────────────────────────────────────
@@ -335,12 +366,12 @@ def test_legacy_make_uses_kosher_oats_for_sunshine(client, db_cursor, world):
     assert {r['lot_id'] for r in db_cursor.fetchall()} == {world['ek']['id']}
 
 
-def test_legacy_make_refuses_regular_batch_with_only_kosher_stock(client, db_cursor, world):
+def test_legacy_make_regular_batch_uses_kosher_stock(client, db_cursor, world):
     _empty(db_cursor, world['reg']['id'], world['oats']['id'])
     response = client.post('/make', json={'mode': 'commit', 'product_name': world['regular']['name'], 'batches': 1,
                                           'confirmed_sku': True}, headers=headers())
-    error(response, 409, 'KOSHER_OATS_ONLY_KOSHER_IN_STOCK')
-    assert main.lot_on_hand(db_cursor, world['ek']['id']) == 100
+    assert response.status_code == 200, response.text
+    assert main.lot_on_hand(db_cursor, world['ek']['id']) == 95
 
 
 def test_legacy_pack_refuses_setton_from_regular_batch(client, world):
