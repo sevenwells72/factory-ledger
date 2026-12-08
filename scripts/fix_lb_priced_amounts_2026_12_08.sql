@@ -9,10 +9,17 @@
 -- backup, on the session pooler (port 5432), never the 6543 pooler:
 --   psql "$(cat ~/.config/factory-ledger/db_url)" -v ON_ERROR_STOP=1 -f scripts/fix_lb_priced_amounts_2026_12_08.sql
 --
--- Expected at 2026-12-08 11:45 ET: 50 lines on 26 orders, saved total
--- 13,019.69 -> corrected total 199,917.55. The script stops without changing
--- anything if the count is not between 50 and 60 (a few more orders may be
--- entered before it runs). Re-running it afterwards changes nothing.
+-- Expected (owner-approved list, production preview 2026-12-08 12:24 ET, after
+-- the code fix went live): 49 lines on 26 orders, saved total 12,970.94 ->
+-- corrected total 198,698.80. The first list (11:45 ET) had 50 lines,
+-- 13,019.69 -> 199,917.55; SO-261207-001's coconut line was then edited under
+-- the new code, which saved its correct amount, so it is no longer included.
+--
+-- The script stops without changing anything unless it finds exactly that
+-- list: 49 lines with those two totals. With the code fix live the list can
+-- only shrink (an edit corrects a line on the spot), so any other result means
+-- an order was edited and the owner must approve the new figures first.
+-- Re-running it afterwards changes nothing.
 
 BEGIN;
 
@@ -32,13 +39,13 @@ SELECT order_number, count(*) AS lines, sum(saved_amount) AS saved_now, sum(corr
 FROM lb_amount_fix GROUP BY order_number ORDER BY order_number;
 
 DO $$
-DECLARE n integer;
+DECLARE n integer; saved numeric; corrected numeric;
 BEGIN
-  SELECT count(*) INTO n FROM lb_amount_fix;
+  SELECT count(*), sum(saved_amount), sum(corrected_amount) INTO n, saved, corrected FROM lb_amount_fix;
   IF n = 0 THEN
     RAISE NOTICE 'Nothing to correct (already run).';
-  ELSIF n < 50 OR n > 60 THEN
-    RAISE EXCEPTION 'Expected 50 to 60 lines to correct, found %. Nothing was changed.', n;
+  ELSIF n <> 49 OR saved IS DISTINCT FROM 12970.94 OR corrected IS DISTINCT FROM 198698.80 THEN
+    RAISE EXCEPTION 'Expected 49 lines, 12970.94 -> 198698.80; found % lines, % -> %. Nothing was changed.', n, saved, corrected;
   END IF;
 END $$;
 
