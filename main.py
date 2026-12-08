@@ -45,6 +45,7 @@ import oat_bran_substitution
 import product_archive
 import kosher_oats
 import lot_holds
+import yashan_season
 import reconciliation
 import exceptions_enforcement
 import stock_by_hand
@@ -3080,6 +3081,7 @@ DASHBOARD_KEY_ALLOWLIST = frozenset({
     ("POST", "/supply-requests"),
     ("PATCH", "/supply-requests/{supply_request_id}"),
 }) | write_tickets.DASHBOARD_ROUTES | shift_summary.ROUTES   # A9: the shift summary GET + confirm POST (contract §1, §3)
+DASHBOARD_KEY_ALLOWLIST = DASHBOARD_KEY_ALLOWLIST | yashan_season.ROUTES   # 106: season dates, read-only
 
 
 # G1: the read-only GPT key (READONLY_API_KEY). Exactly the operations left in
@@ -21798,3 +21800,5 @@ fl_assistant.register_routes(app, sys.modules[__name__])
 shift_summary.register_routes(app, sys.modules[__name__])
 # Kosher oats guard: POST /lots/{lot_id}/kosher-upgrade (Michael only, migration 101).
 kosher_oats.register_routes(app, sys.modules[__name__])
+# Yashan season dates: GET/PUT /kosher/yashan-seasons (PUT Michael only, migration 106).
+yashan_season.register_routes(app, sys.modules[__name__])

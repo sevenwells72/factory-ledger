@@ -38,6 +38,11 @@ Hold instead of refuse (migration 105, card 02.5)
   its output lot is held until Michael releases it (`lot_holds.py`). A regular
   batch taking extra-kosher oats, and the pack-source rule, still refuse.
 
+Yashan season (migration 106, cards 02.5-06/-08)
+  The rule above applies only in season (`yashan_season.in_season`). On and after
+  the season's end date, until the next start, Sunshine/Setton batches may use
+  regular oats too: no refusal, no hold; they still draw Yashan oats first.
+
 Off until migration 101's marker exists: every function returns "no rule".
 The caller owns the transaction.
 """
@@ -49,6 +54,7 @@ from pydantic import BaseModel, Field, field_validator
 
 import kosher_tiers as a12
 import permissions
+import yashan_season
 
 MARKER = '101_kosher_oats_guard'
 BRANDS = ('Sunshine', 'Setton')
@@ -150,10 +156,11 @@ def _controlled(cur, ids):
 
 def required_tier(cur, batch, ingredient_id):
     """'extra_kosher' for a controlled ingredient of a kosher-oats batch, else None
-    (no rule: a regular batch may use any oats, card 02.5)."""
+    (no rule: a regular batch may use any oats, card 02.5; and out of Yashan season,
+    migration 106, any batch may)."""
     if not active(cur) or not _controlled(cur, [ingredient_id]):
         return None
-    return a12.EXTRA if uses_kosher_oats(_full(cur, batch)) else None
+    return a12.EXTRA if uses_kosher_oats(_full(cur, batch)) and yashan_season.in_season(cur) else None
 
 
 def preferred_tier(cur, batch, ingredient_id):
@@ -195,10 +202,11 @@ def pick(cur, batch, ingredient_id, rows, *, override=None, id_key='id', stock_k
     """
     required = required_tier(cur, batch, ingredient_id)
     if required is None:
-        if preferred_tier(cur, batch, ingredient_id) != REGULAR:
+        preferred = preferred_tier(cur, batch, ingredient_id)
+        if preferred is None:
             return rows
         rows = _tiers(cur, list(rows), id_key)
-        return sorted(rows, key=lambda r: (r.get('kosher_tier') or REGULAR) != REGULAR)   # stable: oldest first within each
+        return sorted(rows, key=lambda r: (r.get('kosher_tier') or REGULAR) != preferred)   # stable: oldest first within each
     rows = _tiers(cur, list(rows), id_key)
     allowed = [r for r in rows if (r.get('kosher_tier') or REGULAR) == required]
     others = [r for r in rows if (r.get('kosher_tier') or REGULAR) != required]
@@ -234,8 +242,8 @@ def lot_holds_batch(cur, batch, ingredient_id, lot_tier):
 
 def plan_violations(cur, batch, items):
     """Plan lines whose lot tier the rule refuses: [{rule, lot_id, lot_code, ...}]."""
-    if not active(cur) or not items or not uses_kosher_oats(_full(cur, batch)):
-        return []          # card 02.5: a regular batch may use any oats
+    if not active(cur) or not items or not uses_kosher_oats(_full(cur, batch)) or not yashan_season.in_season(cur):
+        return []          # card 02.5: a regular batch may use any oats; out of season (106) every batch may
     names = _controlled(cur, [i['product_id'] for i in items])
     lines = [i for i in items if i['product_id'] in names and i.get('lot_id')]
     if not lines:

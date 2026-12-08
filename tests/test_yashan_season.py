@@ -1,0 +1,145 @@
+"""Yashan season dates (migration 106, yashan_season.py) against the LOCAL test database only.
+
+Owner (2026-12-08): this Yashan season ends Apr 20, 2027 and the next starts Sep 25,
+2027; the dates change each year. Out of season, Sunshine/Setton batches may use
+regular oats (card 02.5-08); they still draw Yashan oats first.
+"""
+from datetime import date
+from pathlib import Path
+
+import psycopg2
+import pytest
+
+import kosher_oats
+import yashan_season
+from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
+from tests.test_kosher_oats_guard import world, make_body, prepare, oats_lots, codes, _empty  # noqa: F401
+from tests.test_write_tickets import headers
+
+pytestmark = pytest.mark.db
+ROOT = Path(__file__).parents[1]
+MIGRATION = ROOT / 'migrations/106_yashan_seasons.sql'
+DOWN = ROOT / 'migrations/down/106_yashan_seasons_down.sql'
+HOLDS = ROOT / 'migrations/105_lot_holds.sql'
+PATH = '/kosher/yashan-seasons'
+
+
+@pytest.fixture
+def seasons_world(db_cursor, world):
+    db_cursor.execute(MIGRATION.read_text())
+    return world
+
+
+def _off_season(client, actors):
+    """Owner sets dates so that today is between seasons."""
+    response = client.put(PATH, json={'seasons': [{'starts_on': '2025-09-25', 'ends_on': '2026-04-20'},
+                                                  {'starts_on': '2099-09-25'}],
+                                      'note': 'Test: today is between seasons'},
+                          headers=headers(actors['owner']['key']))
+    assert response.status_code == 200, response.text
+    assert response.json()['in_season'] is False
+    return response.json()
+
+
+def test_seeded_owner_dates(db_cursor, seasons_world):
+    rows = yashan_season.current(db_cursor)
+    assert [(r['starts_on'], r['ends_on']) for r in rows] == [(date(2026, 9, 25), date(2027, 4, 20)),
+                                                            (date(2027, 9, 25), None)]
+    assert yashan_season.in_season(db_cursor, date(2026, 12, 8))
+    assert yashan_season.in_season(db_cursor, date(2027, 4, 19))
+    assert not yashan_season.in_season(db_cursor, date(2027, 4, 20))      # usable ON the end date
+    assert not yashan_season.in_season(db_cursor, date(2027, 9, 24))
+    assert yashan_season.in_season(db_cursor, date(2027, 9, 25))
+    assert yashan_season.in_season(db_cursor, date(2030, 1, 1))           # next end not set yet
+
+
+def test_status_route(client, seasons_world, actors):
+    response = client.get(PATH, headers=headers(actors['floor']['key']))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body['available'] is True and len(body['seasons']) == 2 and body['message']
+
+
+def test_in_season_sunshine_batch_still_needs_yashan(client, db_cursor, seasons_world, actors):
+    _empty(db_cursor, seasons_world['ek']['id'], seasons_world['oats']['id'])
+    prepared = prepare(client, '/make/prepare', make_body(seasons_world['sunshine']), actors['floor']['key'])
+    assert codes(prepared) == ['KOSHER_OATS_NONE_IN_STOCK']
+
+
+def test_off_season_sunshine_batch_may_use_regular_oats(client, db_cursor, seasons_world, actors):
+    _off_season(client, actors)
+    _empty(db_cursor, seasons_world['ek']['id'], seasons_world['oats']['id'])
+    prepared = prepare(client, '/make/prepare', make_body(seasons_world['sunshine']), actors['floor']['key'])
+    assert codes(prepared) == [] and prepared['can_commit'], prepared['blockers']
+    assert oats_lots(prepared, seasons_world) == {seasons_world['reg']['id']}
+
+
+def test_off_season_sunshine_batch_still_draws_yashan_first(client, db_cursor, seasons_world, actors):
+    db_cursor.execute("UPDATE lots SET received_at=clock_timestamp()-interval '30 days' WHERE id=%s",
+                      (seasons_world['reg']['id'],))                  # regular is now the older lot
+    _off_season(client, actors)
+    prepared = prepare(client, '/make/prepare', make_body(seasons_world['sunshine']), actors['floor']['key'])
+    assert oats_lots(prepared, seasons_world) == {seasons_world['ek']['id']}
+
+
+def test_off_season_regular_pick_is_not_held(client, db_cursor, seasons_world, actors):
+    db_cursor.execute(HOLDS.read_text())
+    _off_season(client, actors)
+    body = make_body(seasons_world['sunshine'], ingredient_lots=[{'ingredient_product_id': seasons_world['oats']['id'],
+                                                                  'lot_id': seasons_world['reg']['id']}])
+    prepared = prepare(client, '/make/prepare', body, actors['floor']['key'])
+    assert prepared['can_commit'], prepared['blockers']
+    assert 'kosher_hold' not in prepared['draft']
+    assert not [w for w in prepared['warnings'] if w['code'] == 'KOSHER_OATS_HOLD']
+    assert kosher_oats.plan_violations(db_cursor, seasons_world['sunshine'],
+                                       [{'product_id': seasons_world['oats']['id'], 'lot_id': seasons_world['reg']['id'],
+                                         'quantity_lb': 5}]) == []
+
+
+def test_only_michael_sets_dates(client, seasons_world, actors):
+    body = {'seasons': [{'starts_on': '2027-09-25'}], 'note': 'floor tries'}
+    assert client.put(PATH, json=body, headers=headers(actors['floor']['key'])).status_code == 403
+
+
+@pytest.mark.parametrize('seasons', [
+    [{'starts_on': '2027-04-20', 'ends_on': '2027-04-20'}],                                     # ends on its start
+    [{'starts_on': '2026-09-25', 'ends_on': '2027-10-01'}, {'starts_on': '2027-09-25'}],        # overlap
+    [{'starts_on': '2026-09-25'}, {'starts_on': '2027-09-25'}],                                 # open end not last
+])
+def test_bad_dates_refused(client, seasons_world, actors, seasons):
+    response = client.put(PATH, json={'seasons': seasons, 'note': 'bad dates test'}, headers=headers(actors['owner']['key']))
+    assert response.status_code == 422, response.text
+
+
+def test_owner_change_keeps_history(client, db_cursor, seasons_world, actors):
+    response = client.put(PATH, json={'seasons': [{'starts_on': '2026-09-25', 'ends_on': '2027-04-22'},
+                                                  {'starts_on': '2027-09-23', 'ends_on': '2028-04-10'}],
+                                      'note': 'Passover dates confirmed'}, headers=headers(actors['owner']['key']))
+    assert response.status_code == 200, response.text
+    db_cursor.execute('SELECT count(*) FILTER (WHERE replaced_at IS NULL) AS live, '
+                      'count(*) FILTER (WHERE replaced_by_actor_id=%s) AS replaced FROM yashan_seasons',
+                      (actors['owner']['id'],))
+    assert dict(db_cursor.fetchone()) == {'live': 2, 'replaced': 2}
+    assert [r['set_by'] for r in yashan_season.current(db_cursor)] == [actors['owner']['name']] * 2
+    for statement in ('DELETE FROM yashan_seasons', "UPDATE yashan_seasons SET note='changed note'"):
+        db_cursor.execute('SAVEPOINT season_try')
+        with pytest.raises(psycopg2.Error, match='YASHAN_SEASON_IMMUTABLE'):
+            db_cursor.execute(statement)
+        db_cursor.execute('ROLLBACK TO SAVEPOINT season_try')
+    db_cursor.execute('SAVEPOINT down_try')
+    with pytest.raises(psycopg2.Error, match='keep it'):
+        db_cursor.execute(DOWN.read_text())
+    db_cursor.execute('ROLLBACK TO SAVEPOINT down_try')
+
+
+def test_without_106_rule_applies_all_year(db_cursor, world):
+    assert yashan_season.in_season(db_cursor, date(2027, 6, 1))
+
+
+def test_migration_reruns_and_down_without_owner_changes(db_cursor, seasons_world):
+    db_cursor.execute(MIGRATION.read_text())
+    assert len(yashan_season.current(db_cursor)) == 2
+    db_cursor.execute(DOWN.read_text())
+    assert not yashan_season.active(db_cursor)
+    db_cursor.execute(MIGRATION.read_text())
+    assert yashan_season.active(db_cursor)
