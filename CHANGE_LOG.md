@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 23:54 — Spell Yoshon in the season-date messages
+- **File(s) changed:** `yashan_season.py`
+- **What changed:** Season status and refusal messages now say Yoshon. Table/route/code names unchanged.
+- **Why:** Owner decided 2026-12-08: Yoshon spelling everywhere (B78).
+
+---
+
 ## 2026-12-08 17:32 — Yashan season judged on the batch's own date (PR 264 review)
 - **File(s) changed:** `yashan_season.py`, `kosher_oats.py`, `ticket_actions.py`, `main.py`, `tests/test_yashan_season.py`
 - **What changed:** in_season now takes the entry's plant date: ticket make/pack drafts and commits run under yashan_season.entry_date(occurred_at); the legacy /make and /pack routes set it from occurred_at; the posting check (posted_violations) passes the transaction's business_date. Today is used only when no date is known (status route, formula suggestion list).

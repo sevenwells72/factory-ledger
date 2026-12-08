@@ -91,17 +91,17 @@ def in_season(cur, on=None):
 def status(cur):
     if not active(cur):
         return {'available': False, 'in_season': True,
-                'message': 'Yashan season dates are not switched on yet; the Yashan oats rule applies all year.'}
+                'message': 'Yoshon season dates are not switched on yet; the Yoshon oats rule applies all year.'}
     on = today(cur)
     seasons = current(cur)
     inside = in_season(cur, on)
     upcoming = next((s for s in seasons if s['starts_on'] > on), None)
     running = next((s for s in seasons if s['starts_on'] <= on and (s['ends_on'] is None or on < s['ends_on'])), None)
     if inside:
-        message = ('In Yashan season: Sunshine and Setton batches need Yashan oats'
+        message = ('In Yoshon season: Sunshine and Setton batches need Yoshon oats'
                    + (f' until {running["ends_on"]:%b %-d, %Y}.' if running and running['ends_on'] else '.'))
     else:
-        message = ('Out of Yashan season: regular oats may be used for Sunshine and Setton batches'
+        message = ('Out of Yoshon season: regular oats may be used for Sunshine and Setton batches'
                    + (f' until {upcoming["starts_on"]:%b %-d, %Y}.' if upcoming else '.'))
     return {'available': True, 'today': on, 'in_season': inside, 'seasons': seasons, 'message': message}
 
@@ -131,10 +131,10 @@ def _fail(status_code, code, message):
 def set_seasons(cur, identity, seasons, note):
     """Michael only: replace the current season dates with these."""
     if not active(cur):
-        _fail(503, 'YASHAN_SEASONS_UNAVAILABLE', 'Yashan season dates are not switched on yet. Nothing changed.')
+        _fail(503, 'YASHAN_SEASONS_UNAVAILABLE', 'Yoshon season dates are not switched on yet. Nothing changed.')
     owner = a12.owner(cur, identity)
     if not owner or owner.get('id') is None:
-        _fail(403, 'OWNER_REQUIRED', 'Only Michael, signed in on his own account, sets the Yashan season dates. Nothing changed.')
+        _fail(403, 'OWNER_REQUIRED', 'Only Michael, signed in on his own account, sets the Yoshon season dates. Nothing changed.')
     ordered = sorted(seasons, key=lambda s: s.starts_on)
     for i, season in enumerate(ordered):
         if season.ends_on is not None and season.ends_on <= season.starts_on:
