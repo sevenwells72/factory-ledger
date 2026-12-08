@@ -208,7 +208,7 @@ def test_reason_code_written_at_insert_and_exposed_by_the_view(client, db_cursor
         ('damage_disposal', actors['floor']['id'], 'posted'), ('physical_count', actors['floor']['id'], 'posted')]
     # Direct (legacy) routes are unchanged for callers but no longer leave the column NULL (P1.8).
     legacy = {'product_name': items['ingredient']['name'], 'lot_code': items['ingredient']['lot_code'],
-              'adjustment_lb': -1, 'reason_es': 'x', 'mode': 'commit'}
+              'adjustment_lb': -1, 'reason_es': 'x', 'mode': 'commit', 'note': 'Counted the shelf again'}
     for text, expected in [('spoilage', 'damage_disposal'), ('Physical count 2026-10-08 Arturo', 'physical_count'),
                            ('Damage Disposal', 'damage_disposal'), ('swept the floor', 'unknown')]:
         response = client.post('/adjust', json=legacy | {'reason': text}, headers=headers())
@@ -679,7 +679,7 @@ def test_exceptions_routes_are_named_actor_only(client, db_cursor, items, actors
     assert response.status_code == 403 and response.json()['detail'] == 'API key not authorized for this endpoint'
     assert client.get('/exceptions', headers={'X-API-Key': 'not-a-key'}).status_code == 403
     assert client.get('/exceptions', headers=headers(actors['retired']['key'])).status_code == 403
-    body_ = {'resolution_kind': 'counted', 'counted_lb': 4, 'note': 'x'}
+    body_ = {'resolution_kind': 'counted', 'counted_lb': 4, 'note': 'Counted the shelf'}
     error(client.post(f'/exceptions/{exception_id}/resolve', json=body_, headers=headers(actors['office']['key'])), 403, 'ROLE_NOT_ALLOWED')
     error(client.post(f'/exceptions/{exception_id}/resolve', json=body_, headers=headers()), 403, 'ROLE_NOT_ALLOWED')
     assert client.post(f'/exceptions/{exception_id}/resolve', json=body_, headers=headers(main.DASHBOARD_API_KEY)).status_code == 403

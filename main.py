@@ -9793,13 +9793,14 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
         cur.execute('SELECT id FROM lots WHERE id=ANY(%s) ORDER BY id FOR UPDATE', ([lot['lot_id'], paired_lot_id],))
     else:
         cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (lot['lot_id'],))
-    if count_to is None and not held_reason:
-        # B10 (card 03.3): the direct /adjust route (Floor GPT) also needs the person's
-        # own words, whether or not migration 098 is applied. A shortage count checks
-        # the person's note before FL adds its prefix (exceptions_enforcement).
-        exceptions_enforcement.require_own_words(note or req.note)
     allowance = 0
     paired = None
+    if count_to is None and not held_reason and not stock_by_hand.live_at(cur):
+        # B10 (card 03.3): the direct /adjust route (Floor GPT) needs the person's own
+        # words before migration 098 too (with 098, resolve_reason checks them after its
+        # more specific refusals). A shortage count checks the person's note before FL
+        # adds its prefix (exceptions_enforcement).
+        exceptions_enforcement.require_own_words(note or req.note)
     if stock_by_hand.live_at(cur):
         if lot['status'] == 'merged':
             stock_by_hand.fail('LOT_MERGED', 'Use the surviving lot.', 'Usa el lote sobreviviente.', 409)

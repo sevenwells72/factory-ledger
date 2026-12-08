@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 18:38 — PR 271 re-review fixes: own words on the direct adjust route only while 098 is off; tests send a note
+- **File(s) changed:** `main.py`, `tests/test_exceptions_enforcement.py`, `tests/test_inventory_occurred_at.py`, `tests/test_named_actor_writes.py`, `tests/test_phase1_ledger_integrity.py`, `tests/test_roles_a2.py`, `tests/test_trace_emission.py`
+- **What changed:** Moved the own-words check in _adjust_commit_core under 'not stock_by_hand.live_at' so 098's own NOTE_REQUIRED refusals keep precedence when 098 is on; direct /adjust test payloads now carry a typed note
+- **Why:** Re-review of 3ec720c found 4 failing tests; the full suite showed more direct-route tests posting no note
+
+---
+
 ## 2026-12-08 18:29 — Own-words rule also on the Floor GPT /adjust route and on counted shortages (PR 271 review)
 - **File(s) changed:** `main.py`, `exceptions_enforcement.py`, `resolution_receipts.py`, `openapi-gpt-v3.yaml`, `gpt-configs/schemas/openapi-floor.yaml`, `tests/test_exceptions_enforcement.py`, `tests/test_adjust_destinations.py`
 - **What changed:** require_own_words helper; direct /adjust commit (Floor GPT) checks the person's note whatever migration 098 says; counted shortage resolution (resolve and prepare) checks body.note before FL adds its prefix. Both GPT schemas' AdjustRequest gain a required note (min 5); operation counts unchanged (30). Tests for both paths; legacy direct-route email test sends a note.

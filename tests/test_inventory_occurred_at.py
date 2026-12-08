@@ -81,6 +81,7 @@ def _adjust(client, product_name, lot_code, **timing):
             "lot_code": lot_code,
             "adjustment_lb": 1,
             "reason": "physical_count",
+            "note": "Counted the shelf again",
             **timing,
         },
     )

@@ -170,6 +170,7 @@ def test_floor_adjust_route_then_append_only_void(_db_connection, phase1_client)
             "lot_code": "PHASE1-FLOOR-SMOKE-LOT",
             "adjustment_lb": 0.01,
             "reason": "physical_count",
+            "note": "Counted the shelf again",
         },
     )
     assert written.status_code == 200, written.text
