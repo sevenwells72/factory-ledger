@@ -75,7 +75,7 @@ test('service price is saved in place through a ticket, without a quantity', asy
   assert.deepEqual(requests.map(r => r.url), ['/sales/orders/1/lines/11/update/prepare', '/tickets/T1/commit'], messages.join('; '));
   assert.deepEqual(requests[0].body, { client_source: 'dashboard', unit_price: 0 });
   assert.deepEqual(requests[1].body, { payload_hash: 'H1', acknowledged_warnings: [] });
-  assert.deepEqual(refreshed, ['Saved.']);
+  assert.deepEqual(refreshed, ['Saved. Receipt ORD-261208-001.']);
 });
 
 test('a changed quantity and ship date are recorded on the order page; untouched lines are not sent', async () => {
@@ -88,7 +88,7 @@ test('a changed quantity and ship date are recorded on the order page; untouched
   assert.deepEqual(requests[0].body, { client_source: 'dashboard', quantity_lb: 750 });
   assert.deepEqual(requests[2].body, { client_source: 'dashboard', requested_ship_date: '2026-12-12' });
   assert.ok(requests.every(r => r.method === 'POST'));
-  assert.deepEqual(refreshed, ['Saved 2 changes.']);
+  assert.deepEqual(refreshed, ['Saved 2 changes. Receipts ORD-261208-001, ORD-261208-001.']);
 });
 
 test('nothing is recorded when FL blocks the draft, when nothing changed, or when a quantity is invalid', async () => {
@@ -106,6 +106,40 @@ test('nothing is recorded when FL blocks the draft, when nothing changed, or whe
   await run.context.saveOrderEdits(editContainer([lineRow(21, '0', '30')]));
   assert.equal(run.requests.length, 0);
   assert.match(run.messages.at(-1), /greater than zero/);
+});
+
+test('cleared notes are sent as empty text; a cleared ship-by date is refused, not silently dropped', async () => {
+  const order = { order_id: 7, requested_ship_date: '2026-12-10', notes: 'call first', lines: [] };
+  let run = editContext(order);
+  await run.context.saveOrderEdits(editContainer([], { '.order-edit-ship-date': { value: '2026-12-10' }, '.order-edit-notes': { value: '' } }));
+  assert.deepEqual(run.requests[0].body, { client_source: 'dashboard', notes: '' });
+  assert.deepEqual(run.refreshed, ['Saved. Receipt ORD-261208-001.']);
+  run = editContext(order);
+  await run.context.saveOrderEdits(editContainer([], { '.order-edit-ship-date': { value: '' }, '.order-edit-notes': { value: 'call first' } }));
+  assert.equal(run.requests.length, 0);
+  assert.match(run.messages.at(-1), /cannot be removed here/);
+});
+
+test('an unanswered commit is retried once, then reported as unknown and never as not saved', async () => {
+  const order = { order_id: 7, lines: [{ line_id: 21, quantity_lb: 500, case_price: 30 }] };
+  const draft = { ticket: 'T', payload_hash: 'H', can_commit: true };
+  let commits = 0;
+  let run = editContext(order, { respond: url => { if (!url.endsWith('/commit')) return draft;
+    if (++commits === 1) throw new Error('timeout'); return { receipt_number: 'ORD-261208-009', replayed: true }; } });
+  await run.context.saveOrderEdits(editContainer([lineRow(21, '750', '30')]));
+  assert.equal(commits, 2);
+  assert.deepEqual(run.refreshed, ['Saved. Receipt ORD-261208-009.']);
+  run = editContext(order, { respond: url => { if (!url.endsWith('/commit')) return draft; throw Object.assign(new Error('down'), { status: 502 }); } });
+  await run.context.saveOrderEdits(editContainer([lineRow(21, '750', '30')]));
+  assert.equal(run.requests.filter(r => r.url.endsWith('/commit')).length, 2);
+  assert.match(run.messages.at(-1), /may or may not be saved/);
+  assert.doesNotMatch(run.messages.join(' '), /Not saved/);
+  assert.equal(run.refreshed.length, 1);
+  run = editContext(order, { respond: url => { if (!url.endsWith('/commit')) return draft;
+    throw Object.assign(new Error('stale'), { status: 409, detail: { error_code: 'TICKET_STALE', message: 'The order changed; prepare again.' } }); } });
+  await run.context.saveOrderEdits(editContainer([lineRow(21, '750', '30')]));
+  assert.equal(run.requests.filter(r => r.url.endsWith('/commit')).length, 1);
+  assert.equal(run.messages.at(-1), 'Not saved. The order changed; prepare again.');
 });
 
 test('a commit FL does not confirm is reported as not saved', async () => {

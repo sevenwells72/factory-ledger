@@ -2997,8 +2997,23 @@
       error.orderEditMessage = error.message;
       throw error;
     }
-    const result = await post('/tickets/' + encodeURIComponent(draft.ticket) + '/commit',
+    // No answer (or a server error) to a commit means the change may or may not be
+    // recorded. FL returns the saved receipt when the same ticket is committed again,
+    // so one retry is safe; after that the outcome is reported as unknown, never as "not saved".
+    const commit = () => post('/tickets/' + encodeURIComponent(draft.ticket) + '/commit',
       { payload_hash: draft.payload_hash, acknowledged_warnings: [] });
+    const unanswered = error => !error || !error.status || error.status >= 500;
+    let result;
+    try { result = await commit(); }
+    catch (first) {
+      if (!unanswered(first)) throw first;
+      try { result = await commit(); }
+      catch (second) {
+        if (!unanswered(second)) throw second;
+        second.outcomeUnknown = true;
+        throw second;
+      }
+    }
     if (!result || typeof result.receipt_number !== 'string' || !result.receipt_number || result.success === false || result.held) {
       throw new Error('FL did not confirm the change.');
     }
@@ -3018,9 +3033,15 @@
     const dateInput = container.querySelector('.order-edit-ship-date');
     const notesInput = container.querySelector('.order-edit-notes');
     const body = {};
-    if (dateInput && (dateInput.value || '') !== (order.requested_ship_date || '')) body.requested_ship_date = dateInput.value || null;
-    if (notesInput && (notesInput.value || '') !== (order.notes || '')) body.notes = notesInput.value || null;
-    return Object.keys(body).length ? body : null;
+    if (dateInput && (dateInput.value || '') !== (order.requested_ship_date || '')) {
+      // FL's order ticket cannot remove a ship-by date (a blank is ignored), so say so instead of pretending.
+      if (!dateInput.value) return { error: 'The ship-by date cannot be removed here. Choose a date.' };
+      body.requested_ship_date = dateInput.value;
+    }
+    // Cleared notes go as an empty text: FL removes the notes for '' and ignores null.
+    if (notesInput && (notesInput.value || '') !== (order.notes || '')) body.notes = notesInput.value || '';
+    if (body.notes === '' && order.notes_es) body.notes_es = '';   // never leave a Spanish note without its English one
+    return { body: Object.keys(body).length ? body : null };
   }
 
   // Returns { changes } or { error }. Only edited lines are sent to FL.
@@ -3053,7 +3074,9 @@
     await FLDashboard.ready;
     const order = state.currentOrderDetail;
     if (!order || state.orderEditSaving) return;
-    const header = canEditOrderHeader(order) ? collectOrderHeaderChanges(container, order) : null;
+    const headerChanges = canEditOrderHeader(order) ? collectOrderHeaderChanges(container, order) : { body: null };
+    if (headerChanges.error) return setOrderDetailMessage(container, headerChanges.error, 'error');
+    const header = headerChanges.body;
     const collected = collectOrderLineChanges(container, order);
     if (collected.error) return setOrderDetailMessage(container, collected.error, 'error');
     const lines = collected.changes;
@@ -3066,17 +3089,29 @@
     setOrderDetailMessage(container, '', 'success');
     hideError('order-detail-error');
     const base = '/sales/orders/' + encodeURIComponent(order.order_id);
+    const receipts = [];
     let saved = 0;
     try {
       for (const change of lines) {
-        await recordOrderTicket(base + '/lines/' + encodeURIComponent(change.lineId) + '/update/prepare', change.body);
+        receipts.push((await recordOrderTicket(base + '/lines/' + encodeURIComponent(change.lineId) + '/update/prepare', change.body)).receipt_number);
         saved += 1;
       }
-      if (header) { await recordOrderTicket(base + '/header/prepare', header); saved += 1; }
-      await refreshOrderDetail(order.order_id, total === 1 ? 'Saved.' : `Saved ${total} changes.`);
+      if (header) { receipts.push((await recordOrderTicket(base + '/header/prepare', header)).receipt_number); saved += 1; }
+      const done = total === 1 ? `Saved. Receipt ${receipts[0]}.` : `Saved ${total} changes. Receipts ${receipts.join(', ')}.`;
+      try { await refreshOrderDetail(order.order_id, done); }
+      catch (_) { setOrderDetailMessage(container, done + ' The page could not refresh; reload it to see the saved order.', 'success'); }
     } catch (e) {
       const reason = orderEditErrorMessage(e);
-      if (saved > 0) {
+      if (e && e.outcomeUnknown) {
+        // FL did not answer the save. Show the order as FL has it rather than guess.
+        const prefix = saved > 0 ? `Saved ${saved} of ${total} changes. ` : '';
+        try {
+          await refreshOrderDetail(order.order_id);
+          setOrderDetailMessage(document.getElementById('order-detail-container'), prefix + 'Factory Ledger did not answer, so the last change may or may not be saved. This page now shows the order as Factory Ledger has it. Check it before saving again.', 'error');
+        } catch (_) {
+          setOrderDetailMessage(container, prefix + 'Factory Ledger did not answer, so the last change may or may not be saved. Reload the page and check the order before saving again.', 'error');
+        }
+      } else if (saved > 0) {
         // Some changes are already recorded: show the order as FL now has it.
         const message = `Saved ${saved} of ${total} changes. The next one was not saved: ${reason}`;
         try { await refreshOrderDetail(order.order_id); } catch (_) {}
@@ -3096,7 +3131,7 @@
       editBtn.addEventListener('click', () => {
         state.orderDetailEditMode = true;
         renderOrderDetail(state.currentOrderDetail, container, true);
-        const first = container.querySelector('.order-line-qty-input, .order-edit-input');
+        const first = container.querySelector('.order-line-qty-input') || container.querySelector('.order-edit-input');
         if (first) first.focus();
       });
     }
