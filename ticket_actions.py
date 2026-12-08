@@ -10,6 +10,7 @@ import stock_by_hand
 import formula_entry as formula
 import oat_bran_substitution as oat_bran
 import kosher_oats
+import pack_lot_list
 
 from fastapi import HTTPException
 
@@ -221,6 +222,10 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
             fail('INVALID_PACK', 'Source and target products must differ.')
         products.extend([source, target])
         allocations = payload.get('lot_allocations')
+        lot_split = None
+        if payload.get('source_lot_ids') and input_plan is None:
+            # Cards 04.3/04.5 (B07): a list of lots with no pounds; FL splits the total by book stock.
+            allocations, lot_split = pack_lot_list.allocations(api, cur, payload, source, target, lot)
         if input_plan is not None:
             allocations = [item for item in input_plan if item['product_id'] == source['id']]
         if allocations and len({a['lot_id'] for a in allocations}) != len(allocations):
@@ -232,6 +237,8 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
             target_lot_code=payload.get('target_lot_code'), lot_allocations=legacy_allocations or None)
         draft = response_dict(api._pack_preview_core(cur, req, source=source, target=target))
         draft.update(target_product=target['name'], target_product_id=target['id'])
+        if lot_split:
+            draft['lot_split'] = lot_split
         primary = [{'product_id': source['id'], 'lot_id': a['lot_id'], 'quantity_lb': a['allocated_lb']}
                    for a in draft['allocations'] if a.get('lot_id')]
         if input_plan is not None:

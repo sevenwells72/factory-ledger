@@ -444,3 +444,14 @@ test('delivery redirect carries the product without inventing a receipt pack siz
   assert.equal(h.field('cases').value,'');assert.equal(h.field('case_size_lb').value,'');
   assert.equal(h.find(node=>node.dataset.picker==='product').children.some(node=>String(node.textContent).includes('Coconut')),true);
 });
+test('pack: listed lots with blank pounds go as source_lot_ids; typed pounds stay allocations; mixed is refused',async()=>{
+  const h=await harness('pack');await h.pick('source');await h.pick('target');h.field('cases').value='2';
+  const add=h.button('Add a source lot (baking date or delivery)');add.onclick();add.onclick();
+  const rows=h.all(node=>node.dataset.picker==='allocation-lot');assert.equal(rows.length,2);
+  for(const scope of rows){h.find(node=>node.tag==='input',scope).value='allocation-lot';await h.find(node=>node.tag==='button',scope).onclick();h.find(node=>node.className==='picker-options',scope).children[0].onclick();}
+  const qty=h.all(node=>node.name===undefined&&node.tag==='input'&&node.type==='number'&&node.step==='any'&&node.parent?.tag==='label'&&/lb from this lot/.test(String(node.parent.textContent)));
+  assert.equal(qty.length,2);assert.equal(qty[0].required,false);
+  h.submit();assert.deepEqual(h.failures,[]);assert.equal(h.tickets.length,1);assert.equal(h.tickets[0].body.source_lot_ids.length,2);assert.equal('lot_allocations' in h.tickets[0].body,false);
+  qty[0].value='4';h.submit();assert.equal(h.tickets.length,1);assert.match(h.failures.at(-1),/every listed lot/);
+  qty[1].value='6';h.submit();assert.equal(h.tickets.length,2);assert.deepEqual(h.tickets[1].body.lot_allocations.map(r=>r.quantity_lb),[4,6]);assert.equal('source_lot_ids' in h.tickets[1].body,false);
+});

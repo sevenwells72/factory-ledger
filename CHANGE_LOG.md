@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-12-08 18:00 — Pack lot list never posts a 0.00 lb line (PR 269 review follow-up)
+- **File(s) changed:** `pack_lot_list.py`, `tests/test_pack_lot_list.py`
+- **What changed:** A listed lot with under 0.005 lb on the books counts as having nothing (equal share, flagged short); any listed lot whose share would round below 0.01 lb gets 0.01 lb, taken from the biggest share. Unit test added.
+- **Why:** Review follow-up: a lot with a crumb on the books got a 0.00 lb line.
+
+---
+
+## 2026-12-08 17:51 — Pack lot list links every listed lot, even one at 0 lb (PR 269 review)
+- **File(s) changed:** `pack_lot_list.py`, `tests/test_pack_lot_list.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** spread() now gives every listed lot a share: a lot with nothing on the books takes an equal share (total / lots listed) and goes short, so the A3b shortage flag fires at Record; the rest is split by book stock as before. Newest lot for any shortfall is by received/made date, then id. Draft note and lot_split now say the amounts are an estimate, not weighed. Tests updated plus a DB test that the empty lot is posted, traced and flagged SHORTAGE.
+- **Why:** Independent review: a listed lot showing 0 lb got no link to the packed lot, which broke recall traceability.
+
+---
+
+## 2026-12-08 17:19 — B07: pack from a list of baking dates or deliveries with no pounds per lot
+- **File(s) changed:** `pack_lot_list.py`, `ticket_actions.py`, `write_tickets.py`, `dashboard/entry.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_pack_lot_list.py`, `tests/test_pilot_entry_ui.js`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Pack tickets accept source_lot_ids (no pounds). FL works out the total from cases x case size and splits it over the listed lots by what each has on the books (rounding remainder to the biggest lot; if short, each gives all and the newest takes the shortfall; a lot with nothing on the books gives nothing and the draft says so). The split is frozen in the input plan at prepare, so the posting core is unchanged; the draft shows lot_split and a PACK_LOT_SPLIT note. Pack form: pounds per lot are optional; all blank sends the list, all typed keeps today's allocations, mixed is refused.
+- **Why:** Requirements cards 04.3 and 04.5 (build list B07): Arturo lists baking dates or deliveries without per-lot pounds; FL stops demanding made-up splits.
+
+---
+
 ## 2026-12-08 17:12 — Record PR #246 production deploy (changelog row 329)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** Added changelog row 329: PR #246 (weighed batch output on the Make screen) merged as 8c1b0a7 and deployed after a verified backup (/Users/cns/Backups/fl/2026-12-08); Railway, /health, OpenAPI and Netlify asset versions verified read-only.

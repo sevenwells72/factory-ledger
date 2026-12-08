@@ -14,6 +14,7 @@ import lot_confirmation as a5
 import exceptions_enforcement as a3b
 import formula_entry as formula
 import kosher_oats
+import pack_lot_list
 from datetime import date, datetime
 from typing import List, Literal, Optional
 
@@ -232,6 +233,8 @@ class PackPrepareRequest(ActionPrepareRequest):
     cases: conint(strict=True, gt=0)
     case_weight_lb: Optional[confloat(gt=0)] = None
     lot_allocations: Optional[List[LotAllocation]] = None
+    # Cards 04.3/04.5 (B07): baking dates or deliveries with no pounds; FL splits the total.
+    source_lot_ids: Optional[List[PositiveId]] = Field(None, min_length=1, max_length=20)
     target_lot_code: Optional[str] = None
     # Kosher oats guard (migration 101): packing a Sunshine/Setton product from a regular batch.
     kosher_override: Optional[kosher_oats.KosherOverride] = None
@@ -969,6 +972,8 @@ def register_routes(app, api):
             if action == 'make':
                 warnings.extend(formula.warnings(draft))     # spec 3.8: > 10% off recipe
                 warnings.extend(formula.output_warnings(draft))  # weighed output far from pans x pan lb
+            if action == 'pack' and draft.get('lot_split'):
+                warnings.append(pack_lot_list.warning(draft['lot_split']))   # B07: FL's split, not weighed
             draft['entry_timing'] = entry_timing
             return issue_ticket(api, cur, actor=actor, action=action, payload=payload, draft=draft,
                                 state=state, warnings=warnings, blockers=blockers,
