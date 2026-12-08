@@ -14,6 +14,13 @@
 
 ---
 
+## 2026-12-08 23:53 — Spell Yoshon (not Yashan) in the wrong-oats hold wording
+- **File(s) changed:** `adjustment_alerts.py`, `lot_holds.py`, `ship_tickets.py`, `dashboard/exceptions-guide.js`, `dashboard/make-formula.js`
+- **What changed:** User-facing hold, ship-refusal, pack-warning, alert-email and Make picker text now says 'not Yoshon' / 'no es Yoshon'. Code names (KOSHER_OATS_NOT_YASHAN etc.) unchanged.
+- **Why:** Owner decided 2026-12-08: one spelling, Yoshon, everywhere (build list B78).
+
+---
+
 ## 2026-12-08 20:09 — Wrong-oats hold shows on screens: ship refusal, receipts, lot pickers, Recorded screen, Pack warning
 - **File(s) changed:** `lot_holds.py`, `ship_tickets.py`, `write_tickets.py`, `resolution.py`, `ticket_actions.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/ledger-ui.js`, `tests/test_lot_holds.py`, `tests/test_pilot_ticket_ui.js`
 - **What changed:** Ship shortage refusal names held stock (lot, lb, until Michael releases); receipts show a held lot as ON HOLD instead of Active; /entry/lots flags on_hold and the lot pickers and Pack recent-batch buttons show ON HOLD; Make/Pack Recorded screen shows the server's ON HOLD message; Pack prepare adds PACKED_LOT_WILL_BE_HELD (tick required) when a source batch lot is held

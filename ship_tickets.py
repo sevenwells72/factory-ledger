@@ -117,9 +117,9 @@ def stock_shortage(product, available_lb, needed_lb, *, order=False, api=None, c
     if held_lb > 0:
         held_qty = number(held_lb / size if size else held_lb)
         codes = ', '.join(held_codes)
-        held_en = (f" {held_qty} {unit} more is ON HOLD (lot {codes}: made with oats that are not Yashan)"
+        held_en = (f" {held_qty} {unit} more is ON HOLD (lot {codes}: made with oats that are not Yoshon)"
                    " and cannot ship until Michael releases it.")
-        held_es = (f" {held_qty} {unit_es} más están RETENIDOS (lote {codes}: hecho con avena que no es Yashan)"
+        held_es = (f" {held_qty} {unit_es} más están RETENIDOS (lote {codes}: hecho con avena que no es Yoshon)"
                    " y no se pueden enviar hasta que Michael los libere.")
     wt.fail(409, 'INSUFFICIENT_STOCK',
         f"Only {available} {unit} of {product['name']} available; {subject} needs {needed}.{held_en}",
