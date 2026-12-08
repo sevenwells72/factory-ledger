@@ -48,11 +48,16 @@ Existing name-only requests remain supported.
   before customer lookup/creation, so concurrent first requests share one customer.
 * Physical units support `lb`, `cases`, `bags`, and `boxes`. Missing case
   weights come from `products.case_size_lb`; an explicit weight remains
-  supported. Prices follow the existing convention: per case when the product
-  has a case weight, per pound otherwise. For case/bag/box inputs, the price
-  is per entered unit. Conflicting explicit pounds are rejected. A new-style
-  priced line in pounds for a cased product must be a whole number of cases;
-  otherwise a clear 422 asks for cases or whole-case pounds.
+  supported. Prices follow the unit the line was entered in (owner rule, 2026-12-08):
+  per pound for a line entered in pounds, per case/bag/box for a line entered
+  in that unit, per unit for a service. A line with no unit is treated as
+  pounds. Conflicting explicit pounds are rejected. A priced line entered in
+  cases must be a whole number of cases; a line entered in pounds may be any
+  weight. (Before 2026-12-08 a pound-entered line on a cased product was
+  priced per case, which understated orders typed with per-pound prices; lines
+  saved under that rule were recalculated once, see the changelog.) Read-side
+  `price_basis` is `per_lb` or `per_case` to match; lines saved before
+  migration 057 keep per-case for cased products.
 * Service classification comes from `products.is_service`, including products
   102 and 176; it never depends on a specific ID or the product's name. Store service count in
   `ordered_quantity`, unit `each`, and zero in `quantity_lb`. Services contribute
