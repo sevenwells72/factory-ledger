@@ -28,6 +28,13 @@
 
 ---
 
+## 2026-12-08 11:47 — Order pricing follows the entered unit: pounds per pound, cases per case
+- **File(s) changed:** `main.py`, `tests/test_order_create_review.py`, `docs/order-create-contract.md`, `scripts/fix_lb_priced_amounts_2026_12_08.sql`
+- **What changed:** _order_line_contract now multiplies the price by the entered quantity: pounds for a line entered in lb, the count for cases/bags/boxes/each. Before, a lb-entered line on a cased product was priced per case (cases x price), so orders typed with per-pound prices were saved 10x to 25x too low. A priced lb line no longer has to be whole cases; a priced cases line still does. Order detail price_basis reports per_lb for lb-entered lines. Added a guarded one-time SQL script that recalculates amount on the lines saved under the old rule (50 lines on 26 orders, 13,019.69 -> 199,917.55 at the time of writing); not run.
+- **Why:** Owner 2026-12-08: CNS orders entered in pounds carry per-pound prices (Inter-County Bakers SO-261207-001 was saved as 133.25 instead of 2,063.75); he chose 'price follows how the quantity was entered'
+
+---
+
 ## 2026-12-08 11:13 — Order detail save: review fixes for PR #257
 - **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_order_create_review.js`
 - **What changed:** Cleared notes are sent as empty text (FL ignores null, so the clear was silently dropped and the receipt claimed notes were updated). Clearing the ship-by date is refused with a message because the order ticket cannot remove a date. An unanswered commit is retried once (FL replays the same ticket safely) and then reported as 'may or may not be saved' with the order reloaded from FL, never as 'Not saved'. Success message names the receipt(s). Edit order puts the cursor in the first quantity box. dashboard.js v88 -> v89.
@@ -53,6 +60,13 @@
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added FACTORY_LEDGER_CHANGELOG row 323: Arturo's Found-inventory entry TX 3187 FND-261130-002 (120 lb of Coconut Sweetened Flake CNS 10 LB, product 156, lot 1828 OCT 26 2026) was voided in production as VD-261130-001 with the owner key after a BACKUP OK and a check that nothing had consumed it; lot 1828 back to 0 lb. Also notes, as observed only, Arturo's own re-entry TX 3188 FND-261130-003 (300 lb of CNS 25 LB, product 157, on existing lot 1800). Docs only; no database write in this change.
 - **Why:** Michael approved the void on 2026-11-30 (wrong case size: the 12 cases are 25 lb cases) and asked for a record PR with a changelog row.
+
+---
+
+## 2026-11-26 19:59 — Make screen records the weighed batch output (sweetened coconut yield)
+- **File(s) changed:** `main.py`, `write_tickets.py`, `ticket_actions.py`, `formula_entry.py`, `reconciliation.py`, `assistant_tools.py`, `dashboard/entry.js`, `dashboard/make-formula.js`, `dashboard/ledger-ui.js`, `dashboard/ledger-forms.css`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_weighed_make_output.py`, `tests/test_weighed_make_browser.js`, `tests/visual/run-weighed-make.mjs`, `tests/visual/person_selection_fixture.py`, `tests/fixtures/route_contract/openapi.jsonl`, `docs/ARCHITECTURE-MAP.md`, `docs/production/formula-driven-entry.md`, `docs/production/yield-variance-recommendation-2026-11-02.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Optional weighed_output_lb on /make/prepare and a Weighed output field on the Make screen: the output lot gets the scale reading while ingredients stay recipe x pans; >5% off standard needs an acknowledgement, >25% is refused; blank keeps the old payload and posting; reconciliation checks weighed makes against their pans; legacy /make, GPT schema and the Assistant unchanged. Changelog row 322.
+- **Why:** Owner decision 2026-11-26: sweetened coconut runs weigh ~1% over 360 lb per pan, so packs ran over the batch lot and opened SHORTAGE exceptions almost every run.
 
 ---
 
