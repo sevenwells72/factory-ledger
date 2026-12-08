@@ -5,8 +5,9 @@ Which batches use which oats
     Setton (`uses_kosher_oats`). Those batches may use ONLY extra-kosher lots of a
     kosher-controlled ingredient (products.kosher_controlled; only Oats, 11032).
   * Every other batch may use ANY oats (card 02.5, owner 2026-12-03: Yashan is a
-    fact about a delivery, not a reserved stock). Its suggestions stay plain
-    oldest-first across all lots. Until then (#250) a regular batch was refused an
+    fact about a delivery, not a reserved stock). Its suggestions take regular
+    lots first, oldest first, and extra-kosher lots only when regular runs out
+    (owner 2026-12-08: each formula draws its own kind of oats first). Until then (#250) a regular batch was refused an
     extra-kosher lot (KOSHER_OATS_RESERVED / KOSHER_OATS_ONLY_KOSHER_IN_STOCK);
     those codes remain only to describe overrides already on record.
   * Oldest-first suggestions pick only among the allowed lots (`pick`). With no
@@ -155,6 +156,14 @@ def required_tier(cur, batch, ingredient_id):
     return a12.EXTRA if uses_kosher_oats(_full(cur, batch)) else None
 
 
+def preferred_tier(cur, batch, ingredient_id):
+    """The oats kind this batch draws first: 'extra_kosher' for a kosher-oats batch,
+    'regular' for any other batch; None when the ingredient is not controlled."""
+    if not active(cur) or not _controlled(cur, [ingredient_id]):
+        return None
+    return a12.EXTRA if uses_kosher_oats(_full(cur, batch)) else REGULAR
+
+
 def _label(batch):
     return batch.get('name') or 'this batch'
 
@@ -181,11 +190,15 @@ def pick(cur, batch, ingredient_id, rows, *, override=None, id_key='id', stock_k
 
     Kosher-oats batch: extra-kosher lots only; none in stock -> NONE_IN_STOCK, or
     with an override (or with 105's hold) those lots then the regular ones.
-    Regular batch: every lot, unchanged. `raise_on_empty=False` (previews) never raises.
+    Regular batch: every lot, regular lots first (oldest first), then extra-kosher.
+    `raise_on_empty=False` (previews) never raises.
     """
     required = required_tier(cur, batch, ingredient_id)
     if required is None:
-        return rows
+        if preferred_tier(cur, batch, ingredient_id) != REGULAR:
+            return rows
+        rows = _tiers(cur, list(rows), id_key)
+        return sorted(rows, key=lambda r: (r.get('kosher_tier') or REGULAR) != REGULAR)   # stable: oldest first within each
     rows = _tiers(cur, list(rows), id_key)
     allowed = [r for r in rows if (r.get('kosher_tier') or REGULAR) == required]
     others = [r for r in rows if (r.get('kosher_tier') or REGULAR) != required]

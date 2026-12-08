@@ -129,12 +129,23 @@ def test_sunshine_batch_suggests_only_extra_kosher_oats(client, world, actors):
     assert prepared['can_commit'], prepared['blockers']
 
 
-def test_regular_batch_uses_any_oats_oldest_first(client, world, actors):
-    # Card 02.5 (owner 2026-12-03): Yashan is a fact about a delivery, not a reserved
-    # stock. The extra-kosher lot is the older one, so plain oldest-first takes it.
+def test_regular_batch_draws_regular_oats_first(client, world, actors):
+    # Owner 2026-12-08: each formula draws its own kind of oats first. The extra-kosher
+    # lot is the older one, so taking the regular lot proves the preference, not FIFO.
     prepared = prepare(client, '/make/prepare', make_body(world['regular']), actors['floor']['key'])
-    assert oats_lots(prepared, world) == {world['ek']['id']}
+    assert oats_lots(prepared, world) == {world['reg']['id']}
     assert prepared['can_commit'], prepared['blockers']
+
+
+def test_regular_batch_falls_back_to_yashan_when_regular_runs_out(db_cursor, world):
+    rows = [{'id': world['ek']['id'], 'available': 100, 'kosher_tier': 'extra_kosher'},
+            {'id': world['reg']['id'], 'available': 3, 'kosher_tier': 'regular'},
+            {'id': world['ek']['id'] + 10**6, 'available': 50, 'kosher_tier': 'regular'}]
+    ordered = kosher_oats.pick(db_cursor, world['regular'], world['oats']['id'], rows, stock_key='available')
+    assert [r['id'] for r in ordered] == [world['reg']['id'], world['ek']['id'] + 10**6, world['ek']['id']]
+    # A Sunshine batch draws Yashan only (and is held or refused otherwise, as before).
+    assert [r['id'] for r in kosher_oats.pick(db_cursor, world['sunshine'], world['oats']['id'], rows,
+                                              stock_key='available')] == [world['ek']['id']]
 
 
 def test_extra_kosher_tier_batch_counts_as_kosher_oats(db_cursor, world):
@@ -167,8 +178,8 @@ def test_make_screen_allows_every_oats_lot_for_a_regular_batch(client, world, ac
     prepared = prepare(client, '/make/prepare', make_body(world['regular'], formula_entry=True), actors['floor']['key'],
                        confirm=False)
     card = next(i for i in prepared['draft']['formula_entry']['ingredients'] if i['product_id'] == world['oats']['id'])
-    assert {c['lot_id']: c['kosher_allowed'] for c in card['candidates']} == {world['ek']['id']: True,
-                                                                             world['reg']['id']: True}
+    assert [(c['lot_id'], c['kosher_allowed']) for c in card['candidates']] == [(world['reg']['id'], True),
+                                                                               (world['ek']['id'], True)]
 
 
 # ── Blocks, never a silent fallback ──────────────────────────────────────────

@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 16:36 — Oats order by formula: regular batches draw regular oats first
+- **File(s) changed:** `kosher_oats.py`, `formula_entry.py`, `tests/test_kosher_oats_guard.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** kosher_oats.preferred_tier: a Yashan-required batch draws extra-kosher oats, any other batch draws regular oats first (oldest first) and extra-kosher only when regular runs out. pick() and the Make-screen candidate list follow it.
+- **Why:** Owner answer on PR 260 (2026-12-08): the oats order should be formula-specific.
+
+---
+
 ## 2026-12-08 16:21 — Regular batches may use any oats (B03, card 02.5)
 - **File(s) changed:** `kosher_oats.py`, `tests/test_kosher_oats_guard.py`, `tests/test_lot_holds.py`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** kosher_oats.required_tier is None for batches that do not use kosher oats, so the KOSHER_OATS_RESERVED and KOSHER_OATS_ONLY_KOSHER_IN_STOCK refusals no longer fire; regular batches pick oldest-first across every oats lot. The codes stay only to describe overrides already on record. Sunshine/Setton/extra-kosher rules unchanged.
