@@ -91,9 +91,10 @@ ACTOR_ROUTES = frozenset({
     ('POST', '/exceptions/{exception_id}/reject'),
 })
 # §4.3: large-correction approval, late-entry acceptance, proof waiver and the
-# pre-make-adjust tag are the owner's to close.
+# pre-make-adjust tag are the owner's to close. NO_SIGNED_COPY is Luz's own
+# notice: she closes it through self_ack(); otherwise only the owner may.
 OWNER_KINDS = frozenset({'KOSHER_ATTESTATION', 'LARGE_CORRECTION', 'LATE_ENTRY', 'SHIPMENT_PROOF_MISSING', 'BOL_PHOTO_MISSING', 'PRE_MAKE_ADJUST', 'ASSISTANT_OFFLINE',
-                         'KOSHER_OVERRIDE'})
+                         'KOSHER_OVERRIDE', 'NO_SIGNED_COPY'})
 RESOLUTION_KINDS = {
     'SHORTAGE': ('counted', 'missing_movement', 'voided', 'unverified'),
     'NEGATIVE_BALANCE': ('counted', 'missing_movement', 'voided'),

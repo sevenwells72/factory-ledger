@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 17:49 — Only Luz or the owner can close a No signed copy notice (PR 266 review)
+- **File(s) changed:** `exceptions_enforcement.py`, `tests/test_ship_proof.py`
+- **What changed:** Added NO_SIGNED_COPY to OWNER_KINDS so floor and other office logins see no actions and get 403 on resolve and resolve/prepare; Luz still closes her own notice through self_ack. Test now checks a floor key on both routes and that the owner still sees acknowledge.
+- **Why:** Independent review found any floor login could acknowledge Luz's notices because floor has resolve_exception.
+
+---
+
 ## 2026-12-08 17:29 — B05 follow-up: Luz acknowledges her own No signed copy items
 - **File(s) changed:** `exceptions_enforcement.py`, `resolution_receipts.py`, `write_tickets.py`, `permissions.py`, `tests/test_ship_proof.py`
 - **What changed:** An office person may acknowledge a NO_SIGNED_COPY exception assigned to them (owner_actor_id) through /exceptions/{id}/resolve or the prepare/Record receipt flow; nothing else changes for office (other kinds, other people's items and other resolutions stay 403). Route gate defers office to the row check (exceptions_enforcement.self_ack / require_resolver).

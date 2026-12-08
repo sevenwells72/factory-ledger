@@ -139,6 +139,14 @@ def test_luz_acknowledges_her_own_notice(client, db_cursor, shipping, actors, pr
                       headers=headers(key)), 403, 'ROLE_NOT_ALLOWED')
     error(client.post(f'/exceptions/{exc}/resolve', json={'resolution_kind': 'waived', 'note': 'Not needed here'},
                       headers=headers(LUZ_KEY)), 403, 'ROLE_NOT_ALLOWED')   # only acknowledging is hers
+    # A floor login cannot close it either, on any route (review of #266).
+    floor = actors['floor']['key']
+    assert client.get(f'/exceptions/{exc}', headers=headers(floor)).json()['allowed_actions'] == []
+    for route in ('resolve', 'resolve/prepare'):
+        error(client.post(f'/exceptions/{exc}/{route}', json={'resolution_kind': 'acknowledged', 'note': 'Seen it, thanks'},
+                          headers=headers(floor)), 403, 'ROLE_NOT_ALLOWED')
+    # The owner still can (shown, not used here).
+    assert client.get(f'/exceptions/{exc}', headers=headers(actors['owner']['key'])).json()['allowed_actions'] == ['acknowledged']
     # Luz closes it through the receipt flow the review list uses (prepare, then Record).
     prep = client.post(f'/exceptions/{exc}/resolve/prepare', json={'resolution_kind': 'acknowledged', 'note': 'Called the customer'},
                        headers=headers(LUZ_KEY))
