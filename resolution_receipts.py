@@ -149,7 +149,7 @@ def register_routes(app, api):
     def prepare_resolution(exception_id: int, body: ResolvePrepare, request: Request,
                            _: bool = Depends(api.verify_api_key)):
         actor = tickets.identity(api, request)
-        permissions.require('resolve_exception', actor)
+        exceptions.require_resolver(actor)   # row check in resolution_state (office: own NO_SIGNED_COPY only)
         with api.get_transaction() as cur:
             actor = current_actor(cur, actor)
             draft, state = resolution_state(api, cur, exception_id, actor, body)

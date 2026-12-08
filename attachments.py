@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from psycopg2.extras import Json
 
 import permissions
+import ship_proof
 import write_tickets as wt
 
 MAX_BYTES = 15 * 1024 * 1024
@@ -160,8 +161,11 @@ def attach_shipment(api, cur, shipment_id, ref, actor):
     # Verify bytes still exist before a photo can satisfy proof.
     load(api,row)
     cur.execute('UPDATE attachments SET shipment_id=%s WHERE id=%s',(shipment_id,row['id']))
-    if row['kind']=='bol' and row['content_type'].startswith('image/'):
-        cur.execute("UPDATE shipments SET proof_status='complete' WHERE id=%s",(shipment_id,))
+    # 107 (card 06.2 / 2026-11-26): a signed packing slip or pickup receipt photo is proof too.
+    proof_kinds=ship_proof.PROOF_KINDS if ship_proof.active(cur) else ('bol',)
+    if row['kind'] in proof_kinds and row['content_type'].startswith('image/'):
+        # A "no signed copy" shipment keeps its recorded choice and note; the photo is kept as evidence.
+        cur.execute("UPDATE shipments SET proof_status='complete' WHERE id=%s AND proof_status<>'no_signed_copy'",(shipment_id,))
         cur.execute("""UPDATE exceptions SET status='resolved',resolution_kind='photo_attached',resolved_at=clock_timestamp(),
                        resolved_by_actor_id=%s,detail=detail || %s::jsonb
                        WHERE shipment_id=%s AND kind='BOL_PHOTO_MISSING' AND status IN ('open','escalated')""",

@@ -78,6 +78,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
   - `main.py::# SHIP ENDPOINTS`, `main.py::def _ship_order_commit_core`
   - Retry guard: `main.py::def _ship_order_retry_guard` (migration `migrations/088_ship_order_idempotency.sql`)
   - `ship_tickets.py`
+  - `ship_proof.py` (migration `migrations/107_ship_proof_required.sql`): with the 107 marker a ship ticket records only with a photo of the signed BOL, pickup receipt or packing slip, or "No signed copy" plus a typed note (shipment `proof_status='no_signed_copy'`, NO_SIGNED_COPY exception owned by Luz). `main.py::def ship` and `main.py::def ship_order` refuse commit mode (`ship_proof.refuse_legacy`). UI: No signed copy choice in `dashboard/entry.js`. Off until the 107 marker exists.
 - Tests: `tests/test_ship_*`
 - Risk: **High**
 

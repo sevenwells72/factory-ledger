@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-12-08 17:49 — Only Luz or the owner can close a No signed copy notice (PR 266 review)
+- **File(s) changed:** `exceptions_enforcement.py`, `tests/test_ship_proof.py`
+- **What changed:** Added NO_SIGNED_COPY to OWNER_KINDS so floor and other office logins see no actions and get 403 on resolve and resolve/prepare; Luz still closes her own notice through self_ack. Test now checks a floor key on both routes and that the owner still sees acknowledge.
+- **Why:** Independent review found any floor login could acknowledge Luz's notices because floor has resolve_exception.
+
+---
+
+## 2026-12-08 17:29 — B05 follow-up: Luz acknowledges her own No signed copy items
+- **File(s) changed:** `exceptions_enforcement.py`, `resolution_receipts.py`, `write_tickets.py`, `permissions.py`, `tests/test_ship_proof.py`
+- **What changed:** An office person may acknowledge a NO_SIGNED_COPY exception assigned to them (owner_actor_id) through /exceptions/{id}/resolve or the prepare/Record receipt flow; nothing else changes for office (other kinds, other people's items and other resolutions stay 403). Route gate defers office to the row check (exceptions_enforcement.self_ack / require_resolver).
+- **Why:** Owner 2026-12-08: Luz must be able to close her own review items; they must not land on the owner.
+
+---
+
+## 2026-12-08 17:02 — B05: signed paperwork photo (or No signed copy + note) required before Shipped
+- **File(s) changed:** `ship_proof.py`, `ship_tickets.py`, `main.py`, `attachments.py`, `exceptions_enforcement.py`, `migrations/107_ship_proof_required.sql`, `migrations/down/107_ship_proof_required_down.sql`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `dashboard/exceptions-guide.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_ship_proof.py`, `tests/test_pilot_entry_ui.js`
+- **What changed:** Migration 107 adds shipments proof_status 'no_signed_copy' with a required note and exception kind NO_SIGNED_COPY. With its marker a ship ticket records only with a photo of the signed BOL, pickup receipt or packing slip (proof complete at once) or with No signed copy plus a typed note (Luz's review list; owner if no Luz). The draft shows SHIP_PROOF_REQUIRED as a note so the photo can be added on the draft card; Record refuses without proof and keeps the draft. Direct ship commits (/ship, /sales/orders/{id}/ship, commitShipOrder) refuse; previews still work. Later photos never overwrite a recorded No signed copy. Ship form gets the No signed copy choice.
+- **Why:** Requirements card 06.2 (build list B05): signed-BOL photo required before Shipped; owner rule 2026-11-26 counts a signed pickup receipt or packing slip.
+
+---
+
 ## 2026-12-08 17:12 — Record PR #246 production deploy (changelog row 329)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** Added changelog row 329: PR #246 (weighed batch output on the Make screen) merged as 8c1b0a7 and deployed after a verified backup (/Users/cns/Backups/fl/2026-12-08); Railway, /health, OpenAPI and Netlify asset versions verified read-only.
