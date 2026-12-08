@@ -24,11 +24,20 @@ def test_short_lots_give_all_and_newest_takes_the_shortfall():
     assert rows == [{'lot_id': 7, 'quantity_lb': 80.0}, {'lot_id': 5, 'quantity_lb': 20.0}] and empty == []
 
 
-def test_lot_with_nothing_on_books_gives_nothing():
+def test_lot_with_nothing_on_books_still_gets_a_share():
+    # Every listed lot stays linked to the packed lot (recall); the empty one goes short.
     rows, empty = pack_lot_list.spread(50, [{'lot_id': 1, 'on_hand': 0}, {'lot_id': 2, 'on_hand': 200}])
-    assert rows == [{'lot_id': 2, 'quantity_lb': 50.0}] and empty == [1]
+    assert rows == [{'lot_id': 1, 'quantity_lb': 25.0}, {'lot_id': 2, 'quantity_lb': 25.0}] and empty == [1]
     rows, empty = pack_lot_list.spread(50, [{'lot_id': 1, 'on_hand': -4}, {'lot_id': 2, 'on_hand': 0}])
-    assert rows == [{'lot_id': 2, 'quantity_lb': 50.0}] and empty == [1]
+    assert rows == [{'lot_id': 1, 'quantity_lb': 25.0}, {'lot_id': 2, 'quantity_lb': 25.0}] and empty == [1, 2]
+    rows, _ = pack_lot_list.spread(10, [{'lot_id': i, 'on_hand': 0} for i in (1, 2, 3)])
+    assert [r['quantity_lb'] for r in rows] == [3.33, 3.33, 3.34]
+
+
+def test_newest_is_by_date_not_id():
+    rows, _ = pack_lot_list.spread(100, [{'lot_id': 9, 'on_hand': 30, 'made_at': '2026-12-01'},
+                                         {'lot_id': 3, 'on_hand': 20, 'made_at': '2026-12-05'}])
+    assert rows == [{'lot_id': 9, 'quantity_lb': 30.0}, {'lot_id': 3, 'quantity_lb': 70.0}]
 
 
 # ---- through the real Pack ticket ----
@@ -115,3 +124,29 @@ def test_typed_pounds_still_work_unchanged(client, db_cursor, items, actors):
     key = actors['floor']['key']
     p = prepare(client, body('pack', items) | {'lot_allocations': [{'lot_id': items['batch']['lot_id'], 'quantity_lb': 10}]}, key)
     assert 'lot_split' not in p['draft'] and 'PACK_LOT_SPLIT' not in {w['code'] for w in p['warnings']}
+
+
+@pytest.mark.db
+def test_lot_with_nothing_on_books_is_linked_and_flagged_short(client, db_cursor, items, actors):
+    # Review of PR 269: a listed lot showing 0 lb must still be tied to the packed lot (recall).
+    key = actors['floor']['key']
+    empty = second_lot(db_cursor, items, 0, code='E')
+    payload = body('pack', items) | {'cases': 8, 'source_lot_ids': [items['batch']['lot_id'], empty['id']],
+                                     'target_lot_code': 'B07-POUCH-E'}
+    p = prepare(client, payload, key)
+    split = p['draft']['lot_split']
+    assert split['estimate'] is True and split['no_stock_lot_codes'] == [empty['lot_code']]
+    assert [(r['lot_id'], r['quantity_lb']) for r in split['split']] == [(items['batch']['lot_id'], 20.0), (empty['id'], 20.0)]
+    assert 'WILL_CREATE_SHORTAGE' in {w['code'] for w in p['warnings']}
+    confirmations = [{'lot_id': r['lot_id'], 'method': 'full_code', 'value': r['lot_code']} for r in p['draft']['input_plan']]
+    done = commit(client, p, key, lot_confirmations=confirmations)
+    assert done.status_code == 200, done.text
+    txn = done.json()['transaction_id']
+    db_cursor.execute('SELECT lot_id, quantity_lb FROM transaction_lines WHERE transaction_id=%s AND product_id=%s ORDER BY lot_id',
+                      (txn, items['batch']['id']))
+    assert [(r['lot_id'], float(r['quantity_lb'])) for r in db_cursor.fetchall()] == sorted(
+        [(items['batch']['lot_id'], -20.0), (empty['id'], -20.0)])
+    db_cursor.execute("SELECT lot_id FROM exceptions WHERE transaction_id=%s AND kind='SHORTAGE'", (txn,))
+    assert [r['lot_id'] for r in db_cursor.fetchall()] == [empty['id']]
+    back = client.get('/trace/batch/B07-POUCH-E', headers=headers(key))
+    assert {row['lot_id'] for row in back.json()['ingredients'] if row.get('lot_id')} >= {items['batch']['lot_id'], empty['id']}

@@ -4,17 +4,21 @@ Owner decision (card 04.3): at the end of the day Arturo enters the product, the
 cases and the list of baking dates (pouches) or deliveries (graham crumb repack).
 He does not type pounds per date; FL works out the total from cases x case size.
 
-FL spreads that total over the listed lots in proportion to what each lot has on the
-books (posted lines only), so every listed lot is tied to the packed lot and none is
-drawn below zero when the books cover the total. The rule:
+FL spreads that total over the listed lots. Every listed lot gets a share, so every
+listed lot is tied to the packed lot for recall (review of PR 269). The rule:
 
-  * share_i = total x on_hand_i / sum(on_hand), rounded to 0.01 lb; the rounding
-    remainder goes to the lot with the most stock;
-  * if the listed lots hold less than the total, each gives all it has and the
-    shortfall goes on the newest listed lot (the A3b shortage path flags it at
-    Record, as for any short pack);
-  * a listed lot with nothing on the books gives nothing and the draft says so;
-    if none has stock, everything goes on the newest listed lot.
+  * a listed lot with nothing on the books (0 or less) still takes an equal share,
+    total / number of listed lots; that drives it short, and the A3b shortage path
+    flags it at Record, as for any short pack;
+  * the rest is split over the lots that have stock in proportion to what each has
+    on the books (posted lines only), rounded to 0.01 lb; the rounding remainder
+    goes to the lot with the most stock;
+  * if those lots hold less than the rest, each gives all it has and the shortfall
+    goes on the newest listed lot (latest received/made date, then highest id),
+    which is flagged the same way;
+  * if no listed lot has stock, the total is split equally over all of them.
+
+The amounts are FL's estimate, not weighed, and the draft says so.
 
 The split is computed once at prepare and frozen in the ticket's input plan, so
 the posting core sees ordinary explicit allocations (no posting change). The draft
@@ -37,25 +41,44 @@ def case_weight(payload, target):
     return float(weight)
 
 
+def _newest(lots):
+    return max(lots, key=lambda lot: (str(lot.get('made_at') or ''), lot['lot_id']))['lot_id']
+
+
+def _even(total, ids, last):
+    """total split equally over ids; the rounding remainder goes on `last`."""
+    each = {lot_id: round(total / len(ids), 2) for lot_id in ids}
+    each[last] = round(each[last] + total - sum(each.values()), 2)
+    return each
+
+
 def spread(total_lb, lots):
-    """lots: [{'lot_id', 'on_hand'}] in the order listed. Returns [{'lot_id','quantity_lb'}]
-    (lots that give nothing are left out) and the ids of listed lots that gave nothing."""
+    """lots: [{'lot_id', 'on_hand', 'made_at'?}] in the order listed.
+    Returns ([{'lot_id','quantity_lb'}] for every listed lot, in the order listed,
+    ids of listed lots with nothing on the books)."""
     total = round(float(total_lb), 2)
-    stock = [(lot['lot_id'], max(0.0, float(lot['on_hand']))) for lot in lots]
-    newest = max(lot['lot_id'] for lot in lots)
-    have = sum(on_hand for _, on_hand in stock)
-    shares = {}
-    if have <= 0:
-        shares[newest] = total
-    elif have <= total:
-        shares = {lot_id: round(on_hand, 2) for lot_id, on_hand in stock if on_hand > 0}
-        shares[newest] = round(shares.get(newest, 0.0) + total - sum(shares.values()), 2)
+    newest = _newest(lots)
+    empty = [lot['lot_id'] for lot in lots if float(lot['on_hand']) <= 0]
+    stocked = [(lot['lot_id'], float(lot['on_hand'])) for lot in lots if float(lot['on_hand']) > 0]
+    if not stocked:
+        shares = _even(total, [lot['lot_id'] for lot in lots], newest)
     else:
-        shares = {lot_id: round(total * on_hand / have, 2) for lot_id, on_hand in stock if on_hand > 0}
-        biggest = max((s for s in stock if s[1] > 0), key=lambda s: (s[1], s[0]))[0]
-        shares[biggest] = round(shares[biggest] + total - sum(shares.values()), 2)
-    rows = [{'lot_id': lot_id, 'quantity_lb': shares[lot_id]} for lot_id, _ in stock if shares.get(lot_id, 0) > 0]
-    empty = [lot_id for lot_id, _ in stock if shares.get(lot_id, 0) <= 0]
+        shares = {}
+        if empty:
+            reserve = round(total * len(empty) / len(lots), 2)
+            shares = _even(reserve, empty, _newest([lot for lot in lots if lot['lot_id'] in empty]))
+        rest = round(total - sum(shares.values()), 2)
+        have = sum(on_hand for _, on_hand in stocked)
+        if have <= rest:
+            for lot_id, on_hand in stocked:
+                shares[lot_id] = round(on_hand, 2)
+            shares[newest] = round(shares[newest] + total - sum(shares.values()), 2)
+        else:
+            for lot_id, on_hand in stocked:
+                shares[lot_id] = round(rest * on_hand / have, 2)
+            biggest = max(stocked, key=lambda s: (s[1], s[0]))[0]
+            shares[biggest] = round(shares[biggest] + total - sum(shares.values()), 2)
+    rows = [{'lot_id': lot['lot_id'], 'quantity_lb': shares[lot['lot_id']]} for lot in lots]
     return rows, empty
 
 
@@ -71,22 +94,27 @@ def allocations(api, cur, payload, source, target, lot_row):
     lots = []
     for lot_id in ids:
         row = lot_row(api, cur, lot_id, source['id'])
-        lots.append({'lot_id': row['id'], 'lot_code': row['lot_code'], 'on_hand': api.lot_on_hand(cur, row['id'])})
+        on_hand = api.lot_on_hand(cur, row['id'])
+        cur.execute('SELECT coalesce(received_at, created_at) AS made_at FROM lots WHERE id=%s', (row['id'],))
+        lots.append({'lot_id': row['id'], 'lot_code': row['lot_code'], 'on_hand': on_hand,
+                     'made_at': cur.fetchone()['made_at']})
     rows, empty = spread(total, lots)
     codes = {lot['lot_id']: lot['lot_code'] for lot in lots}
-    note = {'rule': 'by_book_stock', 'listed_lot_ids': ids, 'total_lb': total,
+    note = {'rule': 'by_book_stock', 'estimate': True, 'listed_lot_ids': ids, 'total_lb': total,
             'split': [dict(r, lot_code=codes[r['lot_id']]) for r in rows],
             'no_stock_lot_codes': [codes[i] for i in empty]}
     return rows, note
 
 
 def warning(note):
-    """A plain draft note naming the split (and any listed lot with nothing on the books)."""
+    """A plain draft note naming the split as an estimate (and any listed lot with nothing on the books)."""
     parts = ', '.join(f"{r['lot_code']} {r['quantity_lb']:g} lb" for r in note['split'])
-    en = f'FL split {note["total_lb"]:g} lb over the listed lots by what each has on the books: {parts}.'
-    es = f'FL repartió {note["total_lb"]:g} lb entre los lotes listados según lo que cada uno tiene en libros: {parts}.'
+    en = (f'FL split {note["total_lb"]:g} lb over the listed lots by what each has on the books: {parts}. '
+          'These amounts are an estimate, not weighed.')
+    es = (f'FL repartió {note["total_lb"]:g} lb entre los lotes listados según lo que cada uno tiene en libros: {parts}. '
+          'Estas cantidades son un estimado, no se pesaron.')
     if note['no_stock_lot_codes']:
         names = ', '.join(note['no_stock_lot_codes'])
-        en += f' Nothing on the books for {names}, so nothing was taken from it.'
-        es += f' No hay nada en libros para {names}, así que no se tomó nada de ahí.'
+        en += f' Nothing on the books for {names}; it still gets a share so it stays traced, and it will show as short.'
+        es += f' No hay nada en libros para {names}; igual recibe una parte para que quede rastreado, y saldrá como faltante.'
     return {'code': 'PACK_LOT_SPLIT', 'requires_ack': False, 'message': en, 'message_es': es}
