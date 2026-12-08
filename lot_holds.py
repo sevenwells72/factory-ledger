@@ -1,7 +1,7 @@
 """Lot holds (migration 105; requirements card 02.5, build list B02/B23).
 
 Owner decision (2026-12-03): a Sunshine or Setton batch made with oats that are
-not Yashan (extra-kosher) is SAVED as it happened, put ON HOLD, and Michael is
+not Yoshon (extra-kosher) is SAVED as it happened, put ON HOLD, and Michael is
 emailed at once. Before this, FL refused the batch unless someone typed an
 override (migration 101). Refusing a batch that was physically made lost the
 record; holding it keeps the record and stops the product from shipping.
@@ -99,9 +99,9 @@ def refuse(cur, lot_ids):
     names = ', '.join(f"{r['name']} lot {r['lot_code']}" for r in cur.fetchall())
     raise HTTPException(409, {
         'error_code': 'LOT_ON_HOLD', 'lot_ids': sorted(held),
-        'message': f'{names} is on hold (made with oats that are not Yashan). It cannot ship until Michael '
+        'message': f'{names} is on hold (made with oats that are not Yoshon). It cannot ship until Michael '
                    'releases it. Nothing was recorded. Choose another lot.',
-        'message_es': f'{names} está retenido (hecho con avena que no es Yashan). No se puede enviar hasta que '
+        'message_es': f'{names} está retenido (hecho con avena que no es Yoshon). No se puede enviar hasta que '
                       'Michael lo libere. No se registró nada. Elige otro lote.'})
 
 
@@ -116,9 +116,9 @@ def carry_warning(cur, lot_ids):
     cur.execute('SELECT lot_code FROM lots WHERE id=ANY(%s) ORDER BY id', (sorted(held),))
     codes = ', '.join(r['lot_code'] for r in cur.fetchall())
     return {'code': CARRY_WARNING_CODE, 'requires_ack': True, 'lot_ids': sorted(held),
-            'message': f'Batch lot {codes} is ON HOLD (made with oats that are not Yashan). The packed lot will be '
+            'message': f'Batch lot {codes} is ON HOLD (made with oats that are not Yoshon). The packed lot will be '
                        'put ON HOLD too and cannot ship until Michael releases it.',
-            'message_es': f'El lote de producción {codes} está RETENIDO (hecho con avena que no es Yashan). El lote '
+            'message_es': f'El lote de producción {codes} está RETENIDO (hecho con avena que no es Yoshon). El lote '
                           'empacado también quedará RETENIDO y no se puede enviar hasta que Michael lo libere.'}
 
 
@@ -185,8 +185,8 @@ def _place(api, cur, *, action, product, transaction_id, output_lot_id, violatio
                    ON CONFLICT (transaction_id) WHERE kind='KOSHER_OATS_HOLD' DO NOTHING RETURNING id''',
                 (EXCEPTION_KIND, product['id'], output_lot_id, transaction_id, receipt_number, ticket_id,
                  Json(dict(detail, hold_id=hold_id, product_name=product['name'], actor_id=actor_id,
-                           message='Made with oats that are not Yashan. On hold until released.',
-                           message_es='Hecho con avena que no es Yashan. Retenido hasta que se libere.')),
+                           message='Made with oats that are not Yoshon. On hold until released.',
+                           message_es='Hecho con avena que no es Yoshon. Retenido hasta que se libere.')),
                  permissions.owner_actor_id(cur), opened_at))
     exception = cur.fetchone()
     import adjustment_alerts
