@@ -2973,12 +2973,16 @@
     return order.state === 'open' && (order.lines || []).some(line => !['fulfilled', 'cancelled'].includes(line.line_status));
   }
 
-  // What the saved price is per, following FL's own pricing rule: a product with
-  // a case weight is priced per case even when the line is written in pounds.
+  // What the saved price is per. FL prices a line per the unit it was entered in
+  // (pounds per pound, cases per case); it sends that as price_basis. Lines saved
+  // before units were recorded are per case when the product has a case weight.
   function orderLinePriceBasis(line) {
     if (line.is_service || line.is_non_weight || line.unit === 'each') return 'per unit';
     if (line.unit === 'bags') return 'per bag';
     if (line.unit === 'boxes') return 'per box';
+    if (line.unit === 'lb') return 'per lb';
+    if (line.unit === 'cases') return 'per case';
+    if (line.price_basis === 'per_lb') return 'per lb';
     return Number(line.case_size_lb) > 0 ? 'per case' : 'per lb';
   }
 

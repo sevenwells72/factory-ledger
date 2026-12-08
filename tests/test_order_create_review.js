@@ -60,6 +60,8 @@ test('edit mode offers cases beside pounds and names what the price is per', () 
   const order = { order_id: 1, state: 'open', lines: [
     { line_id: 21, product: 'Coconut 25 LB', quantity_lb: 375, case_size_lb: 25, unit: 'cases', case_price: 3.25, line_status: 'pending' },
     { line_id: 22, product: 'Bulk oats', quantity_lb: 80, case_size_lb: null, unit: 'lb', case_price: 1.1, line_status: 'pending' },
+    { line_id: 24, product: 'Granola 10 LB', quantity_lb: 500, case_size_lb: 10, unit: 'lb', case_price: 1.69, line_status: 'pending' },
+    { line_id: 25, product: 'Old order line 10 LB', quantity_lb: 500, case_size_lb: 10, case_price: 16.9, price_basis: 'per_case', line_status: 'pending' },
     { line_id: 23, product: 'Pallet', unit: 'each', quantity: 2, unit_quantity: 2, quantity_lb: 0, is_service: true, case_size_lb: 40, case_price: 12, line_status: 'pending' },
   ] };
   const container = { innerHTML: '' };
@@ -71,6 +73,9 @@ test('edit mode offers cases beside pounds and names what the price is per', () 
   assert.match(row(21), /Price per case/);
   assert.doesNotMatch(row(22), /order-line-cases-input/);
   assert.match(row(22), /Price per lb/);
+  assert.match(row(24), /order-line-cases-input[^>]*value="50"/);
+  assert.match(row(24), /Price per lb/);
+  assert.match(row(25), /Price per case/);
   assert.doesNotMatch(row(23), /order-line-cases-input|data-case-size-lb/);
   assert.match(row(23), /Price per unit/);
   context.renderOrderDetail(order, container, false);
