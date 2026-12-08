@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 11:24 — CLAUDE.md: staging proof only for posting/void logic, migrations and sign-in
+- **File(s) changed:** `CLAUDE.md`
+- **What changed:** Replaced the High-tier rule 'Prove it on staging before any production step' with: staging proof is required only for changes to posting/void calculation, migrations/startup DDL, and sign-in/keys/roles/PINs; every other change is tested on production right after the approved merge, with a real task or a TEST-marked entry that is voided on the spot.
+- **Why:** Owner decision 2026-12-08: staging tests for everything are a waste; a marked test record voided immediately is enough except where the code under test is the posting/void itself, a migration, or sign-in
+
+---
+
 ## 2026-12-01 13:08 — Kosher oats guard: Sunshine/Setton batches use only extra-kosher oats, overridable with a typed reason (PR, not deployed)
 - **File(s) changed:** `kosher_oats.py`, `main.py`, `ticket_actions.py`, `write_tickets.py`, `formula_entry.py`, `oat_bran_substitution.py`, `adjustment_alerts.py`, `exceptions_enforcement.py`, `shift_summary.py`, `ledger-ticket.js`, `make-formula.js`, `exceptions-guide.js`, `ledger-ui.js`, `101_kosher_oats_guard.sql`, `102_kosher_oats_catalog.sql`, `101_kosher_oats_guard_down.sql`, `102_kosher_oats_catalog_down.sql`, `test_kosher_oats_guard.py`, `test_batch_lot_balances_round_d.py`, `routes.jsonl`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** New kosher_oats.py: batches that are extra_kosher or brand Sunshine/Setton use only extra-kosher lots of kosher-controlled ingredients (Oats), other batches never; suggestions, worker picks, legacy routes, oat-bran swap and pack source all checked; refusals are overridable with a typed reason by a named person, recorded in kosher_overrides, a lot event, an owner exception and an owner email. Owner-only POST /lots/{id}/kosher-upgrade. Migration 101 (schema, off until marker) and 102 (catalog: 295 brand Sunshine, Vanilla Crisp #16 EK batch, Setton 129/133 pack sources). Dashboard Override control and lot labels. Route contract fixtures regenerated; regression row 325.
