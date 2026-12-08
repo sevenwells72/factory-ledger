@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-12-08 23:55 — Build list: B78 spelling decided (Yoshon)
+- **File(s) changed:** `docs/audits/build-list.md`
+- **What changed:** B78 marked decided and done: Yoshon everywhere.
+- **Why:** Owner answer 2026-12-08.
+
+---
+
+## 2026-12-08 19:57 — Build list: staging screen follow-ups B75-B81
+- **File(s) changed:** `docs/audits/build-list.md`
+- **What changed:** Added owner's staging test items 4-9 and the Yoshon BOL-confirmation follow-up as B75-B81
+- **Why:** Owner asked for items 4-9 and the follow-up on the build list (2026-12-08)
+
+---
+
+## 2026-12-08 17:32 — Build list: B74 follow-up from the PR 258 review
+- **File(s) changed:** `docs/audits/build-list.md`
+- **What changed:** Added B74: when Yashan oats are short (some in stock, not enough), use regular oats for the rest and hold the batch instead of booking a shortage on the Yashan lot.
+- **Why:** Pre-existing gap found by the independent review of PR 258; not fixed in 258 by decision.
+
+---
+
 ## 2026-12-08 17:12 — Record PR #246 production deploy (changelog row 329)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** Added changelog row 329: PR #246 (weighed batch output on the Make screen) merged as 8c1b0a7 and deployed after a verified backup (/Users/cns/Backups/fl/2026-12-08); Railway, /health, OpenAPI and Netlify asset versions verified read-only.
