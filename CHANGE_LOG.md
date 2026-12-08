@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 12:18 — Record PR #263 and #259 production deploys (changelog rows 330, 331)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added FACTORY_LEDGER_CHANGELOG rows 330 and 331. Row 330: PR #263 (order pricing follows the entered unit) live as main fc45022, with backup, deploy and look-only production check; the one-time amount correction script was NOT run because production no longer matched the approved list (49 lines instead of 50 after two edits of SO-261207-001). Row 331: PR #259 (order detail cases beside pounds, price basis label, full names) live as main 7338a3c, dashboard.js v90 confirmed on the live site; also notes the #261 and #262 merges.
+- **Why:** Regression Guard step 4: record every deploy; Michael approved these releases on 2026-12-08 and asked for the record on a docs branch with its own PR
+
+---
+
 ## 2026-12-08 11:48 — Order detail price label follows the entered unit
 - **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** orderLinePriceBasis now reads 'per lb' for a line entered in pounds and 'per case' for a line entered in cases (older lines use the server's price_basis), matching the pricing rule in PR #263. Merged main (PR #257 squash) into the branch.
