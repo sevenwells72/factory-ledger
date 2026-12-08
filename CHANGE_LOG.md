@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-08 11:13 — Order detail save: review fixes for PR #257
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_order_create_review.js`
+- **What changed:** Cleared notes are sent as empty text (FL ignores null, so the clear was silently dropped and the receipt claimed notes were updated). Clearing the ship-by date is refused with a message because the order ticket cannot remove a date. An unanswered commit is retried once (FL replays the same ticket safely) and then reported as 'may or may not be saved' with the order reloaded from FL, never as 'Not saved'. Success message names the receipt(s). Edit order puts the cursor in the first quantity box. dashboard.js v88 -> v89.
+- **Why:** REQUEST CHANGES review of PR #257 on staging (2026-12-08): two messages told the person something untrue
+
+---
+
+## 2026-12-08 10:55 — Order detail: edit and save on the order page
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_order_create_review.js`, `tests/test_office_ui.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** The order detail's Edit order now has one Save changes button that records changed line quantities/prices, ship-by date and notes in place through the existing order tickets (prepare then commit, under the selected person) and refreshes the order. Removed the old Save header / Save lines buttons, which discarded the typed changes and opened a blank Office form. Enter in a field saves. dashboard.js cache version 87 -> 88. No backend change.
+- **Why:** Michael: changing a quantity on an Intercounty Bakers order did not save from the order page; he wants to edit and save on the order page itself
+
+---
+
 ## 2026-12-01 13:08 — Kosher oats guard: Sunshine/Setton batches use only extra-kosher oats, overridable with a typed reason (PR, not deployed)
 - **File(s) changed:** `kosher_oats.py`, `main.py`, `ticket_actions.py`, `write_tickets.py`, `formula_entry.py`, `oat_bran_substitution.py`, `adjustment_alerts.py`, `exceptions_enforcement.py`, `shift_summary.py`, `ledger-ticket.js`, `make-formula.js`, `exceptions-guide.js`, `ledger-ui.js`, `101_kosher_oats_guard.sql`, `102_kosher_oats_catalog.sql`, `101_kosher_oats_guard_down.sql`, `102_kosher_oats_catalog_down.sql`, `test_kosher_oats_guard.py`, `test_batch_lot_balances_round_d.py`, `routes.jsonl`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** New kosher_oats.py: batches that are extra_kosher or brand Sunshine/Setton use only extra-kosher lots of kosher-controlled ingredients (Oats), other batches never; suggestions, worker picks, legacy routes, oat-bran swap and pack source all checked; refusals are overridable with a typed reason by a named person, recorded in kosher_overrides, a lot event, an owner exception and an owner email. Owner-only POST /lots/{id}/kosher-upgrade. Migration 101 (schema, off until marker) and 102 (catalog: 295 brand Sunshine, Vanilla Crisp #16 EK batch, Setton 129/133 pack sources). Dashboard Override control and lot labels. Route contract fixtures regenerated; regression row 325.
