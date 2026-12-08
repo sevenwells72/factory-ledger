@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 19:57 — Build list: staging screen follow-ups B75-B81
+- **File(s) changed:** `docs/audits/build-list.md`
+- **What changed:** Added owner's staging test items 4-9 and the Yoshon BOL-confirmation follow-up as B75-B81
+- **Why:** Owner asked for items 4-9 and the follow-up on the build list (2026-12-08)
+
+---
+
 ## 2026-12-08 17:32 — Build list: B74 follow-up from the PR 258 review
 - **File(s) changed:** `docs/audits/build-list.md`
 - **What changed:** Added B74: when Yashan oats are short (some in stock, not enough), use regular oats for the rest and hold the batch instead of booking a shortage on the Yashan lot.

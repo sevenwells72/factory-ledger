@@ -148,6 +148,13 @@ Of the 18 "Already works" decisions in Audit 5, 13 are floor practice that needs
 | # | What to build | Source | Needs | Notes |
 |---|---|---|---|---|
 | B74 | **Yashan oats short in a Sunshine/Setton batch.** When some Yashan oats are in stock but not enough, FL books the rest as a shortage on the Yashan lot instead of using regular oats for the rest and putting the batch on hold. It should take what Yashan stock there is, use regular oats for the remainder, and hold the batch as for wrong oats (card 02.5). | Independent review of PR #258 (pre-existing gap) | B02 (#258) | Not fixed in #258 by decision. Today the hold applies only when **no** Yashan oats are in stock (NONE_IN_STOCK) or a regular lot is picked. |
+| B75 | **Make screen: say why it suggests regular oats.** A Sunshine/Setton batch already draws Yashan oats first when any are in stock; it falls back to regular (and holds the batch) only when none are. The screen should say "No Yashan oats in stock" next to the regular suggestion. | Owner staging test 2026-12-08, item 4 | B02 (#258) | Rechecked on the PR 272 preview code: Yashan-first works; the staging test had no Yashan in stock. |
+| B76 | **Hold release: refuse a short note at Review, on screen.** A note under 5 characters ("ok") passes Review and is refused only at Confirm, with the message off screen. | Owner staging test 2026-12-08, item 5 | B02 (#258) | |
+| B77 | **Release receipt shows the typed note.** | Owner staging test 2026-12-08, item 6 | B02 (#258) | The note is stored (resolution note and hold record); the receipt does not print it. |
+| B78 | **One spelling for kosher oats: Yoshon or Yashan.** Screens and messages mix both. | Owner staging test 2026-12-08, item 7 | Owner picks the word | |
+| B79 | **Receipt wording after saving.** A held batch's receipt still shows the draft warning "will be saved and put ON HOLD"; after saving it should read "Saved and ON HOLD". | Owner staging test 2026-12-08, item 8 | B02 (#258) | |
+| B80 | **Undo a hold release.** A release is final by design (holds are evidence and cannot be edited or deleted), but there is no way to put a lot back on hold if it was released by mistake. Add "Put back on hold" (owner only, with a note) as a new record. | Owner staging test 2026-12-08, item 9 | B02 (#258) | Owner to confirm. |
+| B81 | **Yoshon receipts confirmed against the BOL photo.** Every oats receipt marked Yoshon waits for Luz or Michael to confirm it against the bill of lading photo before Sunshine/Setton can use the lot; the BOL photo is required on every oats receipt. | Owner 2026-12-08 | PR #253 live, B05 | After #253 goes live. Owner decided 2026-12-08: Arturo picks Regular/Yoshon at the dock. |
 
 ## Open PRs and this list
 
