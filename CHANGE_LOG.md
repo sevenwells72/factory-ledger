@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 12:24 — Amount correction script: accept only the approved 49-line list
+- **File(s) changed:** `fix_lb_priced_amounts_2026_12_08.sql`
+- **What changed:** scripts/fix_lb_priced_amounts_2026_12_08.sql now runs only when it finds exactly 49 lines with totals 12,970.94 -> 198,698.80 (was: any 50 to 60 lines). Any other result stops with the found count and totals and changes nothing; zero lines still means already run. Header comment updated with the reason. Not run on production.
+- **Why:** After PR #263 went live, SO-261207-001's coconut line was edited under the new code and corrected itself, so the list is 49 lines and the old guard (50-60) refuses. Owner approved the 49-line figures on 2026-12-08 and wants a stop if the preview differs
+
+---
+
 ## 2026-12-08 11:48 — Order detail price label follows the entered unit
 - **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** orderLinePriceBasis now reads 'per lb' for a line entered in pounds and 'per case' for a line entered in cases (older lines use the server's price_basis), matching the pricing rule in PR #263. Merged main (PR #257 squash) into the branch.
