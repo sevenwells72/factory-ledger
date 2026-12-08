@@ -112,7 +112,11 @@ Classify each task before reading code. The tier depends on what the change can 
   * Trace dependencies both ways.
   * Read the related runbooks (`VOID_SEMANTICS_RUNBOOK.md`, `IDEMPOTENCY_KEY_PLAN.md`, `docs/named-actor-writes.md`).
   * Run the full Python suite against the local test database, plus the JS tests, plus the visual tests if the UI changed.
-  * Prove it on staging before any production step.
+  * Staging proof before any production step is required only for (owner, 2026-12-08):
+    * changes to how postings or voids are calculated (make/pack consumption, ship, adjust, void and correction logic) — a live test would rely on the code under test;
+    * migrations and startup DDL — they cannot be labeled or voided;
+    * sign-in (the four name buttons), keys, roles or PINs — a break stops the floor.
+  * Every other change, including ordinary changes to the Make, Pack, Receive, Ship, Office and order screens, is tested on production right after the approved merge: use a real task where there is one; otherwise record one entry clearly marked TEST in its note, check it, and void it on the spot. Report what was recorded and voided.
 
 Saving context without cutting corners:
 * **Map first, search second, never scan.**
