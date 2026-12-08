@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 23:55 — Build list: B78 spelling decided (Yoshon)
+- **File(s) changed:** `docs/audits/build-list.md`
+- **What changed:** B78 marked decided and done: Yoshon everywhere.
+- **Why:** Owner answer 2026-12-08.
+
+---
+
 ## 2026-12-08 19:57 — Build list: staging screen follow-ups B75-B81
 - **File(s) changed:** `docs/audits/build-list.md`
 - **What changed:** Added owner's staging test items 4-9 and the Yoshon BOL-confirmation follow-up as B75-B81
