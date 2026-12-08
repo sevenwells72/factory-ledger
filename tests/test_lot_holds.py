@@ -176,16 +176,60 @@ def test_packing_a_held_batch_gives_a_held_finished_lot(client, db_cursor, held_
     prepared = prepare(client, '/pack/prepare', pack_body(held_world, 'sunshine', 'setton', cases=1),
                        actors['floor']['key'])
     assert prepared['can_commit'], prepared['blockers']
-    packed = commit(client, prepared, actors['floor']['key'],
-                    lot_confirmations=[{'lot_id': i['lot_id'], 'method': 'full_code', 'value': i['lot_code']}
-                                       for i in prepared['draft']['input_plan']])
+    # The worker is told BEFORE saving that the packed lot will be held, and must tick it.
+    warning = next(w for w in prepared['warnings'] if w['code'] == 'PACKED_LOT_WILL_BE_HELD')
+    assert warning['requires_ack'] is True and made['lot_code'] in warning['message'] and 'ON HOLD' in warning['message']
+    confirmations = [{'lot_id': i['lot_id'], 'method': 'full_code', 'value': i['lot_code']}
+                     for i in prepared['draft']['input_plan']]
+    unticked = commit(client, prepared, actors['floor']['key'], lot_confirmations=confirmations)
+    assert unticked.status_code != 200
+    packed = commit(client, prepared, actors['floor']['key'], lot_confirmations=confirmations,
+                    acknowledged_warnings=['PACKED_LOT_WILL_BE_HELD'])
     assert packed.status_code == 200, packed.text
     body = packed.json()
     assert body['lot_hold']['carried_from'][0]['from_lot_id'] == made['lot_id']
+    assert 'ON HOLD' in body['lot_hold']['message']       # what the Recorded screen shows
     db_cursor.execute('SELECT id FROM lot_holds WHERE lot_id=%s', (made['lot_id'],))
     root = db_cursor.fetchone()['id']
     db_cursor.execute('SELECT root_hold_id,released_at FROM lot_holds WHERE lot_id=%s', (body['output_lot_id'],))
     assert dict(db_cursor.fetchone()) == {'root_hold_id': root, 'released_at': None}
+
+
+def test_ship_shortage_names_the_held_stock(client, db_cursor, held_world, actors):
+    """Owner staging test item 1: with only held stock, the refusal says ON HOLD, not just 'Only 0 lb'."""
+    import ship_tickets
+    _, made = _make_held(client, held_world, actors)
+    _empty(db_cursor, held_world['sun_lot']['id'], held_world['sunshine']['id'])
+    product = dict(held_world['sunshine'], case_size_lb=None)
+    with pytest.raises(main.HTTPException) as caught:
+        ship_tickets.stock_shortage(product, 0, 10, api=main, cur=db_cursor)
+    detail = caught.value.detail
+    assert detail['error_code'] == 'INSUFFICIENT_STOCK'
+    assert 'ON HOLD' in detail['message'] and made['lot_code'] in detail['message'] and 'Michael' in detail['message']
+    assert 'RETENIDO' in detail['message_es'] and detail['on_hold_lb'] > 0
+    assert detail['on_hold_lot_codes'] == [made['lot_code']]
+
+
+def test_ship_shortage_without_holds_reads_as_before(db_cursor, held_world):
+    import ship_tickets
+    with pytest.raises(main.HTTPException) as caught:
+        ship_tickets.stock_shortage(dict(held_world['sunshine'], case_size_lb=None), 0, 10, api=main, cur=db_cursor)
+    assert 'ON HOLD' not in caught.value.detail['message'] and caught.value.detail['on_hold_lb'] is None
+
+
+def test_held_lot_shows_on_hold_on_receipt_and_lot_pickers(client, db_cursor, held_world, actors):
+    """Owner staging test item 2: never 'Active' on the receipt; marked in the Pack/lot pickers."""
+    _, made = _make_held(client, held_world, actors)
+    receipt = client.get('/receipts/' + made['receipt_number'], headers=headers(actors['floor']['key']))
+    assert receipt.status_code == 200, receipt.text
+    lot = next(l for l in receipt.json()['lots'] if l['id'] == made['lot_id'])
+    assert lot['status'] == 'on_hold' and lot['on_hold'] is True
+    listed = client.get('/entry/lots', params={'product_id': held_world['sunshine']['id']},
+                        headers=headers(actors['floor']['key']))
+    assert listed.status_code == 200, listed.text
+    rows = {row['lot_id']: row for row in listed.json()['lots']}
+    assert rows[made['lot_id']]['on_hold'] is True
+    assert not rows[held_world['sun_lot']['id']].get('on_hold')
 
 
 # ── Michael releases ─────────────────────────────────────────────────────────

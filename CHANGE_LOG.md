@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 20:09 — Wrong-oats hold shows on screens: ship refusal, receipts, lot pickers, Recorded screen, Pack warning
+- **File(s) changed:** `lot_holds.py`, `ship_tickets.py`, `write_tickets.py`, `resolution.py`, `ticket_actions.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/ledger-ui.js`, `tests/test_lot_holds.py`, `tests/test_pilot_ticket_ui.js`
+- **What changed:** Ship shortage refusal names held stock (lot, lb, until Michael releases); receipts show a held lot as ON HOLD instead of Active; /entry/lots flags on_hold and the lot pickers and Pack recent-batch buttons show ON HOLD; Make/Pack Recorded screen shows the server's ON HOLD message; Pack prepare adds PACKED_LOT_WILL_BE_HELD (tick required) when a source batch lot is held
+- **Why:** Owner staging test 2026-12-08 items 1-3 (must fix before production) plus the Pack pre-save warning
+
+---
+
 ## 2026-12-08 16:04 — Wrong oats in a Sunshine/Setton batch: save, hold, notify (B02, migration 105)
 - **File(s) changed:** `lot_holds.py`, `migrations/105_lot_holds.sql`, `migrations/down/105_lot_holds_down.sql`, `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `ticket_actions.py`, `write_tickets.py`, `ship_tickets.py`, `exceptions_enforcement.py`, `adjustment_alerts.py`, `formula_entry.py`, `shift_summary.py`, `dashboard/exceptions.js`, `dashboard/exceptions-guide.js`, `dashboard/ledger-ui.js`, `dashboard/make-formula.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_lot_holds.py`
 - **What changed:** New lot_holds table and module (migration 105, off until its marker). A kosher-oats batch made with non-Yashan oats is saved instead of refused: the output lot is held, a KOSHER_OATS_HOLD owner exception opens, Michael is emailed (adjustment_alerts kind kosher_oats_hold), and holds carry to lots made or packed from it. Held lots are left out of ship/allocation picks, explicit picks get LOT_ON_HOLD, and a DB trigger refuses ship lines on them. Michael releases by resolving the exception as released with a note. Regular batches taking Yashan oats and the pack-source rule still refuse with Override.
