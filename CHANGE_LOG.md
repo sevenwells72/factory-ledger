@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 18:19 — Count corrections need the reason in the person's own words (B10)
+- **File(s) changed:** `exceptions_enforcement.py`, `assistant_replies.py`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `docs/ARCHITECTURE-MAP.md`, `tests (7 files)`
+- **What changed:** resolve_reason refuses any adjustment without at least 5 typed characters saying why (REASON_WORDS_REQUIRED, a prepare refusal; legacy note prefill does not count; held tickets approve as prepared). The fixed reason list stays. Adjust form note box is always required and relabelled. Assistant reply text added. Tests send a note and new tests cover the rule.
+- **Why:** Requirements card 03.3 (build list B10): the count correction reason is required and typed in Arturo's own words; physical count used to need no words.
+
+---
+
 ## 2026-12-08 13:06 — Changelog row 332: database step done by Michael and verified (292 linked to batch 300)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Updated row 332: the direct database update (brand CNS and yields 12/30 on product 300; product 292 linked to batch 300) was run by Michael and verified read-only; the Pack picker now offers 292 under batch 300. Removed the not-done-yet wording.

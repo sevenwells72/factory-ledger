@@ -157,7 +157,7 @@ def test_a_removal_without_any_reason_lists_the_destinations(client, items, acto
 @pytest.mark.parametrize('reason,label', [('wrong_lot', 'Wrong lot used'), ('data_entry_error', 'Data-entry error')])
 def test_wrong_lot_and_data_entry_error_remove_stock_only_with_a_note(client, db_cursor, items, actors, migrated, reason, label):
     key = actors['floor']['key']
-    for blank in ({}, {'note': ''}, {'note': '   '}):
+    for blank in ({'note': None}, {'note': ''}, {'note': '   '}):
         detail = refuse(client, adjust(items, -8, reason, **blank), key, 422, 'NOTE_REQUIRED')
         assert detail['reason_code'] == reason
     prepared = prepare(client, 'adjust', adjust(items, -8, reason, note='Used lot B by mistake; moved to lot B'), key)
@@ -174,10 +174,10 @@ def test_wrong_lot_and_data_entry_error_remove_stock_only_with_a_note(client, db
     refuse(client, adjust(items, -8, reason, note='n', sales_order_id=1), key, 422, 'SALES_ORDER_NOT_APPLICABLE')
     from tests.stock_rule_helpers import enabled
     if enabled(db_cursor):
-        refuse(client, adjust(items, 8, reason), key, 422, 'NOTE_REQUIRED')
+        refuse(client, adjust(items, 8, reason, note=None), key, 422, 'NOTE_REQUIRED')
         return
-    added = prepare(client, 'adjust', adjust(items, 8, reason), key)             # adding stock: note still optional
-    assert added['can_commit'] and added['draft']['reason']['note_required'] is False
+    added = prepare(client, 'adjust', adjust(items, 8, reason), key)             # B10: every count correction needs words
+    assert added['can_commit'] and added['draft']['reason']['note_required'] is True
 
 
 def test_large_wrong_lot_removal_emails_the_owner_with_the_note(client, db_cursor, items, actors, migrated):
@@ -241,7 +241,7 @@ def test_shipped_but_not_recorded_must_name_the_sales_order(client, db_cursor, i
 
 def test_count_correction_cause_unknown_needs_a_note_and_is_highlighted(client, db_cursor, items, actors, migrated):
     key = actors['floor']['key']
-    refuse(client, adjust(items, -3, 'count_unknown'), key, 422, 'NOTE_REQUIRED')
+    refuse(client, adjust(items, -3, 'count_unknown', note=None), key, 422, 'NOTE_REQUIRED')
     refuse(client, adjust(items, -3, 'count_unknown', note='   '), key, 422, 'NOTE_REQUIRED')
     prepared = prepare(client, 'adjust', adjust(items, -3, 'count_unknown', note='Counted twice, 3 lb short'), key)
     review = prepared['draft']['correction_review']

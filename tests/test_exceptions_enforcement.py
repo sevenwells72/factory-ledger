@@ -56,7 +56,7 @@ def set_balance(cur, items_, which, balance):
 
 def adjust(items_, delta, reason='physical_count', **extra):
     return {'occurred_at': main.get_plant_now().isoformat(), 'lot_id': items_['ingredient']['lot_id'],
-            'delta_lb': delta, 'reason_code': reason, **extra}
+            'delta_lb': delta, 'reason_code': reason, 'note': 'Counted the shelf again', **extra}
 
 
 def found(items_, qty, reason='physical_count', **extra):
@@ -112,7 +112,7 @@ def ticket_count(cur):
 
 
 def test_unknown_needs_a_note_and_the_note_is_kept(client, db_cursor, items):
-    error(client.post('/adjust/prepare', json=adjust(items, -3, 'unknown'), headers=headers()), 422, 'NOTE_REQUIRED')
+    error(client.post('/adjust/prepare', json=adjust(items, -3, 'unknown', note=None), headers=headers()), 422, 'NOTE_REQUIRED')
     error(client.post('/adjust/prepare', json=adjust(items, -3, 'unknown', note='   '), headers=headers()), 422, 'NOTE_REQUIRED')
     error(client.post('/inventory/found/prepare', json=found(items, 3, 'unknown'), headers=headers()), 422, 'NOTE_REQUIRED')
     prepared = prepare(client, 'adjust', adjust(items, -3, 'Unknown', note='bag split on the floor'))
@@ -131,11 +131,26 @@ def test_unknown_needs_a_note_and_the_note_is_kept(client, db_cursor, items):
     assert commit(client, prepared).status_code == 200
 
 
+@pytest.mark.parametrize('note', [None, '', '   ', 'ok'])
+def test_every_count_correction_needs_the_reason_in_own_words(client, db_cursor, items, note):
+    # Card 03.3 (B10): physical_count used to need no words at all.
+    for delta in (-3, 3):
+        response = client.post('/adjust/prepare', json=adjust(items, delta, 'physical_count', note=note), headers=headers())
+        error(response, 422, 'REASON_WORDS_REQUIRED')
+        assert response.json()['detail']['min_length'] == 5 and response.json()['detail']['message_es']
+    prepared = prepare(client, 'adjust', adjust(items, -3, 'physical_count', note='Recounted: 3 lb less on the shelf'))
+    assert prepared['draft']['note'] == 'Recounted: 3 lb less on the shelf' and prepared['draft']['reason']['note_required'] is True
+    assert commit(client, prepared).status_code == 200
+
+
 def test_legacy_codes_translate_with_note_prefill(client, db_cursor, items):
-    prepared = prepare(client, 'adjust', adjust(items, -3, 'hydration_yield'))
+    # B10: a count correction needs the person's own words; the legacy prefill does not count.
+    error(client.post('/adjust/prepare', json=adjust(items, -3, 'hydration_yield', note=None), headers=headers()), 422,
+          'REASON_WORDS_REQUIRED')
+    prepared = prepare(client, 'adjust', adjust(items, -3, 'hydration_yield', note='Dough was wetter today'))
     assert prepared['draft']['reason_code'] == 'unrecorded_usage'
     assert prepared['draft']['reason']['legacy_code'] == 'hydration_yield'
-    assert prepared['draft']['note'] == 'hydration/yield'
+    assert prepared['draft']['note'] == 'Dough was wetter today'
     prepared = prepare(client, 'found', found(items, 3, 'found_back_stock'))
     assert prepared['draft']['reason_code'] == 'missing_receipt'
     response = commit(client, prepared)

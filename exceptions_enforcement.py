@@ -68,7 +68,7 @@ PRE_MAKE_WINDOW = timedelta(minutes=30)   # §5 R3: a positive adjust this close
 EPSILON = 0.0001                # = main.BALANCE_EPSILON
 # Prepare refuses these outright (no ticket is issued), like A5's SUPPLIER_REQUIRED:
 # a correction without a valid reason, or one that would cover an open shortage.
-PREPARE_REFUSALS = frozenset({'REASON_CODE_REQUIRED', 'REASON_CODE_INVALID', 'NOTE_REQUIRED',
+PREPARE_REFUSALS = frozenset({'REASON_CODE_REQUIRED', 'REASON_CODE_INVALID', 'NOTE_REQUIRED', 'REASON_WORDS_REQUIRED',
                               'REASON_SIGN_MISMATCH', 'SHORTAGE_OPEN_RESOLVE_INSTEAD',
                               'SHORTAGE_CLOSE_REASON', 'SHORTAGE_SET_CHANGED', 'COUNT_NEGATIVE',
                               'SALES_ORDER_REQUIRED', 'SALES_ORDER_NOT_FOUND', 'SALES_ORDER_CANCELLED',
@@ -259,6 +259,9 @@ def destination_note(reason):
     return f'{named} — {note}' if note else named
 
 
+OWN_WORDS_MIN = 5
+
+
 def resolve_reason(cur, source, raw, *, note=None, delta_lb=None, sales_order_id=None, destination_exempt=False,
                    held_reason=None):
     """The fixed-list reason for a ticket correction, or a 422.
@@ -335,6 +338,7 @@ def resolve_reason(cur, source, raw, *, note=None, delta_lb=None, sales_order_id
     if note_required and not effective_note:
         fail(422, 'NOTE_REQUIRED', f'{row["label_en"]} needs a note saying what happened.',
              message_es=f'{row["label_es"]} necesita una nota que explique qué pasó.', reason_code=row['code'])
+    note_required = note_required or (source == 'adjust' and not held_reason)
     if delta_lb is not None:
         if row['adjust_sign'] == 'positive' and float(delta_lb) < 0:
             fail(422, 'REASON_SIGN_MISMATCH', f'{row["label_en"]} only adds stock; this correction removes {abs(float(delta_lb))}.',
@@ -357,6 +361,15 @@ def resolve_reason(cur, source, raw, *, note=None, delta_lb=None, sales_order_id
                  reason_code=row['code'])
         result['destination'] = ({'code': row['code'], 'label_en': row['label_en'], 'label_es': row['label_es'],
                                   'sales_order': order} if row.get('removal_destination') else None)
+    # Card 03.3 (build list B10): every count correction carries the reason in the
+    # person's own words. The list still sorts it; a prefilled legacy note does not
+    # count. A held ticket is approved as it was prepared.
+    if source == 'adjust' and not held_reason and len((note or '').strip()) < OWN_WORDS_MIN:
+        fail(422, 'REASON_WORDS_REQUIRED', 'Say why the amount is off, in your own words (a few words at least).',
+             message_es='Di por qué la cantidad no cuadra, con tus propias palabras (al menos unas palabras).',
+             reason_code=row['code'], min_length=OWN_WORDS_MIN)
+    if source == 'adjust' and not held_reason:
+        result['note_required'] = True
     return result
 
 
