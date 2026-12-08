@@ -2345,6 +2345,7 @@
   state.currentOrderDetail = null;
   state.currentOrderAllocations = null;
   state.orderDetailEditMode = false;
+  state.orderEditSaving = false;
   state.allocationInventory = null;
   state.allocationInventoryMayBeIncomplete = false;
   state.allocationInventoryPromise = null;
@@ -2976,52 +2977,54 @@
     if (!canEditOrderHeader(order) && !canEditOrderLines(order)) return '';
     if (editMode) {
       return '<div class="order-detail-actions">' +
-        (canEditOrderHeader(order) ? '<button type="button" class="btn-secondary order-save-header-btn">Save header</button>' : '') +
-        (canEditOrderLines(order) ? '<button type="button" class="btn-secondary order-save-lines-btn">Save lines</button>' : '') +
-        '<button type="button" class="btn-secondary order-cancel-edit-btn">Done</button></div>';
+        '<button type="button" class="btn-secondary order-save-btn">Save changes</button>' +
+        '<button type="button" class="btn-secondary order-cancel-edit-btn">Cancel</button></div>';
     }
     return '<div class="order-detail-actions"><button type="button" class="btn-secondary order-edit-toggle-btn">Edit order</button></div>';
   }
 
-  async function saveOrderHeader(container) {
-    await FLDashboard.ready;
-    if(FLDashboard.writesEnabled)return location.assign(FLReceipts.page('office.html',{action:'update_order_header',order:state.currentOrderDetail.order_id}));
-    const order = state.currentOrderDetail;
-    if (!order) return;
-    const payload = {};
-    const dateValue = container.querySelector('.order-edit-ship-date').value;
-    const notesValue = container.querySelector('.order-edit-notes').value;
-    if ((dateValue || '') !== (order.requested_ship_date || '')) payload.requested_ship_date = dateValue || '';
-    if ((notesValue || '') !== (order.notes || '')) payload.notes = notesValue;
-
-    if (Object.keys(payload).length === 0) {
-      setOrderDetailMessage(container, 'No header changes to save.', 'error');
-      return;
+  // Order edits are saved from this page through FL's ticket path: FL prepares
+  // the change, then records it under the selected person. Nothing is recorded
+  // when FL returns a blocker or a warning that needs a person's acknowledgement.
+  async function recordOrderTicket(path, body) {
+    const post = (url, payload) => fetchSalesAPI(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const draft = await post(path, { client_source: 'dashboard', ...body });
+    if (!draft || !draft.ticket || !draft.payload_hash) throw new Error('FL did not return a draft.');
+    const stop = (draft.blockers || [])[0] || (draft.warnings || []).find(w => w.requires_ack !== false);
+    if (stop || draft.can_commit !== true) {
+      const error = new Error((stop && stop.message) || 'FL could not prepare this change.');
+      error.orderEditMessage = error.message;
+      throw error;
     }
-
-    const button = container.querySelector('.order-save-header-btn');
-    if (button) button.disabled = true;
-    setOrderDetailMessage(container, '', 'success');
-    hideError('order-detail-error');
-    try {
-      await fetchSalesAPI('/sales/orders/' + order.order_id, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      await refreshOrderDetail(order.order_id, 'Header saved.');
-    } catch (e) {
-      setOrderDetailMessage(container, parseApiErrorMessage(e), 'error');
-    } finally {
-      if (button) button.disabled = false;
+    const result = await post('/tickets/' + encodeURIComponent(draft.ticket) + '/commit',
+      { payload_hash: draft.payload_hash, acknowledged_warnings: [] });
+    if (!result || typeof result.receipt_number !== 'string' || !result.receipt_number || result.success === false || result.held) {
+      throw new Error('FL did not confirm the change.');
     }
+    return result;
   }
 
-  async function saveOrderLines(container) {
-    await FLDashboard.ready;
-    if(FLDashboard.writesEnabled)return location.assign(FLReceipts.page('office.html',{action:'update_order_line',order:state.currentOrderDetail.order_id}));
-    const order = state.currentOrderDetail;
-    if (!order) return;
+  function orderEditErrorMessage(error) {
+    if (error?.orderEditMessage) return error.orderEditMessage;
+    if (error?.personSelect) return error.message;
+    const detail = apiErrorDetail(error) || {};
+    const known = ['ORDER_HEADER_LOCKED', 'QTY_BELOW_SHIPPED_EFFECTIVE', 'INVALID_LINE_QUANTITY', 'LINE_NOT_FOUND', 'ORDER_NOT_OPEN'];
+    if (!known.includes(detail.error_code) && typeof detail.message === 'string' && detail.message) return detail.message;
+    return parseApiErrorMessage(error);
+  }
+
+  function collectOrderHeaderChanges(container, order) {
+    const dateInput = container.querySelector('.order-edit-ship-date');
+    const notesInput = container.querySelector('.order-edit-notes');
+    const body = {};
+    if (dateInput && (dateInput.value || '') !== (order.requested_ship_date || '')) body.requested_ship_date = dateInput.value || null;
+    if (notesInput && (notesInput.value || '') !== (order.notes || '')) body.notes = notesInput.value || null;
+    return Object.keys(body).length ? body : null;
+  }
+
+  // Returns { changes } or { error }. Only edited lines are sent to FL.
+  function collectOrderLineChanges(container, order) {
     const changes = [];
     for (const row of container.querySelectorAll('tr.order-line-edit-row')) {
       const lineId = row.dataset.lineId;
@@ -3030,58 +3033,60 @@
       const qtyInput = row.querySelector('.order-line-qty-input');
       const priceInput = row.querySelector('.order-line-price-input');
       if (!priceInput || (!qtyInput && original.unit !== 'each')) continue;
-      const params = new URLSearchParams();
+      const body = {};
       const nextQty = !qtyInput || qtyInput.value === '' ? null : Number(qtyInput.value);
       const nextPrice = priceInput.value === '' ? null : Number(priceInput.value);
-      if (nextQty != null && !Number.isFinite(nextQty)) {
-        setOrderDetailMessage(container, 'Quantity must be a valid number.', 'error');
-        return;
-      }
-      if (nextPrice != null && !Number.isFinite(nextPrice)) {
-        setOrderDetailMessage(container, 'Price must be a valid number.', 'error');
-        return;
-      }
-      if (nextQty != null && nextQty !== Number(original.quantity_lb || 0)) params.set('quantity_lb', String(nextQty));
+      if (nextQty != null && !(Number.isFinite(nextQty) && nextQty > 0)) return { error: 'Enter a quantity greater than zero.' };
+      if (nextPrice != null && !(Number.isFinite(nextPrice) && nextPrice >= 0)) return { error: 'Price must be a valid number.' };
+      if (nextQty != null && nextQty !== Number(original.quantity_lb || 0)) body.quantity_lb = nextQty;
       const originalPrice = original.case_price == null ? null : Number(original.case_price);
       if (nextPrice !== originalPrice) {
-        if (nextPrice == null) {
-          setOrderDetailMessage(container, 'Price cannot be blank for a line edit.', 'error');
-          return;
-        }
-        params.set('unit_price', String(nextPrice));
+        if (nextPrice == null) return { error: 'Price cannot be blank for a line edit.' };
+        body.unit_price = nextPrice;
       }
-      if ([...params.keys()].length > 0) {
-        changes.push({ lineId, params });
-      }
+      if (Object.keys(body).length) changes.push({ lineId, body });
     }
+    return { changes };
+  }
 
-    if (changes.length === 0) {
-      setOrderDetailMessage(container, 'No line changes to save.', 'error');
-      return;
-    }
+  async function saveOrderEdits(container) {
+    await FLDashboard.ready;
+    const order = state.currentOrderDetail;
+    if (!order || state.orderEditSaving) return;
+    const header = canEditOrderHeader(order) ? collectOrderHeaderChanges(container, order) : null;
+    const collected = collectOrderLineChanges(container, order);
+    if (collected.error) return setOrderDetailMessage(container, collected.error, 'error');
+    const lines = collected.changes;
+    const total = lines.length + (header ? 1 : 0);
+    if (!total) return setOrderDetailMessage(container, 'Nothing was changed, so there is nothing to save.', 'error');
 
-    const button = container.querySelector('.order-save-lines-btn');
-    if (button) button.disabled = true;
+    const button = container.querySelector('.order-save-btn');
+    state.orderEditSaving = true;
+    if (button) { button.disabled = true; button.textContent = 'Saving…'; }
     setOrderDetailMessage(container, '', 'success');
     hideError('order-detail-error');
-    let savedCount = 0;
+    const base = '/sales/orders/' + encodeURIComponent(order.order_id);
+    let saved = 0;
     try {
-      for (const change of changes) {
-        await fetchSalesAPI('/sales/orders/' + order.order_id + '/lines/' + change.lineId + '/update?' + change.params.toString(), {
-          method: 'PATCH'
-        });
-        savedCount += 1;
+      for (const change of lines) {
+        await recordOrderTicket(base + '/lines/' + encodeURIComponent(change.lineId) + '/update/prepare', change.body);
+        saved += 1;
       }
-      await refreshOrderDetail(order.order_id, changes.length === 1 ? 'Line saved.' : `${changes.length} lines saved.`);
+      if (header) { await recordOrderTicket(base + '/header/prepare', header); saved += 1; }
+      await refreshOrderDetail(order.order_id, total === 1 ? 'Saved.' : `Saved ${total} changes.`);
     } catch (e) {
-      if (savedCount > 0) {
-        await refreshOrderDetail(order.order_id);
-        setOrderDetailMessage(document.getElementById('order-detail-container'), parseApiErrorMessage(e), 'error');
+      const reason = orderEditErrorMessage(e);
+      if (saved > 0) {
+        // Some changes are already recorded: show the order as FL now has it.
+        const message = `Saved ${saved} of ${total} changes. The next one was not saved: ${reason}`;
+        try { await refreshOrderDetail(order.order_id); } catch (_) {}
+        setOrderDetailMessage(document.getElementById('order-detail-container'), message, 'error');
       } else {
-        setOrderDetailMessage(container, parseApiErrorMessage(e), 'error');
+        setOrderDetailMessage(container, 'Not saved. ' + reason, 'error');
       }
     } finally {
-      if (button) button.disabled = false;
+      state.orderEditSaving = false;
+      if (button && button.isConnected) { button.disabled = false; button.textContent = 'Save changes'; }
     }
   }
 
@@ -3091,19 +3096,26 @@
       editBtn.addEventListener('click', () => {
         state.orderDetailEditMode = true;
         renderOrderDetail(state.currentOrderDetail, container, true);
+        const first = container.querySelector('.order-line-qty-input, .order-edit-input');
+        if (first) first.focus();
       });
     }
     const cancelBtn = container.querySelector('.order-cancel-edit-btn');
     if (cancelBtn) {
       cancelBtn.addEventListener('click', () => {
+        if (state.orderEditSaving) return;
         state.orderDetailEditMode = false;
         renderOrderDetail(state.currentOrderDetail, container, false);
       });
     }
-    const headerBtn = container.querySelector('.order-save-header-btn');
-    if (headerBtn) headerBtn.addEventListener('click', () => saveOrderHeader(container));
-    const linesBtn = container.querySelector('.order-save-lines-btn');
-    if (linesBtn) linesBtn.addEventListener('click', () => saveOrderLines(container));
+    const saveBtn = container.querySelector('.order-save-btn');
+    if (saveBtn) {
+      saveBtn.addEventListener('click', () => saveOrderEdits(container));
+      // Enter in a quantity, price or date field saves; Enter in the notes box stays a new line.
+      container.querySelectorAll('input.order-edit-input').forEach(input => input.addEventListener('keydown', event => {
+        if (event.key === 'Enter') { event.preventDefault(); saveOrderEdits(container); }
+      }));
+    }
   }
 
   function allocationSourceLabel(source) {
