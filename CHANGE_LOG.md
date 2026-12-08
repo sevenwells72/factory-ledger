@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 17:19 — B07: pack from a list of baking dates or deliveries with no pounds per lot
+- **File(s) changed:** `pack_lot_list.py`, `ticket_actions.py`, `write_tickets.py`, `dashboard/entry.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_pack_lot_list.py`, `tests/test_pilot_entry_ui.js`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Pack tickets accept source_lot_ids (no pounds). FL works out the total from cases x case size and splits it over the listed lots by what each has on the books (rounding remainder to the biggest lot; if short, each gives all and the newest takes the shortfall; a lot with nothing on the books gives nothing and the draft says so). The split is frozen in the input plan at prepare, so the posting core is unchanged; the draft shows lot_split and a PACK_LOT_SPLIT note. Pack form: pounds per lot are optional; all blank sends the list, all typed keeps today's allocations, mixed is refused.
+- **Why:** Requirements cards 04.3 and 04.5 (build list B07): Arturo lists baking dates or deliveries without per-lot pounds; FL stops demanding made-up splits.
+
+---
+
 ## 2026-12-08 11:48 — Order detail price label follows the entered unit
 - **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** orderLinePriceBasis now reads 'per lb' for a line entered in pounds and 'per case' for a line entered in cases (older lines use the server's price_basis), matching the pricing rule in PR #263. Merged main (PR #257 squash) into the branch.
