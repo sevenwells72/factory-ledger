@@ -143,6 +143,12 @@ Of the 18 "Already works" decisions in Audit 5, 13 are floor practice that needs
 | B72 | Notice to Luz on every Shipped with what really shipped, to invoice in QuickBooks. | A7-06.2-11, A8-06.2-06 | B18 (B35 later) |
 | B73 | Text-message channel, only if Michael chooses texts over email for notices. | A8-FND-03 | B15, B18 |
 
+## Follow-ups found in review (added 2026-12-08)
+
+| # | What to build | Source | Needs | Notes |
+|---|---|---|---|---|
+| B74 | **Yashan oats short in a Sunshine/Setton batch.** When some Yashan oats are in stock but not enough, FL books the rest as a shortage on the Yashan lot instead of using regular oats for the rest and putting the batch on hold. It should take what Yashan stock there is, use regular oats for the remainder, and hold the batch as for wrong oats (card 02.5). | Independent review of PR #258 (pre-existing gap) | B02 (#258) | Not fixed in #258 by decision. Today the hold applies only when **no** Yashan oats are in stock (NONE_IN_STOCK) or a regular lot is picked. |
+
 ## Open PRs and this list
 
 - **#253 (Yoshon receiving)** conflicts with card 02.5 as decided: it puts the Yashan/regular choice on Arturo at the dock (the option Michael did not choose), removes any "not confirmed" path, and keeps the rule that reserves Yashan oats (B03, B42). It also suggests the BOL shows the mark, which contradicts Michael's statement. Worth settling with Michael before #253 merges. It changes no other finding.
