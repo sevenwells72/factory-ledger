@@ -34,13 +34,19 @@
 #so-detail-content .order-detail-table-wrap { width:100%; max-width:100%; }
 #so-detail-content .so-detail-lines-table { width:100%; min-width:1100px; table-layout:fixed; }
 #so-detail-content .so-detail-lines-table th { padding:10px 6px; font-size:12px; text-transform:none; letter-spacing:0; white-space:normal; }
-#so-detail-content .so-detail-lines-table th:first-child { width:300px; }
+#so-detail-content .so-detail-lines-table th:first-child { width:340px; }
 #so-detail-content .so-detail-lines-table th:nth-last-child(2) { width:142px; }
 #so-detail-content .so-detail-lines-table th:last-child { width:100px; }
 #so-detail-content .so-detail-lines-table td { box-sizing:border-box; height:52px; padding:3px 6px; font-size:13px; vertical-align:middle; white-space:nowrap; }
 #so-detail-content .num { font-family:var(--font); font-variant-numeric:tabular-nums; }
 #so-detail-content .order-product-cell { display:flex; gap:8px; align-items:center; min-width:0; }
-#so-detail-content .so-line-product { min-width:0; flex:1; display:block; overflow:hidden; text-overflow:ellipsis; text-align:left; }
+#so-detail-content .so-line-product { min-width:0; flex:1; display:block; text-align:left; white-space:normal; overflow-wrap:anywhere; line-height:1.25; }
+#so-detail-content .order-edit-quantity { display:flex; gap:8px; justify-content:flex-end; }
+#so-detail-content .order-edit-unit { display:flex; align-items:center; gap:4px; flex:1; min-width:0; color:var(--text-muted); font-size:12px; white-space:nowrap; }
+#so-detail-content .order-edit-hint { display:block; color:var(--text-muted); font-size:11px; }
+#so-detail-content .order-cases { color:var(--text-muted); }
+#so-detail-content .so-detail-lines-table.is-editing th:nth-child(2) { width:250px; }
+#so-detail-content .so-detail-lines-table.is-editing th:nth-child(3) { width:170px; }
 #so-detail-content .order-inventory-toggle { flex:none; min-height:44px; }
 #so-detail-content .so-line-cancelled td { color:var(--text-muted); }
 #so-detail-content .so-line-cancelled .so-explain-trigger { color:inherit; }
