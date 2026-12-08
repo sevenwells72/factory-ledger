@@ -272,7 +272,9 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
                       # Kosher oats guard (101): a lot this batch may not use stays listed
                       # (a pick shows the reason and Override), after the allowed ones.
                       'kosher_tier': row['kosher_tier'] or 'regular',
-                      'kosher_allowed': kosher_oats.lot_allowed(cur, product, row['product_id'], row['kosher_tier'])}
+                      'kosher_allowed': kosher_oats.lot_allowed(cur, product, row['product_id'], row['kosher_tier']),
+                      # 105: a kosher-oats batch may still use it; the batch is then saved ON HOLD.
+                      'kosher_hold': kosher_oats.lot_holds_batch(cur, product, row['product_id'], row['kosher_tier'])}
             if book > 0:
                 candidates.setdefault(row['product_id'], []).append(detail)
             else:

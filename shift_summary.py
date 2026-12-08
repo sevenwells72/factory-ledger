@@ -121,6 +121,8 @@ _KINDS = {
                         'ajustes previos a producción', 'PRE-MAKE ADJUST', 'AJUSTE PREVIO'),
     'KOSHER_OVERRIDE': ('kosher override', 'kosher overrides', 'excepción kosher', 'excepciones kosher',
                         'KOSHER OVERRIDE', 'EXCEPCIÓN KOSHER'),
+    'KOSHER_OATS_HOLD': ('batch on hold (wrong oats)', 'batches on hold (wrong oats)', 'tanda retenida (avena equivocada)',
+                         'tandas retenidas (avena equivocada)', 'ON HOLD: WRONG OATS', 'RETENIDO: AVENA EQUIVOCADA'),
 }
 
 

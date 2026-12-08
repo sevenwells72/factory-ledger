@@ -44,6 +44,7 @@ import lot_confirmation
 import oat_bran_substitution
 import product_archive
 import kosher_oats
+import lot_holds
 import reconciliation
 import exceptions_enforcement
 import stock_by_hand
@@ -1075,6 +1076,8 @@ def _sales_order_ship_plan(
                 "quantity_lb": qty,
             })
 
+    if lot_allocations:
+        lot_holds.refuse(cur, [r.get('lot_id') for r in lot_allocations])   # 105: plain refusal for a held pick
     if lot_allocations is not None:
         if (not lot_allocations or len({int(r['lot_id']) for r in lot_allocations}) != len(lot_allocations)
                 or any(float(r['quantity_lb']) <= 0 for r in lot_allocations)
@@ -8254,6 +8257,8 @@ def _ship_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
     # other lots to avoid its reserved pounds. Observe mode
     # takes the pinned lot's reserved stock instead (warning +
     # inventory_shipped shrink below).
+    if req.lot_code:
+        lot_holds.refuse(cur, [lot['lot_id'] for lot in all_lots if lot['lot_code'].lower() == req.lot_code.lower()])
     all_lots = kosher_tiers.sale_lots(cur, product['id'], all_lots)
     plan_lots = all_lots
     if req.lot_code:
@@ -9292,6 +9297,12 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
     oat_bran_substitution.record(cur, txn_id, auto_substitutions, _entered_by_actor_id(request))
     # Kosher oats guard (101): the lines actually written, whatever path chose them.
     # Refused without an override (the whole make rolls back); recorded with one.
+    # Card 02.5 (105): wrong oats in a kosher-oats batch -> saved, output lot held,
+    # Michael emailed; holds on consumed lots follow to the output lot.
+    lot_hold_record = lot_holds.after_post(
+        sys.modules[__name__], cur, action='make', product=product, transaction_id=txn_id,
+        output_lot_id=output_lot_id, request=request, ticket_id=ticket_id, receipt_number=receipt_number,
+        exclude_product_ids=[product['id']])
     kosher_override_record = kosher_oats.enforce_posted(
         sys.modules[__name__], cur, action='make', product=product, transaction_id=txn_id,
         output_lot_id=output_lot_id, override=kosher_override, request=request, ticket_id=ticket_id,
@@ -9334,6 +9345,9 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
         response.setdefault("warnings", []).append(code_similarity)
     if kosher_override_record:
         response["kosher_override"] = kosher_override_record
+    if lot_hold_record:
+        response["lot_hold"] = lot_hold_record
+        response["message"] += " " + lot_hold_record["message"]
     production_warning = build_production_warning(product)
     if production_warning:
         response["production_warning"] = production_warning
@@ -9682,6 +9696,10 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
             if remaining > BALANCE_EPSILON:
                 raise HTTPException(400, f"Insufficient inventory for add-in ingredient {ing_name}: need {_fmt_quantity(needed)} lb, could only allocate {needed - remaining:.2f} lb")
 
+    lot_hold_record = lot_holds.after_post(
+        sys.modules[__name__], cur, action='pack', product=target, transaction_id=txn_id,
+        output_lot_id=output_lot_id, request=request, ticket_id=ticket_id, receipt_number=receipt_number,
+        exclude_product_ids=[source['id'], target['id']])
     kosher_override_record = kosher_oats.enforce_posted(
         sys.modules[__name__], cur, action='pack', product=target, transaction_id=txn_id,
         output_lot_id=output_lot_id, override=kosher_override, request=request, ticket_id=ticket_id,
@@ -9733,6 +9751,9 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
     response.update(kosher_tiers.fields(target),transaction_kosher_downgrade=is_downgrade)
     if kosher_override_record:
         response["kosher_override"] = kosher_override_record
+    if lot_hold_record:
+        response["lot_hold"] = lot_hold_record
+        response["message"] += " " + lot_hold_record["message"]
     response["daily_production_summary"] = get_daily_production_summary(cur)
     return response
 

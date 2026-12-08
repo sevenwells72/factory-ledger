@@ -962,6 +962,8 @@ def register_routes(app, api):
             warnings.extend(a3b.shortage_warnings(draft))   # A3b hook (R3): warns, never blocks
             if action == 'make':
                 warnings.extend(formula.warnings(draft))     # spec 3.8: > 10% off recipe
+            if action in ('make', 'pack') and draft.get('kosher_hold'):
+                warnings.append(draft['kosher_hold'])        # card 02.5 (105): saved, held, Michael emailed
             draft['entry_timing'] = entry_timing
             return issue_ticket(api, cur, actor=actor, action=action, payload=payload, draft=draft,
                                 state=state, warnings=warnings, blockers=blockers,

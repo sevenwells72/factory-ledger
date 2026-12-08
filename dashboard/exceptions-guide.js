@@ -49,6 +49,10 @@
       use:['The photo or proof will never exist and you accept that.','La foto o prueba nunca existirá y lo aceptas.'],
       example:['The customer picked up and no BOL was signed.','El cliente recogió y no se firmó ningún BOL.'],
       effect:['Changes no stock. Closes the exception as waived.','No cambia el inventario. Cierra la excepción como eximida.']},
+    released:{
+      use:['You checked the batch and it may ship.','Revisaste la tanda y se puede enviar.'],
+      example:['Setton confirmed in writing that this run may use the regular oats.','Setton confirmó por escrito que esta tanda puede usar la avena regular.'],
+      effect:['Changes no stock. Takes the hold off this lot and every lot packed from it, so it can ship. Closes the exception.','No cambia el inventario. Quita la retención de este lote y de todo lo empacado de él, así se puede enviar. Cierra la excepción.']},
     acknowledged:{
       use:['You have read it and no fix is needed.','Lo leíste y no hace falta corregir nada.'],
       example:['A late entry was for a real delivery that came on Friday.','Un registro tardío era de una entrega real que llegó el viernes.'],
@@ -126,6 +130,7 @@
       SHIPMENT_PROOF_MISSING:['A shipment has no proof photo yet.','Un envío aún no tiene foto de prueba.'],
       PRE_MAKE_ADJUST:['Stock was added to a lot shortly before a make used it. The owner checks it was real.','Se agregó inventario a un lote poco antes de que una producción lo usara. El dueño revisa que fuera real.'],
       KOSHER_OVERRIDE:['A batch was made or packed with a kosher override (oats or pack source). It counted in stock; the owner reviews the typed reason.','Una tanda se produjo o empacó con una excepción kosher (avena o tanda de origen). Ya cuenta en inventario; el dueño revisa el motivo escrito.'],
+      KOSHER_OATS_HOLD:['A Sunshine or Setton batch was made with oats that are not Yashan. It was saved and counts in stock, but it is on hold and cannot ship until the owner releases it.','Una tanda Sunshine o Setton se hizo con avena que no es Yashan. Se guardó y cuenta en inventario, pero está retenida y no se puede enviar hasta que el dueño la libere.'],
       ASSISTANT_OFFLINE:['The Assistant was offline. The owner reviews what happened meanwhile.','El Asistente estuvo sin conexión. El dueño revisa lo que pasó mientras tanto.'],
     }[item?.kind];
     const message=es?d.message_es||d.message:d.message;
@@ -148,6 +153,7 @@
       declined:()=>es?`rechazar la entrada retenida (no se registra nada) y cerrar la excepción #${id}.`:`reject the held entry (nothing posts) and close exception #${id}.`,
       photo_attached:()=>es?`adjuntar la foto del BOL al envío y cerrar la excepción #${id}.`:`attach the BOL photo to the shipment and close exception #${id}.`,
       waived:()=>es?`cerrar la excepción #${id} como eximida, sin foto.`:`close exception #${id} as waived, without the photo.`,
+      released:()=>es?`liberar ${lotName} (y todo lo empacado de él) para que se pueda enviar, y cerrar la excepción #${id}. El inventario no cambia.`:`release ${lotName} (and everything packed from it) so it can ship, and close exception #${id}. Stock does not change.`,
       acknowledged:()=>es?`cerrar la excepción #${id} como revisada. El inventario no cambia.`:`close exception #${id} as reviewed. Stock does not change.`,
     };
     return head+(lines[kind]?lines[kind]():(es?`cerrar la excepción #${id}.`:`close exception #${id}.`));

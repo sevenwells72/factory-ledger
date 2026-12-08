@@ -18,6 +18,7 @@ from pydantic import Field, root_validator, validator, confloat
 
 import attachments
 import kosher_tiers
+import lot_holds
 import lot_confirmation as a5
 import order_tickets
 import permissions
@@ -163,6 +164,8 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
     for row in lines:
         p=row['product']; qty=row['quantity_lb']; allocated=[]
         if not p['is_service']:
+            # 105: a lot the worker named that is on hold is refused in plain words.
+            lot_holds.refuse(cur,[row.get('lot_id')]+[c.get('lot_id') for c in row.get('lot_allocations') or []])
             if action=='ship_order':
                 allocation=api._sales_order_ship_plan(cur,p['id'],row['line_id'],qty,lock=lock,persist_expired=False,lot_allocations=row.get('lot_allocations'))
                 allocated=allocation['lots']

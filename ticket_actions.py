@@ -10,6 +10,7 @@ import stock_by_hand
 import formula_entry as formula
 import oat_bran_substitution as oat_bran
 import kosher_oats
+import lot_holds
 
 from fastapi import HTTPException
 
@@ -440,6 +441,10 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
             subject = target
             violations = [v for v in [kosher_oats.pack_source_violation(cur, source, target)] if v]
             violations += kosher_oats.plan_violations(cur, target, [i for i in input_plan if i['product_id'] != source['id']])
+        # Card 02.5 (105): wrong oats in a kosher-oats batch save and hold; no blocker.
+        held, violations = kosher_oats.split(cur, violations)
+        if held:
+            draft['kosher_hold'] = lot_holds.draft_warning(held)
         draft['blockers'] = draft['blockers'] + kosher_oats.blockers(violations, subject, kosher_override, lock=lock)
         notice = kosher_oats.draft_notice(violations, kosher_override)
         if notice:

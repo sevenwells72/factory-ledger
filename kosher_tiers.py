@@ -220,7 +220,10 @@ def receipt_evidence(cur, transactions, lots):
 
 
 def sale_lots(cur, product_id, lots):
-    """Allocation/shipping retain only extra lots for an extra finished SKU."""
+    """Allocation/shipping retain only extra lots for an extra finished SKU, and
+    never a lot on hold (migration 105, lot_holds)."""
+    import lot_holds
+    lots=lot_holds.exclude(cur, lots)
     cur.execute('SELECT kosher_tier FROM products WHERE id=%s',(product_id,))
     product=cur.fetchone()
     if not product or tier(product)!=EXTRA:
