@@ -19,6 +19,7 @@ from pydantic import Field, root_validator, validator, confloat
 import attachments
 import kosher_tiers
 import lot_confirmation as a5
+import ship_proof
 import order_tickets
 import permissions
 import ticket_actions
@@ -33,6 +34,7 @@ class ShipBase(wt.IdInput):
     client_source: wt.ClientSource='api'
     bol_reference: str=Field('',max_length=200)
     attachment_ids: List[wt.PositiveId]=Field(default_factory=list,max_length=20)
+    no_signed_copy_note: Optional[str]=Field(None,max_length=2000)   # 107: "No signed copy" + what happened
     lot_confirmations: List[a5.LotConfirmation]=Field(default_factory=list)
 
     @root_validator(pre=True)
@@ -192,12 +194,15 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
     if not payload['bol_reference']:
         if lock: wt.fail(422,'BOL_REQUIRED','BOL number is required before recording a shipment.')
         blockers.append({'code':'BOL_REQUIRED','message':'Enter the BOL number before recording.'})
-    photo=False
+    photo=False; proof_photo=False
     for ref in payload.get('attachment_ids',[]):
         att=attachments.verified(cur,ref,actor,ticket_id=ticket_id,kinds=('bol','truck_photo','signed_packing_slip'),claim=lock)
         attachments.load(api,att)
         photo |= att['kind']=='bol' and att['content_type'].startswith('image/')
-    warnings=list(day_warnings)
+        proof_photo |= ship_proof.is_proof(att)
+    # 107 (card 06.2): the signed paper photo, or "No signed copy" + note, before Shipped.
+    proof_warnings,proof=ship_proof.check(cur,payload,proof_photo,lock=lock)
+    warnings=list(day_warnings)+proof_warnings
     if action!='ship_order':
         opened=api.check_open_orders_for_ship(cur,customer['id'],customer['name'])
         if opened:
@@ -207,7 +212,10 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
     draft={'order_id':order['id'] if order else None,'order':order['order_number'] if order else None,
            'customer_id':customer['id'],'customer':customer['name'],'lines':display,'total_lb':sum(r['quantity_lb'] for r in display if not r['is_service']),
            'total_cases':sum(r['cases'] or 0 for r in display),'bol_reference':payload['bol_reference'],
-           'photo':'attached' if photo else 'pending','input_plan':evidence,'blockers':blockers}
+           'photo':'attached' if photo or proof=='photo' else 'pending','input_plan':evidence,'blockers':blockers}
+    if proof:
+        draft['proof']=proof
+        if proof=='no_signed_copy': draft['no_signed_copy_note']=ship_proof.note_of(payload)
     warnings+=possible_duplicate(cur,action,payload,customer['id'],draft['total_lb'])
     state={'order':order,'lines':original,'lots':list(states.values()),'plan':plan}
     return {'draft':draft,'state':state,'lines':lines,'customer':customer,'order':order,'plan':plan,'evidence':evidence,'warnings':warnings,'occurred':occurred,'source':source}
@@ -320,9 +328,15 @@ def commit(api,cur,row,body,actor,request,entry_timing):
             consumed={r['lot_id'] for r in cur.fetchall()}
             a5.record_confirmations(cur,txn,[r for r in ctx['evidence'] if r['lot_id'] in consumed],actor['id'])
         for att in payload['attachment_ids']: attachments.attach_shipment(api,cur,sid,att,actor)
+        proof=ctx['draft'].get('proof')
+        if proof=='photo':
+            cur.execute("UPDATE shipments SET proof_status='complete',proof_due_at=NULL WHERE id=%s",(sid,))
+        elif proof=='no_signed_copy':
+            result['no_signed_copy']=ship_proof.record_no_signed_copy(cur,shipment_id=sid,note=ctx['draft']['no_signed_copy_note'],
+                actor=actor,ticket_id=row['id'],receipt_number=receipt)
         result['attachments'] = attachments.for_receipt(cur, row['id'])
         cur.execute('SELECT proof_status,created_at FROM shipments WHERE id=%s',(sid,));shipment=cur.fetchone()
-        result.update(receipt_number=receipt,ticket_id=row['id'],bol_reference=payload['bol_reference'],proof_status=shipment['proof_status'],proof_due_at=due,
+        result.update(receipt_number=receipt,ticket_id=row['id'],bol_reference=payload['bol_reference'],proof_status=shipment['proof_status'],proof_due_at=due if shipment['proof_status']=='photo_pending' else None,
                       replayed=False,state_changed=wt.canonical_hash(wt.json_value(api,ctx['state']))!=row['state_hash'],success=True,
                       entry_timing={**entry_timing,'entered_at':shipment['created_at'],'entered_by':actor,'late_entry_exception_id':None})
         late_id=None
@@ -343,7 +357,8 @@ def commit(api,cur,row,body,actor,request,entry_timing):
         cur.execute('ROLLBACK TO SAVEPOINT ticket_post')
         code=wt.blocker(exc)['code']
         if code in ('BOL_REQUIRED','SHIP_NOT_SAME_DAY','LOT_NOT_CONFIRMED','LOT_CONFIRMATION_MISMATCH','AMBIGUOUS_SUFFIX','UNUSED_LOT_CONFIRMATION','DUPLICATE_LOT_CONFIRMATION',
-                    'ATTACHMENT_NOT_FOUND','ATTACHMENT_WRONG_ACTOR','ATTACHMENT_WRONG_CONTEXT','ATTACHMENT_KIND_INVALID','WARNING_NOT_ACKNOWLEDGED'):
+                    'ATTACHMENT_NOT_FOUND','ATTACHMENT_WRONG_ACTOR','ATTACHMENT_WRONG_CONTEXT','ATTACHMENT_KIND_INVALID','WARNING_NOT_ACKNOWLEDGED',
+                    'SHIP_PROOF_REQUIRED','PROOF_AMBIGUOUS'):   # 107: attach the photo on the same draft and Record again
             return api.JSONResponse(status_code=exc.status_code,content=wt.json_value(api,{'detail':exc.detail}))
         cur.execute("UPDATE write_tickets SET status='rejected',reject_reason=%s WHERE id=%s",(Json([wt.blocker(exc)]),row['id']))
         return api.JSONResponse(status_code=409,content={'detail':{'error_code':'TICKET_STALE','message':'Draft no longer valid; prepare again.','blockers':[wt.blocker(exc)]}})

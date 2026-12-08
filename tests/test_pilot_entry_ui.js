@@ -444,3 +444,13 @@ test('delivery redirect carries the product without inventing a receipt pack siz
   assert.equal(h.field('cases').value,'');assert.equal(h.field('case_size_lb').value,'');
   assert.equal(h.find(node=>node.dataset.picker==='product').children.some(node=>String(node.textContent).includes('Coconut')),true);
 });
+test('ship: No signed copy sends the typed note, needs 5 characters and refuses a photo too',async()=>{
+  const h=await harness();await h.standalone();
+  const choice=h.field('no_signed_copy'),note=h.field('no_signed_copy_note');
+  assert.equal(choice.type,'checkbox');assert.equal(note.parent.hidden,true);
+  h.submit();assert.equal('no_signed_copy_note' in h.tickets[0].body,false);
+  choice.checked=true;choice.onchange();assert.equal(note.parent.hidden,false);
+  note.value='ok';h.submit();assert.equal(h.tickets.length,1);assert.match(h.failures.at(-1),/5 characters/);
+  note.value='  Driver left before signing ';h.submit();assert.equal(h.tickets.at(-1).body.no_signed_copy_note,'Driver left before signing');
+  choice.checked=false;choice.onchange();assert.equal(note.value,'');assert.equal(note.parent.hidden,true);
+});

@@ -104,6 +104,7 @@ RESOLUTION_KINDS = {
     'PRE_MAKE_ADJUST': ('acknowledged',),
     'KOSHER_OVERRIDE': ('acknowledged',),   # migration 101: owner reviews every kosher override
     'ASSISTANT_OFFLINE': ('acknowledged',),
+    'NO_SIGNED_COPY': ('acknowledged',),     # migration 107: Luz reviews every shipment with no signed copy
 }
 DEFAULT_RESOLUTIONS = ('resolved', 'waived')
 WAIVE_KINDS = frozenset({'waived', 'written_off'})

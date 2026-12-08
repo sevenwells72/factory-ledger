@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 17:02 — B05: signed paperwork photo (or No signed copy + note) required before Shipped
+- **File(s) changed:** `ship_proof.py`, `ship_tickets.py`, `main.py`, `attachments.py`, `exceptions_enforcement.py`, `migrations/107_ship_proof_required.sql`, `migrations/down/107_ship_proof_required_down.sql`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `dashboard/exceptions-guide.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_ship_proof.py`, `tests/test_pilot_entry_ui.js`
+- **What changed:** Migration 107 adds shipments proof_status 'no_signed_copy' with a required note and exception kind NO_SIGNED_COPY. With its marker a ship ticket records only with a photo of the signed BOL, pickup receipt or packing slip (proof complete at once) or with No signed copy plus a typed note (Luz's review list; owner if no Luz). The draft shows SHIP_PROOF_REQUIRED as a note so the photo can be added on the draft card; Record refuses without proof and keeps the draft. Direct ship commits (/ship, /sales/orders/{id}/ship, commitShipOrder) refuse; previews still work. Later photos never overwrite a recorded No signed copy. Ship form gets the No signed copy choice.
+- **Why:** Requirements card 06.2 (build list B05): signed-BOL photo required before Shipped; owner rule 2026-11-26 counts a signed pickup receipt or packing slip.
+
+---
+
 ## 2026-12-08 11:13 — Order detail save: review fixes for PR #257
 - **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_order_create_review.js`
 - **What changed:** Cleared notes are sent as empty text (FL ignores null, so the clear was silently dropped and the receipt claimed notes were updated). Clearing the ship-by date is refused with a message because the order ticket cannot remove a date. An unanswered commit is retried once (FL replays the same ticket safely) and then reported as 'may or may not be saved' with the order reloaded from FL, never as 'Not saved'. Success message names the receipt(s). Edit order puts the cursor in the first quantity box. dashboard.js v88 -> v89.

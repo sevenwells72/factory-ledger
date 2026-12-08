@@ -127,6 +127,7 @@
       PRE_MAKE_ADJUST:['Stock was added to a lot shortly before a make used it. The owner checks it was real.','Se agregó inventario a un lote poco antes de que una producción lo usara. El dueño revisa que fuera real.'],
       KOSHER_OVERRIDE:['A batch was made or packed with a kosher override (oats or pack source). It counted in stock; the owner reviews the typed reason.','Una tanda se produjo o empacó con una excepción kosher (avena o tanda de origen). Ya cuenta en inventario; el dueño revisa el motivo escrito.'],
       ASSISTANT_OFFLINE:['The Assistant was offline. The owner reviews what happened meanwhile.','El Asistente estuvo sin conexión. El dueño revisa lo que pasó mientras tanto.'],
+      NO_SIGNED_COPY:['An order was marked Shipped with no signed paper. Read what happened, follow up with the customer if needed, then acknowledge.','Un pedido se marcó Enviado sin papel firmado. Lee qué pasó, haz seguimiento con el cliente si hace falta y luego confirma.'],
     }[item?.kind];
     const message=es?d.message_es||d.message:d.message;
     return [generic?pick(generic,lang):(es?'Algo en los registros necesita revisión.':'Something in the records needs a check.'),message].filter(Boolean).join(' ');
