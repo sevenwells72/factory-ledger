@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 17:12 — Record PR #246 production deploy (changelog row 329)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Added changelog row 329: PR #246 (weighed batch output on the Make screen) merged as 8c1b0a7 and deployed after a verified backup (/Users/cns/Backups/fl/2026-12-08); Railway, /health, OpenAPI and Netlify asset versions verified read-only.
+- **Why:** Owner approved the merge on 2026-12-08 after choosing backup first; CLAUDE.md requires a changelog row after every deploy.
+
+---
+
 ## 2026-12-08 11:47 — Order pricing follows the entered unit: pounds per pound, cases per case
 - **File(s) changed:** `main.py`, `tests/test_order_create_review.py`, `docs/order-create-contract.md`, `scripts/fix_lb_priced_amounts_2026_12_08.sql`
 - **What changed:** _order_line_contract now multiplies the price by the entered quantity: pounds for a line entered in lb, the count for cases/bags/boxes/each. Before, a lb-entered line on a cased product was priced per case (cases x price), so orders typed with per-pound prices were saved 10x to 25x too low. A priced lb line no longer has to be whole cases; a priced cases line still does. Order detail price_basis reports per_lb for lb-entered lines. Added a guarded one-time SQL script that recalculates amount on the lines saved under the old rule (50 lines on 26 orders, 13,019.69 -> 199,917.55 at the time of writing); not run.
