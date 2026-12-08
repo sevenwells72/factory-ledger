@@ -536,6 +536,8 @@ def receipt_detail(api, cur, number, actor=None):
     lots = [dict(row) for row in cur.fetchall()]
     for lot in lots:
         lot['on_hand_lb'] = api.lot_on_hand(cur, lot['id'])
+    import lot_holds
+    lot_holds.mark(cur, lots)   # 105: a held lot shows ON HOLD, never Active
     # A5 hook: explicit supplier and lot evidence in interface-neutral receipts.
     a5.receipt_evidence(cur, transactions, lots)
     import kosher_tiers
@@ -971,6 +973,8 @@ def register_routes(app, api):
                 warnings.extend(formula.output_warnings(draft))  # weighed output far from pans x pan lb
             if action in ('make', 'pack') and draft.get('kosher_hold'):
                 warnings.append(draft['kosher_hold'])        # card 02.5 (105): saved, held, Michael emailed
+            if action == 'pack' and draft.get('pack_hold'):
+                warnings.append(draft['pack_hold'])          # 105: the packed lot inherits the batch's hold
             draft['entry_timing'] = entry_timing
             return issue_ticket(api, cur, actor=actor, action=action, payload=payload, draft=draft,
                                 state=state, warnings=warnings, blockers=blockers,
