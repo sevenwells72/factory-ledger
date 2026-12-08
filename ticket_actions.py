@@ -461,6 +461,12 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         held, violations = kosher_oats.split(cur, violations)
         if held:
             draft['kosher_hold'] = lot_holds.draft_warning(held)
+        if action == 'pack':
+            # 105: packing a held batch is allowed; the packed lot is held too. Say so first.
+            carried = lot_holds.carry_warning(cur, [i['lot_id'] for i in input_plan or []
+                                                    if i.get('product_id') == source['id']])
+            if carried:
+                draft['pack_hold'] = carried
         draft['blockers'] = draft['blockers'] + kosher_oats.blockers(violations, subject, kosher_override, lock=lock)
         notice = kosher_oats.draft_notice(violations, kosher_override)
         if notice:
