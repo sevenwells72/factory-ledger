@@ -247,3 +247,17 @@ test('a draft of a Make already waiting for the owner says so',async()=>{
   assert.match(allText(h.find(node=>node.dataset.entryStatus==='held')),/already waiting for owner approval/);
   assert.equal(h.button('Record').disabled,true);
 });
+// Owner staging test item 3 (2026-12-08): the Recorded screen says the batch or pack is ON HOLD.
+test('the Recorded screen says ON HOLD when FL put the saved lot on hold',async()=>{
+  const lot_hold={on_hold:true,message:'Saved and put ON HOLD: it cannot ship until Michael releases it.',message_es:'Guardado y RETENIDO: no se puede enviar hasta que Michael lo libere.'};
+  for(const path of ['/make/prepare','/pack/prepare']){
+    const h=await harness({path,result:{receipt_number:path==='/make/prepare'?'MK-261208-001':'PK-261208-001',success:true,lot_hold}});
+    h.ui.receiveLotHtml=()=> '';
+    await h.button('Record').onclick();
+    const hold=h.find(node=>node.dataset.lotHold!==undefined);
+    assert.ok(hold,path);assert.match(String(hold.textContent),/^ON HOLD — Saved and put ON HOLD/);
+  }
+  const plain=await harness({result:{receipt_number:'MK-261208-002',success:true}});plain.ui.receiveLotHtml=()=> '';
+  await plain.button('Record').onclick();
+  assert.equal(plain.find(node=>node.dataset.lotHold!==undefined),undefined);
+});

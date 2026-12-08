@@ -55,6 +55,33 @@ def open_holds(cur, lot_ids):
     return found
 
 
+def mark(cur, lots, id_key='id'):
+    """Flag held lots in place for screens: on_hold=True (and status 'on_hold' where a
+    status is shown), so a held lot never looks Active. Returns the lots."""
+    held = open_holds(cur, [lot.get(id_key) for lot in lots])
+    for lot in lots:
+        if lot.get(id_key) in held:
+            lot['on_hold'] = True
+            if 'status' in lot:
+                lot['status'] = 'on_hold'
+    return lots
+
+
+def held_stock(api, cur, product_id):
+    """(lb on hand in held lots of this product, their lot codes); (0.0, []) before 105."""
+    if not active(cur):
+        return 0.0, []
+    cur.execute('''SELECT DISTINCT l.id, l.lot_code FROM lot_holds h JOIN lots l ON l.id = h.lot_id
+                   WHERE h.released_at IS NULL AND l.product_id = %s ORDER BY l.id''', (product_id,))
+    total, codes = 0.0, []
+    for row in cur.fetchall():
+        on_hand = float(api.lot_on_hand(cur, row['id']) or 0)
+        if on_hand > 0.005:
+            total += on_hand
+            codes.append(row['lot_code'])
+    return total, codes
+
+
 def exclude(cur, lots, id_key='lot_id'):
     """Drop held lots from a list of lot rows (ship/allocation oldest-first picks)."""
     lots = list(lots)
@@ -76,6 +103,23 @@ def refuse(cur, lot_ids):
                    'releases it. Nothing was recorded. Choose another lot.',
         'message_es': f'{names} está retenido (hecho con avena que no es Yashan). No se puede enviar hasta que '
                       'Michael lo libere. No se registró nada. Elige otro lote.'})
+
+
+CARRY_WARNING_CODE = 'PACKED_LOT_WILL_BE_HELD'
+
+
+def carry_warning(cur, lot_ids):
+    """The acknowledgement before packing from a held batch: the packed lot is held too."""
+    held = open_holds(cur, lot_ids)
+    if not held:
+        return None
+    cur.execute('SELECT lot_code FROM lots WHERE id=ANY(%s) ORDER BY id', (sorted(held),))
+    codes = ', '.join(r['lot_code'] for r in cur.fetchall())
+    return {'code': CARRY_WARNING_CODE, 'requires_ack': True, 'lot_ids': sorted(held),
+            'message': f'Batch lot {codes} is ON HOLD (made with oats that are not Yashan). The packed lot will be '
+                       'put ON HOLD too and cannot ship until Michael releases it.',
+            'message_es': f'El lote de producción {codes} está RETENIDO (hecho con avena que no es Yashan). El lote '
+                          'empacado también quedará RETENIDO y no se puede enviar hasta que Michael lo libere.'}
 
 
 def draft_warning(violations):
