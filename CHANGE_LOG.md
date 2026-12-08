@@ -28,6 +28,13 @@
 
 ---
 
+## 2026-12-08 11:48 — Order detail price label follows the entered unit
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** orderLinePriceBasis now reads 'per lb' for a line entered in pounds and 'per case' for a line entered in cases (older lines use the server's price_basis), matching the pricing rule in PR #263. Merged main (PR #257 squash) into the branch.
+- **Why:** Owner chose 2026-12-08 that the price follows how the quantity was entered; the label said 'per case' on pound-entered lines
+
+---
+
 ## 2026-12-08 11:47 — Order pricing follows the entered unit: pounds per pound, cases per case
 - **File(s) changed:** `main.py`, `tests/test_order_create_review.py`, `docs/order-create-contract.md`, `scripts/fix_lb_priced_amounts_2026_12_08.sql`
 - **What changed:** _order_line_contract now multiplies the price by the entered quantity: pounds for a line entered in lb, the count for cases/bags/boxes/each. Before, a lb-entered line on a cased product was priced per case (cases x price), so orders typed with per-pound prices were saved 10x to 25x too low. A priced lb line no longer has to be whole cases; a priced cases line still does. Order detail price_basis reports per_lb for lb-entered lines. Added a guarded one-time SQL script that recalculates amount on the lines saved under the old rule (50 lines on 26 orders, 13,019.69 -> 199,917.55 at the time of writing); not run.
@@ -39,6 +46,13 @@
 - **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_order_create_review.js`
 - **What changed:** Cleared notes are sent as empty text (FL ignores null, so the clear was silently dropped and the receipt claimed notes were updated). Clearing the ship-by date is refused with a message because the order ticket cannot remove a date. An unanswered commit is retried once (FL replays the same ticket safely) and then reported as 'may or may not be saved' with the order reloaded from FL, never as 'Not saved'. Success message names the receipt(s). Edit order puts the cursor in the first quantity box. dashboard.js v88 -> v89.
 - **Why:** REQUEST CHANGES review of PR #257 on staging (2026-12-08): two messages told the person something untrue
+
+---
+
+## 2026-12-08 11:10 — Order detail: cases beside pounds, price basis label, full product names
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/so-detail.css`, `dashboard/index.html`, `tests/test_order_create_review.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Order detail lines: cased products show cases next to pounds (read view '375 lb · 15 cases'; edit view has a cases box and a pounds box that fill each other, pounds is what is saved); the price shows what it is per (per case / per lb / per unit, following FL's pricing rule); product names wrap instead of being cut off; the edit Cancel button is renamed Discard changes so it is not confused with Cancel order. dashboard.js v89 -> v90, so-detail.css v2 -> v3. Display and entry only; no backend change. Stacked on fix/order-detail-inline-save (PR #257).
+- **Why:** Michael asked for the order page to be less clumsy after walking the Inter-County Bakers order: quantities had to be worked out in pounds, the price had no unit, names were truncated
 
 ---
 
