@@ -3967,6 +3967,8 @@ class ReceiveRequest(InventoryWriteRequest):
     no_supplier_lot: StrictBool = False
     lot_type: Optional[str] = None  # "single_supplier" or "commingled"
     supplier_lot_entries: Optional[List[Dict]] = None  # For commingled receipts
+    # Migration 103: Oats (a kosher-controlled ingredient) need "regular" or "yoshon"; no default.
+    oats_kind: Optional[Literal["regular", "yoshon"]] = None
 
 class SupplierCreate(BaseModel):
     name: str
@@ -5819,7 +5821,8 @@ def _validate_lot_code_twin(cur, product_id: int, lot_code: str):
 
 def find_or_create_lot(cur, product_id: int, lot_code: str, entry_source: str,
                        entry_source_notes: str = None, entry_source_notes_es: str = None,
-                       found_location: str = None, estimated_age: str = None, supplier_id: int = None) -> tuple:
+                       found_location: str = None, estimated_age: str = None, supplier_id: int = None,
+                       kosher_tier: str = None) -> tuple:
     """Find existing lot or create a new one. Returns (lot_id, is_new, lot_uuid).
 
     Uses INSERT ... ON CONFLICT DO NOTHING + SELECT to guarantee exactly one lot
@@ -5842,6 +5845,12 @@ def find_or_create_lot(cur, product_id: int, lot_code: str, entry_source: str,
     if supplier_id is not None:
         columns.append("supplier_id")
         values.append(supplier_id)
+        placeholders.append("%s")
+    # Migration 103: a Yoshon receipt creates its lot extra_kosher (the trigger keeps
+    # this value only for a kosher-controlled ingredient; everything else takes the product's).
+    if kosher_tier is not None:
+        columns.append("kosher_tier")
+        values.append(kosher_tier)
         placeholders.append("%s")
 
     if entry_source_notes:
@@ -5972,6 +5981,7 @@ def _receive_preview_core(cur, req: ReceiveRequest, *, product=None):
     """Read-only receive draft, shared by legacy preview and A1 prepare."""
     product = product if product is not None else resolve_product_full(cur, req.product_name)
     kosher_tiers.refuse_receive(product)
+    receive_tier = kosher_oats.receive_tier(cur, product, req.oats_kind)
     lot_confirmation.require_receive_supplier_lot(cur, req.dict(), product['id'])
 
     # Lot Identity Policy: honor physical lot code if provided
@@ -6004,6 +6014,8 @@ def _receive_preview_core(cur, req: ReceiveRequest, *, product=None):
         "preview_message": f"Ready to receive {req.cases} cases ({_fmt_quantity(total_lb)} lb) of {product['name']} as lot {lot_code}"
     }
     if existing:
+        if receive_tier != kosher_tiers.tier(product):
+            kosher_oats.receive_lot_matches(cur, existing['id'], receive_tier, product)
         response["lot_exists"] = True
         response["existing_lot_id"] = existing['id']
         response["preview_message"] += f" (lot already exists — will add to existing)"
@@ -6019,7 +6031,8 @@ def _receive_preview_core(cur, req: ReceiveRequest, *, product=None):
          "reference_number": er_match["reference_number"]}
         if er_match else None
     )
-    response.update(kosher_tiers.fields(product))
+    response.update(kosher_tiers.fields({'kosher_tier': receive_tier, 'type': product.get('type'),
+                                         'product_type': 'ingredient' if receive_tier != kosher_tiers.tier(product) else None}))
     return response
 
 
@@ -6030,6 +6043,7 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
     cur.execute("SELECT pg_advisory_xact_lock(1)")
     product = product if product is not None else resolve_product_full(cur, req.product_name)
     kosher_tiers.refuse_receive(product)
+    receive_tier = kosher_oats.receive_tier(cur, product, req.oats_kind)
     lot_confirmation.require_receive_supplier_lot(cur, req.dict(), product['id'])
 
     if req.lot_code:
@@ -6043,13 +6057,17 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
     # Determine lot_type
     lot_type = req.lot_type or ("commingled" if req.supplier_lot_entries else "single_supplier")
 
-    lot_id, is_new_lot, lot_uuid = find_or_create_lot(cur, product['id'], lot_code, 'received', supplier_id=supplier_id)
+    lot_id, is_new_lot, lot_uuid = find_or_create_lot(cur, product['id'], lot_code, 'received', supplier_id=supplier_id,
+                                                      kosher_tier=receive_tier if receive_tier != kosher_tiers.tier(product) else None)
     cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (lot_id,))
     stock_by_hand.receive(cur, req, product['id'], lot_id)
     if stock_by_hand.live_at(cur):
         lot_confirmation.real_supplier(cur, supplier_id, lock=True)
         _receive_supplier_parties(cur, req, lock=True)
-    kosher_tiers.output_matches(cur, lot_id, product)
+    if receive_tier != kosher_tiers.tier(product):
+        kosher_oats.receive_lot_matches(cur, lot_id, receive_tier, product)
+    else:
+        kosher_tiers.output_matches(cur, lot_id, product)
     code_similarity = (
         check_suspicious_code_similarity(cur, product['id'], lot_id, lot_code)
         if is_new_lot else None
@@ -6088,7 +6106,7 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
         now, req.bol_reference, req.shipper_name, shipper_code,
         req.cases, req.case_size_lb, expected_receipt_id,
         occurred_at, created_at_source, _operator_id(request), ticket_id, receipt_number, supplier_id,
-        _entered_by_actor_id(request), kosher_tiers.tier(product), note,
+        _entered_by_actor_id(request), receive_tier, note,
     ))
     txn_row = cur.fetchone()
     txn_id = txn_row['id']
@@ -6165,7 +6183,8 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
             + (" (now closed)" if expected_receipt_summary["auto_closed"] else
                f" ({expected_receipt_summary['remaining']:g} lb still expected)")
         )
-    response.update(kosher_tiers.fields(product))
+    response.update(kosher_tiers.fields({'kosher_tier': receive_tier, 'type': product.get('type'),
+                                         'product_type': 'ingredient' if receive_tier != kosher_tiers.tier(product) else None}))
     return response
 
 
@@ -10969,7 +10988,7 @@ def trace_batch(lot_code: str, product_id: Optional[int] = Query(None), _: bool 
             db_lb = float(prod_info['default_batch_lb']) if prod_info and prod_info['default_batch_lb'] else None
             output_lb = float(batch['output_lb'])
             result = {
-                **kosher_tiers.fields(lot_row),
+                **kosher_tiers.lot_fields(cur, lot_row),
                 "kosher_attested_by_actor_id":lot_row.get("kosher_attested_by_actor_id"),
                 "kosher_attested_at":lot_row.get("kosher_attested_at"),
                 "trace_type": "batch",
@@ -11116,7 +11135,7 @@ def _trace_ingredient_backward(cur, lot_row):
     on_hand = lot_on_hand(cur, lot_row['id'])
 
     return {
-        **kosher_tiers.fields(lot_row),
+        **kosher_tiers.lot_fields(cur, lot_row),
         "trace_type": "ingredient",
         "lot_id": lot_row['id'],
         "product_id": lot_row['product_id'],
@@ -11265,7 +11284,7 @@ def trace_ingredient(lot_code: str, product_id: Optional[int] = Query(None), _: 
             result = {
                 "lot_id": lot['id'],
                 "product_id": lot['product_id'],
-                **kosher_tiers.fields(lot),
+                **kosher_tiers.lot_fields(cur, lot),
                 "ingredient_lot_code": lot['lot_code'],
                 "supplier_lot_code": lot['supplier_lot_code'],
                 "ingredient_name": lot['ingredient_name'],

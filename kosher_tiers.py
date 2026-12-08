@@ -54,8 +54,13 @@ def summary_fields(receipt):
             attested_at = first.get('kosher_attested_at') if same_attestation else None
     label_source = next((source for source in (response, draft)
                          if source.get('kosher_tier') == value and source.get('kosher_label') is not None), {})
+    default_label = fields({'kosher_tier': value})['kosher_label']
+    if receipt.get('action') in LOT_RECEIPT_ACTIONS and value == EXTRA:
+        lots = summary_lots(receipt)
+        if lots and all(row.get('kosher_label') == YOSHON for row in lots):
+            default_label = YOSHON
     return {'kosher_tier': value,
-            'kosher_label': label_source.get('kosher_label', fields({'kosher_tier': value})['kosher_label']),
+            'kosher_label': label_source.get('kosher_label', default_label),
             'transaction_kosher_downgrade': bool(stored('transaction_kosher_downgrade', False)),
             'kosher_attested_by_actor_id': attester, 'kosher_attested_at': attested_at}
 
@@ -65,9 +70,15 @@ def snapshot_response(cur, response, action, draft=None, *, lot_ids=None):
     transactions = []
     if action in LOT_RECEIPT_ACTIONS:
         ids = sorted(set(lot_ids if lot_ids is not None else [response.get('lot_id')]) - {None})
-        cur.execute('''SELECT id AS lot_id,kosher_tier,kosher_attested_by_actor_id,kosher_attested_at
-                       FROM lots WHERE id=ANY(%s) ORDER BY id''', (ids,))
-        response['kosher_lots'] = [dict(row) for row in cur.fetchall()]
+        cur.execute('''SELECT l.id AS lot_id,l.kosher_tier,l.kosher_attested_by_actor_id,l.kosher_attested_at,
+                              p.type AS product_type
+                       FROM lots l JOIN products p ON p.id=l.product_id WHERE l.id=ANY(%s) ORDER BY l.id''', (ids,))
+        # Only an extra-kosher ingredient lot gains a label ("Yoshon"); every other
+        # lot's frozen evidence keeps exactly its earlier shape.
+        response['kosher_lots'] = [
+            dict({k: v for k, v in row.items() if k != 'product_type'},
+                 **({'kosher_label': YOSHON} if row.get('kosher_tier') == EXTRA and row.get('product_type') == 'ingredient' else {}))
+            for row in cur.fetchall()]
     elif response.get('transaction_id') is not None:
         cur.execute('''SELECT kosher_tier,kosher_attested_by_actor_id,kosher_attested_at,
                               transaction_kosher_downgrade FROM transactions WHERE id=%s''',
@@ -81,9 +92,34 @@ def snapshot_response(cur, response, action, draft=None, *, lot_ids=None):
 def tier(row):
     return row.get('kosher_tier') or 'regular'
 
+YOSHON = 'Yoshon'
+
+
+def is_ingredient(row):
+    """An ingredient row (product or lot row carrying its product type)."""
+    return 'ingredient' in (row.get('type'), row.get('product_type'))
+
+
+def label(value, ingredient=False):
+    """What people see. Extra-kosher INGREDIENT lots (oats) read "Yoshon" (owner,
+    2026-12-01); the stored tier stays extra_kosher."""
+    if value != EXTRA:
+        return 'Regular'
+    return YOSHON if ingredient else 'EXTRA-KOSHER (SS)'
+
+
 def fields(row):
     value = tier(row)
-    return {'kosher_tier': value, 'kosher_label': 'EXTRA-KOSHER (SS)' if value == EXTRA else 'Regular'}
+    return {'kosher_tier': value, 'kosher_label': label(value, is_ingredient(row))}
+
+
+def lot_fields(cur, row):
+    """fields() for a lot row that may not carry its product type."""
+    if 'type' not in row and 'product_type' not in row and row.get('product_id') is not None:
+        cur.execute('SELECT type FROM products WHERE id=%s', (row['product_id'],))
+        product = cur.fetchone()
+        row = dict(row, product_type=product['type'] if product else None)
+    return fields(row)
 
 def owner(cur, identity):
     if permissions.name_only(identity) and identity['name'] == 'Michael':
