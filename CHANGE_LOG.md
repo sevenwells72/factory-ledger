@@ -35,6 +35,13 @@
 
 ---
 
+## 2026-12-08 12:24 — Amount correction script: accept only the approved 49-line list
+- **File(s) changed:** `fix_lb_priced_amounts_2026_12_08.sql`
+- **What changed:** scripts/fix_lb_priced_amounts_2026_12_08.sql now runs only when it finds exactly 49 lines with totals 12,970.94 -> 198,698.80 (was: any 50 to 60 lines). Any other result stops with the found count and totals and changes nothing; zero lines still means already run. Header comment updated with the reason. Not run on production.
+- **Why:** After PR #263 went live, SO-261207-001's coconut line was edited under the new code and corrected itself, so the list is 49 lines and the old guard (50-60) refuses. Owner approved the 49-line figures on 2026-12-08 and wants a stop if the preview differs
+
+---
+
 ## 2026-12-08 11:48 — Order detail price label follows the entered unit
 - **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** orderLinePriceBasis now reads 'per lb' for a line entered in pounds and 'per case' for a line entered in cases (older lines use the server's price_basis), matching the pricing rule in PR #263. Merged main (PR #257 squash) into the branch.
@@ -46,6 +53,20 @@
 - **File(s) changed:** `main.py`, `tests/test_order_create_review.py`, `docs/order-create-contract.md`, `scripts/fix_lb_priced_amounts_2026_12_08.sql`
 - **What changed:** _order_line_contract now multiplies the price by the entered quantity: pounds for a line entered in lb, the count for cases/bags/boxes/each. Before, a lb-entered line on a cased product was priced per case (cases x price), so orders typed with per-pound prices were saved 10x to 25x too low. A priced lb line no longer has to be whole cases; a priced cases line still does. Order detail price_basis reports per_lb for lb-entered lines. Added a guarded one-time SQL script that recalculates amount on the lines saved under the old rule (50 lines on 26 orders, 13,019.69 -> 199,917.55 at the time of writing); not run.
 - **Why:** Owner 2026-12-08: CNS orders entered in pounds carry per-pound prices (Inter-County Bakers SO-261207-001 was saved as 133.25 instead of 2,063.75); he chose 'price follows how the quantity was entered'
+
+---
+
+## 2026-12-08 11:39 — Record PR #257 production deploy (changelog row 328)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added FACTORY_LEDGER_CHANGELOG row 328: PR #257 (order detail Edit order saves on the order page) went live on 2026-12-08 as main dec2b39, Netlify only; backup, merge, verification and staging proof recorded. 326 and 327 are claimed by open PRs #252 and #253.
+- **Why:** Regression Guard step 4: record every deploy; Michael approved the release and this record on 2026-12-08
+
+---
+
+## 2026-12-08 11:24 — CLAUDE.md: staging proof only for posting/void logic, migrations and sign-in
+- **File(s) changed:** `CLAUDE.md`
+- **What changed:** Replaced the High-tier rule 'Prove it on staging before any production step' with: staging proof is required only for changes to posting/void calculation, migrations/startup DDL, and sign-in/keys/roles/PINs; every other change is tested on production right after the approved merge, with a real task or a TEST-marked entry that is voided on the spot.
+- **Why:** Owner decision 2026-12-08: staging tests for everything are a waste; a marked test record voided immediately is enough except where the code under test is the posting/void itself, a migration, or sign-in
 
 ---
 
