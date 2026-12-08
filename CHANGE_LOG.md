@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 17:12 — Record PR #246 production deploy (changelog row 329)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Added changelog row 329: PR #246 (weighed batch output on the Make screen) merged as 8c1b0a7 and deployed after a verified backup (/Users/cns/Backups/fl/2026-12-08); Railway, /health, OpenAPI and Netlify asset versions verified read-only.
+- **Why:** Owner approved the merge on 2026-12-08 after choosing backup first; CLAUDE.md requires a changelog row after every deploy.
+
+---
+
 ## 2026-12-08 13:11 — Changelog row 330: amount correction run and verified (49 lines, 12,970.94 -> 198,698.80)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Updated row 330 (not yet merged) to say the one-time amount correction ran on production on 2026-12-08 13:10 ET: 49 pound-entered order lines on 26 orders, amount total 12,970.94 -> 198,698.80, after guard PR #268, a fresh verified backup and the owner's 'run the correction'. Records the checks: second run changed nothing, all 49 lines equal pounds x price, quantities and prices unchanged, SO-261207-001 totals 2,876.25. Also merged main into the record branch keeping rows 332, 331, 330 in order.
