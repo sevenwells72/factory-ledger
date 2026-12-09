@@ -57,6 +57,10 @@
 - **File(s) changed:** `adjustment_alerts.py`, `kosher_tiers.py`, `migrations/104_kosher_hold_alerts.sql`, `migrations/down/104_kosher_hold_alerts_down.sql`, `tests/test_kosher_hold_alerts.py`
 - **What changed:** New adjustment_alerts.held_amount(draft): a held extra-kosher Found uses its quantity, unit and FL's pound equivalent (Make keeps total_output_lb); kosher_tiers.hold queues those pounds and the email row is now 'Amount'. Migration 104 adds 'kosher_hold' to whatever kinds the adjustment_alerts kind check already allows instead of rebuilding a fixed list; its down migration removes only 'kosher_hold'. Five new tests (held Found email, amount wording, 104 after 105 + rerun + down, 105 after 104).
 - **Why:** Independent review of PR #255: a held Found of 250 lb emailed '0 lb', and 104 run after 105 (PR #258) silently removed the 'kosher_oats_hold' kind so wrong-oats emails would stop. Staging: 103, fixed 104 and 105's outbox step re-applied in order on fl-staging 2026-12-09, all kinds kept.
+## 2026-12-09 15:06 — PR #253: merged main in; dropped the not-deployed changelog row 327
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Merged origin/main (8a0d833) into feat/yoshon-receiving, keeping every CHANGE_LOG.md entry in date order. FACTORY_LEDGER_CHANGELOG.md now equals main: the row 327 this branch added on 2026-12-01 (marked NOT DEPLOYED) is removed. No code, migration or test file changed; the diff against main for those files is identical to commit 59e1c42.
+- **Why:** Owner approved bringing #253 up to date before its first independent review (2026-12-09). Rows are added after a deploy, and main has since used rows 328 to 332, so the old row number would be out of order.
 
 ---
 
@@ -162,6 +166,7 @@
 - **File(s) changed:** `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `write_tickets.py`, `ledger-ticket.js`, `make-formula.js`, `shift-summary.js`, `103_yoshon_receiving.sql`, `103_yoshon_receiving_down.sql`, `test_yoshon_receiving.py`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Receiving Oats requires oats_kind regular/yoshon (no default); Yoshon creates the lot extra_kosher (migration 103 trigger change); receiving onto a lot of the other kind is refused; extra-kosher ingredient lots are labelled Yoshon across drafts, receipts, traces, shift summary, Make screen and oats messages; Regular/Yoshon buttons on the dashboard draft card; regression row 327.
 - **Why:** Owner decision 2026-12-01: Semican ships regular (10GFLOA50) and Yoshon (10KGFLOA50) oats; the receiver must say which, and staff call it Yoshon.
+
 
 ---
 
