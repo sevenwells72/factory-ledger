@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-09 17:31 — Record PR #254 production deploy (changelog row 333)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 333: pull request 254 (held kosher Make says Saved, hides Record, shows the 7-day hold deadline) squash-merged to main c9b2221 on 2026-12-09 17:23 ET after BACKUP OK; Railway deployment 89934629 SUCCESS; live screen files match main; wording on a real held Make not checked, no TEST entry recorded
+- **Why:** Regression Guard step 4: record each deployment right after it goes live. Step 1 of the Yoshon release order; Michael approved writing and merging this record
+
+---
+
 ## 2026-12-09 14:51 — Merge main into fix/held-kosher-screen (pull request 254) to clear the change-log conflict
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Merged origin/main (8a0d833) into the branch of pull request 254. The only conflict was CHANGE_LOG.md; every entry is kept, in date order. The code change is identical to the reviewed commit 16b1c01. Not merged into main, nothing deployed.
