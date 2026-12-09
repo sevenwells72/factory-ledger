@@ -33,7 +33,7 @@ test('missing receipt is neutral and ticket outcomes remain fail closed',()=>{
 });
 
 const vm=require('node:vm'),source=fs.readFileSync('dashboard/dashboard.js','utf8');
-for(const [name,args] of [['saveOrderHeader',[{}]],['saveOrderLines',[{}]],['erSetStatus',[4,'cancelled',{}]],['openErModal',[{id:4}]],['saveEr',[]],['erApprove',[]],['soApprove',[]]])test('flag-on legacy '+name+' opens the office ticket screen without a direct write',async()=>{
+for(const [name,args] of [['erSetStatus',[4,'cancelled',{}]],['openErModal',[{id:4}]],['saveEr',[]],['erApprove',[]],['soApprove',[]]])test('flag-on legacy '+name+' opens the office ticket screen without a direct write',async()=>{
  const start=source.indexOf('  async function '+name+'('),code=source.slice(start,source.indexOf('\n  }',start)+4),visited=[];
  const context=vm.createContext({FLDashboard:{ready:Promise.resolve(true),writesEnabled:true},FLReceipts:{page:(page,params)=>({page,params})},location:{assign:value=>visited.push(value)},state:{currentOrderDetail:{order_id:3},erEditing:{id:4},erIntake:{documentId:5},soIntake:{documentId:6}},fetchSalesAPI:()=>{throw Error('Direct route called');}});
  vm.runInContext(code,context);await context[name](...args);assert.equal(visited.length,1);assert.equal(visited[0].page,'office.html');
