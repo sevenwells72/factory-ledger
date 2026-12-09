@@ -43,7 +43,7 @@ def test_pair_field_is_refused_when_marker_off(client,db_cursor,items,actors):
     error(response,422,'PAIRED_MOVE_UNAVAILABLE')
     assert 'not enabled' in response.json()['detail']['message']
 
-@pytest.mark.parametrize('reason,note,code',[('unknown','unknown origin','REASON_CODE_INVALID'),('count_unknown','count','REASON_CODE_INVALID'),('missing_production',None,'NO_STOCK_BY_HAND'),('data_entry_error',None,'NOTE_REQUIRED'),('wrong_lot',None,'NOTE_REQUIRED')])
+@pytest.mark.parametrize('reason,note,code',[('unknown','unknown origin','REASON_CODE_INVALID'),('count_unknown','count','REASON_CODE_INVALID'),('missing_production','Packed but not recorded','NO_STOCK_BY_HAND'),('data_entry_error',None,'NOTE_REQUIRED'),('wrong_lot',None,'NOTE_REQUIRED')])
 @pytest.mark.parametrize('route',['ticket','direct'])
 def test_ingredient_addition_source_refusals(client,db_cursor,items,actors,rules,reason,note,code,route):
     key=actors['owner']['key']

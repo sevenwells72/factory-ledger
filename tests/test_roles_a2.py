@@ -430,7 +430,7 @@ def test_direct_routes_record_entered_by_and_keep_legacy_placeholder(client, db_
     key = key_for(which, actors)
     legacy = {'product_name': items['ingredient']['name'], 'lot_code': items['ingredient']['lot_code'],
               'adjustment_lb': -1, 'reason': 'physical_count', 'reason_es': 'Corrección de conteo',
-              'mode': 'commit'}
+              'note': 'Counted the shelf again', 'mode': 'commit'}
     response = client.post('/adjust', json=legacy, headers=headers(key))
     assert response.status_code == 200, response.text
     txn = response.json()['transaction_id']
@@ -449,7 +449,7 @@ LEGACY_BODIES = {
                            'cases': 1, 'mode': 'commit'},
     'adjust': lambda items: {'product_name': items['ingredient']['name'], 'lot_code': items['ingredient']['lot_code'],
                              'adjustment_lb': -1, 'reason': 'physical_count', 'reason_es': 'Corrección de conteo',
-                             'mode': 'commit'},
+                             'note': 'Counted the shelf again', 'mode': 'commit'},
 }
 
 

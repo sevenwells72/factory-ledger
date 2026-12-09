@@ -56,7 +56,7 @@ def set_balance(cur, items_, which, balance):
 
 def adjust(items_, delta, reason='physical_count', **extra):
     return {'occurred_at': main.get_plant_now().isoformat(), 'lot_id': items_['ingredient']['lot_id'],
-            'delta_lb': delta, 'reason_code': reason, **extra}
+            'delta_lb': delta, 'reason_code': reason, 'note': 'Counted the shelf again', **extra}
 
 
 def found(items_, qty, reason='physical_count', **extra):
@@ -112,7 +112,7 @@ def ticket_count(cur):
 
 
 def test_unknown_needs_a_note_and_the_note_is_kept(client, db_cursor, items):
-    error(client.post('/adjust/prepare', json=adjust(items, -3, 'unknown'), headers=headers()), 422, 'NOTE_REQUIRED')
+    error(client.post('/adjust/prepare', json=adjust(items, -3, 'unknown', note=None), headers=headers()), 422, 'NOTE_REQUIRED')
     error(client.post('/adjust/prepare', json=adjust(items, -3, 'unknown', note='   '), headers=headers()), 422, 'NOTE_REQUIRED')
     error(client.post('/inventory/found/prepare', json=found(items, 3, 'unknown'), headers=headers()), 422, 'NOTE_REQUIRED')
     prepared = prepare(client, 'adjust', adjust(items, -3, 'Unknown', note='bag split on the floor'))
@@ -131,11 +131,57 @@ def test_unknown_needs_a_note_and_the_note_is_kept(client, db_cursor, items):
     assert commit(client, prepared).status_code == 200
 
 
+@pytest.mark.parametrize('note', [None, '', '   ', 'ok'])
+def test_every_count_correction_needs_the_reason_in_own_words(client, db_cursor, items, note):
+    # Card 03.3 (B10): physical_count used to need no words at all.
+    for delta in (-3, 3):
+        response = client.post('/adjust/prepare', json=adjust(items, delta, 'physical_count', note=note), headers=headers())
+        error(response, 422, 'REASON_WORDS_REQUIRED')
+        assert response.json()['detail']['min_length'] == 5 and response.json()['detail']['message_es']
+    prepared = prepare(client, 'adjust', adjust(items, -3, 'physical_count', note='Recounted: 3 lb less on the shelf'))
+    assert prepared['draft']['note'] == 'Recounted: 3 lb less on the shelf' and prepared['draft']['reason']['note_required'] is True
+    assert commit(client, prepared).status_code == 200
+
+
+@pytest.mark.parametrize('stock_rules', [False, True])
+def test_direct_adjust_route_needs_own_words_whatever_098_says(client, db_cursor, items, stock_rules):
+    # Review of #271: the Floor GPT's /adjust skipped the check while 098 was off.
+    if not stock_rules:
+        db_cursor.execute("DELETE FROM migration_markers WHERE name='098_no_stock_by_hand'")
+    db_cursor.execute('SELECT lot_code FROM lots WHERE id=%s', (items['ingredient']['lot_id'],))
+    data = {'mode': 'commit', 'product_name': items['ingredient']['name'], 'lot_code': db_cursor.fetchone()['lot_code'],
+            'adjustment_lb': -2, 'reason': 'damaged_thrown_out', 'reason_es': 'daño'}
+    before = main.lot_on_hand(db_cursor, items['ingredient']['lot_id'])
+    for note in (None, 'x', '    '):
+        error(client.post('/adjust', json=data | {'note': note}, headers=headers()), 422, 'REASON_WORDS_REQUIRED')
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == before
+    posted = client.post('/adjust', json=data | {'note': 'Bag torn on the shelf'}, headers=headers())
+    assert posted.status_code == 200, posted.text
+    # The typed note is kept on the ledger row whatever 098 says (it was dropped while 098 was off).
+    db_cursor.execute('SELECT notes FROM transactions WHERE id=%s', (posted.json()['transaction_id'],))
+    assert db_cursor.fetchone()['notes'] == 'Adjustment: -2 lb — Bag torn on the shelf'
+
+
+def test_counted_shortage_needs_own_words_not_the_fl_prefix(client, db_cursor, items, actors):
+    # Review of #271: FL's "Shortage #n counted" prefix used to satisfy the 5-character minimum.
+    exc, _ = open_shortage(client, db_cursor, items, actors)
+    key = actors['floor']['key']
+    for route in ('resolve', 'resolve/prepare'):
+        error(client.post(f'/exceptions/{exc}/{route}', json={'resolution_kind': 'counted', 'counted_lb': 0, 'note': 'x'},
+                          headers=headers(key)), 422, 'REASON_WORDS_REQUIRED')
+    done = client.post(f'/exceptions/{exc}/resolve', json={'resolution_kind': 'counted', 'counted_lb': 0,
+                                                           'note': 'Shelf is empty, counted twice'}, headers=headers(key))
+    assert done.status_code == 200, done.text
+
+
 def test_legacy_codes_translate_with_note_prefill(client, db_cursor, items):
-    prepared = prepare(client, 'adjust', adjust(items, -3, 'hydration_yield'))
+    # B10: a count correction needs the person's own words; the legacy prefill does not count.
+    error(client.post('/adjust/prepare', json=adjust(items, -3, 'hydration_yield', note=None), headers=headers()), 422,
+          'REASON_WORDS_REQUIRED')
+    prepared = prepare(client, 'adjust', adjust(items, -3, 'hydration_yield', note='Dough was wetter today'))
     assert prepared['draft']['reason_code'] == 'unrecorded_usage'
     assert prepared['draft']['reason']['legacy_code'] == 'hydration_yield'
-    assert prepared['draft']['note'] == 'hydration/yield'
+    assert prepared['draft']['note'] == 'Dough was wetter today'
     prepared = prepare(client, 'found', found(items, 3, 'found_back_stock'))
     assert prepared['draft']['reason_code'] == 'missing_receipt'
     response = commit(client, prepared)
@@ -165,7 +211,7 @@ def test_reason_code_written_at_insert_and_exposed_by_the_view(client, db_cursor
         ('damage_disposal', actors['floor']['id'], 'posted'), ('physical_count', actors['floor']['id'], 'posted')]
     # Direct (legacy) routes are unchanged for callers but no longer leave the column NULL (P1.8).
     legacy = {'product_name': items['ingredient']['name'], 'lot_code': items['ingredient']['lot_code'],
-              'adjustment_lb': -1, 'reason_es': 'x', 'mode': 'commit'}
+              'adjustment_lb': -1, 'reason_es': 'x', 'mode': 'commit', 'note': 'Counted the shelf again'}
     for text, expected in [('spoilage', 'damage_disposal'), ('Physical count 2026-10-08 Arturo', 'physical_count'),
                            ('Damage Disposal', 'damage_disposal'), ('swept the floor', 'unknown')]:
         response = client.post('/adjust', json=legacy | {'reason': text}, headers=headers())
@@ -636,7 +682,7 @@ def test_exceptions_routes_are_named_actor_only(client, db_cursor, items, actors
     assert response.status_code == 403 and response.json()['detail'] == 'API key not authorized for this endpoint'
     assert client.get('/exceptions', headers={'X-API-Key': 'not-a-key'}).status_code == 403
     assert client.get('/exceptions', headers=headers(actors['retired']['key'])).status_code == 403
-    body_ = {'resolution_kind': 'counted', 'counted_lb': 4, 'note': 'x'}
+    body_ = {'resolution_kind': 'counted', 'counted_lb': 4, 'note': 'Counted the shelf'}
     error(client.post(f'/exceptions/{exception_id}/resolve', json=body_, headers=headers(actors['office']['key'])), 403, 'ROLE_NOT_ALLOWED')
     error(client.post(f'/exceptions/{exception_id}/resolve', json=body_, headers=headers()), 403, 'ROLE_NOT_ALLOWED')
     assert client.post(f'/exceptions/{exception_id}/resolve', json=body_, headers=headers(main.DASHBOARD_API_KEY)).status_code == 403

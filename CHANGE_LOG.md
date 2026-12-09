@@ -1,5 +1,33 @@
 # Change Log
 
+## 2026-12-09 00:17 — Direct /adjust keeps the typed note while 098 is off (PR 271)
+- **File(s) changed:** `main.py`, `tests/test_exceptions_enforcement.py`
+- **What changed:** _adjust_commit_core now stores req.note on the ledger row when migration 098 is off (resolve_reason does not run then, so the checked note was dropped). Test asserts the stored notes text.
+- **Why:** Owner-approved corrections TX 3260-3262 on 2026-12-09 lost their explanation notes in production.
+
+---
+
+## 2026-12-08 18:38 — PR 271 re-review fixes: own words on the direct adjust route only while 098 is off; tests send a note
+- **File(s) changed:** `main.py`, `tests/test_exceptions_enforcement.py`, `tests/test_inventory_occurred_at.py`, `tests/test_named_actor_writes.py`, `tests/test_phase1_ledger_integrity.py`, `tests/test_roles_a2.py`, `tests/test_trace_emission.py`
+- **What changed:** Moved the own-words check in _adjust_commit_core under 'not stock_by_hand.live_at' so 098's own NOTE_REQUIRED refusals keep precedence when 098 is on; direct /adjust test payloads now carry a typed note
+- **Why:** Re-review of 3ec720c found 4 failing tests; the full suite showed more direct-route tests posting no note
+
+---
+
+## 2026-12-08 18:29 — Own-words rule also on the Floor GPT /adjust route and on counted shortages (PR 271 review)
+- **File(s) changed:** `main.py`, `exceptions_enforcement.py`, `resolution_receipts.py`, `openapi-gpt-v3.yaml`, `gpt-configs/schemas/openapi-floor.yaml`, `tests/test_exceptions_enforcement.py`, `tests/test_adjust_destinations.py`
+- **What changed:** require_own_words helper; direct /adjust commit (Floor GPT) checks the person's note whatever migration 098 says; counted shortage resolution (resolve and prepare) checks body.note before FL adds its prefix. Both GPT schemas' AdjustRequest gain a required note (min 5); operation counts unchanged (30). Tests for both paths; legacy direct-route email test sends a note.
+- **Why:** Independent review of #271: GPT route skipped the check while 098 is off and had no note field; FL's 'Shortage #n counted' prefix satisfied the minimum.
+
+---
+
+## 2026-12-08 18:19 — Count corrections need the reason in the person's own words (B10)
+- **File(s) changed:** `exceptions_enforcement.py`, `assistant_replies.py`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `docs/ARCHITECTURE-MAP.md`, `tests (7 files)`
+- **What changed:** resolve_reason refuses any adjustment without at least 5 typed characters saying why (REASON_WORDS_REQUIRED, a prepare refusal; legacy note prefill does not count; held tickets approve as prepared). The fixed reason list stays. Adjust form note box is always required and relabelled. Assistant reply text added. Tests send a note and new tests cover the rule.
+- **Why:** Requirements card 03.3 (build list B10): the count correction reason is required and typed in Arturo's own words; physical count used to need no words.
+
+---
+
 ## 2026-12-08 17:12 — Record PR #246 production deploy (changelog row 329)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** Added changelog row 329: PR #246 (weighed batch output on the Make screen) merged as 8c1b0a7 and deployed after a verified backup (/Users/cns/Backups/fl/2026-12-08); Railway, /health, OpenAPI and Netlify asset versions verified read-only.
