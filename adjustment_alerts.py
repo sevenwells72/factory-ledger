@@ -112,16 +112,16 @@ def queue_kosher_oats_hold(api, cur, transaction_id, action, lb):
     `queue_kosher_override`: a failure never undoes the make/pack; the hold and
     the review list still stand."""
     try:
-        cur.execute('SAVEPOINT kosher_hold_alert_sp')
+        cur.execute('SAVEPOINT kosher_oats_hold_alert_sp')
         cur.execute("""INSERT INTO adjustment_alerts(transaction_id, action, lb, kind)
                        VALUES (%s,%s,%s,'kosher_oats_hold') ON CONFLICT (transaction_id) DO NOTHING""",
                     (transaction_id, action, lb))
-        cur.execute('RELEASE SAVEPOINT kosher_hold_alert_sp')
+        cur.execute('RELEASE SAVEPOINT kosher_oats_hold_alert_sp')
     except Exception:
         logger.exception('KOSHER_OATS_HOLD_ALERT_QUEUE_FAILED transaction_id=%s (post preserved)', transaction_id)
         try:
-            cur.execute('ROLLBACK TO SAVEPOINT kosher_hold_alert_sp')
-            cur.execute('RELEASE SAVEPOINT kosher_hold_alert_sp')
+            cur.execute('ROLLBACK TO SAVEPOINT kosher_oats_hold_alert_sp')
+            cur.execute('RELEASE SAVEPOINT kosher_oats_hold_alert_sp')
         except Exception:
             logger.exception('KOSHER_OATS_HOLD_ALERT_QUEUE_FAILED could not restore the savepoint, transaction_id=%s',
                              transaction_id)
@@ -178,7 +178,7 @@ def facts(cur, alert, env=None):
     if alert.get('kind') == 'kosher_override':
         return kosher_facts(cur, alert, env)
     if alert.get('kind') == 'kosher_oats_hold':
-        return hold_facts(cur, alert, env)
+        return oats_hold_facts(cur, alert, env)
     cur.execute('''SELECT t.id, t.receipt_number, t.ticket_id, t.adjust_reason, t.reason_code, t.notes, t.operator_id,
                           t.created_at, a.name AS actor_name, r.label_en AS reason_label, r.removal_destination,
                           ct.effective_status
@@ -245,7 +245,7 @@ def compose(item, env=None):
     if item.get('kind') == 'kosher_override':
         return _compose_kosher(item, tag)
     if item.get('kind') == 'kosher_oats_hold':
-        return _compose_hold(item, tag)
+        return _compose_oats_hold(item, tag)
     subject = f'{tag}Large inventory adjustment: {item["change"].split(" (")[0]} {item["product"]}, lot {item["lot"]}'
     intro = (f'An inventory adjustment over {int(a3b.LARGE_CORRECTION_LB)} lb was recorded. It counted in stock right away; '
              'nothing is waiting for your approval.')
@@ -312,12 +312,12 @@ def _compose_kosher(item, tag):
     return {'subject': subject, 'text': text, 'html': html}
 
 
-_HOLD_ROWS = (('Batch / product', 'product'), ('Lot on hold', 'lot'), ('What was wrong', 'rules'),
+_OATS_HOLD_ROWS = (('Batch / product', 'product'), ('Lot on hold', 'lot'), ('What was wrong', 'rules'),
               ('Oats lots used', 'lots'), ('Pounds', 'pounds'), ('Person', 'person'), ('Override typed', 'override'),
               ('Receipt', 'receipt_number'), ('Entered', 'entered'))
 
 
-def hold_facts(cur, alert, env=None):
+def oats_hold_facts(cur, alert, env=None):
     """What the owner needs to judge one batch held for wrong oats (migration 105)."""
     env = os.environ if env is None else env
     cur.execute('''SELECT h.detail, h.held_at, l.lot_code, p.name AS product_name, a.name AS actor_name,
@@ -352,12 +352,12 @@ def hold_facts(cur, alert, env=None):
     }
 
 
-def _compose_hold(item, tag):
+def _compose_oats_hold(item, tag):
     verb = 'made' if item['action'] == 'make' else 'packed'
     subject = f'{tag}On hold, wrong oats: {item["product"]}, lot {item["lot"]}'
     intro = (f'A batch was {verb} with oats that are not Yoshon. It was saved and counts in stock, but it is ON HOLD: '
              'it cannot ship until you release it. Release it from your review list in Factory Ledger.')
-    rows = [(label, item[key]) for label, key in _HOLD_ROWS if item.get(key)]
+    rows = [(label, item[key]) for label, key in _OATS_HOLD_ROWS if item.get(key)]
     if item.get('receipt_link'):
         rows.append(('Open', item['receipt_link']))
     if not item['still_counts']:

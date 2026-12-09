@@ -444,3 +444,19 @@ test('delivery redirect carries the product without inventing a receipt pack siz
   assert.equal(h.field('cases').value,'');assert.equal(h.field('case_size_lb').value,'');
   assert.equal(h.find(node=>node.dataset.picker==='product').children.some(node=>String(node.textContent).includes('Coconut')),true);
 });
+// Owner staging test, second round (2026-12-09), gap 3: "Choose actual lot(s)" says which lots are ON HOLD.
+for(const language of ['en','es'])test(`Ship lot choice lists held lots as not shippable in ${language}`,async()=>{
+  const h=await harness('ship',language);h.setStock(async()=>({product_id:1561,product:'Classic Granola',lots:h.lots,held_lots:[{lot_id:13,lot_code:'B261208-HELD',on_hand_lb:340}]}));
+  await h.standalone();await flush();const scope=h.find(node=>node.dataset.shipLots),note=h.find(node=>node.dataset.heldShipLots!==undefined,scope);
+  assert.equal(note.hidden,false);assert.equal(note.className,'notice bad');
+  assert.match(String(note.children[0].textContent),language==='en'?/^ON HOLD, cannot ship: lot B261208-HELD \(340 lb\)\..*Michael must release it/:/^RETENIDO, no se puede enviar: lote B261208-HELD \(340 lb\)\..*Michael debe liberarlo/);
+  h.manual(scope);const held=h.all(node=>node.tag==='option'&&node.dataset.onHold!==undefined,scope);
+  assert.equal(held.length,1);assert.equal(held[0].disabled,true,'a held lot can be seen but not chosen');assert.equal(held[0].value,'held-13');
+  assert.match(String(held[0].textContent),language==='en'?/^B261208-HELD · ON HOLD — cannot ship$/:/^B261208-HELD · RETENIDO — no se puede enviar$/);
+  h.selectLot(12,40,scope);h.submit();assert.deepEqual(h.failures,[]);assert.deepEqual(h.tickets.at(-1).body.lot_allocations,[{lot_id:12,quantity_lb:40}]);
+});
+test('Ship lot choice shows no hold line when nothing is on hold',async()=>{
+  const h=await harness();await h.standalone();await flush();const scope=h.find(node=>node.dataset.shipLots);
+  assert.equal(h.find(node=>node.dataset.heldShipLots!==undefined,scope).hidden,true);h.manual(scope);
+  assert.equal(h.all(node=>node.tag==='option'&&node.dataset.onHold!==undefined,scope).length,0);
+});

@@ -173,6 +173,11 @@ def report(cur, lot, direction, api):
         result['output_lb']=origin.get('output_lb',0)
         first=(origin.get('transactions') or [{}])[0]
         result.update(produced_date=first.get('produced_date',''),produced_time=first.get('produced_time',''))
+    # 105: every hold ever placed on a traced lot, open or released (who, when, the release note).
+    import lot_holds
+    holds=lot_holds.history(cur,[n['lot_id'] for n in graph['lots']])
+    if holds:
+        result['lot_holds']=holds
     return result
 
 
