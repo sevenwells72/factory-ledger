@@ -12,7 +12,8 @@
 --      and a CHECK keeps exactly one subject per kind:
 --        kosher_hold          -> ticket_id set, transaction_id NULL
 --        every other kind     -> transaction_id set (unchanged rows qualify)
---   2. kind gains 'kosher_hold'; one alert per held ticket (unique index).
+--   2. kind gains 'kosher_hold' (added to whatever kinds exist, so 105's
+--      'kosher_oats_hold' survives in either order); one alert per held ticket.
 --   3. The marker. Until it exists the application queues no hold emails
 --      (adjustment_alerts.queue_kosher_hold) and behaves exactly as before.
 --
@@ -22,17 +23,25 @@
 ALTER TABLE adjustment_alerts ADD COLUMN IF NOT EXISTS ticket_id bigint;
 ALTER TABLE adjustment_alerts ALTER COLUMN transaction_id DROP NOT NULL;
 
-DO $$ BEGIN
-    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='adjustment_alerts'::regclass
-                AND conname='adjustment_alerts_kind_check'
-                AND pg_get_constraintdef(oid) NOT LIKE '%kosher_hold%') THEN
+-- The kind list is extended, never rebuilt from a fixed list: migration 105
+-- (PR #258) adds 'kosher_oats_hold' to the same constraint, so 104 and 105 may be
+-- applied in either order, and either may be rerun, without losing a kind.
+DO $$ DECLARE definition text; kinds text[]; BEGIN
+    SELECT pg_get_constraintdef(oid) INTO definition FROM pg_constraint
+      WHERE conrelid='adjustment_alerts'::regclass AND conname='adjustment_alerts_kind_check';
+    IF definition IS NULL THEN
+        RAISE EXCEPTION 'adjustment_alerts kind constraint is missing (apply 096 and 101 first)';
+    END IF;
+    SELECT array_agg(DISTINCT m[1]) INTO kinds FROM regexp_matches(definition, '''([a-z_]+)''', 'g') AS m;
+    IF NOT ('kosher_hold' = ANY(kinds)) THEN
+        kinds := array_append(kinds, 'kosher_hold');
         ALTER TABLE adjustment_alerts DROP CONSTRAINT adjustment_alerts_kind_check;
+        EXECUTE 'ALTER TABLE adjustment_alerts ADD CONSTRAINT adjustment_alerts_kind_check CHECK (kind IN ('
+            || (SELECT string_agg(quote_literal(k), ', ' ORDER BY k) FROM unnest(kinds) AS k) || '))';
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='adjustment_alerts'::regclass
-                    AND conname='adjustment_alerts_kind_check') THEN
-        ALTER TABLE adjustment_alerts ADD CONSTRAINT adjustment_alerts_kind_check
-            CHECK (kind IN ('large_adjustment', 'kosher_override', 'kosher_hold'));
-    END IF;
+END $$;
+
+DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='adjustment_alerts'::regclass
                     AND conname='adjustment_alerts_one_subject') THEN
         ALTER TABLE adjustment_alerts ADD CONSTRAINT adjustment_alerts_one_subject

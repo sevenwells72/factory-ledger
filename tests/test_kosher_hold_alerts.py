@@ -13,6 +13,7 @@ import adjustment_alerts
 from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
 from tests.test_kosher_tiers import items, made, approve  # noqa: F401  (fixtures/helpers)
 from tests.test_write_tickets import commit, ticket_row
+from tests.test_write_tickets_part2 import prepare
 
 pytestmark = pytest.mark.db
 ROOT = Path(__file__).parents[1]
@@ -124,3 +125,69 @@ def test_down_then_up_when_no_hold_email_exists(db_cursor, migrated):
     db_cursor.execute(M104.read_text())
     db_cursor.execute("SELECT count(*) AS n FROM migration_markers WHERE name='104_kosher_hold_alerts'")
     assert db_cursor.fetchone()['n'] == 1
+
+
+# --- PR #255 review fixes (2026-12-09) -------------------------------------------------
+
+def kinds(cur):
+    cur.execute("""SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint
+                   WHERE conrelid='adjustment_alerts'::regclass AND conname='adjustment_alerts_kind_check'""")
+    import re
+    return sorted(set(re.findall(r"'([a-z_]+)'", cur.fetchone()['d'])))
+
+
+def add_oats_hold_kind_like_105(cur):
+    """What migration 105 (PR #258) does to the kind list: add 'kosher_oats_hold' to what is there."""
+    present = kinds(cur)
+    if 'kosher_oats_hold' not in present:
+        cur.execute('ALTER TABLE adjustment_alerts DROP CONSTRAINT adjustment_alerts_kind_check')
+        cur.execute('ALTER TABLE adjustment_alerts ADD CONSTRAINT adjustment_alerts_kind_check CHECK (kind IN ('
+                    + ', '.join(f"'{k}'" for k in present + ['kosher_oats_hold']) + '))')
+
+
+def test_held_found_email_shows_the_found_amount_not_zero(client, db_cursor, items, actors, migrated):
+    # Review finding (a): a held extra-kosher Found has `quantity`, not `total_output_lb`,
+    # and its email used to say "0 lb".
+    import main
+    key = actors['floor']['key']
+    payload = {'occurred_at': main.get_plant_now().isoformat(), 'product_id': items['batch']['id'],
+               'quantity': 250, 'reason_code': 'physical_count', 'notes': 'extra-kosher pallet found'}
+    prepared = prepare(client, 'found', payload, key)
+    response = commit(client, prepared, key)
+    assert response.status_code == 202, response.text
+    held = response.json()
+    alert = hold_alerts(db_cursor, prepared['ticket_id'])[0]
+    assert alert['action'] == 'found' and float(alert['lb']) == 250
+    email = adjustment_alerts.compose(adjustment_alerts.facts(db_cursor, alert, env={}), env={})
+    assert 'Amount: 250 lb' in email['text'], email['text']
+    assert '0 lb' not in email['text'].replace('250 lb', '')
+    assert held['receipt_number'] in email['subject']
+
+
+def test_held_amount_words_for_make_found_and_other_units():
+    assert adjustment_alerts.held_amount({'total_output_lb': 1234.5}) == (1234.5, '1,234.5 lb')
+    assert adjustment_alerts.held_amount({'quantity': 250, 'uom': 'lb'}) == (250.0, '250 lb')
+    assert adjustment_alerts.held_amount({'quantity': 10, 'uom': 'case',
+                                          'correction_review': {'lb_equivalent': 250}}) == (250.0, '10 case (250 lb)')
+    assert adjustment_alerts.held_amount({'quantity': 10, 'uom': 'case'}) == (None, '10 case')
+    assert adjustment_alerts.held_amount({}) == (None, None)
+
+
+def test_104_after_105_keeps_the_wrong_oats_kind_and_reruns_cleanly(db_cursor):
+    # Review finding (b): 104 used to rebuild the kind list from a fixed list and drop 105's
+    # 'kosher_oats_hold'. Now 104 and 105 apply in either order and either can rerun.
+    db_cursor.execute(M101.read_text())
+    add_oats_hold_kind_like_105(db_cursor)                  # 105 first
+    db_cursor.execute(M104.read_text())
+    assert kinds(db_cursor) == ['kosher_hold', 'kosher_oats_hold', 'kosher_override', 'large_adjustment']
+    db_cursor.execute(M104.read_text())                     # rerun: unchanged
+    assert kinds(db_cursor) == ['kosher_hold', 'kosher_oats_hold', 'kosher_override', 'large_adjustment']
+    db_cursor.execute(DOWN104.read_text())                  # down removes only its own kind
+    assert kinds(db_cursor) == ['kosher_oats_hold', 'kosher_override', 'large_adjustment']
+
+
+def test_105_after_104_keeps_both_kinds(db_cursor, migrated):
+    add_oats_hold_kind_like_105(db_cursor)
+    assert kinds(db_cursor) == ['kosher_hold', 'kosher_oats_hold', 'kosher_override', 'large_adjustment']
+    db_cursor.execute(M104.read_text())
+    assert kinds(db_cursor) == ['kosher_hold', 'kosher_oats_hold', 'kosher_override', 'large_adjustment']

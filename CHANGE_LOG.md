@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-09 18:39 — PR #255 review fixes: held Found email amount, migration 104 keeps other alert kinds
+- **File(s) changed:** `adjustment_alerts.py`, `kosher_tiers.py`, `migrations/104_kosher_hold_alerts.sql`, `migrations/down/104_kosher_hold_alerts_down.sql`, `tests/test_kosher_hold_alerts.py`
+- **What changed:** New adjustment_alerts.held_amount(draft): a held extra-kosher Found uses its quantity, unit and FL's pound equivalent (Make keeps total_output_lb); kosher_tiers.hold queues those pounds and the email row is now 'Amount'. Migration 104 adds 'kosher_hold' to whatever kinds the adjustment_alerts kind check already allows instead of rebuilding a fixed list; its down migration removes only 'kosher_hold'. Five new tests (held Found email, amount wording, 104 after 105 + rerun + down, 105 after 104).
+- **Why:** Independent review of PR #255: a held Found of 250 lb emailed '0 lb', and 104 run after 105 (PR #258) silently removed the 'kosher_oats_hold' kind so wrong-oats emails would stop. Staging: 103, fixed 104 and 105's outbox step re-applied in order on fl-staging 2026-12-09, all kinds kept.
+
+---
+
 ## 2026-12-03 18:37 — Owner email for each held extra-kosher entry (migration 104)
 - **File(s) changed:** `104_kosher_hold_alerts.sql`, `104_kosher_hold_alerts_down.sql`, `adjustment_alerts.py`, `kosher_tiers.py`, `test_kosher_hold_alerts.py`
 - **What changed:** Migration 104 lets the owner email outbox (adjustment_alerts) name a held write ticket (ticket_id, transaction_id nullable, kind kosher_hold, one subject per kind, one alert per ticket). kosher_tiers.hold queues one email per held entry via adjustment_alerts.queue_kosher_hold (savepoint, marker-gated, never undoes the hold); the email names the batch, pounds, person, receipt, approve-by deadline and links to Exceptions filtered to that receipt. Down migration refuses while hold emails exist. 8 new tests.

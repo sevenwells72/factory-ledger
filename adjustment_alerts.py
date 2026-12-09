@@ -134,6 +134,39 @@ def queue_kosher_override(api, cur, transaction_id, action, lb):
     return queued
 
 
+def held_amount(draft):
+    """(pounds, words) for a held extra-kosher entry's draft.
+
+    A held Make carries `total_output_lb`. A held Found carries `quantity` in its
+    own unit (`uom`) and the pounds FL worked out for it in
+    `correction_review.lb_equivalent` (PR #255 review: a held Found of 250 lb
+    used to email "0 lb"). Pounds is None when FL cannot tell."""
+    draft = draft or {}
+
+    def number(value):
+        try:
+            return None if value in (None, '') else float(value)
+        except (TypeError, ValueError):
+            return None
+
+    def lb_words(value):
+        return f'{value:,.2f}'.rstrip('0').rstrip('.') + ' lb'
+
+    output = number(draft.get('total_output_lb'))
+    if output is not None:
+        return output, lb_words(output)
+    quantity = number(draft.get('quantity'))
+    if quantity is None:
+        return None, None
+    unit = (draft.get('uom') or 'lb').strip()
+    review = draft.get('correction_review') or {}
+    pounds = number(review.get('lb_equivalent'))
+    if unit.lower() in ('lb', 'lbs'):
+        return (pounds if pounds is not None else quantity), lb_words(quantity)
+    words = f'{quantity:,.2f}'.rstrip('0').rstrip('.') + f' {unit}'
+    return pounds, (words + f' ({lb_words(pounds)})' if pounds is not None else words)
+
+
 def queue_kosher_hold(api, cur, ticket_id, action, lb):
     """Queue the owner email for an extra-kosher entry held for approval. Returns True when queued.
 
@@ -322,7 +355,7 @@ def _compose_kosher(item, tag):
     return {'subject': subject, 'text': text, 'html': html}
 
 
-_HOLD_ROWS = (('Batch / product', 'product'), ('Batches', 'batches'), ('Pounds', 'pounds'), ('Output lot', 'lot'),
+_HOLD_ROWS = (('Batch / product', 'product'), ('Batches', 'batches'), ('Amount', 'pounds'), ('Output lot', 'lot'),
               ('Person', 'person'), ('Receipt', 'receipt_number'), ('Held', 'held'), ('Approve by', 'deadline'))
 
 
@@ -343,14 +376,16 @@ def hold_facts(cur, alert, env=None):
     draft = row['draft'] or {}
     base = (env.get('DASHBOARD_URL', '').strip() or DEFAULT_DASHBOARD_URL).rstrip('/')
     link = f'{base}/exceptions.html?receipt={row["receipt_number"]}' if row['receipt_number'] else f'{base}/exceptions.html'
-    output = draft.get('total_output_lb') or alert.get('lb')
+    _, amount = held_amount(draft)
+    if amount is None and alert.get('lb') not in (None, '') and float(alert['lb']) > 0:
+        amount = f'{float(alert["lb"]):,.2f}'.rstrip('0').rstrip('.') + ' lb'
     batches = draft.get('batches')
     return {
         'kind': 'kosher_hold', 'ticket_id': row['id'], 'action': row['action'],
         'receipt_number': row['receipt_number'], 'approve_link': link,
         'product': draft.get('product_name') or 'unknown product', 'lot': draft.get('lot_code') or None,
         'batches': (f'{float(batches):g}' if batches not in (None, '') else None),
-        'pounds': (f'{float(output):,.2f}'.rstrip('0').rstrip('.') + ' lb') if output not in (None, '') else None,
+        'pounds': amount,
         'person': reconciliation._who(row['actor_name'], row['operator_id']) or 'unknown',
         'held': _plant(row['held_at'] or row['prepared_at']),
         'deadline': _plant(row['expires_at']) if row['expires_at'] else None,
