@@ -409,21 +409,37 @@ def test_gpt_schema_shapes_keep_validation_and_warning(client, db_cursor, catalo
 def test_new_path_keeps_no_unit_warning_and_product_case_weight_lookup(client, catalog):
     result = post(client, payload(catalog, lines=[{'product_id': catalog[1][0], 'quantity': 100, 'unit_price': 30}]))
     assert any('No unit specified' in w and 'Did you mean cases?' in w for w in result['warnings'])
-    assert result['total'] == 120
+    assert result['total'] == 3000   # no unit means pounds, and pounds are priced per pound
     cases = post(client, payload(catalog, customer_po=None, external_order_reference='CASES'))
     assert cases['lines'][0]['quantity_lb'] == 50
 
 
-@pytest.mark.parametrize('pounds,price,status', [(110, 30, 422), (110, 0, 422), (100, 30, 200), (110, None, 200)])
-def test_new_cased_product_in_lb_needs_whole_cases_when_priced(client, db_cursor, catalog, pounds, price, status):
-    before = counts(db_cursor)
+@pytest.mark.parametrize('pounds,price,amount', [(110, 1.69, 185.9), (100, 1.69, 169.0), (110, 0, 0.0), (110, None, None)])
+def test_cased_product_entered_in_lb_is_priced_per_pound(client, db_cursor, catalog, pounds, price, amount):
+    """Owner rule 2026-12-08: pounds entered means the price is per pound, whole cases or not."""
     body = payload(catalog, lines=[{'product_id': catalog[1][0], 'quantity': pounds, 'unit': 'lb', 'unit_price': price}])
-    response = client.post('/sales/orders', json=body)
-    assert response.status_code == status, response.text
-    if status == 422:
-        assert response.json()['detail']['error_code'] == 'WHOLE_CASE_QUANTITY_REQUIRED'
-        assert 'cases or whole-case pounds' in response.json()['detail']['message']
-        assert counts(db_cursor) == before
+    result = post(client, body)
+    db_cursor.execute('SELECT amount, ordered_unit, quantity_lb FROM sales_order_lines WHERE id=%s', (result['lines'][0]['line_id'],))
+    row = db_cursor.fetchone()
+    assert row['ordered_unit'] == 'lb' and float(row['quantity_lb']) == pounds
+    assert (None if row['amount'] is None else float(row['amount'])) == amount
+    detail = client.get(f"/sales/orders/{result['order_id']}").json()
+    assert detail['lines'][0]['price_basis'] == 'per_lb'
+    assert detail['lines'][0]['line_value'] == amount
+
+
+def test_cased_product_entered_in_cases_is_priced_per_case_and_edits_keep_each_basis(client, db_cursor, catalog):
+    result = post(client, payload(catalog, lines=[
+        {'product_id': catalog[1][0], 'quantity': 4, 'unit': 'cases', 'unit_price': 42.25},
+        {'product_id': catalog[1][0], 'quantity': 100, 'unit': 'lb', 'unit_price': 1.69}]))
+    order = result['order_id']
+    detail = client.get(f'/sales/orders/{order}').json()
+    assert [(l['price_basis'], l['line_value']) for l in detail['lines']] == [('per_case', 169.0), ('per_lb', 169.0)]
+    cases_line, lb_line = (l['line_id'] for l in detail['lines'])
+    assert client.patch(f'/sales/orders/{order}/lines/{cases_line}/update', params={'quantity_lb': 150}).status_code == 200
+    assert client.patch(f'/sales/orders/{order}/lines/{lb_line}/update', params={'quantity_lb': 150}).status_code == 200
+    detail = client.get(f'/sales/orders/{order}').json()
+    assert [l['line_value'] for l in detail['lines']] == [253.5, 253.5]
 
 
 def test_migration_down_removes_trim_checks_and_marker_and_up_restores_them(db_cursor):
