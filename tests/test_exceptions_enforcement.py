@@ -157,6 +157,9 @@ def test_direct_adjust_route_needs_own_words_whatever_098_says(client, db_cursor
     assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == before
     posted = client.post('/adjust', json=data | {'note': 'Bag torn on the shelf'}, headers=headers())
     assert posted.status_code == 200, posted.text
+    # The typed note is kept on the ledger row whatever 098 says (it was dropped while 098 was off).
+    db_cursor.execute('SELECT notes FROM transactions WHERE id=%s', (posted.json()['transaction_id'],))
+    assert db_cursor.fetchone()['notes'] == 'Adjustment: -2 lb — Bag torn on the shelf'
 
 
 def test_counted_shortage_needs_own_words_not_the_fl_prefix(client, db_cursor, items, actors):

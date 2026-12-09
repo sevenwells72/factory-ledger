@@ -9801,6 +9801,10 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
         # more specific refusals). A shortage count checks the person's note before FL
         # adds its prefix (exceptions_enforcement).
         exceptions_enforcement.require_own_words(note or req.note)
+    if note is None and not stock_by_hand.live_at(cur):
+        # Before 098 resolve_reason does not run, so the direct route's typed note was
+        # checked above and then dropped from the ledger row (TX 3260–3262, 2026-12-09).
+        note = (req.note or '').strip() or None
     if stock_by_hand.live_at(cur):
         if lot['status'] == 'merged':
             stock_by_hand.fail('LOT_MERGED', 'Use the surviving lot.', 'Usa el lote sobreviviente.', 409)

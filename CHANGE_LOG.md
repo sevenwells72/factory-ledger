@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-09 00:17 — Direct /adjust keeps the typed note while 098 is off (PR 271)
+- **File(s) changed:** `main.py`, `tests/test_exceptions_enforcement.py`
+- **What changed:** _adjust_commit_core now stores req.note on the ledger row when migration 098 is off (resolve_reason does not run then, so the checked note was dropped). Test asserts the stored notes text.
+- **Why:** Owner-approved corrections TX 3260-3262 on 2026-12-09 lost their explanation notes in production.
+
+---
+
 ## 2026-12-08 18:38 — PR 271 re-review fixes: own words on the direct adjust route only while 098 is off; tests send a note
 - **File(s) changed:** `main.py`, `tests/test_exceptions_enforcement.py`, `tests/test_inventory_occurred_at.py`, `tests/test_named_actor_writes.py`, `tests/test_phase1_ledger_integrity.py`, `tests/test_roles_a2.py`, `tests/test_trace_emission.py`
 - **What changed:** Moved the own-words check in _adjust_commit_core under 'not stock_by_hand.live_at' so 098's own NOTE_REQUIRED refusals keep precedence when 098 is on; direct /adjust test payloads now carry a typed note
