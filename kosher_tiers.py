@@ -241,7 +241,8 @@ def hold(api, cur, row, actor, draft, acknowledged, effective_payload):
     cur.execute('UPDATE write_tickets SET response=%s WHERE id=%s',(Json(response),row['id']))
     # Tell Michael (migration 104; off until its marker exists). Never undoes the hold.
     import adjustment_alerts
-    adjustment_alerts.queue_kosher_hold(api, cur, row['id'], row['action'], draft.get('total_output_lb') or 0)
+    pounds, _ = adjustment_alerts.held_amount(draft)   # a held Found has no total_output_lb
+    adjustment_alerts.queue_kosher_hold(api, cur, row['id'], row['action'], pounds or 0)
     return response
 
 def receipt_evidence(cur, transactions, lots):
