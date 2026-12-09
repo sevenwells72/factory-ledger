@@ -461,3 +461,27 @@ def test_catalog_on_production_shaped_rows(db_cursor):
     db_cursor.execute((ROOT / 'migrations/down/102_kosher_oats_catalog_down.sql').read_text())
     db_cursor.execute('SELECT id,brand,parent_batch_product_id FROM products WHERE id IN (129,133,295) ORDER BY id')
     assert [(r['brand'], r['parent_batch_product_id']) for r in db_cursor.fetchall()] == [('CNS', 107), ('CNS', 112), (None, None)]
+
+
+# ── Make screen: oldest lot that covers the whole amount ─────────────────────
+
+def _older_notes(prepared):
+    return [w['refs']['lot_id'] for w in prepared['warnings'] if w['code'] == 'OLDER_LOT_LEFTOVER']
+
+
+def test_sunshine_make_screen_passes_over_a_small_older_extra_kosher_lot(client, db_cursor, world, actors):
+    small = _lot(db_cursor, world['oats']['id'], f'KO-EKS-{world["token"]}', 2, 20)
+    _upgrade_sql(db_cursor, small['id'], actors['owner']['id'])
+    prepared = prepare(client, '/make/prepare', make_body(world['sunshine'], formula_entry=True), actors['floor']['key'],
+                       confirm=False)
+    assert oats_lots(prepared, world) == {world['ek']['id']}
+    assert _older_notes(prepared) == [small['id']]
+
+
+def test_regular_make_screen_gives_no_note_for_an_extra_kosher_lot_it_may_not_use(client, db_cursor, world, actors):
+    small = _lot(db_cursor, world['oats']['id'], f'KO-EKS-{world["token"]}', 2, 20)
+    _upgrade_sql(db_cursor, small['id'], actors['owner']['id'])
+    prepared = prepare(client, '/make/prepare', make_body(world['regular'], formula_entry=True), actors['floor']['key'],
+                       confirm=False)
+    assert oats_lots(prepared, world) == {world['reg']['id']}
+    assert _older_notes(prepared) == []

@@ -401,6 +401,49 @@ def warnings(draft):
     return result
 
 
+OLDER_LOT_CODE = 'OLDER_LOT_LEFTOVER'
+
+
+def older_lot_warnings(draft):
+    """A note (no acknowledgement) for every older lot the suggestion passed over.
+
+    The Make screen suggests the oldest lot whose book stock covers the whole amount.
+    An older lot that still shows a few pounds is skipped; the worker is told, so a
+    lot that is really on the shelf is used first and an empty one gets counted."""
+    block = draft.get('formula_entry') or {}
+    suggested = set(draft.get('suggested_lot_pids') or [])
+    result = []
+    for item in block.get('ingredients', []):
+        bags = item.get('bags') or []
+        if item['product_id'] not in suggested or not bags or item.get('entered_lb', 0) <= 0:
+            continue
+        chosen = {b['lot_id'] for b in bags}
+        allowed = [c for c in item.get('candidates') or [] if c.get('kosher_allowed', True)]
+        first = next((i for i, c in enumerate(allowed) if c['lot_id'] in chosen), None)
+        if first is None:
+            continue
+        for c in allowed[:first]:
+            # Dust (under 0.01 lb) is not a leftover worth a note.
+            if c['lot_id'] in chosen or c['available_lb'] < 0.01 or c['available_lb'] >= item['entered_lb']:
+                continue
+            name, code, lb = item['product_name'], c['lot_code'], _lb(c['available_lb'])
+            used = next(b['lot_code'] for b in bags if b['lot_id'] == allowed[first]['lot_id'])
+            result.append({'code': OLDER_LOT_CODE, 'requires_ack': False,
+                'message': (f'{name} lot {code} is older and still shows {lb} lb on the books, less than this batch '
+                            f'needs, so FL suggested lot {used}. If lot {code} is on the shelf, use it first: add it here '
+                            f'and lower lot {used} by the same pounds. If it is empty, it needs a count correction.'),
+                'message_es': (f'{name} lote {code} es más antiguo y aún muestra {lb} lb en el sistema, menos de lo que '
+                               f'necesita esta tanda, así que FL sugirió el lote {used}. Si el lote {code} está en el '
+                               f'estante, úsalo primero: agrégalo aquí y baja el lote {used} por las mismas libras. Si está vacío, '
+                               f'necesita una corrección por conteo.'),
+                'refs': {'ingredient': item['product_id'], 'lot_id': c['lot_id']}})
+    return result
+
+
+def _lb(value):
+    return f'{float(value):.2f}'.rstrip('0').rstrip('.')
+
+
 def record(cur, transaction_id, block, actor_id):
     """Not-used ingredients keep their reason on the run (never on the recipe)."""
     for row in block['ingredients']:

@@ -969,6 +969,7 @@ def register_routes(app, api):
             if action == 'make':
                 warnings.extend(formula.warnings(draft))     # spec 3.8: > 10% off recipe
                 warnings.extend(formula.output_warnings(draft))  # weighed output far from pans x pan lb
+                warnings.extend(formula.older_lot_warnings(draft))  # older lot with a small leftover passed over
             draft['entry_timing'] = entry_timing
             return issue_ticket(api, cur, actor=actor, action=action, payload=payload, draft=draft,
                                 state=state, warnings=warnings, blockers=blockers,
