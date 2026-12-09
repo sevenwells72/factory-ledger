@@ -116,18 +116,19 @@ def test_delivery_of_the_other_kind_onto_an_existing_lot_is_refused(client, db_c
     assert done.status_code == 200, done.text
     lot_id = done.json()['lot_id']
     before = lot_state(db_cursor, lot_id)
-    again = prepare(client, oats | {'oats_kind': second_kind, 'bol_reference': oats['bol_reference'] + '-2'}, key)
-    assert again['can_commit'] is False
+    second = oats | {'oats_kind': second_kind, 'bol_reference': oats['bol_reference'] + '-2'}
     if stock_rule_helpers.enabled(db_cursor):
         # Migration 098 on: every delivery gets its own lot, refused before the tier check.
-        assert 'LOT_ALREADY_HAS_STOCK' in codes(again)
+        error(client.post('/receive/prepare', json=second, headers=headers(key)), 409, 'LOT_ALREADY_HAS_STOCK')
     else:
+        again = prepare(client, second, key)
+        assert again['can_commit'] is False
         blocker = next(b for b in again['blockers'] if b['code'] == 'LOT_KOSHER_TIER_MISMATCH')
         assert f'is {lot_is}; this delivery is {delivery_is}' in blocker['message']
         assert f'es {lot_is}; esta entrega es {delivery_is}' in blocker['message_es']
         assert 'will add to existing' not in str(again['draft'])
-    refused = commit(client, again, key)
-    assert refused.status_code == 409, refused.text
+        refused = commit(client, again, key)
+        assert refused.status_code == 409, refused.text
     assert lot_state(db_cursor, lot_id) == before   # same tier, same stock, no new posting
 
 
