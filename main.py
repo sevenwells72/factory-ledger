@@ -11846,7 +11846,9 @@ def get_transaction_history(
                         cs = float(ln['case_size_lb']) if ln.get('case_size_lb') else None
                         qty = abs(float(ln['quantity_lb'] or 0))
                         ln['unit_count'] = round(qty / cs) if cs and cs > 0 and ln.get('product_type') != 'ingredient' else None
-            
+            # 105: Ledger History marks a line whose lot is on hold.
+            lot_holds.flag(cur, [ln for txn in transactions for ln in (txn.get('lines') or [])])
+
             return {"count": len(transactions), "transactions": transactions}
     except Exception as e:
         logger.error(f"Get transaction history failed: {e}")
@@ -18626,6 +18628,7 @@ def dashboard_api_daily_entries(
                            'product_id', p.id,
                            'sku', p.odoo_code,
                            'lot_code', l.lot_code,
+                           'lot_id', l.id,
                            'quantity_lb', tl.quantity_lb
                        ) ORDER BY tl.id) AS lines
                 FROM ledger_current_transactions ct
@@ -18643,6 +18646,8 @@ def dashboard_api_daily_entries(
             """, (target_date,))
             rows = cur.fetchall()
             _dashboard_receipt_ids(cur, rows, 'id')
+            # 105: a line whose lot is on hold says so.
+            lot_holds.flag(cur, [line for row in rows for line in (row['lines'] or [])])
 
         entries = []
         for t in rows:
@@ -18757,6 +18762,7 @@ def dashboard_api_lot_detail(lot_code: str, product_id: Optional[int] = Query(de
                 ORDER BY t.timestamp ASC
             """, (lot['id'],))
             timeline_rows = cur.fetchall()
+            lot_on_hold = bool(lot_holds.open_holds(cur, [lot['id']]))   # 105
 
         product_case_size = float(lot['product_case_size_lb']) if lot['product_case_size_lb'] else None
 
@@ -18797,7 +18803,7 @@ def dashboard_api_lot_detail(lot_code: str, product_id: Optional[int] = Query(de
         original_cases = round(original_qty / product_case_size) if product_case_size else None
         on_hand_cases = round(on_hand_lbs / product_case_size) if product_case_size else None
 
-        return {
+        detail = {
             "lot_code": lot['lot_code'],
             "product_name": lot['product_name'],
             "entry_source": lot['entry_source'],
@@ -18808,6 +18814,9 @@ def dashboard_api_lot_detail(lot_code: str, product_id: Optional[int] = Query(de
             "case_size_lb": product_case_size,
             "timeline": timeline
         }
+        if lot_on_hold:
+            detail["on_hold"] = True   # 105: the lot panel shows ON HOLD; other lots keep their shape
+        return detail
     except HTTPException:
         raise
     except Exception as e:
@@ -18895,7 +18904,7 @@ def dashboard_api_search(q: str = Query(min_length=1)):
 
             # Lots
             cur.execute(f"""
-                SELECT l.lot_code, l.product_id, p.name as product_name,
+                SELECT l.id AS lot_id, l.lot_code, l.product_id, p.name as product_name,
                        COALESCE(p.active, true) = false AS product_archived,
                        COALESCE(SUM(tl.quantity_lb), 0) as on_hand_lbs
                 FROM lots l
@@ -18909,6 +18918,7 @@ def dashboard_api_search(q: str = Query(min_length=1)):
             results["lots"] = [dict(r) for r in cur.fetchall()]
             for lt in results["lots"]:
                 lt["on_hand_lbs"] = float(lt["on_hand_lbs"])
+            lot_holds.flag(cur, results["lots"])   # 105: a held lot says ON HOLD in search results
 
             # Sales orders (also search by customer alias)
             cur.execute("""
