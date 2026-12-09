@@ -61,6 +61,10 @@
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** Merged origin/main (8a0d833) into feat/yoshon-receiving, keeping every CHANGE_LOG.md entry in date order. FACTORY_LEDGER_CHANGELOG.md now equals main: the row 327 this branch added on 2026-12-01 (marked NOT DEPLOYED) is removed. No code, migration or test file changed; the diff against main for those files is identical to commit 59e1c42.
 - **Why:** Owner approved bringing #253 up to date before its first independent review (2026-12-09). Rows are added after a deploy, and main has since used rows 328 to 332, so the old row number would be out of order.
+## 2026-12-09 14:51 — Merge main into fix/held-kosher-screen (pull request 254) to clear the change-log conflict
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged origin/main (8a0d833) into the branch of pull request 254. The only conflict was CHANGE_LOG.md; every entry is kept, in date order. The code change is identical to the reviewed commit 16b1c01. Not merged into main, nothing deployed.
+- **Why:** Owner approved preparing pull request 254 on its branch only (runbook step 1 preparation), 2026-12-09.
 
 ---
 
@@ -167,6 +171,10 @@
 - **What changed:** Receiving Oats requires oats_kind regular/yoshon (no default); Yoshon creates the lot extra_kosher (migration 103 trigger change); receiving onto a lot of the other kind is refused; extra-kosher ingredient lots are labelled Yoshon across drafts, receipts, traces, shift summary, Make screen and oats messages; Regular/Yoshon buttons on the dashboard draft card; regression row 327.
 - **Why:** Owner decision 2026-12-01: Semican ships regular (10GFLOA50) and Yoshon (10KGFLOA50) oats; the receiver must say which, and staff call it Yoshon.
 
+## 2026-12-03 18:27 — Held kosher Make screen: say Saved, hide Record, show the 7-day hold deadline
+- **File(s) changed:** `ledger-ticket.js`, `formula_entry.py`, `test_pilot_ticket_ui.js`, `test_kosher_tiers.py`
+- **What changed:** When a Make is held for the owner's kosher approval (on Record, or when the same Make is opened again), the dashboard Make draft now shows 'Saved. Waiting for Michael's approval. Nothing more for you to do.' with the hold's real deadline, hides the Record bar, the 30-minute draft expiry, the red NOT recorded banner, blockers and the owner-queue link. formula_entry.attempt_recorded returns hold_expires_at for held Makes. Tests updated/added (EN+ES).
+- **Why:** Dec 3 2026: Arturo saw a dead Record button and a stale 4:45 PM expiry on held ticket 778 (MK-261203-002) and could not tell the entry was saved. Owner approved building the fix.
 
 ---
 
