@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-09 14:51 — Merge main into fix/held-kosher-screen (pull request 254) to clear the change-log conflict
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged origin/main (8a0d833) into the branch of pull request 254. The only conflict was CHANGE_LOG.md; every entry is kept, in date order. The code change is identical to the reviewed commit 16b1c01. Not merged into main, nothing deployed.
+- **Why:** Owner approved preparing pull request 254 on its branch only (runbook step 1 preparation), 2026-12-09.
+
+---
+
 ## 2026-12-08 17:12 — Record PR #246 production deploy (changelog row 329)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** Added changelog row 329: PR #246 (weighed batch output on the Make screen) merged as 8c1b0a7 and deployed after a verified backup (/Users/cns/Backups/fl/2026-12-08); Railway, /health, OpenAPI and Netlify asset versions verified read-only.
@@ -88,6 +95,13 @@
 - **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_order_create_review.js`, `tests/test_office_ui.js`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** The order detail's Edit order now has one Save changes button that records changed line quantities/prices, ship-by date and notes in place through the existing order tickets (prepare then commit, under the selected person) and refreshes the order. Removed the old Save header / Save lines buttons, which discarded the typed changes and opened a blank Office form. Enter in a field saves. dashboard.js cache version 87 -> 88. No backend change.
 - **Why:** Michael: changing a quantity on an Intercounty Bakers order did not save from the order page; he wants to edit and save on the order page itself
+
+---
+
+## 2026-12-03 18:27 — Held kosher Make screen: say Saved, hide Record, show the 7-day hold deadline
+- **File(s) changed:** `ledger-ticket.js`, `formula_entry.py`, `test_pilot_ticket_ui.js`, `test_kosher_tiers.py`
+- **What changed:** When a Make is held for the owner's kosher approval (on Record, or when the same Make is opened again), the dashboard Make draft now shows 'Saved. Waiting for Michael's approval. Nothing more for you to do.' with the hold's real deadline, hides the Record bar, the 30-minute draft expiry, the red NOT recorded banner, blockers and the owner-queue link. formula_entry.attempt_recorded returns hold_expires_at for held Makes. Tests updated/added (EN+ES).
+- **Why:** Dec 3 2026: Arturo saw a dead Record button and a stale 4:45 PM expiry on held ticket 778 (MK-261203-002) and could not tell the entry was saved. Owner approved building the fix.
 
 ---
 
