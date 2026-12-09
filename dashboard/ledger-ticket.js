@@ -66,6 +66,8 @@
       if(prepared.can_commit!==true&&(!tapLater||otherBlockers.length)){const state=ui.el('p',ui.t('NOT recorded — resolve the blockers below.','NO registrado — resuelve los bloqueos abajo.'),card);state.className='bad';}
       const blockers=otherBlockers;
       blockers.forEach(b=>{const p=ui.el('p',ui.t(ui.text(b,'en'),ui.text(b,'es')),card);p.className='bad';p.dataset.blocker=b.code||'';if(b.overridable)kosherOverride(b);if(Array.isArray(b.choices)&&b.code==='RECEIVE_OATS_KIND_REQUIRED')oatsKind(b);});
+      // Found Oats (migration 103) are recorded Regular; the draft says so (owner, 2026-12-09).
+      const foundOats=prepared.draft.oats_found_notice;if(foundOats){const note=ui.el('p',ui.t(foundOats.message,foundOats.message_es||foundOats.message),card);note.className='notice';note.dataset.oatsFoundNotice='';}
       // Kosher oats guard (migration 101): an override FL accepted is shown on the draft, with a way back.
       const accepted=prepared.draft.kosher_override;if(accepted){const note=ui.el('p',ui.t(accepted.message,accepted.message_es||accepted.message),card);note.className='notice';note.dataset.kosherOverride='';
         const undo=ui.el('button',ui.t('Remove the override','Quitar la excepción'),card);undo.type='button';undo.className='secondary';undo.dataset.kosherOverrideRemove='';undo.onclick=()=>{if(busy||finished||uploading)return;delete payload.kosher_override;prepare(make?{refresh:true}:{});};}

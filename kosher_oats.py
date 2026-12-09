@@ -402,27 +402,44 @@ def yoshon_receiving(cur):
     return cur.fetchone() is not None
 
 
-def receive_tier(cur, product, choice):
-    """The tier a receipt of `product` creates: the product's own, or for a
-    kosher-controlled ingredient the receiver's explicit choice (no default).
+def receive_choice(cur, product, choice):
+    """(tier, chosen) for a receipt of `product`. `tier` is the product's own, or
+    for a kosher-controlled ingredient the receiver's explicit choice (no default);
+    `chosen` is True when that choice decided the tier (Regular or Yoshon), so the
+    caller checks an existing lot against it in BOTH directions.
     Before migration 103 the choice is ignored (fail safe: as 101)."""
     if not yoshon_receiving(cur):
-        return a12.tier(product)
+        return a12.tier(product), False
     if not _controlled(cur, [product['id']]):
         if choice:
             _fail(422, 'RECEIVE_OATS_KIND_NOT_APPLICABLE',
                   f'{product["name"]} has no Regular/Yoshon choice; leave it out. Nothing was recorded.',
                   f'{product["name"]} no tiene la opción Regular/Yoshon; déjala vacía. No se registró nada.')
-        return a12.tier(product)
+        return a12.tier(product), False
     if choice not in OATS_KINDS:
         _fail(409, KIND_REQUIRED,
               f'Choose Regular or Yoshon for this {product["name"]} delivery (check the BOL: Semican 10KGFLOA50 '
-              '"Kosher" is Yoshon, 10GFLOA50 is Regular). Nothing was recorded.',
+              '"Kosher" is Yoshon, 10GFLOA50 is Regular). Nothing was recorded. '
+              'If no Regular or Yoshon buttons show, reload this page and enter the delivery again.',
               f'Elige Regular o Yoshon para esta entrega de {product["name"]} (revisa el BOL: Semican 10KGFLOA50 '
-              '"Kosher" es Yoshon, 10GFLOA50 es Regular). No se registró nada.',
+              '"Kosher" es Yoshon, 10GFLOA50 es Regular). No se registró nada. '
+              'Si no ves los botones Regular o Yoshon, recarga esta página y vuelve a ingresar la entrega.',
               choices=[{'value': 'regular', 'label': 'Regular', 'label_es': 'Regular'},
                        {'value': 'yoshon', 'label': a12.YOSHON, 'label_es': a12.YOSHON}])
-    return a12.EXTRA if choice == 'yoshon' else REGULAR
+    return (a12.EXTRA if choice == 'yoshon' else REGULAR), True
+
+
+def found_notice(cur, product):
+    """Found inventory of Oats after migration 103 (owner, 2026-12-09): always Regular,
+    said on the draft. Found stock has no bill of lading to prove Yoshon; Michael
+    upgrades a lot to Yoshon himself (the owner upgrade, with his reason)."""
+    if not yoshon_receiving(cur) or not _controlled(cur, [product['id']]):
+        return None
+    return {'code': 'FOUND_OATS_REGULAR',
+            'message': f'Found {product["name"]} is recorded as Regular. Only Michael can change a lot to Yoshon, '
+                       'with the owner upgrade.',
+            'message_es': f'{product["name"]} encontrada se registra como Regular. Solo Michael puede cambiar un lote '
+                          'a Yoshon, con la aprobación del dueño.'}
 
 
 def receive_lot_matches(cur, lot_id, tier, product):

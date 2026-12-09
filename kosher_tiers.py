@@ -247,16 +247,28 @@ def hold(api, cur, row, actor, draft, acknowledged, effective_payload):
 
 def receipt_evidence(cur, transactions, lots):
     for transaction in transactions:
+        # A transaction whose every line is an ingredient (a receipt, or a found/adjust of
+        # an oats lot) reads "Yoshon" when extra-kosher (owner, 2026-12-01); batch and
+        # finished-product ones keep EXTRA-KOSHER (SS). Product types are not added to the answer.
         cur.execute("""SELECT t.kosher_tier,t.kosher_attested_by_actor_id,t.kosher_attested_at,
-            t.transaction_kosher_downgrade,a.name AS kosher_attested_by_name
+            t.transaction_kosher_downgrade,a.name AS kosher_attested_by_name,
+            EXISTS (SELECT 1 FROM transaction_lines tl WHERE tl.transaction_id=t.id)
+              AND NOT EXISTS (SELECT 1 FROM transaction_lines tl JOIN products p ON p.id=tl.product_id
+                              WHERE tl.transaction_id=t.id AND p.type IS DISTINCT FROM 'ingredient') AS ingredient_only
             FROM transactions t LEFT JOIN actors a ON a.id=t.kosher_attested_by_actor_id WHERE t.id=%s""",(transaction['id'],))
-        transaction.update(dict(cur.fetchone()))
-        transaction.update(fields(transaction))
+        row = dict(cur.fetchone())
+        ingredient = row.pop('ingredient_only')
+        transaction.update(row)
+        transaction.update({'kosher_tier': tier(transaction), 'kosher_label': label(tier(transaction), bool(ingredient))})
     for lot in lots:
         cur.execute("""SELECT l.kosher_tier,l.kosher_attested_by_actor_id,l.kosher_attested_at,
-            a.name AS kosher_attested_by_name FROM lots l LEFT JOIN actors a ON a.id=l.kosher_attested_by_actor_id WHERE l.id=%s""",(lot['id'],))
-        lot.update(dict(cur.fetchone()))
-        lot.update(fields(lot))
+            a.name AS kosher_attested_by_name,p.type AS product_type
+            FROM lots l JOIN products p ON p.id=l.product_id
+            LEFT JOIN actors a ON a.id=l.kosher_attested_by_actor_id WHERE l.id=%s""",(lot['id'],))
+        row = dict(cur.fetchone())
+        product_type = row.pop('product_type')
+        lot.update(row)
+        lot.update(fields(dict(lot, product_type=product_type)))
 
 
 def sale_lots(cur, product_id, lots):

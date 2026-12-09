@@ -5981,7 +5981,7 @@ def _receive_preview_core(cur, req: ReceiveRequest, *, product=None):
     """Read-only receive draft, shared by legacy preview and A1 prepare."""
     product = product if product is not None else resolve_product_full(cur, req.product_name)
     kosher_tiers.refuse_receive(product)
-    receive_tier = kosher_oats.receive_tier(cur, product, req.oats_kind)
+    receive_tier, oats_chosen = kosher_oats.receive_choice(cur, product, req.oats_kind)
     lot_confirmation.require_receive_supplier_lot(cur, req.dict(), product['id'])
 
     # Lot Identity Policy: honor physical lot code if provided
@@ -6014,7 +6014,7 @@ def _receive_preview_core(cur, req: ReceiveRequest, *, product=None):
         "preview_message": f"Ready to receive {req.cases} cases ({_fmt_quantity(total_lb)} lb) of {product['name']} as lot {lot_code}"
     }
     if existing:
-        if receive_tier != kosher_tiers.tier(product):
+        if oats_chosen:   # both directions: Yoshon onto Regular and Regular onto Yoshon
             kosher_oats.receive_lot_matches(cur, existing['id'], receive_tier, product)
         response["lot_exists"] = True
         response["existing_lot_id"] = existing['id']
@@ -6032,7 +6032,7 @@ def _receive_preview_core(cur, req: ReceiveRequest, *, product=None):
         if er_match else None
     )
     response.update(kosher_tiers.fields({'kosher_tier': receive_tier, 'type': product.get('type'),
-                                         'product_type': 'ingredient' if receive_tier != kosher_tiers.tier(product) else None}))
+                                         'product_type': 'ingredient' if oats_chosen else None}))
     return response
 
 
@@ -6043,7 +6043,7 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
     cur.execute("SELECT pg_advisory_xact_lock(1)")
     product = product if product is not None else resolve_product_full(cur, req.product_name)
     kosher_tiers.refuse_receive(product)
-    receive_tier = kosher_oats.receive_tier(cur, product, req.oats_kind)
+    receive_tier, oats_chosen = kosher_oats.receive_choice(cur, product, req.oats_kind)
     lot_confirmation.require_receive_supplier_lot(cur, req.dict(), product['id'])
 
     if req.lot_code:
@@ -6064,7 +6064,7 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
     if stock_by_hand.live_at(cur):
         lot_confirmation.real_supplier(cur, supplier_id, lock=True)
         _receive_supplier_parties(cur, req, lock=True)
-    if receive_tier != kosher_tiers.tier(product):
+    if oats_chosen:   # both directions, in plain English and Spanish
         kosher_oats.receive_lot_matches(cur, lot_id, receive_tier, product)
     else:
         kosher_tiers.output_matches(cur, lot_id, product)
@@ -6184,7 +6184,7 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
                f" ({expected_receipt_summary['remaining']:g} lb still expected)")
         )
     response.update(kosher_tiers.fields({'kosher_tier': receive_tier, 'type': product.get('type'),
-                                         'product_type': 'ingredient' if receive_tier != kosher_tiers.tier(product) else None}))
+                                         'product_type': 'ingredient' if oats_chosen else None}))
     return response
 
 
