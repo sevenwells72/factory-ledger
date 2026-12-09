@@ -14,6 +14,20 @@
 
 ---
 
+## 2026-12-09 15:24 — PR #258: Today's entries query-count test allows the one fixed lot-hold lookup
+- **File(s) changed:** `tests/test_assistant_today_entries.py`, `tests/test_lot_holds.py`
+- **What changed:** Today's entries now makes one fixed lookup of the lot-hold switch for the whole page (two with migration 105 on), never one per entry. The 601-entry test now expects three queries instead of two and its counting helper gained fetchone; a new test holds the count at four with holds switched on.
+- **Why:** The ON HOLD marker on Today's entries needs the holds for the page; the existing test guards against per-entry queries, which still holds.
+
+---
+
+## 2026-12-09 15:22 — PR #258: ON HOLD shown on every list, in the Ship lot choice, and release shown on receipts (owner staging test, second round)
+- **File(s) changed:** `lot_holds.py`, `write_tickets.py`, `ship_tickets.py`, `lot_trace.py`, `main.py`, `adjustment_alerts.py`, `dashboard/receipt.js`, `dashboard/entry.js`, `dashboard/shell.js`, `dashboard/history.js`, `dashboard/dashboard.js`, `dashboard/trace-report.js`, `tests/test_lot_holds.py`, `tests/test_lot_hold_markers_ui.js`, `tests/test_pilot_entry_ui.js`, `tests/test_background_startup_ui.js`, `tests/test_trace_report.js`
+- **What changed:** Three gaps from the owner's staging test of the wrong-oats hold. (1) ON HOLD marker added to Today's entries, dashboard search, the dashboard lot panel, Daily Entries, Ledger History and the Traceability report (new lot_holds.flag and lot_holds.history; the report lists every hold, open or released, with who released it, when and the note). (2) GET /ship/lots now returns held_lots; the Ship form says which lots are ON HOLD and shows them as not selectable instead of leaving them out silently. (3) GET /receipts/{number} returns lot_holds; a Make or Pack receipt says ON HOLD now, or Hold RELEASED with who, when and the typed note, and the warning saved at recording time is then labelled 'When this was recorded'; the release receipt shows the lots it freed and the note. New fields appear only when a lot is or was held, so every other answer keeps its shape; nothing changes before migration 105's marker. Migration 105 itself is unchanged. Also renamed this branch's hold-email helpers in adjustment_alerts.py (oats_hold_facts, _compose_oats_hold, _OATS_HOLD_ROWS, savepoint kosher_oats_hold_alert_sp) because PR #255 defines the same names.
+- **Why:** Owner staging acceptance test 2026-12-09 found the hold was invisible on six screens, the Ship lot choice dropped held lots without a word, and receipts kept saying ON HOLD after a release without showing the release note. Putting a released lot back on hold (gap 1) is a separate follow-up.
+
+---
+
 ## 2026-12-08 23:53 — Spell Yoshon (not Yashan) in the wrong-oats hold wording
 - **File(s) changed:** `adjustment_alerts.py`, `lot_holds.py`, `ship_tickets.py`, `dashboard/exceptions-guide.js`, `dashboard/make-formula.js`
 - **What changed:** User-facing hold, ship-refusal, pack-warning, alert-email and Make picker text now says 'not Yoshon' / 'no es Yoshon'. Code names (KOSHER_OATS_NOT_YASHAN etc.) unchanged.

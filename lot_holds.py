@@ -22,6 +22,11 @@ What a hold does
     'released' with a note. That releases the original hold and every hold
     carried from it. Rows are never deleted.
 
+Where people see it: lot pickers and receipts (`mark`), every list that names a
+lot (`flag`: Today's entries, dashboard search, the lot panel, Daily Entries,
+Ledger History), the Ship lot choice (`held_lots`), and the hold's whole story,
+release included, on receipts and the trace report (`history`, `receipt_holds`).
+
 Off until migration 105's marker exists: every function is a no-op and the
 wrong-oats batch is refused as before. The caller owns the transaction.
 """
@@ -55,31 +60,96 @@ def open_holds(cur, lot_ids):
     return found
 
 
+def flag(cur, rows, id_key='lot_id'):
+    """Set on_hold=True on every row whose lot is on hold: ledger lines, search
+    results, list rows. A row with no hold is left exactly as it was, so answers
+    for everything else keep their earlier shape. Returns the rows."""
+    rows = [row for row in rows if isinstance(row, dict)]
+    held = open_holds(cur, [row.get(id_key) for row in rows])
+    for row in rows:
+        if row.get(id_key) in held:
+            row['on_hold'] = True
+    return rows
+
+
 def mark(cur, lots, id_key='id'):
     """Flag held lots in place for screens: on_hold=True (and status 'on_hold' where a
     status is shown), so a held lot never looks Active. Returns the lots."""
-    held = open_holds(cur, [lot.get(id_key) for lot in lots])
-    for lot in lots:
-        if lot.get(id_key) in held:
-            lot['on_hold'] = True
-            if 'status' in lot:
-                lot['status'] = 'on_hold'
+    for lot in flag(cur, lots, id_key):
+        if lot.get('on_hold') and 'status' in lot:
+            lot['status'] = 'on_hold'
+    return lots
+
+
+_HISTORY = '''SELECT h.id AS hold_id, h.lot_id, l.lot_code, p.name AS product_name, h.reason_code,
+                    h.root_hold_id IS NOT NULL AS carried, h.held_at, ha.name AS held_by,
+                    h.released_at, ra.name AS released_by, h.release_note
+             FROM lot_holds h JOIN lots l ON l.id = h.lot_id JOIN products p ON p.id = l.product_id
+             LEFT JOIN actors ha ON ha.id = h.held_by_actor_id
+             LEFT JOIN actors ra ON ra.id = h.released_by_actor_id'''
+
+
+def history(cur, lot_ids):
+    """Every hold ever placed on these lots, open and released, oldest first: lot,
+    when and by whom it was held, and when, by whom and with what note it was
+    released. Empty before 105. Receipts and the trace report print this, so a
+    released hold is shown as released instead of disappearing."""
+    ids = sorted({int(i) for i in lot_ids if i is not None})
+    if not ids or not active(cur):
+        return []
+    cur.execute(_HISTORY + ' WHERE h.lot_id = ANY(%s) ORDER BY h.id', (ids,))
+    return [dict(row) for row in cur.fetchall()]
+
+
+def _root(cur, exception):
+    """The original hold a KOSHER_OATS_HOLD review item opened (None when there is none)."""
+    cur.execute('SELECT id FROM lot_holds WHERE transaction_id=%s AND root_hold_id IS NULL AND lot_id=%s',
+                (exception['transaction_id'], exception['lot_id']))
+    row = cur.fetchone()
+    return row['id'] if row else None
+
+
+def receipt_holds(cur, ticket, lot_ids):
+    """The holds one receipt shows (empty before 105).
+
+    A Make, Pack or any other receipt that names lots: every hold on those lots,
+    so after a release the receipt says who released it, when, and the note.
+    The receipt of the release itself: the hold that review item opened and every
+    hold carried from it, with the typed release note."""
+    if not active(cur):
+        return []
+    exception_id = (ticket.get('payload') or {}).get('exception_id') if ticket.get('action') == 'resolve_exception' else None
+    if exception_id is not None:
+        cur.execute('SELECT transaction_id, lot_id FROM exceptions WHERE id=%s AND kind=%s',
+                    (exception_id, EXCEPTION_KIND))
+        exception = cur.fetchone()
+        root = _root(cur, exception) if exception else None
+        if root is not None:
+            cur.execute(_HISTORY + ' WHERE h.id = %s OR h.root_hold_id = %s ORDER BY h.id', (root, root))
+            return [dict(row) for row in cur.fetchall()]
+    return history(cur, lot_ids)   # any other receipt, other review items included
+
+
+def held_lots(api, cur, product_id):
+    """Held lots of this product that still have stock: [{lot_id, lot_code, on_hand_lb}],
+    oldest first; [] before 105. The Ship screen lists them as not shippable, so a
+    held lot is never silently missing from the lot choice."""
+    if not active(cur):
+        return []
+    cur.execute('''SELECT DISTINCT l.id, l.lot_code FROM lot_holds h JOIN lots l ON l.id = h.lot_id
+                   WHERE h.released_at IS NULL AND l.product_id = %s ORDER BY l.id''', (product_id,))
+    lots = []
+    for row in cur.fetchall():
+        on_hand = float(api.lot_on_hand(cur, row['id']) or 0)
+        if on_hand > 0.005:
+            lots.append({'lot_id': row['id'], 'lot_code': row['lot_code'], 'on_hand_lb': on_hand})
     return lots
 
 
 def held_stock(api, cur, product_id):
     """(lb on hand in held lots of this product, their lot codes); (0.0, []) before 105."""
-    if not active(cur):
-        return 0.0, []
-    cur.execute('''SELECT DISTINCT l.id, l.lot_code FROM lot_holds h JOIN lots l ON l.id = h.lot_id
-                   WHERE h.released_at IS NULL AND l.product_id = %s ORDER BY l.id''', (product_id,))
-    total, codes = 0.0, []
-    for row in cur.fetchall():
-        on_hand = float(api.lot_on_hand(cur, row['id']) or 0)
-        if on_hand > 0.005:
-            total += on_hand
-            codes.append(row['lot_code'])
-    return total, codes
+    lots = held_lots(api, cur, product_id)
+    return sum(lot['on_hand_lb'] for lot in lots), [lot['lot_code'] for lot in lots]
 
 
 def exclude(cur, lots, id_key='lot_id'):
@@ -212,12 +282,10 @@ def _carry(cur, transaction_id, output_lot_id, actor_id):
 
 def release(cur, exception, actor_id, note):
     """Release the hold an exception opened, and every hold carried from it."""
-    cur.execute('''SELECT id FROM lot_holds WHERE transaction_id=%s AND root_hold_id IS NULL AND lot_id=%s''',
-                (exception['transaction_id'], exception['lot_id']))
-    root = cur.fetchone()
-    if not root:
+    root = _root(cur, exception)
+    if root is None:
         return {'root_hold_id': None, 'released_lot_ids': []}
     cur.execute('''UPDATE lot_holds SET released_at=clock_timestamp(),released_by_actor_id=%s,release_note=%s
                    WHERE (id=%s OR root_hold_id=%s) AND released_at IS NULL RETURNING lot_id''',
-                (actor_id, note, root['id'], root['id']))
-    return {'root_hold_id': root['id'], 'released_lot_ids': sorted(r['lot_id'] for r in cur.fetchall())}
+                (actor_id, note, root, root))
+    return {'root_hold_id': root, 'released_lot_ids': sorted(r['lot_id'] for r in cur.fetchall())}

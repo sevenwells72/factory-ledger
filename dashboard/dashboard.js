@@ -1802,7 +1802,7 @@
           html += `</td>`;
           html += `<td rowspan="${lines.length}">${escHtml(operationalLabel(t.type))}</td>`;
         }
-        html += `<td>${escHtml(l.product_name || '—')}</td>`;
+        html += `<td>${escHtml(l.product_name || '—')}${l.on_hold ? ` <span class="badge stock-critical" data-on-hold>ON HOLD${l.lot_code ? ' — lot ' + escHtml(l.lot_code) : ''}</span>` : ''}</td>`;
         html += `<td>${escHtml(l.sku || '—')}</td>`;
         const qty = (l.quantity_lb === null || l.quantity_lb === undefined) ? null : Number(l.quantity_lb);
         html += `<td class="num">${qty === null ? '—' : (qty > 0 ? '+' : '') + fmt(qty)}</td>`;
@@ -1877,6 +1877,7 @@
     html += `<dt>Source</dt><dd>${escHtml(operationalLabel(data.entry_source))}</dd>`;
     html += `<dt>Original Qty</dt><dd>${fmtQtyCases(data.original_quantity_lbs, data.original_cases)}</dd>`;
     html += `<dt>On Hand</dt><dd>${fmtQtyCases(data.on_hand_lbs, data.on_hand_cases)}</dd>`;
+    if (data.on_hold) html += '<dt>Status</dt><dd><span class="badge stock-critical" data-on-hold>ON HOLD — cannot ship until Michael releases it</span></dd>';
     html += '</dl>';
 
     html += `<p><a class="record-link" href="${escAttr(FLDesign.traceURL(data.lot_code, data.product_id))}">Trace this lot →</a></p>`;

@@ -435,8 +435,9 @@ def register_routes(app,api):
                 else:
                     suggested=[{'lot_id':r['lot']['lot_id'],'lot_code':r['lot']['lot_code'],'quantity_lb':r['quantity_lb']}
                                for r in api._takeable_deduction_plan(lots,quantity_lb)['lots']]
+            # 105: held lots are listed apart, never as a choice, so the form can say why they are missing.
             return {'product_id':product_id,'product':p['name'],'case_size_lb':p.get('case_size_lb'),
-                    'lots':choices,'suggested_lots':suggested}
+                    'lots':choices,'suggested_lots':suggested,'held_lots':lot_holds.held_lots(api,cur,product_id)}
 
     def prepare(action,req,request,order_id=None):
         actor=wt.identity(api,request);permissions.require(action,actor)
