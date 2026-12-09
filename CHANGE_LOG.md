@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-09 23:23 — PR #253 Yoshon receiving: fixes for the Codex review of 4e99f3e
+- **File(s) changed:** `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `shift_summary.py`, `ticket_actions.py`, `dashboard/ledger-ticket.js`, `dashboard/entry.html`, `dashboard/receipt.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/shift-summary.html`, `tests/test_yoshon_receiving.py`, `tests/test_pilot_ticket_ui.js`
+- **What changed:** (1) Screen file versions raised (ledger-ticket.js v18, make-formula.js v9, shift-summary.js v15) and the Regular/Yoshon blocker tells a stale tab to reload. (2) Found Oats after migration 103 stay Regular and the Found draft says so in English and Spanish (oats_found_notice); Michael upgrades a lot himself. (3) Receipt detail lot and transaction lines and the shift-summary badge read Yoshon for extra-kosher ingredient lots; batches and finished products keep EXTRA-KOSHER (SS). (4) The receive draft and commit check an existing lot against the chosen kind in both directions, with the plain English/Spanish refusal. (5) The mismatch test accepts LOT_ALREADY_HAS_STOCK when migration 098 is on and checks nothing was posted. New tests for each.
+- **Why:** Codex review CHANGES REQUESTED on 4e99f3e (PR comment 7568221996); Found handling chosen by Michael 2026-12-09 (always Regular, said on screen).
+
+---
+
 ## 2026-12-09 15:06 — PR #253: merged main in; dropped the not-deployed changelog row 327
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** Merged origin/main (8a0d833) into feat/yoshon-receiving, keeping every CHANGE_LOG.md entry in date order. FACTORY_LEDGER_CHANGELOG.md now equals main: the row 327 this branch added on 2026-12-01 (marked NOT DEPLOYED) is removed. No code, migration or test file changed; the diff against main for those files is identical to commit 59e1c42.
