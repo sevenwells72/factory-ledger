@@ -7,10 +7,100 @@
 
 ---
 
+## 2026-12-08 17:12 — Record PR #246 production deploy (changelog row 329)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Added changelog row 329: PR #246 (weighed batch output on the Make screen) merged as 8c1b0a7 and deployed after a verified backup (/Users/cns/Backups/fl/2026-12-08); Railway, /health, OpenAPI and Netlify asset versions verified read-only.
+- **Why:** Owner approved the merge on 2026-12-08 after choosing backup first; CLAUDE.md requires a changelog row after every deploy.
+
+---
+
+## 2026-12-08 13:11 — Changelog row 330: amount correction run and verified (49 lines, 12,970.94 -> 198,698.80)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Updated row 330 (not yet merged) to say the one-time amount correction ran on production on 2026-12-08 13:10 ET: 49 pound-entered order lines on 26 orders, amount total 12,970.94 -> 198,698.80, after guard PR #268, a fresh verified backup and the owner's 'run the correction'. Records the checks: second run changed nothing, all 49 lines equal pounds x price, quantities and prices unchanged, SO-261207-001 totals 2,876.25. Also merged main into the record branch keeping rows 332, 331, 330 in order.
+- **Why:** Owner asked for row 330 in PR #267 to be updated after the correction ran, with the final line count and totals; he approves that merge afterwards
+
+---
+
+## 2026-12-08 13:06 — Changelog row 332: database step done by Michael and verified (292 linked to batch 300)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Updated row 332: the direct database update (brand CNS and yields 12/30 on product 300; product 292 linked to batch 300) was run by Michael and verified read-only; the Pack picker now offers 292 under batch 300. Removed the not-done-yet wording.
+- **Why:** Michael ran the update himself after the session was not permitted to; the record must show the final verified state.
+
+---
+
+## 2026-12-08 12:57 — Record toasted coconut recipe corrections and Macaroon batch 300 (changelog row 332)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added regression changelog row 332: recipes on batch products 128 and 297 corrected in production to the floor formula (200 coconut, 100 Sugar 6X, 10 Light Brown sugar, 2 salt per 300 lb pan; glycol and corn starch lines removed); new batch product 300 Batch Coconut Toasted Sweetened Macaroon with the same formula; packaging links and verification on product 292. One database step (brand and yields on 300, link 292 to 300) is recorded as not done yet.
+- **Why:** Michael approved the catalog changes on 2026-12-08 and asked for a record pull request; the floor could not record Toasted Macaroon and the toasted recipes on file were wrong.
+
+---
+
+## 2026-12-08 12:24 — Amount correction script: accept only the approved 49-line list
+- **File(s) changed:** `fix_lb_priced_amounts_2026_12_08.sql`
+- **What changed:** scripts/fix_lb_priced_amounts_2026_12_08.sql now runs only when it finds exactly 49 lines with totals 12,970.94 -> 198,698.80 (was: any 50 to 60 lines). Any other result stops with the found count and totals and changes nothing; zero lines still means already run. Header comment updated with the reason. Not run on production.
+- **Why:** After PR #263 went live, SO-261207-001's coconut line was edited under the new code and corrected itself, so the list is 49 lines and the old guard (50-60) refuses. Owner approved the 49-line figures on 2026-12-08 and wants a stop if the preview differs
+
+---
+
+## 2026-12-08 12:18 — Record PR #263 and #259 production deploys (changelog rows 330, 331)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added FACTORY_LEDGER_CHANGELOG rows 330 and 331. Row 330: PR #263 (order pricing follows the entered unit) live as main fc45022, with backup, deploy and look-only production check; the one-time amount correction script was NOT run because production no longer matched the approved list (49 lines instead of 50 after two edits of SO-261207-001). Row 331: PR #259 (order detail cases beside pounds, price basis label, full names) live as main 7338a3c, dashboard.js v90 confirmed on the live site; also notes the #261 and #262 merges.
+- **Why:** Regression Guard step 4: record every deploy; Michael approved these releases on 2026-12-08 and asked for the record on a docs branch with its own PR
+
+---
+
+## 2026-12-08 11:48 — Order detail price label follows the entered unit
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** orderLinePriceBasis now reads 'per lb' for a line entered in pounds and 'per case' for a line entered in cases (older lines use the server's price_basis), matching the pricing rule in PR #263. Merged main (PR #257 squash) into the branch.
+- **Why:** Owner chose 2026-12-08 that the price follows how the quantity was entered; the label said 'per case' on pound-entered lines
+
+---
+
+## 2026-12-08 11:47 — Order pricing follows the entered unit: pounds per pound, cases per case
+- **File(s) changed:** `main.py`, `tests/test_order_create_review.py`, `docs/order-create-contract.md`, `scripts/fix_lb_priced_amounts_2026_12_08.sql`
+- **What changed:** _order_line_contract now multiplies the price by the entered quantity: pounds for a line entered in lb, the count for cases/bags/boxes/each. Before, a lb-entered line on a cased product was priced per case (cases x price), so orders typed with per-pound prices were saved 10x to 25x too low. A priced lb line no longer has to be whole cases; a priced cases line still does. Order detail price_basis reports per_lb for lb-entered lines. Added a guarded one-time SQL script that recalculates amount on the lines saved under the old rule (50 lines on 26 orders, 13,019.69 -> 199,917.55 at the time of writing); not run.
+- **Why:** Owner 2026-12-08: CNS orders entered in pounds carry per-pound prices (Inter-County Bakers SO-261207-001 was saved as 133.25 instead of 2,063.75); he chose 'price follows how the quantity was entered'
+
+---
+
+## 2026-12-08 11:39 — Record PR #257 production deploy (changelog row 328)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added FACTORY_LEDGER_CHANGELOG row 328: PR #257 (order detail Edit order saves on the order page) went live on 2026-12-08 as main dec2b39, Netlify only; backup, merge, verification and staging proof recorded. 326 and 327 are claimed by open PRs #252 and #253.
+- **Why:** Regression Guard step 4: record every deploy; Michael approved the release and this record on 2026-12-08
+
+---
+
+## 2026-12-08 11:24 — CLAUDE.md: staging proof only for posting/void logic, migrations and sign-in
+- **File(s) changed:** `CLAUDE.md`
+- **What changed:** Replaced the High-tier rule 'Prove it on staging before any production step' with: staging proof is required only for changes to posting/void calculation, migrations/startup DDL, and sign-in/keys/roles/PINs; every other change is tested on production right after the approved merge, with a real task or a TEST-marked entry that is voided on the spot.
+- **Why:** Owner decision 2026-12-08: staging tests for everything are a waste; a marked test record voided immediately is enough except where the code under test is the posting/void itself, a migration, or sign-in
+
+---
+
+## 2026-12-08 11:13 — Order detail save: review fixes for PR #257
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_order_create_review.js`
+- **What changed:** Cleared notes are sent as empty text (FL ignores null, so the clear was silently dropped and the receipt claimed notes were updated). Clearing the ship-by date is refused with a message because the order ticket cannot remove a date. An unanswered commit is retried once (FL replays the same ticket safely) and then reported as 'may or may not be saved' with the order reloaded from FL, never as 'Not saved'. Success message names the receipt(s). Edit order puts the cursor in the first quantity box. dashboard.js v88 -> v89.
+- **Why:** REQUEST CHANGES review of PR #257 on staging (2026-12-08): two messages told the person something untrue
+
+---
+
+## 2026-12-08 11:10 — Order detail: cases beside pounds, price basis label, full product names
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/so-detail.css`, `dashboard/index.html`, `tests/test_order_create_review.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Order detail lines: cased products show cases next to pounds (read view '375 lb · 15 cases'; edit view has a cases box and a pounds box that fill each other, pounds is what is saved); the price shows what it is per (per case / per lb / per unit, following FL's pricing rule); product names wrap instead of being cut off; the edit Cancel button is renamed Discard changes so it is not confused with Cancel order. dashboard.js v89 -> v90, so-detail.css v2 -> v3. Display and entry only; no backend change. Stacked on fix/order-detail-inline-save (PR #257).
+- **Why:** Michael asked for the order page to be less clumsy after walking the Inter-County Bakers order: quantities had to be worked out in pounds, the price had no unit, names were truncated
+
+---
+
+## 2026-12-08 10:55 — Order detail: edit and save on the order page
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_order_create_review.js`, `tests/test_office_ui.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** The order detail's Edit order now has one Save changes button that records changed line quantities/prices, ship-by date and notes in place through the existing order tickets (prepare then commit, under the selected person) and refreshes the order. Removed the old Save header / Save lines buttons, which discarded the typed changes and opened a blank Office form. Enter in a field saves. dashboard.js cache version 87 -> 88. No backend change.
+- **Why:** Michael: changing a quantity on an Intercounty Bakers order did not save from the order page; he wants to edit and save on the order page itself
+
 ## 2026-12-03 18:37 — Owner email for each held extra-kosher entry (migration 104)
 - **File(s) changed:** `104_kosher_hold_alerts.sql`, `104_kosher_hold_alerts_down.sql`, `adjustment_alerts.py`, `kosher_tiers.py`, `test_kosher_hold_alerts.py`
 - **What changed:** Migration 104 lets the owner email outbox (adjustment_alerts) name a held write ticket (ticket_id, transaction_id nullable, kind kosher_hold, one subject per kind, one alert per ticket). kosher_tiers.hold queues one email per held entry via adjustment_alerts.queue_kosher_hold (savepoint, marker-gated, never undoes the hold); the email names the batch, pounds, person, receipt, approve-by deadline and links to Exceptions filtered to that receipt. Down migration refuses while hold emails exist. 8 new tests.
 - **Why:** Dec 3 2026: held Make MK-261203-002 waited for Michael's kosher approval and nothing told him; owner approved building the email.
+
 
 ---
 
@@ -25,6 +115,13 @@
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added FACTORY_LEDGER_CHANGELOG row 323: Arturo's Found-inventory entry TX 3187 FND-261130-002 (120 lb of Coconut Sweetened Flake CNS 10 LB, product 156, lot 1828 OCT 26 2026) was voided in production as VD-261130-001 with the owner key after a BACKUP OK and a check that nothing had consumed it; lot 1828 back to 0 lb. Also notes, as observed only, Arturo's own re-entry TX 3188 FND-261130-003 (300 lb of CNS 25 LB, product 157, on existing lot 1800). Docs only; no database write in this change.
 - **Why:** Michael approved the void on 2026-11-30 (wrong case size: the 12 cases are 25 lb cases) and asked for a record PR with a changelog row.
+
+---
+
+## 2026-11-26 19:59 — Make screen records the weighed batch output (sweetened coconut yield)
+- **File(s) changed:** `main.py`, `write_tickets.py`, `ticket_actions.py`, `formula_entry.py`, `reconciliation.py`, `assistant_tools.py`, `dashboard/entry.js`, `dashboard/make-formula.js`, `dashboard/ledger-ui.js`, `dashboard/ledger-forms.css`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_weighed_make_output.py`, `tests/test_weighed_make_browser.js`, `tests/visual/run-weighed-make.mjs`, `tests/visual/person_selection_fixture.py`, `tests/fixtures/route_contract/openapi.jsonl`, `docs/ARCHITECTURE-MAP.md`, `docs/production/formula-driven-entry.md`, `docs/production/yield-variance-recommendation-2026-11-02.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Optional weighed_output_lb on /make/prepare and a Weighed output field on the Make screen: the output lot gets the scale reading while ingredients stay recipe x pans; >5% off standard needs an acknowledgement, >25% is refused; blank keeps the old payload and posting; reconciliation checks weighed makes against their pans; legacy /make, GPT schema and the Assistant unchanged. Changelog row 322.
+- **Why:** Owner decision 2026-11-26: sweetened coconut runs weigh ~1% over 360 lb per pan, so packs ran over the batch lot and opened SHORTAGE exceptions almost every run.
 
 ---
 
