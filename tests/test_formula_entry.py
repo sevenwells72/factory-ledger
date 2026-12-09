@@ -116,12 +116,17 @@ def test_pans_multiply_the_recipe_and_suggest_one_lot_unconfirmed(client, db_cur
     assert (block['pans'], block['pan_lb'], block['output_lb']) == (2, 100.0, 200.0)
     oats, honey = card(prepared, granola['oats']), card(prepared, granola['honey'])
     assert (oats['standard_lb'], honey['standard_lb']) == (160.0, 40.0)
-    # PR-1 (make-entry simplification): ONE suggested lot, the oldest with stock, for the
-    # whole amount. FL never spills into the newer lot on book stock alone; the
-    # uncovered 110 lb is a shortage on that lot unless the worker adds a real second lot.
-    assert [(b['lot_id'], b['quantity_lb']) for b in oats['bags']] == [(granola['oats_old']['id'], 160.0)]
-    assert [(s['lot_id'], s['short_lb']) for s in prepared['draft']['shortages']] == [(granola['oats_old']['id'], 110.0)]
-    assert 'WILL_CREATE_SHORTAGE' in {w['code'] for w in prepared['warnings']}
+    # ONE suggested lot for the whole amount: the oldest whose book stock covers it. The
+    # old 50 lb bag cannot cover 160 lb, so FL suggests the 500 lb bag and says why;
+    # it never spills into a second lot on book stock alone.
+    assert [(b['lot_id'], b['quantity_lb']) for b in oats['bags']] == [(granola['oats_new']['id'], 160.0)]
+    assert prepared['draft']['shortages'] == []
+    assert 'WILL_CREATE_SHORTAGE' not in {w['code'] for w in prepared['warnings']}
+    [older] = [w for w in prepared['warnings'] if w['code'] == formula_entry.OLDER_LOT_CODE]
+    assert older['requires_ack'] is False and older['refs']['lot_id'] == granola['oats_old']['id']
+    assert (f"lot {granola['oats_old']['code']} is older and still shows 50 lb on the books" in older['message']
+            and f"FL suggested lot {granola['oats_new']['code']}" in older['message'])
+    assert f"aún muestra 50 lb en el sistema" in older['message_es']
     assert [b['lot_id'] for b in oats['candidates']] == [
         granola['oats_old']['id'], granola['oats_new']['id'], granola['oats_spare']['id']]
     assert not any(b['confirmed'] for i in block['ingredients'] for b in i['bags'])
@@ -129,6 +134,38 @@ def test_pans_multiply_the_recipe_and_suggest_one_lot_unconfirmed(client, db_cur
     assert {b['code'] for b in prepared['blockers']} == {'LOT_NOT_CONFIRMED'}
     assert [r['code'] for r in block['reasons']] == list(formula_entry.CODES)
     assert posted_count(db_cursor, prepared) == 0
+
+
+def test_no_lot_covers_the_amount_suggests_the_oldest_with_stock(client, db_cursor, actors, granola):
+    # 10 pans need 800 lb of oats; no bag covers it. Unchanged rule: the oldest bag with
+    # stock is suggested for all of it, the rest is a shortage, and there is no note.
+    prepared = prepare(client, actors, body(granola, pans=10))
+    assert [(b['lot_id'], b['quantity_lb']) for b in card(prepared, granola['oats'])['bags']] == [(granola['oats_old']['id'], 800.0)]
+    assert (granola['oats_old']['id'], 750.0) in [(s['lot_id'], s['short_lb']) for s in prepared['draft']['shortages']]
+    assert formula_entry.OLDER_LOT_CODE not in {w['code'] for w in prepared['warnings']}
+
+
+def test_no_note_when_the_worker_names_the_older_lot_too(client, actors, granola):
+    lines = [line(granola['oats'], (granola['oats_old'], 50), (granola['oats_new'], 110))]
+    prepared = prepare(client, actors, body(granola, pans=2, ingredient_lines=lines))
+    assert formula_entry.OLDER_LOT_CODE not in {w['code'] for w in prepared['warnings']}
+
+
+def test_no_note_when_the_worker_chose_the_newer_lots_themself(client, actors, granola):
+    lines = [line(granola['oats'], (granola['oats_new'], 100), (granola['oats_spare'], 60))]
+    prepared = prepare(client, actors, body(granola, pans=2, ingredient_lines=lines))
+    assert formula_entry.OLDER_LOT_CODE not in {w['code'] for w in prepared['warnings']}
+
+
+def test_dust_on_an_older_lot_gets_no_note(client, db_cursor, actors, granola):
+    dust = bag(db_cursor, granola['oats'], 0.003, 60)
+    prepared = prepare(client, actors, body(granola, pans=2))
+    assert dust['id'] not in [w['refs']['lot_id'] for w in prepared['warnings'] if w['code'] == formula_entry.OLDER_LOT_CODE]
+
+
+def test_honey_bag_that_covers_gets_no_note(client, actors, granola):
+    prepared = prepare(client, actors, body(granola, pans=2))
+    assert [w['refs']['ingredient'] for w in prepared['warnings'] if w['code'] == formula_entry.OLDER_LOT_CODE] == [granola['oats']]
 
 
 def test_confirmed_standard_run_posts_one_record_for_all_pans(client, db_cursor, actors, granola):
@@ -140,9 +177,8 @@ def test_confirmed_standard_run_posts_one_record_for_all_pans(client, db_cursor,
     result = response.json()
     assert output(db_cursor, result['transaction_id']) == 200.0
     assert consumed(db_cursor, result['transaction_id']) == {
-        granola['oats_old']['id']: 160.0, granola['honey_bag']['id']: 40.0}
-    # Existing shortage policy (R3): the suggested lot goes negative and is flagged.
-    assert [(s['lot_id'], s['short_lb']) for s in result['shortages']] == [(granola['oats_old']['id'], 110.0)]
+        granola['oats_new']['id']: 160.0, granola['honey_bag']['id']: 40.0}
+    assert result['shortages'] == []
     assert result['ingredient_review'] == []
     db_cursor.execute("SELECT count(*) AS n FROM transactions WHERE ticket_id=%s AND type='make'",
                       (prepared['ticket_id'],))
@@ -284,7 +320,7 @@ def test_lots_are_rechecked_at_record_and_nothing_posts_before(client, db_cursor
     prepared = confirmed(client, actors, body(granola))
     assert prepared['can_commit'] is True
     assert posted_count(db_cursor, prepared) == 0
-    db_cursor.execute("UPDATE lots SET status='merged' WHERE id=%s", (granola['oats_old']['id'],))
+    db_cursor.execute("UPDATE lots SET status='merged' WHERE id=%s", (granola['oats_new']['id'],))
     response = record(client, actors, prepared)
     assert response.status_code == 409 or response.status_code == 422, response.text
     assert posted_count(db_cursor, prepared) == 0

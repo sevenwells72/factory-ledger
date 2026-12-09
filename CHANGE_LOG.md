@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-08 19:34 — Make screen suggests the oldest lot that covers the whole amount
+- **File(s) changed:** `ticket_actions.py`, `formula_entry.py`, `write_tickets.py`, `tests/test_formula_entry.py`, `tests/test_make_entry_simplify.py`, `tests/test_weighed_make_output.py`, `tests/test_kosher_oats_guard.py`
+- **What changed:** choose_inputs(single_lot=True) now suggests the oldest lot whose book stock covers the whole ingredient amount; when none does it keeps the old rule (oldest with stock, rest is a shortage). New formula_entry.older_lot_warnings adds a non-blocking OLDER_LOT_LEFTOVER note (EN/ES) for each older allowed lot with a small leftover that FL passed over, only for ingredients FL suggested (draft.suggested_lot_pids), skipping dust under 0.01 lb. Tests updated for the new suggestion and new tests added (no-cover fallback, worker-chosen lots, dust, kosher-allowed and disallowed older lots).
+- **Why:** Michael approved 2026-12-08: stale small lots (e.g. brown sugar 1529, 34 lb) were suggested for whole batches and Arturo switched them by hand every time. Branch fix/make-suggest-covering-lot; not merged or deployed.
+
+---
+
 ## 2026-12-08 17:12 — Record PR #246 production deploy (changelog row 329)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** Added changelog row 329: PR #246 (weighed batch output on the Make screen) merged as 8c1b0a7 and deployed after a verified backup (/Users/cns/Backups/fl/2026-12-08); Railway, /health, OpenAPI and Netlify asset versions verified read-only.

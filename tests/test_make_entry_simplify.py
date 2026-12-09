@@ -61,7 +61,7 @@ def test_tapped_lots_record_who_selected_them(client, db_cursor, actors, granola
     rows = evidence(db_cursor, response.json()['transaction_id'])
     assert {r['method'] for r in rows} == {'selected'}
     assert {r['actor_id'] for r in rows} == {actors['floor']['id']}
-    assert {r['lot_id'] for r in rows} == {granola['oats_old']['id'], granola['honey_bag']['id']}
+    assert {r['lot_id'] for r in rows} == {granola['oats_new']['id'], granola['honey_bag']['id']}
 
 
 def test_a_lot_not_tapped_is_not_recorded(client, db_cursor, actors, granola, migrated):
@@ -75,7 +75,7 @@ def test_a_lot_not_tapped_is_not_recorded(client, db_cursor, actors, granola, mi
 
 def test_tapped_lot_must_still_be_the_lot_shown(client, db_cursor, actors, granola, migrated):
     prepared = prepare(client, actors, body(granola))
-    wrong = [dict(s, value='SOMETHING-ELSE') if s['lot_id'] == granola['oats_old']['id'] else s
+    wrong = [dict(s, value='SOMETHING-ELSE') if s['lot_id'] == granola['oats_new']['id'] else s
              for s in selections(prepared)]
     response = record(client, actors, prepared, lot_confirmations=wrong)
     assert response.status_code == 422 and response.json()['detail']['error_code'] == 'LOT_CONFIRMATION_MISMATCH'
@@ -130,7 +130,8 @@ def test_migration_090_is_idempotent_and_down_refuses_with_evidence(client, db_c
 # ── One suggested lot; real multi-lot use with known pounds ─────────────────
 
 def test_no_automatic_second_lot_short_stock_posts_as_shortage(client, db_cursor, actors, granola, migrated):
-    prepared = prepare(client, actors, body(granola, pans=2))
+    # 10 pans need 800 lb of oats and no bag covers it: the oldest bag takes it all.
+    prepared = prepare(client, actors, body(granola, pans=10))
     oats = card(prepared, granola['oats'])
     assert [b['lot_id'] for b in oats['bags']] == [granola['oats_old']['id']]
     shortage = [w for w in prepared['warnings'] if w['code'] == 'WILL_CREATE_SHORTAGE']
@@ -139,7 +140,7 @@ def test_no_automatic_second_lot_short_stock_posts_as_shortage(client, db_cursor
     assert response.status_code == 200, response.text
     result = response.json()
     assert granola['oats_new']['id'] not in consumed(db_cursor, result['transaction_id'])
-    assert [(s['lot_id'], s['short_lb']) for s in result['shortages']] == [(granola['oats_old']['id'], 110.0)]
+    assert (granola['oats_old']['id'], 750.0) in [(s['lot_id'], s['short_lb']) for s in result['shortages']]
 
 
 def test_two_lots_with_known_pounds_post_exactly(client, db_cursor, actors, granola, migrated):
@@ -401,7 +402,7 @@ def test_shortage_warning_on_a_lot_already_below_zero_states_new_shortage_and_ba
 
 
 def test_shortage_warning_on_a_lot_with_some_stock(client, db_cursor, actors, granola, migrated):
-    prepared = prepare(client, actors, body(granola, pans=2))
-    [warning] = [w for w in prepared['warnings'] if w['code'] == 'WILL_CREATE_SHORTAGE']
-    assert ' has 50 lb on the books; this entry uses 160 lb, 110 lb more than the lot has. Book balance after: -110 lb.' in warning['message']
-    assert ' tiene 50 lb en el sistema; esta entrada usa 160 lb, 110 lb más de lo que tiene el lote. Saldo en el sistema después: -110 lb.' in warning['message_es']
+    prepared = prepare(client, actors, body(granola, pans=10))
+    [warning] = [w for w in prepared['warnings'] if w['code'] == 'WILL_CREATE_SHORTAGE' and granola['oats_old']['code'] in w['message']]
+    assert ' has 50 lb on the books; this entry uses 800 lb, 750 lb more than the lot has. Book balance after: -750 lb.' in warning['message']
+    assert ' tiene 50 lb en el sistema; esta entrada usa 800 lb, 750 lb más de lo que tiene el lote. Saldo en el sistema después: -750 lb.' in warning['message_es']
