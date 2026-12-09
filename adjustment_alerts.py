@@ -59,6 +59,7 @@ BATCH = 25                          # alerts (emails) per pass
 UNCONFIRMED_ERROR = ('No answer confirmed this email within 23 hours of the first attempt. It was not sent again, '
                      'so the owner cannot get it twice; check whether it arrived.')
 DEFAULT_DASHBOARD_URL = 'https://cns-factory-ledger.netlify.app'
+HOLD_MARKER = '104_kosher_hold_alerts'   # held extra-kosher entries email the owner (2026-12-03)
 _worker = {'lock': threading.Lock(), 'thread': None, 'again': False}
 
 
@@ -133,6 +134,79 @@ def queue_kosher_override(api, cur, transaction_id, action, lb):
     return queued
 
 
+def held_amount(draft):
+    """(pounds, words) for a held extra-kosher entry's draft.
+
+    A held Make carries `total_output_lb`. A held Found carries `quantity` in its
+    own unit (`uom`) and the pounds FL worked out for it in
+    `correction_review.lb_equivalent` (PR #255 review: a held Found of 250 lb
+    used to email "0 lb"). Pounds is None when FL cannot tell."""
+    draft = draft or {}
+
+    def number(value):
+        try:
+            return None if value in (None, '') else float(value)
+        except (TypeError, ValueError):
+            return None
+
+    def lb_words(value):
+        return f'{value:,.2f}'.rstrip('0').rstrip('.') + ' lb'
+
+    output = number(draft.get('total_output_lb'))
+    if output is not None:
+        return output, lb_words(output)
+    quantity = number(draft.get('quantity'))
+    if quantity is None:
+        return None, None
+    unit = (draft.get('uom') or 'lb').strip()
+    review = draft.get('correction_review') or {}
+    pounds = number(review.get('lb_equivalent'))
+    if unit.lower() in ('lb', 'lbs'):
+        return (pounds if pounds is not None else quantity), lb_words(quantity)
+    words = f'{quantity:,.2f}'.rstrip('0').rstrip('.') + f' {unit}'
+    return pounds, (words + f' ({lb_words(pounds)})' if pounds is not None else words)
+
+
+def queue_kosher_hold(api, cur, ticket_id, action, lb):
+    """Queue the owner email for an extra-kosher entry held for approval. Returns True when queued.
+
+    Called by kosher_tiers.hold inside the holding transaction (owner decision
+    2026-12-03: a held Make sat unseen). Off until migration 104's marker exists.
+    Same savepoint discipline as `queue_if_large`: a failure here never undoes the
+    hold; the Exceptions page and the shift summary still list it. One email per
+    held ticket: a replayed hold does not queue a second one."""
+    queued = False
+    try:
+        cur.execute('SAVEPOINT kosher_hold_alert_sp')
+    except Exception:
+        logger.exception('KOSHER_HOLD_ALERT_QUEUE_FAILED ticket_id=%s (hold preserved)', ticket_id)
+        return False
+    try:
+        cur.execute('SELECT 1 FROM migration_markers WHERE name=%s', (HOLD_MARKER,))
+        if cur.fetchone():
+            cur.execute("""INSERT INTO adjustment_alerts(ticket_id, action, lb, kind)
+                           VALUES (%s,%s,%s,'kosher_hold')
+                           ON CONFLICT (ticket_id) WHERE kind = 'kosher_hold' DO NOTHING""",
+                        (ticket_id, action, lb))
+            queued = cur.rowcount == 1
+        cur.execute('RELEASE SAVEPOINT kosher_hold_alert_sp')
+    except Exception:
+        logger.exception('KOSHER_HOLD_ALERT_QUEUE_FAILED ticket_id=%s (hold preserved)', ticket_id)
+        try:
+            cur.execute('ROLLBACK TO SAVEPOINT kosher_hold_alert_sp')
+            cur.execute('RELEASE SAVEPOINT kosher_hold_alert_sp')
+        except Exception:
+            logger.exception('KOSHER_HOLD_ALERT_QUEUE_FAILED could not restore the savepoint, ticket_id=%s', ticket_id)
+        return False
+    if queued:
+        logger.info('KOSHER_HOLD_ALERT queued ticket_id=%s action=%s', ticket_id, action)
+        try:
+            kick(api)
+        except Exception:
+            logger.exception('KOSHER_HOLD_ALERT could not start the sender; the nightly job will send it')
+    return queued
+
+
 # ---------------------------------------------------------------------------
 # 2. The email, built from the ledger once, at the first attempt.
 # ---------------------------------------------------------------------------
@@ -146,6 +220,8 @@ def facts(cur, alert, env=None):
     env = os.environ if env is None else env
     if alert.get('kind') == 'kosher_override':
         return kosher_facts(cur, alert, env)
+    if alert.get('kind') == 'kosher_hold':
+        return hold_facts(cur, alert, env)
     cur.execute('''SELECT t.id, t.receipt_number, t.ticket_id, t.adjust_reason, t.reason_code, t.notes, t.operator_id,
                           t.created_at, a.name AS actor_name, r.label_en AS reason_label, r.removal_destination,
                           ct.effective_status
@@ -211,6 +287,8 @@ def compose(item, env=None):
     tag = '' if stage in ('', 'production') else f'[{stage}] '
     if item.get('kind') == 'kosher_override':
         return _compose_kosher(item, tag)
+    if item.get('kind') == 'kosher_hold':
+        return _compose_hold(item, tag)
     subject = f'{tag}Large inventory adjustment: {item["change"].split(" (")[0]} {item["product"]}, lot {item["lot"]}'
     intro = (f'An inventory adjustment over {int(a3b.LARGE_CORRECTION_LB)} lb was recorded. It counted in stock right away; '
              'nothing is waiting for your approval.')
@@ -277,6 +355,61 @@ def _compose_kosher(item, tag):
     return {'subject': subject, 'text': text, 'html': html}
 
 
+_HOLD_ROWS = (('Batch / product', 'product'), ('Batches', 'batches'), ('Amount', 'pounds'), ('Output lot', 'lot'),
+              ('Person', 'person'), ('Receipt', 'receipt_number'), ('Held', 'held'), ('Approve by', 'deadline'))
+
+
+def _plant(value):
+    return value.astimezone(a3b.PLANT_TIMEZONE).strftime('%b %-d, %Y %-I:%M %p ET')
+
+
+def hold_facts(cur, alert, env=None):
+    """What the owner needs to find and approve one held extra-kosher entry (migration 104)."""
+    env = os.environ if env is None else env
+    cur.execute("""SELECT w.id, w.action, w.status, w.receipt_number, w.expires_at, w.prepared_at, w.draft,
+                          (w.draft->>'held_at')::timestamptz AS held_at, a.name AS actor_name, w.operator_id
+                   FROM write_tickets w LEFT JOIN actors a ON a.id = w.actor_id
+                   WHERE w.id = %s""", (alert['ticket_id'],))
+    row = cur.fetchone()
+    if not row:
+        return None
+    draft = row['draft'] or {}
+    base = (env.get('DASHBOARD_URL', '').strip() or DEFAULT_DASHBOARD_URL).rstrip('/')
+    link = f'{base}/exceptions.html?receipt={row["receipt_number"]}' if row['receipt_number'] else f'{base}/exceptions.html'
+    _, amount = held_amount(draft)
+    if amount is None and alert.get('lb') not in (None, '') and float(alert['lb']) > 0:
+        amount = f'{float(alert["lb"]):,.2f}'.rstrip('0').rstrip('.') + ' lb'
+    batches = draft.get('batches')
+    return {
+        'kind': 'kosher_hold', 'ticket_id': row['id'], 'action': row['action'],
+        'receipt_number': row['receipt_number'], 'approve_link': link,
+        'product': draft.get('product_name') or 'unknown product', 'lot': draft.get('lot_code') or None,
+        'batches': (f'{float(batches):g}' if batches not in (None, '') else None),
+        'pounds': amount,
+        'person': reconciliation._who(row['actor_name'], row['operator_id']) or 'unknown',
+        'held': _plant(row['held_at'] or row['prepared_at']),
+        'deadline': _plant(row['expires_at']) if row['expires_at'] else None,
+        'still_held': row['status'] == 'awaiting_approval', 'status': row['status'],
+    }
+
+
+def _compose_hold(item, tag):
+    verb = 'Make' if item['action'] == 'make' else 'entry'
+    subject = f'{tag}Waiting for your kosher approval: {item["product"]}' + (f', {item["receipt_number"]}' if item.get('receipt_number') else '')
+    intro = (f'An extra-kosher {verb} was saved and is waiting for your approval. Nothing is in stock until you approve it. '
+             'Open Exceptions, signed in as yourself, and tap Approve (or Reject).')
+    rows = [(label, item[key]) for label, key in _HOLD_ROWS if item.get(key)]
+    rows.append(('Open', item['approve_link']))
+    if not item['still_held']:
+        rows.append(('Status', f'Already {item["status"]} by the time this email was written; nothing to do.'))
+    text = '\n'.join([intro, ''] + [f'{label}: {value}' for label, value in rows] + [''])
+    html = (f'<p style="font:14px sans-serif">{escape(intro)}</p>\n'
+            '<table style="font:14px sans-serif;border-collapse:collapse;margin:0 0 16px">' + ''.join(
+                f'<tr><td style="padding:2px 12px 2px 0;color:#555">{escape(label)}</td><td style="padding:2px 0">{escape(str(value))}</td></tr>'
+                for label, value in rows) + '</table>')
+    return {'subject': subject, 'text': text, 'html': html}
+
+
 # ---------------------------------------------------------------------------
 # 3. Deliver what is pending. Never raises; a failure leaves the row pending.
 # ---------------------------------------------------------------------------
@@ -294,6 +427,7 @@ def _claim(transaction, env):
     leaves, so an interrupted send is still known to be in doubt afterwards."""
     with transaction() as cur:
         cur.execute("""SELECT id, transaction_id, action, lb, to_jsonb(adjustment_alerts)->>'kind' AS kind,
+                              (to_jsonb(adjustment_alerts)->>'ticket_id')::bigint AS ticket_id,
                               idempotency_key, message, unconfirmed_since,
                               (unconfirmed_since IS NOT NULL
                                AND unconfirmed_since <= clock_timestamp() - %s::interval) AS lapsed
