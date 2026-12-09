@@ -64,7 +64,7 @@
           const response=await FL.fetchWithTimeout('https://fastapi-production-b73a.up.railway.app/dashboard/api/search?q='+encodeURIComponent(query));
           if(!response.ok)throw Error('Search unavailable'); const data=await response.json(); if(request!==generation)return;
           choices=[...(data.products||[]).map(p=>({type:'product',id:p.product_id,name:p.name,label:'Product: '+p.name})),
-            ...(data.lots||[]).map(l=>({type:'lot',id:l.product_id,name:l.lot_code,label:'Lot: '+l.lot_code+' — '+l.product_name})),
+            ...(data.lots||[]).map(l=>({type:'lot',id:l.product_id,name:l.lot_code,label:'Lot: '+l.lot_code+' — '+l.product_name+(l.on_hold?' — ON HOLD':'')})),
             ...(data.orders||[]).map(o=>({type:'order',id:o.order_id,label:'Order: '+o.order_number+' — '+o.customer})),
             ...(data.customers||[]).map(c=>({type:'customer',name:c.name,label:'Customer: '+c.name}))];
           results.replaceChildren(); active=-1;

@@ -331,7 +331,8 @@ def test_retired_reserved_rule_still_describes_old_overrides():
     # Two production overrides (2026-12-02) carry KOSHER_OATS_RESERVED; their emails and
     # review items must still read correctly.
     text = kosher_oats.describe({'rule': 'KOSHER_OATS_RESERVED', 'ingredient_name': 'Oats', 'lot_code': 'X-1'})
-    assert 'X-1' in text and 'extra-kosher' in text
+    # The lot is called extra-kosher until PR #253 renames the tier Yoshon; either word is right.
+    assert 'X-1' in text and ('extra-kosher' in text or 'Yoshon' in text)
 
 
 # ── Pack ────────────────────────────────────────────────────────────────────

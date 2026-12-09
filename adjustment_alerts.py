@@ -113,16 +113,16 @@ def queue_kosher_oats_hold(api, cur, transaction_id, action, lb):
     `queue_kosher_override`: a failure never undoes the make/pack; the hold and
     the review list still stand."""
     try:
-        cur.execute('SAVEPOINT kosher_hold_alert_sp')
+        cur.execute('SAVEPOINT kosher_oats_hold_alert_sp')
         cur.execute("""INSERT INTO adjustment_alerts(transaction_id, action, lb, kind)
                        VALUES (%s,%s,%s,'kosher_oats_hold') ON CONFLICT (transaction_id) DO NOTHING""",
                     (transaction_id, action, lb))
-        cur.execute('RELEASE SAVEPOINT kosher_hold_alert_sp')
+        cur.execute('RELEASE SAVEPOINT kosher_oats_hold_alert_sp')
     except Exception:
         logger.exception('KOSHER_OATS_HOLD_ALERT_QUEUE_FAILED transaction_id=%s (post preserved)', transaction_id)
         try:
-            cur.execute('ROLLBACK TO SAVEPOINT kosher_hold_alert_sp')
-            cur.execute('RELEASE SAVEPOINT kosher_hold_alert_sp')
+            cur.execute('ROLLBACK TO SAVEPOINT kosher_oats_hold_alert_sp')
+            cur.execute('RELEASE SAVEPOINT kosher_oats_hold_alert_sp')
         except Exception:
             logger.exception('KOSHER_OATS_HOLD_ALERT_QUEUE_FAILED could not restore the savepoint, transaction_id=%s',
                              transaction_id)

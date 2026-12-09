@@ -539,6 +539,8 @@ def receipt_detail(api, cur, number, actor=None):
         lot['on_hand_lb'] = api.lot_on_hand(cur, lot['id'])
     import lot_holds
     lot_holds.mark(cur, lots)   # 105: a held lot shows ON HOLD, never Active
+    # 105: the hold's whole story for this receipt (held, and released by whom, when, with what note).
+    holds = lot_holds.receipt_holds(cur, ticket, [lot['id'] for lot in lots])
     # A5 hook: explicit supplier and lot evidence in interface-neutral receipts.
     a5.receipt_evidence(cur, transactions, lots)
     import kosher_tiers
@@ -585,6 +587,8 @@ def receipt_detail(api, cur, number, actor=None):
                                    'posted' if statuses else ticket['status'])
     receipt['void_receipt_number'] = next((t['void_receipt_number'] for t in transactions if t['void_receipt_number']), None)
     receipt.update(kosher_tiers.summary_fields(receipt))
+    if holds:
+        receipt['lot_holds'] = holds   # only when a lot here has ever been held; other receipts keep their shape
     return receipt
 
 
@@ -661,8 +665,15 @@ def receipt_summaries(api, cur, day, *, actor_terms=None, action=None, status=No
             if line['product_id'] is not None:
                 transaction['lines'].append({key: line[key] for key in
                     ('product_id', 'product_name', 'uom', 'lot_id', 'lot_code', 'quantity_lb')})
+    import lot_holds
+    # 105: Today's entries marks an entry whose lot is on hold (one lookup for the whole day).
+    lot_holds.flag(cur, [line for row in rows for txn in row['transactions'] for line in txn['lines']])
     for row in rows:
         row.pop('id')
+        held = list(dict.fromkeys(line['lot_code'] for txn in row['transactions'] for line in txn['lines']
+                                  if line.get('on_hold')))
+        if held:
+            row['on_hold_lots'] = held
         statuses = {txn['effective_status'] for txn in row['transactions']}
         row['effective_status'] = ('voided' if statuses == {'voided'} else
                                    'partially_voided' if 'voided' in statuses else
