@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-10 14:55 — Record PR #253 production deploy and migration 103 (changelog row 334)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Added row 334: pull request 253 (Regular or Yoshon choice when receiving Oats) squash-merged to main dbf0c38 at 2:45 PM ET, Railway deployment a1919bcc SUCCESS, Netlify screens byte-identical to main, migration 103 applied all-or-nothing at 2:47:58 PM ET; read-only checks: marker present, Oats lots 21 Regular and 1 Yoshon, health healthy. Backup ~/Backups/fl/2026-12-10-pre-253 (BACKUP OK).
+- **Why:** Regression Guard step 4: record each deployment right after it goes live. Step 2 of the Yoshon release, approved by Michael 2026-12-10 2:37 PM ET.
+
+---
+
 ## 2026-12-09 18:29 — PR #253: Yoshon mismatch test fixed for migration 098 on
 - **File(s) changed:** `tests/test_yoshon_receiving.py`
 - **What changed:** With 098 on, the second delivery onto the same lot is refused at prepare with LOT_ALREADY_HAS_STOCK (HTTP 409, not a draft blocker); the test now expects that and checks the lot's tier, stock and postings did not change. Run with FL_TEST_STOCK_RULES=on and off on fresh databases: 15 of 15 pass.
