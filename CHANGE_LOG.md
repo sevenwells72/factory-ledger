@@ -1,12 +1,30 @@
 # Change Log
 
+## 2026-12-09 18:29 — PR #253: Yoshon mismatch test fixed for migration 098 on
+- **File(s) changed:** `tests/test_yoshon_receiving.py`
+- **What changed:** With 098 on, the second delivery onto the same lot is refused at prepare with LOT_ALREADY_HAS_STOCK (HTTP 409, not a draft blocker); the test now expects that and checks the lot's tier, stock and postings did not change. Run with FL_TEST_STOCK_RULES=on and off on fresh databases: 15 of 15 pass.
+- **Why:** Codex finding 5 on 4e99f3e; the first version of the fix still assumed a draft blocker.
+
+---
+
+## 2026-12-09 18:23 — PR #253 Yoshon receiving: fixes for the Codex review of 4e99f3e
+- **File(s) changed:** `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `shift_summary.py`, `ticket_actions.py`, `dashboard/ledger-ticket.js`, `dashboard/entry.html`, `dashboard/receipt.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/shift-summary.html`, `tests/test_yoshon_receiving.py`, `tests/test_pilot_ticket_ui.js`
+- **What changed:** (1) Screen file versions raised (ledger-ticket.js v18, make-formula.js v9, shift-summary.js v15) and the Regular/Yoshon blocker tells a stale tab to reload. (2) Found Oats after migration 103 stay Regular and the Found draft says so in English and Spanish (oats_found_notice); Michael upgrades a lot himself. (3) Receipt detail lot and transaction lines and the shift-summary badge read Yoshon for extra-kosher ingredient lots; batches and finished products keep EXTRA-KOSHER (SS). (4) The receive draft and commit check an existing lot against the chosen kind in both directions, with the plain English/Spanish refusal. (5) The mismatch test accepts LOT_ALREADY_HAS_STOCK when migration 098 is on and checks nothing was posted. New tests for each.
+- **Why:** Codex review CHANGES REQUESTED on 4e99f3e (PR comment 7568221996); Found handling chosen by Michael 2026-12-09 (always Regular, said on screen).
+
+---
 ## 2026-12-09 17:31 — Record PR #254 production deploy (changelog row 333)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added row 333: pull request 254 (held kosher Make says Saved, hides Record, shows the 7-day hold deadline) squash-merged to main c9b2221 on 2026-12-09 17:23 ET after BACKUP OK; Railway deployment 89934629 SUCCESS; live screen files match main; wording on a real held Make not checked, no TEST entry recorded
 - **Why:** Regression Guard step 4: record each deployment right after it goes live. Step 1 of the Yoshon release order; Michael approved writing and merging this record
 
 ---
+## 2026-12-09 15:06 — PR #253: merged main in; dropped the not-deployed changelog row 327
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Merged origin/main (8a0d833) into feat/yoshon-receiving, keeping every CHANGE_LOG.md entry in date order. FACTORY_LEDGER_CHANGELOG.md now equals main: the row 327 this branch added on 2026-12-01 (marked NOT DEPLOYED) is removed. No code, migration or test file changed; the diff against main for those files is identical to commit 59e1c42.
+- **Why:** Owner approved bringing #253 up to date before its first independent review (2026-12-09). Rows are added after a deploy, and main has since used rows 328 to 332, so the old row number would be out of order.
 
+---
 ## 2026-12-09 14:51 — Merge main into fix/held-kosher-screen (pull request 254) to clear the change-log conflict
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Merged origin/main (8a0d833) into the branch of pull request 254. The only conflict was CHANGE_LOG.md; every entry is kept, in date order. The code change is identical to the reviewed commit 16b1c01. Not merged into main, nothing deployed.
@@ -102,6 +120,12 @@
 - **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_order_create_review.js`, `tests/test_office_ui.js`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** The order detail's Edit order now has one Save changes button that records changed line quantities/prices, ship-by date and notes in place through the existing order tickets (prepare then commit, under the selected person) and refreshes the order. Removed the old Save header / Save lines buttons, which discarded the typed changes and opened a blank Office form. Enter in a field saves. dashboard.js cache version 87 -> 88. No backend change.
 - **Why:** Michael: changing a quantity on an Intercounty Bakers order did not save from the order page; he wants to edit and save on the order page itself
+
+## 2026-12-01 13:51 — Yoshon receiving: Oats need a Regular/Yoshon choice; extra-kosher oats shown as Yoshon (PR, not deployed)
+- **File(s) changed:** `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `write_tickets.py`, `ledger-ticket.js`, `make-formula.js`, `shift-summary.js`, `103_yoshon_receiving.sql`, `103_yoshon_receiving_down.sql`, `test_yoshon_receiving.py`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Receiving Oats requires oats_kind regular/yoshon (no default); Yoshon creates the lot extra_kosher (migration 103 trigger change); receiving onto a lot of the other kind is refused; extra-kosher ingredient lots are labelled Yoshon across drafts, receipts, traces, shift summary, Make screen and oats messages; Regular/Yoshon buttons on the dashboard draft card; regression row 327.
+- **Why:** Owner decision 2026-12-01: Semican ships regular (10GFLOA50) and Yoshon (10KGFLOA50) oats; the receiver must say which, and staff call it Yoshon.
+
 
 ---
 
