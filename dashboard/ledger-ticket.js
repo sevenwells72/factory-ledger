@@ -44,6 +44,10 @@
       reason.oninput=()=>{go.disabled=reason.value.trim().length<5;};
       open.onclick=()=>{form.hidden=false;open.hidden=true;reason.focus?.();};
       go.onclick=()=>{const typed=reason.value.trim();if(typed.length<5||busy||finished||uploading)return;payload.kosher_override={reason:typed};prepare(make?{refresh:true}:{});};}
+    // Receiving Oats (migration 103): FL asks Regular or Yoshon; nothing is pre-selected.
+    function oatsKind(blocker){const box=ui.el('div',undefined,card);box.className='oats-kind-choice';box.dataset.oatsKind='';
+      blocker.choices.forEach(choice=>{const b=ui.el('button',ui.t(choice.label,choice.label_es||choice.label),box);b.type='button';b.className='primary';b.dataset.oatsKindValue=choice.value;
+        b.onclick=()=>{if(busy||finished||uploading)return;payload.oats_kind=choice.value;prepare();};});}
     function render(){card.replaceChildren();statusBox=null;held=false;recordBar=null;expiryLine=null;
       if(make){const done=prepared.draft.already_recorded;if(done?.receipt_number&&done.status==='committed')status('good','Already RECORDED as '+done.receipt_number+'. Nothing new will be recorded.','Ya REGISTRADO como '+done.receipt_number+'. No se registrará nada nuevo.',receiptLink(done.receipt_number));else if(done?.status==='awaiting_approval')waitingForOwner(done.hold_expires_at);else status('draft','NOT RECORDED YET — this is a draft. Inventory changes only when you tap Record.','AÚN NO REGISTRADO — esto es un borrador. El inventario cambia solo cuando tocas Registrar.');}
       editButton();ui.el('h2',ui.t('Draft — review before recording','Borrador — revisa antes de registrar'),card);ui.el('p',ui.t('Recording as '+(prepared.actor?.name||prepared.draft.actor?.name||'—'),'Registrando como '+(prepared.actor?.name||prepared.draft.actor?.name||'—')),card);expiryLine=ui.el('p',ui.t('Expires: '+ui.plantTime(prepared.expires_at,'en'),'Vence: '+ui.plantTime(prepared.expires_at,'es')),card);expiryLine.dataset.draftExpires='';
@@ -61,7 +65,9 @@
       const tapLater=make&&prepared.draft.formula_entry,otherBlockers=held?[]:(prepared.blockers||[]).filter(b=>!(tapLater&&b.code==='LOT_NOT_CONFIRMED'));
       if(prepared.can_commit!==true&&(!tapLater||otherBlockers.length)){const state=ui.el('p',ui.t('NOT recorded — resolve the blockers below.','NO registrado — resuelve los bloqueos abajo.'),card);state.className='bad';}
       const blockers=otherBlockers;
-      blockers.forEach(b=>{const p=ui.el('p',ui.t(ui.text(b,'en'),ui.text(b,'es')),card);p.className='bad';p.dataset.blocker=b.code||'';if(b.overridable)kosherOverride(b);});
+      blockers.forEach(b=>{const p=ui.el('p',ui.t(ui.text(b,'en'),ui.text(b,'es')),card);p.className='bad';p.dataset.blocker=b.code||'';if(b.overridable)kosherOverride(b);if(Array.isArray(b.choices)&&b.code==='RECEIVE_OATS_KIND_REQUIRED')oatsKind(b);});
+      // Found Oats (migration 103) are recorded Regular; the draft says so (owner, 2026-12-09).
+      const foundOats=prepared.draft.oats_found_notice;if(foundOats){const note=ui.el('p',ui.t(foundOats.message,foundOats.message_es||foundOats.message),card);note.className='notice';note.dataset.oatsFoundNotice='';}
       // Kosher oats guard (migration 101): an override FL accepted is shown on the draft, with a way back.
       const accepted=prepared.draft.kosher_override;if(accepted){const note=ui.el('p',ui.t(accepted.message,accepted.message_es||accepted.message),card);note.className='notice';note.dataset.kosherOverride='';
         const undo=ui.el('button',ui.t('Remove the override','Quitar la excepción'),card);undo.type='button';undo.className='secondary';undo.dataset.kosherOverrideRemove='';undo.onclick=()=>{if(busy||finished||uploading)return;delete payload.kosher_override;prepare(make?{refresh:true}:{});};}

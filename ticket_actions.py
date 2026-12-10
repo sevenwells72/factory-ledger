@@ -360,6 +360,9 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
                  'attachment_ref': payload.get('attachment_ref'),
                  'correction_review': a3b.correction_review(api, 'found', p, req.quantity, uom=req.uom, reason_code=reason['code'],
                                                             immediate=a3b.destination_rules(cur))}
+        oats_notice = kosher_oats.found_notice(cur, p)   # migration 103: found Oats are Regular, said here
+        if oats_notice:
+            draft['oats_found_notice'] = oats_notice
         options = {'reason_code': reason['code'], 'held_reason': held_reason}
         specification = {'product_id': p['id'], 'quantity_lb': req.quantity}
     else:
