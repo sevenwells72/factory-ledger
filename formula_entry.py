@@ -254,7 +254,7 @@ def supplier_lot(row):
 
 
 def draft_block(api, cur, product, batches, entry, requirements, input_plan, substitutions, auto_substitutions,
-                weighed_output_lb=None):
+                weighed_output_lb=None, batch_output_lb=None):
     """Renderer-neutral ingredient cards; bags are suggestions until confirmed."""
     standard, swap = entry['standard'], entry.get('swap')
     names = {}
@@ -318,6 +318,8 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
             # Draft lots with no book stock: shown with their identity, not offered as stock.
             'unstocked_lots': planned_lots.get(pid, [])})
     pan_lb = float(product.get('default_batch_lb') or 0)
+    if batch_output_lb is not None:
+        pan_lb = float(batch_output_lb)    # coconut batch yield rule (110): booked lb per batch
     block_swap = None
     if swap:
         block_swap = {'from_product_id': swap['from'], 'to_product_id': swap['to'], 'from_name': names.get(swap['from']),

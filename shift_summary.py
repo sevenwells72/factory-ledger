@@ -469,6 +469,25 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
             src_code = row['detail']['source_lot']['lot_code'] if row['detail']['source_lot'] else '?'
             row.update(pair(f'{number}  {row["product"]["name"]}  {fmt_cases(cases)} cases ({fmt_lb(lb)} lb) from lot {src_code}',
                             f'{number}  {row["product"]["name"]}  {fmt_cases(cases)} cajas ({fmt_lb(lb)} lb) del lote {src_code}', 'line'))
+            # Coconut batch yield rule (110): the batch's settled yield difference; over 3% and
+            # over 25 lb of the booked output it is highlighted on the weekly view.
+            for item in response.get('batch_yield') or []:
+                done = item['kind'] == 'finished'
+                head_en = 'BATCH FINISHED' if done else 'PACKED MORE THAN BOOKED'
+                head_es = 'LOTE TERMINADO' if done else 'EMPACADO MÁS DE LO REGISTRADO'
+                pct = item.get('difference_pct')
+                pct_text = f' ({pct:+.1f}% of {fmt_lb(item["booked_lb"])} lb booked)' if pct is not None else ''
+                tail_en = ' — highlighted on the weekly view' if item['highlighted'] else ''
+                tail_es = ' — resaltado en la vista semanal' if item['highlighted'] else ''
+                row['flags'].append(_flag('BATCH_YIELD_DIFFERENCE', 'warn' if item['highlighted'] else 'info',
+                    f'{head_en}: lot {item["lot_code"]} yield difference {fmt_lb(item["difference_lb"], signed=True)} lb, '
+                    f'batch total {fmt_lb(item["total_difference_lb"], signed=True)} lb{pct_text}{tail_en}',
+                    f'{head_es}: lote {item["lot_code"]} diferencia de rendimiento {fmt_lb(item["difference_lb"], signed=True)} lb, '
+                    f'total {fmt_lb(item["total_difference_lb"], signed=True)} lb{pct_text.replace(" of ", " de ").replace(" booked", " registradas")}{tail_es}',
+                    {'lot_id': item['lot_id'], 'kind': item['kind'], 'booked_lb': item['booked_lb'],
+                     'difference_lb': item['difference_lb'], 'total_difference_lb': item['total_difference_lb'],
+                     'difference_pct': pct, 'highlighted': item['highlighted'],
+                     'yield_transaction_id': item.get('yield_transaction_id')}))
     elif action in wt.SHIP_ACTIONS:
         shipment = receipt['shipment'] or {}
         lines = []
