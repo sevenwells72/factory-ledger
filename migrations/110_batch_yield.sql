@@ -78,6 +78,14 @@ CREATE TABLE IF NOT EXISTS batch_yield_differences (
 CREATE INDEX IF NOT EXISTS batch_yield_differences_lot_idx ON batch_yield_differences(lot_id);
 CREATE INDEX IF NOT EXISTS batch_yield_differences_pack_idx ON batch_yield_differences(pack_transaction_id);
 ALTER TABLE batch_yield_differences ENABLE ROW LEVEL SECURITY;
+-- Evidence rows are append-only, like transaction_substitutions (063).
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='batch_yield_differences'::regclass AND tgname='a5_evidence_append_only') THEN
+        CREATE TRIGGER a5_evidence_append_only BEFORE UPDATE OR DELETE ON batch_yield_differences
+            FOR EACH ROW EXECUTE FUNCTION ledger_block_append_only_change();
+    END IF;
+END $$;
+REVOKE ALL ON batch_yield_differences FROM PUBLIC;
 
 -- 4. Marker ------------------------------------------------------------------------
 INSERT INTO migration_markers(name) VALUES ('110_batch_yield') ON CONFLICT (name) DO NOTHING;

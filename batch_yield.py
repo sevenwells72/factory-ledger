@@ -129,18 +129,34 @@ def plan(api, cur, source, payload, input_plan, states, draft, lock=False):
         notices.append({'code': NOT_NAMED, 'requires_ack': False,
             'message': f'{source["name"]}: no batch lot was named, so nothing is settled. Choose the batch on the tag to finish it.',
             'message_es': f'{source["name"]}: no se eligió el lote, así que no se ajusta nada. Elige el lote de la etiqueta para terminarlo.'})
+    batch_items = []
     for item in input_plan or []:
         if item['product_id'] != source['id'] or not named:
             continue
-        lot = lots[item['lot_id']]
-        facts = _lot_facts(api, cur, lot['id'])
+        facts = _lot_facts(api, cur, item['lot_id'])
         if facts['booked_lb'] <= EPSILON:
             continue                       # no Make on this lot: nothing to settle against
+        batch_items.append((item, facts))
+    # A pack that names several batches finishes the older ones; the newest is the
+    # one still being packed, so it stays open (the review lists it if nobody finishes it).
+    still_open = max(i['lot_id'] for i, _ in batch_items) if finishes and len(batch_items) > 1 else None
+    if still_open is not None:
+        lot = lots[still_open]
+        notices.append({'code': DIFFERENCE, 'requires_ack': False,
+            'message': f'{lot["product_name"]} lot {lot["lot_code"]}: this pack uses more than one batch, so the newest batch '
+                       f'({lot["lot_code"]}) stays open; the older ones are finished.',
+            'message_es': f'{lot["product_name"]} lote {lot["lot_code"]}: este empaque usa más de un lote, así que el más nuevo '
+                          f'({lot["lot_code"]}) queda abierto; los anteriores se terminan.'})
+    for item, facts in batch_items:
+        lot = lots[item['lot_id']]
         on_hand, quantity = float(lot['on_hand_lb']), float(item['quantity_lb'])
+        if on_hand < -EPSILON:
+            continue                       # already below zero: a shortage case, not a yield difference
+        lot_finishes = finishes and lot['id'] != still_open
         after = on_hand - quantity
         if after < -EPSILON:
             short = quantity - max(on_hand, 0.0)
-            entry = _entry(lot, facts, quantity, short, 'over_pack', finishes)
+            entry = _entry(lot, facts, quantity, short, 'over_pack', lot_finishes)
             if entry['within_limit']:
                 entries.append(entry)
                 absorbed.add(lot['id'])
@@ -151,7 +167,7 @@ def plan(api, cur, source, payload, input_plan, states, draft, lock=False):
                                 f'over the {AUTO_LIMIT_PCT:g}% limit, so a shortage opens instead.'),
                     'message_es': (f'{lot["product_name"]} lote {lot["lot_code"]}: empacar {_fmt(short)} lb más de lo que tiene el lote '
                                    f'deja una diferencia de {entry["difference_pct"]:+.1f}%, más del límite de {AUTO_LIMIT_PCT:g}%; se abre un faltante.')})
-        elif finishes:
+        elif lot_finishes:
             entry = _entry(lot, facts, quantity, -after if after > EPSILON else 0.0, 'finished', True)
             if entry['within_limit']:
                 entries.append(entry)
@@ -264,3 +280,25 @@ def refuse_direct_correction(cur, transaction_id, event_type):
                        f'{event_type} the pack instead and this follows it.',
             'message_es': f'La transacción #{transaction_id} es la diferencia de rendimiento del empaque '
                           f'#{row["pack_transaction_id"]}; corrige el empaque y esta lo sigue.'})
+
+
+def refuse_second_finish(cur, transaction_id):
+    """Restoring a pack that settled its batch (finished it or over-packed it) would settle
+    the batch a second time if another posted pack has settled it since: refuse, so a
+    batch is never written off twice."""
+    cur.execute("SELECT to_regclass('public.batch_yield_differences') IS NOT NULL AS ok")
+    if not cur.fetchone()['ok']:
+        return
+    cur.execute('''SELECT d.lot_id, o.pack_transaction_id AS other
+                   FROM batch_yield_differences d
+                   JOIN batch_yield_differences o ON o.lot_id=d.lot_id AND o.pack_transaction_id<>d.pack_transaction_id
+                   JOIN ledger_current_transactions p ON p.id=o.pack_transaction_id AND p.effective_status='posted'
+                  WHERE d.pack_transaction_id=%s
+                  ORDER BY o.pack_transaction_id LIMIT 1''', (transaction_id,))
+    row = cur.fetchone()
+    if row:
+        raise HTTPException(409, {'error_code': 'BATCH_ALREADY_FINISHED',
+            'message': f'Pack #{transaction_id} settled its batch, but pack #{row["other"]} has settled the same batch since. '
+                       f'Void pack #{row["other"]} first, or enter this pack again.',
+            'message_es': f'El empaque #{transaction_id} ajustó su lote, pero el empaque #{row["other"]} lo ajustó después. '
+                          f'Anula primero el empaque #{row["other"]}, o vuelve a registrar este empaque.'})

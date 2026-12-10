@@ -250,8 +250,9 @@ def _load_integrity(cur, transactions, after, at):
 
 
 def _unfinished_batches(cur, at):
-    """Coconut batch yield rule (110): batch lots with stock left, never finished, whose
-    make is more than batch_yield.UNFINISHED_BUSINESS_DAYS business days old at `at`."""
+    """Coconut batch yield rule (110): batch lots made after the rule went live that still
+    hold stock more than batch_yield.UNFINISHED_BUSINESS_DAYS business days after their
+    make. A lot finished and then restocked (a voided pack, a later make) shows too."""
     import batch_yield
     import exceptions_enforcement
     if not batch_yield.live(cur):
@@ -265,13 +266,15 @@ def _unfinished_batches(cur, at):
         JOIN transactions t ON t.id = x.transaction_id
         JOIN lots l ON l.id = x.lot_id JOIN products p ON p.id = l.product_id
         WHERE p.batch_yield_factor IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM batch_yield_differences d
-                          JOIN ledger_current_transactions pk ON pk.id = d.pack_transaction_id
-                          WHERE d.lot_id = l.id AND d.kind = 'finished' AND pk.effective_status = 'posted')
+          -- Only batches made under the rule: older lots were never asked to be finished.
+          AND EXISTS (SELECT 1 FROM migration_markers m WHERE m.name = %(marker)s)
+          AND l.id IN (SELECT tl.lot_id FROM transaction_lines tl JOIN transactions mk ON mk.id = tl.transaction_id
+                        WHERE mk.type = 'make' AND tl.quantity_lb > 0
+                          AND mk.created_at >= (SELECT applied_at FROM migration_markers WHERE name = %(marker)s))
         GROUP BY l.id, l.lot_code, p.id, p.name
         HAVING sum(x.quantity_lb) > %(eps)s
            AND sum(x.quantity_lb) FILTER (WHERE x.type = 'make' AND x.quantity_lb > 0) > 0
-        ORDER BY l.id""", {'at': at, 'tx_ids': None, 'lots': None, 'eps': EPS})
+        ORDER BY l.id""", {'at': at, 'tx_ids': None, 'lots': None, 'eps': EPS, 'marker': batch_yield.MARKER})
     return [dict(row, due_at=exceptions_enforcement.business_deadline(row['made_at'], batch_yield.UNFINISHED_BUSINESS_DAYS))
             for row in rows if exceptions_enforcement.business_deadline(
                 row['made_at'], batch_yield.UNFINISHED_BUSINESS_DAYS) < at]

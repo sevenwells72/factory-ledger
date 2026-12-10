@@ -303,6 +303,67 @@ def test_voiding_the_pack_voids_its_yield_difference(client, db_cursor, actors, 
     assert balance(db_cursor, made['lot_id']) == 0.0
 
 
+def test_yield_difference_cannot_be_voided_through_the_void_ticket(client, db_cursor, actors, coconut):
+    _, made = make(client, actors, coconut['macaroon'])
+    pack(client, actors, pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 24, made['lot_id'],
+                                   finishes_batch=True))
+    [row] = _yield_rows(db_cursor, made['lot_id'])
+    response = client.post(f'/void/{row["yield_transaction_id"]}/prepare', json={'reason': 'test'},
+                           headers=headers(actors['owner']['key']))
+    assert response.status_code == 409, response.text
+    assert response.json()['detail']['error_code'] == 'YIELD_DIFFERENCE_FOLLOWS_PACK'
+
+
+def test_restoring_a_finish_after_another_finish_is_refused(client, db_cursor, actors, coconut):
+    _, made = make(client, actors, coconut['macaroon'])
+    _, first = pack(client, actors, pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 24,
+                                              made['lot_id'], finishes_batch=True))
+    owner = headers(actors['owner']['key'])
+    assert client.post(f'/void/{first["transaction_id"]}', json={'reason': 'retyped'}, headers=owner).status_code == 200
+    pack(client, actors, pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 25, made['lot_id'],
+                                   finishes_batch=True))
+    restored = client.post(f'/records/transactions/{first["transaction_id"]}/corrections',
+                           json={'event_type': 'restore', 'reason': 'undo'}, headers=owner)
+    assert restored.status_code == 409, restored.text
+    assert restored.json()['detail']['error_code'] == 'BATCH_ALREADY_FINISHED'
+    assert balance(db_cursor, made['lot_id']) == 0.0
+
+
+def test_a_pack_naming_two_batches_finishes_the_older_one(client, db_cursor, actors, coconut):
+    _, old = make(client, actors, coconut['macaroon'], batches=1)        # 312 lb
+    _, new = make(client, actors, coconut['macaroon'], batches=1)        # 312 lb
+    body = pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 16, finishes_batch=True)
+    body['lot_allocations'] = [{'lot_id': old['lot_id'], 'quantity_lb': 300},
+                               {'lot_id': new['lot_id'], 'quantity_lb': 100}]
+    pack(client, actors, body)
+    [row] = _yield_rows(db_cursor, old['lot_id'])
+    assert (row['kind'], row['difference_lb']) == ('finished', -12.0)
+    assert balance(db_cursor, old['lot_id']) == 0.0
+    assert balance(db_cursor, new['lot_id']) == 212.0 and _yield_rows(db_cursor, new['lot_id']) == []
+
+
+def test_a_lot_already_below_zero_keeps_its_shortage(client, db_cursor, actors, coconut):
+    _, made = make(client, actors, coconut['macaroon'])
+    pack(client, actors, pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 28, made['lot_id'],
+                                   finishes_batch=True))                   # -76, shortage
+    prepared, _ = pack(client, actors, pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 1,
+                                                 made['lot_id'], finishes_batch=True))
+    assert _yield_rows(db_cursor, made['lot_id']) == []
+    assert balance(db_cursor, made['lot_id']) == -101.0
+
+
+def test_a_yield_difference_is_not_a_pre_make_adjust(client, db_cursor, actors, coconut):
+    _, made = make(client, actors, coconut['macaroon'])
+    pack(client, actors, pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 25, made['lot_id'],
+                                   finishes_batch=True))                   # +1
+    pack(client, actors, pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 1, made['lot_id'],
+                                   finishes_batch=True))                   # +25 more, 4.2%
+    assert [r['difference_lb'] for r in _yield_rows(db_cursor, made['lot_id'])] == [1.0, 25.0]
+    db_cursor.execute("SELECT count(*) AS n FROM exceptions WHERE kind='PRE_MAKE_ADJUST' AND lot_id=%s",
+                      (made['lot_id'],))
+    assert db_cursor.fetchone()['n'] == 0
+
+
 # ── Review ───────────────────────────────────────────────────────────────────────
 
 def test_unfinished_batch_is_listed_after_two_business_days(client, db_cursor, actors, coconut):
@@ -314,6 +375,29 @@ def test_unfinished_batch_is_listed_after_two_business_days(client, db_cursor, a
     later = now + main.timedelta(days=5)
     [row] = [r for r in reconciliation._unfinished_batches(db_cursor, later) if r['lot_id'] == made['lot_id']]
     assert float(row['balance_lb']) == 324.0
+
+
+def test_a_finished_batch_that_gets_stock_back_is_listed_again(client, db_cursor, actors, coconut):
+    _, made = make(client, actors, coconut['macaroon'])
+    _, packed = pack(client, actors, pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 24,
+                                               made['lot_id'], finishes_batch=True))
+    later = main.get_plant_now() + main.timedelta(days=5)
+    assert [r for r in reconciliation._unfinished_batches(db_cursor, later) if r['lot_id'] == made['lot_id']] == []
+    client.post(f'/void/{packed["transaction_id"]}', json={'reason': 'test'}, headers=headers(actors['owner']['key']))
+    [row] = [r for r in reconciliation._unfinished_batches(db_cursor, later) if r['lot_id'] == made['lot_id']]
+    assert float(row['balance_lb']) == 624.0
+
+
+def test_batches_made_before_the_rule_are_not_listed(db_cursor, coconut):
+    lot = _stock(db_cursor, coconut['macaroon']['id'], 0)
+    db_cursor.execute("INSERT INTO transactions(type,notes) VALUES ('make','made before the rule') RETURNING id")
+    db_cursor.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,312)',
+                      (db_cursor.fetchone()['id'], coconut['macaroon']['id'], lot))
+    # created_at is always the entry clock, so move the marker after this make instead.
+    db_cursor.execute("UPDATE migration_markers SET applied_at = clock_timestamp() + interval '1 minute' WHERE name=%s",
+                      (batch_yield.MARKER,))
+    later = main.get_plant_now() + main.timedelta(days=5)
+    assert [r for r in reconciliation._unfinished_batches(db_cursor, later) if r['lot_id'] == lot] == []
 
 
 # ── Daily reconciliation ────────────────────────────────────────────────────────

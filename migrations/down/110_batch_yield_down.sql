@@ -1,7 +1,7 @@
 -- Reverts 110. Removing the marker first switches the rule off in the
 -- application. Yield difference adjustments already posted stay in the ledger
 -- (append-only); only their link rows are kept if any exist, so the table is
--- dropped only while it is empty. The products' factors are cleared.
+-- dropped only while it is empty (its append-only trigger goes with it). The products' factors are cleared.
 DELETE FROM migration_markers WHERE name = '110_batch_yield';
 UPDATE products SET batch_yield_factor = NULL WHERE batch_yield_factor IS NOT NULL;
 DO $$ BEGIN

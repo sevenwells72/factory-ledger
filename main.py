@@ -10374,6 +10374,9 @@ def _append_transaction_correction(
     if not _follows_pack:
         # Coconut batch yield rule (110): a yield difference is voided/restored with its pack.
         batch_yield.refuse_direct_correction(cur, transaction_id, event_type)
+    if event_type == "restore" and transaction["type"] == "pack":
+        # ...and a finishing pack cannot come back once another pack finished the batch.
+        batch_yield.refuse_second_finish(cur, transaction_id)
     if event_type == "restore" and current_status != "voided":
         raise HTTPException(400, f"Transaction #{transaction_id} is not voided")
 
@@ -10484,9 +10487,6 @@ def _append_transaction_correction(
             correction_id=correction_id,
             operator_id=trace_operator_id,
         )
-    if event_type == 'void':
-        result = resolution_receipts.record_void(sys.modules[__name__], cur, transaction_id, result,
-                                                 receipt_actor, reason, ticket=receipt_ticket)
     if event_type in ('void', 'restore') and transaction['type'] == 'pack':
         # Coconut batch yield rule (110): the pack's yield differences follow it.
         followed = []
@@ -10502,6 +10502,9 @@ def _append_transaction_correction(
             followed.append(yield_id)
         if followed:
             result['yield_differences_followed'] = followed
+    if event_type == 'void':
+        result = resolution_receipts.record_void(sys.modules[__name__], cur, transaction_id, result,
+                                                 receipt_actor, reason, ticket=receipt_ticket)
     return result
 
 
