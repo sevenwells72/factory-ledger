@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-11 09:04 — Record migration 108 applied to production (changelog row 335)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Changelog row 335 now records that migration 108 (close the Supabase Data API on the public schema) was applied to PRODUCTION on 2026-12-11 at 7:57 AM New York time: backup BACKUP OK first, the check that it is safe ahead of migrations 104-107, before and after figures, the Storage upload test, the advisor result and the first live entries afterwards (ADJ-261211-001, ADJ-261211-002). The earlier entry below, which says staging only, describes the state on 2026-12-10.
+- **Why:** Michael approved the production apply and then the merge of pull request 277 on 2026-12-11, with its text corrected to record the apply. The Data API switch, the oauth tokens, actor keys and backup tables were left alone on his instruction.
+
+---
+
 ## 2026-12-10 15:02 — Migration 108: close the Supabase Data API on the public schema (staging only, not merged)
 - **File(s) changed:** `migrations/108_close_data_api_exposure.sql`, `migrations/down/108_close_data_api_exposure_down.sql`, `tests/test_close_data_api_exposure_108.py`, `tests/test_named_actor_writes.py`, `docs/ARCHITECTURE-MAP.md`, `docs/staging.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** New migration 108 and its down file: row level security on (not forced, no policies) for every public table that lacked it, every view set to security_invoker, all privileges on public tables, views, sequences and Factory Ledger's own functions revoked from anon, authenticated and PUBLIC, Supabase's default grants to anon/authenticated switched off, a self-check, a built-in 5-second lock timeout and a marker. No table dropped, no data changed. 11 new tests; the named-actor RLS test's stand-in backend role now owns every protected table. Map, staging notes and changelog row 334 updated. Applied to the STAGING database only (fl-staging, 2026-12-10 15:00 ET); production was only read.
