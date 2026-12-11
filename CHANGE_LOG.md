@@ -1,5 +1,61 @@
 # Change Log
 
+## 2026-12-11 09:06 — PR #264: merged the updated #260 (main with 253 live, dashboard ON HOLD fix)
+- **File(s) changed:** `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
+- **What changed:** Merged feat/any-oats-regular (e9d2935) into feat/yashan-season. Only the architecture map (all three entries kept) and the change log (every entry kept) overlapped; the code merged without overlap. This pull request changes no screen file, so no version numbers of its own.
+- **Why:** Owner instruction 2026-12-11: bring 258, 260 and 264 up to date with main.
+
+---
+
+## 2026-12-11 09:05 — PR #260: merged the updated #258 (main with 253 live, dashboard ON HOLD fix)
+- **File(s) changed:** `kosher_oats.py`, `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
+- **What changed:** Merged feat/wrong-oats-hold (cb77615: main 1905567, the dashboard ON HOLD fix and the raised screen versions) into feat/any-oats-regular. kosher_oats.pick keeps this pull request's logic (a regular batch may use any oats, so only the none-in-stock refusal for Sunshine/Setton remains) with main's Yoshon wording; the architecture map keeps this pull request's kosher_oats entry, main's Yoshon receiving entry and 258's lot_holds entry; every change-log entry kept. This pull request changes no screen file, so no version numbers of its own.
+- **Why:** Owner instruction 2026-12-11: bring 258, 260 and 264 up to date with main.
+
+---
+
+## 2026-12-11 09:05 — PR #258: merged main (253 live) and raised eleven screen file versions
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/office.html`, `dashboard/process-flow.html`, `dashboard/receipt.html`, `dashboard/sankey.html`, `dashboard/traceability.html`, `dashboard/ledger-ticket.js`, `dashboard/make-formula.js`, `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
+- **What changed:** Merged origin/main 1905567 (pull requests 253 and 276) into feat/wrong-oats-hold, keeping both sides in ledger-ticket.js (254/253 lines plus the ON HOLD block before onRecorded), make-formula.js lotText (YOSHON plus the hold text), the architecture map and the change log. Raised ?v= for every screen file this pull request changes against main: dashboard.js 91, entry.js 19, exceptions-guide.js 2, exceptions.js 10, history.js 6, ledger-ticket.js 19, ledger-ui.js 25, make-formula.js 10, receipt.js 13, shell.js 5, trace-report.js 3. Only the numbers changed in the pages.
+- **Why:** Owner instruction 2026-12-11: bring 258 up to date with main including the screen version numbers, so browsers load the new screens (Codex finding 1 on pull request 253 applies here too).
+
+---
+
+## 2026-12-11 09:05 — PR #258: ON HOLD marker on the dashboard on-hand lot rows and on Recent Entries (owner staging retest, test 6)
+- **File(s) changed:** `main.py`, `lot_holds.py`, `dashboard/dashboard.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_lot_holds.py`, `tests/test_lot_hold_markers_ui.js`
+- **What changed:** Display only. Four read answers now carry on_hold=True for a lot with an open hold: the lot rows of /dashboard/api/inventory/batches and /finished-goods, /dashboard/api/product/{id}/lots, and the lines of /ledger/recent (new helper lot_holds.flag_pairs; the lot id is used for the lookup and never returned, so rows without a hold keep their shape). dashboard.js draws an ON HOLD badge beside the lot code in Batch Inventory On-Hand, the finished goods lot rows and a product's lot list, and on Recent Entries both on the card (naming the lot) and on the held line. 2 Python tests and 4 screen tests added. Nothing about how entries are recorded, held, released or shipped changed.
+- **Why:** Owner staging retest of build d4fa794 on 2026-12-11: test 6 found the marker missing on the Batch Inventory On-Hand lot rows and on the Recent Entries tab. The finished goods lot rows and the product lot list had the same gap (a lot packed from a held batch is held too), so they are fixed with it.
+
+---
+
+## 2026-12-10 14:55 — Record PR #253 production deploy and migration 103 (changelog row 334)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Added row 334: pull request 253 (Regular or Yoshon choice when receiving Oats) squash-merged to main dbf0c38 at 2:45 PM ET, Railway deployment a1919bcc SUCCESS, Netlify screens byte-identical to main, migration 103 applied all-or-nothing at 2:47:58 PM ET; read-only checks: marker present, Oats lots 21 Regular and 1 Yoshon, health healthy. Backup ~/Backups/fl/2026-12-10-pre-253 (BACKUP OK).
+- **Why:** Regression Guard step 4: record each deployment right after it goes live. Step 2 of the Yoshon release, approved by Michael 2026-12-10 2:37 PM ET.
+
+---
+
+## 2026-12-09 18:29 — PR #253: Yoshon mismatch test fixed for migration 098 on
+- **File(s) changed:** `tests/test_yoshon_receiving.py`
+- **What changed:** With 098 on, the second delivery onto the same lot is refused at prepare with LOT_ALREADY_HAS_STOCK (HTTP 409, not a draft blocker); the test now expects that and checks the lot's tier, stock and postings did not change. Run with FL_TEST_STOCK_RULES=on and off on fresh databases: 15 of 15 pass.
+- **Why:** Codex finding 5 on 4e99f3e; the first version of the fix still assumed a draft blocker.
+
+---
+
+## 2026-12-09 18:23 — PR #253 Yoshon receiving: fixes for the Codex review of 4e99f3e
+- **File(s) changed:** `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `shift_summary.py`, `ticket_actions.py`, `dashboard/ledger-ticket.js`, `dashboard/entry.html`, `dashboard/receipt.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/shift-summary.html`, `tests/test_yoshon_receiving.py`, `tests/test_pilot_ticket_ui.js`
+- **What changed:** (1) Screen file versions raised (ledger-ticket.js v18, make-formula.js v9, shift-summary.js v15) and the Regular/Yoshon blocker tells a stale tab to reload. (2) Found Oats after migration 103 stay Regular and the Found draft says so in English and Spanish (oats_found_notice); Michael upgrades a lot himself. (3) Receipt detail lot and transaction lines and the shift-summary badge read Yoshon for extra-kosher ingredient lots; batches and finished products keep EXTRA-KOSHER (SS). (4) The receive draft and commit check an existing lot against the chosen kind in both directions, with the plain English/Spanish refusal. (5) The mismatch test accepts LOT_ALREADY_HAS_STOCK when migration 098 is on and checks nothing was posted. New tests for each.
+- **Why:** Codex review CHANGES REQUESTED on 4e99f3e (PR comment 7568221996); Found handling chosen by Michael 2026-12-09 (always Regular, said on screen).
+
+---
+
+## 2026-12-09 17:31 — Record PR #254 production deploy (changelog row 333)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 333: pull request 254 (held kosher Make says Saved, hides Record, shows the 7-day hold deadline) squash-merged to main c9b2221 on 2026-12-09 17:23 ET after BACKUP OK; Railway deployment 89934629 SUCCESS; live screen files match main; wording on a real held Make not checked, no TEST entry recorded
+- **Why:** Regression Guard step 4: record each deployment right after it goes live. Step 1 of the Yoshon release order; Michael approved writing and merging this record
+
+---
+
 ## 2026-12-08 23:54 — Spell Yoshon in the season-date messages
 - **File(s) changed:** `yashan_season.py`
 - **What changed:** Season status and refusal messages now say Yoshon. Table/route/code names unchanged.
@@ -18,9 +74,6 @@
 - **File(s) changed:** `yashan_season.py`, `migrations/106_yashan_seasons.sql`, `migrations/down/106_yashan_seasons_down.sql`, `kosher_oats.py`, `main.py`, `tests/test_yashan_season.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** New yashan_seasons table (never edited; changes replace rows) seeded with the owner's dates (season ends 2027-04-20, next starts 2027-09-25; current start assumed 2026-09-25). kosher_oats applies the Yashan rule only in season; out of season Sunshine/Setton batches may use regular oats with no refusal or hold, still Yashan first. GET /kosher/yashan-seasons (everyone) and PUT (Michael only) to read and change the dates.
 - **Why:** Cards 02.5-06/-08, build list B04/B25; owner gave the dates 2026-12-08.
-
----
-
 ---
 
 ## 2026-12-09 15:29 — PR #260: merged the updated PR #258 in; wording test accepts Yoshon
@@ -41,6 +94,8 @@
 - **File(s) changed:** `lot_holds.py`, `write_tickets.py`, `ship_tickets.py`, `lot_trace.py`, `main.py`, `adjustment_alerts.py`, `dashboard/receipt.js`, `dashboard/entry.js`, `dashboard/shell.js`, `dashboard/history.js`, `dashboard/dashboard.js`, `dashboard/trace-report.js`, `tests/test_lot_holds.py`, `tests/test_lot_hold_markers_ui.js`, `tests/test_pilot_entry_ui.js`, `tests/test_background_startup_ui.js`, `tests/test_trace_report.js`
 - **What changed:** Three gaps from the owner's staging test of the wrong-oats hold. (1) ON HOLD marker added to Today's entries, dashboard search, the dashboard lot panel, Daily Entries, Ledger History and the Traceability report (new lot_holds.flag and lot_holds.history; the report lists every hold, open or released, with who released it, when and the note). (2) GET /ship/lots now returns held_lots; the Ship form says which lots are ON HOLD and shows them as not selectable instead of leaving them out silently. (3) GET /receipts/{number} returns lot_holds; a Make or Pack receipt says ON HOLD now, or Hold RELEASED with who, when and the typed note, and the warning saved at recording time is then labelled 'When this was recorded'; the release receipt shows the lots it freed and the note. New fields appear only when a lot is or was held, so every other answer keeps its shape; nothing changes before migration 105's marker. Migration 105 itself is unchanged. Also renamed this branch's hold-email helpers in adjustment_alerts.py (oats_hold_facts, _compose_oats_hold, _OATS_HOLD_ROWS, savepoint kosher_oats_hold_alert_sp) because PR #255 defines the same names.
 - **Why:** Owner staging acceptance test 2026-12-09 found the hold was invisible on six screens, the Ship lot choice dropped held lots without a word, and receipts kept saying ON HOLD after a release without showing the release note. Putting a released lot back on hold (gap 1) is a separate follow-up.
+
+---
 
 ## 2026-12-08 16:36 — Oats order by formula: regular batches draw regular oats first
 - **File(s) changed:** `kosher_oats.py`, `formula_entry.py`, `tests/test_kosher_oats_guard.py`, `docs/ARCHITECTURE-MAP.md`
@@ -67,6 +122,20 @@
 - **File(s) changed:** `lot_holds.py`, `write_tickets.py`, `ship_tickets.py`, `lot_trace.py`, `main.py`, `adjustment_alerts.py`, `dashboard/receipt.js`, `dashboard/entry.js`, `dashboard/shell.js`, `dashboard/history.js`, `dashboard/dashboard.js`, `dashboard/trace-report.js`, `tests/test_lot_holds.py`, `tests/test_lot_hold_markers_ui.js`, `tests/test_pilot_entry_ui.js`, `tests/test_background_startup_ui.js`, `tests/test_trace_report.js`
 - **What changed:** Three gaps from the owner's staging test of the wrong-oats hold. (1) ON HOLD marker added to Today's entries, dashboard search, the dashboard lot panel, Daily Entries, Ledger History and the Traceability report (new lot_holds.flag and lot_holds.history; the report lists every hold, open or released, with who released it, when and the note). (2) GET /ship/lots now returns held_lots; the Ship form says which lots are ON HOLD and shows them as not selectable instead of leaving them out silently. (3) GET /receipts/{number} returns lot_holds; a Make or Pack receipt says ON HOLD now, or Hold RELEASED with who, when and the typed note, and the warning saved at recording time is then labelled 'When this was recorded'; the release receipt shows the lots it freed and the note. New fields appear only when a lot is or was held, so every other answer keeps its shape; nothing changes before migration 105's marker. Migration 105 itself is unchanged. Also renamed this branch's hold-email helpers in adjustment_alerts.py (oats_hold_facts, _compose_oats_hold, _OATS_HOLD_ROWS, savepoint kosher_oats_hold_alert_sp) because PR #255 defines the same names.
 - **Why:** Owner staging acceptance test 2026-12-09 found the hold was invisible on six screens, the Ship lot choice dropped held lots without a word, and receipts kept saying ON HOLD after a release without showing the release note. Putting a released lot back on hold (gap 1) is a separate follow-up.
+
+---
+
+## 2026-12-09 15:06 — PR #253: merged main in; dropped the not-deployed changelog row 327
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Merged origin/main (8a0d833) into feat/yoshon-receiving, keeping every CHANGE_LOG.md entry in date order. FACTORY_LEDGER_CHANGELOG.md now equals main: the row 327 this branch added on 2026-12-01 (marked NOT DEPLOYED) is removed. No code, migration or test file changed; the diff against main for those files is identical to commit 59e1c42.
+- **Why:** Owner approved bringing #253 up to date before its first independent review (2026-12-09). Rows are added after a deploy, and main has since used rows 328 to 332, so the old row number would be out of order.
+
+---
+
+## 2026-12-09 14:51 — Merge main into fix/held-kosher-screen (pull request 254) to clear the change-log conflict
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged origin/main (8a0d833) into the branch of pull request 254. The only conflict was CHANGE_LOG.md; every entry is kept, in date order. The code change is identical to the reviewed commit 16b1c01. Not merged into main, nothing deployed.
+- **Why:** Owner approved preparing pull request 254 on its branch only (runbook step 1 preparation), 2026-12-09.
 
 ---
 
@@ -179,6 +248,19 @@
 - **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_order_create_review.js`, `tests/test_office_ui.js`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** The order detail's Edit order now has one Save changes button that records changed line quantities/prices, ship-by date and notes in place through the existing order tickets (prepare then commit, under the selected person) and refreshes the order. Removed the old Save header / Save lines buttons, which discarded the typed changes and opened a blank Office form. Enter in a field saves. dashboard.js cache version 87 -> 88. No backend change.
 - **Why:** Michael: changing a quantity on an Intercounty Bakers order did not save from the order page; he wants to edit and save on the order page itself
+
+## 2026-12-01 13:51 — Yoshon receiving: Oats need a Regular/Yoshon choice; extra-kosher oats shown as Yoshon (PR, not deployed)
+- **File(s) changed:** `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `write_tickets.py`, `ledger-ticket.js`, `make-formula.js`, `shift-summary.js`, `103_yoshon_receiving.sql`, `103_yoshon_receiving_down.sql`, `test_yoshon_receiving.py`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Receiving Oats requires oats_kind regular/yoshon (no default); Yoshon creates the lot extra_kosher (migration 103 trigger change); receiving onto a lot of the other kind is refused; extra-kosher ingredient lots are labelled Yoshon across drafts, receipts, traces, shift summary, Make screen and oats messages; Regular/Yoshon buttons on the dashboard draft card; regression row 327.
+- **Why:** Owner decision 2026-12-01: Semican ships regular (10GFLOA50) and Yoshon (10KGFLOA50) oats; the receiver must say which, and staff call it Yoshon.
+
+
+---
+
+## 2026-12-03 18:27 — Held kosher Make screen: say Saved, hide Record, show the 7-day hold deadline
+- **File(s) changed:** `ledger-ticket.js`, `formula_entry.py`, `test_pilot_ticket_ui.js`, `test_kosher_tiers.py`
+- **What changed:** When a Make is held for the owner's kosher approval (on Record, or when the same Make is opened again), the dashboard Make draft now shows 'Saved. Waiting for Michael's approval. Nothing more for you to do.' with the hold's real deadline, hides the Record bar, the 30-minute draft expiry, the red NOT recorded banner, blockers and the owner-queue link. formula_entry.attempt_recorded returns hold_expires_at for held Makes. Tests updated/added (EN+ES).
+- **Why:** Dec 3 2026: Arturo saw a dead Record button and a stale 4:45 PM expiry on held ticket 778 (MK-261203-002) and could not tell the entry was saved. Owner approved building the fix.
 
 ---
 
