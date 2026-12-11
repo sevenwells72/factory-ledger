@@ -283,13 +283,17 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
                       # Kosher oats guard (101): a lot this batch may not use stays listed
                       # (a pick shows the reason and Override), after the allowed ones.
                       'kosher_tier': row['kosher_tier'] or 'regular',
-                      'kosher_allowed': kosher_oats.lot_allowed(cur, product, row['product_id'], row['kosher_tier'])}
+                      'kosher_allowed': kosher_oats.lot_allowed(cur, product, row['product_id'], row['kosher_tier']),
+                      # 105: a kosher-oats batch may still use it; the batch is then saved ON HOLD.
+                      'kosher_hold': kosher_oats.lot_holds_batch(cur, product, row['product_id'], row['kosher_tier'])}
             if book > 0:
                 candidates.setdefault(row['product_id'], []).append(detail)
             else:
                 planned_lots.setdefault(row['product_id'], []).append(detail)
     for pid, rows_ in candidates.items():
-        rows_.sort(key=lambda c: not c['kosher_allowed'])
+        # Allowed lots first; among them the batch's own kind of oats first (owner 2026-12-08).
+        preferred = kosher_oats.preferred_tier(cur, product, pid)
+        rows_.sort(key=lambda c: (not c['kosher_allowed'], preferred is not None and c['kosher_tier'] != preferred))
     substituted = {s['substitute_product_id']: s for s in substitutions}
     rows = review(standard, requirements, substitutions, entry['reasons'], names, swap)
     flagged = {r['product_id']: r for r in rows}

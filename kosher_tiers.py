@@ -239,6 +239,10 @@ def hold(api, cur, row, actor, draft, acknowledged, effective_payload):
         (receipt,Json(response),Json(sorted(set(acknowledged))),Json(effective_payload.get('lot_confirmations') or []),row['id']))
     response['expires_at']=cur.fetchone()['expires_at'].isoformat()
     cur.execute('UPDATE write_tickets SET response=%s WHERE id=%s',(Json(response),row['id']))
+    # Tell Michael (migration 104; off until its marker exists). Never undoes the hold.
+    import adjustment_alerts
+    pounds, _ = adjustment_alerts.held_amount(draft)   # a held Found has no total_output_lb
+    adjustment_alerts.queue_kosher_hold(api, cur, row['id'], row['action'], pounds or 0)
     return response
 
 def receipt_evidence(cur, transactions, lots):
@@ -268,7 +272,10 @@ def receipt_evidence(cur, transactions, lots):
 
 
 def sale_lots(cur, product_id, lots):
-    """Allocation/shipping retain only extra lots for an extra finished SKU."""
+    """Allocation/shipping retain only extra lots for an extra finished SKU, and
+    never a lot on hold (migration 105, lot_holds)."""
+    import lot_holds
+    lots=lot_holds.exclude(cur, lots)
     cur.execute('SELECT kosher_tier FROM products WHERE id=%s',(product_id,))
     product=cur.fetchone()
     if not product or tier(product)!=EXTRA:

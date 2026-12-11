@@ -93,7 +93,7 @@ ACTOR_ROUTES = frozenset({
 # §4.3: large-correction approval, late-entry acceptance, proof waiver and the
 # pre-make-adjust tag are the owner's to close.
 OWNER_KINDS = frozenset({'KOSHER_ATTESTATION', 'LARGE_CORRECTION', 'LATE_ENTRY', 'SHIPMENT_PROOF_MISSING', 'BOL_PHOTO_MISSING', 'PRE_MAKE_ADJUST', 'ASSISTANT_OFFLINE',
-                         'KOSHER_OVERRIDE'})
+                         'KOSHER_OVERRIDE', 'KOSHER_OATS_HOLD'})
 RESOLUTION_KINDS = {
     'SHORTAGE': ('counted', 'missing_movement', 'voided', 'unverified'),
     'NEGATIVE_BALANCE': ('counted', 'missing_movement', 'voided'),
@@ -103,6 +103,7 @@ RESOLUTION_KINDS = {
     'BOL_PHOTO_MISSING': ('photo_attached', 'waived'),
     'PRE_MAKE_ADJUST': ('acknowledged',),
     'KOSHER_OVERRIDE': ('acknowledged',),   # migration 101: owner reviews every kosher override
+    'KOSHER_OATS_HOLD': ('released',),      # migration 105: Michael releases a wrong-oats batch to ship
     'ASSISTANT_OFFLINE': ('acknowledged',),
 }
 DEFAULT_RESOLUTIONS = ('resolved', 'waived')
@@ -1212,6 +1213,13 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
             fail(422, 'ATTACHMENT_KIND_INVALID', 'BOL photo evidence is required.')
     elif row['kind'] == 'UNIDENTIFIED_LOT' and body.resolution_kind == 'identified':
         patch = identified_evidence(cur, row)
+    elif row['kind'] == 'KOSHER_OATS_HOLD':
+        import lot_holds
+        if actor.get('id') is None:
+            fail(403, 'NAMED_PERSON_REQUIRED', 'A hold is released by a named person, not a shared key.')
+        if len(' '.join((body.note or '').split())) < 5:
+            fail(422, 'RELEASE_NOTE_REQUIRED', 'Type why this batch may ship (at least 5 characters).')
+        patch = {'release': lot_holds.release(cur, row, actor['id'], ' '.join(body.note.split()))}
     if body.receipt_number and resolution_ticket_id is None:
         resolution_ticket_id = _receipt_ticket(cur, body.receipt_number)['id']
     if not closes:

@@ -75,6 +75,15 @@
       start.receipts.forEach(r => receipt(start,r));
       if (!start.receipts.length && start.product_type==='ingredient') gap(start, start.entry_source==='found_inventory' ? 'Found inventory — no supplier receipt' : 'No posted supplier receipt');
     }
+    // 105: every hold on a traced lot, open or released, before anything else an auditor reads.
+    const holds=data.lot_holds||[],when=x=>x?new Date(x).toLocaleString('en-US',{timeZone:'America/New_York',year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' ET':'';
+    report.holdsOpen=holds.filter(h=>!h.released_at).length;
+    if(holds.length) report.sections.unshift({title:`Lots on hold: ${report.holdsOpen} now, ${holds.length-report.holdsOpen} released`,
+      note:'A lot on hold cannot ship until the owner releases it. Released holds stay listed with who released them, when, and the note typed at release.',
+      headers:['Lot / product','Status','Reason','Held (ET)','Held by','Released (ET)','Released by','Release note'],
+      rows:holds.map(h=>[`${h.lot_code} · ${h.product_name||''} (lot ID ${h.lot_id})`,h.released_at?'Released':'ON HOLD',
+        (h.reason_code==='KOSHER_OATS_NOT_YASHAN'?'Made with oats that are not Yoshon':h.reason_code)+(h.carried?' (carried from the batch it was made or packed from)':''),
+        when(h.held_at),h.held_by||'Not recorded',h.released_at?when(h.released_at):'Not released',h.released_by||(h.released_at?'Not recorded':''),h.release_note||''])});
     report.sections.push({title:'Supplier receipts', note:'Names and supplier lots are shown as recorded. Different spellings are not merged.',
       headers:['Lot / product','Transaction','Received (ET)','Supplier / origin','Supplier lot','BOL','Receipt','Received quantity'], rows:receipts});
     for (const n of forward.lots) {
@@ -108,12 +117,12 @@
     return report;
   }
   function html(r) {
-    return `<h3>${esc(r.title)}</h3><p>${esc(r.product)} · ${esc(r.generated)}</p><p><strong>Trace gaps: ${r.gaps.length}</strong> · ${r.direction === 'backward' ? 'Backward to suppliers and forward to customers' : 'Forward to batches, packed lots and customers'}</p>` +
+    return `<h3>${esc(r.title)}</h3><p>${esc(r.product)} · ${esc(r.generated)}</p>${r.holdsOpen ? `<p data-on-hold><strong>ON HOLD: ${r.holdsOpen} traced lot${r.holdsOpen === 1 ? '' : 's'} cannot ship until released. See "Lots on hold" below.</strong></p>` : ''}<p><strong>Trace gaps: ${r.gaps.length}</strong> · ${r.direction === 'backward' ? 'Backward to suppliers and forward to customers' : 'Forward to batches, packed lots and customers'}</p>` +
       r.sections.map(s=>`<section class="audit-section"><h4>${esc(s.title)}</h4>${s.note ? `<p>${esc(s.note)}</p>` : ''}${s.rows.length ?
         `<div class="audit-table-scroll" tabindex="0" role="region" aria-label="${esc(s.title)}"><table class="detail-table"><thead><tr>${s.headers.map(h=>`<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${s.rows.map(row=>`<tr>${row.map((v,i)=>`<td data-label="${esc(s.headers[i])}">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p>No records in this section.</p>'}</section>`).join('');
   }
   function text(r) {
-    return `LOT TRACEABILITY AUDIT REPORT\n${r.title}\n${r.product}\nGenerated: ${r.generated}\nTrace gaps: ${r.gaps.length}\n` +
+    return `LOT TRACEABILITY AUDIT REPORT\n${r.title}\n${r.product}\nGenerated: ${r.generated}\n${r.holdsOpen ? `ON HOLD: ${r.holdsOpen} traced lot${r.holdsOpen === 1 ? '' : 's'} cannot ship until released.\n` : ''}Trace gaps: ${r.gaps.length}\n` +
       r.sections.map(s=>`\n${s.title.toUpperCase()}\n${s.note || ''}\n${s.rows.length ? s.rows.map(row=>row.map((v,i)=>`${s.headers[i]}: ${v}`).join('\n')).join('\n\n') : 'No records in this section.'}\n`).join('');
   }
   const api={build,html,text,link,esc,qty,supplierLot};

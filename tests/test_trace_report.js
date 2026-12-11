@@ -72,3 +72,26 @@ test('multi-output makes show consumption once and label every repeated row',()=
   assert.equal(rows[0][3],'80 lb');assert.equal(rows[1][3],'Same consumption as above, do not add');
   assert(report.text(r).includes('Recorded quantity used: Same consumption as above, do not add'));
 });
+
+// Owner staging test, second round (2026-12-09), gap 2: the trace report lists holds, open and released.
+test('holds on traced lots are listed with status, who released, when and the note',()=>{
+  const held=structuredClone(fixture);
+  held.lot_holds=[{hold_id:1,lot_id:616,lot_code:'B-HELD',product_name:'Sunshine <b>Granola</b>',reason_code:'KOSHER_OATS_NOT_YASHAN',carried:false,held_at:'2026-12-08T18:40:00Z',held_by:'Arturo',released_at:null,released_by:null,release_note:null},
+    {hold_id:2,lot_id:700,lot_code:'P-FREED',product_name:'Setton 25 lb',reason_code:'KOSHER_OATS_NOT_YASHAN',carried:true,held_at:'2026-12-08T19:00:00Z',held_by:'Arturo',released_at:'2026-12-09T15:05:00Z',released_by:'Michael',release_note:'Setton confirmed in writing'}];
+  const data=report.build(held,'backward'),section=data.sections.find(s=>s.title.startsWith('Lots on hold'));
+  assert.equal(data.sections[0],section,'holds come first');assert.equal(section.title,'Lots on hold: 1 now, 1 released');assert.equal(data.holdsOpen,1);
+  assert.deepEqual(section.rows.map(r=>r[1]),['ON HOLD','Released']);
+  assert.equal(section.rows[0][2],'Made with oats that are not Yoshon');assert.match(section.rows[1][2],/carried from the batch/);
+  assert.deepEqual(section.rows[1].slice(5),['Dec 9, 2026, 10:05 AM ET','Michael','Setton confirmed in writing']);
+  assert.deepEqual(section.rows[0].slice(5),['Not released','','']);
+  const html=report.html(data),text=report.text(data);
+  for(const value of ['ON HOLD: 1 traced lot cannot ship until released','Setton confirmed in writing','P-FREED'])assert(html.includes(value)&&text.includes(value),value);
+  assert(html.includes('Sunshine &lt;b&gt;Granola')&&!html.includes('<b>Granola'),'hold text stays text');
+  const freed=structuredClone(held);freed.lot_holds=[held.lot_holds[1]];const after=report.build(freed,'backward');
+  assert.equal(after.holdsOpen,0);assert(!report.html(after).includes('data-on-hold')&&!/^ON HOLD: /m.test(report.text(after)));assert(report.text(after).toLowerCase().includes('lots on hold: 0 now, 1 released'));assert(/^ON HOLD: 1 traced lot cannot ship until released\.$/m.test(text));
+});
+test('a trace with no holds reads exactly as before',()=>{
+  const data=report.build(fixture,'backward');
+  assert.equal(data.sections.some(s=>s.title.startsWith('Lots on hold')),false);
+  assert(!report.html(data).includes('ON HOLD')&&!report.text(data).includes('ON HOLD'));
+});

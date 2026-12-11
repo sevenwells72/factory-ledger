@@ -10,6 +10,8 @@ import stock_by_hand
 import formula_entry as formula
 import oat_bran_substitution as oat_bran
 import kosher_oats
+import lot_holds
+import yashan_season
 
 from fastapi import HTTPException
 
@@ -120,6 +122,14 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=
     return plan
 
 def validate(api, cur, action, payload, lock=False, held=False, held_reason=None):
+    if action in ('make', 'pack') and payload.get('occurred_at'):
+        # 106 (PR 264 review): the Yashan season is judged on the batch's own date.
+        with yashan_season.entry_date(payload['occurred_at']):
+            return _validate(api, cur, action, payload, lock, held, held_reason)
+    return _validate(api, cur, action, payload, lock, held, held_reason)
+
+
+def _validate(api, cur, action, payload, lock=False, held=False, held_reason=None):
     # `held`: the ticket is HELD for owner approval. Its reason was accepted when the
     # hold was made and is not judged by rules that changed since: the destination rule
     # (migration 096) is skipped, and `held_reason` — the reason code in the hold's
@@ -450,6 +460,16 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
             subject = target
             violations = [v for v in [kosher_oats.pack_source_violation(cur, source, target)] if v]
             violations += kosher_oats.plan_violations(cur, target, [i for i in input_plan if i['product_id'] != source['id']])
+        # Card 02.5 (105): wrong oats in a kosher-oats batch save and hold; no blocker.
+        held, violations = kosher_oats.split(cur, violations)
+        if held:
+            draft['kosher_hold'] = lot_holds.draft_warning(held)
+        if action == 'pack':
+            # 105: packing a held batch is allowed; the packed lot is held too. Say so first.
+            carried = lot_holds.carry_warning(cur, [i['lot_id'] for i in input_plan or []
+                                                    if i.get('product_id') == source['id']])
+            if carried:
+                draft['pack_hold'] = carried
         draft['blockers'] = draft['blockers'] + kosher_oats.blockers(violations, subject, kosher_override, lock=lock)
         notice = kosher_oats.draft_notice(violations, kosher_override)
         if notice:
