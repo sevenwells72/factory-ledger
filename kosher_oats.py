@@ -197,17 +197,17 @@ def pick(cur, batch, ingredient_id, rows, *, override=None, id_key='id', stock_k
     name = ingredient_name or (_product(cur, ingredient_id) or {}).get('name') or 'Oats'
     if required == a12.EXTRA:
         _fail(409, NONE_IN_STOCK,
-              f'{_label(batch)} must use extra-kosher {name}, and none is in stock. Nothing was recorded. '
-              'Receive or upgrade an extra-kosher lot first, or use Override with a reason.',
-              f'{_label(batch)} debe usar {name} extra kosher y no hay en inventario. No se registró nada. '
-              'Primero recibe o aprueba un lote extra kosher, o usa Excepción con un motivo.',
+              f'{_label(batch)} must use Yoshon {name}, and none is in stock. Nothing was recorded. '
+              f'Receive Yoshon {name} first, or use Override with a reason.',
+              f'{_label(batch)} debe usar {name} Yoshon y no hay en inventario. No se registró nada. '
+              f'Primero recibe {name} Yoshon, o usa Excepción con un motivo.',
               overridable=True, rules=[NONE_IN_STOCK], ingredient_product_id=ingredient_id,
               violations=[{'rule': NONE_IN_STOCK, 'ingredient_product_id': ingredient_id, 'ingredient_name': name}])
     if has(others):
         _fail(409, ONLY_KOSHER,
-              f'Only extra-kosher {name} is in stock. It is reserved for Sunshine and Setton batches, so '
+              f'Only Yoshon {name} is in stock. It is reserved for Sunshine and Setton batches, so '
               f'{_label(batch)} cannot use it. Nothing was recorded. Receive regular {name}, or use Override with a reason.',
-              f'Solo hay {name} extra kosher en inventario. Está reservada para Sunshine y Setton, así que '
+              f'Solo hay {name} Yoshon en inventario. Está reservada para Sunshine y Setton, así que '
               f'{_label(batch)} no la puede usar. No se registró nada. Recibe {name} regular, o usa Excepción con un motivo.',
               overridable=True, rules=[ONLY_KOSHER], ingredient_product_id=ingredient_id,
               violations=[{'rule': ONLY_KOSHER, 'ingredient_product_id': ingredient_id, 'ingredient_name': name}])
@@ -264,16 +264,16 @@ def describe(violation, lang='en'):
     if rule == PACK_SOURCE:
         if lang == 'es':
             return (f"{violation['target_name']} es de {violation['target_brand']} y debe empacarse de una tanda con avena "
-                    f"extra kosher; {violation['source_name']} usa avena regular.")
+                    f"Yoshon; {violation['source_name']} usa avena regular.")
         return (f"{violation['target_name']} is a {violation['target_brand']} product and must be packed from a batch made "
-                f"with extra-kosher oats; {violation['source_name']} uses regular oats.")
+                f"with Yoshon oats; {violation['source_name']} uses regular oats.")
     name, code = violation.get('ingredient_name') or 'Oats', violation.get('lot_code')
     if rule == REQUIRED:
-        return (f'{name} lot {code} es regular; esta tanda debe usar {name} extra kosher.' if lang == 'es' else
-                f'{name} lot {code} is regular; this batch must use extra-kosher {name}.')
+        return (f'{name} lot {code} es regular; esta tanda debe usar {name} Yoshon.' if lang == 'es' else
+                f'{name} lot {code} is regular; this batch must use Yoshon {name}.')
     if rule == RESERVED:
-        return (f'{name} lote {code} es extra kosher, reservado para Sunshine y Setton.' if lang == 'es' else
-                f'{name} lot {code} is extra-kosher, reserved for Sunshine and Setton.')
+        return (f'{name} lote {code} es Yoshon, reservado para Sunshine y Setton.' if lang == 'es' else
+                f'{name} lot {code} is Yoshon, reserved for Sunshine and Setton.')
     return rule
 
 
@@ -370,6 +370,71 @@ def record(api, cur, *, action, product, transaction_id, output_lot_id, violatio
 
 
 # ---------------------------------------------------------------------------
+# Receiving (migration 103): Oats need an explicit Regular / Yoshon choice.
+# ---------------------------------------------------------------------------
+RECEIVE_MARKER = '103_yoshon_receiving'
+OATS_KINDS = ('regular', 'yoshon')
+KIND_REQUIRED = 'RECEIVE_OATS_KIND_REQUIRED'
+
+
+def yoshon_receiving(cur):
+    cur.execute('SELECT 1 FROM migration_markers WHERE name=%s', (RECEIVE_MARKER,))
+    return cur.fetchone() is not None
+
+
+def receive_choice(cur, product, choice):
+    """(tier, chosen) for a receipt of `product`. `tier` is the product's own, or
+    for a kosher-controlled ingredient the receiver's explicit choice (no default);
+    `chosen` is True when that choice decided the tier (Regular or Yoshon), so the
+    caller checks an existing lot against it in BOTH directions.
+    Before migration 103 the choice is ignored (fail safe: as 101)."""
+    if not yoshon_receiving(cur):
+        return a12.tier(product), False
+    if not _controlled(cur, [product['id']]):
+        if choice:
+            _fail(422, 'RECEIVE_OATS_KIND_NOT_APPLICABLE',
+                  f'{product["name"]} has no Regular/Yoshon choice; leave it out. Nothing was recorded.',
+                  f'{product["name"]} no tiene la opción Regular/Yoshon; déjala vacía. No se registró nada.')
+        return a12.tier(product), False
+    if choice not in OATS_KINDS:
+        _fail(409, KIND_REQUIRED,
+              f'Choose Regular or Yoshon for this {product["name"]} delivery (check the BOL: Semican 10KGFLOA50 '
+              '"Kosher" is Yoshon, 10GFLOA50 is Regular). Nothing was recorded. '
+              'If no Regular or Yoshon buttons show, reload this page and enter the delivery again.',
+              f'Elige Regular o Yoshon para esta entrega de {product["name"]} (revisa el BOL: Semican 10KGFLOA50 '
+              '"Kosher" es Yoshon, 10GFLOA50 es Regular). No se registró nada. '
+              'Si no ves los botones Regular o Yoshon, recarga esta página y vuelve a ingresar la entrega.',
+              choices=[{'value': 'regular', 'label': 'Regular', 'label_es': 'Regular'},
+                       {'value': 'yoshon', 'label': a12.YOSHON, 'label_es': a12.YOSHON}])
+    return (a12.EXTRA if choice == 'yoshon' else REGULAR), True
+
+
+def found_notice(cur, product):
+    """Found inventory of Oats after migration 103 (owner, 2026-12-09): always Regular,
+    said on the draft. Found stock has no bill of lading to prove Yoshon; Michael
+    upgrades a lot to Yoshon himself (the owner upgrade, with his reason)."""
+    if not yoshon_receiving(cur) or not _controlled(cur, [product['id']]):
+        return None
+    return {'code': 'FOUND_OATS_REGULAR',
+            'message': f'Found {product["name"]} is recorded as Regular. Only Michael can change a lot to Yoshon, '
+                       'with the owner upgrade.',
+            'message_es': f'{product["name"]} encontrada se registra como Regular. Solo Michael puede cambiar un lote '
+                          'a Yoshon, con la aprobación del dueño.'}
+
+
+def receive_lot_matches(cur, lot_id, tier, product):
+    """Receiving onto an existing lot code: the lot must already be that tier."""
+    cur.execute('SELECT lot_code,kosher_tier FROM lots WHERE id=%s', (lot_id,))
+    lot = cur.fetchone()
+    have = (lot or {}).get('kosher_tier') or REGULAR
+    if have != tier:
+        lot_is, delivery_is = a12.label(have, True), a12.label(tier, True)
+        _fail(409, 'LOT_KOSHER_TIER_MISMATCH',
+              f'{product["name"]} lot {lot["lot_code"]} is {lot_is}; this delivery is {delivery_is}. Use a new lot code. Nothing was recorded.',
+              f'El lote {lot["lot_code"]} de {product["name"]} es {lot_is}; esta entrega es {delivery_is}. Usa un código de lote nuevo. No se registró nada.')
+
+
+# ---------------------------------------------------------------------------
 # Lot upgrade: regular -> extra_kosher, once, Michael only.
 # ---------------------------------------------------------------------------
 class UpgradeRequest(KosherOverride):
@@ -394,8 +459,8 @@ def upgrade(api, cur, lot_id, reason, identity):
     if lot['status'] == 'merged':
         _fail(409, 'LOT_MERGED', f'{label} was merged. Nothing changed.', f'{label} fue fusionado. No se cambió nada.')
     if lot['kosher_tier'] == a12.EXTRA:
-        _fail(409, 'KOSHER_ALREADY_EXTRA', f'{label} is already extra-kosher. Nothing changed.',
-              f'{label} ya es extra kosher. No se cambió nada.')
+        _fail(409, 'KOSHER_ALREADY_EXTRA', f'{label} is already Yoshon. Nothing changed.',
+              f'{label} ya es Yoshon. No se cambió nada.')
     cur.execute('''UPDATE lots SET kosher_tier=%s,kosher_attested_by_actor_id=%s,kosher_attested_at=%s
                    WHERE id=%s RETURNING kosher_tier,kosher_attested_by_actor_id,kosher_attested_at''',
                 (a12.EXTRA, attestation['actor_id'], attestation['attested_at'], lot_id))
@@ -407,12 +472,12 @@ def upgrade(api, cur, lot_id, reason, identity):
                  attestation['attested_at'], attestation['actor_id']))
     event_id = cur.fetchone()['id']
     return {'success': True, 'lot_id': lot_id, 'lot_code': lot['lot_code'], 'product_id': lot['product_id'],
-            'product_name': lot['product_name'], 'kosher_tier': after['kosher_tier'], 'kosher_label': 'EXTRA-KOSHER (SS)',
+            'product_name': lot['product_name'], 'kosher_tier': after['kosher_tier'], 'kosher_label': a12.YOSHON,
             'kosher_attested_by_actor_id': after['kosher_attested_by_actor_id'],
             'kosher_attested_at': after['kosher_attested_at'], 'lot_event_id': event_id, 'reason': reason,
             'on_hand_lb': api.lot_on_hand(cur, lot_id),
-            'message': f'{label} is now extra-kosher (attested by {attestation["actor_name"]}).',
-            'message_es': f'{label} ahora es extra kosher (aprobado por {attestation["actor_name"]}).'}
+            'message': f'{label} is now Yoshon (attested by {attestation["actor_name"]}).',
+            'message_es': f'{label} ahora es Yoshon (aprobado por {attestation["actor_name"]}).'}
 
 
 def register_routes(app, api):

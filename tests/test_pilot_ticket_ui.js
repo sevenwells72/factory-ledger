@@ -15,7 +15,7 @@ async function harness({formula=false,language='en',path='/make/prepare',draft={
   const host=new Element('main'),notice=new Element('div'),requests=[],failures=[],uploads=[],busy=[],attachments=[];let cancelled=0,edited=0;
   const labelled=new Set();
   const label=(node,value)=>{node.textContent=String(value??'');if(value?.en!==undefined){node.labels=[value.en,value.es];labelled.add(node);}else{delete node.labels;labelled.delete(node);}return node;};
-  const ui={...ledger,lang:language,t:(en,es)=>Object.assign(new String(ui.lang==='es'?es:en),{en,es}),setText:label,relabel(){for(const node of labelled)if(descendants(host).includes(node))node.textContent=node.labels[ui.lang==='es'?1:0];},el(tag,text,parent){const node=label(new Element(tag),text);parent?.append(node);return node;},makeDraftHtml:()=>'',draftHtml:()=>'',autoSubstitutionsHtml:()=>'',plantTime:()=>'',failure(error){failures.push(error.message);},notice(){},
+  const ui={...ledger,lang:language,t:(en,es)=>Object.assign(new String(ui.lang==='es'?es:en),{en,es}),setText:label,relabel(){for(const node of labelled)if(descendants(host).includes(node))node.textContent=node.labels[ui.lang==='es'?1:0];},el(tag,text,parent){const node=label(new Element(tag),text);parent?.append(node);return node;},makeDraftHtml:()=>'',draftHtml:()=>'',autoSubstitutionsHtml:()=>'',plantTime:(value,lang)=>value?'['+lang+' '+value+']':'',failure(error){failures.push(error.message);},notice(){},
     async upload(file,kind){uploads.push({file,kind});return {attachment_id:91,kind};},
     async request(url,body){requests.push({url,body:plain(body)});if(url.includes('/commit'))return plain(result);return {ticket:'ticket-1',payload_hash:'hash-1',draft:plain(draft),actor:{name:'Arturo'},can_commit:canCommit,...(onPrepare?onPrepare(body):{})};}};
   const root={FLLedger:ui,addEventListener(){},matchMedia:()=>({matches:true})};if(formula)vm.runInNewContext(fs.readFileSync('dashboard/make-formula.js','utf8'),{window:root});vm.runInNewContext(source,{window:root,document:{getElementById:()=>notice},FLReceipts:{link:receipt=>'receipt.html?number='+receipt,page:name=>name}});
@@ -234,18 +234,41 @@ test('Record stays off while an amount is negative, with the reason next to it',
   await check.onclick();await flush();assert.equal(h.requests.at(-1).url,'/make/prepare');
   assert.deepEqual(h.requests.at(-1).body.ingredient_lines[0].bags,[{lot_id:11,quantity_lb:450}]);
 });
-test('a Make held for the owner keeps Record off but Edit entry still works',async()=>{
-  const h=await harness({formula:true,draft:formulaDraft(true),payload:{formula_entry:true},result:{receipt_number:'MK-261102-009',posted:false,held:true,status:'awaiting_approval'}});
-  await h.button('Record').onclick();
-  assert.match(allText(h.find(node=>node.dataset.entryStatus==='held')),/^NOT RECORDED YET — waiting for owner approval/);
-  assert.equal(h.button('Record').disabled,true);await h.button('Record').onclick();
+for(const language of ['en','es'])test(`a Make held for the owner says it is saved, hides Record, shows the hold deadline and keeps Edit entry (${language})`,async()=>{
+  const h=await harness({language,formula:true,draft:formulaDraft(true),payload:{formula_entry:true},result:{receipt_number:'MK-261102-009',posted:false,held:true,status:'awaiting_approval',expires_at:'2026-12-10T21:15:17Z',message:"HELD — waiting for Michael's kosher approval. Nothing was posted."}});
+  const record=h.button(language==='en'?'Record':'Registrar');await record.onclick();
+  const box=h.find(node=>node.dataset.entryStatus==='held');
+  assert.match(allText(box),language==='en'?/^Saved\. Waiting for Michael's approval\. Nothing more for you to do\./:/^Guardado\. Espera la aprobación de Michael\. No tienes que hacer nada más\./);
+  const deadline=h.find(node=>node.dataset.holdExpires!==undefined);assert.ok(deadline,'the hold deadline is shown');
+  assert.match(deadline.textContent,language==='en'?/^Michael can approve it until \[en 2026-12-10T21:15:17Z\]\.$/:/^Michael puede aprobarla hasta el \[es 2026-12-10T21:15:17Z\]\.$/);
+  assert.equal(h.find(node=>node.dataset.draftExpires!==undefined).hidden,true,'the 30-minute draft expiry is hidden');
+  assert.equal(record.parent.hidden,true,'the Record bar is hidden');
+  assert.equal(h.find(node=>/approval queue|cola de aprobación/.test(node.textContent)),undefined,'no queue link for the floor');
+  assert.equal(h.find(node=>node.dataset.entryStatus==='bad'),undefined,'nothing red');
+  assert.equal(record.disabled,true);await record.onclick();
   assert.equal(h.requests.filter(r=>r.url.includes('/commit')).length,1,'no second commit');
-  h.button('Edit entry').onclick();assert.equal(h.edited,1);
+  h.button(language==='en'?'Edit entry':'Editar entrada').onclick();assert.equal(h.edited,1);
 });
 test('a draft of a Make already waiting for the owner says so',async()=>{
-  const h=await harness({formula:true,draft:{...formulaDraft(true),already_recorded:{receipt_number:'MK-261102-009',status:'awaiting_approval'}},canCommit:false,payload:{formula_entry:true},onPrepare:()=>({blockers:[{code:'MAKE_ALREADY_RECORDED',message:'already waiting'}]})});
-  assert.match(allText(h.find(node=>node.dataset.entryStatus==='held')),/already waiting for owner approval/);
-  assert.equal(h.button('Record').disabled,true);
+  const h=await harness({formula:true,draft:{...formulaDraft(true),already_recorded:{receipt_number:'MK-261102-009',status:'awaiting_approval',hold_expires_at:'2026-12-10T21:15:17Z'}},canCommit:false,payload:{formula_entry:true},onPrepare:()=>({blockers:[{code:'MAKE_ALREADY_RECORDED',message:'already waiting'}]})});
+  assert.match(allText(h.find(node=>node.dataset.entryStatus==='held')),/^Saved\. Waiting for Michael's approval\. Nothing more for you to do\.Michael can approve it until \[en 2026-12-10T21:15:17Z\]\.$/);
+  assert.equal(h.button('Record').disabled,true);assert.equal(h.button('Record').parent.hidden,true,'Record bar hidden');
+  assert.equal(h.find(node=>node.dataset.draftExpires!==undefined).hidden,true);
+  assert.equal(h.find(node=>node.dataset.blocker==='MAKE_ALREADY_RECORDED'),undefined,'no red blocker for a saved Make');
+});
+// PR 253 (migration 103): Receive Oats asks Regular or Yoshon with nothing pre-selected; Found Oats say Regular.
+const oatsBlocker={code:'RECEIVE_OATS_KIND_REQUIRED',message:'Choose Regular or Yoshon for this Oats delivery.',message_es:'Elige Regular o Yoshon.',choices:[{value:'regular',label:'Regular',label_es:'Regular'},{value:'yoshon',label:'Yoshon',label_es:'Yoshon'}]};
+for(const [language,kind] of [['en','yoshon'],['es','regular']])test(`receiving Oats shows Regular and Yoshon buttons with no default, in ${language}, and sends the ${kind} choice`,async()=>{
+  const h=await harness({language,path:'/receive/prepare',canCommit:false,onPrepare:body=>body.oats_kind?{blockers:[],can_commit:true}:{blockers:[oatsBlocker],can_commit:false}});
+  const box=h.find(node=>node.className==='oats-kind-choice');assert.ok(box,'choice box shown');assert.equal(box.dataset.oatsKind,'');
+  assert.deepEqual(box.children.map(node=>node.dataset.oatsKindValue),['regular','yoshon']);assert.equal(h.button(language==='es'?'Registrar':'Record').disabled,true);
+  box.children.find(node=>node.dataset.oatsKindValue===kind).onclick();await flush();
+  assert.equal(h.requests.at(-1).url,'/receive/prepare');assert.equal(h.requests.at(-1).body.oats_kind,kind);assert.equal(h.find(node=>node.className==='oats-kind-choice'),undefined);
+});
+for(const language of ['en','es'])test(`a Found Oats draft says it is recorded as Regular, in ${language}`,async()=>{
+  const h=await harness({language,path:'/inventory/found/prepare',draft:{oats_found_notice:{code:'FOUND_OATS_REGULAR',message:'Found Oats is recorded as Regular.',message_es:'Avena encontrada se registra como Regular.'}}});
+  const note=h.find(node=>node.dataset.oatsFoundNotice!==undefined);assert.ok(note);assert.equal(note.className,'notice');
+  assert.equal(String(note.textContent),language==='es'?'Avena encontrada se registra como Regular.':'Found Oats is recorded as Regular.');
 });
 // Owner staging test item 3 (2026-12-08): the Recorded screen says the batch or pack is ON HOLD.
 test('the Recorded screen says ON HOLD when FL put the saved lot on hold',async()=>{
