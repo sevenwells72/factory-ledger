@@ -66,7 +66,11 @@ The checked-in `tests/schema/schema.sql` (including migrations 051–057) was
 loaded once into an empty staging database in one transaction with
 `ON_ERROR_STOP`, after creating `pg_trgm` in public. Anonymous/authenticated
 Data API table/sequence privileges and public function execution were revoked
-in staging. Do not reload this schema over an existing populated database.
+in staging. That hand step covered only the tables that existed then: tables
+added later were granted to those roles again by Supabase's default. Migration
+108 (`migrations/108_close_data_api_exposure.sql`, applied to staging
+2026-12-10) now does this for every table, view, sequence and function, and
+turns the default off. Do not reload this schema over an existing populated database.
 
 Run the seed using an environment with the repo's Python requirements installed:
 
