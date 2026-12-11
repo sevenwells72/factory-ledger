@@ -11908,7 +11908,8 @@ def get_recent_ledger_events(
                                'product_name', p.name,
                                'quantity', ctl.quantity_lb,
                                'unit', COALESCE(p.uom, 'lb'),
-                               'lot_code', l.lot_code
+                               'lot_code', l.lot_code,
+                               'lot_id', ctl.lot_id
                            ) ORDER BY ctl.id) AS lines
                     FROM ledger_current_transaction_lines ctl
                     LEFT JOIN products p ON p.id = ctl.product_id
@@ -12006,6 +12007,10 @@ def get_recent_ledger_events(
             """, (limit,))
             rows = cur.fetchall()
             _dashboard_receipt_ids(cur, rows, 'transaction_id')
+            # 105: Recent Entries marks a line whose lot is on hold. lot_id is read only for
+            # this lookup and is not returned, so every line keeps its earlier shape.
+            feed_lines = [line for row in rows for line in (row['lines'] or [])]
+            lot_holds.flag_pairs(cur, [(line.pop('lot_id', None), line) for line in feed_lines])
 
         events = []
         for row in rows:
@@ -18134,6 +18139,7 @@ def dashboard_api_finished_goods(include_archived: bool = Query(default=False)):
                     HAVING COALESCE(SUM(tl.quantity_lb), 0) > 0
                     ORDER BY COALESCE(l.received_at, l.created_at) ASC
                 """, (matched_ids,))
+                lot_rows = []
                 for lr in cur.fetchall():
                     pid = lr['product_id']
                     if pid not in lot_map:
@@ -18143,6 +18149,8 @@ def dashboard_api_finished_goods(include_archived: bool = Query(default=False)):
                         "on_hand_lbs": float(lr['on_hand_lbs']),
                         "product_id": pid
                     })
+                    lot_rows.append((lr['lot_id'], lot_map[pid][-1]))
+                lot_holds.flag_pairs(cur, lot_rows)   # 105: a held lot says ON HOLD in the on-hand list
 
         # Enrich lot rows with unit counts using product case_size_lb
         for pid, lots in lot_map.items():
@@ -18267,7 +18275,8 @@ def dashboard_api_batches(include_archived: bool = Query(default=False)):
             if matched_ids:
                 cur.execute(f"""
                     SELECT l.product_id, l.lot_code,
-                           COALESCE(SUM(tl.quantity_lb), 0) as on_hand_lbs
+                           COALESCE(SUM(tl.quantity_lb), 0) as on_hand_lbs,
+                           l.id as lot_id
                     FROM lots l
                     LEFT JOIN {POSTED_LINES} tl ON tl.lot_id = l.id
                     WHERE l.product_id = ANY(%s)
@@ -18275,6 +18284,7 @@ def dashboard_api_batches(include_archived: bool = Query(default=False)):
                     HAVING COALESCE(SUM(tl.quantity_lb), 0) > 0
                     ORDER BY COALESCE(l.received_at, l.created_at) ASC
                 """, (matched_ids,))
+                lot_rows = []
                 for lr in cur.fetchall():
                     pid = lr['product_id']
                     if pid not in lot_map:
@@ -18284,6 +18294,8 @@ def dashboard_api_batches(include_archived: bool = Query(default=False)):
                         "on_hand_lbs": float(lr['on_hand_lbs']),
                         "product_id": pid
                     })
+                    lot_rows.append((lr['lot_id'], lot_map[pid][-1]))
+                lot_holds.flag_pairs(cur, lot_rows)   # 105: a held lot says ON HOLD in the on-hand list
 
         family_rank = {name: i for i, name in enumerate(_BATCH_PANEL_FAMILIES)}
         found_names = {r['name'].lower() for r in product_rows}
@@ -18861,14 +18873,15 @@ def dashboard_api_product_lots(product_id: int):
 
             cur.execute(f"""
                 SELECT l.lot_code, l.entry_source,
-                       COALESCE(SUM(tl.quantity_lb), 0) as on_hand_lbs
+                       COALESCE(SUM(tl.quantity_lb), 0) as on_hand_lbs,
+                       l.id as lot_id
                 FROM lots l
                 LEFT JOIN {POSTED_LINES} tl ON tl.lot_id = l.id
                 WHERE l.product_id = %s
                 GROUP BY l.id
                 ORDER BY l.id DESC
             """, (product_id,))
-            lots = []
+            lots, lot_rows = [], []
             for r in cur.fetchall():
                 oh = float(r["on_hand_lbs"])
                 lot_entry = {"lot_code": r["lot_code"], "entry_source": r["entry_source"],
@@ -18880,6 +18893,8 @@ def dashboard_api_product_lots(product_id: int):
                     lot_entry["default_batch_lb"] = db
                     lot_entry["batch_count"] = round(oh / db, 1) if db > 0 else None
                 lots.append(lot_entry)
+                lot_rows.append((r["lot_id"], lot_entry))
+            lot_holds.flag_pairs(cur, lot_rows)   # 105: a held lot says ON HOLD in the product's lot list
 
         return {
             "product_name": product["name"],

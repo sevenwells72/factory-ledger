@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-11 09:05 — PR #258: merged main (253 live) and raised eleven screen file versions
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/office.html`, `dashboard/process-flow.html`, `dashboard/receipt.html`, `dashboard/sankey.html`, `dashboard/traceability.html`, `dashboard/ledger-ticket.js`, `dashboard/make-formula.js`, `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
+- **What changed:** Merged origin/main 1905567 (pull requests 253 and 276) into feat/wrong-oats-hold, keeping both sides in ledger-ticket.js (254/253 lines plus the ON HOLD block before onRecorded), make-formula.js lotText (YOSHON plus the hold text), the architecture map and the change log. Raised ?v= for every screen file this pull request changes against main: dashboard.js 91, entry.js 19, exceptions-guide.js 2, exceptions.js 10, history.js 6, ledger-ticket.js 19, ledger-ui.js 25, make-formula.js 10, receipt.js 13, shell.js 5, trace-report.js 3. Only the numbers changed in the pages.
+- **Why:** Owner instruction 2026-12-11: bring 258 up to date with main including the screen version numbers, so browsers load the new screens (Codex finding 1 on pull request 253 applies here too).
+
+---
+
+## 2026-12-11 09:05 — PR #258: ON HOLD marker on the dashboard on-hand lot rows and on Recent Entries (owner staging retest, test 6)
+- **File(s) changed:** `main.py`, `lot_holds.py`, `dashboard/dashboard.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_lot_holds.py`, `tests/test_lot_hold_markers_ui.js`
+- **What changed:** Display only. Four read answers now carry on_hold=True for a lot with an open hold: the lot rows of /dashboard/api/inventory/batches and /finished-goods, /dashboard/api/product/{id}/lots, and the lines of /ledger/recent (new helper lot_holds.flag_pairs; the lot id is used for the lookup and never returned, so rows without a hold keep their shape). dashboard.js draws an ON HOLD badge beside the lot code in Batch Inventory On-Hand, the finished goods lot rows and a product's lot list, and on Recent Entries both on the card (naming the lot) and on the held line. 2 Python tests and 4 screen tests added. Nothing about how entries are recorded, held, released or shipped changed.
+- **Why:** Owner staging retest of build d4fa794 on 2026-12-11: test 6 found the marker missing on the Batch Inventory On-Hand lot rows and on the Recent Entries tab. The finished goods lot rows and the product lot list had the same gap (a lot packed from a held batch is held too), so they are fixed with it.
+
+---
+
 ## 2026-12-10 14:55 — Record PR #253 production deploy and migration 103 (changelog row 334)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** Added row 334: pull request 253 (Regular or Yoshon choice when receiving Oats) squash-merged to main dbf0c38 at 2:45 PM ET, Railway deployment a1919bcc SUCCESS, Netlify screens byte-identical to main, migration 103 applied all-or-nothing at 2:47:58 PM ET; read-only checks: marker present, Oats lots 21 Regular and 1 Yoshon, health healthy. Backup ~/Backups/fl/2026-12-10-pre-253 (BACKUP OK).

@@ -53,3 +53,64 @@ test('Ledger History marks a held lot on its line',async()=>{
   assert.deepEqual(items.map(node=>node.textContent),['Oats · -200 lb · Lot OATS-1','Sunshine Granola · 340 lb · Lot B261208-004 · ON HOLD']);
   assert.deepEqual(items.map(node=>node.dataset.onHold),[undefined,'']);
 });
+
+// Owner staging retest (2026-12-11), test 6: the marker was missing on the on-hand lot rows and on Recent Entries.
+const HOLD_BADGE=' <span class="badge stock-critical" data-on-hold>ON HOLD</span>';
+const archive={canArchive:()=>false,toolbar:()=>'',rowClass:()=>'',rowCheckbox:()=>'',rowControls:()=>'',tag:()=>'',bind(){}};
+const count=(html,needle)=>html.split(needle).length-1;
+
+test('Batch Inventory On-Hand marks the held lot row, and only that row',()=>{
+  const context={escHtml:esc,fmt:value=>Number(value).toLocaleString('en-US'),FLArchive:archive};
+  vm.runInNewContext(slice('function estimatedBatchesOnHand(','function renderBatchInventory(')+'\nthis.fn=renderBatchFamilyTable;',context);
+  const batch=lots=>[{product_id:7,product_name:'Sunshine Granola',on_hand_lbs:680,batch_count:2,lots}];
+  const html=context.fn(batch([{lot_code:'B261211-<001>',product_id:7,on_hand_lbs:340,batch_count:1,on_hold:true},{lot_code:'B261210-002',product_id:7,on_hand_lbs:340,batch_count:1}]));
+  assert.equal(count(html,'data-on-hold'),1);
+  assert.ok(html.includes('data-product-id="7">B261211-&lt;001&gt;</span>'+HOLD_BADGE+'</td>'),'the marker sits beside the held lot code');
+  assert.ok(html.includes('data-product-id="7">B261210-002</span></td>'),'the other lot row is unchanged');
+  assert.equal(context.fn(batch([{lot_code:'B261211-001',product_id:7,on_hand_lbs:340,batch_count:1}])).includes('ON HOLD'),false,'a released or never-held lot shows no marker');
+});
+
+test('Finished goods on-hand marks the held lot row, and only that row',()=>{
+  const context={escHtml:esc,fmt:value=>Number(value).toLocaleString('en-US'),fmtInt:value=>String(value),fmtWt:value=>String(value),fmtPallets:()=>'',FLArchive:archive,CASES_PER_PALLET:{},
+    isPanelExpanded:()=>true,inventoryUnitCount:(lb,wt)=>wt?Math.floor(lb/wt):null,caseBadgeClass:()=>'stock-healthy',lotHistoryLink:()=>'',bindCollapsibles(){},bindExpandableRows(){},bindLotLinks(){},refreshFinishedGoods(){},showArchiveError(){}};
+  vm.runInNewContext(slice('function renderFinishedGoodsPanels(','function showArchiveError(')+'\nthis.fn=renderFinishedGoodsPanels;',context);
+  const panel=lots=>({panels:[{id:'setton',title:'Setton',case_weight_lb:10,products:[{product_id:11,product_name:'Setton Granola 10 LB',on_hand_lbs:40,lots}],missing_skus:[]}]}),box={};
+  context.fn(panel([{lot_code:'P261211-001',product_id:11,on_hand_lbs:20,unit_count:2,on_hold:true},{lot_code:'P261209-004',product_id:11,on_hand_lbs:20,unit_count:2}]),box);
+  assert.equal(count(box.innerHTML,'data-on-hold'),1);
+  assert.ok(box.innerHTML.includes('data-product-id="11">P261211-001</span>'+HOLD_BADGE+'</td>'));
+  assert.ok(box.innerHTML.includes('data-product-id="11">P261209-004</span></td>'));
+  context.fn(panel([{lot_code:'P261211-001',product_id:11,on_hand_lbs:20,unit_count:2}]),box);
+  assert.equal(box.innerHTML.includes('ON HOLD'),false);
+});
+
+test("a product's lot list marks the held lot, with stock or without",async()=>{
+  const body={querySelectorAll:()=>[]},other={classList:{remove(){}}};
+  const lots=[{lot_code:'B261211-001',entry_source:'make',on_hand_lbs:340,on_hold:true},{lot_code:'B261210-002',entry_source:'make',on_hand_lbs:340},
+    {lot_code:'B261208-004',entry_source:'make',on_hand_lbs:0,on_hold:true},{lot_code:'B261207-001',entry_source:'make',on_hand_lbs:0}];
+  const context={escHtml:esc,escAttr:esc,fmt:value=>Number(value).toLocaleString('en-US'),operationalLabel:value=>String(value),FLDesign:{setRecord(){},traceURL:code=>'trace.html?lot='+code},
+    document:{getElementById:id=>id==='lot-panel-body'?body:other},openLotPanel(){},
+    fetchAPI:async()=>({product_name:'Sunshine Granola',product_type:'batch',lots})};
+  vm.runInNewContext(slice('async function openProductPanel(','function openSearchRecord(')+'\nthis.fn=openProductPanel;',context);
+  await context.fn(7,'Sunshine Granola');
+  assert.equal(count(body.innerHTML,'data-on-hold'),2,'both held lots, and no other, are marked');
+  for(const code of ['B261211-001','B261208-004'])assert.ok(body.innerHTML.includes('<button type="button" class="lot-link">'+code+'</button>'+HOLD_BADGE+'<a class="record-link lot-trace-link"'),code);
+  for(const code of ['B261210-002','B261207-001'])assert.ok(body.innerHTML.includes('<button type="button" class="lot-link">'+code+'</button><a class="record-link lot-trace-link"'),code);
+});
+
+test('Recent Entries shows ON HOLD on the card and on the held line only',()=>{
+  const feed={};
+  const context={escHtml:esc,escAttr:esc,fmt:value=>Number(value).toLocaleString('en-US'),Intl,URLSearchParams,Date,Math,Number,String,Array,Set,
+    receiptIdentity:t=>esc(t.receipt_number||''),FLDesign:{filterCards(){}},document:{getElementById:id=>id==='recent-entries-feed'?feed:{}}};
+  vm.runInNewContext(slice('function formatBusinessDate(','async function refreshRecentEntries(')+'\nthis.fn=renderRecentEntries;',context);
+  const event=(id,number,lines)=>({event_id:'TX-'+id,event_kind:'transaction',transaction_id:id,receipt_number:number,transaction_type:'make',direction:'produced',effective_status:'posted',
+    business_date:'2026-12-11',occurred_at:'2026-12-11T15:00:00+00:00',entered_at:'2026-12-11T15:00:00+00:00',lines,correction:null});
+  context.fn([event(2,'MK-261211-002',[{product_name:'Oats',quantity:-200,unit:'lb',lot_code:'OATS-1'},{product_name:'Sunshine Granola',quantity:340,unit:'lb',lot_code:'B261211-<002>',on_hold:true}]),
+    event(1,'MK-261211-001',[{product_name:'Oats',quantity:-200,unit:'lb',lot_code:'OATS-1'},{product_name:'CNS Granola',quantity:340,unit:'lb',lot_code:'B261211-001'}])]);
+  const cards=feed.innerHTML.split('<article ').slice(1);
+  assert.equal(cards.length,2);
+  assert.equal(count(cards[0],'data-on-hold-card'),1);assert.equal(count(cards[0],'data-on-hold>'),1);
+  assert.match(cards[0],/<p class="recent-summary">.* <span class="badge stock-critical" data-on-hold-card>ON HOLD — lot B261211-&lt;002&gt;<\/span><\/p>/,'the card says ON HOLD and names the lot without opening the lines');
+  assert.ok(cards[0].includes('<span class="recent-line-lot">Lot: B261211-&lt;002&gt;'+HOLD_BADGE+'</span>'),'the held line is marked');
+  assert.ok(cards[0].includes('<span class="recent-line-lot">Lot: OATS-1</span>'),'the oats line is not');
+  assert.equal(cards[1].includes('ON HOLD'),false,'an entry with no held lot is unchanged');
+});

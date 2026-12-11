@@ -463,3 +463,83 @@ def test_down_reverts_cleanly_without_holds(db_cursor, held_world):
     assert 'kosher_override' in definition and 'kosher_oats_hold' not in definition
     db_cursor.execute(MIGRATION.read_text())                       # and back up again
     assert lot_holds.active(db_cursor)
+
+
+# ── Owner staging retest (2026-12-11), test 6: the on-hand lot rows and Recent Entries ──
+
+def _on_hand_and_recent(client, monkeypatch, world, actors):
+    """The four dashboard answers that list lots or ledger lines without a marker until now."""
+    monkeypatch.setattr(main, '_load_dashboard_config', lambda: {
+        'batch_skus': [], 'finished_goods_panels': [{'id': 'hold-test', 'title': 'Hold test',
+                                                     'skus': [world['setton']['name']]}]})
+    monkeypatch.setattr(main, '_production_family_from_name', lambda name: 'granola')
+    batches = client.get('/dashboard/api/inventory/batches').json()['batches']
+    batch_lots = {lot['lot_code']: lot for b in batches for lot in b['lots']}
+    panels = client.get('/dashboard/api/inventory/finished-goods').json()['panels']
+    finished_lots = {lot['lot_code']: lot for p in panels for product in p['products'] for lot in product['lots']}
+    product_lots = {lot['lot_code']: lot for lot in client.get(
+        f"/dashboard/api/product/{world['sunshine']['id']}/lots").json()['lots']}
+    recent = client.get('/ledger/recent?limit=50', headers=headers(actors['floor']['key'])).json()['events']
+    return batch_lots, finished_lots, product_lots, recent
+
+
+def _recent_lines(recent, transaction_id):
+    event = next(e for e in recent if e['event_kind'] == 'transaction' and e['transaction_id'] == transaction_id)
+    return {line['lot_code']: line for line in event['lines']}
+
+
+def test_on_hold_marker_on_the_on_hand_lot_rows_and_recent_entries(client, db_cursor, held_world, actors, monkeypatch):
+    _, made = _make_held(client, held_world, actors)
+    _empty(db_cursor, held_world['sun_lot']['id'], held_world['sunshine']['id'])   # only the held batch is left
+    prepared = prepare(client, '/pack/prepare', pack_body(held_world, 'sunshine', 'setton', cases=1),
+                       actors['floor']['key'])
+    confirmations = [{'lot_id': i['lot_id'], 'method': 'full_code', 'value': i['lot_code']}
+                     for i in prepared['draft']['input_plan']]
+    packed = commit(client, prepared, actors['floor']['key'], lot_confirmations=confirmations,
+                    acknowledged_warnings=['PACKED_LOT_WILL_BE_HELD'])
+    assert packed.status_code == 200, packed.text
+    packed = packed.json()
+    db_cursor.execute('SELECT lot_code FROM lots WHERE id=%s', (packed['output_lot_id'],))
+    packed_code = db_cursor.fetchone()['lot_code']
+    line_keys = {'product_name', 'quantity', 'unit', 'lot_code'}
+
+    batch_lots, finished_lots, product_lots, recent = _on_hand_and_recent(client, monkeypatch, held_world, actors)
+    # Batch Inventory On-Hand: the held batch lot is marked; a regular batch lot is not.
+    assert batch_lots[made['lot_code']]['on_hold'] is True
+    assert 'on_hold' not in batch_lots[held_world['reg_batch_lot']['lot_code']]
+    # Finished goods on hand: the lot packed from the held batch carries the hold.
+    assert finished_lots[packed_code]['on_hold'] is True
+    # The product's own lot list: the held lot is marked, the emptied older lot is not.
+    assert product_lots[made['lot_code']]['on_hold'] is True
+    assert 'on_hold' not in product_lots[held_world['sun_lot']['lot_code']]
+    # No answer gained a lot id; only the marker was added.
+    for lot in (batch_lots[made['lot_code']], finished_lots[packed_code], product_lots[made['lot_code']]):
+        assert 'lot_id' not in lot and 'id' not in lot
+    # Recent Entries: the held batch line and the held packed line are marked, the oats line is not.
+    make_lines = _recent_lines(recent, made['transaction_id'])
+    assert make_lines[made['lot_code']]['on_hold'] is True
+    assert set(make_lines[made['lot_code']]) == line_keys | {'on_hold'}
+    assert set(make_lines[held_world['reg']['lot_code']]) == line_keys
+    pack_lines = _recent_lines(recent, packed['transaction_id'])
+    assert pack_lines[packed_code]['on_hold'] is True and pack_lines[made['lot_code']]['on_hold'] is True
+
+    _release(client, db_cursor, made, actors)      # releasing the batch frees everything packed from it
+    batch_lots, finished_lots, product_lots, recent = _on_hand_and_recent(client, monkeypatch, held_world, actors)
+    assert 'on_hold' not in batch_lots[made['lot_code']] and 'on_hold' not in finished_lots[packed_code]
+    assert 'on_hold' not in product_lots[made['lot_code']]
+    assert set(_recent_lines(recent, made['transaction_id'])[made['lot_code']]) == line_keys
+    assert all(set(line) == line_keys for line in _recent_lines(recent, packed['transaction_id']).values())
+
+
+def test_on_hand_lists_and_recent_entries_keep_their_shape_without_105(client, db_cursor, world, actors, monkeypatch):
+    """Before migration 105 nothing in these four answers changes: no marker and no lot id."""
+    prepared = prepare(client, '/make/prepare', make_body(world['regular']), actors['floor']['key'])
+    made = _hold_commit(client, prepared, actors['floor']['key'])
+    assert made.status_code == 200, made.text
+    made = made.json()
+    batch_lots, finished_lots, product_lots, recent = _on_hand_and_recent(client, monkeypatch, world, actors)
+    assert set(batch_lots[made['lot_code']]) == {'lot_code', 'on_hand_lbs', 'product_id', 'default_batch_lb', 'batch_count'}
+    assert all('on_hold' not in lot and 'lot_id' not in lot
+               for lots in (batch_lots, finished_lots, product_lots) for lot in lots.values())
+    assert all(set(line) == {'product_name', 'quantity', 'unit', 'lot_code'}
+               for line in _recent_lines(recent, made['transaction_id']).values())
