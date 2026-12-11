@@ -18,6 +18,7 @@ from pydantic import Field, root_validator, validator, confloat
 
 import attachments
 import kosher_tiers
+import lot_holds
 import lot_confirmation as a5
 import order_tickets
 import permissions
@@ -101,19 +102,30 @@ def same_day(api,payload,actor):
              'message_es':'Este envío es de otro día de planta; confirme antes de registrarlo.',
              'refs':{'happened_on':happened.isoformat(),'entered_on':entered.isoformat()}}]
 
-def stock_shortage(product, available_lb, needed_lb, *, order=False):
-    """Return safe case/lb specifics from the same allocation plan that refused."""
+def stock_shortage(product, available_lb, needed_lb, *, order=False, api=None, cur=None):
+    """Return safe case/lb specifics from the same allocation plan that refused.
+    Held stock (105) is named, so a hold never reads like a plain shortage."""
     from assistant_replies import number
     size = float(product.get('case_size_lb') or 0)
     available = number(available_lb / size if size else available_lb)
     needed = number(needed_lb / size if size else needed_lb)
     unit, unit_es = ('cases', 'cajas') if size else ('lb', 'lb')
     subject, subject_es = ('the order', 'el pedido') if order else ('this shipment', 'este envío')
+    held_lb, held_codes = (lot_holds.held_stock(api, cur, product['id'])
+                           if api is not None and cur is not None and product.get('id') else (0.0, []))
+    held_en = held_es = ''
+    if held_lb > 0:
+        held_qty = number(held_lb / size if size else held_lb)
+        codes = ', '.join(held_codes)
+        held_en = (f" {held_qty} {unit} more is ON HOLD (lot {codes}: made with oats that are not Yoshon)"
+                   " and cannot ship until Michael releases it.")
+        held_es = (f" {held_qty} {unit_es} más están RETENIDOS (lote {codes}: hecho con avena que no es Yoshon)"
+                   " y no se pueden enviar hasta que Michael los libere.")
     wt.fail(409, 'INSUFFICIENT_STOCK',
-        f"Only {available} {unit} of {product['name']} available; {subject} needs {needed}.",
-        message_es=f"Solo hay {available} {unit_es} de {product['name']}; {subject_es} necesita {needed}.",
+        f"Only {available} {unit} of {product['name']} available; {subject} needs {needed}.{held_en}",
+        message_es=f"Solo hay {available} {unit_es} de {product['name']}; {subject_es} necesita {needed}.{held_es}",
         product=product['name'], available_lb=float(available_lb), needed_lb=float(needed_lb),
-        case_size_lb=size or None)
+        case_size_lb=size or None, on_hold_lb=float(held_lb) or None, on_hold_lot_codes=held_codes or None)
 
 
 def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
@@ -163,18 +175,20 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
     for row in lines:
         p=row['product']; qty=row['quantity_lb']; allocated=[]
         if not p['is_service']:
+            # 105: a lot the worker named that is on hold is refused in plain words.
+            lot_holds.refuse(cur,[row.get('lot_id')]+[c.get('lot_id') for c in row.get('lot_allocations') or []])
             if action=='ship_order':
                 allocation=api._sales_order_ship_plan(cur,p['id'],row['line_id'],qty,lock=lock,persist_expired=False,lot_allocations=row.get('lot_allocations'))
                 allocated=allocation['lots']
                 if float(allocation['actual_ship_lb'])+api.BALANCE_EPSILON<qty:
-                    stock_shortage(p, float(allocation['actual_ship_lb']), qty, order=True)
+                    stock_shortage(p, float(allocation['actual_ship_lb']), qty, order=True, api=api, cur=cur)
             else:
                 lots=api.available_lots_for_product(cur,p['id'],lock=lock,persist_expired=False)
                 lots=kosher_tiers.sale_lots(cur,p['id'],lots)
                 if row.get('lot_id') is not None: lots=[l for l in lots if l['lot_id']==row['lot_id']]
                 allocation=api._takeable_deduction_plan(lots,qty)
                 if allocation['short_lb']>api.BALANCE_EPSILON:
-                    stock_shortage(p, qty-float(allocation['short_lb']), qty)
+                    stock_shortage(p, qty-float(allocation['short_lb']), qty, api=api, cur=cur)
                 allocated=[{'lot_id':r['lot']['lot_id'],'lot_code':r['lot']['lot_code'],'quantity_lb':r['quantity_lb']} for r in allocation['lots']]
             kosher_tiers.require_sources(cur,p,[take['lot_id'] for take in allocated])
             for take in allocated:
@@ -421,8 +435,9 @@ def register_routes(app,api):
                 else:
                     suggested=[{'lot_id':r['lot']['lot_id'],'lot_code':r['lot']['lot_code'],'quantity_lb':r['quantity_lb']}
                                for r in api._takeable_deduction_plan(lots,quantity_lb)['lots']]
+            # 105: held lots are listed apart, never as a choice, so the form can say why they are missing.
             return {'product_id':product_id,'product':p['name'],'case_size_lb':p.get('case_size_lb'),
-                    'lots':choices,'suggested_lots':suggested}
+                    'lots':choices,'suggested_lots':suggested,'held_lots':lot_holds.held_lots(api,cur,product_id)}
 
     def prepare(action,req,request,order_id=None):
         actor=wt.identity(api,request);permissions.require(action,actor)

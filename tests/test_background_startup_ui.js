@@ -125,3 +125,61 @@ test('stock-rule lookup is a background read only for stock entry screens', asyn
   assert.equal(reads.length,1,'switching from shipping loads stock rules once, then reuses them');
   assert.ok(reads[0].options.read && reads[0].options.background);
 });
+
+// Owner staging test, second round (2026-12-09), gaps 2 and 4: the receipt shows what the hold is NOW.
+function holdHarness(search, answer) {
+  const h = harness(search), ledger = require('../dashboard/ledger-ui.js');
+  h.ui.t = (en, es) => Object.assign(new String(en), { en, es });
+  h.ui.el = (tag, value, parent) => { const node = element(tag); if (value !== undefined) { node.textContent = String(value); if (value?.es !== undefined) node.es = value.es; } parent?.append(node); return node; };
+  h.ui.text = ledger.text; h.ui.plantTime = ledger.plantTime; h.ui.lang = 'en';
+  h.ui.request = async pathname => answer(pathname);
+  h.ui.session.actor.name = 'Arturo'; h.context.document.querySelector = () => null;
+  return h;
+}
+const holdWarning = { code: 'KOSHER_OATS_HOLD', message: 'This batch will be saved and put ON HOLD.', message_es: 'Este lote se guardará y quedará RETENIDO.' };
+const heldReceipt = holds => ({ action: 'make', receipt_number: 'MK-261208-004', status: 'committed', transactions: [], warnings: [holdWarning, { code: 'OTHER', message: 'Another warning.' }], lot_holds: holds });
+
+test('a Make receipt says ON HOLD now while the hold is open', async () => {
+  const h = holdHarness('?number=MK-261208-004', () => heldReceipt([{ hold_id: 1, lot_id: 9, lot_code: 'B261208-004', product_name: 'Sunshine Granola', held_at: '2026-12-08T18:40:00Z', released_at: null }]));
+  h.run('receipt.js'); await settle();
+  const nodes = descendants(h.get('content')), open = nodes.filter(n => n.dataset?.lotHold === 'open');
+  assert.equal(open.length, 1); assert.equal(open[0].className, 'notice bad');
+  assert.match(open[0].textContent, /^ON HOLD now — Sunshine Granola lot B261208-004 cannot ship until Michael releases it\. Held since Dec 8, 2026/);
+  assert.match(open[0].es, /^RETENIDO ahora — Sunshine Granola lote B261208-004 no se puede enviar/);
+  assert.equal(nodes.filter(n => n.dataset?.holdWarningPast !== undefined).length, 0, 'the saved warning still reads as current');
+  assert.ok(nodes.some(n => n.textContent === 'This batch will be saved and put ON HOLD.'));
+});
+
+test('after release the receipt says released, by whom, when, and the note; the old warning is dated', async () => {
+  const h = holdHarness('?number=MK-261208-004', () => heldReceipt([{ hold_id: 1, lot_id: 9, lot_code: 'B261208-004', product_name: 'Sunshine Granola', held_at: '2026-12-08T18:40:00Z',
+    released_at: '2026-12-09T15:05:00Z', released_by: 'Michael', release_note: 'Setton confirmed these oats in writing' }]));
+  h.run('receipt.js'); await settle();
+  const nodes = descendants(h.get('content')), released = nodes.filter(n => n.dataset?.lotHold === 'released');
+  assert.equal(nodes.filter(n => n.dataset?.lotHold === 'open').length, 0);
+  assert.equal(released.length, 1); assert.equal(released[0].className, 'good');
+  assert.match(released[0].textContent, /^Hold RELEASED — Sunshine Granola lot B261208-004 may ship\. Released by Michael on Dec 9, 2026.*Note: Setton confirmed these oats in writing$/);
+  assert.match(released[0].es, /^Retención LIBERADA — .*Liberado por Michael el .*Nota: Setton confirmed these oats in writing$/);
+  const past = nodes.filter(n => n.dataset?.holdWarningPast !== undefined);
+  assert.equal(past.length, 1); assert.equal(past[0].textContent, 'When this was recorded: This batch will be saved and put ON HOLD.');
+  assert.equal(past[0].es, 'Cuando se registró: Este lote se guardará y quedará RETENIDO.');
+  assert.ok(nodes.some(n => n.textContent === 'Another warning.'), 'other warnings are untouched');
+  const order = nodes.indexOf(released[0]) < nodes.indexOf(past[0]); assert.ok(order, 'the current state is printed above the saved warning');
+});
+
+test('a receipt with no hold prints its warnings exactly as before', async () => {
+  const h = holdHarness('?number=MK-261208-005', () => ({ action: 'make', receipt_number: 'MK-261208-005', status: 'committed', transactions: [], warnings: [holdWarning] }));
+  h.run('receipt.js'); await settle();
+  const nodes = descendants(h.get('content'));
+  assert.equal(nodes.filter(n => n.dataset?.lotHold !== undefined || n.dataset?.holdWarningPast !== undefined).length, 0);
+  assert.ok(nodes.some(n => n.textContent === 'This batch will be saved and put ON HOLD.' && n.className === 'notice'));
+});
+
+test("Today's entries marks an entry whose lot is on hold", async () => {
+  const row = (number, held) => ({ receipt_number: number, action: 'make', status: 'committed', effective_status: 'posted', created_at: '2026-12-08T18:40:00Z', actor_name: 'Arturo', transactions: [], ...(held ? { on_hold_lots: held } : {}) });
+  const h = holdHarness('?view=today', pathname => pathname.startsWith('/receipts?') ? { receipts: [row('MK-261208-004', ['B261208-004']), row('MK-261208-003')] } : { exceptions: [], count: 0 });
+  h.run('receipt.js'); await settle();
+  const held = descendants(h.get('content')).filter(n => n.dataset?.onHold !== undefined);
+  assert.equal(held.length, 1, 'only the held entry is marked'); assert.equal(held[0].className, 'notice bad');
+  assert.equal(held[0].textContent, 'ON HOLD — lot B261208-004 cannot ship until Michael releases it.');
+  assert.equal(held[0].es, 'RETENIDO — el lote B261208-004 no se puede enviar hasta que Michael lo libere.');
+});
