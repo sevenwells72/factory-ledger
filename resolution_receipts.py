@@ -167,6 +167,8 @@ def register_routes(app, api):
             state = require_void(api, cur, actor, transaction_id)
             if state['effective_status'] == 'voided':
                 exceptions.fail(409, 'TRANSACTION_VOIDED', 'This transaction is already voided.')
+            import batch_yield
+            batch_yield.refuse_direct_correction(cur, transaction_id, 'void')   # it follows its pack (110)
             draft = {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note,
                      'source_receipt_number': state['receipt_number']}
             _, prepared = start(api, cur, actor, 'void', {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note},

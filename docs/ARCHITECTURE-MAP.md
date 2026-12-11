@@ -63,6 +63,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
   - `tests/test_production_*`, `tests/test_run_types.py`, `tests/test_oat_bran_*`, `tests/test_kosher_*`
   - `tests/test_recipe_corrections_078.py`, `tests/test_shift_*`
   - Weighed batch output (`weighed_output_lb` on `/make/prepare`, `main.py::def _make_weighed_output`): `tests/test_weighed_make_output.py`, `tests/test_weighed_make_browser.js` (`tests/visual/run-weighed-make.mjs`)
+  - Coconut batch yield rule (`batch_yield.py`, migration `migrations/110_batch_yield.sql`): products with `products.batch_yield_factor` (the six coconut batches) book a Make at batches x formula total x factor (`main.py::batch_yield.per_batch_output`); the Pack form's "This finishes the batch" box (`finishes_batch`, `dashboard/entry.js`) and over-packs within 10% settle the named batch lot with a `yield_difference` adjustment linked in `batch_yield_differences` (`ticket_actions.validate` / `post`); voids follow the pack (`main.py::def _append_transaction_correction`); daily review lists unfinished batches (`reconciliation.py::def _unfinished_batches`); weekly view flag in `shift_summary.py`. Off until the 110 marker exists. Tests: `tests/test_batch_yield.py`
 - Risk: **High** (ingredient consumption)
 
 ### Packing

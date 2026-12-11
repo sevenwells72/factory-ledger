@@ -1049,7 +1049,12 @@ def build_router(transaction, authenticate):
             if rules_only:
                 import stock_by_hand
                 return {'no_stock_by_hand': bool(stock_by_hand.live_at(cur))}
-            return entry_lots(cur, product_id=product_id, query=query, include_empty=include_empty)
+            result = entry_lots(cur, product_id=product_id, query=query, include_empty=include_empty)
+            import batch_yield
+            if batch_yield.applies_to_product_id(cur, product_id):
+                # Coconut batch yield rule (110): the Pack form shows "This finishes the batch".
+                result = {**result, 'finishes_batch_applies': True}
+            return result
 
     @router.get('/entry/make-products')
     def entry_make_products_endpoint(query: str = Query('', max_length=200),

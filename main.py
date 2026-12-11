@@ -44,6 +44,7 @@ import lot_confirmation
 import oat_bran_substitution
 import product_archive
 import kosher_oats
+import batch_yield
 import reconciliation
 import exceptions_enforcement
 import stock_by_hand
@@ -8967,6 +8968,10 @@ def _make_preview_core(cur, req, *, product=None, auto_substitute=True, weighed_
     yield_multiplier = float(product.get('yield_multiplier') or 1.0)
     formula_weight_lb = batch_size * req.batches
     standard_output = formula_weight_lb * yield_multiplier
+    # Coconut batch yield rule (migration 110): formula total x factor per batch.
+    batch_output_lb = batch_yield.per_batch_output(cur, product)
+    if batch_output_lb is not None:
+        standard_output = round(batch_output_lb * req.batches, 4)
     total_output, weighed_difference_pct = _make_weighed_output(product, standard_output, weighed_output_lb)
     manual_excluded_ids = set(req.excluded_ingredients or [])
 
@@ -9073,6 +9078,8 @@ def _make_preview_core(cur, req, *, product=None, auto_substitute=True, weighed_
 
     siblings = get_sibling_skus(cur, product['id'])
     yield_note = f" (estimated yield with {yield_multiplier}x multiplier; actual weight may differ)" if yield_multiplier != 1.0 else ""
+    if batch_output_lb is not None:
+        yield_note = f" (booked {_fmt_quantity(batch_output_lb)} lb per batch: formula total x yield factor)"
     if weighed_difference_pct is not None:
         yield_note = f" (weighed; standard {_fmt_quantity(standard_output)} lb, {weighed_difference_pct:+g}%)"
 
@@ -9089,6 +9096,8 @@ def _make_preview_core(cur, req, *, product=None, auto_substitute=True, weighed_
     if weighed_difference_pct is not None:
         response.update(weighed_output_lb=total_output, standard_output_lb=standard_output,
                         weighed_difference_pct=weighed_difference_pct)
+    if batch_output_lb is not None:
+        response['batch_output_lb'] = batch_output_lb
     production_warning = build_production_warning(product)
     if production_warning:
         response["production_warning"] = production_warning
@@ -9139,6 +9148,10 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
     yield_multiplier = float(product.get('yield_multiplier') or 1.0)
     formula_weight_lb = float(to_decimal(batch_size) * to_decimal(req.batches))
     standard_output = float(to_decimal(formula_weight_lb) * to_decimal(yield_multiplier))
+    # Coconut batch yield rule (migration 110): formula total x factor per batch.
+    batch_output_lb = batch_yield.per_batch_output(cur, product)
+    if batch_output_lb is not None:
+        standard_output = float(to_decimal(batch_output_lb) * to_decimal(req.batches))
     total_output, weighed_difference_pct = _make_weighed_output(product, standard_output, weighed_output_lb)
     if total_output <= 0:
         raise HTTPException(400, f"Make rejected: output quantity is 0 lb. Product '{product['name']}' has batch_size={batch_size}, batches={req.batches}.")
@@ -9238,7 +9251,9 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
     """, (
         now, f"{req.batches} batch(es) of {product['name']}"
              + (f" — weighed output {_fmt_quantity(total_output)} lb (standard {_fmt_quantity(standard_output)} lb, {weighed_difference_pct:+g}%)"
-                if weighed_difference_pct is not None else "")
+                if weighed_difference_pct is not None else
+                (f" — booked {_fmt_quantity(total_output)} lb ({_fmt_quantity(batch_output_lb)} lb per batch, formula total x yield factor)"
+                 if batch_output_lb is not None else ""))
              + exclusion_note + ("\n" + note if note else ""),
         occurred_at, created_at_source, _operator_id(request), ticket_id, receipt_number,
         _entered_by_actor_id(request), kosher_tiers.tier(product),
@@ -9387,6 +9402,8 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
         response.update(weighed_output_lb=total_output, standard_output_lb=standard_output,
                         weighed_difference_pct=weighed_difference_pct)
         response['message'] += f" (weighed; standard {_fmt_quantity(standard_output)} lb)"
+    if batch_output_lb is not None:
+        response['batch_output_lb'] = batch_output_lb
     if oat_bran_substitution.eligible(product, cur):
         response['auto_substitutions'] = posted_substitutions
     if posted_substitutions:
@@ -10351,6 +10368,7 @@ def _append_transaction_correction(
     entered_by_actor_id: Optional[int] = None,
     receipt_ticket=None,
     actor_identity=None,
+    _follows_pack=False,
 ):
     reason = (reason or "").strip()
     if not reason:
@@ -10372,6 +10390,12 @@ def _append_transaction_correction(
 
     if event_type == "void" and current_status == "voided":
         raise HTTPException(400, f"Transaction #{transaction_id} is already voided")
+    if not _follows_pack:
+        # Coconut batch yield rule (110): a yield difference is voided/restored with its pack.
+        batch_yield.refuse_direct_correction(cur, transaction_id, event_type)
+    if event_type == "restore" and transaction["type"] == "pack":
+        # ...and a finishing pack cannot come back once another pack finished the batch.
+        batch_yield.refuse_second_finish(cur, transaction_id)
     if event_type == "restore" and current_status != "voided":
         raise HTTPException(400, f"Transaction #{transaction_id} is not voided")
 
@@ -10482,6 +10506,21 @@ def _append_transaction_correction(
             correction_id=correction_id,
             operator_id=trace_operator_id,
         )
+    if event_type in ('void', 'restore') and transaction['type'] == 'pack':
+        # Coconut batch yield rule (110): the pack's yield differences follow it.
+        followed = []
+        for yield_id in batch_yield.linked_to_pack(cur, transaction_id):
+            cur.execute('SELECT effective_status FROM ledger_current_transactions WHERE id=%s', (yield_id,))
+            status = cur.fetchone()['effective_status']
+            if (event_type == 'void') != (status == 'posted'):
+                continue
+            _append_transaction_correction(
+                cur, yield_id, event_type, f'{reason} (follows {event_type} of pack #{transaction_id})', None,
+                operator_id, trace_operator_id=trace_operator_id, entered_by_actor_id=entered_by_actor_id,
+                actor_identity=actor_identity, _follows_pack=True)
+            followed.append(yield_id)
+        if followed:
+            result['yield_differences_followed'] = followed
     if event_type == 'void':
         result = resolution_receipts.record_void(sys.modules[__name__], cur, transaction_id, result,
                                                  receipt_actor, reason, ticket=receipt_ticket)
@@ -10567,6 +10606,8 @@ def void_transaction(transaction_id: int, req: VoidRequest, _: bool = Depends(ve
                     "reversal_lines": [],
                     "allocations_restored": event.get("allocations_restored", []),
                     "allocations_released": event.get("allocations_released", []),
+                    **({"yield_differences_followed": event["yield_differences_followed"]}
+                       if event.get("yield_differences_followed") else {}),
                     "message": (
                         f"Transaction #{transaction_id} voided by append-only correction; "
                         "the original is preserved and its lines are excluded from balances"

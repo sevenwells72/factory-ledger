@@ -800,6 +800,8 @@ def record_pre_make_adjusts(cur, transaction_id, input_plan, *, ticket_id, recei
                    JOIN lots l ON l.id = tl.lot_id
                    JOIN products p ON p.id = tl.product_id
                    WHERE t.type = 'adjust' AND tl.quantity_lb > 0 AND tl.product_id = ANY(%s)
+                     -- A pack's batch yield difference (migration 110) is not a hand addition.
+                     AND t.reason_code IS DISTINCT FROM 'yield_difference'
                      AND t.created_at >= %s - %s::interval AND t.created_at < %s
                      AND ((%s::int IS NOT NULL AND t.entered_by_actor_id = %s)
                           OR (%s::int IS NULL AND t.entered_by_actor_id IS NULL AND t.operator_id = %s))
