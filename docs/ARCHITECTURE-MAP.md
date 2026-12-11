@@ -160,6 +160,10 @@ Pointer syntax: file::text means search that file for that exact text (a section
 ### Database and migrations
 - Code: `migrations/` (numbered, idempotent, never edit an applied file), `migrations/down/`, `migrations/dry-runs/`
 - Test schema: `tests/schema/schema.sql` (refresh with `scripts/dump_prod_schema.sh`)
+- Supabase Data API lockdown (migration `migrations/108_close_data_api_exposure.sql`, test `tests/test_close_data_api_exposure_108.py`): nothing in `public` is reachable by Supabase's `anon` / `authenticated` roles. Factory Ledger does not use the Data API; the backend connects to Postgres as the table owner, and only Supabase Storage is called over the web (`attachments.py`, `main.py::PURCHASE_DOC_BUCKET`).
+  - Every table has row level security on, not forced, with no policies. A migration that creates a table still enables it (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY`).
+  - Every view runs with the caller's rights. `CREATE OR REPLACE VIEW` clears that setting, so write `CREATE OR REPLACE VIEW name WITH (security_invoker = true) AS ...`; the test fails a later migration that does not.
+  - New tables, sequences and functions are no longer granted to `anon` / `authenticated` by default.
 - Tests:
   - `tests/test_startup_migrations.py`, `tests/test_*_0[0-9][0-9].py`
   - `tests/test_db_pool_wait.py`, `tests/test_audit_savepoints_lotcodes.py`
