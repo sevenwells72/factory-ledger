@@ -72,6 +72,17 @@ def flag(cur, rows, id_key='lot_id'):
     return rows
 
 
+def flag_pairs(cur, pairs):
+    """flag() for rows that do not carry their lot id: pairs of (lot_id, row). Only
+    on_hold=True is ever added, so the id stays out of the answer and a row with no
+    hold keeps its earlier shape."""
+    pairs = [(lot_id, row) for lot_id, row in pairs]
+    held = open_holds(cur, [lot_id for lot_id, _ in pairs])
+    for lot_id, row in pairs:
+        if lot_id in held:
+            row['on_hold'] = True
+
+
 def mark(cur, lots, id_key='id'):
     """Flag held lots in place for screens: on_hold=True (and status 'on_hold' where a
     status is shown), so a held lot never looks Active. Returns the lots."""

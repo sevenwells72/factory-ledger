@@ -124,6 +124,8 @@ class ReceivePrepareRequest(IdInput):
     no_supplier_lot: StrictBool = False
     lot_type: Optional[Literal['single_supplier', 'commingled']] = None
     supplier_lot_entries: Optional[List[SupplierLotEntry]] = None
+    # Migration 103: Oats need an explicit "regular" or "yoshon" (no default).
+    oats_kind: Optional[Literal['regular', 'yoshon']] = None
     occurred_at: Optional[datetime] = None
     backfill: bool = False
     client_source: ClientSource = 'api'
@@ -381,9 +383,8 @@ def validate_receive(api, cur, payload, *, lock=False):
     # A5 hook: labels come from the resolved supplier; labels never select IDs.
     fields['shipper_code_override'] = shipper['short_code']
     req = api.ReceiveRequest(**fields)
+    # The preview sets kosher_tier/kosher_label from the Regular/Yoshon choice (103).
     draft = api._receive_preview_core(cur, req, product=product)
-    import kosher_tiers
-    draft.update(kosher_tiers.fields(product))
     draft.update(supplier_id=shipper['id'], supplier_name=shipper['name'])
     lots = []
     cur.execute('SELECT id, status, supplier_id FROM lots WHERE product_id=%s AND lot_code=%s' +
@@ -924,6 +925,8 @@ def register_routes(app, api):
             payload.pop('attachment_ids', None)  # preserve hashes for existing unpictured receives
         if action == 'receive':
             payload['supplier_lot_code'] = (req.supplier_lot_code or '').strip() or 'N/A'
+            if payload.get('oats_kind') is None:
+                payload.pop('oats_kind', None)   # unchanged payload/hash for every other receipt
             if not payload.get('no_supplier_lot'):
                 payload.pop('no_supplier_lot', None)  # unchanged hashes for ordinary identified receipts
         with api.get_transaction() as cur:
