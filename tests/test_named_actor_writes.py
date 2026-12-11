@@ -647,7 +647,13 @@ def test_audit_table_rls_blocks_other_roles_but_not_the_owning_backend_role(
         db_cursor.execute(f'GRANT USAGE ON SCHEMA public TO {role}')
         db_cursor.execute(f'GRANT ALL ON ALL TABLES IN SCHEMA public TO {role}')
         db_cursor.execute(f'GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO {role}')
-    db_cursor.execute(f'ALTER TABLE public.actor_write_audit OWNER TO {owner}')
+        db_cursor.execute(f'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO {role}')
+    # The backend role owns every table. Since migration 108 every table has row
+    # level security on, so the stand-in must own all of them, not only the audit table.
+    db_cursor.execute("""SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace
+        AND relkind = 'r' AND relrowsecurity ORDER BY relname""")
+    for row in db_cursor.fetchall():
+        db_cursor.execute(f'ALTER TABLE public."{row["relname"]}" OWNER TO {owner}')
     try:
         # The real app write path, running as the non-superuser owning role.
         db_cursor.execute(f'SET LOCAL ROLE {owner}')
