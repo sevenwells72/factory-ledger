@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-13 12:15 — PR #264: season 1 start date (Sep 25, 2026) recorded as decided by the owner on 2026-12-13, not assumed
+- **File(s) changed:** `106_yashan_seasons.sql`
+- **What changed:** Wording only in migrations/106_yashan_seasons.sql: the seeded note on season 1 now reads 'Owner 2026-12-13: this season starts Sep 25, 2026 (decided by the owner, not assumed) and ends Apr 20, 2027', and comment item 2 says the same. Dates, table, trigger, marker and the down file are unchanged. Season 2's note is unchanged.
+- **Why:** Owner decision 2026-12-13: September 25, 2026 is the start of the current Yoshon season; the end stays April 20, 2027, and April 20 itself is out of season. He asked for the wording to be fixed before the Codex review.
+
+---
+
 ## 2026-12-11 09:06 — PR #264: merged the updated #260 (main with 253 live, dashboard ON HOLD fix)
 - **File(s) changed:** `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
 - **What changed:** Merged feat/any-oats-regular (e9d2935) into feat/yashan-season. Only the architecture map (all three entries kept) and the change log (every entry kept) overlapped; the code merged without overlap. This pull request changes no screen file, so no version numbers of its own.
