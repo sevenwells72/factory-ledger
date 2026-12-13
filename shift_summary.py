@@ -607,10 +607,13 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
             if value is not None:
                 evidence['kosher_attested_at'] = iso(datetime.fromisoformat(value) if isinstance(value, str) else value, api)
     if row['kosher_tier'] == kosher_tiers.EXTRA and action in ('receive', 'make', 'pack', 'found'):
-        row['flags'].append(_flag('EXTRA_KOSHER', 'info', 'EXTRA-KOSHER (SS)',
-                                  'EXTRA-KOSHER (SS)', {'kosher_tier': row['kosher_tier']}))
-        row['line_en'] += '  EXTRA-KOSHER (SS)'
-        row['line_es'] += '  EXTRA-KOSHER (SS)'
+        # Extra-kosher ingredient lots (oats) read "Yoshon" (owner, 2026-12-01), from the
+        # receipt's own stored label; batches and finished products keep EXTRA-KOSHER (SS).
+        badge = (kosher_tiers.YOSHON if action in ('receive', 'found') and row.get('kosher_label') == kosher_tiers.YOSHON
+                 else 'EXTRA-KOSHER (SS)')
+        row['flags'].append(_flag('EXTRA_KOSHER', 'info', badge, badge, {'kosher_tier': row['kosher_tier']}))
+        row['line_en'] += '  ' + badge
+        row['line_es'] += '  ' + badge
     if action == 'pack' and row['transaction_kosher_downgrade']:
         row['flags'].append(_flag('KOSHER_DOWNGRADE', 'warn',
                                   'KOSHER DOWNGRADE — extra-kosher source packed as Regular',

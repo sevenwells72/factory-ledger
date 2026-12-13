@@ -45,7 +45,8 @@
 
   // The immutable values come from FL; these helpers only localise their presentation.
   const localized = (value, field, lang) => value[`${field}_${lang === 'es' ? 'es' : 'en'}`] ?? value[field] ?? value[`${field}_en`] ?? '';
-  const tierText = (tier, lang) => tier === 'extra_kosher' ? 'Extra-kosher' :
+  // Extra-kosher ingredient lots (oats) read "Yoshon" (owner, 2026-12-01); FL sends that label.
+  const tierText = (tier, lang, label) => tier === 'extra_kosher' ? (label === 'Yoshon' ? 'Yoshon' : 'Extra-kosher') :
     tier === 'regular' ? 'Regular' : (tier || (lang === 'es' ? 'sin registrar' : 'not recorded'));
   const stampText = iso => iso ? `${String(iso).slice(0, 10)} ${clock(iso)}`.trim() : '';
   const hasKosherEvidence = row => ['kosher_tier', 'kosher_label', 'transaction_kosher_downgrade', 'kosher_attested_by_actor_id', 'kosher_attested_at']
@@ -62,14 +63,14 @@
   function kosherEvidenceHtml(row, lang) {
     let html = '';
     if (hasKosherEvidence(row)) {
-      const tier = (lang === 'es' ? 'Nivel kosher: ' : 'Kosher tier: ') + tierText(row.kosher_tier, lang);
+      const tier = (lang === 'es' ? 'Nivel kosher: ' : 'Kosher tier: ') + tierText(row.kosher_tier, lang, row.kosher_label);
       const label = (lang === 'es' ? 'Etiqueta: ' : 'Label: ') + (row.kosher_label || (lang === 'es' ? 'sin registrar' : 'not recorded'));
       const downgrade = (lang === 'es' ? 'Cambio a regular: ' : 'Downgrade: ') +
         (row.transaction_kosher_downgrade === true ? (lang === 'es' ? 'Sí' : 'Yes') : row.transaction_kosher_downgrade === false ? 'No' : (lang === 'es' ? 'sin registrar' : 'not recorded'));
       html += `<div class="kosher-evidence"><span>${esc(tier)} · ${esc(label)}</span><span>${esc(downgrade)}</span><span>${esc(attestationText(row, lang, row.held === true && row.posted === false))}</span></div>`;
     }
     const lots = row.detail && row.detail.kosher_lots || [];
-    if (lots.length) html += `<div class="kosher-lot-evidence">${lots.map(lot => `<span>${esc((lang === 'es' ? 'Lote #' : 'Lot #') + lot.lot_id)}: ${esc(tierText(lot.kosher_tier, lang))} · ${esc(attestationText(lot, lang, false))}</span>`).join('')}</div>`;
+    if (lots.length) html += `<div class="kosher-lot-evidence">${lots.map(lot => `<span>${esc((lang === 'es' ? 'Lote #' : 'Lot #') + lot.lot_id)}: ${esc(tierText(lot.kosher_tier, lang, lot.kosher_label))} · ${esc(attestationText(lot, lang, false))}</span>`).join('')}</div>`;
     return html;
   }
 
