@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-13 12:14 — Recorded brown sugar count write-down of 2026-12-13 (changelog row 336)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added FACTORY_LEDGER_CHANGELOG.md row 336: production adjustments TX 3285 ADJ-261213-001 (lot 26-09-30-JACK-001, 34 to 0 lb) and TX 3286 ADJ-261213-002 (lot 26-11-16-JACK-001, 4,853 to 4,700 lb) on Sugar – Light Brown, reason count_unknown, notes quoting Arturo's Dec 11 9:16 AM count; also notes Michael's A05 decision to leave Make TX 3255 as dated. Docs only.
+- **Why:** Michael approved the two removals (item A07) and asked for a changelog record after they were posted and verified on 2026-12-13
+
+---
+
 ## 2026-12-11 09:04 — Record migration 108 applied to production (changelog row 335)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** Changelog row 335 now records that migration 108 (close the Supabase Data API on the public schema) was applied to PRODUCTION on 2026-12-11 at 7:57 AM New York time: backup BACKUP OK first, the check that it is safe ahead of migrations 104-107, before and after figures, the Storage upload test, the advisor result and the first live entries afterwards (ADJ-261211-001, ADJ-261211-002). The earlier entry below, which says staging only, describes the state on 2026-12-10.
