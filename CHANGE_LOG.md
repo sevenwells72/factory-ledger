@@ -1,5 +1,39 @@
 # Change Log
 
+## 2026-12-14 11:05 — Merge final kosher hold email branch into staging oats stack
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged final PR 255 head into the PR 272 staging ancestry, keeping both email implementations and all log entries. No independent application edits.
+- **Why:** Prompt D Task 4 requires both final PR 264 and final PR 255 as ancestors of staging/oats-stack.
+
+---
+
+## 2026-12-14 11:02 — Merge current main into kosher hold email branch
+- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Merged main de55371 into PR 255. Only CHANGE_LOG.md conflicted; kept every entry from both parents. FACTORY_LEDGER_CHANGELOG.md is the automatic main merge result, with brown-sugar row 336 unchanged. No application, migration, dashboard or test edits.
+- **Why:** Prompt D Task 3 requires PR 255 current with main without any independent branch change.
+
+---
+
+## 2026-12-13 12:01 — PR #255: merged main (253, 276 and 277 live) to clear the change-log conflict
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged origin/main 91e7441 into feat/kosher-hold-email. The only overlap was CHANGE_LOG.md; every entry is kept, newest first. This pull request's own files (adjustment_alerts.py, kosher_tiers.py, migration 104 and its down file, tests/test_kosher_hold_alerts.py) are unchanged from the reviewed commit c087af5.
+- **Why:** Owner instruction 2026-12-13: update pull request 255's branch with main, branch only, and re-test it, ahead of release step 4.
+
+---
+
+## 2026-12-10 15:02 — Migration 108: close the Supabase Data API on the public schema (staging only, not merged)
+- **File(s) changed:** `migrations/108_close_data_api_exposure.sql`, `migrations/down/108_close_data_api_exposure_down.sql`, `tests/test_close_data_api_exposure_108.py`, `tests/test_named_actor_writes.py`, `docs/ARCHITECTURE-MAP.md`, `docs/staging.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** New migration 108 and its down file: row level security on (not forced, no policies) for every public table that lacked it, every view set to security_invoker, all privileges on public tables, views, sequences and Factory Ledger's own functions revoked from anon, authenticated and PUBLIC, Supabase's default grants to anon/authenticated switched off, a self-check, a built-in 5-second lock timeout and a marker. No table dropped, no data changed. 11 new tests; the named-actor RLS test's stand-in backend role now owns every protected table. Map, staging notes and changelog row 334 updated. Applied to the STAGING database only (fl-staging, 2026-12-10 15:00 ET); production was only read.
+- **Why:** Supabase security advisors showed 57 production tables (actors, oauth_tokens, customers, transactions, lots, backups) and 18 views open to the anon and authenticated Data API roles. Nothing in Factory Ledger uses the Data API. Michael asked for a staging-only fix and a pull request, with production left for his approval.
+
+---
+
+## 2026-12-01 13:51 — Yoshon receiving: Oats need a Regular/Yoshon choice; extra-kosher oats shown as Yoshon (PR, not deployed)
+- **File(s) changed:** `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `write_tickets.py`, `ledger-ticket.js`, `make-formula.js`, `shift-summary.js`, `103_yoshon_receiving.sql`, `103_yoshon_receiving_down.sql`, `test_yoshon_receiving.py`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Receiving Oats requires oats_kind regular/yoshon (no default); Yoshon creates the lot extra_kosher (migration 103 trigger change); receiving onto a lot of the other kind is refused; extra-kosher ingredient lots are labelled Yoshon across drafts, receipts, traces, shift summary, Make screen and oats messages; Regular/Yoshon buttons on the dashboard draft card; regression row 327.
+- **Why:** Owner decision 2026-12-01: Semican ships regular (10GFLOA50) and Yoshon (10KGFLOA50) oats; the receiver must say which, and staff call it Yoshon.
+---
+
 ## 2026-12-14 11:04 — Merge reviewed test follow-ups into the PR 272 staging branch
 - **File(s) changed:** `CHANGE_LOG.md`, `/Users/cns/Documents/Codex/2026-12-13/read-the-file-users-cns-documents/work/prompt_d_suite.py`
 - **What changed:** Merged updated 264 into the existing staging/oats-stack ancestry and preserved every log entry. PR 260 first full run had the seven baseline failures plus one subprocess killed by macOS (Node return -9, no output); moved the existing Node executable into temporary storage and isolated browser ports before a fresh complete rerun.
