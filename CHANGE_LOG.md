@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 11:46 — Record PR #255 production deploy (changelog row 337)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 337: pull request 255 (owner email for each held extra-kosher entry) squash-merged to main b489689 on 2026-12-14 11:42 AM ET after BACKUP OK (2026-12-14-pre-255); Railway FastAPI deployment 7077a7be SUCCESS, health healthy, 46 of 46 server files match main; migration 104 NOT applied, so the new code is asleep (markers and adjustment_alerts unchanged, checked read-only).
+- **Why:** Regression Guard step 4: record each deployment right after it goes live. Step 4 of the Yoshon release order; Michael approved the merge and this record on 2026-12-14.
+
+---
+
 ## 2026-12-14 11:02 — Merge current main into kosher hold email branch
 - **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Merged main de55371 into PR 255. Only CHANGE_LOG.md conflicted; kept every entry from both parents. FACTORY_LEDGER_CHANGELOG.md is the automatic main merge result, with brown-sugar row 336 unchanged. No application, migration, dashboard or test edits.
