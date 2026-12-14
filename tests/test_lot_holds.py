@@ -559,3 +559,44 @@ def test_on_hand_lists_and_recent_entries_keep_their_shape_without_105(client, d
                for lots in (batch_lots, finished_lots, product_lots) for lot in lots.values())
     assert all(set(line) == {'product_name', 'quantity', 'unit', 'lot_code'}
                for line in _recent_lines(recent, made['transaction_id']).values())
+
+
+@pytest.mark.parametrize('depleted', [False, True])
+def test_product_lot_history_flags_held_lots_until_release(client, db_cursor, held_world, actors, monkeypatch, depleted):
+    _, made = _make_held(client, held_world, actors)
+    if depleted:
+        pounds = main.lot_on_hand(db_cursor, made['lot_id'])
+        db_cursor.execute("INSERT INTO transactions(type,notes) VALUES ('adjust','Local test: depleted held lot') RETURNING id")
+        db_cursor.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,%s)',
+                          (db_cursor.fetchone()['id'], held_world['sunshine']['id'], made['lot_id'], -pounds))
+    real_lookup, calls = lot_holds.open_holds, []
+
+    def lookup(cur, ids):
+        calls.append(list(ids))
+        return real_lookup(cur, ids)
+
+    monkeypatch.setattr(lot_holds, 'open_holds', lookup)
+    path = f"/dashboard/api/inventory/{held_world['sunshine']['id']}/lot-history"
+    response = client.get(path, headers=headers(actors['floor']['key']))
+    assert response.status_code == 200, response.text
+    lots = {lot['lot_id']: lot for lot in response.json()['lots']}
+    assert lots[made['lot_id']]['on_hold'] is True
+    assert (lots[made['lot_id']]['remaining'] == 0) is depleted
+    assert 'on_hold' not in lots[held_world['sun_lot']['id']]
+    assert len(calls) == 1 and set(calls[0]) == set(lots), 'one bulk lookup, not one per lot'
+    _release(client, db_cursor, made, actors)
+    calls.clear()
+    released = client.get(path, headers=headers(actors['floor']['key']))
+    assert released.status_code == 200, released.text
+    assert all('on_hold' not in lot for lot in released.json()['lots'])
+    assert len(calls) == 1
+
+
+def test_product_lot_history_before_105_has_no_hold_fields_or_table_read(client, db_cursor, world, actors):
+    db_cursor.execute("SELECT to_regclass('public.lot_holds') AS table_name")
+    assert db_cursor.fetchone()['table_name'] is None
+    response = client.get(f"/dashboard/api/inventory/{world['sunshine']['id']}/lot-history",
+                          headers=headers(actors['floor']['key']))
+    assert response.status_code == 200, response.text
+    assert response.json()['lots']
+    assert all('on_hold' not in lot for lot in response.json()['lots'])

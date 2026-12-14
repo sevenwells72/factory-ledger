@@ -252,5 +252,7 @@ def history(cur, product_id, api):
                 GROUP BY t.id,t.effective_record,a.lot_code,b.lot_code ORDER BY t.id''', (lot['lot_id'],))
             lot['moves'] = [dict(r) for r in cur.fetchall()]
         lots.append(lot)
+    import lot_holds
+    lot_holds.flag(cur, lots)
     return {'product_id': product_id, 'product_name': product['name'], 'product_type': product['type'],
             'unit': 'lb' if product['type'] in ('batch', 'finished') else api.ledger_quantity_unit(product['uom']), 'lots': lots}
