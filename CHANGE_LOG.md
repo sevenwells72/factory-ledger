@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 11:06 — Verify exact staging stack provenance and cache versions
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Verified all 3155 non-exempt tracked files by Git blob: 3152 match final PR 264 and the three migration-104/test files match final PR 255. index.html differs only by dashboard.js version 91 to 92; receipt remains 14. Both final heads are ancestors, both email implementations match owning functions, all four feature FACTORY logs match main, GPT schema unchanged at 30 operations, architecture map has zero problems.
+- **Why:** Prompt D Task 4 requires byte identity rather than relying on an apparently clean merge.
+
+---
+
 ## 2026-12-14 11:05 — Preserve both email blocks and row 337 in the rebuilt staging branch
 - **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `adjustment_alerts.py`
 - **What changed:** Merged prior stack 28ab313 into existing PR 272 ancestry. Email conflict was only block ordering: ASTs of every function were identical; kept contiguous oats and held-entry blocks without duplicates. Retained row 337 for staging-only PR 255, dashboard version 92 and receipt version 14.
