@@ -85,7 +85,17 @@
   }
   const assistantOffline = value => { const data = value?.result || value, detail = data?.detail || data; return ['ASSISTANT_QUOTA_EXHAUSTED','ASSISTANT_DISABLED'].includes(detail?.error_code || detail?.code); };
   const safeOfficeLink = href => /^\/dashboard\/(?:entry|office|receipt|exceptions)\.html(?:[?#]|$)/.test(String(href || '')) ? href : null;
-  const exports = { assistantOffline, safeOfficeLink, supplierChoices, isTodayQuery, voidTarget, refusalDraft, validReceipt, canRecord, validAttachment, evidenceKinds, errorText, awaitingApproval, neutralMessages,
+  // After a refused Record. A shipment refused for its signed-paper proof (migration 107) cannot be fixed
+  // on the same draft: the Assistant binds photos when the draft is made. Say so, instead of "try again".
+  function recordRetryHint(error) {
+    const data = error?.result || error, detail = data?.detail || data?.error_detail || data;
+    const code = detail?.error_code || detail?.code;
+    if (code === 'SHIP_PROOF_REQUIRED' || code === 'PROOF_AMBIGUOUS') return [
+      'Pressing Record again will not help. Press Cancel, then start again: attach the photo of the signed paper first, or say there is no signed copy and what happened. The Ship form can also record it.',
+      'Pulsar Registrar otra vez no ayuda. Pulsa Cancelar y empieza de nuevo: adjunta primero la foto del papel firmado, o di que no hay copia firmada y qué pasó. El formulario de Envío también puede registrarlo.'];
+    return ['Try Record again to check the same ticket. You can also check today’s entries.', 'Pulsa Registrar otra vez para verificar el mismo ticket. También puedes consultar las entradas de hoy.'];
+  }
+  const exports = { recordRetryHint, assistantOffline, safeOfficeLink, supplierChoices, isTodayQuery, voidTarget, refusalDraft, validReceipt, canRecord, validAttachment, evidenceKinds, errorText, awaitingApproval, neutralMessages,
     dayLabel, dividerLabel, showJump, photoKinds, photoStatus, photoProblem, MAX_PHOTO };
   if (typeof module !== 'undefined') module.exports = exports;
   if (!root.document) return;
@@ -553,7 +563,7 @@
       try {
         const response = await api('/assistant/record', { body: recordBody });
         renderRecordOutcome(node, response);
-      } catch (error) { failed(errorArea, error); errorArea.append(el('p', t('Try Record again to check the same ticket. You can also check today’s entries.', 'Pulsa Registrar otra vez para verificar el mismo ticket. También puedes consultar las entradas de hoy.'), 'muted')); }
+      } catch (error) { failed(errorArea, error); errorArea.append(el('p', t(...recordRetryHint(error)), 'muted')); }
       finally { setBusy(false); cancelButton.disabled = false; refreshRecord(); }
     }, 'primary');
     const cancelButton = button(t('Cancel', 'Cancelar'), async () => {

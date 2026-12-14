@@ -1199,8 +1199,12 @@ SELF_ACK_RESOLUTION = 'acknowledged'
 
 
 def self_ack(row, actor, kind=SELF_ACK_RESOLUTION):
+    # The person the notice is assigned to, however she signed in: with her own office
+    # key or approved browser (office role), or tapped on the four-name screen, which
+    # gives every staff member the staff_selected role (Codex review of PR 266: that is
+    # how Luz signs in every day). The assignment (owner_actor_id) is the real gate.
     return (row['kind'] in SELF_ACK_KINDS and kind == SELF_ACK_RESOLUTION
-            and permissions.role_of(actor) == permissions.OFFICE
+            and permissions.role_of(actor) in (permissions.OFFICE, permissions.SELECTED_STAFF)
             and actor.get('id') is not None and row.get('owner_actor_id') == actor.get('id'))
 
 

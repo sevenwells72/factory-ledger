@@ -226,7 +226,9 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
     draft={'order_id':order['id'] if order else None,'order':order['order_number'] if order else None,
            'customer_id':customer['id'],'customer':customer['name'],'lines':display,'total_lb':sum(r['quantity_lb'] for r in display if not r['is_service']),
            'total_cases':sum(r['cases'] or 0 for r in display),'bol_reference':payload['bol_reference'],
-           'photo':'attached' if photo or proof=='photo' else 'pending','input_plan':evidence,'blockers':blockers}
+           # 107: "No signed copy" is its own answer, not a photo still to come (the draft and receipt say so).
+           'photo':'attached' if photo or proof=='photo' else 'no_signed_copy' if proof=='no_signed_copy' else 'pending',
+           'input_plan':evidence,'blockers':blockers}
     if proof:
         draft['proof']=proof
         if proof=='no_signed_copy': draft['no_signed_copy_note']=ship_proof.note_of(payload)
@@ -348,6 +350,7 @@ def commit(api,cur,row,body,actor,request,entry_timing):
         elif proof=='no_signed_copy':
             result['no_signed_copy']=ship_proof.record_no_signed_copy(cur,shipment_id=sid,note=ctx['draft']['no_signed_copy_note'],
                 actor=actor,ticket_id=row['id'],receipt_number=receipt)
+            result['no_signed_copy_note']=ctx['draft']['no_signed_copy_note']   # shown on the receipt, in the worker's words
         result['attachments'] = attachments.for_receipt(cur, row['id'])
         cur.execute('SELECT proof_status,created_at FROM shipments WHERE id=%s',(sid,));shipment=cur.fetchone()
         result.update(receipt_number=receipt,ticket_id=row['id'],bol_reference=payload['bol_reference'],proof_status=shipment['proof_status'],proof_due_at=due if shipment['proof_status']=='photo_pending' else None,

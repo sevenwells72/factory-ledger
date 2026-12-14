@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 18:47 — PR 266 review fixes: Luz closes her notice from the name button, No signed copy shown on draft and receipt, Assistant recovery
+- **File(s) changed:** `exceptions_enforcement.py`, `ship_proof.py`, `ship_tickets.py`, `assistant_tools.py`, `dashboard/ledger-ui.js`, `dashboard/fl-assistant.js`, `dashboard/fl-assistant.html`, `tests/test_ship_proof.py`, `tests/test_assistant_evidence_final2.py`, `tests/test_pilot_display.js`, `tests/test_fl_assistant_ui.js`
+- **What changed:** Codex review of fa120276 found three must-fix problems. (1) exceptions_enforcement.self_ack now also accepts the four-name sign-in (staff_selected role) for the person a NO_SIGNED_COPY notice is assigned to; ship_proof._notice_owner picks the person behind the Luz name button first, then an active office person named Luz, then the owner, never a floor person of that name. (2) The Assistant instructions say a shipment needs the signed-paper photo before the draft and that no_signed_copy_note carries only the person's own words; after a Record refused with SHIP_PROOF_REQUIRED or PROOF_AMBIGUOUS the page says to press Cancel and start again instead of pressing Record again (fl-assistant.js v=22). (3) The Ship draft's photo status is no_signed_copy for that choice, the receipt carries no_signed_copy_note, and ledger-ui.js labels both in English and Spanish. Tests added for each.
+- **Why:** Luz signs in by name button every day and could not close her own notice; the Assistant told people to retry a Record that could never succeed; the draft and receipt hid the No signed copy explanation and showed the status in English on the Spanish screen.
+
+---
+
 ## 2026-12-14 18:15 — PR 266: screen versions raised after merging main
 - **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`
 - **What changed:** entry.js?v=21, ledger-ui.js?v=27 on the four pages that load it, exceptions-guide.js?v=3, so browsers load the Ship form with the No signed copy choice and the new review item name

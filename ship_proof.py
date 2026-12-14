@@ -12,8 +12,9 @@ With 107's marker:
     (`no_signed_copy_note`, at least 5 characters). Never both.
   * With the photo the shipment's proof is complete at once (no 23:59 chase).
   * With "no signed copy" the shipment posts as proof_status 'no_signed_copy', keeps
-    the note, and opens a NO_SIGNED_COPY item on Luz's review list (the office
-    person named Luz; the owner if there is none) until per-person messages exist.
+    the note, and opens a NO_SIGNED_COPY item on Luz's review list (the person
+    behind the "Luz" name button, else an active office person named Luz, else the
+    owner) until per-person messages exist.
   * The older direct ship routes (Floor GPT commitShipOrder, POST /ship,
     POST /sales/orders/{id}/ship in commit mode) cannot carry a photo, so they
     refuse to record a shipment and point to the Ship form. Previews still work.
@@ -81,7 +82,17 @@ def check(cur, payload, has_photo, *, lock):
 
 
 def _notice_owner(cur):
-    cur.execute("""SELECT id FROM actors WHERE active AND lower(name)=lower(%s) ORDER BY id LIMIT 1""", (NOTICE_NAME,))
+    """The person behind the "Luz" name button (the record the name screen signs her in as);
+    without that, an active OFFICE person named Luz; without that, the owner. Never a floor
+    person who happens to share the name: they could not close the notice."""
+    cur.execute("SELECT to_regclass('public.person_choices') AS t")
+    if cur.fetchone()['t']:
+        cur.execute('SELECT actor_id FROM person_choices WHERE display_name=%s ORDER BY sort_order', (NOTICE_NAME,))
+        rows = cur.fetchall()
+        if len(rows) == 1:
+            return rows[0]['actor_id']
+    cur.execute("""SELECT id FROM actors WHERE active AND role='office' AND lower(name)=lower(%s) ORDER BY id LIMIT 1""",
+                (NOTICE_NAME,))
     row = cur.fetchone()
     if row:
         return row['id']

@@ -12,6 +12,7 @@ import ship_proof
 from tests.test_actor_attribution import client, actors
 from tests.test_write_tickets import headers, commit, error
 from tests.test_ship_tickets import storage, shipping, upload, prepared, new_order
+from tests.test_trusted_browsers import migrated, people  # noqa: F401
 
 pytestmark = pytest.mark.db
 MIGRATION = Path(__file__).resolve().parents[1] / 'migrations' / '107_ship_proof_required.sql'
@@ -99,10 +100,12 @@ def test_no_signed_copy_posts_and_tells_luz(client, db_cursor, shipping, actors,
     p = prepared(client, shipping, key, action, no_signed_copy_note='  Driver   left before signing ')
     assert p['can_commit'] and 'SHIP_PROOF_REQUIRED' not in codes(p)
     assert p['draft']['proof'] == 'no_signed_copy' and p['draft']['no_signed_copy_note'] == 'Driver left before signing'
+    assert p['draft']['photo'] == 'no_signed_copy'       # not "pending": the draft says what was chosen (Codex review)
     r = commit(client, p, key)
     assert r.status_code == 200, r.text
     body = r.json()
     assert body['proof_status'] == 'no_signed_copy' and body['proof_due_at'] is None
+    assert body['no_signed_copy_note'] == 'Driver left before signing'   # the receipt shows the worker's words
     assert body['no_signed_copy']['notice_actor_id'] == proof_on
     s = shipment(db_cursor, body['shipment_id'])
     assert s['proof_status'] == 'no_signed_copy' and s['no_signed_copy_note'] == 'Driver left before signing'
@@ -155,6 +158,59 @@ def test_luz_acknowledges_her_own_notice(client, db_cursor, shipping, actors, pr
     assert done.status_code == 200, done.text
     db_cursor.execute('SELECT status,resolution_kind,resolved_by_actor_id FROM exceptions WHERE id=%s', (exc,))
     assert dict(db_cursor.fetchone()) == {'status': 'resolved', 'resolution_kind': 'acknowledged', 'resolved_by_actor_id': proof_on}
+
+
+def test_luz_acknowledges_her_notice_signed_in_by_name_button(client, db_cursor, shipping, actors, proof_on, people):
+    # Codex review of PR 266: Luz signs in by tapping her name. That sign-in carries the staff_selected role,
+    # not office, and she could not close her own notice. The notice goes to the person behind the "Luz"
+    # button (people fixture: person_choices), and only that person may acknowledge it.
+    key = actors['owner']['key']
+    r = commit(client, prepared(client, shipping, key, no_signed_copy_note='Driver left before signing'), key)
+    assert r.status_code == 200, r.text
+    notice = r.json()['no_signed_copy']
+    exc = notice['exception_id']
+    assert notice['notice_actor_id'] == people['luz']
+    luz, arturo, miriam = ({'X-FL-Person': name} for name in ('Luz', 'Arturo', 'Miriam'))
+    assert client.get(f'/exceptions/{exc}', headers=luz).json()['allowed_actions'] == ['acknowledged']
+    for other in (arturo, miriam):
+        assert client.get(f'/exceptions/{exc}', headers=other).json()['allowed_actions'] == []
+        for route in ('resolve', 'resolve/prepare'):
+            error(client.post(f'/exceptions/{exc}/{route}', json={'resolution_kind': 'acknowledged', 'note': 'Seen it, thanks'},
+                              headers=other), 403, 'ROLE_NOT_ALLOWED')
+    error(client.post(f'/exceptions/{exc}/resolve', json={'resolution_kind': 'waived', 'note': 'Not needed here'},
+                      headers=luz), 403, 'ROLE_NOT_ALLOWED')        # only acknowledging is hers
+    prep = client.post(f'/exceptions/{exc}/resolve/prepare', json={'resolution_kind': 'acknowledged', 'note': 'Called the customer'},
+                       headers=luz)
+    assert prep.status_code == 200, prep.text
+    done = client.post('/tickets/' + prep.json()['ticket'] + '/commit', json={'payload_hash': prep.json()['payload_hash']}, headers=luz)
+    assert done.status_code == 200, done.text
+    db_cursor.execute('SELECT status,resolution_kind,resolved_by_actor_id FROM exceptions WHERE id=%s', (exc,))
+    assert dict(db_cursor.fetchone()) == {'status': 'resolved', 'resolution_kind': 'acknowledged', 'resolved_by_actor_id': people['luz']}
+
+
+def test_name_button_staff_still_cannot_close_other_owner_kinds(client, db_cursor, shipping, actors, proof_on, people):
+    # The name-button change is only for the person's own NO_SIGNED_COPY notice: another owner-only kind
+    # assigned to Luz stays closed to her.
+    db_cursor.execute("""INSERT INTO exceptions(kind,status,severity,owner_actor_id,detail)
+                         VALUES ('LATE_ENTRY','open','warn',%s,'{}') RETURNING id""", (people['luz'],))
+    exc = db_cursor.fetchone()['id']
+    luz = {'X-FL-Person': 'Luz'}
+    assert 'acknowledged' not in client.get(f'/exceptions/{exc}', headers=luz).json()['allowed_actions']
+    error(client.post(f'/exceptions/{exc}/resolve', json={'resolution_kind': 'acknowledged', 'note': 'Seen it, thanks'},
+                      headers=luz), 403, 'ROLE_NOT_ALLOWED')
+
+
+def test_notice_never_goes_to_a_floor_person_named_luz(client, db_cursor, shipping, actors, proof_on):
+    # Codex review of PR 266: with no name-button record, an active FLOOR person named Luz with a lower id
+    # once took the notice and nobody but the owner could close it.
+    db_cursor.execute("UPDATE actors SET role='floor' WHERE id=%s", (proof_on,))
+    db_cursor.execute("INSERT INTO actors(name,role,active,key_hash) VALUES ('LUZ','office',true,%s) RETURNING id", ('e' * 64,))
+    office_luz = db_cursor.fetchone()['id']
+    main._reset_actor_cache()
+    key = actors['office']['key']
+    r = commit(client, prepared(client, shipping, key, no_signed_copy_note='Driver left before signing'), key)
+    assert r.status_code == 200, r.text
+    assert office_luz > proof_on and r.json()['no_signed_copy']['notice_actor_id'] == office_luz   # not the floor one
 
 
 def test_office_still_cannot_close_other_kinds(client, db_cursor, shipping, actors, proof_on):
