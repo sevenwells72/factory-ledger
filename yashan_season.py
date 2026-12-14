@@ -34,6 +34,14 @@ def active(cur):
     return cur.fetchone() is not None
 
 
+def lock_for_posting(cur):
+    """Keep one season setting from commit validation through the final hold
+    check. SHARE allows concurrent postings, but conflicts with set_seasons'
+    SHARE ROW EXCLUSIVE lock. Off before the marker/table exists."""
+    if active(cur):
+        cur.execute('LOCK TABLE yashan_seasons IN SHARE MODE')
+
+
 def today(cur):
     cur.execute("SELECT (clock_timestamp() AT TIME ZONE 'America/New_York')::date AS d")
     return cur.fetchone()['d']

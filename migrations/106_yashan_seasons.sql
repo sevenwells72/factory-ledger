@@ -12,11 +12,11 @@
 --      for those batches too (they still draw Yashan oats first).
 --      A change never edits a row: the new dates are a new row and the old row
 --      is marked replaced (who, when), so every past setting stays readable.
---   2. The owner's dates as given on 2026-12-08: the current season ends
---      2027-04-20 and the next one starts 2027-09-25 (its end is not set yet,
---      so it runs until Michael sets one). The START of the current season
---      was not given; 2026-09-25 is assumed (same date as next year) and only
---      matters for dates already past.
+--   2. The owner's dates. The current season starts 2026-09-25: decided by
+--      the owner on 2026-12-13, not assumed. It ends 2027-04-20 (given
+--      2026-12-08, kept 2026-12-13: Apr 20 itself is out of season). The next
+--      one starts 2027-09-25 (its end is not set yet, so it runs until
+--      Michael sets one).
 --   3. The marker. Until it exists the rule applies all year (as with 101).
 --
 -- Safe to rerun: IF NOT EXISTS / guarded inserts / ON CONFLICT DO NOTHING.
@@ -65,7 +65,7 @@ INSERT INTO yashan_seasons(starts_on, ends_on, note)
 SELECT s.starts_on, s.ends_on, s.note
 FROM (VALUES
     (DATE '2026-09-25', DATE '2027-04-20',
-     'Owner 2026-12-08: this season ends Apr 20, 2027 (start assumed Sep 25, 2026)'),
+     'Owner 2026-12-13: this season starts Sep 25, 2026 (decided by the owner, not assumed) and ends Apr 20, 2027'),
     (DATE '2027-09-25', NULL::date,
      'Owner 2026-12-08: next season starts Sep 25, 2027 (end not set yet)')) AS s(starts_on, ends_on, note)
 WHERE NOT EXISTS (SELECT 1 FROM yashan_seasons);

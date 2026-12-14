@@ -1,5 +1,145 @@
 # Change Log
 
+## 2026-12-14 11:04 — Merge reviewed test follow-ups into the PR 272 staging branch
+- **File(s) changed:** `CHANGE_LOG.md`, `/Users/cns/Documents/Codex/2026-12-13/read-the-file-users-cns-documents/work/prompt_d_suite.py`
+- **What changed:** Merged updated 264 into the existing staging/oats-stack ancestry and preserved every log entry. PR 260 first full run had the seven baseline failures plus one subprocess killed by macOS (Node return -9, no output); moved the existing Node executable into temporary storage and isolated browser ports before a fresh complete rerun.
+- **Why:** Prompt D requires the build on PR 272 branch and only the accepted seven baseline failures; an infrastructure-killed run is not accepted as a passing suite.
+
+---
+
+## 2026-12-14 11:02 — Verify each season posting lock deletion is caught independently
+- **File(s) changed:** `tests/test_yashan_season_concurrency.py`
+- **What changed:** Scratch proof: removing validate lock fails ticket Make and Pack; removing only Make core lock fails legacy Make; removing only Pack core lock fails legacy Pack. Restored all application files byte-identically; all eight cases pass unmodified.
+- **Why:** Prompt D requires executable evidence that no later lock call can mask the missing call at each entry point.
+
+---
+
+## 2026-12-14 11:00 — Distinguish fixture DDL locks from Prepare posting locks
+- **File(s) changed:** `tests/test_yashan_season_concurrency.py`
+- **What changed:** Prepare asserts that real season reads occur without any call to the posting-lock helper, matching the reviewer probe. Do not misidentify the shared lock already taken by fixture CREATE INDEX as an application lock.
+- **Why:** Both new Prepare tests initially exposed fixture DDL locks, while the four actual posting-path tests already passed. The assertion now measures the intended behavior.
+
+---
+
+## 2026-12-14 10:59 — Prove season locks on real ticket and legacy Make and Pack postings
+- **File(s) changed:** `tests/test_yashan_season_concurrency.py`
+- **What changed:** Adapted Claude Code probe to four real posting paths. Record helper/read order and query pg_locks on every season read, verify posted transaction lines, enter legacy cores without validate, and check both Prepare paths stay unlocked. Pack fixture has controlled-oats add-ins so its season reads are exercised.
+- **Why:** Prompt D Task 2: deletion of any individual production lock call must be detected by its entry-point regression.
+
+---
+
+## 2026-12-14 10:59 — Merge updated any-oats branch for posting lock test follow-up
+- **File(s) changed:** `CHANGE_LOG.md`, `tests/test_background_startup_ui.js`, `/Users/cns/Documents/Codex/2026-12-13/read-the-file-users-cns-documents/work/prompt_d_suite.py`
+- **What changed:** Merged new PR 260 into PR 264, keeping all log entries. Extended the external verification runner to use immutable clones and dedicated local PostgreSQL servers and browser ports for independent full-suite runs.
+- **Why:** Prompt D Task 3 preserves stack order; isolated servers prevent known pool-test interference while branch suites run.
+
+---
+
+## 2026-12-14 10:58 — Merge receipt test follow-up into any-oats branch
+- **File(s) changed:** `CHANGE_LOG.md`, `tests/test_background_startup_ui.js`
+- **What changed:** Merged the new PR 258 head into PR 260, retaining every log entry from both parents. No independent application or test changes on 260.
+- **Why:** Prompt D Task 3 requires the any-oats branch to inherit the Spanish receipt regressions by merge only.
+
+---
+
+## 2026-12-14 10:56 — Use UTF-8 for synthetic Prompt D test cluster
+- **File(s) changed:** `local test infrastructure`
+- **What changed:** Discarded the initial incomplete run because SQL_ASCII prevented bilingual reference seeds. Restarted a new temporary UTF-8 cluster; all final branch suites rebuild from schema and must have zero skips.
+- **Why:** Ensure test counts represent executed database behavior, including Spanish text, rather than skipped fixtures.
+
+---
+
+## 2026-12-14 10:55 — Set up isolated fresh-schema verification for Prompt D
+- **File(s) changed:** `/Users/cns/Documents/Codex/2026-12-13/read-the-file-users-cns-documents/work/prompt_d_suite.py`
+- **What changed:** Use a dedicated synthetic local PostgreSQL cluster on port 55484, rebuild factory_ledger_test from tracked schema for every head, run Python then serial browser/JavaScript suites, and record exact accepted baseline failures and counts.
+- **Why:** Prompt D requires fresh full-suite evidence per branch without touching staging or production databases.
+
+---
+
+## 2026-12-14 10:55 — Proved Spanish release tests reject restored shipping permission
+- **File(s) changed:** `tests/test_background_startup_ui.js`
+- **What changed:** In a separate scratch clone, inserted se puede enviar into the Spanish released paragraph, observed regression failures, and restored the scratch receipt script byte-for-byte. Author checkout application files unchanged.
+- **Why:** Prompt D requires a mutation proof rather than a green assertion that could miss the original Spanish regression.
+
+---
+
+## 2026-12-14 10:54 — Pin Spanish hold release wording and fully released receipt cases
+- **File(s) changed:** `tests/test_background_startup_ui.js`
+- **What changed:** Require the exact Spanish released sentence, forbid shipping permission in each released paragraph, and cover false and absent on_hold without either-language remaining-hold notice.
+- **Why:** Prompt D Task 1: protect the Spanish wording and distinguish individual release history from a separate live hold.
+
+---
+
+## 2026-12-14 07:54 — PR 264: regressions for season edit races, fresh warning review and repeated down
+- **File(s) changed:** `tests/test_yashan_season.py`, `tests/test_yashan_season_concurrency.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Added committed races in both date-edit/posting orders, an HTTP prepare-edit-commit refusal and acknowledged retry, plus down-down-up seed checks.
+- **Why:** Prove all three confirmed independent findings remain fixed.
+
+---
+
+## 2026-12-14 07:54 — PR 264: keep season dates stable during posting and require fresh hold review
+- **File(s) changed:** `yashan_season.py`, `ticket_actions.py`, `main.py`, `write_tickets.py`, `migrations/down/106_yashan_seasons_down.sql`, `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
+- **What changed:** Merged the corrected base; shared season locks cover ticket validation and both posting cores; a new hold warning rejects the old draft for re-prepare; nested down guard tolerates an absent table.
+- **Why:** Fix the three confirmed season review findings without changing season dates or owner policy.
+
+---
+
+## 2026-12-14 07:52 — PR 260: integrate corrected PR 258 and main row 336
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged the fixed hold branch into the any-oats branch, retaining its Regular-first any-oats behavior and both change histories.
+- **Why:** Refresh the stack after independent review fixes; no new any-oats policy change.
+
+---
+
+## 2026-12-14 07:51 — PR 258: use uppercase suffixes in committed race lot codes
+- **File(s) changed:** `tests/test_lot_holds_concurrency.py`
+- **What changed:** Corrected root and child fixture suffixes to satisfy the existing uppercase lot-code constraint.
+- **Why:** Allow the committed locking tests to reach the concurrency behavior they verify.
+
+---
+
+## 2026-12-14 07:51 — PR 258: correct regression fixture identities and DOM assertions
+- **File(s) changed:** `tests/test_lot_holds_concurrency.py`, `tests/test_background_startup_ui.js`
+- **What changed:** Use valid uppercase lot codes in the committed race fixture, refresh statistics snapshots while polling locks, and tolerate non-text DOM nodes.
+- **Why:** The first targeted run exposed test-fixture errors, not application failures.
+
+---
+
+## 2026-12-14 07:49 — PR 258: regression tests for concurrent packing and multiple hold roots
+- **File(s) changed:** `tests/test_lot_holds_concurrency.py`, `tests/test_lot_holds.py`, `tests/test_background_startup_ui.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Added committed two-connection tests in both lock orders and receipt tests for a released root with a second open hold, including bilingual rendering.
+- **Why:** Prove both independent Codex findings stay fixed.
+
+---
+
+## 2026-12-14 07:48 — PR 258: serialize hold release and carry; report release without promising shipment
+- **File(s) changed:** `lot_holds.py`, `dashboard/receipt.js`, `dashboard/receipt.html`, `tests/test_background_startup_ui.js`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Merged main including brown sugar row 336; root hold locks coordinate carry and release; receipt hold history includes current lot hold status and released wording makes no shipment promise; receipt asset version 14.
+- **Why:** Fix the two confirmed Codex findings without changing owner policy or production.
+
+---
+
+## 2026-12-13 12:14 — Recorded brown sugar count write-down of 2026-12-13 (changelog row 336)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added FACTORY_LEDGER_CHANGELOG.md row 336: production adjustments TX 3285 ADJ-261213-001 (lot 26-09-30-JACK-001, 34 to 0 lb) and TX 3286 ADJ-261213-002 (lot 26-11-16-JACK-001, 4,853 to 4,700 lb) on Sugar – Light Brown, reason count_unknown, notes quoting Arturo's Dec 11 9:16 AM count; also notes Michael's A05 decision to leave Make TX 3255 as dated. Docs only.
+- **Why:** Michael approved the two removals (item A07) and asked for a changelog record after they were posted and verified on 2026-12-13
+
+---
+
+## 2026-12-13 12:15 — PR #264: season 1 start date (Sep 25, 2026) recorded as decided by the owner on 2026-12-13, not assumed
+- **File(s) changed:** `106_yashan_seasons.sql`
+- **What changed:** Wording only in migrations/106_yashan_seasons.sql: the seeded note on season 1 now reads 'Owner 2026-12-13: this season starts Sep 25, 2026 (decided by the owner, not assumed) and ends Apr 20, 2027', and comment item 2 says the same. Dates, table, trigger, marker and the down file are unchanged. Season 2's note is unchanged.
+- **Why:** Owner decision 2026-12-13: September 25, 2026 is the start of the current Yoshon season; the end stays April 20, 2027, and April 20 itself is out of season. He asked for the wording to be fixed before the Codex review.
+
+---
+
+## 2026-12-08 16:04 — Wrong oats in a Sunshine/Setton batch: save, hold, notify (B02, migration 105)
+- **File(s) changed:** `lot_holds.py`, `migrations/105_lot_holds.sql`, `migrations/down/105_lot_holds_down.sql`, `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `ticket_actions.py`, `write_tickets.py`, `ship_tickets.py`, `exceptions_enforcement.py`, `adjustment_alerts.py`, `formula_entry.py`, `shift_summary.py`, `dashboard/exceptions.js`, `dashboard/exceptions-guide.js`, `dashboard/ledger-ui.js`, `dashboard/make-formula.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_lot_holds.py`
+- **What changed:** New lot_holds table and module (migration 105, off until its marker). A kosher-oats batch made with non-Yashan oats is saved instead of refused: the output lot is held, a KOSHER_OATS_HOLD owner exception opens, Michael is emailed (adjustment_alerts kind kosher_oats_hold), and holds carry to lots made or packed from it. Held lots are left out of ship/allocation picks, explicit picks get LOT_ON_HOLD, and a DB trigger refuses ship lines on them. Michael releases by resolving the exception as released with a note. Regular batches taking Yashan oats and the pack-source rule still refuse with Override.
+- **Why:** Requirements card 02.5 (owner decision 2026-12-03), build list item B02; reverses the refuse-unless-overridden behaviour of #250 for this case.
+
+---
+
 ## 2026-12-11 09:07 — Staging stack: merged the updated #264 (main with 253 live, dashboard ON HOLD fix); dashboard.js version 92
 - **File(s) changed:** `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`, `dashboard/index.html`
 - **What changed:** Merged feat/yashan-season (c65545d: 258 with the dashboard ON HOLD fix, 260 and 264, all on main 1905567) into staging/oats-stack. Only the architecture map and the change log overlapped; every entry kept. dashboard.js raised to v=92 on the stack only, because the previous staging build served a different dashboard.js as v=91; every other screen file has the same content and number as that build.

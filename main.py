@@ -9128,6 +9128,7 @@ def _make_preview_core(cur, req, *, product=None, auto_substitute=True, weighed_
 
 
 def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, product=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, substitutions=None, auto_substitutions=None, kosher_attestation=None, note=None, required_lb=None, kosher_override=None, weighed_output_lb=None):
+    yashan_season.lock_for_posting(cur)  # same guard for legacy and ticket postings
     product = product if product is not None else resolve_product_full(cur, req.product_name)
 
     if kosher_tiers.tier(product)==kosher_tiers.EXTRA:
@@ -9564,6 +9565,7 @@ def _pack_preview_core(cur, req, *, source=None, target=None):
 
 
 def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, source=None, target=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, note=None, kosher_override=None):
+    yashan_season.lock_for_posting(cur)  # same guard for legacy and ticket postings
     source = source if source is not None else resolve_product_full(cur, req.source_product)
     target = target if target is not None else resolve_product_full(cur, req.target_product)
     kosher_tiers.refuse_batch_pack(target)
