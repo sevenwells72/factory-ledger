@@ -10,6 +10,8 @@ import stock_by_hand
 import formula_entry as formula
 import oat_bran_substitution as oat_bran
 import kosher_oats
+import lot_holds
+import yashan_season
 
 from fastapi import HTTPException
 
@@ -52,10 +54,12 @@ def response_dict(response):
 
 
 def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=None, kosher_override=None):
-    # single_lot (Make screen): suggest ONE lot per ingredient — the oldest with book
-    # stock — for the whole amount. FL never spills into a second lot on book
-    # balances alone; a real second lot is added by the worker with its pounds.
-    # Any uncovered pounds stay on that lot and post as a shortage (R3).
+    # single_lot (Make screen): suggest ONE lot per ingredient for the whole amount —
+    # the oldest whose book stock covers it, or, when none does, the oldest with
+    # book stock. An older lot showing a small leftover is passed over (the Make
+    # screen says so: formula_entry.older_lot_warnings). FL never spills into a
+    # second lot on book balances alone; a real second lot is added by the worker
+    # with its pounds. Any uncovered pounds stay on that lot and post as a shortage (R3).
     # Fetch every candidate's identity and posted balance once. This preserves
     # the old per-product FIFO order, including zero/negative lots used by the
     # shortage policy, while avoiding two database trips for every lot.
@@ -98,9 +102,19 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=
                                         ingredient_name=rows[0]['product_name'] if rows else None)
         remaining = needed
         if single_lot and pid not in overrides:
-            rows = [r for r in rows if float(r['on_hand_lb']) > api.BALANCE_EPSILON][:1] or rows
-            if rows and float(rows[0]['on_hand_lb']) > api.BALANCE_EPSILON:
-                plan.append({'product_id': pid, 'lot_id': rows[0]['id'], 'quantity_lb': needed})
+            stocked = [r for r in rows if float(r['on_hand_lb']) > api.BALANCE_EPSILON]
+            # Which kind of oats a batch draws (regular or Yoshon) is the kosher oats rule's
+            # choice, already made by the order of `rows`. For an ingredient that rule governs,
+            # "covers the whole amount" picks among lots of that same kind only: it never moves
+            # a regular batch onto Yoshon oats (or the other way) because a lot of the other
+            # kind is bigger. Any other ingredient has no kind: every lot with stock counts.
+            governed = batch is not None and kosher_oats.preferred_tier(cur, batch, pid) is not None
+            kind = (stocked[0].get('kosher_tier') or 'regular') if stocked and governed else None
+            covering = next((r for r in stocked if (kind is None or (r.get('kosher_tier') or 'regular') == kind)
+                             and float(r['on_hand_lb']) >= float(needed) - api.BALANCE_EPSILON), None)
+            choice = covering or (stocked[0] if stocked else None)
+            if choice:
+                plan.append({'product_id': pid, 'lot_id': choice['id'], 'quantity_lb': needed})
                 continue
         for row in rows:
             take = min(max(0, float(row['on_hand_lb'])), remaining)
@@ -120,6 +134,16 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=
     return plan
 
 def validate(api, cur, action, payload, lock=False, held=False, held_reason=None):
+    if lock and action in ('make', 'pack'):
+        yashan_season.lock_for_posting(cur)
+    if action in ('make', 'pack') and payload.get('occurred_at'):
+        # 106 (PR 264 review): the Yashan season is judged on the batch's own date.
+        with yashan_season.entry_date(payload['occurred_at']):
+            return _validate(api, cur, action, payload, lock, held, held_reason)
+    return _validate(api, cur, action, payload, lock, held, held_reason)
+
+
+def _validate(api, cur, action, payload, lock=False, held=False, held_reason=None):
     # `held`: the ticket is HELD for owner approval. Its reason was accepted when the
     # hold was made and is not judged by rules that changed since: the destination rule
     # (migration 096) is skipped, and `held_reason` — the reason code in the hold's
@@ -186,6 +210,10 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
                                         kosher_override=kosher_override) + formula_state['plan']
                           if formula_state else choose_inputs(api, cur, automatic, overrides, batch=p,
                                                               kosher_override=kosher_override))
+            if formula_state:
+                # Ingredients whose lot FL suggested (not the worker's lines or a chosen lot):
+                # only these get the "older lot passed over" note.
+                draft['suggested_lot_pids'] = sorted(pid for pid in automatic if pid not in overrides)
         output_product, output_code = p, draft['lot_code']
         options = {'product': p, 'input_plan': input_plan, 'substitutions': substitutions,
                    'auto_substitutions': auto_substitutions}
@@ -355,6 +383,9 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
                  'attachment_ref': payload.get('attachment_ref'),
                  'correction_review': a3b.correction_review(api, 'found', p, req.quantity, uom=req.uom, reason_code=reason['code'],
                                                             immediate=a3b.destination_rules(cur))}
+        oats_notice = kosher_oats.found_notice(cur, p)   # migration 103: found Oats are Regular, said here
+        if oats_notice:
+            draft['oats_found_notice'] = oats_notice
         options = {'reason_code': reason['code'], 'held_reason': held_reason}
         specification = {'product_id': p['id'], 'quantity_lb': req.quantity}
     else:
@@ -447,6 +478,16 @@ def validate(api, cur, action, payload, lock=False, held=False, held_reason=None
             subject = target
             violations = [v for v in [kosher_oats.pack_source_violation(cur, source, target)] if v]
             violations += kosher_oats.plan_violations(cur, target, [i for i in input_plan if i['product_id'] != source['id']])
+        # Card 02.5 (105): wrong oats in a kosher-oats batch save and hold; no blocker.
+        held, violations = kosher_oats.split(cur, violations)
+        if held:
+            draft['kosher_hold'] = lot_holds.draft_warning(held)
+        if action == 'pack':
+            # 105: packing a held batch is allowed; the packed lot is held too. Say so first.
+            carried = lot_holds.carry_warning(cur, [i['lot_id'] for i in input_plan or []
+                                                    if i.get('product_id') == source['id']])
+            if carried:
+                draft['pack_hold'] = carried
         draft['blockers'] = draft['blockers'] + kosher_oats.blockers(violations, subject, kosher_override, lock=lock)
         notice = kosher_oats.draft_notice(violations, kosher_override)
         if notice:

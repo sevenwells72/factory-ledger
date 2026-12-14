@@ -45,6 +45,8 @@ test('fix 3: owner approve note is optional; reject and write-off require one',(
  assert.deepEqual(ui.decisionRequest('declined','wrong count'),{action:'reject',body:{resolution_kind:'declined',note:'wrong count'}});
  assert.deepEqual(ui.decisionRequest('counted','recount',{counted_lb:0}),{action:'resolve',body:{resolution_kind:'counted',note:'recount',counted_lb:0}});
  assert.equal(ui.noteRequired('approved'),false);for(const k of ['declined','written_off','waived','counted'])assert.equal(ui.noteRequired(k),true,k);
+ // Card 03.3 (B10): only the counted resolution is a count correction; its note needs 5 typed characters.
+ assert.equal(ui.ownWordsMin('counted'),5);for(const k of ['approved','declined','written_off','waived','unverified','missing_movement','voided','identified','acknowledged'])assert.equal(ui.ownWordsMin(k),0,k);
 });
 test('fix 4: a voided receipt is VOIDED, never recorded-green',()=>{
  const base={status:'committed',transactions:[{id:24,effective_status:'voided'}]};
