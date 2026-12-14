@@ -1,9 +1,23 @@
 # Change Log
 
+## 2026-12-14 13:04 — PR 260: merge current main after PR 258 squash merge
+- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `kosher_oats.py`, `tests/test_lot_holds.py`
+- **What changed:** Merged main d4f419b into feat/any-oats-regular; preserved the exact branch-only patch, united unchanged changelog entries, retained one separated Migration 108 entry, and left August duplicates intact.
+- **Why:** Bring PR 260 up to date with main for independent review after PR 258 was squash-merged.
+
+---
+
 ## 2026-12-14 12:47 — Record steps 5, 6 and 7 of the Yoshon release: migration 104, PR #258, migration 105 (changelog rows 338 to 340)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added rows 338 (migration 104 applied, live TEST Found FND-261214-001 held, emailed, rejected), 339 (PR #258 deployed as main b01133a, checks) and 340 (migration 105 applied, live TEST Make MK-261214-001 held, emailed, released XR-261214-002, voided VD-261214-001, every lot back to its starting stock)
 - **Why:** Owner asked for one record covering steps 5, 6 and 7 so main moves only once before Codex merges main into pull requests 260 and 264
+
+---
+
+## 2026-12-14 11:57 — Merge product Lot history hold fix into any-oats branch
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged final updated PR 258 into PR 260 by merge commit only. Preserved both parents log entries and kept the owner-specified Yoshon receiving entry once. No independent changes on 260.
+- **Why:** Carry the main update and Lot history marker through the existing oats stack in the requested order.
 
 ---
 
@@ -14,17 +28,17 @@
 
 ---
 
-## 2026-12-14 11:55 — Correct local browser fixture carried-hold detail storage
-- **File(s) changed:** `tests/visual/lot_history_server.py`
-- **What changed:** Use the existing lot_holds.detail JSON field for carried_from_lot_id instead of a nonexistent column. The initial browser run failed during fixture setup; no application source or schema change was needed.
-- **Why:** Match migration 105 and the real carry helper so the browser regression exercises valid synthetic hold rows.
-
----
-
 ## 2026-12-14 11:55 — Set up fresh local verification for Lot history stack updates
 - **File(s) changed:** `/Users/cns/Documents/Codex/2026-12-13/read-the-file-users-cns-documents/work/lot_history_suite.py`
 - **What changed:** Reuse dedicated UTF-8 local PostgreSQL clusters with fresh schema per final head, immutable own test clones, stable temporary Node, isolated browser ports, and exact baseline failure checking. Focused hold/history/email regressions: 55 passed; focused screen-marker tests: 10 passed.
 - **Why:** Owner requested full Python and JavaScript suites on 258, 260, 264 and the rebuilt staging head, without staging or production test data.
+
+---
+
+## 2026-12-14 11:55 — Correct local browser fixture carried-hold detail storage
+- **File(s) changed:** `tests/visual/lot_history_server.py`
+- **What changed:** Use the existing lot_holds.detail JSON field for carried_from_lot_id instead of a nonexistent column. The initial browser run failed during fixture setup; no application source or schema change was needed.
+- **Why:** Match migration 105 and the real carry helper so the browser regression exercises valid synthetic hold rows.
 
 ---
 
@@ -63,38 +77,11 @@
 
 ---
 
-## 2026-12-13 12:01 — PR #255: merged main (253, 276 and 277 live) to clear the change-log conflict
-- **File(s) changed:** `CHANGE_LOG.md`
-- **What changed:** Merged origin/main 91e7441 into feat/kosher-hold-email. The only overlap was CHANGE_LOG.md; every entry is kept, newest first. This pull request's own files (adjustment_alerts.py, kosher_tiers.py, migration 104 and its down file, tests/test_kosher_hold_alerts.py) are unchanged from the reviewed commit c087af5.
-- **Why:** Owner instruction 2026-12-13: update pull request 255's branch with main, branch only, and re-test it, ahead of release step 4.
+## 2026-12-14 10:58 — Merge receipt test follow-up into any-oats branch
+- **File(s) changed:** `CHANGE_LOG.md`, `tests/test_background_startup_ui.js`
+- **What changed:** Merged the new PR 258 head into PR 260, retaining every log entry from both parents. No independent application or test changes on 260.
+- **Why:** Prompt D Task 3 requires the any-oats branch to inherit the Spanish receipt regressions by merge only.
 
----
-
-## 2026-12-10 15:02 — Migration 108: close the Supabase Data API on the public schema (staging only, not merged)
-- **File(s) changed:** `migrations/108_close_data_api_exposure.sql`, `migrations/down/108_close_data_api_exposure_down.sql`, `tests/test_close_data_api_exposure_108.py`, `tests/test_named_actor_writes.py`, `docs/ARCHITECTURE-MAP.md`, `docs/staging.md`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** New migration 108 and its down file: row level security on (not forced, no policies) for every public table that lacked it, every view set to security_invoker, all privileges on public tables, views, sequences and Factory Ledger's own functions revoked from anon, authenticated and PUBLIC, Supabase's default grants to anon/authenticated switched off, a self-check, a built-in 5-second lock timeout and a marker. No table dropped, no data changed. 11 new tests; the named-actor RLS test's stand-in backend role now owns every protected table. Map, staging notes and changelog row 334 updated. Applied to the STAGING database only (fl-staging, 2026-12-10 15:00 ET); production was only read.
-- **Why:** Supabase security advisors showed 57 production tables (actors, oauth_tokens, customers, transactions, lots, backups) and 18 views open to the anon and authenticated Data API roles. Nothing in Factory Ledger uses the Data API. Michael asked for a staging-only fix and a pull request, with production left for his approval.
-
----
-
-## 2026-12-09 18:39 — PR #255 review fixes: held Found email amount, migration 104 keeps other alert kinds
-- **File(s) changed:** `adjustment_alerts.py`, `kosher_tiers.py`, `migrations/104_kosher_hold_alerts.sql`, `migrations/down/104_kosher_hold_alerts_down.sql`, `tests/test_kosher_hold_alerts.py`
-- **What changed:** New adjustment_alerts.held_amount(draft): a held extra-kosher Found uses its quantity, unit and FL's pound equivalent (Make keeps total_output_lb); kosher_tiers.hold queues those pounds and the email row is now 'Amount'. Migration 104 adds 'kosher_hold' to whatever kinds the adjustment_alerts kind check already allows instead of rebuilding a fixed list; its down migration removes only 'kosher_hold'. Five new tests (held Found email, amount wording, 104 after 105 + rerun + down, 105 after 104).
-- **Why:** Independent review of PR #255: a held Found of 250 lb emailed '0 lb', and 104 run after 105 (PR #258) silently removed the 'kosher_oats_hold' kind so wrong-oats emails would stop. Staging: 103, fixed 104 and 105's outbox step re-applied in order on fl-staging 2026-12-09, all kinds kept.
-
----
-
-## 2026-12-03 18:37 — Owner email for each held extra-kosher entry (migration 104)
-- **File(s) changed:** `104_kosher_hold_alerts.sql`, `104_kosher_hold_alerts_down.sql`, `adjustment_alerts.py`, `kosher_tiers.py`, `test_kosher_hold_alerts.py`
-- **What changed:** Migration 104 lets the owner email outbox (adjustment_alerts) name a held write ticket (ticket_id, transaction_id nullable, kind kosher_hold, one subject per kind, one alert per ticket). kosher_tiers.hold queues one email per held entry via adjustment_alerts.queue_kosher_hold (savepoint, marker-gated, never undoes the hold); the email names the batch, pounds, person, receipt, approve-by deadline and links to Exceptions filtered to that receipt. Down migration refuses while hold emails exist. 8 new tests.
-- **Why:** Dec 3 2026: held Make MK-261203-002 waited for Michael's kosher approval and nothing told him; owner approved building the email.
-
----
-
-## 2026-12-01 13:51 — Yoshon receiving: Oats need a Regular/Yoshon choice; extra-kosher oats shown as Yoshon (PR, not deployed)
-- **File(s) changed:** `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `write_tickets.py`, `ledger-ticket.js`, `make-formula.js`, `shift-summary.js`, `103_yoshon_receiving.sql`, `103_yoshon_receiving_down.sql`, `test_yoshon_receiving.py`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Receiving Oats requires oats_kind regular/yoshon (no default); Yoshon creates the lot extra_kosher (migration 103 trigger change); receiving onto a lot of the other kind is refused; extra-kosher ingredient lots are labelled Yoshon across drafts, receipts, traces, shift summary, Make screen and oats messages; Regular/Yoshon buttons on the dashboard draft card; regression row 327.
-- **Why:** Owner decision 2026-12-01: Semican ships regular (10GFLOA50) and Yoshon (10KGFLOA50) oats; the receiver must say which, and staff call it Yoshon.
 ---
 
 ## 2026-12-14 10:56 — Use UTF-8 for synthetic Prompt D test cluster
@@ -122,6 +109,13 @@
 - **File(s) changed:** `tests/test_background_startup_ui.js`
 - **What changed:** Require the exact Spanish released sentence, forbid shipping permission in each released paragraph, and cover false and absent on_hold without either-language remaining-hold notice.
 - **Why:** Prompt D Task 1: protect the Spanish wording and distinguish individual release history from a separate live hold.
+
+---
+
+## 2026-12-14 07:52 — PR 260: integrate corrected PR 258 and main row 336
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged the fixed hold branch into the any-oats branch, retaining its Regular-first any-oats behavior and both change histories.
+- **Why:** Refresh the stack after independent review fixes; no new any-oats policy change.
 
 ---
 
@@ -160,6 +154,20 @@
 
 ---
 
+## 2026-12-13 12:01 — PR #255: merged main (253, 276 and 277 live) to clear the change-log conflict
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged origin/main 91e7441 into feat/kosher-hold-email. The only overlap was CHANGE_LOG.md; every entry is kept, newest first. This pull request's own files (adjustment_alerts.py, kosher_tiers.py, migration 104 and its down file, tests/test_kosher_hold_alerts.py) are unchanged from the reviewed commit c087af5.
+- **Why:** Owner instruction 2026-12-13: update pull request 255's branch with main, branch only, and re-test it, ahead of release step 4.
+
+---
+
+## 2026-12-11 09:05 — PR #260: merged the updated #258 (main with 253 live, dashboard ON HOLD fix)
+- **File(s) changed:** `kosher_oats.py`, `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
+- **What changed:** Merged feat/wrong-oats-hold (cb77615: main 1905567, the dashboard ON HOLD fix and the raised screen versions) into feat/any-oats-regular. kosher_oats.pick keeps this pull request's logic (a regular batch may use any oats, so only the none-in-stock refusal for Sunshine/Setton remains) with main's Yoshon wording; the architecture map keeps this pull request's kosher_oats entry, main's Yoshon receiving entry and 258's lot_holds entry; every change-log entry kept. This pull request changes no screen file, so no version numbers of its own.
+- **Why:** Owner instruction 2026-12-11: bring 258, 260 and 264 up to date with main.
+
+---
+
 ## 2026-12-11 09:05 — PR #258: merged main (253 live) and raised eleven screen file versions
 - **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/office.html`, `dashboard/process-flow.html`, `dashboard/receipt.html`, `dashboard/sankey.html`, `dashboard/traceability.html`, `dashboard/ledger-ticket.js`, `dashboard/make-formula.js`, `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
 - **What changed:** Merged origin/main 1905567 (pull requests 253 and 276) into feat/wrong-oats-hold, keeping both sides in ledger-ticket.js (254/253 lines plus the ON HOLD block before onRecorded), make-formula.js lotText (YOSHON plus the hold text), the architecture map and the change log. Raised ?v= for every screen file this pull request changes against main: dashboard.js 91, entry.js 19, exceptions-guide.js 2, exceptions.js 10, history.js 6, ledger-ticket.js 19, ledger-ui.js 25, make-formula.js 10, receipt.js 13, shell.js 5, trace-report.js 3. Only the numbers changed in the pages.
@@ -185,10 +193,20 @@
 - **File(s) changed:** `migrations/108_close_data_api_exposure.sql`, `migrations/down/108_close_data_api_exposure_down.sql`, `tests/test_close_data_api_exposure_108.py`, `tests/test_named_actor_writes.py`, `docs/ARCHITECTURE-MAP.md`, `docs/staging.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** New migration 108 and its down file: row level security on (not forced, no policies) for every public table that lacked it, every view set to security_invoker, all privileges on public tables, views, sequences and Factory Ledger's own functions revoked from anon, authenticated and PUBLIC, Supabase's default grants to anon/authenticated switched off, a self-check, a built-in 5-second lock timeout and a marker. No table dropped, no data changed. 11 new tests; the named-actor RLS test's stand-in backend role now owns every protected table. Map, staging notes and changelog row 334 updated. Applied to the STAGING database only (fl-staging, 2026-12-10 15:00 ET); production was only read.
 - **Why:** Supabase security advisors showed 57 production tables (actors, oauth_tokens, customers, transactions, lots, backups) and 18 views open to the anon and authenticated Data API roles. Nothing in Factory Ledger uses the Data API. Michael asked for a staging-only fix and a pull request, with production left for his approval.
+
+---
+
 ## 2026-12-10 14:55 — Record PR #253 production deploy and migration 103 (changelog row 334)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** Added row 334: pull request 253 (Regular or Yoshon choice when receiving Oats) squash-merged to main dbf0c38 at 2:45 PM ET, Railway deployment a1919bcc SUCCESS, Netlify screens byte-identical to main, migration 103 applied all-or-nothing at 2:47:58 PM ET; read-only checks: marker present, Oats lots 21 Regular and 1 Yoshon, health healthy. Backup ~/Backups/fl/2026-12-10-pre-253 (BACKUP OK).
 - **Why:** Regression Guard step 4: record each deployment right after it goes live. Step 2 of the Yoshon release, approved by Michael 2026-12-10 2:37 PM ET.
+
+---
+
+## 2026-12-09 18:39 — PR #255 review fixes: held Found email amount, migration 104 keeps other alert kinds
+- **File(s) changed:** `adjustment_alerts.py`, `kosher_tiers.py`, `migrations/104_kosher_hold_alerts.sql`, `migrations/down/104_kosher_hold_alerts_down.sql`, `tests/test_kosher_hold_alerts.py`
+- **What changed:** New adjustment_alerts.held_amount(draft): a held extra-kosher Found uses its quantity, unit and FL's pound equivalent (Make keeps total_output_lb); kosher_tiers.hold queues those pounds and the email row is now 'Amount'. Migration 104 adds 'kosher_hold' to whatever kinds the adjustment_alerts kind check already allows instead of rebuilding a fixed list; its down migration removes only 'kosher_hold'. Five new tests (held Found email, amount wording, 104 after 105 + rerun + down, 105 after 104).
+- **Why:** Independent review of PR #255: a held Found of 250 lb emailed '0 lb', and 104 run after 105 (PR #258) silently removed the 'kosher_oats_hold' kind so wrong-oats emails would stop. Staging: 103, fixed 104 and 105's outbox step re-applied in order on fl-staging 2026-12-09, all kinds kept.
 
 ---
 
@@ -210,6 +228,13 @@
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added row 333: pull request 254 (held kosher Make says Saved, hides Record, shows the 7-day hold deadline) squash-merged to main c9b2221 on 2026-12-09 17:23 ET after BACKUP OK; Railway deployment 89934629 SUCCESS; live screen files match main; wording on a real held Make not checked, no TEST entry recorded
 - **Why:** Regression Guard step 4: record each deployment right after it goes live. Step 1 of the Yoshon release order; Michael approved writing and merging this record
+
+---
+
+## 2026-12-09 15:29 — PR #260: merged the updated PR #258 in; wording test accepts Yoshon
+- **File(s) changed:** `tests/test_kosher_oats_guard.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Merged feat/wrong-oats-hold (10bf6a1: hold shown on every list, Ship lot choice, release on receipts) into feat/any-oats-regular; only CHANGE_LOG.md and one architecture-map line conflicted. test_retired_reserved_rule_still_describes_old_overrides now accepts 'Yoshon' as well as 'extra-kosher' for the reserved lot.
+- **Why:** PR #253 renames the extra-kosher tier Yoshon in that message; with 253 merged first the old assertion fails although the message is right.
 
 ---
 
@@ -255,17 +280,31 @@
 
 ---
 
-## 2026-12-08 16:04 — Wrong oats in a Sunshine/Setton batch: save, hold, notify (B02, migration 105)
-- **File(s) changed:** `lot_holds.py`, `migrations/105_lot_holds.sql`, `migrations/down/105_lot_holds_down.sql`, `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `ticket_actions.py`, `write_tickets.py`, `ship_tickets.py`, `exceptions_enforcement.py`, `adjustment_alerts.py`, `formula_entry.py`, `shift_summary.py`, `dashboard/exceptions.js`, `dashboard/exceptions-guide.js`, `dashboard/ledger-ui.js`, `dashboard/make-formula.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_lot_holds.py`
-- **What changed:** New lot_holds table and module (migration 105, off until its marker). A kosher-oats batch made with non-Yashan oats is saved instead of refused: the output lot is held, a KOSHER_OATS_HOLD owner exception opens, Michael is emailed (adjustment_alerts kind kosher_oats_hold), and holds carry to lots made or packed from it. Held lots are left out of ship/allocation picks, explicit picks get LOT_ON_HOLD, and a DB trigger refuses ship lines on them. Michael releases by resolving the exception as released with a note. Regular batches taking Yashan oats and the pack-source rule still refuse with Override.
-- **Why:** Requirements card 02.5 (owner decision 2026-12-03), build list item B02; reverses the refuse-unless-overridden behaviour of #250 for this case.
-
----
-
 ## 2026-12-08 17:12 — Record PR #246 production deploy (changelog row 329)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** Added changelog row 329: PR #246 (weighed batch output on the Make screen) merged as 8c1b0a7 and deployed after a verified backup (/Users/cns/Backups/fl/2026-12-08); Railway, /health, OpenAPI and Netlify asset versions verified read-only.
 - **Why:** Owner approved the merge on 2026-12-08 after choosing backup first; CLAUDE.md requires a changelog row after every deploy.
+
+---
+
+## 2026-12-08 16:36 — Oats order by formula: regular batches draw regular oats first
+- **File(s) changed:** `kosher_oats.py`, `formula_entry.py`, `tests/test_kosher_oats_guard.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** kosher_oats.preferred_tier: a Yashan-required batch draws extra-kosher oats, any other batch draws regular oats first (oldest first) and extra-kosher only when regular runs out. pick() and the Make-screen candidate list follow it.
+- **Why:** Owner answer on PR 260 (2026-12-08): the oats order should be formula-specific.
+
+---
+
+## 2026-12-08 16:21 — Regular batches may use any oats (B03, card 02.5)
+- **File(s) changed:** `kosher_oats.py`, `tests/test_kosher_oats_guard.py`, `tests/test_lot_holds.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** kosher_oats.required_tier is None for batches that do not use kosher oats, so the KOSHER_OATS_RESERVED and KOSHER_OATS_ONLY_KOSHER_IN_STOCK refusals no longer fire; regular batches pick oldest-first across every oats lot. The codes stay only to describe overrides already on record. Sunshine/Setton/extra-kosher rules unchanged.
+- **Why:** Requirements card 02.5 (option B, owner 2026-12-03): Yashan is a fact about a delivery, not a reserved stock. Build list B03.
+
+---
+
+## 2026-12-08 16:04 — Wrong oats in a Sunshine/Setton batch: save, hold, notify (B02, migration 105)
+- **File(s) changed:** `lot_holds.py`, `migrations/105_lot_holds.sql`, `migrations/down/105_lot_holds_down.sql`, `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `ticket_actions.py`, `write_tickets.py`, `ship_tickets.py`, `exceptions_enforcement.py`, `adjustment_alerts.py`, `formula_entry.py`, `shift_summary.py`, `dashboard/exceptions.js`, `dashboard/exceptions-guide.js`, `dashboard/ledger-ui.js`, `dashboard/make-formula.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_lot_holds.py`
+- **What changed:** New lot_holds table and module (migration 105, off until its marker). A kosher-oats batch made with non-Yashan oats is saved instead of refused: the output lot is held, a KOSHER_OATS_HOLD owner exception opens, Michael is emailed (adjustment_alerts kind kosher_oats_hold), and holds carry to lots made or packed from it. Held lots are left out of ship/allocation picks, explicit picks get LOT_ON_HOLD, and a DB trigger refuses ship lines on them. Michael releases by resolving the exception as released with a note. Regular batches taking Yashan oats and the pack-source rule still refuse with Override.
+- **Why:** Requirements card 02.5 (owner decision 2026-12-03), build list item B02; reverses the refuse-unless-overridden behaviour of #250 for this case.
 
 ---
 
@@ -351,11 +390,24 @@
 - **What changed:** The order detail's Edit order now has one Save changes button that records changed line quantities/prices, ship-by date and notes in place through the existing order tickets (prepare then commit, under the selected person) and refreshes the order. Removed the old Save header / Save lines buttons, which discarded the typed changes and opened a blank Office form. Enter in a field saves. dashboard.js cache version 87 -> 88. No backend change.
 - **Why:** Michael: changing a quantity on an Intercounty Bakers order did not save from the order page; he wants to edit and save on the order page itself
 
+## 2026-12-03 18:37 — Owner email for each held extra-kosher entry (migration 104)
+- **File(s) changed:** `104_kosher_hold_alerts.sql`, `104_kosher_hold_alerts_down.sql`, `adjustment_alerts.py`, `kosher_tiers.py`, `test_kosher_hold_alerts.py`
+- **What changed:** Migration 104 lets the owner email outbox (adjustment_alerts) name a held write ticket (ticket_id, transaction_id nullable, kind kosher_hold, one subject per kind, one alert per ticket). kosher_tiers.hold queues one email per held entry via adjustment_alerts.queue_kosher_hold (savepoint, marker-gated, never undoes the hold); the email names the batch, pounds, person, receipt, approve-by deadline and links to Exceptions filtered to that receipt. Down migration refuses while hold emails exist. 8 new tests.
+- **Why:** Dec 3 2026: held Make MK-261203-002 waited for Michael's kosher approval and nothing told him; owner approved building the email.
+
+---
+
 ## 2026-12-03 18:27 — Held kosher Make screen: say Saved, hide Record, show the 7-day hold deadline
 - **File(s) changed:** `ledger-ticket.js`, `formula_entry.py`, `test_pilot_ticket_ui.js`, `test_kosher_tiers.py`
 - **What changed:** When a Make is held for the owner's kosher approval (on Record, or when the same Make is opened again), the dashboard Make draft now shows 'Saved. Waiting for Michael's approval. Nothing more for you to do.' with the hold's real deadline, hides the Record bar, the 30-minute draft expiry, the red NOT recorded banner, blockers and the owner-queue link. formula_entry.attempt_recorded returns hold_expires_at for held Makes. Tests updated/added (EN+ES).
 - **Why:** Dec 3 2026: Arturo saw a dead Record button and a stale 4:45 PM expiry on held ticket 778 (MK-261203-002) and could not tell the entry was saved. Owner approved building the fix.
 
+---
+
+## 2026-12-01 13:51 — Yoshon receiving: Oats need a Regular/Yoshon choice; extra-kosher oats shown as Yoshon (PR, not deployed)
+- **File(s) changed:** `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `write_tickets.py`, `ledger-ticket.js`, `make-formula.js`, `shift-summary.js`, `103_yoshon_receiving.sql`, `103_yoshon_receiving_down.sql`, `test_yoshon_receiving.py`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Receiving Oats requires oats_kind regular/yoshon (no default); Yoshon creates the lot extra_kosher (migration 103 trigger change); receiving onto a lot of the other kind is refused; extra-kosher ingredient lots are labelled Yoshon across drafts, receipts, traces, shift summary, Make screen and oats messages; Regular/Yoshon buttons on the dashboard draft card; regression row 327.
+- **Why:** Owner decision 2026-12-01: Semican ships regular (10GFLOA50) and Yoshon (10KGFLOA50) oats; the receiver must say which, and staff call it Yoshon.
 ---
 
 ## 2026-12-01 13:08 — Kosher oats guard: Sunshine/Setton batches use only extra-kosher oats, overridable with a typed reason (PR, not deployed)
