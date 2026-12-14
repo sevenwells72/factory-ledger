@@ -430,6 +430,24 @@ def oats_hold_facts(cur, alert, env=None):
     }
 
 
+def _compose_oats_hold(item, tag):
+    verb = 'made' if item['action'] == 'make' else 'packed'
+    subject = f'{tag}On hold, wrong oats: {item["product"]}, lot {item["lot"]}'
+    intro = (f'A batch was {verb} with oats that are not Yoshon. It was saved and counts in stock, but it is ON HOLD: '
+             'it cannot ship until you release it. Release it from your review list in Factory Ledger.')
+    rows = [(label, item[key]) for label, key in _OATS_HOLD_ROWS if item.get(key)]
+    if item.get('receipt_link'):
+        rows.append(('Open', item['receipt_link']))
+    if not item['still_counts']:
+        rows.append(('Status', 'This entry has since been voided.'))
+    text = '\n'.join([intro, ''] + [f'{label}: {value}' for label, value in rows] + [''])
+    html = (f'<p style="font:14px sans-serif">{escape(intro)}</p>\n'
+            '<table style="font:14px sans-serif;border-collapse:collapse;margin:0 0 16px">' + ''.join(
+                f'<tr><td style="padding:2px 12px 2px 0;color:#555">{escape(label)}</td><td style="padding:2px 0">{escape(str(value))}</td></tr>'
+                for label, value in rows) + '</table>')
+    return {'subject': subject, 'text': text, 'html': html}
+
+
 _HOLD_ROWS = (('Batch / product', 'product'), ('Batches', 'batches'), ('Amount', 'pounds'), ('Output lot', 'lot'),
               ('Person', 'person'), ('Receipt', 'receipt_number'), ('Held', 'held'), ('Approve by', 'deadline'))
 
@@ -466,24 +484,6 @@ def hold_facts(cur, alert, env=None):
         'deadline': _plant(row['expires_at']) if row['expires_at'] else None,
         'still_held': row['status'] == 'awaiting_approval', 'status': row['status'],
     }
-
-
-def _compose_oats_hold(item, tag):
-    verb = 'made' if item['action'] == 'make' else 'packed'
-    subject = f'{tag}On hold, wrong oats: {item["product"]}, lot {item["lot"]}'
-    intro = (f'A batch was {verb} with oats that are not Yoshon. It was saved and counts in stock, but it is ON HOLD: '
-             'it cannot ship until you release it. Release it from your review list in Factory Ledger.')
-    rows = [(label, item[key]) for label, key in _OATS_HOLD_ROWS if item.get(key)]
-    if item.get('receipt_link'):
-        rows.append(('Open', item['receipt_link']))
-    if not item['still_counts']:
-        rows.append(('Status', 'This entry has since been voided.'))
-    text = '\n'.join([intro, ''] + [f'{label}: {value}' for label, value in rows] + [''])
-    html = (f'<p style="font:14px sans-serif">{escape(intro)}</p>\n'
-            '<table style="font:14px sans-serif;border-collapse:collapse;margin:0 0 16px">' + ''.join(
-                f'<tr><td style="padding:2px 12px 2px 0;color:#555">{escape(label)}</td><td style="padding:2px 0">{escape(str(value))}</td></tr>'
-                for label, value in rows) + '</table>')
-    return {'subject': subject, 'text': text, 'html': html}
 
 
 def _compose_hold(item, tag):

@@ -1,5 +1,36 @@
 # Change Log
 
+## 2026-12-14 11:05 — Preserve both email blocks and row 337 in the rebuilt staging branch
+- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `adjustment_alerts.py`
+- **What changed:** Merged prior stack 28ab313 into existing PR 272 ancestry. Email conflict was only block ordering: ASTs of every function were identical; kept contiguous oats and held-entry blocks without duplicates. Retained row 337 for staging-only PR 255, dashboard version 92 and receipt version 14.
+- **Why:** Prompt D Task 4 allows this merge but requires both email features and preview cache versions to survive.
+
+---
+
+## 2026-12-14 08:00 — Staging stack: combine reviewed hold fixes, any-oats, seasons and PR 255
+- **File(s) changed:** `CHANGE_LOG.md`, `adjustment_alerts.py`, `FACTORY_LEDGER_CHANGELOG.md`, `kosher_tiers.py`, `migrations/104_kosher_hold_alerts.sql`, `migrations/down/104_kosher_hold_alerts_down.sql`, `tests/test_kosher_hold_alerts.py`
+- **What changed:** Rebuilt a staging-only merge of all four feature heads; retained both hold-email kinds and helper blocks, plus main row 336 and PR 255 staging-only row 337.
+- **Why:** Owner authorized completion and deployment to staging only; no main merge or production change.
+
+---
+
+## 2026-12-14 07:57 — PR 255: update from main and reserve the next free regression row 337
+- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Preserved main brown-sugar row 336 and both log histories; added an accurate staging-only PR 255 record at free row 337, without changing its runtime code.
+- **Why:** Owner requested the stack update and next free row; no production step is approved.
+
+---
+
+## 2026-12-09 17:31 — Record PR #254 production deploy (changelog row 333)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 333: pull request 254 (held kosher Make says Saved, hides Record, shows the 7-day hold deadline) squash-merged to main c9b2221 on 2026-12-09 17:23 ET after BACKUP OK; Railway deployment 89934629 SUCCESS; live screen files match main; wording on a real held Make not checked, no TEST entry recorded
+- **Why:** Regression Guard step 4: record each deployment right after it goes live. Step 1 of the Yoshon release order; Michael approved writing and merging this record
+
+---
+
+
+---
+
 ## 2026-12-14 11:05 — Merge final kosher hold email branch into staging oats stack
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Merged final PR 255 head into the PR 272 staging ancestry, keeping both email implementations and all log entries. No independent application edits.
