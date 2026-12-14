@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 18:06 — PR 269: Entry screen version raised to 21 after merging main
+- **File(s) changed:** `dashboard/entry.html`
+- **What changed:** entry.js?v=20 to v=21 on the Entry page, so browsers load the Pack form with the lot list (main had moved to v=20 with pull request 271)
+- **Why:** Without a new version number, open tabs keep the old Pack form after the merge
+
+---
+
 ## 2026-12-08 18:00 — Pack lot list never posts a 0.00 lb line (PR 269 review follow-up)
 - **File(s) changed:** `pack_lot_list.py`, `tests/test_pack_lot_list.py`
 - **What changed:** A listed lot with under 0.005 lb on the books counts as having nothing (equal share, flagged short); any listed lot whose share would round below 0.01 lb gets 0.01 lb, taken from the biggest share. Unit test added.
