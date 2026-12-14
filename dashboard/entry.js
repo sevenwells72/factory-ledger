@@ -76,7 +76,7 @@
       const pairBox=ui.el('div',undefined,fields);pairBox.className='wide';pairBox.hidden=true;
       choose('paired_lot','Lot that was really used','Lote que se usó realmente','lot',()=>({product_id:choices.lot.value?.product_id}),undefined,pairBox);
       syncPair=()=>{pairBox.hidden=!(choices.lot.value?.purchased_ingredient&&Number(delta.value)>0&&values.reason_code.value==='wrong_lot');};
-      const note=field('note','Note','Nota','textarea');
+      const note=field('note','Why is it off? In your own words','¿Por qué no cuadra? Con tus propias palabras','textarea');note.minLength=5;
       const syncAdjust=()=>{const n=Number(delta.value),code=values.reason_code.value;orderBox.hidden=!(n<0&&code===ui.orderDestination);note.required=ui.adjustNoteRequired(code,delta.value,stockRules);
         ui.setText(hint,n<0?ui.t('Removing stock: choose where it went. If it was never really on this lot, choose Wrong lot used or Data-entry error and write a note.','Para quitar inventario: elige a dónde se fue. Si en realidad nunca estuvo en este lote, elige Lote equivocado o Error de captura y escribe una nota.'):n>0?ui.t('Adding stock: choose why.','Para agregar inventario: elige el motivo.'):'');};
       delta.oninput=()=>{fillReasons(ui.adjustReasons(delta.value,stockRules));syncAdjust();syncPair();};values.reason_code.onchange=()=>{if(stockRules&&Number(delta.value)>0&&values.reason_code.value==='missing_receipt'){const lot=choices.lot.value;sessionStorage.setItem('fl-receive-carry',JSON.stringify({product_id:lot?.product_id,product_name:lot?.product_name,pounds:Number(delta.value)}));location.href=FLReceipts.page('entry.html',{action:'receive'});return;}syncAdjust();syncPair();};

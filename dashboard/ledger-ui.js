@@ -40,6 +40,8 @@
     return {action:'resolve',body:{resolution_kind:kind,note:text,...extra}};
   }
   const noteRequired=kind=>!['approved','identified'].includes(kind);
+  // Card 03.3 (B10): a counted shortage is a count correction, so its note is the person's own words (5 characters or more).
+  const ownWordsMin=kind=>kind==='counted'?5:0;
   function voidChoices(receipt,enabled){
     return enabled===true?(receipt?.transactions||[]).filter(t=>Number.isInteger(t.id)&&t.allowed_actions?.includes('void')):[];
   }
@@ -101,7 +103,8 @@
   const orderDestination='shipped_unrecorded',noteRequiredReasons=['unknown','count_unknown'];
   const additionLabels={physical_count:['Counted - same lot, FL was low','Contado - mismo lote, FL tenía menos'],missing_production:['Made or packed but not recorded','Producido o empacado pero no registrado'],wrong_lot:['Belongs on this lot - wrong lot was used','Pertenece a este lote - se usó otro lote'],data_entry_error:['Typing mistake in an earlier entry','Error de captura en una entrada anterior'],missing_receipt:['Delivery never received','Entrega nunca recibida']};
   function adjustReasons(delta,stockRules=false){const n=Number(delta),codes=n<0?removalReasons:n>0?(stockRules?additionReasons:[...additionReasons,'unknown']):[];return codes.map(code=>n>0&&stockRules&&additionLabels[code]?[code,...additionLabels[code]]:correctionReasons.find(([c])=>c===code));}
-  function adjustNoteRequired(code,delta,stockRules=false){return noteRequiredReasons.includes(code)||((Number(delta)<0||(stockRules&&Number(delta)>0))&&removalNoteReasons.includes(code));}
+  // Card 03.3 (B10): every count correction needs the reason in the person's own words.
+  function adjustNoteRequired(){return true;}
   const codeLabels={...Object.fromEntries(correctionReasons.map(([code,...names])=>[code,names])),wrong_lot_used:['Wrong lot used','Lote equivocado'],unidentified:['Lot identity needs to be checked','Hay que verificar la identidad del lote'],unidentified_lot:['Lot identity needs to be checked','Hay que verificar la identidad del lote'],unknown:['Unknown','Desconocido'],photo_pending:['Photo pending','Foto pendiente'],awaiting_approval:['Waiting for owner approval','En espera de aprobación del dueño'],ship_order:['Ship order','Enviar pedido'],ship_standalone:['Ship','Enviar'],ship_bulk:['Ship multiple products','Enviar varios productos'],floor:['Floor','Piso'],office:['Office','Oficina'],owner:['Owner','Propietario']};
   Object.assign(codeLabels,{cases:['Cases','Cajones'],boxes:['Boxes','Cajas'],pouches:['Pouches','Bolsas'],pallets:['Pallets','Palés'],each:['Each','Cada uno'],committed:['Recorded','Registrado'],prepared:['Draft','Borrador'],posted:['Counts in stock','Cuenta en el inventario'],voided:['Voided','Anulado'],partially_voided:['Partly voided','Anulado en parte'],active:['Active','Activo'],on_hold:['ON HOLD — cannot ship until Michael releases it','RETENIDO — no se puede enviar hasta que Michael lo libere'],identified:['Lot identity checked','Identidad del lote verificada'],receive:['Receive','Recibir'],make:['Make','Producir'],pack:['Pack','Empacar'],adjust:['Adjust','Ajustar'],found:['Found inventory','Inventario encontrado']});
   function codeText(value,lang='en'){
@@ -155,7 +158,7 @@
     if(codeFields.has(field)&&codeLabels[String(value).toLowerCase()])return '<span data-en="'+esc(codeText(value,'en'))+'" data-es="'+esc(codeText(value,'es'))+'">'+esc(codeText(value,api.lang))+'</span>';
     return esc(codeFields.has(field)?codeText(value,api.lang):(typeof value==='number'||/^(?:quantity|quantity_lb|cases|cases_received|batches|counted_lb|.*_lb|unit_price|amount|total)$/.test(field||'')&&value!==null&&value!==''&&Number.isFinite(Number(value)))?formatNumber(value):value);
   }
-  const api={receiveLotCodes,receiveLotHtml,correctionReasons,adjustReasons,adjustNoteRequired,removalDestinations,removalReasons,removalNoteReasons,additionReasons,orderDestination,noteRequiredReasons,formatNumber,exceptionLabel,exceptionQueue,openingStock,esc,text,errorText,recorded,decisionOutcome,resolutionChoices,decisionRequest,noteRequired,voidChoices,voidRequest,receiptState,transportText,groups,dataHtml,draftHtml,makeDraftHtml,receiptData,autoSubstitutionsHtml,plantTime,codeText};
+  const api={receiveLotCodes,receiveLotHtml,correctionReasons,adjustReasons,adjustNoteRequired,removalDestinations,removalReasons,removalNoteReasons,additionReasons,orderDestination,noteRequiredReasons,formatNumber,exceptionLabel,exceptionQueue,openingStock,esc,text,errorText,recorded,decisionOutcome,resolutionChoices,decisionRequest,noteRequired,ownWordsMin,voidChoices,voidRequest,receiptState,transportText,groups,dataHtml,draftHtml,makeDraftHtml,receiptData,autoSubstitutionsHtml,plantTime,codeText};
   if(typeof module!=='undefined')module.exports=api;
   root.FLLedger=api;
   if(!root.document)return;

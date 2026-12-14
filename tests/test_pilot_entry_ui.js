@@ -262,16 +262,11 @@ test('Shipped but not recorded asks for the sales order in the same step and sen
   h.field('reason_code').value='sent_to_sunshine_bulk';h.field('reason_code').onchange();assert.equal(box.hidden,true);
   h.submit();assert.equal('sales_order_id' in h.tickets[1].body,false);assert.equal(h.tickets[1].body.reason_code,'sent_to_sunshine_bulk');
 });
-test('Count correction — cause unknown makes the note required; other destinations do not',async()=>{
+test('Count correction — every reason needs the why in the person\'s own words (card 03.3, B10)',async()=>{
   const h=await harness('adjust');setDelta(h,-3);const note=h.field('note'),reason=h.field('reason_code');
-  reason.value='damaged_thrown_out';reason.onchange();assert.equal(note.required,false);
-  reason.value='count_unknown';reason.onchange();assert.equal(note.required,true);
-  setDelta(h,3);reason.value='unknown';reason.onchange();assert.equal(note.required,true);
-  reason.value='physical_count';reason.onchange();assert.equal(note.required,false);
-  // Wrong lot used / Data-entry error: the note is required when they remove stock, optional when they add it.
-  for(const code of ['wrong_lot','data_entry_error']){reason.value=code;reason.onchange();assert.equal(note.required,false);}
-  setDelta(h,-3);for(const code of ['wrong_lot','data_entry_error']){reason.value=code;reason.onchange();assert.equal(note.required,true);}
-  setDelta(h,-4);assert.equal(reason.value,'data_entry_error');assert.equal(note.required,true);
+  for(const delta of [-3,3])for(const code of ['damaged_thrown_out','count_unknown','unknown','physical_count','wrong_lot','data_entry_error']){
+    setDelta(h,delta);reason.value=code;reason.onchange();assert.equal(note.required,true,code+' '+delta);}
+  assert.equal(note.minLength,5);
 });
 test('when FL refuses the reason and sends its own list, the form offers exactly that list',async()=>{
   // An API still on the old rules (migration 096 not applied yet) answers with the old reasons.

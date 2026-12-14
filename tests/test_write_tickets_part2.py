@@ -67,7 +67,7 @@ def body(action, items):
         'pack': {'source_product_id': items['batch']['id'], 'target_product_id': items['finished']['id'], 'cases': 2},
         # A3b: a legacy adjust code is translated through the 061 map (→ physical_count).
         'adjust': {'lot_id': items['ingredient']['lot_id'], 'delta_lb': -2,
-                   'reason': 'count_correction', 'reason_es': 'Corrección de conteo'},
+                   'reason': 'count_correction', 'reason_es': 'Corrección de conteo', 'note': 'Counted the shelf again'},
         'found': {'product_id': items['ingredient']['id'], 'quantity': 2, 'reason_code': 'physical_count'},
     }
     return common | data[action]
