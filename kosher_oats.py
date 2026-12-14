@@ -27,6 +27,12 @@ Lot upgrade
   a regular lot of a controlled ingredient becomes extra_kosher once, attested,
   with a `kosher_upgrade` lot event. Never back; never batch or finished lots.
 
+Hold instead of refuse (migration 105, card 02.5)
+  With 105's marker, wrong oats in a kosher-oats batch (HOLD_RULES: a regular
+  lot picked, or no extra-kosher stock) no longer block: the batch is saved and
+  its output lot is held until Michael releases it (`lot_holds.py`). A regular
+  batch taking extra-kosher oats, and the pack-source rule, still refuse.
+
 Off until migration 101's marker exists: every function returns "no rule".
 The caller owns the transaction.
 """
@@ -52,6 +58,9 @@ NONE_IN_STOCK = 'KOSHER_OATS_NONE_IN_STOCK'      # kosher-oats batch, no extra-k
 ONLY_KOSHER = 'KOSHER_OATS_ONLY_KOSHER_IN_STOCK' # regular batch, only extra-kosher stock
 PACK_SOURCE = 'KOSHER_PACK_SOURCE_REQUIRED'      # Sunshine/Setton product from a regular batch
 RULES = (REQUIRED, RESERVED, NONE_IN_STOCK, ONLY_KOSHER, PACK_SOURCE)
+# Card 02.5 (owner, 2026-12-03; migration 105): a kosher-oats batch made with oats
+# that are not Yashan is saved and held, not refused. Off until 105 (lot_holds).
+HOLD_RULES = (REQUIRED, NONE_IN_STOCK)
 
 
 class KosherOverride(BaseModel):
@@ -69,6 +78,23 @@ class KosherOverride(BaseModel):
 def active(cur):
     cur.execute('SELECT 1 FROM migration_markers WHERE name=%s', (MARKER,))
     return cur.fetchone() is not None
+
+
+def holds_on(cur):
+    """True when a wrong-oats kosher batch is saved and held instead of refused (105)."""
+    import lot_holds
+    return active(cur) and lot_holds.active(cur)
+
+
+def hold_violations(violations):
+    return [v for v in violations if v['rule'] in HOLD_RULES]
+
+
+def split(cur, violations):
+    """(held, refused): the violations that put the batch on hold, and the rest."""
+    if not violations or not holds_on(cur):
+        return [], list(violations)
+    return hold_violations(violations), [v for v in violations if v['rule'] not in HOLD_RULES]
 
 
 def uses_kosher_oats(product):
@@ -164,6 +190,8 @@ def pick(cur, batch, ingredient_id, rows, *, override=None, id_key='id', stock_k
         return allowed
     if override:
         return allowed + others
+    if required == a12.EXTRA and holds_on(cur):
+        return allowed + others   # 105: no Yashan oats in stock -> use the rest; the batch is held
     if not raise_on_empty:
         return allowed
     name = ingredient_name or (_product(cur, ingredient_id) or {}).get('name') or 'Oats'
@@ -189,6 +217,12 @@ def pick(cur, batch, ingredient_id, rows, *, override=None, id_key='id', stock_k
 def lot_allowed(cur, batch, ingredient_id, lot_tier):
     required = required_tier(cur, batch, ingredient_id)
     return required is None or (lot_tier or REGULAR) == required
+
+
+def lot_holds_batch(cur, batch, ingredient_id, lot_tier):
+    """True when using this lot saves the batch ON HOLD (105) rather than needing Override."""
+    required = required_tier(cur, batch, ingredient_id)
+    return required == a12.EXTRA and (lot_tier or REGULAR) != required and holds_on(cur)
 
 
 def plan_violations(cur, batch, items):
@@ -290,6 +324,7 @@ def enforce_posted(api, cur, *, action, product, transaction_id, output_lot_id, 
     """Final check inside the posting transaction. Refuses (rolls back the post)
     without an override; with one, records it everywhere it must be seen."""
     violations = list(extra) + posted_violations(cur, product, transaction_id, exclude_product_ids=exclude_product_ids)
+    violations = split(cur, violations)[1]   # 105: wrong oats are held (lot_holds.after_post), not refused
     if not violations:
         return None
     if not override:
