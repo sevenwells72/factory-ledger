@@ -158,7 +158,7 @@ test('after release the receipt says released, by whom, when, and the note; the 
   assert.equal(nodes.filter(n => n.dataset?.lotHold === 'open').length, 0);
   assert.equal(released.length, 1); assert.equal(released[0].className, 'good');
   assert.match(released[0].textContent, /^Hold RELEASED — Sunshine Granola lot B261208-004\. Released by Michael on Dec 9, 2026.*Note: Setton confirmed these oats in writing$/);
-  assert.match(released[0].es, /^Retención LIBERADA — .*Liberado por Michael el .*Nota: Setton confirmed these oats in writing$/);
+  assert.match(released[0].es, /^Retención LIBERADA — Sunshine Granola lote B261208-004\. Liberado por Michael el .+\. Nota: Setton confirmed these oats in writing$/);
   const past = nodes.filter(n => n.dataset?.holdWarningPast !== undefined);
   assert.equal(past.length, 1); assert.equal(past[0].textContent, 'When this was recorded: This batch will be saved and put ON HOLD.');
   assert.equal(past[0].es, 'Cuando se registró: Este lote se guardará y quedará RETENIDO.');
@@ -182,7 +182,21 @@ for(const otherHoldIncluded of [false,true])test(`a released hold never promises
   assert.ok(nodes.some(n=>n.textContent==='This lot is still ON HOLD under another hold and cannot ship.'));
   assert.ok(nodes.some(n=>n.es==='Este lote sigue RETENIDO por otra retención y no se puede enviar.'));
   assert.ok(nodes.some(n=>String(n.textContent||'').includes('Approved <first> root')),'release note remains literal text');
-  assert.equal(nodes.some(n=>/may ship|se puede enviar\./.test(n.textContent)),false);
+  const paragraph=nodes.find(n=>n.dataset?.lotHold==='released');
+  assert.ok(paragraph);
+  assert.doesNotMatch(paragraph.textContent,/may ship/);
+  assert.doesNotMatch(paragraph.es,/se puede enviar/);
+});
+
+for(const onHold of [false,undefined])test(`a fully released lot has no still-on-hold notice (${onHold})`,async()=>{
+  const released={hold_id:1,lot_id:9,lot_code:'B261208-004',product_name:'Sunshine Granola',held_at:'2026-12-08T18:40:00Z',released_at:'2026-12-09T15:05:00Z',released_by:'Michael',release_note:'Setton confirmed these oats in writing',...(onHold===undefined?{}:{on_hold:onHold})};
+  const h=holdHarness('?number=MK-261208-004',()=>heldReceipt([released]));h.run('receipt.js');await settle();
+  const nodes=descendants(h.get('content')),paragraph=nodes.find(n=>n.dataset?.lotHold==='released');
+  assert.ok(paragraph);
+  assert.doesNotMatch(paragraph.textContent,/may ship/);
+  assert.doesNotMatch(paragraph.es,/se puede enviar/);
+  assert.equal(nodes.some(n=>n.textContent==='This lot is still ON HOLD under another hold and cannot ship.'),false);
+  assert.equal(nodes.some(n=>n.es==='Este lote sigue RETENIDO por otra retención y no se puede enviar.'),false);
 });
 
 test("Today's entries marks an entry whose lot is on hold", async () => {
