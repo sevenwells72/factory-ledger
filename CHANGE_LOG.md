@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 18:15 — PR 266: screen versions raised after merging main
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`
+- **What changed:** entry.js?v=21, ledger-ui.js?v=27 on the four pages that load it, exceptions-guide.js?v=3, so browsers load the Ship form with the No signed copy choice and the new review item name
+- **Why:** Main had moved to entry.js v=20 and ledger-ui.js v=26; without new numbers open tabs keep the old files after the merge
+
+---
+
 ## 2026-12-08 17:49 — Only Luz or the owner can close a No signed copy notice (PR 266 review)
 - **File(s) changed:** `exceptions_enforcement.py`, `tests/test_ship_proof.py`
 - **What changed:** Added NO_SIGNED_COPY to OWNER_KINDS so floor and other office logins see no actions and get 403 on resolve and resolve/prepare; Luz still closes her own notice through self_ack. Test now checks a floor key on both routes and that the owner still sees acknowledge.
