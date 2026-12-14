@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 13:25 — PR 264: restore append-only project change log
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Rebuilt the log from main's exact bytes, then prepended the existing branch-only entries in their original order and text, the Prompt F merge entry, and this fix entry.
+- **Why:** Prompt G review: entries already on main must keep their exact order and whitespace.
+
+---
+
 ## 2026-12-14 13:17 — PR 264: merge main after PR 260 squash merge
 - **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `docs/ARCHITECTURE-MAP.md`, `kosher_oats.py`, `main.py`, `ticket_actions.py`
 - **What changed:** Merged main 5fd54d397685 into feat/yashan-season with the original season patch preserved exactly, retained main regression history and GPT schema, and combined both project logs newest first with unchanged entry text and only the three existing August duplicates.
@@ -7,172 +14,87 @@
 
 ---
 
-## [2026-10-14 23:03] — Normalize whitespace in captured regression logs
-- **File(s) changed:** `docs/validation/fl-assistant-fix-round/backend-before.log, docs/validation/fl-assistant-fix-round/ui-before.log`
-- **What changed:** Removed test-runner trailing spaces from saved logs; assertions, results and source hashes are unchanged.
-- **Why:** Keep final diff validation clean.
+## 2026-12-14 11:57 — Merge updated any-oats branch into the season branch
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged final PR 260 into PR 264 by merge commit only, retaining every log entry except the specifically deduplicated Yoshon receiving entry. The season implementation and its lock regressions remain unchanged.
+- **Why:** Carry the owner-requested Lot history fix through the final PR in the oats stack without rebasing or independent changes.
 
 ---
 
-## [2026-10-14 23:03] — Finalize PR 124 staging recheck evidence
-- **File(s) changed:** `docs/validation/fl-assistant-fix-round/*, FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Saved passing hosted complete/incomplete receive results and inspected EN/ES screenshots. Complete draft cancelled; 589 transactions / 645 committed tickets unchanged; zero Record/commit requests. Verified all runtime/test hashes still match tested candidate 47c2e06.
-- **Why:** Finish every requested recheck before pushing the same draft PR and applying the recheck label.
+## 2026-12-14 11:02 — Verify each season posting lock deletion is caught independently
+- **File(s) changed:** `tests/test_yashan_season_concurrency.py`
+- **What changed:** Scratch proof: removing validate lock fails ticket Make and Pack; removing only Make core lock fails legacy Make; removing only Pack core lock fails legacy Pack. Restored all application files byte-identically; all eight cases pass unmodified.
+- **Why:** Prompt D requires executable evidence that no later lock call can mask the missing call at each entry point.
 
 ---
 
-## [2026-10-14 23:02] — Record isolated staging deployment of PR 124 fixes
-- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Added regression-guard row 206 for staging deployment 6f4b3516 SUCCESS from tested 47c2e06; no migration or configuration changes.
-- **Why:** Run the explicitly requested review rechecks on the tested candidate; production remains untouched.
+## 2026-12-14 11:00 — Distinguish fixture DDL locks from Prepare posting locks
+- **File(s) changed:** `tests/test_yashan_season_concurrency.py`
+- **What changed:** Prepare asserts that real season reads occur without any call to the posting-lock helper, matching the reviewer probe. Do not misidentify the shared lock already taken by fixture CREATE INDEX as an application lock.
+- **Why:** Both new Prepare tests initially exposed fixture DDL locks, while the four actual posting-path tests already passed. The assertion now measures the intended behavior.
 
 ---
 
-## [2026-10-14 23:00] — Preserve PR 124 full-suite and before-after proof
-- **File(s) changed:** `docs/validation/fl-assistant-fix-round/*`
-- **What changed:** Saved 12 expected pre-fix failures; 104 focused Python, 5693 fresh-DB Python, 211 Node and both browser-mode passes, source hashes, independent review and test-database cleanup. Staging upload 6f4b3516 is building.
-- **Why:** Supply reproducible evidence for the requested fix-round recheck.
+## 2026-12-14 10:59 — Prove season locks on real ticket and legacy Make and Pack postings
+- **File(s) changed:** `tests/test_yashan_season_concurrency.py`
+- **What changed:** Adapted Claude Code probe to four real posting paths. Record helper/read order and query pg_locks on every season read, verify posted transaction lines, enter legacy cores without validate, and check both Prepare paths stay unlocked. Pack fixture has controlled-oats add-ins so its season reads are exercised.
+- **Why:** Prompt D Task 2: deletion of any individual production lock call must be detected by its entry-point regression.
 
 ---
 
-## [2026-10-14 22:58] — Prepare bounded staging recheck and preserve local regression evidence
-- **File(s) changed:** `.venv-test/pr124-fix-round/staging_readonly.py, .venv-test/pr124-fix-round/staging_recheck.mjs, local test logs/screenshots` (ignored verification artifacts)
-- **What changed:** Prepared exact complete/incomplete receive browser probes with guarded staging reads, session/turn/cancel-only HTTP allowlist, draft cancellation, plain EN/ES assertions and zero Record/commit verification. Saved before/after regression and local browser evidence.
-- **Why:** Complete the review re-check list without recording staging stock.
+## 2026-12-14 10:59 — Merge updated any-oats branch for posting lock test follow-up
+- **File(s) changed:** `CHANGE_LOG.md`, `tests/test_background_startup_ui.js`, `/Users/cns/Documents/Codex/2026-12-13/read-the-file-users-cns-documents/work/prompt_d_suite.py`
+- **What changed:** Merged new PR 260 into PR 264, keeping all log entries. Extended the external verification runner to use immutable clones and dedicated local PostgreSQL servers and browser ports for independent full-suite runs.
+- **Why:** Prompt D Task 3 preserves stack order; isolated servers prevent known pool-test interference while branch suites run.
 
 ---
 
-## [2026-10-14 22:57] — Restore missing-reason picker and neutral missing-facts flow
-- **File(s) changed:** `fl_assistant.py, dashboard/fl-assistant.js`
-- **What changed:** Preserve reason-only prepare refusals and buttons without retry. Classify all-missing explicit-null prepare arguments before retry; render fixed plain EN/ES missing-fact labels neutrally.
-- **Why:** Fix A/B in review 6183130934 while retaining formatting retries and receipt/Record safeguards.
+## 2026-12-14 07:54 — PR 264: regressions for season edit races, fresh warning review and repeated down
+- **File(s) changed:** `tests/test_yashan_season.py`, `tests/test_yashan_season_concurrency.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Added committed races in both date-edit/posting orders, an HTTP prepare-edit-commit refusal and acknowledged retry, plus down-down-up seed checks.
+- **Why:** Prove all three confirmed independent findings remain fixed.
 
 ---
 
-## [2026-10-14 22:56] — Constrain resolve identity and add bilingual UI regression coverage
-- **File(s) changed:** `assistant_tools.py, tests/test_fl_assistant_ui.js, tests/visual/run-fl-assistant.mjs`
-- **What changed:** Made resolve kind/query required and non-null with nonempty query; aligned missing-facts instruction. Added EN/ES missing-details and reason-button UI/browser regressions.
-- **Why:** Review comment 6183130934; pre-fix proof is 4 backend, 4 schema and 4 UI failures, with existing guard cases passing.
+## 2026-12-14 07:54 — PR 264: keep season dates stable during posting and require fresh hold review
+- **File(s) changed:** `yashan_season.py`, `ticket_actions.py`, `main.py`, `write_tickets.py`, `migrations/down/106_yashan_seasons_down.sql`, `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
+- **What changed:** Merged the corrected base; shared season locks cover ticket validation and both posting cores; a new hold warning rejects the old draft for re-prepare; nested down guard tolerates an absent table.
+- **Why:** Fix the three confirmed season review findings without changing season dates or owner policy.
 
 ---
 
-## [2026-10-14 22:56] — Add resolve identity schema regression tests
-- **File(s) changed:** `tests/test_assistant_tools_schema.py, tests/requirements-test.txt`
-- **What changed:** Added JSON Schema validation for all-null, individually null, missing and empty resolve identity; nullable optional fields remain valid. Added test-only validator dependency.
-- **Why:** Prove review fix C rejects the original all-null call.
+## 2026-12-13 12:15 — PR #264: season 1 start date (Sep 25, 2026) recorded as decided by the owner on 2026-12-13, not assumed
+- **File(s) changed:** `106_yashan_seasons.sql`
+- **What changed:** Wording only in migrations/106_yashan_seasons.sql: the seeded note on season 1 now reads 'Owner 2026-12-13: this season starts Sep 25, 2026 (decided by the owner, not assumed) and ends Apr 20, 2027', and comment item 2 says the same. Dates, table, trigger, marker and the down file are unchanged. Season 2's note is unchanged.
+- **Why:** Owner decision 2026-12-13: September 25, 2026 is the start of the current Yoshon season; the end stays April 20, 2027, and April 20 itself is out of season. He asked for the wording to be fixed before the Codex review.
 
 ---
 
-## [2026-10-14 22:55] — Add PR 124 reason and missing-facts regression tests
-- **File(s) changed:** `tests/test_fl_assistant.py`
-- **What changed:** Added tests before implementation for reason-null refusal, missing receive facts before/after formatting retry, and retained model-error retries.
-- **Why:** Reproduce review comment 6183130934 on c5578f0.
+## 2026-12-11 09:06 — PR #264: merged the updated #260 (main with 253 live, dashboard ON HOLD fix)
+- **File(s) changed:** `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
+- **What changed:** Merged feat/any-oats-regular (e9d2935) into feat/yashan-season. Only the architecture map (all three entries kept) and the change log (every entry kept) overlapped; the code merged without overlap. This pull request changes no screen file, so no version numbers of its own.
+- **Why:** Owner instruction 2026-12-11: bring 258, 260 and 264 up to date with main.
 
 ---
 
-## [2026-10-14 19:51] — Prepare draft PR evidence and Claude Code review handoff
-- **File(s) changed:** `CHANGE_LOG.md`; temporary PR body/review-request text
-- **What changed:** Prepared final PR validation summary and explicit Claude Code review request, including baseline P1.27, successful staging smoke and runtime hash agreement. Verified all prior project/regression changelog lines remain in order.
-- **Why:** Complete the authorized builder handoff without merging or touching production.
+## 2026-12-08 23:54 — Spell Yoshon in the season-date messages
+- **File(s) changed:** `yashan_season.py`
+- **What changed:** Season status and refusal messages now say Yoshon. Table/route/code names unchanged.
+- **Why:** Owner decided 2026-12-08: Yoshon spelling everywhere (B78).
 
 ---
 
-## [2026-10-14 19:50] — Preserve final F1 validation and hosted staging acceptance
-- **File(s) changed:** `docs/validation/fl-assistant-request-errors.json`, `docs/validation/fl-assistant-request-errors/*`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Saved local suite manifest, hosted API/browser results, four inspected screenshots, runtime hash agreement, cleanup proof, and row-205 acceptance note. 5682 Python / 207 Node pass; 20 of 21 local browser runners pass, with only baseline P1.27 failing; both final F1 modes pass. Hosted original chat EN/ES, inventory, entries, neutral missing receipt, legacy sanitization and editable unsent dictation pass without drafts or Record requests.
-- **Why:** Provide concrete staging-only evidence for Claude Code review of draft PR #124; preserve all earlier changelog entries.
+## 2026-12-08 17:32 — Yashan season judged on the batch's own date (PR 264 review)
+- **File(s) changed:** `yashan_season.py`, `kosher_oats.py`, `ticket_actions.py`, `main.py`, `tests/test_yashan_season.py`
+- **What changed:** in_season now takes the entry's plant date: ticket make/pack drafts and commits run under yashan_season.entry_date(occurred_at); the legacy /make and /pack routes set it from occurred_at; the posting check (posted_violations) passes the transaction's business_date. Today is used only when no date is known (status route, formula suggestion list).
+- **Why:** Independent review of PR 264: a batch made Apr 15 (in season) but entered Apr 21 was judged out of season, so wrong oats were neither held nor emailed.
 
 ---
 
-## [2026-10-14 19:48] — Correct hosted smoke static-asset preflight path
-- **File(s) changed:** `scripts/check_assistant_requests_staging.py`
-- **What changed:** Check deployed Assistant JS/CSS through the existing `/dashboard/` static mount.
-- **Why:** Initial staging preflight requested `/dash/` and stopped at its 404 before scenarios; application code is unchanged.
-
----
-
-## [2026-10-14 19:46] — Deploy validated F1 request fix to staging only
-- **File(s) changed:** FACTORY_LEDGER_CHANGELOG.md, docs/validation/fl-assistant-request-errors.json
-- **What changed:** Recorded FastAPI-staging deployment 0e2f676f SUCCESS from c60649d and appended regression guard row 205; no migration, production access or merge.
-- **Why:** Preserve rollout evidence and the forced-tool/receipt safety invariants.
-
----
-
-## [2026-10-14 19:45] — Record full F1 verification and staging upload
-- **File(s) changed:** docs/validation/fl-assistant-request-errors.json
-- **What changed:** Saved 5682 clean fresh-DB Python / 207 Node / both Assistant browser passes and source hashes; uploaded c60649d only to FastAPI-staging (deployment 0e2f676f, building).
-- **Why:** Track validated code and staging rollout without production or merge.
-
----
-
-## [2026-10-14 19:41] — Accept equivalent numeral spelling in real dictation smoke
-- **File(s) changed:** scripts/check_assistant_requests_staging.py; /tmp/fl-f1chat-staging-ui.mjs
-- **What changed:** Accept either two or 2 in the synthetic speech transcript; prepared real hosted browser checks for sanitized old turns, new EN/ES cards and editable unsent microphone dictation.
-- **Why:** Transcript formatting may vary while preserving the requested quantity.
-
----
-
-## [2026-10-14 19:38] — Use active pointer in dictation failure browser regression
-- **File(s) changed:** tests/visual/run-fl-assistant.mjs
-- **What changed:** Reused the browser mouse pointer ID for the second synthetic hold-to-talk attempt so setPointerCapture accepts the test input.
-- **Why:** The new regression had timed out before starting dictation; application behavior was unchanged.
-
----
-
-## [2026-10-14 19:37] — Record read-only F1 staging failure diagnosis
-- **File(s) changed:** docs/validation/fl-assistant-request-errors.json
-- **What changed:** Saved exact turn/tool/null arguments, empty relay body, route/status, deployed model configuration and cause; final verification remains explicitly pending.
-- **Why:** Preserve the requested read-only diagnosis without credentials.
-
----
-
-## [2026-10-14 19:36] — Remove record-failure wording from non-record transport errors
-- **File(s) changed:** fl_assistant.py, dashboard/fl-assistant.js, tests/visual/run-fl-assistant.mjs
-- **What changed:** Removed NOT-recorded wording from provider/tool transport errors and photo/dictation notices; browser checks prove failed dictation stays unsent without a record claim.
-- **Why:** Reserve the red NOT-recorded outcome for an actual Record attempt.
-
----
-
-## [2026-10-14 19:34] — Keep failed model repairs on the plain rephrase outcome
-- **File(s) changed:** fl_assistant.py, tests/test_fl_assistant.py
-- **What changed:** Return the fixed rephrase card if the single repair call times out, returns prose/forbidden tool, or exhausts the bounded tool loop; added three regression cases.
-- **Why:** Every unsuccessful repair must have the same staff-safe outcome.
-
----
-
-## [2026-10-14 19:33] — Add staging-only F1 request smoke runner
-- **File(s) changed:** scripts/check_assistant_requests_staging.py
-- **What changed:** Added guarded hosted-model checks for exact original/observed chat, Spanish scope refusal, inventory, receipts, missing receipt and editable unsent dictation; privately authenticates Michael staging and verifies no draft.
-- **Why:** Make the requested staging regression smoke reproducible without recording ledger data.
-
----
-
-## [2026-10-14 19:31] — F1 validation retry includes FL argument validators
-- **File(s) changed:** fl_assistant.py, tests/test_fl_assistant.py
-- **What changed:** Included missing-ID and ambiguous-time request validators; updated provenance regressions to expect bounded recovery while asserting no ticket is created.
-- **Why:** FL uses both Pydantic and explicit request validators for malformed model arguments.
-
----
-
-## [2026-10-14 19:31] — F1 bilingual browser regressions and failure contract
-- **File(s) changed:** tests/visual/run-fl-assistant.mjs, docs/contracts/fl-assistant-part1.md
-- **What changed:** Added neutral-card, legacy validation, network-failure, red-record and green-receipt checks in both languages; documented one repair attempt.
-- **Why:** Verify staff-facing classification and retain real-receipt-only success.
-
----
-
-## [2026-10-14 19:30] — F1 regression tests and fixed-tool contract
-- **File(s) changed:** tests/test_fl_assistant.py, tests/test_fl_assistant_ui.js, docs/contracts/fl-assistant-part1.md
-- **What changed:** Covered EN/ES out-of-scope no-write outcomes, malformed resolve/lookup/prepare retry, successful repair, safe resume and neutral business failures.
-- **Why:** Pin the staging regression and preserve forced-tool, receipt-only behavior.
-
----
-
-## [2026-10-14 19:29] — F1 unsupported requests and validation recovery
-- **File(s) changed:** assistant_tools.py, fl_assistant.py, dashboard/fl-assistant.js
-- **What changed:** Added fixed unsupported-request tool/card, one model validation retry with plain fallback, and neutral lookup/request failures; kept human Record and receipt checks.
-- **Why:** Staging general chat was forced into an empty resolve and displayed raw validation fields as a red record failure.
-
+## 2026-12-08 16:47 — Yashan season dates: out of season Sunshine/Setton may use regular oats (B04/B25, migration 106)
+- **File(s) changed:** `yashan_season.py`, `migrations/106_yashan_seasons.sql`, `migrations/down/106_yashan_seasons_down.sql`, `kosher_oats.py`, `main.py`, `tests/test_yashan_season.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** New yashan_seasons table (never edited; changes replace rows) seeded with the owner's dates (season ends 2027-04-20, next starts 2027-09-25; current start assumed 2026-09-25). kosher_oats applies the Yashan rule only in season; out of season Sunshine/Setton batches may use regular oats with no refusal or hold, still Yashan first. GET /kosher/yashan-seasons (everyone) and PUT (Michael only) to read and change the dates.
+- **Why:** Cards 02.5-06/-08, build list B04/B25; owner gave the dates 2026-12-08.
 ---
 
 ## 2026-12-14 13:04 — PR 260: merge current main after PR 258 squash merge
@@ -193,13 +115,6 @@
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Merged final updated PR 258 into PR 260 by merge commit only. Preserved both parents log entries and kept the owner-specified Yoshon receiving entry once. No independent changes on 260.
 - **Why:** Carry the main update and Lot history marker through the existing oats stack in the requested order.
-
----
-
-## 2026-12-14 11:57 — Merge updated any-oats branch into the season branch
-- **File(s) changed:** `CHANGE_LOG.md`
-- **What changed:** Merged final PR 260 into PR 264 by merge commit only, retaining every log entry except the specifically deduplicated Yoshon receiving entry. The season implementation and its lock regressions remain unchanged.
-- **Why:** Carry the owner-requested Lot history fix through the final PR in the oats stack without rebasing or independent changes.
 
 ---
 
@@ -259,34 +174,6 @@
 
 ---
 
-## 2026-12-14 11:02 — Verify each season posting lock deletion is caught independently
-- **File(s) changed:** `tests/test_yashan_season_concurrency.py`
-- **What changed:** Scratch proof: removing validate lock fails ticket Make and Pack; removing only Make core lock fails legacy Make; removing only Pack core lock fails legacy Pack. Restored all application files byte-identically; all eight cases pass unmodified.
-- **Why:** Prompt D requires executable evidence that no later lock call can mask the missing call at each entry point.
-
----
-
-## 2026-12-14 11:00 — Distinguish fixture DDL locks from Prepare posting locks
-- **File(s) changed:** `tests/test_yashan_season_concurrency.py`
-- **What changed:** Prepare asserts that real season reads occur without any call to the posting-lock helper, matching the reviewer probe. Do not misidentify the shared lock already taken by fixture CREATE INDEX as an application lock.
-- **Why:** Both new Prepare tests initially exposed fixture DDL locks, while the four actual posting-path tests already passed. The assertion now measures the intended behavior.
-
----
-
-## 2026-12-14 10:59 — Prove season locks on real ticket and legacy Make and Pack postings
-- **File(s) changed:** `tests/test_yashan_season_concurrency.py`
-- **What changed:** Adapted Claude Code probe to four real posting paths. Record helper/read order and query pg_locks on every season read, verify posted transaction lines, enter legacy cores without validate, and check both Prepare paths stay unlocked. Pack fixture has controlled-oats add-ins so its season reads are exercised.
-- **Why:** Prompt D Task 2: deletion of any individual production lock call must be detected by its entry-point regression.
-
----
-
-## 2026-12-14 10:59 — Merge updated any-oats branch for posting lock test follow-up
-- **File(s) changed:** `CHANGE_LOG.md`, `tests/test_background_startup_ui.js`, `/Users/cns/Documents/Codex/2026-12-13/read-the-file-users-cns-documents/work/prompt_d_suite.py`
-- **What changed:** Merged new PR 260 into PR 264, keeping all log entries. Extended the external verification runner to use immutable clones and dedicated local PostgreSQL servers and browser ports for independent full-suite runs.
-- **Why:** Prompt D Task 3 preserves stack order; isolated servers prevent known pool-test interference while branch suites run.
-
----
-
 ## 2026-12-14 10:58 — Merge receipt test follow-up into any-oats branch
 - **File(s) changed:** `CHANGE_LOG.md`, `tests/test_background_startup_ui.js`
 - **What changed:** Merged the new PR 258 head into PR 260, retaining every log entry from both parents. No independent application or test changes on 260.
@@ -319,20 +206,6 @@
 - **File(s) changed:** `tests/test_background_startup_ui.js`
 - **What changed:** Require the exact Spanish released sentence, forbid shipping permission in each released paragraph, and cover false and absent on_hold without either-language remaining-hold notice.
 - **Why:** Prompt D Task 1: protect the Spanish wording and distinguish individual release history from a separate live hold.
-
----
-
-## 2026-12-14 07:54 — PR 264: regressions for season edit races, fresh warning review and repeated down
-- **File(s) changed:** `tests/test_yashan_season.py`, `tests/test_yashan_season_concurrency.py`, `docs/ARCHITECTURE-MAP.md`
-- **What changed:** Added committed races in both date-edit/posting orders, an HTTP prepare-edit-commit refusal and acknowledged retry, plus down-down-up seed checks.
-- **Why:** Prove all three confirmed independent findings remain fixed.
-
----
-
-## 2026-12-14 07:54 — PR 264: keep season dates stable during posting and require fresh hold review
-- **File(s) changed:** `yashan_season.py`, `ticket_actions.py`, `main.py`, `write_tickets.py`, `migrations/down/106_yashan_seasons_down.sql`, `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
-- **What changed:** Merged the corrected base; shared season locks cover ticket validation and both posting cores; a new hold warning rejects the old draft for re-prepare; nested down guard tolerates an absent table.
-- **Why:** Fix the three confirmed season review findings without changing season dates or owner policy.
 
 ---
 
@@ -371,13 +244,6 @@
 
 ---
 
-## 2026-12-13 12:15 — PR #264: season 1 start date (Sep 25, 2026) recorded as decided by the owner on 2026-12-13, not assumed
-- **File(s) changed:** `106_yashan_seasons.sql`
-- **What changed:** Wording only in migrations/106_yashan_seasons.sql: the seeded note on season 1 now reads 'Owner 2026-12-13: this season starts Sep 25, 2026 (decided by the owner, not assumed) and ends Apr 20, 2027', and comment item 2 says the same. Dates, table, trigger, marker and the down file are unchanged. Season 2's note is unchanged.
-- **Why:** Owner decision 2026-12-13: September 25, 2026 is the start of the current Yoshon season; the end stays April 20, 2027, and April 20 itself is out of season. He asked for the wording to be fixed before the Codex review.
-
----
-
 ## 2026-12-13 12:14 — Recorded brown sugar count write-down of 2026-12-13 (changelog row 336)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added FACTORY_LEDGER_CHANGELOG.md row 336: production adjustments TX 3285 ADJ-261213-001 (lot 26-09-30-JACK-001, 34 to 0 lb) and TX 3286 ADJ-261213-002 (lot 26-11-16-JACK-001, 4,853 to 4,700 lb) on Sugar – Light Brown, reason count_unknown, notes quoting Arturo's Dec 11 9:16 AM count; also notes Michael's A05 decision to leave Make TX 3255 as dated. Docs only.
@@ -389,13 +255,6 @@
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Merged origin/main 91e7441 into feat/kosher-hold-email. The only overlap was CHANGE_LOG.md; every entry is kept, newest first. This pull request's own files (adjustment_alerts.py, kosher_tiers.py, migration 104 and its down file, tests/test_kosher_hold_alerts.py) are unchanged from the reviewed commit c087af5.
 - **Why:** Owner instruction 2026-12-13: update pull request 255's branch with main, branch only, and re-test it, ahead of release step 4.
-
----
-
-## 2026-12-11 09:06 — PR #264: merged the updated #260 (main with 253 live, dashboard ON HOLD fix)
-- **File(s) changed:** `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
-- **What changed:** Merged feat/any-oats-regular (e9d2935) into feat/yashan-season. Only the architecture map (all three entries kept) and the change log (every entry kept) overlapped; the code merged without overlap. This pull request changes no screen file, so no version numbers of its own.
-- **Why:** Owner instruction 2026-12-11: bring 258, 260 and 264 up to date with main.
 
 ---
 
@@ -504,13 +363,6 @@
 
 ---
 
-## 2026-12-08 23:54 — Spell Yoshon in the season-date messages
-- **File(s) changed:** `yashan_season.py`
-- **What changed:** Season status and refusal messages now say Yoshon. Table/route/code names unchanged.
-- **Why:** Owner decided 2026-12-08: Yoshon spelling everywhere (B78).
-
----
-
 ## 2026-12-08 23:53 — Spell Yoshon (not Yashan) in the wrong-oats hold wording
 - **File(s) changed:** `adjustment_alerts.py`, `lot_holds.py`, `ship_tickets.py`, `dashboard/exceptions-guide.js`, `dashboard/make-formula.js`
 - **What changed:** User-facing hold, ship-refusal, pack-warning, alert-email and Make picker text now says 'not Yoshon' / 'no es Yoshon'. Code names (KOSHER_OATS_NOT_YASHAN etc.) unchanged.
@@ -525,24 +377,11 @@
 
 ---
 
-## 2026-12-08 17:32 — Yashan season judged on the batch's own date (PR 264 review)
-- **File(s) changed:** `yashan_season.py`, `kosher_oats.py`, `ticket_actions.py`, `main.py`, `tests/test_yashan_season.py`
-- **What changed:** in_season now takes the entry's plant date: ticket make/pack drafts and commits run under yashan_season.entry_date(occurred_at); the legacy /make and /pack routes set it from occurred_at; the posting check (posted_violations) passes the transaction's business_date. Today is used only when no date is known (status route, formula suggestion list).
-- **Why:** Independent review of PR 264: a batch made Apr 15 (in season) but entered Apr 21 was judged out of season, so wrong oats were neither held nor emailed.
-
----
-
 ## 2026-12-08 17:12 — Record PR #246 production deploy (changelog row 329)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** Added changelog row 329: PR #246 (weighed batch output on the Make screen) merged as 8c1b0a7 and deployed after a verified backup (/Users/cns/Backups/fl/2026-12-08); Railway, /health, OpenAPI and Netlify asset versions verified read-only.
 - **Why:** Owner approved the merge on 2026-12-08 after choosing backup first; CLAUDE.md requires a changelog row after every deploy.
 
----
-
-## 2026-12-08 16:47 — Yashan season dates: out of season Sunshine/Setton may use regular oats (B04/B25, migration 106)
-- **File(s) changed:** `yashan_season.py`, `migrations/106_yashan_seasons.sql`, `migrations/down/106_yashan_seasons_down.sql`, `kosher_oats.py`, `main.py`, `tests/test_yashan_season.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `docs/ARCHITECTURE-MAP.md`
-- **What changed:** New yashan_seasons table (never edited; changes replace rows) seeded with the owner's dates (season ends 2027-04-20, next starts 2027-09-25; current start assumed 2026-09-25). kosher_oats applies the Yashan rule only in season; out of season Sunshine/Setton batches may use regular oats with no refusal or hold, still Yashan first. GET /kosher/yashan-seasons (everyone) and PUT (Michael only) to read and change the dates.
-- **Why:** Cards 02.5-06/-08, build list B04/B25; owner gave the dates 2026-12-08.
 ---
 
 ## 2026-12-08 16:36 — Oats order by formula: regular batches draw regular oats first
@@ -850,31 +689,10 @@
 
 ---
 
-## 2026-11-20 09:50 — Preserve complete changelog entry separators after main rebase
-- **File(s) changed:** `CHANGE_LOG.md`
-- **What changed:** Rebuild the union of main and auth-branch entries verbatim by heading, retaining both histories and each separator.
-- **Why:** Concurrent append-only changelog edits must remain intact after rebase conflict resolution.
-
----
-
-## 2026-11-20 09:50 — Record new Coconut Toasted Sweetened Medium items (297, 298) and the Nov 9 make and pack (changelog row 313)
-- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Added changelog row 313: production catalog setup of batch product 297 and finished SKU 298 (copy of 128/160 with Coconut Medium Desiccated), the late Nov 9 make TX 3095 (450 lb, receipt MK-261109-008, lot 1782) and pack TX 3096 (18 cases, receipt PK-261109-004, lot 1783), the half-batch entry method, the lots used (glycol, corn starch and salt are FL's oldest-lot suggestion, not floor-confirmed) and the read-only verification. No code change.
-- **Why:** Task from Arturo approved by Michael on 2026-11-20; the Nov 9 toasted medium run had no item to be recorded under. Row numbered 313 because open PR #232 claims rows 310-312.
-
----
-
 ## 2026-11-20 09:49 — Exercise current reconciliation alarms and legal generic retry fixtures
 - **File(s) changed:** `tests/test_daily_reconciliation.py`, `tests/test_phase1_ledger_integrity.py`, `tests/test_fl_assistant.py`
 - **What changed:** Assert the additional ingredient hand-addition alarm under 098; use manufactured lots for generic carried-count, append-only void, and assistant lost-reply tests while keeping exact lifecycle assertions.
 - **Why:** The new alarm is intentional; unrelated lifecycle tests must use legal inputs with the marker enabled.
-
----
-
-## 2026-11-20 09:49 — Allocate standalone shared-key shutdown row 314 after concurrent main row 313
-- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/named-actor-writes.md`
-- **What changed:** Record the separately mergeable shutdown, its dependency order, emergency fallback and manual-script reach. Allocate the next free row after fetching main and preserving PR 232 rows 310 through 312.
-- **Why:** Owner explicitly requested an independent draft PR with reversible shared-key write shutdown.
 
 ---
 
@@ -899,13 +717,6 @@
 
 ---
 
-## 2026-11-20 09:44 — Record standalone owner-maintenance Request contract
-- **File(s) changed:** `tests/fixtures/route_contract/routes.jsonl`
-- **What changed:** Refresh the one auth-only route snapshot for named actor attribution in transaction corrections.
-- **Why:** The auth branch must pass independently with only its deliberate route contract change.
-
----
-
 ## 2026-11-20 09:41 — Use legal posting fixtures for marker-on trace, audit and actor tests
 - **File(s) changed:** `tests/test_trace_emission.py`, `tests/test_audit_savepoints_lotcodes.py`, `tests/test_lot_identity_047.py`, `tests/test_inventory_occurred_at.py`, `tests/test_roles_a2.py`, `tests/test_named_actor_writes.py`
 - **What changed:** Register fixture vendors, use fixed reasons and removals for attribution, use noningredient stock for generic lot normalization, and trigger best-effort audit failure via the intended oversized actor field.
@@ -920,13 +731,6 @@
 
 ---
 
-## 2026-11-20 09:35 — Keep shutdown verification independent of inventory migration
-- **File(s) changed:** `tests/test_shared_key_shutdown.py`, `docs/named-actor-writes.md`
-- **What changed:** Fix the standalone refusal helper import and document this auth PR as the prerequisite for #232.
-- **Why:** The shutdown branch must carry no 098 runtime dependency and remain independently revertible.
-
----
-
 ## 2026-11-20 09:34 — Register unsupported paired move in prepare refusals
 - **File(s) changed:** `exceptions_enforcement.py`
 - **What changed:** Add PAIRED_MOVE_UNAVAILABLE to the immutable refusal-code set.
@@ -938,13 +742,6 @@
 - **File(s) changed:** `exceptions_enforcement.py`, `tests/conftest.py`
 - **What changed:** Return unsupported pair input as a prepare refusal, not a committable draft; apply 098 in reference seeding when FL_TEST_STOCK_RULES=on, including scratch databases.
 - **Why:** Owner requests clear marker-off refusal and complete off/on verification rather than a marker-off-only suite.
-
----
-
-## 2026-11-20 09:34 — Make shared-key shutdown test tree pass independently
-- **File(s) changed:** `tests/conftest.py`, `tests/test_shared_key_shutdown.py`, `tests/test_a12_review_fixes.py`, `tests/test_a12_shift_integration.py`, `tests/test_a7_review_fixes.py`, `tests/test_device_pins.py`, `tests/test_exceptions_enforcement.py`, `tests/test_expected_receipt_extract.py`, `tests/test_expected_receipts.py`, `tests/test_fl_assistant.py`, `tests/test_key_session_rebase.py`, `tests/test_key_sessions.py`, `tests/test_kosher_tiers.py`, `tests/test_make_entry_simplify.py`, `tests/test_notes_characterization.py`, `tests/test_oat_bran_shift_summary.py`, `tests/test_order_create_contract.py`, `tests/test_order_create_review.py`, `tests/test_order_tickets.py`, `tests/test_product_archive.py`, `tests/test_production_runs.py`, `tests/test_readonly_api_key.py`, `tests/test_released_by_attribution.py`, `tests/test_reset_shortage_close.py`, `tests/test_roles_a2.py`, `tests/test_sales_order_extract.py`, `tests/test_sales_order_state_model.py`, `tests/test_shift_summary.py`, `tests/test_ship_tickets.py`, `tests/test_supplier_lot_tickets.py`, `tests/test_trusted_browsers.py`, `tests/test_void_screen.py`, `tests/test_write_response_contract.py`, `tests/test_write_tickets.py`, `tests/test_direct_order_close_guard.py`
-- **What changed:** Carry only the corrected auth credential compatibility tests and add standalone default-denial/owner-scope tests without migration 098.
-- **Why:** The shared-key commit must be its own independently passing PR from main, with no receiving-integrity runtime changes.
 
 ---
 
@@ -1176,6 +973,48 @@
 - **File(s) changed:** `tests/visual/run-no-stock-by-hand.mjs`
 - **What changed:** Void the synthetic receipt under Michael before testing Receive again.
 - **Why:** The real old void route is owner-only for selected names; the fixture must use its authorized actor.
+
+---
+
+## 2026-11-20 09:50 — Preserve complete changelog entry separators after main rebase
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Rebuild the union of main and auth-branch entries verbatim by heading, retaining both histories and each separator.
+- **Why:** Concurrent append-only changelog edits must remain intact after rebase conflict resolution.
+
+---
+
+## 2026-11-20 09:50 — Record new Coconut Toasted Sweetened Medium items (297, 298) and the Nov 9 make and pack (changelog row 313)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added changelog row 313: production catalog setup of batch product 297 and finished SKU 298 (copy of 128/160 with Coconut Medium Desiccated), the late Nov 9 make TX 3095 (450 lb, receipt MK-261109-008, lot 1782) and pack TX 3096 (18 cases, receipt PK-261109-004, lot 1783), the half-batch entry method, the lots used (glycol, corn starch and salt are FL's oldest-lot suggestion, not floor-confirmed) and the read-only verification. No code change.
+- **Why:** Task from Arturo approved by Michael on 2026-11-20; the Nov 9 toasted medium run had no item to be recorded under. Row numbered 313 because open PR #232 claims rows 310-312.
+
+---
+
+## 2026-11-20 09:49 — Allocate standalone shared-key shutdown row 314 after concurrent main row 313
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/named-actor-writes.md`
+- **What changed:** Record the separately mergeable shutdown, its dependency order, emergency fallback and manual-script reach. Allocate the next free row after fetching main and preserving PR 232 rows 310 through 312.
+- **Why:** Owner explicitly requested an independent draft PR with reversible shared-key write shutdown.
+
+---
+
+## 2026-11-20 09:44 — Record standalone owner-maintenance Request contract
+- **File(s) changed:** `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Refresh the one auth-only route snapshot for named actor attribution in transaction corrections.
+- **Why:** The auth branch must pass independently with only its deliberate route contract change.
+
+---
+
+## 2026-11-20 09:35 — Keep shutdown verification independent of inventory migration
+- **File(s) changed:** `tests/test_shared_key_shutdown.py`, `docs/named-actor-writes.md`
+- **What changed:** Fix the standalone refusal helper import and document this auth PR as the prerequisite for #232.
+- **Why:** The shutdown branch must carry no 098 runtime dependency and remain independently revertible.
+
+---
+
+## 2026-11-20 09:34 — Make shared-key shutdown test tree pass independently
+- **File(s) changed:** `tests/conftest.py`, `tests/test_shared_key_shutdown.py`, `tests/test_a12_review_fixes.py`, `tests/test_a12_shift_integration.py`, `tests/test_a7_review_fixes.py`, `tests/test_device_pins.py`, `tests/test_exceptions_enforcement.py`, `tests/test_expected_receipt_extract.py`, `tests/test_expected_receipts.py`, `tests/test_fl_assistant.py`, `tests/test_key_session_rebase.py`, `tests/test_key_sessions.py`, `tests/test_kosher_tiers.py`, `tests/test_make_entry_simplify.py`, `tests/test_notes_characterization.py`, `tests/test_oat_bran_shift_summary.py`, `tests/test_order_create_contract.py`, `tests/test_order_create_review.py`, `tests/test_order_tickets.py`, `tests/test_product_archive.py`, `tests/test_production_runs.py`, `tests/test_readonly_api_key.py`, `tests/test_released_by_attribution.py`, `tests/test_reset_shortage_close.py`, `tests/test_roles_a2.py`, `tests/test_sales_order_extract.py`, `tests/test_sales_order_state_model.py`, `tests/test_shift_summary.py`, `tests/test_ship_tickets.py`, `tests/test_supplier_lot_tickets.py`, `tests/test_trusted_browsers.py`, `tests/test_void_screen.py`, `tests/test_write_response_contract.py`, `tests/test_write_tickets.py`, `tests/test_direct_order_close_guard.py`
+- **What changed:** Carry only the corrected auth credential compatibility tests and add standalone default-denial/owner-scope tests without migration 098.
+- **Why:** The shared-key commit must be its own independently passing PR from main, with no receiving-integrity runtime changes.
 
 ---
 
@@ -1515,6 +1354,10 @@
 
 ---
 
+## 2026-11-16 15:03 — Cancel as duplicate panel and Office order picker fixes (PR #213, row 291)
+- **File(s) changed:** `order_tickets.py`, `main.py`, `write_tickets.py`, `office.js`, `office-logic.js`, `dashboard.js`, `so-list-actions.js`, `ledger-forms.css`, `index.html`, `office.html`, `11 other dashboard pages (css v18)`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `routes.jsonl`, `openapi.jsonl`, `test_cancel_duplicate.py`, `test_named_actor_writes.py`, `test_office_ui.js`, `test_office_customer_ui.js`, `test_so_list_actions_ui.js`, `run-cancel-duplicate.mjs`
+- **What changed:** Branch feat/cancel-duplicate-order (PR #213, not merged), rebased on main f6eca2e (#214): one-step Cancel as duplicate from the order row/detail (open+unshipped only) into an Office panel with both orders side by side, suggested original (same customer, not cancelled, within 7 days, PO then identical lines), editable original, reason Duplicate, pre-filled note; one Confirm runs the existing cancel_order prepare+commit, stops if reservations changed, keeps the ticket if the answer is lost. Read-only GET /sales/orders/{id}/duplicate-check. _validate_state_reason refuses a cancelled original (RELATED_SO_CANCELLED). Office order pickers auto-select an exact SO code and mark a missing choice on the picker. Cache-bust: ledger-forms.css v18 everywhere (#214 took v17), office.js v10, office-logic.js v6, dashboard.js v87, so-list-actions.js v5. FACTORY_LEDGER_CHANGELOG row renumbered 290 -> 291 because #214 took 290. Codex cross-review fixes applied.
+- **Why:** Michael: cancelling duplicate SO-261116-004 took ~10 steps and an exact typed code silently failed with 'Choose a record'. Approved staging deploy 2026-11-16.
 ## 2026-11-17 11:12 — Record PR 217 production deploy: daily reconciliation record checks (changelog row 294)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added changelog row 294 recording the PR 217 release (main 95c2919, backup 2026-11-17-pre-pr217, Railway FastAPI 7de3e6db and exceptions-sweep a853e8d8 SUCCESS, read-only dry run 0 new flags); row 293 annotated as merged and deployed
@@ -1549,11 +1392,6 @@
 - **Why:** Michael 2026-11-16: the Office Close order form blocked submission without a note. Reverses the note part of decision 41 (rows 202-203). Merged main (#214) into the branch.
 
 ---
-
-## 2026-11-16 15:03 — Cancel as duplicate panel and Office order picker fixes (PR #213, row 291)
-- **File(s) changed:** `order_tickets.py`, `main.py`, `write_tickets.py`, `office.js`, `office-logic.js`, `dashboard.js`, `so-list-actions.js`, `ledger-forms.css`, `index.html`, `office.html`, `11 other dashboard pages (css v18)`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `routes.jsonl`, `openapi.jsonl`, `test_cancel_duplicate.py`, `test_named_actor_writes.py`, `test_office_ui.js`, `test_office_customer_ui.js`, `test_so_list_actions_ui.js`, `run-cancel-duplicate.mjs`
-- **What changed:** Branch feat/cancel-duplicate-order (PR #213, not merged), rebased on main f6eca2e (#214): one-step Cancel as duplicate from the order row/detail (open+unshipped only) into an Office panel with both orders side by side, suggested original (same customer, not cancelled, within 7 days, PO then identical lines), editable original, reason Duplicate, pre-filled note; one Confirm runs the existing cancel_order prepare+commit, stops if reservations changed, keeps the ticket if the answer is lost. Read-only GET /sales/orders/{id}/duplicate-check. _validate_state_reason refuses a cancelled original (RELATED_SO_CANCELLED). Office order pickers auto-select an exact SO code and mark a missing choice on the picker. Cache-bust: ledger-forms.css v18 everywhere (#214 took v17), office.js v10, office-logic.js v6, dashboard.js v87, so-list-actions.js v5. FACTORY_LEDGER_CHANGELOG row renumbered 290 -> 291 because #214 took 290. Codex cross-review fixes applied.
-- **Why:** Michael: cancelling duplicate SO-261116-004 took ~10 steps and an exact typed code silently failed with 'Choose a record'. Approved staging deploy 2026-11-16.
 
 ## 2026-11-16 15:02 — Deployed PR 214 dashboard way-home navigation to production (changelog row 291)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
@@ -2703,17 +2541,17 @@
 
 ---
 
-## 2026-11-03 13:20 — Trusted-browser backend and selection assurance (flag off by default)
-- **File(s) changed:** `trusted_browsers.py`, `main.py`, `key_sessions.py`, `permissions.py`, `write_tickets.py`, `exceptions_enforcement.py`, `shift_summary.py`, `scripts/seed_person_choices.py`
-- **What changed:** Trusted-browser backend (flag PERSON_SELECT_ENABLED, default off): new trusted_browsers.py (pairing request/status, owner-proof approve/list/revoke, per-request browser + X-FL-Person resolution against exactly Michael/Luz/Arturo/Miriam person_choices, fail-closed 503s); main.py flb_ branch after the legacy key checks, SELECTION_ALLOWLIST excluding legacy direct writes and old receive/ship-commit shortcuts, public dashboard key read-only in selector mode, selection marker + browser provenance in the actor dict, _actor_identity, VerifiedApiIdentity and actor_write_audit; key_sessions config reports mode (flag) separately from availability; permissions selected-owner grants are now an explicit reviewed allowlist (R1); write_tickets saves identity_via/trusted_browser_id and refuses cross-assurance commits; held approvals keep the preparer's selection; shift confirmations record selection assurance; scripts/seed_person_choices.py prints a self-checking seed transaction (no DB connection).
-- **Why:** FL-SIMPLE-USER-20261103: routine human identification by name on owner-approved browsers, with Codex review fixes R1-R3 and mode/availability separation; machine credentials unchanged.
-
----
-
 ## 2026-11-03 13:11 — Correct backend change-log timestamp without rewriting history
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** The preceding backend entry labelled 2026-11-03 13:20 was actually written at approximately 13:10 EST. Its manually supplied future timestamp was incorrect. This append-only clarification preserves the original entry; subsequent entries use the helper current-time default.
 - **Why:** Keep the project and global audit logs accurate while preserving all prior entries.
+
+---
+
+## 2026-11-03 13:20 — Trusted-browser backend and selection assurance (flag off by default)
+- **File(s) changed:** `trusted_browsers.py`, `main.py`, `key_sessions.py`, `permissions.py`, `write_tickets.py`, `exceptions_enforcement.py`, `shift_summary.py`, `scripts/seed_person_choices.py`
+- **What changed:** Trusted-browser backend (flag PERSON_SELECT_ENABLED, default off): new trusted_browsers.py (pairing request/status, owner-proof approve/list/revoke, per-request browser + X-FL-Person resolution against exactly Michael/Luz/Arturo/Miriam person_choices, fail-closed 503s); main.py flb_ branch after the legacy key checks, SELECTION_ALLOWLIST excluding legacy direct writes and old receive/ship-commit shortcuts, public dashboard key read-only in selector mode, selection marker + browser provenance in the actor dict, _actor_identity, VerifiedApiIdentity and actor_write_audit; key_sessions config reports mode (flag) separately from availability; permissions selected-owner grants are now an explicit reviewed allowlist (R1); write_tickets saves identity_via/trusted_browser_id and refuses cross-assurance commits; held approvals keep the preparer's selection; shift confirmations record selection assurance; scripts/seed_person_choices.py prints a self-checking seed transaction (no DB connection).
+- **Why:** FL-SIMPLE-USER-20261103: routine human identification by name on owner-approved browsers, with Codex review fixes R1-R3 and mode/availability separation; machine credentials unchanged.
 
 ---
 
@@ -3123,24 +2961,10 @@
 
 ---
 
-## 2026-10-28 12:25 — PR #153 brought onto current main, tested, staging rehearsal passed (not merged; production untouched)
-- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md` (conflicts resolved: #153 entries kept above main's #145/#146 entries; row 234 unchanged); branch = main 97674c0a + the single #153 commit replayed (same 6 files, +248 −2)
-- **What changed:** Python 7,112 passed with key sessions off and 7,112 on (fresh local PostgreSQL 17 per mode; zero failures/skips). Staging rehearsal: migration 088 applied to the staging database only (port 5432, one transaction, lock_timeout 5s) and verified (table, RLS on, index, marker, 0 rows); branch uploaded to FastAPI-staging (deployment c7f2a6fa SUCCESS, /health healthy, no SHIP_ORDER_RETRY_GUARD_UNAVAILABLE). Same commit sent twice to staging order SO-261015-003 (line 1000000040, 10 lb): first recorded shipment 21; second returned `idempotent_replay: true` with "nothing new was shipped"; staging shows 1 shipment, 1 receipt row, 10 lb shipped. A third identical call also replayed and its signed packing-slip link (#146) opened as a PDF (200). Note: staging now runs this branch until the next main deploy.
-- **Why:** Owner request 2026-10-28 to prepare #153 (FREEZE-LIFT-PLAN step 5); production migration and merge still need separate approval.
-
----
-
 ## 2026-10-28 12:05 — PR #146 deployed (signed packing-slip links on Floor GPT shipments); checks passed
 - **File(s) changed:** `audits/fresh-start/v3/FREEZE-LIFT-PLAN.md` (step 4 DONE); new backup `~/Backups/fl/2026-10-28-pre146/` (+ `verify/prod_keys_postdeploy.txt`)
 - **What changed:** Owner approved (conditional on GitHub checks: guard passed twice; main has no required checks). Backup verified (dump OK, 6 Storage files, KEY CHECKS ALL MATCH). PR marked ready and squash-merged → main 97674c0a (custom message, no skip markers). Railway FastAPI 51519cdf SUCCESS on 97674c0a; /health healthy; keys.sql fingerprints identical to backup. Netlify build for 97674c0a canceled "no content change" (#146 touches no dashboard files; live dashboard d7bf203a = main for dashboard/); pages 200. Packing-slip checks without any shipment: forged signature, over-long expiry and missing signature for real shipment 421/order 375 → 401 PACKING_SLIP_SIGNATURE_INVALID. Valid-link path covered by tests; first real Floor GPT order shipment is the live test. Observed (pre-existing, not #146): the Blubber actor key gets 403 "not authorized for this endpoint" on the header-key packing-slip route. Rollback: `railway redeploy --service FastAPI --commit d7bf203a88eab6cc3c4a42da484b9df000d074f2`.
 - **Why:** FREEZE-LIFT-PLAN step 4.
-
----
-
-## 2026-10-28 11:55 — PR #146 replayed onto current main and revalidated (not merged)
-- **File(s) changed:** `CHANGE_LOG.md` (conflict resolved: #146 entry kept above main's entries); branch `feat/floor-signed-packing-slip` rebuilt as main d7bf203a + the single #146 commit (cherry-pick of 282204be); same 9 files / +232 −25 as before
-- **What changed:** #145 was squash-merged, so the old stacked history conflicted; replaying the one #146 commit onto main left only the change-log conflict. No migration; production `PACKING_SLIP_SIGNING_KEY` variable confirmed present (name only). Floor schema 4.3.0 = what the live Floor GPT already has (22 operations). Tests on a fresh throwaway local PostgreSQL 17 per mode: Python 7,103 passed with key sessions off and 7,103 on (zero failures/skips); JavaScript 577 passed. (A first key-sessions-on pass reusing the off-pass database had 6 failures in `test_seed_staging.py` from leftover rows; clean on a fresh database.)
-- **Why:** Owner request 2026-10-28 to prepare #146 for deployment approval (FREEZE-LIFT-PLAN step 4).
 
 ---
 
@@ -3155,13 +2979,6 @@
 - **File(s) changed:** `audits/fresh-start/v3/FREEZE-LIFT-PLAN.md` (step 3 marked DONE); also logged in ~/dev/fl-countday-wt. New backup `~/Backups/fl/2026-10-27-pre145/` (+ `verify/prod_keys_postdeploy.txt`, `prod_keys_posttest.txt`); Office GPT paste copies in the session notes folder `office-gpt-paste-2026-10-27/`.
 - **What changed:** Owner approved. Fresh backup verified (dump OK, 6 Storage files, local restore KEY CHECKS ALL MATCH). PR #145 squash-merged → main d7bf203a. Railway FastAPI ea92fdf6 SUCCESS on d7bf203a; /health healthy. The squash message carried `[skip netlify]` from a PR commit, so Netlify skipped it; production build of main triggered via Netlify API (deploy 6ae0fc0c, ready, d7bf203a; entry/receipt/ledger-ui JS identical to main, entry.js?v=10). Receive checks on production in PREVIEW only (nothing posted): Oats/Quali Pack with supplier lot → 200 identified; no lot, no flag → 422 SUPPLIER_LOT_REQUIRED (EN/ES); no_supplier_lot=true → 200 unidentified. keys.sql fingerprints identical before deploy, after deploy and after tests. Rollback: `railway redeploy --service FastAPI --commit 4150434b1bf34efbd50484cb3d6236a48187d44a` + Netlify publish of deploy for 4150434b.
 - **Why:** FREEZE-LIFT-PLAN step 3. Office GPT re-paste (v3.8.2 instructions, schema 3.5.1, 30 ops) is the owner's remaining action.
-
----
-
-## 2026-10-27 15:16 — PR #145 updated to current main and revalidated (not merged)
-- **File(s) changed:** merge `16af6180` (dashboard HTML cache versions, `dashboard/ledger-forms.css`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`)
-- **What changed:** Merged main (#142, #149): pages keep main's wallpaper structure with this branch's cache bumps; `ledger-forms.css` = main's file plus this branch's receive-lot-tag rule, referenced as v=10 on all 12 pages. Python 7,094 passed with key sessions off and on; JavaScript 577; receiving and supplier-lot tests 316. No migration or startup change.
-- **Why:** Owner request 2026-10-27 to prepare #145 for deployment approval.
 
 ---
 
@@ -3186,10 +3003,45 @@
 
 ---
 
+## 2026-10-28 12:25 — PR #153 brought onto current main, tested, staging rehearsal passed (not merged; production untouched)
+- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md` (conflicts resolved: #153 entries kept above main's #145/#146 entries; row 234 unchanged); branch = main 97674c0a + the single #153 commit replayed (same 6 files, +248 −2)
+- **What changed:** Python 7,112 passed with key sessions off and 7,112 on (fresh local PostgreSQL 17 per mode; zero failures/skips). Staging rehearsal: migration 088 applied to the staging database only (port 5432, one transaction, lock_timeout 5s) and verified (table, RLS on, index, marker, 0 rows); branch uploaded to FastAPI-staging (deployment c7f2a6fa SUCCESS, /health healthy, no SHIP_ORDER_RETRY_GUARD_UNAVAILABLE). Same commit sent twice to staging order SO-261015-003 (line 1000000040, 10 lb): first recorded shipment 21; second returned `idempotent_replay: true` with "nothing new was shipped"; staging shows 1 shipment, 1 receipt row, 10 lb shipped. A third identical call also replayed and its signed packing-slip link (#146) opened as a PDF (200). Note: staging now runs this branch until the next main deploy.
+- **Why:** Owner request 2026-10-28 to prepare #153 (FREEZE-LIFT-PLAN step 5); production migration and merge still need separate approval.
+
+---
+
 ## 2026-10-26 14:05 — Sales-order ship commit retry protection (draft PR, not deployed)
 - **File(s) changed:** `main.py`, `migrations/088_ship_order_idempotency.sql` (new), `migrations/down/088_ship_order_idempotency_down.sql` (new), `tests/test_ship_order_idempotency.py` (new), `FACTORY_LEDGER_CHANGELOG.md` (row 234)
 - **What changed:** Direct ship commits (`commitShipOrder` and `shipOrder` mode=commit) store a receipt; an identical commit on the same order within 10 minutes returns the first receipt (`idempotent_replay: true`) instead of posting a second shipment. The check runs inside `_ship_order_commit_core` right after its existing order-row lock (lock sequence unchanged). Different lines/quantities always ship; voided shipments are never replayed; refused commits store nothing; without migration 088 the route runs exactly as before. Full Python suite on fresh local PostgreSQL 17: 6,925 passed with key sessions off and 6,925 with them on, zero failures/skips.
 - **Why:** A GPT retry after a timeout could record a second shipment (PR #146 review; owner post-reset work list item 2). Production freeze active: branch and draft PR only.
+
+---
+
+## 2026-10-28 11:55 — PR #146 replayed onto current main and revalidated (not merged)
+- **File(s) changed:** `CHANGE_LOG.md` (conflict resolved: #146 entry kept above main's entries); branch `feat/floor-signed-packing-slip` rebuilt as main d7bf203a + the single #146 commit (cherry-pick of 282204be); same 9 files / +232 −25 as before
+- **What changed:** #145 was squash-merged, so the old stacked history conflicted; replaying the one #146 commit onto main left only the change-log conflict. No migration; production `PACKING_SLIP_SIGNING_KEY` variable confirmed present (name only). Floor schema 4.3.0 = what the live Floor GPT already has (22 operations). Tests on a fresh throwaway local PostgreSQL 17 per mode: Python 7,103 passed with key sessions off and 7,103 on (zero failures/skips); JavaScript 577 passed. (A first key-sessions-on pass reusing the off-pass database had 6 failures in `test_seed_staging.py` from leftover rows; clean on a fresh database.)
+- **Why:** Owner request 2026-10-28 to prepare #146 for deployment approval (FREEZE-LIFT-PLAN step 4).
+
+---
+
+## 2026-10-21 15:12 — Production freeze rules recorded (until whole-reset proof passes)
+- **File(s) changed:** `CLAUDE.md`, `AGENTS.md` (this checkout, uncommitted: committing would need a merge to main, which the freeze forbids); also outside the repo: `~/dev/fl-countday-wt/audits/fresh-start/v3/count-inputs/COUNT-DAY-RULES.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` (new)
+- **What changed:** Added the "PRODUCTION FREEZE: ACTIVE" block: no merges to main, no prod Railway variable/setting changes, no manual prod deploys; staging stays approved; check that prod is still 9d5e888b when Railway builds resume. Added a post-reset work list to the count-day rules, including the commitShipOrder duplicate-on-retry fix before regular GPT shipping.
+- **Why:** Owner decision 2026-10-21. Use a strict freeze instead of changing Railway settings, so the undeployed #142 cannot ship during the physical count or reset.
+
+---
+
+## 2026-10-21 14:31 — Floor GPT signed packing-slip links and schema description limits
+- **File(s) changed:** `main.py`, `ship_tickets.py`, `gpt-configs/schemas/openapi-floor.yaml`, `gpt-configs/sources/floor-specific.md`, `gpt-configs/dist/GPT_FLOOR_INSTRUCTIONS.md`, `tests/test_floor_packing_slip.py`, `tests/test_floor_gpt_receive_contract.py`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** commitShipOrder returns a 10-minute signed `packing_slip_url` + `packing_slip_expires_at` (existing PACKING_SLIP_SIGNING_KEY HMAC, `shipment-<id>` receipt bound to the order); link failure never fails the committed shipment. Floor schema v4.3.0 trims five >300-char descriptions and documents the link; PACKING SLIP rule relays it or says ask the office. FL row 230.
+- **Why:** Owner decision 2026-10-21: no master key in GPT instructions or links; the repo schema was rejected by the GPT editor.
+
+---
+
+## 2026-10-27 15:16 — PR #145 updated to current main and revalidated (not merged)
+- **File(s) changed:** merge `16af6180` (dashboard HTML cache versions, `dashboard/ledger-forms.css`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`)
+- **What changed:** Merged main (#142, #149): pages keep main's wallpaper structure with this branch's cache bumps; `ledger-forms.css` = main's file plus this branch's receive-lot-tag rule, referenced as v=10 on all 12 pages. Python 7,094 passed with key sessions off and on; JavaScript 577; receiving and supplier-lot tests 316. No migration or startup change.
+- **Why:** Owner request 2026-10-27 to prepare #145 for deployment approval.
 
 ---
 
@@ -3316,21 +3168,6 @@
 - **File(s) changed:** `dashboard/wallpaper.css`, `dashboard/assets/wallpaper.svg`, `dashboard/assets/wallpaper.webp`, `tests/visual/run-wallpaper-refresh.mjs`, `audits/screenshots/wallpaper-refresh/`
 - **What changed:** Created original vector sunrise and 44,524-byte WebP, shared wallpaper/theme styling, and local fixture-only before/after visual verification runner and baseline captures. Isolated local test tooling under `/tmp/fl_wallpaper_tests_20261022`; no deployment.
 - **Why:** Requested visual refresh with unchanged application behavior, preserved contrast and swappable wallpaper.
-
-## 2026-10-21 15:12 — Production freeze rules recorded (until whole-reset proof passes)
-- **File(s) changed:** `CLAUDE.md`, `AGENTS.md` (this checkout, uncommitted: committing would need a merge to main, which the freeze forbids); also outside the repo: `~/dev/fl-countday-wt/audits/fresh-start/v3/count-inputs/COUNT-DAY-RULES.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` (new)
-- **What changed:** Added the "PRODUCTION FREEZE: ACTIVE" block: no merges to main, no prod Railway variable/setting changes, no manual prod deploys; staging stays approved; check that prod is still 9d5e888b when Railway builds resume. Added a post-reset work list to the count-day rules, including the commitShipOrder duplicate-on-retry fix before regular GPT shipping.
-- **Why:** Owner decision 2026-10-21. Use a strict freeze instead of changing Railway settings, so the undeployed #142 cannot ship during the physical count or reset.
-
----
-
-## 2026-10-21 14:31 — Floor GPT signed packing-slip links and schema description limits
-- **File(s) changed:** `main.py`, `ship_tickets.py`, `gpt-configs/schemas/openapi-floor.yaml`, `gpt-configs/sources/floor-specific.md`, `gpt-configs/dist/GPT_FLOOR_INSTRUCTIONS.md`, `tests/test_floor_packing_slip.py`, `tests/test_floor_gpt_receive_contract.py`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** commitShipOrder returns a 10-minute signed `packing_slip_url` + `packing_slip_expires_at` (existing PACKING_SLIP_SIGNING_KEY HMAC, `shipment-<id>` receipt bound to the order); link failure never fails the committed shipment. Floor schema v4.3.0 trims five >300-char descriptions and documents the link; PACKING SLIP rule relays it or says ask the office. FL row 230.
-- **Why:** Owner decision 2026-10-21: no master key in GPT instructions or links; the repo schema was rejected by the GPT editor.
-
----
-
 ## 2026-10-21 13:59 — Verify final Floor GPT unreadable-lot wording and artifact budget
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/validation/receive-lot-required/README.md`
 - **What changed:** Record five passing Floor contract tests, independently verified exact review wording, source/dist equality, 7,860 body characters and 7,990 full-file characters. Floor remains22/office30 operations. Keep the earlier full Python/JS/browser results explicitly attributed to 59cad84d.
@@ -3380,6 +3217,7 @@
 
 ---
 
+
 ## 2026-10-21 13:41 — Complete office GPT headroom correction
 - **File(s) changed:** `gpt-instructions-v3.md`
 - **What changed:** Complete the preceding office-guidance update at 7,485 characters (515 characters headroom), retaining all routing and transaction rule areas and informal receive Spanish.
@@ -3401,6 +3239,7 @@
 
 ---
 
+
 ## 2026-10-21 13:41 — Create comfortable office GPT instruction headroom for PR145 review
 - **File(s) changed:** `gpt-instructions-v3.md`
 - **What changed:** Condense wording while preserving routing, transaction, safety and receipt rules; advance v3.8.2 and use informal Spanish pallet-tag copy. Instructions now 7,997 characters, comfortably below 8,000.
@@ -3414,6 +3253,7 @@
 - **Why:** PR #145 review found that the actual Floor GPT contract still blocked the supported no-label receive path. No hosted access or deployment.
 
 ---
+
 
 ## 2026-10-21 13:40 — Use informal Spanish for receive lot prompts and pallet tags
 - **File(s) changed:** `main.py`, `lot_confirmation.py`, `dashboard/ledger-ui.js`, `dashboard/fl-assistant.js`, `tests/test_background_startup_ui.js`, `tests/test_fl_assistant_ui.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_receive_lot_required.py`, `tests/test_assistant_mobile_ux.js`, `dashboard/fl-assistant.html`, `dashboard/entry.html`, `dashboard/office.html`, `dashboard/exceptions.html`, `dashboard/receipt.html`
@@ -4506,7 +4346,6 @@
 - **Why:** Since 2026-10-18 production logged 54 "connection pool exhausted" errors in 6 bursts, each when the dashboard opened (~20 parallel reads against the 10-connection pool #136 introduced). Pool size kept at 10: staging uses the Supabase session pooler, which hit its client limit at 20. Validation: Python 6,872 passed sessions off + 6,872 on (fresh DBs), Node 411/411, browser runners existing assistant both modes, dashboard access 48/48, round B page 68, round B contract 9+9 groups, round C 36; all fl_pool_* DBs dropped.
 
 ---
-
 ## 2026-10-16 13:01 — Clean captured log whitespace before commit
 - **File(s) changed:** `docs/validation/fl-final2/python*/collect.log`, `schema.log`
 - **What changed:** Removed only trailing spaces and extra final blank lines from eight captured logs. Assertions, counts and output text unchanged. Key-literal guard reports zero structural/retired-key findings; live-value matching was not enabled.
@@ -5582,7 +5421,6 @@
 - **File(s) changed:** fl_assistant.py; dashboard/fl-assistant.js; dashboard/fl-assistant.css; dashboard/fl-assistant.html; tests/test_assistant_mobile_ux.js; tests/test_assistant_mobile_ux.py; tests/visual/run-fl-assistant-mobile-ux.mjs; tests/visual/run-fl-assistant.mjs; docs/validation/fl-assistant-mobile-ux/; FACTORY_LEDGER_CHANGELOG.md (row 215); CHANGE_LOG.md
 - **What changed:** Chat opens and stays at the latest message, with Jump to latest ↓ after scrolling up; plant-time Yesterday/Today dividers (resume returns each turn's created_at); sticky phone header; Today result shown on screen. Photo: thumbnail, type chosen after picking, Uploading %/Attached ✓/retry/too large/not a photo states, phone-side shrink only above 5 MB, photo shown on the draft, reminder when a reply is not a draft. EN/ES. Existing runner photo steps updated. Validation: Python 6,451 passed per session mode on fresh DBs (0 failed/skipped); Node 389; all Assistant browser runners pass both modes; new WebKit runner 144 checks. Item 4 (classic number nine) confirmed historical: 3/3 real-model runs correct on a staging copy; no change.
 - **Why:** Michael's iPhone testing: the chat opened at old failed messages, Today appeared to do nothing, and the photo chip had no state. Draft PR only; nothing deployed and no hosted setting changed. Local fl_mobile_* DBs and the staging dump were deleted.
-
 ## 2026-10-15 21:31 — Finalize Round E all-six-item validation and cleanup evidence
 - **File(s) changed:** `docs/validation/fl-assistant-round-e/verification.json`, `python-sessions-off.json`, `python-sessions-on.json`, `python-validation.json`, `cleanup.json`
 - **What changed:** Record 6,589 Python passes per session mode across 23 fresh schema groups, 395 Node passes, all six browser runners in both modes, and fifteen real gpt-6.1-sol responses (5/5 spoken order, written order and exact coconut transcript). Verify source/commit hashes, artifact hashes, null failures/skips, task DB/dump cleanup and retained private trace mode 600.
@@ -6507,13 +6345,6 @@
 
 ---
 
-## 2026-10-15 13:06 — Bind saved harness header through its placeholder variable
-- **File(s) changed:** `docs/validation/customer-ticket/rebase-round-a/real-page/browser.mjs.txt`
-- **What changed:** Use the named local-office placeholder variable in the saved HTTP header example.
-- **Why:** The guard treats even angle-bracket strings in quoted headers as literals; keep saved evidence explicit without weakening the guard.
-
----
-
 ## 2026-10-15 13:05 — Record final fresh database suite with sessions enabled
 - **File(s) changed:** docs/validation/fl-assistant-round-b/python-sessions-on.log
 - **What changed:** 5950 Python tests pass with sessions enabled, zero failures/errors/skips; includes exact bilingual receive mismatch corrections.
@@ -6532,13 +6363,6 @@
 - **File(s) changed:** docs/validation/fl-assistant-round-b/*.log, openai-request-validation.json
 - **What changed:** Save passing fresh Python, Node, A and existing browser, B contract and real OpenAI request checks; note actual staging version2.14.1 versus required compatible2.11.9 pin.
 - **Why:** Make every requested check reviewable without exposing keys or hosted database credentials.
-
----
-
-## 2026-10-15 13:05 — Replace synthetic credentials in saved browser harness evidence
-- **File(s) changed:** `docs/validation/customer-ticket/rebase-round-a/real-page/*.txt`, `README.md`, `summary.json`
-- **What changed:** Replace local-only fake credentials with explicit placeholders in saved harness text and document the evidence sanitization.
-- **Why:** The pushed key-literal CI guard correctly rejected two synthetic credentials outside tests; preserve the guard and passing app behavior.
 
 ---
 
@@ -6570,13 +6394,6 @@
 
 ---
 
-## 2026-10-15 13:03 — Save rebased customer validation and cleanup evidence
-- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/validation/customer-ticket/rebase-round-a/`
-- **What changed:** Record current row 210 after preserved main 209/208, manual display port and cache versions, 5,947 Python / 327 Node passes, both office/Assistant modes, 60 round A cases and four real local Sunrise Bakery page cases. Save logs, hashes, screenshots and model-stub limitation; verify zero remaining task DBs.
-- **Why:** Make the requested rebase and complete fresh-DB validation reviewable before the force-with-lease push and recheck comment.
-
----
-
 ## 2026-10-15 13:02 — Localize supplier search chat history for workers
 - **File(s) changed:** dashboard/fl-assistant.js, tests/test_fl_assistant_ui.js
 - **What changed:** Render supplier/proveedor search prefixes as Supplier search or Buscar proveedor in sent and restored user bubbles while preserving request text; verify both prefix forms and English/Spanish automatic language.
@@ -6605,13 +6422,6 @@
 
 ---
 
-## 2026-10-15 13:02 — Refresh shared ledger display cache after rebase
-- **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`
-- **What changed:** Advance the shared ledger-ui URL from v11 to v12 in its four consumers.
-- **Why:** Main and the customer PR both used v11; cached main code omits customer contact fields from Office drafts and receipts.
-
----
-
 ## 2026-10-15 13:01 — Preserve mixed-case task database names in race fixtures
 - **File(s) changed:** tests/test_write_tickets.py, tests/test_exceptions_tables_061.py
 - **What changed:** Quote database identifiers on create/drop so fl_fixB2_ retains its capital B.
@@ -6630,13 +6440,6 @@
 - **File(s) changed:** fl_assistant.py, tests/test_assistant_fix_b2.py
 - **What changed:** Do not treat an unrelated total question as a receive correction; tolerate malformed model context long enough for existing bounded schema repair; cover both cases.
 - **Why:** Final review found correction markers without numeric weight and malformed context edge cases.
-
----
-
-## 2026-10-15 13:01 — Verify shared customer display and duplicate recovery
-- **File(s) changed:** `dashboard/fl-assistant.js`, `tests/test_assistant_display.js`, `tests/test_fl_assistant_ui.js`
-- **What changed:** Keep active customer duplicates actionable with Record disabled under round A refusal rendering. Add nine shared-display cases for bilingual contacts, order fields, line units/prices and role/page-limited choices; wait for asynchronous Record in the combined harness.
-- **Why:** The semantic rebase must preserve both duplicate recovery and round A pending-button behavior. All 327 Node tests pass.
 
 ---
 
@@ -6672,13 +6475,6 @@
 - **File(s) changed:** fl_assistant.py, tests/test_assistant_fix_b2.py
 - **What changed:** Atomically retire the prior untouched draft before replacement; refuse if Record started; retain prior authenticated receive attachment IDs across missing supplier and total corrections; exercise race and photo regressions.
 - **Why:** Peer review found a possible Record race and dropped prior attachments on same-receive correction.
-
----
-
-## 2026-10-15 12:59 — Port customer and order display into shared Assistant helpers
-- **File(s) changed:** `dashboard/assistant-display.js`, `dashboard/fl-assistant.js`, `dashboard/fl-assistant.html`, `tests/visual/run-fl-assistant.mjs`
-- **What changed:** Display customer contact fields and order PO/date/line details through shared bilingual helpers; shared helpers supply the existing-customer and named add-new choices. Keep round A browser/session fixes and use display v3 with Assistant v8.
-- **Why:** Customer creation must use the display module introduced by merged PR #131 and preserve first-page staff choices.
 
 ---
 
@@ -6728,13 +6524,6 @@
 - **File(s) changed:** tests/visual/run-fl-assistant-round-b-page.mjs
 - **What changed:** Reauthenticated after New chat reload in personal-key mode while preserving session-mode resume.
 - **Why:** The real page deliberately keeps personal keys only in memory.
-
----
-
-## 2026-10-15 12:56 — Rebase customer tickets onto merged Assistant round A
-- **File(s) changed:** `dashboard/fl-assistant.js`, `dashboard/fl-assistant.html`, `dashboard/office.html`, `tests/test_fl_assistant_ui.js`, `tests/visual/d12_fixture.py`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Preserve both log histories and round A display/session behavior, reserve customer row 210 after main row 209, refresh Assistant v8, and allow isolated fl_cust_rb_ browser databases. Combine customer and saved-draft test harnesses.
-- **Why:** PR #131 merged before PR #130; customer creation must retain both sets of behavior and leave round B instructions easy to rebase.
 
 ---
 
@@ -6815,6 +6604,55 @@
 
 ---
 
+## 2026-10-15 13:06 — Bind saved harness header through its placeholder variable
+- **File(s) changed:** `docs/validation/customer-ticket/rebase-round-a/real-page/browser.mjs.txt`
+- **What changed:** Use the named local-office placeholder variable in the saved HTTP header example.
+- **Why:** The guard treats even angle-bracket strings in quoted headers as literals; keep saved evidence explicit without weakening the guard.
+
+---
+
+## 2026-10-15 13:05 — Replace synthetic credentials in saved browser harness evidence
+- **File(s) changed:** `docs/validation/customer-ticket/rebase-round-a/real-page/*.txt`, `README.md`, `summary.json`
+- **What changed:** Replace local-only fake credentials with explicit placeholders in saved harness text and document the evidence sanitization.
+- **Why:** The pushed key-literal CI guard correctly rejected two synthetic credentials outside tests; preserve the guard and passing app behavior.
+
+---
+
+## 2026-10-15 13:03 — Save rebased customer validation and cleanup evidence
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/validation/customer-ticket/rebase-round-a/`
+- **What changed:** Record current row 210 after preserved main 209/208, manual display port and cache versions, 5,947 Python / 327 Node passes, both office/Assistant modes, 60 round A cases and four real local Sunrise Bakery page cases. Save logs, hashes, screenshots and model-stub limitation; verify zero remaining task DBs.
+- **Why:** Make the requested rebase and complete fresh-DB validation reviewable before the force-with-lease push and recheck comment.
+
+---
+
+## 2026-10-15 13:02 — Refresh shared ledger display cache after rebase
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`
+- **What changed:** Advance the shared ledger-ui URL from v11 to v12 in its four consumers.
+- **Why:** Main and the customer PR both used v11; cached main code omits customer contact fields from Office drafts and receipts.
+
+---
+
+## 2026-10-15 13:01 — Verify shared customer display and duplicate recovery
+- **File(s) changed:** `dashboard/fl-assistant.js`, `tests/test_assistant_display.js`, `tests/test_fl_assistant_ui.js`
+- **What changed:** Keep active customer duplicates actionable with Record disabled under round A refusal rendering. Add nine shared-display cases for bilingual contacts, order fields, line units/prices and role/page-limited choices; wait for asynchronous Record in the combined harness.
+- **Why:** The semantic rebase must preserve both duplicate recovery and round A pending-button behavior. All 327 Node tests pass.
+
+---
+
+## 2026-10-15 12:59 — Port customer and order display into shared Assistant helpers
+- **File(s) changed:** `dashboard/assistant-display.js`, `dashboard/fl-assistant.js`, `dashboard/fl-assistant.html`, `tests/visual/run-fl-assistant.mjs`
+- **What changed:** Display customer contact fields and order PO/date/line details through shared bilingual helpers; shared helpers supply the existing-customer and named add-new choices. Keep round A browser/session fixes and use display v3 with Assistant v8.
+- **Why:** Customer creation must use the display module introduced by merged PR #131 and preserve first-page staff choices.
+
+---
+
+## 2026-10-15 12:56 — Rebase customer tickets onto merged Assistant round A
+- **File(s) changed:** `dashboard/fl-assistant.js`, `dashboard/fl-assistant.html`, `dashboard/office.html`, `tests/test_fl_assistant_ui.js`, `tests/visual/d12_fixture.py`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Preserve both log histories and round A display/session behavior, reserve customer row 210 after main row 209, refresh Assistant v8, and allow isolated fl_cust_rb_ browser databases. Combine customer and saved-draft test harnesses.
+- **Why:** PR #131 merged before PR #130; customer creation must retain both sets of behavior and leave round B instructions easy to rebase.
+
+---
+
 ## 2026-10-15 12:51 — Rebase round B onto completed round A
 - **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Preserve both complete histories; keep row 210 above row 209.
@@ -6822,143 +6660,10 @@
 
 ---
 
-## 2026-10-15 12:33 — PR #131 fix A2: normalize captured test-log endings
-- **File(s) changed:** `docs/validation/fl-assistant-round-a/fix-a2/python/collect.log`
-- **What changed:** Remove trailing empty lines in captured output without changing test results.
-- **Why:** Git whitespace checks also reject newly added blank lines at the end of evidence logs.
-
----
-
-## 2026-10-15 12:33 — PR #131 fix A2: clean captured psql whitespace
-- **File(s) changed:** `docs/validation/fl-assistant-round-a/fix-a2/python/schema.log`
-- **What changed:** Trim trailing spaces in psql table output, preserving every validation value.
-- **Why:** Keep committed validation evidence clean under git diff --check.
-
----
-
-## 2026-10-15 12:32 — PR #131 fix A2: correct validation claims and save full passing evidence
-- **File(s) changed:** `docs/validation/fl-assistant-round-a/README.md`, `summary.json`, `fix-a2/`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Explicitly correct original failed-browser pass claims while retaining original failure logs; save final full Python, Node and both-mode new/existing browser results, screenshots, source hashes and zero-database cleanup evidence.
-- **Why:** Review requires truthful validation notes and all requested tests passing before recheck.
-
----
-
-## 2026-10-15 12:30 — PR #131 fix A2: keep browser receipt and actor fixtures faithful
-- **File(s) changed:** `tests/visual/run-fl-assistant-round-a.mjs`
-- **What changed:** Return a receive receipt for the receive draft and attribute the six team entries to another staff member when the signed-in person has zero entries.
-- **Why:** Browser regression scenarios should mirror the real staff data and action being tested.
-
----
-
-## 2026-10-15 12:30 — PR #131 fix A2: retain case-only result units
-- **File(s) changed:** `dashboard/assistant-display.js`
-- **What changed:** Preserve the unit of homogeneous lot-only case results while adding optional case equivalents to pound stock.
-- **Why:** Focused display regression verified an existing case-only response without an item-level unit.
-
----
-
-## 2026-10-15 12:30 — PR #131 fix A2: bind browser assertions to the original own-entry card
-- **File(s) changed:** `tests/visual/run-fl-assistant-round-a.mjs`
-- **What changed:** Use a stable first-card locator when the team card is added, and expect the final plain network error wording.
-- **Why:** Initial new browser runs exposed a live last-card locator and an outdated expected network sentence in the new test setup.
-
----
-
-## 2026-10-15 12:29 — PR #131 fix A2: refresh Assistant asset versions
-- **File(s) changed:** `dashboard/fl-assistant.html`
-- **What changed:** Bump display and page script versions so browsers fetch the reviewed fixes.
-- **Why:** Cached script URLs must change when the Assistant display behavior changes.
-
----
-
-## 2026-10-15 12:29 — PR #131 fix A2: browser regressions for all review display fixes
-- **File(s) changed:** `tests/visual/run-fl-assistant-round-a.mjs`
-- **What changed:** Add desktop/phone checks in both session modes for own-versus-team Today counts, finished stock lb plus cases, immediate permission/server/network errors and receipt-number recorded cards; retain the real 15-second timeout case.
-- **Why:** Each requested display fix needs browser evidence, including the six-team/zero-own confusing case.
-
----
-
-## 2026-10-15 12:29 — PR #131 fix A2: personal Today scope and finished stock cases
-- **File(s) changed:** `dashboard/assistant-display.js`, `tests/test_assistant_display.js`
-- **What changed:** Label legacy Today answers as the signed-in person’s entries in EN/ES, preserve team wording for direct Today reads, and show known case counts alongside pounds without inventing incomplete totals. Add scope and unit regressions.
-- **Why:** Staff could mistake a personal zero for missing team entries, and count finished stock by cases.
-
----
-
-## 2026-10-15 12:29 — PR #131 fix A2: truthful Today errors, receipt identity and shipment fields
-- **File(s) changed:** `dashboard/fl-assistant.js`, `tests/test_assistant_page_round_a.js`
-- **What changed:** Restrict the 15-second message to actual timeouts, keep plain non-timeout errors, mark direct team Today reads separately, identify recorded cards by their confirmed receipt and avoid duplicate shipment product names while preserving line detail. Add focused regressions.
-- **Why:** Review found misleading error timing and internal transaction jargon; ship display repeated the product name.
-
----
-
-## 2026-10-15 12:28 — PR #131 fix A2: repair existing Assistant browser fixtures
-- **File(s) changed:** `tests/visual/run-fl-assistant.mjs`
-- **What changed:** Scope the shipment product assertion and exercise expiry on both the direct receipts read and Assistant turn, including cleared session state and sign-in recovery.
-- **Why:** PR #131 review reproduced failures in both previously reported browser runs.
-
----
-
-## 2026-10-15 12:17 — PR #130 fix-round verification complete
-- **File(s) changed:** Customer ticket backend, Office/Assistant UI and instructions, associated Python/Node/browser regressions and disposable database fixtures listed above.
-- **What changed:** Verified final production code with 5,893 fresh-DB Python tests and 242 Node tests, zero failures/skips; Office real-API and Assistant fixture browsers pass with sessions on/off, including customer flow, English/Spanish and 390px. New regressions reproduced the old-head gaps.
-- **Why:** Ready for review comment 6196505693 recheck. All task databases use fl_cust_fx_; no rebase, merge, hosted migration or deployment. Round A/B worktrees untouched.
-
----
-
-## 2026-10-15 12:16 — PR #130 strengthen customer identity custody assertion
-- **File(s) changed:** tests/test_fl_assistant.py
-- **What changed:** Assert the integer customer ID is absent from approved IDs before the person chooses a suggestion.
-- **Why:** Independent review caught a string-versus-integer assertion that could miss an accidental ID grant.
-
----
-
-## 2026-10-15 12:14 — PR #130 normalize punctuation before suffix matching
-- **File(s) changed:** customer_tickets.py, tests/test_customer_tickets.py
-- **What changed:** Normalize punctuation throughout customer names before stripping final company suffix tokens; handle adjacent commas, parentheses, dotted abbreviations and aliases with comma-adjacent suffixes.
-- **Why:** Four additional regression cases reproduced missed duplicates. Similar names with different letters and Co-op endings remain distinct.
-
----
-
-## 2026-10-15 12:14 — PR #130 validation follow-up
-- **File(s) changed:** fl_assistant.py, dashboard/fl-assistant.js, tests/test_fl_assistant_ui.js, tests/visual/run-fl-assistant.mjs
-- **What changed:** Preserve malformed-lookup recovery when checking customer suggestions, and translate duplicate guidance with Assistant language toggles. Added a failing language-toggle regression; retained full browser language-transition checks.
-- **Why:** Full Python exposed a missing-kind input case and the expanded customer browser checks exposed untranslated duplicate guidance.
-
----
-
-## 2026-10-15 12:13 — PR #130 punctuation edge cases and Assistant browser coverage
-- **File(s) changed:** tests/test_customer_tickets.py, tests/visual/run-fl-assistant.mjs
-- **What changed:** Added comma-adjacent company suffix and internal-punctuation duplicate regressions. Expanded the Assistant browser runner with office customer choices, separate CUS/ORD Record steps, alias refusal and Spanish mobile cases in both session modes.
-- **Why:** Cover review punctuation variants and the customer path missing from the prior Assistant browser runner.
-
----
-
 ## 2026-10-15 12:11 — Record final Round B validation and complete database cleanup
 - **File(s) changed:** docs/validation/assistant-round-b/validation.json, python-suite-summary.json, verification-node-browser-staging.json, FACTORY_LEDGER_CHANGELOG.md
 - **What changed:** Record5893 Python/234 Node, both renderer modes and18 new backend browser checks; source hashes, main failure proofs, row210 and zero remaining fl_fixB databases.
 - **Why:** Complete requested review evidence before the draft PR; keep staging orders ready for Michael.
-
----
-
-## 2026-10-15 12:10 — PR #130 customer identity and Assistant choices
-- **File(s) changed:** customer_tickets.py, fl_assistant.py, assistant_tools.py, dashboard/fl-assistant.js, dashboard/fl-assistant.html, tests/test_fl_assistant_ui.js, tests/visual/d12_fixture.py
-- **What changed:** Compare canonical names and aliases with punctuation/company-suffix normalization; keep existing-customer refusal details. Offer named new-customer choices beside Assistant suggestions and stop similar auto-matches for office selection. Accept the requested browser database prefix.
-- **Why:** Review comment 6196505693; new regression cases failed on 7e92e46, while distinct customer names remain allowed.
-
----
-
-## 2026-10-15 12:10 — PR #130 office choices and duplicate regressions
-- **File(s) changed:** dashboard/office.js, dashboard/office.html, tests/test_office_customer_ui.js, tests/visual/run-office.mjs, tests/visual/office_seed.py, tests/test_customer_tickets.py, tests/conftest.py, tests/test_write_tickets.py, tests/test_exceptions_tables_061.py, tests/test_lot_identity_047.py, tests/test_trace_tables_048.py
-- **What changed:** Keep an explicit named new-customer option beside office suggestions; add real-browser Sunrise/Sunshine flow and alias/suffix refusal tests. Allow validated test database prefixes across disposable-DB fixtures.
-- **Why:** Review comment 6196505693; all task databases must use fl_cust_fx_. Office regressions failed before the fix and 37 office Node tests now pass.
-
----
-
-## 2026-10-15 12:10 — PR #130 fix-round regression cases
-- **File(s) changed:** tests/test_fl_assistant_ui.js, tests/test_fl_assistant.py, tests/test_office_customer_ui.js
-- **What changed:** Added tests for keeping new-customer choices beside similar matches and refusing automatic acceptance of a similar Assistant customer.
-- **Why:** Review comment 6196505693; prove the reported gaps on 7e92e46 before fixes.
 
 ---
 
@@ -7022,13 +6727,6 @@
 - **File(s) changed:** `tests/visual/run-assistant-round-b.mjs`
 - **What changed:** Use product SKU 90002 for the independent Spanish make-card check after already exercising Classic #9 tier selection in English.
 - **Why:** The Spanish assertion targets localized card text and exact SKU understanding while preserving the real tier-choice behavior.
-
----
-
-## 2026-10-15 12:02 — Recorded round A validation and regression row 209
-- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/validation/fl-assistant-round-a/`, `dashboard/ledger-ui.js`, consumer HTML cache versions, page regression tests.
-- **What changed:** Documented 5,818 full Python, 282 Node and 44 browser cases plus both existing Assistant browser modes, screenshots and database cleanup. Recorded Session B summary-tool hand-off and local/hosted test limits; refreshed shared receipt renderer cache version.
-- **Why:** Make the requested page fixes and their evidence reviewable in a draft PR.
 
 ---
 
@@ -7123,13 +6821,6 @@
 
 ---
 
-## 2026-10-15 11:58 — Added round A display and browser regression coverage
-- **File(s) changed:** `dashboard/assistant-display.js`, `dashboard/ledger-ui.js`, `tests/test_assistant_display.js`, `tests/test_assistant_today_entries.py`, `tests/test_fl_assistant_ui.js`, `tests/test_dashboard_runtime.js`, `tests/visual/run-fl-assistant*.mjs`, Assistant page assets.
-- **What changed:** Covered all-day pagination and timeout, plain quantities and amended receipts, draft/refusal wording, immediate reasons, acknowledgment and pending feedback, desktop/mobile layout, absolute assets, restored authentication and void links. Added phone Today access and plain wrapping day entries.
-- **Why:** Verify every requested round A fix and preserve existing receipt, session and recording behavior.
-
----
-
 ## 2026-10-15 11:56 — Keep shift summaries tied to actual physical exception lots
 - **File(s) changed:** `shift_summary.py`, `lot_confirmation.py`, `tests/test_assistant_make_round_b.py`
 - **What changed:** Make summary ingredients prefer the posted response input plan; added English and Spanish checks proving the ledger, ingredient consumption, trace event and summary all identify the unresolved physical lot. Tidied helper spacing.
@@ -7221,10 +6912,224 @@
 
 ---
 
+## 2026-10-15 12:33 — PR #131 fix A2: normalize captured test-log endings
+- **File(s) changed:** `docs/validation/fl-assistant-round-a/fix-a2/python/collect.log`
+- **What changed:** Remove trailing empty lines in captured output without changing test results.
+- **Why:** Git whitespace checks also reject newly added blank lines at the end of evidence logs.
+
+---
+
+## 2026-10-15 12:33 — PR #131 fix A2: clean captured psql whitespace
+- **File(s) changed:** `docs/validation/fl-assistant-round-a/fix-a2/python/schema.log`
+- **What changed:** Trim trailing spaces in psql table output, preserving every validation value.
+- **Why:** Keep committed validation evidence clean under git diff --check.
+
+---
+
+## 2026-10-15 12:32 — PR #131 fix A2: correct validation claims and save full passing evidence
+- **File(s) changed:** `docs/validation/fl-assistant-round-a/README.md`, `summary.json`, `fix-a2/`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Explicitly correct original failed-browser pass claims while retaining original failure logs; save final full Python, Node and both-mode new/existing browser results, screenshots, source hashes and zero-database cleanup evidence.
+- **Why:** Review requires truthful validation notes and all requested tests passing before recheck.
+
+---
+
+## 2026-10-15 12:30 — PR #131 fix A2: keep browser receipt and actor fixtures faithful
+- **File(s) changed:** `tests/visual/run-fl-assistant-round-a.mjs`
+- **What changed:** Return a receive receipt for the receive draft and attribute the six team entries to another staff member when the signed-in person has zero entries.
+- **Why:** Browser regression scenarios should mirror the real staff data and action being tested.
+
+---
+
+## 2026-10-15 12:30 — PR #131 fix A2: retain case-only result units
+- **File(s) changed:** `dashboard/assistant-display.js`
+- **What changed:** Preserve the unit of homogeneous lot-only case results while adding optional case equivalents to pound stock.
+- **Why:** Focused display regression verified an existing case-only response without an item-level unit.
+
+---
+
+## 2026-10-15 12:30 — PR #131 fix A2: bind browser assertions to the original own-entry card
+- **File(s) changed:** `tests/visual/run-fl-assistant-round-a.mjs`
+- **What changed:** Use a stable first-card locator when the team card is added, and expect the final plain network error wording.
+- **Why:** Initial new browser runs exposed a live last-card locator and an outdated expected network sentence in the new test setup.
+
+---
+
+## 2026-10-15 12:29 — PR #131 fix A2: refresh Assistant asset versions
+- **File(s) changed:** `dashboard/fl-assistant.html`
+- **What changed:** Bump display and page script versions so browsers fetch the reviewed fixes.
+- **Why:** Cached script URLs must change when the Assistant display behavior changes.
+
+---
+
+## 2026-10-15 12:29 — PR #131 fix A2: browser regressions for all review display fixes
+- **File(s) changed:** `tests/visual/run-fl-assistant-round-a.mjs`
+- **What changed:** Add desktop/phone checks in both session modes for own-versus-team Today counts, finished stock lb plus cases, immediate permission/server/network errors and receipt-number recorded cards; retain the real 15-second timeout case.
+- **Why:** Each requested display fix needs browser evidence, including the six-team/zero-own confusing case.
+
+---
+
+## 2026-10-15 12:29 — PR #131 fix A2: personal Today scope and finished stock cases
+- **File(s) changed:** `dashboard/assistant-display.js`, `tests/test_assistant_display.js`
+- **What changed:** Label legacy Today answers as the signed-in person’s entries in EN/ES, preserve team wording for direct Today reads, and show known case counts alongside pounds without inventing incomplete totals. Add scope and unit regressions.
+- **Why:** Staff could mistake a personal zero for missing team entries, and count finished stock by cases.
+
+---
+
+## 2026-10-15 12:29 — PR #131 fix A2: truthful Today errors, receipt identity and shipment fields
+- **File(s) changed:** `dashboard/fl-assistant.js`, `tests/test_assistant_page_round_a.js`
+- **What changed:** Restrict the 15-second message to actual timeouts, keep plain non-timeout errors, mark direct team Today reads separately, identify recorded cards by their confirmed receipt and avoid duplicate shipment product names while preserving line detail. Add focused regressions.
+- **Why:** Review found misleading error timing and internal transaction jargon; ship display repeated the product name.
+
+---
+
+## 2026-10-15 12:28 — PR #131 fix A2: repair existing Assistant browser fixtures
+- **File(s) changed:** `tests/visual/run-fl-assistant.mjs`
+- **What changed:** Scope the shipment product assertion and exercise expiry on both the direct receipts read and Assistant turn, including cleared session state and sign-in recovery.
+- **Why:** PR #131 review reproduced failures in both previously reported browser runs.
+
+---
+
+## 2026-10-15 12:02 — Recorded round A validation and regression row 209
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/validation/fl-assistant-round-a/`, `dashboard/ledger-ui.js`, consumer HTML cache versions, page regression tests.
+- **What changed:** Documented 5,818 full Python, 282 Node and 44 browser cases plus both existing Assistant browser modes, screenshots and database cleanup. Recorded Session B summary-tool hand-off and local/hosted test limits; refreshed shared receipt renderer cache version.
+- **Why:** Make the requested page fixes and their evidence reviewable in a draft PR.
+
+---
+
+## 2026-10-15 11:58 — Added round A display and browser regression coverage
+- **File(s) changed:** `dashboard/assistant-display.js`, `dashboard/ledger-ui.js`, `tests/test_assistant_display.js`, `tests/test_assistant_today_entries.py`, `tests/test_fl_assistant_ui.js`, `tests/test_dashboard_runtime.js`, `tests/visual/run-fl-assistant*.mjs`, Assistant page assets.
+- **What changed:** Covered all-day pagination and timeout, plain quantities and amended receipts, draft/refusal wording, immediate reasons, acknowledgment and pending feedback, desktop/mobile layout, absolute assets, restored authentication and void links. Added phone Today access and plain wrapping day entries.
+- **Why:** Verify every requested round A fix and preserve existing receipt, session and recording behavior.
+
+---
+
 ## 2026-10-15 11:53 — FL Assistant round A page, display and today-entry fixes
 - **File(s) changed:** `dashboard/fl-assistant.html`, `dashboard/fl-assistant.css`, `dashboard/fl-assistant.js`, `write_tickets.py`, display helpers and regression tests
 - **What changed:** Added responsive header and absolute asset paths, session loading state, plain staff cards, refusal/void hand-off, immediate reason actions, busy feedback, and paged batch receipt summaries. Added focused regression coverage.
 - **Why:** Michael’s October 15 staging tests found truncated and slow Today entries, raw data cards and page interaction/layout issues.
+
+---
+
+## 2026-10-15 10:13 — Verify final SS oat fallback and remove all disposable test databases
+- **File(s) changed:** docs/validation/oat-bran-auto-substitute.json
+- **What changed:** Final-source fresh PG17 run passes 5,805 Python tests (zero failures/skips); full Node 234 and 12 browser runs pass. Record runtime hashes and verify all created fl_oatbran databases and suite-created databases are removed.
+- **Why:** Complete requested verification and cleanup before pushing the draft PR. Production remained SELECT-only.
+
+---
+
+## 2026-10-15 10:12 — Record production read-only findings and SS automatic substitution regression guard
+- **File(s) changed:** FACTORY_LEDGER_CHANGELOG.md, docs/validation/oat-bran-auto-substitute.json
+- **What changed:** Add next regression-guard row 208 and production findings, implemented scope, baseline failures, full Python/Node counts and local browser evidence.
+- **Why:** Make the urgent Sunshine fix and its verified behavior reviewable before the authorized draft PR. No production or staging writes, deployment or merge.
+
+---
+
+## 2026-10-15 10:09 — Complete exclusion regression coverage and preserve immutable summary hashes
+- **File(s) changed:** tests/test_oat_bran_auto_substitute.py, shift_summary.py, tests/test_oat_bran_shift_summary.py
+- **What changed:** Test both direct and ticket explicit oats exclusion; hash direct make evidence by consumed lot IDs and pounds, excluding mutable lot display codes.
+- **Why:** Preserve manual choices and keep a label correction from invalidating an unchanged shift confirmation.
+
+---
+
+## 2026-10-15 10:07 — Preserve explicit oats exclusions without invalid automatic evidence
+- **File(s) changed:** oat_bran_substitution.py, ticket_actions.py
+- **What changed:** Respect an explicitly excluded oats ingredient instead of adding then skipping replacement oats; keep the existing shortage behavior for that manual override.
+- **Why:** Automatic fallback must preserve explicit manual choices and must never create empty lot evidence or an internal error.
+
+---
+
+## 2026-10-15 10:07 — Preserve empty-lot choices and test original-main failures
+- **File(s) changed:** oat_bran_substitution.py, tests/test_oat_bran_auto_substitute.py, tests/visual/run-d12-auth.mjs
+- **What changed:** Drop obsolete empty-bran lot selection after full replacement, pin recipe-test IDs independently of sequences, and allow isolated fl_oatbran browser databases with the pinned interpreter.
+- **Why:** Empty bran lots must not block the automatic swap; test isolation must not create false baseline failures.
+
+---
+
+## 2026-10-15 10:05 — Add real-browser make coverage and stabilize bilingual audit hashes
+- **File(s) changed:** shift_summary.py, tests/test_oat_bran_shift_summary.py, tests/test_oat_bran_auto_substitute.py, tests/visual/d12_fixture.py, tests/visual/run-oatbran.mjs, tests/visual/run-fl-assistant.mjs
+- **What changed:** Exclude language display copies from direct substitution hashes; test effective void events; add isolated browser fixtures and real no/partial/short-oats makes plus Assistant EN/ES notices, expanding manual-swap regressions.
+- **Why:** Verify displayed substitutions, lot deductions and confirmations stay correct in each client.
+
+---
+
+## 2026-10-15 10:05 — Wire all make paths to automatic oat replacement and add route regressions
+- **File(s) changed:** main.py, ticket_actions.py, oat_bran_substitution.py, tests/test_oat_bran_auto_substitute.py
+- **What changed:** Apply automatic bran-first/oats-rest planning in direct preview/commit and signed ticket preparation; preserve confirmed input quantities, record actual lots and substitution evidence, and add direct/ticket/Assistant regression cases against main.
+- **Why:** Prevent absent oat bran blocking SS makes while preserving explicit manual swaps and existing oats shortage behavior.
+
+---
+
+## 2026-10-15 10:04 — Test direct substitution shift evidence and bilingual display
+- **File(s) changed:** tests/test_oat_bran_shift_summary.py, tests/test_shift_summary_ui.js
+- **What changed:** Assert actual consumed lots, language copies, hash changes, actor/day/void filtering, no invented tickets and escaped browser rendering.
+- **Why:** Verify the direct GPT make remains visible and correctly attributed in shift reports.
+
+---
+
+## 2026-10-15 10:04 — Implement shared SS oat fallback and bilingual make notices
+- **File(s) changed:** oat_bran_substitution.py, dashboard/ledger-ui.js, dashboard/ledger-ticket.js, dashboard/fl-assistant.js, tests/test_d12_ui.js, tests/test_fl_assistant_ui.js
+- **What changed:** Add SS-only stock planning and durable lot substitution evidence; render English/Spanish preview and recorded notices in dashboard and Assistant, with Node regressions.
+- **Why:** Oat bran shortages must use available bran first and extra oats for the remainder, without approval.
+
+---
+
+## 2026-10-15 10:03 — Show automatic Sunshine oat substitution in shift reports
+- **File(s) changed:** `shift_summary.py`, `dashboard/shift-summary.js`
+- **What changed:** Show bilingual ticket swap notices and persisted direct-make substitution evidence with real oats lots; include direct evidence in confirmation hashes without inventing receipt numbers.
+- **Why:** Michael requires automatic oat substitution to remain visible in audit and shift summary for every make path.
+## 2026-10-15 12:17 — PR #130 fix-round verification complete
+- **File(s) changed:** Customer ticket backend, Office/Assistant UI and instructions, associated Python/Node/browser regressions and disposable database fixtures listed above.
+- **What changed:** Verified final production code with 5,893 fresh-DB Python tests and 242 Node tests, zero failures/skips; Office real-API and Assistant fixture browsers pass with sessions on/off, including customer flow, English/Spanish and 390px. New regressions reproduced the old-head gaps.
+- **Why:** Ready for review comment 6196505693 recheck. All task databases use fl_cust_fx_; no rebase, merge, hosted migration or deployment. Round A/B worktrees untouched.
+
+---
+
+## 2026-10-15 12:16 — PR #130 strengthen customer identity custody assertion
+- **File(s) changed:** tests/test_fl_assistant.py
+- **What changed:** Assert the integer customer ID is absent from approved IDs before the person chooses a suggestion.
+- **Why:** Independent review caught a string-versus-integer assertion that could miss an accidental ID grant.
+
+---
+
+## 2026-10-15 12:14 — PR #130 normalize punctuation before suffix matching
+- **File(s) changed:** customer_tickets.py, tests/test_customer_tickets.py
+- **What changed:** Normalize punctuation throughout customer names before stripping final company suffix tokens; handle adjacent commas, parentheses, dotted abbreviations and aliases with comma-adjacent suffixes.
+- **Why:** Four additional regression cases reproduced missed duplicates. Similar names with different letters and Co-op endings remain distinct.
+
+---
+
+## 2026-10-15 12:14 — PR #130 validation follow-up
+- **File(s) changed:** fl_assistant.py, dashboard/fl-assistant.js, tests/test_fl_assistant_ui.js, tests/visual/run-fl-assistant.mjs
+- **What changed:** Preserve malformed-lookup recovery when checking customer suggestions, and translate duplicate guidance with Assistant language toggles. Added a failing language-toggle regression; retained full browser language-transition checks.
+- **Why:** Full Python exposed a missing-kind input case and the expanded customer browser checks exposed untranslated duplicate guidance.
+
+---
+
+## 2026-10-15 12:13 — PR #130 punctuation edge cases and Assistant browser coverage
+- **File(s) changed:** tests/test_customer_tickets.py, tests/visual/run-fl-assistant.mjs
+- **What changed:** Added comma-adjacent company suffix and internal-punctuation duplicate regressions. Expanded the Assistant browser runner with office customer choices, separate CUS/ORD Record steps, alias refusal and Spanish mobile cases in both session modes.
+- **Why:** Cover review punctuation variants and the customer path missing from the prior Assistant browser runner.
+
+---
+
+## 2026-10-15 12:10 — PR #130 customer identity and Assistant choices
+- **File(s) changed:** customer_tickets.py, fl_assistant.py, assistant_tools.py, dashboard/fl-assistant.js, dashboard/fl-assistant.html, tests/test_fl_assistant_ui.js, tests/visual/d12_fixture.py
+- **What changed:** Compare canonical names and aliases with punctuation/company-suffix normalization; keep existing-customer refusal details. Offer named new-customer choices beside Assistant suggestions and stop similar auto-matches for office selection. Accept the requested browser database prefix.
+- **Why:** Review comment 6196505693; new regression cases failed on 7e92e46, while distinct customer names remain allowed.
+
+---
+
+## 2026-10-15 12:10 — PR #130 office choices and duplicate regressions
+- **File(s) changed:** dashboard/office.js, dashboard/office.html, tests/test_office_customer_ui.js, tests/visual/run-office.mjs, tests/visual/office_seed.py, tests/test_customer_tickets.py, tests/conftest.py, tests/test_write_tickets.py, tests/test_exceptions_tables_061.py, tests/test_lot_identity_047.py, tests/test_trace_tables_048.py
+- **What changed:** Keep an explicit named new-customer option beside office suggestions; add real-browser Sunrise/Sunshine flow and alias/suffix refusal tests. Allow validated test database prefixes across disposable-DB fixtures.
+- **Why:** Review comment 6196505693; all task databases must use fl_cust_fx_. Office regressions failed before the fix and 37 office Node tests now pass.
+
+---
+
+## 2026-10-15 12:10 — PR #130 fix-round regression cases
+- **File(s) changed:** tests/test_fl_assistant_ui.js, tests/test_fl_assistant.py, tests/test_office_customer_ui.js
+- **What changed:** Added tests for keeping new-customer choices beside similar matches and refusing automatic acceptance of a similar Assistant customer.
+- **Why:** Review comment 6196505693; prove the reported gaps on 7e92e46 before fixes.
 
 ---
 
@@ -7319,74 +7224,6 @@
 
 ---
 
-## 2026-10-15 10:13 — Verify final SS oat fallback and remove all disposable test databases
-- **File(s) changed:** docs/validation/oat-bran-auto-substitute.json
-- **What changed:** Final-source fresh PG17 run passes 5,805 Python tests (zero failures/skips); full Node 234 and 12 browser runs pass. Record runtime hashes and verify all created fl_oatbran databases and suite-created databases are removed.
-- **Why:** Complete requested verification and cleanup before pushing the draft PR. Production remained SELECT-only.
-
----
-
-## 2026-10-15 10:12 — Record production read-only findings and SS automatic substitution regression guard
-- **File(s) changed:** FACTORY_LEDGER_CHANGELOG.md, docs/validation/oat-bran-auto-substitute.json
-- **What changed:** Add next regression-guard row 208 and production findings, implemented scope, baseline failures, full Python/Node counts and local browser evidence.
-- **Why:** Make the urgent Sunshine fix and its verified behavior reviewable before the authorized draft PR. No production or staging writes, deployment or merge.
-
----
-
-## 2026-10-15 10:09 — Complete exclusion regression coverage and preserve immutable summary hashes
-- **File(s) changed:** tests/test_oat_bran_auto_substitute.py, shift_summary.py, tests/test_oat_bran_shift_summary.py
-- **What changed:** Test both direct and ticket explicit oats exclusion; hash direct make evidence by consumed lot IDs and pounds, excluding mutable lot display codes.
-- **Why:** Preserve manual choices and keep a label correction from invalidating an unchanged shift confirmation.
-
----
-
-## 2026-10-15 10:07 — Preserve explicit oats exclusions without invalid automatic evidence
-- **File(s) changed:** oat_bran_substitution.py, ticket_actions.py
-- **What changed:** Respect an explicitly excluded oats ingredient instead of adding then skipping replacement oats; keep the existing shortage behavior for that manual override.
-- **Why:** Automatic fallback must preserve explicit manual choices and must never create empty lot evidence or an internal error.
-
----
-
-## 2026-10-15 10:07 — Preserve empty-lot choices and test original-main failures
-- **File(s) changed:** oat_bran_substitution.py, tests/test_oat_bran_auto_substitute.py, tests/visual/run-d12-auth.mjs
-- **What changed:** Drop obsolete empty-bran lot selection after full replacement, pin recipe-test IDs independently of sequences, and allow isolated fl_oatbran browser databases with the pinned interpreter.
-- **Why:** Empty bran lots must not block the automatic swap; test isolation must not create false baseline failures.
-
----
-
-## 2026-10-15 10:05 — Add real-browser make coverage and stabilize bilingual audit hashes
-- **File(s) changed:** shift_summary.py, tests/test_oat_bran_shift_summary.py, tests/test_oat_bran_auto_substitute.py, tests/visual/d12_fixture.py, tests/visual/run-oatbran.mjs, tests/visual/run-fl-assistant.mjs
-- **What changed:** Exclude language display copies from direct substitution hashes; test effective void events; add isolated browser fixtures and real no/partial/short-oats makes plus Assistant EN/ES notices, expanding manual-swap regressions.
-- **Why:** Verify displayed substitutions, lot deductions and confirmations stay correct in each client.
-
----
-
-## 2026-10-15 10:05 — Wire all make paths to automatic oat replacement and add route regressions
-- **File(s) changed:** main.py, ticket_actions.py, oat_bran_substitution.py, tests/test_oat_bran_auto_substitute.py
-- **What changed:** Apply automatic bran-first/oats-rest planning in direct preview/commit and signed ticket preparation; preserve confirmed input quantities, record actual lots and substitution evidence, and add direct/ticket/Assistant regression cases against main.
-- **Why:** Prevent absent oat bran blocking SS makes while preserving explicit manual swaps and existing oats shortage behavior.
-
----
-
-## 2026-10-15 10:04 — Test direct substitution shift evidence and bilingual display
-- **File(s) changed:** tests/test_oat_bran_shift_summary.py, tests/test_shift_summary_ui.js
-- **What changed:** Assert actual consumed lots, language copies, hash changes, actor/day/void filtering, no invented tickets and escaped browser rendering.
-- **Why:** Verify the direct GPT make remains visible and correctly attributed in shift reports.
-
----
-
-## 2026-10-15 10:04 — Implement shared SS oat fallback and bilingual make notices
-- **File(s) changed:** oat_bran_substitution.py, dashboard/ledger-ui.js, dashboard/ledger-ticket.js, dashboard/fl-assistant.js, tests/test_d12_ui.js, tests/test_fl_assistant_ui.js
-- **What changed:** Add SS-only stock planning and durable lot substitution evidence; render English/Spanish preview and recorded notices in dashboard and Assistant, with Node regressions.
-- **Why:** Oat bran shortages must use available bran first and extra oats for the remainder, without approval.
-
----
-
-## 2026-10-15 10:03 — Show automatic Sunshine oat substitution in shift reports
-- **File(s) changed:** `shift_summary.py`, `dashboard/shift-summary.js`
-- **What changed:** Show bilingual ticket swap notices and persisted direct-make substitution evidence with real oats lots; include direct evidence in confirmation hashes without inventing receipt numbers.
-- **Why:** Michael requires automatic oat substitution to remain visible in audit and shift summary for every make path.
-
 ## 2026-10-14 23:26 — PR #122 current-main verification complete; ready for reviewer re-check
 - **File(s) changed:** CHANGE_LOG.md, FACTORY_LEDGER_CHANGELOG.md, docs/validation/o7-fix2-tests.json, ignored local PR comment/evidence helpers
 - **What changed:** Final e0f4dd2-based sweep passes 5,764 Python tests on fresh fl_pr122fx_full2, 219 Node, 48 refusal/recovery browser cases and all 15 legacy browser executions. Current-main rebase checks pass; historical log lines preserved except prior required redactions. Renumber only this unpublished fix-round row to207 after main205/206 and clarify the historical duplicate204. Drop the final DB; no task databases remain.
@@ -7436,13 +7273,6 @@
 
 ---
 
-## 2026-10-14 15:14 — O-2 decided (Sunshine paper bin log, A8 deferred), bin log sheet, #121 rollout row
-- **File(s) changed:** `FOLLOWUPS.md`, `docs/design/phase1-safe-operating-system.md`, `docs/pilot/sunshine-bin-log.pdf` (new), `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
-- **What changed:** Design rev 3.9 + §11 item 45 and FOLLOWUPS P1.29 record Michael's Oct 14 O-2 decision: Sunshine bulk bins use a paper bin log until after cutover; A8 weighed bins deferred (A8 row and §8.3 marked). Temporary procedure: one paper line per bin (date, bin ID, product + lot, gross/tare/net lb, Sunshine order, who weighed), entered in FL the same day as a normal shipment; billing per §8.5 unchanged, invoicing trigger still undecided. New one-page bilingual EN/ES landscape bin log sheet (20 rows, extra FL receipt # column) generated with reportlab 4.2.5 (generator kept outside the repo). FL changelog row 204 = PR #121 production rollout (merge 9bd30be, Railway 571de5c0, Netlify 6acfcb43, no migration, cutoff unset).
-- **Why:** Michael decided O-2 on 2026-10-14; #121 rollout row was owed. Docs only — no app code, no production or staging writes.
-
----
-
 ## 2026-10-14 14:48 — O-7 Codex fix round 1 (6175101774): actor-key refusal, Shift Summary rotation, literal redaction + stronger guard, CI workflow
 - **File(s) changed:** `main.py`, `dashboard/shift-summary.js`, `dashboard/shift-summary.html` (v=9), `scripts/check_no_key_literals.py`, `.github/workflows/key-literal-guard.yml` (moved from `docs/cutover/key-literal-guard.workflow.yml`), `docs/cutover/O-7-dashboard-key-rotation.md`, `docs/deployments/o7-dashboard-key-staging.md`, `tests/test_dashboard_key_delivery.py`, `tests/test_session_shift_fix_ui.js`; values redacted in `DEPLOYMENT.md`, `gpt-instructions-v3.md`, `gpt-configs/sources/floor-specific.md`, `gpt-configs/dist/GPT_FLOOR_INSTRUCTIONS.md`, `archive/superseded-instructions/GPT_INSTRUCTIONS.md`, `audits/reports/DASHBOARD_ACTIONABILITY_AUDIT.md`, 7 `docs/design*` files, `docs/manual-tests/044-so-allocations-pr6-dashboard.md`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:**
@@ -7453,6 +7283,192 @@
   - **(5)** CI workflow added; the guard check passed on the PR.
   - **Staging:** rotated twice with `--skip-deploys` + `railway up` (`ec4a2065`, `43034346`). Probe and pages ALL PASS on both hosts; open read-only Shift Summary views switched keys with no 403.
 - **Why:** Codex review fix round 1 on PR #122; Michael's instructions for items 1–5.
+
+---
+
+## 2026-10-14 14:02 — O-7 staging rotation proof; runbook staging-redeploy gotcha; page check waits for network idle
+- **File(s) changed:** `docs/deployments/o7-dashboard-key-staging.md` (new), `docs/cutover/O-7-dashboard-key-rotation.md`, `scripts/check_dashboard_pages.mjs`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Rotated the FastAPI-staging `DASHBOARD_API_KEY` (sha256 e5addd5647ef → c543da8ada2c) using the O-7 procedure. Branch upload `c5ac4ef3`; the variable deploy `bb760e54` built `main` and the route returned 404; re-upload `a2c97d4c`. The probe then gave ALL PASS: route serves the new key no-store, new key 200, old key 403, session 401, seven prepare routes 403. The page check gave ALL PASS on Railway `/dashboard/` and on Netlify deploy-preview-122 with no rebuild. Open tabs switched keys without a reload. The live-value guard gave 0 findings. Runbook now uses `railway variable set --stdin` and documents `--skip-deploys` + re-upload for staging branch uploads. The page check waits for network idle (staging index reads took more than 4 s).
+- **Why:** O-7 staging proof requested before review; the gotcha would otherwise recur on the next staging rehearsal.
+
+---
+
+## 2026-10-14 13:40 — O-7: dashboard reads its scoped key from FL at runtime; rotation needs no code edit
+- **File(s) changed:** `main.py`, `dashboard/dashboard-runtime.js`, `dashboard/dashboard.js`, `dashboard/mini-calendar.js`, `dashboard/process-flow.html`, `dashboard/sankey.html`, `dashboard/traceability.html`, `dashboard/history.js`, `dashboard/runs.js`, `dashboard/ledger-ui.js`, `dashboard/shift-summary.js`, cache-bust `?v=` in 14 `dashboard/**/*.html`, `scripts/check_no_key_literals.py` (new), `scripts/check_dashboard_key_rotation.py` (new), `scripts/check_dashboard_pages.mjs` (new), `scripts/check_office_void_staging.py`, `docs/cutover/key-literal-guard.workflow.yml` (new; parked GitHub Actions workflow — push token lacks `workflow` scope), `docs/cutover/O-7-dashboard-key-rotation.md` (new), `tests/test_dashboard_key_delivery.py` (new), `tests/test_dashboard_runtime.js`, `tests/test_background_session_ui.js`, `tests/test_session_shift_fix_ui.js`, `tests/visual/lib/stub.mjs`, `tests/visual/d12_fixture.py`, `tests/visual/run-production-trace.mjs`, `tests/visual/run-runs-interactions.mjs`, `tests/visual/run-run-types.mjs`, `tests/visual/run-key-sessions.mjs`, `tests/visual/run-session-shift-fix.mjs`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** New public `GET /auth/dashboard-key` returns only `DASHBOARD_API_KEY` (no-store); it returns 503 rather than a key that is unset or equal to `API_KEY`/`READONLY_API_KEY`. `FLDashboard.key(base)` in dashboard-runtime.js reads it from the API the page already uses: prod, staging for Netlify previews, same origin on Railway `/dashboard/*`. It caches per base for 60 s, keeps the last good key if a refresh fails, and never caches a failed first read. The hard-coded dashboard key was removed from all nine served files (the runbook listed five; history.js, runs.js, ledger-ui.js and shift-summary.js also carried it). The redacting guard `check_no_key_literals.py` fails on retired-key fingerprints, on hard-coded `X-API-Key`/`*API_KEY` literals in `dashboard/**`, and on live values passed in `FL_KEY_GUARD_VALUES`. It runs in pytest; a ready GitHub Actions workflow is parked at docs/cutover/key-literal-guard.workflow.yml because the push token lacks the `workflow` scope. Also added a rotation probe and a page checker, both status-code-only, and the O-7 rotation procedure doc. Runners, stubs and the office-void staging script no longer scrape or assert the literal. Validation (rebased on fd0e00b): fresh-DB suite 3,158 passed via run_single_db_suite.py, Node 189/189, all 21 browser runners green except integrated-intake (known P1.27).
+- **Why:** Cutover runbook step 3/23, O-7. The key rotates on cutover day, and Netlify env vars cannot rewrite static literals.
+## [2026-10-14 23:03] — Normalize whitespace in captured regression logs
+- **File(s) changed:** `docs/validation/fl-assistant-fix-round/backend-before.log, docs/validation/fl-assistant-fix-round/ui-before.log`
+- **What changed:** Removed test-runner trailing spaces from saved logs; assertions, results and source hashes are unchanged.
+- **Why:** Keep final diff validation clean.
+
+---
+
+## [2026-10-14 23:03] — Finalize PR 124 staging recheck evidence
+- **File(s) changed:** `docs/validation/fl-assistant-fix-round/*, FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Saved passing hosted complete/incomplete receive results and inspected EN/ES screenshots. Complete draft cancelled; 589 transactions / 645 committed tickets unchanged; zero Record/commit requests. Verified all runtime/test hashes still match tested candidate 47c2e06.
+- **Why:** Finish every requested recheck before pushing the same draft PR and applying the recheck label.
+
+---
+
+## [2026-10-14 23:02] — Record isolated staging deployment of PR 124 fixes
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added regression-guard row 206 for staging deployment 6f4b3516 SUCCESS from tested 47c2e06; no migration or configuration changes.
+- **Why:** Run the explicitly requested review rechecks on the tested candidate; production remains untouched.
+
+---
+
+## [2026-10-14 23:00] — Preserve PR 124 full-suite and before-after proof
+- **File(s) changed:** `docs/validation/fl-assistant-fix-round/*`
+- **What changed:** Saved 12 expected pre-fix failures; 104 focused Python, 5693 fresh-DB Python, 211 Node and both browser-mode passes, source hashes, independent review and test-database cleanup. Staging upload 6f4b3516 is building.
+- **Why:** Supply reproducible evidence for the requested fix-round recheck.
+
+---
+
+## [2026-10-14 22:58] — Prepare bounded staging recheck and preserve local regression evidence
+- **File(s) changed:** `.venv-test/pr124-fix-round/staging_readonly.py, .venv-test/pr124-fix-round/staging_recheck.mjs, local test logs/screenshots` (ignored verification artifacts)
+- **What changed:** Prepared exact complete/incomplete receive browser probes with guarded staging reads, session/turn/cancel-only HTTP allowlist, draft cancellation, plain EN/ES assertions and zero Record/commit verification. Saved before/after regression and local browser evidence.
+- **Why:** Complete the review re-check list without recording staging stock.
+
+---
+
+## [2026-10-14 22:57] — Restore missing-reason picker and neutral missing-facts flow
+- **File(s) changed:** `fl_assistant.py, dashboard/fl-assistant.js`
+- **What changed:** Preserve reason-only prepare refusals and buttons without retry. Classify all-missing explicit-null prepare arguments before retry; render fixed plain EN/ES missing-fact labels neutrally.
+- **Why:** Fix A/B in review 6183130934 while retaining formatting retries and receipt/Record safeguards.
+
+---
+
+## [2026-10-14 22:56] — Constrain resolve identity and add bilingual UI regression coverage
+- **File(s) changed:** `assistant_tools.py, tests/test_fl_assistant_ui.js, tests/visual/run-fl-assistant.mjs`
+- **What changed:** Made resolve kind/query required and non-null with nonempty query; aligned missing-facts instruction. Added EN/ES missing-details and reason-button UI/browser regressions.
+- **Why:** Review comment 6183130934; pre-fix proof is 4 backend, 4 schema and 4 UI failures, with existing guard cases passing.
+
+---
+
+## [2026-10-14 22:56] — Add resolve identity schema regression tests
+- **File(s) changed:** `tests/test_assistant_tools_schema.py, tests/requirements-test.txt`
+- **What changed:** Added JSON Schema validation for all-null, individually null, missing and empty resolve identity; nullable optional fields remain valid. Added test-only validator dependency.
+- **Why:** Prove review fix C rejects the original all-null call.
+
+---
+
+## [2026-10-14 22:55] — Add PR 124 reason and missing-facts regression tests
+- **File(s) changed:** `tests/test_fl_assistant.py`
+- **What changed:** Added tests before implementation for reason-null refusal, missing receive facts before/after formatting retry, and retained model-error retries.
+- **Why:** Reproduce review comment 6183130934 on c5578f0.
+
+---
+
+## [2026-10-14 19:51] — Prepare draft PR evidence and Claude Code review handoff
+- **File(s) changed:** `CHANGE_LOG.md`; temporary PR body/review-request text
+- **What changed:** Prepared final PR validation summary and explicit Claude Code review request, including baseline P1.27, successful staging smoke and runtime hash agreement. Verified all prior project/regression changelog lines remain in order.
+- **Why:** Complete the authorized builder handoff without merging or touching production.
+
+---
+
+## [2026-10-14 19:50] — Preserve final F1 validation and hosted staging acceptance
+- **File(s) changed:** `docs/validation/fl-assistant-request-errors.json`, `docs/validation/fl-assistant-request-errors/*`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Saved local suite manifest, hosted API/browser results, four inspected screenshots, runtime hash agreement, cleanup proof, and row-205 acceptance note. 5682 Python / 207 Node pass; 20 of 21 local browser runners pass, with only baseline P1.27 failing; both final F1 modes pass. Hosted original chat EN/ES, inventory, entries, neutral missing receipt, legacy sanitization and editable unsent dictation pass without drafts or Record requests.
+- **Why:** Provide concrete staging-only evidence for Claude Code review of draft PR #124; preserve all earlier changelog entries.
+
+---
+
+## [2026-10-14 19:48] — Correct hosted smoke static-asset preflight path
+- **File(s) changed:** `scripts/check_assistant_requests_staging.py`
+- **What changed:** Check deployed Assistant JS/CSS through the existing `/dashboard/` static mount.
+- **Why:** Initial staging preflight requested `/dash/` and stopped at its 404 before scenarios; application code is unchanged.
+
+---
+
+## [2026-10-14 19:46] — Deploy validated F1 request fix to staging only
+- **File(s) changed:** FACTORY_LEDGER_CHANGELOG.md, docs/validation/fl-assistant-request-errors.json
+- **What changed:** Recorded FastAPI-staging deployment 0e2f676f SUCCESS from c60649d and appended regression guard row 205; no migration, production access or merge.
+- **Why:** Preserve rollout evidence and the forced-tool/receipt safety invariants.
+
+---
+
+## [2026-10-14 19:45] — Record full F1 verification and staging upload
+- **File(s) changed:** docs/validation/fl-assistant-request-errors.json
+- **What changed:** Saved 5682 clean fresh-DB Python / 207 Node / both Assistant browser passes and source hashes; uploaded c60649d only to FastAPI-staging (deployment 0e2f676f, building).
+- **Why:** Track validated code and staging rollout without production or merge.
+
+---
+
+## [2026-10-14 19:41] — Accept equivalent numeral spelling in real dictation smoke
+- **File(s) changed:** scripts/check_assistant_requests_staging.py; /tmp/fl-f1chat-staging-ui.mjs
+- **What changed:** Accept either two or 2 in the synthetic speech transcript; prepared real hosted browser checks for sanitized old turns, new EN/ES cards and editable unsent microphone dictation.
+- **Why:** Transcript formatting may vary while preserving the requested quantity.
+
+---
+
+## [2026-10-14 19:38] — Use active pointer in dictation failure browser regression
+- **File(s) changed:** tests/visual/run-fl-assistant.mjs
+- **What changed:** Reused the browser mouse pointer ID for the second synthetic hold-to-talk attempt so setPointerCapture accepts the test input.
+- **Why:** The new regression had timed out before starting dictation; application behavior was unchanged.
+
+---
+
+## [2026-10-14 19:37] — Record read-only F1 staging failure diagnosis
+- **File(s) changed:** docs/validation/fl-assistant-request-errors.json
+- **What changed:** Saved exact turn/tool/null arguments, empty relay body, route/status, deployed model configuration and cause; final verification remains explicitly pending.
+- **Why:** Preserve the requested read-only diagnosis without credentials.
+
+---
+
+## [2026-10-14 19:36] — Remove record-failure wording from non-record transport errors
+- **File(s) changed:** fl_assistant.py, dashboard/fl-assistant.js, tests/visual/run-fl-assistant.mjs
+- **What changed:** Removed NOT-recorded wording from provider/tool transport errors and photo/dictation notices; browser checks prove failed dictation stays unsent without a record claim.
+- **Why:** Reserve the red NOT-recorded outcome for an actual Record attempt.
+
+---
+
+## [2026-10-14 19:34] — Keep failed model repairs on the plain rephrase outcome
+- **File(s) changed:** fl_assistant.py, tests/test_fl_assistant.py
+- **What changed:** Return the fixed rephrase card if the single repair call times out, returns prose/forbidden tool, or exhausts the bounded tool loop; added three regression cases.
+- **Why:** Every unsuccessful repair must have the same staff-safe outcome.
+
+---
+
+## [2026-10-14 19:33] — Add staging-only F1 request smoke runner
+- **File(s) changed:** scripts/check_assistant_requests_staging.py
+- **What changed:** Added guarded hosted-model checks for exact original/observed chat, Spanish scope refusal, inventory, receipts, missing receipt and editable unsent dictation; privately authenticates Michael staging and verifies no draft.
+- **Why:** Make the requested staging regression smoke reproducible without recording ledger data.
+
+---
+
+## [2026-10-14 19:31] — F1 validation retry includes FL argument validators
+- **File(s) changed:** fl_assistant.py, tests/test_fl_assistant.py
+- **What changed:** Included missing-ID and ambiguous-time request validators; updated provenance regressions to expect bounded recovery while asserting no ticket is created.
+- **Why:** FL uses both Pydantic and explicit request validators for malformed model arguments.
+
+---
+
+## [2026-10-14 19:31] — F1 bilingual browser regressions and failure contract
+- **File(s) changed:** tests/visual/run-fl-assistant.mjs, docs/contracts/fl-assistant-part1.md
+- **What changed:** Added neutral-card, legacy validation, network-failure, red-record and green-receipt checks in both languages; documented one repair attempt.
+- **Why:** Verify staff-facing classification and retain real-receipt-only success.
+
+---
+
+## [2026-10-14 19:30] — F1 regression tests and fixed-tool contract
+- **File(s) changed:** tests/test_fl_assistant.py, tests/test_fl_assistant_ui.js, docs/contracts/fl-assistant-part1.md
+- **What changed:** Covered EN/ES out-of-scope no-write outcomes, malformed resolve/lookup/prepare retry, successful repair, safe resume and neutral business failures.
+- **Why:** Pin the staging regression and preserve forced-tool, receipt-only behavior.
+
+---
+
+## [2026-10-14 19:29] — F1 unsupported requests and validation recovery
+- **File(s) changed:** assistant_tools.py, fl_assistant.py, dashboard/fl-assistant.js
+- **What changed:** Added fixed unsupported-request tool/card, one model validation retry with plain fallback, and neutral lookup/request failures; kept human Record and receipt checks.
+- **Why:** Staging general chat was forced into an empty resolve and displayed raw validation fields as a red record failure.
+
+---
+
+## 2026-10-14 15:14 — O-2 decided (Sunshine paper bin log, A8 deferred), bin log sheet, #121 rollout row
+- **File(s) changed:** `FOLLOWUPS.md`, `docs/design/phase1-safe-operating-system.md`, `docs/pilot/sunshine-bin-log.pdf` (new), `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Design rev 3.9 + §11 item 45 and FOLLOWUPS P1.29 record Michael's Oct 14 O-2 decision: Sunshine bulk bins use a paper bin log until after cutover; A8 weighed bins deferred (A8 row and §8.3 marked). Temporary procedure: one paper line per bin (date, bin ID, product + lot, gross/tare/net lb, Sunshine order, who weighed), entered in FL the same day as a normal shipment; billing per §8.5 unchanged, invoicing trigger still undecided. New one-page bilingual EN/ES landscape bin log sheet (20 rows, extra FL receipt # column) generated with reportlab 4.2.5 (generator kept outside the repo). FL changelog row 204 = PR #121 production rollout (merge 9bd30be, Railway 571de5c0, Netlify 6acfcb43, no migration, cutoff unset).
+- **Why:** Michael decided O-2 on 2026-10-14; #121 rollout row was owed. Docs only — no app code, no production or staging writes.
 
 ---
 
@@ -7490,18 +7506,6 @@
 - **Why:** Claude Code re-check 6174843954 requested one runner fix for Michael's owner-only, note-required, pre-cutover reopen rule. Staging/local validation only; no production, deployment or merge.
 
 ---
-
-## 2026-10-14 14:02 — O-7 staging rotation proof; runbook staging-redeploy gotcha; page check waits for network idle
-- **File(s) changed:** `docs/deployments/o7-dashboard-key-staging.md` (new), `docs/cutover/O-7-dashboard-key-rotation.md`, `scripts/check_dashboard_pages.mjs`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
-- **What changed:** Rotated the FastAPI-staging `DASHBOARD_API_KEY` (sha256 e5addd5647ef → c543da8ada2c) using the O-7 procedure. Branch upload `c5ac4ef3`; the variable deploy `bb760e54` built `main` and the route returned 404; re-upload `a2c97d4c`. The probe then gave ALL PASS: route serves the new key no-store, new key 200, old key 403, session 401, seven prepare routes 403. The page check gave ALL PASS on Railway `/dashboard/` and on Netlify deploy-preview-122 with no rebuild. Open tabs switched keys without a reload. The live-value guard gave 0 findings. Runbook now uses `railway variable set --stdin` and documents `--skip-deploys` + re-upload for staging branch uploads. The page check waits for network idle (staging index reads took more than 4 s).
-- **Why:** O-7 staging proof requested before review; the gotcha would otherwise recur on the next staging rehearsal.
-
----
-
-## 2026-10-14 13:40 — O-7: dashboard reads its scoped key from FL at runtime; rotation needs no code edit
-- **File(s) changed:** `main.py`, `dashboard/dashboard-runtime.js`, `dashboard/dashboard.js`, `dashboard/mini-calendar.js`, `dashboard/process-flow.html`, `dashboard/sankey.html`, `dashboard/traceability.html`, `dashboard/history.js`, `dashboard/runs.js`, `dashboard/ledger-ui.js`, `dashboard/shift-summary.js`, cache-bust `?v=` in 14 `dashboard/**/*.html`, `scripts/check_no_key_literals.py` (new), `scripts/check_dashboard_key_rotation.py` (new), `scripts/check_dashboard_pages.mjs` (new), `scripts/check_office_void_staging.py`, `docs/cutover/key-literal-guard.workflow.yml` (new; parked GitHub Actions workflow — push token lacks `workflow` scope), `docs/cutover/O-7-dashboard-key-rotation.md` (new), `tests/test_dashboard_key_delivery.py` (new), `tests/test_dashboard_runtime.js`, `tests/test_background_session_ui.js`, `tests/test_session_shift_fix_ui.js`, `tests/visual/lib/stub.mjs`, `tests/visual/d12_fixture.py`, `tests/visual/run-production-trace.mjs`, `tests/visual/run-runs-interactions.mjs`, `tests/visual/run-run-types.mjs`, `tests/visual/run-key-sessions.mjs`, `tests/visual/run-session-shift-fix.mjs`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
-- **What changed:** New public `GET /auth/dashboard-key` returns only `DASHBOARD_API_KEY` (no-store); it returns 503 rather than a key that is unset or equal to `API_KEY`/`READONLY_API_KEY`. `FLDashboard.key(base)` in dashboard-runtime.js reads it from the API the page already uses: prod, staging for Netlify previews, same origin on Railway `/dashboard/*`. It caches per base for 60 s, keeps the last good key if a refresh fails, and never caches a failed first read. The hard-coded dashboard key was removed from all nine served files (the runbook listed five; history.js, runs.js, ledger-ui.js and shift-summary.js also carried it). The redacting guard `check_no_key_literals.py` fails on retired-key fingerprints, on hard-coded `X-API-Key`/`*API_KEY` literals in `dashboard/**`, and on live values passed in `FL_KEY_GUARD_VALUES`. It runs in pytest; a ready GitHub Actions workflow is parked at docs/cutover/key-literal-guard.workflow.yml because the push token lacks the `workflow` scope. Also added a rotation probe and a page checker, both status-code-only, and the O-7 rotation procedure doc. Runners, stubs and the office-void staging script no longer scrape or assert the literal. Validation (rebased on fd0e00b): fresh-DB suite 3,158 passed via run_single_db_suite.py, Node 189/189, all 21 browser runners green except integrated-intake (known P1.27).
-- **Why:** Cutover runbook step 3/23, O-7. The key rotates on cutover day, and Netlify env vars cannot rewrite static literals.
 
 ## 2026-10-14 13:38 — PR #120 fix round 2: bind journaled owner holds to FL, zero-stock-only apply completes (Codex re-check 6174135183)
 - **File(s) changed:** `audits/fresh-start/fresh_start_v3.py`, `audits/fresh-start/apply_reset.py`, `audits/fresh-start/whole_reset_proof.py`, `audits/fresh-start/v3/queries/01-scope.sql`, `audits/fresh-start/test_whole_reset.py`, `audits/fresh-start/test_fresh_start_v3.py`, `audits/fresh-start/tool-guide.md`, `audits/fresh-start/apply-guide.md`, `audits/fresh-start/WHOLE-RESET-PROOF-2026-10-14.md`, `scripts/count_rehearsal_staging.py`, `docs/deployments/whole-reset-proof-hosted-staging-receipt.json`, `docs/deployments/whole-reset-proof-evidence/STG-CNT-08370B/` (new), `CHANGE_LOG.md`
@@ -7725,6 +7729,27 @@
 
 ---
 
+## 2026-10-14 11:00 — PR #112 fix round 1: production dry-run paths under audits/fresh-start/
+- **File(s) changed:** `audits/fresh-start/HOSTED-REHEARSAL-2026-10-14.md`, `audits/fresh-start/test_dryrun_commands.py` (new), `.gitignore`, `CHANGE_LOG.md`
+- **What changed:** The production dry-run commands now take every input, the approval copy and every output from `D=audits/fresh-start/dryrun-$(date +%F)` instead of `~/fl-dryrun/` (which `fresh_start_common.local_path` refuses); the approval copy is a real `cp` line. `.gitignore` adds `audits/fresh-start/dryrun-*/` so nothing from the dry run is committed. New test parses the documented shell block: offline it checks the commands are preview / cp / apply-without-`--apply` / verify on `--target production`, that all 12 paths pass `local_path` and are gitignored; with a localhost `TEST_DATABASE_URL` it builds a throwaway DB from `tests/schema/schema.sql`, seeds one lot + owner actor, and runs the three documented commands as written (folder swapped for a temp dir) — preview exits 0, dry run prints `DRY RUN ONLY` with no journal/results, verify exits 2; sockets and API calls blocked; DB dropped after.
+- **Why:** Codex review of PR #112 (comment 6171087857, P2): the documented commands exited 1 before any DB access. No production or staging operations.
+
+---
+
+## 2026-10-14 00:05 — Hosted-staging count rehearsal (one area) + production dry-run checklist
+- **File(s) changed:** `scripts/count_rehearsal_staging.py`, `audits/fresh-start/HOSTED-REHEARSAL-2026-10-14.md` (new), `docs/deployments/count-rehearsal-hosted-staging-receipt.json` (new), `CHANGE_LOG.md`
+- **What changed:** Rehearsal script gains `--hosted`: one area against the deployed FastAPI-staging (no local server), waits for the 60 s actor-key cache, seeds a shortage lot, a −680 lb hold and a new extra-kosher lot plus 8 ordinary lots. The three-area local flow moved into `local_areas()` and the DB read-back into `evidence()` unchanged (not re-run). Ran it against staging deployment 6d169ef7 (d5e9fea): reference STG-CNT-A13CF3, ADJ-261013-047…056 + FND-261013-006, SHORTAGE #52 resolved/counted with XR-261013-014, LARGE_CORRECTION #53 and KOSHER_ATTESTATION #54 approved, all 11 lots READY difference 0; pause 42.4 s, 2.6–6.5 s per lot. Report includes Michael's production dry-run checklist.
+- **Why:** P1.21 "still owed": repeat one area against hosted staging after #108 merged; record real per-lot timings. Staging only; no production access.
+
+---
+
+## 2026-10-13 23:50 — P1.25: count-tool test fixtures use the New York plant date
+- **File(s) changed:** `audits/fresh-start/test_fresh_start_v3.py`, `audits/fresh-start/test_apply_reset.py`, `audits/fresh-start/pinned_clock.py` (new), `CHANGE_LOG.md`
+- **What changed:** Test-only. The v3 fixture's signed approval `Date:` and count-row `count_date` now come from `self.t.astimezone(f.PLANT)` instead of the UTC date; the v2 fixture's approval date comes from the cutoff's plant date instead of the machine-local `datetime.now()`. New `pinned_clock.py` freezes `datetime.now()` in the count-tool modules (`python3 pinned_clock.py 2026-10-13T23:59 test_apply_reset test_fresh_start_v3`). New `PlantDateClockTests` in both files run the signed-apply/drift/shortage/extra-kosher paths at pinned 00:05, 01:30, 12:00, 20:30, 23:30, 23:59 ET plus both DST-change nights. Tool code unchanged.
+- **Why:** FOLLOWUPS P1.25 — 39 count-tool tests failed late evening ET (reproduced live at 23:35 ET). Proof: 194/194 pass with the clock pinned at 00:05, 12:00, 20:30 and 23:59 ET, both with TZ=America/New_York and TZ=UTC; the new regression tests fail (13 and 4 subtests) against the old fixtures.
+
+---
+
 ## 2026-10-14 11:06 — Record PR 115 re-check validation and the background-session regression guard
 - **File(s) changed:** `tests/test_background_session_ui.js`, `docs/validation/dashboard-office-void-idle-fix-tests.json`, `docs/validation/dashboard-office-void.md`, `FACTORY_LEDGER_CHANGELOG.md`; local ignored runtime/test evidence
 - **What changed:** Strengthen the Node poll harness to evaluate the actual app marker declaration. Record 3,140 fresh-DB Python, 186 Node and 17 browser scenarios passing, add regression guard row 195, preserve historical evidence and document the task-owned local cluster/cleanup and unchanged global log.
@@ -7764,13 +7789,6 @@
 - **File(s) changed:** `scripts/run_single_db_suite.py`
 - **What changed:** Apply 082_order_plant_date in the isolated race-fixture replacement, matching the fixture updated by PR #116; keep all existing fixture SQL, shard scopes and database ownership checks.
 - **Why:** Rebased full-suite validation must exercise the same plant-date allocator as the current production-independent tests.
-
----
-
-## 2026-10-14 11:00 — PR #112 fix round 1: production dry-run paths under audits/fresh-start/
-- **File(s) changed:** `audits/fresh-start/HOSTED-REHEARSAL-2026-10-14.md`, `audits/fresh-start/test_dryrun_commands.py` (new), `.gitignore`, `CHANGE_LOG.md`
-- **What changed:** The production dry-run commands now take every input, the approval copy and every output from `D=audits/fresh-start/dryrun-$(date +%F)` instead of `~/fl-dryrun/` (which `fresh_start_common.local_path` refuses); the approval copy is a real `cp` line. `.gitignore` adds `audits/fresh-start/dryrun-*/` so nothing from the dry run is committed. New test parses the documented shell block: offline it checks the commands are preview / cp / apply-without-`--apply` / verify on `--target production`, that all 12 paths pass `local_path` and are gitignored; with a localhost `TEST_DATABASE_URL` it builds a throwaway DB from `tests/schema/schema.sql`, seeds one lot + owner actor, and runs the three documented commands as written (folder swapped for a temp dir) — preview exits 0, dry run prints `DRY RUN ONLY` with no journal/results, verify exits 2; sockets and API calls blocked; DB dropped after.
-- **Why:** Codex review of PR #112 (comment 6171087857, P2): the documented commands exited 1 before any DB access. No production or staging operations.
 
 ---
 
@@ -8058,7 +8076,6 @@
 - **File(s) changed:** `tests/test_pilot_triage_backend.py`, `.venv-test`
 - **What changed:** Add pilot regressions and prepare isolated test runtime
 - **Why:** October 14 pilot backend triage; staging only, no production writes or merge.
-
 ## 2026-10-14 07:38 — Record final 3086 Python and 155 Node passes with staging walkthrough and regression guard
 - **File(s) changed:** docs/validation/dashboard-office-void-tests.json, docs/validation/dashboard-office-void.md, FACTORY_LEDGER_CHANGELOG.md
 - **What changed:** Record final 3086 Python and 155 Node passes with staging walkthrough and regression guard.
@@ -8262,20 +8279,6 @@
 
 ---
 
-## 2026-10-14 00:05 — Hosted-staging count rehearsal (one area) + production dry-run checklist
-- **File(s) changed:** `scripts/count_rehearsal_staging.py`, `audits/fresh-start/HOSTED-REHEARSAL-2026-10-14.md` (new), `docs/deployments/count-rehearsal-hosted-staging-receipt.json` (new), `CHANGE_LOG.md`
-- **What changed:** Rehearsal script gains `--hosted`: one area against the deployed FastAPI-staging (no local server), waits for the 60 s actor-key cache, seeds a shortage lot, a −680 lb hold and a new extra-kosher lot plus 8 ordinary lots. The three-area local flow moved into `local_areas()` and the DB read-back into `evidence()` unchanged (not re-run). Ran it against staging deployment 6d169ef7 (d5e9fea): reference STG-CNT-A13CF3, ADJ-261013-047…056 + FND-261013-006, SHORTAGE #52 resolved/counted with XR-261013-014, LARGE_CORRECTION #53 and KOSHER_ATTESTATION #54 approved, all 11 lots READY difference 0; pause 42.4 s, 2.6–6.5 s per lot. Report includes Michael's production dry-run checklist.
-- **Why:** P1.21 "still owed": repeat one area against hosted staging after #108 merged; record real per-lot timings. Staging only; no production access.
-
----
-
-## 2026-10-13 23:50 — P1.25: count-tool test fixtures use the New York plant date
-- **File(s) changed:** `audits/fresh-start/test_fresh_start_v3.py`, `audits/fresh-start/test_apply_reset.py`, `audits/fresh-start/pinned_clock.py` (new), `CHANGE_LOG.md`
-- **What changed:** Test-only. The v3 fixture's signed approval `Date:` and count-row `count_date` now come from `self.t.astimezone(f.PLANT)` instead of the UTC date; the v2 fixture's approval date comes from the cutoff's plant date instead of the machine-local `datetime.now()`. New `pinned_clock.py` freezes `datetime.now()` in the count-tool modules (`python3 pinned_clock.py 2026-10-13T23:59 test_apply_reset test_fresh_start_v3`). New `PlantDateClockTests` in both files run the signed-apply/drift/shortage/extra-kosher paths at pinned 00:05, 01:30, 12:00, 20:30, 23:30, 23:59 ET plus both DST-change nights. Tool code unchanged.
-- **Why:** FOLLOWUPS P1.25 — 39 count-tool tests failed late evening ET (reproduced live at 23:35 ET). Proof: 194/194 pass with the clock pinned at 00:05, 12:00, 20:30 and 23:59 ET, both with TZ=America/New_York and TZ=UTC; the new regression tests fail (13 and 4 subtests) against the old fixtures.
-
----
-
 ## 2026-10-13 23:12 — Record production cutover gating, preview isolation and 2835 Python 126 Node seven browser checks
 - **File(s) changed:** `docs/validation/dashboard-d1-d2.md`, `docs/validation/d12-cutover-tests.json`
 - **What changed:** Record production cutover gating, preview isolation and 2835 Python 126 Node seven browser checks
@@ -8294,13 +8297,6 @@
 - **File(s) changed:** `tests/visual/run-d12-preview.mjs`
 - **What changed:** Test every dashboard page on virtual Netlify preview and production hosts using only local API forwarding
 - **Why:** D1/D2 dashboard implementation and verification; no production changes.
-
----
-
-## 2026-10-13 23:08 — G1 Codex fix round 1: read-only key never a write credential; per-action GPT smoke
-- **File(s) changed:** `key_sessions.py`, `main.py`, `tests/test_readonly_api_key.py`, `gpt-configs/readonly/CUTOVER_CHECKLIST.md`, `scripts/check_readonly_key_staging.py`, `docs/deployments/g1-readonly-staging.json`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** `POST /auth/session` refuses the read-only key outright (alongside master/dashboard), even when an active actor's hash matches it; startup refuses `READONLY_API_KEY` equal to any active actor key (lookup failure logged, not fatal). 7 new tests (collision: direct write 403, exchange 401, no session, nothing written; startup refusal; inactive/unset ignored; checklist pins every action). Checklist §C now smokes all 14 office + 11 floor actions plus both write refusals; A4 adds a session-exchange curl → six codes, §D records six; per-step rollback. Fresh-DB suite 3,043 Python passed with the key unset and again with it set, 107 Node. Staging deployment 4cf9db98 (63bd2dd): 16/16 reads, 118/118 writes + 51/51 other GETs 403, exchange 401.
-- **Why:** Codex review of PR #111 (comment 6159795167) [P2] — a read-only key reused as an actor key exchanged for a write session. Production untouched; not merged.
 
 ---
 
@@ -8325,20 +8321,6 @@
 
 ---
 
-## 2026-10-13 23:04 — PR #108 rebased onto e81f6e1: changelog rows renumbered, #106 rollout row, P1.9 created, owner-count decision
-- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `FOLLOWUPS.md`, `CHANGE_LOG.md`
-- **What changed:** Rebased `fix/count-tool-readiness` onto origin/main e81f6e1 (#110). This PR's changelog rows 184/185 became 186/187 (main already used 184/185; earlier entries below that say "row 185" now mean row 187). Added row 188: PR #106 / migration 079 production rollout (marker verified read-only). FOLLOWUPS: P1.9 `expire-tickets` cron marked CREATED (verified in Railway); recorded Michael's 2026-10-13 decision that the owner-only count-closing option may be used for any explicit owner physical count outside the cutover reset (ADJ + XR receipts, weekly view).
-- **Why:** Merge prep for PR #108 after Codex MERGE review 6159911158 at head 92fa86f.
-
----
-
-## 2026-10-13 22:53 — PR #108 review fix round 1 (Codex 6159585028) + #109 integration (rebased onto 901ad5c)
-- **File(s) changed:** `exceptions_enforcement.py`, `ticket_actions.py`, `write_tickets.py`, `tests/test_reset_shortage_close.py`, `audits/fresh-start/apply_reset.py`, `audits/fresh-start/fresh_start_v3.py`, `audits/fresh-start/test_fresh_start_v3.py`, `audits/fresh-start/READINESS-2026-10-13.md`, `audits/fresh-start/apply-guide.md`, `audits/fresh-start/tool-guide.md`, `scripts/count_rehearsal_staging.py`, `docs/deployments/count-rehearsal-staging-receipt-fix1.json` (new), `FACTORY_LEDGER_CHANGELOG.md` (row 185), `CHANGE_LOG.md`
-- **What changed:** Rebased onto origin/main 901ad5c (#109); kept both sides in both changelogs and in `write_tickets.register_routes` (A5 ACTOR_REQUIRED + shortage-close check); this PR's FL changelog row renumbered 182 → 184 (182 is A5). Retry safety: an unanswered commit marks the lot uncertain and the rerun re-commits the SAME ticket (token now journaled), never preparing a second one; old journals without the token stop for manual review. API: closing shortages by count is owner-only (prepare and commit), refuses a negative counted balance (COUNT_NEGATIVE), re-reads the open set after the lot lock and before closing, and records one XR decision receipt per closed shortage in the same transaction (PR #109). Analyzer: new extra-kosher lots keep their multi-area/sheet holds (looked up by the synthetic key; the no-unlogged-moves confirmation is bound to product + lot code so it survives the found post); a zero-change count on a lot with an open shortage is HELD; weighted case adjusts use real pounds (a3b_lb_equivalent, R6b); owner approval notes carry the full 64-char preview SHA-256. 9 DB + 9 offline regression tests (all fail on the pre-fix code). Staging rehearsal re-run STG-CNT-625A72 (in-process branch API, guarded staging, no hosted deploy).
-- **Why:** Codex review of PR #108 = FIX ROUND (verified double posting on timeout/rerun, failing shortage safeguards, missed extra-kosher multi-area holds, zero-change shortages, truncated hash) and the #109 merge (every resolution needs an XR; case threshold now in pounds). Results: full suite on fresh PG17 DB fl_pr108_full_202610132247 2,849 Python / 107 Node passed, 0 failed/skipped; count-tool suite 192 passed. No production access or writes; not merged.
-
----
-
 ## 2026-10-13 22:44 — Record 2835 fresh-DB tests, 121 Node tests, all browser checks and staging XR 004 evidence
 - **File(s) changed:** `docs/validation/dashboard-d1-d2.md`
 - **What changed:** Record 2835 fresh-DB tests, 121 Node tests, all browser checks and staging XR 004 evidence
@@ -8357,13 +8339,6 @@
 - **File(s) changed:** `docs/validation/d12-staging/interrupted-check-cleanup.json`, `docs/validation/d12-staging/evidence.json`, `docs/validation/d12-staging/receive-draft-390.png`, `docs/validation/d12-staging/receive-recorded-390.png`, `docs/validation/d12-staging/make-substitution-draft-390.png`, `docs/validation/d12-staging/make-substitution-recorded-390.png`, `docs/validation/d12-staging/exceptions-review-390.png`, `docs/validation/d12-staging/exceptions-xr-recorded-390.png`, `docs/validation/d12-staging/resolution-receipt-390.png`
 - **What changed:** Record hosted staging XR evidence and close the interrupted synthetic check shortage
 - **Why:** D1/D2 dashboard implementation and verification; no production changes.
-
----
-
-## 2026-10-13 22:43 — G1: read-only GPT key, trimmed GPT schemas/instructions, cutover checklist (staging verified)
-- **File(s) changed:** `main.py`, `tests/test_readonly_api_key.py` (new), `gpt-configs/readonly/openapi-office-readonly.yaml` (new), `gpt-configs/readonly/openapi-floor-readonly.yaml` (new), `gpt-configs/readonly/office-instructions.md` (new), `gpt-configs/readonly/floor-instructions.md` (new), `gpt-configs/readonly/CUTOVER_CHECKLIST.md` (new), `gpt-configs/README.md`, `docs/design/phase1-safe-operating-system.md` (§10.1 step 4 pointer), `scripts/check_readonly_key_staging.py` (new), `docs/deployments/g1-readonly-staging.json` (new), `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Optional `READONLY_API_KEY` env → `key_kind='readonly'`, accepted only on `READONLY_KEY_ALLOWLIST` (15 GETs the two GPTs use + `POST /products/resolve`); every other route 403; unset = no change; startup refuses a value equal to `API_KEY`/`DASHBOARD_API_KEY`. Read-only schema copies: office 14 ops (13 GET + resolveProducts), floor 11 GET; read-only instructions 5,260 / 4,928 chars (floor bilingual; packing-slip key links dropped). Click-by-click checklist for §10.1 steps 3–4. Fresh-DB suite 3,036 Python passed with the key unset and again with it set; 107 Node passed. Staging: variable set on FastAPI-staging, branch uploaded (deployment 414feb47), sweep 16/16 GPT reads allowed, 118/118 writes and 51/51 other GETs refused 403.
-- **Why:** Design §0.6 / §10 row G1 — the GPTs go read-only at cutover; built early behind an unset key. Production untouched; not merged.
 
 ---
 
@@ -8440,11 +8415,49 @@
 ## 2026-10-13 22:33 — Rebase D1 onto merged resolution receipts; preserve both change-log histories
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Rebase D1 onto merged resolution receipts; preserve both change-log histories
-
 ## 2026-10-13 21:19 — Record D1/D2 fix-round evidence, refreshed staging run and backend dependencies
 - **File(s) changed:** `docs/validation/dashboard-d1-d2.md`, `docs/validation/d12-staging/evidence.json`, `docs/validation/d12-staging/*.png`
 - **What changed:** Added the fix-round table (fixes 0–6 with their Node and browser regressions and before/after results), fresh-DB totals (2,796 Python passed, 1 clock-dependent failure unrelated to this PR; 119 Node), all five browser runners passing, and the staging overlay rerun (RCV-261013-013, MK-261013-013). Listed the minimal backend fields still owed: `allowed_resolutions`, XR resolution receipts, `void_receipt_number`.
 - **Why:** PR #107 review fix round 1 evidence. No production changes.
+
+---
+
+## 2026-10-13 21:06 — D1/D2 review fix round 1: truthful exception outcomes, role-filtered choices, VOIDED receipts, plain timeouts, EN/ES keeps forms
+- **File(s) changed:** `dashboard/ledger-ui.js`, `dashboard/ledger-ticket.js`, `dashboard/exceptions.js`, `dashboard/receipt.js`, `dashboard/entry.js`, `dashboard/ledger-forms.css`, 12 dashboard HTML cache-bust tags, `tests/test_d12_ui.js`, `tests/visual/run-d12-fixes.mjs`, `tests/visual/run-d12.mjs`, `tests/visual/run-d2.mjs`
+- **What changed:** (0) the exception "Identify supplier lot" form runs the live A5 `/lots/{id}/supplier-lot/prepare` → ticket commit and shows FL's `resolved_exception_ids`. (1) /resolve and /reject outcomes show a neutral "Resolved / Waived / Rejected — no new receipt" state; only an /approve ticket receipt is green, and the source entry's receipt is never shown as this action's. (2) Resolution choices come from `allowed_resolutions` when FL returns it, otherwise owner-only choices are hidden using `/auth/whoami` permissions. (3) Owner approve note is optional and omitted when blank; reject, write-off and waive require a note. (4) Receipt page shows VOIDED / PARTLY VOIDED (grey, never green) from FL's per-entry effective_status, plus the VD receipt when FL returns one. (5) A 20 s timeout or a lost connection shows plain wording, never raw browser text, and the red banner clears when the same-ticket retry records. (6) The EN/ES switch relabels in place, keeping the half-filled entry form and any open draft. Runners updated: D1 now expects the live supplier-lot draft; D2 expects the open draft to survive the language switch and the plain lost-connection text.
+- **Why:** Claude Code review of PR #107 (comment 6157664298), fix round 1. Rebased onto origin/main 1a423f7 (A5 part 2). Presentation only; FL still enforces every permission and rule.
+
+---
+
+## 2026-10-13 19:34 — Suppress credential-bearing browser exceptions from staging acceptance output
+- **File(s) changed:** `tests/visual/run-d12-staging.mjs`
+- **What changed:** Suppress credential-bearing browser exceptions from staging acceptance output
+- **Why:** D1/D2 dashboard implementation and verification; no production changes.
+## 2026-10-13 23:08 — G1 Codex fix round 1: read-only key never a write credential; per-action GPT smoke
+- **File(s) changed:** `key_sessions.py`, `main.py`, `tests/test_readonly_api_key.py`, `gpt-configs/readonly/CUTOVER_CHECKLIST.md`, `scripts/check_readonly_key_staging.py`, `docs/deployments/g1-readonly-staging.json`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** `POST /auth/session` refuses the read-only key outright (alongside master/dashboard), even when an active actor's hash matches it; startup refuses `READONLY_API_KEY` equal to any active actor key (lookup failure logged, not fatal). 7 new tests (collision: direct write 403, exchange 401, no session, nothing written; startup refusal; inactive/unset ignored; checklist pins every action). Checklist §C now smokes all 14 office + 11 floor actions plus both write refusals; A4 adds a session-exchange curl → six codes, §D records six; per-step rollback. Fresh-DB suite 3,043 Python passed with the key unset and again with it set, 107 Node. Staging deployment 4cf9db98 (63bd2dd): 16/16 reads, 118/118 writes + 51/51 other GETs 403, exchange 401.
+- **Why:** Codex review of PR #111 (comment 6159795167) [P2] — a read-only key reused as an actor key exchanged for a write session. Production untouched; not merged.
+
+---
+
+## 2026-10-13 23:04 — PR #108 rebased onto e81f6e1: changelog rows renumbered, #106 rollout row, P1.9 created, owner-count decision
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `FOLLOWUPS.md`, `CHANGE_LOG.md`
+- **What changed:** Rebased `fix/count-tool-readiness` onto origin/main e81f6e1 (#110). This PR's changelog rows 184/185 became 186/187 (main already used 184/185; earlier entries below that say "row 185" now mean row 187). Added row 188: PR #106 / migration 079 production rollout (marker verified read-only). FOLLOWUPS: P1.9 `expire-tickets` cron marked CREATED (verified in Railway); recorded Michael's 2026-10-13 decision that the owner-only count-closing option may be used for any explicit owner physical count outside the cutover reset (ADJ + XR receipts, weekly view).
+- **Why:** Merge prep for PR #108 after Codex MERGE review 6159911158 at head 92fa86f.
+
+---
+
+## 2026-10-13 22:53 — PR #108 review fix round 1 (Codex 6159585028) + #109 integration (rebased onto 901ad5c)
+- **File(s) changed:** `exceptions_enforcement.py`, `ticket_actions.py`, `write_tickets.py`, `tests/test_reset_shortage_close.py`, `audits/fresh-start/apply_reset.py`, `audits/fresh-start/fresh_start_v3.py`, `audits/fresh-start/test_fresh_start_v3.py`, `audits/fresh-start/READINESS-2026-10-13.md`, `audits/fresh-start/apply-guide.md`, `audits/fresh-start/tool-guide.md`, `scripts/count_rehearsal_staging.py`, `docs/deployments/count-rehearsal-staging-receipt-fix1.json` (new), `FACTORY_LEDGER_CHANGELOG.md` (row 185), `CHANGE_LOG.md`
+- **What changed:** Rebased onto origin/main 901ad5c (#109); kept both sides in both changelogs and in `write_tickets.register_routes` (A5 ACTOR_REQUIRED + shortage-close check); this PR's FL changelog row renumbered 182 → 184 (182 is A5). Retry safety: an unanswered commit marks the lot uncertain and the rerun re-commits the SAME ticket (token now journaled), never preparing a second one; old journals without the token stop for manual review. API: closing shortages by count is owner-only (prepare and commit), refuses a negative counted balance (COUNT_NEGATIVE), re-reads the open set after the lot lock and before closing, and records one XR decision receipt per closed shortage in the same transaction (PR #109). Analyzer: new extra-kosher lots keep their multi-area/sheet holds (looked up by the synthetic key; the no-unlogged-moves confirmation is bound to product + lot code so it survives the found post); a zero-change count on a lot with an open shortage is HELD; weighted case adjusts use real pounds (a3b_lb_equivalent, R6b); owner approval notes carry the full 64-char preview SHA-256. 9 DB + 9 offline regression tests (all fail on the pre-fix code). Staging rehearsal re-run STG-CNT-625A72 (in-process branch API, guarded staging, no hosted deploy).
+- **Why:** Codex review of PR #108 = FIX ROUND (verified double posting on timeout/rerun, failing shortage safeguards, missed extra-kosher multi-area holds, zero-change shortages, truncated hash) and the #109 merge (every resolution needs an XR; case threshold now in pounds). Results: full suite on fresh PG17 DB fl_pr108_full_202610132247 2,849 Python / 107 Node passed, 0 failed/skipped; count-tool suite 192 passed. No production access or writes; not merged.
+
+---
+
+## 2026-10-13 22:43 — G1: read-only GPT key, trimmed GPT schemas/instructions, cutover checklist (staging verified)
+- **File(s) changed:** `main.py`, `tests/test_readonly_api_key.py` (new), `gpt-configs/readonly/openapi-office-readonly.yaml` (new), `gpt-configs/readonly/openapi-floor-readonly.yaml` (new), `gpt-configs/readonly/office-instructions.md` (new), `gpt-configs/readonly/floor-instructions.md` (new), `gpt-configs/readonly/CUTOVER_CHECKLIST.md` (new), `gpt-configs/README.md`, `docs/design/phase1-safe-operating-system.md` (§10.1 step 4 pointer), `scripts/check_readonly_key_staging.py` (new), `docs/deployments/g1-readonly-staging.json` (new), `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Optional `READONLY_API_KEY` env → `key_kind='readonly'`, accepted only on `READONLY_KEY_ALLOWLIST` (15 GETs the two GPTs use + `POST /products/resolve`); every other route 403; unset = no change; startup refuses a value equal to `API_KEY`/`DASHBOARD_API_KEY`. Read-only schema copies: office 14 ops (13 GET + resolveProducts), floor 11 GET; read-only instructions 5,260 / 4,928 chars (floor bilingual; packing-slip key links dropped). Click-by-click checklist for §10.1 steps 3–4. Fresh-DB suite 3,036 Python passed with the key unset and again with it set; 107 Node passed. Staging: variable set on FastAPI-staging, branch uploaded (deployment 414feb47), sweep 16/16 GPT reads allowed, 118/118 writes and 51/51 other GETs refused 403.
+- **Why:** Design §0.6 / §10 row G1 — the GPTs go read-only at cutover; built early behind an unset key. Production untouched; not merged.
 
 ---
 
@@ -8473,13 +8486,6 @@
 - **File(s) changed:** write_tickets.py, tests/test_resolution_receipts.py
 - **What changed:** Expose posted effective status distinctly from ticket commit status
 - **Why:** The dashboard must distinguish immutable committed tickets from currently posted, voided or partly voided ledger effects.
-
----
-
-## 2026-10-13 21:06 — D1/D2 review fix round 1: truthful exception outcomes, role-filtered choices, VOIDED receipts, plain timeouts, EN/ES keeps forms
-- **File(s) changed:** `dashboard/ledger-ui.js`, `dashboard/ledger-ticket.js`, `dashboard/exceptions.js`, `dashboard/receipt.js`, `dashboard/entry.js`, `dashboard/ledger-forms.css`, 12 dashboard HTML cache-bust tags, `tests/test_d12_ui.js`, `tests/visual/run-d12-fixes.mjs`, `tests/visual/run-d12.mjs`, `tests/visual/run-d2.mjs`
-- **What changed:** (0) the exception "Identify supplier lot" form runs the live A5 `/lots/{id}/supplier-lot/prepare` → ticket commit and shows FL's `resolved_exception_ids`. (1) /resolve and /reject outcomes show a neutral "Resolved / Waived / Rejected — no new receipt" state; only an /approve ticket receipt is green, and the source entry's receipt is never shown as this action's. (2) Resolution choices come from `allowed_resolutions` when FL returns it, otherwise owner-only choices are hidden using `/auth/whoami` permissions. (3) Owner approve note is optional and omitted when blank; reject, write-off and waive require a note. (4) Receipt page shows VOIDED / PARTLY VOIDED (grey, never green) from FL's per-entry effective_status, plus the VD receipt when FL returns one. (5) A 20 s timeout or a lost connection shows plain wording, never raw browser text, and the red banner clears when the same-ticket retry records. (6) The EN/ES switch relabels in place, keeping the half-filled entry form and any open draft. Runners updated: D1 now expects the live supplier-lot draft; D2 expects the open draft to survive the language switch and the plain lost-connection text.
-- **Why:** Claude Code review of PR #107 (comment 6157664298), fix round 1. Rebased onto origin/main 1a423f7 (A5 part 2). Presentation only; FL still enforces every permission and rule.
 
 ---
 
@@ -8578,19 +8584,6 @@
 - **File(s) changed:** CHANGE_LOG.md
 - **What changed:** Create isolated resolution receipts worktree at 1a423f7 and fresh local test database
 - **Why:** Authorized backend fixes for PRs #107/#108; recover checkout from matching GitHub archive after local object read timeout. No other worktree or production writes.
-
-## 2026-10-13 19:53 — Count-tool readiness for the Nov 20 cutover (branch fix/count-tool-readiness, staging rehearsal only)
-- **File(s) changed:** `exceptions_enforcement.py`, `ticket_actions.py`, `write_tickets.py`, `tests/test_reset_shortage_close.py` (new), `audits/fresh-start/apply_reset.py`, `audits/fresh-start/fresh_start_v3.py`, `audits/fresh-start/fresh_start_common.py`, `audits/fresh-start/build_v3_materials.py`, `audits/fresh-start/reset_preview.py`, `audits/fresh-start/verify_reset.py`, `audits/fresh-start/test_fresh_start_v3.py`, `audits/fresh-start/README.md`, `audits/fresh-start/approval.md`, `audits/fresh-start/apply-guide.md`, `audits/fresh-start/tool-guide.md`, `audits/fresh-start/READINESS-2026-10-13.md` (new), `audits/fresh-start/v3/count-sheet-v3.csv`, `audits/fresh-start/v3/count-sheet-v3.pdf`, `audits/fresh-start/v3/count-coverage-v3.csv`, `audits/fresh-start/v3/scope-check.md`, `audits/fresh-start/v3/queries/01-scope.sql`, `audits/fresh-start/v3/raw/catalog-2026-10-13.json` (new), `audits/fresh-start/v3/validation.md`, `audits/fresh-start/v3/delivery-sha256.json`, `scripts/count_rehearsal_staging.py` (new), `docs/deployments/count-rehearsal-staging-receipt.json` (new), `FACTORY_LEDGER_CHANGELOG.md` (row 182), `FOLLOWUPS.md`, `.gitignore`, `CHANGE_LOG.md`
-- **What changed:** Readiness assessment of the fresh-start tools against everything live (A1/A2/A3b/A5/A6/A9/A12/key sessions). Michael's decisions 2026-10-13: (1) adjust tickets may name a lot's open SHORTAGE exceptions (`resolves_shortage_ids`, physical_count only, exact open set re-read at commit, owner/floor) and the post closes them as `counted` with the receipt — the only API change; (2) 285/288 counted in lb; (3) the executor approves only the FL holds the signed approval lists. `apply_reset.py` v3 now posts via `/adjust/prepare` or `/inventory/found/prepare` → `/tickets/{t}/commit` (ADJ/FND receipts, count time, named key), loads counted extra-kosher stock as NEW lots through owner-attested found tickets, approves listed >500 lb / kosher holds, acknowledges only duplicate warnings the signed preview already shows, proves every post by ticket (journal v2), and prints a per-lot read-back with timings; `--target staging|production` and `--area` added. Count packet reissued from the current catalog (A12 names, 285/288 lb, Dup? box, per-area pause step). Staging dress rehearsal (3 areas: >500 lb hold, open shortage, in-window movement + duplicate warning, extra-kosher new lot on 283) passed end to end; branch API run locally against guarded staging (hosted staging untouched). Fresh DB: 2,750 Python / 107 Node passed; 183 tool tests passed.
-- **Why:** Requested readiness work for Michael's option-A live count and per-area reset on cutover morning (FOLLOWUPS P1.19, P1.21). No production writes; not merged.
-
----
-
-## 2026-10-13 19:34 — Suppress credential-bearing browser exceptions from staging acceptance output
-- **File(s) changed:** `tests/visual/run-d12-staging.mjs`
-- **What changed:** Suppress credential-bearing browser exceptions from staging acceptance output
-- **Why:** D1/D2 dashboard implementation and verification; no production changes.
-
 ## 2026-10-13 19:33 — Preserve nested FL blockers verbatim and honor explicit staging API hosting configuration
 - **File(s) changed:** `dashboard/ledger-ui.js`, `tests/test_d12_ui.js`, `docs/validation/dashboard-d1-d2.md`
 - **What changed:** Preserve nested FL blockers verbatim and honor explicit staging API hosting configuration
@@ -8759,13 +8752,6 @@
 
 ---
 
-## 2026-10-13 19:20 — Record final A5 fresh-DB and staging verification
-- **File(s) changed:** `docs/deployments/a5-supplier-lot-tests.json`, `docs/deployments/a5-supplier-lot-ticket.md`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Record 2,795 Python and 107 Node passing with zero failures/errors/skips on a fresh isolated PG17 DB. Add regression guard row 182 and actual staging receipt LOT-261013-001 resolving exception 22 once, using an office key session. Migration 079 staging only; no hosted deploy or production access.
-- **Why:** A5 part 2 / FOLLOWUPS P1.15; reason-coded, attributed supplier-lot corrections through A1 tickets.
-
----
-
 ## 2026-10-13 19:19 — Build receipt detail, grouped exceptions and evidence/owner resolution forms
 - **File(s) changed:** `dashboard/receipt.js`, `dashboard/exceptions.js`, `dashboard/ledger-ticket.js`, `dashboard/exceptions.html`, `dashboard/index.html`
 - **What changed:** Build receipt detail, grouped exceptions and evidence/owner resolution forms
@@ -8773,17 +8759,31 @@
 
 ---
 
-## 2026-10-13 19:19 — Verify A5 correction on guarded staging
-- **File(s) changed:** `docs/deployments/a5-supplier-lot-staging.json`
-- **What changed:** Applied additive 079 only to verified staging; local branch HTTP with an office key session received an unidentified synthetic lot, proved a top-up retained its exception, corrected it and verified one lot event, one identified resolution and same-receipt replay. Temporary actor deactivated; no hosted deploy or production access.
-- **Why:** A5 part 2 / FOLLOWUPS P1.15; reason-coded, attributed supplier-lot corrections through A1 tickets.
-
----
-
 ## 2026-10-13 19:18 — Add shared bilingual receipt navigation and ledger session transport
 - **File(s) changed:** `dashboard/receipt-shell.js`, `dashboard/ledger-forms.css`, `dashboard/ledger-ui.js`, `dashboard/receipt.html`, `dashboard/exceptions.html`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/process-flow.html`, `dashboard/receipt.html`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/shift-summary.html`, `dashboard/traceability.html`
 - **What changed:** Add shared bilingual receipt navigation and ledger session transport
 - **Why:** D1/D2 dashboard implementation and verification; no production changes.
+
+---
+
+## 2026-10-13 19:53 — Count-tool readiness for the Nov 20 cutover (branch fix/count-tool-readiness, staging rehearsal only)
+- **File(s) changed:** `exceptions_enforcement.py`, `ticket_actions.py`, `write_tickets.py`, `tests/test_reset_shortage_close.py` (new), `audits/fresh-start/apply_reset.py`, `audits/fresh-start/fresh_start_v3.py`, `audits/fresh-start/fresh_start_common.py`, `audits/fresh-start/build_v3_materials.py`, `audits/fresh-start/reset_preview.py`, `audits/fresh-start/verify_reset.py`, `audits/fresh-start/test_fresh_start_v3.py`, `audits/fresh-start/README.md`, `audits/fresh-start/approval.md`, `audits/fresh-start/apply-guide.md`, `audits/fresh-start/tool-guide.md`, `audits/fresh-start/READINESS-2026-10-13.md` (new), `audits/fresh-start/v3/count-sheet-v3.csv`, `audits/fresh-start/v3/count-sheet-v3.pdf`, `audits/fresh-start/v3/count-coverage-v3.csv`, `audits/fresh-start/v3/scope-check.md`, `audits/fresh-start/v3/queries/01-scope.sql`, `audits/fresh-start/v3/raw/catalog-2026-10-13.json` (new), `audits/fresh-start/v3/validation.md`, `audits/fresh-start/v3/delivery-sha256.json`, `scripts/count_rehearsal_staging.py` (new), `docs/deployments/count-rehearsal-staging-receipt.json` (new), `FACTORY_LEDGER_CHANGELOG.md` (row 182), `FOLLOWUPS.md`, `.gitignore`, `CHANGE_LOG.md`
+- **What changed:** Readiness assessment of the fresh-start tools against everything live (A1/A2/A3b/A5/A6/A9/A12/key sessions). Michael's decisions 2026-10-13: (1) adjust tickets may name a lot's open SHORTAGE exceptions (`resolves_shortage_ids`, physical_count only, exact open set re-read at commit, owner/floor) and the post closes them as `counted` with the receipt — the only API change; (2) 285/288 counted in lb; (3) the executor approves only the FL holds the signed approval lists. `apply_reset.py` v3 now posts via `/adjust/prepare` or `/inventory/found/prepare` → `/tickets/{t}/commit` (ADJ/FND receipts, count time, named key), loads counted extra-kosher stock as NEW lots through owner-attested found tickets, approves listed >500 lb / kosher holds, acknowledges only duplicate warnings the signed preview already shows, proves every post by ticket (journal v2), and prints a per-lot read-back with timings; `--target staging|production` and `--area` added. Count packet reissued from the current catalog (A12 names, 285/288 lb, Dup? box, per-area pause step). Staging dress rehearsal (3 areas: >500 lb hold, open shortage, in-window movement + duplicate warning, extra-kosher new lot on 283) passed end to end; branch API run locally against guarded staging (hosted staging untouched). Fresh DB: 2,750 Python / 107 Node passed; 183 tool tests passed.
+- **Why:** Requested readiness work for Michael's option-A live count and per-area reset on cutover morning (FOLLOWUPS P1.19, P1.21). No production writes; not merged.
+
+---
+
+## 2026-10-13 19:20 — Record final A5 fresh-DB and staging verification
+- **File(s) changed:** `docs/deployments/a5-supplier-lot-tests.json`, `docs/deployments/a5-supplier-lot-ticket.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Record 2,795 Python and 107 Node passing with zero failures/errors/skips on a fresh isolated PG17 DB. Add regression guard row 182 and actual staging receipt LOT-261013-001 resolving exception 22 once, using an office key session. Migration 079 staging only; no hosted deploy or production access.
+- **Why:** A5 part 2 / FOLLOWUPS P1.15; reason-coded, attributed supplier-lot corrections through A1 tickets.
+
+---
+
+## 2026-10-13 19:19 — Verify A5 correction on guarded staging
+- **File(s) changed:** `docs/deployments/a5-supplier-lot-staging.json`
+- **What changed:** Applied additive 079 only to verified staging; local branch HTTP with an office key session received an unidentified synthetic lot, proved a top-up retained its exception, corrected it and verified one lot event, one identified resolution and same-receipt replay. Temporary actor deactivated; no hosted deploy or production access.
+- **Why:** A5 part 2 / FOLLOWUPS P1.15; reason-coded, attributed supplier-lot corrections through A1 tickets.
 
 ---
 
@@ -8850,6 +8850,13 @@
 
 ---
 
+## 2026-10-13 14:05 — Recipe corrections work package: migration 078 (179 Fruit Nut recipe/batch size/planner rows, 284 chips 73→72), tests, staging acceptance
+- **File(s) changed:** `migrations/078_recipe_corrections.sql` (new), `migrations/down/078_recipe_corrections_down.sql` (new), `tests/test_recipe_corrections_078.py` (new), `scripts/check_recipe_corrections_staging.py` (new), `docs/deployments/recipe-corrections-078.md` (new), `docs/deployments/recipe-corrections-staging-receipt.json` (new), `FOLLOWUPS.md` (P1.23), `FACTORY_LEDGER_CHANGELOG.md` (row 177), `CHANGE_LOG.md`
+- **What changed:** Data-only migration 078 for Michael's 2026-10-13 approvals: 179 Granola Fruit Nut Batch make-recipe 20 + 1.25×4 (25 lb) → 276.3 lb Classic #9 + 13 lb each sliced almonds (3), walnuts (49), raisins (36), dried cranberries (17) = 328.3 lb; `products.default_batch_lb` 384.52 → 328.3; the five `product_bom` planner rows (ids 117–121) rewritten in place (not deleted) to the same formula; 284 (90026) chips line 73 (1,000 CT) → 72 (4,000 CT), still 25 lb. Guard refuses any row that is neither the recorded production before-value nor the target (catalog identity by id + odoo_code), post-checks assert recipe = batch size = planner sum = 328.3 and a single 72 line on 284, marker `078_recipe_corrections`; rerunnable; no transaction/lot/ILC row read or written. Down file restores the recorded before-values. Production before-values read read-only (BEGIN; SET TRANSACTION READ ONLY; ROLLBACK) at 17:43 UTC and re-read unchanged at 17:57 UTC after 075 landed (284 renamed by 075; identity unaffected). Tests: 8 cases (after-state with surviving ids, rerun, down/up, six refusals, history untouched, `/make` 179 posts 328.3 and deducts 276.3 + 4×13 with ILC parity, `/pack` 142 13 cases fit / 14 do not + planner loader consistent, `/make` 284 deducts 72 not 73). Staging (A6/A7/A9 script pattern, local TestClient on the guarded staging DB, no deploy): seeded the production before-state + labelled test stock (`STG-078-*` lots, txn 1000000073, marker `staging_recipe_fixture_078_v1`, no stock of 73), applied 078 at 17:53:50 UTC, make 179 → txn 1000000074 (+328.3; −276.3 Classic #9, −13 × 4), make 284 → txn 1000000075 (+348; −25 lb of 72; 73 untouched), 13-case pack preview of 142 = 325 lb sufficient / 14 cases insufficient. Fresh-DB full suite on base c195a39 (`factory_ledger_test_recipes2` rebuilt from schema.sql): 2,699 Python / 100 Node passed, 0 failed, 0 skipped.
+- **Why:** Recipe audit 2026-10-13 (`~/Documents/fl-audits/recipe-check-2026-10-13/recipe-check.md`) rows 179 and 284; catalog-cleanup.csv row 29 (APPROVED 2026-10-07); Michael's approval 2026-10-13. STAGING ONLY — no production writes, no deploy, no merge; worktree `~/dev/fl-recipes-wt`, no other worktree touched. Stock true-ups, yield columns and product 115 deliberately left out (FOLLOWUPS P1.23).
+
+---
+
 ## 2026-10-13 14:09 — Verify restored Arturo staging sign-in and fresh latest-main suite
 - **File(s) changed:** `docs/validation/key-sessions-rebase-staging.json`, `docs/validation/key-sessions-rebase-tests.json`, `docs/deployments/key-sessions.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Record staging 56979f32 SUCCESS, auth session route/assets restored, Arturo RCV-261013-006 one-post/replay/attribution and logout/idle/revocation proof, all temporary identities inactive. Fresh latest-main schema rerun 2731 Python/107 Node with zero failures/errors/skips; update digests, keep original staging receipt unchanged and document runtime parity after 7fec510 housekeeping.
@@ -8864,10 +8871,10 @@
 
 ---
 
-## 2026-10-13 14:05 — Recipe corrections work package: migration 078 (179 Fruit Nut recipe/batch size/planner rows, 284 chips 73→72), tests, staging acceptance
-- **File(s) changed:** `migrations/078_recipe_corrections.sql` (new), `migrations/down/078_recipe_corrections_down.sql` (new), `tests/test_recipe_corrections_078.py` (new), `scripts/check_recipe_corrections_staging.py` (new), `docs/deployments/recipe-corrections-078.md` (new), `docs/deployments/recipe-corrections-staging-receipt.json` (new), `FOLLOWUPS.md` (P1.23), `FACTORY_LEDGER_CHANGELOG.md` (row 177), `CHANGE_LOG.md`
-- **What changed:** Data-only migration 078 for Michael's 2026-10-13 approvals: 179 Granola Fruit Nut Batch make-recipe 20 + 1.25×4 (25 lb) → 276.3 lb Classic #9 + 13 lb each sliced almonds (3), walnuts (49), raisins (36), dried cranberries (17) = 328.3 lb; `products.default_batch_lb` 384.52 → 328.3; the five `product_bom` planner rows (ids 117–121) rewritten in place (not deleted) to the same formula; 284 (90026) chips line 73 (1,000 CT) → 72 (4,000 CT), still 25 lb. Guard refuses any row that is neither the recorded production before-value nor the target (catalog identity by id + odoo_code), post-checks assert recipe = batch size = planner sum = 328.3 and a single 72 line on 284, marker `078_recipe_corrections`; rerunnable; no transaction/lot/ILC row read or written. Down file restores the recorded before-values. Production before-values read read-only (BEGIN; SET TRANSACTION READ ONLY; ROLLBACK) at 17:43 UTC and re-read unchanged at 17:57 UTC after 075 landed (284 renamed by 075; identity unaffected). Tests: 8 cases (after-state with surviving ids, rerun, down/up, six refusals, history untouched, `/make` 179 posts 328.3 and deducts 276.3 + 4×13 with ILC parity, `/pack` 142 13 cases fit / 14 do not + planner loader consistent, `/make` 284 deducts 72 not 73). Staging (A6/A7/A9 script pattern, local TestClient on the guarded staging DB, no deploy): seeded the production before-state + labelled test stock (`STG-078-*` lots, txn 1000000073, marker `staging_recipe_fixture_078_v1`, no stock of 73), applied 078 at 17:53:50 UTC, make 179 → txn 1000000074 (+328.3; −276.3 Classic #9, −13 × 4), make 284 → txn 1000000075 (+348; −25 lb of 72; 73 untouched), 13-case pack preview of 142 = 325 lb sufficient / 14 cases insufficient. Fresh-DB full suite on base c195a39 (`factory_ledger_test_recipes2` rebuilt from schema.sql): 2,699 Python / 100 Node passed, 0 failed, 0 skipped.
-- **Why:** Recipe audit 2026-10-13 (`~/Documents/fl-audits/recipe-check-2026-10-13/recipe-check.md`) rows 179 and 284; catalog-cleanup.csv row 29 (APPROVED 2026-10-07); Michael's approval 2026-10-13. STAGING ONLY — no production writes, no deploy, no merge; worktree `~/dev/fl-recipes-wt`, no other worktree touched. Stock true-ups, yield columns and product 115 deliberately left out (FOLLOWUPS P1.23).
+## 2026-10-13 14:02 — Post-A12 housekeeping: prod schema re-dump (067–076), FOLLOWUPS P1.23, FL changelog rows 177/178
+- **File(s) changed:** `tests/schema/schema.sql`, `tests/test_write_tickets.py`, `tests/test_roles_a2.py`, `tests/test_exceptions_tables_061.py`, `tests/test_fl_assistant.py`, `tests/test_a12_shift_integration.py`, `FOLLOWUPS.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** `tests/schema/schema.sql` re-dumped from production (scripts/dump_prod_schema.sh, 17:58Z) after 075 and 076 were applied; the pending `\ir` tails for 067/072/074/068/075/076 are gone (prod markers verified read-only: all six present, 077 absent — PR #103 adds its own tail). Isolated-DB fixtures follow the dump: the 058/065 up/down tests drop the empty 068 link table before the 074 down and re-run 068 after; the 061 fixture rolls back 076 → 068 link table → 074 before A3b; the 068 rerun test seeds its marker with one idempotent apply; the A12 numbering test asserts no pending tails and the dumped tables instead. FOLLOWUPS P1.23 records Sunshine SO-260817-001 (10,000 lb of 285/288): status unknown, off the cutover critical path, do not cancel/change in FL, ships only from owner-approved 283/284 lots, decide if urgent, owner Michael. FACTORY_LEDGER_CHANGELOG rows 177 (#102/076 rollout) and 178 (#101/075 rollout).
+- **Why:** Housekeeping owed after the #101/#102 production rollouts; fresh DB from the new dump: 2,691 Python / 100 Node passed, 0 failures/errors/skips. No app code, no production writes.
 
 ---
 
@@ -8875,13 +8882,6 @@
 - **File(s) changed:** `docs/validation/key-sessions-rebase-tests.json`, `docs/deployments/key-sessions.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Record 2,731 Python/107 Node passes on fresh local DB, eight session integration regressions, actual Chrome on/off/dashboard checks, independent review, preserved migration/history and staging-only preflight. Keep prior receipts and explicit standalone summary UI followup.
 - **Why:** Prepare a concrete tested staging upload and PR #103 review handoff; production untouched.
-
----
-
-## 2026-10-13 14:02 — Post-A12 housekeeping: prod schema re-dump (067–076), FOLLOWUPS P1.23, FL changelog rows 177/178
-- **File(s) changed:** `tests/schema/schema.sql`, `tests/test_write_tickets.py`, `tests/test_roles_a2.py`, `tests/test_exceptions_tables_061.py`, `tests/test_fl_assistant.py`, `tests/test_a12_shift_integration.py`, `FOLLOWUPS.md`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** `tests/schema/schema.sql` re-dumped from production (scripts/dump_prod_schema.sh, 17:58Z) after 075 and 076 were applied; the pending `\ir` tails for 067/072/074/068/075/076 are gone (prod markers verified read-only: all six present, 077 absent — PR #103 adds its own tail). Isolated-DB fixtures follow the dump: the 058/065 up/down tests drop the empty 068 link table before the 074 down and re-run 068 after; the 061 fixture rolls back 076 → 068 link table → 074 before A3b; the 068 rerun test seeds its marker with one idempotent apply; the A12 numbering test asserts no pending tails and the dumped tables instead. FOLLOWUPS P1.23 records Sunshine SO-260817-001 (10,000 lb of 285/288): status unknown, off the cutover critical path, do not cancel/change in FL, ships only from owner-approved 283/284 lots, decide if urgent, owner Michael. FACTORY_LEDGER_CHANGELOG rows 177 (#102/076 rollout) and 178 (#101/075 rollout).
-- **Why:** Housekeeping owed after the #101/#102 production rollouts; fresh DB from the new dump: 2,691 Python / 100 Node passed, 0 failures/errors/skips. No app code, no production writes.
 
 ---
 
@@ -8969,6 +8969,132 @@
 
 ---
 
+## 2026-10-13 12:03 — A9 fix round: Codex review items 1–9 of PR #102 fixed, rebased onto main (F1 merged)
+- **File(s) changed:** `shift_summary.py`, `ticket_actions.py`, `dashboard/shift-summary.js`, `dashboard/shift-summary.css`, `dashboard/shift-summary.html`, `tests/test_shift_summary.py`, `tests/test_shift_summary_ui.js`, `docs/contracts/shift-summary.md`, `docs/deployments/a9-shift-summary.md`, `FOLLOWUPS.md`, `CHANGE_LOG.md`
+- **What changed:** Rebased `feat/shift-summary` onto `origin/main` bc57da4 (PR #90 merged; kept `fl_assistant.register_routes` + the 068 `\ir` beside A9's, restored the entry separator the merge dropped). Server: one open `SHIFT_DISCREPANCY` per (actor, day) re-used on repeat/retry under the existing advisory lock while every confirmation still appends; ORD/ER/LOT receipts moved out of ADJUSTED into the additive `other_receipts` block (outside `receipts_today` and the hash; `GET /receipts` parity); planned runs are covered by a committed MK/PK receipt for the product on the planned day; LATE ENTRIES lists only receipts entered on the queried day; adjust/found `before`/`after` from the commit balance (`ticket_actions.post` now stores `new_balance_lb` for found) and `LARGE_CORRECTION.refs` keeps the hold's exception in any status + `resolution`/`approved_by_actor_id`; voided receipts keep original quantities/detail; `hours_late` fallback via `permissions.elapsed` and ordering by instant (both DST edges); notes stored verbatim; `actor=me` = the caller (F1 wiring). Page: requests stamped with (generation, key) and dropped when stale, notes bound to (person, date) and closed on any change, notes sent verbatim, `--footer-h` from the measured footer height (`ResizeObserver`) drives the main padding, footer capped at 70 dvh, FL's 201 message survives the reload, cache-busters v=2, `other_receipts` block rendered. Tests: 10 new Python cases (retry + two-thread race, metadata receipts, run matching, commit-time balances, approval/photo references, void reversals, DST, verbatim notes, actor=me) and 2 corrected assertions; 4 new Node cases incl. 3 fake-DOM tests that drive the real handlers. Contract §8 records the clarifications and the list of what PR #101 must add; deployment doc gains the fix-round table and the headless-Chrome footer measurements (0 px covered at 320/375/390; pre-fix 131 px with notes open). Fresh-DB suite: **2,524 Python / 86 Node passed, 0 failed, 0 skipped**; the new cases fail on the reviewed head (12 Python, 3 Node).
+- **Why:** Codex review of PR #102 (comment 6149165326) = FIX ROUND; merge order #102 → #101 requires a stable contract plus an explicit integration list for A12. No merge, no staging/production change, no other worktree touched.
+
+---
+
+## 2026-10-13 11:30 — A9 verification record: fresh-DB suite 2,435 py / 76 node, headless phone check
+- **File(s) changed:** `docs/deployments/a9-shift-summary.md`
+- **What changed:** Appended the verification section: fresh-DB full suite 2,435 Python / 76 Node passed with zero failures or skips, the 390×844 headless Chromium walk-through (sign-in, ten sections, Confirm with notes → 201 banner, ES toggle, no overflow, no console errors), GPT yaml still 30 ops.
+- **Why:** Review-evidence rule (design §10.1, FOLLOWUPS P1.17) — counts recorded before the review-request comment on PR #102.
+
+---
+
+## 2026-10-13 11:20 — A9 staging acceptance: 076 applied to staging, check script + sanitized receipt; GET /receipts hardened for rejected tickets
+- **File(s) changed:** `scripts/check_shift_summary_staging.py` (new), `docs/deployments/a9-staging-receipt.json` (new), `write_tickets.py`, `shift_summary.py`, `tests/test_shift_summary.py`, `docs/deployments/a9-shift-summary.md`
+- **What changed:** New staging acceptance script (A6/A7 pattern: guarded staging URI, local TestClient, ephemeral actor deactivated in `finally`, `--apply-migration` applies 076 to STAGING ONLY). Run 11:10 ET, ref STG-A9-9901D12E1A33: receive with unidentified supplier lot, adjust with reason unknown, EN/ES hash parity, all-actors view, stale 409, confirm match, confirm-with-notes append — all passed; sanitized JSON receipt committed. The run found a staging ticket rejected after drawing a receipt number (`result_ref`/`committed_at` NULL) that crashed `receipt_detail` (and so `GET /receipts`): both reads now tolerate it, and the shift summary reads committed tickets only (`receipt_numbers(status='committed')`), with a regression test.
+- **Why:** Task step "migration additive, staging only" + the staging example summary; the crash fix keeps `GET /receipts` and the summary alive on a day with a rejected held ticket.
+
+---
+
+## 2026-10-13 11:40 — A9 part 2 (D3-lite): dashboard shift-summary page with Confirm / Confirm with notes / Something is missing
+- **File(s) changed:** `dashboard/shift-summary.html` (new), `dashboard/shift-summary.js` (new), `dashboard/shift-summary.css` (new), `tests/test_shift_summary_ui.js` (new), `docs/deployments/a9-shift-summary.md`
+- **What changed:** Phone-first static page that renders the frozen A9 JSON verbatim (title, section labels/empties/counts, row `line`s, flag messages, roll-up, exception summaries; nothing composed from ledger fields). Sign-in with a personal actor key kept in memory for the tab (whoami → "Signed in as …"), or read-only all-actors view with the shared dashboard key. Date picker capped at today's plant day + Yesterday/Today/Refresh; EN/ES toggle re-fetches with `lang`. Sticky confirm bar posts `{date, outcome, notes, summary_hash, receipts_seen, lang}` from the document shown; inline notes form (required for "Something is missing"); `201` shows FL's message and reloads (banner with latest confirmation); `409 SHIFT_SUMMARY_STALE` swaps in `detail.summary` and asks again; errors print `message_es` in Spanish. API base = page origin when FL serves it, production API on Netlify/file, or `?api=` override. Pure render/helper functions are exported for node tests (7 new cases; node suite 76/76).
+- **Why:** D3-lite (design §10 row, §10.2 item 7) — the page the floor opens on a phone at the end of the shift to confirm the A9 summary; needed before the pilot for gate (d).
+
+---
+
+## 2026-10-13 11:05 — A9 part 1: GET /reports/shift-summary + POST /reports/shift-summary/confirm, migration 076 (staging only), tests
+- **File(s) changed:** `shift_summary.py` (new), `main.py`, `write_tickets.py`, `permissions.py`, `migrations/076_shift_confirmations.sql` (new), `migrations/down/076_shift_confirmations_down.sql` (new), `tests/schema/schema.sql`, `tests/test_shift_summary.py` (new), `tests/test_write_tickets.py`, `docs/deployments/a9-shift-summary.md` (new), `FOLLOWUPS.md`
+- **What changed:** New module `shift_summary.py` renders the frozen contract (`docs/contracts/shift-summary.md`): ten fixed sections with `label_en/label_es` + un-suffixed `lang` copies, receipt rows read through `write_tickets.receipt_detail` and the ticket's stored payload/draft/response, flags (UNIDENTIFIED_LOT, SUPPLIER_MISSING, SHORT, LATE_ENTRY, LARGE_CORRECTION, UNKNOWN_REASON, PHOTO_PENDING, NOT_SAME_DAY, POSSIBLE_DUPLICATE_ACKED, VOIDED), NOT ENTERED YET from open expected receipts + planned runs, lot balances from `lot_on_hand()`, the caller's open exceptions with a roll-up, late entries repeated; `summary_hash` over the seven receipt sections' reduced rows only (lang-independent, computed on the serialised document). Confirm: named actors only, hash must match the summary computed now (409 with the fresh document otherwise), re-confirm appends, discrepancy opens one owner-owned `SHIFT_DISCREPANCY`. `main.py`: `import shift_summary`, both routes added to `DASHBOARD_KEY_ALLOWLIST` (`| shift_summary.ROUTES`), `_structured_error` copies `message_es` into `error_detail` when present, `shift_summary.register_routes` at the tail. `write_tickets.py`: the `GET /receipts` day/actor query factored into `receipt_numbers()` so both readers share one filter. `permissions.py`: the POST listed in `UNGATED_ROUTES`. Migration 076 = contract §3.4 table + index + append-only trigger + RLS + marker, down file refuses while rows exist; pending `\ir` appended to `tests/schema/schema.sql`; the isolated-DB fixture applies 076. 19 new tests. Deployment notes in `docs/deployments/a9-shift-summary.md`; FOLLOWUPS P1.21 records the known boundaries (no run↔ticket link, no void tickets, A8/A12 flags, no audit row, in-memory key on the page).
+- **Why:** Chunk A9 (design §7.3, §10, §10.2) — the pilot-critical end-of-shift summary that gate (d) needs; built as the BUILDER for Codex review, no merge, no production changes, 076 applied to the local test DB only so far (staging apply recorded separately).
+
+---
+
+## 2026-10-13 11:55 — Clarify scoped A12 changelog preservation
+- **File(s) changed:** `docs/deployments/a12-kosher-tiers.md`
+- **What changed:** Distinguish preserved project/regression history from the global iCloud log outside the authorized worktree.
+- **Why:** Keep the final verification note precise about Michael’s work-only-in-A12 boundary.
+
+---
+
+## 2026-10-13 11:54 — A12 post-F1 fresh database regression proof
+- **File(s) changed:** `docs/deployments/a12-review-rebase-tests.json`, `docs/deployments/a12-kosher-tiers.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Record independent 928b601 baseline (81 failed/12 passed) and all 93 regressions passing after rebase, full fresh-local-DB 2,629 Python/75 Node with zero failures/errors/skips, preserved F1 hooks and explicit #102-first integration blocker. Preserve prior logs and staging evidence.
+- **Why:** Michael’s decisions 1–4 for PR #101; no production/staging access, other-worktree/count-tool edit, deployment or merge. Global iCloud log is outside work-only-in-A12 scope and remains unchanged.
+
+---
+
+## 2026-10-13 11:52 — A12 rebase onto F1 and A9-first integration handoff
+- **File(s) changed:** `main.py`, `tests/schema/schema.sql`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `FOLLOWUPS.md`, `docs/deployments/a12-kosher-tiers.md`, `docs/design/phase1-safe-operating-system.md`, `docs/contracts/shift-summary.md`
+- **What changed:** Rebase #101 onto current main a5b0ff6, retaining F1 hooks, 068/075 schema includes and complete A12/F1 changelog histories. Record fixed #102 first, then #101 rebase/report/client/held/hash integration and regressions, with minimal interim contract edits and both receipt null guards preserved.
+- **Why:** Michael’s decision 4 and Codex review comment 6149165326; #102 remains open. Fresh post-rebase validation follows. Work remains only in the A12 worktree; global iCloud log is outside the user’s authorized scope and is unchanged. No production, merge or count-tool edits.
+
+---
+
+## 2026-10-13 11:47 — A12 review fixes fresh database verification
+- **File(s) changed:** `docs/deployments/a12-kosher-tiers.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Record final 2,550 Python/69 Node passes, zero failures/skips, corrected 93-case before/after regression proof, 263 focused passes, path-review results and explicit count/A10/production rollout boundaries while preserving prior evidence.
+- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
+
+---
+
+## 2026-10-13 11:45 — A12 held found summary contract
+- **File(s) changed:** `docs/contracts/shift-summary.md`
+- **What changed:** Include awaiting-approval found receipts alongside held makes in the NOT ENTERED YET summary contract.
+- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
+
+---
+
+## 2026-10-13 11:44 — A12 existing correction hold compatibility
+- **File(s) changed:** `write_tickets.py`
+- **What changed:** Treat absent saved responses on existing LARGE_CORRECTION holds as empty when detecting kosher replay, preserving late-photo releases and concurrent approvals.
+- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
+
+---
+
+## 2026-10-13 11:43 — A12 dashboard receive refusal regression
+- **File(s) changed:** `tests/test_a12_review_fixes.py`
+- **What changed:** Cover the remaining legacy-dashboard role on batch and finished receive routes, preserving route-level 403s and validating the kosher guard wherever receive is authorized.
+- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
+
+---
+
+## 2026-10-13 11:41 — A12 pack regression fixture correction
+- **File(s) changed:** `tests/test_a12_review_fixes.py`
+- **What changed:** Correct the single-parameter SQL tuple in the extra-batch pack regression so both tests exercise the route guard.
+- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
+
+---
+
+## 2026-10-13 11:41 — A12 legacy product type validation
+- **File(s) changed:** `main.py`
+- **What changed:** Include product type in the legacy product resolver so batch receive refusals and pack-output guards apply consistently to direct routes as well as tickets.
+- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
+
+---
+
+## 2026-10-13 11:40 — A12 owner approval and lot creation guards
+- **File(s) changed:** `kosher_tiers.py`, `write_tickets.py`, `ticket_actions.py`, `main.py`, `exceptions_enforcement.py`, `migrations/075_kosher_tiers.sql`
+- **What changed:** Refuse extra-kosher receives and batch pack outputs; hold every extra found ticket until separate owner approval with atomic lot/transaction attestation; refuse direct extra make/found writes and extra reassign/merge paths; preserve seven-day holds and photo-proof boundaries; clarify migration count cutover comment.
+- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
+
+---
+
+## 2026-10-13 11:39 — A12 regression coverage and role expectations
+- **File(s) changed:** `tests/test_a12_review_fixes.py`
+- **What changed:** Extend receive regressions to extra finished goods and historical-lot reassignment; use existing role permissions accurately while exercising legacy bypass guards with the shared master key.
+- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
+
+---
+
+## 2026-10-13 11:38 — A12 count cutover and deployment prerequisites
+- **File(s) changed:** `docs/design/phase1-safe-operating-system.md`, `docs/deployments/a12-kosher-tiers.md`, `FOLLOWUPS.md`
+- **What changed:** Replace lot-retag steps with owner-approved counted stock under 283–290; record count-tool new-lot/approval and bulk-unit gaps, postgres/RLS/rename deployment requirements, and A9/A10 followups.
+- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
+
+---
+
+## 2026-10-13 11:36 — A12 review regression cases
+- **File(s) changed:** `tests/test_a12_review_fixes.py`
+- **What changed:** Add HTTP and database regressions for refused batch receives, all extra found approval holds, approval evidence/replay/expiry, and legacy pack/reassign/merge bypasses before applying the fix.
+- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
+
+---
+
 ## 2026-10-13 12:22 — Complete approved global changelog reconciliation for pilot sign-in
 - **File(s) changed:** `CHANGE_LOG.md`, canonical iCloud `change-log.md`
 - **What changed:** After explicit owner approval, append all 17 task changelog rows to the canonical global table below its separator. Preserve every old row and ~/change-log.md as a symlink. Global-log approval blocker is resolved.
@@ -9046,13 +9172,6 @@
 
 ---
 
-## 2026-10-13 12:03 — A9 fix round: Codex review items 1–9 of PR #102 fixed, rebased onto main (F1 merged)
-- **File(s) changed:** `shift_summary.py`, `ticket_actions.py`, `dashboard/shift-summary.js`, `dashboard/shift-summary.css`, `dashboard/shift-summary.html`, `tests/test_shift_summary.py`, `tests/test_shift_summary_ui.js`, `docs/contracts/shift-summary.md`, `docs/deployments/a9-shift-summary.md`, `FOLLOWUPS.md`, `CHANGE_LOG.md`
-- **What changed:** Rebased `feat/shift-summary` onto `origin/main` bc57da4 (PR #90 merged; kept `fl_assistant.register_routes` + the 068 `\ir` beside A9's, restored the entry separator the merge dropped). Server: one open `SHIFT_DISCREPANCY` per (actor, day) re-used on repeat/retry under the existing advisory lock while every confirmation still appends; ORD/ER/LOT receipts moved out of ADJUSTED into the additive `other_receipts` block (outside `receipts_today` and the hash; `GET /receipts` parity); planned runs are covered by a committed MK/PK receipt for the product on the planned day; LATE ENTRIES lists only receipts entered on the queried day; adjust/found `before`/`after` from the commit balance (`ticket_actions.post` now stores `new_balance_lb` for found) and `LARGE_CORRECTION.refs` keeps the hold's exception in any status + `resolution`/`approved_by_actor_id`; voided receipts keep original quantities/detail; `hours_late` fallback via `permissions.elapsed` and ordering by instant (both DST edges); notes stored verbatim; `actor=me` = the caller (F1 wiring). Page: requests stamped with (generation, key) and dropped when stale, notes bound to (person, date) and closed on any change, notes sent verbatim, `--footer-h` from the measured footer height (`ResizeObserver`) drives the main padding, footer capped at 70 dvh, FL's 201 message survives the reload, cache-busters v=2, `other_receipts` block rendered. Tests: 10 new Python cases (retry + two-thread race, metadata receipts, run matching, commit-time balances, approval/photo references, void reversals, DST, verbatim notes, actor=me) and 2 corrected assertions; 4 new Node cases incl. 3 fake-DOM tests that drive the real handlers. Contract §8 records the clarifications and the list of what PR #101 must add; deployment doc gains the fix-round table and the headless-Chrome footer measurements (0 px covered at 320/375/390; pre-fix 131 px with notes open). Fresh-DB suite: **2,524 Python / 86 Node passed, 0 failed, 0 skipped**; the new cases fail on the reviewed head (12 Python, 3 Node).
-- **Why:** Codex review of PR #102 (comment 6149165326) = FIX ROUND; merge order #102 → #101 requires a stable contract plus an explicit integration list for A12. No merge, no staging/production change, no other worktree touched.
-
----
-
 ## 2026-10-13 12:03 — Check dashboard personal writes and bounded sign-in requests
 - **File(s) changed:** `dashboard/key-session.js`, `tests/visual/run-key-sessions.mjs`
 - **What changed:** Bound config/exchange/logout requests to 15 seconds. Keep background reads independent of auth readiness. Exercise dashboard flag-off parity, token writes, identity, reload, expiry and logout in desktop/mobile Chrome.
@@ -9081,20 +9200,6 @@
 
 ---
 
-## 2026-10-13 11:55 — Clarify scoped A12 changelog preservation
-- **File(s) changed:** `docs/deployments/a12-kosher-tiers.md`
-- **What changed:** Distinguish preserved project/regression history from the global iCloud log outside the authorized worktree.
-- **Why:** Keep the final verification note precise about Michael’s work-only-in-A12 boundary.
-
----
-
-## 2026-10-13 11:54 — A12 post-F1 fresh database regression proof
-- **File(s) changed:** `docs/deployments/a12-review-rebase-tests.json`, `docs/deployments/a12-kosher-tiers.md`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Record independent 928b601 baseline (81 failed/12 passed) and all 93 regressions passing after rebase, full fresh-local-DB 2,629 Python/75 Node with zero failures/errors/skips, preserved F1 hooks and explicit #102-first integration blocker. Preserve prior logs and staging evidence.
-- **Why:** Michael’s decisions 1–4 for PR #101; no production/staging access, other-worktree/count-tool edit, deployment or merge. Global iCloud log is outside work-only-in-A12 scope and remains unchanged.
-
----
-
 ## 2026-10-13 11:54 — Redact exchange validation and finish backend verification
 - **File(s) changed:** `main.py`, `tests/test_key_sessions.py`
 - **What changed:** Suppress credential-bearing validation input; exercise invalid shapes and adjust logout assertion for the existing write-response envelope.
@@ -9109,108 +9214,10 @@
 
 ---
 
-## 2026-10-13 11:52 — A12 rebase onto F1 and A9-first integration handoff
-- **File(s) changed:** `main.py`, `tests/schema/schema.sql`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `FOLLOWUPS.md`, `docs/deployments/a12-kosher-tiers.md`, `docs/design/phase1-safe-operating-system.md`, `docs/contracts/shift-summary.md`
-- **What changed:** Rebase #101 onto current main a5b0ff6, retaining F1 hooks, 068/075 schema includes and complete A12/F1 changelog histories. Record fixed #102 first, then #101 rebase/report/client/held/hash integration and regressions, with minimal interim contract edits and both receipt null guards preserved.
-- **Why:** Michael’s decision 4 and Codex review comment 6149165326; #102 remains open. Fresh post-rebase validation follows. Work remains only in the A12 worktree; global iCloud log is outside the user’s authorized scope and is unchanged. No production, merge or count-tool edits.
-
----
-
 ## 2026-10-13 11:51 — Add independent personal-key sessions and immediate revocation
 - **File(s) changed:** `key_sessions.py`, `main.py`, `write_tickets.py`, `migrations/077_key_sessions.sql`, `tests/schema/schema.sql`
 - **What changed:** Add default-off exchange/logout/config routes, hashed opaque tokens, 180-minute sliding idle expiry, live key revocation, durable source/global exchange limits and person-bound tickets. Shared credentials refused. 077 is free after open-PR inventory.
 - **Why:** Rev 3.8 pilot identity; PIN remains absent/off and PR #96 untouched. No production access or deployment. Global iCloud log pending explicit approval after automatic approval rejection.
-
----
-
-## 2026-10-13 11:47 — A12 review fixes fresh database verification
-- **File(s) changed:** `docs/deployments/a12-kosher-tiers.md`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Record final 2,550 Python/69 Node passes, zero failures/skips, corrected 93-case before/after regression proof, 263 focused passes, path-review results and explicit count/A10/production rollout boundaries while preserving prior evidence.
-- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
-
----
-
-## 2026-10-13 11:45 — A12 held found summary contract
-- **File(s) changed:** `docs/contracts/shift-summary.md`
-- **What changed:** Include awaiting-approval found receipts alongside held makes in the NOT ENTERED YET summary contract.
-- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
-
----
-
-## 2026-10-13 11:44 — A12 existing correction hold compatibility
-- **File(s) changed:** `write_tickets.py`
-- **What changed:** Treat absent saved responses on existing LARGE_CORRECTION holds as empty when detecting kosher replay, preserving late-photo releases and concurrent approvals.
-- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
-
----
-
-## 2026-10-13 11:43 — A12 dashboard receive refusal regression
-- **File(s) changed:** `tests/test_a12_review_fixes.py`
-- **What changed:** Cover the remaining legacy-dashboard role on batch and finished receive routes, preserving route-level 403s and validating the kosher guard wherever receive is authorized.
-- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
-
----
-
-## 2026-10-13 11:41 — A12 pack regression fixture correction
-- **File(s) changed:** `tests/test_a12_review_fixes.py`
-- **What changed:** Correct the single-parameter SQL tuple in the extra-batch pack regression so both tests exercise the route guard.
-- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
-
----
-
-## 2026-10-13 11:41 — A12 legacy product type validation
-- **File(s) changed:** `main.py`
-- **What changed:** Include product type in the legacy product resolver so batch receive refusals and pack-output guards apply consistently to direct routes as well as tickets.
-- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
-
----
-
-## 2026-10-13 11:40 — A9 part 2 (D3-lite): dashboard shift-summary page with Confirm / Confirm with notes / Something is missing
-- **File(s) changed:** `dashboard/shift-summary.html` (new), `dashboard/shift-summary.js` (new), `dashboard/shift-summary.css` (new), `tests/test_shift_summary_ui.js` (new), `docs/deployments/a9-shift-summary.md`
-- **What changed:** Phone-first static page that renders the frozen A9 JSON verbatim (title, section labels/empties/counts, row `line`s, flag messages, roll-up, exception summaries; nothing composed from ledger fields). Sign-in with a personal actor key kept in memory for the tab (whoami → "Signed in as …"), or read-only all-actors view with the shared dashboard key. Date picker capped at today's plant day + Yesterday/Today/Refresh; EN/ES toggle re-fetches with `lang`. Sticky confirm bar posts `{date, outcome, notes, summary_hash, receipts_seen, lang}` from the document shown; inline notes form (required for "Something is missing"); `201` shows FL's message and reloads (banner with latest confirmation); `409 SHIFT_SUMMARY_STALE` swaps in `detail.summary` and asks again; errors print `message_es` in Spanish. API base = page origin when FL serves it, production API on Netlify/file, or `?api=` override. Pure render/helper functions are exported for node tests (7 new cases; node suite 76/76).
-- **Why:** D3-lite (design §10 row, §10.2 item 7) — the page the floor opens on a phone at the end of the shift to confirm the A9 summary; needed before the pilot for gate (d).
-
----
-
-## 2026-10-13 11:40 — A12 owner approval and lot creation guards
-- **File(s) changed:** `kosher_tiers.py`, `write_tickets.py`, `ticket_actions.py`, `main.py`, `exceptions_enforcement.py`, `migrations/075_kosher_tiers.sql`
-- **What changed:** Refuse extra-kosher receives and batch pack outputs; hold every extra found ticket until separate owner approval with atomic lot/transaction attestation; refuse direct extra make/found writes and extra reassign/merge paths; preserve seven-day holds and photo-proof boundaries; clarify migration count cutover comment.
-- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
-
----
-
-## 2026-10-13 11:39 — A12 regression coverage and role expectations
-- **File(s) changed:** `tests/test_a12_review_fixes.py`
-- **What changed:** Extend receive regressions to extra finished goods and historical-lot reassignment; use existing role permissions accurately while exercising legacy bypass guards with the shared master key.
-- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
-
----
-
-## 2026-10-13 11:38 — A12 count cutover and deployment prerequisites
-- **File(s) changed:** `docs/design/phase1-safe-operating-system.md`, `docs/deployments/a12-kosher-tiers.md`, `FOLLOWUPS.md`
-- **What changed:** Replace lot-retag steps with owner-approved counted stock under 283–290; record count-tool new-lot/approval and bulk-unit gaps, postgres/RLS/rename deployment requirements, and A9/A10 followups.
-- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
-
----
-
-## 2026-10-13 11:36 — A12 review regression cases
-- **File(s) changed:** `tests/test_a12_review_fixes.py`
-- **What changed:** Add HTTP and database regressions for refused batch receives, all extra found approval holds, approval evidence/replay/expiry, and legacy pack/reassign/merge bypasses before applying the fix.
-- **Why:** Michael’s PR #101 review decisions 1–3 (comment 6149065092); no production, other worktree, deploy or merge.
-
----
-
-## 2026-10-13 11:30 — A9 verification record: fresh-DB suite 2,435 py / 76 node, headless phone check
-- **File(s) changed:** `docs/deployments/a9-shift-summary.md`
-- **What changed:** Appended the verification section: fresh-DB full suite 2,435 Python / 76 Node passed with zero failures or skips, the 390×844 headless Chromium walk-through (sign-in, ten sections, Confirm with notes → 201 banner, ES toggle, no overflow, no console errors), GPT yaml still 30 ops.
-- **Why:** Review-evidence rule (design §10.1, FOLLOWUPS P1.17) — counts recorded before the review-request comment on PR #102.
-
----
-
-## 2026-10-13 11:20 — A9 staging acceptance: 076 applied to staging, check script + sanitized receipt; GET /receipts hardened for rejected tickets
-- **File(s) changed:** `scripts/check_shift_summary_staging.py` (new), `docs/deployments/a9-staging-receipt.json` (new), `write_tickets.py`, `shift_summary.py`, `tests/test_shift_summary.py`, `docs/deployments/a9-shift-summary.md`
-- **What changed:** New staging acceptance script (A6/A7 pattern: guarded staging URI, local TestClient, ephemeral actor deactivated in `finally`, `--apply-migration` applies 076 to STAGING ONLY). Run 11:10 ET, ref STG-A9-9901D12E1A33: receive with unidentified supplier lot, adjust with reason unknown, EN/ES hash parity, all-actors view, stale 409, confirm match, confirm-with-notes append — all passed; sanitized JSON receipt committed. The run found a staging ticket rejected after drawing a receipt number (`result_ref`/`committed_at` NULL) that crashed `receipt_detail` (and so `GET /receipts`): both reads now tolerate it, and the shift summary reads committed tickets only (`receipt_numbers(status='committed')`), with a regression test.
-- **Why:** Task step "migration additive, staging only" + the staging example summary; the crash fix keeps `GET /receipts` and the summary alive on a day with a rejected held ticket.
 
 ---
 
@@ -9239,13 +9246,6 @@
 - **File(s) changed:** `docs/deployments/a12-staging-receipt.json`, `docs/deployments/a12-tests-python.log`, `docs/deployments/a12-tests-node.log`, `docs/deployments/a12-kosher-tiers.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Record migration 075 staging apply, synthetic held→approved→extra-pack receipt chain, rejection/downgrade evidence, actor retirement, full fresh-DB 2,457 Python/69 Node passes and A9/F1 handoff fields; no production, hosted deploy or merge.
 - **Why:** A12 Classic #9 kosher tiers; Michael decisions and design rev 3.8.
-
----
-
-## 2026-10-13 11:05 — A9 part 1: GET /reports/shift-summary + POST /reports/shift-summary/confirm, migration 076 (staging only), tests
-- **File(s) changed:** `shift_summary.py` (new), `main.py`, `write_tickets.py`, `permissions.py`, `migrations/076_shift_confirmations.sql` (new), `migrations/down/076_shift_confirmations_down.sql` (new), `tests/schema/schema.sql`, `tests/test_shift_summary.py` (new), `tests/test_write_tickets.py`, `docs/deployments/a9-shift-summary.md` (new), `FOLLOWUPS.md`
-- **What changed:** New module `shift_summary.py` renders the frozen contract (`docs/contracts/shift-summary.md`): ten fixed sections with `label_en/label_es` + un-suffixed `lang` copies, receipt rows read through `write_tickets.receipt_detail` and the ticket's stored payload/draft/response, flags (UNIDENTIFIED_LOT, SUPPLIER_MISSING, SHORT, LATE_ENTRY, LARGE_CORRECTION, UNKNOWN_REASON, PHOTO_PENDING, NOT_SAME_DAY, POSSIBLE_DUPLICATE_ACKED, VOIDED), NOT ENTERED YET from open expected receipts + planned runs, lot balances from `lot_on_hand()`, the caller's open exceptions with a roll-up, late entries repeated; `summary_hash` over the seven receipt sections' reduced rows only (lang-independent, computed on the serialised document). Confirm: named actors only, hash must match the summary computed now (409 with the fresh document otherwise), re-confirm appends, discrepancy opens one owner-owned `SHIFT_DISCREPANCY`. `main.py`: `import shift_summary`, both routes added to `DASHBOARD_KEY_ALLOWLIST` (`| shift_summary.ROUTES`), `_structured_error` copies `message_es` into `error_detail` when present, `shift_summary.register_routes` at the tail. `write_tickets.py`: the `GET /receipts` day/actor query factored into `receipt_numbers()` so both readers share one filter. `permissions.py`: the POST listed in `UNGATED_ROUTES`. Migration 076 = contract §3.4 table + index + append-only trigger + RLS + marker, down file refuses while rows exist; pending `\ir` appended to `tests/schema/schema.sql`; the isolated-DB fixture applies 076. 19 new tests. Deployment notes in `docs/deployments/a9-shift-summary.md`; FOLLOWUPS P1.21 records the known boundaries (no run↔ticket link, no void tickets, A8/A12 flags, no audit row, in-memory key on the page).
-- **Why:** Chunk A9 (design §7.3, §10, §10.2) — the pilot-critical end-of-shift summary that gate (d) needs; built as the BUILDER for Codex review, no merge, no production changes, 076 applied to the local test DB only so far (staging apply recorded separately).
 
 ---
 
@@ -9592,24 +9592,10 @@
 
 ---
 
-## 2026-10-09 10:20 — Complete five-action A3b staging acceptance and save evidence
-- **File(s) changed:** `docs/validation/fl-assistant-part1-staging.json`, `docs/contracts/fl-assistant-part1.md`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Staging ca201d8/3ef82577 passed receive002, make001, pack001, adjust001, found001; shortage warnings/receipts, zero-post hold then owner approval, concurrent same-ticket replay, actor attribution, lot evidence and inactive temporary actors verified. Health/assets match. Preserve provider-503 recovery history. Final local result 2272 Python / 73 JS and browser pass; no production or merge.
-- **Why:** PR #90 merge-after-fixes review; A5/A2/A3b integration, staging only, no merge or production access.
-
----
-
 ## 2026-10-09 10:17 — Correct A7 review-regression case tally
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Collection confirms 29 cases in tests/test_a7_review_fixes.py, correcting the prior entry's 31-case typo. The verified full-suite totals remain 2,315 Python and 69 Node, all passed.
 - **Why:** Required fixes from the PR #93 A7 review.
-
----
-
-## 2026-10-09 10:17 — Retry transient model unavailability during hosted acceptance
-- **File(s) changed:** `scripts/check_assistant_staging.py`
-- **What changed:** First staging run recorded receive RCV-261009-001, then OpenAI returned HTTP 503 before make; assistant safely returned 502 and both temporary actors were deactivated. Add at most two retries of the identical turn ID/body only for OPENAI_UNAVAILABLE. No application change or production access.
-- **Why:** PR #90 merge-after-fixes review; A5/A2/A3b integration, staging only, no merge or production access.
 
 ---
 
@@ -9634,24 +9620,10 @@
 
 ---
 
-## 2026-10-09 10:14 — Deploy rebased F1 successfully to isolated staging
-- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** FastAPI-staging deployment 3ef82577-7bcf-47dc-9591-4715b58bee17 is SUCCESS from ca201d8. Add regression row 173 immediately. No production access, migration or merge; proceed to authorized five-action live acceptance.
-- **Why:** PR #90 merge-after-fixes review; A5/A2/A3b integration, staging only, no merge or production access.
-
----
-
 ## 2026-10-09 10:13 — Complete concurrent ticket and global-reference compatibility checks
 - **File(s) changed:** `tests/test_a7_review_fixes.py`, `tests/test_order_create_contract.py`, `order_tickets.py`, `main.py`, `expected_receipt_tickets.py`, `migrations/072_order_ticket_review_fixes.sql`
 - **What changed:** Focused run found two older tests that intentionally allowed customer-scoped reference reuse; update them to the required global-reference contract, retaining immutable direct replay after moves. Correct expiry test to existing A1 409 behavior. Cover concurrent prepares/commits and ER double-commit; exclude replay aliases from duplicate warning receipts, preserve unused-photo refusal, and make migration 072 refuse ambiguous historical references without discarding data.
 - **Why:** Required fixes from the PR #93 A7 review.
-
----
-
-## 2026-10-09 10:12 — Record full fresh-database and browser validation after A3b
-- **File(s) changed:** `docs/contracts/fl-assistant-part1.md`, `docs/deployments/f1-assistant.md`
-- **What changed:** 2272 Python / 73 JavaScript passed, zero failures/skips, plus browser checks. Staging identity/configuration and all eight prerequisite markers verified without printing secrets; no migration needed. GPT schema remains 30 operations and merged changelog history is intact.
-- **Why:** PR #90 merge-after-fixes review; A5/A2/A3b integration, staging only, no merge or production access.
 
 ---
 
@@ -9666,6 +9638,54 @@
 - **File(s) changed:** `expected_receipt_tickets.py`, `migrations/072_order_ticket_review_fixes.sql`, `migrations/down/072_order_ticket_review_fixes_down.sql`, `tests/schema/schema.sql`, `tests/test_write_tickets.py`
 - **What changed:** Implement ID-only manual create, update/close, cancel and atomic extracted-document approval tickets using the existing cores and A1 lifecycle. Migration 072 adds atomic daily SO counters, global external-reference indexes and ER ticket provenance/actions; provide an evidence-preserving down script and test-schema/isolated-database wiring. QBO/direct legacy paths retain their core signatures.
 - **Why:** Required fixes from the PR #93 A7 review.
+
+---
+
+## 2026-10-09 10:08 — Implement durable order reference replay and shared expected-receipt ticket hooks
+- **File(s) changed:** `main.py`, `order_tickets.py`, `write_tickets.py`, `permissions.py`
+- **What changed:** Key reference locks and lookups on the reference alone; replay immutable create-ticket payload/response before mutable catalog checks; compare mixed duplicate lines without comparing null to numbers. Extract expected-receipt edit/intake cores for reuse and preserve A3b lifecycle hooks while routing expected-receipt tickets with office/owner permissions.
+- **Why:** Required fixes from the PR #93 A7 review.
+
+---
+
+## 2026-10-09 10:07 — Add failing regressions for all four A7 review requests
+- **File(s) changed:** `tests/test_a7_review_fixes.py`
+- **What changed:** Exercise original-reference replay after reassignment, both mixed-line duplicate paths, a synchronized live prepare/commit race, expected-receipt create/edit/cancel/intake tickets, replay and office/owner permission checks. Run these on the rebased pre-fix code first.
+- **Why:** Required fixes from the PR #93 A7 review.
+
+---
+
+## 2026-10-09 10:04 — Rebase A7 onto ce7bb57 preserving A3b and A7 ticket hooks
+- **File(s) changed:** `CHANGE_LOG.md`, `write_tickets.py`, `tests/test_named_actor_writes.py`, `tests/test_write_tickets.py`, `tests/schema/schema.sql`
+- **What changed:** Verified and staged all five conflict resolutions; retained A3b exception/approval hooks, A7 order dispatch, combined actor scope, migration fixture ordering, production schema plus pending 067, and both branches' historical log entries.
+- **Why:** PR #93 review fixes must build on merged A2, A5 and A3b.
+
+
+## 2026-10-09 10:20 — Complete five-action A3b staging acceptance and save evidence
+- **File(s) changed:** `docs/validation/fl-assistant-part1-staging.json`, `docs/contracts/fl-assistant-part1.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Staging ca201d8/3ef82577 passed receive002, make001, pack001, adjust001, found001; shortage warnings/receipts, zero-post hold then owner approval, concurrent same-ticket replay, actor attribution, lot evidence and inactive temporary actors verified. Health/assets match. Preserve provider-503 recovery history. Final local result 2272 Python / 73 JS and browser pass; no production or merge.
+- **Why:** PR #90 merge-after-fixes review; A5/A2/A3b integration, staging only, no merge or production access.
+
+---
+
+## 2026-10-09 10:17 — Retry transient model unavailability during hosted acceptance
+- **File(s) changed:** `scripts/check_assistant_staging.py`
+- **What changed:** First staging run recorded receive RCV-261009-001, then OpenAI returned HTTP 503 before make; assistant safely returned 502 and both temporary actors were deactivated. Add at most two retries of the identical turn ID/body only for OPENAI_UNAVAILABLE. No application change or production access.
+- **Why:** PR #90 merge-after-fixes review; A5/A2/A3b integration, staging only, no merge or production access.
+
+---
+
+## 2026-10-09 10:14 — Deploy rebased F1 successfully to isolated staging
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** FastAPI-staging deployment 3ef82577-7bcf-47dc-9591-4715b58bee17 is SUCCESS from ca201d8. Add regression row 173 immediately. No production access, migration or merge; proceed to authorized five-action live acceptance.
+- **Why:** PR #90 merge-after-fixes review; A5/A2/A3b integration, staging only, no merge or production access.
+
+---
+
+## 2026-10-09 10:12 — Record full fresh-database and browser validation after A3b
+- **File(s) changed:** `docs/contracts/fl-assistant-part1.md`, `docs/deployments/f1-assistant.md`
+- **What changed:** 2272 Python / 73 JavaScript passed, zero failures/skips, plus browser checks. Staging identity/configuration and all eight prerequisite markers verified without printing secrets; no migration needed. GPT schema remains 30 operations and merged changelog history is intact.
+- **Why:** PR #90 merge-after-fixes review; A5/A2/A3b integration, staging only, no merge or production access.
 
 ---
 
@@ -9690,13 +9710,6 @@
 
 ---
 
-## 2026-10-09 10:08 — Implement durable order reference replay and shared expected-receipt ticket hooks
-- **File(s) changed:** `main.py`, `order_tickets.py`, `write_tickets.py`, `permissions.py`
-- **What changed:** Key reference locks and lookups on the reference alone; replay immutable create-ticket payload/response before mutable catalog checks; compare mixed duplicate lines without comparing null to numbers. Extract expected-receipt edit/intake cores for reuse and preserve A3b lifecycle hooks while routing expected-receipt tickets with office/owner permissions.
-- **Why:** Required fixes from the PR #93 A7 review.
-
----
-
 ## 2026-10-09 10:08 — Exercise A5 prompts and A3b outcomes in the browser
 - **File(s) changed:** `tests/visual/run-fl-assistant.mjs`
 - **What changed:** Browser harness checks -004 evidence, empty physical-tag input, pallet full-code hint, draft and receipt shortages, held correction without Cancel/receipt, restored hold, bilingual approval message and same-ticket approved receipt.
@@ -9708,13 +9721,6 @@
 - **File(s) changed:** `tests/test_fl_assistant.py`, `tests/test_fl_assistant_ui.js`
 - **What changed:** Add actual FL make/pack shortage warning and replay tests, held adjust/found resume/no-Cancel/owner approve-or-reject tests, and model photo-evidence exclusion. Explicit holds cannot render as receipts.
 - **Why:** PR #90 merge-after-fixes review; A5/A2/A3b integration, staging only, no merge or production access.
-
----
-
-## 2026-10-09 10:07 — Add failing regressions for all four A7 review requests
-- **File(s) changed:** `tests/test_a7_review_fixes.py`
-- **What changed:** Exercise original-reference replay after reassignment, both mixed-line duplicate paths, a synchronized live prepare/commit race, expected-receipt create/edit/cancel/intake tickets, replay and office/owner permission checks. Run these on the rebased pre-fix code first.
-- **Why:** Required fixes from the PR #93 A7 review.
 
 ---
 
@@ -9731,11 +9737,6 @@
 - **Why:** PR #90 merge-after-fixes review; A5/A2/A3b integration, staging only, no merge or production access.
 
 ---
-
-## 2026-10-09 10:04 — Rebase A7 onto ce7bb57 preserving A3b and A7 ticket hooks
-- **File(s) changed:** `CHANGE_LOG.md`, `write_tickets.py`, `tests/test_named_actor_writes.py`, `tests/test_write_tickets.py`, `tests/schema/schema.sql`
-- **What changed:** Verified and staged all five conflict resolutions; retained A3b exception/approval hooks, A7 order dispatch, combined actor scope, migration fixture ordering, production schema plus pending 067, and both branches' historical log entries.
-- **Why:** PR #93 review fixes must build on merged A2, A5 and A3b.
 
 ## 2026-10-09 09:35 — Post-A3b housekeeping: production schema re-dump (069–071 in the dump, pending \ir tails gone), FL changelog row 170, rollout section in the A3b deployment doc (branch chore/post-a3b)
 - **File(s) changed:** `tests/schema/schema.sql`, `tests/test_write_tickets.py`, `tests/test_exceptions_tables_061.py`, `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/a3b-exceptions-enforcement.md`, `CHANGE_LOG.md`
@@ -9772,6 +9773,10 @@
 
 ---
 
+## 2026-10-08 15:40 — Post-A5/A2 housekeeping: schema re-dump, FL changelog rows 168–169, 062-aware migration test (branch chore/post-a5-a2)
+- **File(s) changed:** `tests/schema/schema.sql`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_write_tickets.py`, `CHANGE_LOG.md`
+- **What changed:** `scripts/dump_prod_schema.sh` re-run against production after 062–065 were applied (19:29–19:33Z): the pending `\ir` tail is gone and the dump now carries `lot_moves`, `transaction_lot_confirmations`, `transaction_substitutions`, `a5_lot_supplier_immutable`, the `move_lot` action CHECK, `lots.identity_status/identify_by/supplier_id`, `transactions.supplier_id/entered_by_actor_id`, `ledger_corrections.entered_by_actor_id`, `suppliers.short_code`. FACTORY_LEDGER_CHANGELOG rows 168 (A5 rollout: PR #88 → 7580338, 062/063/064 applied, Railway fb4d3912/db939e88) and 169 (A2 rollout: PR #89 → de31023, 065 applied staging+prod, Railway 9a5948bd/6c838631). `test_migration_up_down_up_and_marker_stability` drops the two 062 tables (whose `lot_moves.ticket_id` FK now blocks the 058 down) before the 061/058 down and re-runs the idempotent 062 after 058 is back — the pending-include era hid this because the fixture strips `\ir` lines. Fresh DB from the new dump: Python 2138 passed, Node 69/69.
+- **Why:** Same housekeeping as PRs #82/#86 after a production migration; keeps the local test schema identical to prod and the regression-guard changelog current.
 ## 2026-10-08 15:44 — F1 reviewed staging acceptance passed all five actions
 - **File(s) changed:** `docs/validation/fl-assistant-part1-staging.json`, `docs/contracts/fl-assistant-part1.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Preserve initial evidence and append reviewed-code acceptance: receive009, make009, pack005, adjust004, found004; real OpenAI drafts, same-ticket replay yields one post, A2 actor attribution and A5 lot confirmations verified directly in staging, temporary actor inactive, health/assets verified. No production access or merge.
@@ -9785,11 +9790,6 @@
 - **Why:** PR #90 review fixes after A5 #88 and A2 #89; staging only, no merge or production access.
 
 ---
-
-## 2026-10-08 15:40 — Post-A5/A2 housekeeping: schema re-dump, FL changelog rows 168–169, 062-aware migration test (branch chore/post-a5-a2)
-- **File(s) changed:** `tests/schema/schema.sql`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_write_tickets.py`, `CHANGE_LOG.md`
-- **What changed:** `scripts/dump_prod_schema.sh` re-run against production after 062–065 were applied (19:29–19:33Z): the pending `\ir` tail is gone and the dump now carries `lot_moves`, `transaction_lot_confirmations`, `transaction_substitutions`, `a5_lot_supplier_immutable`, the `move_lot` action CHECK, `lots.identity_status/identify_by/supplier_id`, `transactions.supplier_id/entered_by_actor_id`, `ledger_corrections.entered_by_actor_id`, `suppliers.short_code`. FACTORY_LEDGER_CHANGELOG rows 168 (A5 rollout: PR #88 → 7580338, 062/063/064 applied, Railway fb4d3912/db939e88) and 169 (A2 rollout: PR #89 → de31023, 065 applied staging+prod, Railway 9a5948bd/6c838631). `test_migration_up_down_up_and_marker_stability` drops the two 062 tables (whose `lot_moves.ticket_id` FK now blocks the 058 down) before the 061/058 down and re-runs the idempotent 062 after 058 is back — the pending-include era hid this because the fixture strips `\ir` lines. Fresh DB from the new dump: Python 2138 passed, Node 69/69.
-- **Why:** Same housekeeping as PRs #82/#86 after a production migration; keeps the local test schema identical to prod and the regression-guard changelog current.
 
 ## 2026-10-08 15:39 — F1 review fixes pass full fresh-database and browser validation
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/contracts/fl-assistant-part1.md`
@@ -9826,13 +9826,6 @@
 
 ---
 
-## 2026-10-08 15:24 — A2 rebased onto A5 (c532b4b): test interactions only, no app-logic change (branch feat/roles)
-- **File(s) changed:** `main.py` (conflict resolution only), `tests/schema/schema.sql`, `tests/test_write_tickets.py`, `tests/test_lot_confirmation.py`, `tests/test_roles_a2.py`, `CHANGE_LOG.md`
-- **What changed:** Merge worktree `~/dev/fl-merge-wt`. `feat/roles` (ef03576) rebased onto `feat/lot-confirmation` c532b4b (= PR #88, which is already directly on `origin/main` 1f3f098). Conflicts resolved: the receive `transactions` INSERT keeps both A5 `supplier_id` and A2 `entered_by_actor_id` (14 placeholders); `schema.sql` pending tail lists 062→063→064→065; `isolated_database` fixture applies 058, 064, 065; CHANGE_LOG blocks kept from both sides, newest-first. Test-only follow-ups for feature interaction: A5's `move()` helper in `test_lot_confirmation.py` now takes a floor actor key (A2 made `move_lot` NAMED-only, so the master key gets 403), and the replay commit uses the same key; `test_unidentified_receive_exception_uses_entry_not_happened` filters by `kind='UNIDENTIFIED_LOT'` and additionally asserts the A2 `LATE_ENTRY` exception on the 3-day-old floor entry; `test_prepare_enforces_the_matrix_per_key` re-prepares make/pack with `full_code` confirmations when the only blockers are `LOT_NOT_CONFIRMED` (same pattern A5 added to `test_write_tickets_part2.prepare`). Fresh DB from schema.sql (062–065): Python 2138 passed, Node 69/69.
-- **Why:** PR #88 (A5) merges first, then PR #89 (A2) on top; both features fire on the same tickets (late floor receive → LATE_ENTRY + UNIDENTIFIED_LOT; make/pack prepare → matrix check then lot evidence), which the single-feature tests did not anticipate.
-
----
-
 ## 2026-10-08 15:13 — F1 final hosted smoke and handoff
 - **File(s) changed:** `docs/validation/fl-assistant-part1-staging.json`, `docs/contracts/fl-assistant-part1.md`
 - **What changed:** Final deployment 6117e0d1 serves code 337ea51 and exact JavaScript bytes; real Responses read and editable/unsent transcription pass again. Final temporary actor deactivated. Record dependency follow-up ID; PR 90 remains OPEN/DRAFT.
@@ -9865,13 +9858,6 @@
 - **File(s) changed:** `docs/validation/fl-assistant-part1-staging.json`, `docs/validation/fl-assistant-desktop.png`, `docs/validation/fl-assistant-mobile.png`
 - **What changed:** Persist real staging receipts RCV-261008-008, MK-261008-008, PK-261008-004, ADJ-261008-003 and FND-261008-003: one post per ticket under concurrent replay, real editable/unsent transcription and named actor deactivation. Include verified browser screenshots.
 - **Why:** F1 part 1, staging only; Codex builds and Claude Code reviews.
-
----
-
-## 2026-10-08 15:05 — A2 review fixes: direct-route gate, commit actor lock, UTC timing, move_lot (branch feat/roles)
-- **File(s) changed:** `permissions.py`, `main.py`, `write_tickets.py`, `tests/test_roles_a2.py`, `tests/test_actor_attribution.py`, `tests/test_named_actor_writes.py`, `tests/test_order_create_contract.py`, `docs/deployments/a2-roles.md`, `CHANGE_LOG.md`
-- **What changed:** Codex review of PR #89 ("merge after fixes"), worktree `~/dev/fl-a2-wt`. (1) **Direct-route bypass closed:** `permissions.ROUTE_ACTIONS[(METHOD, route)] → action` maps every actor-reachable direct write route (receive/make/pack/adjust/found + preview/commit twins, void, rename, supplier-lot, standalone ship, order ship, order create/lines/line update/line cancel/header/status/ready/cancel/close/reopen, expected receipts + intake approve, customers) to its §4.3 action; `require_route()` applies the matrix in `_authorize_api_key` for `key_kind='actor'` only (shared keys keep today's route allowlists untouched until A10), 403 `ROLE_NOT_ALLOWED` before the body is read. `UNGATED_ROUTES` names the actor-reachable writes with no §4.3 row (allocations, received-at, suppliers, intake extract/match, production runs, notes, supply requests); a completeness test fails if an allowlisted write is neither mapped nor named. `POST /sales/orders/{id}/close` gates as `cancel_order` plus an in-handler owner-only check for `reason=shipped_not_recorded`. `validate_inventory_occurred_at(…, request)` now runs `require_backdating` for a named actor on the five legacy write routes + order ship, so floor/office > 14 d is 403 `BACKFILL_OWNER_ONLY` with or without `backfill`. New `_actor_identity(request)` helper shared by the gate, whoami and the timing check. (2) **Commit lock:** `commit_ticket` reads `role, active FROM actors … FOR SHARE` at the A2 hook (before `require`), held to the end of the posting transaction; the in-savepoint `ACTOR_INACTIVE` check reuses that locked row (previously role was read unlocked and only `active` was locked later). (3) **DST:** `permissions.as_utc()/elapsed()` — `timing()`, `validate_inventory_occurred_at` (future + 14 d checks) and the draft's `happened_vs_now_minutes` compare UTC instants; same-ZoneInfo wall-clock arithmetic was an hour off across DST and prepare (naive input) and commit (stored offset) could disagree. `permissions.PLANT_TIMEZONE` added so the module does not import `main`. (4) `move_lot` → owner/floor/office only (master key removed; "nothing new" for shared keys). Tests: `test_roles_a2.py` 226 → 264 cases (reviewer's cases: office `POST /make|pack|adjust` 403 with ticket error shape and gate-before-body; matrix per role on 12 more direct routes; close reason owner-only; owner/floor/master still open; shared keys unchanged; route completeness; floor 15 d denied on `/adjust`+`/make` ± backfill; owner/master backfill path kept; floor 49 h posts; concurrent `UPDATE actors SET role` gets `lock_not_available` while a commit is between check and post, then succeeds, then the next prepare is denied; deactivated-after-prepare → `ACTOR_INACTIVE`; spring-forward 335.5 h = late at prepare, commit and direct route; fall-back +30 min = `OCCURRED_AT_IN_FUTURE` at prepare, commit and direct route; prepare/commit agree across fall-back at 48.5 h). All 31 new/changed assertions verified to FAIL on the pre-fix code. Existing tests whose premise was "all 14 writes accept all actor roles" (2026-09-28) updated to the §4.3 rule: `test_named_actor_writes.py` (`_denied`/`_actor_for` helpers, all-roles parametrizations assert the denial, attribution runs as an allowed role), `test_order_create_contract.py` (floor create → 403), `test_actor_attribution.py` (order-state tests run as office/owner via a `label` argument; floor-schema scope test accepts the structured role denial — floor GPT schema exposes `POST /ship` and `PATCH …/status`, which §4.3 denies a floor actor key). `docs/deployments/a2-roles.md`: direct-route section rewritten; migration section now has the wrapper with `lock_timeout` AND `statement_timeout`, explains that ACCESS EXCLUSIVE persists through the index/FK work until COMMIT, and gives measured duration on production counts (2,509 transactions / 6 corrections / 4 actors, read-only count: whole transaction ≈ 2 ms, three runs on a scratch DB); A5 coexistence notes the `move_lot` master-key removal and that A5's `move()` test helper must switch to an actor key. Fresh DB from `tests/schema/schema.sql`: Python 2067 passed, Node 69/69. Production touched read-only (row counts) only; migration still NOT applied to staging or prod.
-- **Why:** Codex review findings on PR #89: an office actor could post `POST /make` while `/make/prepare` denied it; the commit's role read was unlocked; DST shifted the 48 h / 14 d / future boundaries by an hour; a shared key gained a new action.
 
 ---
 
@@ -9959,20 +9945,6 @@
 
 ---
 
-## 2026-10-08 14:47 — A5 review fixes verified without migration 066
-- **File(s) changed:** docs/deployments/a5-lot-confirmation.md
-- **What changed:** Full local suite: 1871 Python and 69 JavaScript passed, no failures/skips, with schema-only 064 and no 066. Read-only production preflight found zero duplicate open UNIDENTIFIED_LOT exceptions per lot. No production writes or other worktree changes.
-- **Why:** Implement A5 with isolated policy and preserve continuation checkpoints.
-
----
-
-## 2026-10-08 14:46 — A5 review handoff and migration preflight contract
-- **File(s) changed:** FOLLOWUPS.md; docs/deployments/a5-lot-confirmation.md; tests/test_lot_confirmation.py
-- **What changed:** Record supplier-lot correction owner and pre-Nov-2 deadline, literal last-four and full pallet values, and the A2 receive INSERT 14th placeholder merge trap. Preserve historical staging evidence while removing 066 from current prerequisites; exercise duplicate-exception lifecycle timestamps.
-- **Why:** Implement A5 with isolated policy and preserve continuation checkpoints.
-
----
-
 ## 2026-10-08 14:45 — F1 durable Record-attempt recovery
 - **File(s) changed:** `fl_assistant.py`, `migrations/068_fl_assistant.sql`, `tests/test_fl_assistant.py`
 - **What changed:** Persist Record attempts before FL commit so a lost receipt cannot be cancelled as unrecorded; fix tests to account for the existing FL response envelope and seed the actual A3a reason catalog.
@@ -9984,13 +9956,6 @@
 - **File(s) changed:** `dashboard/fl-assistant.html`, `dashboard/fl-assistant.css`, `dashboard/fl-assistant.js`, `tests/test_fl_assistant_ui.js`, `assistant_tools.py`
 - **What changed:** Add responsive English/Spanish chat, editable hold-to-talk transcription, private attachment uploads, FL choice/draft cards and human Record/Cancel with persistent recovery and A5 evidence inputs; support Pydantic v1/v2 schema definitions.
 - **Why:** F1 part 1, staging only; Codex builds and Claude Code reviews.
-
----
-
-## 2026-10-08 14:44 — A5 review: ingredient identity scope and deferred supplier labels
-- **File(s) changed:** lot_confirmation.py; migrations/064,066; scripts/a5_readonly.py; scripts/check_unidentified_lots_preapply.py; staging runner; tests/schema; A5 and ticket tests
-- **What changed:** Guard identity flags by supplier-sourced ingredient eligibility; retain supplier FK schema in 064 with nullable display labels; remove 066 from A5 prerequisites; add duplicate-exception preflight and regression tests. 066 backfill will be a separate post-cleanup draft PR.
-- **Why:** Implement A5 with isolated policy and preserve continuation checkpoints.
 
 ---
 
@@ -10019,6 +9984,40 @@
 - **File(s) changed:** `docs/contracts/fl-assistant-part1.md`
 - **What changed:** Document tool/commit separation, server ticket custody, durable retries, attachment-only photos and A2/A5 interfaces.
 - **Why:** F1 part 1, staging only; Codex builds and Claude Code reviews.
+## 2026-10-08 15:24 — A2 rebased onto A5 (c532b4b): test interactions only, no app-logic change (branch feat/roles)
+- **File(s) changed:** `main.py` (conflict resolution only), `tests/schema/schema.sql`, `tests/test_write_tickets.py`, `tests/test_lot_confirmation.py`, `tests/test_roles_a2.py`, `CHANGE_LOG.md`
+- **What changed:** Merge worktree `~/dev/fl-merge-wt`. `feat/roles` (ef03576) rebased onto `feat/lot-confirmation` c532b4b (= PR #88, which is already directly on `origin/main` 1f3f098). Conflicts resolved: the receive `transactions` INSERT keeps both A5 `supplier_id` and A2 `entered_by_actor_id` (14 placeholders); `schema.sql` pending tail lists 062→063→064→065; `isolated_database` fixture applies 058, 064, 065; CHANGE_LOG blocks kept from both sides, newest-first. Test-only follow-ups for feature interaction: A5's `move()` helper in `test_lot_confirmation.py` now takes a floor actor key (A2 made `move_lot` NAMED-only, so the master key gets 403), and the replay commit uses the same key; `test_unidentified_receive_exception_uses_entry_not_happened` filters by `kind='UNIDENTIFIED_LOT'` and additionally asserts the A2 `LATE_ENTRY` exception on the 3-day-old floor entry; `test_prepare_enforces_the_matrix_per_key` re-prepares make/pack with `full_code` confirmations when the only blockers are `LOT_NOT_CONFIRMED` (same pattern A5 added to `test_write_tickets_part2.prepare`). Fresh DB from schema.sql (062–065): Python 2138 passed, Node 69/69.
+- **Why:** PR #88 (A5) merges first, then PR #89 (A2) on top; both features fire on the same tickets (late floor receive → LATE_ENTRY + UNIDENTIFIED_LOT; make/pack prepare → matrix check then lot evidence), which the single-feature tests did not anticipate.
+
+---
+
+## 2026-10-08 15:05 — A2 review fixes: direct-route gate, commit actor lock, UTC timing, move_lot (branch feat/roles)
+- **File(s) changed:** `permissions.py`, `main.py`, `write_tickets.py`, `tests/test_roles_a2.py`, `tests/test_actor_attribution.py`, `tests/test_named_actor_writes.py`, `tests/test_order_create_contract.py`, `docs/deployments/a2-roles.md`, `CHANGE_LOG.md`
+- **What changed:** Codex review of PR #89 ("merge after fixes"), worktree `~/dev/fl-a2-wt`. (1) **Direct-route bypass closed:** `permissions.ROUTE_ACTIONS[(METHOD, route)] → action` maps every actor-reachable direct write route (receive/make/pack/adjust/found + preview/commit twins, void, rename, supplier-lot, standalone ship, order ship, order create/lines/line update/line cancel/header/status/ready/cancel/close/reopen, expected receipts + intake approve, customers) to its §4.3 action; `require_route()` applies the matrix in `_authorize_api_key` for `key_kind='actor'` only (shared keys keep today's route allowlists untouched until A10), 403 `ROLE_NOT_ALLOWED` before the body is read. `UNGATED_ROUTES` names the actor-reachable writes with no §4.3 row (allocations, received-at, suppliers, intake extract/match, production runs, notes, supply requests); a completeness test fails if an allowlisted write is neither mapped nor named. `POST /sales/orders/{id}/close` gates as `cancel_order` plus an in-handler owner-only check for `reason=shipped_not_recorded`. `validate_inventory_occurred_at(…, request)` now runs `require_backdating` for a named actor on the five legacy write routes + order ship, so floor/office > 14 d is 403 `BACKFILL_OWNER_ONLY` with or without `backfill`. New `_actor_identity(request)` helper shared by the gate, whoami and the timing check. (2) **Commit lock:** `commit_ticket` reads `role, active FROM actors … FOR SHARE` at the A2 hook (before `require`), held to the end of the posting transaction; the in-savepoint `ACTOR_INACTIVE` check reuses that locked row (previously role was read unlocked and only `active` was locked later). (3) **DST:** `permissions.as_utc()/elapsed()` — `timing()`, `validate_inventory_occurred_at` (future + 14 d checks) and the draft's `happened_vs_now_minutes` compare UTC instants; same-ZoneInfo wall-clock arithmetic was an hour off across DST and prepare (naive input) and commit (stored offset) could disagree. `permissions.PLANT_TIMEZONE` added so the module does not import `main`. (4) `move_lot` → owner/floor/office only (master key removed; "nothing new" for shared keys). Tests: `test_roles_a2.py` 226 → 264 cases (reviewer's cases: office `POST /make|pack|adjust` 403 with ticket error shape and gate-before-body; matrix per role on 12 more direct routes; close reason owner-only; owner/floor/master still open; shared keys unchanged; route completeness; floor 15 d denied on `/adjust`+`/make` ± backfill; owner/master backfill path kept; floor 49 h posts; concurrent `UPDATE actors SET role` gets `lock_not_available` while a commit is between check and post, then succeeds, then the next prepare is denied; deactivated-after-prepare → `ACTOR_INACTIVE`; spring-forward 335.5 h = late at prepare, commit and direct route; fall-back +30 min = `OCCURRED_AT_IN_FUTURE` at prepare, commit and direct route; prepare/commit agree across fall-back at 48.5 h). All 31 new/changed assertions verified to FAIL on the pre-fix code. Existing tests whose premise was "all 14 writes accept all actor roles" (2026-09-28) updated to the §4.3 rule: `test_named_actor_writes.py` (`_denied`/`_actor_for` helpers, all-roles parametrizations assert the denial, attribution runs as an allowed role), `test_order_create_contract.py` (floor create → 403), `test_actor_attribution.py` (order-state tests run as office/owner via a `label` argument; floor-schema scope test accepts the structured role denial — floor GPT schema exposes `POST /ship` and `PATCH …/status`, which §4.3 denies a floor actor key). `docs/deployments/a2-roles.md`: direct-route section rewritten; migration section now has the wrapper with `lock_timeout` AND `statement_timeout`, explains that ACCESS EXCLUSIVE persists through the index/FK work until COMMIT, and gives measured duration on production counts (2,509 transactions / 6 corrections / 4 actors, read-only count: whole transaction ≈ 2 ms, three runs on a scratch DB); A5 coexistence notes the `move_lot` master-key removal and that A5's `move()` test helper must switch to an actor key. Fresh DB from `tests/schema/schema.sql`: Python 2067 passed, Node 69/69. Production touched read-only (row counts) only; migration still NOT applied to staging or prod.
+- **Why:** Codex review findings on PR #89: an office actor could post `POST /make` while `/make/prepare` denied it; the commit's role read was unlocked; DST shifted the 48 h / 14 d / future boundaries by an hour; a shared key gained a new action.
+
+---
+
+## 2026-10-08 14:47 — A5 review fixes verified without migration 066
+- **File(s) changed:** docs/deployments/a5-lot-confirmation.md
+- **What changed:** Full local suite: 1871 Python and 69 JavaScript passed, no failures/skips, with schema-only 064 and no 066. Read-only production preflight found zero duplicate open UNIDENTIFIED_LOT exceptions per lot. No production writes or other worktree changes.
+- **Why:** Implement A5 with isolated policy and preserve continuation checkpoints.
+
+---
+
+## 2026-10-08 14:46 — A5 review handoff and migration preflight contract
+- **File(s) changed:** FOLLOWUPS.md; docs/deployments/a5-lot-confirmation.md; tests/test_lot_confirmation.py
+- **What changed:** Record supplier-lot correction owner and pre-Nov-2 deadline, literal last-four and full pallet values, and the A2 receive INSERT 14th placeholder merge trap. Preserve historical staging evidence while removing 066 from current prerequisites; exercise duplicate-exception lifecycle timestamps.
+- **Why:** Implement A5 with isolated policy and preserve continuation checkpoints.
+
+---
+
+## 2026-10-08 14:44 — A5 review: ingredient identity scope and deferred supplier labels
+- **File(s) changed:** lot_confirmation.py; migrations/064,066; scripts/a5_readonly.py; scripts/check_unidentified_lots_preapply.py; staging runner; tests/schema; A5 and ticket tests
+- **What changed:** Guard identity flags by supplier-sourced ingredient eligibility; retain supplier FK schema in 064 with nullable display labels; remove 066 from A5 prerequisites; add duplicate-exception preflight and regression tests. 066 backfill will be a separate post-cleanup draft PR.
+- **Why:** Implement A5 with isolated policy and preserve continuation checkpoints.
+
+---
 
 ## 2026-10-08 14:26 — Finish A5 full-suite and final staging receipt evidence
 - **File(s) changed:** `a5-staging-receipt-final.json`, `a5-lot-confirmation.md`, `FACTORY_LEDGER_CHANGELOG.md`
@@ -10342,13 +10341,6 @@
 
 ---
 
-## 2026-10-08 11:38 — Post-A1/A4 housekeeping: schema re-dump with 058+060, FL changelog rows 163/164, FOLLOWUPS P1.7
-- **File(s) changed:** `tests/schema/schema.sql`, `FACTORY_LEDGER_CHANGELOG.md`, `FOLLOWUPS.md`, `CHANGE_LOG.md`
-- **What changed:** Branch `chore/post-a1-a4` (worktree `~/dev/fl-chore-wt`, off `origin/main` 627b8f5). `tests/schema/schema.sql` re-dumped read-only from production with `scripts/dump_prod_schema.sh` — it now contains the real 058 (`write_tickets`, `receipt_counters`, `transactions.receipt_number`/`ticket_id`) and 060 (`search_aliases`) objects and the pending `\ir 060_search_aliases.sql` block is gone (zero data rows verified). `FACTORY_LEDGER_CHANGELOG.md` gains deployment rows 163 (A1 part 1 / 058, PR #78 → 442c675) and 164 (A4 part 1 / 060, PR #81 → 627b8f5) with apply times, verification, rollback order and live-check results. `FOLLOWUPS.md` P1.7 records that `/products/resolve` is master-key only (dashboard key → 403) and asks A2 to decide whether office/dashboard clients should reach it. Full Python suite and Node suite rerun on fresh local DB `fl_chore_20261008` built from the new schema.
-- **Why:** Michael asked for the post-merge housekeeping both deployment notes left open (schema re-dump, changelog rows) plus a tracked follow-up for the allowlist gap found during the A4 live checks.
-
----
-
 ## 2026-10-08 11:37 — Add PostgreSQL lifecycle and concurrency coverage for every part-2 action
 - **File(s) changed:** tests/test_write_tickets_part2.py
 - **What changed:** Exercise single use, replay, expiry, tamper, identity, revalidation, duplicate windows, trace rollback, legacy/ticket lot races and concurrent HTTP commits.
@@ -10384,10 +10376,50 @@
 
 ---
 
+## 2026-10-08 11:38 — Post-A1/A4 housekeeping: schema re-dump with 058+060, FL changelog rows 163/164, FOLLOWUPS P1.7
+- **File(s) changed:** `tests/schema/schema.sql`, `FACTORY_LEDGER_CHANGELOG.md`, `FOLLOWUPS.md`, `CHANGE_LOG.md`
+- **What changed:** Branch `chore/post-a1-a4` (worktree `~/dev/fl-chore-wt`, off `origin/main` 627b8f5). `tests/schema/schema.sql` re-dumped read-only from production with `scripts/dump_prod_schema.sh` — it now contains the real 058 (`write_tickets`, `receipt_counters`, `transactions.receipt_number`/`ticket_id`) and 060 (`search_aliases`) objects and the pending `\ir 060_search_aliases.sql` block is gone (zero data rows verified). `FACTORY_LEDGER_CHANGELOG.md` gains deployment rows 163 (A1 part 1 / 058, PR #78 → 442c675) and 164 (A4 part 1 / 060, PR #81 → 627b8f5) with apply times, verification, rollback order and live-check results. `FOLLOWUPS.md` P1.7 records that `/products/resolve` is master-key only (dashboard key → 403) and asks A2 to decide whether office/dashboard clients should reach it. Full Python suite and Node suite rerun on fresh local DB `fl_chore_20261008` built from the new schema.
+- **Why:** Michael asked for the post-merge housekeeping both deployment notes left open (schema re-dump, changelog rows) plus a tracked follow-up for the allowlist gap found during the A4 live checks.
+
+---
 ## 2026-10-08 11:30 — Rebase feat/resolution (PR #81) onto origin/main 442c675; re-dump tests/schema/schema.sql with 058
 - **File(s) changed:** `CHANGE_LOG.md`, `main.py` (import block only), `tests/schema/schema.sql`
 - **What changed:** Replayed the 3 A4 part-1 commits (56077a3, 9f0ebb2, 2294a55) onto `origin/main` at `442c675` (A1 part 1 merged) in worktree `~/dev/fl-a4-merge-wt`. Conflicts: this change log (both sides kept, newest first) and the adjacent import lines at the top of `main.py` (`import write_tickets` from A1 + `import resolution` from A4; both kept). Resolver code, migration 060, tests and docs are identical to 2294a55. `tests/schema/schema.sql` re-dumped read-only from production (now contains the 058 `write_tickets`/`receipt_counters` objects and `transactions.receipt_number`/`ticket_id`; the pending 058 include is gone) plus a pending `\ir 060_search_aliases.sql` block that must be removed by a re-dump after 060 is applied to production. Full Python suite 1,653 passed / 0 failed / 0 skipped and Node 69/69 on fresh local DB `fl_a4merge_20261008`.
 - **Why:** PR #81 was CONFLICTING after PR #78 merged; Michael asked for the rebase and schema re-dump ahead of the production 060 migration and merge.
+
+---
+## 2026-10-08 11:11 — Rebase feat/write-tickets (PR #78) onto origin/main cef1c16 for merge
+- **File(s) changed:** `CHANGE_LOG.md`, `docs/deployments/a1-write-tickets-part1.md` (conflict resolution only)
+- **What changed:** Replayed the 7 A1 part-1 commits (d211ca5..7c7687f) onto `origin/main` at `cef1c16` (rev 3.4) in worktree `~/dev/fl-a1-merge-wt`; the branch's own doc merge commit f6be4a2 was dropped by the rebase because main already contains it. Conflicts were confined to this change log (both sides added entries at the top; both kept, newest first) and the status paragraph of the A1 deployment notes (kept the 7c7687f wording). Application code, migration 058 and tests are byte-identical to 7c7687f. Full Python suite and Node suite rerun on a fresh local DB `fl_a1merge_20261008` before force-with-lease push.
+- **Why:** PR #78 was CONFLICTING against main after rev 3.4 merged; Michael asked for a rebase in a separate worktree ahead of the production 058 migration and merge.
+
+---
+
+## 2026-10-07 16:12 — A1 review: verify full suite and record PR 78 fix evidence
+- **File(s) changed:** `docs/deployments/a1-write-tickets-part1.md`, `CHANGE_LOG.md`
+- **What changed:** Record 1,530 Python passes (946 DB-marked, 58 ticket tests), 69 Node passes, no failures/skips and a clean diff check. Tests used a fresh dedicated local database and reproduced all four lot-code races before the fix; deployment notes require the exact app connection role for migration 058. Project and global logs updated; no merge or production changes.
+- **Why:** Provide current validation evidence for the requested review fixes before pushing to feat/write-tickets.
+
+---
+
+## 2026-10-07 16:11 — A1 review: retain duplicate acknowledgement on fresh-code retries
+- **File(s) changed:** `tests/test_write_tickets.py`, `docs/deployments/a1-write-tickets-part1.md`
+- **What changed:** Assert and acknowledge the existing POSSIBLE_DUPLICATE warning when re-preparing the raced delivery; remove a stale unchanged-contract statement from the deployment notes.
+- **Why:** Fresh lot codes must preserve the existing duplicate-warning gate; the lot-race rejection itself now passes.
+
+---
+
+## 2026-10-07 16:11 — A1 review: reject taken lot codes, tighten commit input and clarify migration ownership
+- **File(s) changed:** `write_tickets.py`, `tests/test_write_tickets.py`, `docs/deployments/a1-write-tickets-part1.md`
+- **What changed:** Under the existing receive lock, reject a newly occupied prepared lot as TICKET_STALE with LOT_CODE_TAKEN before allocating a receipt or posting stock. Remove unused commit client_source, assert its rejection, and document migration 058 application by the exact app connection role because RLS has no policies. Make/pack ticket routes remain unimplemented in this part.
+- **Why:** Apply PR #78 review fixes; all four new race cases first reproduced the bug on the prior code. No merge, migration application or production changes.
+
+---
+
+## 2026-10-07 16:11 — A1 review: reproduce generated lot-code races and preserve explicit existing-lot receives
+- **File(s) changed:** `tests/test_write_tickets.py`
+- **What changed:** Add four prepare/commit race cases covering ticket and legacy writers, with and without a shipper-code override; require persistent LOT_CODE_TAKEN rejection, unchanged stock/counters and a fresh-code retry. Update the valid-state-change case to prepare an explicitly existing lot.
+- **Why:** PR #78 review requires stale generated lot codes to reject instead of combining separate deliveries.
 
 ---
 
@@ -10395,13 +10427,6 @@
 - **File(s) changed:** `docs/resolution.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Record 1,595 Python tests (123 resolver, 32 new) and 69 JavaScript tests passing, no skips/failures, against fresh disposable localhost PostgreSQL 17. OpenAPI stays at 30 operations. Guarded staging READ ONLY Classic/order IDs 136/287/286/285/290; make IDs 108/107/284/283 (only four eligible); both ambiguous with no match.
 - **Why:** Complete all owner-requested PR #81 re-review fixes and acceptance evidence before pushing. No deployment, migration, staging writes, production access, other worktree edits or merge. Preserve all historical log entries.
-
----
-
-## 2026-10-08 11:11 — Rebase feat/write-tickets (PR #78) onto origin/main cef1c16 for merge
-- **File(s) changed:** `CHANGE_LOG.md`, `docs/deployments/a1-write-tickets-part1.md` (conflict resolution only)
-- **What changed:** Replayed the 7 A1 part-1 commits (d211ca5..7c7687f) onto `origin/main` at `cef1c16` (rev 3.4) in worktree `~/dev/fl-a1-merge-wt`; the branch's own doc merge commit f6be4a2 was dropped by the rebase because main already contains it. Conflicts were confined to this change log (both sides added entries at the top; both kept, newest first) and the status paragraph of the A1 deployment notes (kept the 7c7687f wording). Application code, migration 058 and tests are byte-identical to 7c7687f. Full Python suite and Node suite rerun on a fresh local DB `fl_a1merge_20261008` before force-with-lease push.
-- **Why:** PR #78 was CONFLICTING against main after rev 3.4 merged; Michael asked for a rebase in a separate worktree ahead of the production 058 migration and merge.
 
 ---
 
@@ -10496,38 +10521,10 @@
 
 ---
 
-## 2026-10-07 16:12 — A1 review: verify full suite and record PR 78 fix evidence
-- **File(s) changed:** `docs/deployments/a1-write-tickets-part1.md`, `CHANGE_LOG.md`
-- **What changed:** Record 1,530 Python passes (946 DB-marked, 58 ticket tests), 69 Node passes, no failures/skips and a clean diff check. Tests used a fresh dedicated local database and reproduced all four lot-code races before the fix; deployment notes require the exact app connection role for migration 058. Project and global logs updated; no merge or production changes.
-- **Why:** Provide current validation evidence for the requested review fixes before pushing to feat/write-tickets.
-
----
-
 ## 2026-10-07 16:12 — A4 read-only resolution and alias foundation
 - **File(s) changed:** `resolution.py`, `scripts/check_resolution_staging.py`, `tests/test_resolution.py`
 - **What changed:** Added/refined isolated ranked resolution, exact-only aliases, pouch draft conversion, read-only API wiring and regression coverage; migration and seed format remain unapplied.
 - **Why:** Implement Phase 1 A4 without guessing identities or overlapping A1 ticket handlers. No production or staging writes.
-
----
-
-## 2026-10-07 16:11 — A1 review: retain duplicate acknowledgement on fresh-code retries
-- **File(s) changed:** `tests/test_write_tickets.py`, `docs/deployments/a1-write-tickets-part1.md`
-- **What changed:** Assert and acknowledge the existing POSSIBLE_DUPLICATE warning when re-preparing the raced delivery; remove a stale unchanged-contract statement from the deployment notes.
-- **Why:** Fresh lot codes must preserve the existing duplicate-warning gate; the lot-race rejection itself now passes.
-
----
-
-## 2026-10-07 16:11 — A1 review: reject taken lot codes, tighten commit input and clarify migration ownership
-- **File(s) changed:** `write_tickets.py`, `tests/test_write_tickets.py`, `docs/deployments/a1-write-tickets-part1.md`
-- **What changed:** Under the existing receive lock, reject a newly occupied prepared lot as TICKET_STALE with LOT_CODE_TAKEN before allocating a receipt or posting stock. Remove unused commit client_source, assert its rejection, and document migration 058 application by the exact app connection role because RLS has no policies. Make/pack ticket routes remain unimplemented in this part.
-- **Why:** Apply PR #78 review fixes; all four new race cases first reproduced the bug on the prior code. No merge, migration application or production changes.
-
----
-
-## 2026-10-07 16:11 — A1 review: reproduce generated lot-code races and preserve explicit existing-lot receives
-- **File(s) changed:** `tests/test_write_tickets.py`
-- **What changed:** Add four prepare/commit race cases covering ticket and legacy writers, with and without a shipper-code override; require persistent LOT_CODE_TAKEN rejection, unchanged stock/counters and a fresh-code retry. Update the valid-state-change case to prepare an explicitly existing lot.
-- **Why:** PR #78 review requires stale generated lot codes to reject instead of combining separate deliveries.
 
 ---
 
@@ -10545,17 +10542,17 @@
 
 ---
 
-## 2026-10-07 15:52 — A1 part 1: retain final kosher documentation answers from main
-- **File(s) changed:** `CHANGE_LOG.md`, `docs/deployments/a1-write-tickets-part1.md`
-- **What changed:** Integrate documentation-only main ac14219 while retaining all log entries; A1 code and migration remain identical to the validated version.
-- **Why:** Keep PR #78 reviewable as concurrent owner documentation decisions land; no feature work outside A1 part 1.
-
----
-
 ## 2026-10-07 15:49 — Phase 1 design doc rev 3.3: kosher answers (chip size, Aug 12 mis-pack, paper log until cutover)
 - **File(s) changed:** `docs/design/phase1-safe-operating-system.md`, `FOLLOWUPS.md`, `CHANGE_LOG.md`
 - **What changed:** Branch `docs/kosher-answers` (worktree `~/dev/fl-docs-wt`, off `origin/main` 199c3b5). §5.3: 284 chip-size flag resolved (interchangeable; 4,000 CT standard; 284 formula → 72 via catalog cleanup, pre-approved; 1,000 CT stays a recorded substitution); Aug 12 mis-pack of 286 recorded as a probable recording error with no historical correction; new interim procedure — extra-kosher batches logged on paper (date + lot number) until cutover. §10.1 cutover checklist gains step 1a: tag the paper-logged lots `extra_kosher` in FL, attach the photographed log, exception for unmatched rows. §11 item 19 added; item 18 and "still open" trimmed to the id mapping only. FOLLOWUPS P1.5 updated with the same three points. Header gains Revision 3.3. No FL data changed.
 - **Why:** Michael's kosher answers, 2026-10-07.
+
+---
+
+## 2026-10-07 15:52 — A1 part 1: retain final kosher documentation answers from main
+- **File(s) changed:** `CHANGE_LOG.md`, `docs/deployments/a1-write-tickets-part1.md`
+- **What changed:** Integrate documentation-only main ac14219 while retaining all log entries; A1 code and migration remain identical to the validated version.
+- **Why:** Keep PR #78 reviewable as concurrent owner documentation decisions land; no feature work outside A1 part 1.
 
 ---
 
@@ -10573,13 +10570,6 @@
 
 ---
 
-## 2026-10-07 15:42 — Phase 1 design doc rev 3.2: supplier tracking approved, Classic #9 Regular/Extra-Kosher tiers; FOLLOWUPS P1.4–P1.5
-- **File(s) changed:** `docs/design/phase1-safe-operating-system.md`, `FOLLOWUPS.md`, `CHANGE_LOG.md`
-- **What changed:** Branch `docs/kosher-supplier-decisions` (worktree `~/dev/fl-docs-wt`, based on PR #76's branch so FOLLOWUPS does not conflict). New §5.2 supplier tracking: verified that `generate_lot_code` stores only the first four typed letters and nothing stores a `supplier_id`; rule from cutover — `receive/prepare` requires a resolved `supplier_id` (`/resolve kind=supplier`, 422 `SUPPLIER_REQUIRED`), stored on `transactions`/`lots`, prefix = label from `suppliers.short_code`; A5 +½ d, D2 +½ d, readiness gate 10(e). New §5.3 Classic #9 tiers: production facts for 107/108/136/143/144/283–290 (formulas identical except 284's 1,000 CT chips; 283/284 never posted; 286 was packed from a regular 107 lot on 2026-08-12 then adjusted out; Sunshine SO-260817-001 open for 10,000 lb), proposed mapping (107/108 regular; 283/284 extra-kosher; 285–287 from 283, 288–290 from 284), rules (owner PIN attestation `POST /tickets/{t}/attest`, `KOSHER_ATTESTATION_REQUIRED`, `KOSHER_SOURCE_REQUIRED`, recorded downgrade, EXTRA-KOSHER labeling), new row A12 `feat/kosher-tier` 3–3½ d after A5/A11; §3.2 alias rule SS+#9 → extra-kosher, #9 alone → both; §4.3 attestation row; critical path 29–30 d; §11 items 17–18 with the mapping open for Michael. FOLLOWUPS P1.4 and P1.5 summarise both with pointers. No catalog change applied.
-- **Why:** Michael's decisions on supplier tracking and the Classic #9 kosher versions, 2026-10-07.
-
----
-
 ## 2026-10-07 15:40 — A1 part 1: finish review notes and remove temporary test link
 - **File(s) changed:** `docs/deployments/a1-write-tickets-part1.md`, `.venv-test (temporary local symlink)`
 - **What changed:** Document the reused Python 3.12 environment and remove its worktree-only symlink; the source virtual environment is untouched.
@@ -10591,13 +10581,6 @@
 - **File(s) changed:** `docs/deployments/a1-write-tickets-part1.md`
 - **What changed:** Record 1,526 Python and 69 Node passes, 942 DB-marked passes, staging receipt RCV-261007-001, lifecycle contract, migration operations and part 2 boundaries.
 - **Why:** Deliver concrete review evidence and owner rollout steps without editing the concurrently maintained design or adding a deployment row.
-
----
-
-## 2026-10-07 15:31 — FOLLOWUPS: P1.2 pouches→cases conversion rule, P1.3 F1 unmatched-word logging
-- **File(s) changed:** `FOLLOWUPS.md`, `CHANGE_LOG.md`
-- **What changed:** Branch `docs/followups-pouches-unmatched` (worktree `~/dev/fl-docs-wt`, off `origin/main` d6ead6c). Under "Phase 1 — next up": P1.1 gains pointers to the shorthand draft and catalog-cleanup sheet in `~/Documents/fl-audits`; new **P1.2** — when a user says "pouches" for a pouch product (145–149), FL converts to cases by pouches-per-case and shows "60 pouches = 5 cases — confirm" in the draft, asks if not divisible, never a silent unit change for non-pouch products (replaces design §3.2's each/cases ambiguity for `pouches`); new **P1.3** — during the F1 pilot every unresolved or overridden `/resolve` call must store the raw utterance in `resolution_log` and the Aliases tab shows an "Unmatched this week" list for office review (D5 Spanish/shorthand collection). Docs only.
-- **Why:** Michael's answers Q11 and Q19 on the shorthand draft, 2026-10-07.
 
 ---
 
@@ -10643,13 +10626,6 @@
 
 ---
 
-## 2026-10-07 15:11 — Phase 1 design doc rev 3.1: floor identity decided (PIN-only login on any device)
-- **File(s) changed:** `docs/design/phase1-safe-operating-system.md`, `CHANGE_LOG.md`
-- **What changed:** Branch `docs/identity-decision` (worktree `~/dev/fl-docs-wt`, off `origin/main` bbac54d). §4.4 header changed from OPEN to DECIDED with Michael's decision of record: PIN-only login (no name picker) on any device — shared floor tablet or personal phone — each person a unique personal 4-digit PIN; FL rejects obvious PINs (repeated digits, sequences) and PINs already in use, locks temporarily after several wrong attempts, ends sessions after 10 min idle; every entry records the person, never the device; office/owner may also use their personal actor key; FL-issued short-lived sessions are the only browser credential (replaces D3's `localStorage` actor key); owner note that phones in production areas is CNS's food-safety call. Added the A11 mechanics (peppered `actors.pin_hash` UNIQUE, `actor_sessions`, `pin_attempts`, `POST /auth/session {pin}`, `key_kind='session'`, per-source lockout + global ceiling because there is no username, 10,000-PIN staging sweep). A11 renamed `feat/pin-sessions`, effort 2 → **2½ d** (UI drops to ~½ d). §11 item 16 → Decided; readiness gate 10(b) adds A11 + the PIN sweep; §1.8, §4.2, D2, F1 and §11.2 references updated; header gains Revision 3.1.
-- **Why:** Michael's decision on §11 item 16 after rev 3.
-
----
-
 ## 2026-10-07 15:05 — A1 part 1: share the receive transaction core
 - **File(s) changed:** `main.py`
 - **What changed:** Extract cursor-based receive preview/post helpers, accept ticket references at INSERT, and register marker-gated migration 058.
@@ -10657,17 +10633,38 @@
 
 ---
 
-## 2026-10-07 15:05 — Phase 1 design doc rev 3: FL Assistant GO, ChatGPT read-only path, exact-match aliases, floor identity open
-- **File(s) changed:** `docs/design/phase1-safe-operating-system.md`, `CHANGE_LOG.md`
-- **What changed:** Branch `docs/phase1-f1-decision` (worktree `~/dev/fl-docs-wt`, off `origin/main` cb2705c). Recorded Michael's post-PoC decisions as §11 items 11–16: F1 (FL Assistant page) is the floor front end and open to office users (§0.2, §0.7, §1.8, §10 F1 now 6–7 d); ChatGPT never offline — GPTs unchanged until cutover, read-only at cutover via schema trim + new read-only key (new row G1, new §10.1 cutover checklist), read-only MCP plugin before Dec 11 (new row M0, M4 folded in), MCP writes M1–M3 after cutover and removed from the critical path and readiness gate 10(b); F1 = ChatGPT-style chat with push-to-talk (editable transcript) and photo → draft only (BOL/carrier, lot tag, correction evidence; §8.1 `attachments.kind='lot_tag'`, `extracted`); F1 requirements (real read tools, no free-text escape, lot numbers, red NOT-recorded state, Railway-only hosting, OpenAI key as Railway secret, spend cap + alerts); A4 short aliases whole-token exact match only, never substring (§3.2, §3.3, acceptance tests); floor identity options (a)/(b)/(c) with recommendation (c) in new §4.4, recorded OPEN (item 16, new row A11). §11.2 records the Part A verification: both GPTs use the master `API_KEY` and FL has no read-only key kind (G1 ≈ 1 d, not 10 min); `feature/mcp-server` is purely additive and its 17 read routes all exist on main (M0 ≈ 2–3 d + owner steps); the PoC never called FL (drove a `spike_*` MCP server via OpenAI hosted-MCP), so §1.8 is corrected — F1 has a server-side piece in the FastAPI service calling FL endpoints directly. Critical path recomputed ≈ 25–26 engineering days end to end. Header gains a Revision 3 line.
-- **Why:** Michael's decisions after the FL Assistant proof of concept (30/30 forced tool calls, 0 false "recorded", ~4 s/turn, ~$3/month); Part A code verification corrected three assumptions in the request.
-
----
-
 ## 2026-10-07 15:04 — A1 part 1: add durable ticket and receipt storage
 - **File(s) changed:** `migrations/058_write_tickets.sql`, `migrations/down/058_write_tickets_down.sql`, `tests/schema/schema.sql`
 - **What changed:** Add owner-only RLS, immutable committed receipts, guarded rollback, nullable ledger references and pending test schema include.
 - **Why:** Establish atomic ticket evidence without changing historical ledger rows or direct-route behavior.
+
+---
+
+## 2026-10-07 15:42 — Phase 1 design doc rev 3.2: supplier tracking approved, Classic #9 Regular/Extra-Kosher tiers; FOLLOWUPS P1.4–P1.5
+- **File(s) changed:** `docs/design/phase1-safe-operating-system.md`, `FOLLOWUPS.md`, `CHANGE_LOG.md`
+- **What changed:** Branch `docs/kosher-supplier-decisions` (worktree `~/dev/fl-docs-wt`, based on PR #76's branch so FOLLOWUPS does not conflict). New §5.2 supplier tracking: verified that `generate_lot_code` stores only the first four typed letters and nothing stores a `supplier_id`; rule from cutover — `receive/prepare` requires a resolved `supplier_id` (`/resolve kind=supplier`, 422 `SUPPLIER_REQUIRED`), stored on `transactions`/`lots`, prefix = label from `suppliers.short_code`; A5 +½ d, D2 +½ d, readiness gate 10(e). New §5.3 Classic #9 tiers: production facts for 107/108/136/143/144/283–290 (formulas identical except 284's 1,000 CT chips; 283/284 never posted; 286 was packed from a regular 107 lot on 2026-08-12 then adjusted out; Sunshine SO-260817-001 open for 10,000 lb), proposed mapping (107/108 regular; 283/284 extra-kosher; 285–287 from 283, 288–290 from 284), rules (owner PIN attestation `POST /tickets/{t}/attest`, `KOSHER_ATTESTATION_REQUIRED`, `KOSHER_SOURCE_REQUIRED`, recorded downgrade, EXTRA-KOSHER labeling), new row A12 `feat/kosher-tier` 3–3½ d after A5/A11; §3.2 alias rule SS+#9 → extra-kosher, #9 alone → both; §4.3 attestation row; critical path 29–30 d; §11 items 17–18 with the mapping open for Michael. FOLLOWUPS P1.4 and P1.5 summarise both with pointers. No catalog change applied.
+- **Why:** Michael's decisions on supplier tracking and the Classic #9 kosher versions, 2026-10-07.
+
+---
+
+## 2026-10-07 15:31 — FOLLOWUPS: P1.2 pouches→cases conversion rule, P1.3 F1 unmatched-word logging
+- **File(s) changed:** `FOLLOWUPS.md`, `CHANGE_LOG.md`
+- **What changed:** Branch `docs/followups-pouches-unmatched` (worktree `~/dev/fl-docs-wt`, off `origin/main` d6ead6c). Under "Phase 1 — next up": P1.1 gains pointers to the shorthand draft and catalog-cleanup sheet in `~/Documents/fl-audits`; new **P1.2** — when a user says "pouches" for a pouch product (145–149), FL converts to cases by pouches-per-case and shows "60 pouches = 5 cases — confirm" in the draft, asks if not divisible, never a silent unit change for non-pouch products (replaces design §3.2's each/cases ambiguity for `pouches`); new **P1.3** — during the F1 pilot every unresolved or overridden `/resolve` call must store the raw utterance in `resolution_log` and the Aliases tab shows an "Unmatched this week" list for office review (D5 Spanish/shorthand collection). Docs only.
+- **Why:** Michael's answers Q11 and Q19 on the shorthand draft, 2026-10-07.
+
+---
+
+## 2026-10-07 15:11 — Phase 1 design doc rev 3.1: floor identity decided (PIN-only login on any device)
+- **File(s) changed:** `docs/design/phase1-safe-operating-system.md`, `CHANGE_LOG.md`
+- **What changed:** Branch `docs/identity-decision` (worktree `~/dev/fl-docs-wt`, off `origin/main` bbac54d). §4.4 header changed from OPEN to DECIDED with Michael's decision of record: PIN-only login (no name picker) on any device — shared floor tablet or personal phone — each person a unique personal 4-digit PIN; FL rejects obvious PINs (repeated digits, sequences) and PINs already in use, locks temporarily after several wrong attempts, ends sessions after 10 min idle; every entry records the person, never the device; office/owner may also use their personal actor key; FL-issued short-lived sessions are the only browser credential (replaces D3's `localStorage` actor key); owner note that phones in production areas is CNS's food-safety call. Added the A11 mechanics (peppered `actors.pin_hash` UNIQUE, `actor_sessions`, `pin_attempts`, `POST /auth/session {pin}`, `key_kind='session'`, per-source lockout + global ceiling because there is no username, 10,000-PIN staging sweep). A11 renamed `feat/pin-sessions`, effort 2 → **2½ d** (UI drops to ~½ d). §11 item 16 → Decided; readiness gate 10(b) adds A11 + the PIN sweep; §1.8, §4.2, D2, F1 and §11.2 references updated; header gains Revision 3.1.
+- **Why:** Michael's decision on §11 item 16 after rev 3.
+
+---
+
+## 2026-10-07 15:05 — Phase 1 design doc rev 3: FL Assistant GO, ChatGPT read-only path, exact-match aliases, floor identity open
+- **File(s) changed:** `docs/design/phase1-safe-operating-system.md`, `CHANGE_LOG.md`
+- **What changed:** Branch `docs/phase1-f1-decision` (worktree `~/dev/fl-docs-wt`, off `origin/main` cb2705c). Recorded Michael's post-PoC decisions as §11 items 11–16: F1 (FL Assistant page) is the floor front end and open to office users (§0.2, §0.7, §1.8, §10 F1 now 6–7 d); ChatGPT never offline — GPTs unchanged until cutover, read-only at cutover via schema trim + new read-only key (new row G1, new §10.1 cutover checklist), read-only MCP plugin before Dec 11 (new row M0, M4 folded in), MCP writes M1–M3 after cutover and removed from the critical path and readiness gate 10(b); F1 = ChatGPT-style chat with push-to-talk (editable transcript) and photo → draft only (BOL/carrier, lot tag, correction evidence; §8.1 `attachments.kind='lot_tag'`, `extracted`); F1 requirements (real read tools, no free-text escape, lot numbers, red NOT-recorded state, Railway-only hosting, OpenAI key as Railway secret, spend cap + alerts); A4 short aliases whole-token exact match only, never substring (§3.2, §3.3, acceptance tests); floor identity options (a)/(b)/(c) with recommendation (c) in new §4.4, recorded OPEN (item 16, new row A11). §11.2 records the Part A verification: both GPTs use the master `API_KEY` and FL has no read-only key kind (G1 ≈ 1 d, not 10 min); `feature/mcp-server` is purely additive and its 17 read routes all exist on main (M0 ≈ 2–3 d + owner steps); the PoC never called FL (drove a `spike_*` MCP server via OpenAI hosted-MCP), so §1.8 is corrected — F1 has a server-side piece in the FastAPI service calling FL endpoints directly. Critical path recomputed ≈ 25–26 engineering days end to end. Header gains a Revision 3 line.
+- **Why:** Michael's decisions after the FL Assistant proof of concept (30/30 forced tool calls, 0 false "recorded", ~4 s/turn, ~$3/month); Part A code verification corrected three assumptions in the request.
 
 ---
 
@@ -10791,6 +10788,7 @@
 - **Why:** A clean checkout was missing required tool imports/data and unidentified move rows leaked into global holds.
 
 ---
+
 
 ## 2026-09-30 10:12 — PR #66 + #67 production rollout (DEPLOYED) and post-rollout housekeeping
 - **File(s) changed:** `tests/schema/schema.sql`, `docs/named-actor-writes.md`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
@@ -10953,7 +10951,6 @@
 - **Why:** Owner reported implausible granola batch on-hand (107 = 14,878 lb, 108 = 9,396 lb, 114 = 4,857 lb). No DB writes, no /adjust calls, no migrations.
 
 ---
-
 ## 2026-09-16 17:07 — Public legal pages: EULA + Privacy Policy on the Netlify site
 - **File(s) changed:** `dashboard/legal/eula.html`, `dashboard/legal/privacy.html`, `netlify.toml`
 - **What changed:** Added two plain static pages (no JS, no external requests, no auth) served at `/legal/eula.html` and `/legal/privacy.html`. Content states single-company internal use by CNS Confectionery Products LLC (NJ), no third-party users, QuickBooks Online accessed read-only to sync purchase orders, data stored in our own database and never sold or shared, contact miriam@cnscoinc.com. Added a `[[headers]]` block for `/legal/*` with a comment warning against putting a catch-all redirect, password protection, or Identity gate in front of them. netlify.toml has no redirect rules and there is no `_redirects` file, so nothing blocks these paths.
@@ -10967,7 +10964,6 @@
 - **Why:** Owner required this rule as a merge condition for PR #61; it was reported as added but never committed.
 
 ---
-
 ## 2026-09-15 17:51 — 055 applied to production; schema refreshed
 - **File(s) changed:** `tests/schema/schema.sql`, `FACTORY_LEDGER_CHANGELOG.md`, `FACTORY_LEDGER_SYSTEM_KNOWLEDGE.md`, `CHANGE_LOG.md`; both global logs.
 - **What changed:** APPLIED TO PROD 2026-09-15 21:51:42 UTC (17:51:42 ET), following owner approval. Nine views replaced, marker recorded. Read-only verification: product 128 changed from 3,600 to 0 lb; zero inventory_summary discrepancies versus posted-only balances; marker present. Production schema re-dumped with zero data rows.
@@ -11034,13 +11030,6 @@
 
 ---
 
-## 2026-09-15 12:40 — S1 amendment: coconut pan weight ruled 360 lb; ledger findings added (docs only)
-- **File(s) changed:** `docs/scheduling/S1-amendment-bake-vs-pack.md`
-- **What changed:** Pan yield for runs is now `products.default_batch_lb` only; `yield_multiplier` is not applied. New §2d records the read-only investigation: 90003/90004/90005 stored at 360 × 1.11, `/make` posts 399.6 per pan, 131 sweetened makes since ~2026-02-17 booked 40,868 lb above the 360 basis, pan counts on every dashboard reader are right because they divide by 399.6, coconut silos have never been physically counted, and re-basing history blind would push 90004 to about −10,300 lb. Open question 2 marked resolved (owner: 360 is the real pan weight); new open question 11 on how to correct the historical coconut batches.
-- **Why:** Owner ruling on the coconut pan weight; the doc must not hard-code the 1.11 error into run planning.
-
----
-
 ## 2026-09-15 12:39 — S1 bake/pack/coconut/other run types
 - **File(s) changed:** `main.py`, `migrations/054_run_type.sql`, `migrations/down/054_run_type_down.sql`, `scripts/s1_batch_line_assignments.sql`
 - **What changed:** Implement required immutable run types, whole-pan conversion with saved yield, routing coverage, line inference, typed evidence, derived uncovered pounds, additive migration and guarded rollback.
@@ -11053,6 +11042,13 @@
 - **What changed:** Calendar now uses the shared per-pan helper; documented multiplier 1.0 for coconut while retaining legitimate yield changes. Replaced coconut fixtures in calendar, batch and today tests; added admin-update/history-preservation and general-yield coverage. Updated five SYSTEM_KNOWLEDGE passages and CONTEXT. Prepared an owner-run API script resolving SKUs 90003/90004/90005 to IDs and setting only yield_multiplier=1.0; not executed.
 - **Validation:** 17 focused tests passed (`test_dashboard_b2.py`, `test_dashboard_production_calendar.py`, `test_production_today_tile.py`); owner-run API script parsed successfully without execution; `git diff --check` clean.
 - **Why:** Owner ruled one sweetened-coconut pan is 360 lb. Historical pounds and trace data remain unchanged; current-metadata displayed pan counts can change. No planner, production_schedule or void/amend changes.
+
+---
+
+## 2026-09-15 12:40 — S1 amendment: coconut pan weight ruled 360 lb; ledger findings added (docs only)
+- **File(s) changed:** `docs/scheduling/S1-amendment-bake-vs-pack.md`
+- **What changed:** Pan yield for runs is now `products.default_batch_lb` only; `yield_multiplier` is not applied. New §2d records the read-only investigation: 90003/90004/90005 stored at 360 × 1.11, `/make` posts 399.6 per pan, 131 sweetened makes since ~2026-02-17 booked 40,868 lb above the 360 basis, pan counts on every dashboard reader are right because they divide by 399.6, coconut silos have never been physically counted, and re-basing history blind would push 90004 to about −10,300 lb. Open question 2 marked resolved (owner: 360 is the real pan weight); new open question 11 on how to correct the historical coconut batches.
+- **Why:** Owner ruling on the coconut pan weight; the doc must not hard-code the 1.11 error into run planning.
 
 ---
 
@@ -11072,6 +11068,15 @@
 
 ---
 
+## 2026-09-14 13:49 — Merge origin/main (#53) into feat/scheduling-s2; S2 changelog row renumbered 144 → 145
+
+- **Files changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md` (conflict resolution only; `.gitignore` auto-merged with both rule sets).
+- **What changed:** PR #53 (Production Runs screen) merged to main first and took changelog row 144. Kept #53's row 144 verbatim and renumbered the S2 Health v3 row to 145; the S2 entry below and the PR #54 body now say row 145. Both branches' `CHANGE_LOG.md` entries kept, newest first. No conflicts in `main.py`, `dashboard/*.js`, or any test file.
+- **Validation:** `./scripts/run_tests.sh` on the merged tree: 1076 passed, 0 failed.
+- **Why:** Bring `feat/scheduling-s2` (PR #54) up to date with main before merge.
+
+---
+
 ## 2026-09-14 — Production Runs screen (NOT DEPLOYED)
 
 - Standalone `/runs.html` against the seven S1 routes: factory-local week, range-scoped counted tabs, native quantity explanations, finished-product search, editing, reasoned cancellation, human-confirmed completion and full-replacement coverage.
@@ -11079,24 +11084,6 @@
 - Validation stopped at the requested two-pass limit: 64 existing JavaScript tests and all interaction scenarios pass; STATUS-011 has four repeated-caveat failures (one per viewport/theme), all other targeted STATUS counts are zero. No push or PR.
 - Spec committed before code. Shared STATUS checks, stateful interaction scenarios, before/after 1440/390 light/dark captures and JavaScript test logs are in `docs/design/audit/pr-screenshots/feat-runs-screen/`. Blubber reviews the Netlify preview independently and merges manually.
 - Original checkout stalled reading tracked files; work is in an isolated clone of the same repository, synced and verified at `7c183e0`. All protected files remain unchanged. Changelog row 144 may need renumbering on merge.
-
----
-
-## 2026-09-14 — FR-15 step 5a: Codex cross-review fix pass (NOT DEPLOYED)
-
-- **Files changed:** `main.py`, `tests/test_actor_attribution.py`, `docs/design/so-state-model-findings.md`, `FACTORY_LEDGER_CHANGELOG.md`.
-- **What changed:** Five items from Codex's REQUEST CHANGES on PR #49. **R1** — the actor cache did not deliver the 60 s revocation bound it documented: the freshness stamp was taken after the load rather than before it, an older overlapping refresh could overwrite a newer snapshot, and a snapshot already older than the TTL could be served. Refreshes now stamp the START time, carry a monotonic generation number and only publish if theirs is the newest, and never return a snapshot past its TTL — after `ACTOR_CACHE_REFRESH_ATTEMPTS` (3) the request fails every actor key CLOSED rather than authenticate against stale rows. **R2** — `last_used_at`'s 10-minute throttle was enforced only in an in-process map, which is per worker; the interval is now a predicate in the UPDATE's own `WHERE` clause, with the in-memory map kept as a shortcut so the hot path still costs no query. The write is isolated in `_write_actor_last_used()` and still cannot fail a request. **R5** — the packing slip's `?key=` query parameter reached the Uvicorn access log in plaintext, including on rejection; a `RedactKeyQueryParam` logging filter on `uvicorn.access`/`uvicorn.error` now replaces the parameter's value with `[REDACTED]`, leaving path, method, status and other parameters intact. **R3** — `update_order_line`'s changed `released_by` attribution was ruled INTENTIONAL by the owner and kept: `'legacy-shared-key'` was a placeholder and fixing that writer was a logged follow-up, so the three-key matrix now asserts actor name / `'dashboard'` / NULL at both its expiry and its shrink write site. **R4** — test gaps closed (below).
-- **Validation:** 955 Python tests pass (906 before this pass + 49 new). New coverage: four cache-revocation tests, three of which fail against the pre-fix implementation and a fourth pinning that a load which FAILS slowly is not retried into a multi-minute hang; a two-real-connection test proving exactly one `last_used_at` write per key per 10 minutes (both connections write if the SQL predicate is removed); failure injection at the throttle write proving a read and an administrative exit still return 200; the three-key matrix on the legacy `PATCH .../status` exits for `cancelled` and `invoiced`, asserting the persisted `(status, state)` pair, `state_changed_by` and released rows' `released_by`; actor-key rejection on `POST .../lines` and `PATCH .../lines/{id}/cancel` with the rows checked untouched; an exhaustive walk of all 22 operations in `gpt-configs/schemas/openapi-floor.yaml` asserting `DASHBOARD_KEY_ALLOWLIST` decides each one (13 shared → accepted, 9 floor-exclusive → 403); and access-log redaction. `openapi-gpt-v3.yaml` untouched, still exactly 30 operations. Lock sequences re-extracted mechanically against `origin/main` (`72b5546`) and diffed: **identical**, all eleven write paths — no lock added, removed, or reordered.
-- **Why:** "Deactivation takes effect within 60 seconds" and "one `last_used_at` write per key per 10 minutes" were both documented guarantees that the code did not actually provide, and a credential in the access log turns log access into key material.
-
----
-
-## 2026-09-14 13:49 — Merge origin/main (#53) into feat/scheduling-s2; S2 changelog row renumbered 144 → 145
-
-- **Files changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md` (conflict resolution only; `.gitignore` auto-merged with both rule sets).
-- **What changed:** PR #53 (Production Runs screen) merged to main first and took changelog row 144. Kept #53's row 144 verbatim and renumbered the S2 Health v3 row to 145; the S2 entry below and the PR #54 body now say row 145. Both branches' `CHANGE_LOG.md` entries kept, newest first. No conflicts in `main.py`, `dashboard/*.js`, or any test file.
-- **Validation:** `./scripts/run_tests.sh` on the merged tree: 1076 passed, 0 failed.
-- **Why:** Bring `feat/scheduling-s2` (PR #54) up to date with main before merge.
 
 ---
 
@@ -11136,45 +11123,12 @@
 
 ---
 
-## 2026-09-11 — Sales Order detail specification and list Step 3.1 (NOT DEPLOYED)
+## 2026-09-14 — FR-15 step 5a: Codex cross-review fix pass (NOT DEPLOYED)
 
-- **Files changed:** `docs/design/sales-order-detail-spec.md`, `dashboard/`, related test tooling and audit evidence.
-- **What changed:** Committed the design specification first; moved list sorting/resizing into its table heading, removed Hide ready to ship, and changed calendar order filtering to authoritative state. Detail implementation and validation are tracked in the entries below as completed.
-- **Why:** Keep state, fulfillment, readiness, and health independent across the Sales Orders screen family and make every condition explainable. Backend files and production deployment are outside scope.
-
----
-
-## 2026-09-11 — Restore full Python regression coverage for additive pallet line state
-
-- **File changed:** `tests/test_sales_order_line_fields.py`.
-- **What changed:** Added `line_status: pending` to the exact expected pallet-line response already supplied by PR #46. Full local database suite: **848 passed**, using the pinned Python 3.12 environment from the dev checkout. The first run exposed the stale expectation (847 passed, one failure).
-- **Why:** Preserve the full response assertion while recognizing the deployed additive field used to exclude cancelled lines. No backend change.
-
----
-
-## 2026-09-11 — PR #46 backend deployed before PR #45 dashboard
-
-- **Deploy order:** PR #46, the backend half of #45, merged as `7947324` and deployed on Railway on 2026-09-11. PR #45 then merged as `fbe9c0d`, and the Sales Orders list redesign deployed on Netlify on 2026-09-11.
-- **What changed:** The backend supplies effective list totals and pallet `line_status`, with state-based overdue and Ready gating. The dashboard uses those semantics for tabs, orthogonal columns, popovers, and close/cancel/reopen dialogs. FACTORY_LEDGER_CHANGELOG rows 132–138 are now marked **DEPLOYED 2026-09-11**, with rows 139–140 recording these two merges; Railway auto-deploys `main` when `.py` files change.
-- **Why:** The backend had to be live first so the redesigned dashboard could read the effective quantities and pallet line state and use the authoritative order-state rules for overdue and Ready actions from its first production load.
-
----
-
-## 2026-09-11 — Implement Sales Order detail case summary and shared exit actions (NOT DEPLOYED)
-
-- **Files changed:** `dashboard/dashboard.js`, `dashboard/so-list.js`, `dashboard/so-list-actions.js`, `dashboard/so-detail.css`, dashboard styles and asset versions, visual fixtures/scripts, and `tests/test_batch_a_ui.js`.
-- **What changed:** Separated State, Ready to ship, Fulfillment, and Health; added shared explanations, effective line quantities, neutral allocation information, exit provenance and related-order navigation. Reused preview/commit exits with detail and list-count refresh. Removed legacy sales-order status readers and repeated copy; shared SOList.number formats quantities and pallets. Kept Expected Receipts/Supplies checkbox styling under a generic class while deleting the removed list control CSS.
-- **Validation:** First rendered review in progress; 848 Python and 62 JavaScript tests pass. Visual fixtures now carry authoritative state/fulfillment/health; README records the shipped-order inconsistency correction and stronger shipping-preview coverage.
-- **Why:** Make the detail page explain the same independent facts as the list without backend changes. Existing backend header-edit status gating remains a documented limitation.
-
----
-
-## 2026-09-11 — Correct detail interaction edge cases before final rendered review (NOT DEPLOYED)
-
-- **Files changed:** `dashboard/dashboard.js`, `dashboard/so-detail.css`, browser asset references, `tests/test_batch_a_ui.js`, detail interaction tests and shipping-preview fixture.
-- **What changed:** Preserve existing Ready notes when opening an order directly or through a related-order link, loading missing flag metadata before writing. Related links now have real record URLs and preserve modified-click navigation. Service effective shipments show “Not tracked”; inventory pallet differences retain sign and fractions. Shipping warnings use structured quantities through SOList.number. Detail quantity/price edit inputs meet the 44px touch target.
-- **Validation:** Final targeted checks pass: **64 JavaScript tests, 36 detail interaction checks, 70 shared-exit checks, 26 list layout cases, and both list interaction widths**. The full second visual audit is running. The first 388-capture audit had zero requested STATUS failures in list/detail; baseline timing diagnostics remain separate from canonical results.
-- **Why:** Address the complete first-review findings in one correction window; no third implementation pass. Asset references are refreshed on index and auxiliary pages.
+- **Files changed:** `main.py`, `tests/test_actor_attribution.py`, `docs/design/so-state-model-findings.md`, `FACTORY_LEDGER_CHANGELOG.md`.
+- **What changed:** Five items from Codex's REQUEST CHANGES on PR #49. **R1** — the actor cache did not deliver the 60 s revocation bound it documented: the freshness stamp was taken after the load rather than before it, an older overlapping refresh could overwrite a newer snapshot, and a snapshot already older than the TTL could be served. Refreshes now stamp the START time, carry a monotonic generation number and only publish if theirs is the newest, and never return a snapshot past its TTL — after `ACTOR_CACHE_REFRESH_ATTEMPTS` (3) the request fails every actor key CLOSED rather than authenticate against stale rows. **R2** — `last_used_at`'s 10-minute throttle was enforced only in an in-process map, which is per worker; the interval is now a predicate in the UPDATE's own `WHERE` clause, with the in-memory map kept as a shortcut so the hot path still costs no query. The write is isolated in `_write_actor_last_used()` and still cannot fail a request. **R5** — the packing slip's `?key=` query parameter reached the Uvicorn access log in plaintext, including on rejection; a `RedactKeyQueryParam` logging filter on `uvicorn.access`/`uvicorn.error` now replaces the parameter's value with `[REDACTED]`, leaving path, method, status and other parameters intact. **R3** — `update_order_line`'s changed `released_by` attribution was ruled INTENTIONAL by the owner and kept: `'legacy-shared-key'` was a placeholder and fixing that writer was a logged follow-up, so the three-key matrix now asserts actor name / `'dashboard'` / NULL at both its expiry and its shrink write site. **R4** — test gaps closed (below).
+- **Validation:** 955 Python tests pass (906 before this pass + 49 new). New coverage: four cache-revocation tests, three of which fail against the pre-fix implementation and a fourth pinning that a load which FAILS slowly is not retried into a multi-minute hang; a two-real-connection test proving exactly one `last_used_at` write per key per 10 minutes (both connections write if the SQL predicate is removed); failure injection at the throttle write proving a read and an administrative exit still return 200; the three-key matrix on the legacy `PATCH .../status` exits for `cancelled` and `invoiced`, asserting the persisted `(status, state)` pair, `state_changed_by` and released rows' `released_by`; actor-key rejection on `POST .../lines` and `PATCH .../lines/{id}/cancel` with the rows checked untouched; an exhaustive walk of all 22 operations in `gpt-configs/schemas/openapi-floor.yaml` asserting `DASHBOARD_KEY_ALLOWLIST` decides each one (13 shared → accepted, 9 floor-exclusive → 403); and access-log redaction. `openapi-gpt-v3.yaml` untouched, still exactly 30 operations. Lock sequences re-extracted mechanically against `origin/main` (`72b5546`) and diffed: **identical**, all eleven write paths — no lock added, removed, or reordered.
+- **Why:** "Deactivation takes effect within 60 seconds" and "one `last_used_at` write per key per 10 minutes" were both documented guarantees that the code did not actually provide, and a credential in the access log turns log access into key material.
 
 ---
 
@@ -11193,6 +11147,48 @@
 - **What changed:** Saved canonical full before/after audits (388 captures each, zero runner errors), both implementation review passes, targeted interactions, screenshots, raw measurements, and comparison tables. Final list/detail have zero failures across all 13 rules. All 22 new other-screen LAYOUT-020 cells reproduce on frozen `12b01b6` with matching settled geometry in separate diagnostics; there are no other new failures. Canonical matrices and every diagnostic sample are retained.
 - **Validation:** 848 Python tests, 64 JavaScript tests, 36 detail interactions, 70 shared-exit checks, 26 list layout cases, and both list interaction widths pass. Exactly two implementation review passes were used; application changes stopped at `c0eed1c`. Blubber’s Netlify preview approval remains pending.
 - **Why:** Supply the requested merge evidence without hiding existing refresh-paint timing noise or changing audit thresholds. No backend files changed and production is not deployed.
+
+---
+
+## 2026-09-11 — Correct detail interaction edge cases before final rendered review (NOT DEPLOYED)
+
+- **Files changed:** `dashboard/dashboard.js`, `dashboard/so-detail.css`, browser asset references, `tests/test_batch_a_ui.js`, detail interaction tests and shipping-preview fixture.
+- **What changed:** Preserve existing Ready notes when opening an order directly or through a related-order link, loading missing flag metadata before writing. Related links now have real record URLs and preserve modified-click navigation. Service effective shipments show “Not tracked”; inventory pallet differences retain sign and fractions. Shipping warnings use structured quantities through SOList.number. Detail quantity/price edit inputs meet the 44px touch target.
+- **Validation:** Final targeted checks pass: **64 JavaScript tests, 36 detail interaction checks, 70 shared-exit checks, 26 list layout cases, and both list interaction widths**. The full second visual audit is running. The first 388-capture audit had zero requested STATUS failures in list/detail; baseline timing diagnostics remain separate from canonical results.
+- **Why:** Address the complete first-review findings in one correction window; no third implementation pass. Asset references are refreshed on index and auxiliary pages.
+
+---
+
+## 2026-09-11 — Implement Sales Order detail case summary and shared exit actions (NOT DEPLOYED)
+
+- **Files changed:** `dashboard/dashboard.js`, `dashboard/so-list.js`, `dashboard/so-list-actions.js`, `dashboard/so-detail.css`, dashboard styles and asset versions, visual fixtures/scripts, and `tests/test_batch_a_ui.js`.
+- **What changed:** Separated State, Ready to ship, Fulfillment, and Health; added shared explanations, effective line quantities, neutral allocation information, exit provenance and related-order navigation. Reused preview/commit exits with detail and list-count refresh. Removed legacy sales-order status readers and repeated copy; shared SOList.number formats quantities and pallets. Kept Expected Receipts/Supplies checkbox styling under a generic class while deleting the removed list control CSS.
+- **Validation:** First rendered review in progress; 848 Python and 62 JavaScript tests pass. Visual fixtures now carry authoritative state/fulfillment/health; README records the shipped-order inconsistency correction and stronger shipping-preview coverage.
+- **Why:** Make the detail page explain the same independent facts as the list without backend changes. Existing backend header-edit status gating remains a documented limitation.
+
+---
+
+## 2026-09-11 — Restore full Python regression coverage for additive pallet line state
+
+- **File changed:** `tests/test_sales_order_line_fields.py`.
+- **What changed:** Added `line_status: pending` to the exact expected pallet-line response already supplied by PR #46. Full local database suite: **848 passed**, using the pinned Python 3.12 environment from the dev checkout. The first run exposed the stale expectation (847 passed, one failure).
+- **Why:** Preserve the full response assertion while recognizing the deployed additive field used to exclude cancelled lines. No backend change.
+
+---
+
+## 2026-09-11 — Sales Order detail specification and list Step 3.1 (NOT DEPLOYED)
+
+- **Files changed:** `docs/design/sales-order-detail-spec.md`, `dashboard/`, related test tooling and audit evidence.
+- **What changed:** Committed the design specification first; moved list sorting/resizing into its table heading, removed Hide ready to ship, and changed calendar order filtering to authoritative state. Detail implementation and validation are tracked in the entries below as completed.
+- **Why:** Keep state, fulfillment, readiness, and health independent across the Sales Orders screen family and make every condition explainable. Backend files and production deployment are outside scope.
+
+---
+
+## 2026-09-11 — PR #46 backend deployed before PR #45 dashboard
+
+- **Deploy order:** PR #46, the backend half of #45, merged as `7947324` and deployed on Railway on 2026-09-11. PR #45 then merged as `fbe9c0d`, and the Sales Orders list redesign deployed on Netlify on 2026-09-11.
+- **What changed:** The backend supplies effective list totals and pallet `line_status`, with state-based overdue and Ready gating. The dashboard uses those semantics for tabs, orthogonal columns, popovers, and close/cancel/reopen dialogs. FACTORY_LEDGER_CHANGELOG rows 132–138 are now marked **DEPLOYED 2026-09-11**, with rows 139–140 recording these two merges; Railway auto-deploys `main` when `.py` files change.
+- **Why:** The backend had to be live first so the redesigned dashboard could read the effective quantities and pallet line state and use the authoritative order-state rules for overdue and Ready actions from its first production load.
 
 ---
 
@@ -11217,6 +11213,34 @@
 - **File(s) changed:** `dashboard/index.html`, `dashboard/dashboard.js`, `dashboard/design-controls.js`, `dashboard/so-list.js`, `dashboard/so-list.css`, `dashboard/so-list-actions.js`, `dashboard/so-list-actions.css`, `main.py`, `tests/test_sales_order_state_model.py`, `tests/visual/`, `docs/design/sales-orders-redesign-spec.md`, `docs/design/audit/`, `FACTORY_LEDGER_CHANGELOG.md`.
 - **What changed:** Committed the specification first on `feat/so-list-redesign` from `origin/main` (`e772e36`). Replaced primary filters with counted state tabs; rendered eight independent compact columns, one Health alarm, accessible explanations with expandable info, and preview-first Close/Cancel/Reopen dialogs. Standardized list quantities and added mobile scrolling tabs. Updated the API's effective totals, overdue semantics, pallet line state and Ready flag state guard. Removed legacy dispatch reads from the list and mapped request failures to plain-language messages. Bumped dashboard assets. Recorded before/after audit evidence and added interaction regressions.
 - **Why:** Make state, physical fulfillment, floor readiness and health independently readable without opening each order. Owner confirmed that overdue dates remain muted so Health is the only alarm. The detail page remains Step 4. Branch changes are not deployed to production.
+
+---
+
+## 2026-09-10 23:05 — Sales-order health strings: aggregated `info`, one number format, product names
+
+- **File(s) changed:** `main.py`, `tests/test_sales_order_state_model.py`, `docs/design/so-state-model-findings.md`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Branch `feat/so-health-strings` off `main` at `4a2ac50`. Code, tests and docs only — no migration, no `dashboard/` change. Three defects, all in the wording of `compute_so_health()`, none in the level: the tiers and every tier rule are untouched.
+  **(1) `info` aggregated to one entry per order.** Unallocated pounds were reported one line at a time; a twelve-line order produced twelve near-identical sentences and the total appeared in none of them. Now one entry: `24,000 lb not allocated across 5 lines`, with `across N lines` **omitted when N is 1** — there is no count worth stating and nothing to disambiguate, so the single line names itself instead: `60 lb not allocated on Granola SS Chocolate Chip (70003)`. Lines whose unallocated pounds fall under `BALANCE_EPSILON` are not lines: a rounding crumb must not inflate the count nor turn a one-line order into a two-line one. When `ALLOCATIONS_ENFORCED` is off, ` (allocations not enforced)` is appended **once**, to that one entry — STATUS-011, a caveat is stated once at first relevance; repeated down a list it stops being read, including the time it mattered. The flag changes the wording and nothing else: the level never moves and `info_detail` is byte-identical on and off, asserted as a pair so the suffix cannot drift into carrying meaning.
+  **(2) New `health.info_detail`.** Aggregation moves the per-line facts rather than losing them: a list of `{line_id, sku, product_name, unallocated_lb}`, one row per line with unallocated pounds, for the popover to expand the sentence back into. **Always present** (`[]` when there is nothing to expand, including on `closed`/`cancelled`), so a caller reads the key without checking for it; `unallocated_lb` is a **raw number**, not a formatted string, because a string cannot be summed, sorted or re-rounded — its entries sum to exactly the pounds in the sentence and the front end runs them through its own STATUS-006 formatter; `sku` and `product_name` are separate fields, not the joined label, so the popover can column them. `{level, reasons, info}` is otherwise unchanged and so is every caller.
+  **(3) One number formatter — `_fmt_number()`, per FL-Design-Standards-MASTER STATUS-006.** Thousands separators always, pounds to whole numbers, never a trailing decimal: `13,500 lb`, not `13500.0000`, not `13500 lb`, not `13,500.00 lb`. **Half rounds UP via `Decimal(ROUND_HALF_UP)` — deliberately not Python's own formatting**: `f"{607.5:,.0f}"` is `608` but `f"{606.5:,.0f}"` is `606`, because `format` rounds half to *even*, so the same shortage prints larger or smaller depending on the digit before it, and a shortage that prints smaller than it is reads as less urgent than it is. Counts go through the same function — `on 2 lines`, `across 5 lines`, `1,200 days overdue` — not because a line count needs a separator today, but so nothing in a health string is hand-formatted and there is no second place for a format to drift. `{total_short:g}` and `{unallocated:g}` are gone; day counts are formatted in `_so_ship_phrase()`.
+  **(4) New `_so_line_label()` — `product name (SKU)`.** `Granola SS Chocolate Chip (70003)` wherever a line is named in a reason or an info string: a bare SKU is a lookup the reader has to do, a bare name does not say which pack size. **It costs no query** — `SALES_ORDER_READINESS_SQL` already selects `p.name AS product` and `p.odoo_code AS sku` on every line row and `_load_sales_order_readiness()` already carries both into the dict health reads, so the name was being fetched and discarded. Degrades rather than printing an artefact: name only, code only, or the literal `line` when there is neither — never `Granola Maple ()`, never a bare `()`.
+  **Docs:** new **"Step 2d — Health strings"** section in `docs/design/so-state-model-findings.md` — the aggregation table, `info_detail`'s three guaranteed properties, the STATUS-006 boundary table with `606.5` called out as the half-even control, the no-extra-query note on the product label, what did not change, and the mutation results.
+  **Tests:** 231 in `tests/test_sales_order_state_model.py` (was 192), suite **837 passed, 0 failed** (was 798). Aggregation at 1 / 2 / 5 lines plus a sub-epsilon line that must not be counted, and an end-to-end pair through the endpoint; the enforcement suffix on and off stated as a pair whose only difference is the suffix, plus proofs that it never raises the level and never touches `info_detail`; `info_detail` one-row-per-line, summing to the sentence, always present, flag-independent; a thirteen-row `_fmt_number()` boundary table (999 / 1,000 / 999.5 / 607.5 / **606.5** / 12,345.4 / 12,345.5 / 13500.0000 / None) plus the STATUS-006 audit itself run against the assembled strings — no three-decimal number, no value of 1,000 or more without a separator; a seven-row `_so_line_label()` table covering both halves, either half missing, whitespace and neither; and the product-name substitution end-to-end. Existing string assertions updated (`Short 1400 lb` → `Short 1,400 lb`; the three whole-dict `{level, reasons, info}` comparisons now carry `info_detail`).
+  **Mutation-verified and reverted, every new rule:** `ROUND_HALF_UP` → default half-even **2 fail** (`_fmt_number[606.5-607]` and `[0.5-1]`; the 607.5 row still passes, which is what makes it the control) · drop the thousands separator **16 fail** · `_so_line_label()` returns the bare SKU **7 fail** · un-aggregate to one `info` entry per line **6 fail** · drop the not-enforced note **3 fail** · `across N lines` boundary `> 1` → `>= 1` **6 fail** · drop `info_detail` from the returned shape **10 fail**.
+- **Why:** The v2.1 tiers were right and the sentences were not. A partially-allocated order repeated itself down the popover without ever stating its total; numbers reached the screen in their stored form (`13500.0000`, `1400 lb`), which STATUS-006 exists to stop because re-reading a quantity is how the wrong quantity gets shipped; and lines were identified by a code the reader has to go look up.
+
+---
+
+## 2026-09-10 21:25 — Sales-order health v2.1: factory-local dates, a warning window, reason suppression
+- **File(s) changed:** `main.py`, `tests/test_sales_order_state_model.py`, `docs/design/so-state-model-findings.md`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Branch `feat/so-health-v2-1` off `main` at `7613af3`. Code, tests and docs only — no migration, no `dashboard/` change. `compute_so_health()` relabelled **"v2.1 — time-aware. Shape is the contract."**; the `{level, reasons, info}` shape (owner ruling 4) and every caller are untouched, and it still issues no SQL of its own.
+  **(1) Factory-local dates.** New `FACTORY_TZ` env var (default `America/New_York`) with `_factory_tz()` / `_factory_today()` helpers, read on **every call** like `SO_HEALTH_CRITICAL_DAYS`; an unknown zone (`KeyError`/`ZoneInfoNotFoundError`) or a malformed one (`ValueError`) falls back to the default rather than raising, because this is a read path. Four sites moved off the server's clock: `compute_so_health()`'s default `today`, the `/sales/orders/counts` **overdue** bucket, each order's `overdue` field in `GET /sales/orders`, and the `?overdue_only=true` filter — which was SQL `CURRENT_DATE` and is now a parameterised `_factory_today()`, so the filter and the field in the same response can no longer disagree. Kept deliberately separate from module-level `PLANT_TIMEZONE` (same value today) so retuning the sales-order health clock cannot silently retune the ledger, shipment and production paths. Out of scope and unchanged: expected receipts (already on `get_plant_now()`), `GET /sales/dashboard`, the production planner's demand horizon.
+  **(2) Three shortage windows.** New env var **`SO_HEALTH_WARNING_DAYS`, default 10**, alongside the existing `SO_HEALTH_CRITICAL_DAYS` (default 5); both now read through one shared `_so_health_window_days(name, default)` with the same non-negative-integer-or-fall-back rule. A shortage is **critical** inside the critical window (or past due), **warning** inside the warning window, and **`info` only** beyond it — `Short 1400 lb — ships in 13 days` — affecting no tier, because on a make-to-order book an unproduced order with a month of runway is the normal state of the work, not a problem. `critical` is additionally gated on the shortage having earned a place in `reasons`, so inverted windows produce a quiet order with an `info` line rather than a red badge with nothing to act on. Unchanged: overdue-with-stock-on-hand stays `warning`; Not-Ready within 2 days stays `warning`; a shortage with no ship date stays `warning`.
+  **(3) Reason suppression.** The **"Not Ready to Ship"** reason is now suppressed whenever the same order is short — same `not short_lines` guard, and for the same reason, as the overdue-with-stock reason since v2: an order that cannot ship for want of material is not also news for want of a flag, and two reasons read as two problems. With the stock on hand the flag IS the blocker, so there it is kept. Suppressed means gone, not demoted — it does not reappear in `info`.
+  **Docs:** the `so-state-model-findings.md` Health section rewritten v2 → **v2.1** with the three-window tier table, a site-by-site table of what the clock governs (and what is deliberately out of scope), all three env vars, the wording rules, and the mutation results.
+  **Tests:** 192 in `tests/test_sales_order_state_model.py` (was 152) — a 29-row tier matrix (rows may now assert `info` as well as `reasons`) covering **both sides of all three boundaries**: `today + 5` critical vs `today + 6` warning, `today + 10` warning vs `today + 11` info, `today + 2` Not-Ready warning vs `today + 3` quiet. New clock tests pin an *instant* via a `_freeze()` helper that stands the process up as a UTC server (`datetime.now(tz)` honours the zone handed to it, `date.today()` returns the UTC day): an order due Sep 10 evaluated at **20:00 Eastern is not overdue** and reads `ships today`, and the same order at **00:30 Eastern** next morning is `1 day overdue — stock on hand`. Plus: both windows counted from the factory date, `FACTORY_TZ` moving the calendar (one instant, New York vs Los Angeles, two different "today"s) and falling back on garbage; the suppression rule stated as a pair so it cannot be half-reverted, unit and end-to-end; `SO_HEALTH_WARNING_DAYS` widened / narrowed / defaulted / fed garbage / proven independent of the critical window; and the counts bucket, the order's health badge, the list's `overdue` field and the `?overdue_only=true` filter all checked at both frozen instants. Suite **798 passed, 0 failed** (was 758).
+  **Mutation-verified and reverted, all four changes:** `_factory_today()` → `date.today()` in `compute_so_health()` fails 5 tests including `test_an_order_due_today_is_not_overdue_at_8pm_eastern` (the 00:30 test still passes — at that instant both clocks agree, which is what makes it the control); the same revert in the counts endpoint fails both counts-clock tests; dropping the `not short_lines` suppression guard fails 6 (3 matrix rows + 3 suppression tests); the warning window's `<=` → `<` fails `shortage-exactly-the-warning-boundary` and the narrowed-env-var test.
+- **Why:** At 8 PM Eastern the API called an order due **today** "1 day overdue", because Railway runs UTC and the UTC calendar has already turned over — on exactly the shift most likely to be reading the board. Separately, v2 fixed v1's flat-red board but replaced it with a flat-yellow one: every unproduced order carried a warning badge no matter how far out it shipped, which on a make-to-order book is every order that has not been made yet. And a short order was printing two reasons ("Short 500 lb" and "Not Ready to Ship") for what is one problem with one fix.
 
 ---
 
@@ -11262,38 +11286,10 @@
 
 ---
 
-## 2026-09-10 23:05 — Sales-order health strings: aggregated `info`, one number format, product names
-
-- **File(s) changed:** `main.py`, `tests/test_sales_order_state_model.py`, `docs/design/so-state-model-findings.md`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
-- **What changed:** Branch `feat/so-health-strings` off `main` at `4a2ac50`. Code, tests and docs only — no migration, no `dashboard/` change. Three defects, all in the wording of `compute_so_health()`, none in the level: the tiers and every tier rule are untouched.
-  **(1) `info` aggregated to one entry per order.** Unallocated pounds were reported one line at a time; a twelve-line order produced twelve near-identical sentences and the total appeared in none of them. Now one entry: `24,000 lb not allocated across 5 lines`, with `across N lines` **omitted when N is 1** — there is no count worth stating and nothing to disambiguate, so the single line names itself instead: `60 lb not allocated on Granola SS Chocolate Chip (70003)`. Lines whose unallocated pounds fall under `BALANCE_EPSILON` are not lines: a rounding crumb must not inflate the count nor turn a one-line order into a two-line one. When `ALLOCATIONS_ENFORCED` is off, ` (allocations not enforced)` is appended **once**, to that one entry — STATUS-011, a caveat is stated once at first relevance; repeated down a list it stops being read, including the time it mattered. The flag changes the wording and nothing else: the level never moves and `info_detail` is byte-identical on and off, asserted as a pair so the suffix cannot drift into carrying meaning.
-  **(2) New `health.info_detail`.** Aggregation moves the per-line facts rather than losing them: a list of `{line_id, sku, product_name, unallocated_lb}`, one row per line with unallocated pounds, for the popover to expand the sentence back into. **Always present** (`[]` when there is nothing to expand, including on `closed`/`cancelled`), so a caller reads the key without checking for it; `unallocated_lb` is a **raw number**, not a formatted string, because a string cannot be summed, sorted or re-rounded — its entries sum to exactly the pounds in the sentence and the front end runs them through its own STATUS-006 formatter; `sku` and `product_name` are separate fields, not the joined label, so the popover can column them. `{level, reasons, info}` is otherwise unchanged and so is every caller.
-  **(3) One number formatter — `_fmt_number()`, per FL-Design-Standards-MASTER STATUS-006.** Thousands separators always, pounds to whole numbers, never a trailing decimal: `13,500 lb`, not `13500.0000`, not `13500 lb`, not `13,500.00 lb`. **Half rounds UP via `Decimal(ROUND_HALF_UP)` — deliberately not Python's own formatting**: `f"{607.5:,.0f}"` is `608` but `f"{606.5:,.0f}"` is `606`, because `format` rounds half to *even*, so the same shortage prints larger or smaller depending on the digit before it, and a shortage that prints smaller than it is reads as less urgent than it is. Counts go through the same function — `on 2 lines`, `across 5 lines`, `1,200 days overdue` — not because a line count needs a separator today, but so nothing in a health string is hand-formatted and there is no second place for a format to drift. `{total_short:g}` and `{unallocated:g}` are gone; day counts are formatted in `_so_ship_phrase()`.
-  **(4) New `_so_line_label()` — `product name (SKU)`.** `Granola SS Chocolate Chip (70003)` wherever a line is named in a reason or an info string: a bare SKU is a lookup the reader has to do, a bare name does not say which pack size. **It costs no query** — `SALES_ORDER_READINESS_SQL` already selects `p.name AS product` and `p.odoo_code AS sku` on every line row and `_load_sales_order_readiness()` already carries both into the dict health reads, so the name was being fetched and discarded. Degrades rather than printing an artefact: name only, code only, or the literal `line` when there is neither — never `Granola Maple ()`, never a bare `()`.
-  **Docs:** new **"Step 2d — Health strings"** section in `docs/design/so-state-model-findings.md` — the aggregation table, `info_detail`'s three guaranteed properties, the STATUS-006 boundary table with `606.5` called out as the half-even control, the no-extra-query note on the product label, what did not change, and the mutation results.
-  **Tests:** 231 in `tests/test_sales_order_state_model.py` (was 192), suite **837 passed, 0 failed** (was 798). Aggregation at 1 / 2 / 5 lines plus a sub-epsilon line that must not be counted, and an end-to-end pair through the endpoint; the enforcement suffix on and off stated as a pair whose only difference is the suffix, plus proofs that it never raises the level and never touches `info_detail`; `info_detail` one-row-per-line, summing to the sentence, always present, flag-independent; a thirteen-row `_fmt_number()` boundary table (999 / 1,000 / 999.5 / 607.5 / **606.5** / 12,345.4 / 12,345.5 / 13500.0000 / None) plus the STATUS-006 audit itself run against the assembled strings — no three-decimal number, no value of 1,000 or more without a separator; a seven-row `_so_line_label()` table covering both halves, either half missing, whitespace and neither; and the product-name substitution end-to-end. Existing string assertions updated (`Short 1400 lb` → `Short 1,400 lb`; the three whole-dict `{level, reasons, info}` comparisons now carry `info_detail`).
-  **Mutation-verified and reverted, every new rule:** `ROUND_HALF_UP` → default half-even **2 fail** (`_fmt_number[606.5-607]` and `[0.5-1]`; the 607.5 row still passes, which is what makes it the control) · drop the thousands separator **16 fail** · `_so_line_label()` returns the bare SKU **7 fail** · un-aggregate to one `info` entry per line **6 fail** · drop the not-enforced note **3 fail** · `across N lines` boundary `> 1` → `>= 1` **6 fail** · drop `info_detail` from the returned shape **10 fail**.
-- **Why:** The v2.1 tiers were right and the sentences were not. A partially-allocated order repeated itself down the popover without ever stating its total; numbers reached the screen in their stored form (`13500.0000`, `1400 lb`), which STATUS-006 exists to stop because re-reading a quantity is how the wrong quantity gets shipped; and lines were identified by a code the reader has to go look up.
-
----
-
 ## 2026-09-10 23:05 — Merge main (PR #39) into feat/so-state-model; FACTORY row renumbered 130 → 131; prod backfill counts recorded
 - **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Merged `origin/main` (which had just taken PR #39, design standards category 17) into `feat/so-state-model`. The only conflicts were the two changelogs, both resolved by keeping BOTH sides' entries. PR #39 and PR #40 had each claimed FACTORY row **130**; main owns 130, so this branch's row was renumbered to **131**, and the one reference to it — step 6 of the deploy checklist in the PR #40 body — was updated to match. Migration 051 was applied to prod at 2026-09-10 22:30 UTC (`migration_markers` row present), so row 131's status went from "NOT DEPLOYED; migration 051 NOT applied to prod" to "CODE NOT DEPLOYED; migration 051 APPLIED TO PROD", the "051 is unapplied everywhere except the local test DB" clause was corrected to past tense with 051 now marked FROZEN (any further schema change needs a new migration), the "DEPLOY ORDER" warning was marked SATISFIED, and the production backfill counts were recorded in row 131 and in the PR body's "Backfill counts" section: confirmed → open 20; shipped → closed/shipped_recorded 190; shipped → closed/shipped_not_recorded 6; cancelled → cancelled/other 62; unmapped 0; 278 rows total. No prod row carried status new / in_production / ready / partial_ship / invoiced. No application file was touched by this merge.
 - **Why:** PR #40 was conflicting against main after PR #39 landed, and the migration it depends on has now been applied to production — so the row that said the migration was unapplied was actively misleading, and the counts it promised to record at apply time were available.
-
----
-
-## 2026-09-10 21:25 — Sales-order health v2.1: factory-local dates, a warning window, reason suppression
-- **File(s) changed:** `main.py`, `tests/test_sales_order_state_model.py`, `docs/design/so-state-model-findings.md`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
-- **What changed:** Branch `feat/so-health-v2-1` off `main` at `7613af3`. Code, tests and docs only — no migration, no `dashboard/` change. `compute_so_health()` relabelled **"v2.1 — time-aware. Shape is the contract."**; the `{level, reasons, info}` shape (owner ruling 4) and every caller are untouched, and it still issues no SQL of its own.
-  **(1) Factory-local dates.** New `FACTORY_TZ` env var (default `America/New_York`) with `_factory_tz()` / `_factory_today()` helpers, read on **every call** like `SO_HEALTH_CRITICAL_DAYS`; an unknown zone (`KeyError`/`ZoneInfoNotFoundError`) or a malformed one (`ValueError`) falls back to the default rather than raising, because this is a read path. Four sites moved off the server's clock: `compute_so_health()`'s default `today`, the `/sales/orders/counts` **overdue** bucket, each order's `overdue` field in `GET /sales/orders`, and the `?overdue_only=true` filter — which was SQL `CURRENT_DATE` and is now a parameterised `_factory_today()`, so the filter and the field in the same response can no longer disagree. Kept deliberately separate from module-level `PLANT_TIMEZONE` (same value today) so retuning the sales-order health clock cannot silently retune the ledger, shipment and production paths. Out of scope and unchanged: expected receipts (already on `get_plant_now()`), `GET /sales/dashboard`, the production planner's demand horizon.
-  **(2) Three shortage windows.** New env var **`SO_HEALTH_WARNING_DAYS`, default 10**, alongside the existing `SO_HEALTH_CRITICAL_DAYS` (default 5); both now read through one shared `_so_health_window_days(name, default)` with the same non-negative-integer-or-fall-back rule. A shortage is **critical** inside the critical window (or past due), **warning** inside the warning window, and **`info` only** beyond it — `Short 1400 lb — ships in 13 days` — affecting no tier, because on a make-to-order book an unproduced order with a month of runway is the normal state of the work, not a problem. `critical` is additionally gated on the shortage having earned a place in `reasons`, so inverted windows produce a quiet order with an `info` line rather than a red badge with nothing to act on. Unchanged: overdue-with-stock-on-hand stays `warning`; Not-Ready within 2 days stays `warning`; a shortage with no ship date stays `warning`.
-  **(3) Reason suppression.** The **"Not Ready to Ship"** reason is now suppressed whenever the same order is short — same `not short_lines` guard, and for the same reason, as the overdue-with-stock reason since v2: an order that cannot ship for want of material is not also news for want of a flag, and two reasons read as two problems. With the stock on hand the flag IS the blocker, so there it is kept. Suppressed means gone, not demoted — it does not reappear in `info`.
-  **Docs:** the `so-state-model-findings.md` Health section rewritten v2 → **v2.1** with the three-window tier table, a site-by-site table of what the clock governs (and what is deliberately out of scope), all three env vars, the wording rules, and the mutation results.
-  **Tests:** 192 in `tests/test_sales_order_state_model.py` (was 152) — a 29-row tier matrix (rows may now assert `info` as well as `reasons`) covering **both sides of all three boundaries**: `today + 5` critical vs `today + 6` warning, `today + 10` warning vs `today + 11` info, `today + 2` Not-Ready warning vs `today + 3` quiet. New clock tests pin an *instant* via a `_freeze()` helper that stands the process up as a UTC server (`datetime.now(tz)` honours the zone handed to it, `date.today()` returns the UTC day): an order due Sep 10 evaluated at **20:00 Eastern is not overdue** and reads `ships today`, and the same order at **00:30 Eastern** next morning is `1 day overdue — stock on hand`. Plus: both windows counted from the factory date, `FACTORY_TZ` moving the calendar (one instant, New York vs Los Angeles, two different "today"s) and falling back on garbage; the suppression rule stated as a pair so it cannot be half-reverted, unit and end-to-end; `SO_HEALTH_WARNING_DAYS` widened / narrowed / defaulted / fed garbage / proven independent of the critical window; and the counts bucket, the order's health badge, the list's `overdue` field and the `?overdue_only=true` filter all checked at both frozen instants. Suite **798 passed, 0 failed** (was 758).
-  **Mutation-verified and reverted, all four changes:** `_factory_today()` → `date.today()` in `compute_so_health()` fails 5 tests including `test_an_order_due_today_is_not_overdue_at_8pm_eastern` (the 00:30 test still passes — at that instant both clocks agree, which is what makes it the control); the same revert in the counts endpoint fails both counts-clock tests; dropping the `not short_lines` suppression guard fails 6 (3 matrix rows + 3 suppression tests); the warning window's `<=` → `<` fails `shortage-exactly-the-warning-boundary` and the narrowed-env-var test.
-- **Why:** At 8 PM Eastern the API called an order due **today** "1 day overdue", because Railway runs UTC and the UTC calendar has already turned over — on exactly the shift most likely to be reading the board. Separately, v2 fixed v1's flat-red board but replaced it with a flat-yellow one: every unproduced order carried a warning badge no matter how far out it shipped, which on a make-to-order book is every order that has not been made yet. And a short order was printing two reasons ("Short 500 lb" and "Not Ready to Ship") for what is one problem with one fix.
 
 ---
 
@@ -11336,25 +11332,10 @@
 - **File(s) changed:** `docs/design/so-state-model-findings.md`
 - **What changed:** Read-only discovery for the orthogonal sales-order state model (stored State + administrative exits, derived Fulfillment, tiered Health) on branch `feat/so-state-model`. Documented all 7 writers of `sales_orders.status` / `sales_order_lines.line_status`, all 15 backend readers that branch on status plus the two divergent definitions of "open", the dashboard and openapi-gpt-v3.yaml consumers, the `sales_orders_status_check` constraint, next migration number (051), the allocation release path and its in-row audit columns, the reusable effective-quantity SQL, and the test-harness setup for this clone. No application file touched.
 - **Why:** Phase A of the state-model task. Phase B (migration + endpoints + tests) is paused: finding A4 contradicts the task's `[ASSUMED]` premise that a surface-level actor can be derived from the API key on every write path. `verify_api_key` returns a bare `True`, so `_operator_id()` yields the constant `'legacy-shared-key'` on every call — a placeholder three existing tests explicitly forbid — and the sanctioned `caller_source_tag()` returns NULL for master-key calls. `state_changed_by` has no correct source until the owner rules on it (real attribution is unbuilt FR-15).
-
 ## 2026-09-10 12:34 — Design standards category 17 (Status & Data Display) + eight harness checks
 - **File(s) changed:** `docs/design/FL-Design-Standards-MASTER.md`, `tests/visual/lib/checks.mjs`, `tests/visual/lib/report.mjs`, `tests/visual/run-visual-audit.mjs`, `tests/visual/README.md`, `docs/design/audit/06-browser-check.md`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added category 17, Status & Data Display (STATUS-001–014), to the design standards master; bumped it to version 1.1 and added Appendix D recording the addition. No existing rule was renumbered, reworded or removed. Wired the eight machine-checkable rules into the Playwright design-audit harness — STATUS-002 (coloured nominal badges), -004 (more than one alarm per row), -005 (the `data-explain` chip explanation hook), -006 (number formatting), -007 (orphan dash placeholders), -008 (row height ≤ 56 px at desktop width), -010 (developer vocabulary), -011 (repeated disclaimers) — as new functions in `lib/checks.mjs`, verdicts in `run-visual-audit.mjs`, and findings sections in `lib/report.mjs`. Ran the full 388-capture audit and recorded the baseline in `06-browser-check.md`. No application file was touched.
 - **Why:** The Sales Orders surface merges State, Fulfillment, Readiness and Health into one column, badges the ordinary case, and prints raw stored decimals such as `13500.0000`. The standards had no category that covered any of it, so the redesign had nothing to be measured against. STATUS-005's hook does not exist in the product yet: its check is written against the markup the redesign will introduce and fails on every chip today by design.
-
----
-
-## 2026-09-09 — PR #37 follow-up: fit desktop Sales Orders columns before scrolling
-- **What changed:** The original preview allowed Blockers to remain clipped until horizontal scrolling. Status and Pallets had excessive minimum widths. The list now uses the desktop width with a native auto-layout table; Status shrinks to its widest badge plus padding, the Factory Ready stamp wraps below it within 22ch, and dispatch/pallet/customer/Blockers text can wrap. All columns fit above 1100px; the scroll hint is limited to 769–1100px, with existing phone cards below that. Sticky sorting is retained. Shell-layout cache version v4 → v5 in five HTML pages; other asset versions and application logic unchanged. FACTORY row 128 updated in place.
-- **Validation:** Strengthened Playwright checks use long order IDs, a PO attachment and mixed-pallet descriptions, and assert desktop fit at scrollLeft=0. Previous PR fails eight desktop and two tablet cases; updated branch passes 12/12 width/theme cases including 1280 and 1440. Full 1440/390 light/dark audit: 310 captures, 1215 PASS / 157 FAIL / 40 WARN / 138 N/A, zero errors. Eight desktop Sales Orders touch verdicts improve; contrast, overflow and fixed-bar verdicts unchanged. Remaining 41 verdict movements are refresh-shift timing outside Sales Orders. 47/47 intake tests; syntax and diff checks pass. Full details in `docs/design/audit-2026-09-09-batch-5.md`.
-- **Purpose:** Owner requested correcting width allocation in the same PR. Push for review; do not merge.
-
----
-
-## 2026-09-09 — Design audit 5 rebased after PR #36; refreshed audit and PR preparation
-- **What changed:** Rebased `fix/design-audit-5` onto current `origin/main` `ea5c15b`, preserving the merged intake fixes and both changelog histories. Renumbered the design entry to row 128, preserving deployed row 127 verbatim. Shell-layout v4 stays above main v3; requested cache versions are intake v12 > v11, dashboard JS v59 > v58, and dashboard CSS v42 > v41 (history reference included). Those three assets, main.py and requirements.txt remain byte-identical to main.
-- **Validation:** Fresh 310-capture Playwright runs per revision at 1440/390 light/dark. Main: 1192 PASS / 170 FAIL / 50 WARN; branch: 1202 / 168 / 42; both 138 N/A, zero errors. All 38 verdict changes are timing-sensitive LAYOUT-020 refresh shifts; other rule verdicts are identical. Sales Orders retains 16 existing touch-target failures. Focused layout checks pass 6/6; intake Node tests pass 47/47; syntax and diff checks pass. Full details in `docs/design/audit-2026-09-09-batch-5.md`.
-- **Purpose:** Owner authorized rebase, audit, push and PR creation after PR #36 merged. Review only; do not merge.
 
 ---
 
@@ -11386,6 +11367,20 @@
 
 ---
 
+## 2026-09-09 — PR #37 follow-up: fit desktop Sales Orders columns before scrolling
+- **What changed:** The original preview allowed Blockers to remain clipped until horizontal scrolling. Status and Pallets had excessive minimum widths. The list now uses the desktop width with a native auto-layout table; Status shrinks to its widest badge plus padding, the Factory Ready stamp wraps below it within 22ch, and dispatch/pallet/customer/Blockers text can wrap. All columns fit above 1100px; the scroll hint is limited to 769–1100px, with existing phone cards below that. Sticky sorting is retained. Shell-layout cache version v4 → v5 in five HTML pages; other asset versions and application logic unchanged. FACTORY row 128 updated in place.
+- **Validation:** Strengthened Playwright checks use long order IDs, a PO attachment and mixed-pallet descriptions, and assert desktop fit at scrollLeft=0. Previous PR fails eight desktop and two tablet cases; updated branch passes 12/12 width/theme cases including 1280 and 1440. Full 1440/390 light/dark audit: 310 captures, 1215 PASS / 157 FAIL / 40 WARN / 138 N/A, zero errors. Eight desktop Sales Orders touch verdicts improve; contrast, overflow and fixed-bar verdicts unchanged. Remaining 41 verdict movements are refresh-shift timing outside Sales Orders. 47/47 intake tests; syntax and diff checks pass. Full details in `docs/design/audit-2026-09-09-batch-5.md`.
+- **Purpose:** Owner requested correcting width allocation in the same PR. Push for review; do not merge.
+
+---
+
+## 2026-09-09 — Design audit 5 rebased after PR #36; refreshed audit and PR preparation
+- **What changed:** Rebased `fix/design-audit-5` onto current `origin/main` `ea5c15b`, preserving the merged intake fixes and both changelog histories. Renumbered the design entry to row 128, preserving deployed row 127 verbatim. Shell-layout v4 stays above main v3; requested cache versions are intake v12 > v11, dashboard JS v59 > v58, and dashboard CSS v42 > v41 (history reference included). Those three assets, main.py and requirements.txt remain byte-identical to main.
+- **Validation:** Fresh 310-capture Playwright runs per revision at 1440/390 light/dark. Main: 1192 PASS / 170 FAIL / 50 WARN; branch: 1202 / 168 / 42; both 138 N/A, zero errors. All 38 verdict changes are timing-sensitive LAYOUT-020 refresh shifts; other rule verdicts are identical. Sales Orders retains 16 existing touch-target failures. Focused layout checks pass 6/6; intake Node tests pass 47/47; syntax and diff checks pass. Full details in `docs/design/audit-2026-09-09-batch-5.md`.
+- **Purpose:** Owner authorized rebase, audit, push and PR creation after PR #36 merged. Review only; do not merge.
+
+---
+
 ## 2026-09-09 10:24 — Deployed SO intake follow-up (PR #36 → main, FACTORY row 127)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md` (row 127 → DEPLOYED)
 - **What changed:** Owner-approved squash-merge of PR #36 (`fix/so-intake-followup`, head `1316b14`, Codex cross-review approved) into main as `30b4f11`. Netlify production deploy `6aa16b31012ffc000879d369` ready 14:20:44Z from the merge commit; live index.html verified serving intake-logic.js?v=11 / dashboard.js?v=58 / dashboard.css?v=41. Railway FastAPI deployment `8fa4a164-aa9e-432c-8e97-e524153c2554` SUCCESS for `30b4f11` (main.py + requirements.txt changed, so a real rebuild: /health returned 502 for ~5 minutes during it, then 200 healthy with the pool active). Remote branch `fix/so-intake-followup` deleted after merge.
@@ -11400,17 +11395,17 @@
 
 ---
 
-## 2026-09-09 09:59 — Verify design audit 5 before/after; local handoff
-- **File(s) changed:** `tests/visual/run-sales-orders-layout.mjs`, `docs/design/audit/06-browser-check.md`, `docs/design/audit-2026-09-09-batch-5.md`; output evidence and global change log.
-- **What changed:** 310 captures per run: 1201 PASS / 164 FAIL / 47 WARN before, 1206 / 157 / 49 after; 138 N/A and zero errors each. Differences are refresh-shift verdicts outside Sales Orders; other rules unchanged. S-24–29 remains 100 PASS / 16 existing touch FAIL / 4 N/A. Focused layout checks improve four desktop failures to six passing width/theme scenarios; 1101px expanded-resize check passes. No application JS changes. Documented local-only handoff.
-- **Why:** Verify the requested scroll readability and sticky sorting fixes and preserve before/after evidence before awaiting rebase/push approval.
-
----
-
 ## 2026-09-09 09:56 — SO intake follow-up: PO re-match keeps human picks, picks pull master case size, PyYAML declared (FACTORY row 127)
 - **File(s) changed:** `dashboard/intake-logic.js`, `dashboard/dashboard.js`, `dashboard/index.html`, `main.py`, `requirements.txt`, `tests/test_er_intake_logic.js`, `tests/test_sales_order_extract.py`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** (1) `mergeRematch`/`soMergeRematch` accept `{ preserveResolved }` — a line with a chosen product is kept whole (and unlocked) and only unresolved lines take the fresh match. `soRunMatch(opts)` remembers the mode on `intake.matchOpts`; the PO-number change handler passes `{ preserveResolved: true }`, the customer change handler passes `null` (full re-match as before), Retry reuses the last mode, and a failed preserve-mode match unlocks lines instead of resetting them (with its own error text). (2) `applyProductPick` copies `product.case_size_lb` into `lb_per_unit` (`lb_source='case_size'`) unless the line already has a manual conversion or is an lb-unit line, then recomputes pounds. Backend `_so_product_public` now always carries `case_size_lb`, filled by new `_so_attach_case_sizes` (master `case_size_lb`, else `default_case_weight_lb`, else null; one query per line) for candidates and the suggested product; the alias/exact conversion block reads it instead of re-querying. Suggestion chips and picker rows carry `data-case`; both pick paths pass `case_size_lb`. (3) `PyYAML==6.0.3` added to requirements.txt (pinned to the `.venv-test` version; imported by `tests/test_batch1_correctness_security.py`). Cache-busts: dashboard.js v57→58, intake-logic.js v9→10; dashboard.css unchanged (v41). Tests: two new node tests (PO re-match preserves picks; master case size on pick with fallback-to-typed / no-overwrite-of-manual / lb-line / ER-unchanged cases) and one new pytest (`test_suggestion_and_candidates_carry_master_case_size`). 46/46 node; 97 pytest green (SO extract + JS wrapper + batch1).
 - **Why:** Three findings from the read-only SO intake review: editing the PO number discarded human line picks; chip/picker picks did not convert cases→lb without typing; PyYAML was an undeclared dependency. Branch `fix/so-intake-followup`; PR opened, not merged.
+
+---
+
+## 2026-09-09 09:59 — Verify design audit 5 before/after; local handoff
+- **File(s) changed:** `tests/visual/run-sales-orders-layout.mjs`, `docs/design/audit/06-browser-check.md`, `docs/design/audit-2026-09-09-batch-5.md`; output evidence and global change log.
+- **What changed:** 310 captures per run: 1201 PASS / 164 FAIL / 47 WARN before, 1206 / 157 / 49 after; 138 N/A and zero errors each. Differences are refresh-shift verdicts outside Sales Orders; other rules unchanged. S-24–29 remains 100 PASS / 16 existing touch FAIL / 4 N/A. Focused layout checks improve four desktop failures to six passing width/theme scenarios; 1101px expanded-resize check passes. No application JS changes. Documented local-only handoff.
+- **Why:** Verify the requested scroll readability and sticky sorting fixes and preserve before/after evidence before awaiting rebase/push approval.
 
 ---
 
@@ -11498,6 +11493,31 @@
 
 ---
 
+## 2026-09-08 18:35 — SO intake DEPLOYED: migration 050 → prod, merge to main, Railway + Netlify live (FACTORY row 121)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `tests/schema/schema.sql`, merge commit `fea70ba`, schema re-dump `f3bacdf`
+- **What changed:** Owner-approved deploy sequence executed: branch pushed through `6be8694`; local merge of `feat/so-intake` into main on top of Batch A `32b96d2` (conflicts resolved: FACTORY row renumbered 119→121 [119/120 = design-audit session, row-28 precedent], both CHANGE_LOG entry sets kept, Batch A's Factory-Ready aria-label combined with the SO paperclip in `renderOrdersList`, cache-busts renumbered to highest-never-served `dashboard.css?v=37` / `dashboard.js?v=54` since Batch A's Netlify deploy had already served v36/v53); suite on merged tree 580 passed + known test_recent_ledger failure, node 49/49. Migration 050 applied to prod via session pooler 5432 and verified (document_kind + 2 existing rows defaulted 'purchase', customer_product_aliases, sales_orders.customer_po/source_document_id, 5 indexes); `scripts/dump_prod_schema.sh` re-dump (pending `\ir 050` gone, `f3bacdf`); main pushed `32b96d2..f3bacdf` → Railway deployment `dd0ebb2e` SUCCESS 18:28, Netlify serving v37/v54/intake-logic v8. Live-verified: the 3 intake routes 401 without a key; `/sales/orders/match` 200 + correct shape with the dashboard key; `GET /sales/orders` rows carry `customer_po`/`source_document_id`; `POST /sales/orders` still 403 on the dashboard key (ruling 1); ER upload path healthy (422 on missing file, not 500). FACTORY row 121 marked DEPLOYED.
+- **Why:** Owner "Go" on the Phase-3 review — final deploy step of docs/designs/sales-order-intake.md.
+
+---
+
+## 2026-09-08 18:22 — Sales-order intake Phase 3: New Sales Order modal, shared intake-logic.js, paperclip (FACTORY row 119)
+- **File(s) changed:** `dashboard/intake-logic.js` (renamed from `er-intake-logic.js`), `dashboard/dashboard.js`, `dashboard/dashboard.css`, `dashboard/index.html`, `main.py`, `tests/test_er_intake_logic.js`, `tests/test_er_intake_logic_js.py`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** New intake-only "New Sales Order" modal on the Sales Orders tab (ruling 1): dropzone + ⌘V paste → /sales/orders/extract → kind-aware extraction → /sales/orders/match → review screen (customer dropdown re-matches on change, required Customer PO with duplicate banner + force flow, stacked line cards qty×unit → case size → order lb → unit price with a per-case/per-lb/"basis unclear — not stored" tag per ruling 5, full-catalog picker listing prior-sales products first with an amber private-label first-sale warning per rulings 2/3) → /sales/orders/extract/approve → order appears with a 📎 paperclip (signed URL). er-intake-logic.js RENAMED to intake-logic.js (ruling 10, no shim; ER assertions unchanged, 44/44 node tests): SO reuses the whole review state machine via soNormalizeMatchLine/soBuildReviewLine/soMergeRematch/soApproveLinePayload/soPriceBasis/applyUnitPriceChange/soPrivateLabelWarning; lb-unit lines convert at 1 lb/unit so a product change never loses the document pounds, and that 1-lb conversion is never taught as an alias case size. Backend additions: GET /sales/orders rows carry customer_po + source_document_id, /products/search returns label_type, /sales/orders/match returns prior_sales_product_ids. Cache-busts css v36 / js v53 / intake-logic v8. Browser-verified end-to-end (local uvicorn harness, faked extractor/storage: alias auto-convert, fuzzy suggestion pick, PL warning appear/clear, lb-line pounds restored on re-pick, duplicate→force created SO-260908-003, alias learning made all 3 lines auto-match on the second pass; 500px/380px no horizontal scroll; no console errors; harness rows cleaned from the test DB). Suite 573 passed + known pre-existing test_recent_ledger failure.
+- **Why:** Phase 3 (final) of the approved sales-order intake design (docs/designs/sales-order-intake.md).
+
+---
+
+## 2026-09-08 15:55 — Sales-order intake Phase 2: shared upload refactor, core refactor, 3 endpoints
+- **File(s) changed:** `main.py`, `tests/test_sales_order_extract.py`
+- **What changed:** (1) `_upload_intake_document(request, response, file, kind)` factored out of POST /expected-receipts/extract — validation, sniffing, PDF cap, sha256 advisory-lock dedupe/resume (now scoped per document_kind), row-first-then-Storage, upload_failed healing all shared; the ER endpoint delegates with kind='purchase' (byte-identical per owner ruling 9 — tests/test_expected_receipt_extract.py untouched, all green; the purchase path still calls the extractor with the pre-refactor 2-arg signature). (2) `_create_sales_order_core()` factored out of POST /sales/orders (per-line service/case-weight/warning logic verbatim; header INSERT gains order_date/customer_po/source_document_id, COALESCE'd for the manual path). (3) New endpoints on DASHBOARD_KEY_ALLOWLIST: POST /sales/orders/extract (shared upload, kind='sales'), POST /sales/orders/match (customer exact/alias resolution + candidates, alias → exact → restricted-fuzzy line chain with the private-label leak guard at the exact tier, prior-sales pool excludes cancelled orders/lines, cases→lb via alias/product case size only for alias/exact, lb-unit lines converted always), POST /sales/orders/extract/approve (kind + status guards, pg_advisory_xact_lock on so-intake-po:{customer}:{norm po}, 409 DUPLICATE_PO warn+force, PO_REQUIRED, ALIAS_CONVERSION_MISMATCH, ALIAS_KEY_REQUIRED, private-label first-sale warning never block, customer_product_aliases latest-wins upsert, atomic via _create_sales_order_core; quantity_lb always authoritative — cases lines without a case size go through as lb so the core's auto-lookup can never overwrite the reviewed pounds). POST /purchase-documents/{id}/extract is kind-aware. `_tiered_product_search` gained optional restrict_ids + label_type in results (existing callers unchanged). POST /sales/orders itself stays OFF the dashboard allowlist (owner ruling 1). (4) 51 new tests incl. the two-real-connection approve race and readonly-tripwire checks; module 88/88; suite 573 passed + known pre-existing test_recent_ledger failure.
+- **Why:** Phase 2 of the approved sales-order intake design (docs/designs/sales-order-intake.md).
+
+---
+
+## 2026-09-08 15:35 — Sales-order intake: approved design doc + Phase 1 (migration 050, extraction kind, tests)
+- **File(s) changed:** `docs/designs/sales-order-intake.md`, `migrations/050_sales_doc_intake.sql`, `extraction.py`, `tests/test_sales_order_extract.py`, `tests/schema/schema.sql`
+- **What changed:** New branch `feat/so-intake` (cut from main bd974ae). Committed the owner-approved design for customer-PO → sales-order intake (mirrors ER intake; owner rulings 1–10 folded in: intake-only V1, private-label warn-never-block, full-catalog picker with prior-sales first, cancelled orders/lines excluded from the pool, unambiguous-basis price storage, no create-customer, status='confirmed', renumber at merge, ER byte-identical upload refactor, er-intake-logic.js→intake-logic.js rename without shim). Phase 1: migration 050 (purchase_documents.document_kind 'purchase'|'sales', customer_product_aliases with generated alias_key + latest-wins unique, sales_orders.customer_po + source_document_id + warn-only normalized dedupe index) — applied to LOCAL test DB only, NOT prod; extraction.py gained kind='purchase'|'sales' (sales tool schema/prompt: buyer-not-vendor customer_name, customer_item_code, unit_price ≥0-or-null, strict dates; shared _validate_iso_date_value; default kind byte-identical purchase path); tests/test_sales_order_extract.py (37 tests: 050 constraints, exact approve-path alias upsert, PO dedupe lookup shape, idempotent re-apply, faked-client sales extraction incl. unknown-kind + purchase-path guard); schema.sql carries pending `\ir 050` block. Suite 523 passed + known pre-existing test_recent_ledger failure; tests/test_expected_receipt_extract.py untouched and green (owner ruling 9).
+- **Why:** Owner approved the sales-order intake proposal (2026-09-08) — paste/drop a customer PO into a New Sales Order modal → extract → match → review → approve; Phase 1 of 3.
 ## 2026-09-08 18:41 — Reset and clear supplier searches consistently when reopening receipt entry
 - **File(s) changed:** `dashboard/dashboard.js`, `dashboard/design-controls.js`, `dashboard/index.html`
 - **What changed:** Implement approved Batch C presentation and navigation improvements locally.
@@ -11537,13 +11557,6 @@
 - **File(s) changed:** `dashboard/design-controls.js`
 - **What changed:** Implement approved Batch C presentation and navigation improvements locally.
 - **Why:** Continue the 34-finding design audit without production data changes.
-
----
-
-## 2026-09-08 18:35 — SO intake DEPLOYED: migration 050 → prod, merge to main, Railway + Netlify live (FACTORY row 121)
-- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `tests/schema/schema.sql`, merge commit `fea70ba`, schema re-dump `f3bacdf`
-- **What changed:** Owner-approved deploy sequence executed: branch pushed through `6be8694`; local merge of `feat/so-intake` into main on top of Batch A `32b96d2` (conflicts resolved: FACTORY row renumbered 119→121 [119/120 = design-audit session, row-28 precedent], both CHANGE_LOG entry sets kept, Batch A's Factory-Ready aria-label combined with the SO paperclip in `renderOrdersList`, cache-busts renumbered to highest-never-served `dashboard.css?v=37` / `dashboard.js?v=54` since Batch A's Netlify deploy had already served v36/v53); suite on merged tree 580 passed + known test_recent_ledger failure, node 49/49. Migration 050 applied to prod via session pooler 5432 and verified (document_kind + 2 existing rows defaulted 'purchase', customer_product_aliases, sales_orders.customer_po/source_document_id, 5 indexes); `scripts/dump_prod_schema.sh` re-dump (pending `\ir 050` gone, `f3bacdf`); main pushed `32b96d2..f3bacdf` → Railway deployment `dd0ebb2e` SUCCESS 18:28, Netlify serving v37/v54/intake-logic v8. Live-verified: the 3 intake routes 401 without a key; `/sales/orders/match` 200 + correct shape with the dashboard key; `GET /sales/orders` rows carry `customer_po`/`source_document_id`; `POST /sales/orders` still 403 on the dashboard key (ruling 1); ER upload path healthy (422 on missing file, not 500). FACTORY row 121 marked DEPLOYED.
-- **Why:** Owner "Go" on the Phase-3 review — final deploy step of docs/designs/sales-order-intake.md.
 
 ---
 
@@ -11645,13 +11658,6 @@
 
 ---
 
-## 2026-09-08 18:22 — Sales-order intake Phase 3: New Sales Order modal, shared intake-logic.js, paperclip (FACTORY row 119)
-- **File(s) changed:** `dashboard/intake-logic.js` (renamed from `er-intake-logic.js`), `dashboard/dashboard.js`, `dashboard/dashboard.css`, `dashboard/index.html`, `main.py`, `tests/test_er_intake_logic.js`, `tests/test_er_intake_logic_js.py`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** New intake-only "New Sales Order" modal on the Sales Orders tab (ruling 1): dropzone + ⌘V paste → /sales/orders/extract → kind-aware extraction → /sales/orders/match → review screen (customer dropdown re-matches on change, required Customer PO with duplicate banner + force flow, stacked line cards qty×unit → case size → order lb → unit price with a per-case/per-lb/"basis unclear — not stored" tag per ruling 5, full-catalog picker listing prior-sales products first with an amber private-label first-sale warning per rulings 2/3) → /sales/orders/extract/approve → order appears with a 📎 paperclip (signed URL). er-intake-logic.js RENAMED to intake-logic.js (ruling 10, no shim; ER assertions unchanged, 44/44 node tests): SO reuses the whole review state machine via soNormalizeMatchLine/soBuildReviewLine/soMergeRematch/soApproveLinePayload/soPriceBasis/applyUnitPriceChange/soPrivateLabelWarning; lb-unit lines convert at 1 lb/unit so a product change never loses the document pounds, and that 1-lb conversion is never taught as an alias case size. Backend additions: GET /sales/orders rows carry customer_po + source_document_id, /products/search returns label_type, /sales/orders/match returns prior_sales_product_ids. Cache-busts css v36 / js v53 / intake-logic v8. Browser-verified end-to-end (local uvicorn harness, faked extractor/storage: alias auto-convert, fuzzy suggestion pick, PL warning appear/clear, lb-line pounds restored on re-pick, duplicate→force created SO-260908-003, alias learning made all 3 lines auto-match on the second pass; 500px/380px no horizontal scroll; no console errors; harness rows cleaned from the test DB). Suite 573 passed + known pre-existing test_recent_ledger failure.
-- **Why:** Phase 3 (final) of the approved sales-order intake design (docs/designs/sales-order-intake.md).
-
----
-
 ## 2026-09-08 18:20 — Complete Batch B implementation and local validation
 - **File(s) changed:** `docs/design/audit-2026-09-08-batch-b.md`, `FACTORY_LEDGER_CHANGELOG.md`; user report `outputs/factory-ledger-batch-b-results.md`.
 - **What changed:** Recorded all 11 scoped findings, four-width browser measurements, keyboard/search/form checks and collision-free chart result. 15 Python and 40 Node tests passed; syntax and diff checks passed.
@@ -11708,13 +11714,6 @@
 
 ---
 
-## 2026-09-08 15:55 — Sales-order intake Phase 2: shared upload refactor, core refactor, 3 endpoints
-- **File(s) changed:** `main.py`, `tests/test_sales_order_extract.py`
-- **What changed:** (1) `_upload_intake_document(request, response, file, kind)` factored out of POST /expected-receipts/extract — validation, sniffing, PDF cap, sha256 advisory-lock dedupe/resume (now scoped per document_kind), row-first-then-Storage, upload_failed healing all shared; the ER endpoint delegates with kind='purchase' (byte-identical per owner ruling 9 — tests/test_expected_receipt_extract.py untouched, all green; the purchase path still calls the extractor with the pre-refactor 2-arg signature). (2) `_create_sales_order_core()` factored out of POST /sales/orders (per-line service/case-weight/warning logic verbatim; header INSERT gains order_date/customer_po/source_document_id, COALESCE'd for the manual path). (3) New endpoints on DASHBOARD_KEY_ALLOWLIST: POST /sales/orders/extract (shared upload, kind='sales'), POST /sales/orders/match (customer exact/alias resolution + candidates, alias → exact → restricted-fuzzy line chain with the private-label leak guard at the exact tier, prior-sales pool excludes cancelled orders/lines, cases→lb via alias/product case size only for alias/exact, lb-unit lines converted always), POST /sales/orders/extract/approve (kind + status guards, pg_advisory_xact_lock on so-intake-po:{customer}:{norm po}, 409 DUPLICATE_PO warn+force, PO_REQUIRED, ALIAS_CONVERSION_MISMATCH, ALIAS_KEY_REQUIRED, private-label first-sale warning never block, customer_product_aliases latest-wins upsert, atomic via _create_sales_order_core; quantity_lb always authoritative — cases lines without a case size go through as lb so the core's auto-lookup can never overwrite the reviewed pounds). POST /purchase-documents/{id}/extract is kind-aware. `_tiered_product_search` gained optional restrict_ids + label_type in results (existing callers unchanged). POST /sales/orders itself stays OFF the dashboard allowlist (owner ruling 1). (4) 51 new tests incl. the two-real-connection approve race and readonly-tripwire checks; module 88/88; suite 573 passed + known pre-existing test_recent_ledger failure.
-- **Why:** Phase 2 of the approved sales-order intake design (docs/designs/sales-order-intake.md).
-
----
-
 ## 2026-09-08 15:49 — Completed and verified approved design audit Batch A locally
 - **File(s) changed:** `dashboard/dashboard.js`, `docs/design/audit-2026-09-08-batch-a.md`, `FACTORY_LEDGER_CHANGELOG.md`; user report `outputs/factory-ledger-batch-a-results.md`.
 - **What changed:** Recorded all eight approved findings, DB unit evidence, cache versions and validation: 63 Python and 40 Node tests passed, syntax/diff checks passed, browser success/idle/outage checks passed. Health balances explicitly identify missing source units.
@@ -11740,14 +11739,6 @@
 - **File(s) changed:** `main.py`, `dashboard/dashboard.js`, `dashboard/dashboard.css`, `dashboard/index.html`, `dashboard/traceability.html`, `tests/test_supplies.py`; scratch harness moved to `work/audit-preview.mjs`.
 - **What changed:** Kept supply-request purchasing units separate from on-hand pound labels through additive `request_unit`; extended test to verify 500 lb inventory versus a 10-bag request. Centered health dialog, made advisory explanation visible in order list, and translated trace source values.
 - **Why:** Final review prevents inventory display correction from relabeling request quantities and makes Batch A status explanations accessible before expansion.
-
----
-
-## 2026-09-08 15:46 — Rebased feat/mobile-entry-screen onto main (ER-intake now included); PR #33 conflicts resolved
-
-- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `dashboard/index.html`, `dashboard/process-flow.html`, `dashboard/sankey.html`, `dashboard/traceability.html` (conflict resolutions only; no application logic touched)
-- **What changed:** Rebased the five branch commits onto `main` at `bd974ae` (39 commits ahead of the old base `b216d6f`). Conflicts in three commits, all resolved keeping both sides: every CHANGE_LOG entry from both histories (branch entries slotted by timestamp); both sets of FACTORY rows, with the branch's row renumbered **117 → 119** because main's ER-intake merge took 117/118 (row-28 precedent) — its "based on `main` at `b216d6f`" text is now historical; `docs/design/audit/IMPROVEMENTS-MASTER.md` had no main-side edits so the branch's IMP updates carried over untouched. Cache-busts set one above main's values per file: `dashboard.css?v=36` (main 35), `dashboard.js?v=53` (main 52), `mini-calendar.css?v=4` (main 3), `mini-calendar.js?v=5` (main 4) — the last two normalized in all four HTML pages, and main's `er-intake-logic.js?v=7` kept. Verification: `node --check` clean on `dashboard.js`, `mini-calendar.js`, `er-intake-logic.js`, `tests/visual/lib/screens.mjs`; 390×844 dark captures of Operations, Operations with the month expanded, Sales Orders and Expected Receipts through the harness stub — `document.documentElement.scrollWidth` 390 on all four, caption 344px wide and `white-space: normal`, no page errors, no unmatched endpoints; pixel-diff against the committed `pr-screenshots/feat-mobile-entry-screen/after-*.png` differs only in the header "Updated" clock, so the PR screenshots were not regenerated.
-- **Why:** PR #33 reported CONFLICTING after the ER-intake feature landed on main; the owner asked for a rebase keeping both sides, then a force-push — no merge.
 
 ---
 
@@ -11779,6 +11770,14 @@
 
 ---
 
+## 2026-09-08 15:46 — Rebased feat/mobile-entry-screen onto main (ER-intake now included); PR #33 conflicts resolved
+
+- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `dashboard/index.html`, `dashboard/process-flow.html`, `dashboard/sankey.html`, `dashboard/traceability.html` (conflict resolutions only; no application logic touched)
+- **What changed:** Rebased the five branch commits onto `main` at `bd974ae` (39 commits ahead of the old base `b216d6f`). Conflicts in three commits, all resolved keeping both sides: every CHANGE_LOG entry from both histories (branch entries slotted by timestamp); both sets of FACTORY rows, with the branch's row renumbered **117 → 119** because main's ER-intake merge took 117/118 (row-28 precedent) — its "based on `main` at `b216d6f`" text is now historical; `docs/design/audit/IMPROVEMENTS-MASTER.md` had no main-side edits so the branch's IMP updates carried over untouched. Cache-busts set one above main's values per file: `dashboard.css?v=36` (main 35), `dashboard.js?v=53` (main 52), `mini-calendar.css?v=4` (main 3), `mini-calendar.js?v=5` (main 4) — the last two normalized in all four HTML pages, and main's `er-intake-logic.js?v=7` kept. Verification: `node --check` clean on `dashboard.js`, `mini-calendar.js`, `er-intake-logic.js`, `tests/visual/lib/screens.mjs`; 390×844 dark captures of Operations, Operations with the month expanded, Sales Orders and Expected Receipts through the harness stub — `document.documentElement.scrollWidth` 390 on all four, caption 344px wide and `white-space: normal`, no page errors, no unmatched endpoints; pixel-diff against the committed `pr-screenshots/feat-mobile-entry-screen/after-*.png` differs only in the header "Updated" clock, so the PR screenshots were not regenerated.
+- **Why:** PR #33 reported CONFLICTING after the ER-intake feature landed on main; the owner asked for a rebase keeping both sides, then a force-push — no merge.
+
+---
+
 ## 2026-09-08 15:39 — Expanded-calendar caption wraps at 390px; harness screen S-02b; IMP-071 toolbar-alignment note
 
 - **File(s) changed:** `dashboard/mini-calendar.css`, `dashboard/mini-calendar.js`, `dashboard/index.html`, `dashboard/sankey.html`, `dashboard/process-flow.html`, `dashboard/traceability.html`, `tests/visual/lib/screens.mjs`, `docs/design/audit/06-browser-check.md`, `docs/design/audit/IMPROVEMENTS-MASTER.md`, `docs/design/audit/pr-screenshots/feat-mobile-entry-screen/after-operations-390-calendar-open.png`, `FACTORY_LEDGER_CHANGELOG.md`
@@ -11793,11 +11792,6 @@
 - **Why:** Preserve the 34 findings and follow-up evidence before approved remediation.
 
 ---
-
-## 2026-09-08 15:35 — Sales-order intake: approved design doc + Phase 1 (migration 050, extraction kind, tests)
-- **File(s) changed:** `docs/designs/sales-order-intake.md`, `migrations/050_sales_doc_intake.sql`, `extraction.py`, `tests/test_sales_order_extract.py`, `tests/schema/schema.sql`
-- **What changed:** New branch `feat/so-intake` (cut from main bd974ae). Committed the owner-approved design for customer-PO → sales-order intake (mirrors ER intake; owner rulings 1–10 folded in: intake-only V1, private-label warn-never-block, full-catalog picker with prior-sales first, cancelled orders/lines excluded from the pool, unambiguous-basis price storage, no create-customer, status='confirmed', renumber at merge, ER byte-identical upload refactor, er-intake-logic.js→intake-logic.js rename without shim). Phase 1: migration 050 (purchase_documents.document_kind 'purchase'|'sales', customer_product_aliases with generated alias_key + latest-wins unique, sales_orders.customer_po + source_document_id + warn-only normalized dedupe index) — applied to LOCAL test DB only, NOT prod; extraction.py gained kind='purchase'|'sales' (sales tool schema/prompt: buyer-not-vendor customer_name, customer_item_code, unit_price ≥0-or-null, strict dates; shared _validate_iso_date_value; default kind byte-identical purchase path); tests/test_sales_order_extract.py (37 tests: 050 constraints, exact approve-path alias upsert, PO dedupe lookup shape, idempotent re-apply, faked-client sales extraction incl. unknown-kind + purchase-path guard); schema.sql carries pending `\ir 050` block. Suite 523 passed + known pre-existing test_recent_ledger failure; tests/test_expected_receipt_extract.py untouched and green (owner ruling 9).
-- **Why:** Owner approved the sales-order intake proposal (2026-09-08) — paste/drop a customer PO into a New Sales Order modal → extract → match → review → approve; Phase 1 of 3.
 
 ## 2026-09-08 15:15 — ER-intake review screen: stacked-card layout + match/lb-source honesty (live-smoke fixes)
 - **File(s) changed:** `dashboard/er-intake-logic.js`, `dashboard/dashboard.js`, `dashboard/dashboard.css`, `dashboard/index.html`, `tests/test_er_intake_logic.js`, `FACTORY_LEDGER_CHANGELOG.md`
@@ -11856,22 +11850,6 @@
 
 ---
 
-## 2026-09-08 13:25 — ER intake Phase 3: dashboard dropzone + review screen + approve flow (branch feat/er-intake)
-
-- **File(s) changed:** `dashboard/index.html`, `dashboard/dashboard.js`, `dashboard/dashboard.css`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Phase 3 of the AI-assisted expected-receipt intake. index.html: dropzone (PNG/JPG/PDF, browse link, hidden file input) at the TOP of the New Expected Receipt modal — the manual form is untouched below it and used as-is for edits (dropzone hidden in edit mode); `#er-review-body` container; cache-busts `dashboard.js?v=43→44`, `dashboard.css?v=30→31`. dashboard.js: upload → `POST /expected-receipts/extract` (multipart; client-side type/size pre-checks; 502 EXTRACTION_FAILED shows a Retry button hitting `POST /purchase-documents/{id}/extract`) → `POST /expected-receipts/match` → review screen (supplier select preselected from the match with candidate hints + create-supplier button, re-matches on supplier change; editable reference/expected-date; duplicate banner; per-line include-checkbox, editable qty/unit/lb-per-unit/expected-lb, match badge Alias/Exact/Fuzzy n%/No match, suggestion links + typeahead product picker; conversion-source tag shown next to every computed lb value, 'manual' when user-typed; fuzzy/none lines compute lb only after a human picks the product) → `POST /expected-receipts/extract/approve` (single atomic call; 409 DUPLICATE_REFERENCE arms an explicit "Create anyway" force button). Paperclip on ER table rows with `source_document_id` → signed-URL fetch → opens the original document. dashboard.css: intake styles (dropzone, review table, badges, source tags, 940px review modal). FACTORY_LEDGER_CHANGELOG row 115 added (NOT deployed; deploy-order guard: migration 049 before app deploy). Browser-verified end-to-end on local uvicorn (:8767, test DB, faked extractor/storage) + sed'd dashboard (:8766): upload → review render (fuzzy badge, needs-lb flags, from-description source tag) → exclude lines → manual lb entry recompute (220.48 lb) → approve → row created with paperclip → signed-URL opens; alias + document approved_at verified in DB; zero console errors; check rows cleaned up. Suite unchanged: 400 passed + known pre-existing failure.
-- **Why:** Owner-approved delivery plan, Phase 3 of 3. Branch complete pending review; deploy still requires prod migration 049 + Railway env vars.
-
----
-
-## 2026-09-08 13:20 — Systemic ACCESS-008 clusters A1, A4, A5, A7, A8 and IMP-068 — contrast rule closed, `--primary` split, light palettes for the three chart pages
-
-- **File(s) changed:** `dashboard/dashboard.css`, `dashboard/dashboard.js`, `dashboard/interaction.css`, `dashboard/index.html`, `dashboard/sankey.html`, `dashboard/process-flow.html`, `dashboard/traceability.html`, `dashboard/scheduler/seven-wells-production-board.html`, `docs/design/audit/06-browser-check.md`, `docs/design/audit/IMPROVEMENTS-MASTER.md`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Branch `fix/systemic-contrast-c`, one commit per cluster of `07-systemic-clusters.md`. **A5** `f99553b` — new `--primary-text` token (dark `#669ef8`, light `#195aea`) for links, `.tab.active` and its indicator, `.show-more-btn`, the focus rings and the three chart pages' `a` rule. **A4** `001f97b` — dark `--primary` `#3b82f6` → `#1b6df5` under white text; the four hard-coded `.site-nav-link.active` literals and process-flow's retry button take `var(--primary)`. **A1** `4578b2f` — every `opacity: 0.5–0.65` on a row of readable text (done notes, Factory-Ready orders, inactive allocations, closed receipts, done supply requests, the depleted-lots table, the two empty-state icons) replaced with `color: var(--text-muted)` on the text; `.so-ready-pill` on `--badge-green-text`; disabled controls keep their opacity and gain a dashed inset outline via `interaction.css`. **A7** `ef75588` — one `::placeholder` rule on `--text-muted`; `input[type=number]` brought under the form-field rule. **A8** `cea45fe` — `[data-theme="light"]` token blocks and a head script applying the shared `dashboard-theme` preference in `sankey.html`, `process-flow.html`, `traceability.html`; their failing dark greys moved to the nearest AA value; hard-coded banner / badge / card / danger colours tokenised; traceability's graph colours read from `--col-*` and its print block uses the light palette; the scheduler's `--amber`, `--idle`, `--ok` corrected, `--ink3` added, a `::placeholder` rule, print accents blackened. **IMP-068** `e171ed9` — `.att-label` loses `overflow-wrap: anywhere`; the attention strip is one column below 420 px. Cache-bust `dashboard.css?v=32`, `dashboard.js?v=45`, `interaction.css?v=2` (`d65bfff`). `IMPROVEMENTS-MASTER.md`: cluster index rows A1/A4/A5/A7/A8, IMP-025 / IMP-067 / IMP-068 → DONE, IMP-010 / IMP-027 / IMP-043 → partly done with what remains. Regression-guard row 116.
-- **Why:** ACCESS-008 was the last open contrast rule at 208 of 384 failing captures. Values were picked by a probe over all 384 captures recording every text node's computed colour, composited backdrop and opacity (30,152 nodes), taking the nearest value on the original hue and saturation that clears 4.6:1 on every surface the token was measured on. Full re-run: ACCESS-008 **208 → 0**, TOUCH-003 / LAYOUT-003 / LAYOUT-011 cell-identical, LAYOUT-020 within its known clock drift. IMP-068 was seen on a phone against production.
-
----
-
 ## 2026-09-08 13:12 — Fix-by-finding response doc for ER intake audit #1
 
 - **File(s) changed:** `docs/designs/er-intake-audit-1-response.md` (new)
@@ -11888,6 +11866,14 @@
 
 ---
 
+## 2026-09-08 13:25 — ER intake Phase 3: dashboard dropzone + review screen + approve flow (branch feat/er-intake)
+
+- **File(s) changed:** `dashboard/index.html`, `dashboard/dashboard.js`, `dashboard/dashboard.css`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Phase 3 of the AI-assisted expected-receipt intake. index.html: dropzone (PNG/JPG/PDF, browse link, hidden file input) at the TOP of the New Expected Receipt modal — the manual form is untouched below it and used as-is for edits (dropzone hidden in edit mode); `#er-review-body` container; cache-busts `dashboard.js?v=43→44`, `dashboard.css?v=30→31`. dashboard.js: upload → `POST /expected-receipts/extract` (multipart; client-side type/size pre-checks; 502 EXTRACTION_FAILED shows a Retry button hitting `POST /purchase-documents/{id}/extract`) → `POST /expected-receipts/match` → review screen (supplier select preselected from the match with candidate hints + create-supplier button, re-matches on supplier change; editable reference/expected-date; duplicate banner; per-line include-checkbox, editable qty/unit/lb-per-unit/expected-lb, match badge Alias/Exact/Fuzzy n%/No match, suggestion links + typeahead product picker; conversion-source tag shown next to every computed lb value, 'manual' when user-typed; fuzzy/none lines compute lb only after a human picks the product) → `POST /expected-receipts/extract/approve` (single atomic call; 409 DUPLICATE_REFERENCE arms an explicit "Create anyway" force button). Paperclip on ER table rows with `source_document_id` → signed-URL fetch → opens the original document. dashboard.css: intake styles (dropzone, review table, badges, source tags, 940px review modal). FACTORY_LEDGER_CHANGELOG row 115 added (NOT deployed; deploy-order guard: migration 049 before app deploy). Browser-verified end-to-end on local uvicorn (:8767, test DB, faked extractor/storage) + sed'd dashboard (:8766): upload → review render (fuzzy badge, needs-lb flags, from-description source tag) → exclude lines → manual lb entry recompute (220.48 lb) → approve → row created with paperclip → signed-URL opens; alias + document approved_at verified in DB; zero console errors; check rows cleaned up. Suite unchanged: 400 passed + known pre-existing failure.
+- **Why:** Owner-approved delivery plan, Phase 3 of 3. Branch complete pending review; deploy still requires prod migration 049 + Railway env vars.
+
+---
+
 ## 2026-09-08 13:02 — /extract writes the DB row BEFORE the Storage upload
 
 - **File(s) changed:** `main.py`, `tests/test_expected_receipt_extract.py`
@@ -11901,16 +11887,6 @@
 - **File(s) changed:** `main.py`, `requirements.txt`, `tests/test_expected_receipt_extract.py`
 - **What changed:** Phase 2 of the AI-assisted expected-receipt intake. main.py: (1) `_create_expected_receipt_core()` factored out of POST /expected-receipts — the single INSERT path both the manual endpoint and the approve flow now share; ExpectedReceiptCreate + the ER select/serializer gained `source_document_id`. (2) Supabase Storage helpers (httpx, service-role REST; private bucket `purchase-documents` auto-created on first use). (3) Deterministic matching: `find_supplier_alias`/`upsert_supplier_alias` (latest-wins), `_match_line` (alias → exact → strong fuzzy → `_ai_candidate_selection_stub` [V1 no-op, may only return one of ≤5 given candidate IDs or null] → human; lb conversion order alias → unit-is-lb → parsed "50 LB"/"50#" token → product master [alias/exact matches only] → kg; expected_qty_lb stays null for fuzzy/none until the product is confirmed), `match_extraction` with dedupe warning across ALL statuses. (4) Five endpoints, all on DASHBOARD_KEY_ALLOWLIST: POST /expected-receipts/extract (multipart; sha256 + Storage upload + purchase_documents row, vision call OUTSIDE any DB transaction, 502 EXTRACTION_FAILED keeps file+row status extraction_failed), POST /purchase-documents/{id}/extract (retry, no re-upload), POST /expected-receipts/match (pure read), POST /expected-receipts/extract/approve (one transaction: dedupe 409 DUPLICATE_REFERENCE unless force, one ER per line via the shared core, alias upserts, document → approved), GET /purchase-documents/{id}/url (signed URL). All writes ride the standard get_transaction/psycopg2 path → global readonly tripwire + write-response envelope apply. requirements.txt: explicit `httpx==0.27.2` pin (prod parity; used for Storage calls). Tests: +31 endpoint tests incl. approve atomicity (bad line rolls back all), latest-wins via endpoint, duplicate warning incl. closed/cancelled, and readonly-tripwire tests proving /extract and /extract/approve return 503 READONLY_TRANSACTION with envelope error_detail when readonly is armed. Suite: 400 passed + the known pre-existing test_recent_ledger failure.
 - **Why:** Owner-approved delivery plan, Phase 2 of 3; stops here for review before the dashboard (Phase 3). Migration 049 must be applied to prod BEFORE this branch deploys.
-
----
-
-## 2026-09-08 12:29 — Systemic TOUCH-003 clusters T1–T4, T6–T10, T12 behind one `--hit-min` token; harness measures the real hit region
-
-- **File(s) changed:** `dashboard/dashboard.css`, `dashboard/dashboard.js`, `dashboard/mini-calendar.css`, `dashboard/index.html`, `dashboard/sankey.html`, `dashboard/process-flow.html`, `dashboard/traceability.html`, `tests/visual/lib/checks.mjs`, `docs/design/audit/06-browser-check.md`, `docs/design/audit/IMPROVEMENTS-MASTER.md`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Branch `fix/systemic-touch-b`, one commit per cluster group of `07-systemic-clusters.md`. **Token** `--hit-min: 44px` declared in `dashboard.css`'s `:root` and in the three standalone pages' `:root`. **Standalone controls take it directly** (`498a530` T1/T2/T7/T8, `6bef15f` T3, `ae29903` T6, `dcf3b1a` T9/T10/T12): `min-height` on `.btn-sm`, `.btn-refresh`, `.tab`, `.supplies-subtab`, `.notes-filter-btn`, `.btn-secondary`, `.btn-back`, `.site-nav-link` (now `inline-flex`) in `dashboard.css` and its three inline copies, the traceability controls, and every `input`/`select`/`textarea` via one zero-specificity `:where()` rule; `min-width` + `min-height` on `.btn-theme`, `.btn-close`, `.site-nav-toggle`, `.graph-ctrl-btn`, `#cal-prev`/`#cal-next`; `.mini-calendar-nav` 30/26/24 px → `var(--hit-min, 44px)`. **Controls inside dense rows keep their rendered box** and carry an invisible absolutely-positioned `::before` of at least 44 × 44 centred on them — `.er-actions .btn-sm`, `.allocation-release-btn`, `.order-inventory-toggle`, `.supply-request-done-btn`, `.order-expand-toggle`, `.note-action-btn`, `.show-more-btn` — chosen over padding + negative margin because these are bordered and padding would grow the visible box; the note Edit/Delete regions are pushed outward and the Factory Ready region right of the expand toggle so no neighbouring glyph is covered. **Checkboxes/radios** (T4) stay native at 20 px with `accent-color`; the wrapping `<label>` is the 44 px region, and `dashboard.js` wraps `.order-ready-checkbox` and `.note-checkbox` in `<label class="check-hit">`, moving the row-click `stopPropagation` guard onto that label. The order-line qty/price inputs in edit mode are deliberately excluded (replaced elements cannot carry a pseudo; growing them grows the row). **Harness** (`d60fb08`): `touchTargets()` unions an absolutely-positioned `::before`/`::after` and a wrapping checkbox/radio label into the measured region from geometry, records `tag`/`cls` per failure and a `passedViaExtension` list; against unmodified `main` it moves zero cells. Re-ran `npm run test:visual`: **TOUCH-003 316 → 116 failing cells, 200 cleared, zero regressions on a per-cell diff of all five rules**; ACCESS-008, LAYOUT-003 and LAYOUT-011 cell-identical; LAYOUT-020 ±3 cells of the pre-existing clock-dependent header shift (the `Updated:` timestamp is 126–136 px wide depending on its digits). Row-density probe: 1,216 of 1,221 rows unchanged in height. Cache-bust `dashboard.css?v=31`, `dashboard.js?v=44`, `mini-calendar.css?v=3` on all four pages. IMP-011 marked **Partly done** with hashes, IMP-069 annotated, ten rows added to the "Clusters shipped from 07" index; changelog row 115.
-- **Why:** TOUCH-003 was the largest open rule (316 of 384 captures) and `07-systemic-clusters.md` traced it to one missing declaration — no `min-height` anywhere in the CSS (SYS-4) — so one token referenced from the control classes is the whole fix. The scheduler (T13/T14) and the SYS-3 non-controls (T5) are excluded per the brief: the first is a plan-table layout decision, the second needs IMP-031's role/tabindex work, not a size.
-
----
 
 ---
 
@@ -11935,6 +11911,24 @@
 - **File(s) changed:** `docs/designs/expected-receipt-intake.md`
 - **What changed:** New design doc (docs only, no application code): AI-assisted creation of expected receipts from a PNG/JPG/PDF vendor PO — Supabase Storage upload, Claude vision extraction behind `extract_purchase_document()` in a new `extraction.py`, deterministic supplier/line matching (alias → exact → fuzzy → V1-stubbed AI candidate pick → human), review screen with per-line product picker and lb-conversion sources, atomic batch approve via a shared `_create_expected_receipt_core()`. Includes migration 049 DDL (`purchase_documents` with status/approved_at, `supplier_product_aliases` latest-wins upsert, `expected_receipts.source_document_id`, dedupe index), endpoint contracts, and owner amendments from the 2026-09-08 approval (nullable extraction fields / never guess, product-master lb conversion only for alias/exact matches, warn+force dedupe incl. closed/cancelled, readonly-tripwire coverage).
 - **Why:** Michael approved the proposal with amendments and asked for it on record before implementation starts on branch `feat/er-intake` (three phases: migration+extraction+tests, endpoints, dashboard).
+
+## 2026-09-08 13:20 — Systemic ACCESS-008 clusters A1, A4, A5, A7, A8 and IMP-068 — contrast rule closed, `--primary` split, light palettes for the three chart pages
+
+- **File(s) changed:** `dashboard/dashboard.css`, `dashboard/dashboard.js`, `dashboard/interaction.css`, `dashboard/index.html`, `dashboard/sankey.html`, `dashboard/process-flow.html`, `dashboard/traceability.html`, `dashboard/scheduler/seven-wells-production-board.html`, `docs/design/audit/06-browser-check.md`, `docs/design/audit/IMPROVEMENTS-MASTER.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Branch `fix/systemic-contrast-c`, one commit per cluster of `07-systemic-clusters.md`. **A5** `f99553b` — new `--primary-text` token (dark `#669ef8`, light `#195aea`) for links, `.tab.active` and its indicator, `.show-more-btn`, the focus rings and the three chart pages' `a` rule. **A4** `001f97b` — dark `--primary` `#3b82f6` → `#1b6df5` under white text; the four hard-coded `.site-nav-link.active` literals and process-flow's retry button take `var(--primary)`. **A1** `4578b2f` — every `opacity: 0.5–0.65` on a row of readable text (done notes, Factory-Ready orders, inactive allocations, closed receipts, done supply requests, the depleted-lots table, the two empty-state icons) replaced with `color: var(--text-muted)` on the text; `.so-ready-pill` on `--badge-green-text`; disabled controls keep their opacity and gain a dashed inset outline via `interaction.css`. **A7** `ef75588` — one `::placeholder` rule on `--text-muted`; `input[type=number]` brought under the form-field rule. **A8** `cea45fe` — `[data-theme="light"]` token blocks and a head script applying the shared `dashboard-theme` preference in `sankey.html`, `process-flow.html`, `traceability.html`; their failing dark greys moved to the nearest AA value; hard-coded banner / badge / card / danger colours tokenised; traceability's graph colours read from `--col-*` and its print block uses the light palette; the scheduler's `--amber`, `--idle`, `--ok` corrected, `--ink3` added, a `::placeholder` rule, print accents blackened. **IMP-068** `e171ed9` — `.att-label` loses `overflow-wrap: anywhere`; the attention strip is one column below 420 px. Cache-bust `dashboard.css?v=32`, `dashboard.js?v=45`, `interaction.css?v=2` (`d65bfff`). `IMPROVEMENTS-MASTER.md`: cluster index rows A1/A4/A5/A7/A8, IMP-025 / IMP-067 / IMP-068 → DONE, IMP-010 / IMP-027 / IMP-043 → partly done with what remains. Regression-guard row 116.
+- **Why:** ACCESS-008 was the last open contrast rule at 208 of 384 failing captures. Values were picked by a probe over all 384 captures recording every text node's computed colour, composited backdrop and opacity (30,152 nodes), taking the nearest value on the original hue and saturation that clears 4.6:1 on every surface the token was measured on. Full re-run: ACCESS-008 **208 → 0**, TOUCH-003 / LAYOUT-003 / LAYOUT-011 cell-identical, LAYOUT-020 within its known clock drift. IMP-068 was seen on a phone against production.
+
+---
+
+## 2026-09-08 12:29 — Systemic TOUCH-003 clusters T1–T4, T6–T10, T12 behind one `--hit-min` token; harness measures the real hit region
+
+- **File(s) changed:** `dashboard/dashboard.css`, `dashboard/dashboard.js`, `dashboard/mini-calendar.css`, `dashboard/index.html`, `dashboard/sankey.html`, `dashboard/process-flow.html`, `dashboard/traceability.html`, `tests/visual/lib/checks.mjs`, `docs/design/audit/06-browser-check.md`, `docs/design/audit/IMPROVEMENTS-MASTER.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Branch `fix/systemic-touch-b`, one commit per cluster group of `07-systemic-clusters.md`. **Token** `--hit-min: 44px` declared in `dashboard.css`'s `:root` and in the three standalone pages' `:root`. **Standalone controls take it directly** (`498a530` T1/T2/T7/T8, `6bef15f` T3, `ae29903` T6, `dcf3b1a` T9/T10/T12): `min-height` on `.btn-sm`, `.btn-refresh`, `.tab`, `.supplies-subtab`, `.notes-filter-btn`, `.btn-secondary`, `.btn-back`, `.site-nav-link` (now `inline-flex`) in `dashboard.css` and its three inline copies, the traceability controls, and every `input`/`select`/`textarea` via one zero-specificity `:where()` rule; `min-width` + `min-height` on `.btn-theme`, `.btn-close`, `.site-nav-toggle`, `.graph-ctrl-btn`, `#cal-prev`/`#cal-next`; `.mini-calendar-nav` 30/26/24 px → `var(--hit-min, 44px)`. **Controls inside dense rows keep their rendered box** and carry an invisible absolutely-positioned `::before` of at least 44 × 44 centred on them — `.er-actions .btn-sm`, `.allocation-release-btn`, `.order-inventory-toggle`, `.supply-request-done-btn`, `.order-expand-toggle`, `.note-action-btn`, `.show-more-btn` — chosen over padding + negative margin because these are bordered and padding would grow the visible box; the note Edit/Delete regions are pushed outward and the Factory Ready region right of the expand toggle so no neighbouring glyph is covered. **Checkboxes/radios** (T4) stay native at 20 px with `accent-color`; the wrapping `<label>` is the 44 px region, and `dashboard.js` wraps `.order-ready-checkbox` and `.note-checkbox` in `<label class="check-hit">`, moving the row-click `stopPropagation` guard onto that label. The order-line qty/price inputs in edit mode are deliberately excluded (replaced elements cannot carry a pseudo; growing them grows the row). **Harness** (`d60fb08`): `touchTargets()` unions an absolutely-positioned `::before`/`::after` and a wrapping checkbox/radio label into the measured region from geometry, records `tag`/`cls` per failure and a `passedViaExtension` list; against unmodified `main` it moves zero cells. Re-ran `npm run test:visual`: **TOUCH-003 316 → 116 failing cells, 200 cleared, zero regressions on a per-cell diff of all five rules**; ACCESS-008, LAYOUT-003 and LAYOUT-011 cell-identical; LAYOUT-020 ±3 cells of the pre-existing clock-dependent header shift (the `Updated:` timestamp is 126–136 px wide depending on its digits). Row-density probe: 1,216 of 1,221 rows unchanged in height. Cache-bust `dashboard.css?v=31`, `dashboard.js?v=44`, `mini-calendar.css?v=3` on all four pages. IMP-011 marked **Partly done** with hashes, IMP-069 annotated, ten rows added to the "Clusters shipped from 07" index; changelog row 115.
+- **Why:** TOUCH-003 was the largest open rule (316 of 384 captures) and `07-systemic-clusters.md` traced it to one missing declaration — no `min-height` anywhere in the CSS (SYS-4) — so one token referenced from the control classes is the whole fix. The scheduler (T13/T14) and the SYS-3 non-controls (T5) are excluded per the brief: the first is a plan-table layout decision, the second needs IMP-031's role/tabindex work, not a size.
+
+---
+
+---
 
 ## 2026-09-08 11:21 — Six improvements added from a phone review of production at 390 px (IMP-068…IMP-073)
 
@@ -12278,17 +12272,17 @@
 
 ---
 
-## 2026-08-25 15:10 — Branch feat/backfill-flag-daily-entries: explicit entry_backfilled flag + entered-at basis fix (commit c1cd975, NOT pushed, migration NOT applied)
-- **File(s) changed:** `migrations/046_entry_backfilled_flag.sql` (new), `main.py` (daily-entries endpoint), `dashboard/dashboard.js` + `dashboard/index.html` (js v38), `tests/test_daily_entries.py` (+3 tests), `tests/schema/schema.sql` (pending \ir 046 include + SET search_path)
-- **What changed:** Migration 046 adds `transactions.entry_backfilled boolean NOT NULL DEFAULT false` and a one-time data fix marking the 8/17 recon session's backdated rows (operator inv-recon-2026-08-17, business_date < 8/17 — 77 rows incl. two 5/12 rows beyond the specced 7/24–8/14 range, noted in the migration; append-only trigger disabled for that one statement; view NOT recreated, 041 precedent — join base transactions). Daily Entries API now reports entered_at/entered_date/entered_time from the legacy "timestamp" column for migration_backfill_039 rows (entered live; created_at is just the 039 stamp), computes late/days_late and date_mode=entered on that basis, marks such rows entry_time_reliable, and adds entry_backfilled; the dashboard badge keys ONLY off entry_backfilled (both createdAtMeta and renderDailyEntries — the badge no longer appears for migration_backfill_039 rows anywhere). Built in isolated worktree ~/Documents/factory-ledger-backfill-flag (shared checkout untouched — Codex owns it during #17). Suite 232 passed on fresh factory_ledger_test_046 (built from schema.sql + 046; separate DB so the shared test DB wasn't rebuilt under Codex).
-- **Why:** Michael's F1 addendum — §7 of this report proved migration_backfill_039 ≠ backfilled; badge must mean actual reconstruction only.
-
----
-
 ## 2026-08-25 15:08 — Audit branch committed + PR opened; pending changelog block relocated
 - **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `docs/data-health-baseline-2026-08-24.md`, `.gitignore`, `docs/sql/lot-code-cleanup-2026-08-25.sql`, `docs/sql/found-lot-suppliers-2026-08-25.sql`, `scripts/data_health.py`, `scripts/forms_crosscheck.py`
 - **What changed:** Created branch `audit/data-health-2026-08` from origin/main `6a3d37f` and committed all uncommitted audit work (scripts, report, draft SQL, `.gitignore` `data/forms/*.csv` entry, changelog edits). The uncommitted changelog entries were re-based onto the merged main's versions: working-tree row 100 (the 046 deploy record) renumbered to 103 after colliding with upstream rows 100–102 (row-28 precedent); audit row 99 kept. The "Pending changelog lines" block at the end of the baseline report was relocated verbatim into CHANGE_LOG.md (14:30 + 15:10 entries), FACTORY_LEDGER_CHANGELOG.md (rows 104 + 105), and `~/change-log.md`, then deleted from the report. `data/forms/*.csv` confirmed gitignored; no CSV staged. Branch pushed and PR opened (no merge).
 - **Why:** Michael approved committing the audit work on a branch and opening a PR; the block move was deferred until PR #17 merged because another agent owned the changelog files.
+
+---
+
+## 2026-08-25 15:10 — Branch feat/backfill-flag-daily-entries: explicit entry_backfilled flag + entered-at basis fix (commit c1cd975, NOT pushed, migration NOT applied)
+- **File(s) changed:** `migrations/046_entry_backfilled_flag.sql` (new), `main.py` (daily-entries endpoint), `dashboard/dashboard.js` + `dashboard/index.html` (js v38), `tests/test_daily_entries.py` (+3 tests), `tests/schema/schema.sql` (pending \ir 046 include + SET search_path)
+- **What changed:** Migration 046 adds `transactions.entry_backfilled boolean NOT NULL DEFAULT false` and a one-time data fix marking the 8/17 recon session's backdated rows (operator inv-recon-2026-08-17, business_date < 8/17 — 77 rows incl. two 5/12 rows beyond the specced 7/24–8/14 range, noted in the migration; append-only trigger disabled for that one statement; view NOT recreated, 041 precedent — join base transactions). Daily Entries API now reports entered_at/entered_date/entered_time from the legacy "timestamp" column for migration_backfill_039 rows (entered live; created_at is just the 039 stamp), computes late/days_late and date_mode=entered on that basis, marks such rows entry_time_reliable, and adds entry_backfilled; the dashboard badge keys ONLY off entry_backfilled (both createdAtMeta and renderDailyEntries — the badge no longer appears for migration_backfill_039 rows anywhere). Built in isolated worktree ~/Documents/factory-ledger-backfill-flag (shared checkout untouched — Codex owns it during #17). Suite 232 passed on fresh factory_ledger_test_046 (built from schema.sql + 046; separate DB so the shared test DB wasn't rebuilt under Codex).
+- **Why:** Michael's F1 addendum — §7 of this report proved migration_backfill_039 ≠ backfilled; badge must mean actual reconstruction only.
 
 ---
 
@@ -12345,13 +12339,6 @@
 - **File(s) changed:** `scripts/data_health.py` (new), `docs/data-health-baseline-2026-08-24.md` (new)
 - **What changed:** Added a read-only data-health audit script (all queries via 6543 pooler wrapped in `BEGIN TRANSACTION READ ONLY; ...; COMMIT`, no session GUCs) computing entry lag, backfill rate, entry bursts, production-day coverage, ship/receipt linkage, trace completeness, lot hygiene, lot-code collisions (incl. the "AUG 21 2026" / txns 2087+2090 case), on-hand drift, customer-name collisions, and multi-lot packs; generated the baseline report with reading notes, the forward-trace dead-end root cause (`trace_ingredient` output-lot branch), and a schema-notes section. Forms-vs-FL cross-check skipped — `data/forms/*.csv` not present. No data modified, no migrations, no branches, no pushes.
 - **Why:** Michael requested a measured data-health baseline (post-epoch 2026-08-11 vs all-time) before tightening floor data entry.
-
----
-
-## 2026-08-24 — Resolved squash-merge changelog conflicts (feat/044-so-allocations → main)
-- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Resolved the two conflicted files from `git merge --squash feat/044-so-allocations` onto main at `4d9a196`. CHANGE_LOG.md keeps both sides in chronological order (main's B-1 entry, 2026-08-21 08:14, slots between the branch's 08:28 and 2026-08-20 16:48 entries). FACTORY_LEDGER_CHANGELOG.md: main's row 79 (B-1 orders-matrix export, deployed `cf2f54f`) keeps 79; the branch's rows 79–95 are renumbered 80–96 in order (row-28/row-70 precedent), and in-row cross-references were bumped to match (`row 80`→81, `row 86`/`Row 86`→87, `row-79`→row-80). No row content changed beyond the numbers.
-- **Why:** Main gained rows/entries (`cf2f54f`/`4d9a196`, B-1 fix deployed 2026-08-21) after the branch diverged, colliding on changelog row 79 and the top of CHANGE_LOG.md.
 
 ---
 
@@ -12454,34 +12441,6 @@
 
 ---
 
-## 2026-08-20 — Review of 1bb6c72 accepted; cosmetic variances fixed
-- **File(s) changed:** `tests/schema/schema.sql`, `docs/designs/044-so-allocations-restore-addendum.md`, `CHANGE_LOG.md`
-- **What changed:** Independent review of 1bb6c72 (fix round 3) accepted with cosmetic variances, now fixed: appended the pending `\ir 045` block to `tests/schema/schema.sql` (041/044 precedent — remove after prod apply + re-dump) so a fresh `setup_test_db.sh` build contains `sales_order_allocation_reactivations`; corrected the addendum §3 S1 restore row to 409 `RESTORE_STOCK_MISSING` (stock preflight first per §2.1, owner ruling 2026-08-20) and added the S1b note (200 lb seeded → stock passes → 409 `RESTORE_SPLIT_MISSING` required=100 available=60). Fresh-DB rebuild + full pinned 3.12 suite: 205 passed.
-- **Why:** The review found the implementation and tests already followed the owner's S1 re-ruling, but the schema dump lacked the 045 include (broke fresh test-DB reproducibility) and the addendum's S1 table still showed the pre-ruling error code.
-
----
-
-## 2026-08-20 — Review fix round 1 for ef709e5 (superseded by round 2)
-- **File(s) changed:** `main.py`, `tests/test_sales_order_allocations.py`, `tests/test_dashboard_api_key.py`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
-- **What changed:** Correctly stopped split leftovers from inheriting `last_ship_transaction_id`, aligned allocation release with `POST /sales/orders/{order_id}/allocations/{allocation_id}/release`, restored the dashboard key DELETE guard, and added named allocation guard/error tests. The accompanying restore selector extension was incorrect and is superseded by round 2: it could flip an ambiguous superseded row at full quantity without consuming live allocation pounds.
-- **Why:** The independent review in `docs/reviews/ef709e5-pr3-review.md` reproduced a silent restore mis-attribution. Round 2 replaces the incomplete selector-based repair with ledger-derived consumption.
-
----
-
-## 2026-08-20 — Allocation restore review fix round 3 (record-at-void)
-- **File(s) changed:** `docs/designs/044-so-allocations-restore-addendum.md`, `docs/designs/045-write-foundation-design.md`, `migrations/045_sales_order_allocation_reactivations.sql`, `main.py`, `tests/test_sales_order_allocations.py`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `~/Library/Mobile Documents/com~apple~CloudDocs/Claude Logs/change-log.md`
-- **What changed:** Landed the normative restore addendum and idempotent migration 045 for `sales_order_allocation_reactivations`, keyed by ship transaction and SO line with explicit zero quantities and void-correction attribution. Ship void now records the exact SOA pounds it reactivated per line. Ship restore locks the transaction, performs lot-level `RESTORE_STOCK_MISSING` before the correction insert, loads recorded quantities with missing-row warning-as-zero behavior, expires auto-FIFO rows, performs recorded-positive live coverage preflight, inserts the correction, consumes only this line's live lot pins then SKU row through `_consume_allocation_row`, and shrinks uncovered reservations with `inventory_restored`. It never derives demand from ledger pounds, selects by `last_ship_transaction_id`, calls `_sales_order_ship_plan`, or flips superseded rows. The write-foundation design now reserves its migrations for 046+. Tests cover S1 stock-first, S1b split-only, S2–S5, explicit zero, partial allocation, multi-line zero/full records, historical missing-record warnings, competing-stock failure, restore shrink, repeated uniqueness cycles, atomicity, conservation, attribution cap, nonnegative product/lot stock, and superseded immunity. Pinned Python 3.12 suite: **205 passed, 169 warnings**; readiness module **17/17 unmodified**.
-- **Why:** Row 86's permanent rule was wrong: ledger shipped pounds exceed allocation-reactivated pounds for unallocated and partially allocated ships, causing legitimate restores to 409. Restore demand is now the void-time reactivation record; effective ledger quantity remains only the attribution ceiling. This supersedes row 86 without discarding its correct live-row consume, expiry, atomic coverage, and superseded-immunity pieces.
-
----
-
-## 2026-08-20 — Allocation restore review fix round 2 (e87219c)
-- **File(s) changed:** `main.py`, `tests/test_sales_order_allocations.py`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `~/Library/Mobile Documents/com~apple~CloudDocs/Claude Logs/change-log.md`
-- **What changed:** Replaced transaction-marker restore selection with ledger-authoritative restore quantities. `_restore_ship_allocations` now derives each SO line's effective posted ship pounds from `ledger_current_transaction_lines`, preflights complete coverage from active/unexpired allocations, returns 409 `RESTORE_SPLIT_MISSING` atomically when coverage is short, and otherwise consumes exactly that quantity through `_consume_allocation_row`. Superseded rows are never flipped to shipped. API scenarios cover: A100 void, B40, restore A failing with live 60; void B then restore A consuming live 100; and T40 void, C30, restore T leaving 30 live with only 40 attributed to T. Every checkpoint asserts live+shipped conservation and nonnegative ledger on-hand.
-- **Why:** Round 1's selector extension treated an ambiguous `last_ship_transaction_id` on `superseded/split_on_ship` as attribution and could mark a full 100 lb historical row shipped without consuming live pounds, minting phantom allocation quantity and allowing the restore correction to drive inventory negative.
-
----
-
 ## 2026-08-20 16:48 — FR-4 PR 4 fix round: pinned-lot fidelity + review-gap tests (owner rulings 2026-08-20; local only)
 - **File(s) changed:** `main.py`, `tests/test_sales_order_allocations.py`, `docs/designs/044-so-allocations-restore-addendum.md`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`, `~/Library/Mobile Documents/com~apple~CloudDocs/Claude Logs/change-log.md`
 - **What changed:** Ruling 2 (FIX): a pinned `lot_code` on standalone `/ship` now restricts the deduction plan to that lot only — pounds never spill to other lots to avoid reserved stock; observe mode instead takes the pinned lot's reserved pounds with the `RESERVED_STOCK_OBSERVE_ONLY` warning and the `inventory_shipped` shrink; physical insufficiency on the pinned lot keeps the existing 400 (`_takeable_deduction_plan` lost its `preferred_lot_code` reordering — pinning is a call-site list restriction in both preview and commit; pinned previews keep product-wide `total_available_lb`/`total_takeable_lb`). Pack's explicit `lot_allocations` branch was already lot-exact; its commit arithmetic gained the preview's physical clamp for symmetry (judgment: clamp added rather than a comment relying on `validate_lot_deduction`, so commit == preview by construction). Ruling 1 (KEEP): standalone-steal shrink with `release_reason='inventory_shipped'` stands, now documented as addendum §4.a.1 (same repair philosophy as §4.a; pack keeps its documented hole until PR 5). Five new tests close review gaps (a)–(e): SKU-level shrink on standalone commit; same-order sibling competition on ship-order preview; commit-path expiry persistence; pack `lot_allocations` reserved arithmetic preview==commit; pinned-lot fidelity (E1 scenario: all 50 from pinned lot A incl. 30 stolen-with-warning, 400 on pinned 120, lot B untouched, pin shrunk 80→50). Full pinned Python 3.12.14 suite with `TEST_DATABASE_URL=postgresql://localhost:5432/factory_ledger_test`: **214 passed, 178 warnings in 3.54s**. E1 also re-probed green against a real uvicorn on a throwaway DB clone. No migration, GPT schema, allowlist, allocate-CRUD, or restore/void changes.
@@ -12521,27 +12480,6 @@
 - **File(s) changed:** `main.py`, `tests/test_sales_order_allocations.py`, `tests/test_dashboard_api_key.py`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `~/Library/Mobile Documents/com~apple~CloudDocs/Claude Logs/change-log.md`
 - **What changed:** Added product-locked SKU/lot allocation upserts, sibling-aware over-allocation rejection, deterministic auto-FIFO lot pins with 48-hour TTL, effective expiry on writes, manual release/list routes, and dashboard-only received-at correction. Sales-order shipping now consumes and splits covering allocations unconditionally; void/restore coalesces and reverses partial splits under the unique-live indexes; inventory voids shrink uncovered product/lot claims; order/line cancel and quantity reductions release excess; lot merge coalesces duplicate survivor pins. The dashboard key allowlist covers only the new allocation and received-at routes; office/Floor GPT schemas remain 30/22 operations. Added API and state-machine tests covering manual/auto allocation, upsert, release, competition, SKU/lot consumption, 100→ship 40→void→restore, merge 40+60→100, expiry, received-at validation/clearing, scoped auth, cancel/edit release, and effective-shipped edit guards. Full local PostgreSQL suite passes 186/186.
 - **Why:** PRs 1–2 provided allocation storage and read-only readiness, but no safe way to create, consume, release, restore, or maintain exclusive reservations through order and lot lifecycle writes.
-
----
-
-## 2026-08-19 — FR-12 local verification completed (not deployed)
-- **File(s) changed:** `dashboard/dashboard.css`, `tests/test_recent_ledger.py`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `~/change-log.md`
-- **What changed:** Corrected the shared mobile header wrapping so the Recent Entries screen has no document-level horizontal overflow at 390px, and adjusted the auth test to reuse the shared test client without closing its connection pool. Local endpoint tests pass 4/4; full suite passes 132/132. JS syntax, Python compilation, and diff checks pass. The local dashboard preview confirmed desktop and 390px error states, 44px refresh control, and 390px `scrollWidth === clientWidth`.
-- **Why:** Complete the required mobile and regression verification before review without changing production state.
-
----
-
-## 2026-08-19 — FR-12 Recent Entries audit feed and dashboard view (local review; not deployed)
-- **File(s) changed:** `main.py`, `tests/test_recent_ledger.py`, `dashboard/index.html`, `dashboard/dashboard.js`, `dashboard/dashboard.css`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `~/change-log.md`
-- **What changed:** Added dashboard-key-authorized `GET /ledger/recent?limit=20` (max 50): one read-only global feed unioning original transactions and append-only corrections, ordered by each event’s entered-at timestamp and stable ID. Original entries expose effective ledger status and effective product/quantity/unit/lot lines; correction entries retain target transaction context and explicit correction metadata. Added the mobile-first Recent Entries dashboard tab with distinct loading/error/empty states, retry/refresh controls, ET timestamp formatting, calendar-safe business dates, status badges, and visible-tab 60-second polling that pauses while hidden. Cache versions: JS v33→v34; CSS v22→v23. Added endpoint/auth/order/limit/void/restore/direction contract tests. No migration, commit, push, or deployment.
-- **Why:** Floor leads need a reliable phone-friendly audit feed confirming that ledger events—including voids and corrections—were actually recorded.
-
----
-
-## 2026-08-19 — FR-1 Supplies Incoming column wired to expected receipts (local review; not deployed)
-- **File(s) changed:** `dashboard/index.html`, `dashboard/dashboard.js`, `dashboard/dashboard.css`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** The Supplies inventory refresh now also makes the existing dashboard-key-allowlisted `GET /expected-receipts?status=open&limit=500` read. Each product’s Incoming cell shows the sum of its open receipts’ computed `remaining` quantity in lb, or an em dash only when no incoming receipt remains. Expanded product rows now list each open expected receipt’s supplier, remaining quantity, expected date, and reference before the existing FIFO lot detail. No backend requests mutate data; no backend files changed. Cache versions are dashboard JS v33 / CSS v22.
-- **Why:** Expected receipts are already the live source of truth for incoming supplies, including FIFO receive matching and auto-close, so the Supplies view can surface incoming quantity without introducing purchase-order state.
 
 ---
 
@@ -12731,6 +12669,12 @@
 - **File(s) changed:** `main.py`, `tests/test_dashboard_api_key.py`
 - **What changed:** Added a second API key `DASHBOARD_API_KEY` (env var, fallback literal `<redacted-retired-dashboard-key>` until set on Railway). `verify_api_key` and `verify_api_key_flexible` now share `_authorize_api_key()`: the master `API_KEY` keeps full access unchanged; the dashboard key is accepted only when `(METHOD, request.scope["route"].path)` is in the new `DASHBOARD_KEY_ALLOWLIST` (44 routes: dashboard/read-only GETs, the sales-order edits the dashboard performs, notes CRUD, `POST /sales/orders/{id}/ship/preview|commit`, `POST /receive/preview|commit`); every other route — all `/admin/*` incl. `/admin/sql`, make/pack/adjust/void, raw `/ship`/`/receive`, deletes — returns 403 `API key not authorized for this endpoint`. Missing key → 401 and unknown key → 403 (401 for packing-slip `?key=`) unchanged. Startup warns if the two keys are equal. New test file (11 tests) checks allowlist entries resolve to real routes, no admin/dangerous routes are listed, and the 200/403/401 matrix. Suite 90/90 on the local test DB. NOT YET DEPLOYED / not merged to main.
 - **Why:** The browser dashboard hardcodes the single master key; a scoped key lets the front-end authenticate without exposing full (SQL/admin/write) access.
+## 2026-08-17 15:27 — Fixed broken URL port substitution in dump_prod_schema.sh
+- **File(s) changed:** `scripts/dump_prod_schema.sh`
+- **What changed:** Removed a stray backslash in the bash substitution that rewrites the pooler port (`${URL/:6543\//:5432\/}` → `${URL/:6543\//:5432/}`); the old form produced `:5432\/` — an invalid URL pg_dump rejects.
+- **Why:** Latent bug found while building `scripts/psql_ro.sh`; the script only worked when DATABASE_URL was already a port-5432 URL.
+
+---
 
 ## 2026-08-17 15:56 — Ban session-level readonly on the 6543 pooler
 - **File(s) changed:** `AGENTS.md`, `CLAUDE.md`, `CONTEXT.md`, `FACTORY_LEDGER_CHANGELOG.md`, `scripts/propose_pack_format_backfill.py`, `scripts/psql_ro.sh`
@@ -12750,13 +12694,6 @@
 - **File(s) changed:** `.claude/worktrees/psql-ro-guard/` (removed)
 - **What changed:** Deleted the temporary worktree and local branch `fix/psql-ro-guard` (2f30a70) used to build PR #15; branch content is merged to main as 6073046.
 - **Why:** Housekeeping after the read-only-guard fix merged.
-
----
-
-## 2026-08-17 15:27 — Fixed broken URL port substitution in dump_prod_schema.sh
-- **File(s) changed:** `scripts/dump_prod_schema.sh`
-- **What changed:** Removed a stray backslash in the bash substitution that rewrites the pooler port (`${URL/:6543\//:5432\/}` → `${URL/:6543\//:5432/}`); the old form produced `:5432\/` — an invalid URL pg_dump rejects.
-- **Why:** Latent bug found while building `scripts/psql_ro.sh`; the script only worked when DATABASE_URL was already a port-5432 URL.
 
 ---
 
@@ -12929,20 +12866,6 @@
 
 ---
 
-## 2026-08-11 — Show database entry time in daily dashboard transaction views
-- **File(s) changed:** `main.py`, `dashboard/dashboard.js`, `dashboard/dashboard.css`, `tests/test_phase1_ledger_integrity.py`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Added `created_at`, plant-local created date/time, and timestamp provenance to the Shipping, Receiving, and lot-timeline dashboard APIs. Their visible time column now shows operational occurrence time plus a compact `Entered:` line; migration backfills and legacy timestamps are visibly identified. These reads now resolve Phase 1 effective transaction and line state so append-only voids do not remain in the dashboard. Added regression coverage; full suite passes 68/68.
-- **Why:** Let operators inspect database entry time day-to-day without downloading evidence, while preserving the distinction between when activity occurred and when it was entered.
-
----
-
-## 2026-08-11 — Deploy Trial v8.1 Phase 1 timestamp/cutoff integrity
-- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/phase-1-ledger-trial.md`
-- **What changed:** Recorded the successful production application of migration 039 and Railway deployment `8a005c7b-6205-4046-a5de-8b04d89d3f47` for commit `d17836f`. The guarded migration asserted the approved 12,526-row scope; the Floor `POST /adjust` smoke transaction `1891` was preserved with append-only void correction `549ba2f1-d50b-43f6-9f6f-aa5f6ae44ff0`; past-date certification `0d9af99b-975f-4962-b8f2-311b4f1fd558` was corrected by `ce5d1b11-e5c1-4baf-b4d9-4a0d815db853`. Health and tonight's certification slot passed. Phases 2–6 remain absent.
-- **Why:** Keep the repository's operational record aligned with the exact live migration, deployment, evidence rows, and Phase 1-only boundary.
-
----
-
 ## 2026-08-11 15:44 — Deploy Production Calendar category colors
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
 - **What changed:** Merged `feat/calendar-category-colors` into `main` with merge commit `89a0219` and pushed `main`. Automatic production deploys completed successfully: Railway deployment `c8163fd1-896d-45f6-b10c-b3414fb33437` and Netlify deployment `6a7b7b9dd6c8d60008a6930f`, both for the merge commit. The live dashboard serves `dashboard.css?v=16` and `dashboard.js?v=26`. Updated regression-guard row 55 from not deployed to deployed with exact commit, deployment, and live asset-version evidence.
@@ -12982,13 +12905,6 @@
 - **File(s) changed:** `dashboard/dashboard.js`, `dashboard/dashboard.css`, `dashboard/dashboard_config.json`, `dashboard/index.html`, `main.py`, `tests/test_phase1_ledger_integrity.py`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added case-insensitive Graham product classification and a dedicated green GRAHAM production-calendar column, with compact 10 LB labels, readable stacked category sections in seven-column month view, and an optional rendered OTHER section plus console warning for uncategorized production. Added the exact active DB names `Graham Cracker Crumbs – 10 LB` to the 10 LB finished-goods panel and `Graham Cracker Crumbs – 50 LB` to a new Bulk Crumbs ingredient panel; bumped dashboard CSS/JS cache versions. Switched `get_daily_production_summary`, `GET /dashboard/api/production`, and every production query in `GET /production/day-summary` to `ledger_current_transactions` / `ledger_current_transaction_lines` with `effective_status='posted'`. Added a regression test proving corrected line quantities appear and append-only voids disappear across all three reads; full suite passes 69/69. Branch `fix/dashboard-graham-visibility`; not pushed or deployed.
 - **Why:** Graham crumb production and inventory were omitted from dashboard views, while the affected production summaries still bypassed Phase 1 corrected ledger state.
-
----
-
-## 2026-08-10 — Prepare Trial v8.1 Phase 1 timestamp/cutoff deployment
-- **File(s) changed:** `main.py`, `migrations/039_trial_timestamp_integrity.sql`, `migrations/dry-runs/039_phase1_timestamp_integrity_dry_run.sql`, `tests/schema/schema.sql`, `tests/test_phase1_ledger_integrity.py`, `tests/test_void_semantics.py`, `docs/deployments/phase-1-ledger-trial.md`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Added database-forced timestamp provenance, separate business/occurred time, append-only transaction and line corrections, append-only daily certification chains, late-entry JSON/CSV evidence, effective-state history/balance reads, and a Phase 1-only deployment/preflight package.
-- **Why:** Make the Aug 10–14 Trial v8.1 scoring week able to prove when original entries and corrections were created relative to the owner’s evening certification.
 
 ---
 
@@ -13459,55 +13375,10 @@
 
 ---
 
-## 2026-04-22 — Let HTTPException pass through in /receive preview
-- **File(s) changed:** `main.py`
-- **What changed:** Added `except HTTPException: raise` clause before the existing `except Exception as e` block at the end of the `/receive` preview branch (around line 2304). Other endpoints' preview branches already have this pattern.
-- **Why:** The preview branch was catching `HTTPException` via the broad `except Exception`, swallowing legitimate 4xx responses (notably the 409 from `resolve_product_full` with disambiguation suggestions) and converting them to empty 500 errors with just `{"error": str(e)}`. Now HTTPException passes through to FastAPI's default handler with its original status and detail body intact.
-
----
-
 ## 2026-04-22 12:10 — Reorganize GPT instruction + schema files into gpt-configs/
 - **File(s) changed:** `gpt-configs/sources/shared-rules.md` (new), `gpt-configs/sources/floor-specific.md` (new), `gpt-configs/dist/GPT_FLOOR_INSTRUCTIONS.md` (new), `gpt-configs/schemas/openapi-floor.yaml` (new), `gpt-configs/README.md` (new), `build_gpt_instructions.py` (new, moved from ~/Downloads + path update)
 - **What changed:** Created `gpt-configs/{sources,dist,schemas,archive}/` layout. Moved today's Floor & Fulfillment artifacts (shared-rules, floor-specific, GPT_FLOOR_INSTRUCTIONS, openapi-floor) from `~/Downloads` into the new structure. Placed `build_gpt_instructions.py` at repo root and updated its path constants to read from `gpt-configs/sources/` and write to `gpt-configs/dist/`. Added `parents=True` to the DIST_DIR mkdir. Wrote `gpt-configs/README.md` explaining the layout and edit-build-paste workflow. Verified script: `python build_gpt_instructions.py floor` → exit 0, 6,623 chars, generated header intact.
 - **Why:** Scales cleanly from today's single Floor GPT to the planned 3-GPT split (Floor & Fulfillment, Sales & Admin, Trace & Recall). Keeps canonical sources separate from generated outputs so drift stops being possible. Legacy root-level GPT files (`GPT_INSTRUCTIONS.md`, `gpt-instructions-v3.md`, `openapi-gpt-v3.yaml`) left in place per instructions — they migrate to `archive/` once the three new GPTs replace the current production one.
-
----
-
-## 2026-04-21 — Ship audit fix: anti-fabrication rule + status transition graph in GPT instructions
-- **File(s) changed:** `gpt-instructions-v3.md`, `GPT_INSTRUCTIONS.md`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** (a) Added new CRITICAL RULE `NEVER CLAIM SUCCESS — "Done/Updated/Created/Cancelled/Shipped" only after a successful mutation response this turn. Never fake a tool call.` (b) Replaced ambiguous `Status: new→confirmed→...→invoiced` one-liner in SALES ORDERS with explicit one-step transition block including the `ready↔in_production` reverse edge, `shipped/partial_ship auto-only via shipOrder` callout, and the worked `confirmed→ready = confirmed→in_production→ready` example. (c) Added `Status → updateOrderStatus (one-step only; see SALES ORDERS)` bullet to ORDER EDITING — CALL API IMMEDIATELY so the GPT knows the Action exists and routes to it on "mark ready"/"move to production"/"cancel". Offsets to stay under 8,000-char ceiling: removed `Max 1 emoji per message.` from ACT DON'T LOOP; removed `Never restate what you're about to do.` from ACT DON'T LOOP (redundant with `No reconfirmation`); removed `- NEVER FAKE PRINTING — You CANNOT print. Clickable links only.` CRITICAL RULE (functionality retained in PACKING SLIP section `NEVER say "Printing."`); removed `- When in doubt → inventoryLookup first (fast, useful while you plan next call)` from ROUTING RULES. Final counts: `gpt-instructions-v3.md` 7,966 / 8,000 chars; `GPT_INSTRUCTIONS.md` 7,632 / 8,000 chars. Synced identical changes to both files since both claim v3.6.0 and which is deployed to the Custom GPT admin is ambiguous (dual-file drift flagged in audit as out-of-scope follow-up). Added FACTORY_LEDGER_CHANGELOG row #27.
-- **Why:** Shipping the Finding 1 + Finding 2 instruction fixes from [AUDIT_GPT_FABRICATION_2026-04-21.md](AUDIT_GPT_FABRICATION_2026-04-21.md) alone, per user direction (don't bundle with Pass-1 4xx normalization). Every day the current instructions are live is another day ship_order / updateSupplierLot / shipOrder could fabricate an FDA-recall-tier success message without a tool call. OpenAPI enrichment and optional main.py 4xx normalization remain deferred to a separate change.
-
----
-
-## 2026-04-21 — Close print-fabrication gap in NEVER CLAIM SUCCESS rule
-- **File(s) changed:** `gpt-instructions-v3.md`, `GPT_INSTRUCTIONS.md`
-- **What changed:** Appended `You can't print.` to the NEVER CLAIM SUCCESS CRITICAL RULE in both files. Line 103 PACKING SLIP rule `NEVER say "Printing."` left as-is (token-level belt-and-suspenders). Final char counts: `gpt-instructions-v3.md` 7,966 → **7,983 / 8,000** (17 headroom); `GPT_INSTRUCTIONS.md` 7,632 → **7,649 / 8,000** (351 headroom).
-- **Why:** Follow-up verification caught that the earlier sprint's removal of the `NEVER FAKE PRINTING` CRITICAL RULE was not fully covered by the new `NEVER CLAIM SUCCESS` rule. Two gaps: (1) `Printed` is absent from the `Done/Updated/Created/Cancelled/Shipped` verb list; (2) the rule's scope clause `only after a successful mutation response` does not apply to packing slips, which are read-path (listOrders to get order_id, then a static link is returned — no mutation endpoint is ever called). A strict reading of NEVER CLAIM SUCCESS therefore does not forbid `"Printed ✅"` fabrications. The retained `NEVER say "Printing."` on line 103 is literal-match only and does not cover `Printed`/`Sent to printer`/other variants. The removal + restoration within the same sprint is intentional, not a reversal: the initial offset assumed the new rule covered print; this follow-up analysis showed it doesn't, so one capability disclaimer (`You can't print.`) is restored in the semantically correct place — the CRITICAL RULES block alongside NEVER CLAIM SUCCESS — rather than re-adding a full NEVER FAKE PRINTING line.
-
----
-
-## 2026-04-21 — Audit: GPT fabricates mutation confirmations without calling the API
-- **File(s) changed:** `AUDIT_GPT_FABRICATION_2026-04-21.md` (new)
-- **What changed:** Created findings doc for the incident where the GPT replied `"Done. All 5 orders are now set to ready ✅"` without invoking `updateOrderStatus`. Scoped Step 0 design-intent review (changelog rows #7, #11, #13, #21), GPT instruction audit (`gpt-instructions-v3.md` 7,987 chars / 8,000 ceiling), OpenAPI audit (`updateOrderStatus` at line 807, op count 30/30 at cap), `main.py:5528-5583` handler review with full `MANUAL_TRANSITIONS` graph extracted from [main.py:4991](main.py#L4991), and a cross-cut risk table for all 15 GPT-exposed mutation endpoints. Two findings: (1) no CRITICAL RULE forbids claiming mutation success without a tool call — `NEVER HALLUCINATE` is parsed as "don't invent rows," doesn't cover "don't invent outcomes"; (2) transition graph is shown as an ambiguous display-order one-liner rather than a one-step-transitions table, and omits `ready→in_production` reverse edge + `shipped`/`partial_ship` auto-only flag. Proposed instruction text, OpenAPI enrichment, and optional 4xx normalization (bundled with FOLLOWUPS #2).
-- **Why:** Operator reported the GPT fabricating `"Done ✅"` responses across 3 turns before actually invoking the API. Incident transcript pasted into audit prompt. Audit-only — no code changes made this session per prompt constraints.
-
----
-
-## 2026-04-20 — Pass 1: customer address tiebreaker + 4xx error shape normalization
-- **File(s) changed:** `main.py`, `gpt-instructions-v3.md`, `openapi-gpt-v3.yaml`, `tests/__init__.py` (new), `tests/conftest.py` (new), `tests/test_resolve_customer.py` (new), `pytest.ini` (new), `FOLLOWUPS.md` (new)
-- **What changed:**
-  - `resolve_customer_id` now accepts an optional `address` kwarg; when the fuzzy name match returns >1 candidate and an address is supplied, a trigram-similarity tiebreaker on `customers.address` (thresholds 0.6 absolute + 0.2 gap) collapses to a single match. Fully additive: no address → behavior unchanged. New helper `_pick_by_address` in main.py.
-  - `customer_address` field added to `OrderCreate` (POST /sales/orders) and `ShipRequest` (POST /ship), threaded through both `resolve_customer_id` call sites.
-  - `resolve_customer_id` final 404 "Customer not found" now uses the standard dict error shape (error_code=CUSTOMER_NOT_FOUND). Auto-insert now persists supplied address.
-  - `resolve_product_id` and `resolve_product_full` normalized to dict shape. Status-code shift 400 → 409 for PRODUCT_AMBIGUOUS and PRODUCT_UNCERTAIN (matches CUSTOMER_AMBIGUOUS). 404 PRODUCT_NOT_FOUND unchanged.
-  - `resolve_order_id` 404 normalized to dict shape (error_code=ORDER_NOT_FOUND).
-  - Sales-order endpoints `createOrder`, `getOrder`, `updateOrderHeader`, `addOrderLines`, `updateOrderLine` — all string-detail 4xx raises converted to dict shape (error_codes: ORDER_NOT_FOUND, CUSTOMER_NOT_FOUND, ORDER_HEADER_LOCKED, NO_FIELDS_TO_UPDATE, CASE_WEIGHT_REQUIRED, ORDER_LINES_LOCKED, LINE_NOT_FOUND).
-  - `gpt-instructions-v3.md`: added PRE-FLIGHT — CUSTOMER section (searchCustomers before resolveProducts on PO entry; batched disambiguation notation); removed duplicate DAY SUMMARY routing line; expanded ERRORS section with "4xx with detail.error_code + detail.suggestions → show suggestions" rule. 7,643 → 7,987 chars (under 8,000 cap).
-  - `openapi-gpt-v3.yaml`: added `components.schemas.ErrorResponse`; added `customer_address` field to OrderCreate/ShipRequest; added 400/404/409 response blocks referencing ErrorResponse on createOrder, getOrder, updateOrderHeader, addOrderLines, updateOrderLine (only status codes each operation actually raises). Operation count held at 30/30.
-  - `tests/` scaffolding: pytest.ini, conftest.py with `db_cursor` fixture (SAVEPOINT + ROLLBACK per test), test_resolve_customer.py with 4 tests covering Setton-style tiebreaker (seeds temp rows in a rolled-back txn).
-  - `FOLLOWUPS.md`: (a) NULL-address backfill for recurring customers (Setton Farms address is currently NULL — tiebreaker can't fire); (b) full list of the ~25 remaining 4xx raise sites to normalize in a follow-up PR.
-- **Why:** Two real-world failures: GPT was asking for customer disambiguation even when a PO address uniquely identified the right row; plain-string 4xx error responses forced the GPT into a generic "something went wrong" fallback instead of surfacing the structured suggestions to the operator.
 
 ---
 
@@ -13608,69 +13479,6 @@
 - **File(s) changed:** `main.py`, `openapi-v3.yaml`, `openapi-gpt-v3.yaml`
 - **What changed:** Replaced hard 400 rejection on missing supplier_lot_code with fallback logic: defaults to lot_code if provided, then 'N/A'. Added description to supplier_lot_code field in both OpenAPI schemas documenting the fallback.
 - **Why:** GPT couldn't complete receives — schema said supplier_lot_code was optional but the API hard-rejected when it was omitted.
-
----
-
-## 2026-03-26 — Trim GPT instructions to fit 8000-char limit
-- **File(s) changed:** `GPT_INSTRUCTIONS.md`
-- **What changed:** Compressed ROUTING RULES, PRE-FLIGHT INTENT, QUERIES, and LOT MERGES sections to fit under 8,000 chars (now 7,986). Updated QUERIES to list /inventory/lookup as primary. Removed /inventory/{item} and packing-slip line from QUERIES (covered elsewhere).
-- **Why:** Adding ROUTING RULES pushed instructions to 8,279 chars, exceeding the 8,000-char GPT limit.
-
----
-
-## 2026-03-26 — Remove temporary debug endpoint and logging from inventory lookup
-- **File(s) changed:** `main.py`
-- **What changed:** Removed `/inventory/debug/{product_id}` endpoint and all diagnostic logging from `_inventory_detail_for_product()`. The 0-lb bug was caused by uncommitted code not being deployed, not a query issue.
-- **Why:** Cleanup after confirming the inventory lookup works correctly once deployed.
-
----
-
-## 2026-03-26 — Remove getInventoryItem from GPT schema to stay at 30-op limit
-- **File(s) changed:** `openapi-gpt-v3.yaml`
-- **What changed:** Removed /inventory/{item_name} (getInventoryItem) from GPT schema since /inventory/lookup fully replaces it for GPT use. Brings operation count from 31 back to 30.
-- **Why:** ChatGPT GPT actions enforce a 30-operation maximum
-
----
-
-## 2026-03-26 — Performance fix for /inventory/lookup bulk queries
-- **File(s) changed:** `main.py`
-- **What changed:** Added `_inventory_detail_for_products()` that fetches product info and lot inventory for multiple product_ids in 2 SQL queries (using `ANY(%s)`) instead of 2N. Refactored `/inventory/lookup` to call the bulk function. Changed default limit from 10 to 5 to reduce payload size for broad queries.
-- **Why:** Queries like "coconut" matching 17 products caused 34+ database round trips, making the endpoint slow.
-
----
-
-## 2026-03-26 — Fix GPT shipping 404: add split-path route aliases
-- **File(s) changed:** `main.py`, `openapi-schema-gpt.yaml`
-- **What changed:** Added thin wrapper routes for /preview and /commit sub-paths on all transactional endpoints (/receive, /ship, /make, /pack, /adjust, /sales/orders/{id}/ship). The GPT schema uses these split paths but the API only had the combined endpoint with mode in the body, causing 404s. Also added the missing shipOrderPreview endpoint to the GPT schema.
-- **Why:** GPT was getting "not found" when trying to ship SO-260325-003 because it called /sales/orders/SO-260325-003/ship/commit which didn't exist as a route.
-
----
-
-## 2026-03-26 — Create openapi-gpt-v3.yaml (unified schema for ChatGPT GPT action)
-- **File(s) changed:** `openapi-gpt-v3.yaml`
-- **What changed:** Created trimmed GPT action schema from openapi-v3.yaml (30 operations, the ChatGPT limit). Removed productsMissingCaseSize, searchCustomers, productionDaySummary. Added back getBatchFormula (needed for /make lot overrides). Uses unified mode-in-body endpoints instead of deprecated split /preview /commit paths.
-- **Why:** The GPT is currently using the deprecated openapi-schema-gpt.yaml with split paths. This new schema uses the correct unified endpoints and fits within the 30-operation ChatGPT limit.
-
----
-
-## 2026-03-26 — Add ROUTING RULES section to GPT instructions
-- **File(s) changed:** `GPT_INSTRUCTIONS.md`
-- **What changed:** Added ROUTING RULES section before PRE-FLIGHT — INTENT. Bare product names route directly to inventoryLookup; product + "orders" routes to listOrders; product + "trace"/"lot" routes to trace endpoints; default fallback is inventoryLookup.
-- **Why:** GPT was asking unnecessary clarification questions instead of immediately calling the right endpoint.
-
----
-
-## 2026-03-26 — Add debug logging and /inventory/debug/{product_id} endpoint for inventory lookup bug
-- **File(s) changed:** `main.py`
-- **What changed:** Added detailed debug logging to `_inventory_detail_for_product()` (logs all lots before HAVING, transaction_lines by product_id, and product_id mismatches). Added temporary `/inventory/debug/{product_id}` endpoint that returns raw diagnostic data (lots, txn_lines via lot join vs product_id, grouped results without HAVING, inventory_summary view).
-- **Why:** `/inventory/lookup` returns 0 lb on hand for product 10305 (Sprinkles Rainbow 25 LB) despite 3,125 lb existing in lot 26-03-20-INVE-001. Dashboard shows correct balance. Debugging whether HAVING clause, lot_id join, or product_id mismatch is the root cause.
-
----
-
-## 2026-03-26 — Add /inventory/lookup unified endpoint + fuzzy fallback on getInventoryItem
-- **File(s) changed:** `main.py`, `openapi-gpt-v3.yaml`, `openapi-v3.yaml`, `openapi-schema-gpt.yaml`
-- **What changed:** New GET /inventory/lookup?q= endpoint that combines fuzzy product search with lot-level inventory detail in a single call. Added _inventory_detail_for_product helper. Updated /inventory/{item_name} with fuzzy fallback (tiered search if no LIKE match; returns 404/300 for zero/multiple matches). Updated all three OpenAPI schemas with the new endpoint and revised summaries.
-- **Why:** Replace the two-step searchProducts → getInventoryItem flow with a single unified lookup for the GPT
 
 ---
 
@@ -13781,13 +13589,6 @@
 
 ---
 
-## 2026-03-23 — "Ready to Ship" display label and reverse transition
-- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `main.py`, `gpt-instructions-v3.md`, `GUIDE.md`, `CONTEXT.md`
-- **What changed:** Renamed dashboard display label from "Ready" to "Ready to Ship" in status label mapping and filter dropdown. Added `ready → in_production` reverse transition in both VALID_TRANSITIONS and MANUAL_TRANSITIONS. Updated GPT instructions to suggest marking orders as "Ready to Ship" after production completes, and documented the reverse transition. Updated GUIDE.md and CONTEXT.md to reflect the new display name and reverse transition.
-- **Why:** Improve clarity of the "ready" status (now displayed as "Ready to Ship") and allow orders to move back to in_production if production falls short or inventory is consumed elsewhere.
-
----
-
 ## 2026-03-23 17:15 — Extend lot collision disambiguation to main dashboard
 - **File(s) changed:** `main.py`, `dashboard/dashboard.js`
 - **What changed:** Added `product_id` to `json_build_object` in shipments and receipts API responses so lot links in the Activity tab have product context. Added `product_id` to search API lots query. In dashboard.js: added `data-product-id` to shipping, receiving, and product panel lot links; added `data-search-lot-product-id` to search result lot items; pass `product_id` through all `openLotPanel` calls. Rewrote `openLotPanel` to handle HTTP 409 (ambiguous lot code) by rendering a disambiguation picker instead of a raw error. Added `renderLotDisambiguation()` helper.
@@ -13816,108 +13617,10 @@
 
 ---
 
-## 2026-03-19 — Update GPT instructions for pack_needed and batch_hint fields
-- **File(s) changed:** `gpt-instructions-v3.md`, `GPT_INSTRUCTIONS.md`
-- **What changed:** Added behavioral rule in MAKE section: when /make commit returns `pack_needed`, GPT must surface FG SKUs, ask operator to pack, and execute /pack calls. Added batch_hint note in PACKING SLIP section: when INSUFFICIENT lines have a `batch_hint`, GPT explains unpacked batch inventory exists and offers to run /pack. Added corresponding sections to developer-facing GPT_INSTRUCTIONS.md.
-- **Why:** Ensures the GPT actually acts on the new `pack_needed` and `batch_hint` fields added to the API, closing the loop on forgotten /pack steps.
-
----
-
-## 2026-03-19 — Trim GPT instructions to fit 8,000 char limit
-- **File(s) changed:** `gpt-instructions-v3.md`
-- **What changed:** Condensed SOURCE BATCH MISMATCH WARNING and QUERIES product lookup lines to save ~300 characters. Final count: 7,869 chars (131 under limit). No behavioral rules removed.
-- **Why:** GPT instructions were 8,167 chars after adding pack_needed/batch_hint rules, exceeding OpenAI's 8,000 char limit.
-
----
-
-## 2026-03-19 — Swap GPT schema to openapi-v3.yaml; add sliced almonds products; update GPT instructions
-- **File(s) changed:** `openapi-v3.yaml`, `openapi-schema-gpt.yaml`, `GPT_INSTRUCTIONS.md`, `migrations/027_add_sliced_almonds_products.sql`
-- **What changed:** Added "ACTIVE GPT SCHEMA" header comment to openapi-v3.yaml confirming it's the canonical spec (30/30 ops). Added large deprecation warning box to openapi-schema-gpt.yaml. Updated GPT_INSTRUCTIONS.md to reference openapi-v3.yaml instead of deprecated schema. Created migration 027 to add two missing sliced almonds products: "Almonds – Sliced" (general ingredient) and "BS Almonds – Sliced – Raw" (Blue Stripes ingredient), both with idempotent NOT EXISTS guards.
-- **Why:** GPT was configured with deprecated openapi-schema-gpt.yaml causing 404s on all receive operations (split /preview /commit endpoints no longer exist). Arturo couldn't receive "Almonds Slice" because no sliced almonds product existed in the DB.
-
----
-
-## 2026-03-19 — Fix /make commit crash: is_ingredient column does not exist
-- **File(s) changed:** `main.py`
-- **What changed:** Replaced `COALESCE(is_ingredient, false) = false` with `type != 'ingredient'` in the post-commit auto-prompt /pack query (line ~2622). The `is_ingredient` column never existed in the products table; the correct column is `type` with value `'ingredient'`.
-- **Why:** /make commit failed with "column is_ingredient does not exist" when trying to query finished goods for pack prompting after batch creation.
-
----
-
-## 2026-03-19 — Fix pallet charges counted as weight in sales order totals
-- **File(s) changed:** `main.py`, `migrations/028_add_is_service_to_products.sql`
-- **What changed:** Added `is_service` boolean column to products table (migration 028) to flag service/charge items like pallets, freight, surcharges. Updated 4 locations in main.py to exclude service products from weight totals: order detail Python loop (lines ~4441-4442), order list SQL SUM (lines ~4171-4172), dashboard overdue query (line ~5488), dashboard due-this-week query (line ~5507). Uses PostgreSQL FILTER clause in SQL queries and DB flag + keyword fallback in Python.
-- **Why:** Pallet Charge lines (e.g., 1 unit stored as 1 lb) were inflating order weight totals. SO-260305-003 showed 251 lb instead of 250 lb due to a pallet charge line.
-
----
-
-## 2026-03-19 — Add batch-inventory hints for INSUFFICIENT packing slips and /pack prompt after /make
-- **File(s) changed:** `main.py`
-- **What changed:** Fix 1: When packing slip shows INSUFFICIENT for a FG product, cross-references `parent_batch_product_id` to check if unpacked batch inventory exists and displays a hint (e.g., "Note: 500 lb of Batch BS Dark Chocolate is available — run /pack to convert to finished goods") both in the JSON data and rendered on the PDF. Fix 2: After `/make` commit, the response now includes a `pack_needed` object listing all FG SKUs linked via `parent_batch_product_id` that can be packed from the batch, prompting the operator to run `/pack`.
-- **Why:** Recurring issue where production happens (/make) but the /pack step is forgotten, leaving batch inventory idle while packing slips show INSUFFICIENT for finished goods. FOUND lots were being used as a workaround.
-
----
-
-## 2026-03-19 — Add automatic add-in ingredient deduction to /pack
-- **File(s) changed:** `main.py`, `GPT_INSTRUCTIONS.md`, `gpt-instructions-v3.md`, `openapi-schema-gpt.yaml`, `openapi-v3.yaml`
-- **What changed:** Replaced `check_pack_source_mismatch()` with `resolve_pack_add_ins()` that detects when packing from a base batch into an FG with an intermediate batch BOM containing add-in ingredients. Preview now shows add-in quantities needed with FIFO availability. Commit automatically deducts add-in ingredients via FIFO with row-level locking. Falls back to mismatch warning when intermediate BOM is missing or source batch not in BOM. Updated GPT instructions and OpenAPI schemas.
-- **Why:** Floor process blends add-in ingredients (PB Chips, Banana Bites) at the packing hopper — there is no separate /make step for flavor variants. System now matches the actual workflow.
-
----
-
-## 2026-03-19 — Add pack source batch mismatch warning safeguard
-- **File(s) changed:** `main.py`, `gpt-instructions-v3.md`, `GPT_INSTRUCTIONS.md`, `openapi-schema-gpt.yaml`, `openapi-v3.yaml`
-- **What changed:** Added `parent_batch_product_id` column to products table (inline migration 012) linking FG products to their expected source batch. Added `check_pack_source_mismatch()` helper that returns warning fields when the /pack source batch doesn't match the target FG's expected parent batch. Warning (English + Spanish) included in both preview and commit responses. Populated mappings for all 8 BS Granola FG→batch pairs. Updated GPT instructions to display mismatch warnings prominently and suggest running /make first.
-- **Why:** Arturo packed PB Banana FG cases directly from Dark Chocolate Granola base batch, skipping the required intermediate /make step that deducts add-in ingredients (PB Chips, Banana Bites).
-
----
-
 ## 2026-03-19 15:20 — Add regression guard changelog and update CLAUDE.md
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CLAUDE.md`
 - **What changed:** Created FACTORY_LEDGER_CHANGELOG.md documenting all major fixes with "Breaks If Reverted" column, known root causes, and 10 permanent rules. Added Regression Guard section to CLAUDE.md so future sessions check the changelog before making changes.
 - **Why:** Prevent regressions by ensuring every Claude Code session is aware of past fixes and their dependencies.
-
----
-
-## 2026-03-18 — Fix day summary to show pack consumption from older batch lots; void test transaction 469
-- **File(s) changed:** `main.py`
-- **What changed:** Fixed `/production/day-summary` endpoint to include pack consumption (and adjustments) from batch lots produced on previous days. Previously, only lots with a `make` transaction on the same day were included in `batch_lots`, so pack consumption from older lots was silently dropped. Now, when a lot_id is not already in the dict, it looks up the lot's product info and adds it with `produced_lb: 0.0`. Also voided test transaction 469 (1-case test pack of CQ Granola 10 LB, TXN-8EB734).
-- **Why:** Production team reported that the day summary was missing pack consumption from batch lots made on prior days (e.g., Batch Classic Granola #9 made across MAR 10-11, with MAR 10 lot consumption missing from MAR 11 summary).
-
----
-
-## 2026-03-18 — Expose listProducts endpoint to GPT; drop getProduct
-- **File(s) changed:** `openapi-v3.yaml`, `main.py`, `gpt-instructions-v3.md`
-- **What changed:** Replaced `getProduct` (GET /products/{product_id}) with `listProducts` (GET /bom/products) in OpenAPI schema to stay at 30-operation ChatGPT cap. Bumped /bom/products default limit from 50→200 and max from 200→500. Updated GPT instructions to use listProducts for catalog queries and searchProducts for single lookups; removed /products/{id} reference.
-- **Why:** GPT "list finished goods" queries only returned 7 SKUs because no catalog endpoint was exposed — it fell back to getCurrentInventory which only returns products with positive on-hand stock.
-
----
-
-## 2026-03-18 — Add 8oz BS panel to dashboard; fix case weight display rounding
-- **File(s) changed:** `dashboard/dashboard_config.json`, `dashboard/dashboard.js`
-- **What changed:** Added new "6x8 OZ Retail Cases (BS Line)" panel with SKUs 70085-70088 to dashboard config. Fixed case weight display: `fmtInt()` was truncating 2.63 to 2 for 7oz BS products — added `fmtWt()` formatter that preserves decimals for non-integer weights while showing whole numbers cleanly (e.g., "25" not "25.0").
-- **Why:** New 8oz BS products were missing from dashboard; 7oz products showed "× 2 lb" instead of "× 2.63 lb"
-
----
-
-## 2026-03-18 — Add Blue Stripes 8 OZ Granola product SKUs
-- **File(s) changed:** `migrations/026_add_bs_8oz_granola_products.sql`
-- **What changed:** Created migration to insert 4 new BS Granola finished goods (Hazelnut Butter, Almond Butter, Dark Chocolate, Peanut Butter Banana — all 6x8 OZ Case, 3.0 lb, private_label). odoo_codes 70085–70088 (70081–70084 were already taken by Setton products). Product IDs: 206–209. Type is `finished` (not `finished_good` — check constraint).
-- **Why:** New SKUs needed in the products table
-
----
-
-## 2026-03-18 — Add PATCH /lots/{lot_code}/supplier-lot endpoint and GPT integration
-- **File(s) changed:** `main.py`, `openapi-v3.yaml`, `gpt-instructions-v3.md`
-- **What changed:** Added new `PATCH /lots/{lot_code}/supplier-lot` endpoint to attach or update supplier lot cross-references on existing lots after receiving. Updated OpenAPI schema (v3.3.0) with the new endpoint. Added "SUPPLIER LOT CROSS-REFERENCE" section to GPT instructions so the GPT auto-records mismatches when Arturo reports packing slip lot differs from system lot. Added new endpoint to QUERIES reference.
-- **Why:** Arturo frequently encounters supplier lot numbers on packing slips (e.g., 550078168 for sprinkles) that don't match system lot codes. Previously there was no way to record this post-receive — only at receive time. This endpoint closes that gap.
-
----
-
-## 2026-03-18 — Add supplier lot cross-reference for lot 26-03-10-FOUN-001
-- **File(s) changed:** `migrations/025_set_supplier_lot_sprinkles_26-03-10-FOUN-001.sql`
-- **What changed:** Created migration to set supplier_lot_code = '550078168' on lot 26-03-10-FOUN-001 (Sprinkles Rainbow 10 LB). This lot was used to ship 23 cases to International Gourmet Foods (SO-260318-001, Shipment #32).
-- **Why:** Packing slip shows supplier lot 550078168; adding cross-reference for traceability.
 
 ---
 
@@ -13967,34 +13670,6 @@
 - **File(s) changed:** `dashboard/sankey.html`
 - **What changed:** New single-file HTML page with D3.js Sankey diagram showing raw materials → production lines → finished goods → customers. Features: date range selector, top-N controls for ingredients/products/customers, dark industrial theme, API integration with fallback sample data, hover tooltips, 50 lb minimum flow threshold.
 - **Why:** Visualize end-to-end product flow through the factory operation
-
----
-
-## 2026-03-12 — Reconcile SO-260312-005 with pre-existing shipments (DiCarlo Food Service)
-- **File(s) changed:** `migrations/023_reconcile_so260312005_dicarlo.sql`
-- **What changed:** Linked 4 standalone ship transactions (Graham Cracker Crumbs 400 lb, Fancy UNIPRO 400 lb, Sprinkles Chocolate 600 lb, Sprinkles Rainbow 1,800 lb) to sales order SO-260312-005. Created shipments, sales_order_shipments, and shipment_lines records; updated line shipped quantities and statuses to fulfilled; set order status to shipped.
-- **Why:** Shipments were recorded before the sales order was entered, so they weren't linked
-
----
-
-## 2026-03-12 — Fix SO-260217-008 under-shipment (Curtze Food Service)
-- **File(s) changed:** `migrations/021_fix_so260217008_undershipment.sql`
-- **What changed:** Created correction migration to fix order SO-260217-008 which shows "Partial Ship" but was fully shipped per packing slip (invoice 28108-I, 02/24/2026). Medium UNIPRO 10 LB was recorded as 1,080 lb shipped instead of 1,200 lb (120 lb short due to insufficient on-hand at ship time). Pallets line (qty 1) was not recorded at all. Migration updates sales_order_lines, sales_order_shipments, shipment_lines, and order status.
-- **Why:** Physical shipment (per BOL) was complete but system under-recorded due to inventory cap at ship time
-
----
-
-## 2026-03-12 — Close SO-260213-001 unrecorded shipment (Juliette Food LLC)
-- **File(s) changed:** `migrations/024_close_so260213001_juliette.sql`
-- **What changed:** Marked all 5 order lines (4 granola products + pallets) as fulfilled and set order to shipped. The physical shipment (BOL 28106-I, 02/26/2026, customer pick up) was never recorded as ship transactions in the system.
-- **Why:** Order was stuck in confirmed status with 0 shipped despite physical shipment being complete per packing slip
-
----
-
-## 2026-03-12 — Close SO-260217-001 partial ship (Feeser's Food Distributors)
-- **File(s) changed:** `migrations/022_close_so260217001.sql`
-- **What changed:** Closed order SO-260217-001 by reducing Flake UNIPRO 10 LB ordered qty from 300 → 200 lb to match what was shipped, marked line as fulfilled, updated order status to shipped. Remaining 100 lb will not be shipped per business decision.
-- **Why:** Order was stuck in partial_ship status; business decided to close it as-is
 
 ---
 
@@ -14121,32 +13796,6 @@
 
 ---
 
-## 2026-02-26 — Upgrade to v3.0.0: Merged endpoints, LAT Code Policy v1.1, shipment records
-- **File(s) changed:** `main.py`, `openapi-v3.yaml`, `gpt-instructions-v3.md`
-- **What changed:**
-  - Merged 6 preview/commit endpoint pairs into single endpoints with `mode` parameter: `/receive`, `/ship`, `/make`, `/pack`, `/adjust`, `/sales/orders/{id}/ship`
-  - Added `Literal` import and `mode` field to all 6 request models (ReceiveRequest, ShipRequest, MakeRequest, PackRequest, AdjustRequest, ShipOrderRequest)
-  - Added LAT Code Policy v1.1 fields to ReceiveRequest: `supplier_lot_code`, `lot_type`, `supplier_lot_entries`
-  - Integrated `lot_supplier_codes` table for commingled receipt breakdowns in `/receive` commit path
-  - Updated `/receive` commit to write `received_at`, `supplier_lot_code`, `lot_type` to lots table
-  - Integrated `shipments` and `shipment_lines` tables in `/sales/orders/{id}/ship` commit path — auto-creates shipment record
-  - Updated `check_open_orders_for_ship` URL reference from `/ship/commit` to `/ship`
-  - Version bumped from 2.5.0 to 3.0.0
-  - Generated OpenAPI YAML with exactly 30 operations (excludes dashboard, admin, system, scheduler endpoints)
-  - Generated updated GPT instructions for v3.0.0
-- **Why:** Upgrade to v3.0.0 — merging preview/commit stays under ChatGPT's 30-operation OpenAPI limit; LAT Code Policy v1.1 compliance; shipment tracking for sales orders; commingled receipt support
-
----
-
-## 2026-02-26 — Add Sprinkles 25 LB finished goods (Rainbow & Chocolate)
-- **File(s) changed:** `main.py`, `dashboard/dashboard_config.json`
-- **What changed:**
-  - Added Migration 012 in main.py: inserts two new finished goods — Sprinkles Rainbow 25 LB (Odoo 10305) and Sprinkles Chocolate 25 LB (Odoo 10306)
-  - Added both SKUs to the "25 LB Bulk Cases" panel in dashboard_config.json
-- **Why:** 25 LB versions of existing 10 LB sprinkles products (10302 Rainbow, 10303 Chocolate) were needed.
-
----
-
 ## 2026-02-26 15:10 — Supplier lot field: complete read integration
 - **File(s) changed:** `main.py`, `openapi-v3.yaml`, `gpt-instructions-v3.md`
 - **What changed:**
@@ -14212,3 +13861,346 @@
 
 ---
 
+## 2026-08-24 — Resolved squash-merge changelog conflicts (feat/044-so-allocations → main)
+- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Resolved the two conflicted files from `git merge --squash feat/044-so-allocations` onto main at `4d9a196`. CHANGE_LOG.md keeps both sides in chronological order (main's B-1 entry, 2026-08-21 08:14, slots between the branch's 08:28 and 2026-08-20 16:48 entries). FACTORY_LEDGER_CHANGELOG.md: main's row 79 (B-1 orders-matrix export, deployed `cf2f54f`) keeps 79; the branch's rows 79–95 are renumbered 80–96 in order (row-28/row-70 precedent), and in-row cross-references were bumped to match (`row 80`→81, `row 86`/`Row 86`→87, `row-79`→row-80). No row content changed beyond the numbers.
+- **Why:** Main gained rows/entries (`cf2f54f`/`4d9a196`, B-1 fix deployed 2026-08-21) after the branch diverged, colliding on changelog row 79 and the top of CHANGE_LOG.md.
+
+---
+
+## 2026-08-20 — Review of 1bb6c72 accepted; cosmetic variances fixed
+- **File(s) changed:** `tests/schema/schema.sql`, `docs/designs/044-so-allocations-restore-addendum.md`, `CHANGE_LOG.md`
+- **What changed:** Independent review of 1bb6c72 (fix round 3) accepted with cosmetic variances, now fixed: appended the pending `\ir 045` block to `tests/schema/schema.sql` (041/044 precedent — remove after prod apply + re-dump) so a fresh `setup_test_db.sh` build contains `sales_order_allocation_reactivations`; corrected the addendum §3 S1 restore row to 409 `RESTORE_STOCK_MISSING` (stock preflight first per §2.1, owner ruling 2026-08-20) and added the S1b note (200 lb seeded → stock passes → 409 `RESTORE_SPLIT_MISSING` required=100 available=60). Fresh-DB rebuild + full pinned 3.12 suite: 205 passed.
+- **Why:** The review found the implementation and tests already followed the owner's S1 re-ruling, but the schema dump lacked the 045 include (broke fresh test-DB reproducibility) and the addendum's S1 table still showed the pre-ruling error code.
+
+---
+
+## 2026-08-20 — Allocation restore review fix round 3 (record-at-void)
+- **File(s) changed:** `docs/designs/044-so-allocations-restore-addendum.md`, `docs/designs/045-write-foundation-design.md`, `migrations/045_sales_order_allocation_reactivations.sql`, `main.py`, `tests/test_sales_order_allocations.py`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `~/Library/Mobile Documents/com~apple~CloudDocs/Claude Logs/change-log.md`
+- **What changed:** Landed the normative restore addendum and idempotent migration 045 for `sales_order_allocation_reactivations`, keyed by ship transaction and SO line with explicit zero quantities and void-correction attribution. Ship void now records the exact SOA pounds it reactivated per line. Ship restore locks the transaction, performs lot-level `RESTORE_STOCK_MISSING` before the correction insert, loads recorded quantities with missing-row warning-as-zero behavior, expires auto-FIFO rows, performs recorded-positive live coverage preflight, inserts the correction, consumes only this line's live lot pins then SKU row through `_consume_allocation_row`, and shrinks uncovered reservations with `inventory_restored`. It never derives demand from ledger pounds, selects by `last_ship_transaction_id`, calls `_sales_order_ship_plan`, or flips superseded rows. The write-foundation design now reserves its migrations for 046+. Tests cover S1 stock-first, S1b split-only, S2–S5, explicit zero, partial allocation, multi-line zero/full records, historical missing-record warnings, competing-stock failure, restore shrink, repeated uniqueness cycles, atomicity, conservation, attribution cap, nonnegative product/lot stock, and superseded immunity. Pinned Python 3.12 suite: **205 passed, 169 warnings**; readiness module **17/17 unmodified**.
+- **Why:** Row 86's permanent rule was wrong: ledger shipped pounds exceed allocation-reactivated pounds for unallocated and partially allocated ships, causing legitimate restores to 409. Restore demand is now the void-time reactivation record; effective ledger quantity remains only the attribution ceiling. This supersedes row 86 without discarding its correct live-row consume, expiry, atomic coverage, and superseded-immunity pieces.
+
+---
+
+## 2026-08-20 — Allocation restore review fix round 2 (e87219c)
+- **File(s) changed:** `main.py`, `tests/test_sales_order_allocations.py`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `~/Library/Mobile Documents/com~apple~CloudDocs/Claude Logs/change-log.md`
+- **What changed:** Replaced transaction-marker restore selection with ledger-authoritative restore quantities. `_restore_ship_allocations` now derives each SO line's effective posted ship pounds from `ledger_current_transaction_lines`, preflights complete coverage from active/unexpired allocations, returns 409 `RESTORE_SPLIT_MISSING` atomically when coverage is short, and otherwise consumes exactly that quantity through `_consume_allocation_row`. Superseded rows are never flipped to shipped. API scenarios cover: A100 void, B40, restore A failing with live 60; void B then restore A consuming live 100; and T40 void, C30, restore T leaving 30 live with only 40 attributed to T. Every checkpoint asserts live+shipped conservation and nonnegative ledger on-hand.
+- **Why:** Round 1's selector extension treated an ambiguous `last_ship_transaction_id` on `superseded/split_on_ship` as attribution and could mark a full 100 lb historical row shipped without consuming live pounds, minting phantom allocation quantity and allowing the restore correction to drive inventory negative.
+
+---
+
+## 2026-08-20 — Review fix round 1 for ef709e5 (superseded by round 2)
+- **File(s) changed:** `main.py`, `tests/test_sales_order_allocations.py`, `tests/test_dashboard_api_key.py`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Correctly stopped split leftovers from inheriting `last_ship_transaction_id`, aligned allocation release with `POST /sales/orders/{order_id}/allocations/{allocation_id}/release`, restored the dashboard key DELETE guard, and added named allocation guard/error tests. The accompanying restore selector extension was incorrect and is superseded by round 2: it could flip an ambiguous superseded row at full quantity without consuming live allocation pounds.
+- **Why:** The independent review in `docs/reviews/ef709e5-pr3-review.md` reproduced a silent restore mis-attribution. Round 2 replaces the incomplete selector-based repair with ledger-derived consumption.
+
+---
+
+## 2026-08-19 — FR-12 local verification completed (not deployed)
+- **File(s) changed:** `dashboard/dashboard.css`, `tests/test_recent_ledger.py`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `~/change-log.md`
+- **What changed:** Corrected the shared mobile header wrapping so the Recent Entries screen has no document-level horizontal overflow at 390px, and adjusted the auth test to reuse the shared test client without closing its connection pool. Local endpoint tests pass 4/4; full suite passes 132/132. JS syntax, Python compilation, and diff checks pass. The local dashboard preview confirmed desktop and 390px error states, 44px refresh control, and 390px `scrollWidth === clientWidth`.
+- **Why:** Complete the required mobile and regression verification before review without changing production state.
+
+---
+
+## 2026-08-19 — FR-12 Recent Entries audit feed and dashboard view (local review; not deployed)
+- **File(s) changed:** `main.py`, `tests/test_recent_ledger.py`, `dashboard/index.html`, `dashboard/dashboard.js`, `dashboard/dashboard.css`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `~/change-log.md`
+- **What changed:** Added dashboard-key-authorized `GET /ledger/recent?limit=20` (max 50): one read-only global feed unioning original transactions and append-only corrections, ordered by each event’s entered-at timestamp and stable ID. Original entries expose effective ledger status and effective product/quantity/unit/lot lines; correction entries retain target transaction context and explicit correction metadata. Added the mobile-first Recent Entries dashboard tab with distinct loading/error/empty states, retry/refresh controls, ET timestamp formatting, calendar-safe business dates, status badges, and visible-tab 60-second polling that pauses while hidden. Cache versions: JS v33→v34; CSS v22→v23. Added endpoint/auth/order/limit/void/restore/direction contract tests. No migration, commit, push, or deployment.
+- **Why:** Floor leads need a reliable phone-friendly audit feed confirming that ledger events—including voids and corrections—were actually recorded.
+
+---
+
+## 2026-08-19 — FR-1 Supplies Incoming column wired to expected receipts (local review; not deployed)
+- **File(s) changed:** `dashboard/index.html`, `dashboard/dashboard.js`, `dashboard/dashboard.css`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** The Supplies inventory refresh now also makes the existing dashboard-key-allowlisted `GET /expected-receipts?status=open&limit=500` read. Each product’s Incoming cell shows the sum of its open receipts’ computed `remaining` quantity in lb, or an em dash only when no incoming receipt remains. Expanded product rows now list each open expected receipt’s supplier, remaining quantity, expected date, and reference before the existing FIFO lot detail. No backend requests mutate data; no backend files changed. Cache versions are dashboard JS v33 / CSS v22.
+- **Why:** Expected receipts are already the live source of truth for incoming supplies, including FIFO receive matching and auto-close, so the Supplies view can surface incoming quantity without introducing purchase-order state.
+
+---
+
+## 2026-08-11 — Show database entry time in daily dashboard transaction views
+- **File(s) changed:** `main.py`, `dashboard/dashboard.js`, `dashboard/dashboard.css`, `tests/test_phase1_ledger_integrity.py`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added `created_at`, plant-local created date/time, and timestamp provenance to the Shipping, Receiving, and lot-timeline dashboard APIs. Their visible time column now shows operational occurrence time plus a compact `Entered:` line; migration backfills and legacy timestamps are visibly identified. These reads now resolve Phase 1 effective transaction and line state so append-only voids do not remain in the dashboard. Added regression coverage; full suite passes 68/68.
+- **Why:** Let operators inspect database entry time day-to-day without downloading evidence, while preserving the distinction between when activity occurred and when it was entered.
+
+---
+
+## 2026-08-11 — Deploy Trial v8.1 Phase 1 timestamp/cutoff integrity
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/phase-1-ledger-trial.md`
+- **What changed:** Recorded the successful production application of migration 039 and Railway deployment `8a005c7b-6205-4046-a5de-8b04d89d3f47` for commit `d17836f`. The guarded migration asserted the approved 12,526-row scope; the Floor `POST /adjust` smoke transaction `1891` was preserved with append-only void correction `549ba2f1-d50b-43f6-9f6f-aa5f6ae44ff0`; past-date certification `0d9af99b-975f-4962-b8f2-311b4f1fd558` was corrected by `ce5d1b11-e5c1-4baf-b4d9-4a0d815db853`. Health and tonight's certification slot passed. Phases 2–6 remain absent.
+- **Why:** Keep the repository's operational record aligned with the exact live migration, deployment, evidence rows, and Phase 1-only boundary.
+
+---
+
+## 2026-08-10 — Prepare Trial v8.1 Phase 1 timestamp/cutoff deployment
+- **File(s) changed:** `main.py`, `migrations/039_trial_timestamp_integrity.sql`, `migrations/dry-runs/039_phase1_timestamp_integrity_dry_run.sql`, `tests/schema/schema.sql`, `tests/test_phase1_ledger_integrity.py`, `tests/test_void_semantics.py`, `docs/deployments/phase-1-ledger-trial.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added database-forced timestamp provenance, separate business/occurred time, append-only transaction and line corrections, append-only daily certification chains, late-entry JSON/CSV evidence, effective-state history/balance reads, and a Phase 1-only deployment/preflight package.
+- **Why:** Make the Aug 10–14 Trial v8.1 scoring week able to prove when original entries and corrections were created relative to the owner’s evening certification.
+
+---
+
+## 2026-04-22 — Let HTTPException pass through in /receive preview
+- **File(s) changed:** `main.py`
+- **What changed:** Added `except HTTPException: raise` clause before the existing `except Exception as e` block at the end of the `/receive` preview branch (around line 2304). Other endpoints' preview branches already have this pattern.
+- **Why:** The preview branch was catching `HTTPException` via the broad `except Exception`, swallowing legitimate 4xx responses (notably the 409 from `resolve_product_full` with disambiguation suggestions) and converting them to empty 500 errors with just `{"error": str(e)}`. Now HTTPException passes through to FastAPI's default handler with its original status and detail body intact.
+
+---
+
+## 2026-04-21 — Close print-fabrication gap in NEVER CLAIM SUCCESS rule
+- **File(s) changed:** `gpt-instructions-v3.md`, `GPT_INSTRUCTIONS.md`
+- **What changed:** Appended `You can't print.` to the NEVER CLAIM SUCCESS CRITICAL RULE in both files. Line 103 PACKING SLIP rule `NEVER say "Printing."` left as-is (token-level belt-and-suspenders). Final char counts: `gpt-instructions-v3.md` 7,966 → **7,983 / 8,000** (17 headroom); `GPT_INSTRUCTIONS.md` 7,632 → **7,649 / 8,000** (351 headroom).
+- **Why:** Follow-up verification caught that the earlier sprint's removal of the `NEVER FAKE PRINTING` CRITICAL RULE was not fully covered by the new `NEVER CLAIM SUCCESS` rule. Two gaps: (1) `Printed` is absent from the `Done/Updated/Created/Cancelled/Shipped` verb list; (2) the rule's scope clause `only after a successful mutation response` does not apply to packing slips, which are read-path (listOrders to get order_id, then a static link is returned — no mutation endpoint is ever called). A strict reading of NEVER CLAIM SUCCESS therefore does not forbid `"Printed ✅"` fabrications. The retained `NEVER say "Printing."` on line 103 is literal-match only and does not cover `Printed`/`Sent to printer`/other variants. The removal + restoration within the same sprint is intentional, not a reversal: the initial offset assumed the new rule covered print; this follow-up analysis showed it doesn't, so one capability disclaimer (`You can't print.`) is restored in the semantically correct place — the CRITICAL RULES block alongside NEVER CLAIM SUCCESS — rather than re-adding a full NEVER FAKE PRINTING line.
+
+---
+
+## 2026-04-21 — Ship audit fix: anti-fabrication rule + status transition graph in GPT instructions
+- **File(s) changed:** `gpt-instructions-v3.md`, `GPT_INSTRUCTIONS.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** (a) Added new CRITICAL RULE `NEVER CLAIM SUCCESS — "Done/Updated/Created/Cancelled/Shipped" only after a successful mutation response this turn. Never fake a tool call.` (b) Replaced ambiguous `Status: new→confirmed→...→invoiced` one-liner in SALES ORDERS with explicit one-step transition block including the `ready↔in_production` reverse edge, `shipped/partial_ship auto-only via shipOrder` callout, and the worked `confirmed→ready = confirmed→in_production→ready` example. (c) Added `Status → updateOrderStatus (one-step only; see SALES ORDERS)` bullet to ORDER EDITING — CALL API IMMEDIATELY so the GPT knows the Action exists and routes to it on "mark ready"/"move to production"/"cancel". Offsets to stay under 8,000-char ceiling: removed `Max 1 emoji per message.` from ACT DON'T LOOP; removed `Never restate what you're about to do.` from ACT DON'T LOOP (redundant with `No reconfirmation`); removed `- NEVER FAKE PRINTING — You CANNOT print. Clickable links only.` CRITICAL RULE (functionality retained in PACKING SLIP section `NEVER say "Printing."`); removed `- When in doubt → inventoryLookup first (fast, useful while you plan next call)` from ROUTING RULES. Final counts: `gpt-instructions-v3.md` 7,966 / 8,000 chars; `GPT_INSTRUCTIONS.md` 7,632 / 8,000 chars. Synced identical changes to both files since both claim v3.6.0 and which is deployed to the Custom GPT admin is ambiguous (dual-file drift flagged in audit as out-of-scope follow-up). Added FACTORY_LEDGER_CHANGELOG row #27.
+- **Why:** Shipping the Finding 1 + Finding 2 instruction fixes from [AUDIT_GPT_FABRICATION_2026-04-21.md](AUDIT_GPT_FABRICATION_2026-04-21.md) alone, per user direction (don't bundle with Pass-1 4xx normalization). Every day the current instructions are live is another day ship_order / updateSupplierLot / shipOrder could fabricate an FDA-recall-tier success message without a tool call. OpenAPI enrichment and optional main.py 4xx normalization remain deferred to a separate change.
+
+---
+
+## 2026-04-21 — Audit: GPT fabricates mutation confirmations without calling the API
+- **File(s) changed:** `AUDIT_GPT_FABRICATION_2026-04-21.md` (new)
+- **What changed:** Created findings doc for the incident where the GPT replied `"Done. All 5 orders are now set to ready ✅"` without invoking `updateOrderStatus`. Scoped Step 0 design-intent review (changelog rows #7, #11, #13, #21), GPT instruction audit (`gpt-instructions-v3.md` 7,987 chars / 8,000 ceiling), OpenAPI audit (`updateOrderStatus` at line 807, op count 30/30 at cap), `main.py:5528-5583` handler review with full `MANUAL_TRANSITIONS` graph extracted from [main.py:4991](main.py#L4991), and a cross-cut risk table for all 15 GPT-exposed mutation endpoints. Two findings: (1) no CRITICAL RULE forbids claiming mutation success without a tool call — `NEVER HALLUCINATE` is parsed as "don't invent rows," doesn't cover "don't invent outcomes"; (2) transition graph is shown as an ambiguous display-order one-liner rather than a one-step-transitions table, and omits `ready→in_production` reverse edge + `shipped`/`partial_ship` auto-only flag. Proposed instruction text, OpenAPI enrichment, and optional 4xx normalization (bundled with FOLLOWUPS #2).
+- **Why:** Operator reported the GPT fabricating `"Done ✅"` responses across 3 turns before actually invoking the API. Incident transcript pasted into audit prompt. Audit-only — no code changes made this session per prompt constraints.
+
+---
+
+## 2026-04-20 — Pass 1: customer address tiebreaker + 4xx error shape normalization
+- **File(s) changed:** `main.py`, `gpt-instructions-v3.md`, `openapi-gpt-v3.yaml`, `tests/__init__.py` (new), `tests/conftest.py` (new), `tests/test_resolve_customer.py` (new), `pytest.ini` (new), `FOLLOWUPS.md` (new)
+- **What changed:**
+  - `resolve_customer_id` now accepts an optional `address` kwarg; when the fuzzy name match returns >1 candidate and an address is supplied, a trigram-similarity tiebreaker on `customers.address` (thresholds 0.6 absolute + 0.2 gap) collapses to a single match. Fully additive: no address → behavior unchanged. New helper `_pick_by_address` in main.py.
+  - `customer_address` field added to `OrderCreate` (POST /sales/orders) and `ShipRequest` (POST /ship), threaded through both `resolve_customer_id` call sites.
+  - `resolve_customer_id` final 404 "Customer not found" now uses the standard dict error shape (error_code=CUSTOMER_NOT_FOUND). Auto-insert now persists supplied address.
+  - `resolve_product_id` and `resolve_product_full` normalized to dict shape. Status-code shift 400 → 409 for PRODUCT_AMBIGUOUS and PRODUCT_UNCERTAIN (matches CUSTOMER_AMBIGUOUS). 404 PRODUCT_NOT_FOUND unchanged.
+  - `resolve_order_id` 404 normalized to dict shape (error_code=ORDER_NOT_FOUND).
+  - Sales-order endpoints `createOrder`, `getOrder`, `updateOrderHeader`, `addOrderLines`, `updateOrderLine` — all string-detail 4xx raises converted to dict shape (error_codes: ORDER_NOT_FOUND, CUSTOMER_NOT_FOUND, ORDER_HEADER_LOCKED, NO_FIELDS_TO_UPDATE, CASE_WEIGHT_REQUIRED, ORDER_LINES_LOCKED, LINE_NOT_FOUND).
+  - `gpt-instructions-v3.md`: added PRE-FLIGHT — CUSTOMER section (searchCustomers before resolveProducts on PO entry; batched disambiguation notation); removed duplicate DAY SUMMARY routing line; expanded ERRORS section with "4xx with detail.error_code + detail.suggestions → show suggestions" rule. 7,643 → 7,987 chars (under 8,000 cap).
+  - `openapi-gpt-v3.yaml`: added `components.schemas.ErrorResponse`; added `customer_address` field to OrderCreate/ShipRequest; added 400/404/409 response blocks referencing ErrorResponse on createOrder, getOrder, updateOrderHeader, addOrderLines, updateOrderLine (only status codes each operation actually raises). Operation count held at 30/30.
+  - `tests/` scaffolding: pytest.ini, conftest.py with `db_cursor` fixture (SAVEPOINT + ROLLBACK per test), test_resolve_customer.py with 4 tests covering Setton-style tiebreaker (seeds temp rows in a rolled-back txn).
+  - `FOLLOWUPS.md`: (a) NULL-address backfill for recurring customers (Setton Farms address is currently NULL — tiebreaker can't fire); (b) full list of the ~25 remaining 4xx raise sites to normalize in a follow-up PR.
+- **Why:** Two real-world failures: GPT was asking for customer disambiguation even when a PO address uniquely identified the right row; plain-string 4xx error responses forced the GPT into a generic "something went wrong" fallback instead of surfacing the structured suggestions to the operator.
+
+---
+
+## 2026-03-26 — Trim GPT instructions to fit 8000-char limit
+- **File(s) changed:** `GPT_INSTRUCTIONS.md`
+- **What changed:** Compressed ROUTING RULES, PRE-FLIGHT INTENT, QUERIES, and LOT MERGES sections to fit under 8,000 chars (now 7,986). Updated QUERIES to list /inventory/lookup as primary. Removed /inventory/{item} and packing-slip line from QUERIES (covered elsewhere).
+- **Why:** Adding ROUTING RULES pushed instructions to 8,279 chars, exceeding the 8,000-char GPT limit.
+
+---
+
+## 2026-03-26 — Add ROUTING RULES section to GPT instructions
+- **File(s) changed:** `GPT_INSTRUCTIONS.md`
+- **What changed:** Added ROUTING RULES section before PRE-FLIGHT — INTENT. Bare product names route directly to inventoryLookup; product + "orders" routes to listOrders; product + "trace"/"lot" routes to trace endpoints; default fallback is inventoryLookup.
+- **Why:** GPT was asking unnecessary clarification questions instead of immediately calling the right endpoint.
+
+---
+
+## 2026-03-26 — Performance fix for /inventory/lookup bulk queries
+- **File(s) changed:** `main.py`
+- **What changed:** Added `_inventory_detail_for_products()` that fetches product info and lot inventory for multiple product_ids in 2 SQL queries (using `ANY(%s)`) instead of 2N. Refactored `/inventory/lookup` to call the bulk function. Changed default limit from 10 to 5 to reduce payload size for broad queries.
+- **Why:** Queries like "coconut" matching 17 products caused 34+ database round trips, making the endpoint slow.
+
+---
+
+## 2026-03-26 — Remove temporary debug endpoint and logging from inventory lookup
+- **File(s) changed:** `main.py`
+- **What changed:** Removed `/inventory/debug/{product_id}` endpoint and all diagnostic logging from `_inventory_detail_for_product()`. The 0-lb bug was caused by uncommitted code not being deployed, not a query issue.
+- **Why:** Cleanup after confirming the inventory lookup works correctly once deployed.
+
+---
+
+## 2026-03-26 — Add debug logging and /inventory/debug/{product_id} endpoint for inventory lookup bug
+- **File(s) changed:** `main.py`
+- **What changed:** Added detailed debug logging to `_inventory_detail_for_product()` (logs all lots before HAVING, transaction_lines by product_id, and product_id mismatches). Added temporary `/inventory/debug/{product_id}` endpoint that returns raw diagnostic data (lots, txn_lines via lot join vs product_id, grouped results without HAVING, inventory_summary view).
+- **Why:** `/inventory/lookup` returns 0 lb on hand for product 10305 (Sprinkles Rainbow 25 LB) despite 3,125 lb existing in lot 26-03-20-INVE-001. Dashboard shows correct balance. Debugging whether HAVING clause, lot_id join, or product_id mismatch is the root cause.
+
+---
+
+## 2026-03-26 — Remove getInventoryItem from GPT schema to stay at 30-op limit
+- **File(s) changed:** `openapi-gpt-v3.yaml`
+- **What changed:** Removed /inventory/{item_name} (getInventoryItem) from GPT schema since /inventory/lookup fully replaces it for GPT use. Brings operation count from 31 back to 30.
+- **Why:** ChatGPT GPT actions enforce a 30-operation maximum
+
+---
+
+## 2026-03-26 — Add /inventory/lookup unified endpoint + fuzzy fallback on getInventoryItem
+- **File(s) changed:** `main.py`, `openapi-gpt-v3.yaml`, `openapi-v3.yaml`, `openapi-schema-gpt.yaml`
+- **What changed:** New GET /inventory/lookup?q= endpoint that combines fuzzy product search with lot-level inventory detail in a single call. Added _inventory_detail_for_product helper. Updated /inventory/{item_name} with fuzzy fallback (tiered search if no LIKE match; returns 404/300 for zero/multiple matches). Updated all three OpenAPI schemas with the new endpoint and revised summaries.
+- **Why:** Replace the two-step searchProducts → getInventoryItem flow with a single unified lookup for the GPT
+
+---
+
+## 2026-03-26 — Create openapi-gpt-v3.yaml (unified schema for ChatGPT GPT action)
+- **File(s) changed:** `openapi-gpt-v3.yaml`
+- **What changed:** Created trimmed GPT action schema from openapi-v3.yaml (30 operations, the ChatGPT limit). Removed productsMissingCaseSize, searchCustomers, productionDaySummary. Added back getBatchFormula (needed for /make lot overrides). Uses unified mode-in-body endpoints instead of deprecated split /preview /commit paths.
+- **Why:** The GPT is currently using the deprecated openapi-schema-gpt.yaml with split paths. This new schema uses the correct unified endpoints and fits within the 30-operation ChatGPT limit.
+
+---
+
+## 2026-03-26 — Fix GPT shipping 404: add split-path route aliases
+- **File(s) changed:** `main.py`, `openapi-schema-gpt.yaml`
+- **What changed:** Added thin wrapper routes for /preview and /commit sub-paths on all transactional endpoints (/receive, /ship, /make, /pack, /adjust, /sales/orders/{id}/ship). The GPT schema uses these split paths but the API only had the combined endpoint with mode in the body, causing 404s. Also added the missing shipOrderPreview endpoint to the GPT schema.
+- **Why:** GPT was getting "not found" when trying to ship SO-260325-003 because it called /sales/orders/SO-260325-003/ship/commit which didn't exist as a route.
+
+---
+
+## 2026-03-23 — "Ready to Ship" display label and reverse transition
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `main.py`, `gpt-instructions-v3.md`, `GUIDE.md`, `CONTEXT.md`
+- **What changed:** Renamed dashboard display label from "Ready" to "Ready to Ship" in status label mapping and filter dropdown. Added `ready → in_production` reverse transition in both VALID_TRANSITIONS and MANUAL_TRANSITIONS. Updated GPT instructions to suggest marking orders as "Ready to Ship" after production completes, and documented the reverse transition. Updated GUIDE.md and CONTEXT.md to reflect the new display name and reverse transition.
+- **Why:** Improve clarity of the "ready" status (now displayed as "Ready to Ship") and allow orders to move back to in_production if production falls short or inventory is consumed elsewhere.
+
+---
+
+## 2026-03-19 — Fix /make commit crash: is_ingredient column does not exist
+- **File(s) changed:** `main.py`
+- **What changed:** Replaced `COALESCE(is_ingredient, false) = false` with `type != 'ingredient'` in the post-commit auto-prompt /pack query (line ~2622). The `is_ingredient` column never existed in the products table; the correct column is `type` with value `'ingredient'`.
+- **Why:** /make commit failed with "column is_ingredient does not exist" when trying to query finished goods for pack prompting after batch creation.
+
+---
+
+## 2026-03-19 — Fix pallet charges counted as weight in sales order totals
+- **File(s) changed:** `main.py`, `migrations/028_add_is_service_to_products.sql`
+- **What changed:** Added `is_service` boolean column to products table (migration 028) to flag service/charge items like pallets, freight, surcharges. Updated 4 locations in main.py to exclude service products from weight totals: order detail Python loop (lines ~4441-4442), order list SQL SUM (lines ~4171-4172), dashboard overdue query (line ~5488), dashboard due-this-week query (line ~5507). Uses PostgreSQL FILTER clause in SQL queries and DB flag + keyword fallback in Python.
+- **Why:** Pallet Charge lines (e.g., 1 unit stored as 1 lb) were inflating order weight totals. SO-260305-003 showed 251 lb instead of 250 lb due to a pallet charge line.
+
+---
+
+## 2026-03-19 — Swap GPT schema to openapi-v3.yaml; add sliced almonds products; update GPT instructions
+- **File(s) changed:** `openapi-v3.yaml`, `openapi-schema-gpt.yaml`, `GPT_INSTRUCTIONS.md`, `migrations/027_add_sliced_almonds_products.sql`
+- **What changed:** Added "ACTIVE GPT SCHEMA" header comment to openapi-v3.yaml confirming it's the canonical spec (30/30 ops). Added large deprecation warning box to openapi-schema-gpt.yaml. Updated GPT_INSTRUCTIONS.md to reference openapi-v3.yaml instead of deprecated schema. Created migration 027 to add two missing sliced almonds products: "Almonds – Sliced" (general ingredient) and "BS Almonds – Sliced – Raw" (Blue Stripes ingredient), both with idempotent NOT EXISTS guards.
+- **Why:** GPT was configured with deprecated openapi-schema-gpt.yaml causing 404s on all receive operations (split /preview /commit endpoints no longer exist). Arturo couldn't receive "Almonds Slice" because no sliced almonds product existed in the DB.
+
+---
+
+## 2026-03-19 — Trim GPT instructions to fit 8,000 char limit
+- **File(s) changed:** `gpt-instructions-v3.md`
+- **What changed:** Condensed SOURCE BATCH MISMATCH WARNING and QUERIES product lookup lines to save ~300 characters. Final count: 7,869 chars (131 under limit). No behavioral rules removed.
+- **Why:** GPT instructions were 8,167 chars after adding pack_needed/batch_hint rules, exceeding OpenAI's 8,000 char limit.
+
+---
+
+## 2026-03-19 — Update GPT instructions for pack_needed and batch_hint fields
+- **File(s) changed:** `gpt-instructions-v3.md`, `GPT_INSTRUCTIONS.md`
+- **What changed:** Added behavioral rule in MAKE section: when /make commit returns `pack_needed`, GPT must surface FG SKUs, ask operator to pack, and execute /pack calls. Added batch_hint note in PACKING SLIP section: when INSUFFICIENT lines have a `batch_hint`, GPT explains unpacked batch inventory exists and offers to run /pack. Added corresponding sections to developer-facing GPT_INSTRUCTIONS.md.
+- **Why:** Ensures the GPT actually acts on the new `pack_needed` and `batch_hint` fields added to the API, closing the loop on forgotten /pack steps.
+
+---
+
+## 2026-03-19 — Add batch-inventory hints for INSUFFICIENT packing slips and /pack prompt after /make
+- **File(s) changed:** `main.py`
+- **What changed:** Fix 1: When packing slip shows INSUFFICIENT for a FG product, cross-references `parent_batch_product_id` to check if unpacked batch inventory exists and displays a hint (e.g., "Note: 500 lb of Batch BS Dark Chocolate is available — run /pack to convert to finished goods") both in the JSON data and rendered on the PDF. Fix 2: After `/make` commit, the response now includes a `pack_needed` object listing all FG SKUs linked via `parent_batch_product_id` that can be packed from the batch, prompting the operator to run `/pack`.
+- **Why:** Recurring issue where production happens (/make) but the /pack step is forgotten, leaving batch inventory idle while packing slips show INSUFFICIENT for finished goods. FOUND lots were being used as a workaround.
+
+---
+
+## 2026-03-19 — Add automatic add-in ingredient deduction to /pack
+- **File(s) changed:** `main.py`, `GPT_INSTRUCTIONS.md`, `gpt-instructions-v3.md`, `openapi-schema-gpt.yaml`, `openapi-v3.yaml`
+- **What changed:** Replaced `check_pack_source_mismatch()` with `resolve_pack_add_ins()` that detects when packing from a base batch into an FG with an intermediate batch BOM containing add-in ingredients. Preview now shows add-in quantities needed with FIFO availability. Commit automatically deducts add-in ingredients via FIFO with row-level locking. Falls back to mismatch warning when intermediate BOM is missing or source batch not in BOM. Updated GPT instructions and OpenAPI schemas.
+- **Why:** Floor process blends add-in ingredients (PB Chips, Banana Bites) at the packing hopper — there is no separate /make step for flavor variants. System now matches the actual workflow.
+
+---
+
+## 2026-03-19 — Add pack source batch mismatch warning safeguard
+- **File(s) changed:** `main.py`, `gpt-instructions-v3.md`, `GPT_INSTRUCTIONS.md`, `openapi-schema-gpt.yaml`, `openapi-v3.yaml`
+- **What changed:** Added `parent_batch_product_id` column to products table (inline migration 012) linking FG products to their expected source batch. Added `check_pack_source_mismatch()` helper that returns warning fields when the /pack source batch doesn't match the target FG's expected parent batch. Warning (English + Spanish) included in both preview and commit responses. Populated mappings for all 8 BS Granola FG→batch pairs. Updated GPT instructions to display mismatch warnings prominently and suggest running /make first.
+- **Why:** Arturo packed PB Banana FG cases directly from Dark Chocolate Granola base batch, skipping the required intermediate /make step that deducts add-in ingredients (PB Chips, Banana Bites).
+
+---
+
+## 2026-03-18 — Expose listProducts endpoint to GPT; drop getProduct
+- **File(s) changed:** `openapi-v3.yaml`, `main.py`, `gpt-instructions-v3.md`
+- **What changed:** Replaced `getProduct` (GET /products/{product_id}) with `listProducts` (GET /bom/products) in OpenAPI schema to stay at 30-operation ChatGPT cap. Bumped /bom/products default limit from 50→200 and max from 200→500. Updated GPT instructions to use listProducts for catalog queries and searchProducts for single lookups; removed /products/{id} reference.
+- **Why:** GPT "list finished goods" queries only returned 7 SKUs because no catalog endpoint was exposed — it fell back to getCurrentInventory which only returns products with positive on-hand stock.
+
+---
+
+## 2026-03-18 — Add 8oz BS panel to dashboard; fix case weight display rounding
+- **File(s) changed:** `dashboard/dashboard_config.json`, `dashboard/dashboard.js`
+- **What changed:** Added new "6x8 OZ Retail Cases (BS Line)" panel with SKUs 70085-70088 to dashboard config. Fixed case weight display: `fmtInt()` was truncating 2.63 to 2 for 7oz BS products — added `fmtWt()` formatter that preserves decimals for non-integer weights while showing whole numbers cleanly (e.g., "25" not "25.0").
+- **Why:** New 8oz BS products were missing from dashboard; 7oz products showed "× 2 lb" instead of "× 2.63 lb"
+
+---
+
+## 2026-03-18 — Add Blue Stripes 8 OZ Granola product SKUs
+- **File(s) changed:** `migrations/026_add_bs_8oz_granola_products.sql`
+- **What changed:** Created migration to insert 4 new BS Granola finished goods (Hazelnut Butter, Almond Butter, Dark Chocolate, Peanut Butter Banana — all 6x8 OZ Case, 3.0 lb, private_label). odoo_codes 70085–70088 (70081–70084 were already taken by Setton products). Product IDs: 206–209. Type is `finished` (not `finished_good` — check constraint).
+- **Why:** New SKUs needed in the products table
+
+---
+
+## 2026-03-18 — Fix day summary to show pack consumption from older batch lots; void test transaction 469
+- **File(s) changed:** `main.py`
+- **What changed:** Fixed `/production/day-summary` endpoint to include pack consumption (and adjustments) from batch lots produced on previous days. Previously, only lots with a `make` transaction on the same day were included in `batch_lots`, so pack consumption from older lots was silently dropped. Now, when a lot_id is not already in the dict, it looks up the lot's product info and adds it with `produced_lb: 0.0`. Also voided test transaction 469 (1-case test pack of CQ Granola 10 LB, TXN-8EB734).
+- **Why:** Production team reported that the day summary was missing pack consumption from batch lots made on prior days (e.g., Batch Classic Granola #9 made across MAR 10-11, with MAR 10 lot consumption missing from MAR 11 summary).
+
+---
+
+## 2026-03-18 — Add PATCH /lots/{lot_code}/supplier-lot endpoint and GPT integration
+- **File(s) changed:** `main.py`, `openapi-v3.yaml`, `gpt-instructions-v3.md`
+- **What changed:** Added new `PATCH /lots/{lot_code}/supplier-lot` endpoint to attach or update supplier lot cross-references on existing lots after receiving. Updated OpenAPI schema (v3.3.0) with the new endpoint. Added "SUPPLIER LOT CROSS-REFERENCE" section to GPT instructions so the GPT auto-records mismatches when Arturo reports packing slip lot differs from system lot. Added new endpoint to QUERIES reference.
+- **Why:** Arturo frequently encounters supplier lot numbers on packing slips (e.g., 550078168 for sprinkles) that don't match system lot codes. Previously there was no way to record this post-receive — only at receive time. This endpoint closes that gap.
+
+---
+
+## 2026-03-18 — Add supplier lot cross-reference for lot 26-03-10-FOUN-001
+- **File(s) changed:** `migrations/025_set_supplier_lot_sprinkles_26-03-10-FOUN-001.sql`
+- **What changed:** Created migration to set supplier_lot_code = '550078168' on lot 26-03-10-FOUN-001 (Sprinkles Rainbow 10 LB). This lot was used to ship 23 cases to International Gourmet Foods (SO-260318-001, Shipment #32).
+- **Why:** Packing slip shows supplier lot 550078168; adding cross-reference for traceability.
+
+---
+
+## 2026-03-12 — Close SO-260213-001 unrecorded shipment (Juliette Food LLC)
+- **File(s) changed:** `migrations/024_close_so260213001_juliette.sql`
+- **What changed:** Marked all 5 order lines (4 granola products + pallets) as fulfilled and set order to shipped. The physical shipment (BOL 28106-I, 02/26/2026, customer pick up) was never recorded as ship transactions in the system.
+- **Why:** Order was stuck in confirmed status with 0 shipped despite physical shipment being complete per packing slip
+
+---
+
+## 2026-03-12 — Reconcile SO-260312-005 with pre-existing shipments (DiCarlo Food Service)
+- **File(s) changed:** `migrations/023_reconcile_so260312005_dicarlo.sql`
+- **What changed:** Linked 4 standalone ship transactions (Graham Cracker Crumbs 400 lb, Fancy UNIPRO 400 lb, Sprinkles Chocolate 600 lb, Sprinkles Rainbow 1,800 lb) to sales order SO-260312-005. Created shipments, sales_order_shipments, and shipment_lines records; updated line shipped quantities and statuses to fulfilled; set order status to shipped.
+- **Why:** Shipments were recorded before the sales order was entered, so they weren't linked
+
+---
+
+## 2026-03-12 — Close SO-260217-001 partial ship (Feeser's Food Distributors)
+- **File(s) changed:** `migrations/022_close_so260217001.sql`
+- **What changed:** Closed order SO-260217-001 by reducing Flake UNIPRO 10 LB ordered qty from 300 → 200 lb to match what was shipped, marked line as fulfilled, updated order status to shipped. Remaining 100 lb will not be shipped per business decision.
+- **Why:** Order was stuck in partial_ship status; business decided to close it as-is
+
+---
+
+## 2026-03-12 — Fix SO-260217-008 under-shipment (Curtze Food Service)
+- **File(s) changed:** `migrations/021_fix_so260217008_undershipment.sql`
+- **What changed:** Created correction migration to fix order SO-260217-008 which shows "Partial Ship" but was fully shipped per packing slip (invoice 28108-I, 02/24/2026). Medium UNIPRO 10 LB was recorded as 1,080 lb shipped instead of 1,200 lb (120 lb short due to insufficient on-hand at ship time). Pallets line (qty 1) was not recorded at all. Migration updates sales_order_lines, sales_order_shipments, shipment_lines, and order status.
+- **Why:** Physical shipment (per BOL) was complete but system under-recorded due to inventory cap at ship time
+
+---
+
+## 2026-02-26 — Add Sprinkles 25 LB finished goods (Rainbow & Chocolate)
+- **File(s) changed:** `main.py`, `dashboard/dashboard_config.json`
+- **What changed:**
+  - Added Migration 012 in main.py: inserts two new finished goods — Sprinkles Rainbow 25 LB (Odoo 10305) and Sprinkles Chocolate 25 LB (Odoo 10306)
+  - Added both SKUs to the "25 LB Bulk Cases" panel in dashboard_config.json
+- **Why:** 25 LB versions of existing 10 LB sprinkles products (10302 Rainbow, 10303 Chocolate) were needed.
+
+---
+
+## 2026-02-26 — Upgrade to v3.0.0: Merged endpoints, LAT Code Policy v1.1, shipment records
+- **File(s) changed:** `main.py`, `openapi-v3.yaml`, `gpt-instructions-v3.md`
+- **What changed:**
+  - Merged 6 preview/commit endpoint pairs into single endpoints with `mode` parameter: `/receive`, `/ship`, `/make`, `/pack`, `/adjust`, `/sales/orders/{id}/ship`
+  - Added `Literal` import and `mode` field to all 6 request models (ReceiveRequest, ShipRequest, MakeRequest, PackRequest, AdjustRequest, ShipOrderRequest)
+  - Added LAT Code Policy v1.1 fields to ReceiveRequest: `supplier_lot_code`, `lot_type`, `supplier_lot_entries`
+  - Integrated `lot_supplier_codes` table for commingled receipt breakdowns in `/receive` commit path
+  - Updated `/receive` commit to write `received_at`, `supplier_lot_code`, `lot_type` to lots table
+  - Integrated `shipments` and `shipment_lines` tables in `/sales/orders/{id}/ship` commit path — auto-creates shipment record
+  - Updated `check_open_orders_for_ship` URL reference from `/ship/commit` to `/ship`
+  - Version bumped from 2.5.0 to 3.0.0
+  - Generated OpenAPI YAML with exactly 30 operations (excludes dashboard, admin, system, scheduler endpoints)
+  - Generated updated GPT instructions for v3.0.0
+- **Why:** Upgrade to v3.0.0 — merging preview/commit stays under ChatGPT's 30-operation OpenAPI limit; LAT Code Policy v1.1 compliance; shipment tracking for sales orders; commingled receipt support
+
+---
