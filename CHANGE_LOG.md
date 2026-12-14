@@ -1,5 +1,40 @@
 # Change Log
 
+## 2026-12-14 10:58 — Merge receipt test follow-up into any-oats branch
+- **File(s) changed:** `CHANGE_LOG.md`, `tests/test_background_startup_ui.js`
+- **What changed:** Merged the new PR 258 head into PR 260, retaining every log entry from both parents. No independent application or test changes on 260.
+- **Why:** Prompt D Task 3 requires the any-oats branch to inherit the Spanish receipt regressions by merge only.
+
+---
+
+## 2026-12-14 10:56 — Use UTF-8 for synthetic Prompt D test cluster
+- **File(s) changed:** `local test infrastructure`
+- **What changed:** Discarded the initial incomplete run because SQL_ASCII prevented bilingual reference seeds. Restarted a new temporary UTF-8 cluster; all final branch suites rebuild from schema and must have zero skips.
+- **Why:** Ensure test counts represent executed database behavior, including Spanish text, rather than skipped fixtures.
+
+---
+
+## 2026-12-14 10:55 — Set up isolated fresh-schema verification for Prompt D
+- **File(s) changed:** `/Users/cns/Documents/Codex/2026-12-13/read-the-file-users-cns-documents/work/prompt_d_suite.py`
+- **What changed:** Use a dedicated synthetic local PostgreSQL cluster on port 55484, rebuild factory_ledger_test from tracked schema for every head, run Python then serial browser/JavaScript suites, and record exact accepted baseline failures and counts.
+- **Why:** Prompt D requires fresh full-suite evidence per branch without touching staging or production databases.
+
+---
+
+## 2026-12-14 10:55 — Proved Spanish release tests reject restored shipping permission
+- **File(s) changed:** `tests/test_background_startup_ui.js`
+- **What changed:** In a separate scratch clone, inserted se puede enviar into the Spanish released paragraph, observed regression failures, and restored the scratch receipt script byte-for-byte. Author checkout application files unchanged.
+- **Why:** Prompt D requires a mutation proof rather than a green assertion that could miss the original Spanish regression.
+
+---
+
+## 2026-12-14 10:54 — Pin Spanish hold release wording and fully released receipt cases
+- **File(s) changed:** `tests/test_background_startup_ui.js`
+- **What changed:** Require the exact Spanish released sentence, forbid shipping permission in each released paragraph, and cover false and absent on_hold without either-language remaining-hold notice.
+- **Why:** Prompt D Task 1: protect the Spanish wording and distinguish individual release history from a separate live hold.
+
+---
+
 ## 2026-12-14 07:52 — PR 260: integrate corrected PR 258 and main row 336
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Merged the fixed hold branch into the any-oats branch, retaining its Regular-first any-oats behavior and both change histories.
