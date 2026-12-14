@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 14:50 — PR 271 review fixes: test sets both 098 states itself; Counted note box asks for 5 typed characters up front
+- **File(s) changed:** `tests/test_exceptions_enforcement.py`, `dashboard/exceptions.js`, `dashboard/ledger-ui.js`, `dashboard/exceptions.html`, `tests/test_d12_ui.js`
+- **What changed:** Codex review of a79739c. (1) test_direct_adjust_route_needs_own_words_whatever_098_says now applies migration 096 and switches 098 on or off itself and asserts the state, so both cases are really tested in either suite mode (before, the 098-on case never switched 098 on, and failed under FL_TEST_STOCK_RULES=on). (2) On the Review page the Counted resolution's note box now reads 'Why is it off? In your own words (required)' with a 5-character minimum (ledger-ui.js ownWordsMin), so a too-short note is caught before the review step instead of after Confirm; exceptions.js raised to v=11. No server change
+- **Why:** Independent review found the test did not prove what its name says, and that staff would only learn of the 5-character minimum after confirming a counted shortage
+
+---
+
 ## 2026-12-14 14:43 — PR 271 brought up to date: main merged in, screen file versions raised, Adjust form browser test updated
 - **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/visual/run-adjust-destinations.mjs`
 - **What changed:** Merged main b881f52 into feat/typed-count-reason (only CHANGE_LOG.md overlapped; main's file kept byte for byte with this branch's four entries directly below the header). Raised entry.js to v=20 and ledger-ui.js to v=26 on every page that loads them, because this pull request changes both files. The real-browser Adjust form test now expects the note box required with every reason (5 characters or more), fills it before Prepare, and checks the typed words reach the ledger row and that a destination reason with no words is refused

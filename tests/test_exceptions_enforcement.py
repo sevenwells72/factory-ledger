@@ -146,8 +146,16 @@ def test_every_count_correction_needs_the_reason_in_own_words(client, db_cursor,
 @pytest.mark.parametrize('stock_rules', [False, True])
 def test_direct_adjust_route_needs_own_words_whatever_098_says(client, db_cursor, items, stock_rules):
     # Review of #271: the Floor GPT's /adjust skipped the check while 098 was off.
-    if not stock_rules:
+    # Both states are set here, whatever mode the suite runs in: 096 (the removal reasons,
+    # live on production) always, then 098 on or off.
+    root = Path(__file__).resolve().parents[1]
+    db_cursor.execute((root / 'migrations/096_adjust_destinations.sql').read_text())
+    if stock_rules:
+        db_cursor.execute((root / 'migrations/098_no_stock_by_hand.sql').read_text())
+    else:
         db_cursor.execute("DELETE FROM migration_markers WHERE name='098_no_stock_by_hand'")
+    db_cursor.execute("SELECT count(*) AS n FROM migration_markers WHERE name='098_no_stock_by_hand'")
+    assert db_cursor.fetchone()['n'] == (1 if stock_rules else 0)
     db_cursor.execute('SELECT lot_code FROM lots WHERE id=%s', (items['ingredient']['lot_id'],))
     data = {'mode': 'commit', 'product_name': items['ingredient']['name'], 'lot_code': db_cursor.fetchone()['lot_code'],
             'adjustment_lb': -2, 'reason': 'damaged_thrown_out', 'reason_es': 'daño'}

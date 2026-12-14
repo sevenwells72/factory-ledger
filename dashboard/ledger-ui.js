@@ -40,6 +40,8 @@
     return {action:'resolve',body:{resolution_kind:kind,note:text,...extra}};
   }
   const noteRequired=kind=>!['approved','identified'].includes(kind);
+  // Card 03.3 (B10): a counted shortage is a count correction, so its note is the person's own words (5 characters or more).
+  const ownWordsMin=kind=>kind==='counted'?5:0;
   function voidChoices(receipt,enabled){
     return enabled===true?(receipt?.transactions||[]).filter(t=>Number.isInteger(t.id)&&t.allowed_actions?.includes('void')):[];
   }
@@ -156,7 +158,7 @@
     if(codeFields.has(field)&&codeLabels[String(value).toLowerCase()])return '<span data-en="'+esc(codeText(value,'en'))+'" data-es="'+esc(codeText(value,'es'))+'">'+esc(codeText(value,api.lang))+'</span>';
     return esc(codeFields.has(field)?codeText(value,api.lang):(typeof value==='number'||/^(?:quantity|quantity_lb|cases|cases_received|batches|counted_lb|.*_lb|unit_price|amount|total)$/.test(field||'')&&value!==null&&value!==''&&Number.isFinite(Number(value)))?formatNumber(value):value);
   }
-  const api={receiveLotCodes,receiveLotHtml,correctionReasons,adjustReasons,adjustNoteRequired,removalDestinations,removalReasons,removalNoteReasons,additionReasons,orderDestination,noteRequiredReasons,formatNumber,exceptionLabel,exceptionQueue,openingStock,esc,text,errorText,recorded,decisionOutcome,resolutionChoices,decisionRequest,noteRequired,voidChoices,voidRequest,receiptState,transportText,groups,dataHtml,draftHtml,makeDraftHtml,receiptData,autoSubstitutionsHtml,plantTime,codeText};
+  const api={receiveLotCodes,receiveLotHtml,correctionReasons,adjustReasons,adjustNoteRequired,removalDestinations,removalReasons,removalNoteReasons,additionReasons,orderDestination,noteRequiredReasons,formatNumber,exceptionLabel,exceptionQueue,openingStock,esc,text,errorText,recorded,decisionOutcome,resolutionChoices,decisionRequest,noteRequired,ownWordsMin,voidChoices,voidRequest,receiptState,transportText,groups,dataHtml,draftHtml,makeDraftHtml,receiptData,autoSubstitutionsHtml,plantTime,codeText};
   if(typeof module!=='undefined')module.exports=api;
   root.FLLedger=api;
   if(!root.document)return;
