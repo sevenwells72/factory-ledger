@@ -54,10 +54,12 @@ def response_dict(response):
 
 
 def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=None, kosher_override=None):
-    # single_lot (Make screen): suggest ONE lot per ingredient — the oldest with book
-    # stock — for the whole amount. FL never spills into a second lot on book
-    # balances alone; a real second lot is added by the worker with its pounds.
-    # Any uncovered pounds stay on that lot and post as a shortage (R3).
+    # single_lot (Make screen): suggest ONE lot per ingredient for the whole amount —
+    # the oldest whose book stock covers it, or, when none does, the oldest with
+    # book stock. An older lot showing a small leftover is passed over (the Make
+    # screen says so: formula_entry.older_lot_warnings). FL never spills into a
+    # second lot on book balances alone; a real second lot is added by the worker
+    # with its pounds. Any uncovered pounds stay on that lot and post as a shortage (R3).
     # Fetch every candidate's identity and posted balance once. This preserves
     # the old per-product FIFO order, including zero/negative lots used by the
     # shortage policy, while avoiding two database trips for every lot.
@@ -100,9 +102,19 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=
                                         ingredient_name=rows[0]['product_name'] if rows else None)
         remaining = needed
         if single_lot and pid not in overrides:
-            rows = [r for r in rows if float(r['on_hand_lb']) > api.BALANCE_EPSILON][:1] or rows
-            if rows and float(rows[0]['on_hand_lb']) > api.BALANCE_EPSILON:
-                plan.append({'product_id': pid, 'lot_id': rows[0]['id'], 'quantity_lb': needed})
+            stocked = [r for r in rows if float(r['on_hand_lb']) > api.BALANCE_EPSILON]
+            # Which kind of oats a batch draws (regular or Yoshon) is the kosher oats rule's
+            # choice, already made by the order of `rows`. For an ingredient that rule governs,
+            # "covers the whole amount" picks among lots of that same kind only: it never moves
+            # a regular batch onto Yoshon oats (or the other way) because a lot of the other
+            # kind is bigger. Any other ingredient has no kind: every lot with stock counts.
+            governed = batch is not None and kosher_oats.preferred_tier(cur, batch, pid) is not None
+            kind = (stocked[0].get('kosher_tier') or 'regular') if stocked and governed else None
+            covering = next((r for r in stocked if (kind is None or (r.get('kosher_tier') or 'regular') == kind)
+                             and float(r['on_hand_lb']) >= float(needed) - api.BALANCE_EPSILON), None)
+            choice = covering or (stocked[0] if stocked else None)
+            if choice:
+                plan.append({'product_id': pid, 'lot_id': choice['id'], 'quantity_lb': needed})
                 continue
         for row in rows:
             take = min(max(0, float(row['on_hand_lb'])), remaining)
@@ -198,6 +210,10 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                                         kosher_override=kosher_override) + formula_state['plan']
                           if formula_state else choose_inputs(api, cur, automatic, overrides, batch=p,
                                                               kosher_override=kosher_override))
+            if formula_state:
+                # Ingredients whose lot FL suggested (not the worker's lines or a chosen lot):
+                # only these get the "older lot passed over" note.
+                draft['suggested_lot_pids'] = sorted(pid for pid in automatic if pid not in overrides)
         output_product, output_code = p, draft['lot_code']
         options = {'product': p, 'input_plan': input_plan, 'substitutions': substitutions,
                    'auto_substitutions': auto_substitutions}

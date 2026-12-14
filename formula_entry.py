@@ -287,6 +287,8 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
                       # 105: a kosher-oats batch may still use it; the batch is then saved ON HOLD.
                       'kosher_hold': kosher_oats.lot_holds_batch(cur, product, row['product_id'], row['kosher_tier'])}
             if book > 0:
+                if book < DUST_LB:
+                    detail['dust'] = True     # under 0.01 lb: shown rounded, never called a leftover
                 candidates.setdefault(row['product_id'], []).append(detail)
             else:
                 planned_lots.setdefault(row['product_id'], []).append(detail)
@@ -410,6 +412,50 @@ def warnings(draft):
                            + '; '.join(describe(r, 'es') for r in changed) + '.',
              'refs': {'ingredients': [r['product_id'] for r in changed]}})
     return result
+
+
+OLDER_LOT_CODE = 'OLDER_LOT_LEFTOVER'
+DUST_LB = 0.01
+
+
+def older_lot_warnings(draft):
+    """A note (no acknowledgement) for every older lot the suggestion passed over.
+
+    The Make screen suggests the oldest lot whose book stock covers the whole amount.
+    An older lot that still shows a few pounds is skipped; the worker is told, so a
+    lot that is really on the shelf is used first and an empty one gets counted."""
+    block = draft.get('formula_entry') or {}
+    suggested = set(draft.get('suggested_lot_pids') or [])
+    result = []
+    for item in block.get('ingredients', []):
+        bags = item.get('bags') or []
+        if item['product_id'] not in suggested or not bags or item.get('entered_lb', 0) <= 0:
+            continue
+        chosen = {b['lot_id'] for b in bags}
+        allowed = [c for c in item.get('candidates') or [] if c.get('kosher_allowed', True)]
+        first = next((i for i, c in enumerate(allowed) if c['lot_id'] in chosen), None)
+        if first is None:
+            continue
+        for c in allowed[:first]:
+            # Dust (under 0.01 lb on the books, judged before rounding) is not a leftover worth a note.
+            if c['lot_id'] in chosen or c.get('dust') or c['available_lb'] < DUST_LB or c['available_lb'] >= item['entered_lb']:
+                continue
+            name, code, lb = item['product_name'], c['lot_code'], _lb(c['available_lb'])
+            used = next(b['lot_code'] for b in bags if b['lot_id'] == allowed[first]['lot_id'])
+            result.append({'code': OLDER_LOT_CODE, 'requires_ack': False,
+                'message': (f'{name} lot {code} is older and still shows {lb} lb on the books, less than this batch '
+                            f'needs, so FL suggested lot {used}. If lot {code} is on the shelf, use it first: add it here '
+                            f'and lower lot {used} by the same pounds. If it is empty, it needs a count correction.'),
+                'message_es': (f'{name} lote {code} es más antiguo y aún muestra {lb} lb en el sistema, menos de lo que '
+                               f'necesita esta tanda, así que FL sugirió el lote {used}. Si el lote {code} está en el '
+                               f'estante, úsalo primero: agrégalo aquí y baja el lote {used} por las mismas libras. Si está vacío, '
+                               f'necesita una corrección por conteo.'),
+                'refs': {'ingredient': item['product_id'], 'lot_id': c['lot_id']}})
+    return result
+
+
+def _lb(value):
+    return f'{float(value):.2f}'.rstrip('0').rstrip('.')
 
 
 def record(cur, transaction_id, block, actor_id):

@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-12-14 14:58 — PR 273 review fixes: oats-kind rule only for oats; dust judged before rounding; exact shortage assertion
+- **File(s) changed:** `ticket_actions.py`, `formula_entry.py`, `tests/test_kosher_oats_guard.py`, `tests/test_formula_entry.py`, `tests/test_make_entry_simplify.py`, `tests/test_yashan_season.py`
+- **What changed:** Codex review of f126b51. (1) choose_inputs: the same-kind restriction on 'covers the whole amount' now applies only to an ingredient the kosher oats rule governs (kosher_oats.preferred_tier is not None); any other ingredient takes the oldest lot that covers whatever tier its lots carry. (2) older_lot_warnings: a lot under 0.01 lb on the books is marked dust before the balance is rounded for display, so 0.009 lb (shown as 0.01) no longer gets a note. (3) test_no_automatic_second_lot_short_stock_posts_as_shortage asserts the exact shortage list again. New tests: sugar lot of another tier that covers, 0.009 lb and 0.01 lb boundaries, and three Make screen tests with migrations 105 and 106 on (in season and out of season)
+- **Why:** Independent review: the first fix wrongly held non-oats ingredients to one tier and created an avoidable shortage; the dust cutoff compared an already rounded number; one assertion had been loosened
+
+---
+
+## 2026-12-14 14:39 — Make lot suggestion keeps the oats kind the batch rule chose (PR 273 review fix)
+- **File(s) changed:** `ticket_actions.py`, `tests/test_kosher_oats_guard.py`, `write_tickets.py`
+- **What changed:** Merged main b881f52 into the branch (write_tickets.py: kept both the older-lot note line and main's hold warning lines). choose_inputs: 'oldest lot that covers the whole amount' now chooses only among lots of the same oats kind (regular or Yoshon) as the first lot with stock, so a regular batch is no longer moved onto a Yoshon lot just because no regular lot covers; two tests added and one stale test name corrected
+- **Why:** After PR 260 a regular batch lists regular oats first and then Yoshon; the covering rule from PR 273 crossed that line and its note called a newer regular lot 'older'
+
+---
+
+## 2026-12-08 19:34 — Make screen suggests the oldest lot that covers the whole amount
+- **File(s) changed:** `ticket_actions.py`, `formula_entry.py`, `write_tickets.py`, `tests/test_formula_entry.py`, `tests/test_make_entry_simplify.py`, `tests/test_weighed_make_output.py`, `tests/test_kosher_oats_guard.py`
+- **What changed:** choose_inputs(single_lot=True) now suggests the oldest lot whose book stock covers the whole ingredient amount; when none does it keeps the old rule (oldest with stock, rest is a shortage). New formula_entry.older_lot_warnings adds a non-blocking OLDER_LOT_LEFTOVER note (EN/ES) for each older allowed lot with a small leftover that FL passed over, only for ingredients FL suggested (draft.suggested_lot_pids), skipping dust under 0.01 lb. Tests updated for the new suggestion and new tests added (no-cover fallback, worker-chosen lots, dust, kosher-allowed and disallowed older lots).
+- **Why:** Michael approved 2026-12-08: stale small lots (e.g. brown sugar 1529, 34 lb) were suggested for whole batches and Arturo switched them by hand every time. Branch fix/make-suggest-covering-lot; not merged or deployed.
+
+---
+
 ## 2026-12-14 14:50 — PR 271 review fixes: test sets both 098 states itself; Counted note box asks for 5 typed characters up front
 - **File(s) changed:** `tests/test_exceptions_enforcement.py`, `dashboard/exceptions.js`, `dashboard/ledger-ui.js`, `dashboard/exceptions.html`, `tests/test_d12_ui.js`
 - **What changed:** Codex review of a79739c. (1) test_direct_adjust_route_needs_own_words_whatever_098_says now applies migration 096 and switches 098 on or off itself and asserts the state, so both cases are really tested in either suite mode (before, the 098-on case never switched 098 on, and failed under FL_TEST_STOCK_RULES=on). (2) On the Review page the Counted resolution's note box now reads 'Why is it off? In your own words (required)' with a 5-character minimum (ledger-ui.js ownWordsMin), so a too-short note is caught before the review step instead of after Confirm; exceptions.js raised to v=11. No server change

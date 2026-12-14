@@ -504,3 +504,69 @@ def test_catalog_on_production_shaped_rows(db_cursor):
     db_cursor.execute((ROOT / 'migrations/down/102_kosher_oats_catalog_down.sql').read_text())
     db_cursor.execute('SELECT id,brand,parent_batch_product_id FROM products WHERE id IN (129,133,295) ORDER BY id')
     assert [(r['brand'], r['parent_batch_product_id']) for r in db_cursor.fetchall()] == [('CNS', 107), ('CNS', 112), (None, None)]
+
+
+# ── Make screen: oldest lot that covers the whole amount ─────────────────────
+
+def _older_notes(prepared):
+    return [w['refs']['lot_id'] for w in prepared['warnings'] if w['code'] == 'OLDER_LOT_LEFTOVER']
+
+
+def test_sunshine_make_screen_passes_over_a_small_older_extra_kosher_lot(client, db_cursor, world, actors):
+    small = _lot(db_cursor, world['oats']['id'], f'KO-EKS-{world["token"]}', 2, 20)
+    _upgrade_sql(db_cursor, small['id'], actors['owner']['id'])
+    prepared = prepare(client, '/make/prepare', make_body(world['sunshine'], formula_entry=True), actors['floor']['key'],
+                       confirm=False)
+    assert oats_lots(prepared, world) == {world['ek']['id']}
+    assert _older_notes(prepared) == [small['id']]
+
+
+def test_regular_make_screen_gives_no_note_for_a_small_yoshon_lot_it_did_not_suggest(client, db_cursor, world, actors):
+    small = _lot(db_cursor, world['oats']['id'], f'KO-EKS-{world["token"]}', 2, 20)
+    _upgrade_sql(db_cursor, small['id'], actors['owner']['id'])
+    prepared = prepare(client, '/make/prepare', make_body(world['regular'], formula_entry=True), actors['floor']['key'],
+                       confirm=False)
+    assert oats_lots(prepared, world) == {world['reg']['id']}
+    assert _older_notes(prepared) == []
+
+
+def test_regular_make_screen_keeps_regular_oats_when_only_a_yoshon_lot_covers(client, db_cursor, world, actors):
+    # 30 batches need 150 lb. The regular lot shows 100 lb; only the big Yoshon lot covers.
+    # Which kind of oats a regular batch draws was decided by card 02.5 (regular first):
+    # "covers the whole amount" chooses among lots of that kind only, so FL keeps the
+    # regular lot (short, as before) and writes no "older lot" note about it.
+    big = _lot(db_cursor, world['oats']['id'], f'KO-EKBIG-{world["token"]}', 1000, 20)
+    _upgrade_sql(db_cursor, big['id'], actors['owner']['id'])
+    prepared = prepare(client, '/make/prepare', make_body(world['regular'], batches=30, formula_entry=True),
+                       actors['floor']['key'], confirm=False)
+    assert oats_lots(prepared, world) == {world['reg']['id']}
+    assert _older_notes(prepared) == []
+
+
+def test_regular_make_screen_passes_over_a_small_regular_lot_for_a_regular_lot_that_covers(client, db_cursor, world, actors):
+    # Within the same kind of oats the new rule applies: the 2 lb regular leftover is
+    # passed over for the regular lot that covers, with the note; the older Yoshon lot
+    # is not suggested and gets no note.
+    small = _lot(db_cursor, world['oats']['id'], f'KO-REGS-{world["token"]}', 2, 8)
+    prepared = prepare(client, '/make/prepare', make_body(world['regular'], formula_entry=True), actors['floor']['key'],
+                       confirm=False)
+    assert oats_lots(prepared, world) == {world['reg']['id']}
+    assert _older_notes(prepared) == [small['id']]
+
+
+def test_an_ingredient_with_no_oats_rule_takes_the_covering_lot_whatever_its_kind(client, db_cursor, world, actors):
+    # Sugar is not a controlled ingredient, so its lots have no "kind" to keep to. 300 batches
+    # need 1,500 lb: the older regular lot shows 1,000 lb, and the newer lot that covers was
+    # received while the product was marked extra-kosher (a lot keeps the tier it was born with).
+    # FL suggests the lot that covers (no avoidable sugar shortage) and notes the leftover.
+    db_cursor.execute("UPDATE products SET kosher_tier='extra_kosher' WHERE id=%s", (world['sugar']['id'],))
+    big = _lot(db_cursor, world['sugar']['id'], f'KO-SUGBIG-{world["token"]}', 5000, 2)
+    db_cursor.execute("UPDATE products SET kosher_tier='regular' WHERE id=%s", (world['sugar']['id'],))
+    db_cursor.execute('SELECT kosher_tier FROM lots WHERE id=%s', (big['id'],))
+    assert db_cursor.fetchone()['kosher_tier'] == 'extra_kosher'
+    prepared = prepare(client, '/make/prepare', make_body(world['regular'], batches=300, formula_entry=True),
+                       actors['floor']['key'], confirm=False)
+    sugar = {i['lot_id'] for i in prepared['draft']['input_plan'] if i['product_id'] == world['sugar']['id']}
+    assert sugar == {big['id']}
+    assert world['sugar']['id'] not in {s['product_id'] for s in prepared['draft']['shortages']}
+    assert world['sugar_lot']['id'] in _older_notes(prepared)
