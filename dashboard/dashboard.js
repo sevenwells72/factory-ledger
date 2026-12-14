@@ -803,16 +803,19 @@
         ? `<div class="recent-entry-correction">${escHtml(status.label)} of TX-${escHtml(String(event.transaction_id))}${correction.reason ? ': ' + escHtml(correction.reason) : ''}</div>`
         : '';
       const linesHtml = lines.length
-        ? `<ul class="recent-entry-lines">${lines.map(line => `<li><span class="recent-line-product">${escHtml(line.product_name || 'Unknown product')}</span><span class="recent-line-quantity">${escHtml(fmt(line.quantity))} ${escHtml(ledgerUnit(line.unit))}</span>${line.lot_code ? `<span class="recent-line-lot">Lot: ${escHtml(line.lot_code)}</span>` : ''}</li>`).join('')}</ul>`
+        ? `<ul class="recent-entry-lines">${lines.map(line => `<li><span class="recent-line-product">${escHtml(line.product_name || 'Unknown product')}</span><span class="recent-line-quantity">${escHtml(fmt(line.quantity))} ${escHtml(ledgerUnit(line.unit))}</span>${line.lot_code ? `<span class="recent-line-lot">Lot: ${escHtml(line.lot_code)}${line.on_hold ? ' <span class="badge stock-critical" data-on-hold>ON HOLD</span>' : ''}</span>` : ''}</li>`).join('')}</ul>`
         : (isCorrection ? '<p class="recent-entry-no-lines">This correction references the original transaction; no separate ledger lines were created.</p>' : '');
       const timingFlags = recentEntryLagChip(event) + recentEntryBackfillBadge(event);
+      // 105: a held lot shows on the card itself, without opening the ledger lines.
+      const heldLots = [...new Set(lines.filter(line => line.on_hold).map(line => line.lot_code || ''))];
+      const holdBadges = heldLots.map(code => ` <span class="badge stock-critical" data-on-hold-card>ON HOLD${code ? ' — lot ' + escHtml(code) : ''}</span>`).join('');
       return `<article class="recent-entry-card" data-event-id="${escAttr(event.event_id || '')}">
         <div class="recent-entry-topline">
           <div><h3>${escHtml(title)}</h3><p class="recent-entry-direction">${escHtml(operationalLabel(event.direction))}</p></div>
           <span class="recent-status-badge ${escAttr(status.className)}">${escHtml(status.label)}</span>
         </div>
         ${correctionDetail}
-        <p class="recent-summary">${receiptIdentity(event)} · ${lines.length} ledger line${lines.length===1?'':'s'}${lines[0] ? ' · '+escHtml(lines[0].product_name || 'Unknown product')+' · '+escHtml(fmt(lines[0].quantity))+' '+escHtml(ledgerUnit(lines[0].unit)) : ''}</p>
+        <p class="recent-summary">${receiptIdentity(event)} · ${lines.length} ledger line${lines.length===1?'':'s'}${lines[0] ? ' · '+escHtml(lines[0].product_name || 'Unknown product')+' · '+escHtml(fmt(lines[0].quantity))+' '+escHtml(ledgerUnit(lines[0].unit)) : ''}${holdBadges}</p>
         <details class="record-details"><summary>View ledger lines and history</summary>${linesHtml}<a class="record-link" href="${escAttr('/history.html?'+new URLSearchParams({day:event.business_date || new Date(event.occurred_at).toLocaleDateString('en-CA',{timeZone:'America/New_York'}),transaction:event.transaction_id}))}">Open TX-${escHtml(String(event.transaction_id))} history →</a></details>
         <div class="recent-entry-dates"><span><strong>Occurred:</strong> ${escHtml(formatEnteredAt(event.occurred_at))}</span><span><strong>Entered:</strong> ${escHtml(formatEnteredAt(event.entered_at))}</span></div>
         ${timingFlags ? `<div class="recent-entry-timing-flags">${timingFlags}</div>` : ''}
@@ -1386,7 +1389,7 @@
             for (const lot of p.lots) {
               const lotUc = lot.unit_count;
               const lotQty = lotUc != null ? fmt(lot.on_hand_lbs) + ' lb &middot; ' + fmtInt(lotUc) + ' units' : fmt(lot.on_hand_lbs) + ' lb';
-              html += `<tr class="lot-row"><td><span class="lot-link" data-lot="${escHtml(lot.lot_code)}" data-product-id="${lot.product_id || ''}">${escHtml(lot.lot_code)}</span></td>`;
+              html += `<tr class="lot-row"><td><span class="lot-link" data-lot="${escHtml(lot.lot_code)}" data-product-id="${lot.product_id || ''}">${escHtml(lot.lot_code)}</span>${lot.on_hold ? ' <span class="badge stock-critical" data-on-hold>ON HOLD</span>' : ''}</td>`;
               html += `<td class="num">${lotQty}</td><td></td><td></td></tr>`;
             }
           } else {
@@ -1493,7 +1496,7 @@
           const lotQty = bc != null
             ? fmt(lot.on_hand_lbs) + ' lb &middot; ' + Number(bc).toFixed(1) + ' batches'
             : fmt(lot.on_hand_lbs) + ' lb';
-          html += `<tr class="lot-row"><td><span class="lot-link" data-lot="${escHtml(lot.lot_code)}" data-product-id="${lot.product_id || ''}">${escHtml(lot.lot_code)}</span></td>`;
+          html += `<tr class="lot-row"><td><span class="lot-link" data-lot="${escHtml(lot.lot_code)}" data-product-id="${lot.product_id || ''}">${escHtml(lot.lot_code)}</span>${lot.on_hold ? ' <span class="badge stock-critical" data-on-hold>ON HOLD</span>' : ''}</td>`;
           html += `<td class="num">${lotQty}</td><td></td></tr>`;
         }
       } else {
@@ -1802,7 +1805,7 @@
           html += `</td>`;
           html += `<td rowspan="${lines.length}">${escHtml(operationalLabel(t.type))}</td>`;
         }
-        html += `<td>${escHtml(l.product_name || '—')}</td>`;
+        html += `<td>${escHtml(l.product_name || '—')}${l.on_hold ? ` <span class="badge stock-critical" data-on-hold>ON HOLD${l.lot_code ? ' — lot ' + escHtml(l.lot_code) : ''}</span>` : ''}</td>`;
         html += `<td>${escHtml(l.sku || '—')}</td>`;
         const qty = (l.quantity_lb === null || l.quantity_lb === undefined) ? null : Number(l.quantity_lb);
         html += `<td class="num">${qty === null ? '—' : (qty > 0 ? '+' : '') + fmt(qty)}</td>`;
@@ -1877,6 +1880,7 @@
     html += `<dt>Source</dt><dd>${escHtml(operationalLabel(data.entry_source))}</dd>`;
     html += `<dt>Original Qty</dt><dd>${fmtQtyCases(data.original_quantity_lbs, data.original_cases)}</dd>`;
     html += `<dt>On Hand</dt><dd>${fmtQtyCases(data.on_hand_lbs, data.on_hand_cases)}</dd>`;
+    if (data.on_hold) html += '<dt>Status</dt><dd><span class="badge stock-critical" data-on-hold>ON HOLD — cannot ship until Michael releases it</span></dd>';
     html += '</dl>';
 
     html += `<p><a class="record-link" href="${escAttr(FLDesign.traceURL(data.lot_code, data.product_id))}">Trace this lot →</a></p>`;
@@ -1939,7 +1943,7 @@
           html += '<tr style="border-bottom:1px solid var(--border);"><th style="text-align:left;padding:4px 8px;">Lot Code</th><th style="text-align:left;padding:4px 8px;">Source</th><th style="text-align:right;padding:4px 8px;">On Hand</th></tr>';
           for (const l of activeLots) {
             html += `<tr class="product-lot-row" data-lot-code="${escHtml(l.lot_code)}" data-product-id="${productId}" style="border-bottom:1px solid var(--border);cursor:pointer;">`;
-            html += `<td style="padding:4px 8px;"><button type="button" class="lot-link">${escHtml(l.lot_code)}</button><a class="record-link lot-trace-link" href="${escAttr(FLDesign.traceURL(l.lot_code,productId))}">Trace →</a></td>`;
+            html += `<td style="padding:4px 8px;"><button type="button" class="lot-link">${escHtml(l.lot_code)}</button>${l.on_hold ? ' <span class="badge stock-critical" data-on-hold>ON HOLD</span>' : ''}<a class="record-link lot-trace-link" href="${escAttr(FLDesign.traceURL(l.lot_code,productId))}">Trace →</a></td>`;
             html += `<td style="padding:4px 8px;">${escHtml(operationalLabel(l.entry_source))}</td>`;
             html += `<td style="text-align:right;padding:4px 8px;">${fmt(l.on_hand_lbs)} lb</td>`;
             html += '</tr>';
@@ -1954,7 +1958,7 @@
           html += '<table style="width:100%;font-size:var(--fl-caption, 14px);border-collapse:collapse;color:var(--text-muted);">';
           for (const l of zeroLots) {
             html += `<tr class="product-lot-row" data-lot-code="${escHtml(l.lot_code)}" data-product-id="${productId}" style="border-bottom:1px solid var(--border);cursor:pointer;">`;
-            html += `<td style="padding:4px 8px;"><button type="button" class="lot-link">${escHtml(l.lot_code)}</button><a class="record-link lot-trace-link" href="${escAttr(FLDesign.traceURL(l.lot_code,productId))}">Trace →</a></td>`;
+            html += `<td style="padding:4px 8px;"><button type="button" class="lot-link">${escHtml(l.lot_code)}</button>${l.on_hold ? ' <span class="badge stock-critical" data-on-hold>ON HOLD</span>' : ''}<a class="record-link lot-trace-link" href="${escAttr(FLDesign.traceURL(l.lot_code,productId))}">Trace →</a></td>`;
             html += `<td style="padding:4px 8px;">${escHtml(operationalLabel(l.entry_source))}</td>`;
             html += `<td style="text-align:right;padding:4px 8px;">0 lb</td>`;
             html += '</tr>';

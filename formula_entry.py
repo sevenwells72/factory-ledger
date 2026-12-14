@@ -65,12 +65,19 @@ def attempt_recorded(cur, attempt_id, *, exclude_ticket_id=None):
     or an expired draft carries the same id, so FL can refuse a second post."""
     if not attempt_id:
         return None
-    cur.execute("""SELECT id,receipt_number,status FROM write_tickets
+    cur.execute("""SELECT id,receipt_number,status,expires_at FROM write_tickets
         WHERE action='make' AND status IN ('committed','awaiting_approval')
           AND payload->>'entry_attempt_id'=%s AND id IS DISTINCT FROM %s
         ORDER BY id LIMIT 1""", (attempt_id, exclude_ticket_id))
     row = cur.fetchone()
-    return dict(row) if row else None
+    if not row:
+        return None
+    prior = dict(row)
+    expires_at = prior.pop('expires_at')
+    # A held Make shows its real deadline (the 7-day kosher hold), not the new draft's 30 minutes.
+    if prior['status'] == 'awaiting_approval' and expires_at is not None:
+        prior['hold_expires_at'] = expires_at.isoformat()
+    return prior
 
 
 def already_recorded(prior):
@@ -276,13 +283,17 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
                       # Kosher oats guard (101): a lot this batch may not use stays listed
                       # (a pick shows the reason and Override), after the allowed ones.
                       'kosher_tier': row['kosher_tier'] or 'regular',
-                      'kosher_allowed': kosher_oats.lot_allowed(cur, product, row['product_id'], row['kosher_tier'])}
+                      'kosher_allowed': kosher_oats.lot_allowed(cur, product, row['product_id'], row['kosher_tier']),
+                      # 105: a kosher-oats batch may still use it; the batch is then saved ON HOLD.
+                      'kosher_hold': kosher_oats.lot_holds_batch(cur, product, row['product_id'], row['kosher_tier'])}
             if book > 0:
                 candidates.setdefault(row['product_id'], []).append(detail)
             else:
                 planned_lots.setdefault(row['product_id'], []).append(detail)
     for pid, rows_ in candidates.items():
-        rows_.sort(key=lambda c: not c['kosher_allowed'])
+        # Allowed lots first; among them the batch's own kind of oats first (owner 2026-12-08).
+        preferred = kosher_oats.preferred_tier(cur, product, pid)
+        rows_.sort(key=lambda c: (not c['kosher_allowed'], preferred is not None and c['kosher_tier'] != preferred))
     substituted = {s['substitute_product_id']: s for s in substitutions}
     rows = review(standard, requirements, substitutions, entry['reasons'], names, swap)
     flagged = {r['product_id']: r for r in rows}
