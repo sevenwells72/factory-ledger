@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 14:33 — Record oats lot 26-12-10-QUAL-001 upgraded to Yoshon 2026-12-14 (changelog row 344)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 344: owner upgrade of Oats lot 26-12-10-QUAL-001 (43,750 lb) from Regular to Yoshon on production, with the bill of lading evidence (Semican CV263996, PO-QP-1001, LARGE KOSHER FLAKES OATS 50LBS), the reason recorded and the checks
+- **Why:** Michael's rule: a bill of lading that says Kosher or Yoshon means Yoshon oats; the lot was received before the Regular or Yoshon choice existed
+
+---
+
 ## 2026-12-14 13:56 — Record steps 8, 9 and 10 of the Yoshon release: PR #260, PR #264, migration 106 (changelog rows 341 to 343)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added rows 341 (PR #260 deployed as main 5fd54d3: regular batches may use any oats), 342 (PR #264 deployed as main e3a5664: Yoshon season dates, asleep) and 343 (migration 106 applied 1:55 PM ET: season dates on, today in season, nothing changes for staff until Apr 20, 2027)
