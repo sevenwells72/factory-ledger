@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 14:39 — Make lot suggestion keeps the oats kind the batch rule chose (PR 273 review fix)
+- **File(s) changed:** `ticket_actions.py`, `tests/test_kosher_oats_guard.py`, `write_tickets.py`
+- **What changed:** Merged main b881f52 into the branch (write_tickets.py: kept both the older-lot note line and main's hold warning lines). choose_inputs: 'oldest lot that covers the whole amount' now chooses only among lots of the same oats kind (regular or Yoshon) as the first lot with stock, so a regular batch is no longer moved onto a Yoshon lot just because no regular lot covers; two tests added and one stale test name corrected
+- **Why:** After PR 260 a regular batch lists regular oats first and then Yoshon; the covering rule from PR 273 crossed that line and its note called a newer regular lot 'older'
+
+---
+
 ## 2026-12-08 19:34 — Make screen suggests the oldest lot that covers the whole amount
 - **File(s) changed:** `ticket_actions.py`, `formula_entry.py`, `write_tickets.py`, `tests/test_formula_entry.py`, `tests/test_make_entry_simplify.py`, `tests/test_weighed_make_output.py`, `tests/test_kosher_oats_guard.py`
 - **What changed:** choose_inputs(single_lot=True) now suggests the oldest lot whose book stock covers the whole ingredient amount; when none does it keeps the old rule (oldest with stock, rest is a shortage). New formula_entry.older_lot_warnings adds a non-blocking OLDER_LOT_LEFTOVER note (EN/ES) for each older allowed lot with a small leftover that FL passed over, only for ingredients FL suggested (draft.suggested_lot_pids), skipping dust under 0.01 lb. Tests updated for the new suggestion and new tests added (no-cover fallback, worker-chosen lots, dust, kosher-allowed and disallowed older lots).

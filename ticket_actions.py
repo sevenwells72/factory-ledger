@@ -103,7 +103,13 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=
         remaining = needed
         if single_lot and pid not in overrides:
             stocked = [r for r in rows if float(r['on_hand_lb']) > api.BALANCE_EPSILON]
-            covering = next((r for r in stocked if float(r['on_hand_lb']) >= float(needed) - api.BALANCE_EPSILON), None)
+            # Which kind of oats a batch draws (regular or Yoshon) is the kosher oats rule's
+            # choice, already made by the order of `rows`. "Covers the whole amount" picks
+            # among lots of that same kind only: it never moves a regular batch onto Yoshon
+            # oats (or the other way) because a lot of the other kind is bigger.
+            kind = (stocked[0].get('kosher_tier') or 'regular') if stocked else None
+            covering = next((r for r in stocked if (r.get('kosher_tier') or 'regular') == kind
+                             and float(r['on_hand_lb']) >= float(needed) - api.BALANCE_EPSILON), None)
             choice = covering or (stocked[0] if stocked else None)
             if choice:
                 plan.append({'product_id': pid, 'lot_id': choice['id'], 'quantity_lb': needed})

@@ -521,10 +521,34 @@ def test_sunshine_make_screen_passes_over_a_small_older_extra_kosher_lot(client,
     assert _older_notes(prepared) == [small['id']]
 
 
-def test_regular_make_screen_gives_no_note_for_an_extra_kosher_lot_it_may_not_use(client, db_cursor, world, actors):
+def test_regular_make_screen_gives_no_note_for_a_small_yoshon_lot_it_did_not_suggest(client, db_cursor, world, actors):
     small = _lot(db_cursor, world['oats']['id'], f'KO-EKS-{world["token"]}', 2, 20)
     _upgrade_sql(db_cursor, small['id'], actors['owner']['id'])
     prepared = prepare(client, '/make/prepare', make_body(world['regular'], formula_entry=True), actors['floor']['key'],
                        confirm=False)
     assert oats_lots(prepared, world) == {world['reg']['id']}
     assert _older_notes(prepared) == []
+
+
+def test_regular_make_screen_keeps_regular_oats_when_only_a_yoshon_lot_covers(client, db_cursor, world, actors):
+    # 30 batches need 150 lb. The regular lot shows 100 lb; only the big Yoshon lot covers.
+    # Which kind of oats a regular batch draws was decided by card 02.5 (regular first):
+    # "covers the whole amount" chooses among lots of that kind only, so FL keeps the
+    # regular lot (short, as before) and writes no "older lot" note about it.
+    big = _lot(db_cursor, world['oats']['id'], f'KO-EKBIG-{world["token"]}', 1000, 20)
+    _upgrade_sql(db_cursor, big['id'], actors['owner']['id'])
+    prepared = prepare(client, '/make/prepare', make_body(world['regular'], batches=30, formula_entry=True),
+                       actors['floor']['key'], confirm=False)
+    assert oats_lots(prepared, world) == {world['reg']['id']}
+    assert _older_notes(prepared) == []
+
+
+def test_regular_make_screen_passes_over_a_small_regular_lot_for_a_regular_lot_that_covers(client, db_cursor, world, actors):
+    # Within the same kind of oats the new rule applies: the 2 lb regular leftover is
+    # passed over for the regular lot that covers, with the note; the older Yoshon lot
+    # is not suggested and gets no note.
+    small = _lot(db_cursor, world['oats']['id'], f'KO-REGS-{world["token"]}', 2, 8)
+    prepared = prepare(client, '/make/prepare', make_body(world['regular'], formula_entry=True), actors['floor']['key'],
+                       confirm=False)
+    assert oats_lots(prepared, world) == {world['reg']['id']}
+    assert _older_notes(prepared) == [small['id']]
