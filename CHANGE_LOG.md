@@ -1,5 +1,75 @@
 # Change Log
 
+## 2026-12-14 11:58 — Merge final Lot history fix into the existing staging oats branch
+- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Merged final PR 264 into staging/oats-stack, preserving the stack ancestry, all change-log entries except the explicitly removed duplicate, dashboard version 92 and receipt version 14. Resolved row 337 to current main record of the completed PR 255 production release, replacing the superseded staging-only status. No independent application changes on the stack.
+- **Why:** Rebuild the existing staging preview from the final reviewed-stack source without changing main or production.
+
+---
+
+## 2026-12-14 11:57 — Merge updated any-oats branch into the season branch
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged final PR 260 into PR 264 by merge commit only, retaining every log entry except the specifically deduplicated Yoshon receiving entry. The season implementation and its lock regressions remain unchanged.
+- **Why:** Carry the owner-requested Lot history fix through the final PR in the oats stack without rebasing or independent changes.
+
+---
+
+## 2026-12-14 11:57 — Merge product Lot history hold fix into any-oats branch
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged final updated PR 258 into PR 260 by merge commit only. Preserved both parents log entries and kept the owner-specified Yoshon receiving entry once. No independent changes on 260.
+- **Why:** Carry the main update and Lot history marker through the existing oats stack in the requested order.
+
+---
+
+## 2026-12-14 11:56 — Verify live Lot history badges in the real local browser
+- **File(s) changed:** `tests/visual/lot_history_server.py`, `tests/visual/run-lot-history.mjs`
+- **What changed:** Real browser regression passed: 276 actual authenticated HTTP requests, held batch and carried finished-lot badges, unheld rows without badges, both themes at 1440/820/390 widths, complete traces and text/PDF outputs. All fixture writes rolled back locally.
+- **Why:** Confirm the owner-reported Lot history omission is fixed on the actual screen, beyond API and rendering-harness assertions.
+
+---
+
+## 2026-12-14 11:55 — Correct local browser fixture carried-hold detail storage
+- **File(s) changed:** `tests/visual/lot_history_server.py`
+- **What changed:** Use the existing lot_holds.detail JSON field for carried_from_lot_id instead of a nonexistent column. The initial browser run failed during fixture setup; no application source or schema change was needed.
+- **Why:** Match migration 105 and the real carry helper so the browser regression exercises valid synthetic hold rows.
+
+---
+
+## 2026-12-14 11:55 — Set up fresh local verification for Lot history stack updates
+- **File(s) changed:** `/Users/cns/Documents/Codex/2026-12-13/read-the-file-users-cns-documents/work/lot_history_suite.py`
+- **What changed:** Reuse dedicated UTF-8 local PostgreSQL clusters with fresh schema per final head, immutable own test clones, stable temporary Node, isolated browser ports, and exact baseline failure checking. Focused hold/history/email regressions: 55 passed; focused screen-marker tests: 10 passed.
+- **Why:** Owner requested full Python and JavaScript suites on 258, 260, 264 and the rebuilt staging head, without staging or production test data.
+
+---
+
+## 2026-12-14 11:54 — Test Lot history hold flags and screen badges across release and stock states
+- **File(s) changed:** `tests/test_lot_holds.py`, `tests/test_lot_hold_markers_ui.js`, `tests/visual/lot_history_server.py`, `tests/visual/run-lot-history.mjs`
+- **What changed:** Add real API regressions for held and depleted lots, release removal, a single bulk lookup and absent migration table. Execute the full Lot history script for batch/finished rows with held/free/released data and escaped codes. Extend real local browser workflow with root/carried holds, free lots, both themes and three screen widths.
+- **Why:** Prove the missing marker is fixed from database response through the actual product Lot history screen without writing anything on staging.
+
+---
+
+## 2026-12-14 11:53 — Show live wrong-oats hold badges on product Lot history
+- **File(s) changed:** `lot_trace.py`, `dashboard/lot-history.js`, `dashboard/lot-history.html`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Add one bulk marker-gated live hold lookup to product lot history and render the identical dashboard badge beside held lot codes, including zero stock. Unheld rows keep their shape. Bump lot-history.js to unused version 2 and update the architecture pointer; no posting or shipping behavior changes.
+- **Why:** Owner staging finding: product 145 Lot history listed held B26-1211-002 style lots without ON HOLD.
+
+---
+
+## 2026-12-14 11:52 — Merge main after PR 255 and deduplicate Yoshon receiving log entry
+- **File(s) changed:** `CHANGE_LOG.md`, `adjustment_alerts.py`, `kosher_tiers.py`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Merged main 7fded106 into PR 258; preserved the held-entry and wrong-oats email blocks and all log history. Removed only the owner-requested duplicate 2026-12-01 13:51 Yoshon receiving entry so its heading occurs once; main production row 337 remains intact.
+- **Why:** PR 255 is merged; the oats stack must retain its email alongside the new main email and remove the specified duplicate before the Lot history fix.
+
+---
+
+## 2026-12-14 11:46 — Record PR #255 production deploy (changelog row 337)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 337: pull request 255 (owner email for each held extra-kosher entry) squash-merged to main b489689 on 2026-12-14 11:42 AM ET after BACKUP OK (2026-12-14-pre-255); Railway FastAPI deployment 7077a7be SUCCESS, health healthy, 46 of 46 server files match main; migration 104 NOT applied, so the new code is asleep (markers and adjustment_alerts unchanged, checked read-only).
+- **Why:** Regression Guard step 4: record each deployment right after it goes live. Step 4 of the Yoshon release order; Michael approved the merge and this record on 2026-12-14.
+
+---
+
 ## 2026-12-14 11:06 — Verify exact staging stack provenance and cache versions
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Verified all 3155 non-exempt tracked files by Git blob: 3152 match final PR 264 and the three migration-104/test files match final PR 255. index.html differs only by dashboard.js version 91 to 92; receipt remains 14. Both final heads are ancestors, both email implementations match owning functions, all four feature FACTORY logs match main, GPT schema unchanged at 30 operations, architecture map has zero problems.
@@ -496,14 +566,6 @@
 - **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_order_create_review.js`, `tests/test_office_ui.js`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** The order detail's Edit order now has one Save changes button that records changed line quantities/prices, ship-by date and notes in place through the existing order tickets (prepare then commit, under the selected person) and refreshes the order. Removed the old Save header / Save lines buttons, which discarded the typed changes and opened a blank Office form. Enter in a field saves. dashboard.js cache version 87 -> 88. No backend change.
 - **Why:** Michael: changing a quantity on an Intercounty Bakers order did not save from the order page; he wants to edit and save on the order page itself
-
-## 2026-12-01 13:51 — Yoshon receiving: Oats need a Regular/Yoshon choice; extra-kosher oats shown as Yoshon (PR, not deployed)
-- **File(s) changed:** `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `write_tickets.py`, `ledger-ticket.js`, `make-formula.js`, `shift-summary.js`, `103_yoshon_receiving.sql`, `103_yoshon_receiving_down.sql`, `test_yoshon_receiving.py`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Receiving Oats requires oats_kind regular/yoshon (no default); Yoshon creates the lot extra_kosher (migration 103 trigger change); receiving onto a lot of the other kind is refused; extra-kosher ingredient lots are labelled Yoshon across drafts, receipts, traces, shift summary, Make screen and oats messages; Regular/Yoshon buttons on the dashboard draft card; regression row 327.
-- **Why:** Owner decision 2026-12-01: Semican ships regular (10GFLOA50) and Yoshon (10KGFLOA50) oats; the receiver must say which, and staff call it Yoshon.
-
-
----
 
 ## 2026-12-03 18:37 — Owner email for each held extra-kosher entry (migration 104)
 - **File(s) changed:** `104_kosher_hold_alerts.sql`, `104_kosher_hold_alerts_down.sql`, `adjustment_alerts.py`, `kosher_tiers.py`, `test_kosher_hold_alerts.py`

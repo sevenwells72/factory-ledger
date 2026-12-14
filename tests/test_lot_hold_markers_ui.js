@@ -59,6 +59,35 @@ const HOLD_BADGE=' <span class="badge stock-critical" data-on-hold>ON HOLD</span
 const archive={canArchive:()=>false,toolbar:()=>'',rowClass:()=>'',rowCheckbox:()=>'',rowControls:()=>'',tag:()=>'',bind(){}};
 const count=(html,needle)=>html.split(needle).length-1;
 
+for(const type of ['batch','finished'])test(`product Lot history marks only held ${type} lots, including zero stock`,async()=>{
+  async function render(lots){
+    const nodes={};
+    const get=id=>nodes[id]||(nodes[id]={innerHTML:'',textContent:'',hidden:false,replaceChildren(){this.innerHTML='';},addEventListener(){}});
+    const context={URLSearchParams,location:{search:'?product_id=145'},document:{getElementById:get},
+      FLTraceReport:require('../dashboard/trace-report.js'),FLDesign:{date:v=>String(v)},
+      FLDashboard:{base:'https://staging.example',key:async()=>'screen-test-key'},
+      FL:{fetchWithTimeout:async(url,options)=>{
+        assert.equal(url,'https://staging.example/dashboard/api/inventory/145/lot-history');
+        assert.equal(options.headers['X-API-Key'],'screen-test-key');
+        return {ok:true,json:async()=>({product_name:'Sunshine <Granola>',product_type:type,unit:'lb',lots})};
+      }}};
+    vm.runInNewContext(fs.readFileSync('dashboard/lot-history.js','utf8'),context);
+    for(let i=0;i<6;i++)await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(get('historyRetry').hidden,true,get('historyStatus').textContent);
+    return get('historyContent').innerHTML;
+  }
+  const lots=[{lot_id:9,lot_code:'B26-1211-<002>',remaining:340,on_hold:true},
+    {lot_id:10,lot_code:'HELD-ZERO',remaining:0,on_hold:true},
+    {lot_id:11,lot_code:'RELEASED',remaining:20,on_hold:false},
+    {lot_id:12,lot_code:'ORDINARY',remaining:20}];
+  const html=await render(lots);
+  assert.equal(count(html,'data-on-hold'),2);
+  for(const code of ['B26-1211-&lt;002&gt;','HELD-ZERO'])assert.ok(html.includes('>'+code+'</a>'+HOLD_BADGE),code);
+  for(const code of ['RELEASED','ORDINARY'])assert.ok(html.includes('>'+code+'</a></td>'),code);
+  assert.equal(html.includes('B26-1211-<002>'),false,'lot codes remain escaped');
+  assert.equal(count(await render(lots.map(({on_hold,...lot})=>lot)),'data-on-hold'),0,'released and never-held history has no badge');
+});
+
 test('Batch Inventory On-Hand marks the held lot row, and only that row',()=>{
   const context={escHtml:esc,fmt:value=>Number(value).toLocaleString('en-US'),FLArchive:archive};
   vm.runInNewContext(slice('function estimatedBatchesOnHand(','function renderBatchInventory(')+'\nthis.fn=renderBatchFamilyTable;',context);
