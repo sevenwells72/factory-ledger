@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 18:03 — Record PR 271 and PR 273 production deploys (changelog rows 345 and 346)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added rows 345 (PR 271, stock corrections need a typed reason, live 3:08 PM, TEST correction ADJ-261214-002 voided) and 346 (PR 273, Make screen suggests the oldest lot that covers the amount, live 5:59 PM, draft-only live check)
+- **Why:** Regression Guard: every deploy gets a changelog row; steps 11 and 12 of the December 9 plan
+
+---
+
 ## 2026-12-14 14:58 — PR 273 review fixes: oats-kind rule only for oats; dust judged before rounding; exact shortage assertion
 - **File(s) changed:** `ticket_actions.py`, `formula_entry.py`, `tests/test_kosher_oats_guard.py`, `tests/test_formula_entry.py`, `tests/test_make_entry_simplify.py`, `tests/test_yashan_season.py`
 - **What changed:** Codex review of f126b51. (1) choose_inputs: the same-kind restriction on 'covers the whole amount' now applies only to an ingredient the kosher oats rule governs (kosher_oats.preferred_tier is not None); any other ingredient takes the oldest lot that covers whatever tier its lots carry. (2) older_lot_warnings: a lot under 0.01 lb on the books is marked dust before the balance is rounded for display, so 0.009 lb (shown as 0.01) no longer gets a note. (3) test_no_automatic_second_lot_short_stock_posts_as_shortage asserts the exact shortage list again. New tests: sugar lot of another tier that covers, 0.009 lb and 0.01 lb boundaries, and three Make screen tests with migrations 105 and 106 on (in season and out of season)
