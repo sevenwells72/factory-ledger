@@ -62,6 +62,9 @@ class CountingCursor:
     def fetchall(self):
         return self.cursor.fetchall()
 
+    def fetchone(self):
+        return self.cursor.fetchone()
+
 
 def test_today_all_601_entries_newest_first_across_pages_without_actor_filter(client, db_cursor, actors):
     expected = seed_day(db_cursor, actors)
@@ -81,13 +84,15 @@ def test_today_all_601_entries_newest_first_across_pages_without_actor_filter(cl
     assert page['receipts'][0]['transactions'][0]['lines'][0]['quantity_lb'] == 50
 
 
-def test_today_summary_query_count_stays_two_for_601_entries(db_cursor, actors, monkeypatch):
+def test_today_summary_query_count_stays_fixed_for_601_entries(db_cursor, actors, monkeypatch):
     seed_day(db_cursor, actors)
     counted = CountingCursor(db_cursor)
     monkeypatch.setattr(tickets, 'receipt_detail', lambda *args: pytest.fail('Today must not load individual receipt details'))
     result = tickets.receipt_summaries(main, counted, main.get_plant_now().date())
     assert len(result['receipts']) == 500
-    assert counted.calls == 2
+    # Two reads for the page, plus one look at the lot-hold switch (migration 105) for the
+    # whole page: never one query per entry. With 105 on it is four (tests/test_lot_holds.py).
+    assert counted.calls == 3
 
 
 def test_today_empty_summary_has_no_extra_queries(db_cursor):
