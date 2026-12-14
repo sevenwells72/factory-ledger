@@ -1,5 +1,40 @@
 # Change Log
 
+## 2026-12-14 07:51 — PR 258: use uppercase suffixes in committed race lot codes
+- **File(s) changed:** `tests/test_lot_holds_concurrency.py`
+- **What changed:** Corrected root and child fixture suffixes to satisfy the existing uppercase lot-code constraint.
+- **Why:** Allow the committed locking tests to reach the concurrency behavior they verify.
+
+---
+
+## 2026-12-14 07:51 — PR 258: correct regression fixture identities and DOM assertions
+- **File(s) changed:** `tests/test_lot_holds_concurrency.py`, `tests/test_background_startup_ui.js`
+- **What changed:** Use valid uppercase lot codes in the committed race fixture, refresh statistics snapshots while polling locks, and tolerate non-text DOM nodes.
+- **Why:** The first targeted run exposed test-fixture errors, not application failures.
+
+---
+
+## 2026-12-14 07:49 — PR 258: regression tests for concurrent packing and multiple hold roots
+- **File(s) changed:** `tests/test_lot_holds_concurrency.py`, `tests/test_lot_holds.py`, `tests/test_background_startup_ui.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Added committed two-connection tests in both lock orders and receipt tests for a released root with a second open hold, including bilingual rendering.
+- **Why:** Prove both independent Codex findings stay fixed.
+
+---
+
+## 2026-12-14 07:48 — PR 258: serialize hold release and carry; report release without promising shipment
+- **File(s) changed:** `lot_holds.py`, `dashboard/receipt.js`, `dashboard/receipt.html`, `tests/test_background_startup_ui.js`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Merged main including brown sugar row 336; root hold locks coordinate carry and release; receipt hold history includes current lot hold status and released wording makes no shipment promise; receipt asset version 14.
+- **Why:** Fix the two confirmed Codex findings without changing owner policy or production.
+
+---
+
+## 2026-12-13 12:14 — Recorded brown sugar count write-down of 2026-12-13 (changelog row 336)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added FACTORY_LEDGER_CHANGELOG.md row 336: production adjustments TX 3285 ADJ-261213-001 (lot 26-09-30-JACK-001, 34 to 0 lb) and TX 3286 ADJ-261213-002 (lot 26-11-16-JACK-001, 4,853 to 4,700 lb) on Sugar – Light Brown, reason count_unknown, notes quoting Arturo's Dec 11 9:16 AM count; also notes Michael's A05 decision to leave Make TX 3255 as dated. Docs only.
+- **Why:** Michael approved the two removals (item A07) and asked for a changelog record after they were posted and verified on 2026-12-13
+
+---
+
 ## 2026-12-11 09:05 — PR #258: merged main (253 live) and raised eleven screen file versions
 - **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/office.html`, `dashboard/process-flow.html`, `dashboard/receipt.html`, `dashboard/sankey.html`, `dashboard/traceability.html`, `dashboard/ledger-ticket.js`, `dashboard/make-formula.js`, `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
 - **What changed:** Merged origin/main 1905567 (pull requests 253 and 276) into feat/wrong-oats-hold, keeping both sides in ledger-ticket.js (254/253 lines plus the ON HOLD block before onRecorded), make-formula.js lotText (YOSHON plus the hold text), the architecture map and the change log. Raised ?v= for every screen file this pull request changes against main: dashboard.js 91, entry.js 19, exceptions-guide.js 2, exceptions.js 10, history.js 6, ledger-ticket.js 19, ledger-ui.js 25, make-formula.js 10, receipt.js 13, shell.js 5, trace-report.js 3. Only the numbers changed in the pages.

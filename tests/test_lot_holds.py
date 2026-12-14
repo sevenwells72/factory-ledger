@@ -465,6 +465,22 @@ def test_down_reverts_cleanly_without_holds(db_cursor, held_world):
     assert lot_holds.active(db_cursor)
 
 
+def test_release_receipt_reports_another_open_root_on_the_same_lot(client, db_cursor, held_world, actors):
+    _, made = _make_held(client, held_world, actors)
+    db_cursor.execute("INSERT INTO lots(product_id,lot_code) VALUES (%s,'TWO-ROOTS-PACK') RETURNING id", (held_world['setton']['id'],))
+    child = db_cursor.fetchone()['id']
+    root = lot_holds._root(db_cursor, {'transaction_id': made['transaction_id'], 'lot_id': made['lot_id']})
+    lot_holds._insert(db_cursor, child, made['transaction_id'], actors['floor']['id'], {}, root)
+    # A second independent root on the packed lot must survive release of the first.
+    lot_holds._insert(db_cursor, child, made['transaction_id'], actors['floor']['id'], {})
+    number = _release(client, db_cursor, made, actors)
+    receipt = client.get('/receipts/' + number, headers=headers(actors['owner']['key'])).json()
+    held_child = next(h for h in receipt['lot_holds'] if h['lot_id'] == child)
+    assert held_child['released_at'] is not None and held_child['on_hold'] is True
+    assert len([h for h in receipt['lot_holds'] if h['lot_id'] == child]) == 1  # only this release's root
+    assert lot_holds.open_holds(db_cursor, [child])
+
+
 # ── Owner staging retest (2026-12-11), test 6: the on-hand lot rows and Recent Entries ──
 
 def _on_hand_and_recent(client, monkeypatch, world, actors):
