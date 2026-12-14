@@ -109,6 +109,7 @@ def resolution_state(api, cur, exception_id, actor, body, *, lock=False):
             exceptions.fail(422, 'COUNT_REQUIRED', 'A counted resolution needs counted_lb.')
         if row['lot_id'] is None:
             exceptions.fail(409, 'LOT_REQUIRED', 'This exception names no lot to count.')
+        exceptions.require_own_words(body.note)     # B10: the person's own words
         if lock:
             cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (row['lot_id'],))
         state['book_before_lb'] = float(api.lot_on_hand(cur, row['lot_id']))

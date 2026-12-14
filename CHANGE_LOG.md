@@ -18,6 +18,48 @@
 - **File(s) changed:** `batch_yield.py`, `migrations/110_batch_yield.sql`, `migrations/down/110_batch_yield_down.sql`, `main.py`, `ticket_actions.py`, `write_tickets.py`, `formula_entry.py`, `reconciliation.py`, `resolution.py`, `shift_summary.py`, `dashboard/entry.js`, `dashboard/entry.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_batch_yield.py`, `tests/fixtures/route_contract/openapi.jsonl`
 - **What changed:** Owner decisions 2026-12-10 replacing card A06. Products with products.batch_yield_factor (the six coconut batches: sweetened 0.935, toasted 1.0) book a Make at batches x formula total (water included) x factor when no weighed output is typed (364.18 lb / 312 lb per batch); a typed weighed output still wins. Pack form gets 'This finishes the batch' (ticked by default, finishes_batch on /pack/prepare): on a named batch lot the leftover is posted as a yield_difference adjustment so the lot ends at zero; an over-pack (also a later pack on a finished batch) posts a positive yield difference instead of a SHORTAGE while the batch total stays within 10% of the booked output; past 10% a finish is refused on the draft and an over-pack still opens a SHORTAGE. FIFO packs (no lot named) and granola are unchanged. Links in batch_yield_differences; voiding the pack voids its yield difference, which cannot be voided alone. Daily reconciliation counts yield differences with the make, reads pans from the ticket for booked makes, and lists batches not finished 2 business days after their make. Weekly view (shift summary) flags each yield difference, highlighted over 3% and over 25 lb. Off until the 110 marker exists. Tests: 16 new; full suite on PG16 shows no new failures versus main (same environment-only transaction_timeout errors).
 - **Why:** Coconut packs ran over the 360/300 lb pan weight and opened a SHORTAGE almost every run (e.g. shortage 164); the owner chose to book the formula total and settle each batch at Pack, keeping the difference visible as a yield difference instead of losing it.
+## 2026-12-14 14:50 — PR 271 review fixes: test sets both 098 states itself; Counted note box asks for 5 typed characters up front
+- **File(s) changed:** `tests/test_exceptions_enforcement.py`, `dashboard/exceptions.js`, `dashboard/ledger-ui.js`, `dashboard/exceptions.html`, `tests/test_d12_ui.js`
+- **What changed:** Codex review of a79739c. (1) test_direct_adjust_route_needs_own_words_whatever_098_says now applies migration 096 and switches 098 on or off itself and asserts the state, so both cases are really tested in either suite mode (before, the 098-on case never switched 098 on, and failed under FL_TEST_STOCK_RULES=on). (2) On the Review page the Counted resolution's note box now reads 'Why is it off? In your own words (required)' with a 5-character minimum (ledger-ui.js ownWordsMin), so a too-short note is caught before the review step instead of after Confirm; exceptions.js raised to v=11. No server change
+- **Why:** Independent review found the test did not prove what its name says, and that staff would only learn of the 5-character minimum after confirming a counted shortage
+
+---
+
+## 2026-12-14 14:43 — PR 271 brought up to date: main merged in, screen file versions raised, Adjust form browser test updated
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/visual/run-adjust-destinations.mjs`
+- **What changed:** Merged main b881f52 into feat/typed-count-reason (only CHANGE_LOG.md overlapped; main's file kept byte for byte with this branch's four entries directly below the header). Raised entry.js to v=20 and ledger-ui.js to v=26 on every page that loads them, because this pull request changes both files. The real-browser Adjust form test now expects the note box required with every reason (5 characters or more), fills it before Prepare, and checks the typed words reach the ledger row and that a destination reason with no words is refused
+- **Why:** The browser test still expected the note to be optional for a destination reason and failed on this branch; open tabs must fetch the new screen files after the merge
+
+---
+
+## 2026-12-09 00:17 — Direct /adjust keeps the typed note while 098 is off (PR 271)
+- **File(s) changed:** `main.py`, `tests/test_exceptions_enforcement.py`
+- **What changed:** _adjust_commit_core now stores req.note on the ledger row when migration 098 is off (resolve_reason does not run then, so the checked note was dropped). Test asserts the stored notes text.
+- **Why:** Owner-approved corrections TX 3260-3262 on 2026-12-09 lost their explanation notes in production.
+
+---
+
+## 2026-12-08 18:38 — PR 271 re-review fixes: own words on the direct adjust route only while 098 is off; tests send a note
+- **File(s) changed:** `main.py`, `tests/test_exceptions_enforcement.py`, `tests/test_inventory_occurred_at.py`, `tests/test_named_actor_writes.py`, `tests/test_phase1_ledger_integrity.py`, `tests/test_roles_a2.py`, `tests/test_trace_emission.py`
+- **What changed:** Moved the own-words check in _adjust_commit_core under 'not stock_by_hand.live_at' so 098's own NOTE_REQUIRED refusals keep precedence when 098 is on; direct /adjust test payloads now carry a typed note
+- **Why:** Re-review of 3ec720c found 4 failing tests; the full suite showed more direct-route tests posting no note
+
+---
+
+## 2026-12-08 18:29 — Own-words rule also on the Floor GPT /adjust route and on counted shortages (PR 271 review)
+- **File(s) changed:** `main.py`, `exceptions_enforcement.py`, `resolution_receipts.py`, `openapi-gpt-v3.yaml`, `gpt-configs/schemas/openapi-floor.yaml`, `tests/test_exceptions_enforcement.py`, `tests/test_adjust_destinations.py`
+- **What changed:** require_own_words helper; direct /adjust commit (Floor GPT) checks the person's note whatever migration 098 says; counted shortage resolution (resolve and prepare) checks body.note before FL adds its prefix. Both GPT schemas' AdjustRequest gain a required note (min 5); operation counts unchanged (30). Tests for both paths; legacy direct-route email test sends a note.
+- **Why:** Independent review of #271: GPT route skipped the check while 098 is off and had no note field; FL's 'Shortage #n counted' prefix satisfied the minimum.
+
+---
+
+## 2026-12-08 18:19 — Count corrections need the reason in the person's own words (B10)
+- **File(s) changed:** `exceptions_enforcement.py`, `assistant_replies.py`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `docs/ARCHITECTURE-MAP.md`, `tests (7 files)`
+- **What changed:** resolve_reason refuses any adjustment without at least 5 typed characters saying why (REASON_WORDS_REQUIRED, a prepare refusal; legacy note prefill does not count; held tickets approve as prepared). The fixed reason list stays. Adjust form note box is always required and relabelled. Assistant reply text added. Tests send a note and new tests cover the rule.
+- **Why:** Requirements card 03.3 (build list B10): the count correction reason is required and typed in Arturo's own words; physical count used to need no words.
+
+---
+
 ## 2026-12-14 14:33 — Record oats lot 26-12-10-QUAL-001 upgraded to Yoshon 2026-12-14 (changelog row 344)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added row 344: owner upgrade of Oats lot 26-12-10-QUAL-001 (43,750 lb) from Regular to Yoshon on production, with the bill of lading evidence (Semican CV263996, PO-QP-1001, LARGE KOSHER FLAKES OATS 50LBS), the reason recorded and the checks

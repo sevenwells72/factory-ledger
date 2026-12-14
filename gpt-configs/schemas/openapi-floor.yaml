@@ -185,7 +185,7 @@ components:
           description: "Set true only for an intentional occurred_at more than 14 days old. The entry will be marked backfilled."
     AdjustRequest:
       type: object
-      required: [product_name, lot_code, adjustment_lb, reason]
+      required: [product_name, lot_code, adjustment_lb, reason, note]
       properties:
         mode:
           type: string
@@ -202,6 +202,10 @@ components:
           type: string
         reason_es:
           type: string
+        note:
+          type: string
+          minLength: 5
+          description: "Required: why the amount is off, in the operator's own words (at least 5 characters). Ask the operator; never invent it."
         occurred_at:
           type: string
           format: date-time

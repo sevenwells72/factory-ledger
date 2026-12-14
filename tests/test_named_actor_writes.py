@@ -128,7 +128,8 @@ def _payload(cur, route, seed):
         base.update(source_product=batch['name'], target_product=fg['name'], cases=2)
     elif route == '/adjust':
         base.update(product_name=seed['product_name'], lot_code=seed['lot_code'],
-                    adjustment_lb=-10, reason='physical_count', reason_es='Prueba de actor')
+                    adjustment_lb=-10, reason='physical_count', reason_es='Prueba de actor',
+                    note='Counted the shelf again')
     elif route.startswith('/void/'):
         return {'reason': 'Actor test void'}
     elif route == '/customers':
