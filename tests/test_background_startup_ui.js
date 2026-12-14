@@ -157,7 +157,7 @@ test('after release the receipt says released, by whom, when, and the note; the 
   const nodes = descendants(h.get('content')), released = nodes.filter(n => n.dataset?.lotHold === 'released');
   assert.equal(nodes.filter(n => n.dataset?.lotHold === 'open').length, 0);
   assert.equal(released.length, 1); assert.equal(released[0].className, 'good');
-  assert.match(released[0].textContent, /^Hold RELEASED — Sunshine Granola lot B261208-004 may ship\. Released by Michael on Dec 9, 2026.*Note: Setton confirmed these oats in writing$/);
+  assert.match(released[0].textContent, /^Hold RELEASED — Sunshine Granola lot B261208-004\. Released by Michael on Dec 9, 2026.*Note: Setton confirmed these oats in writing$/);
   assert.match(released[0].es, /^Retención LIBERADA — .*Liberado por Michael el .*Nota: Setton confirmed these oats in writing$/);
   const past = nodes.filter(n => n.dataset?.holdWarningPast !== undefined);
   assert.equal(past.length, 1); assert.equal(past[0].textContent, 'When this was recorded: This batch will be saved and put ON HOLD.');
@@ -172,6 +172,17 @@ test('a receipt with no hold prints its warnings exactly as before', async () =>
   const nodes = descendants(h.get('content'));
   assert.equal(nodes.filter(n => n.dataset?.lotHold !== undefined || n.dataset?.holdWarningPast !== undefined).length, 0);
   assert.ok(nodes.some(n => n.textContent === 'This batch will be saved and put ON HOLD.' && n.className === 'notice'));
+});
+
+for(const otherHoldIncluded of [false,true])test(`a released hold never promises shipment while another root remains (${otherHoldIncluded})`,async()=>{
+  const released={hold_id:1,lot_id:9,lot_code:'PACK-<two>',product_name:'Setton',held_at:'2026-12-08T18:40:00Z',released_at:'2026-12-09T15:05:00Z',released_by:'Michael',release_note:'Approved <first> root',on_hold:true};
+  const holds=[released,...(otherHoldIncluded?[{...released,hold_id:2,released_at:null}]:[])];
+  const h=holdHarness('?number=XR-261209-001',()=>heldReceipt(holds));h.run('receipt.js');await settle();
+  const nodes=descendants(h.get('content'));
+  assert.ok(nodes.some(n=>n.textContent==='This lot is still ON HOLD under another hold and cannot ship.'));
+  assert.ok(nodes.some(n=>n.es==='Este lote sigue RETENIDO por otra retención y no se puede enviar.'));
+  assert.ok(nodes.some(n=>String(n.textContent||'').includes('Approved <first> root')),'release note remains literal text');
+  assert.equal(nodes.some(n=>/may ship|se puede enviar\./.test(n.textContent)),false);
 });
 
 test("Today's entries marks an entry whose lot is on hold", async () => {
