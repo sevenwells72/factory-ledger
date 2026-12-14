@@ -262,16 +262,11 @@ test('Shipped but not recorded asks for the sales order in the same step and sen
   h.field('reason_code').value='sent_to_sunshine_bulk';h.field('reason_code').onchange();assert.equal(box.hidden,true);
   h.submit();assert.equal('sales_order_id' in h.tickets[1].body,false);assert.equal(h.tickets[1].body.reason_code,'sent_to_sunshine_bulk');
 });
-test('Count correction — cause unknown makes the note required; other destinations do not',async()=>{
+test('Count correction — every reason needs the why in the person\'s own words (card 03.3, B10)',async()=>{
   const h=await harness('adjust');setDelta(h,-3);const note=h.field('note'),reason=h.field('reason_code');
-  reason.value='damaged_thrown_out';reason.onchange();assert.equal(note.required,false);
-  reason.value='count_unknown';reason.onchange();assert.equal(note.required,true);
-  setDelta(h,3);reason.value='unknown';reason.onchange();assert.equal(note.required,true);
-  reason.value='physical_count';reason.onchange();assert.equal(note.required,false);
-  // Wrong lot used / Data-entry error: the note is required when they remove stock, optional when they add it.
-  for(const code of ['wrong_lot','data_entry_error']){reason.value=code;reason.onchange();assert.equal(note.required,false);}
-  setDelta(h,-3);for(const code of ['wrong_lot','data_entry_error']){reason.value=code;reason.onchange();assert.equal(note.required,true);}
-  setDelta(h,-4);assert.equal(reason.value,'data_entry_error');assert.equal(note.required,true);
+  for(const delta of [-3,3])for(const code of ['damaged_thrown_out','count_unknown','unknown','physical_count','wrong_lot','data_entry_error']){
+    setDelta(h,delta);reason.value=code;reason.onchange();assert.equal(note.required,true,code+' '+delta);}
+  assert.equal(note.minLength,5);
 });
 test('when FL refuses the reason and sends its own list, the form offers exactly that list',async()=>{
   // An API still on the old rules (migration 096 not applied yet) answers with the old reasons.
@@ -454,4 +449,20 @@ test('pack: listed lots with blank pounds go as source_lot_ids; typed pounds sta
   h.submit();assert.deepEqual(h.failures,[]);assert.equal(h.tickets.length,1);assert.equal(h.tickets[0].body.source_lot_ids.length,2);assert.equal('lot_allocations' in h.tickets[0].body,false);
   qty[0].value='4';h.submit();assert.equal(h.tickets.length,1);assert.match(h.failures.at(-1),/every listed lot/);
   qty[1].value='6';h.submit();assert.equal(h.tickets.length,2);assert.deepEqual(h.tickets[1].body.lot_allocations.map(r=>r.quantity_lb),[4,6]);assert.equal('source_lot_ids' in h.tickets[1].body,false);
+});
+// Owner staging test, second round (2026-12-09), gap 3: "Choose actual lot(s)" says which lots are ON HOLD.
+for(const language of ['en','es'])test(`Ship lot choice lists held lots as not shippable in ${language}`,async()=>{
+  const h=await harness('ship',language);h.setStock(async()=>({product_id:1561,product:'Classic Granola',lots:h.lots,held_lots:[{lot_id:13,lot_code:'B261208-HELD',on_hand_lb:340}]}));
+  await h.standalone();await flush();const scope=h.find(node=>node.dataset.shipLots),note=h.find(node=>node.dataset.heldShipLots!==undefined,scope);
+  assert.equal(note.hidden,false);assert.equal(note.className,'notice bad');
+  assert.match(String(note.children[0].textContent),language==='en'?/^ON HOLD, cannot ship: lot B261208-HELD \(340 lb\)\..*Michael must release it/:/^RETENIDO, no se puede enviar: lote B261208-HELD \(340 lb\)\..*Michael debe liberarlo/);
+  h.manual(scope);const held=h.all(node=>node.tag==='option'&&node.dataset.onHold!==undefined,scope);
+  assert.equal(held.length,1);assert.equal(held[0].disabled,true,'a held lot can be seen but not chosen');assert.equal(held[0].value,'held-13');
+  assert.match(String(held[0].textContent),language==='en'?/^B261208-HELD · ON HOLD — cannot ship$/:/^B261208-HELD · RETENIDO — no se puede enviar$/);
+  h.selectLot(12,40,scope);h.submit();assert.deepEqual(h.failures,[]);assert.deepEqual(h.tickets.at(-1).body.lot_allocations,[{lot_id:12,quantity_lb:40}]);
+});
+test('Ship lot choice shows no hold line when nothing is on hold',async()=>{
+  const h=await harness();await h.standalone();await flush();const scope=h.find(node=>node.dataset.shipLots);
+  assert.equal(h.find(node=>node.dataset.heldShipLots!==undefined,scope).hidden,true);h.manual(scope);
+  assert.equal(h.all(node=>node.tag==='option'&&node.dataset.onHold!==undefined,scope).length,0);
 });

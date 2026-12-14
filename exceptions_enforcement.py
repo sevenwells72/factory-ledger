@@ -68,7 +68,7 @@ PRE_MAKE_WINDOW = timedelta(minutes=30)   # §5 R3: a positive adjust this close
 EPSILON = 0.0001                # = main.BALANCE_EPSILON
 # Prepare refuses these outright (no ticket is issued), like A5's SUPPLIER_REQUIRED:
 # a correction without a valid reason, or one that would cover an open shortage.
-PREPARE_REFUSALS = frozenset({'REASON_CODE_REQUIRED', 'REASON_CODE_INVALID', 'NOTE_REQUIRED',
+PREPARE_REFUSALS = frozenset({'REASON_CODE_REQUIRED', 'REASON_CODE_INVALID', 'NOTE_REQUIRED', 'REASON_WORDS_REQUIRED',
                               'REASON_SIGN_MISMATCH', 'SHORTAGE_OPEN_RESOLVE_INSTEAD',
                               'SHORTAGE_CLOSE_REASON', 'SHORTAGE_SET_CHANGED', 'COUNT_NEGATIVE',
                               'SALES_ORDER_REQUIRED', 'SALES_ORDER_NOT_FOUND', 'SALES_ORDER_CANCELLED',
@@ -93,7 +93,7 @@ ACTOR_ROUTES = frozenset({
 # §4.3: large-correction approval, late-entry acceptance, proof waiver and the
 # pre-make-adjust tag are the owner's to close.
 OWNER_KINDS = frozenset({'KOSHER_ATTESTATION', 'LARGE_CORRECTION', 'LATE_ENTRY', 'SHIPMENT_PROOF_MISSING', 'BOL_PHOTO_MISSING', 'PRE_MAKE_ADJUST', 'ASSISTANT_OFFLINE',
-                         'KOSHER_OVERRIDE'})
+                         'KOSHER_OVERRIDE', 'KOSHER_OATS_HOLD'})
 RESOLUTION_KINDS = {
     'SHORTAGE': ('counted', 'missing_movement', 'voided', 'unverified'),
     'NEGATIVE_BALANCE': ('counted', 'missing_movement', 'voided'),
@@ -103,6 +103,7 @@ RESOLUTION_KINDS = {
     'BOL_PHOTO_MISSING': ('photo_attached', 'waived'),
     'PRE_MAKE_ADJUST': ('acknowledged',),
     'KOSHER_OVERRIDE': ('acknowledged',),   # migration 101: owner reviews every kosher override
+    'KOSHER_OATS_HOLD': ('released',),      # migration 105: Michael releases a wrong-oats batch to ship
     'ASSISTANT_OFFLINE': ('acknowledged',),
 }
 DEFAULT_RESOLUTIONS = ('resolved', 'waived')
@@ -259,6 +260,18 @@ def destination_note(reason):
     return f'{named} — {note}' if note else named
 
 
+OWN_WORDS_MIN = 5
+
+
+def require_own_words(note, **extra):
+    """Card 03.3 (B10): a count correction says why, in the person's own words. Check
+    only what the person typed, never a prefix or prefill FL adds."""
+    if len((note or '').strip()) < OWN_WORDS_MIN:
+        fail(422, 'REASON_WORDS_REQUIRED', 'Say why the amount is off, in your own words (a few words at least).',
+             message_es='Di por qué la cantidad no cuadra, con tus propias palabras (al menos unas palabras).',
+             min_length=OWN_WORDS_MIN, **extra)
+
+
 def resolve_reason(cur, source, raw, *, note=None, delta_lb=None, sales_order_id=None, destination_exempt=False,
                    held_reason=None):
     """The fixed-list reason for a ticket correction, or a 422.
@@ -335,6 +348,7 @@ def resolve_reason(cur, source, raw, *, note=None, delta_lb=None, sales_order_id
     if note_required and not effective_note:
         fail(422, 'NOTE_REQUIRED', f'{row["label_en"]} needs a note saying what happened.',
              message_es=f'{row["label_es"]} necesita una nota que explique qué pasó.', reason_code=row['code'])
+    note_required = note_required or (source == 'adjust' and not held_reason)
     if delta_lb is not None:
         if row['adjust_sign'] == 'positive' and float(delta_lb) < 0:
             fail(422, 'REASON_SIGN_MISMATCH', f'{row["label_en"]} only adds stock; this correction removes {abs(float(delta_lb))}.',
@@ -357,6 +371,13 @@ def resolve_reason(cur, source, raw, *, note=None, delta_lb=None, sales_order_id
                  reason_code=row['code'])
         result['destination'] = ({'code': row['code'], 'label_en': row['label_en'], 'label_es': row['label_es'],
                                   'sales_order': order} if row.get('removal_destination') else None)
+    # Card 03.3 (build list B10): every count correction carries the reason in the
+    # person's own words. The list still sorts it; a prefilled legacy note does not
+    # count. A held ticket is approved as it was prepared.
+    if source == 'adjust' and not held_reason:
+        require_own_words(note, reason_code=row['code'])
+    if source == 'adjust' and not held_reason:
+        result['note_required'] = True
     return result
 
 
@@ -925,6 +946,7 @@ def shortage_evidence(api, cur, request, actor, row, body):
         if row['lot_id'] is None:
             fail(409, 'LOT_REQUIRED', 'This exception names no lot to count.')
         permissions.require('adjust', actor)
+        require_own_words(body.note)          # B10: the person's words, not FL's "Shortage #n counted" prefix
         cur.execute('SELECT id, lot_code, product_id, status FROM lots WHERE id=%s FOR UPDATE', (row['lot_id'],))
         lot = cur.fetchone()
         if not lot or lot['status'] == 'merged':
@@ -1212,6 +1234,13 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
             fail(422, 'ATTACHMENT_KIND_INVALID', 'BOL photo evidence is required.')
     elif row['kind'] == 'UNIDENTIFIED_LOT' and body.resolution_kind == 'identified':
         patch = identified_evidence(cur, row)
+    elif row['kind'] == 'KOSHER_OATS_HOLD':
+        import lot_holds
+        if actor.get('id') is None:
+            fail(403, 'NAMED_PERSON_REQUIRED', 'A hold is released by a named person, not a shared key.')
+        if len(' '.join((body.note or '').split())) < 5:
+            fail(422, 'RELEASE_NOTE_REQUIRED', 'Type why this batch may ship (at least 5 characters).')
+        patch = {'release': lot_holds.release(cur, row, actor['id'], ' '.join(body.note.split()))}
     if body.receipt_number and resolution_ticket_id is None:
         resolution_ticket_id = _receipt_ticket(cur, body.receipt_number)['id']
     if not closes:

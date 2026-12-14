@@ -224,7 +224,7 @@ def test_voided_receive_can_be_received_again_after_consumption(client,db_cursor
 def test_typing_refusal_is_bilingual_and_direct_reasons_enforced(client,db_cursor,items,actors,rules):
     payload,_=received(client,db_cursor,items,actors)
     key=actors['owner']['key']
-    data=dict(mode='commit',product_name=items['ingredient']['name'],lot_code=items['ingredient']['lot_code'],adjustment_lb=1,reason='data_entry_error',note='typo')
+    data=dict(mode='commit',product_name=items['ingredient']['name'],lot_code=items['ingredient']['lot_code'],adjustment_lb=1,reason='data_entry_error',note='typo in an earlier entry')
     response=client.post('/adjust',json=data,headers=headers(key));error(response,422,'NO_STOCK_BY_HAND')
     assert 'void the wrong entry and enter it again' in response.json()['detail']['message']
     assert 'anula la entrada equivocada' in response.json()['detail']['message_es']
@@ -418,7 +418,7 @@ def test_marker_off_and_migration_leave_old_reason_policy_unchanged(db_cursor):
     def answers(module):
         return [module._valid_reasons(db_cursor,'adjust',delta_lb=delta,destinations=True) for delta in (-1,0,1,None)]
     original=answers(policy)
-    assert policy.resolve_reason(db_cursor,'adjust','missing_receipt',delta_lb=1)['code']=='missing_receipt'
+    assert policy.resolve_reason(db_cursor,'adjust','missing_receipt',delta_lb=1,note='Truck came in')['code']=='missing_receipt'
     sql=(ROOT/'migrations/098_no_stock_by_hand.sql').read_text()
     db_cursor.execute(sql);db_cursor.execute(sql)
     assert catalog()==before

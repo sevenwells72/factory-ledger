@@ -125,6 +125,8 @@ class ReceivePrepareRequest(IdInput):
     no_supplier_lot: StrictBool = False
     lot_type: Optional[Literal['single_supplier', 'commingled']] = None
     supplier_lot_entries: Optional[List[SupplierLotEntry]] = None
+    # Migration 103: Oats need an explicit "regular" or "yoshon" (no default).
+    oats_kind: Optional[Literal['regular', 'yoshon']] = None
     occurred_at: Optional[datetime] = None
     backfill: bool = False
     client_source: ClientSource = 'api'
@@ -384,9 +386,8 @@ def validate_receive(api, cur, payload, *, lock=False):
     # A5 hook: labels come from the resolved supplier; labels never select IDs.
     fields['shipper_code_override'] = shipper['short_code']
     req = api.ReceiveRequest(**fields)
+    # The preview sets kosher_tier/kosher_label from the Regular/Yoshon choice (103).
     draft = api._receive_preview_core(cur, req, product=product)
-    import kosher_tiers
-    draft.update(kosher_tiers.fields(product))
     draft.update(supplier_id=shipper['id'], supplier_name=shipper['name'])
     lots = []
     cur.execute('SELECT id, status, supplier_id FROM lots WHERE product_id=%s AND lot_code=%s' +
@@ -539,6 +540,10 @@ def receipt_detail(api, cur, number, actor=None):
     lots = [dict(row) for row in cur.fetchall()]
     for lot in lots:
         lot['on_hand_lb'] = api.lot_on_hand(cur, lot['id'])
+    import lot_holds
+    lot_holds.mark(cur, lots)   # 105: a held lot shows ON HOLD, never Active
+    # 105: the hold's whole story for this receipt (held, and released by whom, when, with what note).
+    holds = lot_holds.receipt_holds(cur, ticket, [lot['id'] for lot in lots])
     # A5 hook: explicit supplier and lot evidence in interface-neutral receipts.
     a5.receipt_evidence(cur, transactions, lots)
     import kosher_tiers
@@ -585,6 +590,8 @@ def receipt_detail(api, cur, number, actor=None):
                                    'posted' if statuses else ticket['status'])
     receipt['void_receipt_number'] = next((t['void_receipt_number'] for t in transactions if t['void_receipt_number']), None)
     receipt.update(kosher_tiers.summary_fields(receipt))
+    if holds:
+        receipt['lot_holds'] = holds   # only when a lot here has ever been held; other receipts keep their shape
     return receipt
 
 
@@ -661,8 +668,15 @@ def receipt_summaries(api, cur, day, *, actor_terms=None, action=None, status=No
             if line['product_id'] is not None:
                 transaction['lines'].append({key: line[key] for key in
                     ('product_id', 'product_name', 'uom', 'lot_id', 'lot_code', 'quantity_lb')})
+    import lot_holds
+    # 105: Today's entries marks an entry whose lot is on hold (one lookup for the whole day).
+    lot_holds.flag(cur, [line for row in rows for txn in row['transactions'] for line in txn['lines']])
     for row in rows:
         row.pop('id')
+        held = list(dict.fromkeys(line['lot_code'] for txn in row['transactions'] for line in txn['lines']
+                                  if line.get('on_hold')))
+        if held:
+            row['on_hold_lots'] = held
         statuses = {txn['effective_status'] for txn in row['transactions']}
         row['effective_status'] = ('voided' if statuses == {'voided'} else
                                    'partially_voided' if 'voided' in statuses else
@@ -705,6 +719,13 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
             validated = actions.validate(api, cur, row['action'], effective_payload, lock=True, held=held,
                                          held_reason=(row['draft'] or {}).get('reason_code') if held else None)
             draft, state, _, _, occurred_at, source, _, _ = validated
+            if row['action'] in ('make', 'pack'):
+                reviewed = {w['code'] for w in row['warnings']}
+                required_holds = {draft[key]['code'] for key in ('kosher_hold', 'pack_hold') if draft.get(key)}
+                if required_holds - reviewed:
+                    fail(409, 'HOLD_REVIEW_REQUIRED',
+                         'This entry now needs a hold warning. Nothing was recorded; prepare again and review it.',
+                         message_es='Esta entrada ahora requiere una advertencia de retención. No se registró nada; prepara de nuevo y revísala.')
         unresolved = [b for b in row['draft'].get('blockers', []) if b['code'] != 'LOT_NOT_CONFIRMED']
         if unresolved:
             fail(409, 'DRAFT_BLOCKED', 'Prepare again after resolving the draft blockers.',
@@ -914,6 +935,8 @@ def register_routes(app, api):
             payload.pop('attachment_ids', None)  # preserve hashes for existing unpictured receives
         if action == 'receive':
             payload['supplier_lot_code'] = (req.supplier_lot_code or '').strip() or 'N/A'
+            if payload.get('oats_kind') is None:
+                payload.pop('oats_kind', None)   # unchanged payload/hash for every other receipt
             if not payload.get('no_supplier_lot'):
                 payload.pop('no_supplier_lot', None)  # unchanged hashes for ordinary identified receipts
         with api.get_transaction() as cur:
@@ -972,8 +995,13 @@ def register_routes(app, api):
             if action == 'make':
                 warnings.extend(formula.warnings(draft))     # spec 3.8: > 10% off recipe
                 warnings.extend(formula.output_warnings(draft))  # weighed output far from pans x pan lb
+                warnings.extend(formula.older_lot_warnings(draft))  # older lot with a small leftover passed over
             if action == 'pack' and draft.get('lot_split'):
                 warnings.append(pack_lot_list.warning(draft['lot_split']))   # B07: FL's split, not weighed
+            if action in ('make', 'pack') and draft.get('kosher_hold'):
+                warnings.append(draft['kosher_hold'])        # card 02.5 (105): saved, held, Michael emailed
+            if action == 'pack' and draft.get('pack_hold'):
+                warnings.append(draft['pack_hold'])          # 105: the packed lot inherits the batch's hold
             draft['entry_timing'] = entry_timing
             return issue_ticket(api, cur, actor=actor, action=action, payload=payload, draft=draft,
                                 state=state, warnings=warnings, blockers=blockers,
