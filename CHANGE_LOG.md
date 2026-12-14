@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 13:56 — Record steps 8, 9 and 10 of the Yoshon release: PR #260, PR #264, migration 106 (changelog rows 341 to 343)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added rows 341 (PR #260 deployed as main 5fd54d3: regular batches may use any oats), 342 (PR #264 deployed as main e3a5664: Yoshon season dates, asleep) and 343 (migration 106 applied 1:55 PM ET: season dates on, today in season, nothing changes for staff until Apr 20, 2027)
+- **Why:** Owner asked for the records to be batched so main moves as few times as possible; this closes the Yoshon release order
+
+---
+
 ## 2026-12-14 13:25 — PR 264: restore append-only project change log
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Rebuilt the log from main's exact bytes, then prepended the existing branch-only entries in their original order and text, the Prompt F merge entry, and this fix entry.
