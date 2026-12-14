@@ -157,10 +157,18 @@ def test_no_note_when_the_worker_chose_the_newer_lots_themself(client, actors, g
     assert formula_entry.OLDER_LOT_CODE not in {w['code'] for w in prepared['warnings']}
 
 
-def test_dust_on_an_older_lot_gets_no_note(client, db_cursor, actors, granola):
-    dust = bag(db_cursor, granola['oats'], 0.003, 60)
+@pytest.mark.parametrize('lb', [0.003, 0.009])
+def test_dust_on_an_older_lot_gets_no_note(client, db_cursor, actors, granola, lb):
+    # 0.009 lb is shown rounded as 0.01 lb; it is still dust (judged before rounding).
+    dust = bag(db_cursor, granola['oats'], lb, 60)
     prepared = prepare(client, actors, body(granola, pans=2))
     assert dust['id'] not in [w['refs']['lot_id'] for w in prepared['warnings'] if w['code'] == formula_entry.OLDER_LOT_CODE]
+
+
+def test_a_hundredth_of_a_pound_on_an_older_lot_still_gets_the_note(client, db_cursor, actors, granola):
+    small = bag(db_cursor, granola['oats'], 0.01, 60)
+    prepared = prepare(client, actors, body(granola, pans=2))
+    assert small['id'] in [w['refs']['lot_id'] for w in prepared['warnings'] if w['code'] == formula_entry.OLDER_LOT_CODE]
 
 
 def test_honey_bag_that_covers_gets_no_note(client, actors, granola):

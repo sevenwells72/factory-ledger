@@ -14,7 +14,7 @@ import kosher_oats
 import main
 import yashan_season
 from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
-from tests.test_kosher_oats_guard import world, make_body, prepare, oats_lots, codes, _empty  # noqa: F401
+from tests.test_kosher_oats_guard import world, make_body, prepare, oats_lots, codes, _empty, _lot, _upgrade_sql  # noqa: F401
 from tests.test_write_tickets import headers, commit
 
 pytestmark = pytest.mark.db
@@ -228,3 +228,47 @@ def test_date_change_requires_a_new_draft_and_hold_acknowledgement(client, db_cu
     assert save(fresh, []).status_code == 409
     accepted = save(fresh, ['KOSHER_OATS_HOLD'])
     assert accepted.status_code == 200 and accepted.json()['lot_hold']['on_hold'] is True
+
+
+# ── Make screen suggestion (PR 273) with holds (105) and season dates (106) switched on ──
+
+def _season_and_holds(db_cursor):
+    db_cursor.execute(HOLDS.read_text())
+
+
+def test_in_season_make_screen_keeps_a_sunshine_batch_on_yoshon_oats(client, db_cursor, seasons_world, actors):
+    # A small older Yoshon lot (2 lb) is passed over for the Yoshon lot that covers (100 lb);
+    # the regular lot is never suggested, so the batch is not put on hold by the suggestion.
+    w = seasons_world
+    _season_and_holds(db_cursor)
+    small = _lot(db_cursor, w['oats']['id'], f'KO-EKS-{w["token"]}', 2, 20)
+    _upgrade_sql(db_cursor, small['id'], actors['owner']['id'])
+    prepared = prepare(client, '/make/prepare', make_body(w['sunshine'], formula_entry=True), actors['floor']['key'],
+                       confirm=False)
+    assert oats_lots(prepared, w) == {w['ek']['id']}
+    assert not prepared['draft'].get('kosher_hold')
+    assert [x['refs']['lot_id'] for x in prepared['warnings'] if x['code'] == 'OLDER_LOT_LEFTOVER'] == [small['id']]
+
+
+def test_in_season_make_screen_never_moves_a_sunshine_batch_to_regular_oats_for_size(client, db_cursor, seasons_world, actors):
+    # 30 batches need 150 lb. The Yoshon lot shows 100 lb and a big regular lot would cover.
+    # FL keeps the Yoshon lot (short, as before): size never decides the kind of oats.
+    w = seasons_world
+    _season_and_holds(db_cursor)
+    _lot(db_cursor, w['oats']['id'], f'KO-REGBIG-{w["token"]}', 1000, 30)
+    prepared = prepare(client, '/make/prepare', make_body(w['sunshine'], batches=30, formula_entry=True),
+                       actors['floor']['key'], confirm=False)
+    assert oats_lots(prepared, w) == {w['ek']['id']}
+    assert not prepared['draft'].get('kosher_hold')
+
+
+def test_off_season_make_screen_keeps_a_sunshine_batch_on_its_own_kind_of_oats(client, db_cursor, seasons_world, actors):
+    # Out of season a Sunshine batch may use regular oats but still draws Yoshon first.
+    # The covering rule stays inside that kind: the 100 lb Yoshon lot, not the big regular lot.
+    w = seasons_world
+    _season_and_holds(db_cursor)
+    _off_season(client, actors)
+    _lot(db_cursor, w['oats']['id'], f'KO-REGBIG-{w["token"]}', 1000, 30)
+    prepared = prepare(client, '/make/prepare', make_body(w['sunshine'], batches=30, formula_entry=True),
+                       actors['floor']['key'], confirm=False)
+    assert oats_lots(prepared, w) == {w['ek']['id']}

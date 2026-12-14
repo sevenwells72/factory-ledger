@@ -140,7 +140,9 @@ def test_no_automatic_second_lot_short_stock_posts_as_shortage(client, db_cursor
     assert response.status_code == 200, response.text
     result = response.json()
     assert granola['oats_new']['id'] not in consumed(db_cursor, result['transaction_id'])
-    assert (granola['oats_old']['id'], 750.0) in [(s['lot_id'], s['short_lb']) for s in result['shortages']]
+    # Exactly these two shortages and nothing else: oats 800 - 50, honey 200 - 100.
+    assert sorted((s['lot_id'], s['short_lb']) for s in result['shortages']) == sorted(
+        [(granola['oats_old']['id'], 750.0), (granola['honey_bag']['id'], 100.0)])
 
 
 def test_two_lots_with_known_pounds_post_exactly(client, db_cursor, actors, granola, migrated):

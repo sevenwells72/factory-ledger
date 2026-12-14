@@ -287,6 +287,8 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
                       # 105: a kosher-oats batch may still use it; the batch is then saved ON HOLD.
                       'kosher_hold': kosher_oats.lot_holds_batch(cur, product, row['product_id'], row['kosher_tier'])}
             if book > 0:
+                if book < DUST_LB:
+                    detail['dust'] = True     # under 0.01 lb: shown rounded, never called a leftover
                 candidates.setdefault(row['product_id'], []).append(detail)
             else:
                 planned_lots.setdefault(row['product_id'], []).append(detail)
@@ -413,6 +415,7 @@ def warnings(draft):
 
 
 OLDER_LOT_CODE = 'OLDER_LOT_LEFTOVER'
+DUST_LB = 0.01
 
 
 def older_lot_warnings(draft):
@@ -434,8 +437,8 @@ def older_lot_warnings(draft):
         if first is None:
             continue
         for c in allowed[:first]:
-            # Dust (under 0.01 lb) is not a leftover worth a note.
-            if c['lot_id'] in chosen or c['available_lb'] < 0.01 or c['available_lb'] >= item['entered_lb']:
+            # Dust (under 0.01 lb on the books, judged before rounding) is not a leftover worth a note.
+            if c['lot_id'] in chosen or c.get('dust') or c['available_lb'] < DUST_LB or c['available_lb'] >= item['entered_lb']:
                 continue
             name, code, lb = item['product_name'], c['lot_code'], _lb(c['available_lb'])
             used = next(b['lot_code'] for b in bags if b['lot_id'] == allowed[first]['lot_id'])

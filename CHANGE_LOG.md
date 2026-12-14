@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 14:58 — PR 273 review fixes: oats-kind rule only for oats; dust judged before rounding; exact shortage assertion
+- **File(s) changed:** `ticket_actions.py`, `formula_entry.py`, `tests/test_kosher_oats_guard.py`, `tests/test_formula_entry.py`, `tests/test_make_entry_simplify.py`, `tests/test_yashan_season.py`
+- **What changed:** Codex review of f126b51. (1) choose_inputs: the same-kind restriction on 'covers the whole amount' now applies only to an ingredient the kosher oats rule governs (kosher_oats.preferred_tier is not None); any other ingredient takes the oldest lot that covers whatever tier its lots carry. (2) older_lot_warnings: a lot under 0.01 lb on the books is marked dust before the balance is rounded for display, so 0.009 lb (shown as 0.01) no longer gets a note. (3) test_no_automatic_second_lot_short_stock_posts_as_shortage asserts the exact shortage list again. New tests: sugar lot of another tier that covers, 0.009 lb and 0.01 lb boundaries, and three Make screen tests with migrations 105 and 106 on (in season and out of season)
+- **Why:** Independent review: the first fix wrongly held non-oats ingredients to one tier and created an avoidable shortage; the dust cutoff compared an already rounded number; one assertion had been loosened
+
+---
+
 ## 2026-12-14 14:39 — Make lot suggestion keeps the oats kind the batch rule chose (PR 273 review fix)
 - **File(s) changed:** `ticket_actions.py`, `tests/test_kosher_oats_guard.py`, `write_tickets.py`
 - **What changed:** Merged main b881f52 into the branch (write_tickets.py: kept both the older-lot note line and main's hold warning lines). choose_inputs: 'oldest lot that covers the whole amount' now chooses only among lots of the same oats kind (regular or Yoshon) as the first lot with stock, so a regular batch is no longer moved onto a Yoshon lot just because no regular lot covers; two tests added and one stale test name corrected
