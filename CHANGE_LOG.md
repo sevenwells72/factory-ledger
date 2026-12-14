@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 14:41 — Coconut batch yield (PR 275): form test for the 'This finishes the batch' box
+- **File(s) changed:** `tests/test_pilot_entry_ui.js`
+- **What changed:** Added one test to the entry form test file: the Pack form's 'This finishes the batch' box is hidden and not sent for other products, is shown and ticked by default for a coconut batch product, is sent ticked or unticked, and starts ticked again when a new batch is chosen. No application code changed.
+- **Why:** Owner decision of 2026-12-10 (b) says the box is ticked by default; until now only the server side of the rule had tests. Added while re-running the tests of pull request 275 on main b881f52 after the Yoshon oats work merged.
+
+---
+
 ## 2026-12-10 19:09 — Coconut batch yield: fixes from independent review (PR 275)
 - **File(s) changed:** `batch_yield.py`, `main.py`, `reconciliation.py`, `exceptions_enforcement.py`, `resolution_receipts.py`, `migrations/110_batch_yield.sql`, `migrations/down/110_batch_yield_down.sql`, `tests/test_batch_yield.py`
 - **What changed:** A pack naming several batch lots finishes the older ones and leaves the newest open; a lot already below zero is left to its shortage; restoring a pack that settled a batch is refused once another posted pack has settled it (BATCH_ALREADY_FINISHED); a yield difference can't be voided through the void ticket either; yield differences are not tagged as pre-make adjusts; the void receipt is written after the yield difference follows the pack; the unfinished-batch review lists only batches made after migration 110 and again lists a finished batch that gets stock back; batch_yield_differences gets the append-only trigger and REVOKE. 7 new tests (23 in the file).
