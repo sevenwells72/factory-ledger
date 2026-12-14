@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 12:47 — Record steps 5, 6 and 7 of the Yoshon release: migration 104, PR #258, migration 105 (changelog rows 338 to 340)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added rows 338 (migration 104 applied, live TEST Found FND-261214-001 held, emailed, rejected), 339 (PR #258 deployed as main b01133a, checks) and 340 (migration 105 applied, live TEST Make MK-261214-001 held, emailed, released XR-261214-002, voided VD-261214-001, every lot back to its starting stock)
+- **Why:** Owner asked for one record covering steps 5, 6 and 7 so main moves only once before Codex merges main into pull requests 260 and 264
+
+---
+
 ## 2026-12-14 11:56 — Verify live Lot history badges in the real local browser
 - **File(s) changed:** `tests/visual/lot_history_server.py`, `tests/visual/run-lot-history.mjs`
 - **What changed:** Real browser regression passed: 276 actual authenticated HTTP requests, held batch and carried finished-lot badges, unheld rows without badges, both themes at 1440/820/390 widths, complete traces and text/PDF outputs. All fixture writes rolled back locally.
