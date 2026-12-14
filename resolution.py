@@ -1008,6 +1008,8 @@ def entry_lots(cur, *, product_id=None, query='', include_empty=False):
         policies = {r['product_id']: lot_confirmation.supplier_lot_identity_applies(cur, r['product_id']) for r in rows}
         for row in rows:
             row['purchased_ingredient'] = policies[row['product_id']]
+    import lot_holds
+    lot_holds.mark(cur, rows[:50])   # 105: pickers show ON HOLD on a held lot
     return {'lots': rows[:50], 'has_more': len(rows)>50}
 
 

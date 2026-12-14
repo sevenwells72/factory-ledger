@@ -380,3 +380,18 @@ def test_concurrent_kosher_approvals_post_one_attestation(isolated_database,monk
         assert posted_count(cur,prepared)==1
         cur.execute('SELECT count(*) AS n FROM ticket_attestations WHERE ticket_id=%s',(prepared['ticket_id'],))
         assert cur.fetchone()['n']==1
+
+def test_held_make_carries_its_hold_deadline_for_the_make_screen(client,db_cursor,items,actors):
+    # Arturo's screen (2026-12-03): a held Make shows the 7-day hold deadline, both in the
+    # commit answer and in already_recorded when the same Make attempt is prepared again.
+    import formula_entry
+    prepared,held=made(client,items,actors)
+    row=ticket_row(db_cursor,prepared)
+    assert held['expires_at']==row['expires_at'].isoformat()
+    db_cursor.execute("""UPDATE write_tickets SET payload=payload||'{"entry_attempt_id":"held-deadline-1"}'::jsonb WHERE id=%s""",(row['id'],))
+    prior=formula_entry.attempt_recorded(db_cursor,'held-deadline-1')
+    assert prior=={'id':row['id'],'receipt_number':held['receipt_number'],'status':'awaiting_approval',
+                   'hold_expires_at':row['expires_at'].isoformat()}
+    db_cursor.execute("UPDATE write_tickets SET status='committed',committed_at=clock_timestamp() WHERE id=%s",(row['id'],))
+    prior=formula_entry.attempt_recorded(db_cursor,'held-deadline-1')
+    assert prior['status']=='committed' and 'hold_expires_at' not in prior
