@@ -11,6 +11,103 @@
 - **File(s) changed:** `batch_yield.py`, `migrations/110_batch_yield.sql`, `migrations/down/110_batch_yield_down.sql`, `main.py`, `ticket_actions.py`, `write_tickets.py`, `formula_entry.py`, `reconciliation.py`, `resolution.py`, `shift_summary.py`, `dashboard/entry.js`, `dashboard/entry.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_batch_yield.py`, `tests/fixtures/route_contract/openapi.jsonl`
 - **What changed:** Owner decisions 2026-12-10 replacing card A06. Products with products.batch_yield_factor (the six coconut batches: sweetened 0.935, toasted 1.0) book a Make at batches x formula total (water included) x factor when no weighed output is typed (364.18 lb / 312 lb per batch); a typed weighed output still wins. Pack form gets 'This finishes the batch' (ticked by default, finishes_batch on /pack/prepare): on a named batch lot the leftover is posted as a yield_difference adjustment so the lot ends at zero; an over-pack (also a later pack on a finished batch) posts a positive yield difference instead of a SHORTAGE while the batch total stays within 10% of the booked output; past 10% a finish is refused on the draft and an over-pack still opens a SHORTAGE. FIFO packs (no lot named) and granola are unchanged. Links in batch_yield_differences; voiding the pack voids its yield difference, which cannot be voided alone. Daily reconciliation counts yield differences with the make, reads pans from the ticket for booked makes, and lists batches not finished 2 business days after their make. Weekly view (shift summary) flags each yield difference, highlighted over 3% and over 25 lb. Off until the 110 marker exists. Tests: 16 new; full suite on PG16 shows no new failures versus main (same environment-only transaction_timeout errors).
 - **Why:** Coconut packs ran over the 360/300 lb pan weight and opened a SHORTAGE almost every run (e.g. shortage 164); the owner chose to book the formula total and settle each batch at Pack, keeping the difference visible as a yield difference instead of losing it.
+## 2026-12-14 13:25 — PR 264: restore append-only project change log
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Rebuilt the log from main's exact bytes, then prepended the existing branch-only entries in their original order and text, the Prompt F merge entry, and this fix entry.
+- **Why:** Prompt G review: entries already on main must keep their exact order and whitespace.
+
+---
+
+## 2026-12-14 13:17 — PR 264: merge main after PR 260 squash merge
+- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `docs/ARCHITECTURE-MAP.md`, `kosher_oats.py`, `main.py`, `ticket_actions.py`
+- **What changed:** Merged main 5fd54d397685 into feat/yashan-season with the original season patch preserved exactly, retained main regression history and GPT schema, and combined both project logs newest first with unchanged entry text and only the three existing August duplicates.
+- **Why:** Prompt F: bring PR 264 onto main for Claude Code review after PR 260 was squash-merged.
+
+---
+
+## 2026-12-14 11:57 — Merge updated any-oats branch into the season branch
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged final PR 260 into PR 264 by merge commit only, retaining every log entry except the specifically deduplicated Yoshon receiving entry. The season implementation and its lock regressions remain unchanged.
+- **Why:** Carry the owner-requested Lot history fix through the final PR in the oats stack without rebasing or independent changes.
+
+---
+
+## 2026-12-14 11:02 — Verify each season posting lock deletion is caught independently
+- **File(s) changed:** `tests/test_yashan_season_concurrency.py`
+- **What changed:** Scratch proof: removing validate lock fails ticket Make and Pack; removing only Make core lock fails legacy Make; removing only Pack core lock fails legacy Pack. Restored all application files byte-identically; all eight cases pass unmodified.
+- **Why:** Prompt D requires executable evidence that no later lock call can mask the missing call at each entry point.
+
+---
+
+## 2026-12-14 11:00 — Distinguish fixture DDL locks from Prepare posting locks
+- **File(s) changed:** `tests/test_yashan_season_concurrency.py`
+- **What changed:** Prepare asserts that real season reads occur without any call to the posting-lock helper, matching the reviewer probe. Do not misidentify the shared lock already taken by fixture CREATE INDEX as an application lock.
+- **Why:** Both new Prepare tests initially exposed fixture DDL locks, while the four actual posting-path tests already passed. The assertion now measures the intended behavior.
+
+---
+
+## 2026-12-14 10:59 — Prove season locks on real ticket and legacy Make and Pack postings
+- **File(s) changed:** `tests/test_yashan_season_concurrency.py`
+- **What changed:** Adapted Claude Code probe to four real posting paths. Record helper/read order and query pg_locks on every season read, verify posted transaction lines, enter legacy cores without validate, and check both Prepare paths stay unlocked. Pack fixture has controlled-oats add-ins so its season reads are exercised.
+- **Why:** Prompt D Task 2: deletion of any individual production lock call must be detected by its entry-point regression.
+
+---
+
+## 2026-12-14 10:59 — Merge updated any-oats branch for posting lock test follow-up
+- **File(s) changed:** `CHANGE_LOG.md`, `tests/test_background_startup_ui.js`, `/Users/cns/Documents/Codex/2026-12-13/read-the-file-users-cns-documents/work/prompt_d_suite.py`
+- **What changed:** Merged new PR 260 into PR 264, keeping all log entries. Extended the external verification runner to use immutable clones and dedicated local PostgreSQL servers and browser ports for independent full-suite runs.
+- **Why:** Prompt D Task 3 preserves stack order; isolated servers prevent known pool-test interference while branch suites run.
+
+---
+
+## 2026-12-14 07:54 — PR 264: regressions for season edit races, fresh warning review and repeated down
+- **File(s) changed:** `tests/test_yashan_season.py`, `tests/test_yashan_season_concurrency.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Added committed races in both date-edit/posting orders, an HTTP prepare-edit-commit refusal and acknowledged retry, plus down-down-up seed checks.
+- **Why:** Prove all three confirmed independent findings remain fixed.
+
+---
+
+## 2026-12-14 07:54 — PR 264: keep season dates stable during posting and require fresh hold review
+- **File(s) changed:** `yashan_season.py`, `ticket_actions.py`, `main.py`, `write_tickets.py`, `migrations/down/106_yashan_seasons_down.sql`, `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
+- **What changed:** Merged the corrected base; shared season locks cover ticket validation and both posting cores; a new hold warning rejects the old draft for re-prepare; nested down guard tolerates an absent table.
+- **Why:** Fix the three confirmed season review findings without changing season dates or owner policy.
+
+---
+
+## 2026-12-13 12:15 — PR #264: season 1 start date (Sep 25, 2026) recorded as decided by the owner on 2026-12-13, not assumed
+- **File(s) changed:** `106_yashan_seasons.sql`
+- **What changed:** Wording only in migrations/106_yashan_seasons.sql: the seeded note on season 1 now reads 'Owner 2026-12-13: this season starts Sep 25, 2026 (decided by the owner, not assumed) and ends Apr 20, 2027', and comment item 2 says the same. Dates, table, trigger, marker and the down file are unchanged. Season 2's note is unchanged.
+- **Why:** Owner decision 2026-12-13: September 25, 2026 is the start of the current Yoshon season; the end stays April 20, 2027, and April 20 itself is out of season. He asked for the wording to be fixed before the Codex review.
+
+---
+
+## 2026-12-11 09:06 — PR #264: merged the updated #260 (main with 253 live, dashboard ON HOLD fix)
+- **File(s) changed:** `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
+- **What changed:** Merged feat/any-oats-regular (e9d2935) into feat/yashan-season. Only the architecture map (all three entries kept) and the change log (every entry kept) overlapped; the code merged without overlap. This pull request changes no screen file, so no version numbers of its own.
+- **Why:** Owner instruction 2026-12-11: bring 258, 260 and 264 up to date with main.
+
+---
+
+## 2026-12-08 23:54 — Spell Yoshon in the season-date messages
+- **File(s) changed:** `yashan_season.py`
+- **What changed:** Season status and refusal messages now say Yoshon. Table/route/code names unchanged.
+- **Why:** Owner decided 2026-12-08: Yoshon spelling everywhere (B78).
+
+---
+
+## 2026-12-08 17:32 — Yashan season judged on the batch's own date (PR 264 review)
+- **File(s) changed:** `yashan_season.py`, `kosher_oats.py`, `ticket_actions.py`, `main.py`, `tests/test_yashan_season.py`
+- **What changed:** in_season now takes the entry's plant date: ticket make/pack drafts and commits run under yashan_season.entry_date(occurred_at); the legacy /make and /pack routes set it from occurred_at; the posting check (posted_violations) passes the transaction's business_date. Today is used only when no date is known (status route, formula suggestion list).
+- **Why:** Independent review of PR 264: a batch made Apr 15 (in season) but entered Apr 21 was judged out of season, so wrong oats were neither held nor emailed.
+
+---
+
+## 2026-12-08 16:47 — Yashan season dates: out of season Sunshine/Setton may use regular oats (B04/B25, migration 106)
+- **File(s) changed:** `yashan_season.py`, `migrations/106_yashan_seasons.sql`, `migrations/down/106_yashan_seasons_down.sql`, `kosher_oats.py`, `main.py`, `tests/test_yashan_season.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** New yashan_seasons table (never edited; changes replace rows) seeded with the owner's dates (season ends 2027-04-20, next starts 2027-09-25; current start assumed 2026-09-25). kosher_oats applies the Yashan rule only in season; out of season Sunshine/Setton batches may use regular oats with no refusal or hold, still Yashan first. GET /kosher/yashan-seasons (everyone) and PUT (Michael only) to read and change the dates.
+- **Why:** Cards 02.5-06/-08, build list B04/B25; owner gave the dates 2026-12-08.
+---
+
 ## 2026-12-14 13:04 — PR 260: merge current main after PR 258 squash merge
 - **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `kosher_oats.py`, `tests/test_lot_holds.py`
 - **What changed:** Merged main d4f419b into feat/any-oats-regular; preserved the exact branch-only patch, united unchanged changelog entries, retained one separated Migration 108 entry, and left August duplicates intact.

@@ -12,6 +12,7 @@ import oat_bran_substitution as oat_bran
 import kosher_oats
 import batch_yield
 import lot_holds
+import yashan_season
 
 from fastapi import HTTPException
 
@@ -122,6 +123,16 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=
     return plan
 
 def validate(api, cur, action, payload, lock=False, held=False, held_reason=None):
+    if lock and action in ('make', 'pack'):
+        yashan_season.lock_for_posting(cur)
+    if action in ('make', 'pack') and payload.get('occurred_at'):
+        # 106 (PR 264 review): the Yashan season is judged on the batch's own date.
+        with yashan_season.entry_date(payload['occurred_at']):
+            return _validate(api, cur, action, payload, lock, held, held_reason)
+    return _validate(api, cur, action, payload, lock, held, held_reason)
+
+
+def _validate(api, cur, action, payload, lock=False, held=False, held_reason=None):
     # `held`: the ticket is HELD for owner approval. Its reason was accepted when the
     # hold was made and is not judged by rules that changed since: the destination rule
     # (migration 096) is skipped, and `held_reason` — the reason code in the hold's
