@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 18:19 — PR 269 review fixes: lot-list split in whole hundredths, every lot at least 0.01 lb, exact total
+- **File(s) changed:** `pack_lot_list.py`, `tests/test_pack_lot_list.py`, `tests/test_lot_holds.py`, `tests/test_pilot_entry_ui.js`
+- **What changed:** Codex review of PR 269. pack_lot_list.spread now works in whole hundredths of a pound: shares always add up, every listed lot keeps at least 0.01 lb (taken off the biggest shares, never below 0.01), and a total under 0.01 lb per listed lot is refused with PACK_TOTAL_TOO_SMALL in English and Spanish. The total is cases x pounds per case exactly as the Pack preview works it out; a fraction finer than 0.01 lb stays on the biggest share. Tests: 0.31 lb over 20 lots, 0.11 over 7, the refusal, a 1.005 lb case recorded, a lot list naming a held batch still holds the packed lot; the screen test uses two different lots and runs in both languages
+- **Why:** Before: 0.02 lb over three lots left one lot a 0.00 line (no hold carried, no recall link); 0.31 lb over 20 lots gave one lot a negative share and Record failed; a 1.005 lb case weight could never be prepared (INPUT_PLAN_CHANGED)
+
+---
+
 ## 2026-12-14 18:06 — PR 269: Entry screen version raised to 21 after merging main
 - **File(s) changed:** `dashboard/entry.html`
 - **What changed:** entry.js?v=20 to v=21 on the Entry page, so browsers load the Pack form with the lot list (main had moved to v=20 with pull request 271)

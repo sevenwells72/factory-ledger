@@ -48,6 +48,34 @@ def test_newest_is_by_date_not_id():
     assert rows == [{'lot_id': 9, 'quantity_lb': 30.0}, {'lot_id': 3, 'quantity_lb': 70.0}]
 
 
+def test_every_listed_lot_keeps_a_hundredth_however_many_lots():
+    # Codex review of PR 269: the old repair pushed one share negative (0.31 lb over 20 lots)
+    # or to zero (0.11 lb over 7). Every share is a real, forward amount and they add up.
+    for total, count in ((0.31, 20), (0.11, 7), (0.20, 20), (0.03, 3)):
+        rows, _ = pack_lot_list.spread(total, [{'lot_id': i, 'on_hand': 100} for i in range(1, count + 1)])
+        amounts = [r['quantity_lb'] for r in rows]
+        assert len(amounts) == count and min(amounts) >= 0.01, (total, amounts)
+        assert round(sum(amounts), 6) == total, (total, amounts)
+    # A tiny lot beside huge ones, with a total that only just reaches 0.01 lb each.
+    rows, _ = pack_lot_list.spread(0.04, [{'lot_id': 1, 'on_hand': 100000}, {'lot_id': 2, 'on_hand': 100000},
+                                          {'lot_id': 3, 'on_hand': 0.02}, {'lot_id': 4, 'on_hand': 0}])
+    assert [r['quantity_lb'] for r in rows] == [0.01, 0.01, 0.01, 0.01]
+
+
+def test_total_too_small_for_the_listed_lots_is_refused():
+    lots = [{'lot_id': 1, 'on_hand': 100}, {'lot_id': 2, 'on_hand': 100}, {'lot_id': 3, 'on_hand': 10}]
+    assert pack_lot_list.too_small(0.02, 3) and not pack_lot_list.too_small(0.03, 3)
+    with pytest.raises(ValueError):
+        pack_lot_list.spread(0.02, lots)
+
+
+def test_total_finer_than_a_hundredth_adds_up_exactly():
+    # One case at 1.005 lb: the plan must add up to the Pack preview's own total (cases x case weight).
+    assert pack_lot_list.spread(1.005, [{'lot_id': 1, 'on_hand': 50}])[0] == [{'lot_id': 1, 'quantity_lb': 1.005}]
+    rows, _ = pack_lot_list.spread(3 * 12.345, [{'lot_id': 1, 'on_hand': 300}, {'lot_id': 2, 'on_hand': 100}])
+    assert abs(sum(r['quantity_lb'] for r in rows) - 3 * 12.345) < 1e-9 and rows[1]['quantity_lb'] == 9.26
+
+
 # ---- through the real Pack ticket ----
 
 
@@ -158,3 +186,38 @@ def test_lot_with_nothing_on_books_is_linked_and_flagged_short(client, db_cursor
     assert [r['lot_id'] for r in db_cursor.fetchall()] == [empty['id']]
     back = client.get('/trace/batch/B07-POUCH-E', headers=headers(key))
     assert {row['lot_id'] for row in back.json()['ingredients'] if row.get('lot_id')} >= {items['batch']['lot_id'], empty['id']}
+
+
+@pytest.mark.db
+def test_total_too_small_for_the_list_is_refused_in_plain_words(client, db_cursor, items, actors):
+    # Codex review of PR 269: 0.02 lb over three lots left one lot a 0.00 line, which lost its hold and its recall link.
+    key = actors['floor']['key']
+    lots = [items['batch']['lot_id'], second_lot(db_cursor, items, 100)['id'], second_lot(db_cursor, items, 10, code='C')['id']]
+    response = client.post('/pack/prepare', headers=headers(key),
+                           json=body('pack', items) | {'cases': 1, 'case_weight_lb': 0.02, 'source_lot_ids': lots})
+    data = response.json()
+    assert blocked(response) == 'PACK_TOTAL_TOO_SMALL'
+    assert 'at least 0.01 lb' in data['blockers'][0]['message'] and 'lot_split' not in (data.get('draft') or {})
+    # One hundredth more and every listed lot takes a real share.
+    p = prepare(client, body('pack', items) | {'cases': 1, 'case_weight_lb': 0.03, 'source_lot_ids': lots}, key)
+    assert [r['quantity_lb'] for r in p['draft']['lot_split']['split']] == [0.01, 0.01, 0.01]
+
+
+@pytest.mark.db
+def test_odd_case_weight_prepares_and_records_the_exact_total(client, db_cursor, items, actors):
+    # Codex review of PR 269: the split rounded 1.005 lb to 1.00 and prepare then failed with INPUT_PLAN_CHANGED forever.
+    key = actors['floor']['key']
+    other = second_lot(db_cursor, items, 300)
+    payload = body('pack', items) | {'cases': 1, 'case_weight_lb': 1.005, 'target_lot_code': 'B07-ODD-1',
+                                     'source_lot_ids': [items['batch']['lot_id'], other['id']]}
+    p = prepare(client, payload, key)
+    assert p['can_commit'] or {b['code'] for b in p['blockers']} == {'LOT_NOT_CONFIRMED'}, p['blockers']
+    plan = [r for r in p['draft']['input_plan'] if r['product_id'] == items['batch']['id']]
+    assert abs(sum(float(r['quantity_lb']) for r in plan) - 1.005) < 1e-9 and min(float(r['quantity_lb']) for r in plan) >= 0.01
+    confirmations = [{'lot_id': r['lot_id'], 'method': 'full_code', 'value': r['lot_code']} for r in p['draft']['input_plan']]
+    done = commit(client, p, key, lot_confirmations=confirmations)
+    assert done.status_code == 200, done.text
+    db_cursor.execute('SELECT sum(quantity_lb) AS used, max(quantity_lb) AS least FROM transaction_lines WHERE transaction_id=%s AND product_id=%s',
+                      (done.json()['transaction_id'], items['batch']['id']))
+    row = db_cursor.fetchone()
+    assert float(row['used']) == -1.005 and float(row['least']) < 0

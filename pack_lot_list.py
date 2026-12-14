@@ -11,12 +11,16 @@ listed lot is tied to the packed lot for recall (review of PR 269). The rule:
     total / number of listed lots; that drives it short, and the A3b shortage path
     flags it at Record, as for any short pack;
   * the rest is split over the lots that have stock in proportion to what each has
-    on the books (posted lines only), rounded to 0.01 lb; the rounding remainder
-    goes to the lot with the most stock;
+    on the books (posted lines only), in whole hundredths of a pound; the rounding
+    remainder goes to the lot with the most stock;
   * if those lots hold less than the rest, each gives all it has and the shortfall
     goes on the newest listed lot (latest received/made date, then highest id),
     which is flagged the same way;
   * if no listed lot has stock, the total is split equally over all of them.
+  * every listed lot gets at least 0.01 lb (taken off the biggest shares), and a
+    total too small for that (under 0.01 lb per listed lot) is refused;
+  * a total finer than 0.01 lb keeps its last fraction on the biggest share, so the
+    shares add up to exactly cases x pounds per case.
 
 The amounts are FL's estimate, not weighed, and the draft says so.
 
@@ -26,7 +30,6 @@ marks it as FL's split, not a weighed amount (`lot_split`).
 """
 from fastapi import HTTPException
 
-STEP = 0.01
 
 
 def _fail(code, en, es):
@@ -46,48 +49,72 @@ def _newest(lots):
 
 
 def _even(total, ids, last):
-    """total split equally over ids; the rounding remainder goes on `last`."""
-    each = {lot_id: round(total / len(ids), 2) for lot_id in ids}
-    each[last] = round(each[last] + total - sum(each.values()), 2)
+    """total (whole hundredths) split equally over ids; the remainder goes on `last`."""
+    each = {lot_id: total // len(ids) for lot_id in ids}
+    each[last] += total - sum(each.values())
     return each
+
+
+def too_small(total_lb, count):
+    """True when the total cannot give every listed lot at least 0.01 lb."""
+    return int(float(total_lb) * 100 + 1e-6) < count
 
 
 def spread(total_lb, lots):
     """lots: [{'lot_id', 'on_hand', 'made_at'?}] in the order listed.
     Returns ([{'lot_id','quantity_lb'}] for every listed lot, in the order listed,
-    ids of listed lots with nothing on the books)."""
-    total = round(float(total_lb), 2)
+    ids of listed lots with nothing on the books).
+
+    Worked in whole hundredths of a pound so the shares always add up to the total
+    exactly and every listed lot gets at least 0.01 lb. A total finer than 0.01 lb
+    (cases x an odd case weight) keeps its last fraction on the lot with the biggest
+    share, so the plan adds up to the very total the Pack preview works out."""
+    exact = float(total_lb)
+    total = int(exact * 100 + 1e-6)                 # whole hundredths
+    fraction = round(exact - total / 100, 6)        # what is finer than 0.01 lb (0 for ordinary case weights)
+    if total < len(lots):
+        raise ValueError('total too small for the listed lots')
     newest = _newest(lots)
     # Under half a hundredth of a pound on the books counts as nothing (it would round to 0.00).
     empty = [lot['lot_id'] for lot in lots if round(float(lot['on_hand']), 2) <= 0]
-    stocked = [(lot['lot_id'], float(lot['on_hand'])) for lot in lots if lot['lot_id'] not in empty]
+    stocked = [(lot['lot_id'], float(lot['on_hand']) * 100) for lot in lots if lot['lot_id'] not in empty]
     if not stocked:
         shares = _even(total, [lot['lot_id'] for lot in lots], newest)
     else:
         shares = {}
         if empty:
-            reserve = round(total * len(empty) / len(lots), 2)
+            reserve = int(round(total * len(empty) / len(lots)))
             shares = _even(reserve, empty, _newest([lot for lot in lots if lot['lot_id'] in empty]))
-        rest = round(total - sum(shares.values()), 2)
+        rest = total - sum(shares.values())
         have = sum(on_hand for _, on_hand in stocked)
         if have <= rest:
             for lot_id, on_hand in stocked:
-                shares[lot_id] = round(on_hand, 2)
-            shares[newest] = round(shares[newest] + total - sum(shares.values()), 2)
+                shares[lot_id] = int(round(on_hand))
+            shares[newest] += total - sum(shares.values())
         else:
             for lot_id, on_hand in stocked:
-                shares[lot_id] = round(rest * on_hand / have, 2)
+                shares[lot_id] = int(round(rest * on_hand / have))
             biggest = max(stocked, key=lambda s: (s[1], s[0]))[0]
-            shares[biggest] = round(shares[biggest] + total - sum(shares.values()), 2)
-    # Every listed lot keeps at least 0.01 lb so it is never posted as a 0.00 line;
-    # the difference comes off the lot with the biggest share.
-    low = [lot_id for lot_id, share in shares.items() if share < STEP]
-    if low:
-        for lot_id in low:
-            shares[lot_id] = STEP
-        top = max(shares, key=lambda lot_id: (shares[lot_id], lot_id))
-        shares[top] = round(shares[top] + total - sum(shares.values()), 2)
-    rows = [{'lot_id': lot['lot_id'], 'quantity_lb': shares[lot['lot_id']]} for lot in lots]
+            shares[biggest] += total - sum(shares.values())
+    # Every listed lot keeps at least 0.01 lb, so it is never posted as a 0.00 (or a
+    # backwards) line and stays tied to the packed lot. What that takes comes off the
+    # biggest shares, never below 0.01 lb each. The total is at least 0.01 lb per lot
+    # (checked above), so there is always enough to take from.
+    owed = 0
+    for lot_id, share in shares.items():
+        if share < 1:
+            owed += 1 - share
+            shares[lot_id] = 1
+    for lot_id in sorted(shares, key=lambda i: (-shares[i], i)):
+        if owed <= 0:
+            break
+        give = min(shares[lot_id] - 1, owed)
+        shares[lot_id] -= give
+        owed -= give
+    top = max(shares, key=lambda lot_id: (shares[lot_id], lot_id))
+    rows = [{'lot_id': lot['lot_id'],
+             'quantity_lb': round(shares[lot['lot_id']] / 100 + (fraction if lot['lot_id'] == top else 0), 6)}
+            for lot in lots]
     return rows, empty
 
 
@@ -99,7 +126,14 @@ def allocations(api, cur, payload, source, target, lot_row):
               'Lista los lotes de origen O escribe las libras de cada lote, no ambos. No se registró nada.')
     if len(set(ids)) != len(ids):
         _fail('DUPLICATE_LOT_SELECTION', 'Each source lot may appear only once.', 'Cada lote de origen puede aparecer una sola vez.')
-    total = round(int(payload['cases']) * case_weight(payload, target), 2)
+    # The same total the Pack preview works out (cases x pounds per case), so the plan always adds up to it.
+    total = int(payload['cases']) * case_weight(payload, target)
+    if too_small(total, len(ids)):
+        _fail('PACK_TOTAL_TOO_SMALL',
+              f'{total:g} lb is too little to split over {len(ids)} lots (each listed lot needs at least 0.01 lb). '
+              'List fewer lots, or type the pounds for each lot. Nothing was recorded.',
+              f'{total:g} lb es muy poco para repartir entre {len(ids)} lotes (cada lote listado necesita al menos 0.01 lb). '
+              'Lista menos lotes, o escribe las libras de cada lote. No se registró nada.')
     lots = []
     for lot_id in ids:
         row = lot_row(api, cur, lot_id, source['id'])
@@ -109,7 +143,7 @@ def allocations(api, cur, payload, source, target, lot_row):
                      'made_at': cur.fetchone()['made_at']})
     rows, empty = spread(total, lots)
     codes = {lot['lot_id']: lot['lot_code'] for lot in lots}
-    note = {'rule': 'by_book_stock', 'estimate': True, 'listed_lot_ids': ids, 'total_lb': total,
+    note = {'rule': 'by_book_stock', 'estimate': True, 'listed_lot_ids': ids, 'total_lb': round(total, 4),
             'split': [dict(r, lot_code=codes[r['lot_id']]) for r in rows],
             'no_stock_lot_codes': [codes[i] for i in empty]}
     return rows, note
