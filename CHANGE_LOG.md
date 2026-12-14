@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 18:31 — PR 269: test that a lot list too small for the held batch is refused
+- **File(s) changed:** `tests/test_lot_holds.py`
+- **What changed:** New test: 0.02 lb over three listed lots, one of them a held batch, is refused (PACK_TOTAL_TOO_SMALL); at 0.03 lb every lot takes 0.01 lb, the held batch is a real line and the packed lot is held
+- **Why:** Codex re-check of PR 269 (APPROVE) asked for this exact case as a regression test
+
+---
+
 ## 2026-12-14 18:19 — PR 269 review fixes: lot-list split in whole hundredths, every lot at least 0.01 lb, exact total
 - **File(s) changed:** `pack_lot_list.py`, `tests/test_pack_lot_list.py`, `tests/test_lot_holds.py`, `tests/test_pilot_entry_ui.js`
 - **What changed:** Codex review of PR 269. pack_lot_list.spread now works in whole hundredths of a pound: shares always add up, every listed lot keeps at least 0.01 lb (taken off the biggest shares, never below 0.01), and a total under 0.01 lb per listed lot is refused with PACK_TOTAL_TOO_SMALL in English and Spanish. The total is cases x pounds per case exactly as the Pack preview works it out; a fraction finer than 0.01 lb stays on the biggest share. Tests: 0.31 lb over 20 lots, 0.11 over 7, the refusal, a 1.005 lb case recorded, a lot list naming a held batch still holds the packed lot; the screen test uses two different lots and runs in both languages

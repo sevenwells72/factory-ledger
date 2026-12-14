@@ -224,6 +224,36 @@ def test_packing_from_a_lot_list_that_names_a_held_batch_holds_the_packed_lot(cl
     db_cursor.execute('SELECT released_at FROM lot_holds WHERE lot_id=%s', (body['output_lot_id'],))
     assert db_cursor.fetchone()['released_at'] is None
 
+
+def test_lot_list_too_small_to_give_the_held_batch_a_share_is_refused(client, db_cursor, held_world, actors):
+    # Codex review of PR 269: 0.02 lb over three listed lots once left one lot a 0.00 line. When that lot was
+    # the held batch, the packed lot was saved with no hold. Now the draft is refused; with 0.01 lb per listed
+    # lot every lot (the held one too) is a real line and the hold follows.
+    from tests.test_kosher_oats_guard import _lot
+    _, made = _make_held(client, held_world, actors)
+    extra = _lot(db_cursor, held_world['sunshine']['id'], 'SUN-EXTRA-269', 100, 1)
+    listed = [held_world['sun_lot']['id'], extra['id'], made['lot_id']]
+    key = actors['floor']['key']
+    refused = prepare(client, '/pack/prepare', pack_body(held_world, 'sunshine', 'setton', cases=1, case_weight_lb=0.02,
+                                                         source_lot_ids=listed), key)
+    assert not refused['can_commit'] and codes(refused) == ['PACK_TOTAL_TOO_SMALL']
+    prepared = prepare(client, '/pack/prepare', pack_body(held_world, 'sunshine', 'setton', cases=1, case_weight_lb=0.03,
+                                                          source_lot_ids=listed), key)
+    assert prepared['can_commit'], prepared['blockers']
+    assert [r['quantity_lb'] for r in prepared['draft']['lot_split']['split']] == [0.01, 0.01, 0.01]
+    assert 'PACKED_LOT_WILL_BE_HELD' in {w['code'] for w in prepared['warnings']}
+    confirmations = [{'lot_id': i['lot_id'], 'method': 'full_code', 'value': i['lot_code']}
+                     for i in prepared['draft']['input_plan']]
+    packed = commit(client, prepared, key, lot_confirmations=confirmations, acknowledged_warnings=['PACKED_LOT_WILL_BE_HELD'])
+    assert packed.status_code == 200, packed.text
+    body = packed.json()
+    assert body['lot_hold']['carried_from'][0]['from_lot_id'] == made['lot_id']
+    db_cursor.execute('SELECT quantity_lb FROM transaction_lines WHERE transaction_id=%s AND lot_id=%s',
+                      (body['transaction_id'], made['lot_id']))
+    assert float(db_cursor.fetchone()['quantity_lb']) == -0.01
+    db_cursor.execute('SELECT released_at FROM lot_holds WHERE lot_id=%s', (body['output_lot_id'],))
+    assert db_cursor.fetchone()['released_at'] is None
+
 def test_ship_shortage_names_the_held_stock(client, db_cursor, held_world, actors):
     """Owner staging test item 1: with only held stock, the refusal says ON HOLD, not just 'Only 0 lb'."""
     import ship_tickets
