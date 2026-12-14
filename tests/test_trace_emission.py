@@ -488,7 +488,7 @@ def test_adjust_commit_emits_signed_adjust(client, _db_connection):
     resp = client.post("/adjust", json={
         "mode": "commit", "product_name": product["name"],
         "lot_code": lot["lot_code"], "adjustment_lb": -7.5,
-        "reason": "physical_count",
+        "reason": "physical_count", "note": "Counted the shelf again",
     })
     assert resp.status_code == 200, resp.text
     _assert_single_event(
@@ -507,7 +507,7 @@ def test_adjust_preview_emits_nothing(client, _db_connection):
     resp = client.post("/adjust", json={
         "mode": "preview", "product_name": product["name"],
         "lot_code": lot["lot_code"], "adjustment_lb": -7.5,
-        "reason": "physical_count",
+        "reason": "physical_count", "note": "Counted the shelf again",
     })
     assert resp.status_code == 200, resp.text
     with _cur(_db_connection) as cur:

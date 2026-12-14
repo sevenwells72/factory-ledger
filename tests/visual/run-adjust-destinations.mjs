@@ -8,7 +8,7 @@
 //      prepared; with one the draft and the receipt name the order.
 //   4. A 600 lb removal with NO photo is RECORDED at once: no "waiting for owner approval", no held
 //      exception. The owner email is queued (adjustment_alerts) and the stock is already changed.
-//   5. "Count correction — cause unknown" needs a note.
+//   5. Every reason needs the note in the person's own words, 5 characters or more (card 03.3, B10).
 // Real local FastAPI over a throwaway local PostgreSQL DB (fl_person_browser_adjust_<pid>), seeded by
 // tests/visual/person_selection_fixture.py, with migration 096 applied to that throwaway DB only, and
 // dropped afterwards. No route stubs, no email settings (nothing is sent), never staging or production.
@@ -114,24 +114,30 @@ try {
   assert.deepEqual((await offered()).map(([code]) => code), ADDITIONS);
   await delta.fill('-600');
 
-  // 5. "Count correction — cause unknown" makes the note required.
-  await reason.selectOption('count_unknown');
-  assert.equal(await page.locator('#entry-form [name=note]').getAttribute('required'), '');
-  await reason.selectOption('damaged_thrown_out');
-  assert.equal(await page.locator('#entry-form [name=note]').getAttribute('required'), null);
-  // Wrong lot used / Data-entry error on a removal: note required, and FL refuses the draft without one.
-  for (const code of ['wrong_lot', 'data_entry_error']) {
+  // 5. Card 03.3 (B10): every reason needs the note, in the person's own words (5 characters or more).
+  const noteBox = page.locator('#entry-form [name=note]');
+  for (const code of ['count_unknown', 'damaged_thrown_out', 'wrong_lot', 'data_entry_error']) {
     await reason.selectOption(code);
-    assert.equal(await page.locator('#entry-form [name=note]').getAttribute('required'), '');
+    assert.equal(await noteBox.getAttribute('required'), '', code);
+    assert.equal(await noteBox.getAttribute('minlength'), '5', code);
   }
+  assert.match(await page.locator('#entry-form label').filter({has: page.locator('[name=note]')}).innerText(), /Why is it off\? In your own words/);
   const refused = await fetch(origin + '/adjust/prepare', {method: 'POST', headers: {'X-FL-Person': person, 'Content-Type': 'application/json'},
     body: JSON.stringify({client_source: 'dashboard', occurred_at: new Date().toISOString(), lot_id: lot.id, delta_lb: -5, reason_code: 'wrong_lot'})});
   assert.equal(refused.status, 422);
   assert.equal((await refused.json()).detail.error_code, 'NOTE_REQUIRED');
+  // A destination reason with no words, or too few, is refused too.
+  for (const note of [undefined, 'ok']) {
+    const noWords = await fetch(origin + '/adjust/prepare', {method: 'POST', headers: {'X-FL-Person': person, 'Content-Type': 'application/json'},
+      body: JSON.stringify({client_source: 'dashboard', occurred_at: new Date().toISOString(), lot_id: lot.id, delta_lb: -5, reason_code: 'damaged_thrown_out', note})});
+    assert.equal(noWords.status, 422);
+    assert.equal((await noWords.json()).detail.error_code, 'REASON_WORDS_REQUIRED');
+  }
 
   // 3. Shipped but not recorded: the sales order is asked for in the same step.
   await reason.selectOption('shipped_unrecorded');
   assert.ok(await orderBox.isVisible());
+  await noteBox.fill('Left on the Friday truck, never entered');
   await page.getByRole('button', {name: 'Prepare draft', exact: true}).click();
   await page.locator('#notice').getByText(/Sales order it shipped on/).waitFor();
   assert.equal(sql("SELECT count(*) FROM write_tickets WHERE action='adjust'"), '0');
@@ -168,6 +174,7 @@ try {
   assert.equal(sql('SELECT status || \'|\' || lb::int || \'|\' || action FROM adjustment_alerts'), 'pending|-600|adjust');
   assert.equal(sql(`SELECT reason_code || '|' || operator_id FROM transactions WHERE id=${receipt.transaction_id}`), 'shipped_unrecorded|' + person);
   assert.ok(sql(`SELECT notes FROM transactions WHERE id=${receipt.transaction_id}`).includes(orderNumber));
+  assert.ok(sql(`SELECT notes FROM transactions WHERE id=${receipt.transaction_id}`).includes('Left on the Friday truck, never entered'));
   // The order itself is untouched: naming it explains the removal only.
   assert.equal(sql('SELECT state FROM sales_orders ORDER BY id DESC LIMIT 1'), 'open');
   assert.equal(sql('SELECT count(*) FROM shipments'), '0');
