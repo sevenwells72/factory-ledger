@@ -45,6 +45,7 @@ import oat_bran_substitution
 import product_archive
 import kosher_oats
 import lot_holds
+import yashan_season
 import reconciliation
 import exceptions_enforcement
 import stock_by_hand
@@ -3080,6 +3081,7 @@ DASHBOARD_KEY_ALLOWLIST = frozenset({
     ("POST", "/supply-requests"),
     ("PATCH", "/supply-requests/{supply_request_id}"),
 }) | write_tickets.DASHBOARD_ROUTES | shift_summary.ROUTES   # A9: the shift summary GET + confirm POST (contract §1, §3)
+DASHBOARD_KEY_ALLOWLIST = DASHBOARD_KEY_ALLOWLIST | yashan_season.ROUTES   # 106: season dates, read-only
 
 
 # G1: the read-only GPT key (READONLY_API_KEY). Exactly the operations left in
@@ -9126,6 +9128,7 @@ def _make_preview_core(cur, req, *, product=None, auto_substitute=True, weighed_
 
 
 def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, product=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, substitutions=None, auto_substitutions=None, kosher_attestation=None, note=None, required_lb=None, kosher_override=None, weighed_output_lb=None):
+    yashan_season.lock_for_posting(cur)  # same guard for legacy and ticket postings
     product = product if product is not None else resolve_product_full(cur, req.product_name)
 
     if kosher_tiers.tier(product)==kosher_tiers.EXTRA:
@@ -9562,6 +9565,7 @@ def _pack_preview_core(cur, req, *, source=None, target=None):
 
 
 def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, source=None, target=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, note=None, kosher_override=None):
+    yashan_season.lock_for_posting(cur)  # same guard for legacy and ticket postings
     source = source if source is not None else resolve_product_full(cur, req.source_product)
     target = target if target is not None else resolve_product_full(cur, req.target_product)
     kosher_tiers.refuse_batch_pack(target)
@@ -10083,6 +10087,7 @@ def make(req: MakeRequest, _: bool = Depends(verify_api_key), request: Request =
     occurred_at, created_at_source = validate_inventory_occurred_at(
         req.occurred_at, req.backfill, request
     )
+    yashan_season.set_entry_date(occurred_at)   # 106: season judged on the batch's own date
     if req.mode == "preview":
         try:
             with get_transaction() as cur:
@@ -10227,6 +10232,7 @@ def pack(req: PackRequest, _: bool = Depends(verify_api_key), request: Request =
     occurred_at, created_at_source = validate_inventory_occurred_at(
         req.occurred_at, req.backfill, request
     )
+    yashan_season.set_entry_date(occurred_at)   # 106: season judged on the batch's own date
     if req.mode == "preview":
         try:
             with get_transaction() as cur:
@@ -21893,3 +21899,5 @@ fl_assistant.register_routes(app, sys.modules[__name__])
 shift_summary.register_routes(app, sys.modules[__name__])
 # Kosher oats guard: POST /lots/{lot_id}/kosher-upgrade (Michael only, migration 101).
 kosher_oats.register_routes(app, sys.modules[__name__])
+# Yashan season dates: GET/PUT /kosher/yashan-seasons (PUT Michael only, migration 106).
+yashan_season.register_routes(app, sys.modules[__name__])
