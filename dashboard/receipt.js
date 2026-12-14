@@ -16,9 +16,9 @@
     // 105: what the hold is NOW (held, or released by whom, when, with what note), above the warnings saved when it was recorded.
     const holds=receipt.lot_holds||[],holdsAllReleased=holds.length>0&&holds.every(h=>h.released_at);
     holds.forEach(h=>{const name=(h.product_name?h.product_name+' ':''),who=h.released_by||'—';
-      const p=h.released_at?ui.el('p',ui.t('Hold RELEASED — '+name+'lot '+h.lot_code+' may ship. Released by '+who+' on '+ui.plantTime(h.released_at,'en')+'. Note: '+(h.release_note||'—'),'Retención LIBERADA — '+name+'lote '+h.lot_code+' se puede enviar. Liberado por '+who+' el '+ui.plantTime(h.released_at,'es')+'. Nota: '+(h.release_note||'—')),card)
+      const p=h.released_at?ui.el('p',ui.t('Hold RELEASED — '+name+'lot '+h.lot_code+'. Released by '+who+' on '+ui.plantTime(h.released_at,'en')+'. Note: '+(h.release_note||'—'),'Retención LIBERADA — '+name+'lote '+h.lot_code+'. Liberado por '+who+' el '+ui.plantTime(h.released_at,'es')+'. Nota: '+(h.release_note||'—')),card)
         :ui.el('p',ui.t('ON HOLD now — '+name+'lot '+h.lot_code+' cannot ship until Michael releases it. Held since '+ui.plantTime(h.held_at,'en')+'.','RETENIDO ahora — '+name+'lote '+h.lot_code+' no se puede enviar hasta que Michael lo libere. Retenido desde '+ui.plantTime(h.held_at,'es')+'.'),card);
-      p.className=h.released_at?'good':'notice bad';p.dataset.lotHold=h.released_at?'released':'open';});
+      if(h.released_at&&h.on_hold){ui.el('p',ui.t('This lot is still ON HOLD under another hold and cannot ship.','Este lote sigue RETENIDO por otra retención y no se puede enviar.'),card).className='notice bad';}p.className=h.released_at?'good':'notice bad';p.dataset.lotHold=h.released_at?'released':'open';});
     (receipt.warnings||[]).forEach(w=>{const past=holdsAllReleased&&['KOSHER_OATS_HOLD','PACKED_LOT_WILL_BE_HELD'].includes(w?.code);const p=ui.el('p',past?ui.t('When this was recorded: '+ui.text(w,'en'),'Cuando se registró: '+ui.text(w,'es')):ui.text(w,ui.lang),card);p.className='notice';if(past)p.dataset.holdWarningPast='';});
     const view=ui.el('div',undefined,card);view.innerHTML=ui.draftHtml(ui.receiptData(data));
     const photos=receipt.attachments||receipt.response?.attachments||[];

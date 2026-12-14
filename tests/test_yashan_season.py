@@ -15,7 +15,7 @@ import main
 import yashan_season
 from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
 from tests.test_kosher_oats_guard import world, make_body, prepare, oats_lots, codes, _empty  # noqa: F401
-from tests.test_write_tickets import headers
+from tests.test_write_tickets import headers, commit
 
 pytestmark = pytest.mark.db
 ROOT = Path(__file__).parents[1]
@@ -188,3 +188,43 @@ def test_migration_reruns_and_down_without_owner_changes(db_cursor, seasons_worl
     assert not yashan_season.active(db_cursor)
     db_cursor.execute(MIGRATION.read_text())
     assert yashan_season.active(db_cursor)
+
+
+def test_down_twice_then_up_keeps_the_seed_and_boundaries(db_cursor, seasons_world):
+    db_cursor.execute(DOWN.read_text())
+    db_cursor.execute(DOWN.read_text())
+    assert not yashan_season.active(db_cursor)
+    db_cursor.execute(MIGRATION.read_text())
+    assert len(yashan_season.current(db_cursor)) == 2
+    assert yashan_season.in_season(db_cursor, date(2026, 9, 25))
+    assert not yashan_season.in_season(db_cursor, date(2027, 4, 20))
+
+
+def test_date_change_requires_a_new_draft_and_hold_acknowledgement(client, db_cursor, seasons_world, actors):
+    db_cursor.execute(HOLDS.read_text())
+    today = main.get_plant_now().date()
+    _dates(client, actors, [{'starts_on': '2025-09-25', 'ends_on': str(today-timedelta(days=1))},
+                            {'starts_on': '2099-09-25'}])
+    w = seasons_world
+    body = make_body(w['sunshine'], ingredient_lots=[{'ingredient_product_id': w['oats']['id'], 'lot_id': w['reg']['id']}])
+    prepared = prepare(client, '/make/prepare', body, actors['floor']['key'])
+    assert prepared['can_commit'] and not any(x['code'] == 'KOSHER_OATS_HOLD' for x in prepared['warnings'])
+    before = main.lot_on_hand(db_cursor, w['reg']['id'])
+    _dates(client, actors, [{'starts_on': '2025-09-25', 'ends_on': str(today+timedelta(days=1))},
+                            {'starts_on': '2099-09-25'}])
+
+    def save(draft, acknowledged):
+        confirmations = [{'lot_id': i['lot_id'], 'method': 'full_code', 'value': i['lot_code']} for i in draft['draft']['input_plan']]
+        return commit(client, draft, actors['floor']['key'], lot_confirmations=confirmations, acknowledged_warnings=acknowledged)
+
+    refused = save(prepared, [])
+    assert refused.status_code == 409
+    assert refused.json()['detail']['blockers'][0]['code'] == 'HOLD_REVIEW_REQUIRED'
+    assert main.lot_on_hand(db_cursor, w['reg']['id']) == before
+    db_cursor.execute('SELECT count(*) AS n FROM lot_holds')
+    assert db_cursor.fetchone()['n'] == 0
+    fresh = prepare(client, '/make/prepare', body, actors['floor']['key'])
+    assert any(x['code'] == 'KOSHER_OATS_HOLD' for x in fresh['warnings'])
+    assert save(fresh, []).status_code == 409
+    accepted = save(fresh, ['KOSHER_OATS_HOLD'])
+    assert accepted.status_code == 200 and accepted.json()['lot_hold']['on_hold'] is True

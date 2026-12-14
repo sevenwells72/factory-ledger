@@ -716,6 +716,13 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
             validated = actions.validate(api, cur, row['action'], effective_payload, lock=True, held=held,
                                          held_reason=(row['draft'] or {}).get('reason_code') if held else None)
             draft, state, _, _, occurred_at, source, _, _ = validated
+            if row['action'] in ('make', 'pack'):
+                reviewed = {w['code'] for w in row['warnings']}
+                required_holds = {draft[key]['code'] for key in ('kosher_hold', 'pack_hold') if draft.get(key)}
+                if required_holds - reviewed:
+                    fail(409, 'HOLD_REVIEW_REQUIRED',
+                         'This entry now needs a hold warning. Nothing was recorded; prepare again and review it.',
+                         message_es='Esta entrada ahora requiere una advertencia de retención. No se registró nada; prepara de nuevo y revísala.')
         unresolved = [b for b in row['draft'].get('blockers', []) if b['code'] != 'LOT_NOT_CONFIRMED']
         if unresolved:
             fail(409, 'DRAFT_BLOCKED', 'Prepare again after resolving the draft blockers.',

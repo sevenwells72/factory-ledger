@@ -122,6 +122,8 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=
     return plan
 
 def validate(api, cur, action, payload, lock=False, held=False, held_reason=None):
+    if lock and action in ('make', 'pack'):
+        yashan_season.lock_for_posting(cur)
     if action in ('make', 'pack') and payload.get('occurred_at'):
         # 106 (PR 264 review): the Yashan season is judged on the batch's own date.
         with yashan_season.entry_date(payload['occurred_at']):

@@ -94,7 +94,9 @@ def mark(cur, lots, id_key='id'):
 
 _HISTORY = '''SELECT h.id AS hold_id, h.lot_id, l.lot_code, p.name AS product_name, h.reason_code,
                     h.root_hold_id IS NOT NULL AS carried, h.held_at, ha.name AS held_by,
-                    h.released_at, ra.name AS released_by, h.release_note
+                    h.released_at, ra.name AS released_by, h.release_note,
+                    EXISTS (SELECT 1 FROM lot_holds live WHERE live.lot_id=h.lot_id
+                            AND live.released_at IS NULL) AS on_hold
              FROM lot_holds h JOIN lots l ON l.id = h.lot_id JOIN products p ON p.id = l.product_id
              LEFT JOIN actors ha ON ha.id = h.held_by_actor_id
              LEFT JOIN actors ra ON ra.id = h.released_by_actor_id'''
@@ -279,10 +281,20 @@ def _place(api, cur, *, action, product, transaction_id, output_lot_id, violatio
 
 def _carry(cur, transaction_id, output_lot_id, actor_id):
     """Holds on lots this transaction consumed follow to its output lot."""
-    cur.execute('''SELECT DISTINCT h.lot_id,COALESCE(h.root_hold_id,h.id) AS root_id
+    query = '''SELECT DISTINCT h.lot_id,COALESCE(h.root_hold_id,h.id) AS root_id
                    FROM transaction_lines tl JOIN lot_holds h ON h.lot_id=tl.lot_id AND h.released_at IS NULL
+                   JOIN lot_holds root ON root.id=COALESCE(h.root_hold_id,h.id) AND root.released_at IS NULL
                    WHERE tl.transaction_id=%s AND tl.quantity_lb<0 AND tl.lot_id<>%s
-                   ORDER BY root_id''', (transaction_id, output_lot_id))
+                   ORDER BY root_id,h.lot_id'''
+    args = (transaction_id, output_lot_id)
+    cur.execute(query, args)
+    roots = sorted({row['root_id'] for row in cur.fetchall()})
+    if not roots:
+        return []
+    _lock_roots(cur, roots)
+    # A release may have committed while we waited. Read again under the root
+    # locks; release cannot miss a child inserted before these locks are freed.
+    cur.execute(query, args)
     carried = []
     for row in cur.fetchall():
         if _insert(cur, output_lot_id, transaction_id, actor_id, {'carried_from_lot_id': row['lot_id']},
@@ -291,11 +303,17 @@ def _carry(cur, transaction_id, output_lot_id, actor_id):
     return carried
 
 
+def _lock_roots(cur, roots):
+    cur.execute('SELECT id FROM lot_holds WHERE id=ANY(%s) ORDER BY id FOR UPDATE', (roots,))
+    cur.fetchall()
+
+
 def release(cur, exception, actor_id, note):
     """Release the hold an exception opened, and every hold carried from it."""
     root = _root(cur, exception)
     if root is None:
         return {'root_hold_id': None, 'released_lot_ids': []}
+    _lock_roots(cur, [root])
     cur.execute('''UPDATE lot_holds SET released_at=clock_timestamp(),released_by_actor_id=%s,release_note=%s
                    WHERE (id=%s OR root_hold_id=%s) AND released_at IS NULL RETURNING lot_id''',
                 (actor_id, note, root, root))
