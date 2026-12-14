@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 14:43 — PR 271 brought up to date: main merged in, screen file versions raised, Adjust form browser test updated
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/visual/run-adjust-destinations.mjs`
+- **What changed:** Merged main b881f52 into feat/typed-count-reason (only CHANGE_LOG.md overlapped; main's file kept byte for byte with this branch's four entries directly below the header). Raised entry.js to v=20 and ledger-ui.js to v=26 on every page that loads them, because this pull request changes both files. The real-browser Adjust form test now expects the note box required with every reason (5 characters or more), fills it before Prepare, and checks the typed words reach the ledger row and that a destination reason with no words is refused
+- **Why:** The browser test still expected the note to be optional for a destination reason and failed on this branch; open tabs must fetch the new screen files after the merge
+
+---
+
 ## 2026-12-09 00:17 — Direct /adjust keeps the typed note while 098 is off (PR 271)
 - **File(s) changed:** `main.py`, `tests/test_exceptions_enforcement.py`
 - **What changed:** _adjust_commit_core now stores req.note on the ledger row when migration 098 is off (resolve_reason does not run then, so the checked note was dropped). Test asserts the stored notes text.
