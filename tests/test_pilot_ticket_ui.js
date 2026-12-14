@@ -262,12 +262,16 @@ for(const [language,kind] of [['en','yoshon'],['es','regular']])test(`receiving 
   const h=await harness({language,path:'/receive/prepare',canCommit:false,onPrepare:body=>body.oats_kind?{blockers:[],can_commit:true}:{blockers:[oatsBlocker],can_commit:false}});
   const box=h.find(node=>node.className==='oats-kind-choice');assert.ok(box,'choice box shown');assert.equal(box.dataset.oatsKind,'');
   assert.deepEqual(box.children.map(node=>node.dataset.oatsKindValue),['regular','yoshon']);assert.equal(h.button(language==='es'?'Registrar':'Record').disabled,true);
+  // Owner rule (2026-12-14): one plain line right above the two buttons says how to decide from the bill of lading.
+  const hint=h.find(node=>node.dataset.oatsKindHint!==undefined);assert.ok(hint,'hint shown');assert.equal(hint.tag,'p');assert.equal(hint.className,'muted');
+  assert.equal(String(hint.textContent),language==='es'?'El BOL dice Kosher o Yoshon: elige Yoshon. No dice ninguno: elige Regular.':'Bill of lading says Kosher or Yoshon: choose Yoshon. Says neither: choose Regular.');
+  assert.equal(hint.parent,box.parent);assert.equal(box.parent.children.indexOf(box)-box.parent.children.indexOf(hint),1,'hint sits directly above the buttons');
   box.children.find(node=>node.dataset.oatsKindValue===kind).onclick();await flush();
-  assert.equal(h.requests.at(-1).url,'/receive/prepare');assert.equal(h.requests.at(-1).body.oats_kind,kind);assert.equal(h.find(node=>node.className==='oats-kind-choice'),undefined);
+  assert.equal(h.requests.at(-1).url,'/receive/prepare');assert.equal(h.requests.at(-1).body.oats_kind,kind);assert.equal(h.find(node=>node.className==='oats-kind-choice'),undefined);assert.equal(h.find(node=>node.dataset.oatsKindHint!==undefined),undefined,'hint goes away with the buttons');
 });
 for(const language of ['en','es'])test(`a Found Oats draft says it is recorded as Regular, in ${language}`,async()=>{
   const h=await harness({language,path:'/inventory/found/prepare',draft:{oats_found_notice:{code:'FOUND_OATS_REGULAR',message:'Found Oats is recorded as Regular.',message_es:'Avena encontrada se registra como Regular.'}}});
-  const note=h.find(node=>node.dataset.oatsFoundNotice!==undefined);assert.ok(note);assert.equal(note.className,'notice');
+  const note=h.find(node=>node.dataset.oatsFoundNotice!==undefined);assert.ok(note);assert.equal(note.className,'notice');assert.equal(h.find(node=>node.dataset.oatsKindHint!==undefined),undefined,'no bill of lading hint on Found');
   assert.equal(String(note.textContent),language==='es'?'Avena encontrada se registra como Regular.':'Found Oats is recorded as Regular.');
 });
 // Owner staging test item 3 (2026-12-08): the Recorded screen says the batch or pack is ON HOLD.
