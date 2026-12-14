@@ -42,6 +42,13 @@
 
 ---
 
+## 2026-12-14 18:25 — Receive Oats: one-line hint above Regular or Yoshon (bill of lading rule)
+- **File(s) changed:** `dashboard/ledger-ticket.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_pilot_ticket_ui.js`
+- **What changed:** The receiving draft for Oats shows one plain line directly above the Regular and Yoshon buttons: 'Bill of lading says Kosher or Yoshon: choose Yoshon. Says neither: choose Regular.' (Spanish: 'El BOL dice Kosher o Yoshon: elige Yoshon. No dice ninguno: elige Regular.'). Wording only: no rule, request or stored value changes. ledger-ticket.js?v=19 to v=20 on the four pages that load it. The existing two-language test now checks the line, its place and that it leaves with the buttons; the Found Oats test checks it is not shown there
+- **Why:** Michael, 2026-12-14: lot 26-12-10-QUAL-001 had to be upgraded by hand; his rule is that the bill of lading decides, and the person at the dock should see that rule where they choose
+
+---
+
 ## 2026-12-14 18:03 — Record PR 271 and PR 273 production deploys (changelog rows 345 and 346)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added rows 345 (PR 271, stock corrections need a typed reason, live 3:08 PM, TEST correction ADJ-261214-002 voided) and 346 (PR 273, Make screen suggests the oldest lot that covers the amount, live 5:59 PM, draft-only live check)
