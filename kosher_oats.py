@@ -4,7 +4,12 @@ Which batches use which oats
   * A batch "uses kosher oats" when it is extra_kosher OR its brand is Sunshine or
     Setton (`uses_kosher_oats`). Those batches may use ONLY extra-kosher lots of a
     kosher-controlled ingredient (products.kosher_controlled; only Oats, 11032).
-  * Every other batch may NEVER use an extra-kosher lot of a controlled ingredient.
+  * Every other batch may use ANY oats (card 02.5, owner 2026-12-03: Yashan is a
+    fact about a delivery, not a reserved stock). Its suggestions take regular
+    lots first, oldest first, and extra-kosher lots only when regular runs out
+    (owner 2026-12-08: each formula draws its own kind of oats first). Until then (#250) a regular batch was refused an
+    extra-kosher lot (KOSHER_OATS_RESERVED / KOSHER_OATS_ONLY_KOSHER_IN_STOCK);
+    those codes remain only to describe overrides already on record.
   * Oldest-first suggestions pick only among the allowed lots (`pick`). With no
     allowed stock FL blocks with a clear message; it never falls back silently.
   * A worker's own pick (lot override, bag on the Make screen, physical tag) of a
@@ -53,9 +58,9 @@ REGULAR = 'regular'
 
 # Refusal codes (all overridable).
 REQUIRED = 'KOSHER_OATS_REQUIRED'                # kosher-oats batch, regular lot picked
-RESERVED = 'KOSHER_OATS_RESERVED'                # regular batch, extra-kosher lot picked
+RESERVED = 'KOSHER_OATS_RESERVED'                # retired (card 02.5): history only
 NONE_IN_STOCK = 'KOSHER_OATS_NONE_IN_STOCK'      # kosher-oats batch, no extra-kosher stock
-ONLY_KOSHER = 'KOSHER_OATS_ONLY_KOSHER_IN_STOCK' # regular batch, only extra-kosher stock
+ONLY_KOSHER = 'KOSHER_OATS_ONLY_KOSHER_IN_STOCK' # retired (card 02.5): history only
 PACK_SOURCE = 'KOSHER_PACK_SOURCE_REQUIRED'      # Sunshine/Setton product from a regular batch
 RULES = (REQUIRED, RESERVED, NONE_IN_STOCK, ONLY_KOSHER, PACK_SOURCE)
 # Card 02.5 (owner, 2026-12-03; migration 105): a kosher-oats batch made with oats
@@ -144,7 +149,16 @@ def _controlled(cur, ids):
 
 
 def required_tier(cur, batch, ingredient_id):
-    """'extra_kosher' / 'regular' for a controlled ingredient of this batch, else None."""
+    """'extra_kosher' for a controlled ingredient of a kosher-oats batch, else None
+    (no rule: a regular batch may use any oats, card 02.5)."""
+    if not active(cur) or not _controlled(cur, [ingredient_id]):
+        return None
+    return a12.EXTRA if uses_kosher_oats(_full(cur, batch)) else None
+
+
+def preferred_tier(cur, batch, ingredient_id):
+    """The oats kind this batch draws first: 'extra_kosher' for a kosher-oats batch,
+    'regular' for any other batch; None when the ingredient is not controlled."""
     if not active(cur) or not _controlled(cur, [ingredient_id]):
         return None
     return a12.EXTRA if uses_kosher_oats(_full(cur, batch)) else REGULAR
@@ -175,13 +189,16 @@ def pick(cur, batch, ingredient_id, rows, *, override=None, id_key='id', stock_k
     """The candidate lots (oldest first, as given) a suggestion may use.
 
     Kosher-oats batch: extra-kosher lots only; none in stock -> NONE_IN_STOCK, or
-    with an override, those lots then the regular ones. Regular batch: regular
-    lots only; when only extra-kosher stock exists -> ONLY_KOSHER, or with an
-    override every lot. `raise_on_empty=False` (previews) never raises.
+    with an override (or with 105's hold) those lots then the regular ones.
+    Regular batch: every lot, regular lots first (oldest first), then extra-kosher.
+    `raise_on_empty=False` (previews) never raises.
     """
     required = required_tier(cur, batch, ingredient_id)
     if required is None:
-        return rows
+        if preferred_tier(cur, batch, ingredient_id) != REGULAR:
+            return rows
+        rows = _tiers(cur, list(rows), id_key)
+        return sorted(rows, key=lambda r: (r.get('kosher_tier') or REGULAR) != REGULAR)   # stable: oldest first within each
     rows = _tiers(cur, list(rows), id_key)
     allowed = [r for r in rows if (r.get('kosher_tier') or REGULAR) == required]
     others = [r for r in rows if (r.get('kosher_tier') or REGULAR) != required]
@@ -190,28 +207,18 @@ def pick(cur, batch, ingredient_id, rows, *, override=None, id_key='id', stock_k
         return allowed
     if override:
         return allowed + others
-    if required == a12.EXTRA and holds_on(cur):
+    if holds_on(cur):
         return allowed + others   # 105: no Yashan oats in stock -> use the rest; the batch is held
     if not raise_on_empty:
         return allowed
     name = ingredient_name or (_product(cur, ingredient_id) or {}).get('name') or 'Oats'
-    if required == a12.EXTRA:
-        _fail(409, NONE_IN_STOCK,
-              f'{_label(batch)} must use Yoshon {name}, and none is in stock. Nothing was recorded. '
-              f'Receive Yoshon {name} first, or use Override with a reason.',
-              f'{_label(batch)} debe usar {name} Yoshon y no hay en inventario. No se registró nada. '
-              f'Primero recibe {name} Yoshon, o usa Excepción con un motivo.',
-              overridable=True, rules=[NONE_IN_STOCK], ingredient_product_id=ingredient_id,
-              violations=[{'rule': NONE_IN_STOCK, 'ingredient_product_id': ingredient_id, 'ingredient_name': name}])
-    if has(others):
-        _fail(409, ONLY_KOSHER,
-              f'Only Yoshon {name} is in stock. It is reserved for Sunshine and Setton batches, so '
-              f'{_label(batch)} cannot use it. Nothing was recorded. Receive regular {name}, or use Override with a reason.',
-              f'Solo hay {name} Yoshon en inventario. Está reservada para Sunshine y Setton, así que '
-              f'{_label(batch)} no la puede usar. No se registró nada. Recibe {name} regular, o usa Excepción con un motivo.',
-              overridable=True, rules=[ONLY_KOSHER], ingredient_product_id=ingredient_id,
-              violations=[{'rule': ONLY_KOSHER, 'ingredient_product_id': ingredient_id, 'ingredient_name': name}])
-    return allowed
+    _fail(409, NONE_IN_STOCK,
+          f'{_label(batch)} must use Yoshon {name}, and none is in stock. Nothing was recorded. '
+          f'Receive Yoshon {name} first, or use Override with a reason.',
+          f'{_label(batch)} debe usar {name} Yoshon y no hay en inventario. No se registró nada. '
+          f'Primero recibe {name} Yoshon, o usa Excepción con un motivo.',
+          overridable=True, rules=[NONE_IN_STOCK], ingredient_product_id=ingredient_id,
+          violations=[{'rule': NONE_IN_STOCK, 'ingredient_product_id': ingredient_id, 'ingredient_name': name}])
 
 
 def lot_allowed(cur, batch, ingredient_id, lot_tier):
@@ -227,22 +234,22 @@ def lot_holds_batch(cur, batch, ingredient_id, lot_tier):
 
 def plan_violations(cur, batch, items):
     """Plan lines whose lot tier the rule refuses: [{rule, lot_id, lot_code, ...}]."""
-    if not active(cur) or not items:
-        return []
+    if not active(cur) or not items or not uses_kosher_oats(_full(cur, batch)):
+        return []          # card 02.5: a regular batch may use any oats
     names = _controlled(cur, [i['product_id'] for i in items])
     lines = [i for i in items if i['product_id'] in names and i.get('lot_id')]
     if not lines:
         return []
     cur.execute('SELECT id,lot_code,kosher_tier FROM lots WHERE id=ANY(%s)', (sorted({i['lot_id'] for i in lines}),))
     lots = {r['id']: r for r in cur.fetchall()}
-    required = a12.EXTRA if uses_kosher_oats(_full(cur, batch)) else REGULAR
+    required = a12.EXTRA
     found = []
     for item in lines:
         lot = lots.get(item['lot_id'])
         tier = (lot or {}).get('kosher_tier') or REGULAR
         if tier == required:
             continue
-        found.append({'rule': REQUIRED if required == a12.EXTRA else RESERVED,
+        found.append({'rule': REQUIRED,
                       'ingredient_product_id': item['product_id'], 'ingredient_name': names[item['product_id']],
                       'lot_id': item['lot_id'], 'lot_code': (lot or {}).get('lot_code'), 'lot_tier': tier,
                       'required_tier': required, 'quantity_lb': round(abs(float(item.get('quantity_lb') or 0)), 4)})
