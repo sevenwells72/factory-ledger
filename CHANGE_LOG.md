@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 16:26 — PR 293: main taken in after PRs 287, 289 and 290 went live
+- **File(s) changed:** `permissions.py`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/notices.html`, `dashboard/office.html`, `dashboard/receipt.html`, `dashboard/unmatched-deliveries.html`
+- **What changed:** Merged origin/main 4038ece. permissions.py keeps both rules: 290's order editors by name (PERSON_NOT_ALLOWED for Arturo) and 293's credential-only re-hold (OWNER_PROOF_REQUIRED for any picked name). The six page header lines are main's (update notice, office v9/v17) with ledger-ui v29, exceptions v13, guide v6, receipt v15.
+- **Why:** Main moved; releasing 293 next.
+
+---
+
 ## 2026-12-15 15:27 — PR 293: re-hold never waits for a lock (no deadlock); later packed lots show the note (Codex 293-b)
 - **File(s) changed:** `lot_holds.py`, `tests/test_lot_rehold.py`, `tests/test_lot_rehold_concurrency.py`
 - **What changed:** rehold takes every lock with NOWAIT: the lots it holds, the released root hold, and key-share locks on the transactions, product and people its new rows point at. If any is busy (a Make, Pack, shipment or void being saved), it stops with REHOLD_BUSY (English and Spanish) and records nothing, so it can never deadlock. The hold history reads the note from the root hold, so a lot packed later from a re-held batch shows Michael's note. Race tests rewritten on committed connections: pack, void and shipment in progress give busy then succeed after; a void starting during a re-hold waits and goes ahead.
@@ -25,6 +32,153 @@
 - **File(s) changed:** `112_lot_rehold.sql`, `112_lot_rehold_down.sql`, `lot_holds.py`, `exceptions_enforcement.py`, `permissions.py`, `shift_summary.py`, `exceptions.js`, `exceptions.html`, `exceptions-guide.js`, `ledger-ui.js`, `entry.html`, `office.html`, `receipt.html`, `test_lot_rehold.py`, `test_background_startup_ui.js`, `test_roles_a2.py`, `test_named_actor_writes.py`, `routes.jsonl`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`
 - **What changed:** Migration 112 adds hold reason OWNER_REHOLD and review kind LOT_REHOLD (one per hold). New owner-only action rehold_lot (owner key, key session or PIN; Michael by name tap alone is refused). GET /exceptions/{id}/hold-again previews the batch and every lot made or packed from it with on hand and shipped; POST with a required note (5+ characters) holds them all again and opens a LOT_REHOLD item that names what already shipped. Release through Resolve, Released, with a note, as for the wrong-oats hold. Nothing in the ledger changes; shipped stock is listed, not reversed. Exceptions page: owner-only Released holds group with Put back on hold (EN/ES). Down file refuses once any re-hold exists
 - **Why:** Michael 2026-12-15: after a held batch has been released, the owner can put it back on hold with a required note; owner only, enforced on the server
+
+---
+
+## 2026-12-15 16:19 — PR 290: main taken in after PRs 287 and 289 went live
+- **File(s) changed:** `dashboard/office-logic.js`, `dashboard/office.html`, `tests/test_office_ui.js`, `tests/test_update_notice.js`
+- **What changed:** Merged origin/main 343874d. office-logic.js keeps 290's cancel reason line and 287's header logic (only changed fields sent); office-logic v9, office.js v17 (main serves v8/v16); both PRs' version checks follow. index.html keeps the update notice and dashboard.js v92.
+- **Why:** Main moved; releasing 290 next.
+
+---
+
+## 2026-12-15 15:28 — PR 290: order detail sends the exact stored quantity; price-only previews use it (Codex 290-g)
+- **File(s) changed:** `main.py`, `dashboard/dashboard.js`, `tests/test_order_create_review.js`, `tests/test_order_page_edit.py`
+- **What changed:** get_sales_order adds quantity_exact (the stored ordered_quantity as text) on lines with a saved unit; orderLineAmount prices a price-only edit on it, so 1/3 of a 3 lb bag at $30.015 previews $10.01 as FL saves. Tests on both sides.
+- **Why:** Codex review 290-g finding 1 (a 28-digit stored quantity was shortened by the JSON number).
+
+---
+
+## 2026-12-15 15:21 — PR 290: price-only edits priced on the kept quantity; zero in any form accepted (Codex 290-f)
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`
+- **What changed:** orderLineAmount: when the pounds are unchanged, a pound, case, bag or box line is priced on the quantity FL kept (ordered_quantity), as _update_order_line_core does; 1.0001 bags of 0.5 lb at $100 now previews $100.01, not $100.02. beyondFourPlaces no longer refuses zero written with an exponent (0e-6). One new test.
+- **Why:** Codex review 290-f finding 1 and note 2.
+
+---
+
+## 2026-12-15 15:18 — PR 290: refuse pounds or prices finer than 4 decimals on the order page (Codex 290-e)
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`
+- **What changed:** New beyondFourPlaces check: editing a line or adding a product refuses pounds or a price with more than 4 decimal places before anything is sent. FL keeps both to 4 places and works the amount out from what it kept, so 1.000049 lb at $1,000 showed $1,000.05 but would save $1,000.00. One test covers edits, added lines, exponents and trailing zeros.
+- **Why:** Codex review 290-e finding 1.
+
+---
+
+## 2026-12-15 15:09 — Order page edits: amounts keep Python's 28-digit product rounding
+- **File(s) changed:** `dashboard.js`, `test_order_create_review.js`
+- **What changed:** The page rounds quantity x price to 28 significant digits (halves to even) before the half-up cents rule, as Python's Decimal does; a bag or case line of 1 lb at 3 lb per unit and 30.015 now shows 10.01 like FL
+- **Why:** Codex re-check 290-d: the page showed 10.00 where FL saves 10.01
+
+---
+
+## 2026-12-15 08:31 — Order page edits: case counts divided in decimal; a failed retry is never 'not saved'
+- **File(s) changed:** `dashboard.js`, `test_order_create_review.js`
+- **What changed:** Case, bag and box amounts divide pounds by the case weight in decimal (28 significant digits, halves to even, as Python's Decimal) before the half-up cents rule; after an unanswered commit, any failure of the one retry (expired sign-in included) is reported as may or may not be saved, and the page reloads the order
+- **Why:** Codex re-check 290-c: 6.6 lb in 2.2 lb cases at 1.005 previewed 3.01 against the server's 3.02; a 401 on the retry reported Not saved although the first commit may have saved
+
+---
+
+## 2026-12-15 08:20 — Order page edits: every server rounding branch, honest outcome when the name changes
+- **File(s) changed:** `dashboard.js`, `test_order_create_review.js`
+- **What changed:** Amounts: older lines that round to no case use pounds x price like get_sales_order; Python round on exact binary values (ties to even only at odd eighths); quantities read as the server reads them, with exponents, never truncated, invalid input gives no amount instead of an exception; large amounts converted without float loss. Saving: the name check runs before every request and after a draft returns; a name change before anything is sent says not saved, after a commit went out (or a retry FL refused as another person's ticket) says it may or may not be saved; a confirmed commit always counts; the partly shipped hint explains whole cases
+- **Why:** Codex re-check 290-b: rounding still differed in four cases and a retry racing a name change could be reported as not saved
+
+---
+
+## 2026-12-15 08:12 — Order page edits: same rules on the direct routes, exact cents, save stops on a name change
+- **File(s) changed:** `main.py`, `order_tickets.py`, `dashboard.js`, `test_order_page_edit.py`, `test_order_create_review.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Open-order, partly-shipped cancel and price-lock rules moved into main.py _order_line_edit_guard, called by both line cores (ticket and direct routes); a name sign-in on the direct line-cancel route is refused with CANCEL_REASON_REQUIRED; the cancelled-line lookup uses the indexed result_ref order id; the page computes amounts with exact decimal half-up cents (Python rounding for lines from before PR 263); a save stops before the next request if another name is chosen; the partly-shipped message explains whole cases; new tests for direct routes, a shipment between prepare and commit, whole-case reduction below shipped, rounding boundaries and the name-change race
+- **Why:** Codex review 290-a: direct routes bypassed the rules, live totals could differ from saved amounts, a save could continue under another name, and the cancel lookup scanned unindexed history
+
+---
+
+## 2026-12-15 07:56 — Order page: add a product, cancel a line with a reason, Arturo views only
+- **File(s) changed:** `dashboard.js`, `so-detail.css`, `index.html`, `office.js`, `office-logic.js`, `office.html`, `main.py`, `order_tickets.py`, `permissions.py`, `openapi.jsonl`, `test_order_page_edit.py`, `test_order_create_review.js`, `test_office_ui.js`, `test_order_tickets.py`, `run-order-page-edit.mjs`, `run-office.mjs`, `ARCHITECTURE-MAP.md`
+- **What changed:** Edit order on the order page adds Cancel line (reason required, only on lines with nothing shipped) and Add product (search, unit, quantity, price) with live amounts and order total by the PR 263 rule; the server requires a cancel reason (CANCEL_REASON_REQUIRED), refuses cancelling or repricing a partly shipped line (LINE_PARTLY_SHIPPED, LINE_PRICE_LOCKED_SHIPPED) and line changes on an order that is not open; order detail shows a cancelled line crossed out with who, when and why from its cancel ticket and leaves it out of totals; on the four-name screen only Luz, Miriam and Michael may change orders (PERSON_NOT_ALLOWED for Arturo), and the page shows View only from /auth/whoami grants; Office line cancel asks for the reason (office-logic v8, office v14; dashboard.js v92, so-detail.css v4); route contract snapshot updated for the reason field
+- **Why:** Michael 2026-12-15: one-click edit, add a product, cancel one line with a required reason; only the unshipped part changes; Luz, Miriam, Michael may edit, Arturo views only, enforced on the server
+
+---
+
+## 2026-12-15 16:15 — PR 289: main taken in after PR 287 went live
+- **File(s) changed:** `dashboard/office.html`, `tests/test_office_ui.js`
+- **What changed:** Merged origin/main 724ef2a (PR 287). office.html is main's line plus the update-notice script, with office.js v16 over PR 287's v14 (office-logic v8 from 287 kept); 287's version check in test_office_ui.js now expects v16.
+- **Why:** Main moved; release of 289 next.
+
+---
+
+## 2026-12-15 15:39 — PR 289: Receive page test harness has dispatchEvent; checks the carried-work event
+- **File(s) changed:** `tests/test_pilot_entry_ui.js`
+- **What changed:** The pilot entry test harness's stand-in document now has dispatchEvent and Event. Without them the Receive again change event threw inside the harness and skipped the rest of the page setup, so main's new 'Receive again loads the PO block' test failed after the merge. That test now also checks that exactly one change event fires.
+- **Why:** Full JS suite on 098f7ce: one failure from combining main's new test with this PR's handover event; real browsers always have dispatchEvent.
+
+---
+
+## 2026-12-15 15:16 — PR 289: main taken in; notice on the two new pages; office.js v16, entry.js v27
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `dashboard/notices.html`, `dashboard/unmatched-deliveries.html`, `tests/test_update_notice.js`
+- **What changed:** Merged origin/main 5e2c531. Pages rebuilt from main's with the one update-notice script line; office.js v16 and entry.js v27 (main serves v13/v26, open PRs 287/290 take office v14/v15). Main's new Notices and Unmatched deliveries pages get the notice too (they load dashboard-runtime.js). The page test now checks that every page loading dashboard-runtime.js has the notice.
+- **Why:** Main moved (PRs 288, 291); version numbers must not collide with main or the other open PRs.
+
+---
+
+## 2026-12-15 08:26 — Update notice: fields carried by Receive again keep the tab
+- **File(s) changed:** `entry.js`, `entry.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Receive fires a change event when it fills the form from Receive again, so the update notice's Reload refuses until it is saved; entry.js v25; browser test of the carried fields
+- **Why:** Codex review 289-g: Reload could clear the product, supplier, lot and BOL fields carried over by Receive again
+
+---
+
+## 2026-12-15 08:16 — Update notice: a note handed from the dashboard to Office keeps the tab
+- **File(s) changed:** `office.js`, `office.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Office fires a change event when it takes over a ready-to-ship note handed from the dashboard, so the update notice's Reload refuses until it is saved; office.js v13; browser test of the handover
+- **Why:** Codex review 289-e: Reload could replace a typed ready-to-ship note carried into Office before any interaction there
+
+---
+
+## 2026-12-15 08:08 — Update notice: any key press or click (outside navigation and the name screen) also keeps the tab
+- **File(s) changed:** `update-notice.js`, `test_update_notice.js`, `index.html`, `history.html`, `shift-summary.html`, `ARCHITECTURE-MAP.md`
+- **What changed:** Entering work now also counts key presses (except Tab, Shift, Escape and modifier keys) and clicks or taps anywhere except navigation (nav, links, tab bars) and the name screen; nothing is excluded from input/change/paste/drop except the notice itself, so the site search bar and report day pickers count too and their data-update-ignore marks are removed. The new-tab button reports when the browser blocks the tab and shows the address
+- **Why:** Codex review 289-d: an Assistant choice clicked, a recording started with Space, a click-only Entry product pick and an image pasted in the site search bar were not protected
+
+---
+
+## 2026-12-15 08:01 — Update notice: Reload only when nothing was entered; otherwise open the new version in a new tab
+- **File(s) changed:** `update-notice.js`, `test_update_notice.js`, `dashboard.js`, `entry.js`, `entry.html`, `fl-assistant.js`, `index.html`, `ARCHITECTURE-MAP.md`
+- **What changed:** Replaced the field-value comparison (and the page draw and holdsWork hooks) with one rule: Reload works only if no input, change, paste or drop happened on the page since it loaded (outside the site search bar, role=search and data-update-ignore controls) and no save is on its way; otherwise the notice keeps the tab and offers the new version in a new tab. The first re-read is checked against the running page's own title. dashboard.js, entry.js and their version numbers are back to main (dashboard.js v91, entry.js v22); fl-assistant.js keeps only the dictation input event
+- **Why:** Codex review 289-c: re-rendered order reviews, a note's pin, a failed Assistant photo and a streamed answer could still be lost under the value rule, and the first read skipped the title check
+
+---
+
+## 2026-12-15 07:52 — Update notice: unsaved = differs from what the page drew; saves in progress block Reload (Codex re-check of PR 289)
+- **File(s) changed:** `update-notice.js`, `dashboard.js`, `entry.js`, `index.html`, `entry.html`, `history.html`, `shift-summary.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Replaced event and response guessing with a value rule: any entry field still on the page (hidden or disabled included) whose value differs from the value it was drawn with blocks Reload, as does any POST/PUT/PATCH/DELETE (fetch or XMLHttpRequest) still waiting for its answer; pages mark loaded or saved forms with FLUpdateNotice.draw (Notes on open and close, Entry once recorded; dashboard.js v92, entry.js v23); report day pickers marked data-update-ignore; redirected answers and pages with another title are not updates; browser test checks every staff page loads with nothing unsaved
+- **Why:** Codex re-check of PR 289: settling every field after any successful write, disabled-means-recorded, reused-form baselines and scripted picker values could still lose work
+
+---
+
+## 2026-12-15 07:40 — Update notice: unsaved work = changed since saved (Codex review of PR 289)
+- **File(s) changed:** `update-notice.js`, `fl-assistant.js`, `fl-assistant.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Reload now refuses while any entered or page-changed field (including Assistant dictation, which now fires an input event) differs from its saved value (value when first entered, after the last successful write, or as drawn), so an erased note counts; disabled fields (recorded entries) and forms put away with Cancel/Discard/Close no longer block; the Assistant registers photos not yet sent; only same-folder ?v= assets count; the page check has a 20 s limit and ignores redirects, error pages and non-HTML answers; FLUpdateNotice.pending added; browser test covers dictation, erased note, draft vs save, cancel vs record-for-review, disabled form and held photos
+- **Why:** Codex review of PR 289 found three ways typed work could be lost or wrongly kept blocking Reload
+
+---
+
+## 2026-12-15 07:23 — Dashboard: Update available notice with Reload (English and Spanish), never reloads by itself
+- **File(s) changed:** `dashboard/update-notice.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/office.html`, `dashboard/process-flow.html`, `dashboard/receipt.html`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/shift-summary.html`, `dashboard/traceability.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_update_notice.js`
+- **What changed:** New dashboard/update-notice.js on all 13 staff pages: the tab re-reads its own page from the server (never the cache) on load, every 5 minutes while visible and on focus, and compares the versioned script and stylesheet links with the ones it runs. When the published page differs it shows a notice in English and Spanish with a Reload button. It never reloads by itself. Reload refuses, with a message, while a field the person typed into is still on the page and not empty (search, filter and receipt look-up boxes excluded), so a form or draft being filled in is never wiped. New tests: unit checks and a real browser over a local static copy of the dashboard.
+- **Why:** Michael 2026-12-15: tabs kept running the old screens after a release; staff had to be told to reload.
+
+---
+
+## 2026-12-15 07:27 — PR 287 Codex fixes: customer choice cleared on order switch, header snapshot read from the form controls
+- **File(s) changed:** `dashboard/office.js`, `dashboard/office-logic.js`, `tests/test_office_ui.js`, `tests/visual/run-office-header-clear.mjs`
+- **What changed:** Office Update order header: a new customer picked while one order was loaded is cleared when another order is picked; the comparison snapshot is read back from the populated controls (line endings and date format as the browser shows them) and both sides normalise CR/LF, so an untouched note is never sent. Two JS assertions and one real-browser step added (the browser step fails without the fix).
+- **Why:** Codex review of PR 287 head 719111dc: CHANGES REQUESTED, two must-fix findings.
+
+---
+
+## 2026-12-15 07:16 — Office Update order header: untouched fields left alone, cleared optional fields saved empty, cleared customer refused
+- **File(s) changed:** `order_tickets.py`, `dashboard/office-logic.js`, `dashboard/office.js`, `dashboard/office.html`, `dashboard/dashboard.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_order_tickets.py`, `tests/test_office_ui.js`, `tests/visual/run-office-header-clear.mjs`
+- **What changed:** The Office form now sends only the header fields that differ from the order it loaded, and refuses an unchanged form before any draft. The update_order_header ticket saves a field sent as null as empty (ship-by date, notes, Spanish notes; the PO already did). Clearing the customer is refused (CUSTOMER_REQUIRED) and so is clearing the English note while a Spanish note stays (NOTES_ENGLISH_REQUIRED), both with English and Spanish messages. The direct PATCH route keeps null as 'not given'. Office scripts raised to office-logic.js v=7 and office.js v=13. Order page comment corrected (its ship-by date refusal is unchanged). New tests: 3 Python, 2 JS, one real-browser script.
+- **Why:** Michael 2026-12-15: the Office form silently ignored a field the user blanked out.
 
 ---
 

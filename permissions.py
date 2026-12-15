@@ -189,9 +189,25 @@ def allowed(action, role):
 CREDENTIAL_ONLY_ACTIONS = frozenset({'rehold_lot'})
 
 
+# Changing an order's lines or header (Michael, 2026-12-15): Luz, Miriam and Michael may;
+# Arturo views only. With a key, PIN or approved browser the actor's own role already
+# decides (Arturo's is floor, which the matrix denies). On the four-name screen everyone
+# but Michael shares the staff role, so the person is checked by name there.
+ORDER_EDIT_ACTIONS = frozenset({'add_order_lines', 'update_order_line', 'cancel_order_line',
+                                'update_order_header'})
+ORDER_EDITORS = frozenset({'Michael', 'Luz', 'Miriam'})
+
+
+def person_allowed(action, identity):
+    if action in ORDER_EDIT_ACTIONS and name_only(identity):
+        return identity.get('name') in ORDER_EDITORS
+    return True
+
+
 def permissions_for(identity):
     role = role_of(identity)
-    return {action: allowed(action, role) and not (action in CREDENTIAL_ONLY_ACTIONS and selected(identity))
+    return {action: allowed(action, role) and person_allowed(action, identity)
+                    and not (action in CREDENTIAL_ONLY_ACTIONS and selected(identity))
             for action in ACTIONS}
 
 
@@ -202,11 +218,17 @@ def label(action):
 def require(action, identity):
     """403 ROLE_NOT_ALLOWED naming the action, the role and the person."""
     role = role_of(identity)
-    if allowed(action, role) and not (action in CREDENTIAL_ONLY_ACTIONS and selected(identity)):
-        return role
     who = identity.get('name') or _ROLE_NAMES.get(role, 'this key')
     en, es = label(action)
-    if (role == SELECTED_OWNER and allowed(action, OWNER)) or (action in CREDENTIAL_ONLY_ACTIONS and selected(identity)):
+    credential_only = action in CREDENTIAL_ONLY_ACTIONS and selected(identity)
+    if allowed(action, role) and not credential_only and not person_allowed(action, identity):
+        fail(403, 'PERSON_NOT_ALLOWED',
+             f'{who} can view orders but not change them. Luz, Miriam or Michael can {en}.',
+             message_es=f'{who} puede ver los pedidos pero no cambiarlos. Luz, Miriam o Michael pueden {es}.',
+             action=action, role=role, actor=identity.get('name'), key_kind=identity.get('key_kind'))
+    if allowed(action, role) and not credential_only:
+        return role
+    if (role == SELECTED_OWNER and allowed(action, OWNER)) or credential_only:
         fail(403, 'OWNER_PROOF_REQUIRED',
              f'Choosing a name does not prove who you are. The owner must sign in with his own key or PIN to {en}.',
              message_es=f'Elegir un nombre no prueba quién eres. El dueño debe iniciar sesión con su propia clave o PIN para {es}.',

@@ -99,3 +99,22 @@
   #so-detail-content .order-allocation-card, #so-detail-content .order-preview-card { padding:16px 12px; }
   #so-detail-content .allocation-form-actions { align-items:flex-start; }
 }
+/* Order page editing (cancel a line, add a product, view only). A cancelled line stays crossed out;
+   its note (who, when, why) is inline-block so the line-through does not reach it. */
+#so-detail-content .so-line-cancelled td { text-decoration:line-through; }
+#so-detail-content .order-line-cancelled-note { display:inline-block; width:100%; margin:4px 0 0; white-space:normal; text-decoration:none; color:var(--text-secondary); font-size:12px; line-height:1.3; }
+#so-detail-content tr.is-cancelling td { text-decoration:line-through; color:var(--text-muted); }
+#so-detail-content .order-line-cancel-row td { height:auto; padding:8px 6px; white-space:normal; }
+#so-detail-content .order-line-cancel-field { display:inline-flex; flex-wrap:wrap; align-items:center; gap:8px; width:min(640px,100%); }
+#so-detail-content .order-line-cancel-reason { flex:1; min-width:220px; }
+#so-detail-content .order-line-cancel-btn, #so-detail-content .order-line-keep-btn, #so-detail-content .order-add-line-btn, #so-detail-content .order-new-line .btn-sm { min-height:44px; }
+#so-detail-content .order-line-shipped-hint { white-space:normal; }
+#so-detail-content .order-view-only { margin:12px 0 0; color:var(--text-secondary); font-size:14px; }
+#so-detail-content .order-add-lines { margin-top:16px; padding:0 16px 12px; }
+#so-detail-content .order-new-line { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; padding:10px 0; border-top:1px solid var(--border); }
+#so-detail-content .order-new-product { flex:1 1 320px; min-width:0; }
+#so-detail-content .order-new-product-options { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+#so-detail-content .order-new-product-selected { margin:4px 0 0; color:var(--text-secondary); font-size:13px; }
+#so-detail-content .order-new-line input, #so-detail-content .order-new-line select { min-height:44px; box-sizing:border-box; }
+#so-detail-content .order-new-qty, #so-detail-content .order-new-price { width:110px; }
+#so-detail-content .order-new-amount, #so-detail-content .order-edit-total { font-variant-numeric:tabular-nums; }
