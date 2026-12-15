@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 00:28 — Record PR #284, #269 and #266 production deployments (changelog rows 347 to 349)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added rows 347 (PR #284 receiving hint for oats, live), 348 (PR #269 Pack from a list of lots, live; GitHub did not announce the merge, server deployed by hand, site deployed by Michael) and 349 (PR #266 signed paper before Shipped, code live with the rule still off; migration 107 not applied).
+- **Why:** Regression guard: every deployment gets a changelog row. Migration 107 waits for Michael's approval and gets its own row when applied.
+
+---
+
 ## 2026-12-15 00:30 — Coconut batch yield (PR 275): main merged in again (PR 266, migration 107)
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.js`, `dashboard/entry.html`, `tests/fixtures/route_contract/openapi.jsonl`
 - **What changed:** Merged origin/main 40eec3c (PR 266 signed-paper ship proof, migration 107) into feat/coconut-batch-yield. Conflicts: CHANGE_LOG.md both sides kept (main's new entries above the branch's, no entry moved within its side); dashboard/entry.js our Pack line with the finish box plus main's new No signed copy line; dashboard/entry.html main's line with entry.js?v=23 because both sides changed entry.js. Route contract fixture regenerated; differs from main only by finishes_batch. Migrations 107 and 110 touch different tables. Full Python suite: same 13 failing names as unchanged main on identical fresh databases, each rerun alone with the same result on both; JS 799 of 799.
