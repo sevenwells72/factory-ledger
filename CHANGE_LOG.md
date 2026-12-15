@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 07:40 — Update notice: unsaved work = changed since saved (Codex review of PR 289)
+- **File(s) changed:** `update-notice.js`, `fl-assistant.js`, `fl-assistant.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Reload now refuses while any entered or page-changed field (including Assistant dictation, which now fires an input event) differs from its saved value (value when first entered, after the last successful write, or as drawn), so an erased note counts; disabled fields (recorded entries) and forms put away with Cancel/Discard/Close no longer block; the Assistant registers photos not yet sent; only same-folder ?v= assets count; the page check has a 20 s limit and ignores redirects, error pages and non-HTML answers; FLUpdateNotice.pending added; browser test covers dictation, erased note, draft vs save, cancel vs record-for-review, disabled form and held photos
+- **Why:** Codex review of PR 289 found three ways typed work could be lost or wrongly kept blocking Reload
+
+---
+
 ## 2026-12-15 07:23 — Dashboard: Update available notice with Reload (English and Spanish), never reloads by itself
 - **File(s) changed:** `dashboard/update-notice.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/office.html`, `dashboard/process-flow.html`, `dashboard/receipt.html`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/shift-summary.html`, `dashboard/traceability.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_update_notice.js`
 - **What changed:** New dashboard/update-notice.js on all 13 staff pages: the tab re-reads its own page from the server (never the cache) on load, every 5 minutes while visible and on focus, and compares the versioned script and stylesheet links with the ones it runs. When the published page differs it shows a notice in English and Spanish with a Reload button. It never reloads by itself. Reload refuses, with a message, while a field the person typed into is still on the page and not empty (search, filter and receipt look-up boxes excluded), so a form or draft being filled in is never wiped. New tests: unit checks and a real browser over a local static copy of the dashboard.
