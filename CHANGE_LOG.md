@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 17:22 — PR 291: offer every closed order of the supplier and item for a late link (no cap)
+- **File(s) changed:** `receive_matching.py`, `tests/test_receive_po_matching.py`
+- **What changed:** Removed the 20-order cap on closed orders in Luz's late-link list; added a test with 25 closed orders.
+- **Why:** Codex review of 90c34e4 (P2): an older closed order the server accepts could not be picked.
+
+---
+
 ## 2026-12-15 16:55 — PR 291: receiving photo item waivable by Michael, Luz or Arturo with typed reason; late link to closed orders
 - **File(s) changed:** `exceptions_enforcement.py`, `resolution_receipts.py`, `receive_matching.py`, `migrations/111_receive_po_matching.sql`, `dashboard/exceptions.js`, `dashboard/exceptions.html`, `dashboard/exceptions-guide.js`, `dashboard/unmatched-deliveries.js`, `dashboard/unmatched-deliveries.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_receive_po_matching.py`
 - **What changed:** RECEIVE_PHOTO_MISSING may be waived by Michael, Luz or Arturo (not Miriam, not shared keys), server-enforced, with a typed reason of at least 5 characters stored as the resolution note with who and when; shipping photo items unchanged. Luz/Michael may link an unmatched delivery to a closed order (same supplier and item); receive_order_links.order_was_closed keeps the order closed, also on undo. Screens: waive label and guide text, closed orders listed in the link picker.

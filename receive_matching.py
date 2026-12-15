@@ -441,12 +441,11 @@ def undo(api, cur, link_id, me, note):
 # ---------------------------------------------------------------------------
 # 4. Lists
 # ---------------------------------------------------------------------------
-CLOSED_CHOICES = 20   # the most recently changed closed orders offered for a late link
-
-
 def open_orders(cur, supplier_id, product_id=None, *, closed=False):
     """Orders of this supplier (and item). The dock only ever sees open orders; Luz's late-link
-    list also offers recently closed ones (owner decision 2026-12-15), after the open ones."""
+    list also offers every closed one (owner decision 2026-12-15), newest first, after the open ones.
+    No cap: the list is already one supplier and one item, and a cap would hide an old order that
+    the server would still accept (Codex review of 90c34e4)."""
     params = [supplier_id]
     extra = ''
     if product_id is not None:
@@ -454,7 +453,7 @@ def open_orders(cur, supplier_id, product_id=None, *, closed=False):
         params.append(product_id)
     if closed:
         return _orders(cur, extra, params, "er.status='closed'",
-                       f'ORDER BY er.updated_at DESC NULLS LAST, er.id DESC LIMIT {CLOSED_CHOICES}')
+                       'ORDER BY er.updated_at DESC NULLS LAST, er.id DESC')
     return _orders(cur, extra, params, "er.status='open'", 'ORDER BY er.expected_date NULLS LAST, er.id')
 
 

@@ -569,12 +569,23 @@ def test_luz_links_to_a_closed_order_which_stays_closed_also_after_undo(client, 
     assert link['order_was_closed'] is True and link['order']['status'] == 'closed'
     assert link['order']['received_qty'] == 50 and link['order']['auto_closed'] is False
     r = client.post(f"/receive/links/{link['link_id']}/undo", json={'note': 'Wrong order after all'}, headers=headers(office))
-    assert r.status_code == 200, r.text and r.json()['order_reopened'] is False
+    assert r.status_code == 200, r.text
     assert r.json()['order_reopened'] is False
     db_cursor.execute('SELECT status FROM expected_receipts WHERE id=%s', (er,))
     assert db_cursor.fetchone()['status'] == 'closed'
     (shown,) = [l for l in client.get('/receive/unmatched', headers=headers(office)).json()['links'] if l['link_id'] == link['link_id']]
     assert shown['order_was_closed'] is True and shown['reopened_order'] is False
+
+
+def test_every_closed_order_of_the_supplier_and_item_is_offered(client, db_cursor, on, delivery, actors):
+    """Codex review of 90c34e4 (P2): no cap hides an old closed order the server would accept."""
+    floor, office = actors['floor']['key'], actors['office']['key']
+    ids = [order(db_cursor, delivery, f'PO-OLD{i}', qty=500) for i in range(25)]
+    db_cursor.execute("UPDATE expected_receipts SET status='closed' WHERE id = ANY(%s)", (ids,))
+    _, result = receive(client, delivery, floor)
+    (item,) = [d for d in client.get('/receive/unmatched', headers=headers(office)).json()['deliveries']
+               if d['transaction_id'] == result['transaction_id']]
+    assert set(ids) <= {o['id'] for o in item['orders']}
 
 
 def test_an_order_fl_closed_and_then_linked_late_stays_closed_on_undo(client, db_cursor, on, delivery, actors):
