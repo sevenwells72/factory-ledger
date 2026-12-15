@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 16:55 — PR 291: receiving photo item waivable by Michael, Luz or Arturo with typed reason; late link to closed orders
+- **File(s) changed:** `exceptions_enforcement.py`, `resolution_receipts.py`, `receive_matching.py`, `migrations/111_receive_po_matching.sql`, `dashboard/exceptions.js`, `dashboard/exceptions.html`, `dashboard/exceptions-guide.js`, `dashboard/unmatched-deliveries.js`, `dashboard/unmatched-deliveries.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_receive_po_matching.py`
+- **What changed:** RECEIVE_PHOTO_MISSING may be waived by Michael, Luz or Arturo (not Miriam, not shared keys), server-enforced, with a typed reason of at least 5 characters stored as the resolution note with who and when; shipping photo items unchanged. Luz/Michael may link an unmatched delivery to a closed order (same supplier and item); receive_order_links.order_was_closed keeps the order closed, also on undo. Screens: waive label and guide text, closed orders listed in the link picker.
+- **Why:** Owner decisions 2026-12-15 for PR 291.
+
+---
+
 ## 2026-12-15 13:31 — Receive screen: Codex round 2 fixes (PO re-check under lock, BOL needed to close an ordinary photo item, Receive again loads orders)
 - **File(s) changed:** `receive_matching.py`, `write_tickets.py`, `dashboard/entry.js`, `dashboard/entry.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_receive_po_matching.py`, `tests/test_receive_po_matching_concurrency.py`, `tests/test_pilot_entry_ui.js`
 - **What changed:** Commit locks the matched order before re-checking the PO (new receive_matching.recheck_po_match), so an office edit in progress is waited for and a change or close saves the delivery unmatched; two-connection test. A RECEIVE_PHOTO_MISSING item on an ordinary delivery closes only with a BOL photo (label/pallet photos only for No paperwork). Receive form loads open orders immediately for a carried product/supplier (entry.js v26).

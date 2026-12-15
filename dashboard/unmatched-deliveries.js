@@ -1,6 +1,6 @@
 /* Unmatched deliveries (migration 111): deliveries saved without an order. Luz or Michael link each one
-   to an open order of the same supplier and item, and can undo a wrong link with a reason. FL checks
-   every rule; the page only shows what FL returns. */
+   to an order of the same supplier and item (open, or already closed: it stays closed), and can undo a
+   wrong link with a reason. FL checks every rule; the page only shows what FL returns. */
 (() => {
   const ui=FLLedger;ui.bind();let data=null,revision=0,busy=false;
   const content=document.getElementById('content');
@@ -9,7 +9,7 @@
   const paperwork={bol_photo:['BOL photo','Foto del BOL'],no_paperwork:['No paperwork came','No llegaron papeles'],photo_missing:['Photo missing','Falta la foto']};
   const how={po_number:['PO typed','PO escrito'],picked:['Order picked','Pedido elegido'],none_of_these:['"None of these" chosen','Se eligió "Ninguno de estos"'],no_po:['No PO given','Sin PO'],older_route:['Older entry route','Ruta de entrada anterior']};
   function line(parent,en,es){const p=ui.el('p',ui.t(en,es),parent);p.className='notice-meta';return p;}
-  function orderText(o){const ref=o.reference_number?'PO '+o.reference_number:'#'+o.id;return ref+' · '+lb(o.remaining)+ui.t(' still expected',' pendientes')+(o.oats_kind?' · '+(o.oats_kind==='yoshon'?'Yoshon':'Regular'):'');}
+  function orderText(o){const ref=o.reference_number?'PO '+o.reference_number:'#'+o.id;return ref+' · '+(o.status==='closed'?ui.t('closed (stays closed)','cerrado (sigue cerrado)'):lb(o.remaining)+ui.t(' still expected',' pendientes'))+(o.oats_kind?' · '+(o.oats_kind==='yoshon'?'Yoshon':'Regular'):'');}
   async function send(path,body,done){if(busy)return;busy=true;const mine=revision;
     try{await ui.request(path,body);if(mine!==revision)return;document.getElementById('notice').hidden=true;done&&done();await load();}
     catch(error){if(mine===revision)ui.failure(error);}finally{busy=false;}}
@@ -22,7 +22,7 @@
     if(d.receipt_number){const a=ui.el('a',ui.t('Open receipt','Abrir recibo'),card);a.href=root.FLReceipts?FLReceipts.link(d.receipt_number):'receipt.html?number='+encodeURIComponent(d.receipt_number);}
     if(!data.can_link)return;
     const actions=ui.el('div',undefined,card);actions.className='notice-actions';
-    if(!d.orders.length){ui.el('span',ui.t('No open order of this supplier for this item.','Ningún pedido abierto de este proveedor para este artículo.'),actions).className='notice-meta';return;}
+    if(!d.orders.length){ui.el('span',ui.t('No open or closed order of this supplier for this item.','Ningún pedido abierto o cerrado de este proveedor para este artículo.'),actions).className='notice-meta';return;}
     const label=ui.el('label',ui.t('Order','Pedido'),actions),select=ui.el('select',undefined,label);select.dataset.linkOrder='';
     const first=ui.el('option',ui.t('Choose the order','Elige el pedido'),select);first.value='';
     for(const o of d.orders){const option=ui.el('option',orderText(o),select);option.value=String(o.id);}
@@ -32,7 +32,7 @@
       send('/receive/'+d.transaction_id+'/link',{expected_receipt_id:Number(select.value),...(note.value.trim()?{note:note.value.trim()}:{})});};}
   function link(l){const card=ui.el('article',undefined,content);card.className='notice-item '+(l.undone?'read':'unread');card.dataset.linkId=l.link_id;
     ui.el('h2',(l.receipt_number||'#'+l.transaction_id)+' → '+(l.reference_number?'PO '+l.reference_number:'#'+l.expected_receipt_id),card);
-    line(card,l.product_name+' · '+(l.supplier_name||'')+' · linked by '+(l.linked_by||'?')+' '+when(l.linked_at)+(l.closed_order?' · closed the order':''),l.product_name+' · '+(l.supplier_name||'')+' · vinculado por '+(l.linked_by||'?')+' '+when(l.linked_at)+(l.closed_order?' · cerró el pedido':''));
+    line(card,l.product_name+' · '+(l.supplier_name||'')+' · linked by '+(l.linked_by||'?')+' '+when(l.linked_at)+(l.closed_order?' · closed the order':'')+(l.order_was_closed?' · order was already closed':''),l.product_name+' · '+(l.supplier_name||'')+' · vinculado por '+(l.linked_by||'?')+' '+when(l.linked_at)+(l.closed_order?' · cerró el pedido':'')+(l.order_was_closed?' · el pedido ya estaba cerrado':''));
     if(l.link_note){const p=ui.el('p',l.link_note,card);p.className='notice-body';}
     if(l.undone){line(card,'Undone by '+(l.undone_by||'?')+' '+when(l.undone_at)+(l.reopened_order?' · order reopened':''),'Deshecho por '+(l.undone_by||'?')+' '+when(l.undone_at)+(l.reopened_order?' · pedido reabierto':''));const p=ui.el('p',l.undo_note||'',card);p.className='notice-body';return;}
     if(!data.can_link)return;

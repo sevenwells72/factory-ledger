@@ -382,24 +382,30 @@ def link(api, cur, transaction_id, er_id, me, note=None):
               'Esta entrega ya está vinculada. Deshaz ese vínculo primero.')
     cur.execute('SELECT * FROM expected_receipts WHERE id=%s FOR UPDATE', (er_id,))
     order = cur.fetchone()
-    if not order or order['status'] != 'open':
-        _fail(409, 'EXPECTED_RECEIPT_NOT_OPEN', 'Link only to an open order.', 'Vincula solo a un pedido abierto.')
+    # Owner decision 2026-12-15: an open order, or one already closed (it stays closed).
+    # A cancelled order never takes a delivery.
+    if not order or order['status'] not in ('open', 'closed'):
+        _fail(409, 'EXPECTED_RECEIPT_NOT_OPEN', 'Link only to an open or closed order, not a cancelled one.',
+              'Vincula solo a un pedido abierto o cerrado, no a uno cancelado.')
+    was_closed = order['status'] == 'closed'
     if order['supplier_id'] != match['supplier_id']:
         _fail(422, 'ORDER_OTHER_SUPPLIER', "That order is another supplier's; it cannot take this delivery.",
               'Ese pedido es de otro proveedor; no puede recibir esta entrega.')
     if order['product_id'] != match['product_id']:
         _fail(422, 'ORDER_PRODUCT_MISMATCH', 'That order is for another item.', 'Ese pedido es de otro artículo.')
-    cur.execute('''INSERT INTO receive_order_links(transaction_id,expected_receipt_id,linked_by_actor_id,link_note)
-                   VALUES (%s,%s,%s,%s) RETURNING id,linked_at''', (transaction_id, er_id, me['id'], clean(note)))
+    cur.execute('''INSERT INTO receive_order_links(transaction_id,expected_receipt_id,linked_by_actor_id,link_note,
+                                                    order_was_closed)
+                   VALUES (%s,%s,%s,%s,%s) RETURNING id,linked_at''',
+                (transaction_id, er_id, me['id'], clean(note), was_closed))
     row = cur.fetchone()
-    settled = api.settle_expected_receipt(cur, er_id)
+    settled = api.settle_expected_receipt(cur, er_id)   # a closed order is only counted, never changed
     if settled['auto_closed']:
         cur.execute('UPDATE receive_order_links SET closed_order=true WHERE id=%s', (row['id'],))
     cur.execute('SELECT name FROM products WHERE id=%s', (match['product_id'],))
     product = cur.fetchone()['name']
     oats_notice(api, cur, er_id, match['oats_kind'], transaction_id, product, product)
     return {'link_id': row['id'], 'transaction_id': transaction_id, 'expected_receipt_id': er_id,
-            'linked_at': row['linked_at'].isoformat(), 'order': settled}
+            'linked_at': row['linked_at'].isoformat(), 'order_was_closed': was_closed, 'order': settled}
 
 
 def undo(api, cur, link_id, me, note):
@@ -422,7 +428,7 @@ def undo(api, cur, link_id, me, note):
     reopened = False
     # Reopen an order FL closed itself (whichever delivery or link closed it), once it is short
     # again. An order Luz closed or cancelled by hand stays as she left it.
-    if (order['status'] == 'closed' and order['auto_closed_at'] is not None
+    if (not row['order_was_closed'] and order['status'] == 'closed' and order['auto_closed_at'] is not None
             and received + api.BALANCE_EPSILON < float(order['expected_qty'])):
         cur.execute("UPDATE expected_receipts SET status='open',auto_closed_at=NULL,updated_at=clock_timestamp() "
                     "WHERE id=%s", (order['id'],))
@@ -435,21 +441,37 @@ def undo(api, cur, link_id, me, note):
 # ---------------------------------------------------------------------------
 # 4. Lists
 # ---------------------------------------------------------------------------
-def open_orders(cur, supplier_id, product_id=None):
+CLOSED_CHOICES = 20   # the most recently changed closed orders offered for a late link
+
+
+def open_orders(cur, supplier_id, product_id=None, *, closed=False):
+    """Orders of this supplier (and item). The dock only ever sees open orders; Luz's late-link
+    list also offers recently closed ones (owner decision 2026-12-15), after the open ones."""
     params = [supplier_id]
     extra = ''
     if product_id is not None:
         extra = ' AND er.product_id=%s'
         params.append(product_id)
+    if closed:
+        return _orders(cur, extra, params, "er.status='closed'",
+                       f'ORDER BY er.updated_at DESC NULLS LAST, er.id DESC LIMIT {CLOSED_CHOICES}')
+    return _orders(cur, extra, params, "er.status='open'", 'ORDER BY er.expected_date NULLS LAST, er.id')
+
+
+def link_choices(cur, supplier_id, product_id):
+    return open_orders(cur, supplier_id, product_id) + open_orders(cur, supplier_id, product_id, closed=True)
+
+
+def _orders(cur, extra, params, status_sql, order_sql):
     cur.execute(f'''SELECT er.id,er.product_id,p.name AS product_name,er.reference_number,er.expected_qty,
-                           er.expected_date,er.oats_kind,
+                           er.expected_date,er.oats_kind,er.status,
                            COALESCE((SELECT SUM(tl.quantity_lb) FROM transactions t
                                      JOIN ledger_current_transactions ct ON ct.id=t.id AND ct.effective_status='posted'
                                      JOIN ledger_current_transaction_lines tl ON tl.transaction_id=t.id
                                      WHERE {received_filter(cur)}),0) AS received_qty
                     FROM expected_receipts er JOIN products p ON p.id=er.product_id
-                    WHERE er.status='open' AND er.supplier_id=%s{extra}
-                    ORDER BY er.expected_date NULLS LAST, er.id''', params)
+                    WHERE {status_sql} AND er.supplier_id=%s{extra}
+                    {order_sql}''', params)
     return [_order(r) for r in cur.fetchall()]
 
 
@@ -459,7 +481,7 @@ def _order(r):
             'reference_number': r['reference_number'], 'expected_qty': expected, 'received_qty': received,
             'remaining': max(expected - received, 0.0),
             'expected_date': r['expected_date'].isoformat() if r['expected_date'] else None,
-            'oats_kind': r['oats_kind']}
+            'oats_kind': r['oats_kind'], 'status': r['status']}
 
 
 def unmatched(cur, limit=200):
@@ -490,7 +512,7 @@ def unmatched(cur, limit=200):
                     'bol_reference': r['bol_reference'], 'lot_code': r['lot_code'],
                     'quantity_lb': float(r['quantity_lb'] or 0),
                     'occurred_at': r['occurred_at'].isoformat() if r['occurred_at'] else None,
-                    'orders': open_orders(cur, r['supplier_id'], r['product_id']) if r['supplier_id'] else []})
+                    'orders': link_choices(cur, r['supplier_id'], r['product_id']) if r['supplier_id'] else []})
     return out
 
 
@@ -513,7 +535,8 @@ def recent_links(cur, limit=50):
              'undone': r['undone_at'] is not None,
              'undone_at': r['undone_at'].isoformat() if r['undone_at'] else None,
              'undone_by': r['undone_by'], 'undo_note': r['undo_note'],
-             'closed_order': r['closed_order'], 'reopened_order': r['reopened_order']} for r in cur.fetchall()]
+             'closed_order': r['closed_order'], 'reopened_order': r['reopened_order'],
+             'order_was_closed': r['order_was_closed']} for r in cur.fetchall()]
 
 
 # ---------------------------------------------------------------------------

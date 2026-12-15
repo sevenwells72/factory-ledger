@@ -18,6 +18,7 @@ import pytest
 
 import main
 import receive_matching
+import exceptions_enforcement
 from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
 from tests.test_trusted_browsers import migrated, people  # noqa: F401
 from tests.test_write_tickets import commit, error, headers, seed, direct_receive
@@ -337,13 +338,10 @@ def test_a_label_photo_alone_is_not_the_bol(client, db_cursor, on, delivery, act
     assert len(photo_items(db_cursor, result['transaction_id'])) == 1
 
 
-def test_arturo_closes_the_item_with_the_photo_and_only_michael_waives(client, db_cursor, on, delivery, actors):
-    floor, owner = actors['floor']['key'], actors['owner']['key']
+def test_arturo_closes_the_item_with_the_photo(client, db_cursor, on, delivery, actors):
+    floor = actors['floor']['key']
     _, first = receive(client, delivery, floor)
     (item,) = photo_items(db_cursor, first['transaction_id'])
-    r = client.post(f"/exceptions/{item['id']}/resolve", json={'resolution_kind': 'waived', 'note': 'no photo'},
-                    headers=headers(floor))
-    assert r.status_code == 403, r.text
     error(client.post(f"/exceptions/{item['id']}/resolve", json={'resolution_kind': 'photo_attached', 'note': 'x'},
                       headers=headers(floor)), 422, 'PHOTO_REQUIRED')
     photo = upload(client, floor)
@@ -355,11 +353,61 @@ def test_arturo_closes_the_item_with_the_photo_and_only_michael_waives(client, d
     assert dict(db_cursor.fetchone()) == {'status': 'resolved', 'resolution_kind': 'photo_attached'}
     db_cursor.execute('SELECT transaction_id FROM attachments WHERE id=%s', (photo['id'],))
     assert db_cursor.fetchone()['transaction_id'] == first['transaction_id']
-    _, second = receive(client, delivery | {'lot_code': delivery['lot_code'] + 'W'}, floor)
-    (other,) = photo_items(db_cursor, second['transaction_id'])
-    r = client.post(f"/exceptions/{other['id']}/resolve", json={'resolution_kind': 'waived', 'note': 'driver left'},
-                    headers=headers(owner))
+
+
+def named(name):
+    return {'X-FL-Person': name}
+
+
+@pytest.mark.parametrize('who', ['arturo_key', 'arturo_name', 'luz_key', 'luz_name', 'michael_key', 'michael_name'])
+def test_michael_luz_or_arturo_waive_a_missing_photo_with_a_typed_reason(client, db_cursor, on, delivery, actors, who):
+    """Owner decision 2026-12-15: Michael, Luz or Arturo (not Miriam) may waive it, each with a typed
+    reason. The record shows who, when and why."""
+    person, how = who.split('_')
+    key = {'arturo': 'floor', 'luz': 'office', 'michael': 'owner'}[person]
+    sent = headers(actors[key]['key']) if how == 'key' else named(person.title())
+    _, result = receive(client, delivery, actors['floor']['key'])
+    (item,) = photo_items(db_cursor, result['transaction_id'])
+    listed = client.get(f"/exceptions/{item['id']}", headers=sent)
+    assert listed.status_code == 200, listed.text
+    assert 'waived' in listed.json()['allowed_actions']
+    for note in (None, '', '   '):   # the request itself needs a note
+        r = client.post(f"/exceptions/{item['id']}/resolve", json={'resolution_kind': 'waived', 'note': note}, headers=sent)
+        assert r.status_code == 422, r.text
+    for note in ('  ok  ', 'x', ' abcd '):   # too short once spaces are squeezed
+        error(client.post(f"/exceptions/{item['id']}/resolve", json={'resolution_kind': 'waived', 'note': note},
+                          headers=sent), 422, 'WAIVE_REASON_REQUIRED')
+    r = client.post(f"/exceptions/{item['id']}/resolve",
+                    json={'resolution_kind': 'waived', 'note': '  Driver   took the BOL back '}, headers=sent)
     assert r.status_code == 200, r.text
+    db_cursor.execute('SELECT status,resolution_kind,resolution_note,resolved_by_actor_id,resolved_at FROM exceptions WHERE id=%s',
+                      (item['id'],))
+    row = db_cursor.fetchone()
+    assert (row['status'], row['resolution_kind'], row['resolution_note']) == ('waived', 'waived', 'Driver took the BOL back')
+    assert row['resolved_by_actor_id'] == on[person] and row['resolved_at'] is not None
+
+
+def test_miriam_and_shared_keys_cannot_waive_a_missing_photo(client, db_cursor, on, delivery, actors):
+    _, result = receive(client, delivery, actors['floor']['key'])
+    (item,) = photo_items(db_cursor, result['transaction_id'])
+    assert 'waived' not in client.get(f"/exceptions/{item['id']}", headers=named('Miriam')).json()['allowed_actions']
+    r = client.post(f"/exceptions/{item['id']}/resolve",
+                    json={'resolution_kind': 'waived', 'note': 'Miriam says no photo'}, headers=named('Miriam'))
+    assert r.status_code == 403, r.text
+    with pytest.raises(Exception) as refused:
+        exceptions_enforcement.require_resolution(dict(item, status='open'), {'id': None, 'role': 'owner'}, 'waived', db_cursor)
+    assert getattr(refused.value, 'status_code', None) == 403
+    db_cursor.execute('SELECT status FROM exceptions WHERE id=%s', (item['id'],))
+    assert db_cursor.fetchone()['status'] == 'open'
+
+
+def test_shipping_photo_items_stay_owner_only_to_waive(db_cursor, on, actors):
+    """The new rule is for the receiving item alone."""
+    for kind in ('BOL_PHOTO_MISSING', 'SHIPMENT_PROOF_MISSING'):
+        row = {'kind': kind, 'status': 'open', 'owner_actor_id': None}
+        for person in ('arturo', 'luz'):
+            assert exceptions_enforcement.named_waiver(db_cursor, row, {'id': on[person]}, 'waived') is False
+        assert exceptions_enforcement.waiver_reason(row, 'waived', None) is None
 
 
 def test_a_label_photo_closes_only_a_no_paperwork_item(client, db_cursor, on, delivery, actors):
@@ -479,7 +527,7 @@ def test_an_order_luz_closed_by_hand_stays_closed_after_an_undo(client, db_curso
     assert db_cursor.fetchone()['status'] == 'closed'
 
 
-@pytest.mark.parametrize('case', ['other_supplier', 'other_product', 'matched_at_dock', 'closed_order'])
+@pytest.mark.parametrize('case', ['other_supplier', 'other_product', 'matched_at_dock', 'cancelled_order'])
 def test_a_wrong_late_link_is_refused(client, db_cursor, on, delivery, actors, case):
     office = actors['office']['key']
     if case == 'matched_at_dock':
@@ -497,10 +545,54 @@ def test_a_wrong_late_link_is_refused(client, db_cursor, on, delivery, actors, c
         er, code, status = order(db_cursor, delivery, product_id=db_cursor.fetchone()['id']), 'ORDER_PRODUCT_MISMATCH', 422
     else:
         er = order(db_cursor, delivery)
-        db_cursor.execute("UPDATE expected_receipts SET status='closed' WHERE id=%s", (er,))
+        db_cursor.execute("UPDATE expected_receipts SET status='cancelled' WHERE id=%s", (er,))
         code, status = 'EXPECTED_RECEIPT_NOT_OPEN', 409
     error(client.post(f"/receive/{result['transaction_id']}/link", json={'expected_receipt_id': er},
                       headers=headers(office)), status, code)
+
+
+def test_luz_links_to_a_closed_order_which_stays_closed_also_after_undo(client, db_cursor, on, delivery, actors):
+    """Owner decision 2026-12-15: a delivery may be linked to an order that is already closed."""
+    floor, office = actors['floor']['key'], actors['office']['key']
+    er = order(db_cursor, delivery, 'PO-CL', qty=500)
+    db_cursor.execute("UPDATE expected_receipts SET status='closed' WHERE id=%s", (er,))
+    _, result = receive(client, delivery, floor)
+    txn = result['transaction_id']
+    (item,) = [d for d in client.get('/receive/unmatched', headers=headers(office)).json()['deliveries']
+               if d['transaction_id'] == txn]
+    assert [(o['id'], o['status']) for o in item['orders']] == [(er, 'closed')]
+    assert client.get('/receive/open-orders', params={'supplier_id': delivery['supplier_id']},
+                      headers=headers(floor)).json()['orders'] == []          # the dock never sees it
+    r = client.post(f'/receive/{txn}/link', json={'expected_receipt_id': er}, headers=headers(office))
+    assert r.status_code == 200, r.text
+    link = r.json()
+    assert link['order_was_closed'] is True and link['order']['status'] == 'closed'
+    assert link['order']['received_qty'] == 50 and link['order']['auto_closed'] is False
+    r = client.post(f"/receive/links/{link['link_id']}/undo", json={'note': 'Wrong order after all'}, headers=headers(office))
+    assert r.status_code == 200, r.text and r.json()['order_reopened'] is False
+    assert r.json()['order_reopened'] is False
+    db_cursor.execute('SELECT status FROM expected_receipts WHERE id=%s', (er,))
+    assert db_cursor.fetchone()['status'] == 'closed'
+    (shown,) = [l for l in client.get('/receive/unmatched', headers=headers(office)).json()['links'] if l['link_id'] == link['link_id']]
+    assert shown['order_was_closed'] is True and shown['reopened_order'] is False
+
+
+def test_an_order_fl_closed_and_then_linked_late_stays_closed_on_undo(client, db_cursor, on, delivery, actors):
+    """An order FL closed itself, then a late link to it (already closed): undoing that link leaves it
+    closed, although it was auto-closed."""
+    floor, office = actors['floor']['key'], actors['office']['key']
+    er = order(db_cursor, delivery, 'PO-AC', qty=50)
+    receive(client, delivery, floor, po_number='PO-AC')                       # closes the order at the dock
+    db_cursor.execute('SELECT status, auto_closed_at FROM expected_receipts WHERE id=%s', (er,))
+    row = db_cursor.fetchone()
+    assert row['status'] == 'closed' and row['auto_closed_at'] is not None
+    _, late = receive(client, delivery | {'lot_code': delivery['lot_code'] + 'L'}, floor)
+    link = client.post(f"/receive/{late['transaction_id']}/link", json={'expected_receipt_id': er}, headers=headers(office)).json()
+    assert link['order_was_closed'] is True
+    r = client.post(f"/receive/links/{link['link_id']}/undo", json={'note': 'Belongs to next order'}, headers=headers(office))
+    assert r.json()['order_reopened'] is False
+    db_cursor.execute('SELECT status FROM expected_receipts WHERE id=%s', (er,))
+    assert db_cursor.fetchone()['status'] == 'closed'
 
 
 def test_links_before_111_are_refused(client, db_cursor, people, actors):

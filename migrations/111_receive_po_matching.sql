@@ -79,6 +79,9 @@ CREATE TABLE IF NOT EXISTS receive_order_links (
     linked_at           timestamptz NOT NULL DEFAULT clock_timestamp(),
     link_note           text,
     closed_order        boolean NOT NULL DEFAULT false,
+    -- Owner decision 2026-12-15: Luz or Michael may link to an order that was already
+    -- closed. It stays closed, and undoing that link leaves it closed too.
+    order_was_closed    boolean NOT NULL DEFAULT false,
     undone_at           timestamptz,
     undone_by_actor_id  integer REFERENCES actors(id),
     undo_note           text,
@@ -88,6 +91,7 @@ CREATE TABLE IF NOT EXISTS receive_order_links (
         OR (undone_at IS NOT NULL AND undone_by_actor_id IS NOT NULL
             AND char_length(btrim(undo_note)) >= 5))
 );
+ALTER TABLE receive_order_links ADD COLUMN IF NOT EXISTS order_was_closed boolean NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS receive_order_links_one_live_idx
     ON receive_order_links(transaction_id) WHERE undone_at IS NULL;
 CREATE INDEX IF NOT EXISTS receive_order_links_order_idx
