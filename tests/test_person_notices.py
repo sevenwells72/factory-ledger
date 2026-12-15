@@ -233,6 +233,18 @@ def test_email_goes_to_luz_and_to_michaels_alert_address(db_cursor, notices_on):
     assert person_notices.deliver(cursor_transaction(db_cursor), env=ENV, send=box)['status'] == 'nothing_pending'
 
 
+def test_production_callers_pass_no_env_and_michael_still_gets_his_email(db_cursor, notices_on, monkeypatch):
+    """Codex review of 77ab6a2 (P1): the web sender and the nightly job call deliver() with no env.
+    Michael's address must come from the service's own settings, and his notice must not block others."""
+    for key, value in ENV.items():
+        monkeypatch.setenv(key, value)
+    note(db_cursor, ['Michael', 'Luz'])
+    box = Mailbox()
+    result = person_notices.deliver(cursor_transaction(db_cursor), send=box)
+    assert result['status'] == 'sent' and result['count'] == 2
+    assert {tuple(m['to']) for m in box.sent} == {('luz@cnscoinc.com',), ('owner@example.test', 'second@example.test')}
+
+
 def test_staging_subject_is_tagged(db_cursor, notices_on):
     note(db_cursor, ['Luz'])
     box = Mailbox()

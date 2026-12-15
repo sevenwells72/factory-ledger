@@ -49,3 +49,23 @@ test('dashboard sidebar, tab bar and ledger tool bar link the notices list with 
  assert.match(index,/<script src="notices-badge\.js\?v=\d+"/);
  assert.match(read('receipt-shell.js'),/\['notices\.html','My notices \/ Mis avisos'\]/);
 });
+
+test('a slow answer for the previous person is never shown after choosing another name',async()=>{
+ // Codex review of 77ab6a2 (P2): Michael's list arriving after Luz was chosen must not fill Luz's page.
+ const pending=[];const listeners=new Set();const windowListeners={};
+ const made=[];const el=(tag,text,parent)=>{const n={tag,textContent:text||'',children:[],dataset:{},hidden:false,append(c){n.children.push(c);},replaceChildren(){n.children=[];}};if(parent)parent.children.push(n);made.push(n);return n;};
+ const content=el('div');const notice=el('div');
+ const ui={bind(){},el,t:(en)=>en,lang:'en',ready:Promise.resolve(false),notice(){},request:(path)=>new Promise(resolve=>pending.push({path,resolve}))};
+ const context={FLLedger:ui,document:{getElementById:id=>id==='content'?content:notice},
+  window:{addEventListener:(name,fn)=>{windowListeners[name]=fn;},FLPersonSelect:{on:fn=>{listeners.add(fn);}}},Date,Promise};
+ vm.runInNewContext(read('notices.js'),context);
+ const titles=()=>content.children.filter(n=>n.tag==='article').map(a=>a.children[0].textContent);
+ listeners.forEach(fn=>fn({name:'Michael'}));          // Michael chosen: his list is requested
+ listeners.forEach(fn=>fn({name:'Luz'}));              // then Luz, before Michael's answer arrives
+ assert.equal(pending.length,2);
+ pending[1].resolve({available:true,unread:1,notices:[{id:2,subject:'For Luz',body:'b',created_at:'2026-12-15T12:00:00Z',read:false}]});
+ await new Promise(r=>setImmediate(r));
+ pending[0].resolve({available:true,unread:1,notices:[{id:1,subject:'For Michael',body:'b',created_at:'2026-12-15T12:00:00Z',read:false}]});
+ await new Promise(r=>setImmediate(r));
+ assert.deepEqual(titles(),['For Luz']);
+});

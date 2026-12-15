@@ -1,6 +1,6 @@
 /* My notices (migration 109): the signed-in person's own list; mark read, open the link. */
 (() => {
-  const ui=FLLedger;ui.bind();let items=[],unread=0,show='all',loading=false,available=true;
+  const ui=FLLedger;ui.bind();let items=[],unread=0,show='all',available=true,revision=0;
   const content=document.getElementById('content');
   const stamp=value=>{try{return new Date(value).toLocaleString(ui.lang==='es'?'es-US':'en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});}catch(e){return value;}};
   // Only a link inside the dashboard is followed (the server stores relative links).
@@ -21,10 +21,14 @@
       if(link){const a=ui.el('a',ui.t('Open','Abrir'),actions);a.href=link;a.onclick=()=>{if(!item.read)markRead(item,true);};}
       if(!item.read){const b=ui.el('button',ui.t('Mark as read','Marcar como leído'),actions);b.type='button';b.onclick=()=>markRead(item);}}
   }
-  async function load(){if(loading)return;loading=true;try{const r=await ui.request('/notices?show='+show+'&limit=200');available=r.available!==false;items=r.notices||[];unread=r.unread||0;document.getElementById('notice').hidden=true;render();}
-    catch(error){ui.notice(ui.t('Could not load your notices: '+(error.message||error),'No se pudieron cargar tus avisos: '+(error.message||error)));}finally{loading=false;}}
+  // Each load carries the revision it started under. Choosing another name (or signing out) starts a new
+  // revision at once, so a slower answer for the previous person is dropped, never shown to the next one.
+  async function load(){const mine=++revision;try{const r=await ui.request('/notices?show='+show+'&limit=200');if(mine!==revision)return;available=r.available!==false;items=r.notices||[];unread=r.unread||0;document.getElementById('notice').hidden=true;render();}
+    catch(error){if(mine!==revision)return;ui.notice(ui.t('Could not load your notices: '+(error.message||error),'No se pudieron cargar tus avisos: '+(error.message||error)));}}
+  function switched(){revision++;items=[];unread=0;render();load();}
   async function markRead(item,quiet){try{await ui.request('/notices/'+item.id+'/read',{});item.read=true;unread=Math.max(0,unread-1);if(!quiet)render();}catch(error){if(!quiet)ui.notice(ui.t('Could not mark it read: '+(error.message||error),'No se pudo marcar como leído: '+(error.message||error)));}}
   async function readAll(){try{await ui.request('/notices/read-all',{});await load();}catch(error){ui.notice(ui.t('Could not mark them read: '+(error.message||error),'No se pudieron marcar como leídos: '+(error.message||error)));}}
-  window.addEventListener('ledger-language',render);window.addEventListener('ledger-auth',load);window.addEventListener('ledger-signout',()=>{items=[];unread=0;render();});
+  window.addEventListener('ledger-language',render);window.addEventListener('ledger-auth',switched);window.addEventListener('ledger-signout',()=>{revision++;items=[];unread=0;render();});
+  if(window.FLPersonSelect&&typeof window.FLPersonSelect.on==='function')window.FLPersonSelect.on(switched);
   ui.ready.then(on=>{if(on)load();}).catch(()=>{});
 })();

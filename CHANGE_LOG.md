@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 12:34 — Notices: fix Michael's email with no env and stale list after switching names (Codex review of PR 288)
+- **File(s) changed:** `person_notices.py`, `notices.js`, `notices.html`, `test_person_notices.py`, `test_notices_ui.js`
+- **What changed:** deliver() and _recipients() read the service settings when no env is passed (as production calls them), so Michael's notice is sent and no longer blocks others; the notices page drops a slower answer for the previously chosen person and reloads at once on a name change.
+- **Why:** Codex independent review of 77ab6a2 found both (P1, P2).
+
+---
+
 ## 2026-12-15 12:27 — Notices for each person: in-FL list and email (migration 109, PR 1 of the receiving plan)
 - **File(s) changed:** `person_notices.py`, `109_person_notices.sql`, `109_person_notices_down.sql`, `notice_reminders.py`, `exceptions_sweep.py`, `adjustment_alerts.py`, `main.py`, `permissions.py`, `notices.html`, `notices.js`, `notices.css`, `notices-badge.js`, `index.html`, `app-shell.css`, `receipt-shell.js`, `ARCHITECTURE-MAP.md`, `test_person_notices.py`, `test_notices_ui.js`, `test_named_actor_writes.py`, `routes.jsonl`, `openapi.jsonl`
 - **What changed:** New notices table and per-person list (Michael, Luz, Arturo) with immediate email through Resend using the one-copy outbox rules; Michael's existing owner emails also land in his list; dashboard 'My notices' page and unread badge; daily-reminder machinery (8 AM New York, Mon-Fri) with no rules yet. Asleep until migration 109 is applied.

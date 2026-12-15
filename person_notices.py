@@ -265,6 +265,7 @@ def configured(env=None):
 
 
 def _recipients(cur, name, env):
+    env = os.environ if env is None else env
     cur.execute('SELECT email,use_alert_email_to FROM notice_people WHERE display_name=%s', (name,))
     row = cur.fetchone()
     if not row:
@@ -337,6 +338,7 @@ def deliver(transaction, env=None, send=None):
     Same contract as adjustment_alerts.deliver: status is unavailable | not_configured |
     nothing_pending | sent | failed | error."""
     send = send or reconciliation.send_email_once
+    env = os.environ if env is None else env      # callers in production pass no env
     ids, sent, unconfirmed, unanswered, error, in_flight = [], [], [], 0, None, False
     try:
         if not configured(env):
