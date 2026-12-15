@@ -404,3 +404,15 @@ for (const language of ['en', 'es']) test(`draft card shows No signed copy and t
   const plain = Object.fromEntries(display.draftFields({ action: 'ship_order', draft: { bol_reference: 'BOL-7', photo: 'attached' } }, { language }));
   assert.equal('No signed copy: what happened' in plain || 'Sin copia firmada: qué pasó' in plain, false);
 });
+
+// PR 266 (migration 107), Codex third round: a looked-up receipt says "No signed copy" with the worker's words.
+for (const language of ['en', 'es']) test(`looked-up shipment receipt says No signed copy with the words (${language})`, () => {
+  const receipt = { receipt_number: 'SHP-261214-009', action: 'ship_order', happened_at: '2026-12-14T15:00:00Z', shipment: { proof_status: 'no_signed_copy', bol_reference: 'BOL-7' },
+    response: { proof_status: 'no_signed_copy', no_signed_copy_note: 'El chofer salió antes de firmar' }, transactions: [] };
+  const expected = (language === 'en' ? 'No signed copy' : 'Sin copia firmada') + ': El chofer salió antes de firmar';
+  assert.deepEqual(display.receiptProof(receipt, language), [expected]);
+  const text = JSON.stringify(display.readSections({ kind: 'read', tool: 'receipt', result: receipt }, { language }));
+  assert.ok(text.includes(expected), text);
+  assert.deepEqual(display.receiptProof({ shipment: { proof_status: 'complete' }, response: { proof_status: 'photo_pending' } }, language), []);
+  assert.deepEqual(display.receiptProof({ shipment: { proof_status: 'photo_pending' } }, language), []);
+});

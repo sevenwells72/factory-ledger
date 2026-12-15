@@ -121,6 +121,8 @@ _KINDS = {
                         'ajustes previos a producción', 'PRE-MAKE ADJUST', 'AJUSTE PREVIO'),
     'KOSHER_OVERRIDE': ('kosher override', 'kosher overrides', 'excepción kosher', 'excepciones kosher',
                         'KOSHER OVERRIDE', 'EXCEPCIÓN KOSHER'),
+    'NO_SIGNED_COPY': ('shipment with no signed copy', 'shipments with no signed copy', 'envío sin copia firmada',
+                       'envíos sin copia firmada', 'NO SIGNED COPY', 'SIN COPIA FIRMADA'),
     'KOSHER_OATS_HOLD': ('batch on hold (wrong oats)', 'batches on hold (wrong oats)', 'tanda retenida (avena equivocada)',
                          'tandas retenidas (avena equivocada)', 'ON HOLD: WRONG OATS', 'RETENIDO: AVENA EQUIVOCADA'),
 }
@@ -950,7 +952,10 @@ def exception_summary(exc, catalog):
     due_es = f' — resolver antes del {short_date(due, "es")}' if due else ''
     esc_en = ' — ESCALATED' if exc['status'] == 'escalated' else ''
     esc_es = ' — ESCALADA' if exc['status'] == 'escalated' else ''
-    return f'{head_en}{subject_en}{src_en}{due_en}{esc_en}', f'{head_es}{subject_es}{src_es}{due_es}{esc_es}'
+    said = ' '.join(str(detail.get('note') or '').split()) if kind == 'NO_SIGNED_COPY' else ''
+    # 107: the worker's own words, as typed (not translated), shortened on this one line.
+    words = f': {said[:117] + "…" if len(said) > 120 else said}' if said else ''
+    return f'{head_en}{subject_en}{src_en}{words}{due_en}{esc_en}', f'{head_es}{subject_es}{src_es}{words}{due_es}{esc_es}'
 
 
 def open_exceptions(api, cur, catalog, actor_id):

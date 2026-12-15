@@ -56,6 +56,14 @@
     const unique = key => [...new Set(values.map(value => scalar(value[key])).filter(Boolean))].join(', ');
     return [[choose(language, 'Supplier lot', 'Lote del proveedor'), unique('supplier_lot_code')], ['BOL', unique('bol_reference')]].filter(([, value]) => value);
   }
+  // A looked-up shipment recorded with "No signed copy" (migration 107): say so, with the worker's own words.
+  function receiptProof(receipt = {}, language = 'en') {
+    const values = [receipt.shipment || {}, receipt, receipt.response || {}, receipt.draft || {}];
+    const first = key => values.map(value => scalar(value[key])).find(Boolean) || '';
+    if (first('proof_status') !== 'no_signed_copy') return [];
+    const said = first('no_signed_copy_note');
+    return [plainLabel('no_signed_copy', language) + (said ? ': ' + said : '')];
+  }
   function formatTime(value, { language = 'en', now = new Date(), timeOnly = false } = {}) {
     if (!value) return '';
     const date = new Date(value), current = new Date(now);
@@ -289,7 +297,7 @@
       const lines = (data.transactions || []).flatMap(txn => txn.lines || []);
       table(receiptSummary(data, language) + '.', [choose(language, 'Product', 'Producto'), choose(language, 'Lot', 'Lote'), choose(language, 'Quantity', 'Cantidad'), choose(language, 'Unit', 'Unidad')],
         lines.map(line => [name(line.product_name || line.product), scalar(line.lot_code), fmt(line.quantity_lb), 'lb']),
-        [voided ? choose(language, 'VOIDED', 'ANULADO') : '', voided ? plainLabel('voided', language) : '', data.receipt_number, formatTime(data.happened_at, opts), name(data.actor) || data.operator_id, ...receiptEvidence(data, language).map(([label, value]) => `${label}: ${value}`)]);
+        [voided ? choose(language, 'VOIDED', 'ANULADO') : '', voided ? plainLabel('voided', language) : '', data.receipt_number, formatTime(data.happened_at, opts), name(data.actor) || data.operator_id, ...receiptEvidence(data, language).map(([label, value]) => `${label}: ${value}`), ...receiptProof(data, language)]);
     } else {
       const message = data['message_' + language] || data.message || data['summary_' + language] || data.summary || (card.language === language ? card.summary || card.message : '');
       table(typeof message === 'string' && message.trim() ? message : choose(language, 'FL returned this information.', 'FL devolvió esta información.'));
@@ -311,7 +319,7 @@
     const text = typeof value === 'string' ? value : scalar(value?.receipt_number || value?.source_receipt_number || value?.result?.receipt_number);
     return text.match(/\b(?:RCV|MK|PK|ADJ|FND|SHP)-\d{6}-\d{3,}\b/i)?.[0]?.toUpperCase() || null;
   }
-  const api = { receiveLotCodes, formatQuantity: fmt, receiptEvidence, unavailable, plainLabel, plainMessage, formatTime, errorMessage, inventoryUnit, quantityLabel, draftFields, lineFields, existingCustomerChoice, newCustomerChoice, receiptSummary, orderRemaining, readSections, dedupeCards, voidReceipt };
+  const api = { receiveLotCodes, formatQuantity: fmt, receiptEvidence, receiptProof, unavailable, plainLabel, plainMessage, formatTime, errorMessage, inventoryUnit, quantityLabel, draftFields, lineFields, existingCustomerChoice, newCustomerChoice, receiptSummary, orderRemaining, readSections, dedupeCards, voidReceipt };
   if (typeof module !== 'undefined') module.exports = api;
   root.FLAssistantDisplay = api;
 })(typeof window === 'undefined' ? globalThis : window);

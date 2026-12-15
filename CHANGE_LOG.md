@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 21:35 — PR 266 third-round fixes: summary's open-items list and Assistant receipt lookup show No signed copy with the words
+- **File(s) changed:** `shift_summary.py`, `dashboard/assistant-display.js`, `tests/test_shift_summary.py`, `tests/test_assistant_display.js`
+- **What changed:** Codex re-check of 34c35201: (1) shift_summary.py had no names for the NO_SIGNED_COPY notice, so the Spanish open-items list and rollup showed English and left out the explanation; _KINDS now names it in both languages and exception_summary appends the worker's words (shortened past 120 characters) for that kind only. (2) Note: the Assistant's receipt lookup (assistant-display.js readSections, new receiptProof) now adds 'No signed copy: <words>' / 'Sin copia firmada: <words>' for such a shipment. Tests added.
+- **Why:** Every place that shows a shipment's proof must show the No signed copy choice in the person's language with the recorded words.
+
+---
+
 ## 2026-12-14 21:23 — PR 266 re-check fixes: Assistant cards and shift summary show No signed copy and the worker's words
 - **File(s) changed:** `dashboard/assistant-display.js`, `dashboard/fl-assistant.js`, `dashboard/fl-assistant.html`, `shift_summary.py`, `tests/test_assistant_display.js`, `tests/test_fl_assistant_ui.js`, `tests/test_shift_summary.py`
 - **What changed:** Codex re-check of c19077dc found two more places that hid the No signed copy choice. (1) The Assistant's draft card (assistant-display.js draftFields, v=13) and receipt card (fl-assistant.js receiptProofFields) now show the status as No signed copy / Sin copia firmada and the worker's own words under 'No signed copy: what happened', so words the person did not say are seen before Record. (2) shift_summary.py listed such a shipment as 'photo pending'; the line now reads 'no signed copy: <words>' / 'sin copia firmada: <words>' and the detail carries no_signed_copy_note, only on those rows so earlier summaries are unchanged. Tests added for each.
