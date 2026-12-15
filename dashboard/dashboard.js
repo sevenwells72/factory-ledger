@@ -3290,6 +3290,16 @@
   }
 
   // Returns { changes } or { error }. Only edited lines are sent to FL.
+  // FL keeps pounds and prices to 4 decimal places (numeric(14,4), numeric(10,4)) and works the
+  // amount out from what it kept, so a finer value would save a different amount than shown.
+  function beyondFourPlaces(text) {
+    const m = /^[+-]?(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(String(text ?? '').trim());
+    if (!m) return false;
+    let digits = (m[1] || '') + (m[2] || ''), scale = (m[2] || '').length - Number(m[3] || 0);
+    while (scale > 0 && digits.endsWith('0')) { digits = digits.slice(0, -1); scale -= 1; }
+    return scale > 4;
+  }
+
   function collectOrderLineChanges(container, order) {
     const changes = [];
     for (const row of container.querySelectorAll('tr.order-line-edit-row')) {
@@ -3304,6 +3314,8 @@
       const nextPrice = priceInput.value === '' ? null : Number(priceInput.value);
       if (nextQty != null && !(Number.isFinite(nextQty) && nextQty > 0)) return { error: 'Enter a quantity greater than zero.' };
       if (nextPrice != null && !(Number.isFinite(nextPrice) && nextPrice >= 0)) return { error: 'Price must be a valid number.' };
+      if (nextQty != null && beyondFourPlaces(qtyInput.value)) return { error: 'Pounds can have at most 4 decimal places.' };
+      if (nextPrice != null && beyondFourPlaces(priceInput.value)) return { error: 'Price can have at most 4 decimal places.' };
       if (nextQty != null && nextQty !== Number(original.quantity_lb || 0)) body.quantity_lb = nextQty;
       const originalPrice = original.case_price == null ? null : Number(original.case_price);
       if (nextPrice !== originalPrice && !priceInput.disabled) {
@@ -3340,10 +3352,12 @@
       if (!product) return { error: 'Choose the product for each added line (search, then tap it), or remove the line.' };
       if (!(Number.isFinite(quantity) && quantity > 0)) return { error: `Enter a quantity greater than zero for ${product.label || product.name}.` };
       if (!['cases', 'lb', 'each'].includes(unit)) return { error: `Choose the unit for ${product.label || product.name}.` };
+      if (unit === 'lb' && beyondFourPlaces(el.querySelector('.order-new-qty')?.value)) return { error: `Pounds can have at most 4 decimal places for ${product.label || product.name}.` };
       const line = { product_id: product.id, quantity, unit };
       if (priceText !== '') {
         const price = Number(priceText);
         if (!(Number.isFinite(price) && price >= 0)) return { error: `Price must be a valid number for ${product.label || product.name}.` };
+        if (beyondFourPlaces(priceText)) return { error: `Price can have at most 4 decimal places for ${product.label || product.name}.` };
         line.unit_price = price;
       }
       lines.push(line);

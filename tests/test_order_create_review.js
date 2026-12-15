@@ -119,7 +119,7 @@ function editContext(order, extra = {}) {
     },
   });
   for (const name of ['recordOrderTicket', 'saveOrderEdits']) vm.runInContext(functionSource(name, true), context);
-  for (const name of ['orderEditErrorMessage', 'collectOrderHeaderChanges', 'collectOrderLineChanges', 'collectOrderLineCancels', 'collectOrderNewLines']) vm.runInContext(functionSource(name), context);
+  for (const name of ['beyondFourPlaces', 'orderEditErrorMessage', 'collectOrderHeaderChanges', 'collectOrderLineChanges', 'collectOrderLineCancels', 'collectOrderNewLines']) vm.runInContext(functionSource(name), context);
   return { context, requests, messages, refreshed };
 }
 function editContainer(rows, fields = {}, newLines = []) {
@@ -455,4 +455,29 @@ test('a name change before a commit is sent reports not saved; after a commit we
   });
   assert.match(h.messages.join('; '), /may or may not be saved/);
   assert.doesNotMatch(h.messages.join('; '), /Not saved/);
+});
+
+// Codex 290-e: FL keeps pounds and prices to 4 decimals and works the amount out from what it kept.
+// 1.000049 lb at $1,000 would show $1,000.05 but save $1,000.00, so a finer value is refused, not sent.
+test('pounds or a price finer than 4 decimal places are refused before anything is sent', async () => {
+  const order = { order_id: 7, lines: [{ line_id: 21, quantity_lb: 1, case_price: 1000 }] };
+  for (const [qty, price, message] of [['1.000049', '1000', /Pounds can have at most 4 decimal places/],
+                                       ['1', '1.00496', /Price can have at most 4 decimal places/],
+                                       ['1', '1e-5', /Price can have at most 4 decimal places/]]) {
+    const run = editContext(order);
+    await run.context.saveOrderEdits(editContainer([lineRow(21, qty, price)]));
+    assert.equal(run.requests.length, 0, qty + ' ' + price);
+    assert.match(run.messages.at(-1), message);
+  }
+  const ok = editContext(order);   // 4 places, trailing zeros, and 10e-5 (= 0.0001) are fine
+  await ok.context.saveOrderEdits(editContainer([lineRow(21, '1.12340000', '10e-5')]));
+  assert.deepEqual(ok.requests[0].body, { client_source: 'dashboard', quantity_lb: 1.1234, unit_price: 0.0001 });
+  const added = editContext({ order_id: 7, lines: [] });
+  const product = { id: 5, name: 'Coconut' };
+  const newLine = (qty, unit, price) => ({ _flProduct: product, querySelector: sel => ({ '.order-new-qty': { value: qty },
+    '.order-new-unit': { value: unit }, '.order-new-price': { value: price } })[sel] });
+  await added.context.saveOrderEdits(editContainer([], {}, [newLine('2.00001', 'lb', '3')]));
+  assert.equal(added.requests.length, 0); assert.match(added.messages.at(-1), /Pounds can have at most 4 decimal places for Coconut/);
+  await added.context.saveOrderEdits(editContainer([], {}, [newLine('2', 'cases', '3.12345')]));
+  assert.equal(added.requests.length, 0); assert.match(added.messages.at(-1), /Price can have at most 4 decimal places for Coconut/);
 });

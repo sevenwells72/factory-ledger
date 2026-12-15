@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 15:18 — PR 290: refuse pounds or prices finer than 4 decimals on the order page (Codex 290-e)
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`
+- **What changed:** New beyondFourPlaces check: editing a line or adding a product refuses pounds or a price with more than 4 decimal places before anything is sent. FL keeps both to 4 places and works the amount out from what it kept, so 1.000049 lb at $1,000 showed $1,000.05 but would save $1,000.00. One test covers edits, added lines, exponents and trailing zeros.
+- **Why:** Codex review 290-e finding 1.
+
+---
+
 ## 2026-12-15 15:09 — Order page edits: amounts keep Python's 28-digit product rounding
 - **File(s) changed:** `dashboard.js`, `test_order_create_review.js`
 - **What changed:** The page rounds quantity x price to 28 significant digits (halves to even) before the half-up cents rule, as Python's Decimal does; a bag or case line of 1 lb at 3 lb per unit and 30.015 now shows 10.01 like FL
