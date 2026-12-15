@@ -3137,6 +3137,10 @@
       return Number.isFinite(Number(count)) ? halfUpCents(count, price) : null;
     }
     if (!Number.isFinite(Number(pounds))) return null;
+    // Pounds unchanged: FL keeps the quantity as ordered (1.0001 bags, not 0.5001 lb ÷ 0.5) and
+    // prices that (_update_order_line_core). Codex 290-f.
+    if (['lb', 'cases', 'bags', 'boxes'].includes(line.unit) && line.quantity != null && line.quantity_lb != null
+        && Number(pounds) === Number(line.quantity_lb) && Number.isFinite(Number(line.quantity))) return halfUpCents(line.quantity, price);
     if (line.unit === 'lb') return halfUpCents(Number(pounds), price);
     // Cases, bags, boxes: count = pounds ÷ case weight in decimal, as the server divides.
     if (['cases', 'bags', 'boxes'].includes(line.unit)) return size > 0 ? halfUpCents(decimalDivide(decimalOf(Number(pounds)), decimalOf(size)), price) : null;
@@ -3296,6 +3300,7 @@
     const m = /^[+-]?(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(String(text ?? '').trim());
     if (!m) return false;
     let digits = (m[1] || '') + (m[2] || ''), scale = (m[2] || '').length - Number(m[3] || 0);
+    if (!/[1-9]/.test(digits)) return false;   // zero, however it is written (0e-6)
     while (scale > 0 && digits.endsWith('0')) { digits = digits.slice(0, -1); scale -= 1; }
     return scale > 4;
   }

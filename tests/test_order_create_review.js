@@ -481,3 +481,17 @@ test('pounds or a price finer than 4 decimal places are refused before anything 
   await added.context.saveOrderEdits(editContainer([], {}, [newLine('2', 'cases', '3.12345')]));
   assert.equal(added.requests.length, 0); assert.match(added.messages.at(-1), /Price can have at most 4 decimal places for Coconut/);
 });
+
+// Codex 290-f: a price-only edit is priced on the quantity FL kept, not pounds ÷ case weight.
+test('price-only edit uses the kept quantity; zero written as 0e-6 is not refused', () => {
+  const context = renderContext();
+  const bag = { unit: 'bags', case_size_lb: 0.5, quantity: 1.0001, quantity_lb: 0.5001 };
+  assert.equal(context.orderLineAmount(bag, 0.5001, 100), 100.01, 'Python keeps 1.0001 bags and saves $100.01');
+  assert.equal(context.orderLineAmount(bag, 1, 100), 200, 'a changed quantity is priced from the new pounds');
+  const pound = { unit: 'lb', quantity: 2.5, quantity_lb: 2.5 };
+  assert.equal(context.orderLineAmount(pound, 2.5, 3), 7.5);
+  const edit = editContext({ order_id: 7, lines: [{ line_id: 21, quantity_lb: 1, case_price: 1 }] });
+  assert.equal(edit.context.beyondFourPlaces('0e-6'), false);
+  assert.equal(edit.context.beyondFourPlaces('0.000000'), false);
+  assert.equal(edit.context.beyondFourPlaces('0.00001'), true);
+});

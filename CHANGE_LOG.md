@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 15:21 — PR 290: price-only edits priced on the kept quantity; zero in any form accepted (Codex 290-f)
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`
+- **What changed:** orderLineAmount: when the pounds are unchanged, a pound, case, bag or box line is priced on the quantity FL kept (ordered_quantity), as _update_order_line_core does; 1.0001 bags of 0.5 lb at $100 now previews $100.01, not $100.02. beyondFourPlaces no longer refuses zero written with an exponent (0e-6). One new test.
+- **Why:** Codex review 290-f finding 1 and note 2.
+
+---
+
 ## 2026-12-15 15:18 — PR 290: refuse pounds or prices finer than 4 decimals on the order page (Codex 290-e)
 - **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`
 - **What changed:** New beyondFourPlaces check: editing a line or adding a product refuses pounds or a price with more than 4 decimal places before anything is sent. FL keeps both to 4 places and works the amount out from what it kept, so 1.000049 lb at $1,000 showed $1,000.05 but would save $1,000.00. One test covers edits, added lines, exponents and trailing zeros.
