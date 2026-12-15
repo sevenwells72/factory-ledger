@@ -95,7 +95,16 @@
       'Pulsar Registrar otra vez no ayuda. Pulsa Cancelar y empieza de nuevo: adjunta primero la foto del papel firmado, o di que no hay copia firmada y qué pasó. El formulario de Envío también puede registrarlo.'];
     return ['Try Record again to check the same ticket. You can also check today’s entries.', 'Pulsa Registrar otra vez para verificar el mismo ticket. También puedes consultar las entradas de hoy.'];
   }
-  const exports = { recordRetryHint, assistantOffline, safeOfficeLink, supplierChoices, isTodayQuery, voidTarget, refusalDraft, validReceipt, canRecord, validAttachment, evidenceKinds, errorText, awaitingApproval, neutralMessages,
+  // Receipt card: the proof status and, for "No signed copy" (migration 107), the worker's own words.
+  // Each entry is [[label en, label es], [value en, value es]].
+  function receiptProofFields(result = {}) {
+    const status = result.proof_status;
+    const value = status === 'complete' ? ['Attached', 'Adjunta'] : status === 'photo_pending' ? ['Pending', 'Pendiente']
+      : [display.plainLabel(status, 'en'), display.plainLabel(status, 'es')];
+    return [[['Photo status', 'Estado de foto'], value],
+      [['No signed copy: what happened', 'Sin copia firmada: qué pasó'], [result.no_signed_copy_note, result.no_signed_copy_note]]];
+  }
+  const exports = { recordRetryHint, receiptProofFields, assistantOffline, safeOfficeLink, supplierChoices, isTodayQuery, voidTarget, refusalDraft, validReceipt, canRecord, validAttachment, evidenceKinds, errorText, awaitingApproval, neutralMessages,
     dayLabel, dividerLabel, showJump, photoKinds, photoStatus, photoProblem, MAX_PHOTO };
   if (typeof module !== 'undefined') module.exports = exports;
   if (!root.document) return;
@@ -376,7 +385,7 @@
     autoSubstitutions(node, result);
     fields(node, [[t('Product', 'Producto'), result.product_name || result.target_product_name], [t('Lot', 'Lote'), result.lot_code || result.output_lot_code],
       [t('Customer', 'Cliente'), result.customer_name || result.customer], [t('Order', 'Pedido'), result.order_number], [t('Shipment', 'Envío'), result.shipment_id],
-      ...display.receiptEvidence(result, 'en').map(([label, value], index) => [t(label, display.receiptEvidence(result, 'es')[index][0]), value]), [t('Photo status', 'Estado de foto'), result.proof_status === 'complete' ? t('Attached', 'Adjunta') : result.proof_status === 'photo_pending' ? t('Pending', 'Pendiente') : display.plainLabel(result.proof_status, language)]]);
+      ...display.receiptEvidence(result, 'en').map(([label, value], index) => [t(label, display.receiptEvidence(result, 'es')[index][0]), value]), ...receiptProofFields(result).map(([label, [en, es]]) => [t(...label), en && es && en !== es ? t(en, es) : en])]);
     receiptPhotos(node, result);
     packingSlip(node, result);
     for (const shortage of result.shortages || []) {

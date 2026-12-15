@@ -656,3 +656,14 @@ test('after a refused Record the hint tells the truth about retrying', () => {
     assert.match(en, /^Try Record again to check the same ticket\./); assert.match(es, /^Pulsa Registrar otra vez para verificar el mismo ticket\./);
   }
 });
+
+// PR 266 (migration 107), Codex re-check: the Assistant's receipt card must show "No signed copy" in the
+// person's language and the worker's own words.
+test('receipt card shows No signed copy and what happened, in English and Spanish', () => {
+  const [[statusLabel, status], [noteLabel, note]] = ui.receiptProofFields({ proof_status: 'no_signed_copy', no_signed_copy_note: 'Driver left before signing' });
+  assert.deepEqual(statusLabel, ['Photo status', 'Estado de foto']); assert.deepEqual(status, ['No signed copy', 'Sin copia firmada']);
+  assert.deepEqual(noteLabel, ['No signed copy: what happened', 'Sin copia firmada: qué pasó']); assert.deepEqual(note, ['Driver left before signing', 'Driver left before signing']);
+  assert.deepEqual(ui.receiptProofFields({ proof_status: 'complete' })[0][1], ['Attached', 'Adjunta']);
+  assert.deepEqual(ui.receiptProofFields({ proof_status: 'photo_pending' })[0][1], ['Pending', 'Pendiente']);
+  assert.equal(ui.receiptProofFields({ proof_status: 'complete' })[1][1][0], undefined);
+});

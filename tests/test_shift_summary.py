@@ -210,6 +210,21 @@ def test_packed_row_counts_cases(client, db_cursor, items, actors):
     assert row['flags'] == []
 
 
+def test_shipped_row_says_no_signed_copy_with_the_workers_words(client, db_cursor, actors):
+    # PR 266 (migration 107), Codex re-check: a "No signed copy" shipment was listed as "photo pending".
+    db_cursor.execute((Path(__file__).resolve().parents[1] / 'migrations/107_ship_proof_required.sql').read_text())
+    key = actors['office']['key']
+    data = seed_shipping(db_cursor)
+    r = commit(client, ship_prepared(client, data, key, 'ship_order', no_signed_copy_note='  Driver left   before signing '), key)
+    assert r.status_code == 200, r.text
+    [row] = section(summary(client, key), 'shipped')['rows']
+    assert row['detail']['proof_status'] == 'no_signed_copy' and row['detail']['no_signed_copy_note'] == 'Driver left before signing'
+    assert row['line_en'].endswith('BOL BOL-A6  no signed copy: Driver left before signing')
+    assert row['line_es'].endswith('BOL BOL-A6  sin copia firmada: Driver left before signing')
+    assert 'pending' not in row['line_en'] and 'pendiente' not in row['line_es']
+    assert [f['code'] for f in row['flags']] == []          # nothing is still to come; Luz's notice is on the Review list
+
+
 def test_shipped_row_bol_and_photo_status(client, db_cursor, actors):
     key = actors['office']['key']
     data = seed_shipping(db_cursor)

@@ -503,6 +503,13 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
         who = f'{order["so_number"]} {order["customer_name"]}' if order else (draft.get('customer') or '')
         photo_en = 'photo ✓' if shipment.get('proof_status') == 'complete' else 'photo pending'
         photo_es = 'foto ✓' if shipment.get('proof_status') == 'complete' else 'foto pendiente'
+        if shipment.get('proof_status') == 'no_signed_copy':
+            # 107: its own answer, not a photo still to come. The worker's words are kept whole in the detail
+            # (only on these rows, so earlier days' summaries stay byte for byte the same) and shortened on the line.
+            said = ' '.join(str(shipment.get('no_signed_copy_note') or response.get('no_signed_copy_note') or '').split())
+            row['detail']['no_signed_copy_note'] = said or None
+            short = f': {said[:117] + "…" if len(said) > 120 else said}' if said else ''
+            photo_en, photo_es = 'no signed copy' + short, 'sin copia firmada' + short
         row.update(pair(f'{number}  {who}  {row["quantity"]["display_en"]}  BOL {row["detail"]["bol_reference"] or "?"}  {photo_en}',
                         f'{number}  {who}  {row["quantity"]["display_es"]}  BOL {row["detail"]["bol_reference"] or "?"}  {photo_es}', 'line'))
         if shipment.get('proof_status') == 'photo_pending':

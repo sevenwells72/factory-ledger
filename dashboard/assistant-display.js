@@ -18,7 +18,7 @@
     count_unknown: ['Count correction — cause unknown', 'Corrección de conteo — causa desconocida'],
     unknown: ['Unknown', 'Desconocido'], unidentified: ['Lot identity needs to be checked', 'Hay que verificar la identidad del lote'],
     unidentified_lot: ['Lot identity needs to be checked', 'Hay que verificar la identidad del lote'],
-    photo_pending: ['Photo pending', 'Foto pendiente'], pending: ['Pending', 'Pendiente'], complete: ['Complete', 'Completo'],
+    photo_pending: ['Photo pending', 'Foto pendiente'], no_signed_copy: ['No signed copy', 'Sin copia firmada'], pending: ['Pending', 'Pendiente'], complete: ['Complete', 'Completo'],
     attached: ['Attached', 'Adjunta'], awaiting_approval: ['Waiting for owner approval', 'En espera de aprobación del dueño'],
     committed: ['Recorded', 'Registrado'], prepared: ['Draft', 'Borrador'], posted: ['Counts in stock', 'Cuenta en el inventario'],
     voided: ['Voided — no longer counts in stock', 'Anulado — ya no cuenta en el inventario'],
@@ -129,6 +129,8 @@
     add('Supplier lot', 'Lote del proveedor', draft.supplier_lot_code);
     add('BOL', 'BOL', draft.bol_reference);
     add('Photo status', 'Estado de foto', plainLabel(draft.photo || draft.proof_status, language));
+    // 107: the worker's own words for "No signed copy", shown before Record so nobody records words they did not say.
+    add('No signed copy: what happened', 'Sin copia firmada: qué pasó', draft.no_signed_copy_note);
     add('Reason', 'Motivo', plainLabel(draft.reason || (language === 'es' && draft.reason_es) || draft.reason_code, language));
     const note = (language === 'es' && (customer.notes_es || draft.notes_es || draft.note_es)) || customer.notes || draft.notes || draft.note;
     if (!(/order/.test(prepared.action || '') && /^(?:order_id, line ids and the order number|line ids) are assigned at commit\.?$/i.test(note || ''))) add('Note', 'Nota', plainMessage(note, language));
