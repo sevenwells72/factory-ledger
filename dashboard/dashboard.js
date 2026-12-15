@@ -3057,28 +3057,48 @@
   // pounds is priced per pound, one entered in cases, bags or boxes per that unit, a service per
   // unit. Lines saved before units were recorded are per case when the product has a case weight.
   // FL saves the real amount; this only shows it while editing.
-  // Exact decimal arithmetic, so the page shows the cents FL saves.
+  // Exact decimal arithmetic, so the page shows the cents FL saves. A value is read the way
+  // the server reads it: a number as Python's str(float) (the shortest form, exponents included),
+  // a typed string as written. Anything else is null, never an exception.
   function decimalOf(value) {
-    const raw = typeof value === 'string' ? value.trim() : '';
-    const text = /^\d+(\.\d+)?$/.test(raw) ? raw : Number(value).toFixed(10).replace(/\.?0+$/, '');
-    const [whole, frac = ''] = text.split('.');
-    return { digits: BigInt(whole + frac), scale: frac.length };
+    const text = typeof value === 'number' ? (Number.isFinite(value) ? String(value) : '') : String(value ?? '').trim();
+    const m = /^\+?(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(text);
+    if (!m || (!m[1] && !m[2])) return null;
+    const frac = m[2] || '', exponent = Number(m[3] || 0);
+    if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > 400) return null;
+    let digits = BigInt((m[1] || '0') + frac), scale = frac.length - exponent;
+    if (scale < 0) { digits *= 10n ** BigInt(-scale); scale = 0; }
+    return { digits, scale };
   }
   // Server rule for lines with a unit (main.py _order_line_contract): quantity × price, half-up to cents.
   function halfUpCents(quantity, price) {
     const a = decimalOf(quantity), b = decimalOf(price);
+    if (!a || !b) return null;
     const product = a.digits * b.digits, scale = a.scale + b.scale;
-    if (scale <= 2) return Number(product * 10n ** BigInt(2 - scale)) / 100;
-    const divisor = 10n ** BigInt(scale - 2);
-    let cents = product / divisor;
-    if ((product % divisor) * 2n >= divisor) cents += 1n;
-    return Number(cents) / 100;
+    let cents;
+    if (scale <= 2) cents = product * 10n ** BigInt(2 - scale);
+    else {
+      const divisor = 10n ** BigInt(scale - 2);
+      cents = product / divisor;
+      if ((product % divisor) * 2n >= divisor) cents += 1n;
+    }
+    return Number(cents / 100n) + Number(cents % 100n) / 100;
   }
-  // Python's round(): halves go to the even neighbour (older lines are valued with it in get_sales_order).
+  // Python's round() on a float: the exact binary value rounded, halves to the even neighbour.
+  // An exact half at two places only happens for odd multiples of 1/8 (0.125, 0.375, ...).
   function pyRound(value, places = 0) {
-    const factor = 10 ** places, scaled = value * factor, floor = Math.floor(scaled), diff = scaled - floor;
-    if (diff === 0.5) return (floor % 2 === 0 ? floor : floor + 1) / factor;
-    return places ? Number(value.toFixed(places)) : Math.round(value);
+    if (!Number.isFinite(value)) return NaN;
+    if (places === 0) {
+      const floor = Math.floor(value), diff = value - floor;
+      if (diff === 0.5) return floor % 2 === 0 ? floor : floor + 1;
+      return Math.round(value);
+    }
+    const eighths = value * 8;
+    if (places === 2 && Number.isInteger(eighths) && eighths % 2 !== 0) {
+      const floor = Math.floor(value * 100);
+      return (floor % 2 === 0 ? floor : floor + 1) / 100;
+    }
+    return Number(value.toFixed(places));   // toFixed rounds the exact binary value
   }
 
   // A line's amount by the rule live now (PR 263, main.py _order_line_contract): pounds at the
@@ -3092,10 +3112,12 @@
       return Number.isFinite(Number(count)) ? halfUpCents(count, price) : null;
     }
     if (!Number.isFinite(Number(pounds))) return null;
-    if (line.unit === 'lb') return halfUpCents(pounds, price);
+    if (line.unit === 'lb') return halfUpCents(Number(pounds), price);
     if (['cases', 'bags', 'boxes'].includes(line.unit)) return size > 0 ? halfUpCents(Number(pounds) / size, price) : null;
-    if (size > 0) return pyRound(pyRound(Number(pounds) / size) * Number(price), 2);
-    return pyRound(Number(pounds) * Number(price), 2);
+    // get_sales_order for older lines: whole cases (Python rounding) × price, or pounds × price
+    // when the product has no case weight or the line rounds to no case at all.
+    const cases = size > 0 ? pyRound(Number(pounds) / size) : 0;
+    return pyRound((cases ? cases : Number(pounds)) * Number(price), 2);
   }
 
   function orderMoney(value) {
@@ -3169,9 +3191,18 @@
   // samePerson (optional) runs before every request and throws when another name was chosen,
   // so nothing more is recorded under a name the person did not start with.
   async function recordOrderTicket(path, body, samePerson = () => {}) {
-    const post = (url, payload) => { samePerson(); return fetchSalesAPI(url, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); };
-    const draft = await post(path, { client_source: 'dashboard', ...body });
+    // samePerson (optional) throws when another name was chosen since Save. It runs before every
+    // request (nothing is sent) and after a draft comes back (the name header is added while
+    // sending, so the draft may belong to the new name). A confirmed commit is saved, whatever
+    // name is chosen afterwards: FL commits a ticket only for the person who prepared it.
+    const post = async (url, payload, checkAfter = false) => {
+      samePerson('before');
+      const answer = await fetchSalesAPI(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      if (checkAfter) samePerson('after');
+      return answer;
+    };
+    const draft = await post(path, { client_source: 'dashboard', ...body }, true);
     if (!draft || !draft.ticket || !draft.payload_hash) throw new Error('FL did not return a draft.');
     const stop = (draft.blockers || [])[0] || (draft.warnings || []).find(w => w.requires_ack !== false);
     if (stop || draft.can_commit !== true) {
@@ -3182,17 +3213,23 @@
     // No answer (or a server error) to a commit means the change may or may not be
     // recorded. FL returns the saved receipt when the same ticket is committed again,
     // so one retry is safe; after that the outcome is reported as unknown, never as "not saved".
+    // A name change after a commit went out also leaves its outcome unknown: FL refuses a
+    // retry under another name (TICKET_WRONG_USER) whether or not the first one was saved.
     const commit = () => post('/tickets/' + encodeURIComponent(draft.ticket) + '/commit',
       { payload_hash: draft.payload_hash, acknowledged_warnings: [] });
-    const unanswered = error => !error || !error.status || error.status >= 500;
+    const unanswered = error => !error || (!error.status && !error.personChanged) || error.status >= 500;
     let result;
     try { result = await commit(); }
     catch (first) {
+      if (first && first.personChanged && first.beforeSending) throw first;   // nothing was sent
+      if (first && first.personChanged) { first.outcomeUnknown = true; throw first; }   // sent; answer not used
       if (!unanswered(first)) throw first;
       try { result = await commit(); }
       catch (second) {
-        if (!unanswered(second)) throw second;
-        second.outcomeUnknown = true;
+        if (second && second.personChanged || apiErrorDetail(second)?.error_code === 'TICKET_WRONG_USER' || unanswered(second)) {
+          second.outcomeUnknown = true;
+          throw second;
+        }
         throw second;
       }
     }
@@ -3317,10 +3354,12 @@
     // Every change is recorded under the name that pressed Save. If another name is chosen
     // meanwhile, stop before the next request (Codex review of PR 290).
     const epoch = state.orderPersonEpoch || 0;
-    const samePerson = () => {
+    const samePerson = (stage = 'before') => {
       if ((state.orderPersonEpoch || 0) === epoch) return;
       const error = new Error('Another name was chosen at the top while saving, so the rest was not saved. Choose your name again and save what is left.');
       error.orderEditMessage = error.message;
+      error.personChanged = true;
+      error.beforeSending = stage === 'before';
       throw error;
     };
     try {
@@ -3344,7 +3383,10 @@
         const prefix = saved > 0 ? `Saved ${saved} of ${total} changes. ` : '';
         try {
           await refreshOrderDetail(order.order_id);
-          setOrderDetailMessage(document.getElementById('order-detail-container'), prefix + 'Factory Ledger did not answer, so the last change may or may not be saved. This page now shows the order as Factory Ledger has it. Check it before saving again.', 'error');
+          const why = e.personChanged || (state.orderPersonEpoch || 0) !== epoch
+            ? 'Another name was chosen at the top while the last change was being saved, so it may or may not be saved. '
+            : 'Factory Ledger did not answer, so the last change may or may not be saved. ';
+          setOrderDetailMessage(document.getElementById('order-detail-container'), prefix + why + 'This page now shows the order as Factory Ledger has it. Check it before saving again.', 'error');
         } catch (_) {
           setOrderDetailMessage(container, prefix + 'Factory Ledger did not answer, so the last change may or may not be saved. Reload the page and check the order before saving again.', 'error');
         }
@@ -3392,7 +3434,7 @@
     for (const el of container.querySelectorAll('.order-new-line')) {
       const quantity = Number(el.querySelector('.order-new-qty')?.value);
       const priceText = el.querySelector('.order-new-price')?.value ?? '';
-      const amount = el._flProduct && priceText !== '' && Number(priceText) >= 0 && Number.isFinite(quantity) && quantity > 0 ? halfUpCents(el.querySelector('.order-new-qty').value, priceText) : null;
+      const amount = el._flProduct && priceText !== '' && Number(priceText) >= 0 && Number.isFinite(quantity) && quantity > 0 ? halfUpCents(quantity, Number(priceText)) : null;
       const out = el.querySelector('.order-new-amount'); if (out) out.textContent = amount == null ? '' : 'Amount ' + orderMoney(amount);
       add(amount);
     }
@@ -3993,7 +4035,7 @@
         let productCell = `<div class="order-product-cell">${SOList.trigger('line-product-' + line.line_id, escHtml(product), 'The product or service ordered on this line.', productContent, 'so-line-product')}${q.service ? '' : `<button type="button" class="btn-sm order-inventory-toggle" data-line-id="${escAttr(line.line_id)}" aria-expanded="false" aria-controls="order-inventory-${escAttr(line.line_id)}">Inventory</button>`}</div>`;
         if (cancelled) productCell += `<p class="order-line-cancelled-note">${escHtml(orderLineCancelledText(line))}</p>`;
         if (cancellable) productCell += `<button type="button" class="btn-sm order-line-cancel-btn" data-line-id="${escAttr(line.line_id)}">Cancel line</button>`;
-        else if (lineEditable && shippedLb) productCell += `<p class="order-edit-hint order-line-shipped-hint">${SOList.number(shippedLb)} lb already shipped: only the rest can change. The price stays; to cancel the rest, lower the quantity to ${SOList.number(shippedLb)} lb.</p>`;
+        else if (lineEditable && shippedLb) productCell += `<p class="order-edit-hint order-line-shipped-hint">${SOList.number(shippedLb)} lb already shipped: only the rest can change. The price stays; to stop the rest, lower the quantity to what shipped (on a line sold by the case: the whole cases that cover it).</p>`;
         html += `<td data-label="Product">${productCell}</td>`;
         if (lineEditable) {
           const min = shippedLb ? shippedLb : 0.0001;

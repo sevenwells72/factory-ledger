@@ -256,6 +256,16 @@ test('amounts follow the live pricing rule (PR 263): pounds per pound, cases per
   assert.equal(amount({ case_size_lb: 25 }, 87.5, 30), 120, 'older line: 3.5 cases to 4');
   assert.equal(amount({ case_size_lb: null }, 1, 0.125), 0.12, 'older line: round(0.125, 2) in Python');
   assert.equal(amount({ unit: 'lb' }, 1, -1), null, 'a negative price is never priced');
+  // Codex re-check of PR 290: the server's other branches and inputs.
+  assert.equal(amount({ case_size_lb: 25 }, 10, 30), 300, 'older line rounding to no case: pounds × price');
+  assert.equal(amount({ case_size_lb: null }, 1, '2.675'), 2.67, 'Python round(2.675, 2)');
+  assert.equal(amount({ case_size_lb: null }, 1, 0.375), 0.38, 'exact half: even neighbour');
+  assert.equal(amount({ case_size_lb: null }, 1, 0.125), 0.12);
+  assert.equal(amount({ unit: 'lb' }, 0.49999999999, '0.01'), 0, 'no truncation before rounding');
+  assert.equal(amount({ unit: 'lb' }, 1e21, '1'), 1e21, 'exponent form');
+  assert.equal(amount({ unit: 'lb' }, 'abc', '1'), null, 'not a number: no amount, no exception');
+  assert.equal(context.halfUpCents('1e-7', '1'), 0);
+  assert.equal(context.halfUpCents('', '1'), null);
   // The order total counts every line that is not cancelled, at the amount FL saved.
   assert.equal(context.orderTotal([{ amount: 60 }, { line_value: 37.5 }, { amount: 99, line_status: 'cancelled' }, { amount: null }]), 97.5);
   assert.equal(context.orderTotal([{ amount: 5, line_status: 'cancelled' }]), null);
@@ -387,4 +397,41 @@ test('a save stops when another name is chosen while saving; nothing more is rec
   assert.match(messages.join('; '), /Saved 1 of 2 changes\. The next one was not saved: Another name was chosen at the top while saving/);
   assert.equal(rerendered.length, 1, 'the page shows what the new person may do');
   assert.equal(context.state.orderEditSaving, false);
+});
+
+test('a name change before a commit is sent reports not saved; after a commit went out, unknown', async () => {
+  const order = { order_id: 1, lines: [{ line_id: 21, product: 'Granola', quantity_lb: 100, case_price: 30 }] };
+  let current = null;   // the harness of the run in progress (its state is what respond changes)
+  const run = async respond => {
+    const harness = editContext(order, { respond });
+    current = harness;
+    harness.context.currentOrderGrants = async () => null;
+    harness.context.renderOrderDetail = () => {};
+    harness.context.document = { getElementById: () => ({ querySelector: () => ({ textContent: '', classList: { contains: () => false } }) }) };
+    await harness.context.saveOrderEdits(editContainer([lineRow(21, '125', '30')]));
+    return harness;
+  };
+  // Changed while preparing: the commit is never sent.
+  let h = await run((url, n) => { current.context.state.orderPersonEpoch = 1; return { ticket: 'T' + n, payload_hash: 'H' + n, can_commit: true, warnings: [], blockers: [] }; });
+  assert.deepEqual(h.requests.map(r => r.url), ['/sales/orders/1/lines/21/update/prepare']);
+  assert.match(h.messages.join('; '), /(^|; )Not saved\. Another name was chosen/);
+  // The commit went out unanswered, then the name changed before the retry: unknown, no retry.
+  h = await run((url, n) => {
+    if (url.endsWith('/commit')) { current.context.state.orderPersonEpoch = 1; const e = new Error('no answer'); throw e; }
+    return { ticket: 'T' + n, payload_hash: 'H' + n, can_commit: true, warnings: [], blockers: [] };
+  });
+  assert.equal(h.requests.filter(r => r.url.endsWith('/commit')).length, 1, 'no retry under another name');
+  assert.match(h.messages.join('; '), /Another name was chosen at the top while the last change was being saved, so it may or may not be saved/);
+  // The retry raced the name change and FL refused it as another person's ticket: unknown, never "not saved".
+  let commits = 0;
+  h = await run((url, n) => {
+    if (url.endsWith('/commit')) {
+      commits += 1;
+      if (commits === 1) throw new Error('no answer');
+      const e = new Error('refused'); e.status = 409; e.payload = { detail: { error_code: 'TICKET_WRONG_USER' } }; e.detail = e.payload.detail; throw e;
+    }
+    return { ticket: 'T' + n, payload_hash: 'H' + n, can_commit: true, warnings: [], blockers: [] };
+  });
+  assert.match(h.messages.join('; '), /may or may not be saved/);
+  assert.doesNotMatch(h.messages.join('; '), /Not saved/);
 });

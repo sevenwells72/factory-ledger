@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 08:20 — Order page edits: every server rounding branch, honest outcome when the name changes
+- **File(s) changed:** `dashboard.js`, `test_order_create_review.js`
+- **What changed:** Amounts: older lines that round to no case use pounds x price like get_sales_order; Python round on exact binary values (ties to even only at odd eighths); quantities read as the server reads them, with exponents, never truncated, invalid input gives no amount instead of an exception; large amounts converted without float loss. Saving: the name check runs before every request and after a draft returns; a name change before anything is sent says not saved, after a commit went out (or a retry FL refused as another person's ticket) says it may or may not be saved; a confirmed commit always counts; the partly shipped hint explains whole cases
+- **Why:** Codex re-check 290-b: rounding still differed in four cases and a retry racing a name change could be reported as not saved
+
+---
+
 ## 2026-12-15 08:12 — Order page edits: same rules on the direct routes, exact cents, save stops on a name change
 - **File(s) changed:** `main.py`, `order_tickets.py`, `dashboard.js`, `test_order_page_edit.py`, `test_order_create_review.js`, `ARCHITECTURE-MAP.md`
 - **What changed:** Open-order, partly-shipped cancel and price-lock rules moved into main.py _order_line_edit_guard, called by both line cores (ticket and direct routes); a name sign-in on the direct line-cancel route is refused with CANCEL_REASON_REQUIRED; the cancelled-line lookup uses the indexed result_ref order id; the page computes amounts with exact decimal half-up cents (Python rounding for lines from before PR 263); a save stops before the next request if another name is chosen; the partly-shipped message explains whole cases; new tests for direct routes, a shipment between prepare and commit, whole-case reduction below shipped, rounding boundaries and the name-change race
