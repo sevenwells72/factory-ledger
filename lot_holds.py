@@ -46,6 +46,8 @@ wrong-oats batch is refused as before. Re-holding is off until 112's marker
 exists. The caller owns the transaction.
 """
 from fastapi import HTTPException
+import psycopg2
+import psycopg2.errors
 from psycopg2.extras import Json
 
 import permissions
@@ -128,12 +130,14 @@ def mark(cur, lots, id_key='id'):
 
 _HISTORY = '''SELECT h.id AS hold_id, h.lot_id, l.lot_code, p.name AS product_name, h.reason_code,
                     h.root_hold_id IS NOT NULL AS carried, h.held_at, ha.name AS held_by,
-                    h.released_at, ra.name AS released_by, h.release_note, h.detail->>'note' AS hold_note,
+                    h.released_at, ra.name AS released_by, h.release_note,
+                    COALESCE(h.detail->>'note', root.detail->>'note') AS hold_note,   -- a later pack: the root's note
                     EXISTS (SELECT 1 FROM lot_holds live WHERE live.lot_id=h.lot_id
                             AND live.released_at IS NULL) AS on_hold
              FROM lot_holds h JOIN lots l ON l.id = h.lot_id JOIN products p ON p.id = l.product_id
              LEFT JOIN actors ha ON ha.id = h.held_by_actor_id
-             LEFT JOIN actors ra ON ra.id = h.released_by_actor_id'''
+             LEFT JOIN actors ra ON ra.id = h.released_by_actor_id
+             LEFT JOIN lot_holds root ON root.id = h.root_hold_id'''
 
 
 def history(cur, lot_ids):
@@ -448,6 +452,19 @@ def rehold_plan(api, cur, exception_id, lock=False):
                           'se envió no cambia; aparece en la lista para que hables con el cliente.'}
 
 
+def _nowait(cur, sql, args):
+    """Take row locks without waiting; if any row is busy, stop the re-hold with nothing recorded."""
+    try:
+        cur.execute(sql, args)
+        cur.fetchall()
+    except psycopg2.errors.LockNotAvailable:
+        _rehold_fail(409, 'REHOLD_BUSY',
+                     'A Make, Pack, shipment or void on this batch is being saved right now. Nothing was changed. '
+                     'Try again in a minute.',
+                     'Se está guardando ahora una producción, empaque, envío o anulación de esta tanda. No se cambió nada. '
+                     'Inténtalo de nuevo en un minuto.')
+
+
 def rehold(api, cur, exception_id, actor_id, note):
     """Put a released batch back on hold, inside the caller's transaction. Returns the plan
     as recorded plus the new hold and review item."""
@@ -459,20 +476,29 @@ def rehold(api, cur, exception_id, actor_id, note):
         _rehold_fail(403, 'NAMED_PERSON_REQUIRED', 'A batch is put back on hold by a named person, not a shared key.',
                      'Una tanda la vuelve a retener una persona con nombre, no una clave compartida.')
     plan = rehold_plan(api, cur, exception_id, lock=True)   # locks the released item: one re-hold at a time
-    # Make and Pack lock their source lots (FOR UPDATE, in id order) before they post and carry
-    # holds. Lock every lot found the same way, then read again: a make or pack already in
-    # progress finishes first and its new lot is found; one that starts later waits for this
-    # re-hold and carries it (_carry). Repeat until no new lot appears.
+    # Make and Pack lock their source lots (FOR UPDATE) before they post and carry holds. Lock
+    # every lot found the same way, then read again: a make or pack that started earlier holds
+    # its source lot, so this re-hold stops as busy instead of missing its new lot; one that
+    # starts later waits for this re-hold and carries it (_carry). Repeat until no new lot
+    # appears. Every lock here is NOWAIT (Codex 293-b): this re-hold never waits while holding
+    # locks, so it can never deadlock with a void, a shipment, a make or a pack. It records
+    # nothing and asks Michael to try again in a minute instead.
     locked = set()
     while True:
         new_ids = sorted({lot['lot_id'] for lot in plan['lots']} - locked)
         if not new_ids:
             break
-        cur.execute('SELECT id FROM lots WHERE id=ANY(%s) ORDER BY id FOR UPDATE', (new_ids,))
-        cur.fetchall()
+        _nowait(cur, 'SELECT id FROM lots WHERE id=ANY(%s) ORDER BY id FOR UPDATE NOWAIT', (new_ids,))
         locked.update(new_ids)
         plan = rehold_plan(api, cur, exception_id)
-    _lock_roots(cur, [plan['released_root_hold_id']])
+    # The rows the new holds and review item point at: take their key-share locks now, so the
+    # foreign-key checks below never wait either (a void locks its transaction FOR UPDATE).
+    tx_ids = sorted({plan['transaction_id']} | {l['transaction_id'] for l in plan['lots']})
+    _nowait(cur, 'SELECT id FROM transactions WHERE id=ANY(%s) ORDER BY id FOR KEY SHARE NOWAIT', (tx_ids,))
+    _nowait(cur, 'SELECT id FROM products WHERE id=%s FOR KEY SHARE NOWAIT', (plan['product_id'],))
+    _nowait(cur, 'SELECT id FROM actors WHERE id=ANY(%s) ORDER BY id FOR KEY SHARE NOWAIT',
+            (sorted({actor_id, permissions.owner_actor_id(cur)} - {None}),))
+    _nowait(cur, 'SELECT id FROM lot_holds WHERE id=%s FOR UPDATE NOWAIT', (plan['released_root_hold_id'],))
     lot_ids = [l['lot_id'] for l in plan['lots']]
     detail = {'note': note, 'rehold_of_exception_id': plan['exception_id'],
               'rehold_of_hold_id': plan['released_root_hold_id'], 'lot_ids': lot_ids}

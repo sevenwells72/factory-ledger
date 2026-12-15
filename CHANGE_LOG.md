@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 15:27 — PR 293: re-hold never waits for a lock (no deadlock); later packed lots show the note (Codex 293-b)
+- **File(s) changed:** `lot_holds.py`, `tests/test_lot_rehold.py`, `tests/test_lot_rehold_concurrency.py`
+- **What changed:** rehold takes every lock with NOWAIT: the lots it holds, the released root hold, and key-share locks on the transactions, product and people its new rows point at. If any is busy (a Make, Pack, shipment or void being saved), it stops with REHOLD_BUSY (English and Spanish) and records nothing, so it can never deadlock. The hold history reads the note from the root hold, so a lot packed later from a re-held batch shows Michael's note. Race tests rewritten on committed connections: pack, void and shipment in progress give busy then succeed after; a void starting during a re-hold waits and goes ahead.
+- **Why:** Codex review 293-b must-fixes 1 and 2 (deadlock with void and with multi-product shipping) and note 6.
+
+---
+
 ## 2026-12-15 15:20 — PR 293: re-hold test covers a voided pack and a lot mixed from two sources
 - **File(s) changed:** `tests/test_lot_rehold.py`
 - **What changed:** The chain test now adds a voided pack (its lot is not held) and a pack mixing batch stock with unrelated stock (the output is held, the unrelated source is not); the fixture helper takes several source lots and a status.

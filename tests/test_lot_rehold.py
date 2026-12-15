@@ -294,6 +294,9 @@ def test_packing_a_re_held_lot_carries_the_re_hold(client, db_cursor, rehold_wor
                       (packed['output_lot_id'],))
     assert dict(db_cursor.fetchone()) == {'reason_code': 'OWNER_REHOLD', 'root_hold_id': held['hold_id']}
     assert made['lot_id'] in lot_holds.open_holds(db_cursor, [made['lot_id']])
+    # Codex 293-b note 6: the receipt and trace of the later packed lot show Michael's note.
+    later = [h for h in lot_holds.history(db_cursor, [packed['output_lot_id']]) if h['reason_code'] == 'OWNER_REHOLD']
+    assert [h['hold_note'] for h in later] == [NOTE]
 
 
 # ── Migration ──────────────────────────────────────────────────────────────

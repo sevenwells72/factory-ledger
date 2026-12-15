@@ -104,13 +104,67 @@ def _open(url, lot_ids):
         return {r['lot_id']: r['reason_code'] for r in cur.fetchall()}
 
 
-def test_a_pack_in_progress_is_waited_for_and_its_lot_held(isolated_database):
+def _busy_then_ok(url, ids, hold_first):
+    """Another request holds a lock (uncommitted) on connection a: the re-hold on b stops at once
+    as busy with nothing recorded, never waiting (so no deadlock). After a commits, it succeeds."""
+    a, b = psycopg2.connect(url), psycopg2.connect(url)
+    try:
+        with a.cursor(cursor_factory=RealDictCursor) as cur:
+            first = hold_first(cur)
+        with b.cursor(cursor_factory=RealDictCursor) as cur:
+            with pytest.raises(HTTPException) as busy:
+                _rehold(cur, ids)
+        b.rollback()
+        assert busy.value.status_code == 409 and busy.value.detail['error_code'] == 'REHOLD_BUSY'
+        assert busy.value.detail['message_es']
+        with b.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT count(*) AS n FROM lot_holds WHERE reason_code='OWNER_REHOLD' AND lot_id=%s", (ids['batch'],))
+            assert cur.fetchone()['n'] == 0, 'nothing recorded'
+        b.rollback()
+        a.commit()
+        with b.cursor(cursor_factory=RealDictCursor) as cur:
+            result = _rehold(cur, ids)
+        b.commit()
+        return first, result
+    finally:
+        a.close()
+        b.close()
+
+
+def test_a_pack_in_progress_makes_the_re_hold_wait_its_turn_and_its_lot_is_then_held(isolated_database):
     ids = _seed(isolated_database)
-    (packed, carried), result = _race(isolated_database, lambda cur: _pack(cur, ids), lambda cur: _rehold(cur, ids))
+    (packed, carried), result = _busy_then_ok(isolated_database, ids, lambda cur: _pack(cur, ids))
     assert carried == []                                     # nothing open to carry when the pack ran
-    assert not isinstance(result, HTTPException), result
-    assert packed in {l['lot_id'] for l in result['lots']}, 'the re-hold saw the packed lot after waiting'
+    assert packed in {l['lot_id'] for l in result['lots']}
     assert _open(isolated_database, [ids['batch'], packed]) == {ids['batch']: 'OWNER_REHOLD', packed: 'OWNER_REHOLD'}
+
+
+def test_a_void_in_progress_on_the_batch_make_never_deadlocks_the_re_hold(isolated_database):
+    """Codex 293-b finding 1: void locks the make's transaction, then the batch lot."""
+    ids = _seed(isolated_database)
+    def void_starts(cur):
+        cur.execute("SELECT id FROM transactions WHERE notes=%s AND type='make' FOR UPDATE", (ids['token'],))
+    _busy_then_ok(isolated_database, ids, void_starts)
+    assert _open(isolated_database, [ids['batch']]) == {ids['batch']: 'OWNER_REHOLD'}
+
+
+def test_a_shipment_in_progress_never_deadlocks_the_re_hold(isolated_database):
+    """Codex 293-b finding 2: shipping locks lots by product, then id; the re-hold never waits on them."""
+    ids = _seed(isolated_database)
+    def ship_starts(cur):
+        cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (ids['batch'],))
+    _busy_then_ok(isolated_database, ids, ship_starts)
+
+
+def test_a_void_that_starts_during_a_re_hold_waits_and_then_goes_ahead(isolated_database):
+    """The other order: the re-hold holds the batch lot; a void then waits for it, and both finish."""
+    ids = _seed(isolated_database)
+    def void(cur):
+        cur.execute("SELECT id FROM transactions WHERE notes=%s AND type='make' FOR UPDATE", (ids['token'],))
+        cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (ids['batch'],))
+        return 'void went ahead'
+    result, after = _race(isolated_database, lambda cur: _rehold(cur, ids), void)
+    assert after == 'void went ahead' and result['hold_id']
 
 
 def test_a_pack_that_starts_during_a_re_hold_carries_it(isolated_database):
