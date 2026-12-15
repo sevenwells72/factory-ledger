@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 14:06 — Record PR 291 deploy and migration 111 applied to production (changelog rows 355 and 356)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Added rows 355 (PR 291 merged as 7ab03a5f, deployed to Railway a598329a and Netlify 6b218e1c) and 356 (migration 111 applied on production 2:01:15 PM ET; one TEST delivery RCV-261215-001 voided at once by VD-261215-001, stock unchanged; review item 194 closed with a TEST note; Resend refused Luz's notice email) to FACTORY_LEDGER_CHANGELOG.md. Record only, no code.
+- **Why:** Michael approved merging PR 291, applying migration 111 on production and one voided TEST delivery (tap, 1:40 PM ET); done by assistant on Michael's instruction.
+
+---
+
 ## 2026-12-15 17:22 — PR 291: offer every closed order of the supplier and item for a late link (no cap)
 - **File(s) changed:** `receive_matching.py`, `tests/test_receive_po_matching.py`
 - **What changed:** Removed the 20-order cap on closed orders in Luz's late-link list; added a test with 25 closed orders.
