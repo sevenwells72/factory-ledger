@@ -114,7 +114,18 @@ class UpdateLineRequest(OrderRequest):
 
 
 class CancelLineRequest(OrderRequest):
-    pass
+    # Why the line is cancelled, in the person's own words (Michael, 2026-12-15). Kept on the
+    # cancel ticket's receipt and shown on the order with who cancelled the line and when.
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+    _reason = validator('reason', allow_reuse=True)(_trim)
+
+    @root_validator(skip_on_failure=True)
+    def reason_required(cls, values):
+        if not values.get('reason'):
+            fail(422, 'CANCEL_REASON_REQUIRED', 'Type why this line is cancelled.',
+                 message_es='Escribe por qué se cancela esta línea.')
+        return values
 
 
 class HeaderRequest(OrderRequest):
@@ -324,6 +335,7 @@ def validate(api, cur, action, payload, *, lock=False):
             fail(404, 'LINE_NOT_FOUND', f"Line #{payload['line_id']} is not on order {order['order_number']}.")
         if line['line_status'] in ('fulfilled', 'cancelled'):
             fail(409, 'LINE_NOT_EDITABLE', f"Line #{line['id']} is already {line['line_status']}.")
+        api._order_line_edit_guard(cur, order, line, action, payload.get('unit_price'))
         ctx['line'] = line
     elif action == 'update_order_header':
         fields = payload['fields']

@@ -1,5 +1,68 @@
 # Change Log
 
+## 2026-12-15 16:19 — PR 290: main taken in after PRs 287 and 289 went live
+- **File(s) changed:** `dashboard/office-logic.js`, `dashboard/office.html`, `tests/test_office_ui.js`, `tests/test_update_notice.js`
+- **What changed:** Merged origin/main 343874d. office-logic.js keeps 290's cancel reason line and 287's header logic (only changed fields sent); office-logic v9, office.js v17 (main serves v8/v16); both PRs' version checks follow. index.html keeps the update notice and dashboard.js v92.
+- **Why:** Main moved; releasing 290 next.
+
+---
+
+## 2026-12-15 15:28 — PR 290: order detail sends the exact stored quantity; price-only previews use it (Codex 290-g)
+- **File(s) changed:** `main.py`, `dashboard/dashboard.js`, `tests/test_order_create_review.js`, `tests/test_order_page_edit.py`
+- **What changed:** get_sales_order adds quantity_exact (the stored ordered_quantity as text) on lines with a saved unit; orderLineAmount prices a price-only edit on it, so 1/3 of a 3 lb bag at $30.015 previews $10.01 as FL saves. Tests on both sides.
+- **Why:** Codex review 290-g finding 1 (a 28-digit stored quantity was shortened by the JSON number).
+
+---
+
+## 2026-12-15 15:21 — PR 290: price-only edits priced on the kept quantity; zero in any form accepted (Codex 290-f)
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`
+- **What changed:** orderLineAmount: when the pounds are unchanged, a pound, case, bag or box line is priced on the quantity FL kept (ordered_quantity), as _update_order_line_core does; 1.0001 bags of 0.5 lb at $100 now previews $100.01, not $100.02. beyondFourPlaces no longer refuses zero written with an exponent (0e-6). One new test.
+- **Why:** Codex review 290-f finding 1 and note 2.
+
+---
+
+## 2026-12-15 15:18 — PR 290: refuse pounds or prices finer than 4 decimals on the order page (Codex 290-e)
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`
+- **What changed:** New beyondFourPlaces check: editing a line or adding a product refuses pounds or a price with more than 4 decimal places before anything is sent. FL keeps both to 4 places and works the amount out from what it kept, so 1.000049 lb at $1,000 showed $1,000.05 but would save $1,000.00. One test covers edits, added lines, exponents and trailing zeros.
+- **Why:** Codex review 290-e finding 1.
+
+---
+
+## 2026-12-15 15:09 — Order page edits: amounts keep Python's 28-digit product rounding
+- **File(s) changed:** `dashboard.js`, `test_order_create_review.js`
+- **What changed:** The page rounds quantity x price to 28 significant digits (halves to even) before the half-up cents rule, as Python's Decimal does; a bag or case line of 1 lb at 3 lb per unit and 30.015 now shows 10.01 like FL
+- **Why:** Codex re-check 290-d: the page showed 10.00 where FL saves 10.01
+
+---
+
+## 2026-12-15 08:31 — Order page edits: case counts divided in decimal; a failed retry is never 'not saved'
+- **File(s) changed:** `dashboard.js`, `test_order_create_review.js`
+- **What changed:** Case, bag and box amounts divide pounds by the case weight in decimal (28 significant digits, halves to even, as Python's Decimal) before the half-up cents rule; after an unanswered commit, any failure of the one retry (expired sign-in included) is reported as may or may not be saved, and the page reloads the order
+- **Why:** Codex re-check 290-c: 6.6 lb in 2.2 lb cases at 1.005 previewed 3.01 against the server's 3.02; a 401 on the retry reported Not saved although the first commit may have saved
+
+---
+
+## 2026-12-15 08:20 — Order page edits: every server rounding branch, honest outcome when the name changes
+- **File(s) changed:** `dashboard.js`, `test_order_create_review.js`
+- **What changed:** Amounts: older lines that round to no case use pounds x price like get_sales_order; Python round on exact binary values (ties to even only at odd eighths); quantities read as the server reads them, with exponents, never truncated, invalid input gives no amount instead of an exception; large amounts converted without float loss. Saving: the name check runs before every request and after a draft returns; a name change before anything is sent says not saved, after a commit went out (or a retry FL refused as another person's ticket) says it may or may not be saved; a confirmed commit always counts; the partly shipped hint explains whole cases
+- **Why:** Codex re-check 290-b: rounding still differed in four cases and a retry racing a name change could be reported as not saved
+
+---
+
+## 2026-12-15 08:12 — Order page edits: same rules on the direct routes, exact cents, save stops on a name change
+- **File(s) changed:** `main.py`, `order_tickets.py`, `dashboard.js`, `test_order_page_edit.py`, `test_order_create_review.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Open-order, partly-shipped cancel and price-lock rules moved into main.py _order_line_edit_guard, called by both line cores (ticket and direct routes); a name sign-in on the direct line-cancel route is refused with CANCEL_REASON_REQUIRED; the cancelled-line lookup uses the indexed result_ref order id; the page computes amounts with exact decimal half-up cents (Python rounding for lines from before PR 263); a save stops before the next request if another name is chosen; the partly-shipped message explains whole cases; new tests for direct routes, a shipment between prepare and commit, whole-case reduction below shipped, rounding boundaries and the name-change race
+- **Why:** Codex review 290-a: direct routes bypassed the rules, live totals could differ from saved amounts, a save could continue under another name, and the cancel lookup scanned unindexed history
+
+---
+
+## 2026-12-15 07:56 — Order page: add a product, cancel a line with a reason, Arturo views only
+- **File(s) changed:** `dashboard.js`, `so-detail.css`, `index.html`, `office.js`, `office-logic.js`, `office.html`, `main.py`, `order_tickets.py`, `permissions.py`, `openapi.jsonl`, `test_order_page_edit.py`, `test_order_create_review.js`, `test_office_ui.js`, `test_order_tickets.py`, `run-order-page-edit.mjs`, `run-office.mjs`, `ARCHITECTURE-MAP.md`
+- **What changed:** Edit order on the order page adds Cancel line (reason required, only on lines with nothing shipped) and Add product (search, unit, quantity, price) with live amounts and order total by the PR 263 rule; the server requires a cancel reason (CANCEL_REASON_REQUIRED), refuses cancelling or repricing a partly shipped line (LINE_PARTLY_SHIPPED, LINE_PRICE_LOCKED_SHIPPED) and line changes on an order that is not open; order detail shows a cancelled line crossed out with who, when and why from its cancel ticket and leaves it out of totals; on the four-name screen only Luz, Miriam and Michael may change orders (PERSON_NOT_ALLOWED for Arturo), and the page shows View only from /auth/whoami grants; Office line cancel asks for the reason (office-logic v8, office v14; dashboard.js v92, so-detail.css v4); route contract snapshot updated for the reason field
+- **Why:** Michael 2026-12-15: one-click edit, add a product, cancel one line with a required reason; only the unshipped part changes; Luz, Miriam, Michael may edit, Arturo views only, enforced on the server
+
+---
+
 ## 2026-12-15 16:15 — PR 289: main taken in after PR 287 went live
 - **File(s) changed:** `dashboard/office.html`, `tests/test_office_ui.js`
 - **What changed:** Merged origin/main 724ef2a (PR 287). office.html is main's line plus the update-notice script, with office.js v16 over PR 287's v14 (office-logic v8 from 287 kept); 287's version check in test_office_ui.js now expects v16.

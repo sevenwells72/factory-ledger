@@ -31,7 +31,7 @@
     if(action==='create_order'){path='/sales/orders/prepare';body.customer_id=id(v.customer_id);body.customer_po=v.no_po?null:(v.customer_po||null);copy(['requested_ship_date','order_date','notes','notes_es']);body.lines=v.lines;}
     if(action==='add_order_lines'){path=order+'/lines/prepare';body.lines=v.lines;}
     if(action==='update_order_line'){path=order+'/lines/'+id(v.line_id)+'/update/prepare';copy(['quantity_lb','unit_price']);}
-    if(action==='cancel_order_line')path=order+'/lines/'+id(v.line_id)+'/cancel/prepare';
+    if(action==='cancel_order_line'){path=order+'/lines/'+id(v.line_id)+'/cancel/prepare';body.reason=typeof v.reason==='string'?v.reason.trim():v.reason;}
     if(action==='update_order_header'){
       // Only fields the person changed are sent: an untouched field is left alone, a cleared one goes as null
       // (FL saves it as empty). Without the loaded values (API callers) every given field is sent, as before.
