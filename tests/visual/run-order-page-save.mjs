@@ -1,0 +1,236 @@
+// Order page "Edit order" → "Save changes", in a real browser against the real app (card A26).
+// Self-starting: creates its own local database, loads tests/schema/schema.sql, serves the app with
+// person_selection_fixture.py on a free port, and drops only that database at the end.
+//   node tests/visual/run-order-page-save.mjs
+// Needs local PostgreSQL, .venv-test and Playwright (PLAYWRIGHT_CHANNEL=chrome uses the installed
+// Chrome). No hosted database, no other origin: every other address is aborted.
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { chromium } from 'playwright';
+
+const run = promisify(execFile);
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const python = path.join(root, '.venv-test/bin/python');
+const server = new URL(process.env.TEST_DATABASE_URL || 'postgresql://localhost:5432/postgres');
+assert.ok(['localhost', '127.0.0.1'].includes(server.hostname), 'Local PostgreSQL only');
+const dbName = `fl_person_browser_save_${process.pid}_${Date.now()}`;
+const dbUrl = name => { const url = new URL(server); url.pathname = '/' + name; return url.href; };
+const psql = async (name, ...args) => (await run('psql', [dbUrl(name), '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', ...args], { maxBuffer: 16 * 1024 * 1024 })).stdout.trim();
+const work = await fs.mkdtemp(path.join(os.tmpdir(), 'fl-order-page-save-'));
+const port = await new Promise((resolve, reject) => { const s = net.createServer(); s.once('error', reject); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });
+const base = `http://127.0.0.1:${port}`;
+
+let app = null, browser = null, created = false, log = '', page = null;
+async function startApp() {
+  await psql('postgres', '-c', `CREATE DATABASE ${dbName}`); created = true;
+  await psql(dbName, '-c', 'CREATE EXTENSION IF NOT EXISTS pg_trgm', '-f', path.join(root, 'tests/schema/schema.sql'));
+  const env = { ...process.env, TEST_DATABASE_URL: dbUrl(dbName), PERSON_BROWSER_PORT: String(port), PERSON_BROWSER_FIXTURE_DIR: work };
+  // Same workaround as scripts/run_tests.sh for this Mac's Python.
+  const expat = '/opt/homebrew/opt/expat/lib';
+  try { await run(python, ['-c', 'import pyexpat'], { env }); }
+  catch { if (existsSync(expat)) env.DYLD_LIBRARY_PATH = [expat, env.DYLD_LIBRARY_PATH].filter(Boolean).join(':'); }
+  app = spawn(python, ['tests/visual/person_selection_fixture.py'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const keep = chunk => { log = (log + chunk).slice(-8000); };
+  app.stdout.on('data', keep); app.stderr.on('data', keep);
+  const until = Date.now() + 60000;
+  for (;;) {
+    if (app.exitCode != null) throw new Error('The local app stopped while starting:\n' + log);
+    try { if ((await fetch(base + '/health')).ok) return; } catch { /* not up yet */ }
+    if (Date.now() > until) throw new Error('The local app did not start within 60 seconds:\n' + log);
+    await new Promise(r => setTimeout(r, 250));
+  }
+}
+
+async function call(url, body) {
+  const response = await fetch(base + url, { method: body ? 'POST' : 'GET', headers: { 'X-FL-Person': 'Luz', 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const json = await response.json(); assert.ok(response.ok, url + ' ' + JSON.stringify(json)); return json;
+}
+async function ticket(url, body) {
+  const draft = await call(url, { client_source: 'dashboard', ...body });
+  return call('/tickets/' + draft.ticket + '/commit', { payload_hash: draft.payload_hash, acknowledged_warnings: draft.warnings.filter(w => w.requires_ack).map(w => w.code) });
+}
+let fixture, orders = 0;
+// 3 cases (5 lb a case) at $30.00 a case = $90.00, and 20 lb at $2.00 a pound = $40.00.
+async function newOrder() {
+  const order = await ticket('/sales/orders/prepare', { customer_id: fixture.customer, customer_po: `SAVE-${Date.now()}-${++orders}`,
+    lines: [{ product_id: fixture.products.Cases.id, quantity: 3, unit: 'cases', unit_price: 30 },
+            { product_id: fixture.products.Ingredient.id, quantity: 20, unit: 'lb', unit_price: 2 }] });
+  const [cases, pounds] = order.lines.map(l => l.line_id);
+  return { id: order.order_id, cases, pounds };
+}
+// What Factory Ledger holds, read again through its own order route.
+async function held(order) {
+  const saved = await call('/sales/orders/' + order.id), lines = {};
+  for (const name of ['cases', 'pounds']) {
+    const line = saved.lines.find(l => l.line_id === order[name]);
+    lines[name] = [Number(line.quantity_lb), Number(line.case_price), Number(line.amount)];
+  }
+  return lines;
+}
+const unchanged = { cases: [15, 30, 90], pounds: [20, 2, 40] };
+// Line changes recorded on this order, counted in the database: one recorded ticket = one change.
+const recorded = async order => (await psql(dbName, '-c', `SELECT receipt_number FROM write_tickets WHERE action='update_order_line' AND status='committed' AND (payload->>'order_id')::int=${Number(order.id)} ORDER BY id`)).split('\n').filter(Boolean);
+
+const calls = [], errors = [];
+const message = () => page.locator('.order-edit-message');
+const row = line => page.locator(`tr.order-line-edit-row[data-line-id="${line}"]`);
+const money = text => text.replace(/[^0-9.]/g, '');
+const posts = from => calls.slice(from).filter(c => c.method === 'POST' && /\/prepare$|\/commit$/.test(c.path));
+async function edit(order) {
+  await page.goto(base + '/dashboard/index.html?searchRecord=' + encodeURIComponent(JSON.stringify({ type: 'order', id: order.id })));
+  const edit = page.locator('.order-edit-toggle-btn'), luz = page.getByRole('button', { name: 'Luz', exact: true });
+  await edit.or(luz).first().waitFor();
+  if (await luz.isVisible()) await luz.click();
+  await edit.click(); await page.locator('.order-save-btn').waitFor();
+}
+const save = () => page.locator('.order-save-btn').click();
+async function saved() { await page.locator('.order-edit-message.success').filter({ hasText: /^Saved/ }).waitFor(); return message().textContent(); }
+async function notSaved() { await page.locator('.order-edit-message.error').filter({ hasText: /\S/ }).waitFor(); return message().textContent(); }
+const parts = [];
+async function part(name, check) { try { await check(); } catch (error) { error.message = `${name}: ${error.message}`; throw error; } await page.unroute('**/tickets/*/commit'); await page.unroute('**/update/prepare'); parts.push(name); }
+
+try {
+  await startApp();
+  fixture = JSON.parse(await fs.readFile(path.join(work, 'fixture.json'), 'utf8'));
+  browser = await chromium.launch(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {});
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', r => calls.push({ path: new URL(r.url()).pathname, method: r.method(), body: r.headers()['content-type']?.includes('application/json') ? r.postDataJSON() : null }));
+  await page.route('**/*', r => new URL(r.request().url()).origin === base ? r.fallback() : r.abort());
+
+  let receipts;
+  await part('a save of cases and pounds, with their price units', async () => {
+    const order = await newOrder(); await edit(order);
+    // The line sold by the case shows cases beside pounds and is priced per case; the other per pound.
+    assert.equal(await row(order.cases).locator('.order-line-cases-input').inputValue(), '3');
+    assert.match(await row(order.cases).locator('td[data-label^="Price"]').textContent(), /per case$/);
+    assert.equal(await row(order.pounds).locator('.order-line-price-input').inputValue(), '2');
+    assert.match(await row(order.pounds).locator('td[data-label^="Price"]').textContent(), /per lb$/);
+    assert.equal(money(await page.locator('[data-edit-total]').textContent()), '130.00');
+    await row(order.cases).locator('.order-line-cases-input').fill('4');
+    assert.equal(await row(order.cases).locator('.order-line-qty-input').inputValue(), '20', '4 cases of 5 lb');
+    await row(order.cases).locator('.order-line-price-input').fill('32.5');
+    await row(order.pounds).locator('.order-line-qty-input').fill('25.5');
+    await row(order.pounds).locator('.order-line-price-input').fill('2.25');
+    // 4 cases × $32.50 = $130.00 (not 20 lb × $32.50); 25.5 lb × $2.25 = $57.375, shown as $57.38.
+    assert.equal(money(await row(order.cases).locator('.order-line-amount').textContent()), '130.00');
+    assert.equal(money(await row(order.pounds).locator('.order-line-amount').textContent()), '57.38');
+    assert.equal(money(await page.locator('[data-edit-total]').textContent()), '187.38');
+    const from = calls.length; await save(); const text = await saved();
+    assert.deepEqual(posts(from).filter(c => c.path.endsWith('/prepare')).map(c => [c.path, c.body]), [
+      [`/sales/orders/${order.id}/lines/${order.cases}/update/prepare`, { client_source: 'dashboard', quantity_lb: 20, unit_price: 32.5 }],
+      [`/sales/orders/${order.id}/lines/${order.pounds}/update/prepare`, { client_source: 'dashboard', quantity_lb: 25.5, unit_price: 2.25 }]]);
+    assert.deepEqual(await held(order), { cases: [20, 32.5, 130], pounds: [25.5, 2.25, 57.38] });
+    assert.equal(money(await page.locator('.so-order-value').textContent()), '187.38');
+    receipts = await recorded(order);
+    assert.equal(receipts.length, 2);
+    assert.equal(text, `Saved 2 changes. Receipts ${receipts.join(', ')}.`);
+  });
+
+  await part('the receipt shown opens and names the person', async () => {
+    const tab = await context.newPage();
+    tab.on('pageerror', e => errors.push('receipt: ' + e.message));
+    await tab.route('**/*', r => new URL(r.request().url()).origin === base ? r.fallback() : r.abort());
+    await tab.goto(base + '/dashboard/receipt.html?number=' + encodeURIComponent(receipts[0]));
+    const luz = tab.getByRole('button', { name: 'Luz', exact: true }), number = tab.getByText(receipts[0]).first();
+    await number.or(luz).first().waitFor(); if (await luz.isVisible()) await luz.click();
+    await number.waitFor();
+    const text = await tab.locator('main').innerText();
+    assert.match(text, /Update order line/);
+    assert.match(text, /Entered by\s+Name\s+Luz\s/);
+    await tab.close();
+  });
+
+  await part('a value the page refuses is not sent', async () => {
+    const order = await newOrder(); await edit(order);
+    const from = calls.length;
+    for (const [field, value, says] of [['qty', '0', /greater than zero/], ['qty', '1.00001', /at most 4 decimal places/], ['price', '', /cannot be blank/]]) {
+      const box = row(order.pounds).locator(`.order-line-${field}-input`), was = await box.inputValue();
+      await box.fill(value); await save(); assert.match(await notSaved(), says); await box.fill(was);
+    }
+    await save(); assert.match(await notSaved(), /Nothing was changed/);
+    assert.deepEqual(posts(from), [], 'nothing was sent');
+    assert.deepEqual(await held(order), unchanged);
+  });
+
+  await part('a save Factory Ledger refuses changes nothing and keeps what was typed', async () => {
+    const order = await newOrder(); await edit(order);
+    await ticket(`/sales/orders/${order.id}/cancel/prepare`, { reason: 'customer_cancelled', note: 'Cancelled on another screen' });
+    await row(order.cases).locator('.order-line-cases-input').fill('7');
+    const from = calls.length; await save();
+    assert.match(await notSaved(), /^Not saved\. \S/);
+    assert.equal(posts(from).filter(c => c.path.endsWith('/commit')).length, 0, 'a refused draft is never recorded');
+    assert.equal(await row(order.cases).locator('.order-line-cases-input').inputValue(), '7');
+    assert.equal(await page.locator('.order-save-btn').isEnabled(), true);
+    assert.deepEqual(await recorded(order), []);
+  });
+
+  await part('one change saved and the next refused says so', async () => {
+    const order = await newOrder(); await edit(order);
+    await ticket(`/sales/orders/${order.id}/lines/${order.pounds}/cancel/prepare`, { reason: 'Cancelled on another screen' });
+    await row(order.cases).locator('.order-line-cases-input').fill('5');
+    await row(order.pounds).locator('.order-line-qty-input').fill('30');
+    await save();
+    assert.match(await notSaved(), /^Saved 1 of 2 changes\. The next one was not saved: \S/);
+    assert.equal((await recorded(order)).length, 1);
+    assert.deepEqual((await held(order)).cases, [25, 30, 150]);
+  });
+
+  await part('no connection, then Save again records it once', async () => {
+    const order = await newOrder(); await edit(order);
+    let cut = true;
+    await page.route('**/update/prepare', r => cut ? r.abort('connectionfailed') : r.fallback());
+    await row(order.pounds).locator('.order-line-qty-input').fill('22');
+    await save(); assert.match(await notSaved(), /^Not saved\. \S/);
+    assert.equal(await row(order.pounds).locator('.order-line-qty-input').inputValue(), '22', 'what was typed is still there');
+    assert.deepEqual(await held(order), unchanged);
+    cut = false; await save(); const text = await saved(), numbers = await recorded(order);
+    assert.equal(numbers.length, 1); assert.equal(text, `Saved. Receipt ${numbers[0]}.`);
+    assert.deepEqual(await held(order), { ...unchanged, pounds: [22, 2, 44] });
+  });
+
+  await part('a lost answer to a recorded save is never recorded twice', async () => {
+    // FL records the change but its answer never arrives: the page asks again and gets the same receipt.
+    const order = await newOrder(); await edit(order);
+    let lose = 1, tries = 0;
+    await page.route('**/tickets/*/commit', async r => { tries += 1; if (lose-- > 0) { await r.fetch(); return r.abort('connectionreset'); } return r.fallback(); });
+    await row(order.cases).locator('.order-line-cases-input').fill('6');
+    await save(); const text = await saved(), numbers = await recorded(order);
+    assert.equal(tries, 2); assert.equal(numbers.length, 1); assert.equal(text, `Saved. Receipt ${numbers[0]}.`);
+    assert.deepEqual((await held(order)).cases, [30, 30, 180]);
+    // Both answers lost: the page says it does not know, and shows the order as FL has it.
+    await edit(order); lose = 2; tries = 0;
+    await row(order.cases).locator('.order-line-cases-input').fill('8');
+    await save();
+    assert.match(await notSaved(), /^Factory Ledger did not answer, so the last change may or may not be saved\. This page now shows the order as Factory Ledger has it\./);
+    assert.equal(tries, 2); assert.equal((await recorded(order)).length, 2);
+    assert.deepEqual((await held(order)).cases, [40, 30, 240]);
+    assert.equal(money(await page.locator('.so-order-value').textContent()), '280.00');
+  });
+
+  assert.deepEqual(errors, []);
+  for (const name of parts) console.log('  ok: ' + name);
+  console.log(`PASS: order page save, ${parts.length} of 7 parts`);
+} catch (error) {
+  if (page) {
+    const shot = path.join(os.tmpdir(), 'fl-order-page-save-failure.png');
+    await page.screenshot({ path: shot, fullPage: true }).then(() => console.error('Screenshot: ' + shot), () => {});
+    if (await message().count().catch(() => 0)) console.error('Message on the page: ' + await message().textContent());
+  }
+  if (log.trim()) console.error('Local app output:\n' + log);
+  throw error;
+} finally {
+  await browser?.close();
+  if (app && app.exitCode == null) { const gone = new Promise(r => app.once('exit', r)); app.kill('SIGTERM'); const hard = setTimeout(() => app.kill('SIGKILL'), 5000); await gone; clearTimeout(hard); }
+  if (created) await psql('postgres', '-c', `DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+  await fs.rm(work, { recursive: true, force: true });
+}

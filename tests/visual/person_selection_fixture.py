@@ -21,7 +21,9 @@ url = os.environ['TEST_DATABASE_URL']
 parsed = urlsplit(url)
 assert parsed.hostname in ('localhost', '127.0.0.1')
 assert parsed.path.startswith('/fl_person_browser_'), 'Dedicated browser database required'
-out = ROOT / '.venv-test/person-selection'
+# PERSON_BROWSER_FIXTURE_DIR keeps a self-starting run (run-order-page-save.mjs) apart from the
+# shared folder: .venv-test is one symlinked folder for several checkouts.
+out = Path(os.environ.get('PERSON_BROWSER_FIXTURE_DIR') or ROOT / '.venv-test/person-selection')
 out.mkdir(parents=True, exist_ok=True)
 os.environ.update(
     DATABASE_URL=url, API_KEY='person-browser-machine', DASHBOARD_API_KEY='person-browser-read',

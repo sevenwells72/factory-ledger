@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 18:48 — Automatic browser test for saving on the order page (card A26, part 1)
+- **File(s) changed:** `tests/test_order_page_save_browser.js`, `tests/visual/run-order-page-save.mjs`, `tests/visual/person_selection_fixture.py`, `tests/visual/README.md`
+- **What changed:** New test in the JavaScript suite: a real browser saves on the order page against the real app on its own throwaway local database. It checks a save of cases and pounds with their price units, the receipts, values the page refuses, a change FL refuses, one saved and the next refused, no connection then Save again, and a recorded save whose answer is lost. The fixture server can keep its files in its own folder (PERSON_BROWSER_FIXTURE_DIR). No app code changed.
+- **Why:** Overnight work for Michael 2026-12-15, item 15: the order page save had no automatic browser test
+
+---
+
 ## 2026-12-15 18:19 — FOLLOWUPS: finish the railway.json move inside the A35 release
 - **File(s) changed:** `FOLLOWUPS.md`
 - **What changed:** Added one entry at the top: delete railway.json in the A35 pull request, add /scripts/** to the four nightly-job services' Watch Paths only, and close A43 when the next record-only merge shows FastAPI SKIPPED.
