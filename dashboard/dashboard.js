@@ -3075,11 +3075,11 @@
     const notesInput = container.querySelector('.order-edit-notes');
     const body = {};
     if (dateInput && (dateInput.value || '') !== (order.requested_ship_date || '')) {
-      // FL's order ticket cannot remove a ship-by date (a blank is ignored), so say so instead of pretending.
+      // The order ticket could clear the ship-by date (null), but this page keeps it: removing it here waits for Michael's decision.
       if (!dateInput.value) return { error: 'The ship-by date cannot be removed here. Choose a date.' };
       body.requested_ship_date = dateInput.value;
     }
-    // Cleared notes go as an empty text: FL removes the notes for '' and ignores null.
+    // Cleared notes go as an empty text: the order ticket removes the notes for '' (and for null).
     if (notesInput && (notesInput.value || '') !== (order.notes || '')) body.notes = notesInput.value || '';
     if (body.notes === '' && order.notes_es) body.notes_es = '';   // never leave a Spanish note without its English one
     return { body: Object.keys(body).length ? body : null };

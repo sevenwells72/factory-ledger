@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 16:15 — PR 289: main taken in after PR 287 went live
+- **File(s) changed:** `dashboard/office.html`, `tests/test_office_ui.js`
+- **What changed:** Merged origin/main 724ef2a (PR 287). office.html is main's line plus the update-notice script, with office.js v16 over PR 287's v14 (office-logic v8 from 287 kept); 287's version check in test_office_ui.js now expects v16.
+- **Why:** Main moved; release of 289 next.
+
+---
+
 ## 2026-12-15 15:39 — PR 289: Receive page test harness has dispatchEvent; checks the carried-work event
 - **File(s) changed:** `tests/test_pilot_entry_ui.js`
 - **What changed:** The pilot entry test harness's stand-in document now has dispatchEvent and Event. Without them the Receive again change event threw inside the harness and skipped the rest of the page setup, so main's new 'Receive again loads the PO block' test failed after the merge. That test now also checks that exactly one change event fires.
@@ -60,6 +67,20 @@
 - **File(s) changed:** `dashboard/update-notice.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/office.html`, `dashboard/process-flow.html`, `dashboard/receipt.html`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/shift-summary.html`, `dashboard/traceability.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_update_notice.js`
 - **What changed:** New dashboard/update-notice.js on all 13 staff pages: the tab re-reads its own page from the server (never the cache) on load, every 5 minutes while visible and on focus, and compares the versioned script and stylesheet links with the ones it runs. When the published page differs it shows a notice in English and Spanish with a Reload button. It never reloads by itself. Reload refuses, with a message, while a field the person typed into is still on the page and not empty (search, filter and receipt look-up boxes excluded), so a form or draft being filled in is never wiped. New tests: unit checks and a real browser over a local static copy of the dashboard.
 - **Why:** Michael 2026-12-15: tabs kept running the old screens after a release; staff had to be told to reload.
+
+---
+
+## 2026-12-15 07:27 — PR 287 Codex fixes: customer choice cleared on order switch, header snapshot read from the form controls
+- **File(s) changed:** `dashboard/office.js`, `dashboard/office-logic.js`, `tests/test_office_ui.js`, `tests/visual/run-office-header-clear.mjs`
+- **What changed:** Office Update order header: a new customer picked while one order was loaded is cleared when another order is picked; the comparison snapshot is read back from the populated controls (line endings and date format as the browser shows them) and both sides normalise CR/LF, so an untouched note is never sent. Two JS assertions and one real-browser step added (the browser step fails without the fix).
+- **Why:** Codex review of PR 287 head 719111dc: CHANGES REQUESTED, two must-fix findings.
+
+---
+
+## 2026-12-15 07:16 — Office Update order header: untouched fields left alone, cleared optional fields saved empty, cleared customer refused
+- **File(s) changed:** `order_tickets.py`, `dashboard/office-logic.js`, `dashboard/office.js`, `dashboard/office.html`, `dashboard/dashboard.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_order_tickets.py`, `tests/test_office_ui.js`, `tests/visual/run-office-header-clear.mjs`
+- **What changed:** The Office form now sends only the header fields that differ from the order it loaded, and refuses an unchanged form before any draft. The update_order_header ticket saves a field sent as null as empty (ship-by date, notes, Spanish notes; the PO already did). Clearing the customer is refused (CUSTOMER_REQUIRED) and so is clearing the English note while a Spanish note stays (NOTES_ENGLISH_REQUIRED), both with English and Spanish messages. The direct PATCH route keeps null as 'not given'. Office scripts raised to office-logic.js v=7 and office.js v=13. Order page comment corrected (its ship-by date refusal is unchanged). New tests: 3 Python, 2 JS, one real-browser script.
+- **Why:** Michael 2026-12-15: the Office form silently ignored a field the user blanked out.
 
 ---
 
