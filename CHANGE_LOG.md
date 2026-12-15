@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 18:25 — PR 288: notices badge sends the dashboard key with the chosen name
+- **File(s) changed:** `dashboard/notices-badge.js`, `dashboard/index.html`, `tests/test_notices_ui.js`
+- **What changed:** The unread-notices badge now sends X-API-Key (from FLDashboard.key) along with X-FL-Person, like every other dashboard read; index.html loads notices-badge.js?v=3; new UI test.
+- **Why:** The lot-history browser test (every real request must carry the dashboard key) failed on /notices/count once Playwright was available.
+
+---
+
 ## 2026-12-15 12:55 — Notices: Michael's photo copy works with migration 101's alert kind; list and count from one snapshot
 - **File(s) changed:** `person_notices.py`, `tests/test_person_notices.py`, `tests/test_notices_ui.js`
 - **What changed:** refresh_alert_mirror now finds the large-correction alert under 101's kind name 'large_adjustment' and updates the 'large_correction' copy; /notices returns cards and unread count from one SQL statement. Tests for both, including either response order on the page.

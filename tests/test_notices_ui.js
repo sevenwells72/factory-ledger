@@ -149,3 +149,17 @@ test('refresh and read in either order, with the list taken before or after the 
   }
  }
 });
+
+test('the badge sends the dashboard key with the chosen name, like every other dashboard read',async()=>{
+ // Lot-history browser test: every real request must carry X-API-Key.
+ const seen=[];const spans=[{hidden:true,textContent:''}];const listeners=new Set();
+ const root={document:{querySelectorAll:()=>spans},FLDashboard:{base:'',key:async()=>'dash-key',person:()=>({headers:()=>({'X-FL-Person':'Luz'})})},
+  FLPersonSelect:{on:fn=>listeners.add(fn)},setInterval(){},fetch:async(url,opts)=>{seen.push(JSON.parse(JSON.stringify(opts.headers)));return {ok:true,json:async()=>({available:true,unread:3})};}};
+ root.window=root;
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../dashboard/notices-badge.js'),'utf8'),{window:root,globalThis:root,module:undefined,Number,String});
+ listeners.forEach(fn=>fn());
+ for(let i=0;i<5;i++)await new Promise(r=>setImmediate(r));
+ assert.ok(seen.length>0);
+ for(const h of seen)assert.deepEqual(h,{'X-FL-Person':'Luz','X-API-Key':'dash-key'});
+ assert.equal(spans[0].textContent,'3');
+});

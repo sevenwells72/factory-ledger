@@ -21,7 +21,10 @@
     const mine=++revision;
     try{
       const people=root.FLDashboard.person&&root.FLDashboard.person();
-      const headers=people&&typeof people.headers==='function'?people.headers({write:false}):null;
+      const named=people&&typeof people.headers==='function'?people.headers({write:false}):null;
+      // Like every other dashboard read, send the scoped dashboard key with the name.
+      const key=named&&typeof root.FLDashboard.key==='function'?await root.FLDashboard.key():null;
+      const headers=named?{...named,...(key?{'X-API-Key':key}:{})}:null;
       const n=await count({fetch:root.fetch.bind(root),base:root.FLDashboard.base,headers});
       if(mine===revision)paint(doc,n===null?0:n);
     }catch(e){if(mine===revision)paint(doc,0);}
