@@ -10,8 +10,8 @@ const http = require('node:http');
 const notice = require('../dashboard/update-notice.js');
 
 const root = path.resolve(__dirname, '..');
-const PAGES = ['entry', 'exceptions', 'fl-assistant', 'history', 'index', 'lot-history', 'office', 'process-flow',
-  'receipt', 'runs', 'sankey', 'shift-summary', 'traceability'];
+const PAGES = ['entry', 'exceptions', 'fl-assistant', 'history', 'index', 'lot-history', 'notices', 'office', 'process-flow',
+  'receipt', 'runs', 'sankey', 'shift-summary', 'traceability', 'unmatched-deliveries'];
 
 test('only versioned scripts and stylesheets in the page folder count', () => {
   const html = '<head><script src="dashboard-runtime.js?v=8"></script><script src="https://cdn.example/d3.js?v=7"></script>' +
@@ -61,6 +61,10 @@ test('English and Spanish text; the script never reloads except from the Reload 
 });
 
 test('every staff page loads the notice once', () => {
+  // Every page that loads dashboard-runtime.js is a staff page; a new one cannot be missed.
+  const staff = fs.readdirSync(path.join(root, 'dashboard')).filter(f => f.endsWith('.html'))
+    .filter(f => fs.readFileSync(path.join(root, 'dashboard', f), 'utf8').includes('dashboard-runtime.js')).map(f => f.slice(0, -5)).sort();
+  assert.deepEqual(staff, [...PAGES].sort());
   for (const page of PAGES) {
     const html = fs.readFileSync(path.join(root, 'dashboard', page + '.html'), 'utf8');
     assert.equal(html.match(/<script defer src="update-notice\.js\?v=1"><\/script>/g)?.length, 1, page);
@@ -229,8 +233,8 @@ test('dictation and the Office and Receive handovers tell the page it holds work
   assert.ok(fs.readFileSync(path.join(root, 'dashboard/fl-assistant.html'), 'utf8').includes('fl-assistant.js?v=23'));
   const office = fs.readFileSync(path.join(root, 'dashboard/office.js'), 'utf8');
   assert.match(office, /sessionStorage\.removeItem\('fl-order-ready-draft'\);\s*\/\/[^\n]*\n\s*if\(readyIntent\)document\.dispatchEvent\(new Event\('change'\)\);/);
-  assert.ok(fs.readFileSync(path.join(root, 'dashboard/office.html'), 'utf8').includes('office.js?v=13'));
+  assert.ok(fs.readFileSync(path.join(root, 'dashboard/office.html'), 'utf8').includes('office.js?v=16'));
   const entry = fs.readFileSync(path.join(root, 'dashboard/entry.js'), 'utf8');
   assert.match(entry, /syncReceiveLotControl\(\);\s*\/\/[^\n]*\n\s*document\.dispatchEvent\(new Event\('change'\)\);/);
-  assert.ok(fs.readFileSync(path.join(root, 'dashboard/entry.html'), 'utf8').includes('entry.js?v=25'));
+  assert.ok(fs.readFileSync(path.join(root, 'dashboard/entry.html'), 'utf8').includes('entry.js?v=27'));
 });

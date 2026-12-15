@@ -28,6 +28,7 @@ class CreateRequest(ExpectedRequest):
     reference_number: Optional[str] = None
     notes: Optional[str] = None
     source_document_id: Optional[wt.PositiveId] = None
+    oats_kind: Optional[Literal['regular', 'yoshon']] = None   # 111: oats orders, for a notice only
 
 
 class UpdateRequest(ExpectedRequest):
@@ -36,6 +37,7 @@ class UpdateRequest(ExpectedRequest):
     reference_number: Optional[str] = None
     notes: Optional[str] = None
     status: Optional[Literal['closed', 'cancelled']] = None
+    oats_kind: Optional[Literal['regular', 'yoshon']] = None   # 111; null clears the mark
 
 
 class IntakeLine(wt.IdInput):
@@ -56,6 +58,7 @@ class IntakeRequest(ExpectedRequest):
     expected_date: Optional[date] = None
     lines: List[IntakeLine] = Field(min_length=1)
     force: bool = False
+    oats_kind: Optional[Literal['regular', 'yoshon']] = None   # 111: the whole PO is oats of this kind
 
 
 def validate(api, cur, action, payload, *, lock=False):
@@ -95,7 +98,7 @@ def validate(api, cur, action, payload, *, lock=False):
 def post(api, cur, action, payload, request, ctx, *, ticket_id, allow_duplicate):
     if action == 'create_expected_receipt':
         if 'document_id' in payload:
-            req = api.ExpectedReceiptApproveRequest(**{k: v for k, v in payload.items() if k != 'occurred_at'})
+            req = api.ExpectedReceiptApproveRequest(**{k: v for k, v in payload.items() if k not in ('occurred_at', 'oats_kind')})
             req.force = allow_duplicate
             result = api._approve_extracted_receipts_core(cur, req, request)
         else:
@@ -108,6 +111,14 @@ def post(api, cur, action, payload, request, ctx, *, ticket_id, allow_duplicate)
         if ticket_id is not None:
             cur.execute('UPDATE expected_receipts SET ticket_id=%s WHERE id=ANY(%s)',
                         (ticket_id, result_ids(result)))
+        if payload.get('oats_kind'):
+            import receive_matching
+            receive_matching.require_oats_mark(cur)
+            cur.execute('UPDATE expected_receipts SET oats_kind=%s WHERE id=ANY(%s)',
+                        (payload['oats_kind'], result_ids(result)))
+            for record in ([result['expected_receipt']] if 'expected_receipt' in result else result.get('created', [])):
+                if isinstance(record, dict):
+                    record['oats_kind'] = payload['oats_kind']
         return result
     fields = ({'status': 'cancelled'} if action == 'cancel_expected_receipt'
               else {k: payload[k] for k in payload['fields']})

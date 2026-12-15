@@ -117,6 +117,39 @@ def send_adjustment_alerts(pauses=(0, 45, 90), sleep=time.sleep):
         print(f'Large-adjustment emails failed ({type(exc).__name__}); they stay pending', file=sys.stderr)
 
 
+def send_person_notices(pauses=(0, 45, 90), sleep=time.sleep):
+    """Nightly retry: notice emails (migration 109) still owed, with this cron service's
+    settings. Same rules as `send_adjustment_alerts`: its own connections, never raises,
+    never changes the exit status, and a retry never sends a second copy."""
+    try:
+        from contextlib import contextmanager
+        from psycopg2.extras import RealDictCursor
+        import person_notices
+        url = guarded_database_url()
+
+        @contextmanager
+        def transaction():
+            conn = psycopg2.connect(url)
+            try:
+                with conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    cur.execute("SET LOCAL lock_timeout='5s'")
+                    cur.execute("SET LOCAL statement_timeout='60s'")
+                    yield cur
+            finally:
+                conn.close()
+
+        for pause in pauses:
+            if pause:
+                sleep(pause)
+            result = person_notices.deliver(transaction)
+            print(f'Notice emails: {result["status"]} ({result["count"]})'
+                  + (f', {result["unconfirmed"]} left unconfirmed for a person to check' if result.get('unconfirmed') else ''))
+            if not result.get('unanswered'):
+                break
+    except Exception as exc:
+        print(f'Notice emails failed ({type(exc).__name__}); they stay pending', file=sys.stderr)
+
+
 def run_daily_reconciliation():
     """Nightly hook: run the daily reconciliation after the sweep, as its own plain command.
 
@@ -140,5 +173,6 @@ if __name__ == '__main__':
         print(f'Exceptions sweep failed ({type(exc).__name__})', file=sys.stderr)
         status = 1
     send_adjustment_alerts()
+    send_person_notices()
     # The reconciliation runs even when the sweep failed; either failure fails the cron run.
     sys.exit(run_daily_reconciliation() or status)
