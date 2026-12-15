@@ -6,7 +6,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
 
 ## Runtime shape
 
-- **Backend:** one FastAPI app in `main.py`, about 21.1k lines, deployed to Railway. Railway redeploys only when root `*.py`, `Procfile`, `requirements.txt`, `runtime.txt`, `railway.json` or `dashboard/dashboard_config.json` change (`railway.json` watchPatterns).
+- **Backend:** one FastAPI app in `main.py`, about 21.1k lines, deployed to Railway. Railway redeploys only when root `*.py`, `Procfile`, `requirements.txt`, `runtime.txt`, `railway.json` or `dashboard/dashboard_config.json` change. Since 2026-12-15 the same watch list is also set in each repo-connected Railway service's own settings (Watch Paths), because Railway stops reading `railway.json` on 2027-01-01; change both together. Script-only changes under `scripts/` do not redeploy the nightly jobs.
 - **Feature modules:** files at the repo root expose `register_routes(app, api)`. Here `api` is the `main` module itself, so a feature module calls back into `main` as `api.<name>`. Before changing a `main.py` helper, run `grep -n 'api\.<name>' *.py`. Registration happens in `main.py::key_sessions.register_routes(app` and in the block near the end, `main.py::write_tickets.register_routes(app`.
 - **Dashboard:** static HTML/JS in `dashboard/`, served by Netlify (`netlify.toml`, base `dashboard`). `dashboard/dashboard-runtime.js` picks the production or staging API.
 - **Database:** Supabase Postgres. Changes go through `migrations/` (numbered NNN_name.sql files, reverts in `migrations/down/`). Older DDL still runs at startup, gated by marker rows: `main.py::# Connection pool (initialized on startup)`.
@@ -188,7 +188,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
 - Risk: **High**
 
 ### Deployment and operations
-- Config: `railway.json`, `Procfile`, `netlify.toml`, `requirements.txt`
+- Config: `railway.json`, `Procfile`, `netlify.toml`, `requirements.txt`; deploy watch paths also live in each Railway service's settings (FastAPI, exceptions-sweep, expire-tickets and their staging copies)
 - Docs and checks:
   - `DEPLOYMENT.md`, `docs/deployments/`, `docs/staging.md`
   - Staging checks: `scripts/check_*_staging.py`, `scripts/seed_staging.py`
