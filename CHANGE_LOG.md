@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 08:14 — Coconut batch yield (PR 275): main merged in before the production merge (record PR 286)
+- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Merged origin/main 686fd2c (record PR 286, changelog row 350, migration 107 applied to production) into feat/coconut-batch-yield. Only CHANGE_LOG.md conflicted: main's new entry placed above the branch's, both sides checked as ordered subsequences (2032 + 1 = 2033 entries). No program, screen, test or migration file differs from 4f270ff, the head checked on staging, in the browser look and by Codex.
+- **Why:** Owner 2026-12-15 approved merging PR 275 into main; main had moved by a record-only commit, so the pull request conflicted in the change log.
+
+---
+
 ## 2026-12-15 07:10 — Record migration 107 applied to production (changelog row 350)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added row 350: migration 107 (signed paper required before Shipped) applied to production 2026-12-15 7:09 AM ET after BACKUP OK; read-only checks before and after; live check by one Ship draft that was never saved (ticket 936).
@@ -7,10 +14,24 @@
 
 ---
 
+## 2026-12-15 00:45 — Coconut batch yield (PR 275): fixes from the Codex review (restore guard, newest batch, exact limits, finished batches in Pack lists)
+- **File(s) changed:** `batch_yield.py`, `main.py`, `resolution.py`, `dashboard/entry.js`, `dashboard/entry.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_batch_yield.py`, `tests/test_pilot_entry_ui.js`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** batch_yield.refuse_second_finish replaced by refuse_unsafe_restore: locks the batch lots, refuses a restore when a LATER posted pack settled the same batch (earlier ones no longer block) or when the pack plus its yield difference would leave a batch below zero (BATCH_RESTORE_BELOW_ZERO); it now runs after the not-voided check. The batch left open is chosen over every named lot of the batch product, including lots with no Make (opening stock), matching the oldest-first split. The 10% limit and the 3%/25 lb highlight use the exact share; the 3-decimal figure is display only. GET /entry/lots takes pack_source: for a coconut batch product it also lists empty (finished) lots, so a later pack of found cases can name its own batch; dashboard Pack lists send it (entry.js?v=24). Docstring: unticked over-packs are still yield differences (owner decision (b)/(c) 2026-12-10). Seven new Python tests, one form test; route fixtures regenerated (only the new pack_source parameter). Full Python suite: same 13 failing names as unchanged main (time-of-day and fresh-database baseline); one Node subprocess test killed under load passes 3 of 3 alone. JS 800 of 800.
+- **Why:** Independent Codex review of head 73669f9 (owner 2026-12-15) requested changes: two restore blockers, newest-batch selection, rounded thresholds, finished batch not selectable on the Pack form.
+
+---
+
 ## 2026-12-15 00:28 — Record PR #284, #269 and #266 production deployments (changelog rows 347 to 349)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added rows 347 (PR #284 receiving hint for oats, live), 348 (PR #269 Pack from a list of lots, live; GitHub did not announce the merge, server deployed by hand, site deployed by Michael) and 349 (PR #266 signed paper before Shipped, code live with the rule still off; migration 107 not applied).
 - **Why:** Regression guard: every deployment gets a changelog row. Migration 107 waits for Michael's approval and gets its own row when applied.
+
+---
+
+## 2026-12-15 00:30 — Coconut batch yield (PR 275): main merged in again (PR 266, migration 107)
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.js`, `dashboard/entry.html`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Merged origin/main 40eec3c (PR 266 signed-paper ship proof, migration 107) into feat/coconut-batch-yield. Conflicts: CHANGE_LOG.md both sides kept (main's new entries above the branch's, no entry moved within its side); dashboard/entry.js our Pack line with the finish box plus main's new No signed copy line; dashboard/entry.html main's line with entry.js?v=23 because both sides changed entry.js. Route contract fixture regenerated; differs from main only by finishes_batch. Migrations 107 and 110 touch different tables. Full Python suite: same 13 failing names as unchanged main on identical fresh databases, each rerun alone with the same result on both; JS 799 of 799.
+- **Why:** Owner 2026-12-15: catch PR 275 up with main once 266 merged, before the staging retest and the Codex review.
 
 ---
 
@@ -67,6 +88,13 @@
 - **File(s) changed:** `ship_proof.py`, `ship_tickets.py`, `main.py`, `attachments.py`, `exceptions_enforcement.py`, `migrations/107_ship_proof_required.sql`, `migrations/down/107_ship_proof_required_down.sql`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `dashboard/exceptions-guide.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_ship_proof.py`, `tests/test_pilot_entry_ui.js`
 - **What changed:** Migration 107 adds shipments proof_status 'no_signed_copy' with a required note and exception kind NO_SIGNED_COPY. With its marker a ship ticket records only with a photo of the signed BOL, pickup receipt or packing slip (proof complete at once) or with No signed copy plus a typed note (Luz's review list; owner if no Luz). The draft shows SHIP_PROOF_REQUIRED as a note so the photo can be added on the draft card; Record refuses without proof and keeps the draft. Direct ship commits (/ship, /sales/orders/{id}/ship, commitShipOrder) refuse; previews still work. Later photos never overwrite a recorded No signed copy. Ship form gets the No signed copy choice.
 - **Why:** Requirements card 06.2 (build list B05): signed-BOL photo required before Shipped; owner rule 2026-11-26 counts a signed pickup receipt or packing slip.
+
+---
+
+## 2026-12-14 19:26 — Coconut batch yield (PR 275): main merged in (PRs 273, 284, 269); a lot list with blank pounds counts as picking the batches
+- **File(s) changed:** `batch_yield.py`, `pack_lot_list.py`, `ticket_actions.py`, `docs/ARCHITECTURE-MAP.md`, `tests/test_batch_yield.py`, `tests/test_pilot_entry_ui.js`, `dashboard/entry.js`, `dashboard/entry.html`, `write_tickets.py`, `tests/fixtures/route_contract/openapi.jsonl`, `CHANGE_LOG.md`
+- **What changed:** Merged origin/main faa87cc into feat/coconut-batch-yield (conflicts: CHANGE_LOG.md both sides kept with no entry moved within its side; entry.js keeps PR 269's optional-pounds lot list and the finish box; entry.js?v=22; both imports; route fixture regenerated, differs from main only by finishes_batch). batch_yield.plan now treats source_lot_ids (PR 269) as named batches. For a coconut batch product with 'This finishes the batch' ticked, pack_lot_list splits a listed-lots Pack oldest batch first (new oldest_first: older batches give all their book stock, newest takes the rest, every lot at least 0.01 lb, exact total) instead of by book stock, and the PACK_LOT_SPLIT note says so; batch_yield picks the batch left open by the same newest rule as the split (received/made date, then id). Six Python tests and one form test added.
+- **Why:** Owner 2026-12-14: a Pack that lists batches with pounds blank should count as picking them. The book-stock split would spread a pack over every listed batch and then write off an invented leftover on the older batch (two 312 lb batches, 400 lb packed: 200/200, older batch finishes with 112 lb written off and is refused past 10%).
 
 ---
 
@@ -147,6 +175,24 @@
 
 ---
 
+## 2026-12-14 14:41 — Coconut batch yield (PR 275): form test for the 'This finishes the batch' box
+- **File(s) changed:** `tests/test_pilot_entry_ui.js`
+- **What changed:** Added one test to the entry form test file: the Pack form's 'This finishes the batch' box is hidden and not sent for other products, is shown and ticked by default for a coconut batch product, is sent ticked or unticked, and starts ticked again when a new batch is chosen. No application code changed.
+- **Why:** Owner decision of 2026-12-10 (b) says the box is ticked by default; until now only the server side of the rule had tests. Added while re-running the tests of pull request 275 on main b881f52 after the Yoshon oats work merged.
+
+---
+
+## 2026-12-10 19:09 — Coconut batch yield: fixes from independent review (PR 275)
+- **File(s) changed:** `batch_yield.py`, `main.py`, `reconciliation.py`, `exceptions_enforcement.py`, `resolution_receipts.py`, `migrations/110_batch_yield.sql`, `migrations/down/110_batch_yield_down.sql`, `tests/test_batch_yield.py`
+- **What changed:** A pack naming several batch lots finishes the older ones and leaves the newest open; a lot already below zero is left to its shortage; restoring a pack that settled a batch is refused once another posted pack has settled it (BATCH_ALREADY_FINISHED); a yield difference can't be voided through the void ticket either; yield differences are not tagged as pre-make adjusts; the void receipt is written after the yield difference follows the pack; the unfinished-batch review lists only batches made after migration 110 and again lists a finished batch that gets stock back; batch_yield_differences gets the append-only trigger and REVOKE. 7 new tests (23 in the file).
+- **Why:** Independent review of PR 275 found double write-off and false review flags in these cases.
+
+---
+
+## 2026-12-10 18:57 — Coconut batch yield rule: Make books formula total x factor, Pack settles the batch (migration 110, not applied)
+- **File(s) changed:** `batch_yield.py`, `migrations/110_batch_yield.sql`, `migrations/down/110_batch_yield_down.sql`, `main.py`, `ticket_actions.py`, `write_tickets.py`, `formula_entry.py`, `reconciliation.py`, `resolution.py`, `shift_summary.py`, `dashboard/entry.js`, `dashboard/entry.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_batch_yield.py`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Owner decisions 2026-12-10 replacing card A06. Products with products.batch_yield_factor (the six coconut batches: sweetened 0.935, toasted 1.0) book a Make at batches x formula total (water included) x factor when no weighed output is typed (364.18 lb / 312 lb per batch); a typed weighed output still wins. Pack form gets 'This finishes the batch' (ticked by default, finishes_batch on /pack/prepare): on a named batch lot the leftover is posted as a yield_difference adjustment so the lot ends at zero; an over-pack (also a later pack on a finished batch) posts a positive yield difference instead of a SHORTAGE while the batch total stays within 10% of the booked output; past 10% a finish is refused on the draft and an over-pack still opens a SHORTAGE. FIFO packs (no lot named) and granola are unchanged. Links in batch_yield_differences; voiding the pack voids its yield difference, which cannot be voided alone. Daily reconciliation counts yield differences with the make, reads pans from the ticket for booked makes, and lists batches not finished 2 business days after their make. Weekly view (shift summary) flags each yield difference, highlighted over 3% and over 25 lb. Off until the 110 marker exists. Tests: 16 new; full suite on PG16 shows no new failures versus main (same environment-only transaction_timeout errors).
+- **Why:** Coconut packs ran over the 360/300 lb pan weight and opened a SHORTAGE almost every run (e.g. shortage 164); the owner chose to book the formula total and settle each batch at Pack, keeping the difference visible as a yield difference instead of losing it.
 ## 2026-12-14 14:50 — PR 271 review fixes: test sets both 098 states itself; Counted note box asks for 5 typed characters up front
 - **File(s) changed:** `tests/test_exceptions_enforcement.py`, `dashboard/exceptions.js`, `dashboard/ledger-ui.js`, `dashboard/exceptions.html`, `tests/test_d12_ui.js`
 - **What changed:** Codex review of a79739c. (1) test_direct_adjust_route_needs_own_words_whatever_098_says now applies migration 096 and switches 098 on or off itself and asserts the state, so both cases are really tested in either suite mode (before, the 098-on case never switched 098 on, and failed under FL_TEST_STOCK_RULES=on). (2) On the Review page the Counted resolution's note box now reads 'Why is it off? In your own words (required)' with a 5-character minimum (ledger-ui.js ownWordsMin), so a too-short note is caught before the review step instead of after Confirm; exceptions.js raised to v=11. No server change

@@ -182,6 +182,46 @@ test('Pack batch search and recent lot selection pin the chosen lot but add no t
 test('a form photo upload finishing after changing entry type never leaks into the new form',async()=>{
   const h=await harness('receive');let finish;h.setUpload(()=>new Promise(resolve=>finish=resolve));const photo=h.field('entry_photo');photo.files=[{name:'old-tag.png'}];const pending=photo.onchange();h.byId('entry-action').value='ship';await h.byId('entry-action').onchange();h.byId('entry-action').value='receive';await h.byId('entry-action').onchange();finish({attachment_id:99});await pending;await h.pick('product');await h.pick('supplier');h.submit();assert.equal(h.tickets[0].options.initialAttachment,null);
 });
+// Coconut batch yield rule (migration 110, owner decision 2026-12-10 b): the box shows only when
+// the server says the batch product follows the rule, is ticked by default, and its state is sent.
+test('Pack "This finishes the batch" box: hidden and not sent for other products, ticked by default for a coconut batch, sent ticked or unticked',async()=>{
+  const h=await harness('pack'),lots=[{lot_id:21,lot_code:'BATCH-TODAY',available_lb:323}];
+  const box=()=>h.find(node=>node.dataset.finishBatch!==undefined),input=()=>h.field('finishes_batch');
+  const fill=async()=>{h.find(node=>node.dataset.recentLot==='21').onclick();await h.pick('target');h.field('cases').value='4';h.submit();return h.tickets.at(-1).body;};
+  h.setStock(async()=>({lots}));await h.pick('source');assert.equal(box().hidden,true);
+  assert.equal('finishes_batch' in await fill(),false);
+  h.tickets.at(-1).options.onEdit();h.setStock(async()=>({lots,finishes_batch_applies:true}));await h.pick('source');
+  assert.equal(box().hidden,false);assert.equal(input().type,'checkbox');assert.equal(input().checked,true);
+  assert.equal(h.all(node=>node.textContent===' This finishes the batch').length,1);
+  let body=await fill();assert.equal(body.finishes_batch,true);assert.deepEqual(body.lot_allocations,[{lot_id:21,quantity_lb:100}]);
+  h.tickets.at(-1).options.onEdit();input().checked=false;input().onchange();h.submit();assert.equal(h.tickets.at(-1).body.finishes_batch,false);
+  h.tickets.at(-1).options.onEdit();await h.pick('source');assert.equal(input().checked,true);   // a new batch choice starts ticked again
+  h.setStock(async()=>({lots}));await h.pick('source');assert.equal(box().hidden,true);await h.pick('target');h.field('cases').value='4';h.submit();assert.equal('finishes_batch' in h.tickets.at(-1).body,false);
+  assert.deepEqual(h.failures,[]);
+});
+
+// PR 269 lot list + coconut rule (owner 2026-12-14): batches listed with blank pounds still send the box.
+test('Pack "This finishes the batch" box is sent with a lot list whose pounds are blank',async()=>{
+  const h=await harness('pack'),input=()=>h.field('finishes_batch');
+  h.setStock(async()=>({lots:h.lots,finishes_batch_applies:true}));await h.pick('source');await h.pick('target');h.field('cases').value='2';
+  h.button('Add a source lot (baking date or delivery)').onclick();const [row]=h.all(node=>node.dataset.picker==='allocation-lot');
+  h.find(node=>node.tag==='input',row).value='allocation-lot';await h.find(node=>node.tag==='button',row).onclick();h.find(node=>node.className==='picker-options',row).children[0].onclick();
+  h.submit();let body=h.tickets.at(-1).body;assert.equal(body.source_lot_ids.length,1);assert.equal('lot_allocations' in body,false);assert.equal(body.finishes_batch,true);
+  h.tickets.at(-1).options.onEdit();input().checked=false;input().onchange();h.submit();body=h.tickets.at(-1).body;
+  assert.equal(body.source_lot_ids.length,1);assert.equal(body.finishes_batch,false);
+  assert.deepEqual(h.failures,[]);
+});
+test('Pack lot lists ask for finished coconut batches too (pack_source); Adjust does not',async()=>{
+  const h=await harness('pack');h.setStock(async()=>({lots:h.lots,finishes_batch_applies:true}));await h.pick('source');
+  const recent=h.requests.filter(r=>r.path.startsWith('/entry/lots?')).at(-1);assert.equal(new URL('https://local'+recent.path).searchParams.get('pack_source'),'true');
+  h.button('Add a source lot (baking date or delivery)').onclick();const [row]=h.all(node=>node.dataset.picker==='allocation-lot');
+  h.find(node=>node.tag==='input',row).value='allocation-lot';await h.find(node=>node.tag==='button',row).onclick();
+  const search=new URL('https://local'+h.requests.filter(r=>r.path.startsWith('/entry/lots?')).at(-1).path).searchParams;
+  assert.equal(search.get('pack_source'),'true');assert.equal(search.get('include_empty'),'false');
+  const a=await harness('adjust');a.setStock(async()=>({lots:a.lots}));const scope=a.find(node=>node.dataset.picker==='lot');a.find(node=>node.tag==='input',scope).value='oats';await a.find(node=>node.tag==='button',scope).onclick();
+  assert.equal(new URL('https://local'+a.requests.at(-1).path).searchParams.get('pack_source'),null);
+  assert.deepEqual(h.failures,[]);
+});
 test('Pack recent choice uses an explicit case-weight override and clears when the source changes',async()=>{
   const h=await harness('pack');h.setStock(async()=>({lots:[{lot_id:21,lot_code:'BATCH-TODAY',available_lb:323}]}));await h.pick('source');h.find(node=>node.dataset.recentLot==='21').onclick();await h.pick('target');h.field('cases').value='4';h.field('case_weight_lb').value='20';h.submit();assert.equal(h.tickets[0].body.case_weight_lb,20);assert.deepEqual(h.tickets[0].body.lot_allocations,[{lot_id:21,quantity_lb:80}]);h.tickets[0].options.onEdit();await h.pick('source');await h.pick('target');h.submit();assert.equal('lot_allocations' in h.tickets.at(-1).body,false);
 });
