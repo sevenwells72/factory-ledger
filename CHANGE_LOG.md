@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 18:44 — Owner-only buttons record who pressed them (migration 113); Michael's name is enough to put a batch back on hold (A35, not deployed)
+- **File(s) changed:** `owner_press.py`, `migrations/113_owner_press_choice.sql`, `migrations/down/113_owner_press_choice_down.sql`, `exceptions_enforcement.py`, `write_tickets.py`, `resolution_receipts.py`, `lot_holds.py`, `permissions.py`, `dashboard/exceptions.js`, `dashboard/exceptions.css`, `dashboard/ledger-ui.js`, `dashboard/receipt.js`, `dashboard/trace-report.js`, `dashboard/*.html (page version numbers)`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_owner_press.py`, `tests/test_owner_press_ui.js`, `tests/test_lot_rehold.py`, `tests/test_name_only_signin.py`, `tests/test_roles_a2.py`, `tests/test_d12_ui.js`, `tests/test_trace_report.js`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Approving a held extra-kosher entry, releasing a wrong-oats hold, putting a released batch back on hold and releasing it again need a choice: Michael himself, or an assistant on his instruction with his exact words. The server enforces it and stores choice, words and time; exceptions, receipts, hold lines, trace report and a new list show it. Exception 144 gets a label; older decisions read Not recorded. Michael's name button is enough for put back on hold (staff and shared keys still refused). Python 8,280 passed with the 7 failures main also has; JavaScript 857 of 857. Nothing applied on staging or production.
+- **Why:** Michael's decisions of 2026-12-15 (board card A35): an approval pressed by an assistant must be told apart from one pressed by Michael; no owner code, sign-in stays the four name buttons
+
+---
+
 ## 2026-12-15 18:19 — FOLLOWUPS: finish the railway.json move inside the A35 release
 - **File(s) changed:** `FOLLOWUPS.md`
 - **What changed:** Added one entry at the top: delete railway.json in the A35 pull request, add /scripts/** to the four nightly-job services' Watch Paths only, and close A43 when the next record-only merge shows FastAPI SKIPPED.
