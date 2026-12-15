@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 07:10 — Record migration 107 applied to production (changelog row 350)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 350: migration 107 (signed paper required before Shipped) applied to production 2026-12-15 7:09 AM ET after BACKUP OK; read-only checks before and after; live check by one Ship draft that was never saved (ticket 936).
+- **Why:** Regression guard: every production migration gets a changelog row. Last step of the December 9 plan.
+
+---
+
 ## 2026-12-15 00:28 — Record PR #284, #269 and #266 production deployments (changelog rows 347 to 349)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added rows 347 (PR #284 receiving hint for oats, live), 348 (PR #269 Pack from a list of lots, live; GitHub did not announce the merge, server deployed by hand, site deployed by Michael) and 349 (PR #266 signed paper before Shipped, code live with the rule still off; migration 107 not applied).
