@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 08:26 — Update notice: fields carried by Receive again keep the tab
+- **File(s) changed:** `entry.js`, `entry.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Receive fires a change event when it fills the form from Receive again, so the update notice's Reload refuses until it is saved; entry.js v25; browser test of the carried fields
+- **Why:** Codex review 289-g: Reload could clear the product, supplier, lot and BOL fields carried over by Receive again
+
+---
+
 ## 2026-12-15 08:16 — Update notice: a note handed from the dashboard to Office keeps the tab
 - **File(s) changed:** `office.js`, `office.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
 - **What changed:** Office fires a change event when it takes over a ready-to-ship note handed from the dashboard, so the update notice's Reload refuses until it is saved; office.js v13; browser test of the handover

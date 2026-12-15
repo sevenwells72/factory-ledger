@@ -149,6 +149,13 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
     assert.equal(await pending(), true, 'handed-over note');
     await page.goto(origin + '/office.html?action=mark_order_ready&order=5'); await page.waitForFunction(() => window.FLUpdateNotice);
     assert.equal(await pending(), false, 'the same page with no handed-over note');
+    // Fields carried over by "Receive again" are unsaved work from the start too.
+    await page.goto(origin + '/index.html'); await page.evaluate(() => sessionStorage.setItem('fl-receive-carry', JSON.stringify({ lot_code: 'RCV-AGAIN', bol_reference: 'BOL-9' })));
+    await page.goto(origin + '/entry.html?action=receive'); await page.waitForFunction(() => window.FLUpdateNotice);
+    await page.waitForFunction(() => sessionStorage.getItem('fl-receive-carry') === null);
+    assert.equal(await pending(), true, 'carried Receive fields');
+    await page.goto(origin + '/entry.html?action=receive'); await page.waitForFunction(() => window.FLUpdateNotice);
+    assert.equal(await pending(), false, 'Receive with nothing carried');
     // Not work: moving around (a link, a tab bar, Tab), the name screen, the notice itself.
     await fresh();
     await add('<nav><a href="#exceptions" id="go">Exceptions</a></nav><div class="fl-tabbar"><button id="tab" type="button">Orders</button></div>' +
@@ -216,11 +223,14 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
   }
 });
 
-test('dictation and an Office handover tell the page it holds work; versions raised', () => {
+test('dictation and the Office and Receive handovers tell the page it holds work; versions raised', () => {
   const assistant = fs.readFileSync(path.join(root, 'dashboard/fl-assistant.js'), 'utf8');
   assert.match(assistant, /\$\('message'\)\.value = \[[^\n]*\n[^\n]*\n\s*\$\('message'\)\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\);/);
   assert.ok(fs.readFileSync(path.join(root, 'dashboard/fl-assistant.html'), 'utf8').includes('fl-assistant.js?v=23'));
   const office = fs.readFileSync(path.join(root, 'dashboard/office.js'), 'utf8');
   assert.match(office, /sessionStorage\.removeItem\('fl-order-ready-draft'\);\s*\/\/[^\n]*\n\s*if\(readyIntent\)document\.dispatchEvent\(new Event\('change'\)\);/);
   assert.ok(fs.readFileSync(path.join(root, 'dashboard/office.html'), 'utf8').includes('office.js?v=13'));
+  const entry = fs.readFileSync(path.join(root, 'dashboard/entry.js'), 'utf8');
+  assert.match(entry, /syncReceiveLotControl\(\);\s*\/\/[^\n]*\n\s*document\.dispatchEvent\(new Event\('change'\)\);/);
+  assert.ok(fs.readFileSync(path.join(root, 'dashboard/entry.html'), 'utf8').includes('entry.js?v=25'));
 });

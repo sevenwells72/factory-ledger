@@ -179,6 +179,8 @@
         // A total weight cannot establish the receipt's real pack size.
         values.cases.value='';values.case_size_lb.value='';
         syncReceiveLotControl();
+        // Fields carried over from "Receive again" are unsaved work: tell the page (and the update notice).
+        document.dispatchEvent(new Event('change'));
       }
     }
     if(action==='ship'&&initial.get('order')){const id=initial.get('order');initial.delete('order');ui.request('/sales/orders/'+encodeURIComponent(id),undefined,{background:true}).then(order=>choices.order.set({id:order.order_id,label:order.order_number},{background:true})).catch(ui.failure);}
