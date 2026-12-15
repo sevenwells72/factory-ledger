@@ -9,6 +9,7 @@ only listed; Michael by name tap alone is not enough (owner key, key session or 
 from pathlib import Path
 
 import psycopg2
+import psycopg2.extras
 import pytest
 from fastapi import HTTPException
 
@@ -17,6 +18,7 @@ import permissions
 from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
 from tests.test_kosher_oats_guard import world, pack_body, prepare, _empty  # noqa: F401
 from tests.test_lot_holds import MIGRATION as M105, _make_held, _exception_id, _release
+from tests.test_trusted_browsers import migrated, people  # noqa: F401  (the four name buttons)
 from tests.test_write_tickets import headers, commit
 
 pytestmark = pytest.mark.db
@@ -69,6 +71,27 @@ def _hold_again(client, exception_id, key, note=NOTE):
     return client.post(f'/exceptions/{exception_id}/hold-again', json={'note': note}, headers=headers(key))
 
 
+def _ledger(cur):
+    cur.execute('SELECT * FROM transactions ORDER BY id')
+    transactions = [dict(r) for r in cur.fetchall()]
+    cur.execute('SELECT * FROM transaction_lines ORDER BY id')
+    return transactions, [dict(r) for r in cur.fetchall()]
+
+
+def _released_rows(cur):
+    cur.execute('SELECT * FROM lot_holds WHERE released_at IS NOT NULL ORDER BY id')
+    return [dict(r) for r in cur.fetchall()]
+
+
+def _posted(cur, kind, product_id, source_lot, output_lot, lb=1):
+    """A posted make or pack straight in the ledger (test fixture): source_lot in, output_lot out."""
+    cur.execute("INSERT INTO transactions(type,notes) VALUES (%s,'rehold depth fixture') RETURNING id", (kind,))
+    tx = cur.fetchone()['id']
+    cur.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,%s),(%s,%s,%s,%s)',
+                (tx, product_id, source_lot, -lb, tx, product_id, output_lot, lb))
+    return tx
+
+
 def code(response):
     return (response.json().get('detail') or {}).get('error_code')
 
@@ -99,8 +122,7 @@ def test_preview_lists_the_batch_what_was_packed_from_it_and_what_shipped(client
 
 def test_owner_puts_the_batch_and_its_packed_lot_back_on_hold(client, db_cursor, rehold_world, actors):
     made, packed, exception_id = _released_batch(client, db_cursor, rehold_world, actors)
-    db_cursor.execute('SELECT sum(quantity_lb) AS q FROM transaction_lines')
-    ledger_before = db_cursor.fetchone()['q']
+    ledger_before, released_before = _ledger(db_cursor), _released_rows(db_cursor)
     response = _hold_again(client, exception_id, actors['owner']['key'])
     assert response.status_code == 200, response.text
     body = response.json()
@@ -124,8 +146,8 @@ def test_owner_puts_the_batch_and_its_packed_lot_back_on_hold(client, db_cursor,
     assert item['detail']['hold_id'] == body['hold_id'] and item['detail']['note'] == NOTE
     assert item['detail']['shipped_lb'] == 10 and item['detail']['shipments'][0]['customer_name'] == 'REHOLD TEST CUSTOMER'
     # Nothing in the ledger moved: shipped stock is not reversed, packed stock is not touched.
-    db_cursor.execute('SELECT sum(quantity_lb) AS q FROM transaction_lines')
-    assert db_cursor.fetchone()['q'] == ledger_before
+    assert _ledger(db_cursor) == ledger_before
+    assert _released_rows(db_cursor) == released_before, 'the released hold is untouched'
     # The packed lot can no longer ship; the refusal names the re-hold, not wrong oats.
     with pytest.raises(HTTPException) as refused:
         lot_holds.refuse(db_cursor, [packed['output_lot_id']])
@@ -136,7 +158,7 @@ def test_owner_puts_the_batch_and_its_packed_lot_back_on_hold(client, db_cursor,
     db_cursor.execute('ROLLBACK TO SAVEPOINT ship_try')
 
 
-def test_staff_shared_keys_and_michael_by_name_alone_are_refused(client, db_cursor, rehold_world, actors):
+def test_staff_and_shared_keys_are_refused(client, db_cursor, rehold_world, actors):
     _, _, exception_id = _released_batch(client, db_cursor, rehold_world, actors)
     for label in ('floor', 'office'):
         assert _hold_again(client, exception_id, actors[label]['key']).status_code == 403
@@ -144,15 +166,68 @@ def test_staff_shared_keys_and_michael_by_name_alone_are_refused(client, db_curs
                           headers=headers(actors[label]['key'])).status_code == 403
     import main
     assert _hold_again(client, exception_id, main.API_KEY).status_code in (403, 422)   # the shared master key
-    selected = {'id': actors['owner']['id'], 'name': actors['owner']['name'], 'role': 'owner',
-                'key_kind': 'actor', 'via': 'selection'}
-    with pytest.raises(HTTPException) as exc:
-        permissions.require('rehold_lot', selected)
-    assert exc.value.detail['error_code'] == 'OWNER_PROOF_REQUIRED'
     assert 'rehold_lot' not in permissions.SELECTED_OWNER_ACTIONS
     assert permissions.ROUTE_ACTIONS[('POST', '/exceptions/{exception_id}/hold-again')] == 'rehold_lot'
     db_cursor.execute("SELECT count(*) AS n FROM lot_holds WHERE reason_code='OWNER_REHOLD'")
     assert db_cursor.fetchone()['n'] == 0
+
+
+def test_michael_by_name_button_cannot_preview_rehold_or_release(client, db_cursor, rehold_world, actors, people):
+    """Codex 293-a: the four name buttons make "Michael" the owner for everything else. Here his own
+    key, key session or PIN is required: preview, re-hold, and releasing a re-hold (direct or ticket)."""
+    made, packed, exception_id = _released_batch(client, db_cursor, rehold_world, actors)
+    michael = {'X-FL-Person': 'Michael'}
+    me = client.get('/auth/whoami', headers=michael).json()
+    assert me['actor']['id'] == actors['owner']['id'] and me['permissions']['rehold_lot'] is False
+    assert me['permissions']['approve_exception'] is True       # everything else stays as it is
+    for response in (client.get(f'/exceptions/{exception_id}/hold-again', headers=michael),
+                     client.post(f'/exceptions/{exception_id}/hold-again', json={'note': NOTE}, headers=michael)):
+        assert response.status_code == 403 and code(response) == 'OWNER_PROOF_REQUIRED', response.text
+        assert response.json()['detail']['message_es']
+    held = _hold_again(client, exception_id, actors['owner']['key'])
+    assert held.status_code == 200, held.text
+    item = held.json()['rehold_exception_id']
+    listed = client.get('/exceptions?kind=LOT_REHOLD', headers=michael).json()
+    assert next(e for e in listed['exceptions'] if e['id'] == item)['allowed_actions'] == []
+    release = {'resolution_kind': 'released', 'note': 'Oats rechecked, fine'}
+    for path in (f'/exceptions/{item}/resolve', f'/exceptions/{item}/resolve/prepare'):
+        response = client.post(path, json=release, headers=michael)
+        assert response.status_code == 403 and code(response) == 'OWNER_PROOF_REQUIRED', (path, response.text)
+    assert set(lot_holds.open_holds(db_cursor, [made['lot_id'], packed['output_lot_id']])) == \
+        {made['lot_id'], packed['output_lot_id']}
+
+
+def test_an_owner_made_inactive_cannot_preview_or_rehold(client, db_cursor, rehold_world, actors):
+    _, _, exception_id = _released_batch(client, db_cursor, rehold_world, actors)
+    path = f'/exceptions/{exception_id}/hold-again'
+    assert client.get(path, headers=headers(actors['owner']['key'])).status_code == 200
+    db_cursor.execute('UPDATE actors SET active=false WHERE id=%s', (actors['owner']['id'],))   # cached key, now inactive
+    assert client.get(path, headers=headers(actors['owner']['key'])).status_code == 403
+    assert _hold_again(client, exception_id, actors['owner']['key']).status_code == 403
+
+
+def test_every_lot_down_the_chain_is_held_and_nothing_unrelated(client, db_cursor, rehold_world, actors):
+    made, packed, exception_id = _released_batch(client, db_cursor, rehold_world, actors, ship_lb=0)
+    setton = rehold_world['setton']['id']
+    db_cursor.execute("INSERT INTO lots(product_id,lot_code) VALUES (%s,'REHOLD-DEPTH-2'),(%s,'REHOLD-UNRELATED') "
+                      "RETURNING id", (setton, setton))
+    deeper, unrelated = [r['id'] for r in db_cursor.fetchall()]
+    _posted(db_cursor, 'pack', setton, packed['output_lot_id'], deeper)      # two steps from the batch
+    plan = client.get(f'/exceptions/{exception_id}/hold-again', headers=headers(actors['owner']['key'])).json()
+    assert {l['lot_id'] for l in plan['lots']} == {made['lot_id'], packed['output_lot_id'], deeper}
+    assert _hold_again(client, exception_id, actors['owner']['key']).status_code == 200
+    assert set(lot_holds.open_holds(db_cursor, [made['lot_id'], packed['output_lot_id'], deeper, unrelated])) == \
+        {made['lot_id'], packed['output_lot_id'], deeper}
+
+
+def test_one_review_item_per_re_hold(client, db_cursor, rehold_world, actors):
+    _, _, exception_id = _released_batch(client, db_cursor, rehold_world, actors, ship_lb=0)
+    body = _hold_again(client, exception_id, actors['owner']['key']).json()
+    db_cursor.execute('SAVEPOINT dup_try')
+    with pytest.raises(psycopg2.errors.UniqueViolation):
+        db_cursor.execute("INSERT INTO exceptions(kind,status,severity,detail) VALUES ('LOT_REHOLD','open','warn',%s)",
+                          (psycopg2.extras.Json({'hold_id': body['hold_id']}),))
+    db_cursor.execute('ROLLBACK TO SAVEPOINT dup_try')
 
 
 def test_note_is_required(client, db_cursor, rehold_world, actors):

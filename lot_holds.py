@@ -459,6 +459,19 @@ def rehold(api, cur, exception_id, actor_id, note):
         _rehold_fail(403, 'NAMED_PERSON_REQUIRED', 'A batch is put back on hold by a named person, not a shared key.',
                      'Una tanda la vuelve a retener una persona con nombre, no una clave compartida.')
     plan = rehold_plan(api, cur, exception_id, lock=True)   # locks the released item: one re-hold at a time
+    # Make and Pack lock their source lots (FOR UPDATE, in id order) before they post and carry
+    # holds. Lock every lot found the same way, then read again: a make or pack already in
+    # progress finishes first and its new lot is found; one that starts later waits for this
+    # re-hold and carries it (_carry). Repeat until no new lot appears.
+    locked = set()
+    while True:
+        new_ids = sorted({lot['lot_id'] for lot in plan['lots']} - locked)
+        if not new_ids:
+            break
+        cur.execute('SELECT id FROM lots WHERE id=ANY(%s) ORDER BY id FOR UPDATE', (new_ids,))
+        cur.fetchall()
+        locked.update(new_ids)
+        plan = rehold_plan(api, cur, exception_id)
     _lock_roots(cur, [plan['released_root_hold_id']])
     lot_ids = [l['lot_id'] for l in plan['lots']]
     detail = {'note': note, 'rehold_of_exception_id': plan['exception_id'],

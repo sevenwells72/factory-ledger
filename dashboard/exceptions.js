@@ -1,5 +1,5 @@
 (() => {
-  const ui=FLLedger,G=FLExceptionsGuide;ui.bind();let rows=[],closedUnverified=[],released=[],canRehold=false,selected,helpOpen=false;
+  const ui=FLLedger,G=FLExceptionsGuide;ui.bind();let rows=[],closedUnverified=[],released=[],releasedCut=false,canRehold=false,selected,helpOpen=false;
   const content=document.getElementById('content'),resolution=document.getElementById('resolution');
   // Render only the actor-specific allowed_actions returned by FL.
   const labels={counted:['Counted adjustment','Ajuste contado'],missing_movement:['Link missing movement receipt','Vincular recibo de movimiento faltante'],voided:['Posting was voided','Registro anulado'],unverified:['Resolve without count','Resolver sin conteo'],identified:['Identify supplier lot','Identificar lote de proveedor'],written_off:['Owner write-off','Baja por propietario'],approved:['Owner approve','Aprobar como propietario'],declined:['Owner reject','Rechazar como propietario'],photo_attached:['Attach BOL photo','Adjuntar foto BOL'],waived:['Owner waive','Eximir como propietario'],acknowledged:['Acknowledge','Reconocer'],released:['Release hold','Liberar retención'],resolved:['Resolve','Resolver']};
@@ -51,6 +51,7 @@
   function renderReleased(){if(!canRehold||!released.length)return;
     const group=ui.el('details',undefined,content);group.className='panel released-holds';ui.el('summary',ui.t('Released holds','Retenciones liberadas')+' · '+released.length,group);
     ui.el('p',ui.t('Batches the owner released to ship. Only the owner can put one back on hold.','Tandas que el dueño liberó para enviar. Solo el dueño puede volver a retener una.'),group).className='muted';
+    if(releasedCut)ui.el('p',ui.t('Only the latest 1,000 released holds are shown.','Solo se muestran las últimas 1.000 retenciones liberadas.'),group).className='muted';
     for(const item of released){const row=ui.el('article',undefined,group);row.className='exception-row';row.dataset.exceptionId=item.id;const desc=ui.el('div',undefined,row);
       ui.el('h3',ui.exceptionLabel(item.kind,ui.lang)+' #'+item.id,desc);ui.el('p',[item.product?.name,item.lot?.lot_code].filter(Boolean).join(' · '),desc);
       if(item.resolution_note)ui.el('p',ui.t('Released: ','Liberada: ')+item.resolution_note,desc);
@@ -81,7 +82,7 @@
     // Read-only list of shortages closed without a count; a failure here never hides the open queue.
     try{const closed=await ui.request('/exceptions?status=resolved&resolution_kind=unverified&limit=50',undefined,{background:true});closedUnverified=byReceipt((closed.exceptions||[]).filter(r=>r.resolution_kind==='unverified'));}catch{closedUnverified=[];}
     try{const who=await ui.request('/auth/whoami',undefined,{background:true});canRehold=Boolean(who.permissions?.rehold_lot);
-      const list=canRehold?await ui.request('/exceptions?status=resolved&resolution_kind=released&limit=50',undefined,{background:true}):{exceptions:[]};
+      const list=canRehold?await ui.request('/exceptions?status=resolved&resolution_kind=released&kind='+HOLD_KINDS.join(',')+'&limit=1000',undefined,{background:true}):{exceptions:[]};releasedCut=(list.exceptions||[]).length>=1000;
       released=byReceipt((list.exceptions||[]).filter(r=>HOLD_KINDS.includes(r.kind)&&r.resolution_kind==='released'));}catch{canRehold=false;released=[];}
     render();if(result.count>=1000)ui.notice(ui.t('First 1,000 items shown.','Se muestran los primeros 1.000 elementos.'),'notice');}catch(error){ui.failure(error);}}
   async function open(id){try{selected=await ui.request('/exceptions/'+id);renderForm();resolution.scrollIntoView({block:'start'});}catch(error){ui.failure(error);}}

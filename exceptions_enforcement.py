@@ -1123,6 +1123,9 @@ def allowed_actions(row, actor, *, unverified=True):
     owner = permissions.allowed('approve_exception', role)
     if row['kind'] in OWNER_KINDS and not owner:
         return []
+    if row['kind'] == 'LOT_REHOLD' and (actor.get('id') is None or actor.get('key_kind') != 'actor'
+                                        or permissions.selected(actor)):
+        return []          # released only with Michael's own credential (require_owner_proof)
     if row['kind'] in ('LARGE_CORRECTION', 'KOSHER_ATTESTATION'):
         return ['approve', 'reject'] if row.get('ticket_status') == HELD and owner else []
     return [kind for kind in RESOLUTION_KINDS.get(row['kind'], DEFAULT_RESOLUTIONS)
@@ -1222,7 +1225,24 @@ def require_resolver(actor):
     return permissions.require('resolve_exception', actor)
 
 
+def require_owner_proof(actor):
+    """Putting a batch back on hold, previewing it and releasing it again (migration 112):
+    Michael with his own credential (key, key session or PIN). A picked name is never enough,
+    neither the four name buttons nor an approved browser. Callers reload the actor's current
+    role and active state first (resolution_receipts.current_actor)."""
+    if actor.get('id') is None or actor.get('key_kind') != 'actor' or permissions.selected(actor):
+        fail(403, 'OWNER_PROOF_REQUIRED',
+             'Only Michael, signed in with his own key or PIN, can put a batch back on hold or release it. '
+             'Picking his name is not enough.',
+             message_es='Solo Michael, con su propia clave o PIN, puede volver a retener una tanda o liberarla. '
+             'Elegir su nombre no basta.')
+    permissions.require('rehold_lot', actor)
+    return actor
+
+
 def require_resolution(row, actor, kind):
+    if row['kind'] == 'LOT_REHOLD':
+        require_owner_proof(actor)
     mine = self_ack(row, actor, kind)
     if not mine:
         permissions.require('resolve_exception', actor)
@@ -1420,34 +1440,22 @@ def register_routes(app, api):
     class HoldAgainRequest(BaseModel):
         note: str = Field(..., max_length=2000)
 
-    def _rehold_owner(cur, actor):
-        # The owner's role as it is NOW (FOR SHARE), as for every owner decision.
-        if actor.get('id') is not None and not permissions.name_only(actor):
-            cur.execute('SELECT role, active FROM actors WHERE id=%s FOR SHARE', (actor['id'],))
-            current = cur.fetchone()
-            if not current or not current['active']:
-                fail(403, 'ACTOR_INACTIVE', 'This actor is no longer active.')
-            actor = {**actor, 'role': current['role']}
-        permissions.require('rehold_lot', actor)
-        return actor
-
     @app.get('/exceptions/{exception_id}/hold-again')
     def hold_again_preview(exception_id: int, request: Request, _: bool = Depends(api.verify_api_key)):
         """What putting this released batch back on hold would hold, and what already shipped. Changes nothing."""
-        import lot_holds
-        actor = who(request)
-        permissions.require('rehold_lot', actor)
+        import lot_holds, resolution_receipts
+        actor = require_owner_proof(who(request))
         with api.get_transaction() as cur:
+            require_owner_proof(resolution_receipts.current_actor(cur, actor))   # role and active as they are now
             return lot_holds.rehold_plan(api, cur, exception_id)
 
     @app.post('/exceptions/{exception_id}/hold-again')
     def hold_again(exception_id: int, body: HoldAgainRequest, request: Request, _: bool = Depends(api.verify_api_key)):
         """Owner only (Michael, 2026-12-15): put a released batch back on hold with a required note."""
-        import lot_holds
-        actor = who(request)
-        permissions.require('rehold_lot', actor)
+        import lot_holds, resolution_receipts
+        actor = require_owner_proof(who(request))
         with api.get_transaction() as cur:
-            actor = _rehold_owner(cur, actor)
+            actor = require_owner_proof(resolution_receipts.current_actor(cur, actor))   # role and active as they are now
             result = lot_holds.rehold(api, cur, exception_id, actor.get('id'), body.note)
             api._record_actor_write(cur, request, 'exceptions', result['rehold_exception_id'])
             return result

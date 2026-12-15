@@ -184,9 +184,15 @@ def allowed(action, role):
     return role in ROLE_PERMISSIONS.get(action, frozenset())
 
 
+# Actions a picked name never reaches, not even Michael on the four name buttons (which
+# otherwise act as the owner): his own key, key session or PIN only (migration 112).
+CREDENTIAL_ONLY_ACTIONS = frozenset({'rehold_lot'})
+
+
 def permissions_for(identity):
     role = role_of(identity)
-    return {action: allowed(action, role) for action in ACTIONS}
+    return {action: allowed(action, role) and not (action in CREDENTIAL_ONLY_ACTIONS and selected(identity))
+            for action in ACTIONS}
 
 
 def label(action):
@@ -196,11 +202,11 @@ def label(action):
 def require(action, identity):
     """403 ROLE_NOT_ALLOWED naming the action, the role and the person."""
     role = role_of(identity)
-    if allowed(action, role):
+    if allowed(action, role) and not (action in CREDENTIAL_ONLY_ACTIONS and selected(identity)):
         return role
     who = identity.get('name') or _ROLE_NAMES.get(role, 'this key')
     en, es = label(action)
-    if role == SELECTED_OWNER and allowed(action, OWNER):
+    if (role == SELECTED_OWNER and allowed(action, OWNER)) or (action in CREDENTIAL_ONLY_ACTIONS and selected(identity)):
         fail(403, 'OWNER_PROOF_REQUIRED',
              f'Choosing a name does not prove who you are. The owner must sign in with his own key or PIN to {en}.',
              message_es=f'Elegir un nombre no prueba quién eres. El dueño debe iniciar sesión con su propia clave o PIN para {es}.',
