@@ -83,12 +83,15 @@ def _released_rows(cur):
     return [dict(r) for r in cur.fetchall()]
 
 
-def _posted(cur, kind, product_id, source_lot, output_lot, lb=1):
-    """A posted make or pack straight in the ledger (test fixture): source_lot in, output_lot out."""
-    cur.execute("INSERT INTO transactions(type,notes) VALUES (%s,'rehold depth fixture') RETURNING id", (kind,))
+def _posted(cur, kind, product_id, source_lots, output_lot, lb=1, status='posted'):
+    """A make or pack straight in the ledger (test fixture): source_lots in, output_lot out."""
+    cur.execute("INSERT INTO transactions(type,notes,status) VALUES (%s,'rehold depth fixture',%s) RETURNING id", (kind, status))
     tx = cur.fetchone()['id']
-    cur.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,%s),(%s,%s,%s,%s)',
-                (tx, product_id, source_lot, -lb, tx, product_id, output_lot, lb))
+    for source in ([source_lots] if isinstance(source_lots, int) else source_lots):
+        cur.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,%s)',
+                    (tx, product_id, source, -lb))
+    cur.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,%s)',
+                (tx, product_id, output_lot, lb))
     return tx
 
 
@@ -209,15 +212,19 @@ def test_an_owner_made_inactive_cannot_preview_or_rehold(client, db_cursor, reho
 def test_every_lot_down_the_chain_is_held_and_nothing_unrelated(client, db_cursor, rehold_world, actors):
     made, packed, exception_id = _released_batch(client, db_cursor, rehold_world, actors, ship_lb=0)
     setton = rehold_world['setton']['id']
-    db_cursor.execute("INSERT INTO lots(product_id,lot_code) VALUES (%s,'REHOLD-DEPTH-2'),(%s,'REHOLD-UNRELATED') "
-                      "RETURNING id", (setton, setton))
-    deeper, unrelated = [r['id'] for r in db_cursor.fetchall()]
-    _posted(db_cursor, 'pack', setton, packed['output_lot_id'], deeper)      # two steps from the batch
+    db_cursor.execute("INSERT INTO lots(product_id,lot_code) VALUES (%s,'REHOLD-DEPTH-2'),(%s,'REHOLD-UNRELATED'),"
+                      "(%s,'REHOLD-VOIDED-OUT'),(%s,'REHOLD-MIXED-OUT') RETURNING id", (setton,) * 4)
+    deeper, unrelated, voided_out, mixed_out = [r['id'] for r in db_cursor.fetchall()]
+    _posted(db_cursor, 'pack', setton, packed['output_lot_id'], deeper)                       # two steps from the batch
+    _posted(db_cursor, 'pack', setton, packed['output_lot_id'], voided_out, status='voided')  # a voided pack
+    _posted(db_cursor, 'pack', setton, [deeper, unrelated], mixed_out)                        # batch stock mixed with other stock
+    chain = {made['lot_id'], packed['output_lot_id'], deeper, mixed_out}
     plan = client.get(f'/exceptions/{exception_id}/hold-again', headers=headers(actors['owner']['key'])).json()
-    assert {l['lot_id'] for l in plan['lots']} == {made['lot_id'], packed['output_lot_id'], deeper}
+    assert {l['lot_id'] for l in plan['lots']} == chain
     assert _hold_again(client, exception_id, actors['owner']['key']).status_code == 200
-    assert set(lot_holds.open_holds(db_cursor, [made['lot_id'], packed['output_lot_id'], deeper, unrelated])) == \
-        {made['lot_id'], packed['output_lot_id'], deeper}
+    # Held: the whole chain, at any depth, including the mixed lot. Not held: the voided pack's
+    # lot, and the other stock that went into the mixed lot.
+    assert set(lot_holds.open_holds(db_cursor, list(chain) + [unrelated, voided_out])) == chain
 
 
 def test_one_review_item_per_re_hold(client, db_cursor, rehold_world, actors):

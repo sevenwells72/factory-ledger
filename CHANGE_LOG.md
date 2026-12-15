@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 15:20 — PR 293: re-hold test covers a voided pack and a lot mixed from two sources
+- **File(s) changed:** `tests/test_lot_rehold.py`
+- **What changed:** The chain test now adds a voided pack (its lot is not held) and a pack mixing batch stock with unrelated stock (the output is held, the unrelated source is not); the fixture helper takes several source lots and a status.
+- **Why:** Codex review 293-a note 6 (missing tests).
+
+---
+
 ## 2026-12-15 15:15 — PR 293: Codex 293-a fixes (owner proof, pack race, list, report text) and main taken in
 - **File(s) changed:** `exceptions_enforcement.py`, `permissions.py`, `lot_holds.py`, `dashboard/exceptions.js`, `dashboard/trace-report.js`, `dashboard/receipt.js`, `dashboard/ledger-ui.js`, `dashboard/*.html`, `tests/test_lot_rehold.py`, `tests/test_lot_rehold_concurrency.py`, `tests/test_trace_report.js`, `tests/test_name_only_signin.py`, `tests/fixtures/route_contract/*`
 - **What changed:** Putting a batch back on hold, its preview, and releasing a re-hold now need Michael's own key, key session or PIN (new credential-only action; name buttons and approved browsers refused, current role and active state re-read). rehold locks every found lot like Make/Pack do and re-reads until stable, so a pack in progress is waited for and a later pack carries the hold; three committed-connection race tests. Released list asks by kind up to 1,000 and says when cut. Trace report and receipt show 'Put back on hold by the owner' with the note. Merged main 5e2c531: ledger-ui v29 on all six pages, exceptions v13, guide v6, receipt v15, trace-report v4; require_resolution keeps main's missing-photo waiver.
