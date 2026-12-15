@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 15:39 — PR 289: Receive page test harness has dispatchEvent; checks the carried-work event
+- **File(s) changed:** `tests/test_pilot_entry_ui.js`
+- **What changed:** The pilot entry test harness's stand-in document now has dispatchEvent and Event. Without them the Receive again change event threw inside the harness and skipped the rest of the page setup, so main's new 'Receive again loads the PO block' test failed after the merge. That test now also checks that exactly one change event fires.
+- **Why:** Full JS suite on 098f7ce: one failure from combining main's new test with this PR's handover event; real browsers always have dispatchEvent.
+
+---
+
 ## 2026-12-15 15:16 — PR 289: main taken in; notice on the two new pages; office.js v16, entry.js v27
 - **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `dashboard/notices.html`, `dashboard/unmatched-deliveries.html`, `tests/test_update_notice.js`
 - **What changed:** Merged origin/main 5e2c531. Pages rebuilt from main's with the one update-notice script line; office.js v16 and entry.js v27 (main serves v13/v26, open PRs 287/290 take office v14/v15). Main's new Notices and Unmatched deliveries pages get the notice too (they load dashboard-runtime.js). The page test now checks that every page loading dashboard-runtime.js has the notice.

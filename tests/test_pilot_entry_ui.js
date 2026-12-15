@@ -16,7 +16,7 @@ class Element{
 }
 const descendants=root=>[root,...root.children.flatMap(descendants)];
 const plain=value=>JSON.parse(JSON.stringify(value));
-async function harness(action='ship',language='en',{role='floor',carry=null,receiveMatching=null}={}){
+async function harness(action='ship',language='en',{role='floor',carry=null,receiveMatching=null}={}){const dispatched=[];
   const root=new Element('document');root.root=true;
   for(const id of ['content','resolution','notice','language','sign-out']){const node=new Element('div');node.id=id;root.append(node);}
   const find=(predicate,scope=root)=>descendants(scope).find(predicate),all=(predicate,scope=root)=>descendants(scope).filter(predicate),byId=id=>find(node=>node.id===id);
@@ -32,7 +32,7 @@ async function harness(action='ship',language='en',{role='floor',carry=null,rece
   };
   if(receiveMatching)ui.receiveMatching=receiveMatching;
   vm.runInNewContext(fs.readFileSync('dashboard/make-formula.js','utf8'),{window:{FLLedger:ui}});
-  vm.runInNewContext(source,{setTimeout(callback,ms){const id=++nextTimer;timers.set(id,callback);delays.push(ms);return id;},clearTimeout(id){timers.delete(id);},FLLedger:ui,FLDashboard:{writesEnabled:true},URL,URLSearchParams,location:{search:'?action='+action,href:'https://example.test/entry.html?action='+action},history:{replaceState(){}},sessionStorage:{getItem(){return carry?JSON.stringify(carry):null;},removeItem(){carry=null;}},document:{getElementById:byId},window:{addEventListener(name,callback){events[name]=callback;}}});await flush();
+  vm.runInNewContext(source,{setTimeout(callback,ms){const id=++nextTimer;timers.set(id,callback);delays.push(ms);return id;},clearTimeout(id){timers.delete(id);},FLLedger:ui,FLDashboard:{writesEnabled:true},URL,URLSearchParams,location:{search:'?action='+action,href:'https://example.test/entry.html?action='+action},history:{replaceState(){}},sessionStorage:{getItem(){return carry?JSON.stringify(carry):null;},removeItem(){carry=null;}},document:{getElementById:byId,dispatchEvent(event){dispatched.push(event.type);return true;}},Event:class{constructor(type){this.type=type;}},window:{addEventListener(name,callback){events[name]=callback;}}});await flush();
   const shipMode=find(node=>node.name==='ship_mode');if(shipMode)shipMode.value='order';
   const field=(name,scope=root)=>find(node=>node.name===name,scope),button=(text,scope=root)=>find(node=>node.tag==='button'&&node.textContent===text,scope);
   async function pick(name){const scope=find(node=>node.dataset.picker===name);find(node=>node.tag==='input',scope).value=name;await find(node=>node.tag==='button',scope).onclick();find(node=>node.className==='picker-options',scope).children[0].onclick();if(name==='supplier')field('supplier_lot_code').value='SUP-LOT-123';await flush();}
@@ -40,7 +40,7 @@ async function harness(action='ship',language='en',{role='floor',carry=null,rece
   async function standalone(){field('ship_mode').value='standalone';field('ship_mode').onchange();await pick('customer');await pick('ship_product');field('quantity_lb').value='40';field('order_reference').value='PO-100';field('bol_reference').value='BOL-1';}
   function manual(scope){const mode=field('shipment_lot_mode',scope);mode.value='manual';mode.onchange();return scope;}
   function selectLot(id,quantity,scope){const select=field('shipment_lot_id',scope);select.value=String(id);select.onchange();field('shipment_lot_quantity',scope).value=String(quantity);}
-  return {root,find,all,byId,field,button,pick,switchLanguage(lang){ui.lang=lang;events['ledger-language']();},submit,standalone,manual,selectLot,tickets,requests,failures,uploads,timers,delays,async runTimers(){const pending=[...timers.values()];timers.clear();pending.forEach(callback=>callback());await flush();},setResolver(fn){resolver=fn;},setUpload(fn){ui.upload=fn;},order,lots,setStock(fn){stock=fn;}};
+  return {dispatched,root,find,all,byId,field,button,pick,switchLanguage(lang){ui.lang=lang;events['ledger-language']();},submit,standalone,manual,selectLot,tickets,requests,failures,uploads,timers,delays,async runTimers(){const pending=[...timers.values()];timers.clear();pending.forEach(callback=>callback());await flush();},setResolver(fn){resolver=fn;},setUpload(fn){ui.upload=fn;},order,lots,setStock(fn){stock=fn;}};
 }
 for(const action of ['receive','make','pack'])test(`${action} optional note is sent verbatim with its draft`,async()=>{
   const h=await harness(action);if(action==='pack'){await h.pick('source');await h.pick('target');}else await h.pick('product');if(action==='receive')await h.pick('supplier');
@@ -478,8 +478,9 @@ test('Pack source search does not retry on other failures',async()=>{
 test('Receive again: the PO and paperwork block loads the carried supplier and product at once',async()=>{
   // Codex review of 4a98829 (P2): carried choices were set before the block existed, so it stayed hidden.
   const seen=[];const block=opts=>({reload(){seen.push([opts.supplier()?.id,opts.product()?.id]);},on:true,apply(){}});
-  await harness('receive','en',{carry:{product_id:1561,product_name:'Coconut',supplier_id:7,supplier_name:'Mill',pounds:2400},receiveMatching:block});
+  const h=await harness('receive','en',{carry:{product_id:1561,product_name:'Coconut',supplier_id:7,supplier_name:'Mill',pounds:2400},receiveMatching:block});
   assert.deepEqual(seen,[[7,1561]]);
+  assert.deepEqual(h.dispatched,['change'],'carried fields count as work for the update notice (PR 289)');
 });
 test('delivery redirect carries the product without inventing a receipt pack size',async()=>{
   const h=await harness('receive','en',{carry:{product_id:1561,product_name:'Coconut',pounds:2400}});
