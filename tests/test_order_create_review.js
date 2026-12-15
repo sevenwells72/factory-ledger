@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../dashboard/dashboard.js'), 'utf8');
 
-const RENDER = ['decimalOf', 'halfUpCents', 'pyRound', 'orderLineQuantities', 'orderLinePriceBasis', 'orderLineCaseSize', 'orderCasesText', 'orderLineAmount', 'orderMoney',
+const RENDER = ['decimalOf', 'decimalDivide', 'halfUpCents', 'pyRound', 'orderLineQuantities', 'orderLinePriceBasis', 'orderLineCaseSize', 'orderCasesText', 'orderLineAmount', 'orderMoney',
   'orderTotal', 'orderLineShipped', 'orderLineCancelledText', 'renderOrderDetail'];
 
 function functionSource(name, async = false) {
@@ -266,6 +266,12 @@ test('amounts follow the live pricing rule (PR 263): pounds per pound, cases per
   assert.equal(amount({ unit: 'lb' }, 'abc', '1'), null, 'not a number: no amount, no exception');
   assert.equal(context.halfUpCents('1e-7', '1'), 0);
   assert.equal(context.halfUpCents('', '1'), null);
+  // Codex re-check 290-c: case counts are divided in decimal, as the server divides.
+  assert.equal(amount({ unit: 'cases', case_size_lb: 2.2 }, 6.6, '1.005'), 3.02);
+  assert.equal(amount({ unit: 'cases', case_size_lb: 1.1 }, 262.9, '0.005'), 1.2);
+  assert.equal(amount({ unit: 'cases', case_size_lb: 3 }, 10, '3'), 10, '28 significant digits, then half-up');
+  assert.equal(amount({ unit: 'cases', case_size_lb: 7 }, 100, '0.3333'), 4.76);
+  assert.equal(amount({ unit: 'cases', case_size_lb: 0 }, 10, '1'), null);
   // The order total counts every line that is not cancelled, at the amount FL saved.
   assert.equal(context.orderTotal([{ amount: 60 }, { line_value: 37.5 }, { amount: 99, line_status: 'cancelled' }, { amount: null }]), 97.5);
   assert.equal(context.orderTotal([{ amount: 5, line_status: 'cancelled' }]), null);
@@ -429,6 +435,18 @@ test('a name change before a commit is sent reports not saved; after a commit we
       commits += 1;
       if (commits === 1) throw new Error('no answer');
       const e = new Error('refused'); e.status = 409; e.payload = { detail: { error_code: 'TICKET_WRONG_USER' } }; e.detail = e.payload.detail; throw e;
+    }
+    return { ticket: 'T' + n, payload_hash: 'H' + n, can_commit: true, warnings: [], blockers: [] };
+  });
+  assert.match(h.messages.join('; '), /may or may not be saved/);
+  assert.doesNotMatch(h.messages.join('; '), /Not saved/);
+  // The retry fails for another reason (the sign-in expired): still unknown, never "not saved".
+  commits = 0;
+  h = await run((url, n) => {
+    if (url.endsWith('/commit')) {
+      commits += 1;
+      if (commits === 1) throw new Error('no answer');
+      const e = new Error('expired'); e.status = 401; e.payload = { detail: { error_code: 'SESSION_EXPIRED' } }; e.detail = e.payload.detail; throw e;
     }
     return { ticket: 'T' + n, payload_hash: 'H' + n, can_commit: true, warnings: [], blockers: [] };
   });

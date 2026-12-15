@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 08:31 — Order page edits: case counts divided in decimal; a failed retry is never 'not saved'
+- **File(s) changed:** `dashboard.js`, `test_order_create_review.js`
+- **What changed:** Case, bag and box amounts divide pounds by the case weight in decimal (28 significant digits, halves to even, as Python's Decimal) before the half-up cents rule; after an unanswered commit, any failure of the one retry (expired sign-in included) is reported as may or may not be saved, and the page reloads the order
+- **Why:** Codex re-check 290-c: 6.6 lb in 2.2 lb cases at 1.005 previewed 3.01 against the server's 3.02; a 401 on the retry reported Not saved although the first commit may have saved
+
+---
+
 ## 2026-12-15 08:20 — Order page edits: every server rounding branch, honest outcome when the name changes
 - **File(s) changed:** `dashboard.js`, `test_order_create_review.js`
 - **What changed:** Amounts: older lines that round to no case use pounds x price like get_sales_order; Python round on exact binary values (ties to even only at odd eighths); quantities read as the server reads them, with exponents, never truncated, invalid input gives no amount instead of an exception; large amounts converted without float loss. Saving: the name check runs before every request and after a draft returns; a name change before anything is sent says not saved, after a commit went out (or a retry FL refused as another person's ticket) says it may or may not be saved; a confirmed commit always counts; the partly shipped hint explains whole cases

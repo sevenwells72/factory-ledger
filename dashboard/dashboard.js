@@ -3070,9 +3070,25 @@
     if (scale < 0) { digits *= 10n ** BigInt(-scale); scale = 0; }
     return { digits, scale };
   }
+  // Python's Decimal division in the default context: 28 significant digits, halves to even.
+  function decimalDivide(a, b) {
+    if (!a || !b || b.digits === 0n) return null;
+    if (a.digits === 0n) return { digits: 0n, scale: 0 };
+    const num = a.digits * 10n ** BigInt(b.scale), den = b.digits * 10n ** BigInt(a.scale);
+    const quotientAt = shift => shift >= 0 ? [num * 10n ** BigInt(shift), den] : [num, den * 10n ** BigInt(-shift)];
+    let shift = 28 - num.toString().length + den.toString().length, n, d, q;
+    for (;;) {
+      [n, d] = quotientAt(shift); q = n / d;
+      const length = q.toString().length;
+      if (length > 28) shift -= 1; else if (length < 28 && q !== 0n && (n % d) !== 0n) shift += 1; else break;
+    }
+    const rest = (n % d) * 2n;
+    if (rest > d || (rest === d && q % 2n === 1n)) q += 1n;
+    return shift >= 0 ? { digits: q, scale: shift } : { digits: q * 10n ** BigInt(-shift), scale: 0 };
+  }
   // Server rule for lines with a unit (main.py _order_line_contract): quantity × price, half-up to cents.
   function halfUpCents(quantity, price) {
-    const a = decimalOf(quantity), b = decimalOf(price);
+    const a = typeof quantity === 'object' && quantity && 'digits' in quantity ? quantity : decimalOf(quantity), b = decimalOf(price);
     if (!a || !b) return null;
     const product = a.digits * b.digits, scale = a.scale + b.scale;
     let cents;
@@ -3113,7 +3129,8 @@
     }
     if (!Number.isFinite(Number(pounds))) return null;
     if (line.unit === 'lb') return halfUpCents(Number(pounds), price);
-    if (['cases', 'bags', 'boxes'].includes(line.unit)) return size > 0 ? halfUpCents(Number(pounds) / size, price) : null;
+    // Cases, bags, boxes: count = pounds ÷ case weight in decimal, as the server divides.
+    if (['cases', 'bags', 'boxes'].includes(line.unit)) return size > 0 ? halfUpCents(decimalDivide(decimalOf(Number(pounds)), decimalOf(size)), price) : null;
     // get_sales_order for older lines: whole cases (Python rounding) × price, or pounds × price
     // when the product has no case weight or the line rounds to no case at all.
     const cases = size > 0 ? pyRound(Number(pounds) / size) : 0;
@@ -3224,12 +3241,12 @@
       if (first && first.personChanged && first.beforeSending) throw first;   // nothing was sent
       if (first && first.personChanged) { first.outcomeUnknown = true; throw first; }   // sent; answer not used
       if (!unanswered(first)) throw first;
+      // The first commit may already be saved. Any failure of the retry (no answer, a name
+      // change, a sign-in that expired, FL refusing another person's ticket) cannot show it
+      // was not, so the outcome stays unknown and the page reloads the order as FL has it.
       try { result = await commit(); }
       catch (second) {
-        if (second && second.personChanged || apiErrorDetail(second)?.error_code === 'TICKET_WRONG_USER' || unanswered(second)) {
-          second.outcomeUnknown = true;
-          throw second;
-        }
+        if (second && typeof second === 'object') second.outcomeUnknown = true;
         throw second;
       }
     }
