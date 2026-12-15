@@ -26,8 +26,13 @@
   async function load(){const mine=++revision;try{const r=await ui.request('/notices?show='+show+'&limit=200');if(mine!==revision)return;available=r.available!==false;items=r.notices||[];unread=r.unread||0;document.getElementById('notice').hidden=true;render();}
     catch(error){if(mine!==revision)return;ui.notice(ui.t('Could not load your notices: '+(error.message||error),'No se pudieron cargar tus avisos: '+(error.message||error)));}}
   function switched(){revision++;items=[];unread=0;render();load();}
-  async function markRead(item,quiet){try{await ui.request('/notices/'+item.id+'/read',{});item.read=true;unread=Math.max(0,unread-1);if(!quiet)render();}catch(error){if(!quiet)ui.notice(ui.t('Could not mark it read: '+(error.message||error),'No se pudo marcar como leído: '+(error.message||error)));}}
-  async function readAll(){try{await ui.request('/notices/read-all',{});await load();}catch(error){ui.notice(ui.t('Could not mark them read: '+(error.message||error),'No se pudieron marcar como leídos: '+(error.message||error)));}}
+  // Like load: a read that finishes after another name was chosen changes nothing on screen,
+  // and a second tap while the first is on its way is ignored.
+  async function markRead(item,quiet){if(item.read||item.marking)return;const mine=revision;item.marking=true;
+    try{await ui.request('/notices/'+item.id+'/read',{});if(mine!==revision)return;item.read=true;unread=Math.max(0,unread-1);if(!quiet)render();}
+    catch(error){if(mine!==revision)return;if(!quiet)ui.notice(ui.t('Could not mark it read: '+(error.message||error),'No se pudo marcar como leído: '+(error.message||error)));}
+    finally{item.marking=false;}}
+  async function readAll(){const mine=revision;try{await ui.request('/notices/read-all',{});if(mine===revision)await load();}catch(error){if(mine===revision)ui.notice(ui.t('Could not mark them read: '+(error.message||error),'No se pudieron marcar como leídos: '+(error.message||error)));}}
   window.addEventListener('ledger-language',render);window.addEventListener('ledger-auth',switched);window.addEventListener('ledger-signout',()=>{revision++;items=[];unread=0;render();});
   if(window.FLPersonSelect&&typeof window.FLPersonSelect.on==='function')window.FLPersonSelect.on(switched);
   ui.ready.then(on=>{if(on)load();}).catch(()=>{});

@@ -15,16 +15,19 @@
   root.FLNoticesBadge=api;
   if(!root.document||!root.FLDashboard)return;
   const doc=root.document;
+  // A name change clears the badge at once; an answer (or error) for an earlier name is dropped.
+  let revision=0;
   async function refresh(){
+    const mine=++revision;
     try{
       const people=root.FLDashboard.person&&root.FLDashboard.person();
       const headers=people&&typeof people.headers==='function'?people.headers({write:false}):null;
       const n=await count({fetch:root.fetch.bind(root),base:root.FLDashboard.base,headers});
-      paint(doc,n===null?0:n);
-    }catch(e){paint(doc,0);}
+      if(mine===revision)paint(doc,n===null?0:n);
+    }catch(e){if(mine===revision)paint(doc,0);}
   }
   const people=root.FLPersonSelect;
-  if(people&&typeof people.on==='function')people.on(()=>{refresh();});
+  if(people&&typeof people.on==='function')people.on(()=>{revision++;paint(doc,0);refresh();});
   refresh();
   root.setInterval(refresh,120000);
 })(typeof window==='undefined'?globalThis:window);

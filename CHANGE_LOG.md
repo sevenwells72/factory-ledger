@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 12:39 — Notices: lock during rollback, badge and mark-read ignore answers for a previous name (Codex re-check of PR 288)
+- **File(s) changed:** `109_person_notices_down.sql`, `notices-badge.js`, `notices.js`, `notices.html`, `index.html`, `test_notices_ui.js`, `test_person_notices.py`
+- **What changed:** Down migration takes an exclusive lock on notices before checking it is empty; the unread badge clears on a name change and drops late counts; a late mark-read for the previous person no longer changes the new person's count, and a double tap reads once.
+- **Why:** Codex re-check of f4e22ab found three P2 issues.
+
+---
+
 ## 2026-12-15 12:34 — Notices: fix Michael's email with no env and stale list after switching names (Codex review of PR 288)
 - **File(s) changed:** `person_notices.py`, `notices.js`, `notices.html`, `test_person_notices.py`, `test_notices_ui.js`
 - **What changed:** deliver() and _recipients() read the service settings when no env is passed (as production calls them), so Michael's notice is sent and no longer blocks others; the notices page drops a slower answer for the previously chosen person and reloads at once on a name change.

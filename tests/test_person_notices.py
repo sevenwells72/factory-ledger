@@ -98,6 +98,10 @@ def test_migration_seeds_the_three_people_and_reruns_cleanly(db_cursor, notices_
 
 
 def test_down_migration_refuses_once_a_notice_exists(db_cursor, notices_on):
+    # Codex re-check of f4e22ab: the check holds an exclusive lock until COMMIT, so a notice
+    # recorded meanwhile cannot be dropped with the table.
+    lock = DOWN.read_text().index('LOCK TABLE notices IN ACCESS EXCLUSIVE MODE')
+    assert lock < DOWN.read_text().index('EXISTS (SELECT 1 FROM notices)')
     note(db_cursor, ['Luz'])
     db_cursor.execute('SAVEPOINT down')
     with pytest.raises(Exception, match='109 has notices on record'):

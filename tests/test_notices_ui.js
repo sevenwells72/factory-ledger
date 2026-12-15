@@ -69,3 +69,44 @@ test('a slow answer for the previous person is never shown after choosing anothe
  await new Promise(r=>setImmediate(r));
  assert.deepEqual(titles(),['For Luz']);
 });
+
+function pageHarness(){
+ const pending=[];const listeners=new Set();
+ const el=(tag,text,parent)=>{const n={tag,textContent:text||'',children:[],dataset:{},hidden:false,append(c){n.children.push(c);},replaceChildren(){n.children=[];}};if(parent)parent.children.push(n);return n;};
+ const content=el('div');const notice=el('div');
+ const ui={bind(){},el,t:(en)=>en,lang:'en',ready:Promise.resolve(false),notice(){},request:(path,body)=>new Promise(resolve=>pending.push({path,body,resolve}))};
+ vm.runInNewContext(read('notices.js'),{FLLedger:ui,document:{getElementById:id=>id==='content'?content:notice},
+  window:{addEventListener(){},FLPersonSelect:{on:fn=>{listeners.add(fn);}}},Date,Promise});
+ const choose=name=>listeners.forEach(fn=>fn({name}));
+ const find=(node,pred)=>{if(pred(node))return node;for(const c of node.children){const f=find(c,pred);if(f)return f;}return null;};
+ return {pending,choose,content,find,tick:()=>new Promise(r=>setImmediate(r))};
+}
+const item=(id,subject)=>({id,subject,body:'b',created_at:'2026-12-15T12:00:00Z',read:false});
+
+test('a read that finishes after another name was chosen leaves the new list alone; a double tap reads once',async()=>{
+ // Codex re-check of f4e22ab (P2): Michael's slow "mark read" must not change Luz's unread count.
+ const h=pageHarness();
+ h.choose('Michael');h.pending[0].resolve({available:true,unread:1,notices:[item(1,'For Michael')]});await h.tick();
+ const button=h.find(h.content,n=>n.tag==='button'&&n.textContent==='Mark as read');
+ button.onclick();button.onclick();
+ assert.equal(h.pending.filter(p=>p.path==='/notices/1/read').length,1,'one request for two taps');
+ h.choose('Luz');const luzLoad=h.pending.find(p=>p.path.startsWith('/notices?')&&p!==h.pending[0]);
+ luzLoad.resolve({available:true,unread:1,notices:[item(2,'For Luz')]});await h.tick();
+ h.pending.find(p=>p.path==='/notices/1/read').resolve({});await h.tick();
+ assert.ok(h.find(h.content,n=>n.tag==='span'&&n.textContent==='1 unread'),'Luz still has 1 unread');
+});
+
+test('the badge drops a slow count for the previous name and clears at once on a change',async()=>{
+ // Codex re-check of f4e22ab (P2): Luz's 0 then Michael's late 9 must leave 0.
+ const answers=[];const spans=[{hidden:true,textContent:''}];const listeners=new Set();let person='Michael';
+ const root={document:{querySelectorAll:()=>spans},FLDashboard:{base:'',person:()=>({headers:()=>({'X-FL-Person':person})})},
+  FLPersonSelect:{on:fn=>listeners.add(fn)},setInterval(){},fetch:(url,opts)=>new Promise(resolve=>answers.push({who:opts.headers['X-FL-Person'],resolve}))};
+ root.window=root;
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../dashboard/notices-badge.js'),'utf8'),{window:root,globalThis:root,module:undefined,Number,String});
+ const reply=(a,n)=>a.resolve({ok:true,json:async()=>({available:true,unread:n})});
+ person='Luz';listeners.forEach(fn=>fn());
+ assert.equal(spans[0].hidden,true);
+ reply(answers[1],0);await new Promise(r=>setImmediate(r));
+ reply(answers[0],9);await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+ assert.equal(spans[0].hidden,true);assert.equal(spans[0].textContent,'');
+});
