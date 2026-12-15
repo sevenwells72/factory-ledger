@@ -1,5 +1,54 @@
 # Change Log
 
+## 2026-12-15 18:28 — PR 288: notices badge refuses redirects so the key never goes elsewhere
+- **File(s) changed:** `dashboard/notices-badge.js`, `dashboard/index.html`, `tests/test_notices_ui.js`
+- **What changed:** The /notices/count fetch uses redirect:'error'; index.html loads notices-badge.js?v=4; test asserts it.
+- **Why:** Codex review of 01abb77 (P2): a cross-origin redirect could carry X-API-Key.
+
+---
+
+## 2026-12-15 18:25 — PR 288: notices badge sends the dashboard key with the chosen name
+- **File(s) changed:** `dashboard/notices-badge.js`, `dashboard/index.html`, `tests/test_notices_ui.js`
+- **What changed:** The unread-notices badge now sends X-API-Key (from FLDashboard.key) along with X-FL-Person, like every other dashboard read; index.html loads notices-badge.js?v=3; new UI test.
+- **Why:** The lot-history browser test (every real request must carry the dashboard key) failed on /notices/count once Playwright was available.
+
+---
+
+## 2026-12-15 12:55 — Notices: Michael's photo copy works with migration 101's alert kind; list and count from one snapshot
+- **File(s) changed:** `person_notices.py`, `tests/test_person_notices.py`, `tests/test_notices_ui.js`
+- **What changed:** refresh_alert_mirror now finds the large-correction alert under 101's kind name 'large_adjustment' and updates the 'large_correction' copy; /notices returns cards and unread count from one SQL statement. Tests for both, including either response order on the page.
+- **Why:** Codex re-check of c142d3b on PR 288 (two P2 findings).
+
+---
+
+## 2026-12-15 12:44 — Notices: Michael's copy shows the correction photo; refresh and mark-read agree (Codex re-check 2 of PR 288)
+- **File(s) changed:** `person_notices.py`, `write_tickets.py`, `notices.js`, `notices.html`, `test_person_notices.py`, `test_notices_ui.js`
+- **What changed:** After a correction ticket links its photo, Michael's copy of the large-correction email is rebuilt so it says the photo is attached; the notices page applies reads to the current list by id, so a refresh answered during a read never brings back an unread card or counts a read twice.
+- **Why:** Codex re-check of 9777562 found two P2 issues.
+
+---
+
+## 2026-12-15 12:39 — Notices: lock during rollback, badge and mark-read ignore answers for a previous name (Codex re-check of PR 288)
+- **File(s) changed:** `109_person_notices_down.sql`, `notices-badge.js`, `notices.js`, `notices.html`, `index.html`, `test_notices_ui.js`, `test_person_notices.py`
+- **What changed:** Down migration takes an exclusive lock on notices before checking it is empty; the unread badge clears on a name change and drops late counts; a late mark-read for the previous person no longer changes the new person's count, and a double tap reads once.
+- **Why:** Codex re-check of f4e22ab found three P2 issues.
+
+---
+
+## 2026-12-15 12:34 — Notices: fix Michael's email with no env and stale list after switching names (Codex review of PR 288)
+- **File(s) changed:** `person_notices.py`, `notices.js`, `notices.html`, `test_person_notices.py`, `test_notices_ui.js`
+- **What changed:** deliver() and _recipients() read the service settings when no env is passed (as production calls them), so Michael's notice is sent and no longer blocks others; the notices page drops a slower answer for the previously chosen person and reloads at once on a name change.
+- **Why:** Codex independent review of 77ab6a2 found both (P1, P2).
+
+---
+
+## 2026-12-15 12:27 — Notices for each person: in-FL list and email (migration 109, PR 1 of the receiving plan)
+- **File(s) changed:** `person_notices.py`, `109_person_notices.sql`, `109_person_notices_down.sql`, `notice_reminders.py`, `exceptions_sweep.py`, `adjustment_alerts.py`, `main.py`, `permissions.py`, `notices.html`, `notices.js`, `notices.css`, `notices-badge.js`, `index.html`, `app-shell.css`, `receipt-shell.js`, `ARCHITECTURE-MAP.md`, `test_person_notices.py`, `test_notices_ui.js`, `test_named_actor_writes.py`, `routes.jsonl`, `openapi.jsonl`
+- **What changed:** New notices table and per-person list (Michael, Luz, Arturo) with immediate email through Resend using the one-copy outbox rules; Michael's existing owner emails also land in his list; dashboard 'My notices' page and unread badge; daily-reminder machinery (8 AM New York, Mon-Fri) with no rules yet. Asleep until migration 109 is applied.
+- **Why:** Owner decisions 2026-12-09/11/14: every notice emailed right away and kept in a list in FL; Luz and Michael by email, Arturo list only. Owner go-ahead to build 2026-12-15.
+
+---
+
 ## 2026-12-15 08:29 — Record PR 275 deploy and migration 110 applied to production (changelog rows 351 and 352)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added row 351: PR 275 coconut batch yield merged and deployed (main d6344923, 8:15 AM ET, server and site checked by file checksums). Added row 352: migration 110 applied to production 8:27 AM ET after BACKUP OK 2026-12-15-pre-110-b; read-only checks before and after; live check by one Make draft that was never saved (ticket 937, 364.18 lb per batch).

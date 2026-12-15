@@ -790,6 +790,9 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
         if row['action'] in ('adjust', 'found') and photo:
             cur.execute('UPDATE attachments SET transaction_id=%s WHERE attachment_ref=%s', (response.get('transaction_id'), photo))
             response['attachments'] = attachments.for_receipt(cur, row['id'])
+            # 109: Michael's copy of a large-correction email was written before the photo was linked.
+            import person_notices
+            person_notices.refresh_alert_mirror(api, cur, response.get('transaction_id'))
         if row['action'] in ('receive', 'make', 'pack'):
             note = effective_payload.get('note')
             response['note'] = note
