@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 07:23 — Dashboard: Update available notice with Reload (English and Spanish), never reloads by itself
+- **File(s) changed:** `dashboard/update-notice.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/office.html`, `dashboard/process-flow.html`, `dashboard/receipt.html`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/shift-summary.html`, `dashboard/traceability.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_update_notice.js`
+- **What changed:** New dashboard/update-notice.js on all 13 staff pages: the tab re-reads its own page from the server (never the cache) on load, every 5 minutes while visible and on focus, and compares the versioned script and stylesheet links with the ones it runs. When the published page differs it shows a notice in English and Spanish with a Reload button. It never reloads by itself. Reload refuses, with a message, while a field the person typed into is still on the page and not empty (search, filter and receipt look-up boxes excluded), so a form or draft being filled in is never wiped. New tests: unit checks and a real browser over a local static copy of the dashboard.
+- **Why:** Michael 2026-12-15: tabs kept running the old screens after a release; staff had to be told to reload.
+
+---
+
 ## 2026-12-15 07:10 — Record migration 107 applied to production (changelog row 350)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added row 350: migration 107 (signed paper required before Shipped) applied to production 2026-12-15 7:09 AM ET after BACKUP OK; read-only checks before and after; live check by one Ship draft that was never saved (ticket 936).
