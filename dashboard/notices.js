@@ -21,19 +21,23 @@
       if(link){const a=ui.el('a',ui.t('Open','Abrir'),actions);a.href=link;a.onclick=()=>{if(!item.read)markRead(item,true);};}
       if(!item.read){const b=ui.el('button',ui.t('Mark as read','Marcar como leído'),actions);b.type='button';b.onclick=()=>markRead(item);}}
   }
-  // Each load carries the revision it started under. Choosing another name (or signing out) starts a new
-  // revision at once, so a slower answer for the previous person is dropped, never shown to the next one.
-  async function load(){const mine=++revision;try{const r=await ui.request('/notices?show='+show+'&limit=200');if(mine!==revision)return;available=r.available!==false;items=r.notices||[];unread=r.unread||0;document.getElementById('notice').hidden=true;render();}
-    catch(error){if(mine!==revision)return;ui.notice(ui.t('Could not load your notices: '+(error.message||error),'No se pudieron cargar tus avisos: '+(error.message||error)));}}
-  function switched(){revision++;items=[];unread=0;render();load();}
-  // Like load: a read that finishes after another name was chosen changes nothing on screen,
-  // and a second tap while the first is on its way is ignored.
-  async function markRead(item,quiet){if(item.read||item.marking)return;const mine=revision;item.marking=true;
-    try{await ui.request('/notices/'+item.id+'/read',{});if(mine!==revision)return;item.read=true;unread=Math.max(0,unread-1);if(!quiet)render();}
-    catch(error){if(mine!==revision)return;if(!quiet)ui.notice(ui.t('Could not mark it read: '+(error.message||error),'No se pudo marcar como leído: '+(error.message||error)));}
-    finally{item.marking=false;}}
-  async function readAll(){const mine=revision;try{await ui.request('/notices/read-all',{});if(mine===revision)await load();}catch(error){if(mine===revision)ui.notice(ui.t('Could not mark them read: '+(error.message||error),'No se pudieron marcar como leídos: '+(error.message||error)));}}
-  window.addEventListener('ledger-language',render);window.addEventListener('ledger-auth',switched);window.addEventListener('ledger-signout',()=>{revision++;items=[];unread=0;render();});
+  // `person` changes when another name is chosen (or on sign-out): anything that started for the previous
+  // person is dropped. `revision` orders list loads: only the newest answer is shown. Reads done while a
+  // list is on its way are applied to that list by notice id (`readNow`), so a refresh never brings back
+  // an unread card or counts a read twice.
+  let person=0,readNow=new Set(),pendingReads=new Set();
+  function applyRead(id){const current=items.find(n=>n.id===id);if(current&&!current.read){current.read=true;unread=Math.max(0,unread-1);}}
+  async function load(){const mine=++revision,who=person;try{const r=await ui.request('/notices?show='+show+'&limit=200');if(mine!==revision||who!==person)return;
+      available=r.available!==false;items=r.notices||[];unread=r.unread||0;readNow.forEach(applyRead);document.getElementById('notice').hidden=true;render();}
+    catch(error){if(mine!==revision||who!==person)return;ui.notice(ui.t('Could not load your notices: '+(error.message||error),'No se pudieron cargar tus avisos: '+(error.message||error)));}}
+  function switched(){person++;revision++;readNow=new Set();pendingReads=new Set();items=[];unread=0;render();load();}
+  // A second tap while the first read is on its way is ignored.
+  async function markRead(item,quiet){const id=item.id;if(item.read||pendingReads.has(id))return;const who=person;pendingReads.add(id);
+    try{await ui.request('/notices/'+id+'/read',{});if(who!==person)return;readNow.add(id);applyRead(id);if(!quiet)render();}
+    catch(error){if(who!==person)return;if(!quiet)ui.notice(ui.t('Could not mark it read: '+(error.message||error),'No se pudo marcar como leído: '+(error.message||error)));}
+    finally{if(who===person)pendingReads.delete(id);}}
+  async function readAll(){const who=person;try{await ui.request('/notices/read-all',{});if(who===person)await load();}catch(error){if(who===person)ui.notice(ui.t('Could not mark them read: '+(error.message||error),'No se pudieron marcar como leídos: '+(error.message||error)));}}
+  window.addEventListener('ledger-language',render);window.addEventListener('ledger-auth',switched);window.addEventListener('ledger-signout',()=>{person++;revision++;readNow=new Set();pendingReads=new Set();items=[];unread=0;render();});
   if(window.FLPersonSelect&&typeof window.FLPersonSelect.on==='function')window.FLPersonSelect.on(switched);
   ui.ready.then(on=>{if(on)load();}).catch(()=>{});
 })();

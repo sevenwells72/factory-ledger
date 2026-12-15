@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 12:44 — Notices: Michael's copy shows the correction photo; refresh and mark-read agree (Codex re-check 2 of PR 288)
+- **File(s) changed:** `person_notices.py`, `write_tickets.py`, `notices.js`, `notices.html`, `test_person_notices.py`, `test_notices_ui.js`
+- **What changed:** After a correction ticket links its photo, Michael's copy of the large-correction email is rebuilt so it says the photo is attached; the notices page applies reads to the current list by id, so a refresh answered during a read never brings back an unread card or counts a read twice.
+- **Why:** Codex re-check of 9777562 found two P2 issues.
+
+---
+
 ## 2026-12-15 12:39 — Notices: lock during rollback, badge and mark-read ignore answers for a previous name (Codex re-check of PR 288)
 - **File(s) changed:** `109_person_notices_down.sql`, `notices-badge.js`, `notices.js`, `notices.html`, `index.html`, `test_notices_ui.js`, `test_person_notices.py`
 - **What changed:** Down migration takes an exclusive lock on notices before checking it is empty; the unread badge clears on a name change and drops late counts; a late mark-read for the previous person no longer changes the new person's count, and a double tap reads once.

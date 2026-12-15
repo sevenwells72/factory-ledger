@@ -22,6 +22,7 @@ from tests.test_write_tickets import headers, error  # noqa: F401
 from tests.test_write_tickets_part2 import items  # noqa: F401
 from tests.test_adjust_destinations import (MIGRATION as ADJUST_MIGRATION, cursor_transaction, large_removal,  # noqa: F401
                                             order)
+from tests.test_exceptions_enforcement import seed_photo
 
 pytestmark = pytest.mark.db
 ROOT = Path(__file__).resolve().parents[1]
@@ -340,6 +341,25 @@ def test_a_large_correction_email_also_lands_in_michaels_list_without_a_second_e
     assert mirror['link'] == f'receipt.html?number={receipt["receipt_number"]}'
     # Replaying the commit adds nothing.
     assert len(rows(db_cursor)) == 1
+
+
+def test_a_large_correction_with_a_photo_says_so_in_michaels_list(client, db_cursor, items, actors, notices_on, order,
+                                                                  tmp_path, monkeypatch):
+    """Codex re-check of 9777562: the copy was written before the ticket linked the photo."""
+    monkeypatch.setenv('EVIDENCE_STORAGE_DIR', str(tmp_path / 'evidence'))
+    db_cursor.execute(ADJUST_MIGRATION.read_text())
+    seed_photo(db_cursor, actors['floor']['id'], 'photos/notice-truck.jpg')
+    receipt = large_removal(client, db_cursor, items, actors, order, attachment_ref='photos/notice-truck.jpg')
+    [mirror] = rows(db_cursor)
+    assert 'Photo: Attached' in mirror['body'] and 'None attached' not in mirror['body']
+    assert receipt['receipt_number'] in mirror['body']
+
+
+def test_refreshing_a_copy_never_breaks_the_save(db_cursor, notices_on):
+    assert person_notices.refresh_alert_mirror(main, db_cursor, None) is False
+    assert person_notices.refresh_alert_mirror(main, db_cursor, 999999999) is False
+    db_cursor.execute('SELECT 1 AS ok')
+    assert db_cursor.fetchone()['ok'] == 1
 
 
 def test_mirror_without_ledger_facts_still_records_a_short_notice(db_cursor, notices_on):

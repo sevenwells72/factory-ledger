@@ -110,3 +110,18 @@ test('the badge drops a slow count for the previous name and clears at once on a
  reply(answers[0],9);await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
  assert.equal(spans[0].hidden,true);assert.equal(spans[0].textContent,'');
 });
+
+test('a refresh answered while a read is on its way keeps the card read and counts it once',async()=>{
+ // Codex re-check of 9777562 (P2): Refresh, then Mark as read; the older list answer must not undo the read.
+ const h=pageHarness();
+ h.choose('Michael');h.pending[0].resolve({available:true,unread:2,notices:[item(1,'One'),item(2,'Two')]});await h.tick();
+ h.find(h.content,n=>n.tag==='button'&&n.textContent==='Refresh').onclick();
+ const refresh=h.pending[h.pending.length-1];
+ h.find(h.content,n=>n.tag==='button'&&n.textContent==='Mark as read').onclick();   // notice 1 is listed first
+ const read=h.pending.find(p=>p.path==='/notices/1/read');assert.ok(read);
+ refresh.resolve({available:true,unread:2,notices:[item(1,'One'),item(2,'Two')]});await h.tick();
+ read.resolve({});await h.tick();
+ assert.ok(h.find(h.content,n=>n.tag==='span'&&n.textContent==='1 unread'),'one unread left');
+ const buttons=[];(function walk(n){if(n.tag==='button'&&n.textContent==='Mark as read')buttons.push(n);n.children.forEach(walk);})(h.content);
+ assert.equal(buttons.length,1,'only notice 2 still offers Mark as read');
+});

@@ -223,6 +223,42 @@ def mirror_alert(api, cur, alert):
                   subject=subject, body=body, link=link, email=False)
 
 
+def refresh_alert_mirror(api, cur, transaction_id):
+    """Rebuild the copy in Michael's list once the correction photo is linked to the posting.
+
+    The posting core queues the alert (and its copy) before the ticket links the photo, so the
+    first copy would say no photo was attached. The email itself is composed at send time and
+    is not affected. Never raises; changes nothing when there is no copy."""
+    if transaction_id is None or not active_safe(cur):
+        return False
+    import adjustment_alerts
+    try:
+        cur.execute('SAVEPOINT person_notice_refresh_sp')
+        cur.execute('SELECT * FROM adjustment_alerts WHERE transaction_id = %s', (transaction_id,))
+        row = cur.fetchone()
+        changed = False
+        if row:
+            alert = {'kind': row.get('kind'), 'transaction_id': transaction_id, 'action': row['action'], 'lb': row['lb']}
+            kind = alert['kind'] or 'large_correction'
+            item = adjustment_alerts.facts(cur, alert)
+            if item:
+                email = adjustment_alerts.compose(item)
+                cur.execute("""UPDATE notices SET subject = %s, body = %s
+                               WHERE source_key = %s AND kind = %s AND email_status = 'none'""",
+                            (email['subject'][:300], email['text'][:8000], f'alert:{kind}:{transaction_id}', f'alert_{kind}'))
+                changed = cur.rowcount > 0
+        cur.execute('RELEASE SAVEPOINT person_notice_refresh_sp')
+        return changed
+    except Exception:
+        logger.exception('PERSON_NOTICE mirror refresh failed transaction=%s (save preserved)', transaction_id)
+        try:
+            cur.execute('ROLLBACK TO SAVEPOINT person_notice_refresh_sp')
+            cur.execute('RELEASE SAVEPOINT person_notice_refresh_sp')
+        except Exception:
+            logger.exception('PERSON_NOTICE mirror refresh could not restore the savepoint')
+        return False
+
+
 def active_safe(cur):
     try:
         cur.execute('SAVEPOINT person_notice_probe_sp')
