@@ -63,7 +63,9 @@ def test_actual_record_and_replay_keep_tapped_name_after_legacy_deactivation(cli
 def test_michael_has_admin_void_adjust_and_kosher_without_owner_proof(client, people, db_cursor, payload):
     h = named('Michael')
     me = client.get('/auth/whoami', headers=h).json()
-    assert all(me['permissions'].values())
+    # Everything, except the actions that need Michael's own key or PIN (migration 112: put a batch back on hold).
+    assert all(v for k, v in me['permissions'].items() if k not in permissions.CREDENTIAL_ONLY_ACTIONS)
+    assert not any(me['permissions'].get(k) for k in permissions.CREDENTIAL_ONLY_ACTIONS)
     assert client.get('/admin/product-bom', headers=h).status_code == 200
     assert client.get('/auth/browsers', headers=h).status_code == 200
     # Real prepare endpoints get past auth to domain validation, with no key.

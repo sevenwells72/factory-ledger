@@ -809,11 +809,13 @@ def direct_make_substitutions(api, cur, day, actor):
 # ---------------------------------------------------------------------------
 def not_entered_yet(cur, catalog, day):
     rows = []
+    import receive_matching   # 111: a delivery linked later by Luz or Michael counts as entered
     cur.execute('''SELECT er.id,er.reference_number,er.product_id,er.expected_qty,er.expected_date,er.status,
                           s.id AS supplier_id,s.name AS supplier_name
                    FROM expected_receipts er LEFT JOIN suppliers s ON s.id=er.supplier_id
                    WHERE er.status='open' AND er.expected_date IS NOT NULL AND er.expected_date<=%s
-                     AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.expected_receipt_id=er.id AND t.receipt_number IS NOT NULL)
+                     AND NOT EXISTS (SELECT 1 FROM transactions t WHERE ''' + receive_matching.received_filter(cur) + '''
+                                     AND t.receipt_number IS NOT NULL)
                    ORDER BY er.expected_date,er.id''', (day,))
     for er in cur.fetchall():
         p = catalog.product(er['product_id'])

@@ -310,6 +310,11 @@ UNGATED_ROUTES = frozenset({
     ('DELETE', '/dashboard/api/notes/{note_id}'),
     ('POST', '/supply-requests'),                  # supplies queue
     ('PATCH', '/supply-requests/{supply_request_id}'),
+    ('POST', '/notices/{notice_id}/read'),         # 109: a named person marks their OWN notice read (handler checks)
+    ('POST', '/notices/read-all'),
+    ('POST', '/notices/test'),                     # 109: owner only, checked in the handler
+    ('POST', '/receive/{transaction_id}/link'),     # 111: Luz or Michael only, checked in the handler
+    ('POST', '/receive/links/{link_id}/undo'),       # 111: same
 })
 
 

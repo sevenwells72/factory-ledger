@@ -1,9 +1,121 @@
 # Change Log
 
+## 2026-12-15 15:15 — PR 293: Codex 293-a fixes (owner proof, pack race, list, report text) and main taken in
+- **File(s) changed:** `exceptions_enforcement.py`, `permissions.py`, `lot_holds.py`, `dashboard/exceptions.js`, `dashboard/trace-report.js`, `dashboard/receipt.js`, `dashboard/ledger-ui.js`, `dashboard/*.html`, `tests/test_lot_rehold.py`, `tests/test_lot_rehold_concurrency.py`, `tests/test_trace_report.js`, `tests/test_name_only_signin.py`, `tests/fixtures/route_contract/*`
+- **What changed:** Putting a batch back on hold, its preview, and releasing a re-hold now need Michael's own key, key session or PIN (new credential-only action; name buttons and approved browsers refused, current role and active state re-read). rehold locks every found lot like Make/Pack do and re-reads until stable, so a pack in progress is waited for and a later pack carries the hold; three committed-connection race tests. Released list asks by kind up to 1,000 and says when cut. Trace report and receipt show 'Put back on hold by the owner' with the note. Merged main 5e2c531: ledger-ui v29 on all six pages, exceptions v13, guide v6, receipt v15, trace-report v4; require_resolution keeps main's missing-photo waiver.
+- **Why:** Codex review 293-a must-fixes and notes; main moved (PRs 288, 291).
+
+---
+
 ## 2026-12-15 08:28 — Put a released batch back on hold (owner only, migration 112)
 - **File(s) changed:** `112_lot_rehold.sql`, `112_lot_rehold_down.sql`, `lot_holds.py`, `exceptions_enforcement.py`, `permissions.py`, `shift_summary.py`, `exceptions.js`, `exceptions.html`, `exceptions-guide.js`, `ledger-ui.js`, `entry.html`, `office.html`, `receipt.html`, `test_lot_rehold.py`, `test_background_startup_ui.js`, `test_roles_a2.py`, `test_named_actor_writes.py`, `routes.jsonl`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`
 - **What changed:** Migration 112 adds hold reason OWNER_REHOLD and review kind LOT_REHOLD (one per hold). New owner-only action rehold_lot (owner key, key session or PIN; Michael by name tap alone is refused). GET /exceptions/{id}/hold-again previews the batch and every lot made or packed from it with on hand and shipped; POST with a required note (5+ characters) holds them all again and opens a LOT_REHOLD item that names what already shipped. Release through Resolve, Released, with a note, as for the wrong-oats hold. Nothing in the ledger changes; shipped stock is listed, not reversed. Exceptions page: owner-only Released holds group with Put back on hold (EN/ES). Down file refuses once any re-hold exists
 - **Why:** Michael 2026-12-15: after a held batch has been released, the owner can put it back on hold with a required note; owner only, enforced on the server
+
+---
+
+## 2026-12-15 14:06 — Record PR 291 deploy and migration 111 applied to production (changelog rows 355 and 356)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Added rows 355 (PR 291 merged as 7ab03a5f, deployed to Railway a598329a and Netlify 6b218e1c) and 356 (migration 111 applied on production 2:01:15 PM ET; one TEST delivery RCV-261215-001 voided at once by VD-261215-001, stock unchanged; review item 194 closed with a TEST note; Resend refused Luz's notice email) to FACTORY_LEDGER_CHANGELOG.md. Record only, no code.
+- **Why:** Michael approved merging PR 291, applying migration 111 on production and one voided TEST delivery (tap, 1:40 PM ET); done by assistant on Michael's instruction.
+
+---
+
+## 2026-12-15 17:22 — PR 291: offer every closed order of the supplier and item for a late link (no cap)
+- **File(s) changed:** `receive_matching.py`, `tests/test_receive_po_matching.py`
+- **What changed:** Removed the 20-order cap on closed orders in Luz's late-link list; added a test with 25 closed orders.
+- **Why:** Codex review of 90c34e4 (P2): an older closed order the server accepts could not be picked.
+
+---
+
+## 2026-12-15 16:55 — PR 291: receiving photo item waivable by Michael, Luz or Arturo with typed reason; late link to closed orders
+- **File(s) changed:** `exceptions_enforcement.py`, `resolution_receipts.py`, `receive_matching.py`, `migrations/111_receive_po_matching.sql`, `dashboard/exceptions.js`, `dashboard/exceptions.html`, `dashboard/exceptions-guide.js`, `dashboard/unmatched-deliveries.js`, `dashboard/unmatched-deliveries.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_receive_po_matching.py`
+- **What changed:** RECEIVE_PHOTO_MISSING may be waived by Michael, Luz or Arturo (not Miriam, not shared keys), server-enforced, with a typed reason of at least 5 characters stored as the resolution note with who and when; shipping photo items unchanged. Luz/Michael may link an unmatched delivery to a closed order (same supplier and item); receive_order_links.order_was_closed keeps the order closed, also on undo. Screens: waive label and guide text, closed orders listed in the link picker.
+- **Why:** Owner decisions 2026-12-15 for PR 291.
+
+---
+
+## 2026-12-15 13:31 — Receive screen: Codex round 2 fixes (PO re-check under lock, BOL needed to close an ordinary photo item, Receive again loads orders)
+- **File(s) changed:** `receive_matching.py`, `write_tickets.py`, `dashboard/entry.js`, `dashboard/entry.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_receive_po_matching.py`, `tests/test_receive_po_matching_concurrency.py`, `tests/test_pilot_entry_ui.js`
+- **What changed:** Commit locks the matched order before re-checking the PO (new receive_matching.recheck_po_match), so an office edit in progress is waited for and a change or close saves the delivery unmatched; two-connection test. A RECEIVE_PHOTO_MISSING item on an ordinary delivery closes only with a BOL photo (label/pallet photos only for No paperwork). Receive form loads open orders immediately for a carried product/supplier (entry.js v26).
+- **Why:** Codex re-check of PR 291 at 4a98829: 1 partly fixed + 2 new P2 findings.
+
+---
+
+## 2026-12-15 13:13 — Receive screen: Codex round 1 fixes (rollback locks, undo reopens, None of these, PO re-check at commit)
+- **File(s) changed:** `migrations/111_receive_po_matching.sql`, `migrations/down/111_receive_po_matching_down.sql`, `receive_matching.py`, `write_tickets.py`, `main.py`, `tests/test_receive_po_matching.py`
+- **What changed:** Down migration locks all tables before its checks, keeps the locks through the teardown and reruns as a no-op (all DROPs inside the guarded block). New expected_receipts.auto_closed_at: undoing any late link reopens an order FL closed itself once it is short again; hand-closed orders stay closed. 'None of these' now wins over a typed PO. Commit re-checks a PO match and saves the delivery unmatched if it no longer holds.
+- **Why:** Codex review of PR 291 at cacb10d: 1 P1 and 4 P2 findings.
+
+---
+
+## 2026-12-15 13:43 — Record PR 288 deploy and migration 109 applied to production (changelog rows 353 and 354)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Added rows 353 (PR 288 merged as 44abb497, deployed to Railway f2b88721 and Netlify 6b21899b) and 354 (migration 109 applied on production 1:41:56 PM ET; one TEST notice to Michael only, shown unread with the badge, emailed once) to FACTORY_LEDGER_CHANGELOG.md. Record only, no code.
+- **Why:** Michael approved merging PR 288 and applying migration 109 on production (tap, 1:38 PM ET); done by assistant on Michael's instruction. Migration 111 and PR 291 still wait for his yes.
+
+---
+
+## 2026-12-15 18:28 — PR 288: notices badge refuses redirects so the key never goes elsewhere
+- **File(s) changed:** `dashboard/notices-badge.js`, `dashboard/index.html`, `tests/test_notices_ui.js`
+- **What changed:** The /notices/count fetch uses redirect:'error'; index.html loads notices-badge.js?v=4; test asserts it.
+- **Why:** Codex review of 01abb77 (P2): a cross-origin redirect could carry X-API-Key.
+
+---
+
+## 2026-12-15 18:25 — PR 288: notices badge sends the dashboard key with the chosen name
+- **File(s) changed:** `dashboard/notices-badge.js`, `dashboard/index.html`, `tests/test_notices_ui.js`
+- **What changed:** The unread-notices badge now sends X-API-Key (from FLDashboard.key) along with X-FL-Person, like every other dashboard read; index.html loads notices-badge.js?v=3; new UI test.
+- **Why:** The lot-history browser test (every real request must carry the dashboard key) failed on /notices/count once Playwright was available.
+
+---
+
+## 2026-12-15 12:55 — Notices: Michael's photo copy works with migration 101's alert kind; list and count from one snapshot
+- **File(s) changed:** `person_notices.py`, `tests/test_person_notices.py`, `tests/test_notices_ui.js`
+- **What changed:** refresh_alert_mirror now finds the large-correction alert under 101's kind name 'large_adjustment' and updates the 'large_correction' copy; /notices returns cards and unread count from one SQL statement. Tests for both, including either response order on the page.
+- **Why:** Codex re-check of c142d3b on PR 288 (two P2 findings).
+
+---
+
+## 2026-12-15 12:54 — Receive screen: PO-number matching, BOL photo or no-paperwork, late linking (PR 2, migration 111)
+- **File(s) changed:** `migrations/111_receive_po_matching.sql`, `migrations/down/111_receive_po_matching_down.sql`, `receive_matching.py`, `write_tickets.py`, `main.py`, `expected_receipt_tickets.py`, `order_tickets.py`, `exceptions_enforcement.py`, `permissions.py`, `shift_summary.py`, `dashboard/receive-matching.js`, `dashboard/unmatched-deliveries.html`, `dashboard/unmatched-deliveries.js`, `dashboard/entry.js`, `dashboard/entry.html`, `dashboard/office.js`, `dashboard/office-logic.js`, `dashboard/ledger-ui.js`, `dashboard/exceptions-guide.js`, `dashboard/index.html`, `dashboard/receipt-shell.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_receive_po_matching.py`, `tests/test_receive_matching_ui.js`, `tests/test_named_actor_writes.py`, `tests/fixtures/route_contract/*`
+- **What changed:** With migration 111: deliveries match an order by PO number (forgiving, same supplier and item) or by Arturo's pick, else are saved unmatched; the oldest-open-order auto match is off. Every delivery records BOL photo, No paperwork came (note) or photo missing (opens RECEIVE_PHOTO_MISSING for Arturo; Michael waives). Luz/Michael link unmatched deliveries later and can undo. Orders carry a Regular/Yoshon mark that only triggers a notice. Notices go through PR 1's person_notices.
+- **Why:** Owner's Dec 9-14 procurement/receiving decisions; build go-ahead 2026-12-15. Not merged, 111 not applied anywhere.
+
+---
+
+## 2026-12-15 12:44 — Notices: Michael's copy shows the correction photo; refresh and mark-read agree (Codex re-check 2 of PR 288)
+- **File(s) changed:** `person_notices.py`, `write_tickets.py`, `notices.js`, `notices.html`, `test_person_notices.py`, `test_notices_ui.js`
+- **What changed:** After a correction ticket links its photo, Michael's copy of the large-correction email is rebuilt so it says the photo is attached; the notices page applies reads to the current list by id, so a refresh answered during a read never brings back an unread card or counts a read twice.
+- **Why:** Codex re-check of 9777562 found two P2 issues.
+
+---
+
+## 2026-12-15 12:39 — Notices: lock during rollback, badge and mark-read ignore answers for a previous name (Codex re-check of PR 288)
+- **File(s) changed:** `109_person_notices_down.sql`, `notices-badge.js`, `notices.js`, `notices.html`, `index.html`, `test_notices_ui.js`, `test_person_notices.py`
+- **What changed:** Down migration takes an exclusive lock on notices before checking it is empty; the unread badge clears on a name change and drops late counts; a late mark-read for the previous person no longer changes the new person's count, and a double tap reads once.
+- **Why:** Codex re-check of f4e22ab found three P2 issues.
+
+---
+
+## 2026-12-15 12:34 — Notices: fix Michael's email with no env and stale list after switching names (Codex review of PR 288)
+- **File(s) changed:** `person_notices.py`, `notices.js`, `notices.html`, `test_person_notices.py`, `test_notices_ui.js`
+- **What changed:** deliver() and _recipients() read the service settings when no env is passed (as production calls them), so Michael's notice is sent and no longer blocks others; the notices page drops a slower answer for the previously chosen person and reloads at once on a name change.
+- **Why:** Codex independent review of 77ab6a2 found both (P1, P2).
+
+---
+
+## 2026-12-15 12:27 — Notices for each person: in-FL list and email (migration 109, PR 1 of the receiving plan)
+- **File(s) changed:** `person_notices.py`, `109_person_notices.sql`, `109_person_notices_down.sql`, `notice_reminders.py`, `exceptions_sweep.py`, `adjustment_alerts.py`, `main.py`, `permissions.py`, `notices.html`, `notices.js`, `notices.css`, `notices-badge.js`, `index.html`, `app-shell.css`, `receipt-shell.js`, `ARCHITECTURE-MAP.md`, `test_person_notices.py`, `test_notices_ui.js`, `test_named_actor_writes.py`, `routes.jsonl`, `openapi.jsonl`
+- **What changed:** New notices table and per-person list (Michael, Luz, Arturo) with immediate email through Resend using the one-copy outbox rules; Michael's existing owner emails also land in his list; dashboard 'My notices' page and unread badge; daily-reminder machinery (8 AM New York, Mon-Fri) with no rules yet. Asleep until migration 109 is applied.
+- **Why:** Owner decisions 2026-12-09/11/14: every notice emailed right away and kept in a list in FL; Luz and Michael by email, Arturo list only. Owner go-ahead to build 2026-12-15.
+
+---
+
+## 2026-12-15 08:29 — Record PR 275 deploy and migration 110 applied to production (changelog rows 351 and 352)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 351: PR 275 coconut batch yield merged and deployed (main d6344923, 8:15 AM ET, server and site checked by file checksums). Added row 352: migration 110 applied to production 8:27 AM ET after BACKUP OK 2026-12-15-pre-110-b; read-only checks before and after; live check by one Make draft that was never saved (ticket 937, 364.18 lb per batch).
+- **Why:** Regression guard: every deployment and every production migration gets a changelog row.
 
 ---
 
