@@ -216,7 +216,7 @@
   }
   function readSections(card = {}, { language = 'en', now = new Date() } = {}) {
     const data = card.result || {}, opts = { language, now }, sections = [];
-    const table = (sentence, columns = [], rows = [], notes = []) => sections.push({ sentence: plainMessage(sentence, language), columns, rows, notes: notes.filter(Boolean).map(note => plainMessage(note, language)) });
+    const table = (sentence, columns = [], rows = [], notes = []) => sections.push({ sentence: plainMessage(sentence, language), columns, rows, notes: notes.filter(Boolean).map(note => typeof note === 'object' ? scalar(note.verbatim) : plainMessage(note, language)) });
     if (card.tool === 'open_orders' || Array.isArray(data.orders)) {
       const orders = data.orders || card.rows || [], count = orders.length;
       let sentence = choose(language, `There ${count === 1 ? 'is' : 'are'} ${count} open ${count === 1 ? 'order' : 'orders'}`, `Hay ${count} ${count === 1 ? 'pedido abierto' : 'pedidos abiertos'}`);
@@ -297,7 +297,7 @@
       const lines = (data.transactions || []).flatMap(txn => txn.lines || []);
       table(receiptSummary(data, language) + '.', [choose(language, 'Product', 'Producto'), choose(language, 'Lot', 'Lote'), choose(language, 'Quantity', 'Cantidad'), choose(language, 'Unit', 'Unidad')],
         lines.map(line => [name(line.product_name || line.product), scalar(line.lot_code), fmt(line.quantity_lb), 'lb']),
-        [voided ? choose(language, 'VOIDED', 'ANULADO') : '', voided ? plainLabel('voided', language) : '', data.receipt_number, formatTime(data.happened_at, opts), name(data.actor) || data.operator_id, ...receiptEvidence(data, language).map(([label, value]) => `${label}: ${value}`), ...receiptProof(data, language)]);
+        [voided ? choose(language, 'VOIDED', 'ANULADO') : '', voided ? plainLabel('voided', language) : '', data.receipt_number, formatTime(data.happened_at, opts), name(data.actor) || data.operator_id, ...receiptEvidence(data, language).map(([label, value]) => `${label}: ${value}`), ...receiptProof(data, language).map(text => ({ verbatim: text }))]);   // the worker's words exactly as typed
     } else {
       const message = data['message_' + language] || data.message || data['summary_' + language] || data.summary || (card.language === language ? card.summary || card.message : '');
       table(typeof message === 'string' && message.trim() ? message : choose(language, 'FL returned this information.', 'FL devolvió esta información.'));

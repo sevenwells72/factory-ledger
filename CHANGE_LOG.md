@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 21:43 — PR 266: Assistant receipt lookup shows the No signed copy words exactly as typed
+- **File(s) changed:** `dashboard/assistant-display.js`, `tests/test_assistant_display.js`
+- **What changed:** Codex fourth check (APPROVE, one note): readSections passed the worker's explanation through the status-word replacement, so 'reason unknown' became 'reason Unknown' / 'reason Desconocido'. Notes may now be marked verbatim and the explanation is shown unchanged. Test added.
+- **Why:** The worker's words must be shown exactly as recorded.
+
+---
+
 ## 2026-12-14 21:35 — PR 266 third-round fixes: summary's open-items list and Assistant receipt lookup show No signed copy with the words
 - **File(s) changed:** `shift_summary.py`, `dashboard/assistant-display.js`, `tests/test_shift_summary.py`, `tests/test_assistant_display.js`
 - **What changed:** Codex re-check of 34c35201: (1) shift_summary.py had no names for the NO_SIGNED_COPY notice, so the Spanish open-items list and rollup showed English and left out the explanation; _KINDS now names it in both languages and exception_summary appends the worker's words (shortened past 120 characters) for that kind only. (2) Note: the Assistant's receipt lookup (assistant-display.js readSections, new receiptProof) now adds 'No signed copy: <words>' / 'Sin copia firmada: <words>' for such a shipment. Tests added.

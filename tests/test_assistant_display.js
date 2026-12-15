@@ -413,6 +413,10 @@ for (const language of ['en', 'es']) test(`looked-up shipment receipt says No si
   assert.deepEqual(display.receiptProof(receipt, language), [expected]);
   const text = JSON.stringify(display.readSections({ kind: 'read', tool: 'receipt', result: receipt }, { language }));
   assert.ok(text.includes(expected), text);
+  // Codex fourth round: the words are shown exactly as typed ("unknown" was being turned into a status word).
+  const typed = { ...receipt, response: { proof_status: 'no_signed_copy', no_signed_copy_note: 'Driver left; reason unknown.' } };
+  const shown = JSON.stringify(display.readSections({ kind: 'read', tool: 'receipt', result: typed }, { language }));
+  assert.ok(shown.includes((language === 'en' ? 'No signed copy' : 'Sin copia firmada') + ': Driver left; reason unknown.'), shown);
   assert.deepEqual(display.receiptProof({ shipment: { proof_status: 'complete' }, response: { proof_status: 'photo_pending' } }, language), []);
   assert.deepEqual(display.receiptProof({ shipment: { proof_status: 'photo_pending' } }, language), []);
 });
