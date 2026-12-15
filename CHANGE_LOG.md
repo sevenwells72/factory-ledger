@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 00:28 — Record PR #284, #269 and #266 production deployments (changelog rows 347 to 349)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added rows 347 (PR #284 receiving hint for oats, live), 348 (PR #269 Pack from a list of lots, live; GitHub did not announce the merge, server deployed by hand, site deployed by Michael) and 349 (PR #266 signed paper before Shipped, code live with the rule still off; migration 107 not applied).
+- **Why:** Regression guard: every deployment gets a changelog row. Migration 107 waits for Michael's approval and gets its own row when applied.
+
+---
+
 ## 2026-12-14 21:43 — PR 266: Assistant receipt lookup shows the No signed copy words exactly as typed
 - **File(s) changed:** `dashboard/assistant-display.js`, `tests/test_assistant_display.js`
 - **What changed:** Codex fourth check (APPROVE, one note): readSections passed the worker's explanation through the status-word replacement, so 'reason unknown' became 'reason Unknown' / 'reason Desconocido'. Notes may now be marked verbatim and the explanation is shown unchanged. Test added.
