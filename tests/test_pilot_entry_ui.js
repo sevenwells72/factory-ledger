@@ -200,6 +200,17 @@ test('Pack "This finishes the batch" box: hidden and not sent for other products
   assert.deepEqual(h.failures,[]);
 });
 
+// PR 269 lot list + coconut rule (owner 2026-12-14): batches listed with blank pounds still send the box.
+test('Pack "This finishes the batch" box is sent with a lot list whose pounds are blank',async()=>{
+  const h=await harness('pack'),input=()=>h.field('finishes_batch');
+  h.setStock(async()=>({lots:h.lots,finishes_batch_applies:true}));await h.pick('source');await h.pick('target');h.field('cases').value='2';
+  h.button('Add a source lot (baking date or delivery)').onclick();const [row]=h.all(node=>node.dataset.picker==='allocation-lot');
+  h.find(node=>node.tag==='input',row).value='allocation-lot';await h.find(node=>node.tag==='button',row).onclick();h.find(node=>node.className==='picker-options',row).children[0].onclick();
+  h.submit();let body=h.tickets.at(-1).body;assert.equal(body.source_lot_ids.length,1);assert.equal('lot_allocations' in body,false);assert.equal(body.finishes_batch,true);
+  h.tickets.at(-1).options.onEdit();input().checked=false;input().onchange();h.submit();body=h.tickets.at(-1).body;
+  assert.equal(body.source_lot_ids.length,1);assert.equal(body.finishes_batch,false);
+  assert.deepEqual(h.failures,[]);
+});
 test('Pack recent choice uses an explicit case-weight override and clears when the source changes',async()=>{
   const h=await harness('pack');h.setStock(async()=>({lots:[{lot_id:21,lot_code:'BATCH-TODAY',available_lb:323}]}));await h.pick('source');h.find(node=>node.dataset.recentLot==='21').onclick();await h.pick('target');h.field('cases').value='4';h.field('case_weight_lb').value='20';h.submit();assert.equal(h.tickets[0].body.case_weight_lb,20);assert.deepEqual(h.tickets[0].body.lot_allocations,[{lot_id:21,quantity_lb:80}]);h.tickets[0].options.onEdit();await h.pick('source');await h.pick('target');h.submit();assert.equal('lot_allocations' in h.tickets.at(-1).body,false);
 });

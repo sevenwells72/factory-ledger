@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-14 19:26 — Coconut batch yield (PR 275): main merged in (PRs 273, 284, 269); a lot list with blank pounds counts as picking the batches
+- **File(s) changed:** `batch_yield.py`, `pack_lot_list.py`, `ticket_actions.py`, `docs/ARCHITECTURE-MAP.md`, `tests/test_batch_yield.py`, `tests/test_pilot_entry_ui.js`, `dashboard/entry.js`, `dashboard/entry.html`, `write_tickets.py`, `tests/fixtures/route_contract/openapi.jsonl`, `CHANGE_LOG.md`
+- **What changed:** Merged origin/main faa87cc into feat/coconut-batch-yield (conflicts: CHANGE_LOG.md both sides kept with no entry moved within its side; entry.js keeps PR 269's optional-pounds lot list and the finish box; entry.js?v=22; both imports; route fixture regenerated, differs from main only by finishes_batch). batch_yield.plan now treats source_lot_ids (PR 269) as named batches. For a coconut batch product with 'This finishes the batch' ticked, pack_lot_list splits a listed-lots Pack oldest batch first (new oldest_first: older batches give all their book stock, newest takes the rest, every lot at least 0.01 lb, exact total) instead of by book stock, and the PACK_LOT_SPLIT note says so; batch_yield picks the batch left open by the same newest rule as the split (received/made date, then id). Six Python tests and one form test added.
+- **Why:** Owner 2026-12-14: a Pack that lists batches with pounds blank should count as picking them. The book-stock split would spread a pack over every listed batch and then write off an invented leftover on the older batch (two 312 lb batches, 400 lb packed: 200/200, older batch finishes with 112 lb written off and is refused past 10%).
+
+---
+
 ## 2026-12-14 18:31 — PR 269: test that a lot list too small for the held batch is refused
 - **File(s) changed:** `tests/test_lot_holds.py`
 - **What changed:** New test: 0.02 lb over three listed lots, one of them a held batch, is refused (PACK_TOTAL_TOO_SMALL); at 0.03 lb every lot takes 0.01 lb, the held batch is a real line and the packed lot is held

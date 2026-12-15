@@ -22,9 +22,13 @@ batch products only, granola is out of scope) follows this rule:
     Factory Ledger never zeroes a batch on its own.
 * A yield difference over HIGHLIGHT_PCT (3%) AND over HIGHLIGHT_LB (25 lb) of
   the booked output is highlighted on the owner's weekly view.
-* Only lots the person NAMED on the Pack form are settled. A FIFO pack (no lot
-  named) keeps today's behaviour: Factory Ledger chose those lots, nobody
-  confirmed them, so their leftovers are never written off on its guess.
+* Only lots the person NAMED on the Pack form are settled: pounds typed per lot,
+  or batches listed with the pounds blank (PR 269). With the box ticked such a
+  list is split oldest batch first (pack_lot_list.oldest_first), so the older
+  batches finish with nothing left over and the newest, which stays open, takes
+  the rest. A FIFO pack (no lot named) keeps today's behaviour: Factory Ledger
+  chose those lots, nobody confirmed them, so their leftovers are never written
+  off on its guess.
 
 The yield difference is its own `adjust` transaction (reason_code
 'yield_difference', same person and time as the pack) linked to the pack in
@@ -121,7 +125,9 @@ def plan(api, cur, source, payload, input_plan, states, draft, lock=False):
     appends a blocker when a finish would write off more than the limit."""
     if factor(cur, source) is None:
         return
-    named = bool(payload.get('lot_allocations'))
+    # Picked by the person: pounds typed per lot, or batches listed with pounds blank (PR 269,
+    # source_lot_ids; owner 2026-12-14). Only a FIFO pack, with no lot chosen, settles nothing.
+    named = bool(payload.get('lot_allocations') or payload.get('source_lot_ids'))
     finishes = bool(payload.get('finishes_batch'))
     lots = {s['id']: s for s in states}
     entries, notices, blockers, absorbed = [], [], [], set()
@@ -139,7 +145,13 @@ def plan(api, cur, source, payload, input_plan, states, draft, lock=False):
         batch_items.append((item, facts))
     # A pack that names several batches finishes the older ones; the newest is the
     # one still being packed, so it stays open (the review lists it if nobody finishes it).
-    still_open = max(i['lot_id'] for i, _ in batch_items) if finishes and len(batch_items) > 1 else None
+    # Newest = latest received/made date, then highest id: the same batch the lot-list
+    # split (pack_lot_list._newest) gives the remainder to.
+    still_open = None
+    if finishes and len(batch_items) > 1:
+        cur.execute('SELECT id, coalesce(received_at, created_at) AS made_at FROM lots WHERE id = ANY(%s)',
+                    ([i['lot_id'] for i, _ in batch_items],))
+        still_open = max(cur.fetchall(), key=lambda r: (str(r['made_at'] or ''), r['id']))['id']
     if still_open is not None:
         lot = lots[still_open]
         notices.append({'code': DIFFERENCE, 'requires_ack': False,

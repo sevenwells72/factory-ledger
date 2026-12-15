@@ -342,6 +342,82 @@ def test_a_pack_naming_two_batches_finishes_the_older_one(client, db_cursor, act
     assert balance(db_cursor, new['lot_id']) == 212.0 and _yield_rows(db_cursor, new['lot_id']) == []
 
 
+# PR 269 lot list (source_lot_ids, pounds blank) counts as picking the batches (owner 2026-12-14).
+
+def listed(source, target, cases, lot_ids, **extra):
+    return pack_body(source, target, cases, **extra) | {'source_lot_ids': list(lot_ids)}
+
+
+def test_one_listed_batch_with_blank_pounds_is_finished(client, db_cursor, actors, coconut):
+    _, made = make(client, actors, coconut['macaroon'])                    # 624 lb booked
+    prepared, _ = pack(client, actors, listed(coconut['macaroon'], coconut['cases']['macaroon'], 24,
+                                              [made['lot_id']], finishes_batch=True))   # 600 lb packed
+    assert batch_yield.NOT_NAMED not in codes(prepared['warnings'])
+    assert prepared['draft']['lot_split']['rule'] == 'oldest_first'
+    [row] = _yield_rows(db_cursor, made['lot_id'])
+    assert (row['kind'], row['difference_lb']) == ('finished', -24.0)
+    assert balance(db_cursor, made['lot_id']) == 0.0
+
+
+def test_two_listed_batches_are_split_oldest_first_and_the_older_finishes(client, db_cursor, actors, coconut):
+    _, old = make(client, actors, coconut['macaroon'], batches=1)        # 312 lb
+    _, new = make(client, actors, coconut['macaroon'], batches=1)        # 312 lb
+    prepared, _ = pack(client, actors, listed(coconut['macaroon'], coconut['cases']['macaroon'], 16,
+                                              [new['lot_id'], old['lot_id']], finishes_batch=True))   # 400 lb
+    split = {r['lot_id']: r['quantity_lb'] for r in prepared['draft']['lot_split']['split']}
+    assert split == {old['lot_id']: 312.0, new['lot_id']: 88.0}           # not 200/200 by book stock
+    warning = next(w for w in prepared['warnings'] if w['code'] == 'PACK_LOT_SPLIT')
+    assert 'oldest first' in warning['message'] and 'estimate' in warning['message']
+    [row] = _yield_rows(db_cursor, old['lot_id'])
+    assert (row['kind'], row['difference_lb'], row['yield_transaction_id']) == ('finished', 0.0, None)
+    assert balance(db_cursor, old['lot_id']) == 0.0
+    assert balance(db_cursor, new['lot_id']) == 224.0 and _yield_rows(db_cursor, new['lot_id']) == []
+
+
+def test_listed_batches_unticked_keep_the_book_stock_split_and_settle_nothing(client, db_cursor, actors, coconut):
+    _, old = make(client, actors, coconut['macaroon'], batches=1)
+    _, new = make(client, actors, coconut['macaroon'], batches=1)
+    prepared, _ = pack(client, actors, listed(coconut['macaroon'], coconut['cases']['macaroon'], 16,
+                                              [old['lot_id'], new['lot_id']], finishes_batch=False))
+    assert prepared['draft']['lot_split']['rule'] == 'by_book_stock'
+    assert balance(db_cursor, old['lot_id']) == 112.0 and balance(db_cursor, new['lot_id']) == 112.0
+    assert _yield_rows(db_cursor, old['lot_id']) == [] and _yield_rows(db_cursor, new['lot_id']) == []
+
+
+def test_listed_batch_over_pack_within_limit_is_a_yield_difference(client, db_cursor, actors, coconut):
+    _, made = make(client, actors, coconut['macaroon'])                    # 624 lb booked
+    pack(client, actors, listed(coconut['macaroon'], coconut['cases']['macaroon'], 26,
+                                [made['lot_id']], finishes_batch=True))   # 650 lb packed
+    [row] = _yield_rows(db_cursor, made['lot_id'])
+    assert (row['kind'], row['difference_lb']) == ('over_pack', 26.0)
+    assert balance(db_cursor, made['lot_id']) == 0.0 and open_shortages(db_cursor, made['lot_id']) == 0
+
+
+def test_granola_lot_list_keeps_the_book_stock_split(client, db_cursor, actors, coconut):
+    _, one = make(client, actors, coconut['granola'], batches=1)
+    _, two = make(client, actors, coconut['granola'], batches=1)
+    prepared = _prepare(client, '/pack/prepare', listed(coconut['granola'], coconut['cases']['granola'], 2,
+                                                        [one['lot_id'], two['lot_id']], finishes_batch=True),
+                        actors['floor']['key'])
+    assert prepared['draft']['lot_split']['rule'] == 'by_book_stock' and not prepared['draft'].get('batch_yield')
+
+
+def test_oldest_first_split_keeps_the_lot_list_guarantees():
+    from pack_lot_list import oldest_first
+    lots = [{'lot_id': 3, 'on_hand': 312, 'made_at': '2026-12-02'},       # newest by date, not by id
+            {'lot_id': 9, 'on_hand': 100, 'made_at': '2026-12-01'},
+            {'lot_id': 5, 'on_hand': 0, 'made_at': '2026-11-30'}]          # nothing on the books
+    rows, empty = oldest_first(400, lots)
+    assert [r['lot_id'] for r in rows] == [3, 9, 5] and empty == [5]
+    assert {r['lot_id']: r['quantity_lb'] for r in rows} == {3: 299.99, 9: 100.0, 5: 0.01}
+    rows, _ = oldest_first(50, lots)                                       # less than the older batch holds
+    assert {r['lot_id']: r['quantity_lb'] for r in rows} == {3: 0.01, 9: 49.98, 5: 0.01}
+    rows, _ = oldest_first(12 * 25.333, lots)                              # a total finer than 0.01 lb
+    assert round(sum(r['quantity_lb'] for r in rows), 6) == round(12 * 25.333, 6)
+    with pytest.raises(ValueError):
+        oldest_first(0.02, lots)
+
+
 def test_a_lot_already_below_zero_keeps_its_shortage(client, db_cursor, actors, coconut):
     _, made = make(client, actors, coconut['macaroon'])
     pack(client, actors, pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 28, made['lot_id'],

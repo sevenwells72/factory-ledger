@@ -258,7 +258,11 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         lot_split = None
         if payload.get('source_lot_ids') and input_plan is None:
             # Cards 04.3/04.5 (B07): a list of lots with no pounds; FL splits the total by book stock.
-            allocations, lot_split = pack_lot_list.allocations(api, cur, payload, source, target, lot)
+            # Coconut batch yield rule (110), box ticked: oldest batch first, so the older batches
+            # finish empty and the newest (left open) takes the rest; see batch_yield.plan.
+            allocations, lot_split = pack_lot_list.allocations(
+                api, cur, payload, source, target, lot,
+                finishing_batches=bool(payload.get('finishes_batch')) and batch_yield.factor(cur, source) is not None)
         if input_plan is not None:
             allocations = [item for item in input_plan if item['product_id'] == source['id']]
         if allocations and len({a['lot_id'] for a in allocations}) != len(allocations):
