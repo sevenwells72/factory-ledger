@@ -210,6 +210,36 @@ def test_packed_row_counts_cases(client, db_cursor, items, actors):
     assert row['flags'] == []
 
 
+def test_shipped_row_says_no_signed_copy_with_the_workers_words(client, db_cursor, actors):
+    # PR 266 (migration 107), Codex re-check: a "No signed copy" shipment was listed as "photo pending".
+    db_cursor.execute((Path(__file__).resolve().parents[1] / 'migrations/107_ship_proof_required.sql').read_text())
+    key = actors['office']['key']
+    data = seed_shipping(db_cursor)
+    r = commit(client, ship_prepared(client, data, key, 'ship_order', no_signed_copy_note='  Driver left   before signing '), key)
+    assert r.status_code == 200, r.text
+    [row] = section(summary(client, key), 'shipped')['rows']
+    assert row['detail']['proof_status'] == 'no_signed_copy' and row['detail']['no_signed_copy_note'] == 'Driver left before signing'
+    assert row['line_en'].endswith('BOL BOL-A6  no signed copy: Driver left before signing')
+    assert row['line_es'].endswith('BOL BOL-A6  sin copia firmada: Driver left before signing')
+    assert 'pending' not in row['line_en'] and 'pendiente' not in row['line_es']
+    assert [f['code'] for f in row['flags']] == []          # nothing is still to come; Luz's notice is on the Review list
+
+
+def test_open_items_list_names_the_no_signed_copy_notice_in_both_languages():
+    # PR 266, Codex third round: the Spanish list said "NO SIGNED COPY envío 5" / "1 no signed copy" and left out the words.
+    exc = {'kind': 'NO_SIGNED_COPY', 'status': 'open', 'shipment_id': 5, 'receipt_number': 'SHP-261214-009', 'due_at': None,
+           'detail': {'note': '  El chofer salió   antes de firmar '}}
+    en, es = shift_summary.exception_summary(exc, None)
+    assert en == 'NO SIGNED COPY shipment 5 (from SHP-261214-009): El chofer salió antes de firmar'
+    assert es == 'SIN COPIA FIRMADA envío 5 (de SHP-261214-009): El chofer salió antes de firmar'
+    long = shift_summary.exception_summary({**exc, 'detail': {'note': 'x' * 300}}, None)[1]
+    assert long.endswith(': ' + 'x' * 117 + '…')
+    assert shift_summary._KINDS['NO_SIGNED_COPY'][:4] == ('shipment with no signed copy', 'shipments with no signed copy',
+                                                         'envío sin copia firmada', 'envíos sin copia firmada')
+    # Other kinds are untouched: no words are added.
+    assert shift_summary.exception_summary({**exc, 'kind': 'BOL_PHOTO_MISSING'}, None)[0] == 'BOL PHOTO MISSING shipment 5 (from SHP-261214-009)'
+
+
 def test_shipped_row_bol_and_photo_status(client, db_cursor, actors):
     key = actors['office']['key']
     data = seed_shipping(db_cursor)

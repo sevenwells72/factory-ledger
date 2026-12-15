@@ -641,3 +641,29 @@ test('receipts without a packing slip, or with a foreign link, show no slip butt
     assert.equal(descendants(h.card).some(node => /packing-slip/.test(node.className)), false);
   }
 });
+
+// PR 266 (migration 107), Codex review: a shipment refused for its signed-paper proof cannot be fixed by pressing
+// Record again on the same draft (the Assistant binds photos when the draft is made). The hint must say so.
+test('after a refused Record the hint tells the truth about retrying', () => {
+  for (const code of ['SHIP_PROOF_REQUIRED', 'PROOF_AMBIGUOUS']) for (const error of [{ detail: { error_code: code } }, { detail: { code } }, { error_code: code }, { result: { detail: { error_code: code } } }, { error_detail: { code } }]) {
+    const [en, es] = ui.recordRetryHint(error);
+    assert.match(en, /^Pressing Record again will not help\. Press Cancel, then start again: attach the photo of the signed paper first, or say there is no signed copy and what happened\./);
+    assert.match(es, /^Pulsar Registrar otra vez no ayuda\. Pulsa Cancelar y empieza de nuevo: adjunta primero la foto del papel firmado, o di que no hay copia firmada y qué pasó\./);
+    assert.doesNotMatch(en + es, /Try Record again|Pulsa Registrar otra vez para verificar/);
+  }
+  for (const error of [undefined, {}, { detail: { error_code: 'SERVER_BUSY' } }, { httpStatus: 0 }]) {
+    const [en, es] = ui.recordRetryHint(error);
+    assert.match(en, /^Try Record again to check the same ticket\./); assert.match(es, /^Pulsa Registrar otra vez para verificar el mismo ticket\./);
+  }
+});
+
+// PR 266 (migration 107), Codex re-check: the Assistant's receipt card must show "No signed copy" in the
+// person's language and the worker's own words.
+test('receipt card shows No signed copy and what happened, in English and Spanish', () => {
+  const [[statusLabel, status], [noteLabel, note]] = ui.receiptProofFields({ proof_status: 'no_signed_copy', no_signed_copy_note: 'Driver left before signing' });
+  assert.deepEqual(statusLabel, ['Photo status', 'Estado de foto']); assert.deepEqual(status, ['No signed copy', 'Sin copia firmada']);
+  assert.deepEqual(noteLabel, ['No signed copy: what happened', 'Sin copia firmada: qué pasó']); assert.deepEqual(note, ['Driver left before signing', 'Driver left before signing']);
+  assert.deepEqual(ui.receiptProofFields({ proof_status: 'complete' })[0][1], ['Attached', 'Adjunta']);
+  assert.deepEqual(ui.receiptProofFields({ proof_status: 'photo_pending' })[0][1], ['Pending', 'Pendiente']);
+  assert.equal(ui.receiptProofFields({ proof_status: 'complete' })[1][1][0], undefined);
+});

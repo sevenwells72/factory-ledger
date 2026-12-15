@@ -47,6 +47,7 @@ import kosher_oats
 import batch_yield
 import lot_holds
 import yashan_season
+import ship_proof
 import reconciliation
 import exceptions_enforcement
 import stock_by_hand
@@ -8877,6 +8878,7 @@ def ship(req: ShipRequest, _: bool = Depends(verify_api_key), request: Request =
         try:
             with get_db_connection() as conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    ship_proof.refuse_legacy(cur)   # 107: shipments need the signed-paper photo (Ship form)
                     return _ship_commit_core(cur, req, request, occurred_at, created_at_source)
         except HTTPException:
             raise
@@ -17130,6 +17132,7 @@ def ship_order(
                     # lock a concurrent close/cancel could commit between this
                     # eligibility read and the shipment write, shipping stock
                     # against an order that is no longer on the board.
+                    ship_proof.refuse_legacy(cur)   # 107: shipments need the signed-paper photo (Ship form)
                     guard = _ship_order_retry_guard(cur, order_id, req)
                     result = _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at_source,
                                                      retry_guard=guard)

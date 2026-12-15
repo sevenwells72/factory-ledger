@@ -132,6 +132,7 @@
       KOSHER_OVERRIDE:['A batch was made or packed with a kosher override (oats or pack source). It counted in stock; the owner reviews the typed reason.','Una tanda se produjo o empacó con una excepción kosher (avena o tanda de origen). Ya cuenta en inventario; el dueño revisa el motivo escrito.'],
       KOSHER_OATS_HOLD:['A Sunshine or Setton batch was made with oats that are not Yoshon. It was saved and counts in stock, but it is on hold and cannot ship until the owner releases it.','Una tanda Sunshine o Setton se hizo con avena que no es Yoshon. Se guardó y cuenta en inventario, pero está retenida y no se puede enviar hasta que el dueño la libere.'],
       ASSISTANT_OFFLINE:['The Assistant was offline. The owner reviews what happened meanwhile.','El Asistente estuvo sin conexión. El dueño revisa lo que pasó mientras tanto.'],
+      NO_SIGNED_COPY:['An order was marked Shipped with no signed paper. Read what happened, follow up with the customer if needed, then acknowledge.','Un pedido se marcó Enviado sin papel firmado. Lee qué pasó, haz seguimiento con el cliente si hace falta y luego confirma.'],
     }[item?.kind];
     const message=es?d.message_es||d.message:d.message;
     return [generic?pick(generic,lang):(es?'Algo en los registros necesita revisión.':'Something in the records needs a check.'),message].filter(Boolean).join(' ');
