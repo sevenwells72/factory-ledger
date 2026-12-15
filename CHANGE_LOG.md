@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 12:55 — Notices: Michael's photo copy works with migration 101's alert kind; list and count from one snapshot
+- **File(s) changed:** `person_notices.py`, `tests/test_person_notices.py`, `tests/test_notices_ui.js`
+- **What changed:** refresh_alert_mirror now finds the large-correction alert under 101's kind name 'large_adjustment' and updates the 'large_correction' copy; /notices returns cards and unread count from one SQL statement. Tests for both, including either response order on the page.
+- **Why:** Codex re-check of c142d3b on PR 288 (two P2 findings).
+
+---
+
 ## 2026-12-15 12:44 — Notices: Michael's copy shows the correction photo; refresh and mark-read agree (Codex re-check 2 of PR 288)
 - **File(s) changed:** `person_notices.py`, `write_tickets.py`, `notices.js`, `notices.html`, `test_person_notices.py`, `test_notices_ui.js`
 - **What changed:** After a correction ticket links its photo, Michael's copy of the large-correction email is rebuilt so it says the photo is attached; the notices page applies reads to the current list by id, so a refresh answered during a read never brings back an unread card or counts a read twice.

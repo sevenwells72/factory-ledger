@@ -125,3 +125,27 @@ test('a refresh answered while a read is on its way keeps the card read and coun
  const buttons=[];(function walk(n){if(n.tag==='button'&&n.textContent==='Mark as read')buttons.push(n);n.children.forEach(walk);})(h.content);
  assert.equal(buttons.length,1,'only notice 2 still offers Mark as read');
 });
+
+test('refresh and read in either order, with the list taken before or after the read, show one unread',async()=>{
+ // Codex re-check of c142d3b (P2): the server now returns cards and count from one snapshot; every
+ // combination must end with notice 1 read, notice 2 unread and "1 unread".
+ const before={available:true,unread:2,notices:[item(1,'One'),item(2,'Two')]};
+ const after={available:true,unread:1,notices:[{...item(1,'One'),read:true},item(2,'Two')]};
+ for(const [label,snapshot] of [['list taken before the read',before],['list taken after the read',after]]){
+  for(const readFirst of [false,true]){
+   const h=pageHarness();
+   h.choose('Michael');h.pending[0].resolve({available:true,unread:2,notices:[item(1,'One'),item(2,'Two')]});await h.tick();
+   h.find(h.content,n=>n.tag==='button'&&n.textContent==='Refresh').onclick();
+   const refresh=h.pending[h.pending.length-1];
+   h.find(h.content,n=>n.tag==='button'&&n.textContent==='Mark as read').onclick();
+   const read=h.pending.find(p=>p.path==='/notices/1/read');
+   if(readFirst){read.resolve({});await h.tick();refresh.resolve(JSON.parse(JSON.stringify(snapshot)));await h.tick();}
+   else{refresh.resolve(JSON.parse(JSON.stringify(snapshot)));await h.tick();read.resolve({});await h.tick();}
+   const why=label+(readFirst?', read answered first':', list answered first');
+   assert.ok(h.find(h.content,n=>n.tag==='span'&&n.textContent==='1 unread'),why);
+   assert.ok(h.find(h.content,n=>n.tag==='button'&&n.textContent==='Mark all as read'),why);
+   const buttons=[];(function walk(n){if(n.tag==='button'&&n.textContent==='Mark as read')buttons.push(n);n.children.forEach(walk);})(h.content);
+   assert.equal(buttons.length,1,why);
+  }
+ }
+});

@@ -11,6 +11,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
+from contextlib import contextmanager
+from psycopg2.extras import RealDictCursor
 
 import adjustment_alerts
 import main
@@ -343,16 +345,52 @@ def test_a_large_correction_email_also_lands_in_michaels_list_without_a_second_e
     assert len(rows(db_cursor)) == 1
 
 
+@pytest.mark.parametrize('with_101_kind', [False, True])
 def test_a_large_correction_with_a_photo_says_so_in_michaels_list(client, db_cursor, items, actors, notices_on, order,
-                                                                  tmp_path, monkeypatch):
-    """Codex re-check of 9777562: the copy was written before the ticket linked the photo."""
+                                                                  tmp_path, monkeypatch, with_101_kind):
+    """Codex re-checks of 9777562 and c142d3b: the copy was written before the ticket linked the photo,
+    and with migration 101 the alert's kind is 'large_adjustment' while the copy is 'large_correction'."""
     monkeypatch.setenv('EVIDENCE_STORAGE_DIR', str(tmp_path / 'evidence'))
+    if with_101_kind:   # production has 101's column (the test schema predates it)
+        db_cursor.execute("ALTER TABLE adjustment_alerts ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'large_adjustment'")
     db_cursor.execute(ADJUST_MIGRATION.read_text())
     seed_photo(db_cursor, actors['floor']['id'], 'photos/notice-truck.jpg')
     receipt = large_removal(client, db_cursor, items, actors, order, attachment_ref='photos/notice-truck.jpg')
     [mirror] = rows(db_cursor)
     assert 'Photo: Attached' in mirror['body'] and 'None attached' not in mirror['body']
     assert receipt['receipt_number'] in mirror['body']
+
+
+def test_list_and_unread_count_agree_when_a_read_lands_mid_request(client, db_cursor, notices_on, monkeypatch):
+    """Codex re-check of c142d3b: list and count were two statements, so a read committed between
+    them gave two unread cards and a count of one (the screen then showed 0 unread)."""
+    first, second = note(db_cursor, ['Luz'], key='a')[0], note(db_cursor, ['Luz'], key='b')[0]
+    conn, fired = db_cursor.connection, []
+
+    class Cursor:
+        def __init__(self, cur):
+            self._cur = cur
+
+        def execute(self, sql, params=None):
+            self._cur.execute(sql, params)
+            if 'FROM notices' in sql and not fired:      # another tap marks one read right after
+                fired.append(1)
+                with conn.cursor() as other:
+                    other.execute('UPDATE notices SET read_at = now() WHERE id = %s', (first,))
+
+        def __getattr__(self, name):
+            return getattr(self._cur, name)
+
+    @contextmanager
+    def racing_transaction():
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            yield Cursor(cur)
+
+    monkeypatch.setattr(main, 'get_transaction', racing_transaction)
+    body = client.get('/notices', headers=named('Luz')).json()
+    assert fired
+    assert body['unread'] == sum(1 for n in body['notices'] if not n['read'])
+    assert {n['id'] for n in body['notices']} == {first, second}
 
 
 def test_refreshing_a_copy_never_breaks_the_save(db_cursor, notices_on):

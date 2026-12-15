@@ -188,6 +188,11 @@ def _relative(link, env=None):
     return None if ':' in link.split('/')[0] else link.lstrip('/')
 
 
+def _mirror_kind(kind):
+    """The kind of Michael's copy: 101's 'large_adjustment' (or none) is a large correction."""
+    return 'large_correction' if kind in (None, '', 'large_adjustment') else kind
+
+
 def mirror_alert(api, cur, alert):
     """Copy one of Michael's existing alert emails into his notices list (no second email).
 
@@ -196,7 +201,7 @@ def mirror_alert(api, cur, alert):
     if not active_safe(cur):
         return []
     import adjustment_alerts
-    kind = alert.get('kind') or 'large_correction'
+    kind = _mirror_kind(alert.get('kind'))
     ref = alert.get('transaction_id') if alert.get('transaction_id') is not None else alert.get('ticket_id')
     subject, body, link = None, None, None
     try:
@@ -234,12 +239,16 @@ def refresh_alert_mirror(api, cur, transaction_id):
     import adjustment_alerts
     try:
         cur.execute('SAVEPOINT person_notice_refresh_sp')
-        cur.execute('SELECT * FROM adjustment_alerts WHERE transaction_id = %s', (transaction_id,))
+        # Only the large-correction alert mentions the photo. Migration 101 names that kind
+        # 'large_adjustment' in adjustment_alerts; its copy in the list is 'large_correction'.
+        cur.execute("""SELECT * FROM adjustment_alerts WHERE transaction_id = %s
+                       AND coalesce(to_jsonb(adjustment_alerts)->>'kind', 'large_adjustment') = 'large_adjustment'
+                       ORDER BY id LIMIT 1""", (transaction_id,))
         row = cur.fetchone()
         changed = False
         if row:
-            alert = {'kind': row.get('kind'), 'transaction_id': transaction_id, 'action': row['action'], 'lb': row['lb']}
-            kind = alert['kind'] or 'large_correction'
+            alert = {'kind': None, 'transaction_id': transaction_id, 'action': row['action'], 'lb': row['lb']}
+            kind = 'large_correction'
             item = adjustment_alerts.facts(cur, alert)
             if item:
                 email = adjustment_alerts.compose(item)
@@ -509,12 +518,17 @@ def register_routes(app, api):
             off = _unavailable(api, cur)
             if off:
                 return off
-            cur.execute(f'''SELECT * FROM notices WHERE recipient_actor_id=%s
-                            {"AND read_at IS NULL" if show == 'unread' else ""}
-                            ORDER BY id DESC LIMIT %s''', (me['id'], limit))
-            rows = [_serialize(r) for r in cur.fetchall()]
-            cur.execute('SELECT count(*) AS n FROM notices WHERE recipient_actor_id=%s AND read_at IS NULL', (me['id'],))
-            unread = cur.fetchone()['n']
+            # One statement, so the cards and the unread count come from the same snapshot: a read
+            # committed in between can never make the count disagree with the cards.
+            cur.execute(f'''WITH c AS (SELECT count(*) AS unread_total FROM notices
+                                       WHERE recipient_actor_id=%(me)s AND read_at IS NULL)
+                            SELECT c.unread_total, n.* FROM c LEFT JOIN LATERAL (
+                                SELECT * FROM notices WHERE recipient_actor_id=%(me)s
+                                {"AND read_at IS NULL" if show == 'unread' else ""}
+                                ORDER BY id DESC LIMIT %(limit)s) n ON true''', {'me': me['id'], 'limit': limit})
+            fetched = cur.fetchall()
+            unread = fetched[0]['unread_total'] if fetched else 0
+            rows = [_serialize(r) for r in fetched if r['id'] is not None]
         return {'available': True, 'unread': unread, 'notices': rows}
 
     @app.get('/notices/count')
