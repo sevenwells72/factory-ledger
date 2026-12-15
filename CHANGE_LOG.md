@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 16:34 — Record PRs 287, 289, 290, 293 and migration 112 on production (changelog rows 357 to 361)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added rows 357-361 above row 356: #287 (724ef2ad), #289 (343874d7), #290 (4038ece9), #293 (9fa19b41) deployed, and migration 112 applied 4:33 PM ET, with backups, checks, staging proof and the TEST order SO-261215-003 (created, edited, cancelled).
+- **Why:** Regression guard: every production change gets a changelog row.
+
+---
+
 ## 2026-12-15 16:26 — PR 293: main taken in after PRs 287, 289 and 290 went live
 - **File(s) changed:** `permissions.py`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/notices.html`, `dashboard/office.html`, `dashboard/receipt.html`, `dashboard/unmatched-deliveries.html`
 - **What changed:** Merged origin/main 4038ece. permissions.py keeps both rules: 290's order editors by name (PERSON_NOT_ALLOWED for Arturo) and 293's credential-only re-hold (OWNER_PROOF_REQUIRED for any picked name). The six page header lines are main's (update notice, office v9/v17) with ledger-ui v29, exceptions v13, guide v6, receipt v15.
