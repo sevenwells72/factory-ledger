@@ -14,6 +14,7 @@ import lot_confirmation as a5
 import exceptions_enforcement as a3b
 import formula_entry as formula
 import kosher_oats
+import batch_yield
 import pack_lot_list
 from datetime import date, datetime
 from typing import List, Literal, Optional
@@ -238,6 +239,9 @@ class PackPrepareRequest(ActionPrepareRequest):
     # Cards 04.3/04.5 (B07): baking dates or deliveries with no pounds; FL splits the total.
     source_lot_ids: Optional[List[PositiveId]] = Field(None, min_length=1, max_length=20)
     target_lot_code: Optional[str] = None
+    # Coconut batch yield rule (110): the Pack form's "This finishes the batch" box
+    # (ticked by default). Omitted = not finishing; dropped from the payload when omitted.
+    finishes_batch: Optional[bool] = None
     # Kosher oats guard (migration 101): packing a Sunshine/Setton product from a regular batch.
     kosher_override: Optional[kosher_oats.KosherOverride] = None
 
@@ -919,6 +923,8 @@ def register_routes(app, api):
             payload.pop('entry_attempt_id', None)
         if action == 'make' and payload.get('weighed_output_lb') is None:
             payload.pop('weighed_output_lb', None)  # unchanged payload/hash for unweighed makes
+        if action == 'pack' and payload.get('finishes_batch') is None:
+            payload.pop('finishes_batch', None)      # unchanged payload/hash for other pack callers
         if action in ('make', 'pack'):
             if payload.get('kosher_override') is None:
                 payload.pop('kosher_override', None)     # unchanged payload/hash without an override
@@ -1005,6 +1011,8 @@ def register_routes(app, api):
                 warnings.append(draft['kosher_hold'])        # card 02.5 (105): saved, held, Michael emailed
             if action == 'pack' and draft.get('pack_hold'):
                 warnings.append(draft['pack_hold'])          # 105: the packed lot inherits the batch's hold
+            if action == 'pack':
+                warnings.extend(batch_yield.warnings(draft))     # coconut batch yield rule (110)
             draft['entry_timing'] = entry_timing
             return issue_ticket(api, cur, actor=actor, action=action, payload=payload, draft=draft,
                                 state=state, warnings=warnings, blockers=blockers,
