@@ -1,0 +1,494 @@
+"""Receiving: PO number matching, unmatched deliveries, late links, paperwork photo
+(migration 111, receive_matching.py), LOCAL test database only.
+
+Owner decisions: match by PO number, no match = saved unmatched and Luz links it;
+the oldest-open-order match stops (2026-12-10). Arturo types the PO or picks from
+the supplier's open orders ("none of these"); forgiving match (spaces, capitals,
+dashes); another supplier's PO is unmatched; Luz and Michael link late and undo a
+wrong link; BOL photo on every delivery; "No paperwork came" = photo + note, Luz
+told; a photo that will not upload still saves and opens a "photo missing" item for
+Arturo due 23:59 like shipping, Luz told (2026-12-11); Arturo closes it with the
+photo, only Michael waives (2026-12-14). Oats orders marked Regular/Yoshon: a
+notice to Luz and Michael when the dock choice differs; the delivery never changes.
+"""
+from datetime import datetime, time as day_time
+from pathlib import Path
+
+import pytest
+
+import main
+import receive_matching
+from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
+from tests.test_trusted_browsers import migrated, people  # noqa: F401
+from tests.test_write_tickets import commit, error, headers, seed, direct_receive
+
+pytestmark = pytest.mark.db
+ROOT = Path(__file__).resolve().parents[1]
+MIGRATION = ROOT / 'migrations/111_receive_po_matching.sql'
+DOWN = ROOT / 'migrations/down/111_receive_po_matching_down.sql'
+NOTICES = ROOT / 'migrations/109_person_notices.sql'
+PNG = b'\x89PNG\r\n\x1a\nreceive-po-matching'
+
+
+@pytest.fixture(autouse=True)
+def storage(tmp_path, monkeypatch):
+    monkeypatch.setenv('EVIDENCE_STORAGE_DIR', str(tmp_path / 'evidence'))
+
+
+@pytest.fixture
+def on(db_cursor, people):
+    db_cursor.execute(NOTICES.read_text())
+    db_cursor.execute(MIGRATION.read_text())
+    return people
+
+
+@pytest.fixture
+def delivery(db_cursor):
+    return seed(db_cursor)
+
+
+def order(cur, data, reference=None, qty=50, supplier_id=None, product_id=None, oats_kind=None):
+    cur.execute('''INSERT INTO expected_receipts(product_id,supplier_id,expected_qty,reference_number,status)
+                   VALUES (%s,%s,%s,%s,'open') RETURNING id''',
+                (product_id or data['product_id'], supplier_id or data['supplier_id'], qty, reference))
+    er = cur.fetchone()['id']
+    if oats_kind:
+        cur.execute('UPDATE expected_receipts SET oats_kind=%s WHERE id=%s', (oats_kind, er))
+    return er
+
+
+def upload(client, key, kind='bol'):
+    r = client.post('/attachments', data={'kind': kind}, files={'file': ('p.png', PNG, 'image/png')},
+                    headers=headers(key))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def prepare(client, payload, key):
+    r = client.post('/receive/prepare', json=payload, headers=headers(key))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def receive(client, payload, key, **extra):
+    prepared = prepare(client, payload | extra, key)
+    assert prepared['can_commit'], prepared['blockers']
+    r = commit(client, prepared, key, acknowledged_warnings=[w['code'] for w in prepared['warnings'] if w['requires_ack']])
+    assert r.status_code == 200, r.text
+    return prepared, r.json()
+
+
+def match_row(cur, txn):
+    cur.execute('SELECT * FROM receive_matches WHERE transaction_id=%s', (txn,))
+    return cur.fetchone()
+
+
+def notices(cur, kind=None):
+    cur.execute('SELECT * FROM notices' + (' WHERE kind=%s' if kind else '') + ' ORDER BY id', (kind,) if kind else ())
+    return cur.fetchall()
+
+
+def photo_items(cur, txn):
+    cur.execute("SELECT * FROM exceptions WHERE kind='RECEIVE_PHOTO_MISSING' AND transaction_id=%s", (txn,))
+    return cur.fetchall()
+
+
+def codes(items):
+    return [i['code'] for i in items]
+
+
+def er_txn(cur, txn):
+    cur.execute('SELECT expected_receipt_id FROM transactions WHERE id=%s', (txn,))
+    return cur.fetchone()['expected_receipt_id']
+
+
+# ---------------------------------------------------------------------------
+# Migration
+# ---------------------------------------------------------------------------
+def test_migration_needs_109_and_reruns_cleanly(db_cursor, people):
+    db_cursor.execute('SAVEPOINT before_111')
+    with pytest.raises(Exception, match='needs migration 109'):
+        db_cursor.execute(MIGRATION.read_text())
+    db_cursor.execute('ROLLBACK TO SAVEPOINT before_111')
+    db_cursor.execute(NOTICES.read_text())
+    db_cursor.execute(MIGRATION.read_text())
+    db_cursor.execute(MIGRATION.read_text())
+    assert receive_matching.active(db_cursor)
+    db_cursor.execute("SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname='exceptions_kind_check'")
+    definition = db_cursor.fetchone()['d']
+    assert definition.count('RECEIVE_PHOTO_MISSING') == 1 and 'BOL_PHOTO_MISSING' in definition
+    for table in ('receive_matches', 'receive_order_links'):
+        db_cursor.execute('SELECT relrowsecurity FROM pg_class WHERE relname=%s', (table,))
+        assert db_cursor.fetchone()['relrowsecurity'] is True
+    assert 'DROP' not in '\n'.join(l for l in MIGRATION.read_text().splitlines()
+                                   if not l.strip().startswith('--') and not l.startswith('        '))
+
+
+def test_down_refuses_once_a_delivery_is_recorded_and_up_down_up_when_empty(client, db_cursor, on, delivery, actors):
+    db_cursor.execute(DOWN.read_text())
+    assert not receive_matching.active(db_cursor)
+    db_cursor.execute(MIGRATION.read_text())
+    receive(client, delivery, actors['floor']['key'])
+    db_cursor.execute('SAVEPOINT down_111')
+    with pytest.raises(Exception, match='deliveries on record'):
+        db_cursor.execute(DOWN.read_text())
+    db_cursor.execute('ROLLBACK TO SAVEPOINT down_111')
+
+
+# ---------------------------------------------------------------------------
+# Before 111: nothing changes
+# ---------------------------------------------------------------------------
+def test_before_111_the_oldest_open_order_still_matches_and_new_fields_are_refused(client, db_cursor, delivery, actors):
+    er = order(db_cursor, delivery)
+    prepared = prepare(client, delivery, actors['floor']['key'])
+    assert prepared['draft']['expected_receipt_match']['id'] == er and 'order_match' not in prepared['draft']
+    refused = prepare(client, delivery | {'po_number': 'PO 1'}, actors['floor']['key'])
+    assert codes(refused['blockers']) == ['RECEIVE_MATCHING_UNAVAILABLE'] and refused['can_commit'] is False
+    r = client.get('/receive/open-orders', params={'supplier_id': delivery['supplier_id']},
+                   headers=headers(actors['floor']['key']))
+    assert r.status_code == 200 and r.json()['available'] is False
+
+
+def test_payload_hash_of_an_ordinary_receipt_is_unchanged(client, db_cursor, delivery, actors):
+    prepared = prepare(client, delivery, actors['floor']['key'])
+    db_cursor.execute('SELECT payload FROM write_tickets WHERE id=%s', (prepared['ticket_id'],))
+    payload = db_cursor.fetchone()['payload']
+    assert not set(receive_matching.NEW_FIELDS) & set(payload) and 'order_match' not in payload
+
+
+# ---------------------------------------------------------------------------
+# At the dock
+# ---------------------------------------------------------------------------
+def test_no_po_is_unmatched_never_the_oldest_open_order(client, db_cursor, on, delivery, actors):
+    er = order(db_cursor, delivery, 'PO-77')
+    prepared, result = receive(client, delivery, actors['floor']['key'])
+    assert prepared['draft']['expected_receipt_match'] is None
+    assert prepared['draft']['order_match']['how'] == 'no_po'
+    assert {'DELIVERY_UNMATCHED', 'RECEIVE_PHOTO_REQUIRED'} <= set(codes(prepared['warnings']))
+    assert all(w['requires_ack'] is False for w in prepared['warnings'] if w['code'] in
+               ('DELIVERY_UNMATCHED', 'RECEIVE_PHOTO_REQUIRED'))
+    txn = result['transaction_id']
+    assert er_txn(db_cursor, txn) is None
+    row = match_row(db_cursor, txn)
+    assert row['match_how'] == 'no_po' and row['expected_receipt_id'] is None and row['paperwork'] == 'photo_missing'
+    assert result['order_match']['matched'] is False
+    (luz,) = notices(db_cursor, 'unmatched_delivery')
+    assert luz['recipient_name'] == 'Luz' and luz['email_status'] == 'pending' and luz['link'] == 'unmatched-deliveries.html'
+    db_cursor.execute('SELECT status FROM expected_receipts WHERE id=%s', (er,))
+    assert db_cursor.fetchone()['status'] == 'open'
+
+
+def test_missing_photo_opens_one_item_for_arturo_due_2359_and_tells_luz(client, db_cursor, on, delivery, actors):
+    _, result = receive(client, delivery, actors['floor']['key'])
+    (item,) = photo_items(db_cursor, result['transaction_id'])
+    assert item['owner_actor_id'] == actors['floor']['id'] and item['status'] == 'open'
+    occurred = datetime.fromisoformat(delivery['occurred_at']).astimezone(main.PLANT_TIMEZONE).date()
+    assert item['due_at'] == datetime.combine(occurred, day_time(23, 59), main.PLANT_TIMEZONE)
+    assert result['photo_missing_exception_id'] == item['id']
+    by = {n['recipient_name']: n for n in notices(db_cursor, 'receive_photo_missing')}
+    assert set(by) == {'Luz', 'Arturo'}
+    assert by['Luz']['email_status'] == 'pending' and by['Arturo']['email_status'] == 'none'
+
+
+def test_po_number_match_is_forgiving_and_settles_the_order(client, db_cursor, on, delivery, actors):
+    er = order(db_cursor, delivery, 'po-12 34', qty=50)
+    key = actors['floor']['key']
+    photo = upload(client, key)
+    prepared, result = receive(client, delivery, key, po_number=' PO 1234 ', attachment_ids=[photo['id']])
+    assert prepared['draft']['order_match']['matched'] is True
+    assert 'DELIVERY_UNMATCHED' not in codes(prepared['warnings']) and 'RECEIVE_PHOTO_REQUIRED' not in codes(prepared['warnings'])
+    txn = result['transaction_id']
+    assert er_txn(db_cursor, txn) == er
+    row = match_row(db_cursor, txn)
+    assert row['match_how'] == 'po_number' and row['po_number'] == 'PO 1234' and row['po_number_norm'] == 'po1234'
+    assert row['paperwork'] == 'bol_photo' and photo_items(db_cursor, txn) == []
+    db_cursor.execute('SELECT status FROM expected_receipts WHERE id=%s', (er,))
+    assert db_cursor.fetchone()['status'] == 'closed'           # 2 x 25 lb = 50 lb expected
+    assert notices(db_cursor) == []
+
+
+def test_another_suppliers_po_is_unmatched(client, db_cursor, on, delivery, actors):
+    db_cursor.execute("INSERT INTO suppliers(name) VALUES ('Other supplier PO test') RETURNING id")
+    other = db_cursor.fetchone()['id']
+    order(db_cursor, delivery, 'PO-9', supplier_id=other)
+    prepared, result = receive(client, delivery, actors['floor']['key'], po_number='PO-9')
+    assert prepared['draft']['order_match']['matched'] is False and 'PO-9' in prepared['warnings'][0]['message'] \
+        or 'DELIVERY_UNMATCHED' in codes(prepared['warnings'])
+    assert er_txn(db_cursor, result['transaction_id']) is None
+    assert match_row(db_cursor, result['transaction_id'])['match_how'] == 'po_number'
+
+
+def test_two_open_orders_with_the_same_po_stay_unmatched_for_luz(client, db_cursor, on, delivery, actors):
+    order(db_cursor, delivery, 'PO-5')
+    order(db_cursor, delivery, 'PO 5')
+    _, result = receive(client, delivery, actors['floor']['key'], po_number='po5')
+    assert er_txn(db_cursor, result['transaction_id']) is None
+
+
+def test_picked_order_and_none_of_these(client, db_cursor, on, delivery, actors):
+    key = actors['floor']['key']
+    er = order(db_cursor, delivery, 'PO-1', qty=500)
+    _, result = receive(client, delivery, key, order_id=er)
+    assert er_txn(db_cursor, result['transaction_id']) == er
+    assert match_row(db_cursor, result['transaction_id'])['match_how'] == 'picked'
+    _, result = receive(client, delivery | {'lot_code': delivery['lot_code'] + 'B'}, key, no_order_match=True)
+    assert er_txn(db_cursor, result['transaction_id']) is None
+    assert match_row(db_cursor, result['transaction_id'])['match_how'] == 'none_of_these'
+
+
+@pytest.mark.parametrize('case', ['both', 'other_product', 'other_supplier', 'closed'])
+def test_a_wrong_pick_is_refused_before_anything_is_recorded(client, db_cursor, on, delivery, actors, case):
+    key = actors['floor']['key']
+    if case == 'other_product':
+        db_cursor.execute("INSERT INTO products(name,odoo_code,type,uom) VALUES ('Other item PO','OIPO','ingredient','lb') RETURNING id")
+        er = order(db_cursor, delivery, product_id=db_cursor.fetchone()['id'])
+    elif case == 'other_supplier':
+        db_cursor.execute("INSERT INTO suppliers(name) VALUES ('Other supplier pick') RETURNING id")
+        er = order(db_cursor, delivery, supplier_id=db_cursor.fetchone()['id'])
+    else:
+        er = order(db_cursor, delivery)
+        if case == 'closed':
+            db_cursor.execute("UPDATE expected_receipts SET status='closed' WHERE id=%s", (er,))
+    extra = {'order_id': er} | ({'no_order_match': True} if case == 'both' else {})
+    prepared = prepare(client, delivery | extra, key)
+    expected = {'both': 'ORDER_CHOICE_AMBIGUOUS', 'other_product': 'ORDER_PRODUCT_MISMATCH'}.get(case, 'ORDER_NOT_OPEN_FOR_SUPPLIER')
+    assert codes(prepared['blockers']) == [expected] and prepared['can_commit'] is False
+
+
+def test_order_closed_between_prepare_and_commit_records_nothing(client, db_cursor, on, delivery, actors):
+    key = actors['floor']['key']
+    er = order(db_cursor, delivery, 'PO-3')
+    prepared = prepare(client, delivery | {'po_number': 'PO-3'}, key)
+    db_cursor.execute("UPDATE expected_receipts SET status='closed' WHERE id=%s", (er,))
+    assert commit(client, prepared, key).status_code == 409
+    db_cursor.execute('SELECT count(*) AS n FROM receive_matches')
+    assert db_cursor.fetchone()['n'] == 0
+
+
+# ---------------------------------------------------------------------------
+# Paperwork
+# ---------------------------------------------------------------------------
+def test_no_paperwork_with_a_pallet_photo_tells_luz_and_opens_no_item(client, db_cursor, on, delivery, actors):
+    key = actors['floor']['key']
+    photo = upload(client, key, 'lot_tag')
+    prepared, result = receive(client, delivery, key, no_paperwork_note='Driver had no BOL at all',
+                               attachment_ids=[photo['id']])
+    assert 'RECEIVE_PHOTO_REQUIRED' not in codes(prepared['warnings'])
+    row = match_row(db_cursor, result['transaction_id'])
+    assert row['paperwork'] == 'no_paperwork' and row['no_paperwork_note'] == 'Driver had no BOL at all'
+    assert photo_items(db_cursor, result['transaction_id']) == []
+    (luz,) = notices(db_cursor, 'no_paperwork')
+    assert luz['recipient_name'] == 'Luz' and 'Driver had no BOL at all' in luz['body']
+
+
+def test_no_paperwork_without_any_photo_also_opens_the_photo_item(client, db_cursor, on, delivery, actors):
+    _, result = receive(client, delivery, actors['floor']['key'], no_paperwork_note='Nothing came with it')
+    assert len(photo_items(db_cursor, result['transaction_id'])) == 1
+    assert photo_items(db_cursor, result['transaction_id'])[0]['detail']['no_paperwork'] is True
+
+
+def test_no_paperwork_needs_a_real_note(client, db_cursor, on, delivery, actors):
+    prepared = prepare(client, delivery | {'no_paperwork_note': ' no '}, actors['floor']['key'])
+    assert codes(prepared['blockers']) == ['NO_PAPERWORK_NOTE_REQUIRED']
+
+
+def test_a_label_photo_alone_is_not_the_bol(client, db_cursor, on, delivery, actors):
+    key = actors['floor']['key']
+    photo = upload(client, key, 'lot_tag')
+    _, result = receive(client, delivery, key, attachment_ids=[photo['id']])
+    assert match_row(db_cursor, result['transaction_id'])['paperwork'] == 'photo_missing'
+    assert len(photo_items(db_cursor, result['transaction_id'])) == 1
+
+
+def test_arturo_closes_the_item_with_the_photo_and_only_michael_waives(client, db_cursor, on, delivery, actors):
+    floor, owner = actors['floor']['key'], actors['owner']['key']
+    _, first = receive(client, delivery, floor)
+    (item,) = photo_items(db_cursor, first['transaction_id'])
+    r = client.post(f"/exceptions/{item['id']}/resolve", json={'resolution_kind': 'waived', 'note': 'no photo'},
+                    headers=headers(floor))
+    assert r.status_code == 403, r.text
+    error(client.post(f"/exceptions/{item['id']}/resolve", json={'resolution_kind': 'photo_attached', 'note': 'x'},
+                      headers=headers(floor)), 422, 'PHOTO_REQUIRED')
+    photo = upload(client, floor)
+    r = client.post(f"/exceptions/{item['id']}/resolve",
+                    json={'resolution_kind': 'photo_attached', 'note': 'photo now', 'attachment_ref': photo['attachment_ref']},
+                    headers=headers(floor))
+    assert r.status_code == 200, r.text
+    db_cursor.execute('SELECT status,resolution_kind FROM exceptions WHERE id=%s', (item['id'],))
+    assert dict(db_cursor.fetchone()) == {'status': 'resolved', 'resolution_kind': 'photo_attached'}
+    db_cursor.execute('SELECT transaction_id FROM attachments WHERE id=%s', (photo['id'],))
+    assert db_cursor.fetchone()['transaction_id'] == first['transaction_id']
+    _, second = receive(client, delivery | {'lot_code': delivery['lot_code'] + 'W'}, floor)
+    (other,) = photo_items(db_cursor, second['transaction_id'])
+    r = client.post(f"/exceptions/{other['id']}/resolve", json={'resolution_kind': 'waived', 'note': 'driver left'},
+                    headers=headers(owner))
+    assert r.status_code == 200, r.text
+
+
+def test_the_older_receive_route_saves_unmatched_with_the_photo_item(client, db_cursor, on, delivery, actors):
+    order(db_cursor, delivery, 'PO-OLD')
+    result = direct_receive(client, db_cursor, delivery)
+    txn = result['transaction_id']
+    assert er_txn(db_cursor, txn) is None and result.get('expected_receipt') is None
+    row = match_row(db_cursor, txn)
+    assert row['match_how'] == 'older_route' and row['supplier_id'] == delivery['supplier_id']
+    assert len(photo_items(db_cursor, txn)) == 1
+
+
+# ---------------------------------------------------------------------------
+# Late links
+# ---------------------------------------------------------------------------
+def test_luz_links_late_received_counts_and_michael_undoes_a_wrong_link(client, db_cursor, on, delivery, actors):
+    floor, office, owner = actors['floor']['key'], actors['office']['key'], actors['owner']['key']
+    er = order(db_cursor, delivery, 'PO-L', qty=50)
+    _, result = receive(client, delivery, floor)
+    txn = result['transaction_id']
+    listed = client.get('/receive/unmatched', headers=headers(office)).json()
+    assert listed['can_link'] is True
+    (item,) = [d for d in listed['deliveries'] if d['transaction_id'] == txn]
+    assert [o['id'] for o in item['orders']] == [er] and item['quantity_lb'] == 50
+    assert client.get('/receive/unmatched', headers=headers(floor)).json()['can_link'] is False
+    r = client.post(f'/receive/{txn}/link', json={'expected_receipt_id': er}, headers=headers(floor))
+    error(r, 403, 'LUZ_OR_MICHAEL_ONLY')
+    r = client.post(f'/receive/{txn}/link', json={'expected_receipt_id': er, 'note': 'BOL said PO-L'}, headers=headers(office))
+    assert r.status_code == 200, r.text
+    link = r.json()
+    assert link['order']['received_qty'] == 50 and link['order']['auto_closed'] is True
+    detail = client.get(f'/expected-receipts/{er}', headers=headers(office)).json()
+    assert detail['received_qty'] == 50 and [x['transaction_id'] for x in detail['linked_receipts']] == [txn]
+    assert all(d['transaction_id'] != txn for d in client.get('/receive/unmatched', headers=headers(office)).json()['deliveries'])
+    error(client.post(f'/receive/{txn}/link', json={'expected_receipt_id': er}, headers=headers(office)),
+          409, 'DELIVERY_ALREADY_LINKED')
+    error(client.post(f"/receive/links/{link['link_id']}/undo", json={'note': 'no'}, headers=headers(owner)),
+          422, 'UNDO_NOTE_REQUIRED')
+    r = client.post(f"/receive/links/{link['link_id']}/undo", json={'note': 'Wrong PO, it was PO-M'}, headers=headers(owner))
+    assert r.status_code == 200, r.text
+    assert r.json()['order_reopened'] is True and r.json()['received_qty'] == 0
+    db_cursor.execute('SELECT status FROM expected_receipts WHERE id=%s', (er,))
+    assert db_cursor.fetchone()['status'] == 'open'
+    assert any(d['transaction_id'] == txn for d in client.get('/receive/unmatched', headers=headers(office)).json()['deliveries'])
+    error(client.post(f"/receive/links/{link['link_id']}/undo", json={'note': 'again please'}, headers=headers(owner)),
+          409, 'LINK_ALREADY_UNDONE')
+    db_cursor.execute('SELECT count(*) AS n FROM actor_write_audit WHERE target_table=%s', ('receive_order_links',))
+    assert db_cursor.fetchone()['n'] == 2
+    # The link can be made again, to the right order.
+    r = client.post(f'/receive/{txn}/link', json={'expected_receipt_id': er}, headers=headers(owner))
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize('case', ['other_supplier', 'other_product', 'matched_at_dock', 'closed_order'])
+def test_a_wrong_late_link_is_refused(client, db_cursor, on, delivery, actors, case):
+    office = actors['office']['key']
+    if case == 'matched_at_dock':
+        er = order(db_cursor, delivery, 'PO-D', qty=500)
+        _, result = receive(client, delivery, actors['floor']['key'], po_number='PO-D')
+        error(client.post(f"/receive/{result['transaction_id']}/link", json={'expected_receipt_id': er},
+                          headers=headers(office)), 409, 'DELIVERY_ALREADY_MATCHED')
+        return
+    _, result = receive(client, delivery, actors['floor']['key'])
+    if case == 'other_supplier':
+        db_cursor.execute("INSERT INTO suppliers(name) VALUES ('Other supplier link') RETURNING id")
+        er, code, status = order(db_cursor, delivery, supplier_id=db_cursor.fetchone()['id']), 'ORDER_OTHER_SUPPLIER', 422
+    elif case == 'other_product':
+        db_cursor.execute("INSERT INTO products(name,odoo_code,type,uom) VALUES ('Other item link','OIL','ingredient','lb') RETURNING id")
+        er, code, status = order(db_cursor, delivery, product_id=db_cursor.fetchone()['id']), 'ORDER_PRODUCT_MISMATCH', 422
+    else:
+        er = order(db_cursor, delivery)
+        db_cursor.execute("UPDATE expected_receipts SET status='closed' WHERE id=%s", (er,))
+        code, status = 'EXPECTED_RECEIPT_NOT_OPEN', 409
+    error(client.post(f"/receive/{result['transaction_id']}/link", json={'expected_receipt_id': er},
+                      headers=headers(office)), status, code)
+
+
+def test_links_before_111_are_refused(client, db_cursor, people, actors):
+    error(client.post('/receive/1/link', json={'expected_receipt_id': 1}, headers=headers(actors['office']['key'])),
+          409, 'RECEIVE_MATCHING_UNAVAILABLE')
+
+
+def test_open_orders_for_the_receive_form(client, db_cursor, on, delivery, actors):
+    a = order(db_cursor, delivery, 'PO-A', qty=100)
+    db_cursor.execute("INSERT INTO products(name,odoo_code,type,uom) VALUES ('Other item list','OILS','ingredient','lb') RETURNING id")
+    b = order(db_cursor, delivery, 'PO-B', product_id=db_cursor.fetchone()['id'])
+    r = client.get('/receive/open-orders', params={'supplier_id': delivery['supplier_id']},
+                   headers=headers(actors['floor']['key'])).json()
+    assert r['available'] is True and {o['id'] for o in r['orders']} == {a, b}
+    r = client.get('/receive/open-orders', params={'supplier_id': delivery['supplier_id'], 'product_id': delivery['product_id']},
+                   headers=headers(actors['floor']['key'])).json()
+    assert [o['id'] for o in r['orders']] == [a] and r['orders'][0]['remaining'] == 100
+
+
+# ---------------------------------------------------------------------------
+# Oats mark on orders
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def oats(db_cursor, on):
+    for name in ('101_kosher_oats_guard.sql', '103_yoshon_receiving.sql'):
+        db_cursor.execute((ROOT / 'migrations' / name).read_text())
+    data = seed(db_cursor)
+    db_cursor.execute('UPDATE products SET kosher_controlled=true WHERE id=%s', (data['product_id'],))
+    return data
+
+
+def test_an_order_marked_yoshon_received_regular_tells_luz_and_michael(client, db_cursor, oats, actors):
+    er = order(db_cursor, oats, 'PO-OATS', qty=500, oats_kind='yoshon')
+    prepared, result = receive(client, oats, actors['floor']['key'], po_number='PO-OATS', oats_kind='regular')
+    assert 'ORDER_OATS_DIFFERENT' in codes(prepared['warnings'])
+    assert er_txn(db_cursor, result['transaction_id']) == er
+    assert {n['recipient_name'] for n in notices(db_cursor, 'order_oats_mismatch')} == {'Luz', 'Michael'}
+    assert match_row(db_cursor, result['transaction_id'])['oats_kind'] == 'regular'
+
+
+def test_a_matching_oats_mark_says_nothing(client, db_cursor, oats, actors):
+    order(db_cursor, oats, 'PO-OK', qty=500, oats_kind='yoshon')
+    prepared, _ = receive(client, oats, actors['floor']['key'], po_number='PO-OK', oats_kind='yoshon')
+    assert 'ORDER_OATS_DIFFERENT' not in codes(prepared['warnings'])
+    assert notices(db_cursor, 'order_oats_mismatch') == []
+
+
+def test_late_link_to_a_differently_marked_order_also_tells_them(client, db_cursor, oats, actors):
+    er = order(db_cursor, oats, 'PO-LATE', qty=500, oats_kind='regular')
+    _, result = receive(client, oats, actors['floor']['key'], oats_kind='yoshon')
+    r = client.post(f"/receive/{result['transaction_id']}/link", json={'expected_receipt_id': er},
+                    headers=headers(actors['office']['key']))
+    assert r.status_code == 200, r.text
+    assert {n['recipient_name'] for n in notices(db_cursor, 'order_oats_mismatch')} == {'Luz', 'Michael'}
+
+
+def office_ticket(client, path, body, key):
+    r = client.post(path, json=body, headers=headers(key))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_luz_marks_an_order_regular_or_yoshon_and_can_clear_it(client, db_cursor, on, delivery, actors):
+    key = actors['office']['key']
+    body = {'product_id': delivery['product_id'], 'supplier_id': delivery['supplier_id'], 'expected_qty': 100,
+            'reference_number': 'PO-MARK', 'oats_kind': 'yoshon'}
+    prepared = office_ticket(client, '/expected-receipts/prepare', body, key)
+    r = commit(client, prepared, key)
+    assert r.status_code == 200, r.text
+    er = r.json()['expected_receipt_id']
+    db_cursor.execute('SELECT oats_kind FROM expected_receipts WHERE id=%s', (er,))
+    assert db_cursor.fetchone()['oats_kind'] == 'yoshon'
+    assert client.get(f'/expected-receipts/{er}', headers=headers(key)).json()['oats_kind'] == 'yoshon'
+    prepared = office_ticket(client, f'/expected-receipts/{er}/update/prepare', {'oats_kind': None}, key)
+    assert commit(client, prepared, key).status_code == 200
+    db_cursor.execute('SELECT oats_kind FROM expected_receipts WHERE id=%s', (er,))
+    assert db_cursor.fetchone()['oats_kind'] is None
+
+
+def test_an_order_without_a_mark_keeps_its_old_payload(client, db_cursor, delivery, actors):
+    body = {'product_id': delivery['product_id'], 'supplier_id': delivery['supplier_id'], 'expected_qty': 100}
+    prepared = office_ticket(client, '/expected-receipts/prepare', body, actors['office']['key'])
+    db_cursor.execute('SELECT payload FROM write_tickets WHERE id=%s', (prepared['ticket_id'],))
+    assert 'oats_kind' not in db_cursor.fetchone()['payload']
+
+
+def test_marking_an_order_before_111_is_refused(client, db_cursor, delivery, actors):
+    body = {'product_id': delivery['product_id'], 'supplier_id': delivery['supplier_id'], 'expected_qty': 100,
+            'oats_kind': 'regular'}
+    r = client.post('/expected-receipts/prepare', json=body, headers=headers(actors['office']['key']))
+    assert r.status_code in (200, 422), r.text
+    if r.status_code == 200:
+        assert r.json()['can_commit'] is False
+        assert 'ORDER_OATS_MARK_UNAVAILABLE' in codes(r.json()['blockers'])

@@ -107,6 +107,9 @@ RESOLUTION_KINDS = {
     'KOSHER_OATS_HOLD': ('released',),      # migration 105: Michael releases a wrong-oats batch to ship
     'ASSISTANT_OFFLINE': ('acknowledged',),
     'NO_SIGNED_COPY': ('acknowledged',),     # migration 107: Luz reviews every shipment with no signed copy
+    # 111 (owner 2026-12-14): a delivery saved without its photo. Arturo closes it by attaching
+    # the photo; only Michael waives it (waived is an OWNER_RESOLUTION).
+    'RECEIVE_PHOTO_MISSING': ('photo_attached', 'waived'),
 }
 DEFAULT_RESOLUTIONS = ('resolved', 'waived')
 WAIVE_KINDS = frozenset({'waived', 'written_off'})
@@ -1264,6 +1267,9 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
         patch = {'photo': attachments.attach_shipment(api, cur, row['shipment_id'], body.attachment_ref, actor)}
         if patch['photo']['kind'] != 'bol' or not patch['photo']['content_type'].startswith('image/'):
             fail(422, 'ATTACHMENT_KIND_INVALID', 'BOL photo evidence is required.')
+    elif row['kind'] == 'RECEIVE_PHOTO_MISSING' and body.resolution_kind == 'photo_attached':
+        import receive_matching
+        patch = {'photo': receive_matching.attach_missing_photo(api, cur, row, body.attachment_ref, actor)}
     elif row['kind'] == 'UNIDENTIFIED_LOT' and body.resolution_kind == 'identified':
         patch = identified_evidence(cur, row)
     elif row['kind'] == 'KOSHER_OATS_HOLD':

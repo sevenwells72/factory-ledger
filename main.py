@@ -47,6 +47,7 @@ import kosher_oats
 import lot_holds
 import yashan_season
 import person_notices
+import receive_matching
 import ship_proof
 import reconciliation
 import exceptions_enforcement
@@ -3175,6 +3176,8 @@ ACTOR_WRITE_ALLOWLIST = frozenset({
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | reconciliation.ROUTES
 # Notices (migration 109): each named person's own list. Never the dashboard or read-only keys.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | person_notices.ROUTES
+# 111: open orders for the receive form, the unmatched-deliveries list, late link and undo (named people only).
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | receive_matching.ROUTES
 
 
 # Simple user selection (migration 091): what a person tapped on an
@@ -3192,7 +3195,7 @@ SELECTION_EXCLUDED = frozenset({
 SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_tickets.ACTOR_ROUTES
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
-                       | person_notices.ROUTES)
+                       | person_notices.ROUTES | receive_matching.ROUTES)
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
 # PERSON_SELECT_ENABLED flag says: GETs on its allowlist plus the SELECT-only
 # resolver. Turning selection off must never reopen anonymous business writes;
@@ -4107,6 +4110,8 @@ class ExpectedReceiptUpdate(BaseModel):
     reference_number: Optional[str] = None
     notes: Optional[str] = None
     status: Optional[Literal["closed", "cancelled"]] = None
+    # 111: an oats order marked Regular or Yoshon (for a notice only); null clears it.
+    oats_kind: Optional[Literal["regular", "yoshon"]] = None
 
 
 class ShipRequest(InventoryWriteRequest):
@@ -6029,7 +6034,8 @@ def _receive_preview_core(cur, req: ReceiveRequest, *, product=None):
         response["supplier_lot_entries"] = req.supplier_lot_entries
     # FR-2 lookahead: which open expected receipt (if any) this
     # commit would link to. Informational only.
-    er_match = preview_expected_receipt_match(cur, product['id'], req.shipper_name)
+    # 111: no lookahead to the oldest open order; the PO number or a picked order decides.
+    er_match = None if receive_matching.active(cur) else preview_expected_receipt_match(cur, product['id'], req.shipper_name)
     response["expected_receipt_match"] = (
         {"id": er_match["id"], "expected_qty": er_match["expected_qty"],
          "remaining": er_match["remaining"], "expected_date": er_match["expected_date"],
@@ -6090,10 +6096,15 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
     # FIFO by expected_date. Supplier resolved by normalised name;
     # unknown OR INACTIVE supplier, or no open record → post normally,
     # unlinked. The link is set at INSERT (transactions is append-only).
+    matching = receive_matching.active(cur)
     if ticket_id is None:
         expected_receipt_id = None
         er_supplier = resolve_supplier(cur, req.shipper_name)
-        if er_supplier and er_supplier["active"]:
+        # 111 (owner 2026-12-10): the oldest-open-order match stops. The older routes carry
+        # no PO number or photo: the delivery is saved unmatched and the photo item opens.
+        if matching:
+            pass
+        elif er_supplier and er_supplier["active"]:
             er_match = find_open_expected_receipt(cur, product['id'], er_supplier['id'], lock=True)
             if er_match:
                 expected_receipt_id = er_match['id']
@@ -6125,6 +6136,16 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
     expected_receipt_summary = (
         settle_expected_receipt(cur, expected_receipt_id) if expected_receipt_id else None
     )
+    older_route_match = None
+    if matching and ticket_id is None:
+        # 111: an older route (no ticket) records the delivery as unmatched, photo missing.
+        known = resolve_supplier(cur, req.shipper_name)
+        older_route_match = receive_matching.after_receive(
+            sys.modules[__name__], cur, transaction_id=txn_id, ticket_id=None, receipt_number=receipt_number,
+            product=product, supplier_id=supplier_id or (known['id'] if known else None),
+            payload={'bol_reference': req.bol_reference, 'oats_kind': req.oats_kind}, er_id=None,
+            how='older_route', photos=[], actor_id=_entered_by_actor_id(request), occurred_at=txn_row['occurred_at'],
+            lot_code=lot_code)
 
     # Insert commingled supplier lot entries if provided
     supplier_entries_saved = []
@@ -6188,6 +6209,8 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
             + (" (now closed)" if expected_receipt_summary["auto_closed"] else
                f" ({expected_receipt_summary['remaining']:g} lb still expected)")
         )
+    if older_route_match:
+        response.update(older_route_match)
     response.update(kosher_tiers.fields({'kosher_tier': receive_tier, 'type': product.get('type'),
                                          'product_type': 'ingredient' if oats_chosen else None}))
     return response
@@ -6427,11 +6450,21 @@ def _serialize_expected_receipt(row: dict, today: Optional[date] = None) -> dict
         "created_by": row["created_by"],
         "updated_at": row["updated_at"].isoformat() if row.get("updated_at") else None,
         "source_document_id": row.get("source_document_id"),
+        **({"oats_kind": row["oats_kind"]} if "oats_kind" in row else {}),
     }
 
 
+def expected_receipt_select_sql(cur) -> str:
+    """EXPECTED_RECEIPT_SELECT_SQL; after 111 the received pounds also count live late
+    links (receive_order_links) and the order's Regular/Yoshon mark is read."""
+    if not receive_matching.active(cur):
+        return EXPECTED_RECEIPT_SELECT_SQL
+    sql = EXPECTED_RECEIPT_SELECT_SQL.replace("WHERE t.expected_receipt_id = er.id", "WHERE " + receive_matching.received_filter(cur))
+    return sql.replace("er.source_document_id,", "er.source_document_id, er.oats_kind,", 1)
+
+
 def fetch_expected_receipt(cur, expected_receipt_id: int) -> Optional[dict]:
-    cur.execute(EXPECTED_RECEIPT_SELECT_SQL + " WHERE er.id = %s", (expected_receipt_id,))
+    cur.execute(expected_receipt_select_sql(cur) + " WHERE er.id = %s", (expected_receipt_id,))
     row = cur.fetchone()
     return _serialize_expected_receipt(dict(row)) if row else None
 
@@ -6471,7 +6504,13 @@ def settle_expected_receipt(cur, expected_receipt_id: int) -> dict:
         (expected_receipt_id,),
     )
     er = cur.fetchone()
-    cur.execute(EXPECTED_RECEIPT_RECEIVED_SQL, (expected_receipt_id,))
+    if receive_matching.active(cur):
+        # 111: deliveries linked late by Luz or Michael count too (live links only).
+        cur.execute(EXPECTED_RECEIPT_RECEIVED_SQL.replace(
+            "WHERE t.expected_receipt_id = %s", "WHERE " + receive_matching.received_filter(cur, er="%(er)s")),
+            {"er": expected_receipt_id})
+    else:
+        cur.execute(EXPECTED_RECEIPT_RECEIVED_SQL, (expected_receipt_id,))
     rcv = cur.fetchone()
     expected = float(er["expected_qty"])
     received = float(rcv["received_qty"] or 0)
@@ -6666,13 +6705,13 @@ def list_expected_receipts(
     if overdue_only:
         where.append("er.status = 'open' AND er.expected_date < %s")
         params.append(today)
-    sql = EXPECTED_RECEIPT_SELECT_SQL
-    if where:
-        sql += " WHERE " + " AND ".join(where)
-    sql += """ ORDER BY (er.status = 'open') DESC, er.expected_date ASC NULLS LAST, er.id ASC
-               LIMIT %s"""
     params.append(limit)
     with get_transaction() as cur:
+        sql = expected_receipt_select_sql(cur)
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += """ ORDER BY (er.status = 'open') DESC, er.expected_date ASC NULLS LAST, er.id ASC
+                   LIMIT %s"""
         cur.execute(sql, params)
         rows = cur.fetchall()
     items = [_serialize_expected_receipt(dict(r), today) for r in rows]
@@ -6700,10 +6739,10 @@ def get_expected_receipt(expected_receipt_id: int, _: bool = Depends(verify_api_
                JOIN ledger_current_transactions ct ON ct.id = t.id
                LEFT JOIN ledger_current_transaction_lines tl ON tl.transaction_id = t.id
                LEFT JOIN lots l ON l.id = tl.lot_id
-               WHERE t.expected_receipt_id = %s
+               WHERE """ + receive_matching.received_filter(cur, er="%(er)s") + """
                GROUP BY t.id, t.timestamp, t.bol_reference, t.shipper_name, ct.effective_status
                ORDER BY t.timestamp, t.id""",
-            (expected_receipt_id,),
+            {"er": expected_receipt_id},
         )
         receipts = [
             {
@@ -6756,6 +6795,9 @@ def _update_expected_receipt_core(cur, expected_receipt_id, req):
     if "notes" in field_edits:
         v = (field_edits["notes"] or "").strip() or None
         sets.append("notes = %s"); params.append(v)
+    if "oats_kind" in field_edits:
+        receive_matching.require_oats_mark(cur)
+        sets.append("oats_kind = %s"); params.append(field_edits["oats_kind"])
     if new_status:
         sets.append("status = %s"); params.append(new_status)
     sets.append("updated_at = clock_timestamp()")
@@ -21920,3 +21962,4 @@ kosher_oats.register_routes(app, sys.modules[__name__])
 yashan_season.register_routes(app, sys.modules[__name__])
 # Notices for each person: /notices list, count, read, test (migration 109).
 person_notices.register_routes(app, sys.modules[__name__])
+receive_matching.register_routes(app, sys.modules[__name__])

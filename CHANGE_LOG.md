@@ -7,6 +7,13 @@
 
 ---
 
+## 2026-12-15 12:54 — Receive screen: PO-number matching, BOL photo or no-paperwork, late linking (PR 2, migration 111)
+- **File(s) changed:** `migrations/111_receive_po_matching.sql`, `migrations/down/111_receive_po_matching_down.sql`, `receive_matching.py`, `write_tickets.py`, `main.py`, `expected_receipt_tickets.py`, `order_tickets.py`, `exceptions_enforcement.py`, `permissions.py`, `shift_summary.py`, `dashboard/receive-matching.js`, `dashboard/unmatched-deliveries.html`, `dashboard/unmatched-deliveries.js`, `dashboard/entry.js`, `dashboard/entry.html`, `dashboard/office.js`, `dashboard/office-logic.js`, `dashboard/ledger-ui.js`, `dashboard/exceptions-guide.js`, `dashboard/index.html`, `dashboard/receipt-shell.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_receive_po_matching.py`, `tests/test_receive_matching_ui.js`, `tests/test_named_actor_writes.py`, `tests/fixtures/route_contract/*`
+- **What changed:** With migration 111: deliveries match an order by PO number (forgiving, same supplier and item) or by Arturo's pick, else are saved unmatched; the oldest-open-order auto match is off. Every delivery records BOL photo, No paperwork came (note) or photo missing (opens RECEIVE_PHOTO_MISSING for Arturo; Michael waives). Luz/Michael link unmatched deliveries later and can undo. Orders carry a Regular/Yoshon mark that only triggers a notice. Notices go through PR 1's person_notices.
+- **Why:** Owner's Dec 9-14 procurement/receiving decisions; build go-ahead 2026-12-15. Not merged, 111 not applied anywhere.
+
+---
+
 ## 2026-12-15 12:44 — Notices: Michael's copy shows the correction photo; refresh and mark-read agree (Codex re-check 2 of PR 288)
 - **File(s) changed:** `person_notices.py`, `write_tickets.py`, `notices.js`, `notices.html`, `test_person_notices.py`, `test_notices_ui.js`
 - **What changed:** After a correction ticket links its photo, Michael's copy of the large-correction email is rebuilt so it says the photo is attached; the notices page applies reads to the current list by id, so a refresh answered during a read never brings back an unread card or counts a read twice.
