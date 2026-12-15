@@ -118,8 +118,42 @@ def spread(total_lb, lots):
     return rows, empty
 
 
-def allocations(api, cur, payload, source, target, lot_row):
-    """Turn payload['source_lot_ids'] into explicit allocations (prepare only)."""
+def oldest_first(total_lb, lots):
+    """Coconut batch yield rule (110) with "This finishes the batch" ticked: the batches
+    were packed one after the other, so each older listed batch gives everything it has
+    on the books and the newest takes the rest (and any over-pack). The older batches
+    then finish with nothing left over; the newest stays open (batch_yield).
+
+    Same guarantees as spread(): every listed lot at least 0.01 lb, the shares add up to
+    exactly the total, a lot with nothing on the books still gets 0.01 lb and is listed.
+    Returns the same ([{'lot_id','quantity_lb'}] in the order listed, empty ids)."""
+    exact = float(total_lb)
+    total = int(exact * 100 + 1e-6)
+    fraction = round(exact - total / 100, 6)
+    if total < len(lots):
+        raise ValueError('total too small for the listed lots')
+    newest = _newest(lots)
+    empty = [lot['lot_id'] for lot in lots if round(float(lot['on_hand']), 2) <= 0]
+    older = sorted((lot for lot in lots if lot['lot_id'] != newest),
+                   key=lambda lot: (str(lot.get('made_at') or ''), lot['lot_id']))
+    shares = {lot['lot_id']: 1 for lot in lots}     # 0.01 lb each, set aside first
+    left = total - len(lots)
+    for lot in older:
+        take = min(max(int(round(float(lot['on_hand']) * 100)) - 1, 0), left)
+        shares[lot['lot_id']] += take
+        left -= take
+    shares[newest] += left
+    rows = [{'lot_id': lot['lot_id'],
+             'quantity_lb': round(shares[lot['lot_id']] / 100 + (fraction if lot['lot_id'] == newest else 0), 6)}
+            for lot in lots]
+    return rows, empty
+
+
+def allocations(api, cur, payload, source, target, lot_row, finishing_batches=False):
+    """Turn payload['source_lot_ids'] into explicit allocations (prepare only).
+
+    finishing_batches: a coconut batch product (migration 110) with "This finishes the
+    batch" ticked; the split is oldest-first instead of by book stock."""
     ids = list(payload.get('source_lot_ids') or [])
     if payload.get('lot_allocations'):
         _fail('PACK_LOTS_AMBIGUOUS', 'List the source lots OR type pounds for each lot, not both. Nothing was recorded.',
@@ -141,9 +175,9 @@ def allocations(api, cur, payload, source, target, lot_row):
         cur.execute('SELECT coalesce(received_at, created_at) AS made_at FROM lots WHERE id=%s', (row['id'],))
         lots.append({'lot_id': row['id'], 'lot_code': row['lot_code'], 'on_hand': on_hand,
                      'made_at': cur.fetchone()['made_at']})
-    rows, empty = spread(total, lots)
+    rows, empty = (oldest_first if finishing_batches else spread)(total, lots)
     codes = {lot['lot_id']: lot['lot_code'] for lot in lots}
-    note = {'rule': 'by_book_stock', 'estimate': True, 'listed_lot_ids': ids, 'total_lb': round(total, 4),
+    note = {'rule': 'oldest_first' if finishing_batches else 'by_book_stock', 'estimate': True, 'listed_lot_ids': ids, 'total_lb': round(total, 4),
             'split': [dict(r, lot_code=codes[r['lot_id']]) for r in rows],
             'no_stock_lot_codes': [codes[i] for i in empty]}
     return rows, note
@@ -152,10 +186,16 @@ def allocations(api, cur, payload, source, target, lot_row):
 def warning(note):
     """A plain draft note naming the split as an estimate (and any listed lot with nothing on the books)."""
     parts = ', '.join(f"{r['lot_code']} {r['quantity_lb']:g} lb" for r in note['split'])
-    en = (f'FL split {note["total_lb"]:g} lb over the listed lots by what each has on the books: {parts}. '
-          'These amounts are an estimate, not weighed.')
-    es = (f'FL repartió {note["total_lb"]:g} lb entre los lotes listados según lo que cada uno tiene en libros: {parts}. '
-          'Estas cantidades son un estimado, no se pesaron.')
+    if note.get('rule') == 'oldest_first':
+        en = (f'FL split {note["total_lb"]:g} lb over the listed batches oldest first: each older batch gives all it has '
+              f'on the books and the newest takes the rest: {parts}. These amounts are an estimate, not weighed.')
+        es = (f'FL repartió {note["total_lb"]:g} lb entre los lotes listados del más viejo al más nuevo: cada lote anterior '
+              f'da todo lo que tiene en libros y el más nuevo el resto: {parts}. Estas cantidades son un estimado, no se pesaron.')
+    else:
+        en = (f'FL split {note["total_lb"]:g} lb over the listed lots by what each has on the books: {parts}. '
+              'These amounts are an estimate, not weighed.')
+        es = (f'FL repartió {note["total_lb"]:g} lb entre los lotes listados según lo que cada uno tiene en libros: {parts}. '
+              'Estas cantidades son un estimado, no se pesaron.')
     if note['no_stock_lot_codes']:
         names = ', '.join(note['no_stock_lot_codes'])
         en += f' Nothing on the books for {names}; it still gets a share so it stays traced, and it will show as short.'

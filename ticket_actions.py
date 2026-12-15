@@ -10,6 +10,7 @@ import stock_by_hand
 import formula_entry as formula
 import oat_bran_substitution as oat_bran
 import kosher_oats
+import batch_yield
 import lot_holds
 import yashan_season
 import pack_lot_list
@@ -221,6 +222,10 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         specification = {'requirements': requirements, 'output_lb': draft['total_output_lb'],
                          'excluded': draft.get('excluded_ingredients', []),
                          'original_requirements': {i['ingredient_id']: i['needed_lb'] for i in draft['original_ingredients']}}
+        if draft.get('batch_output_lb') is not None:
+            # Coconut batch yield rule (110): only those makes carry the key; reconciliation
+            # reads its pans from the ticket because output / pan weight is no longer the pans.
+            specification['batch_output_lb'] = draft['batch_output_lb']
         if weighed_output_lb is not None:
             # Only weighed makes carry these keys, so every other specification is unchanged.
             options['weighed_output_lb'] = weighed_output_lb
@@ -253,7 +258,11 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         lot_split = None
         if payload.get('source_lot_ids') and input_plan is None:
             # Cards 04.3/04.5 (B07): a list of lots with no pounds; FL splits the total by book stock.
-            allocations, lot_split = pack_lot_list.allocations(api, cur, payload, source, target, lot)
+            # Coconut batch yield rule (110), box ticked: oldest batch first, so the older batches
+            # finish empty and the newest (left open) takes the rest; see batch_yield.plan.
+            allocations, lot_split = pack_lot_list.allocations(
+                api, cur, payload, source, target, lot,
+                finishing_batches=bool(payload.get('finishes_batch')) and batch_yield.factor(cur, source) is not None)
         if input_plan is not None:
             allocations = [item for item in input_plan if item['product_id'] == source['id']]
         if allocations and len({a['lot_id'] for a in allocations}) != len(allocations):
@@ -475,7 +484,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         if formula_state:
             draft['formula_entry'] = formula.draft_block(api, cur, p, req.batches, formula_state, requirements, input_plan,
                                                          substitutions, auto_substitutions,
-                                                         weighed_output_lb=draft.get('weighed_output_lb'))
+                                                         weighed_output_lb=draft.get('weighed_output_lb'),
+                                                         batch_output_lb=draft.get('batch_output_lb'))
             draft['blockers'] = formula_state['blockers'] + draft['blockers']
         # Kosher oats guard (101): the worker's own picks and the pack source. A refusal
         # is a draft blocker (Override offered); at commit it is raised.
@@ -509,6 +519,9 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
             draft['kosher_approval'] = {'required': True, 'message': "HELD until Michael approves from his own signed-in device; nothing posts before approval."}
     if action in ('make', 'pack'):
         draft['note'] = payload.get('note')
+    if action == 'pack':
+        # Coconut batch yield rule (110): settle named batch lots; replaces within-limit shortages.
+        batch_yield.plan(api, cur, source, payload, input_plan, states, draft, lock=lock)
     state = {'products': products, 'lots': states, 'specification': specification}
     return draft, state, req, options, occurred_at, time_source, specification, input_plan
 
@@ -551,6 +564,8 @@ def post(api, cur, action, validated, payload, request, ticket_id, receipt_numbe
                 response['ingredient_review'] = draft['formula_entry']['review']
             response['substitutions'] = draft['substitutions']
             response['exclusion_reason_code'] = draft['exclusion_reason_code']
+        if action == 'pack' and draft.get('batch_yield'):
+            response['batch_yield'] = batch_yield.record(api, cur, request, response['transaction_id'], draft['batch_yield'])
         # A3b hook (R3): shortage flag + SHORTAGE exception in the posting transaction.
         response['shortages'] = a3b.record_shortages(
             cur, response['transaction_id'], draft.get('shortages'), ticket_id=ticket_id,
