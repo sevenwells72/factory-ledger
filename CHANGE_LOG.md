@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 08:01 — Update notice: Reload only when nothing was entered; otherwise open the new version in a new tab
+- **File(s) changed:** `update-notice.js`, `test_update_notice.js`, `dashboard.js`, `entry.js`, `entry.html`, `fl-assistant.js`, `index.html`, `ARCHITECTURE-MAP.md`
+- **What changed:** Replaced the field-value comparison (and the page draw and holdsWork hooks) with one rule: Reload works only if no input, change, paste or drop happened on the page since it loaded (outside the site search bar, role=search and data-update-ignore controls) and no save is on its way; otherwise the notice keeps the tab and offers the new version in a new tab. The first re-read is checked against the running page's own title. dashboard.js, entry.js and their version numbers are back to main (dashboard.js v91, entry.js v22); fl-assistant.js keeps only the dictation input event
+- **Why:** Codex review 289-c: re-rendered order reviews, a note's pin, a failed Assistant photo and a streamed answer could still be lost under the value rule, and the first read skipped the title check
+
+---
+
 ## 2026-12-15 07:52 — Update notice: unsaved = differs from what the page drew; saves in progress block Reload (Codex re-check of PR 289)
 - **File(s) changed:** `update-notice.js`, `dashboard.js`, `entry.js`, `index.html`, `entry.html`, `history.html`, `shift-summary.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
 - **What changed:** Replaced event and response guessing with a value rule: any entry field still on the page (hidden or disabled included) whose value differs from the value it was drawn with blocks Reload, as does any POST/PUT/PATCH/DELETE (fetch or XMLHttpRequest) still waiting for its answer; pages mark loaded or saved forms with FLUpdateNotice.draw (Notes on open and close, Entry once recorded; dashboard.js v92, entry.js v23); report day pickers marked data-update-ignore; redirected answers and pages with another title are not updates; browser test checks every staff page loads with nothing unsaved

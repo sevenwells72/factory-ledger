@@ -29,32 +29,10 @@ test('a raised, new or removed-then-renamed version means updated; extra assets 
   assert.equal(notice.changed(running, {}), false, 'an empty or broken page never counts as an update');
 });
 
-test('unsaved work: an entry field whose value differs from what the page drew, hidden or disabled too', () => {
-  const box = (value, defaultValue = '', extra = {}) => ({ isConnected: true, value, defaultValue, ...extra });
-  assert.equal(notice.unsaved([]), false);
-  assert.equal(notice.unsaved([box('  ')]), false, 'spaces only');
-  assert.equal(notice.unsaved([box('120')]), true, 'typed or filled in by script');
-  assert.equal(notice.unsaved([box('120', '', { isConnected: false })]), false, 'removed from the page');
-  assert.equal(notice.unsaved([box('120', '', { disabled: true })]), true, 'disabled while it is being recorded');
-  assert.equal(notice.unsaved([box('120', '', { hidden: true })]), true, 'a hidden draft under review');
-  assert.equal(notice.unsaved([box('', 'Call the customer')]), true, 'an existing note erased');
-  assert.equal(notice.unsaved([box('Call the customer\r\n', 'Call the customer')]), false, 'line ends and trailing space ignored');
-  assert.equal(notice.unsaved([box('50', '50')]), false);
-  assert.equal(notice.unsaved([{ isConnected: true, type: 'checkbox', checked: true, defaultChecked: false }]), true);
-  assert.equal(notice.unsaved([{ isConnected: true, type: 'checkbox', checked: false, defaultChecked: false }]), false);
-  const options = [{ value: 'a', defaultSelected: false, selected: false }, { value: 'b', defaultSelected: false, selected: true }];
-  assert.equal(notice.unsaved([{ isConnected: true, tagName: 'SELECT', options, selectedOptions: [options[0]] }]), false);
-  const select = { isConnected: true, tagName: 'SELECT', options, selectedOptions: [options[1]] };
-  assert.equal(notice.unsaved([select]), true);
-  assert.equal(notice.unsaved([{ isConnected: true, type: 'file', files: [{}] }]), true, 'a chosen file');
-  assert.equal(notice.unsaved([{ isConnected: true, isContentEditable: true, textContent: 'note' }]), true);
-  // draw: what is in the field now becomes what the page drew (a loaded record, a finished save).
-  const note = box('Call Monday', '');
-  notice.drawField(note); assert.equal(notice.unsaved([note]), false);
-  note.value = ''; assert.equal(notice.unsaved([note]), true);
-  notice.drawField(select); assert.equal(notice.unsaved([select]), false);
-  const tick = { isConnected: true, type: 'checkbox', checked: true, defaultChecked: false };
-  notice.drawField(tick); assert.equal(notice.unsaved([tick]), false);
+test('what counts as entering work: any field on the page except the notice, the site search bar and ignored view controls', () => {
+  const el = inside => ({ nodeType: 1, closest: sel => (inside && sel.split(',').includes(inside) ? {} : null) });
+  for (const target of [el(null), { nodeType: 3, parentElement: el(null) }, null]) assert.equal(notice.counts(target), true);
+  for (const inside of ['[data-update-notice]', '[role=search]', '#global-search', '[data-update-ignore]']) assert.equal(notice.counts(el(inside)), false, inside);
 });
 
 test('a page answering at this address with another title is not an update', () => {
@@ -62,20 +40,13 @@ test('a page answering at this address with another title is not an update', () 
   assert.equal(notice.titleOf('<html></html>'), '');
 });
 
-test('search, filter and receipt look-up boxes never count as unsaved work; entry fields do', () => {
-  const field = (attrs = {}, inside = null) => ({ id: attrs.id || '', name: attrs.name || '', className: attrs.className || '',
-    getAttribute: k => attrs[k] ?? null, closest: sel => (inside && sel.includes(inside) ? {} : null) });
-  for (const el of [field({ id: 'global-search' }), field({ id: 'orders-customer-search' }), field({ 'aria-label': 'Filter customers' }),
-    field({ placeholder: 'Buscar producto' }), field({}, 'form.receipt-lookup'), field({}, '[role=search]')]) assert.equal(notice.lookup(el), true);
-  for (const el of [field({ name: 'notes' }), field({ name: 'quantity_lb' }), field({ id: 'typing-test' }), field({ name: 'customer_po' })]) assert.equal(notice.lookup(el), false);
-});
-
 test('English and Spanish text; the script never reloads except from the Reload button', () => {
   for (const pair of Object.values(notice.TEXT)) { assert.equal(pair.length, 2); assert.ok(pair[0] && pair[1] && pair[0] !== pair[1]); }
   const source = fs.readFileSync(path.join(root, 'dashboard/update-notice.js'), 'utf8');
   assert.equal(source.match(/location\.reload\(/g).length, 1);
-  assert.match(source, /if\(pending\(\)\)\{message\.textContent=both\(TEXT\.unsaved\)[^\n]*return;\}\s*location\.reload\(\);/);
-  assert.match(source, /const pending=\(\)=>writing>0\|\|unsaved\(entries\(\)\)\|\|\[\.\.\.checks\]\.some\(/);
+  assert.match(source, /if\(pending\(\)\)\{\s*message\.textContent=both\(TEXT\.kept\)[\s\S]*?return;\s*\}\s*location\.reload\(\);/);
+  assert.match(source, /const pending=\(\)=>entered\|\|writing>0;/);
+  assert.match(source, /for\(const type of \['input','change','paste','drop'\]\)document\.addEventListener\(type,mark,true\);/);
   assert.doesNotMatch(source, /location\.(assign|replace|href\s*=)/);
 });
 
@@ -86,7 +57,7 @@ test('every staff page loads the notice once', () => {
   }
 });
 
-test('real browser: notice appears after a publish, Reload refuses while a field is filled in, then reloads', { timeout: 120000 }, async (t) => {
+test('real browser: notice after a publish; Reload refuses once anything was entered and offers a new tab; reloads otherwise', { timeout: 120000 }, async (t) => {
   let chromium;
   try { ({ chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')); } catch (e) { assert.fail('playwright is required: ' + e.message); }
   const site = fs.mkdtempSync(path.join(os.tmpdir(), 'fl-update-notice-'));
@@ -130,36 +101,39 @@ test('real browser: notice appears after a publish, Reload refuses while a field
 
     // It never reloads by itself.
     await page.waitForTimeout(1500); assert.equal(loads, 1);
-    // Reload refuses while the typed text is on the page, and keeps it.
+    // Reload refuses once anything was entered, even after the field is emptied again, keeps the
+    // tab as it is and offers the new version in a new tab.
     await shown.locator('[data-update-reload]').click();
-    assert.equal(await shown.locator('[data-update-message]').textContent(), notice.TEXT.unsaved.join(' / '));
+    assert.equal(await shown.locator('[data-update-message]').textContent(), notice.TEXT.kept.join(' / '));
     await page.waitForTimeout(800); assert.equal(loads, 1);
     assert.equal(await page.locator('#typing-test').inputValue(), '120 lb of oats, lot 26-12-10');
     await page.locator('#typing-test').fill('');
-    assert.equal(await page.evaluate(() => FLUpdateNotice.pending()), false, 'emptied again: nothing to lose');
+    assert.equal(await page.evaluate(() => FLUpdateNotice.pending()), true, 'once entered, always kept');
+    const [tab] = await Promise.all([page.context().waitForEvent('page'), shown.locator('[data-update-new-tab]').click()]);
+    await tab.waitForLoadState(); assert.equal(new URL(tab.url()).pathname, '/receipt.html');
+    assert.ok(await tab.evaluate(() => [...document.scripts].some(s => s.getAttribute('src') === 'update-notice.js?v=2')), 'the new tab runs the new version');
+    await tab.close(); assert.equal(loads, 1);
 
-    // Real-life cases (Codex reviews of PR 289), each checked without reloading.
+    // Each kind of entering, on a fresh copy of the page (Codex reviews of PR 289).
+    const fresh = async () => { await page.goto(origin + '/receipt.html'); await page.waitForFunction(() => window.FLUpdateNotice); loads = 0; };
     const pending = () => page.evaluate(() => FLUpdateNotice.pending());
     const add = html => page.evaluate(h => { const d = document.createElement('div'); d.className = 'case'; d.style.cssText = 'position:fixed;top:60px;left:8px;z-index:2147483647;background:#fff'; d.innerHTML = h; document.documentElement.append(d); }, html);
-    const clear = () => page.evaluate(() => document.querySelectorAll('.case').forEach(n => n.remove()));
-    // 1. Text a script puts in a field, with or without an event (dictation, a picker), is unsent work.
-    await add('<textarea id="dictated"></textarea><input id="lot-picker">');
-    await page.evaluate(() => { document.getElementById('lot-picker').value = 'LOT-261210-002'; });
-    assert.equal(await pending(), true, 'picker filled by script without an event');
-    await page.evaluate(() => { document.getElementById('lot-picker').value = ''; document.getElementById('dictated').value = 'received 6 cases of oats'; });
-    assert.equal(await pending(), true, 'dictated text'); await clear(); assert.equal(await pending(), false);
-    // 2. A note loaded into a reused form: loaded text is not work; erasing it is; the next note's
-    //    text is compared with that note, not the first one.
-    await add('<div id="notes"><input id="note-title"><textarea id="note-body"></textarea><select id="note-priority"><option>normal</option><option>high</option></select></div>');
-    const load = (title, body, priority) => page.evaluate(([t, b, p]) => { document.getElementById('note-title').value = t; document.getElementById('note-body').value = b; document.getElementById('note-priority').value = p; FLUpdateNotice.draw(document.getElementById('notes')); }, [title, body, priority]);
-    await load('', '', 'normal');
-    await page.locator('#note-body').fill('half typed'); assert.equal(await pending(), true);
-    await page.evaluate(() => FLUpdateNotice.draw(document.getElementById('notes')));   // Cancel puts it away
-    await load('Labels', 'Call the customer', 'high');
-    assert.equal(await pending(), false, 'a loaded note is not unsaved work');
-    await page.locator('#note-body').fill(''); assert.equal(await pending(), true, 'erased note');
-    await page.locator('#note-body').fill('Call the customer'); assert.equal(await pending(), false); await clear();
-    // 3. A save on its way: Reload waits for the answer (fetch and XMLHttpRequest).
+    const kinds = {
+      'typed then emptied': async () => { await add('<input id="q">'); await page.locator('#q').fill('5'); await page.locator('#q').fill(''); },
+      'dictation (a script fills the box and fires input)': async () => { await add('<textarea id="m"></textarea>'); await page.evaluate(() => { const m = document.getElementById('m'); m.value = 'received 6 cases'; m.dispatchEvent(new Event('input', { bubbles: true })); }); },
+      'a pick from a list (change)': async () => { await add('<select id="s"><option>a</option><option>b</option></select>'); await page.locator('#s').selectOption('b'); },
+      'a photo chosen': async () => { await add('<input type="file" id="f">'); await page.locator('#f').setInputFiles({ name: 'bol.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') }); },
+      'a paste': async () => { await add('<div id="p" tabindex="0"></div>'); await page.evaluate(() => document.getElementById('p').dispatchEvent(new Event('paste', { bubbles: true }))); },
+      'a drop': async () => { await add('<div id="d"></div>'); await page.evaluate(() => document.getElementById('d').dispatchEvent(new Event('drop', { bubbles: true }))); },
+      'a field that a re-render later replaces': async () => { await add('<div id="r"><input id="x"></div>'); await page.locator('#x').fill('7'); await page.evaluate(() => { document.getElementById('r').innerHTML = '<input id="x" value="7">'; }); }
+    };
+    for (const [name, act] of Object.entries(kinds)) { await fresh(); assert.equal(await pending(), false, 'fresh: ' + name); await act(); assert.equal(await pending(), true, name); }
+    // Not work: the site search bar, a view date, the notice itself.
+    await fresh();
+    await add('<input id="global-search"><input type="date" data-update-ignore id="day"><div role="search"><input id="find"></div>');
+    await page.locator('#global-search').fill('oats'); await page.locator('#day').fill('2026-12-10'); await page.locator('#find').fill('lot');
+    assert.equal(await pending(), false, 'searching and changing the day shown are not work');
+    // A save on its way (fetch and XMLHttpRequest): Reload waits for the answer.
     let release; const held = new Promise(resolve => { release = resolve; });
     await page.route(origin + '/api/**', async r => { await held; await r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
     await page.evaluate(o => { window.saving = fetch(o + '/api/tickets/t1/commit', { method: 'POST', body: '{}' }); }, origin);
@@ -168,40 +142,33 @@ test('real browser: notice appears after a publish, Reload refuses while a field
     await page.evaluate(o => new Promise(resolve => { const x = new XMLHttpRequest(); x.open('POST', o + '/api/attachments'); x.onloadend = resolve; x.send('photo'); window.xhrPending = FLUpdateNotice.pending(); }), origin);
     assert.equal(await page.evaluate(() => window.xhrPending), true, 'upload on its way');
     assert.equal(await pending(), false);
-    // 4. A form being recorded is disabled but still counts; once recorded the page draws it.
-    await add('<form id="entry"><input id="qty"><button type="button" id="record-btn" onclick="document.getElementById(\'entry\').hidden=true">Record</button></form>');
-    await page.locator('#qty').fill('120'); await page.locator('#record-btn').click();
-    assert.equal(await pending(), true, 'draft under review keeps its form');
-    await page.evaluate(() => { document.getElementById('qty').disabled = true; });
-    assert.equal(await pending(), true, 'disabled while recording');
-    await page.evaluate(() => FLUpdateNotice.draw(document.getElementById('entry')));
-    assert.equal(await pending(), false, 'recorded'); await clear();
-    // 5. A page that holds work outside fields (photos waiting to be sent).
-    await page.evaluate(() => { window.photoWaiting = true; FLUpdateNotice.holdsWork(() => window.photoWaiting); });
-    assert.equal(await pending(), true, 'photo waiting');
-    await shown.locator('[data-update-reload]').click(); await page.waitForTimeout(500); assert.equal(loads, 1);
-    await page.evaluate(() => { window.photoWaiting = false; });
-    assert.equal(await pending(), false);
 
-    // Nothing left unrecorded: Reload loads the new version.
-    await Promise.all([page.waitForEvent('load'), shown.locator('[data-update-reload]').click()]);
-    assert.equal(loads, 2);
-    assert.ok(await page.evaluate(() => [...document.scripts].some(s => s.getAttribute('src') === 'update-notice.js?v=2')));
+    // Nothing entered: Reload loads the new version.
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('update-notice.js?v=2', 'update-notice.js?v=3'));
+    assert.equal(await page.evaluate(() => FLUpdateNotice.check()), true);
+    await page.locator('[data-update-notice]').waitFor();
+    await Promise.all([page.waitForEvent('load'), page.locator('[data-update-reload]').click()]);
+    assert.equal(loads, 1);
+    assert.ok(await page.evaluate(() => [...document.scripts].some(s => s.getAttribute('src') === 'update-notice.js?v=3')));
     await page.waitForFunction(() => window.FLUpdateNotice);
     assert.equal(await page.evaluate(() => FLUpdateNotice.check()), false, 'the new version shows no notice');
     assert.equal(await page.locator('[data-update-notice]').count(), 0);
 
     // Another page answering at this address (a rewrite) is not an update.
+    //   Checked on the very first read too: the first answer is compared with the running page.
     const receiptHtml = fs.readFileSync(file, 'utf8');
-    fs.writeFileSync(file, receiptHtml.replace(/<title>[^<]*<\/title>/, '<title>Dashboard · Factory Ledger</title>').replace('update-notice.js?v=2', 'update-notice.js?v=4'));
+    const other = receiptHtml.replace(/<title>[^<]*<\/title>/, '<title>Dashboard · Factory Ledger</title>').replace('update-notice.js?v=3', 'update-notice.js?v=4');
+    await page.route(origin + '/receipt.html', async r => {
+      const first = r.request().resourceType() === 'document';   // the page load itself; the checks are fetches
+      await r.fulfill({ status: 200, contentType: 'text/html', body: first ? receiptHtml : other });
+    });
     await page.goto(origin + '/receipt.html'); await page.waitForFunction(() => window.FLUpdateNotice);
-    fs.writeFileSync(file, receiptHtml);
-    await page.waitForTimeout(300);
-    fs.writeFileSync(file, receiptHtml.replace(/<title>[^<]*<\/title>/, '<title>Dashboard · Factory Ledger</title>').replace('update-notice.js?v=2', 'update-notice.js?v=4'));
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('[data-update-notice]').count(), 0, 'first read answered by another page');
     assert.equal(await page.evaluate(() => FLUpdateNotice.check()), false, 'another page at this address');
-    fs.writeFileSync(file, receiptHtml);
+    await page.unroute(origin + '/receipt.html');
 
-    // Every staff page, freshly loaded, holds no unsaved work (no refusal when nothing was typed).
+    // Every staff page, freshly loaded, holds no entered work (no refusal when nothing was done).
     for (const name of PAGES) {
       await page.goto(origin + '/' + name + '.html'); await page.waitForFunction(() => window.FLUpdateNotice);
       await page.waitForTimeout(300);
@@ -227,16 +194,10 @@ test('real browser: notice appears after a publish, Reload refuses while a field
   }
 });
 
-test('pages mark a loaded or saved form as drawn: Notes on load and close, Entry once recorded; view dates are ignored', () => {
-  const dash = fs.readFileSync(path.join(root, 'dashboard/dashboard.js'), 'utf8');
-  assert.match(dash, /resetNoteReference\(note\);\s*\/\/[^\n]*\n\s*window\.FLUpdateNotice\?\.draw\?\.\(document\.getElementById\('note-modal-overlay'\)\);/);
-  assert.match(dash, /function closeNoteModal\(\) \{\s*\/\/[^\n]*\n\s*window\.FLUpdateNotice\?\.draw\?\.\(document\.getElementById\('note-modal-overlay'\)\);/);
-  const entry = fs.readFileSync(path.join(root, 'dashboard/entry.js'), 'utf8');
-  assert.match(entry, /onRecorded:\(\)=>\{form\.querySelectorAll\('input,select,textarea,button'\)\.forEach\(c=>c\.disabled=true\);window\.FLUpdateNotice\?\.draw\?\.\(form\);window\.FLUpdateNotice\?\.draw\?\.\(draft\);/);
+test('dictation tells the page its box changed; view dates are ignored; versions raised', () => {
   const assistant = fs.readFileSync(path.join(root, 'dashboard/fl-assistant.js'), 'utf8');
-  assert.match(assistant, /FLUpdateNotice\?\.holdsWork\?\.\(\(\) => attachments\.some\(a => \['choose', 'uploading', 'attached'\]\.includes\(a\.state\)\)\)/);
+  assert.match(assistant, /\$\('message'\)\.value = \[[^\n]*\n[^\n]*\n\s*\$\('message'\)\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\);/);
   for (const [page, id] of [['index', 'daily-entries-date'], ['history', 'history-day'], ['shift-summary', 'date']])
     assert.match(fs.readFileSync(path.join(root, 'dashboard', page + '.html'), 'utf8'), new RegExp(`<input[^>]*id="${id}"[^>]*data-update-ignore`), page);
-  for (const [page, asset] of [['index', 'dashboard.js?v=92'], ['entry', 'entry.js?v=23'], ['fl-assistant', 'fl-assistant.js?v=23']])
-    assert.ok(fs.readFileSync(path.join(root, 'dashboard', page + '.html'), 'utf8').includes(asset), page);
+  assert.ok(fs.readFileSync(path.join(root, 'dashboard/fl-assistant.html'), 'utf8').includes('fl-assistant.js?v=23'));
 });

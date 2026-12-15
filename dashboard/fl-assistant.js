@@ -115,8 +115,6 @@
   let lastTurnAt = null;
   const photoUrls = new Map();
   const drafts = new Map();
-  // The update notice's Reload waits while a photo is chosen, uploading or attached and not yet sent.
-  window.FLUpdateNotice?.holdsWork?.(() => attachments.some(a => ['choose', 'uploading', 'attached'].includes(a.state)));
   // Bumped whenever the identity on this page is torn down: replies that were
   // already on their way for the previous person are dropped, never rendered.
   let identityEpoch = 0;

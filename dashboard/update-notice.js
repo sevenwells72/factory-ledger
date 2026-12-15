@@ -2,16 +2,17 @@
    The screens are static files; every screen change raises a ?v= number on the page. This tab
    re-reads its own page as now published (never from the cache) and compares those numbers with
    the ones it is running. When they differ it shows a notice with a Reload button.
-   It never reloads by itself, and Reload refuses while this page holds work not yet recorded
-   (a field that differs from what the page drew, a save on its way, a photo waiting to be sent):
-   nothing typed is lost. */
+   It never reloads by itself, and it never reloads over work: Reload works only while nothing has
+   been typed, picked, pasted or dropped on this page since it loaded and no save is on its way.
+   Otherwise the notice leaves this tab exactly as it is and offers the new version in a new tab. */
 (function(root){
   'use strict';
   const CHECK_MS=5*60*1000, MIN_GAP_MS=60*1000, FETCH_LIMIT_MS=20*1000;
   const TEXT={
     ready:['A new version of Factory Ledger is ready. Reload this page to use it.','Hay una versión nueva de Factory Ledger. Recarga esta página para usarla.'],
     reload:['Reload','Recargar'],
-    unsaved:['Not reloaded: something you typed on this page is not recorded yet. Record it or cancel it first, then press Reload.','No se recargó: algo que escribiste en esta página aún no está registrado. Regístralo o cancélalo primero y luego toca Recargar.']
+    kept:['Not reloaded: something was entered on this page. Nothing was lost. Finish here, or open the new version in a new tab.','No se recargó: se ingresó algo en esta página. No se perdió nada. Termina aquí o abre la versión nueva en otra pestaña.'],
+    newTab:['Open the new version in a new tab','Abrir la versión nueva en otra pestaña']
   };
   const both=([en,es])=>en+' / '+es;
 
@@ -43,70 +44,24 @@
     const names=Object.keys(published);
     return names.length>0&&names.some(name=>running[name]!==published[name]);
   }
-
-  // A field's value as one comparable string, and the value it was drawn with on the page.
-  const norm=value=>String(value??'').replace(/\r\n?/g,'\n').trim();
-  function valueOf(f){
-    if(f.isContentEditable)return norm(f.textContent);
-    if(f.type==='checkbox'||f.type==='radio')return f.checked?'on':'off';
-    if(f.type==='file')return f.files&&f.files.length?'files:'+f.files.length:'';
-    if(f.tagName==='SELECT')return [...(f.selectedOptions||[])].map(o=>o.value).join('\n');
-    return norm(f.value);
-  }
-  function drawnOf(f){
-    if(f.isContentEditable)return '';
-    if(f.type==='checkbox'||f.type==='radio')return f.defaultChecked?'on':'off';
-    if(f.type==='file')return '';
-    if(f.tagName==='SELECT'){
-      const options=[...(f.options||[])],chosen=options.filter(o=>o.defaultSelected);
-      return (chosen.length||f.multiple?chosen:options.slice(0,1)).map(o=>o.value).join('\n');
-    }
-    return norm(f.defaultValue);
-  }
-  // Unsaved work: an entry field on the page whose value differs from the value it was drawn with.
-  // Hidden and disabled fields count too: a hidden form is often a draft under review, and a form
-  // is disabled while it is being recorded. Pages that load a record into a form, or finish
-  // saving one, mark it drawn (`draw`), so loaded values are not work and an erased note is.
-  // Anything else a page fills in by script counts as unsaved: Reload may refuse when nothing
-  // would be lost, but never reloads over a form.
-  function unsaved(fields){
-    for(const f of fields){
-      if(!f||f.isConnected===false)continue;
-      if(valueOf(f)!==drawnOf(f))return true;
-    }
-    return false;
-  }
-  // Mark the fields' current values as their drawn values (after loading a record or saving it).
-  function drawField(f){
-    if(f.isContentEditable)return;
-    if(f.type==='checkbox'||f.type==='radio'){f.defaultChecked=f.checked;return;}
-    if(f.type==='file')return;
-    if(f.tagName==='SELECT'){for(const o of f.options||[])o.defaultSelected=o.selected;return;}
-    f.defaultValue=f.value;
-  }
-
-  // Search, filter and receipt look-up boxes are not entries: text left in them never blocks Reload.
-  // Nor are controls a page marks data-update-ignore (the day shown on a report).
-  function lookup(el){
-    if(el.closest('[role=search],form.receipt-lookup,.receipt-lookup'))return true;
-    const words=[el.id,el.name,el.className,el.getAttribute('aria-label'),el.getAttribute('placeholder')].join(' ');
-    return /search|filter|buscar|filtrar|look ?up/i.test(words);
-  }
-  // The page's <title>: the same address must still be the same page.
+  // The page's <title>: the same address must still answer with the same page.
   function titleOf(html){const m=String(html).match(/<title[^>]*>([\s\S]*?)<\/title>/i);return m?m[1].trim():'';}
+  // Entering work: any input, change, paste or drop, typed or made by the page (dictation fires
+  // input), anywhere on the page except the notice itself, the site search bar and controls a
+  // page marks data-update-ignore (the day shown on a report).
+  function counts(target){
+    const el=target&&target.nodeType===1?target:target&&target.parentElement;
+    if(!el||!el.closest)return true;
+    return !el.closest('[data-update-notice],[role=search],#global-search,[data-update-ignore]');
+  }
 
-  const api={versions,htmlAssets,changed,unsaved,valueOf,drawnOf,drawField,lookup,titleOf,TEXT};
+  const api={versions,htmlAssets,changed,titleOf,counts,TEXT};
   if(typeof module!=='undefined')module.exports=api;
   if(typeof document==='undefined'||!root.fetch)return;
 
-  const FIELDS='input,textarea,select,[contenteditable=""],[contenteditable=true]';
-  const checks=new Set();
-  function entry(el){
-    if(!el||!el.matches||!el.matches(FIELDS))return false;
-    if(el.matches('input[type=search],input[type=password],input[type=hidden],input[type=button],input[type=submit],input[type=reset],input[type=image]'))return false;
-    return !el.closest('[data-update-notice],[data-update-ignore]')&&!lookup(el);
-  }
-  const entries=()=>[...document.querySelectorAll(FIELDS)].filter(entry);
+  let entered=false;
+  const mark=event=>{if(counts(event.target))entered=true;};
+  for(const type of ['input','change','paste','drop'])document.addEventListener(type,mark,true);
   // A save on its way (any request that is not a plain read): Reload waits for its answer.
   let writing=0;
   const nativeFetch=root.fetch.bind(root);
@@ -124,12 +79,10 @@
     this.addEventListener('loadend',end);
     try{return xhrSend.apply(this,args);}catch(error){end();throw error;}
   };
-  function draw(rootEl){
-    const scope=rootEl&&rootEl.querySelectorAll?rootEl:document;
-    const list=scope.matches&&scope.matches(FIELDS)?[scope]:[...scope.querySelectorAll(FIELDS)];
-    for(const f of list)if(entry(f))drawField(f);
-  }
+  const pending=()=>entered||writing>0;
 
+  // The title this page was served with (before any script could change document.title).
+  const servedTitle=((document.querySelector('title')||{}).textContent||'').trim();
   let running=null,firstHtml=null,lastCheck=0,timer=null,shown=null,checking=false;
   const pageUrl=()=>{const url=new URL(location.href);url.hash='';return url.href;};
   function runningAssets(){
@@ -145,24 +98,23 @@
     const limit=setTimeout(()=>abort&&abort.abort(),FETCH_LIMIT_MS);
     try{
       const response=await nativeFetch(pageUrl(),{cache:'no-store',credentials:'same-origin',headers:{Accept:'text/html'},signal:abort?abort.signal:undefined});
-      // Only this very page counts: not a redirect, an error page or another site's answer.
+      // Only this very page counts: not a redirect, an error page, another site's answer or
+      // another page served at this address.
       const here=new URL(pageUrl()),there=new URL(response.url||pageUrl());
       if(!response.ok||response.redirected||there.origin!==here.origin||there.pathname!==here.pathname)return false;
       if(!/text\/html/i.test(response.headers.get('content-type')||'text/html'))return false;
       const html=await response.text();
       if(!/<html[\s>]/i.test(html)||!/update-notice\.js\?v=/.test(html))return false;
+      if(titleOf(html)!==servedTitle)return false;
       if(firstHtml===null)firstHtml=html;
-      if(titleOf(html)!==titleOf(firstHtml))return false;   // another page answered at this address
       // A raised asset version is an update. A changed page with the same versions counts only
-      // when it still names versioned assets of its own (an FL page, not a fallback page).
+      // when it still names versioned assets of its own.
       const published=htmlAssets(html);
       if(changed(running,published)||(html!==firstHtml&&Object.keys(published).length>1)){show();return true;}
       return false;
     }catch(_){return false;}   // offline, too slow or a failed request: say nothing, try again later
     finally{clearTimeout(limit);checking=false;}
   }
-  // True while this page holds work not yet recorded. A page check that fails counts as work.
-  const pending=()=>writing>0||unsaved(entries())||[...checks].some(fn=>{try{return fn()===true;}catch(_){return true;}});
   function place(){
     if(!shown)return;
     let bottom=12;
@@ -172,6 +124,7 @@
     }
     shown.style.bottom=bottom+'px';
   }
+  const BUTTON='min-height:44px;padding:8px 16px;border:0;border-radius:8px;background:#fff;color:#12372a;font:600 15px system-ui,-apple-system,sans-serif;cursor:pointer';
   function show(){
     if(shown)return;
     clearInterval(timer);
@@ -183,10 +136,18 @@
     const message=document.createElement('p');message.style.cssText='margin:0;flex:1 1 240px';message.textContent=both(TEXT.ready);
     message.setAttribute('data-update-message','');
     const button=document.createElement('button');button.type='button';button.textContent=both(TEXT.reload);
-    button.setAttribute('data-update-reload','');
-    button.style.cssText='min-height:44px;padding:8px 16px;border:0;border-radius:8px;background:#fff;color:#12372a;font:600 15px system-ui,-apple-system,sans-serif;cursor:pointer';
+    button.setAttribute('data-update-reload','');button.style.cssText=BUTTON;
     button.onclick=()=>{
-      if(pending()){message.textContent=both(TEXT.unsaved);box.setAttribute('data-update-blocked','');return;}
+      if(pending()){
+        message.textContent=both(TEXT.kept);box.setAttribute('data-update-blocked','');
+        if(!box.querySelector('[data-update-new-tab]')){
+          const open=document.createElement('button');open.type='button';open.textContent=both(TEXT.newTab);
+          open.setAttribute('data-update-new-tab','');open.style.cssText=BUTTON;
+          open.onclick=()=>{root.open(pageUrl(),'_blank','noopener');};
+          box.append(open);place();
+        }
+        return;
+      }
       location.reload();
     };
     // Attached to <html>, not <body>: some pages keep the body hidden until a name is chosen.
@@ -200,8 +161,6 @@
     document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')check(false);});
     addEventListener('focus',()=>check(false));
   }
-  // A page that holds unrecorded work outside its fields (photos waiting to be sent) registers a
-  // function that returns true while it does.
-  root.FLUpdateNotice={...api,check:()=>check(true),pending,draw,holdsWork:fn=>{if(typeof fn==='function')checks.add(fn);}};
+  root.FLUpdateNotice={...api,check:()=>check(true),pending};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })(typeof window==='undefined'?globalThis:window);

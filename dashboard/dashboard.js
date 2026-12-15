@@ -2202,14 +2202,10 @@
     document.getElementById('note-entity-id').value = note ? (note.entity_id || '') : '';
 
     resetNoteReference(note);
-    // The loaded note is what the form was drawn with: only changes from here are unsaved work.
-    window.FLUpdateNotice?.draw?.(document.getElementById('note-modal-overlay'));
     document.getElementById('note-modal-overlay').classList.remove('hidden');
   }
 
   function closeNoteModal() {
-    // Saved or put away with Cancel / Close: nothing in the closed form is unsaved work.
-    window.FLUpdateNotice?.draw?.(document.getElementById('note-modal-overlay'));
     document.getElementById('note-modal-overlay').classList.add('hidden');
     state.editingNoteId = null;
   }
