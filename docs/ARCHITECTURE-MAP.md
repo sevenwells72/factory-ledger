@@ -46,9 +46,11 @@ Pointer syntax: file::text means search that file for that exact text (a section
   - `main.py::# RECEIVE ENDPOINTS`, `main.py::def _receive_preview_core`, `main.py::def _receive_commit_core`
   - `expected_receipt_tickets.py`, `extraction.py`, `attachments.py`, `assistant_receive.py`
   - Prepare/commit tickets: `write_tickets.py`
-- UI: `dashboard/receipt.js`, `dashboard/intake-logic.js`, `dashboard/entry.js`
+  - PO-number matching, paperwork and late linking (`receive_matching.py`, migration `migrations/111_receive_po_matching.sql`): with the 111 marker the old "oldest open order" match is off (`main.py::def _receive_preview_core`, `_receive_commit_core`, `write_tickets.py::def validate_receive`). `receive_matching.py::def choose` matches by the picked order, else by PO number (same supplier and item, spaces/case/dashes ignored, exactly one order), else unmatched. `receive_matching.py::def after_receive` writes `receive_matches` (how it matched, paperwork: BOL photo / no paperwork with note / photo missing), opens a RECEIVE_PHOTO_MISSING exception (closed by `attach_missing_photo`, or waived with a typed reason by Michael, Luz or Arturo: `exceptions_enforcement.py::def named_waiver`, `def waiver_reason`) and sends notices through `person_notices.py`. Luz/Michael link later, to an open or closed order (`receive_order_links`, append-only, undo keeps the row; `order_was_closed` keeps a closed order closed on undo); received quantity counts dock matches and live links (`receive_matching.py::def received_filter`, used by `main.py::def expected_receipt_select_sql`, the settle query and `shift_summary.py`). Order oats mark `expected_receipts.oats_kind` (notice only). Routes `GET /receive/open-orders`, `GET /receive/unmatched`, `POST /receive/{transaction_id}/link`, `POST /receive/links/{link_id}/undo`.
+- UI: `dashboard/receipt.js`, `dashboard/intake-logic.js`, `dashboard/entry.js`, PO/paperwork block `dashboard/receive-matching.js`, `dashboard/unmatched-deliveries.html` + `dashboard/unmatched-deliveries.js`, order oats mark in `dashboard/office.js`
 - Tests:
   - `tests/test_receive_*`, `tests/test_expected_receipt*`, `tests/test_er_intake_logic*`
+  - `tests/test_receive_po_matching.py`, `tests/test_receive_po_matching_concurrency.py`, `tests/test_receive_matching_ui.js`
   - `tests/test_final_receive_receipts.py`, `tests/test_floor_gpt_receive_contract.py`
 - Risk: **High** for commit or lot rules; Medium for preview or UI
 
@@ -161,6 +163,14 @@ Pointer syntax: file::text means search that file for that exact text (a section
 - Docs: `docs/verification/daily-reconciliation-scoping.md`, `docs/deployments/daily-reconciliation.md`
 - Tests: `tests/test_daily_reconciliation.py`, `tests/fixtures/reconciliation/` (Nov 5/6/9 replay)
 - Risk: Medium (never writes to a ledger table; a test pins that). Not in either GPT schema.
+
+### Notices for each person (in-FL list and email)
+- Code:
+  - `person_notices.py` (migration `migrations/109_person_notices.sql`): `person_notices.py::def notify` records one notice per person (Michael, Luz, Arturo) in the caller's transaction inside a savepoint and never raises; `person_notices.py::def deliver` emails each pending notice once through `reconciliation.py::def send_email_once` (same one-copy-only rules as `adjustment_alerts.py`); Luz's address is in `notice_people`, Michael's is `ALERT_EMAIL_TO`, Arturo has none (list only). `person_notices.py::def mirror_alert` copies Michael's existing alert emails into his list (called from `adjustment_alerts.py::def _mirror`, no second email). Routes `GET /notices`, `GET /notices/count`, `POST /notices/{notice_id}/read`, `POST /notices/read-all`, owner-only `POST /notices/test` (registered last in `main.py`).
+  - Nightly retry `scripts/exceptions_sweep.py::def send_person_notices`; daily reminders `scripts/notice_reminders.py` (8 AM New York, weekdays; `person_notices.py::def run_reminders`, no rule registered yet).
+- UI: `dashboard/notices.html`, `dashboard/notices.js`, unread count `dashboard/notices-badge.js` (index), link in `dashboard/receipt-shell.js`.
+- Tests: `tests/test_person_notices.py`, `tests/test_notices_ui.js`
+- Risk: Medium (no ledger table is read or written). Off until the 109 marker exists.
 
 ### Database and migrations
 - Code: `migrations/` (numbered, idempotent, never edit an applied file), `migrations/down/`, `migrations/dry-runs/`

@@ -107,6 +107,10 @@ RESOLUTION_KINDS = {
     'KOSHER_OATS_HOLD': ('released',),      # migration 105: Michael releases a wrong-oats batch to ship
     'ASSISTANT_OFFLINE': ('acknowledged',),
     'NO_SIGNED_COPY': ('acknowledged',),     # migration 107: Luz reviews every shipment with no signed copy
+    # 111: a delivery saved without its photo. Arturo closes it by attaching the photo.
+    # Owner decision 2026-12-15: Michael, Luz or Arturo (not Miriam) may waive it, each with a
+    # typed reason (named_waiver, waiver_reason). Shipping's photo items stay owner-only.
+    'RECEIVE_PHOTO_MISSING': ('photo_attached', 'waived'),
 }
 DEFAULT_RESOLUTIONS = ('resolved', 'waived')
 WAIVE_KINDS = frozenset({'waived', 'written_off'})
@@ -1109,9 +1113,16 @@ def _nest(item, id_key, name_key, out_key, name_out='name'):
     item[out_key] = {'id': id_, name_out: name} if id_ is not None else None
 
 
-def allowed_actions(row, actor, *, unverified=True):
+def allowed_actions(row, actor, *, unverified=True, cur=None):
     """The same A2 policy as the write gate; evidence is still checked on write.
     `unverified=False` (migration 092 not applied) hides the no-count close."""
+    base = _allowed_actions(row, actor, unverified=unverified)
+    if row['status'] in ('open', 'escalated') and 'waived' not in base and named_waiver(cur, row, actor, 'waived'):
+        base = base + ['waived']
+    return base
+
+
+def _allowed_actions(row, actor, *, unverified=True):
     role = permissions.role_of(actor)
     if row['status'] in ('open', 'escalated') and self_ack(row, actor):
         return [SELF_ACK_RESOLUTION]
@@ -1133,7 +1144,7 @@ def _view(cur, row, actor=None, *, unverified=None):
                                 (item.get('lot_entry_source_notes') or '').upper().startswith(('OPENING BALANCE ', 'STAGING OPENING STOCK ')))
     if actor and unverified is None and row['kind'] == 'SHORTAGE':
         unverified = unverified_close_enabled(cur)
-    item['allowed_actions'] = allowed_actions(row, actor, unverified=bool(unverified)) if actor else []
+    item['allowed_actions'] = allowed_actions(row, actor, unverified=bool(unverified), cur=cur) if actor else []
     # Closed on a note alone (owner decision 2026-11-05): never shown as verified.
     item['unverified'] = item.get('resolution_kind') == UNVERIFIED
     item['overdue'] = bool(item['due_at'] and item['status'] in ('open', 'escalated')
@@ -1210,6 +1221,32 @@ def self_ack(row, actor, kind=SELF_ACK_RESOLUTION):
             and actor.get('id') is not None and row.get('owner_actor_id') == actor.get('id'))
 
 
+# Owner decision 2026-12-15: a receiving photo-missing item may be waived by the people behind
+# these name buttons (however they signed in: name screen, own key or approved browser), each
+# with a typed reason. Miriam and shared keys may not. Shipping's photo items are unchanged.
+RECEIVE_WAIVERS = frozenset({'Michael', 'Luz', 'Arturo'})
+WAIVER_REASON_MIN = 5
+
+
+def named_waiver(cur, row, actor, kind):
+    if (cur is None or row.get('kind') != 'RECEIVE_PHOTO_MISSING' or kind != 'waived'
+            or not actor or actor.get('id') is None):
+        return False
+    import person_notices
+    return person_notices.name_of(cur, actor['id']) in RECEIVE_WAIVERS
+
+
+def waiver_reason(row, kind, note):
+    """A receiving photo-missing item is never waived without a typed reason, whoever waives it."""
+    if row.get('kind') == 'RECEIVE_PHOTO_MISSING' and kind == 'waived':
+        reason = ' '.join((note or '').split())
+        if len(reason) < WAIVER_REASON_MIN:
+            fail(422, 'WAIVE_REASON_REQUIRED',
+                 f'Type why the photo is being waived (at least {WAIVER_REASON_MIN} characters). Nothing was changed.')
+        return reason
+    return note
+
+
 def require_resolver(actor):
     """Route-level gate before the exception is read: office may go on to the
     row check (`require_resolution`, which allows only `self_ack`); others need
@@ -1219,8 +1256,10 @@ def require_resolver(actor):
     return permissions.require('resolve_exception', actor)
 
 
-def require_resolution(row, actor, kind):
-    mine = self_ack(row, actor, kind)
+def require_resolution(row, actor, kind, cur=None):
+    if row.get('kind') == 'RECEIVE_PHOTO_MISSING' and kind == 'waived' and (not actor or actor.get('id') is None):
+        fail(403, 'NAMED_PERSON_REQUIRED', 'A missing photo is waived by a named person (Michael, Luz or Arturo), not a shared key.')
+    mine = self_ack(row, actor, kind) or named_waiver(cur, row, actor, kind)
     if not mine:
         permissions.require('resolve_exception', actor)
     if not mine and (row['kind'] in OWNER_KINDS or kind in OWNER_RESOLUTIONS):
@@ -1235,7 +1274,7 @@ def require_resolution(row, actor, kind):
     choices = RESOLUTION_KINDS.get(row['kind'], DEFAULT_RESOLUTIONS)
     if kind not in choices:
         fail(422, 'RESOLUTION_KIND_INVALID', f"{row['kind']} resolves as one of {', '.join(choices)}.", allowed=list(choices))
-    if not mine and kind not in allowed_actions(row, actor):
+    if not mine and kind not in allowed_actions(row, actor, cur=cur):
         permissions.require('approve_exception', actor)
 
 
@@ -1253,7 +1292,8 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
     import resolution_receipts
     actor = resolution_receipts.current_actor(cur, actor)
     row = lock_resolution(cur, exception_id)
-    require_resolution(row, actor, body.resolution_kind)
+    require_resolution(row, actor, body.resolution_kind, cur)
+    note = waiver_reason(row, body.resolution_kind, body.note)
     # Evidence: a shortage closes on a matching correction or receipt, never on a note
     # alone — except the explicit 'unverified' close (owner decision 2026-11-05).
     resolution_ticket_id, patch, closes = None, {}, True
@@ -1266,6 +1306,9 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
         patch = {'photo': attachments.attach_shipment(api, cur, row['shipment_id'], body.attachment_ref, actor)}
         if patch['photo']['kind'] != 'bol' or not patch['photo']['content_type'].startswith('image/'):
             fail(422, 'ATTACHMENT_KIND_INVALID', 'BOL photo evidence is required.')
+    elif row['kind'] == 'RECEIVE_PHOTO_MISSING' and body.resolution_kind == 'photo_attached':
+        import receive_matching
+        patch = {'photo': receive_matching.attach_missing_photo(api, cur, row, body.attachment_ref, actor)}
     elif row['kind'] == 'UNIDENTIFIED_LOT' and body.resolution_kind == 'identified':
         patch = identified_evidence(cur, row)
     elif row['kind'] == 'KOSHER_OATS_HOLD':
@@ -1287,7 +1330,7 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
     cur.execute('''UPDATE exceptions SET status=%s, resolved_at=clock_timestamp(), resolved_by_actor_id=%s,
                        resolution_kind=%s, resolution_note=%s, resolution_ticket_id=%s,
                        detail = detail || %s::jsonb WHERE id=%s''',
-                (new_status, actor['id'], body.resolution_kind, body.note, resolution_ticket_id,
+                (new_status, actor['id'], body.resolution_kind, note, resolution_ticket_id,
                  json.dumps(patch, default=str), exception_id))
     if row['kind'] == 'SHORTAGE':
         cur.execute('''UPDATE shortage_flags SET status='resolved', resolution_kind=%s, resolved_at=clock_timestamp(),

@@ -100,7 +100,8 @@ def resolution_state(api, cur, exception_id, actor, body, *, lock=False):
     if lock:
         exceptions.lock_resolution(cur, exception_id)
     row = exceptions._one(cur, exception_id)
-    exceptions.require_resolution(row, actor, body.resolution_kind)
+    exceptions.require_resolution(row, actor, body.resolution_kind, cur)
+    exceptions.waiver_reason(row, body.resolution_kind, body.note)
     state = {'status': row['status'], 'detail': row['detail'], 'resolution_kind': row['resolution_kind']}
     draft = {'exception_id': exception_id, 'kind': row['kind'], 'resolution_kind': body.resolution_kind,
              'source_receipt_number': row['receipt_number'], 'note': body.note}

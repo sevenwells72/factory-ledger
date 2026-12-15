@@ -49,11 +49,11 @@
     if(['close_order','cancel_order','reopen_order'].includes(action)){path=order+'/'+({close_order:'close',cancel_order:'cancel',reopen_order:'reopen'}[action])+'/prepare';copy(['reason','note']);if(v.related_so_id)body.related_so_id=id(v.related_so_id);}
     if(action.includes('expected_receipt')){
       prefix='ER';
-      if(action==='create_expected_receipt'){path='/expected-receipts/prepare';body.product_id=id(v.product_id);body.supplier_id=id(v.supplier_id);copy(['expected_qty','expected_date','reference_number','notes']);}
-      else {path='/expected-receipts/'+id(v.expected_receipt_id)+(action==='cancel_expected_receipt'?'/cancel/prepare':'/update/prepare');if(action==='update_expected_receipt'){copy(['expected_qty','status']);for(const k of ['expected_date','reference_number','notes'])if(v[k]!==undefined)body[k]=v[k]||null;}}
+      if(action==='create_expected_receipt'){path='/expected-receipts/prepare';body.product_id=id(v.product_id);body.supplier_id=id(v.supplier_id);copy(['expected_qty','expected_date','reference_number','notes','oats_kind']);}
+      else {path='/expected-receipts/'+id(v.expected_receipt_id)+(action==='cancel_expected_receipt'?'/cancel/prepare':'/update/prepare');if(action==='update_expected_receipt'){copy(['expected_qty','status','oats_kind']);for(const k of ['expected_date','reference_number','notes'])if(v[k]!==undefined)body[k]=v[k]||null;}}
     }
     if(action==='approve_so'){path='/sales/orders/extract/approve/prepare';body.document_id=id(v.document_id);body.customer_id=id(v.customer_id);body.customer_po=v.customer_po;body.lines=v.lines;copy(['order_date','requested_ship_date','notes']);}
-    if(action==='approve_er'){prefix='ER';path='/expected-receipts/extract/approve/prepare';body.document_id=id(v.document_id);body.supplier_id=id(v.supplier_id);body.lines=v.lines;copy(['reference_number','expected_date']);}
+    if(action==='approve_er'){prefix='ER';path='/expected-receipts/extract/approve/prepare';body.document_id=id(v.document_id);body.supplier_id=id(v.supplier_id);body.lines=v.lines;copy(['reference_number','expected_date','oats_kind']);}
     if(!path)throw Error('Unsupported action');
     return {path,body,prefix};
   }
