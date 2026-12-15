@@ -154,7 +154,7 @@ test('the badge sends the dashboard key with the chosen name, like every other d
  // Lot-history browser test: every real request must carry X-API-Key.
  const seen=[];const spans=[{hidden:true,textContent:''}];const listeners=new Set();
  const root={document:{querySelectorAll:()=>spans},FLDashboard:{base:'',key:async()=>'dash-key',person:()=>({headers:()=>({'X-FL-Person':'Luz'})})},
-  FLPersonSelect:{on:fn=>listeners.add(fn)},setInterval(){},fetch:async(url,opts)=>{seen.push(JSON.parse(JSON.stringify(opts.headers)));return {ok:true,json:async()=>({available:true,unread:3})};}};
+  FLPersonSelect:{on:fn=>listeners.add(fn)},setInterval(){},fetch:async(url,opts)=>{seen.push(JSON.parse(JSON.stringify(opts.headers)));assert.equal(opts.redirect,'error','a redirect must not carry the key elsewhere');return {ok:true,json:async()=>({available:true,unread:3})};}};
  root.window=root;
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../dashboard/notices-badge.js'),'utf8'),{window:root,globalThis:root,module:undefined,Number,String});
  listeners.forEach(fn=>fn());

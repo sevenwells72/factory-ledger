@@ -28,6 +28,13 @@
 
 ---
 
+## 2026-12-15 18:28 — PR 288: notices badge refuses redirects so the key never goes elsewhere
+- **File(s) changed:** `dashboard/notices-badge.js`, `dashboard/index.html`, `tests/test_notices_ui.js`
+- **What changed:** The /notices/count fetch uses redirect:'error'; index.html loads notices-badge.js?v=4; test asserts it.
+- **Why:** Codex review of 01abb77 (P2): a cross-origin redirect could carry X-API-Key.
+
+---
+
 ## 2026-12-15 18:25 — PR 288: notices badge sends the dashboard key with the chosen name
 - **File(s) changed:** `dashboard/notices-badge.js`, `dashboard/index.html`, `tests/test_notices_ui.js`
 - **What changed:** The unread-notices badge now sends X-API-Key (from FLDashboard.key) along with X-FL-Person, like every other dashboard read; index.html loads notices-badge.js?v=3; new UI test.

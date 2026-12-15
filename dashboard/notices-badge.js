@@ -5,7 +5,7 @@
   function paint(doc,n){doc.querySelectorAll('[data-fl-notices-count]').forEach(b=>{const show=Number.isFinite(n)&&n>0;b.hidden=!show;b.textContent=show?label(n):'';});}
   async function count({fetch,base,headers}){
     if(!headers)return null;                       // no name chosen: nothing to show
-    const response=await fetch(base+'/notices/count',{headers,cache:'no-store'});
+    const response=await fetch(base+'/notices/count',{headers,cache:'no-store',redirect:'error'});   // never carry the key to another address
     if(!response.ok)return null;
     const body=await response.json();
     return body&&body.available?Number(body.unread)||0:null;
