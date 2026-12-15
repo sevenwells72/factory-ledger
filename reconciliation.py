@@ -46,6 +46,9 @@ COCONUT_YIELD_PCT = 0.02
 # (checked in the 2026-11-09 production export), and a rename must not change
 # the rule. A NEW coconut bulk batch product must be added here.
 COCONUT_YIELD_PRODUCT_IDS = frozenset({125, 126, 127, 128})
+# Coconut batch yield rule (migration 110, batch_yield.REASON): a pack's settled
+# yield difference counts with what was made, never as stock "added by hand".
+BATCH_YIELD_REASON = 'yield_difference'
 # The record checks (trace, receive, ship, exact add-up) allow no difference:
 # quantities are stored to 0.0001 lb. FLOAT_SLACK only absorbs float rounding.
 EXACT_LB = 0.0001
@@ -246,6 +249,37 @@ def _load_integrity(cur, transactions, after, at):
             'no_lot_choice': no_lot_choice}
 
 
+def _unfinished_batches(cur, at):
+    """Coconut batch yield rule (110): batch lots made after the rule went live that still
+    hold stock more than batch_yield.UNFINISHED_BUSINESS_DAYS business days after their
+    make. A lot finished and then restocked (a voided pack, a later make) shows too."""
+    import batch_yield
+    import exceptions_enforcement
+    if not batch_yield.live(cur):
+        return []
+    rows = _rows(cur, """
+        SELECT l.id AS lot_id, l.lot_code, p.id AS product_id, p.name AS product_name,
+               sum(x.quantity_lb) AS balance_lb,
+               sum(x.quantity_lb) FILTER (WHERE x.type = 'make' AND x.quantity_lb > 0) AS booked_lb,
+               min(t.created_at) FILTER (WHERE x.type = 'make' AND x.quantity_lb > 0) AS made_at
+        FROM (""" + _LINES_AT + """) x
+        JOIN transactions t ON t.id = x.transaction_id
+        JOIN lots l ON l.id = x.lot_id JOIN products p ON p.id = l.product_id
+        WHERE p.batch_yield_factor IS NOT NULL
+          -- Only batches made under the rule: older lots were never asked to be finished.
+          AND EXISTS (SELECT 1 FROM migration_markers m WHERE m.name = %(marker)s)
+          AND l.id IN (SELECT tl.lot_id FROM transaction_lines tl JOIN transactions mk ON mk.id = tl.transaction_id
+                        WHERE mk.type = 'make' AND tl.quantity_lb > 0
+                          AND mk.created_at >= (SELECT applied_at FROM migration_markers WHERE name = %(marker)s))
+        GROUP BY l.id, l.lot_code, p.id, p.name
+        HAVING sum(x.quantity_lb) > %(eps)s
+           AND sum(x.quantity_lb) FILTER (WHERE x.type = 'make' AND x.quantity_lb > 0) > 0
+        ORDER BY l.id""", {'at': at, 'tx_ids': None, 'lots': None, 'eps': EPS, 'marker': batch_yield.MARKER})
+    return [dict(row, due_at=exceptions_enforcement.business_deadline(row['made_at'], batch_yield.UNFINISHED_BUSINESS_DAYS))
+            for row in rows if exceptions_enforcement.business_deadline(
+                row['made_at'], batch_yield.UNFINISHED_BUSINESS_DAYS) < at]
+
+
 def load_window(cur, start, end, *, opening_run_id=None, reconstruct=False):
     """Read everything `analyse` needs for entries made in the window.
 
@@ -287,7 +321,9 @@ def load_window(cur, start, end, *, opening_run_id=None, reconstruct=False):
                -- A make booked at its weighed output: its pans (ticket batches) give the recipe
                -- check, since output / batch size no longer equals the pans.
                (SELECT (w.payload->>'batches')::float FROM write_tickets w
-                 WHERE w.id = t.ticket_id AND w.action = 'make' AND w.payload ? 'weighed_output_lb') AS weighed_batches,
+                 WHERE w.id = t.ticket_id AND w.action = 'make'
+                   AND (w.payload ? 'weighed_output_lb' OR w.payload->'specification' ? 'batch_output_lb'))
+                   AS weighed_batches,
                """ + _STATUS_AT.format(at='end') + """ = 'posted' AS posted_after
         FROM transactions t LEFT JOIN actors a ON a.id = t.entered_by_actor_id
         WHERE t.id = ANY(%(ids)s::integer[]) ORDER BY t.id""", {**window, 'ids': tx_ids})
@@ -339,10 +375,14 @@ def load_window(cur, start, end, *, opening_run_id=None, reconstruct=False):
         WHERE x.lot_id = ANY(%(lots)s::integer[]) ORDER BY x.transaction_id, x.line_id""",
                          {'at': hi, 'tx_ids': None, 'lots': history_lots}) if history_lots else []
     histories = {lot: {'lot_id': lot, 'made_lb': 0.0, 'packed_lb': 0.0, 'used_in_makes_lb': 0.0,
-                       'other_in_lb': 0.0, 'other_out_lb': 0.0, 'adjustments': []} for lot in history_lots}
+                       'other_in_lb': 0.0, 'other_out_lb': 0.0, 'yield_lb': 0.0, 'adjustments': []}
+                 for lot in history_lots}
     for row in history_rows:
         history, quantity = histories[row['lot_id']], float(row['quantity_lb'])
-        if row['type'] == 'make':
+        if row['type'] == 'adjust' and row['reason_code'] == BATCH_YIELD_REASON:
+            # Coconut batch yield rule (110): the batch's settled yield, part of what was made.
+            history['yield_lb'] += quantity
+        elif row['type'] == 'make':
             history['made_lb' if quantity > 0 else 'used_in_makes_lb'] += abs(quantity)
         elif row['type'] == 'pack' and quantity < 0:
             history['packed_lb'] += -quantity
@@ -377,6 +417,8 @@ def load_window(cur, start, end, *, opening_run_id=None, reconstruct=False):
         import lot_confirmation
         purchased_ids = [p['id'] for p in products if lot_confirmation.supplier_lot_identity_applies(cur, p['id'])]
         move_ids = [r['transaction_id'] for r in _rows(cur, 'SELECT transaction_id FROM paired_lot_moves WHERE transaction_id=ANY(%(ids)s::int[])', {'ids':tx_ids})]
+    unfinished = _unfinished_batches(cur, hi)
+
     def plain(rows):
         return [{key: (float(value) if key.endswith('_lb') and value is not None else _iso(value))
                  for key, value in row.items()} for row in rows]
@@ -393,7 +435,7 @@ def load_window(cur, start, end, *, opening_run_id=None, reconstruct=False):
         'lot_histories': [histories[lot] for lot in history_lots],
         'negative_since': negative_since,
         'integrity': {key: plain(rows) for key, rows in integrity.items()},
-        'opening': opening, 'ending': ending, 'lots': lots,
+        'opening': opening, 'ending': ending, 'lots': lots, 'unfinished_batches': plain(unfinished),
         'products': [dict(p, default_batch_lb=float(p['default_batch_lb']) if p['default_batch_lb'] is not None else None,
                           yield_multiplier=float(p['yield_multiplier'])) for p in products],
     }
@@ -716,7 +758,7 @@ def analyse(data):
             continue
         packs_checked += 1
         product, code = lot_parts(lot_id)
-        made, packed = history['made_lb'], history['packed_lb']
+        made, packed = history['made_lb'] + history.get('yield_lb', 0.0), history['packed_lb']
         refs = [f'TX{tx_id}' for tx_id in packs_today[lot_id]]
         packers = list(dict.fromkeys(name for name in (
             _who(transactions[t]['actor_name'], transactions[t]['operator_id']) for t in packs_today[lot_id]) if name))
@@ -780,6 +822,20 @@ def analyse(data):
                  summary=f'find out where the extra {lb(over)} of {product} (lot {code}) came from',
                  tolerance_lb=allowed, **common)
 
+    # --- coconut batches nobody finished (batch yield rule, migration 110) ----
+    for row in data.get('unfinished_batches') or []:
+        due = datetime.fromisoformat(row['due_at']).astimezone(PLANT_TIMEZONE)
+        made_at = datetime.fromisoformat(row['made_at']).astimezone(PLANT_TIMEZONE)
+        flag('BATCH_NOT_FINISHED', REVIEW,
+             f'{row["product_name"]}, lot {row["lot_code"]}: {lb(row["balance_lb"])} is still on the books and '
+             'no pack has finished the batch. If it is all packed, record the last pack with "This finishes '
+             'the batch" ticked, or count the lot.',
+             facts=[f'Booked: {lb(row["booked_lb"])}', f'Made {made_at:%b} {made_at.day}',
+                    f'Should have been finished by {due:%b} {due.day}'],
+             summary=f'finish or count {row["product_name"]}, lot {row["lot_code"]}',
+             product_id=row['product_id'], lot_id=row['lot_id'], actual=row['balance_lb'], expected=0.0,
+             new_today=False)
+
     # --- lots below zero: always listed ---------------------------------------
     coconut_today = {f['lot_id'] for f in flags if f['kind'] == 'COCONUT_YIELD'}
     for lot_id in sorted(ending):
@@ -801,7 +857,8 @@ def analyse(data):
         # A coconut batch lot below zero ONLY because of an over-pack within the 2% yield.
         lot, history = lots.get(lot_id), histories.get(lot_id)
         if lot and lot['product_id'] in COCONUT_YIELD_PRODUCT_IDS and history and history['made_lb'] > EPS:
-            made, over = history['made_lb'], history['packed_lb'] - history['made_lb']
+            made = history['made_lb'] + history.get('yield_lb', 0.0)
+            over = history['packed_lb'] - made
             if over <= COCONUT_YIELD_PCT * made + EPS and -balance <= over + EPS:
                 if lot_id not in coconut_today:
                     flag('COCONUT_BELOW_ZERO', YIELD,
