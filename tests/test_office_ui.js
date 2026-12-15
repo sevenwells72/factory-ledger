@@ -92,3 +92,37 @@ test('order list and detail offer Cancel as duplicate only on open, unshipped or
  assert.match(source,/open && summary\.fulfillment === 'unshipped'\) html \+= `<button[^`]*data-action="cancel_duplicate"/);
  assert.match(source,/data\.state === 'open' && data\.fulfillment === 'unshipped'\) html \+= `<button[^`]*so-detail-exit-action[^`]*data-action="cancel_duplicate"/);
 });
+
+test('update order header sends only what the person changed; a cleared field goes as null', () => {
+  const loaded = { order_id: 10, customer_po: '000123', requested_ship_date: '2026-12-20', notes: 'Call first', notes_es: 'Llamar antes' };
+  const form = { order_id: 10, customer_po: '000123', no_po: false, requested_ship_date: '2026-12-20', notes: 'Call first', notes_es: 'Llamar antes', loaded };
+  // Untouched fields are left out entirely.
+  assert.deepEqual(office.build('update_order_header', { ...form, requested_ship_date: '2026-12-24' }).body,
+    { client_source: 'dashboard', requested_ship_date: '2026-12-24' });
+  // A cleared optional field is sent as null (FL saves it as empty); the rest stay out.
+  assert.deepEqual(office.build('update_order_header', { ...form, requested_ship_date: '' }).body,
+    { client_source: 'dashboard', requested_ship_date: null });
+  assert.deepEqual(office.build('update_order_header', { ...form, notes: '', notes_es: '' }).body,
+    { client_source: 'dashboard', notes: null, notes_es: null });
+  assert.deepEqual(office.build('update_order_header', { ...form, notes_es: '   ' }).body,
+    { client_source: 'dashboard', notes_es: null });
+  // No PO, or a blanked PO box, clears the PO.
+  assert.deepEqual(office.build('update_order_header', { ...form, no_po: true, customer_po: '' }).body,
+    { client_source: 'dashboard', customer_po: null });
+  assert.deepEqual(office.build('update_order_header', { ...form, customer_po: '' }).body,
+    { client_source: 'dashboard', customer_po: null });
+  // A new customer is sent only when one is chosen.
+  assert.deepEqual(office.build('update_order_header', { ...form, customer_id: 3 }).body,
+    { client_source: 'dashboard', customer_id: 3 });
+  // Nothing changed: nothing is sent, and the person is told why.
+  assert.throws(() => office.build('update_order_header', form), /Nothing was changed/);
+  assert.throws(() => office.build('update_order_header', { ...form, notes: ' Call first ' }), /Nothing was changed/);
+});
+
+test('office form loads the header it compares against and refuses before the order is loaded', () => {
+  const source = fs.readFileSync('dashboard/office.js', 'utf8');
+  assert.match(source, /headerLoaded=\{order_id:selected\.id,customer_po:order\.customer_po\|\|null,requested_ship_date:order\.requested_ship_date\|\|null,notes:order\.notes\|\|null,notes_es:order\.notes_es\|\|null\}/);
+  assert.match(source, /action==='update_order_header'\)\{if\(!headerLoaded\|\|headerLoaded\.order_id!==v\.order_id\)throw/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=7"/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=13"/);
+});

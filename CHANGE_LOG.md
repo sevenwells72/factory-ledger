@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 07:16 — Office Update order header: untouched fields left alone, cleared optional fields saved empty, cleared customer refused
+- **File(s) changed:** `order_tickets.py`, `dashboard/office-logic.js`, `dashboard/office.js`, `dashboard/office.html`, `dashboard/dashboard.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_order_tickets.py`, `tests/test_office_ui.js`, `tests/visual/run-office-header-clear.mjs`
+- **What changed:** The Office form now sends only the header fields that differ from the order it loaded, and refuses an unchanged form before any draft. The update_order_header ticket saves a field sent as null as empty (ship-by date, notes, Spanish notes; the PO already did). Clearing the customer is refused (CUSTOMER_REQUIRED) and so is clearing the English note while a Spanish note stays (NOTES_ENGLISH_REQUIRED), both with English and Spanish messages. The direct PATCH route keeps null as 'not given'. Office scripts raised to office-logic.js v=7 and office.js v=13. Order page comment corrected (its ship-by date refusal is unchanged). New tests: 3 Python, 2 JS, one real-browser script.
+- **Why:** Michael 2026-12-15: the Office form silently ignored a field the user blanked out.
+
+---
+
 ## 2026-12-15 00:28 — Record PR #284, #269 and #266 production deployments (changelog rows 347 to 349)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added rows 347 (PR #284 receiving hint for oats, live), 348 (PR #269 Pack from a list of lots, live; GitHub did not announce the merge, server deployed by hand, site deployed by Michael) and 349 (PR #266 signed paper before Shipped, code live with the rule still off; migration 107 not applied).

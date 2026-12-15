@@ -327,7 +327,23 @@ def validate(api, cur, action, payload, *, lock=False):
         ctx['line'] = line
     elif action == 'update_order_header':
         fields = payload['fields']
-        api.validate_bilingual(payload.get('notes'), payload.get('notes_es'), 'notes')
+        # A field left out is left alone; a field sent as null is cleared, except the customer,
+        # which every order must keep.
+        if 'customer_id' in fields and payload.get('customer_id') is None:
+            fail(422, 'CUSTOMER_REQUIRED',
+                 'An order must keep its customer, so the customer cannot be cleared. Choose a customer '
+                 'or leave the customer field as it is.',
+                 message_es='Un pedido debe tener su cliente, así que el cliente no se puede borrar. '
+                            'Elige un cliente o deja el campo de cliente como está.')
+        cur.execute('SELECT notes, notes_es FROM sales_orders WHERE id=%s', (order['id'],))
+        current_notes = cur.fetchone()
+        notes = payload.get('notes') if 'notes' in fields else current_notes['notes']
+        notes_es = payload.get('notes_es') if 'notes_es' in fields else current_notes['notes_es']
+        if (notes_es or '').strip() and not (notes or '').strip():
+            fail(422, 'NOTES_ENGLISH_REQUIRED',
+                 'The Spanish note needs the English note. Clear both notes, or keep an English note.',
+                 message_es='La nota en español necesita la nota en inglés. Borra las dos notas, '
+                            'o deja una nota en inglés.')
         customer_id = order['customer_id']
         if 'customer_id' in fields and payload.get('customer_id') is not None:
             customer_id = customer(cur, payload['customer_id'], lock=lock)['id']
@@ -408,7 +424,13 @@ def post(api, cur, action, payload, request, ctx, *, ticket_id, receipt, allow_d
     if action == 'cancel_order_line':
         return api._cancel_order_line_core(cur, request, order_id, payload['line_id'])
     if action == 'update_order_header':
-        req = api.OrderHeaderUpdate(**{k: payload[k] for k in payload['fields']})
+        values = {k: payload[k] for k in payload['fields']}
+        # The core ignores None (the direct PATCH route's "not given") and clears on ''. Here a field
+        # is sent only when the person changed it, so an explicit null means "clear it".
+        for k in ('requested_ship_date', 'notes', 'notes_es'):
+            if k in values and values[k] is None:
+                values[k] = ''
+        req = api.OrderHeaderUpdate(**values)
         req.allow_duplicate_po = allow_duplicate_po
         return api._update_order_header_core(cur, request, order_id, req)
     if action == 'update_order_status':
