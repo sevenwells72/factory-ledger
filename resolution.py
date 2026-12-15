@@ -1046,14 +1046,20 @@ def build_router(transaction, authenticate):
     @router.get('/entry/lots')
     def entry_lots_endpoint(product_id: Optional[int] = Query(None, gt=0),
                             query: str = Query('', max_length=500),
-                            include_empty: bool = False, rules_only: bool = False, _: bool = Depends(authenticate)):
+                            include_empty: bool = False, rules_only: bool = False,
+                            pack_source: bool = False, _: bool = Depends(authenticate)):
         with transaction() as cur:
             if rules_only:
                 import stock_by_hand
                 return {'no_stock_by_hand': bool(stock_by_hand.live_at(cur))}
-            result = entry_lots(cur, product_id=product_id, query=query, include_empty=include_empty)
             import batch_yield
-            if batch_yield.applies_to_product_id(cur, product_id):
+            coconut = batch_yield.applies_to_product_id(cur, product_id)
+            # Coconut batch yield rule (110): the Pack form may name a batch already finished
+            # (at 0 lb), so a later pack of found cases is tied to its own batch for recall
+            # and posted as a yield difference. Other products' Pack lists are unchanged.
+            result = entry_lots(cur, product_id=product_id, query=query,
+                                include_empty=include_empty or (pack_source and coconut))
+            if coconut:
                 # Coconut batch yield rule (110): the Pack form shows "This finishes the batch".
                 result = {**result, 'finishes_batch_applies': True}
             return result

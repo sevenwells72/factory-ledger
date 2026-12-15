@@ -17,7 +17,8 @@ batch products only, granola is out of scope) follows this rule:
     AUTO_LIMIT_PCT (10%) of the booked output. Past that an over-pack opens a
     SHORTAGE as before, and a finish is refused on the draft (untick the box,
     or count the batch).
-  - Unticked: nothing is settled; the batch stays open. A batch with stock left
+  - Unticked: nothing is written off; the batch stays open (a pack that takes more
+    than the lot has is still a yield difference, as above). A batch with stock left
     and no finish shows on the daily review after UNFINISHED_BUSINESS_DAYS (2).
     Factory Ledger never zeroes a batch on its own.
 * A yield difference over HIGHLIGHT_PCT (3%) AND over HIGHLIGHT_LB (25 lb) of
@@ -106,14 +107,16 @@ def _lot_facts(api, cur, lot_id):
 def _entry(lot, facts, quantity, difference, kind, finishes):
     booked = facts['booked_lb']
     total = round(facts['yield_lb'] + difference, 4)
-    pct = round(total / booked * 100, 3) if booked > EPSILON else None
-    within = pct is not None and abs(pct) <= AUTO_LIMIT_PCT + 1e-9
+    # Limits are decided on the exact share; the 3-decimal figure is for display only.
+    share = total / booked * 100 if booked > EPSILON else None
+    pct = round(share, 3) if share is not None else None
+    within = share is not None and abs(share) <= AUTO_LIMIT_PCT + 1e-9
     return {'lot_id': lot['id'], 'lot_code': lot['lot_code'], 'product_id': lot['product_id'],
             'product_name': lot['product_name'], 'kind': kind, 'finishes': finishes,
             'booked_lb': round(booked, 4), 'packed_before_lb': round(facts['packed_lb'], 4),
             'this_pack_lb': round(float(quantity), 4), 'difference_lb': round(difference, 4),
             'total_difference_lb': total, 'difference_pct': pct, 'within_limit': within,
-            'highlighted': pct is not None and abs(pct) > HIGHLIGHT_PCT and abs(total) > HIGHLIGHT_LB,
+            'highlighted': share is not None and abs(share) > HIGHLIGHT_PCT and abs(total) > HIGHLIGHT_LB,
             'already_finished': facts['finished']}
 
 
@@ -135,6 +138,7 @@ def plan(api, cur, source, payload, input_plan, states, draft, lock=False):
         notices.append({'code': NOT_NAMED, 'requires_ack': False,
             'message': f'{source["name"]}: no batch lot was named, so nothing is settled. Choose the batch on the tag to finish it.',
             'message_es': f'{source["name"]}: no se eligió el lote, así que no se ajusta nada. Elige el lote de la etiqueta para terminarlo.'})
+    named_ids = [item['lot_id'] for item in input_plan or [] if named and item['product_id'] == source['id']]
     batch_items = []
     for item in input_plan or []:
         if item['product_id'] != source['id'] or not named:
@@ -145,12 +149,13 @@ def plan(api, cur, source, payload, input_plan, states, draft, lock=False):
         batch_items.append((item, facts))
     # A pack that names several batches finishes the older ones; the newest is the
     # one still being packed, so it stays open (the review lists it if nobody finishes it).
-    # Newest = latest received/made date, then highest id: the same batch the lot-list
-    # split (pack_lot_list._newest) gives the remainder to.
+    # Newest = latest received/made date, then highest id, over EVERY named lot of the
+    # batch product (a lot with no Make, such as opening stock, counts too): the same lot
+    # the lot-list split (pack_lot_list._newest) gives the remainder to.
     still_open = None
-    if finishes and len(batch_items) > 1:
+    if finishes and batch_items and len(set(named_ids)) > 1:
         cur.execute('SELECT id, coalesce(received_at, created_at) AS made_at FROM lots WHERE id = ANY(%s)',
-                    ([i['lot_id'] for i, _ in batch_items],))
+                    (sorted(set(named_ids)),))
         still_open = max(cur.fetchall(), key=lambda r: (str(r['made_at'] or ''), r['id']))['id']
     if still_open is not None:
         lot = lots[still_open]
@@ -294,19 +299,30 @@ def refuse_direct_correction(cur, transaction_id, event_type):
                           f'#{row["pack_transaction_id"]}; corrige el empaque y esta lo sigue.'})
 
 
-def refuse_second_finish(cur, transaction_id):
-    """Restoring a pack that settled its batch (finished it or over-packed it) would settle
-    the batch a second time if another posted pack has settled it since: refuse, so a
-    batch is never written off twice."""
+def refuse_unsafe_restore(api, cur, transaction_id):
+    """Restoring (un-voiding) a pack that settled a batch also restores its yield
+    difference, which was worked out against the batch as it stood then. Refuse when
+    that is no longer safe: lock the batch lots first (the same lots a Pack commit locks),
+    then refuse if
+    * another posted pack recorded after this one has settled the same batch (the batch
+      would be settled twice), or
+    * the pack and its yield difference together would leave a batch below zero (a
+      shortage must never appear without its SHORTAGE flag).
+    Void the later pack first, or enter this pack again."""
     cur.execute("SELECT to_regclass('public.batch_yield_differences') IS NOT NULL AS ok")
     if not cur.fetchone()['ok']:
         return
-    cur.execute('''SELECT d.lot_id, o.pack_transaction_id AS other
-                   FROM batch_yield_differences d
-                   JOIN batch_yield_differences o ON o.lot_id=d.lot_id AND o.pack_transaction_id<>d.pack_transaction_id
+    cur.execute('SELECT DISTINCT lot_id FROM batch_yield_differences WHERE pack_transaction_id=%s ORDER BY lot_id',
+                (transaction_id,))
+    lot_ids = [r['lot_id'] for r in cur.fetchall()]
+    if not lot_ids:
+        return
+    cur.execute('SELECT id FROM lots WHERE id = ANY(%s) ORDER BY id FOR UPDATE', (lot_ids,))
+    cur.execute('''SELECT o.pack_transaction_id AS other
+                   FROM batch_yield_differences o
                    JOIN ledger_current_transactions p ON p.id=o.pack_transaction_id AND p.effective_status='posted'
-                  WHERE d.pack_transaction_id=%s
-                  ORDER BY o.pack_transaction_id LIMIT 1''', (transaction_id,))
+                  WHERE o.lot_id = ANY(%s) AND o.pack_transaction_id > %s
+                  ORDER BY o.pack_transaction_id LIMIT 1''', (lot_ids, transaction_id))
     row = cur.fetchone()
     if row:
         raise HTTPException(409, {'error_code': 'BATCH_ALREADY_FINISHED',
@@ -314,3 +330,19 @@ def refuse_second_finish(cur, transaction_id):
                        f'Void pack #{row["other"]} first, or enter this pack again.',
             'message_es': f'El empaque #{transaction_id} ajustó su lote, pero el empaque #{row["other"]} lo ajustó después. '
                           f'Anula primero el empaque #{row["other"]}, o vuelve a registrar este empaque.'})
+    for lot_id in lot_ids:
+        cur.execute('''SELECT COALESCE(sum(tl.quantity_lb),0) AS lb FROM ledger_current_transaction_lines tl
+                       WHERE tl.lot_id=%s AND (tl.transaction_id=%s OR tl.transaction_id IN (
+                             SELECT yield_transaction_id FROM batch_yield_differences
+                              WHERE pack_transaction_id=%s AND yield_transaction_id IS NOT NULL))''',
+                    (lot_id, transaction_id, transaction_id))
+        change = float(cur.fetchone()['lb'])
+        after = float(api.lot_on_hand(cur, lot_id)) + change
+        if after < -EPSILON:
+            cur.execute('SELECT lot_code FROM lots WHERE id=%s', (lot_id,))
+            code = cur.fetchone()['lot_code']
+            raise HTTPException(409, {'error_code': 'BATCH_RESTORE_BELOW_ZERO',
+                'message': f'Restoring pack #{transaction_id} would leave batch {code} at {_fmt(after)} lb, because the batch has '
+                           f'changed since that pack settled it. Enter the pack again instead.',
+                'message_es': f'Restaurar el empaque #{transaction_id} dejaría el lote {code} en {_fmt(after)} lb, porque el lote '
+                              f'cambió desde que ese empaque lo ajustó. Vuelve a registrar el empaque.'})

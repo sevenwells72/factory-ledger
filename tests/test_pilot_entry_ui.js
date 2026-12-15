@@ -211,6 +211,17 @@ test('Pack "This finishes the batch" box is sent with a lot list whose pounds ar
   assert.equal(body.source_lot_ids.length,1);assert.equal(body.finishes_batch,false);
   assert.deepEqual(h.failures,[]);
 });
+test('Pack lot lists ask for finished coconut batches too (pack_source); Adjust does not',async()=>{
+  const h=await harness('pack');h.setStock(async()=>({lots:h.lots,finishes_batch_applies:true}));await h.pick('source');
+  const recent=h.requests.filter(r=>r.path.startsWith('/entry/lots?')).at(-1);assert.equal(new URL('https://local'+recent.path).searchParams.get('pack_source'),'true');
+  h.button('Add a source lot (baking date or delivery)').onclick();const [row]=h.all(node=>node.dataset.picker==='allocation-lot');
+  h.find(node=>node.tag==='input',row).value='allocation-lot';await h.find(node=>node.tag==='button',row).onclick();
+  const search=new URL('https://local'+h.requests.filter(r=>r.path.startsWith('/entry/lots?')).at(-1).path).searchParams;
+  assert.equal(search.get('pack_source'),'true');assert.equal(search.get('include_empty'),'false');
+  const a=await harness('adjust');a.setStock(async()=>({lots:a.lots}));const scope=a.find(node=>node.dataset.picker==='lot');a.find(node=>node.tag==='input',scope).value='oats';await a.find(node=>node.tag==='button',scope).onclick();
+  assert.equal(new URL('https://local'+a.requests.at(-1).path).searchParams.get('pack_source'),null);
+  assert.deepEqual(h.failures,[]);
+});
 test('Pack recent choice uses an explicit case-weight override and clears when the source changes',async()=>{
   const h=await harness('pack');h.setStock(async()=>({lots:[{lot_id:21,lot_code:'BATCH-TODAY',available_lb:323}]}));await h.pick('source');h.find(node=>node.dataset.recentLot==='21').onclick();await h.pick('target');h.field('cases').value='4';h.field('case_weight_lb').value='20';h.submit();assert.equal(h.tickets[0].body.case_weight_lb,20);assert.deepEqual(h.tickets[0].body.lot_allocations,[{lot_id:21,quantity_lb:80}]);h.tickets[0].options.onEdit();await h.pick('source');await h.pick('target');h.submit();assert.equal('lot_allocations' in h.tickets.at(-1).body,false);
 });

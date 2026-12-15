@@ -10432,11 +10432,11 @@ def _append_transaction_correction(
     if not _follows_pack:
         # Coconut batch yield rule (110): a yield difference is voided/restored with its pack.
         batch_yield.refuse_direct_correction(cur, transaction_id, event_type)
-    if event_type == "restore" and transaction["type"] == "pack":
-        # ...and a finishing pack cannot come back once another pack finished the batch.
-        batch_yield.refuse_second_finish(cur, transaction_id)
     if event_type == "restore" and current_status != "voided":
         raise HTTPException(400, f"Transaction #{transaction_id} is not voided")
+    if event_type == "restore" and transaction["type"] == "pack":
+        # ...and a settling pack comes back only while that is still safe for its batch.
+        batch_yield.refuse_unsafe_restore(sys.modules[__name__], cur, transaction_id)
 
     if event_type == 'void':
         import resolution_receipts

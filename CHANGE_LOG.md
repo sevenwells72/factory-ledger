@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 00:45 — Coconut batch yield (PR 275): fixes from the Codex review (restore guard, newest batch, exact limits, finished batches in Pack lists)
+- **File(s) changed:** `batch_yield.py`, `main.py`, `resolution.py`, `dashboard/entry.js`, `dashboard/entry.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_batch_yield.py`, `tests/test_pilot_entry_ui.js`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** batch_yield.refuse_second_finish replaced by refuse_unsafe_restore: locks the batch lots, refuses a restore when a LATER posted pack settled the same batch (earlier ones no longer block) or when the pack plus its yield difference would leave a batch below zero (BATCH_RESTORE_BELOW_ZERO); it now runs after the not-voided check. The batch left open is chosen over every named lot of the batch product, including lots with no Make (opening stock), matching the oldest-first split. The 10% limit and the 3%/25 lb highlight use the exact share; the 3-decimal figure is display only. GET /entry/lots takes pack_source: for a coconut batch product it also lists empty (finished) lots, so a later pack of found cases can name its own batch; dashboard Pack lists send it (entry.js?v=24). Docstring: unticked over-packs are still yield differences (owner decision (b)/(c) 2026-12-10). Seven new Python tests, one form test; route fixtures regenerated (only the new pack_source parameter). Full Python suite: same 13 failing names as unchanged main (time-of-day and fresh-database baseline); one Node subprocess test killed under load passes 3 of 3 alone. JS 800 of 800.
+- **Why:** Independent Codex review of head 73669f9 (owner 2026-12-15) requested changes: two restore blockers, newest-batch selection, rounded thresholds, finished batch not selectable on the Pack form.
+
+---
+
 ## 2026-12-15 00:28 — Record PR #284, #269 and #266 production deployments (changelog rows 347 to 349)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added rows 347 (PR #284 receiving hint for oats, live), 348 (PR #269 Pack from a list of lots, live; GitHub did not announce the merge, server deployed by hand, site deployed by Michael) and 349 (PR #266 signed paper before Shipped, code live with the rule still off; migration 107 not applied).

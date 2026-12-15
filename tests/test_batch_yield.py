@@ -329,6 +329,56 @@ def test_restoring_a_finish_after_another_finish_is_refused(client, db_cursor, a
     assert balance(db_cursor, made['lot_id']) == 0.0
 
 
+def test_restoring_a_finish_that_would_leave_the_batch_below_zero_is_refused(client, db_cursor, actors, coconut):
+    # Codex review 2026-12-15: the restored write-off was worked out against the batch as it stood then.
+    _, made = make(client, actors, coconut['macaroon'])                     # 624 lb
+    _, first = pack(client, actors, pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 24,
+                                              made['lot_id'], finishes_batch=True))    # 600 lb, -24 lb
+    owner = headers(actors['owner']['key'])
+    assert client.post(f'/void/{first["transaction_id"]}', json={'reason': 'retyped'}, headers=owner).status_code == 200
+    pack(client, actors, pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 1, made['lot_id'],
+                                   finishes_batch=False))                     # 25 lb, batch stays open at 599 lb
+    restored = client.post(f'/records/transactions/{first["transaction_id"]}/corrections',
+                           json={'event_type': 'restore', 'reason': 'undo'}, headers=owner)
+    assert restored.status_code == 409, restored.text
+    assert restored.json()['detail']['error_code'] == 'BATCH_RESTORE_BELOW_ZERO'
+    assert balance(db_cursor, made['lot_id']) == 599.0
+
+
+def test_restoring_a_later_over_pack_after_an_earlier_finish_is_allowed(client, db_cursor, actors, coconut):
+    _, made = make(client, actors, coconut['macaroon'])
+    pack(client, actors, pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 24, made['lot_id'],
+                                   finishes_batch=True))                      # finished, 0 lb
+    _, later = pack(client, actors, pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 1, made['lot_id'],
+                                              finishes_batch=False))          # one more case found: +25
+    owner = headers(actors['owner']['key'])
+    assert client.post(f'/void/{later["transaction_id"]}', json={'reason': 'retyped'}, headers=owner).status_code == 200
+    restored = client.post(f'/records/transactions/{later["transaction_id"]}/corrections',
+                           json={'event_type': 'restore', 'reason': 'undo'}, headers=owner)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()['yield_differences_followed']
+    assert balance(db_cursor, made['lot_id']) == 0.0
+
+
+def test_restoring_a_pack_that_is_not_voided_still_says_so(client, db_cursor, actors, coconut):
+    _, made = make(client, actors, coconut['macaroon'])
+    _, packed = pack(client, actors, pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 24,
+                                               made['lot_id'], finishes_batch=True))
+    restored = client.post(f'/records/transactions/{packed["transaction_id"]}/corrections',
+                           json={'event_type': 'restore', 'reason': 'undo'}, headers=headers(actors['owner']['key']))
+    assert restored.status_code == 400, restored.text
+
+
+def test_limits_use_the_exact_share_not_the_rounded_one():
+    lot = {'id': 1, 'lot_code': 'X', 'product_id': 1, 'product_name': 'P'}
+    facts = {'booked_lb': 3641.8, 'packed_lb': 0.0, 'yield_lb': 0.0, 'finished': False}
+    assert batch_yield._entry(lot, facts, 0, -364.18, 'finished', True)['within_limit'] is True
+    over = batch_yield._entry(lot, facts, 0, -364.19, 'finished', True)
+    assert over['difference_pct'] == -10.0 and over['within_limit'] is False     # shown 10.000, decided on 10.0003
+    edge = batch_yield._entry(lot, facts, 0, -109.26, 'finished', True)
+    assert edge['difference_pct'] == -3.0 and edge['highlighted'] is True        # shown 3.000, really 3.0002
+
+
 def test_a_pack_naming_two_batches_finishes_the_older_one(client, db_cursor, actors, coconut):
     _, old = make(client, actors, coconut['macaroon'], batches=1)        # 312 lb
     _, new = make(client, actors, coconut['macaroon'], batches=1)        # 312 lb
@@ -391,6 +441,33 @@ def test_listed_batch_over_pack_within_limit_is_a_yield_difference(client, db_cu
     [row] = _yield_rows(db_cursor, made['lot_id'])
     assert (row['kind'], row['difference_lb']) == ('over_pack', 26.0)
     assert balance(db_cursor, made['lot_id']) == 0.0 and open_shortages(db_cursor, made['lot_id']) == 0
+
+
+def test_listed_lot_without_a_make_counts_when_choosing_the_newest(client, db_cursor, actors, coconut):
+    # Codex review 2026-12-15: an older opening-stock lot (no Make) and a newer made batch.
+    stock = _stock(db_cursor, coconut['macaroon']['id'], 312)                # received 5 days ago
+    _, made = make(client, actors, coconut['macaroon'], batches=1)        # 312 lb, today
+    prepared, _ = pack(client, actors, listed(coconut['macaroon'], coconut['cases']['macaroon'], 16,
+                                              [made['lot_id'], stock], finishes_batch=True))   # 400 lb
+    split = {r['lot_id']: r['quantity_lb'] for r in prepared['draft']['lot_split']['split']}
+    assert split == {stock: 312.0, made['lot_id']: 88.0}
+    assert balance(db_cursor, made['lot_id']) == 224.0 and _yield_rows(db_cursor, made['lot_id']) == []
+    assert balance(db_cursor, stock) == 0.0 and _yield_rows(db_cursor, stock) == []
+
+
+def test_pack_lot_lists_include_a_finished_coconut_batch_only_when_asked(client, db_cursor, actors, coconut):
+    _, made = make(client, actors, coconut['macaroon'])
+    pack(client, actors, pack_body(coconut['macaroon'], coconut['cases']['macaroon'], 24, made['lot_id'],
+                                   finishes_batch=True))
+    key = headers(actors['floor']['key'])
+    def lot_ids(product, **extra):
+        response = client.get('/entry/lots', params={'product_id': product['id'], **extra}, headers=key)
+        assert response.status_code == 200, response.text
+        return {row['lot_id'] for row in response.json()['lots']}
+    assert made['lot_id'] not in lot_ids(coconut['macaroon'])
+    assert made['lot_id'] in lot_ids(coconut['macaroon'], pack_source='true')
+    empty_granola = _stock(db_cursor, coconut['granola']['id'], 0)
+    assert empty_granola not in lot_ids(coconut['granola'], pack_source='true')
 
 
 def test_granola_lot_list_keeps_the_book_stock_split(client, db_cursor, actors, coconut):
