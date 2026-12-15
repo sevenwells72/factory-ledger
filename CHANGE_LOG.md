@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 13:43 — Record PR 288 deploy and migration 109 applied to production (changelog rows 353 and 354)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Added rows 353 (PR 288 merged as 44abb497, deployed to Railway f2b88721 and Netlify 6b21899b) and 354 (migration 109 applied on production 1:41:56 PM ET; one TEST notice to Michael only, shown unread with the badge, emailed once) to FACTORY_LEDGER_CHANGELOG.md. Record only, no code.
+- **Why:** Michael approved merging PR 288 and applying migration 109 on production (tap, 1:38 PM ET); done by assistant on Michael's instruction. Migration 111 and PR 291 still wait for his yes.
+
+---
+
 ## 2026-12-15 18:28 — PR 288: notices badge refuses redirects so the key never goes elsewhere
 - **File(s) changed:** `dashboard/notices-badge.js`, `dashboard/index.html`, `tests/test_notices_ui.js`
 - **What changed:** The /notices/count fetch uses redirect:'error'; index.html loads notices-badge.js?v=4; test asserts it.
