@@ -125,6 +125,21 @@ def po_matches(cur, po, supplier_id, product_id):
     return [r['id'] for r in cur.fetchall()]
 
 
+def recheck_po_match(cur, payload, er_id, supplier_id, product_id):
+    """At commit: keep a PO match only if it still holds; else the delivery is saved unmatched.
+
+    Locks the matched order first (FOR UPDATE waits for any office edit of it in progress and
+    holds it until the posting commits), then looks the PO up again in a new statement, which
+    sees every edit committed meanwhile: a changed PO, a close, or a second open order with the
+    same PO. Returns the order id, or None (unmatched; Luz is told and links it)."""
+    if er_id is None:
+        return None
+    cur.execute('SELECT id FROM expected_receipts WHERE id=%s FOR UPDATE', (er_id,))
+    if not cur.fetchone():
+        return None
+    return er_id if po_matches(cur, payload.get('po_number'), supplier_id, product_id) == [er_id] else None
+
+
 def choose(cur, payload, product_id, supplier_id):
     """(expected_receipt_id or None, how). Never the oldest open order.
 
@@ -314,7 +329,11 @@ def attach_missing_photo(api, cur, row, ref, actor):
     if not ref:
         _fail(422, 'PHOTO_REQUIRED', 'Upload and attach the photo of the BOL (or of the pallet or label).',
               'Sube y adjunta la foto del BOL (o de la tarima o la etiqueta).')
-    photo = attachments.verified(cur, ref, actor, ticket_id=row['ticket_id'], kinds=PHOTO_KINDS, claim=True)
+    # An ordinary delivery needs the BOL itself, as at the dock; a recorded "No paperwork came"
+    # delivery is closed with the pallet or label photo.
+    detail = row.get('detail') or {}
+    kinds = PHOTO_KINDS if detail.get('no_paperwork') else ('bol',)
+    photo = attachments.verified(cur, ref, actor, ticket_id=row['ticket_id'], kinds=kinds, claim=True)
     if not (photo['content_type'] or '').startswith('image/'):
         _fail(422, 'ATTACHMENT_KIND_INVALID', 'A photo is required.', 'Se requiere una foto.')
     if photo.get('shipment_id') is not None or (photo.get('transaction_id') not in (None, row['transaction_id'])):

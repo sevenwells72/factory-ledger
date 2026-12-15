@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 13:31 — Receive screen: Codex round 2 fixes (PO re-check under lock, BOL needed to close an ordinary photo item, Receive again loads orders)
+- **File(s) changed:** `receive_matching.py`, `write_tickets.py`, `dashboard/entry.js`, `dashboard/entry.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_receive_po_matching.py`, `tests/test_receive_po_matching_concurrency.py`, `tests/test_pilot_entry_ui.js`
+- **What changed:** Commit locks the matched order before re-checking the PO (new receive_matching.recheck_po_match), so an office edit in progress is waited for and a change or close saves the delivery unmatched; two-connection test. A RECEIVE_PHOTO_MISSING item on an ordinary delivery closes only with a BOL photo (label/pallet photos only for No paperwork). Receive form loads open orders immediately for a carried product/supplier (entry.js v26).
+- **Why:** Codex re-check of PR 291 at 4a98829: 1 partly fixed + 2 new P2 findings.
+
+---
+
 ## 2026-12-15 13:13 — Receive screen: Codex round 1 fixes (rollback locks, undo reopens, None of these, PO re-check at commit)
 - **File(s) changed:** `migrations/111_receive_po_matching.sql`, `migrations/down/111_receive_po_matching_down.sql`, `receive_matching.py`, `write_tickets.py`, `main.py`, `tests/test_receive_po_matching.py`
 - **What changed:** Down migration locks all tables before its checks, keeps the locks through the teardown and reruns as a no-op (all DROPs inside the guarded block). New expected_receipts.auto_closed_at: undoing any late link reopens an order FL closed itself once it is short again; hand-closed orders stay closed. 'None of these' now wins over a typed PO. Commit re-checks a PO match and saves the delivery unmatched if it no longer holds.

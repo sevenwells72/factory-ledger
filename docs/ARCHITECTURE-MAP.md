@@ -50,7 +50,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
 - UI: `dashboard/receipt.js`, `dashboard/intake-logic.js`, `dashboard/entry.js`, PO/paperwork block `dashboard/receive-matching.js`, `dashboard/unmatched-deliveries.html` + `dashboard/unmatched-deliveries.js`, order oats mark in `dashboard/office.js`
 - Tests:
   - `tests/test_receive_*`, `tests/test_expected_receipt*`, `tests/test_er_intake_logic*`
-  - `tests/test_receive_po_matching.py`, `tests/test_receive_matching_ui.js`
+  - `tests/test_receive_po_matching.py`, `tests/test_receive_po_matching_concurrency.py`, `tests/test_receive_matching_ui.js`
   - `tests/test_final_receive_receipts.py`, `tests/test_floor_gpt_receive_contract.py`
 - Risk: **High** for commit or lot rules; Medium for preview or UI
 

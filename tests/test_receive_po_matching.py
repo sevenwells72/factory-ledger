@@ -362,6 +362,30 @@ def test_arturo_closes_the_item_with_the_photo_and_only_michael_waives(client, d
     assert r.status_code == 200, r.text
 
 
+def test_a_label_photo_closes_only_a_no_paperwork_item(client, db_cursor, on, delivery, actors):
+    """Codex review of 4a98829 (P2): an ordinary delivery's item needs the BOL, as at the dock."""
+    floor = actors['floor']['key']
+    _, ordinary = receive(client, delivery, floor)
+    (item,) = photo_items(db_cursor, ordinary['transaction_id'])
+    label = upload(client, floor, 'lot_tag')
+    error(client.post(f"/exceptions/{item['id']}/resolve",
+                      json={'resolution_kind': 'photo_attached', 'note': 'label photo', 'attachment_ref': label['attachment_ref']},
+                      headers=headers(floor)), 422, 'ATTACHMENT_KIND_INVALID')
+    bol = upload(client, floor, 'bol')
+    r = client.post(f"/exceptions/{item['id']}/resolve",
+                    json={'resolution_kind': 'photo_attached', 'note': 'BOL photo', 'attachment_ref': bol['attachment_ref']},
+                    headers=headers(floor))
+    assert r.status_code == 200, r.text
+    _, nothing = receive(client, delivery | {'lot_code': delivery['lot_code'] + 'N'}, floor,
+                         no_paperwork_note='Nothing came with it')
+    (np_item,) = photo_items(db_cursor, nothing['transaction_id'])
+    pallet = upload(client, floor, 'lot_tag')
+    r = client.post(f"/exceptions/{np_item['id']}/resolve",
+                    json={'resolution_kind': 'photo_attached', 'note': 'pallet label', 'attachment_ref': pallet['attachment_ref']},
+                    headers=headers(floor))
+    assert r.status_code == 200, r.text
+
+
 def test_the_older_receive_route_saves_unmatched_with_the_photo_item(client, db_cursor, on, delivery, actors):
     order(db_cursor, delivery, 'PO-OLD')
     result = direct_receive(client, db_cursor, delivery)

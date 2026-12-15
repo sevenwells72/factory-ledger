@@ -195,7 +195,9 @@
       // Migration 111 (owner 2026-12-10/11): the PO number from the BOL or an open order of this supplier
       // ("None of these" saves it unmatched and Luz links it); a BOL photo on every delivery, or
       // "No paperwork came" with a pallet/label photo and a note. Hidden until FL says it is switched on.
-      if(action==='receive'&&ui.receiveMatching)receiveMatching=ui.receiveMatching({fields,field,invalidate,supplier:()=>choices.supplier?.value,product:()=>choices.product?.value});
+      if(action==='receive'&&ui.receiveMatching)receiveMatching=ui.receiveMatching({fields,field,invalidate,supplier:()=>choices.supplier?.value,product:()=>choices.product?.value})
+      // A carried product/supplier ("Receive again") was set before this block existed: load its orders now.
+      receiveMatching?.reload();
     }
 
     const prepare=ui.el('button',action==='make'?ui.t('Show ingredients and lots','Ver ingredientes y lotes'):ui.t('Prepare draft','Preparar borrador'),form);prepare.type='submit';prepare.className='primary';
