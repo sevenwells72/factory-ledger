@@ -3090,7 +3090,16 @@
   function halfUpCents(quantity, price) {
     const a = typeof quantity === 'object' && quantity && 'digits' in quantity ? quantity : decimalOf(quantity), b = decimalOf(price);
     if (!a || !b) return null;
-    const product = a.digits * b.digits, scale = a.scale + b.scale;
+    // Python multiplies in the default context too: the product keeps 28 significant digits
+    // (halves to even) before the cents are rounded half-up.
+    let product = a.digits * b.digits, scale = a.scale + b.scale;
+    const extra = product.toString().length - 28;
+    if (extra > 0) {
+      const divisor = 10n ** BigInt(extra), rest = (product % divisor) * 2n;
+      product /= divisor;
+      if (rest > divisor || (rest === divisor && product % 2n === 1n)) product += 1n;
+      scale -= extra;
+    }
     let cents;
     if (scale <= 2) cents = product * 10n ** BigInt(2 - scale);
     else {

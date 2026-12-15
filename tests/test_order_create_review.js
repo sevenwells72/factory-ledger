@@ -272,6 +272,9 @@ test('amounts follow the live pricing rule (PR 263): pounds per pound, cases per
   assert.equal(amount({ unit: 'cases', case_size_lb: 3 }, 10, '3'), 10, '28 significant digits, then half-up');
   assert.equal(amount({ unit: 'cases', case_size_lb: 7 }, 100, '0.3333'), 4.76);
   assert.equal(amount({ unit: 'cases', case_size_lb: 0 }, 10, '1'), null);
+  // Codex re-check 290-d: the product is rounded to 28 significant digits first, as Python does.
+  assert.equal(amount({ unit: 'bags', case_size_lb: 3 }, 1, '30.015'), 10.01);
+  assert.equal(amount({ unit: 'cases', case_size_lb: 3 }, 1, '30.015'), 10.01);
   // The order total counts every line that is not cancelled, at the amount FL saved.
   assert.equal(context.orderTotal([{ amount: 60 }, { line_value: 37.5 }, { amount: 99, line_status: 'cancelled' }, { amount: null }]), 97.5);
   assert.equal(context.orderTotal([{ amount: 5, line_status: 'cancelled' }]), null);

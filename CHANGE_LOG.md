@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 15:09 — Order page edits: amounts keep Python's 28-digit product rounding
+- **File(s) changed:** `dashboard.js`, `test_order_create_review.js`
+- **What changed:** The page rounds quantity x price to 28 significant digits (halves to even) before the half-up cents rule, as Python's Decimal does; a bag or case line of 1 lb at 3 lb per unit and 30.015 now shows 10.01 like FL
+- **Why:** Codex re-check 290-d: the page showed 10.00 where FL saves 10.01
+
+---
+
 ## 2026-12-15 08:31 — Order page edits: case counts divided in decimal; a failed retry is never 'not saved'
 - **File(s) changed:** `dashboard.js`, `test_order_create_review.js`
 - **What changed:** Case, bag and box amounts divide pounds by the case weight in decimal (28 significant digits, halves to even, as Python's Decimal) before the half-up cents rule; after an unanswered commit, any failure of the one retry (expired sign-in included) is reported as may or may not be saved, and the page reloads the order
