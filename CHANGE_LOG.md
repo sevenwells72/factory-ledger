@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 08:16 — Update notice: a note handed from the dashboard to Office keeps the tab
+- **File(s) changed:** `office.js`, `office.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Office fires a change event when it takes over a ready-to-ship note handed from the dashboard, so the update notice's Reload refuses until it is saved; office.js v13; browser test of the handover
+- **Why:** Codex review 289-e: Reload could replace a typed ready-to-ship note carried into Office before any interaction there
+
+---
+
 ## 2026-12-15 08:08 — Update notice: any key press or click (outside navigation and the name screen) also keeps the tab
 - **File(s) changed:** `update-notice.js`, `test_update_notice.js`, `index.html`, `history.html`, `shift-summary.html`, `ARCHITECTURE-MAP.md`
 - **What changed:** Entering work now also counts key presses (except Tab, Shift, Escape and modifier keys) and clicks or taps anywhere except navigation (nav, links, tab bars) and the name screen; nothing is excluded from input/change/paste/drop except the notice itself, so the site search bar and report day pickers count too and their data-update-ignore marks are removed. The new-tab button reports when the browser blocks the tab and shows the address

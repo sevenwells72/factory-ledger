@@ -142,6 +142,13 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
       'a paste anywhere': async () => { await add('<input id="global-search">'); await page.evaluate(() => document.getElementById('global-search').dispatchEvent(new Event('paste', { bubbles: true }))); }
     };
     for (const [name, act] of Object.entries(kinds)) { await fresh(); assert.equal(await pending(), false, 'fresh: ' + name); await act(); assert.equal(await pending(), true, name); }
+    // A ready-to-ship note handed from the dashboard to Office is unsaved work from the start.
+    await page.goto(origin + '/index.html'); await page.evaluate(() => sessionStorage.setItem('fl-order-ready-draft', JSON.stringify({ order_id: 5, ready: true, note: 'Pallet 2 wrapped' })));
+    await page.goto(origin + '/office.html?action=mark_order_ready&order=5'); await page.waitForFunction(() => window.FLUpdateNotice);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('fl-order-ready-draft')), null, 'Office took the note');
+    assert.equal(await pending(), true, 'handed-over note');
+    await page.goto(origin + '/office.html?action=mark_order_ready&order=5'); await page.waitForFunction(() => window.FLUpdateNotice);
+    assert.equal(await pending(), false, 'the same page with no handed-over note');
     // Not work: moving around (a link, a tab bar, Tab), the name screen, the notice itself.
     await fresh();
     await add('<nav><a href="#exceptions" id="go">Exceptions</a></nav><div class="fl-tabbar"><button id="tab" type="button">Orders</button></div>' +
@@ -209,8 +216,11 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
   }
 });
 
-test('dictation tells the page its box changed; the Assistant version is raised', () => {
+test('dictation and an Office handover tell the page it holds work; versions raised', () => {
   const assistant = fs.readFileSync(path.join(root, 'dashboard/fl-assistant.js'), 'utf8');
   assert.match(assistant, /\$\('message'\)\.value = \[[^\n]*\n[^\n]*\n\s*\$\('message'\)\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\);/);
   assert.ok(fs.readFileSync(path.join(root, 'dashboard/fl-assistant.html'), 'utf8').includes('fl-assistant.js?v=23'));
+  const office = fs.readFileSync(path.join(root, 'dashboard/office.js'), 'utf8');
+  assert.match(office, /sessionStorage\.removeItem\('fl-order-ready-draft'\);\s*\/\/[^\n]*\n\s*if\(readyIntent\)document\.dispatchEvent\(new Event\('change'\)\);/);
+  assert.ok(fs.readFileSync(path.join(root, 'dashboard/office.html'), 'utf8').includes('office.js?v=13'));
 });
