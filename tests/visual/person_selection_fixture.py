@@ -103,5 +103,13 @@ with psycopg2.connect(url) as conn, conn.cursor(cursor_factory=RealDictCursor) a
     (out / 'fixture.json').write_text(json.dumps(fixture))
 
 import uvicorn
-uvicorn.run('main:app', host='127.0.0.1', port=int(os.environ.get('PERSON_BROWSER_PORT', '8149')),
-            log_level='warning', access_log=False)
+port = int(os.environ.get('PERSON_BROWSER_PORT', '8149'))
+if port:
+    uvicorn.run('main:app', host='127.0.0.1', port=port, log_level='warning', access_log=False)
+else:
+    # Port 0: take any free port, keep it, and write it down for the runner.
+    import socket
+    listener = socket.socket()
+    listener.bind(('127.0.0.1', 0))
+    (out / 'port').write_text(str(listener.getsockname()[1]))
+    uvicorn.Server(uvicorn.Config('main:app', host='127.0.0.1', log_level='warning', access_log=False)).run([listener])

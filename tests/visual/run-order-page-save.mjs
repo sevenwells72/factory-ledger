@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,29 +19,51 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const python = path.join(root, '.venv-test/bin/python');
 const server = new URL(process.env.TEST_DATABASE_URL || 'postgresql://localhost:5432/postgres');
 assert.ok(['localhost', '127.0.0.1'].includes(server.hostname), 'Local PostgreSQL only');
+assert.equal(server.search, '', 'TEST_DATABASE_URL may not carry options: one of them could name another host');
+// PGHOST, PGHOSTADDR, PGSERVICE and the like can also send a connection elsewhere: none is passed on.
+const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('PG')));
 const dbName = `fl_person_browser_save_${process.pid}_${Date.now()}`;
 const dbUrl = name => { const url = new URL(server); url.pathname = '/' + name; return url.href; };
-const psql = async (name, ...args) => (await run('psql', [dbUrl(name), '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', ...args], { maxBuffer: 16 * 1024 * 1024 })).stdout.trim();
+const psql = async (name, ...args) => (await run('psql', [dbUrl(name), '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', ...args], { env: clean, maxBuffer: 16 * 1024 * 1024 })).stdout.trim();
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'fl-order-page-save-'));
-const port = await new Promise((resolve, reject) => { const s = net.createServer(); s.once('error', reject); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });
-const base = `http://127.0.0.1:${port}`;
 
-let app = null, browser = null, created = false, log = '', page = null;
+let base = null, app = null, appError = null, browser = null, created = false, log = '', page = null, cleaning = null;
+// Runs once, whether the test passed, failed or was told to stop (the parent test's time limit sends SIGTERM).
+const cleanup = () => cleaning ??= (async () => {
+  await Promise.race([browser?.close().catch(() => {}), new Promise(r => setTimeout(r, 5000).unref())]);
+  if (app?.pid && app.exitCode == null && app.signalCode == null) {
+    const gone = new Promise(r => app.once('exit', r)), hard = setTimeout(() => app.kill('SIGKILL'), 5000);
+    app.kill('SIGTERM'); await gone; clearTimeout(hard);
+  }
+  if (created) await psql('postgres', '-c', `DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+  await fs.rm(work, { recursive: true, force: true });
+})();
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(signal, () => {
+  console.error('Stopped by ' + signal + '; cleaning up.');
+  cleanup().catch(error => console.error(error)).finally(() => process.exit(1));
+});
+
 async function startApp() {
-  await psql('postgres', '-c', `CREATE DATABASE ${dbName}`); created = true;
+  created = true;   // set first: a stop during CREATE still drops it
+  await psql('postgres', '-c', `CREATE DATABASE ${dbName}`);
   await psql(dbName, '-c', 'CREATE EXTENSION IF NOT EXISTS pg_trgm', '-f', path.join(root, 'tests/schema/schema.sql'));
-  const env = { ...process.env, TEST_DATABASE_URL: dbUrl(dbName), PERSON_BROWSER_PORT: String(port), PERSON_BROWSER_FIXTURE_DIR: work };
+  const env = { ...clean, TEST_DATABASE_URL: dbUrl(dbName), PERSON_BROWSER_PORT: '0', PERSON_BROWSER_FIXTURE_DIR: work };
   // Same workaround as scripts/run_tests.sh for this Mac's Python.
   const expat = '/opt/homebrew/opt/expat/lib';
   try { await run(python, ['-c', 'import pyexpat'], { env }); }
   catch { if (existsSync(expat)) env.DYLD_LIBRARY_PATH = [expat, env.DYLD_LIBRARY_PATH].filter(Boolean).join(':'); }
+  if (cleaning) throw new Error('Stopped.');
   app = spawn(python, ['tests/visual/person_selection_fixture.py'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  app.once('error', error => { appError = error; });
   const keep = chunk => { log = (log + chunk).slice(-8000); };
   app.stdout.on('data', keep); app.stderr.on('data', keep);
   const until = Date.now() + 60000;
   for (;;) {
-    if (app.exitCode != null) throw new Error('The local app stopped while starting:\n' + log);
-    try { if ((await fetch(base + '/health')).ok) return; } catch { /* not up yet */ }
+    if (appError) throw new Error('The local app could not be started: ' + appError.message);
+    if (app.exitCode != null || app.signalCode != null) throw new Error('The local app stopped while starting:\n' + log);
+    // The app holds its port before it writes it down, so this address is always our own app.
+    const port = await fs.readFile(path.join(work, 'port'), 'utf8').catch(() => '');
+    if (port) { base = `http://127.0.0.1:${port}`; try { if ((await fetch(base + '/health')).ok) return; } catch { /* not up yet */ } }
     if (Date.now() > until) throw new Error('The local app did not start within 60 seconds:\n' + log);
     await new Promise(r => setTimeout(r, 250));
   }
@@ -63,7 +84,7 @@ async function newOrder() {
     lines: [{ product_id: fixture.products.Cases.id, quantity: 3, unit: 'cases', unit_price: 30 },
             { product_id: fixture.products.Ingredient.id, quantity: 20, unit: 'lb', unit_price: 2 }] });
   const [cases, pounds] = order.lines.map(l => l.line_id);
-  return { id: order.order_id, cases, pounds };
+  return { id: order.order_id, number: order.order_number, cases, pounds };
 }
 // What Factory Ledger holds, read again through its own order route.
 async function held(order) {
@@ -107,9 +128,9 @@ try {
   page.on('request', r => calls.push({ path: new URL(r.url()).pathname, method: r.method(), body: r.headers()['content-type']?.includes('application/json') ? r.postDataJSON() : null }));
   await page.route('**/*', r => new URL(r.request().url()).origin === base ? r.fallback() : r.abort());
 
-  let receipts;
+  let receipts, first;
   await part('a save of cases and pounds, with their price units', async () => {
-    const order = await newOrder(); await edit(order);
+    const order = first = await newOrder(); await edit(order);
     // The line sold by the case shows cases beside pounds and is priced per case; the other per pound.
     assert.equal(await row(order.cases).locator('.order-line-cases-input').inputValue(), '3');
     assert.match(await row(order.cases).locator('td[data-label^="Price"]').textContent(), /per case$/);
@@ -146,6 +167,11 @@ try {
     await number.waitFor();
     const text = await tab.locator('main').innerText();
     assert.match(text, /Update order line/);
+    assert.ok(text.includes(first.number), 'names the order');
+    // What Factory Ledger saved (its own result, not the draft): 20 lb at $32.50 a case of 5 lb.
+    const result = text.slice(text.indexOf('FL result'));
+    assert.match(result, /^FL result\s/); assert.match(result, /Price per unit\s+32\.5\s/); assert.match(result, /\slb\s+20\s/); assert.match(result, /lb per case\s+5\s/);
+    assert.match(text, /quantity 15 lb → 20 lb, unit price → 32\.5/, 'says what changed');
     assert.match(text, /Entered by\s+Name\s+Luz\s/);
     await tab.close();
   });
@@ -167,8 +193,8 @@ try {
     await ticket(`/sales/orders/${order.id}/cancel/prepare`, { reason: 'customer_cancelled', note: 'Cancelled on another screen' });
     await row(order.cases).locator('.order-line-cases-input').fill('7');
     const from = calls.length; await save();
-    assert.match(await notSaved(), /^Not saved\. \S/);
-    assert.equal(posts(from).filter(c => c.path.endsWith('/commit')).length, 0, 'a refused draft is never recorded');
+    assert.match(await notSaved(), /^Not saved\. .*cancelled/i, 'the page says why');
+    assert.deepEqual(posts(from).map(c => [c.path, c.body]), [[`/sales/orders/${order.id}/lines/${order.cases}/update/prepare`, { client_source: 'dashboard', quantity_lb: 35 }]], 'asked once; a refused draft is never recorded');
     assert.equal(await row(order.cases).locator('.order-line-cases-input').inputValue(), '7');
     assert.equal(await page.locator('.order-save-btn').isEnabled(), true);
     assert.deepEqual(await recorded(order), []);
@@ -221,6 +247,7 @@ try {
   for (const name of parts) console.log('  ok: ' + name);
   console.log(`PASS: order page save, ${parts.length} of 7 parts`);
 } catch (error) {
+  if (cleaning) await new Promise(() => {});   // told to stop: the signal path ends the process
   if (page) {
     const shot = path.join(os.tmpdir(), 'fl-order-page-save-failure.png');
     await page.screenshot({ path: shot, fullPage: true }).then(() => console.error('Screenshot: ' + shot), () => {});
@@ -229,8 +256,5 @@ try {
   if (log.trim()) console.error('Local app output:\n' + log);
   throw error;
 } finally {
-  await browser?.close();
-  if (app && app.exitCode == null) { const gone = new Promise(r => app.once('exit', r)); app.kill('SIGTERM'); const hard = setTimeout(() => app.kill('SIGKILL'), 5000); await gone; clearTimeout(hard); }
-  if (created) await psql('postgres', '-c', `DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-  await fs.rm(work, { recursive: true, force: true });
+  await cleanup();
 }

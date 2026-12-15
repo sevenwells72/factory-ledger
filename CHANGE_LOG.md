@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 18:55 — Order page save test: fixes after the Codex review
+- **File(s) changed:** `tests/visual/run-order-page-save.mjs`, `tests/visual/person_selection_fixture.py`
+- **What changed:** The test refuses a database address with options and passes no PG settings on, cleans up its own app and database when it is stopped or the app cannot start, uses an address only its own app holds (PERSON_BROWSER_PORT=0), and checks the reason of a refusal and the saved quantity and price on the receipt.
+- **Why:** Read-only Codex review of commit 8f0b7dad: two must fix, four should fix
+
+---
+
 ## 2026-12-15 18:48 — Automatic browser test for saving on the order page (card A26, part 1)
 - **File(s) changed:** `tests/test_order_page_save_browser.js`, `tests/visual/run-order-page-save.mjs`, `tests/visual/person_selection_fixture.py`, `tests/visual/README.md`
 - **What changed:** New test in the JavaScript suite: a real browser saves on the order page against the real app on its own throwaway local database. It checks a save of cases and pounds with their price units, the receipts, values the page refuses, a change FL refuses, one saved and the next refused, no connection then Save again, and a recorded save whose answer is lost. The fixture server can keep its files in its own folder (PERSON_BROWSER_FIXTURE_DIR). No app code changed.
