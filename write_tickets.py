@@ -614,6 +614,10 @@ def receipt_detail(api, cur, number, actor=None):
                                    'posted' if statuses else ticket['status'])
     receipt['void_receipt_number'] = next((t['void_receipt_number'] for t in transactions if t['void_receipt_number']), None)
     receipt.update(kosher_tiers.summary_fields(receipt))
+    import owner_press
+    press = owner_press.for_receipt(cur, ticket)   # 113: who pressed the owner's approval or release
+    if press:
+        receipt['owner_press'] = press
     if holds:
         receipt['lot_holds'] = holds   # only when a lot here has ever been held; other receipts keep their shape
     return receipt
@@ -851,6 +855,9 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
             closed_id = a3b.release_hold(cur, row['id'], resolution_kind=kind, actor_id=resolver['id'],
                              note=approval.get('note') if approval else None, response=response, attachment_ref=photo)
             if closed_id:
+                if approval:
+                    import owner_press   # 113: who pressed the approval, in the approval's own savepoint
+                    owner_press.record(cur, closed_id, 'approved', approval.get('press'), resolver['id'])
                 xr = a3b._record_resolution(api, cur, a3b._one(cur, closed_id), resolver, kind)
                 response['resolution_receipt_number'] = xr['resolution_receipt_number']
         a12.snapshot_response(cur, response, row['action'], draft)

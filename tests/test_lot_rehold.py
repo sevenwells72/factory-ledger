@@ -168,34 +168,50 @@ def test_staff_and_shared_keys_are_refused(client, db_cursor, rehold_world, acto
         assert client.get(f'/exceptions/{exception_id}/hold-again',
                           headers=headers(actors[label]['key'])).status_code == 403
     import main
-    assert _hold_again(client, exception_id, main.API_KEY).status_code in (403, 422)   # the shared master key
+    assert _hold_again(client, exception_id, main.API_KEY).status_code == 403   # the shared master key
     assert 'rehold_lot' not in permissions.SELECTED_OWNER_ACTIONS
     assert permissions.ROUTE_ACTIONS[('POST', '/exceptions/{exception_id}/hold-again')] == 'rehold_lot'
     db_cursor.execute("SELECT count(*) AS n FROM lot_holds WHERE reason_code='OWNER_REHOLD'")
     assert db_cursor.fetchone()['n'] == 0
 
 
-def test_michael_by_name_button_cannot_preview_rehold_or_release(client, db_cursor, rehold_world, actors, people):
-    """Codex 293-a: the four name buttons make "Michael" the owner for everything else. Here his own
-    key, key session or PIN is required: preview, re-hold, and releasing a re-hold (direct or ticket)."""
+def test_michael_by_name_button_previews_re_holds_and_releases(client, db_cursor, rehold_world, actors, people):
+    """Michael, 2026-12-15: tapping his name is enough here too, as for his other owner-only buttons."""
     made, packed, exception_id = _released_batch(client, db_cursor, rehold_world, actors)
-    michael = {'X-FL-Person': 'Michael'}
+    both, michael = {made['lot_id'], packed['output_lot_id']}, {'X-FL-Person': 'Michael'}
     me = client.get('/auth/whoami', headers=michael).json()
-    assert me['actor']['id'] == actors['owner']['id'] and me['permissions']['rehold_lot'] is False
-    assert me['permissions']['approve_exception'] is True       # everything else stays as it is
-    for response in (client.get(f'/exceptions/{exception_id}/hold-again', headers=michael),
-                     client.post(f'/exceptions/{exception_id}/hold-again', json={'note': NOTE}, headers=michael)):
-        assert response.status_code == 403 and code(response) == 'OWNER_PROOF_REQUIRED', response.text
-        assert response.json()['detail']['message_es']
-    held = _hold_again(client, exception_id, actors['owner']['key'])
+    assert me['actor']['id'] == actors['owner']['id'] and me['permissions']['rehold_lot'] is True
+    assert client.get(f'/exceptions/{exception_id}/hold-again', headers=michael).status_code == 200
+    held = client.post(f'/exceptions/{exception_id}/hold-again', json={'note': NOTE}, headers=michael)
     assert held.status_code == 200, held.text
+    assert set(lot_holds.open_holds(db_cursor, list(both))) == both
+    db_cursor.execute("SELECT DISTINCT held_by_actor_id FROM lot_holds WHERE reason_code='OWNER_REHOLD'")
+    assert [r['held_by_actor_id'] for r in db_cursor.fetchall()] == [actors['owner']['id']]
     item = held.json()['rehold_exception_id']
     listed = client.get('/exceptions?kind=LOT_REHOLD', headers=michael).json()
-    assert next(e for e in listed['exceptions'] if e['id'] == item)['allowed_actions'] == []
+    assert next(e for e in listed['exceptions'] if e['id'] == item)['allowed_actions'] == ['released']
+    released = client.post(f'/exceptions/{item}/resolve', headers=michael,
+                           json={'resolution_kind': 'released', 'note': 'Oats rechecked, fine'})
+    assert released.status_code == 200, released.text
+    assert lot_holds.open_holds(db_cursor, list(both)) == {}
+
+
+@pytest.mark.parametrize('person', ['Luz', 'Miriam', 'Arturo'])
+def test_the_other_name_buttons_cannot_preview_re_hold_or_release(client, db_cursor, rehold_world, actors, people, person):
+    made, packed, exception_id = _released_batch(client, db_cursor, rehold_world, actors)
+    staff, path = {'X-FL-Person': person}, f'/exceptions/{exception_id}/hold-again'
+    assert client.get('/auth/whoami', headers=staff).json()['permissions']['rehold_lot'] is False
+    for response in (client.get(path, headers=staff), client.post(path, json={'note': NOTE}, headers=staff)):
+        assert response.status_code == 403 and code(response) == 'ROLE_NOT_ALLOWED', response.text
+    assert lot_holds.open_holds(db_cursor, [made['lot_id'], packed['output_lot_id']]) == {}
+    item = _hold_again(client, exception_id, actors['owner']['key']).json()['rehold_exception_id']
+    assert client.get(f'/exceptions/{item}', headers=staff).json()['allowed_actions'] == []
     release = {'resolution_kind': 'released', 'note': 'Oats rechecked, fine'}
-    for path in (f'/exceptions/{item}/resolve', f'/exceptions/{item}/resolve/prepare'):
-        response = client.post(path, json=release, headers=michael)
-        assert response.status_code == 403 and code(response) == 'OWNER_PROOF_REQUIRED', (path, response.text)
+    import main
+    for who in (staff, headers(actors['office']['key']), headers(actors['floor']['key']), headers(main.API_KEY)):
+        for path in (f'/exceptions/{item}/resolve', f'/exceptions/{item}/resolve/prepare'):
+            response = client.post(path, json=release, headers=who)
+            assert response.status_code == 403, (path, response.text)
     assert set(lot_holds.open_holds(db_cursor, [made['lot_id'], packed['output_lot_id']])) == \
         {made['lot_id'], packed['output_lot_id']}
 
