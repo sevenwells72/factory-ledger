@@ -1,5 +1,75 @@
 # Change Log
 
+## 2026-12-15 16:15 — PR 289: main taken in after PR 287 went live
+- **File(s) changed:** `dashboard/office.html`, `tests/test_office_ui.js`
+- **What changed:** Merged origin/main 724ef2a (PR 287). office.html is main's line plus the update-notice script, with office.js v16 over PR 287's v14 (office-logic v8 from 287 kept); 287's version check in test_office_ui.js now expects v16.
+- **Why:** Main moved; release of 289 next.
+
+---
+
+## 2026-12-15 15:39 — PR 289: Receive page test harness has dispatchEvent; checks the carried-work event
+- **File(s) changed:** `tests/test_pilot_entry_ui.js`
+- **What changed:** The pilot entry test harness's stand-in document now has dispatchEvent and Event. Without them the Receive again change event threw inside the harness and skipped the rest of the page setup, so main's new 'Receive again loads the PO block' test failed after the merge. That test now also checks that exactly one change event fires.
+- **Why:** Full JS suite on 098f7ce: one failure from combining main's new test with this PR's handover event; real browsers always have dispatchEvent.
+
+---
+
+## 2026-12-15 15:16 — PR 289: main taken in; notice on the two new pages; office.js v16, entry.js v27
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `dashboard/notices.html`, `dashboard/unmatched-deliveries.html`, `tests/test_update_notice.js`
+- **What changed:** Merged origin/main 5e2c531. Pages rebuilt from main's with the one update-notice script line; office.js v16 and entry.js v27 (main serves v13/v26, open PRs 287/290 take office v14/v15). Main's new Notices and Unmatched deliveries pages get the notice too (they load dashboard-runtime.js). The page test now checks that every page loading dashboard-runtime.js has the notice.
+- **Why:** Main moved (PRs 288, 291); version numbers must not collide with main or the other open PRs.
+
+---
+
+## 2026-12-15 08:26 — Update notice: fields carried by Receive again keep the tab
+- **File(s) changed:** `entry.js`, `entry.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Receive fires a change event when it fills the form from Receive again, so the update notice's Reload refuses until it is saved; entry.js v25; browser test of the carried fields
+- **Why:** Codex review 289-g: Reload could clear the product, supplier, lot and BOL fields carried over by Receive again
+
+---
+
+## 2026-12-15 08:16 — Update notice: a note handed from the dashboard to Office keeps the tab
+- **File(s) changed:** `office.js`, `office.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Office fires a change event when it takes over a ready-to-ship note handed from the dashboard, so the update notice's Reload refuses until it is saved; office.js v13; browser test of the handover
+- **Why:** Codex review 289-e: Reload could replace a typed ready-to-ship note carried into Office before any interaction there
+
+---
+
+## 2026-12-15 08:08 — Update notice: any key press or click (outside navigation and the name screen) also keeps the tab
+- **File(s) changed:** `update-notice.js`, `test_update_notice.js`, `index.html`, `history.html`, `shift-summary.html`, `ARCHITECTURE-MAP.md`
+- **What changed:** Entering work now also counts key presses (except Tab, Shift, Escape and modifier keys) and clicks or taps anywhere except navigation (nav, links, tab bars) and the name screen; nothing is excluded from input/change/paste/drop except the notice itself, so the site search bar and report day pickers count too and their data-update-ignore marks are removed. The new-tab button reports when the browser blocks the tab and shows the address
+- **Why:** Codex review 289-d: an Assistant choice clicked, a recording started with Space, a click-only Entry product pick and an image pasted in the site search bar were not protected
+
+---
+
+## 2026-12-15 08:01 — Update notice: Reload only when nothing was entered; otherwise open the new version in a new tab
+- **File(s) changed:** `update-notice.js`, `test_update_notice.js`, `dashboard.js`, `entry.js`, `entry.html`, `fl-assistant.js`, `index.html`, `ARCHITECTURE-MAP.md`
+- **What changed:** Replaced the field-value comparison (and the page draw and holdsWork hooks) with one rule: Reload works only if no input, change, paste or drop happened on the page since it loaded (outside the site search bar, role=search and data-update-ignore controls) and no save is on its way; otherwise the notice keeps the tab and offers the new version in a new tab. The first re-read is checked against the running page's own title. dashboard.js, entry.js and their version numbers are back to main (dashboard.js v91, entry.js v22); fl-assistant.js keeps only the dictation input event
+- **Why:** Codex review 289-c: re-rendered order reviews, a note's pin, a failed Assistant photo and a streamed answer could still be lost under the value rule, and the first read skipped the title check
+
+---
+
+## 2026-12-15 07:52 — Update notice: unsaved = differs from what the page drew; saves in progress block Reload (Codex re-check of PR 289)
+- **File(s) changed:** `update-notice.js`, `dashboard.js`, `entry.js`, `index.html`, `entry.html`, `history.html`, `shift-summary.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Replaced event and response guessing with a value rule: any entry field still on the page (hidden or disabled included) whose value differs from the value it was drawn with blocks Reload, as does any POST/PUT/PATCH/DELETE (fetch or XMLHttpRequest) still waiting for its answer; pages mark loaded or saved forms with FLUpdateNotice.draw (Notes on open and close, Entry once recorded; dashboard.js v92, entry.js v23); report day pickers marked data-update-ignore; redirected answers and pages with another title are not updates; browser test checks every staff page loads with nothing unsaved
+- **Why:** Codex re-check of PR 289: settling every field after any successful write, disabled-means-recorded, reused-form baselines and scripted picker values could still lose work
+
+---
+
+## 2026-12-15 07:40 — Update notice: unsaved work = changed since saved (Codex review of PR 289)
+- **File(s) changed:** `update-notice.js`, `fl-assistant.js`, `fl-assistant.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Reload now refuses while any entered or page-changed field (including Assistant dictation, which now fires an input event) differs from its saved value (value when first entered, after the last successful write, or as drawn), so an erased note counts; disabled fields (recorded entries) and forms put away with Cancel/Discard/Close no longer block; the Assistant registers photos not yet sent; only same-folder ?v= assets count; the page check has a 20 s limit and ignores redirects, error pages and non-HTML answers; FLUpdateNotice.pending added; browser test covers dictation, erased note, draft vs save, cancel vs record-for-review, disabled form and held photos
+- **Why:** Codex review of PR 289 found three ways typed work could be lost or wrongly kept blocking Reload
+
+---
+
+## 2026-12-15 07:23 — Dashboard: Update available notice with Reload (English and Spanish), never reloads by itself
+- **File(s) changed:** `dashboard/update-notice.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/office.html`, `dashboard/process-flow.html`, `dashboard/receipt.html`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/shift-summary.html`, `dashboard/traceability.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_update_notice.js`
+- **What changed:** New dashboard/update-notice.js on all 13 staff pages: the tab re-reads its own page from the server (never the cache) on load, every 5 minutes while visible and on focus, and compares the versioned script and stylesheet links with the ones it runs. When the published page differs it shows a notice in English and Spanish with a Reload button. It never reloads by itself. Reload refuses, with a message, while a field the person typed into is still on the page and not empty (search, filter and receipt look-up boxes excluded), so a form or draft being filled in is never wiped. New tests: unit checks and a real browser over a local static copy of the dashboard.
+- **Why:** Michael 2026-12-15: tabs kept running the old screens after a release; staff had to be told to reload.
+
+---
+
 ## 2026-12-15 07:27 — PR 287 Codex fixes: customer choice cleared on order switch, header snapshot read from the form controls
 - **File(s) changed:** `dashboard/office.js`, `dashboard/office-logic.js`, `tests/test_office_ui.js`, `tests/visual/run-office-header-clear.mjs`
 - **What changed:** Office Update order header: a new customer picked while one order was loaded is cleared when another order is picked; the comparison snapshot is read back from the populated controls (line endings and date format as the browser shows them) and both sides normalise CR/LF, so an untouched note is never sent. Two JS assertions and one real-browser step added (the browser step fails without the fix).

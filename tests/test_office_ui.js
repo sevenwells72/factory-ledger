@@ -132,5 +132,5 @@ test('office form loads the header it compares against and refuses before the or
   assert.match(source, /headerLoaded=null;\n\s*\/\/ A new customer chosen for one order never carries over to the next order picked\.\n\s*if\(action==='update_order_header'&&choices\.customer\)\{choices\.customer\.input\.value='';choices\.customer\.clear\(\);\}\n\s*if\(!selected\)return;/);
   assert.match(source, /action==='update_order_header'\)\{if\(!headerLoaded\|\|headerLoaded\.order_id!==v\.order_id\)throw/);
   assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=8"/);
-  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=14"/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=16"/);
 });

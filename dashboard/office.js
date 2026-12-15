@@ -10,6 +10,8 @@
   if(action==='mark_order_ready'){
     try{const saved=JSON.parse(sessionStorage.getItem('fl-order-ready-draft')||'null');if(saved&&String(saved.order_id)===initial.get('order')&&typeof saved.ready==='boolean')readyIntent=saved;}catch(_){}
     sessionStorage.removeItem('fl-order-ready-draft');
+    // A note handed over from the dashboard is unsaved work: tell the page (and the update notice).
+    if(readyIntent)document.dispatchEvent(new Event('change'));
   }
   const reasonText={
     shipped_recorded:['Shipped, recorded','Enviado, registrado'],shipped_not_recorded:['Shipped, not recorded (legacy)','Enviado, no registrado (histórico)'],short_closed:['Short closed','Cierre parcial'],
