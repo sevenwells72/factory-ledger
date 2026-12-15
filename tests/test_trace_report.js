@@ -95,3 +95,15 @@ test('a trace with no holds reads exactly as before',()=>{
   assert.equal(data.sections.some(s=>s.title.startsWith('Lots on hold')),false);
   assert(!report.html(data).includes('ON HOLD')&&!report.text(data).includes('ON HOLD'));
 });
+
+// Migration 112 (Codex 293-a note 5): a batch the owner put back on hold reads in plain words, with his note.
+test('a re-hold reads as put back on hold by the owner, with the note typed',()=>{
+  const held=structuredClone(fixture);
+  held.lot_holds=[{hold_id:9,lot_id:616,lot_code:'B-HELD',product_name:'Sunshine Granola',reason_code:'OWNER_REHOLD',hold_note:'Customer reported <i>possible</i> contamination',carried:false,held_at:'2026-12-15T18:40:00Z',held_by:'Michael',released_at:null,released_by:null,release_note:null},
+    {hold_id:10,lot_id:700,lot_code:'P-HELD',product_name:'Setton 25 lb',reason_code:'OWNER_REHOLD',hold_note:null,carried:true,held_at:'2026-12-15T18:40:00Z',held_by:'Michael',released_at:null,released_by:null,release_note:null}];
+  const data=report.build(held,'backward'),section=data.sections.find(s=>s.title.startsWith('Lots on hold'));
+  assert.equal(section.rows[0][2],'Put back on hold by the owner: Customer reported <i>possible</i> contamination');
+  assert.equal(section.rows[1][2],'Put back on hold by the owner (carried from the batch it was made or packed from)');
+  assert(!JSON.stringify(section.rows).includes('OWNER_REHOLD'),'never the raw code');
+  const html=report.html(data);assert(html.includes('&lt;i&gt;possible')&&!html.includes('<i>possible'),'the note stays text');
+});

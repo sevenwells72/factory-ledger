@@ -1,5 +1,40 @@
 # Change Log
 
+## 2026-12-15 16:26 — PR 293: main taken in after PRs 287, 289 and 290 went live
+- **File(s) changed:** `permissions.py`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/notices.html`, `dashboard/office.html`, `dashboard/receipt.html`, `dashboard/unmatched-deliveries.html`
+- **What changed:** Merged origin/main 4038ece. permissions.py keeps both rules: 290's order editors by name (PERSON_NOT_ALLOWED for Arturo) and 293's credential-only re-hold (OWNER_PROOF_REQUIRED for any picked name). The six page header lines are main's (update notice, office v9/v17) with ledger-ui v29, exceptions v13, guide v6, receipt v15.
+- **Why:** Main moved; releasing 293 next.
+
+---
+
+## 2026-12-15 15:27 — PR 293: re-hold never waits for a lock (no deadlock); later packed lots show the note (Codex 293-b)
+- **File(s) changed:** `lot_holds.py`, `tests/test_lot_rehold.py`, `tests/test_lot_rehold_concurrency.py`
+- **What changed:** rehold takes every lock with NOWAIT: the lots it holds, the released root hold, and key-share locks on the transactions, product and people its new rows point at. If any is busy (a Make, Pack, shipment or void being saved), it stops with REHOLD_BUSY (English and Spanish) and records nothing, so it can never deadlock. The hold history reads the note from the root hold, so a lot packed later from a re-held batch shows Michael's note. Race tests rewritten on committed connections: pack, void and shipment in progress give busy then succeed after; a void starting during a re-hold waits and goes ahead.
+- **Why:** Codex review 293-b must-fixes 1 and 2 (deadlock with void and with multi-product shipping) and note 6.
+
+---
+
+## 2026-12-15 15:20 — PR 293: re-hold test covers a voided pack and a lot mixed from two sources
+- **File(s) changed:** `tests/test_lot_rehold.py`
+- **What changed:** The chain test now adds a voided pack (its lot is not held) and a pack mixing batch stock with unrelated stock (the output is held, the unrelated source is not); the fixture helper takes several source lots and a status.
+- **Why:** Codex review 293-a note 6 (missing tests).
+
+---
+
+## 2026-12-15 15:15 — PR 293: Codex 293-a fixes (owner proof, pack race, list, report text) and main taken in
+- **File(s) changed:** `exceptions_enforcement.py`, `permissions.py`, `lot_holds.py`, `dashboard/exceptions.js`, `dashboard/trace-report.js`, `dashboard/receipt.js`, `dashboard/ledger-ui.js`, `dashboard/*.html`, `tests/test_lot_rehold.py`, `tests/test_lot_rehold_concurrency.py`, `tests/test_trace_report.js`, `tests/test_name_only_signin.py`, `tests/fixtures/route_contract/*`
+- **What changed:** Putting a batch back on hold, its preview, and releasing a re-hold now need Michael's own key, key session or PIN (new credential-only action; name buttons and approved browsers refused, current role and active state re-read). rehold locks every found lot like Make/Pack do and re-reads until stable, so a pack in progress is waited for and a later pack carries the hold; three committed-connection race tests. Released list asks by kind up to 1,000 and says when cut. Trace report and receipt show 'Put back on hold by the owner' with the note. Merged main 5e2c531: ledger-ui v29 on all six pages, exceptions v13, guide v6, receipt v15, trace-report v4; require_resolution keeps main's missing-photo waiver.
+- **Why:** Codex review 293-a must-fixes and notes; main moved (PRs 288, 291).
+
+---
+
+## 2026-12-15 08:28 — Put a released batch back on hold (owner only, migration 112)
+- **File(s) changed:** `112_lot_rehold.sql`, `112_lot_rehold_down.sql`, `lot_holds.py`, `exceptions_enforcement.py`, `permissions.py`, `shift_summary.py`, `exceptions.js`, `exceptions.html`, `exceptions-guide.js`, `ledger-ui.js`, `entry.html`, `office.html`, `receipt.html`, `test_lot_rehold.py`, `test_background_startup_ui.js`, `test_roles_a2.py`, `test_named_actor_writes.py`, `routes.jsonl`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`
+- **What changed:** Migration 112 adds hold reason OWNER_REHOLD and review kind LOT_REHOLD (one per hold). New owner-only action rehold_lot (owner key, key session or PIN; Michael by name tap alone is refused). GET /exceptions/{id}/hold-again previews the batch and every lot made or packed from it with on hand and shipped; POST with a required note (5+ characters) holds them all again and opens a LOT_REHOLD item that names what already shipped. Release through Resolve, Released, with a note, as for the wrong-oats hold. Nothing in the ledger changes; shipped stock is listed, not reversed. Exceptions page: owner-only Released holds group with Put back on hold (EN/ES). Down file refuses once any re-hold exists
+- **Why:** Michael 2026-12-15: after a held batch has been released, the owner can put it back on hold with a required note; owner only, enforced on the server
+
+---
+
 ## 2026-12-15 16:19 — PR 290: main taken in after PRs 287 and 289 went live
 - **File(s) changed:** `dashboard/office-logic.js`, `dashboard/office.html`, `tests/test_office_ui.js`, `tests/test_update_notice.js`
 - **What changed:** Merged origin/main 343874d. office-logic.js keeps 290's cancel reason line and 287's header logic (only changed fields sent); office-logic v9, office.js v17 (main serves v8/v16); both PRs' version checks follow. index.html keeps the update notice and dashboard.js v92.

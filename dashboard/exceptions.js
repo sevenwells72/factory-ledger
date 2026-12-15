@@ -1,5 +1,5 @@
 (() => {
-  const ui=FLLedger,G=FLExceptionsGuide;ui.bind();let rows=[],closedUnverified=[],selected,helpOpen=false;
+  const ui=FLLedger,G=FLExceptionsGuide;ui.bind();let rows=[],closedUnverified=[],released=[],releasedCut=false,canRehold=false,selected,helpOpen=false;
   const content=document.getElementById('content'),resolution=document.getElementById('resolution');
   // Render only the actor-specific allowed_actions returned by FL.
   const labels={counted:['Counted adjustment','Ajuste contado'],missing_movement:['Link missing movement receipt','Vincular recibo de movimiento faltante'],voided:['Posting was voided','Registro anulado'],unverified:['Resolve without count','Resolver sin conteo'],identified:['Identify supplier lot','Identificar lote de proveedor'],written_off:['Owner write-off','Baja por propietario'],approved:['Owner approve','Aprobar como propietario'],declined:['Owner reject','Rechazar como propietario'],photo_attached:['Attach BOL photo','Adjuntar foto BOL'],waived:['Owner waive','Eximir como propietario'],acknowledged:['Acknowledge','Reconocer'],released:['Release hold','Liberar retención'],resolved:['Resolve','Resolver']};
@@ -43,11 +43,47 @@
         ui.el('div',item.resolved_at?new Date(item.resolved_at).toLocaleString(ui.lang==='es'?'es-US':'en-US',{timeZone:'America/New_York'}):'',row);
         const cell=ui.el('div',undefined,row);if(item.resolution_receipt_number){const a=ui.el('a',item.resolution_receipt_number,cell);a.href=FLReceipts.link(item.resolution_receipt_number);}
       }}
+    renderReleased();
   }
+  // Migration 112 (owner only): a released batch can be put back on hold with a note. The server
+  // decides who may (owner key, key session or PIN); the page only hides the list from others.
+  const HOLD_KINDS=['KOSHER_OATS_HOLD','LOT_REHOLD'];
+  function renderReleased(){if(!canRehold||!released.length)return;
+    const group=ui.el('details',undefined,content);group.className='panel released-holds';ui.el('summary',ui.t('Released holds','Retenciones liberadas')+' · '+released.length,group);
+    ui.el('p',ui.t('Batches the owner released to ship. Only the owner can put one back on hold.','Tandas que el dueño liberó para enviar. Solo el dueño puede volver a retener una.'),group).className='muted';
+    if(releasedCut)ui.el('p',ui.t('Only the latest 1,000 released holds are shown.','Solo se muestran las últimas 1.000 retenciones liberadas.'),group).className='muted';
+    for(const item of released){const row=ui.el('article',undefined,group);row.className='exception-row';row.dataset.exceptionId=item.id;const desc=ui.el('div',undefined,row);
+      ui.el('h3',ui.exceptionLabel(item.kind,ui.lang)+' #'+item.id,desc);ui.el('p',[item.product?.name,item.lot?.lot_code].filter(Boolean).join(' · '),desc);
+      if(item.resolution_note)ui.el('p',ui.t('Released: ','Liberada: ')+item.resolution_note,desc);
+      const actions=ui.el('div',undefined,row);actions.className='row-actions';const button=ui.el('button',ui.t('Put back on hold','Volver a retener'),actions);button.type='button';button.dataset.holdAgain=item.id;button.onclick=()=>openHoldAgain(item.id);}}
+  async function openHoldAgain(id){selected=null;resolution.replaceChildren();let plan;
+    try{plan=await ui.request('/exceptions/'+id+'/hold-again');}catch(error){ui.failure(error);return;}
+    const panel=ui.el('section',undefined,resolution);panel.className='panel hold-again';panel.dataset.holdAgainFor=id;
+    ui.el('h2',ui.t('Put back on hold','Volver a retener'),panel);ui.el('p',ui.t(plan.message,plan.message_es),panel);
+    const table=ui.el('table',undefined,panel),head=ui.el('tr',undefined,ui.el('thead',undefined,table));
+    for(const [en,es] of [['Lot','Lote'],['Product','Producto'],['On hand (lb)','En existencia (lb)'],['Shipped (lb)','Enviado (lb)']])ui.el('th',ui.t(en,es),head);
+    const tbody=ui.el('tbody',undefined,table);
+    for(const lot of plan.lots){const tr=ui.el('tr',undefined,tbody);ui.el('td',lot.lot_code+(lot.batch?String(ui.t(' (batch)',' (tanda)')):''),tr);ui.el('td',lot.product_name||'',tr);ui.el('td',String(lot.on_hand_lb),tr);ui.el('td',String(lot.shipped_lb),tr);}
+    if(plan.shipments.length){ui.el('h3',ui.t('Already shipped: not changed. Follow up with the customer.','Ya enviado: no cambia. Habla con el cliente.'),panel);const list=ui.el('ul',undefined,panel);list.className='hold-again-shipments';
+      for(const s of plan.shipments)ui.el('li',[s.lot_code,s.quantity_lb+' lb',s.customer_name,(s.order_numbers||[]).join(', ')||s.order_reference].filter(Boolean).join(' · '),list);}
+    else ui.el('p',ui.t('Nothing from this batch has shipped.','Nada de esta tanda se ha enviado.'),panel);
+    const label=ui.el('label',ui.t('Why does it go back on hold? (required)','¿Por qué vuelve a quedar retenida? (obligatorio)'),panel),note=ui.el('textarea',undefined,label);note.name='note';note.required=true;note.maxLength=2000;
+    const actions=ui.el('div',undefined,panel);actions.className='row-actions';
+    const confirm=ui.el('button',ui.t('Put back on hold','Volver a retener'),actions);confirm.type='button';confirm.className='primary';confirm.dataset.confirmHoldAgain=id;
+    const cancel=ui.el('button',ui.t('Cancel','Cancelar'),actions);cancel.type='button';cancel.onclick=()=>resolution.replaceChildren();
+    confirm.onclick=async()=>{const text=note.value.split(/\s+/).filter(Boolean).join(' ');
+      if(text.length<5){ui.notice(ui.t('Type why the batch goes back on hold (at least 5 characters).','Escribe por qué la tanda vuelve a quedar retenida (al menos 5 caracteres).'));note.focus();return;}
+      confirm.disabled=true;
+      try{const result=await ui.request('/exceptions/'+id+'/hold-again',{note:text});resolution.replaceChildren();ui.notice(ui.t(result.message,result.message_es),'good');await load();}
+      catch(error){ui.failure(error);confirm.disabled=false;}};
+    resolution.scrollIntoView({block:'start'});}
   const byReceipt=list=>{const number=new URLSearchParams(location.search).get('receipt');return number?list.filter(r=>(r.receipt_number||r.ticket_receipt_number)===number):list;};
   async function load({background=false}={}){try{const result=await ui.request('/exceptions?status=open&limit=1000',undefined,{background});rows=byReceipt(result.exceptions||[]);
     // Read-only list of shortages closed without a count; a failure here never hides the open queue.
     try{const closed=await ui.request('/exceptions?status=resolved&resolution_kind=unverified&limit=50',undefined,{background:true});closedUnverified=byReceipt((closed.exceptions||[]).filter(r=>r.resolution_kind==='unverified'));}catch{closedUnverified=[];}
+    try{const who=await ui.request('/auth/whoami',undefined,{background:true});canRehold=Boolean(who.permissions?.rehold_lot);
+      const list=canRehold?await ui.request('/exceptions?status=resolved&resolution_kind=released&kind='+HOLD_KINDS.join(',')+'&limit=1000',undefined,{background:true}):{exceptions:[]};releasedCut=(list.exceptions||[]).length>=1000;
+      released=byReceipt((list.exceptions||[]).filter(r=>HOLD_KINDS.includes(r.kind)&&r.resolution_kind==='released'));}catch{canRehold=false;released=[];}
     render();if(result.count>=1000)ui.notice(ui.t('First 1,000 items shown.','Se muestran los primeros 1.000 elementos.'),'notice');}catch(error){ui.failure(error);}}
   async function open(id){try{selected=await ui.request('/exceptions/'+id);renderForm();resolution.scrollIntoView({block:'start'});}catch(error){ui.failure(error);}}
   function renderForm(){resolution.replaceChildren();const item=selected;if(!item)return;

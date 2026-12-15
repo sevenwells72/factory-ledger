@@ -61,10 +61,62 @@ test('exceptions restore in background while Refresh and sign-in remain user act
   const refresh = descendants(h.get('content')).find(node => node.tag === 'button' && node.textContent === 'Refresh exceptions');
   await refresh.onclick({ type: 'click' });
   assert.equal(openQueue().options.background, false);
-  assert.equal(h.calls.at(-1).pathname, '/exceptions?status=resolved&resolution_kind=unverified&limit=50');
-  assert.equal(h.calls.at(-1).options.background, true);
+  const unverified = h.calls.filter(call => call.pathname === '/exceptions?status=resolved&resolution_kind=unverified&limit=50').at(-1);
+  assert.equal(unverified.options.background, true);
+  // Migration 112: the owner check and the released-holds list are background reads too.
+  assert.equal(h.calls.filter(call => call.pathname === '/auth/whoami').at(-1).options.background, true);
   await h.fire('ledger-auth');
   assert.equal(openQueue().options.background, false);
+});
+
+function reholdHarness(canRehold) {
+  const h = harness(), base = h.ui.request, notices = [];
+  const released = { id: 41, kind: 'KOSHER_OATS_HOLD', resolution_kind: 'released', resolution_note: 'Setton OK in writing',
+                     product: { name: 'Sunshine granola' }, lot: { lot_code: 'B261210-001' } };
+  const plan = { lots: [{ lot_id: 1, lot_code: 'B261210-001', product_name: 'Sunshine granola', on_hand_lb: 40, shipped_lb: 0, batch: true },
+                        { lot_id: 2, lot_code: 'P261211-001', product_name: 'Sunshine 12x10', on_hand_lb: 60, shipped_lb: 20, batch: false }],
+                 shipments: [{ lot_code: 'P261211-001', quantity_lb: 20, customer_name: 'Sunshine', order_numbers: ['SO-261211-001'] }],
+                 message: 'What already shipped is not changed.', message_es: 'Lo ya enviado no cambia.' };
+  h.ui.exceptionLabel = kind => kind;
+  h.ui.notice = (message, tone) => notices.push([String(message), tone]);
+  h.ui.request = async (pathname, body, options = {}) => {
+    if (pathname === '/auth/whoami') { h.calls.push({ pathname, body, options }); return { permissions: { rehold_lot: canRehold } }; }
+    if (pathname.startsWith('/exceptions?status=resolved&resolution_kind=released')) {
+      h.calls.push({ pathname, body, options }); return { exceptions: [released, { ...released, id: 42, kind: 'UNIDENTIFIED_LOT' }] };
+    }
+    if (pathname === '/exceptions/41/hold-again') {
+      h.calls.push({ pathname, body, options });
+      return body === undefined ? plan : { message: 'Put back on hold.', message_es: 'Retenida de nuevo.' };
+    }
+    return base(pathname, body, options);
+  };
+  return { h, notices };
+}
+
+test('owner: released holds are listed and Put back on hold shows what shipped, then needs a note', async () => {
+  const { h, notices } = reholdHarness(true); h.run('exceptions.js'); await settle();
+  const buttons = descendants(h.get('content')).filter(node => node.tag === 'button' && node.dataset.holdAgain);
+  assert.deepEqual(buttons.map(b => b.dataset.holdAgain), [41], 'only hold items are offered');
+  await buttons[0].onclick(); await settle();
+  const panel = descendants(h.get('resolution'));
+  assert.ok(panel.some(node => node.tag === 'li' && /P261211-001 · 20 lb · Sunshine · SO-261211-001/.test(node.textContent)));
+  assert.ok(panel.some(node => node.textContent === 'What already shipped is not changed.'));
+  const note = panel.find(node => node.tag === 'textarea'), confirm = panel.find(node => node.dataset.confirmHoldAgain);
+  note.value = '  ok  ';
+  await confirm.onclick(); await settle();
+  assert.equal(h.calls.filter(call => call.pathname === '/exceptions/41/hold-again' && call.body).length, 0, 'a short note is never sent');
+  assert.match(notices.at(-1)[0], /at least 5 characters/);
+  note.value = 'Customer asked   for a recheck';
+  await confirm.onclick(); await settle();
+  const sent = h.calls.filter(call => call.pathname === '/exceptions/41/hold-again' && call.body);
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.map(call => call.body))), [{ note: 'Customer asked for a recheck' }]);
+  assert.deepEqual(notices.at(-1), ['Put back on hold.', 'good']);
+});
+
+test('not the owner: no released-holds list is loaded or shown', async () => {
+  const { h } = reholdHarness(false); h.run('exceptions.js'); await settle();
+  assert.equal(h.calls.some(call => call.pathname.includes('resolution_kind=released')), false);
+  assert.equal(descendants(h.get('content')).some(node => node.dataset.holdAgain), false);
 });
 
 test('shipping preload and chained detail are background; selecting another order is user activity', async () => {

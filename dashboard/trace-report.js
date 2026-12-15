@@ -82,7 +82,7 @@
       note:'A lot on hold cannot ship until the owner releases it. Released holds stay listed with who released them, when, and the note typed at release.',
       headers:['Lot / product','Status','Reason','Held (ET)','Held by','Released (ET)','Released by','Release note'],
       rows:holds.map(h=>[`${h.lot_code} · ${h.product_name||''} (lot ID ${h.lot_id})`,h.released_at?'Released':'ON HOLD',
-        (h.reason_code==='KOSHER_OATS_NOT_YASHAN'?'Made with oats that are not Yoshon':h.reason_code)+(h.carried?' (carried from the batch it was made or packed from)':''),
+        (h.reason_code==='KOSHER_OATS_NOT_YASHAN'?'Made with oats that are not Yoshon':h.reason_code==='OWNER_REHOLD'?'Put back on hold by the owner'+(h.hold_note?': '+h.hold_note:''):h.reason_code)+(h.carried?' (carried from the batch it was made or packed from)':''),
         when(h.held_at),h.held_by||'Not recorded',h.released_at?when(h.released_at):'Not released',h.released_by||(h.released_at?'Not recorded':''),h.release_note||''])});
     report.sections.push({title:'Supplier receipts', note:'Names and supplier lots are shown as recorded. Different spellings are not merged.',
       headers:['Lot / product','Transaction','Received (ET)','Supplier / origin','Supplier lot','BOL','Receipt','Received quantity'], rows:receipts});
