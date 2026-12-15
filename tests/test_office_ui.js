@@ -117,11 +117,19 @@ test('update order header sends only what the person changed; a cleared field go
   // Nothing changed: nothing is sent, and the person is told why.
   assert.throws(() => office.build('update_order_header', form), /Nothing was changed/);
   assert.throws(() => office.build('update_order_header', { ...form, notes: ' Call first ' }), /Nothing was changed/);
+  // Line endings the browser normalises are not a change (Codex review of PR 287).
+  const crlf = { ...form, notes: 'Line 1\nLine 2', loaded: { ...loaded, notes: 'Line 1\r\nLine 2' } };
+  assert.throws(() => office.build('update_order_header', crlf), /Nothing was changed/);
+  // A loaded order with No PO ticked and an empty box stays No PO.
+  const noPo = { ...form, customer_po: '', no_po: true, loaded: { ...loaded, customer_po: '', no_po: true } };
+  assert.throws(() => office.build('update_order_header', noPo), /Nothing was changed/);
 });
 
 test('office form loads the header it compares against and refuses before the order is loaded', () => {
   const source = fs.readFileSync('dashboard/office.js', 'utf8');
-  assert.match(source, /headerLoaded=\{order_id:selected\.id,customer_po:order\.customer_po\|\|null,requested_ship_date:order\.requested_ship_date\|\|null,notes:order\.notes\|\|null,notes_es:order\.notes_es\|\|null\}/);
+  // The snapshot is read back from the populated controls, and a customer picked for one order is cleared on the next.
+  assert.match(source, /headerLoaded=\{order_id:selected\.id,no_po:controls\.no_po\.checked\};for\(const name of \['customer_po','requested_ship_date','notes','notes_es'\]\)headerLoaded\[name\]=controls\[name\]\.value;/);
+  assert.match(source, /headerLoaded=null;\n\s*\/\/ A new customer chosen for one order never carries over to the next order picked\.\n\s*if\(action==='update_order_header'&&choices\.customer\)\{choices\.customer\.input\.value='';choices\.customer\.clear\(\);\}\n\s*if\(!selected\)return;/);
   assert.match(source, /action==='update_order_header'\)\{if\(!headerLoaded\|\|headerLoaded\.order_id!==v\.order_id\)throw/);
   assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=7"/);
   assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=13"/);

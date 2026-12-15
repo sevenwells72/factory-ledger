@@ -137,7 +137,10 @@
     const orderAction=['add_order_lines','update_order_line','cancel_order_line','update_order_header','update_order_status','mark_order_ready','close_order','cancel_order','reopen_order'].includes(action);
     if(orderAction){
       choices.order=picker(fields,'order','Sales order','Pedido de venta','order',async (selected,requestOptions={})=>{
-        const generation=++orderGeneration;readyLoaded=null;headerLoaded=null;if(!selected)return;
+        const generation=++orderGeneration;readyLoaded=null;headerLoaded=null;
+        // A new customer chosen for one order never carries over to the next order picked.
+        if(action==='update_order_header'&&choices.customer){choices.customer.input.value='';choices.customer.clear();}
+        if(!selected)return;
         try{const [order,options]=await Promise.all([ui.request('/sales/orders/'+selected.id,undefined,requestOptions),ui.request('/sales/orders/'+selected.id+'/office-options',undefined,requestOptions)]);
           if(generation!==orderGeneration||!form.isConnected)return;
           if(action==='mark_order_ready'){
@@ -155,7 +158,8 @@
           if(action==='close_order'){controls.reason.replaceChildren();for(const reason of options.close_reasons||[])ui.el('option',ui.t(...reasonText[reason]),controls.reason).value=reason;if(!options.close_reasons?.length)ui.notice(ui.t('FL offers no close reason for this order.','FL no ofrece un motivo de cierre para este pedido.'),'neutral');}
           if(action==='update_order_header'){for(const name of ['customer_po','requested_ship_date','notes','notes_es'])controls[name].value=order[name]||'';controls.no_po.checked=!order.customer_po;controls.customer_po.disabled=!order.customer_po;
             // What the form was loaded with: only fields that differ from it are sent.
-            headerLoaded={order_id:selected.id,customer_po:order.customer_po||null,requested_ship_date:order.requested_ship_date||null,notes:order.notes||null,notes_es:order.notes_es||null};}
+            // Read back from the controls themselves, so the comparison sees what the browser shows (line endings, date format).
+            headerLoaded={order_id:selected.id,no_po:controls.no_po.checked};for(const name of ['customer_po','requested_ship_date','notes','notes_es'])headerLoaded[name]=controls[name].value;}
         }catch(error){ui.failure(error);}
       });
     }

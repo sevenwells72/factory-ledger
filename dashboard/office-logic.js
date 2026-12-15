@@ -35,9 +35,10 @@
     if(action==='update_order_header'){
       // Only fields the person changed are sent: an untouched field is left alone, a cleared one goes as null
       // (FL saves it as empty). Without the loaded values (API callers) every given field is sent, as before.
-      path=order+'/header/prepare';const loaded=v.loaded,text=value=>typeof value==='string'?value.trim():value;
+      path=order+'/header/prepare';const loaded=v.loaded,text=value=>typeof value==='string'?value.replace(/\r\n?/g,'\n').trim():value;
       const next={customer_po:v.no_po?null:(text(v.customer_po)||null)};for(const k of ['requested_ship_date','notes','notes_es'])if(v[k]!==undefined)next[k]=text(v[k])||null;
-      for(const [k,value] of Object.entries(next))if(!loaded||value!==(text(loaded[k])||null))body[k]=value;
+      const before=loaded&&{...loaded,customer_po:loaded.no_po?null:loaded.customer_po};
+      for(const [k,value] of Object.entries(next))if(!before||value!==(text(before[k])||null))body[k]=value;
       if(v.customer_id)body.customer_id=id(v.customer_id);
       if(loaded&&Object.keys(body).length===1)throw Error('Nothing was changed, so there is nothing to save. / No se cambió nada, así que no hay nada que guardar.');
     }

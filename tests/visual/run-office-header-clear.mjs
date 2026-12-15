@@ -19,6 +19,9 @@ const prepared = await call('/sales/orders/prepare', { client_source: 'dashboard
   requested_ship_date: '2026-12-30', notes: 'Call before delivery', notes_es: 'Llamar antes de entregar',
   lines: [{ product_id: fixture.products.Cases.id, quantity: 3, unit: 'cases' }] });
 const order = await call('/tickets/' + prepared.ticket + '/commit', { payload_hash: prepared.payload_hash, acknowledged_warnings: prepared.warnings.filter(w => w.requires_ack).map(w => w.code) });
+const preparedB = await call('/sales/orders/prepare', { client_source: 'dashboard', customer_id: fixture.customer, customer_po: po + '-B',
+  lines: [{ product_id: fixture.products.Cases.id, quantity: 4, unit: 'cases' }] });
+const orderB = await call('/tickets/' + preparedB.ticket + '/commit', { payload_hash: preparedB.payload_hash, acknowledged_warnings: preparedB.warnings.filter(w => w.requires_ack).map(w => w.code) });
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 390, height: 844 } }), calls = [], errors = [];
@@ -27,6 +30,11 @@ page.on('request', r => calls.push({ path: new URL(r.url()).pathname, method: r.
 await page.route('**/*', r => new URL(r.request().url()).origin === base ? r.continue() : r.abort());
 const picker = name => page.locator(`[data-picker="${name}"]`);
 const headerPrepares = () => calls.filter(c => c.method === 'POST' && c.path.endsWith('/header/prepare'));
+async function pickOrder(number) {
+  await picker('order').locator('input').fill(number);
+  const loaded = page.waitForResponse(r => r.url().endsWith('/office-options'));
+  await picker('order').getByRole('button', { name: 'Search', exact: true }).click(); await loaded;
+}
 async function openHeader() {
   await page.locator('#office-action').selectOption('update_order_header'); await page.locator('#office-form').waitFor();
   await picker('order').locator('input').fill(order.order_number);
@@ -74,6 +82,21 @@ try {
   assert.match(await page.locator('#notice').textContent(), /Nothing was changed/);
   assert.equal(headerPrepares().length, before);
   await page.screenshot({ path: out + '/nothing-changed-390.png', fullPage: true });
+
+  // 3b. A customer chosen while order A was loaded is dropped when order B is picked (Codex review of PR 287).
+  await page.locator('#office-action').selectOption('update_order_line'); await openHeader();
+  await picker('customer').locator('input').fill('Person Browser Customer');
+  await picker('customer').getByRole('button', { name: 'Search', exact: true }).click();
+  await picker('customer').locator('.picker-options button').first().click();
+  await picker('customer').getByText(/^Selected: /).waitFor();
+  await pickOrder(orderB.order_number);
+  await page.waitForFunction(p => document.querySelector('[name=customer_po]')?.value === p, po + '-B');
+  assert.equal(await picker('customer').locator('input').inputValue(), '');
+  const beforeB = headerPrepares().length;
+  await page.getByRole('button', { name: 'Prepare draft', exact: true }).click();
+  await page.locator('#notice.bad').waitFor();
+  assert.match(await page.locator('#notice').textContent(), /Nothing was changed/);
+  assert.equal(headerPrepares().length, beforeB, 'no customer change is sent for order B');
 
   // 4. Clearing the English note while the Spanish one stays is refused by FL with a clear message.
   await call('/sales/orders/' + order.order_id + '/header/prepare', { client_source: 'dashboard', notes: 'EN', notes_es: 'ES' })
