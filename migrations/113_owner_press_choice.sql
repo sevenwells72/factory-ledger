@@ -25,6 +25,12 @@ DO $$ BEGIN
     END IF;
 END $$;
 
+-- Wait for every decision already in progress and hold new ones until this commits: a
+-- decision takes ROW SHARE on exceptions before it reads the marker (owner_press._choice).
+-- Reading is not blocked. If staff are saving at that moment this stops after 5 seconds
+-- with nothing changed; run it again.
+LOCK TABLE exceptions IN EXCLUSIVE MODE;
+
 -- 1. The choice --------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS owner_decision_presses (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

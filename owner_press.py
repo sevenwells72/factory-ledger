@@ -54,6 +54,9 @@ def check_rehold(cur, body):
 def _choice(cur, body, client_source):
     pressed_by, words = body.pressed_by, body.go_ahead_words
     given = pressed_by is not None or words is not None
+    # Migration 113 locks `exceptions` first, so it waits for this decision or this decision
+    # waits for it: no decision can read "not switched on" and then commit after the switch.
+    cur.execute('LOCK TABLE exceptions IN ROW SHARE MODE')
     if not active(cur):
         if given:
             _fail(503, 'PRESS_CHOICE_UNAVAILABLE',
@@ -127,18 +130,31 @@ def _view(row):
             'pressed_at': row['pressed_at']}
 
 
+def for_tickets(cur, tickets):
+    """{ticket id: press} for a list of receipts (id, action, receipt_number, response): the
+    approval that let an entry post, or the decision an XR receipt records. A list with no
+    approval and no decision costs no query."""
+    approved = [t['id'] for t in tickets if (t.get('response') or {}).get('approval')]
+    decided = {t['receipt_number']: t['id'] for t in tickets if t['action'] == 'resolve_exception' and t['receipt_number']}
+    if not (approved or decided) or not active(cur):
+        return {}
+    cur.execute('''SELECT id,kind,resolution_kind,ticket_id,resolution_receipt_number FROM exceptions
+                   WHERE (ticket_id=ANY(%s) AND kind='KOSHER_ATTESTATION') OR resolution_receipt_number=ANY(%s)
+                   ORDER BY id''', (approved, list(decided)))
+    rows = cur.fetchall()
+    presses, wanted, found = for_exceptions(cur, rows, on=True), set(approved), {}
+    for row in rows:
+        press = presses.get(row['id'], {}).get('owner_press')
+        for ticket_id in (row['ticket_id'] if row['ticket_id'] in wanted else None,
+                          decided.get(row['resolution_receipt_number'])):
+            if press and ticket_id is not None:
+                found.setdefault(ticket_id, press)
+    return found
+
+
 def for_receipt(cur, ticket):
-    """The press a receipt shows: the approval that let this ticket post, or the decision
-    an XR receipt records. None when neither applies."""
-    if ticket['action'] == 'resolve_exception':
-        exception_id = (ticket.get('payload') or {}).get('exception_id')
-        cur.execute('SELECT id,kind,resolution_kind FROM exceptions WHERE id=%s AND resolution_receipt_number=%s',
-                    (exception_id, ticket['receipt_number']))
-    else:
-        cur.execute("SELECT id,kind,resolution_kind FROM exceptions WHERE ticket_id=%s AND kind='KOSHER_ATTESTATION' "
-                    "AND resolution_kind='approved' ORDER BY id LIMIT 1", (ticket['id'],))
-    row = cur.fetchone()
-    return for_exceptions(cur, [row]).get(row['id'], {}).get('owner_press') if row else None
+    """The press one receipt shows, or None."""
+    return for_tickets(cur, [ticket]).get(ticket['id'])
 
 
 def for_holds(cur, holds):

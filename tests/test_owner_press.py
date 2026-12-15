@@ -410,13 +410,116 @@ def test_the_table_itself_refuses_a_bad_choice(client, db_cursor, holds, actors,
     db_cursor.execute('ROLLBACK TO SAVEPOINT bad')
 
 
-def test_undo_with_nothing_recorded_then_apply_again(db_cursor, holds):
+def test_undo_with_nothing_recorded_runs_twice_then_apply_again(db_cursor, holds):
+    db_cursor.execute(DOWN.read_text())
     db_cursor.execute(DOWN.read_text())
     assert owner_press.active(db_cursor) is False
     db_cursor.execute(MIGRATION.read_text())
     assert owner_press.active(db_cursor) is True
     db_cursor.execute("SELECT relrowsecurity FROM pg_class WHERE relname='owner_decision_presses'")
     assert db_cursor.fetchone()['relrowsecurity'] is True
+
+
+def _lists(client, actors):
+    """Today's entries and the shift summaries of the worker and of Michael, by receipt number."""
+    today = client.get('/receipts?summary=true', headers=headers(actors['owner']['key']))
+    assert today.status_code == 200, today.text
+    rows, hashes = {}, []
+    for role in ('floor', 'owner'):
+        shift = client.get('/reports/shift-summary', headers=headers(actors[role]['key']))
+        assert shift.status_code == 200, shift.text
+        doc = shift.json()
+        hashes.append(doc['summary_hash'])
+        rows.update({r['receipt_number']: r for s in doc['sections'] if s['key'] == 'made' for r in s['rows']})
+        rows.update({r['receipt_number']: r for r in (doc.get('other_receipts') or {}).get('rows', [])})
+    return {r['receipt_number']: r for r in today.json()['receipts']}, rows, hashes
+
+
+def test_todays_entries_and_the_shift_summary_show_an_approval(client, db_cursor, kosher, actors):
+    _, held = made(client, kosher, actors)
+    done = approve(client, held, actors, **ASSISTANT).json()
+    today, shift, _ = _lists(client, actors)
+    for number in (done['receipt_number'], done['resolution_receipt_number']):
+        for rows in (today, shift):
+            press = rows[number]['owner_press']
+            assert (press['pressed_by'], press['go_ahead_words']) == ('assistant', WORDS) and press['pressed_at']
+
+
+def test_labelling_an_older_approval_leaves_a_confirmed_shift_summary_unchanged(client, db_cursor, items, actors):
+    _apply(db_cursor, '101_kosher_oats_guard', '105_lot_holds')
+    _, held = made(client, items, actors)
+    done = approve(client, held, actors).json()
+    today, shift, before = _lists(client, actors)
+    assert all('owner_press' not in rows[done['receipt_number']] for rows in (today, shift))
+    _apply(db_cursor, '113_owner_press_choice')
+    today, shift, after = _lists(client, actors)
+    assert all(rows[done['receipt_number']]['owner_press']['label'] == OLDER for rows in (today, shift))
+    assert after == before
+
+
+def test_todays_entries_and_the_shift_summary_show_a_release(client, db_cursor, holds, actors):
+    batch, exception_id = held_batch(client, db_cursor, holds, actors)
+    xr = release(client, exception_id, actors, **MICHAEL).json()['resolution_receipt_number']
+    today, shift, _ = _lists(client, actors)
+    for rows in (today, shift):
+        assert rows[xr]['owner_press']['pressed_by'] == 'michael' and 'owner_press' not in rows[batch['receipt_number']]
+
+
+def test_a_choice_that_cannot_be_stored_stops_the_whole_approval(client, db_cursor, kosher, actors, monkeypatch):
+    prepared, held = made(client, kosher, actors)
+    real = owner_press.record
+
+    def fails(cur, *args):
+        real(cur, *args)
+        raise RuntimeError('stored, then the connection broke')
+    monkeypatch.setattr(owner_press, 'record', fails)
+    db_cursor.execute('SAVEPOINT broken')
+    try:
+        assert approve(client, held, actors, **MICHAEL).status_code >= 500
+    except RuntimeError:
+        pass
+    db_cursor.execute('ROLLBACK TO SAVEPOINT broken')
+    monkeypatch.setattr(owner_press, 'record', real)
+    assert presses(db_cursor, held['exception_id']) == [] and posted_count(db_cursor, prepared) == 0
+    assert approve(client, held, actors, **MICHAEL).status_code == 200
+    assert len(presses(db_cursor, held['exception_id'])) == 1
+
+
+def test_carried_holds_show_the_press_of_the_hold_they_came_from(client, db_cursor, holds, actors):
+    """Two batches: each packed lot shows its own batch's presses, never the other's."""
+    from tests.test_kosher_oats_guard import prepare
+    from tests.test_lot_holds import _empty, _wrong_oats_body
+    from tests.test_lot_rehold import _pack_held
+    batch, exception_id = held_batch(client, db_cursor, holds, actors)
+    _empty(db_cursor, holds['sun_lot']['id'], holds['sunshine']['id'])
+    packed = _pack_held(client, holds, actors)
+    assert release(client, exception_id, actors, **ASSISTANT).status_code == 200
+    draft = prepare(client, '/make/prepare', _wrong_oats_body(holds), actors['floor']['key'])
+    other = commit(client, draft, actors['floor']['key'], acknowledged_warnings=[w['code'] for w in draft['warnings']])
+    assert other.status_code == 200, other.text
+    other = other.json()
+    other_id = _exception_id(db_cursor, other['transaction_id'])
+    assert release(client, other_id, actors, **MICHAEL).status_code == 200
+    item = hold_again(client, exception_id, headers(actors['owner']['key']), **MICHAEL).json()['rehold_exception_id']
+    rows = lot_holds.history(db_cursor, [packed['output_lot_id'], other['lot_id']])
+    carried = {h['reason_code']: h for h in rows if h['lot_id'] == packed['output_lot_id']}
+    assert carried['KOSHER_OATS_NOT_YASHAN']['carried'] and carried['KOSHER_OATS_NOT_YASHAN']['press']['go_ahead_words'] == WORDS
+    assert carried['OWNER_REHOLD']['hold_press']['pressed_by'] == 'michael' and 'press' not in carried['OWNER_REHOLD']
+    alone, = [h for h in rows if h['lot_id'] == other['lot_id']]
+    assert alone['press']['pressed_by'] == 'michael' and 'hold_press' not in alone
+    assert presses(db_cursor, item)[0]['decision'] == 'held_again'
+
+
+def test_a_name_picked_on_an_approved_browser_is_still_not_the_owner():
+    """Migration 091's approved browsers (not the four name buttons): unchanged, like every owner decision."""
+    import permissions
+    from fastapi import HTTPException
+    picked = {'id': 1, 'name': 'Michael', 'role': 'owner', 'key_kind': 'actor', 'via': 'selection', 'trusted_browser_id': 7}
+    for action in ('rehold_lot', 'approve_exception'):
+        assert permissions.permissions_for(picked)[action] is False
+        with pytest.raises(HTTPException) as refused:
+            permissions.require(action, picked)
+        assert refused.value.detail['error_code'] == 'OWNER_PROOF_REQUIRED'
 
 
 def test_the_gpt_schema_is_untouched():

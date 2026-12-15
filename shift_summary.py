@@ -47,6 +47,7 @@ import permissions
 import write_tickets as wt
 import formula_entry
 import kosher_tiers
+import owner_press
 import shift_receipts
 
 ROUTES = frozenset({('GET', '/reports/shift-summary'), ('POST', '/reports/shift-summary/confirm')})
@@ -1062,6 +1063,13 @@ def build(api, cur, *, day, actor, caller, lang='en'):
     other_numbers = [n for n in numbers if action_of.get(n) not in ACTION_SECTION]
     receipt_rows = [receipt_row(api, cur, catalog, number, day, receipt=loaded[number][0], ticket=loaded[number][1]) for number in ledger_numbers]
     other_rows = [other_receipt_row(api, cur, catalog, number, receipt=loaded[number][0]) for number in other_numbers]
+    # 113: who pressed the owner's approval or release. Shown only: HASH_FIELDS leaves it out,
+    # so labelling an older approval never makes a confirmed summary look changed.
+    presses = owner_press.for_tickets(cur, [ticket for _, ticket in loaded.values()])
+    for row in receipt_rows + other_rows:
+        press = presses.get(loaded[row['receipt_number']][1]['id'])
+        if press:
+            row['owner_press'] = dict(press, pressed_at=iso(press['pressed_at'], api)) if press['recorded'] else press
     direct_makes = direct_make_substitutions(api, cur, day, actor)
     sections = []
     by_key = {}

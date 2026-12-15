@@ -156,3 +156,16 @@ test('the receipt shows an approval once and a release on its hold line', async 
   assert.equal((await run({ ...base, action: 'make', receipt_number: 'MK-261216-009' })).length, 0);
 });
 
+test('Today\'s entries and the shift summary show how the button was pressed', async () => {
+  const h = page(p => p.startsWith('/receipts') ? { receipts: [{ receipt_number: 'MK-1', action: 'make', entered_at: '2026-12-16T15:05:00Z', transactions: [], owner_press: exact }, { receipt_number: 'MK-2', action: 'make', entered_at: '2026-12-16T15:05:00Z', transactions: [] }] } : {}, '?view=today');
+  h.run('receipt.js'); await settle();
+  const lines = descendants(h.get('content')).filter(n => n.dataset?.ownerPress);
+  assert.deepEqual(lines.map(n => n.textContent), [ledger.pressText(exact)]);
+  const shift = require('../dashboard/shift-summary.js');
+  const row = press => ({ receipt_number: 'XR-1', line_en: 'x', line_es: 'x', flags: [], ...(press ? { owner_press: press } : {}) });
+  const html = (press, lang) => shift.summaryHtml({ sections: [], other_receipts: { label_en: 'Other', label_es: 'Otros', count: 1, rows: [row(press)] } }, lang);
+  assert.match(html(exact, 'en'), /Pressed by assistant on Michael&#39;s instruction · 2026-12-16 .*Michael’s words: “Yes &lt;b&gt;release&lt;\/b&gt; it”/);
+  assert.match(html(older, 'es'), /Cómo se presionó el botón: No registrado/);
+  assert.match(html(summary, 'en'), /Summary, not exact words: on December 4/);
+  assert.ok(!html(null, 'en').includes('data-owner-press'));
+});

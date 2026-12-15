@@ -60,6 +60,16 @@
     return prefix + `actor #${actorId}` + (at ? ` · ${at}` : (lang === 'es' ? ' · hora sin registrar' : ' · time not recorded'));
   }
 
+  // 113: who pressed the owner's approval or release, as FL stored it.
+  function pressHtml(row, lang) {
+    const press = row.owner_press;
+    if (!press) return '';
+    const es = lang === 'es', label = es ? press.label_es : press.label;
+    const words = !press.go_ahead_words ? '' : press.words_are_summary ? `. ${press.go_ahead_words}` : `${es ? '. Palabras de Michael: “' : '. Michael’s words: “'}${press.go_ahead_words}”`;
+    const text = press.recorded ? `${label} · ${stampText(press.pressed_at)}${words}` : (es ? 'Cómo se presionó el botón: ' : 'How the button was pressed: ') + label;
+    return `<div class="kosher-evidence" data-owner-press="${esc(press.pressed_by || 'not_recorded')}"><span>${esc(text)}</span></div>`;
+  }
+
   function kosherEvidenceHtml(row, lang) {
     let html = '';
     if (hasKosherEvidence(row)) {
@@ -88,7 +98,7 @@
     if (row.late_entry) meta.push(lang === 'es' ? `tardía ${row.hours_late} h` : `late ${row.hours_late} h`);
     if (row.entered_on_later_day) meta.push(lang === 'es' ? 'registrado otro día' : 'entered on a later day');
     return `<div class="${cls}" data-receipt="${esc(row.receipt_number)}"><span class="receipt-number">${esc(row.receipt_number)}</span><span class="line">${esc(line)}</span>` +
-      `<div class="meta">${esc(meta.join(' · '))}</div>${kosherEvidenceHtml(row, lang)}${(row.flags || []).map(f => flagHtml(f, lang)).join('')}</div>`;
+      `<div class="meta">${esc(meta.join(' · '))}</div>${kosherEvidenceHtml(row, lang)}${pressHtml(row, lang)}${(row.flags || []).map(f => flagHtml(f, lang)).join('')}</div>`;
   }
 
   function expectationRowHtml(row, lang) {

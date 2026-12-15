@@ -697,10 +697,14 @@ def receipt_summaries(api, cur, day, *, actor_terms=None, action=None, status=No
                 transaction['lines'].append({key: line[key] for key in
                     ('product_id', 'product_name', 'uom', 'lot_id', 'lot_code', 'quantity_lb')})
     import lot_holds
+    import owner_press
+    presses = owner_press.for_tickets(cur, rows)   # 113: an approval or release says who pressed it
     # 105: Today's entries marks an entry whose lot is on hold (one lookup for the whole day).
     lot_holds.flag(cur, [line for row in rows for txn in row['transactions'] for line in txn['lines']])
     for row in rows:
-        row.pop('id')
+        press = presses.get(row.pop('id'))
+        if press:
+            row['owner_press'] = press
         held = list(dict.fromkeys(line['lot_code'] for txn in row['transactions'] for line in txn['lines']
                                   if line.get('on_hold')))
         if held:

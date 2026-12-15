@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 18:50 — A35 owner-only buttons: fixes after the first Codex review (pull request 299)
+- **File(s) changed:** `owner_press.py`, `write_tickets.py`, `shift_summary.py`, `migrations/113_owner_press_choice.sql`, `migrations/down/113_owner_press_choice_down.sql`, `dashboard/receipt.js`, `dashboard/shift-summary.js`, `dashboard/shift-summary.html`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_owner_press.py`, `tests/test_owner_press_concurrency.py`, `tests/test_owner_press_ui.js`
+- **What changed:** Switching migration 113 on or undoing it now waits for decisions in progress, so none can be saved without its choice and no stored choice can be lost. The undo can be run twice. Today's entries and the shift summary show how the button was pressed; a confirmed shift summary does not look changed by it. New race, failure and list tests.
+- **Why:** Codex review of pull request 299 asked for changes: two timing gaps, two lists without the choice, undo not repeatable
+
+---
+
 ## 2026-12-15 18:44 — Owner-only buttons record who pressed them (migration 113); Michael's name is enough to put a batch back on hold (A35, not deployed)
 - **File(s) changed:** `owner_press.py`, `migrations/113_owner_press_choice.sql`, `migrations/down/113_owner_press_choice_down.sql`, `exceptions_enforcement.py`, `write_tickets.py`, `resolution_receipts.py`, `lot_holds.py`, `permissions.py`, `dashboard/exceptions.js`, `dashboard/exceptions.css`, `dashboard/ledger-ui.js`, `dashboard/receipt.js`, `dashboard/trace-report.js`, `dashboard/*.html (page version numbers)`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_owner_press.py`, `tests/test_owner_press_ui.js`, `tests/test_lot_rehold.py`, `tests/test_name_only_signin.py`, `tests/test_roles_a2.py`, `tests/test_d12_ui.js`, `tests/test_trace_report.js`, `tests/fixtures/route_contract/openapi.jsonl`
 - **What changed:** Approving a held extra-kosher entry, releasing a wrong-oats hold, putting a released batch back on hold and releasing it again need a choice: Michael himself, or an assistant on his instruction with his exact words. The server enforces it and stores choice, words and time; exceptions, receipts, hold lines, trace report and a new list show it. Exception 144 gets a label; older decisions read Not recorded. Michael's name button is enough for put back on hold (staff and shared keys still refused). Python 8,280 passed with the 7 failures main also has; JavaScript 857 of 857. Nothing applied on staging or production.
