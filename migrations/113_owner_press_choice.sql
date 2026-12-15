@@ -29,7 +29,15 @@ END $$;
 -- decision takes ROW SHARE on exceptions before it reads the marker (owner_press._choice).
 -- Reading is not blocked. If staff are saving at that moment this stops after 5 seconds
 -- with nothing changed; run it again.
-LOCK TABLE exceptions IN EXCLUSIVE MODE;
+-- On a rerun the table is already in use, so its lock is taken together with this one and
+-- without waiting: a shift confirmation that is reading choices can never deadlock with it.
+DO $$ BEGIN
+    IF to_regclass('owner_decision_presses') IS NULL THEN
+        LOCK TABLE exceptions IN EXCLUSIVE MODE;
+    ELSE
+        LOCK TABLE exceptions, owner_decision_presses IN ACCESS EXCLUSIVE MODE NOWAIT;
+    END IF;
+END $$;
 
 -- 1. The choice --------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS owner_decision_presses (

@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 18:57 — A35 owner-only buttons: fixes after the third Codex review (pull request 299)
+- **File(s) changed:** `migrations/113_owner_press_choice.sql`, `dashboard/assistant-display.js`, `dashboard/fl-assistant.html`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_owner_press_concurrency.py`, `tests/test_owner_press_ui.js`
+- **What changed:** Running migration 113 a second time takes its locks at once without waiting and stops with nothing changed when someone is using the table. The FL Assistant's list of today's entries, shift summary and receipt answer now show how the button was pressed, in English and Spanish.
+- **Why:** Third Codex review of pull request 299
+
+---
+
 ## 2026-12-15 18:55 — A35 owner-only buttons: fixes after the second Codex review (pull request 299)
 - **File(s) changed:** `migrations/down/113_owner_press_choice_down.sql`, `tests/test_owner_press.py`, `tests/test_owner_press_concurrency.py`
 - **What changed:** The undo of migration 113 takes all its locks at once without waiting and stops with nothing changed when someone is saving, so it cannot deadlock with a shift confirmation or a decision. The failed-storage test now checks the state as the failed request left it and covers both kinds of error, before and after the insert.

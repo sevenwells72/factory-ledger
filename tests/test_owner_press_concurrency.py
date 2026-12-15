@@ -93,15 +93,15 @@ def test_a_decision_during_the_switch_waits_and_is_then_asked(isolated_database,
     assert _read(isolated_database, 'SELECT count(*) FROM lot_holds WHERE lot_id=%s AND released_at IS NULL', (ids['batch'],)) == 0
 
 
-def _undo_while(url, busy):
-    """busy() has run and is still open: the undo stops at once, changing nothing. Returns busy's
+def _stops_while(url, busy, script=DOWN):
+    """busy() has run and is still open: the script stops at once, changing nothing. Returns busy's
     result after it went on (as a shift confirmation does) to use `exceptions`, and committed."""
     a = psycopg2.connect(url)
     try:
         with a.cursor(cursor_factory=RealDictCursor) as cur:
             result = busy(cur)
             with pytest.raises(psycopg2.errors.LockNotAvailable):
-                _apply(url, DOWN)
+                _apply(url, script)
             cur.execute("SET LOCAL lock_timeout='2s'")
             cur.execute('LOCK TABLE exceptions IN ROW EXCLUSIVE MODE')
         a.commit()
@@ -112,16 +112,18 @@ def _undo_while(url, busy):
 
 def test_the_undo_stops_while_a_choice_is_being_stored_and_then_refuses(isolated_database, ids):
     _apply(isolated_database, UP)
-    item = _undo_while(isolated_database, lambda cur: _hold_again(cur, ids, MICHAEL))
+    item = _stops_while(isolated_database, lambda cur: _hold_again(cur, ids, MICHAEL))
     with pytest.raises(psycopg2.errors.RaiseException):
         _apply(isolated_database, DOWN)
     assert _read(isolated_database, 'SELECT count(*) FROM owner_decision_presses WHERE exception_id=%s', (item,)) == 1
 
 
-def test_the_undo_never_deadlocks_with_a_reader_that_then_writes_an_exception(isolated_database, ids):
+def test_undo_and_rerun_never_deadlock_with_a_reader_that_then_writes_an_exception(isolated_database, ids):
     """A shift confirmation reads the choices first and may open an exception after."""
     _apply(isolated_database, UP)
-    _undo_while(isolated_database, lambda cur: cur.execute('SELECT count(*) FROM owner_decision_presses'))
+    for script in (UP, DOWN):
+        _stops_while(isolated_database, lambda cur: cur.execute('SELECT count(*) FROM owner_decision_presses'), script)
+    _apply(isolated_database, UP)       # with nobody in between, the rerun changes nothing
     _apply(isolated_database, DOWN)
     assert _read(isolated_database, "SELECT to_regclass('owner_decision_presses') IS NULL") is True
 

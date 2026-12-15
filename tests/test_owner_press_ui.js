@@ -169,3 +169,16 @@ test('Today\'s entries and the shift summary show how the button was pressed', a
   assert.match(html(summary, 'en'), /Summary, not exact words: on December 4/);
   assert.ok(!html(null, 'en').includes('data-owner-press'));
 });
+test('the FL Assistant list of today\'s entries shows it too, in both languages', () => {
+  const display = require('../dashboard/assistant-display.js');
+  const row = press => ({ receipt_number: 'XR-1', action: 'resolve_exception', status: 'committed', entered_at: '2026-12-16T15:05:00Z', actor: { name: 'Michael' }, transactions: [], ...(press ? { owner_press: press } : {}) });
+  const what = (press, language) => display.readSections({ tool: 'today_entries', result: { receipts: [row(press)] } }, { language, now: new Date('2026-12-16T18:00:00Z') })[0].rows[0][1];
+  assert.match(what(exact, 'en'), /Pressed by assistant on Michael's instruction \(.*10:05.*\)\. Michael’s words: “Yes <b>release<\/b> it”$/);
+  assert.match(what(exact, 'es'), /Presionado por un asistente por instrucción de Michael .*Palabras de Michael/);
+  assert.match(what(summary, 'en'), /\. Summary, not exact words: on December 4/);
+  assert.match(what(older, 'en'), /How the button was pressed: Not recorded/);
+  assert.ok(!/pressed/i.test(what(null, 'en')));
+  const read = result => JSON.stringify(display.readSections({ result }, { language: 'en', now: new Date('2026-12-16T18:00:00Z') }));
+  assert.match(read({ sections: [{ key: 'made', label_en: 'MADE', rows: [{ line_en: 'MK-1 made', owner_press: exact }] }] }), /MK-1 made\. Pressed by assistant/);
+  assert.match(read({ receipt_number: 'MK-1', action: 'make', transactions: [], owner_press: summary }), /"Pressed by assistant .*Summary, not exact words/);
+});
