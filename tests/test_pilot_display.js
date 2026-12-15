@@ -10,6 +10,18 @@ for(const lang of ['en','es'])test(`completed ship receipt uses current proof ev
  assert.match(html,/JUST-PACKED/);assert.match(html,/15/);
  assert.equal(receipt.draft.photo,'pending');assert.equal(receipt.response.proof_status,'photo_pending');
 });
+// PR 266 (migration 107), Codex review: "No signed copy" is shown as such, with the worker's own words, in both languages.
+for(const lang of ['en','es'])test(`a No signed copy shipment says so and shows what happened, on the draft and the receipt (${lang})`,()=>{
+ ui.lang=lang;const note='Driver left before signing';
+ const draft=ui.draftHtml({bol_reference:'BOL-7',photo:'no_signed_copy',no_signed_copy_note:note});
+ const receipt=ui.draftHtml(ui.receiptData({shipment:{proof_status:'no_signed_copy'},draft:{photo:'no_signed_copy',no_signed_copy_note:note},response:{proof_status:'no_signed_copy',no_signed_copy_note:note}}));
+ for(const html of [draft,receipt]){
+  assert.ok(html.includes('>'+(lang==='en'?'No signed copy':'Sin copia firmada')+'<'),html);
+  assert.ok(html.includes('>'+(lang==='en'?'No signed copy: what happened':'Sin copia firmada: qué pasó')+'<'),html);
+  assert.ok(html.includes(note));
+  assert.doesNotMatch(html,/Photo pending|Foto pendiente|>pending<|>no_signed_copy</);
+ }
+});
 test('pending ship proof keeps the pending state and deadline',()=>{
  ui.lang='en';const html=ui.draftHtml(ui.receiptData({shipment:{proof_status:'photo_pending',proof_due_at:'2026-10-22T03:59:00Z'}}));
  assert.match(html,/Photo pending/);assert.match(html,/Photo due/);assert.doesNotMatch(html,/Photo attached ✓/);

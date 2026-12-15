@@ -1,5 +1,61 @@
 # Change Log
 
+## 2026-12-14 21:43 — PR 266: Assistant receipt lookup shows the No signed copy words exactly as typed
+- **File(s) changed:** `dashboard/assistant-display.js`, `tests/test_assistant_display.js`
+- **What changed:** Codex fourth check (APPROVE, one note): readSections passed the worker's explanation through the status-word replacement, so 'reason unknown' became 'reason Unknown' / 'reason Desconocido'. Notes may now be marked verbatim and the explanation is shown unchanged. Test added.
+- **Why:** The worker's words must be shown exactly as recorded.
+
+---
+
+## 2026-12-14 21:35 — PR 266 third-round fixes: summary's open-items list and Assistant receipt lookup show No signed copy with the words
+- **File(s) changed:** `shift_summary.py`, `dashboard/assistant-display.js`, `tests/test_shift_summary.py`, `tests/test_assistant_display.js`
+- **What changed:** Codex re-check of 34c35201: (1) shift_summary.py had no names for the NO_SIGNED_COPY notice, so the Spanish open-items list and rollup showed English and left out the explanation; _KINDS now names it in both languages and exception_summary appends the worker's words (shortened past 120 characters) for that kind only. (2) Note: the Assistant's receipt lookup (assistant-display.js readSections, new receiptProof) now adds 'No signed copy: <words>' / 'Sin copia firmada: <words>' for such a shipment. Tests added.
+- **Why:** Every place that shows a shipment's proof must show the No signed copy choice in the person's language with the recorded words.
+
+---
+
+## 2026-12-14 21:23 — PR 266 re-check fixes: Assistant cards and shift summary show No signed copy and the worker's words
+- **File(s) changed:** `dashboard/assistant-display.js`, `dashboard/fl-assistant.js`, `dashboard/fl-assistant.html`, `shift_summary.py`, `tests/test_assistant_display.js`, `tests/test_fl_assistant_ui.js`, `tests/test_shift_summary.py`
+- **What changed:** Codex re-check of c19077dc found two more places that hid the No signed copy choice. (1) The Assistant's draft card (assistant-display.js draftFields, v=13) and receipt card (fl-assistant.js receiptProofFields) now show the status as No signed copy / Sin copia firmada and the worker's own words under 'No signed copy: what happened', so words the person did not say are seen before Record. (2) shift_summary.py listed such a shipment as 'photo pending'; the line now reads 'no signed copy: <words>' / 'sin copia firmada: <words>' and the detail carries no_signed_copy_note, only on those rows so earlier summaries are unchanged. Tests added for each.
+- **Why:** The explanation must be visible wherever a shipment's proof is shown, in both languages; the draft card is the safeguard against the Assistant recording words nobody said.
+
+---
+
+## 2026-12-14 18:47 — PR 266 review fixes: Luz closes her notice from the name button, No signed copy shown on draft and receipt, Assistant recovery
+- **File(s) changed:** `exceptions_enforcement.py`, `ship_proof.py`, `ship_tickets.py`, `assistant_tools.py`, `dashboard/ledger-ui.js`, `dashboard/fl-assistant.js`, `dashboard/fl-assistant.html`, `tests/test_ship_proof.py`, `tests/test_assistant_evidence_final2.py`, `tests/test_pilot_display.js`, `tests/test_fl_assistant_ui.js`
+- **What changed:** Codex review of fa120276 found three must-fix problems. (1) exceptions_enforcement.self_ack now also accepts the four-name sign-in (staff_selected role) for the person a NO_SIGNED_COPY notice is assigned to; ship_proof._notice_owner picks the person behind the Luz name button first, then an active office person named Luz, then the owner, never a floor person of that name. (2) The Assistant instructions say a shipment needs the signed-paper photo before the draft and that no_signed_copy_note carries only the person's own words; after a Record refused with SHIP_PROOF_REQUIRED or PROOF_AMBIGUOUS the page says to press Cancel and start again instead of pressing Record again (fl-assistant.js v=22). (3) The Ship draft's photo status is no_signed_copy for that choice, the receipt carries no_signed_copy_note, and ledger-ui.js labels both in English and Spanish. Tests added for each.
+- **Why:** Luz signs in by name button every day and could not close her own notice; the Assistant told people to retry a Record that could never succeed; the draft and receipt hid the No signed copy explanation and showed the status in English on the Spanish screen.
+
+---
+
+## 2026-12-14 18:15 — PR 266: screen versions raised after merging main
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`
+- **What changed:** entry.js?v=21, ledger-ui.js?v=27 on the four pages that load it, exceptions-guide.js?v=3, so browsers load the Ship form with the No signed copy choice and the new review item name
+- **Why:** Main had moved to entry.js v=20 and ledger-ui.js v=26; without new numbers open tabs keep the old files after the merge
+
+---
+
+## 2026-12-08 17:49 — Only Luz or the owner can close a No signed copy notice (PR 266 review)
+- **File(s) changed:** `exceptions_enforcement.py`, `tests/test_ship_proof.py`
+- **What changed:** Added NO_SIGNED_COPY to OWNER_KINDS so floor and other office logins see no actions and get 403 on resolve and resolve/prepare; Luz still closes her own notice through self_ack. Test now checks a floor key on both routes and that the owner still sees acknowledge.
+- **Why:** Independent review found any floor login could acknowledge Luz's notices because floor has resolve_exception.
+
+---
+
+## 2026-12-08 17:29 — B05 follow-up: Luz acknowledges her own No signed copy items
+- **File(s) changed:** `exceptions_enforcement.py`, `resolution_receipts.py`, `write_tickets.py`, `permissions.py`, `tests/test_ship_proof.py`
+- **What changed:** An office person may acknowledge a NO_SIGNED_COPY exception assigned to them (owner_actor_id) through /exceptions/{id}/resolve or the prepare/Record receipt flow; nothing else changes for office (other kinds, other people's items and other resolutions stay 403). Route gate defers office to the row check (exceptions_enforcement.self_ack / require_resolver).
+- **Why:** Owner 2026-12-08: Luz must be able to close her own review items; they must not land on the owner.
+
+---
+
+## 2026-12-08 17:02 — B05: signed paperwork photo (or No signed copy + note) required before Shipped
+- **File(s) changed:** `ship_proof.py`, `ship_tickets.py`, `main.py`, `attachments.py`, `exceptions_enforcement.py`, `migrations/107_ship_proof_required.sql`, `migrations/down/107_ship_proof_required_down.sql`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `dashboard/exceptions-guide.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_ship_proof.py`, `tests/test_pilot_entry_ui.js`
+- **What changed:** Migration 107 adds shipments proof_status 'no_signed_copy' with a required note and exception kind NO_SIGNED_COPY. With its marker a ship ticket records only with a photo of the signed BOL, pickup receipt or packing slip (proof complete at once) or with No signed copy plus a typed note (Luz's review list; owner if no Luz). The draft shows SHIP_PROOF_REQUIRED as a note so the photo can be added on the draft card; Record refuses without proof and keeps the draft. Direct ship commits (/ship, /sales/orders/{id}/ship, commitShipOrder) refuse; previews still work. Later photos never overwrite a recorded No signed copy. Ship form gets the No signed copy choice.
+- **Why:** Requirements card 06.2 (build list B05): signed-BOL photo required before Shipped; owner rule 2026-11-26 counts a signed pickup receipt or packing slip.
+
+---
+
 ## 2026-12-14 18:31 — PR 269: test that a lot list too small for the held batch is refused
 - **File(s) changed:** `tests/test_lot_holds.py`
 - **What changed:** New test: 0.02 lb over three listed lots, one of them a held batch, is refused (PACK_TOTAL_TOO_SMALL); at 0.03 lb every lot takes 0.01 lb, the held batch is a real line and the packed lot is held

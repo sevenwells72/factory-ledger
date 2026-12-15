@@ -452,6 +452,16 @@ for(const language of ['en','es'])test(`pack in ${language}: listed lots with bl
   qty[0].value='4';h.submit();assert.equal(h.tickets.length,1);assert.match(h.failures.at(-1),language==='en'?/^Type pounds for every listed lot, or leave them all blank so FL splits the total\.$/:/^Escribe las libras de cada lote listado, o déjalas todas en blanco/);
   qty[1].value='6';h.submit();assert.equal(h.tickets.length,2);assert.deepEqual(h.tickets[1].body.lot_allocations,[{lot_id:listed[0],quantity_lb:4},{lot_id:listed[1],quantity_lb:6}]);assert.equal('source_lot_ids' in h.tickets[1].body,false);
 });
+test('ship: No signed copy sends the typed note, needs 5 characters and refuses a photo too',async()=>{
+  const h=await harness();await h.standalone();
+  const choice=h.field('no_signed_copy'),note=h.field('no_signed_copy_note');
+  assert.equal(choice.type,'checkbox');assert.equal(note.parent.hidden,true);
+  h.submit();assert.equal('no_signed_copy_note' in h.tickets[0].body,false);
+  choice.checked=true;choice.onchange();assert.equal(note.parent.hidden,false);
+  note.value='ok';h.submit();assert.equal(h.tickets.length,1);assert.match(h.failures.at(-1),/5 characters/);
+  note.value='  Driver left before signing ';h.submit();assert.equal(h.tickets.at(-1).body.no_signed_copy_note,'Driver left before signing');
+  choice.checked=false;choice.onchange();assert.equal(note.value,'');assert.equal(note.parent.hidden,true);
+});
 // Owner staging test, second round (2026-12-09), gap 3: "Choose actual lot(s)" says which lots are ON HOLD.
 for(const language of ['en','es'])test(`Ship lot choice lists held lots as not shippable in ${language}`,async()=>{
   const h=await harness('ship',language);h.setStock(async()=>({product_id:1561,product:'Classic Granola',lots:h.lots,held_lots:[{lot_id:13,lot_code:'B261208-HELD',on_hand_lb:340}]}));

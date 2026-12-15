@@ -121,6 +121,8 @@ _KINDS = {
                         'ajustes previos a producción', 'PRE-MAKE ADJUST', 'AJUSTE PREVIO'),
     'KOSHER_OVERRIDE': ('kosher override', 'kosher overrides', 'excepción kosher', 'excepciones kosher',
                         'KOSHER OVERRIDE', 'EXCEPCIÓN KOSHER'),
+    'NO_SIGNED_COPY': ('shipment with no signed copy', 'shipments with no signed copy', 'envío sin copia firmada',
+                       'envíos sin copia firmada', 'NO SIGNED COPY', 'SIN COPIA FIRMADA'),
     'KOSHER_OATS_HOLD': ('batch on hold (wrong oats)', 'batches on hold (wrong oats)', 'tanda retenida (avena equivocada)',
                          'tandas retenidas (avena equivocada)', 'ON HOLD: WRONG OATS', 'RETENIDO: AVENA EQUIVOCADA'),
 }
@@ -503,6 +505,13 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
         who = f'{order["so_number"]} {order["customer_name"]}' if order else (draft.get('customer') or '')
         photo_en = 'photo ✓' if shipment.get('proof_status') == 'complete' else 'photo pending'
         photo_es = 'foto ✓' if shipment.get('proof_status') == 'complete' else 'foto pendiente'
+        if shipment.get('proof_status') == 'no_signed_copy':
+            # 107: its own answer, not a photo still to come. The worker's words are kept whole in the detail
+            # (only on these rows, so earlier days' summaries stay byte for byte the same) and shortened on the line.
+            said = ' '.join(str(shipment.get('no_signed_copy_note') or response.get('no_signed_copy_note') or '').split())
+            row['detail']['no_signed_copy_note'] = said or None
+            short = f': {said[:117] + "…" if len(said) > 120 else said}' if said else ''
+            photo_en, photo_es = 'no signed copy' + short, 'sin copia firmada' + short
         row.update(pair(f'{number}  {who}  {row["quantity"]["display_en"]}  BOL {row["detail"]["bol_reference"] or "?"}  {photo_en}',
                         f'{number}  {who}  {row["quantity"]["display_es"]}  BOL {row["detail"]["bol_reference"] or "?"}  {photo_es}', 'line'))
         if shipment.get('proof_status') == 'photo_pending':
@@ -943,7 +952,10 @@ def exception_summary(exc, catalog):
     due_es = f' — resolver antes del {short_date(due, "es")}' if due else ''
     esc_en = ' — ESCALATED' if exc['status'] == 'escalated' else ''
     esc_es = ' — ESCALADA' if exc['status'] == 'escalated' else ''
-    return f'{head_en}{subject_en}{src_en}{due_en}{esc_en}', f'{head_es}{subject_es}{src_es}{due_es}{esc_es}'
+    said = ' '.join(str(detail.get('note') or '').split()) if kind == 'NO_SIGNED_COPY' else ''
+    # 107: the worker's own words, as typed (not translated), shortened on this one line.
+    words = f': {said[:117] + "…" if len(said) > 120 else said}' if said else ''
+    return f'{head_en}{subject_en}{src_en}{words}{due_en}{esc_en}', f'{head_es}{subject_es}{src_es}{words}{due_es}{esc_es}'
 
 
 def open_exceptions(api, cur, catalog, actor_id):

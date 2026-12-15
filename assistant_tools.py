@@ -152,6 +152,8 @@ If shipment quantity is missing, pass null for ship_all and lines so FL can ask 
 For a partial shipment use only line_id values from that selected order's FL order_detail.
 Use prepare_ship_standalone or prepare_ship_bulk only when the user explicitly intends an off-order shipment.
 A shipment needs the supplied BOL number; missing BOL must remain missing, never invented.
+A shipment also needs the person's photo of the signed BOL, pickup receipt or packing slip, attached before the draft.
+Only when the person says there is no signed copy, pass their own explanation in no_signed_copy_note; otherwise null. Never invent or reword it.
 Use only supplied quantities and times; null for missing fields. Never guess case weights or batch counts.
 Use prepare with null fields to request missing facts. Use the fixed reason catalog for adjust/found;
 if reason is missing pass null, so the person can select it. Preserve Spanish/English notes.
