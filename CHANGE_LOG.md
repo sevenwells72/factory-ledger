@@ -1,5 +1,82 @@
 # Change Log
 
+## 2026-12-14 18:31 — PR 269: test that a lot list too small for the held batch is refused
+- **File(s) changed:** `tests/test_lot_holds.py`
+- **What changed:** New test: 0.02 lb over three listed lots, one of them a held batch, is refused (PACK_TOTAL_TOO_SMALL); at 0.03 lb every lot takes 0.01 lb, the held batch is a real line and the packed lot is held
+- **Why:** Codex re-check of PR 269 (APPROVE) asked for this exact case as a regression test
+
+---
+
+## 2026-12-14 18:19 — PR 269 review fixes: lot-list split in whole hundredths, every lot at least 0.01 lb, exact total
+- **File(s) changed:** `pack_lot_list.py`, `tests/test_pack_lot_list.py`, `tests/test_lot_holds.py`, `tests/test_pilot_entry_ui.js`
+- **What changed:** Codex review of PR 269. pack_lot_list.spread now works in whole hundredths of a pound: shares always add up, every listed lot keeps at least 0.01 lb (taken off the biggest shares, never below 0.01), and a total under 0.01 lb per listed lot is refused with PACK_TOTAL_TOO_SMALL in English and Spanish. The total is cases x pounds per case exactly as the Pack preview works it out; a fraction finer than 0.01 lb stays on the biggest share. Tests: 0.31 lb over 20 lots, 0.11 over 7, the refusal, a 1.005 lb case recorded, a lot list naming a held batch still holds the packed lot; the screen test uses two different lots and runs in both languages
+- **Why:** Before: 0.02 lb over three lots left one lot a 0.00 line (no hold carried, no recall link); 0.31 lb over 20 lots gave one lot a negative share and Record failed; a 1.005 lb case weight could never be prepared (INPUT_PLAN_CHANGED)
+
+---
+
+## 2026-12-14 18:06 — PR 269: Entry screen version raised to 21 after merging main
+- **File(s) changed:** `dashboard/entry.html`
+- **What changed:** entry.js?v=20 to v=21 on the Entry page, so browsers load the Pack form with the lot list (main had moved to v=20 with pull request 271)
+- **Why:** Without a new version number, open tabs keep the old Pack form after the merge
+
+---
+
+## 2026-12-08 18:00 — Pack lot list never posts a 0.00 lb line (PR 269 review follow-up)
+- **File(s) changed:** `pack_lot_list.py`, `tests/test_pack_lot_list.py`
+- **What changed:** A listed lot with under 0.005 lb on the books counts as having nothing (equal share, flagged short); any listed lot whose share would round below 0.01 lb gets 0.01 lb, taken from the biggest share. Unit test added.
+- **Why:** Review follow-up: a lot with a crumb on the books got a 0.00 lb line.
+
+---
+
+## 2026-12-08 17:51 — Pack lot list links every listed lot, even one at 0 lb (PR 269 review)
+- **File(s) changed:** `pack_lot_list.py`, `tests/test_pack_lot_list.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** spread() now gives every listed lot a share: a lot with nothing on the books takes an equal share (total / lots listed) and goes short, so the A3b shortage flag fires at Record; the rest is split by book stock as before. Newest lot for any shortfall is by received/made date, then id. Draft note and lot_split now say the amounts are an estimate, not weighed. Tests updated plus a DB test that the empty lot is posted, traced and flagged SHORTAGE.
+- **Why:** Independent review: a listed lot showing 0 lb got no link to the packed lot, which broke recall traceability.
+
+---
+
+## 2026-12-08 17:19 — B07: pack from a list of baking dates or deliveries with no pounds per lot
+- **File(s) changed:** `pack_lot_list.py`, `ticket_actions.py`, `write_tickets.py`, `dashboard/entry.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_pack_lot_list.py`, `tests/test_pilot_entry_ui.js`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Pack tickets accept source_lot_ids (no pounds). FL works out the total from cases x case size and splits it over the listed lots by what each has on the books (rounding remainder to the biggest lot; if short, each gives all and the newest takes the shortfall; a lot with nothing on the books gives nothing and the draft says so). The split is frozen in the input plan at prepare, so the posting core is unchanged; the draft shows lot_split and a PACK_LOT_SPLIT note. Pack form: pounds per lot are optional; all blank sends the list, all typed keeps today's allocations, mixed is refused.
+- **Why:** Requirements cards 04.3 and 04.5 (build list B07): Arturo lists baking dates or deliveries without per-lot pounds; FL stops demanding made-up splits.
+
+---
+
+## 2026-12-14 18:25 — Receive Oats: one-line hint above Regular or Yoshon (bill of lading rule)
+- **File(s) changed:** `dashboard/ledger-ticket.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_pilot_ticket_ui.js`
+- **What changed:** The receiving draft for Oats shows one plain line directly above the Regular and Yoshon buttons: 'Bill of lading says Kosher or Yoshon: choose Yoshon. Says neither: choose Regular.' (Spanish: 'El BOL dice Kosher o Yoshon: elige Yoshon. No dice ninguno: elige Regular.'). Wording only: no rule, request or stored value changes. ledger-ticket.js?v=19 to v=20 on the four pages that load it. The existing two-language test now checks the line, its place and that it leaves with the buttons; the Found Oats test checks it is not shown there
+- **Why:** Michael, 2026-12-14: lot 26-12-10-QUAL-001 had to be upgraded by hand; his rule is that the bill of lading decides, and the person at the dock should see that rule where they choose
+
+---
+
+## 2026-12-14 18:03 — Record PR 271 and PR 273 production deploys (changelog rows 345 and 346)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added rows 345 (PR 271, stock corrections need a typed reason, live 3:08 PM, TEST correction ADJ-261214-002 voided) and 346 (PR 273, Make screen suggests the oldest lot that covers the amount, live 5:59 PM, draft-only live check)
+- **Why:** Regression Guard: every deploy gets a changelog row; steps 11 and 12 of the December 9 plan
+
+---
+
+## 2026-12-14 14:58 — PR 273 review fixes: oats-kind rule only for oats; dust judged before rounding; exact shortage assertion
+- **File(s) changed:** `ticket_actions.py`, `formula_entry.py`, `tests/test_kosher_oats_guard.py`, `tests/test_formula_entry.py`, `tests/test_make_entry_simplify.py`, `tests/test_yashan_season.py`
+- **What changed:** Codex review of f126b51. (1) choose_inputs: the same-kind restriction on 'covers the whole amount' now applies only to an ingredient the kosher oats rule governs (kosher_oats.preferred_tier is not None); any other ingredient takes the oldest lot that covers whatever tier its lots carry. (2) older_lot_warnings: a lot under 0.01 lb on the books is marked dust before the balance is rounded for display, so 0.009 lb (shown as 0.01) no longer gets a note. (3) test_no_automatic_second_lot_short_stock_posts_as_shortage asserts the exact shortage list again. New tests: sugar lot of another tier that covers, 0.009 lb and 0.01 lb boundaries, and three Make screen tests with migrations 105 and 106 on (in season and out of season)
+- **Why:** Independent review: the first fix wrongly held non-oats ingredients to one tier and created an avoidable shortage; the dust cutoff compared an already rounded number; one assertion had been loosened
+
+---
+
+## 2026-12-14 14:39 — Make lot suggestion keeps the oats kind the batch rule chose (PR 273 review fix)
+- **File(s) changed:** `ticket_actions.py`, `tests/test_kosher_oats_guard.py`, `write_tickets.py`
+- **What changed:** Merged main b881f52 into the branch (write_tickets.py: kept both the older-lot note line and main's hold warning lines). choose_inputs: 'oldest lot that covers the whole amount' now chooses only among lots of the same oats kind (regular or Yoshon) as the first lot with stock, so a regular batch is no longer moved onto a Yoshon lot just because no regular lot covers; two tests added and one stale test name corrected
+- **Why:** After PR 260 a regular batch lists regular oats first and then Yoshon; the covering rule from PR 273 crossed that line and its note called a newer regular lot 'older'
+
+---
+
+## 2026-12-08 19:34 — Make screen suggests the oldest lot that covers the whole amount
+- **File(s) changed:** `ticket_actions.py`, `formula_entry.py`, `write_tickets.py`, `tests/test_formula_entry.py`, `tests/test_make_entry_simplify.py`, `tests/test_weighed_make_output.py`, `tests/test_kosher_oats_guard.py`
+- **What changed:** choose_inputs(single_lot=True) now suggests the oldest lot whose book stock covers the whole ingredient amount; when none does it keeps the old rule (oldest with stock, rest is a shortage). New formula_entry.older_lot_warnings adds a non-blocking OLDER_LOT_LEFTOVER note (EN/ES) for each older allowed lot with a small leftover that FL passed over, only for ingredients FL suggested (draft.suggested_lot_pids), skipping dust under 0.01 lb. Tests updated for the new suggestion and new tests added (no-cover fallback, worker-chosen lots, dust, kosher-allowed and disallowed older lots).
+- **Why:** Michael approved 2026-12-08: stale small lots (e.g. brown sugar 1529, 34 lb) were suggested for whole batches and Arturo switched them by hand every time. Branch fix/make-suggest-covering-lot; not merged or deployed.
+
+---
+
 ## 2026-12-14 14:41 — Coconut batch yield (PR 275): form test for the 'This finishes the batch' box
 - **File(s) changed:** `tests/test_pilot_entry_ui.js`
 - **What changed:** Added one test to the entry form test file: the Pack form's 'This finishes the batch' box is hidden and not sent for other products, is shown and ticked by default for a coconut batch product, is sent ticked or unticked, and starts ticked again when a new batch is chosen. No application code changed.

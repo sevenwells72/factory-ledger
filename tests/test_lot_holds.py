@@ -200,6 +200,60 @@ def test_packing_a_held_batch_gives_a_held_finished_lot(client, db_cursor, held_
     assert dict(db_cursor.fetchone()) == {'root_hold_id': root, 'released_at': None}
 
 
+def test_packing_from_a_lot_list_that_names_a_held_batch_holds_the_packed_lot(client, db_cursor, held_world, actors):
+    # Pack lot list (PR 269): the held batch is one of several listed lots and gets only a small share.
+    # It must still be a real consumption line, so the hold follows to the packed lot.
+    _, made = _make_held(client, held_world, actors)
+    listed = [held_world['sun_lot']['id'], made['lot_id']]
+    prepared = prepare(client, '/pack/prepare', pack_body(held_world, 'sunshine', 'setton', cases=1, source_lot_ids=listed),
+                       actors['floor']['key'])
+    assert prepared['can_commit'], prepared['blockers']
+    assert {'PACK_LOT_SPLIT', 'PACKED_LOT_WILL_BE_HELD'} <= {w['code'] for w in prepared['warnings']}
+    shares = {r['lot_id']: r['quantity_lb'] for r in prepared['draft']['lot_split']['split']}
+    assert set(shares) == set(listed) and min(shares.values()) >= 0.01
+    confirmations = [{'lot_id': i['lot_id'], 'method': 'full_code', 'value': i['lot_code']}
+                     for i in prepared['draft']['input_plan']]
+    packed = commit(client, prepared, actors['floor']['key'], lot_confirmations=confirmations,
+                    acknowledged_warnings=['PACKED_LOT_WILL_BE_HELD'])
+    assert packed.status_code == 200, packed.text
+    body = packed.json()
+    assert body['lot_hold']['carried_from'][0]['from_lot_id'] == made['lot_id']
+    db_cursor.execute('SELECT lot_id FROM transaction_lines WHERE transaction_id=%s AND quantity_lb<0 AND lot_id=ANY(%s)',
+                      (body['transaction_id'], listed))
+    assert {r['lot_id'] for r in db_cursor.fetchall()} == set(listed)
+    db_cursor.execute('SELECT released_at FROM lot_holds WHERE lot_id=%s', (body['output_lot_id'],))
+    assert db_cursor.fetchone()['released_at'] is None
+
+
+def test_lot_list_too_small_to_give_the_held_batch_a_share_is_refused(client, db_cursor, held_world, actors):
+    # Codex review of PR 269: 0.02 lb over three listed lots once left one lot a 0.00 line. When that lot was
+    # the held batch, the packed lot was saved with no hold. Now the draft is refused; with 0.01 lb per listed
+    # lot every lot (the held one too) is a real line and the hold follows.
+    from tests.test_kosher_oats_guard import _lot
+    _, made = _make_held(client, held_world, actors)
+    extra = _lot(db_cursor, held_world['sunshine']['id'], 'SUN-EXTRA-269', 100, 1)
+    listed = [held_world['sun_lot']['id'], extra['id'], made['lot_id']]
+    key = actors['floor']['key']
+    refused = prepare(client, '/pack/prepare', pack_body(held_world, 'sunshine', 'setton', cases=1, case_weight_lb=0.02,
+                                                         source_lot_ids=listed), key)
+    assert not refused['can_commit'] and codes(refused) == ['PACK_TOTAL_TOO_SMALL']
+    prepared = prepare(client, '/pack/prepare', pack_body(held_world, 'sunshine', 'setton', cases=1, case_weight_lb=0.03,
+                                                          source_lot_ids=listed), key)
+    assert prepared['can_commit'], prepared['blockers']
+    assert [r['quantity_lb'] for r in prepared['draft']['lot_split']['split']] == [0.01, 0.01, 0.01]
+    assert 'PACKED_LOT_WILL_BE_HELD' in {w['code'] for w in prepared['warnings']}
+    confirmations = [{'lot_id': i['lot_id'], 'method': 'full_code', 'value': i['lot_code']}
+                     for i in prepared['draft']['input_plan']]
+    packed = commit(client, prepared, key, lot_confirmations=confirmations, acknowledged_warnings=['PACKED_LOT_WILL_BE_HELD'])
+    assert packed.status_code == 200, packed.text
+    body = packed.json()
+    assert body['lot_hold']['carried_from'][0]['from_lot_id'] == made['lot_id']
+    db_cursor.execute('SELECT quantity_lb FROM transaction_lines WHERE transaction_id=%s AND lot_id=%s',
+                      (body['transaction_id'], made['lot_id']))
+    assert float(db_cursor.fetchone()['quantity_lb']) == -0.01
+    db_cursor.execute('SELECT released_at FROM lot_holds WHERE lot_id=%s', (body['output_lot_id'],))
+    assert db_cursor.fetchone()['released_at'] is None
+
 def test_ship_shortage_names_the_held_stock(client, db_cursor, held_world, actors):
     """Owner staging test item 1: with only held stock, the refusal says ON HOLD, not just 'Only 0 lb'."""
     import ship_tickets

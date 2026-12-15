@@ -15,6 +15,7 @@ import exceptions_enforcement as a3b
 import formula_entry as formula
 import kosher_oats
 import batch_yield
+import pack_lot_list
 from datetime import date, datetime
 from typing import List, Literal, Optional
 
@@ -235,6 +236,8 @@ class PackPrepareRequest(ActionPrepareRequest):
     cases: conint(strict=True, gt=0)
     case_weight_lb: Optional[confloat(gt=0)] = None
     lot_allocations: Optional[List[LotAllocation]] = None
+    # Cards 04.3/04.5 (B07): baking dates or deliveries with no pounds; FL splits the total.
+    source_lot_ids: Optional[List[PositiveId]] = Field(None, min_length=1, max_length=20)
     target_lot_code: Optional[str] = None
     # Coconut batch yield rule (110): the Pack form's "This finishes the batch" box
     # (ticked by default). Omitted = not finishing; dropped from the payload when omitted.
@@ -998,6 +1001,9 @@ def register_routes(app, api):
             if action == 'make':
                 warnings.extend(formula.warnings(draft))     # spec 3.8: > 10% off recipe
                 warnings.extend(formula.output_warnings(draft))  # weighed output far from pans x pan lb
+                warnings.extend(formula.older_lot_warnings(draft))  # older lot with a small leftover passed over
+            if action == 'pack' and draft.get('lot_split'):
+                warnings.append(pack_lot_list.warning(draft['lot_split']))   # B07: FL's split, not weighed
             if action in ('make', 'pack') and draft.get('kosher_hold'):
                 warnings.append(draft['kosher_hold'])        # card 02.5 (105): saved, held, Michael emailed
             if action == 'pack' and draft.get('pack_hold'):

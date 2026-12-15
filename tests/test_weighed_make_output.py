@@ -61,7 +61,7 @@ def test_weighed_output_books_the_scale_reading_and_keeps_recipe_consumption(cli
     assert output(db_cursor, result['transaction_id']) == 202.5
     # Ingredients: exactly recipe x pans, as for an unweighed make.
     assert consumed(db_cursor, result['transaction_id']) == {
-        granola['oats_old']['id']: 160.0, granola['honey_bag']['id']: 40.0}
+        granola['oats_new']['id']: 160.0, granola['honey_bag']['id']: 40.0}
     assert (result['weighed_output_lb'], result['standard_output_lb']) == (202.5, 200.0)
     assert 'weighed output 202.5 lb (standard 200 lb, +1.2%)' in notes_of(db_cursor, result['transaction_id'])
     # The lot trace output matches the booked pounds.
