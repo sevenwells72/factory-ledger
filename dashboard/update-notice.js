@@ -3,7 +3,7 @@
    re-reads its own page as now published (never from the cache) and compares those numbers with
    the ones it is running. When they differ it shows a notice with a Reload button.
    It never reloads by itself, and Reload refuses while this page holds work not yet recorded
-   (a field changed since it was last saved, a draft under review, a photo waiting to be sent):
+   (a field that differs from what the page drew, a save on its way, a photo waiting to be sent):
    nothing typed is lost. */
 (function(root){
   'use strict';
@@ -63,79 +63,72 @@
     }
     return norm(f.defaultValue);
   }
-  // Unsaved work: a field the person entered or that changed on the page, still on the page and
-  // not disabled (a recorded entry disables its form), whose value differs from its saved value.
-  // The saved value is what the field held when the person first entered it, or after the last
-  // successful save; otherwise the value it was drawn with. An erased note is unsaved work too.
-  // A hidden field still counts: a hidden form usually means its draft is under review.
-  function unsaved(fields,saved){
+  // Unsaved work: an entry field on the page whose value differs from the value it was drawn with.
+  // Hidden and disabled fields count too: a hidden form is often a draft under review, and a form
+  // is disabled while it is being recorded. Pages that load a record into a form, or finish
+  // saving one, mark it drawn (`draw`), so loaded values are not work and an erased note is.
+  // Anything else a page fills in by script counts as unsaved: Reload may refuse when nothing
+  // would be lost, but never reloads over a form.
+  function unsaved(fields){
     for(const f of fields){
-      if(!f||f.isConnected===false||f.disabled)continue;
-      const before=saved&&saved.has(f)?saved.get(f):drawnOf(f);
-      if(valueOf(f)!==before)return true;
+      if(!f||f.isConnected===false)continue;
+      if(valueOf(f)!==drawnOf(f))return true;
     }
     return false;
   }
+  // Mark the fields' current values as their drawn values (after loading a record or saving it).
+  function drawField(f){
+    if(f.isContentEditable)return;
+    if(f.type==='checkbox'||f.type==='radio'){f.defaultChecked=f.checked;return;}
+    if(f.type==='file')return;
+    if(f.tagName==='SELECT'){for(const o of f.options||[])o.defaultSelected=o.selected;return;}
+    f.defaultValue=f.value;
+  }
 
   // Search, filter and receipt look-up boxes are not entries: text left in them never blocks Reload.
+  // Nor are controls a page marks data-update-ignore (the day shown on a report).
   function lookup(el){
     if(el.closest('[role=search],form.receipt-lookup,.receipt-lookup'))return true;
     const words=[el.id,el.name,el.className,el.getAttribute('aria-label'),el.getAttribute('placeholder')].join(' ');
     return /search|filter|buscar|filtrar|look ?up/i.test(words);
   }
-  // A completed write: any successful POST, PUT, PATCH or DELETE that is not a prepare (draft),
-  // a look-up, a photo upload, a dictation or a sign-in step.
-  function recordedWrite(method,url,ok){
-    if(!ok||!/^(POST|PUT|PATCH|DELETE)$/i.test(method||'GET'))return false;
-    let path;try{path=new URL(url,'http://x/').pathname;}catch(_){return false;}
-    return !/\/prepare$|\/resolve(\/|$)|\/transcribe$|\/attachments(\/|$)|\/auth\//.test(path);
-  }
-  // Buttons that put a form away without recording it.
-  const DISCARD=/\b(cancel|discard|close|cancelar|descartar|cerrar)\b|^\s*[×✕]\s*$/i;
+  // The page's <title>: the same address must still be the same page.
+  function titleOf(html){const m=String(html).match(/<title[^>]*>([\s\S]*?)<\/title>/i);return m?m[1].trim():'';}
 
-  const api={versions,htmlAssets,changed,unsaved,valueOf,drawnOf,lookup,recordedWrite,TEXT};
+  const api={versions,htmlAssets,changed,unsaved,valueOf,drawnOf,drawField,lookup,titleOf,TEXT};
   if(typeof module!=='undefined')module.exports=api;
   if(typeof document==='undefined'||!root.fetch)return;
 
   const FIELDS='input,textarea,select,[contenteditable=""],[contenteditable=true]';
-  const tracked=new Set(),saved=new WeakMap(),checks=new Set();
+  const checks=new Set();
   function entry(el){
     if(!el||!el.matches||!el.matches(FIELDS))return false;
-    if(el.matches('input[type=search],input[type=password],input[type=hidden],input[type=button],input[type=submit],input[type=reset]'))return false;
-    return !el.closest('[data-update-notice]')&&!lookup(el);
+    if(el.matches('input[type=search],input[type=password],input[type=hidden],input[type=button],input[type=submit],input[type=reset],input[type=image]'))return false;
+    return !el.closest('[data-update-notice],[data-update-ignore]')&&!lookup(el);
   }
-  // Entering a field keeps the value it held then; any change, typed or filled in by the page
-  // (dictation, a picker), makes it a tracked field.
-  document.addEventListener('focusin',event=>{const el=event.target;if(entry(el)&&!saved.has(el)){saved.set(el,valueOf(el));tracked.add(el);}},true);
-  const mark=event=>{const el=event.target;if(entry(el)){if(!saved.has(el))saved.set(el,drawnOf(el));tracked.add(el);}};
-  document.addEventListener('input',mark,true);document.addEventListener('change',mark,true);
-  const settle=fields=>{for(const f of fields){if(f.isConnected)saved.set(f,valueOf(f));else tracked.delete(f);}};
-  // A successful save: what is on the page now is recorded.
+  const entries=()=>[...document.querySelectorAll(FIELDS)].filter(entry);
+  // A save on its way (any request that is not a plain read): Reload waits for its answer.
+  let writing=0;
   const nativeFetch=root.fetch.bind(root);
-  root.fetch=async function(input,init){
-    const response=await nativeFetch(input,init);
-    try{
-      const method=(init&&init.method)||(input&&typeof input==='object'&&input.method)||'GET';
-      const url=typeof input==='string'?input:(input&&input.url)||String(input);
-      if(recordedWrite(method,url,response.ok))settle(tracked);
-    }catch(_){}
-    return response;
+  root.fetch=function(input,init){
+    const method=String((init&&init.method)||(input&&typeof input==='object'&&input.method)||'GET').toUpperCase();
+    if(method==='GET'||method==='HEAD')return nativeFetch(input,init);
+    writing+=1;
+    let promise;
+    try{promise=nativeFetch(input,init);}catch(error){writing-=1;throw error;}
+    return promise.finally(()=>{writing-=1;});
   };
-  // Cancel, Discard or Close that puts a form away (or a click on the backdrop that closes it):
-  // fields that were showing before the click and are hidden after it are dropped.
-  const showing=f=>f.isConnected&&f.getClientRects().length>0;
-  document.addEventListener('click',event=>{
-    const target=event.target,button=target&&target.closest?target.closest('button,[role=button],a'):null;
-    const words=button?[button.textContent,button.getAttribute('aria-label'),button.title].join(' '):'';
-    const before=[...tracked].filter(showing);
-    if(!before.length)return;
-    setTimeout(()=>{
-      const hidden=before.filter(f=>!showing(f));
-      if(button&&DISCARD.test(words))settle(hidden);
-      // A backdrop: the clicked element itself is not a control, held the fields, and is now hidden.
-      else if(!button&&target&&target.nodeType===1&&!target.matches(FIELDS)&&!showing(target))settle(hidden.filter(f=>target.contains(f)));
-    },0);
-  },true);
+  const xhrSend=root.XMLHttpRequest&&root.XMLHttpRequest.prototype.send;
+  if(xhrSend)root.XMLHttpRequest.prototype.send=function(...args){
+    writing+=1;let done=false;const end=()=>{if(!done){done=true;writing-=1;}};
+    this.addEventListener('loadend',end);
+    try{return xhrSend.apply(this,args);}catch(error){end();throw error;}
+  };
+  function draw(rootEl){
+    const scope=rootEl&&rootEl.querySelectorAll?rootEl:document;
+    const list=scope.matches&&scope.matches(FIELDS)?[scope]:[...scope.querySelectorAll(FIELDS)];
+    for(const f of list)if(entry(f))drawField(f);
+  }
 
   let running=null,firstHtml=null,lastCheck=0,timer=null,shown=null,checking=false;
   const pageUrl=()=>{const url=new URL(location.href);url.hash='';return url.href;};
@@ -154,11 +147,12 @@
       const response=await nativeFetch(pageUrl(),{cache:'no-store',credentials:'same-origin',headers:{Accept:'text/html'},signal:abort?abort.signal:undefined});
       // Only this very page counts: not a redirect, an error page or another site's answer.
       const here=new URL(pageUrl()),there=new URL(response.url||pageUrl());
-      if(!response.ok||there.origin!==here.origin||there.pathname!==here.pathname)return false;
+      if(!response.ok||response.redirected||there.origin!==here.origin||there.pathname!==here.pathname)return false;
       if(!/text\/html/i.test(response.headers.get('content-type')||'text/html'))return false;
       const html=await response.text();
       if(!/<html[\s>]/i.test(html)||!/update-notice\.js\?v=/.test(html))return false;
       if(firstHtml===null)firstHtml=html;
+      if(titleOf(html)!==titleOf(firstHtml))return false;   // another page answered at this address
       // A raised asset version is an update. A changed page with the same versions counts only
       // when it still names versioned assets of its own (an FL page, not a fallback page).
       const published=htmlAssets(html);
@@ -168,7 +162,7 @@
     finally{clearTimeout(limit);checking=false;}
   }
   // True while this page holds work not yet recorded. A page check that fails counts as work.
-  const pending=()=>unsaved(tracked,saved)||[...checks].some(fn=>{try{return fn()===true;}catch(_){return true;}});
+  const pending=()=>writing>0||unsaved(entries())||[...checks].some(fn=>{try{return fn()===true;}catch(_){return true;}});
   function place(){
     if(!shown)return;
     let bottom=12;
@@ -208,6 +202,6 @@
   }
   // A page that holds unrecorded work outside its fields (photos waiting to be sent) registers a
   // function that returns true while it does.
-  root.FLUpdateNotice={...api,check:()=>check(true),pending,holdsWork:fn=>{if(typeof fn==='function')checks.add(fn);}};
+  root.FLUpdateNotice={...api,check:()=>check(true),pending,draw,holdsWork:fn=>{if(typeof fn==='function')checks.add(fn);}};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })(typeof window==='undefined'?globalThis:window);

@@ -382,7 +382,7 @@
       <div id="daily-entries-list" class="collapsible-body expanded">
         <div class="daily-entries-toolbar">
           <label for="daily-entries-date">Day:</label>
-          <input type="date" id="daily-entries-date">
+          <input type="date" id="daily-entries-date" data-update-ignore>
           <select id="daily-entries-mode">
             <option value="event" selected>By event date</option>
             <option value="entered">By entry date</option>
@@ -810,7 +810,7 @@
   <script src="so-list.js?v=3"></script>
   <script src="so-list-actions.js?v=6"></script>
   <script src="archive.js?v=1"></script>
-  <script src="dashboard.js?v=91"></script>
+  <script src="dashboard.js?v=92"></script>
   <!-- Phone tab bar (<600px only). Short two-line bilingual labels; More
        opens the sidebar drawer. The Exceptions badge stays hidden until a
        page dispatches an `fl-exceptions-count` event with a known count. -->

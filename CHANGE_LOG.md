@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 07:52 — Update notice: unsaved = differs from what the page drew; saves in progress block Reload (Codex re-check of PR 289)
+- **File(s) changed:** `update-notice.js`, `dashboard.js`, `entry.js`, `index.html`, `entry.html`, `history.html`, `shift-summary.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Replaced event and response guessing with a value rule: any entry field still on the page (hidden or disabled included) whose value differs from the value it was drawn with blocks Reload, as does any POST/PUT/PATCH/DELETE (fetch or XMLHttpRequest) still waiting for its answer; pages mark loaded or saved forms with FLUpdateNotice.draw (Notes on open and close, Entry once recorded; dashboard.js v92, entry.js v23); report day pickers marked data-update-ignore; redirected answers and pages with another title are not updates; browser test checks every staff page loads with nothing unsaved
+- **Why:** Codex re-check of PR 289: settling every field after any successful write, disabled-means-recorded, reused-form baselines and scripted picker values could still lose work
+
+---
+
 ## 2026-12-15 07:40 — Update notice: unsaved work = changed since saved (Codex review of PR 289)
 - **File(s) changed:** `update-notice.js`, `fl-assistant.js`, `fl-assistant.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
 - **What changed:** Reload now refuses while any entered or page-changed field (including Assistant dictation, which now fires an input event) differs from its saved value (value when first entered, after the last successful write, or as drawn), so an erased note counts; disabled fields (recorded entries) and forms put away with Cancel/Discard/Close no longer block; the Assistant registers photos not yet sent; only same-folder ?v= assets count; the page check has a 20 s limit and ignores redirects, error pages and non-HTML answers; FLUpdateNotice.pending added; browser test covers dictation, erased note, draft vs save, cancel vs record-for-review, disabled form and held photos

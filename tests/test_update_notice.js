@@ -29,39 +29,37 @@ test('a raised, new or removed-then-renamed version means updated; extra assets 
   assert.equal(notice.changed(running, {}), false, 'an empty or broken page never counts as an update');
 });
 
-test('unsaved work: a field that differs from its saved value, still on the page and not disabled', () => {
+test('unsaved work: an entry field whose value differs from what the page drew, hidden or disabled too', () => {
   const box = (value, defaultValue = '', extra = {}) => ({ isConnected: true, value, defaultValue, ...extra });
-  const saved = new Map();
-  assert.equal(notice.unsaved([], saved), false);
-  assert.equal(notice.unsaved([box('  ')], saved), false, 'spaces only');
-  assert.equal(notice.unsaved([box('120')], saved), true, 'typed into an empty field');
-  assert.equal(notice.unsaved([box('120', '', { isConnected: false })], saved), false, 'removed from the page');
-  assert.equal(notice.unsaved([box('120', '', { disabled: true })], saved), false, 'a recorded entry disables its form');
-  assert.equal(notice.unsaved([box('120', '', { hidden: true })], saved), true, 'a hidden draft under review still counts');
-  // An existing note erased without saving is unsaved work: compare with the value it held.
-  const note = box('', '');
-  saved.set(note, 'Call the customer');
-  assert.equal(notice.unsaved([note], saved), true);
-  note.value = 'Call the customer\r\n'; assert.equal(notice.unsaved([note], saved), false, 'line ends and trailing space ignored');
-  // After a successful save the saved value is what is on the page.
-  note.value = 'Call Monday'; saved.set(note, 'Call Monday'); assert.equal(notice.unsaved([note], saved), false);
-  // Drawn values: the page's own value attribute, default checkbox state, default option.
-  assert.equal(notice.unsaved([box('50', '50')], new Map()), false);
-  assert.equal(notice.unsaved([{ isConnected: true, type: 'checkbox', checked: true, defaultChecked: false }], new Map()), true);
-  assert.equal(notice.unsaved([{ isConnected: true, type: 'checkbox', checked: false, defaultChecked: false }], new Map()), false);
-  const options = [{ value: 'a', defaultSelected: false }, { value: 'b', defaultSelected: false }];
-  assert.equal(notice.unsaved([{ isConnected: true, tagName: 'SELECT', options, selectedOptions: [options[0]] }], new Map()), false);
-  assert.equal(notice.unsaved([{ isConnected: true, tagName: 'SELECT', options, selectedOptions: [options[1]] }], new Map()), true);
-  assert.equal(notice.unsaved([{ isConnected: true, type: 'file', files: [{}] }], new Map()), true, 'a chosen file');
-  assert.equal(notice.unsaved([{ isConnected: true, isContentEditable: true, textContent: 'note' }], new Map()), true);
+  assert.equal(notice.unsaved([]), false);
+  assert.equal(notice.unsaved([box('  ')]), false, 'spaces only');
+  assert.equal(notice.unsaved([box('120')]), true, 'typed or filled in by script');
+  assert.equal(notice.unsaved([box('120', '', { isConnected: false })]), false, 'removed from the page');
+  assert.equal(notice.unsaved([box('120', '', { disabled: true })]), true, 'disabled while it is being recorded');
+  assert.equal(notice.unsaved([box('120', '', { hidden: true })]), true, 'a hidden draft under review');
+  assert.equal(notice.unsaved([box('', 'Call the customer')]), true, 'an existing note erased');
+  assert.equal(notice.unsaved([box('Call the customer\r\n', 'Call the customer')]), false, 'line ends and trailing space ignored');
+  assert.equal(notice.unsaved([box('50', '50')]), false);
+  assert.equal(notice.unsaved([{ isConnected: true, type: 'checkbox', checked: true, defaultChecked: false }]), true);
+  assert.equal(notice.unsaved([{ isConnected: true, type: 'checkbox', checked: false, defaultChecked: false }]), false);
+  const options = [{ value: 'a', defaultSelected: false, selected: false }, { value: 'b', defaultSelected: false, selected: true }];
+  assert.equal(notice.unsaved([{ isConnected: true, tagName: 'SELECT', options, selectedOptions: [options[0]] }]), false);
+  const select = { isConnected: true, tagName: 'SELECT', options, selectedOptions: [options[1]] };
+  assert.equal(notice.unsaved([select]), true);
+  assert.equal(notice.unsaved([{ isConnected: true, type: 'file', files: [{}] }]), true, 'a chosen file');
+  assert.equal(notice.unsaved([{ isConnected: true, isContentEditable: true, textContent: 'note' }]), true);
+  // draw: what is in the field now becomes what the page drew (a loaded record, a finished save).
+  const note = box('Call Monday', '');
+  notice.drawField(note); assert.equal(notice.unsaved([note]), false);
+  note.value = ''; assert.equal(notice.unsaved([note]), true);
+  notice.drawField(select); assert.equal(notice.unsaved([select]), false);
+  const tick = { isConnected: true, type: 'checkbox', checked: true, defaultChecked: false };
+  notice.drawField(tick); assert.equal(notice.unsaved([tick]), false);
 });
 
-test('a completed write settles the page; drafts, look-ups, uploads, dictation and sign-in do not', () => {
-  for (const [method, url] of [['POST', '/tickets/abc/commit'], ['POST', 'https://api.example/notes'], ['PATCH', '/notes/4'],
-    ['DELETE', '/notes/4'], ['PUT', '/x']]) assert.equal(notice.recordedWrite(method, url, true), true, url);
-  for (const [method, url, ok] of [['POST', '/tickets/abc/commit', false], ['GET', '/notes', true], ['POST', '/sales/orders/4/lines/prepare', true],
-    ['POST', '/resolve', true], ['POST', '/assistant/transcribe', true], ['POST', '/attachments', true], ['POST', '/auth/session', true]])
-    assert.equal(notice.recordedWrite(method, url, ok), false, url);
+test('a page answering at this address with another title is not an update', () => {
+  assert.equal(notice.titleOf('<head><title> Office · Factory Ledger </title></head>'), 'Office · Factory Ledger');
+  assert.equal(notice.titleOf('<html></html>'), '');
 });
 
 test('search, filter and receipt look-up boxes never count as unsaved work; entry fields do', () => {
@@ -77,7 +75,7 @@ test('English and Spanish text; the script never reloads except from the Reload 
   const source = fs.readFileSync(path.join(root, 'dashboard/update-notice.js'), 'utf8');
   assert.equal(source.match(/location\.reload\(/g).length, 1);
   assert.match(source, /if\(pending\(\)\)\{message\.textContent=both\(TEXT\.unsaved\)[^\n]*return;\}\s*location\.reload\(\);/);
-  assert.match(source, /const pending=\(\)=>unsaved\(tracked,saved\)\|\|\[\.\.\.checks\]\.some\(/);
+  assert.match(source, /const pending=\(\)=>writing>0\|\|unsaved\(entries\(\)\)\|\|\[\.\.\.checks\]\.some\(/);
   assert.doesNotMatch(source, /location\.(assign|replace|href\s*=)/);
 });
 
@@ -140,41 +138,45 @@ test('real browser: notice appears after a publish, Reload refuses while a field
     await page.locator('#typing-test').fill('');
     assert.equal(await page.evaluate(() => FLUpdateNotice.pending()), false, 'emptied again: nothing to lose');
 
-    // Real-life cases (Codex review of PR 289), each checked without reloading.
+    // Real-life cases (Codex reviews of PR 289), each checked without reloading.
     const pending = () => page.evaluate(() => FLUpdateNotice.pending());
     const add = html => page.evaluate(h => { const d = document.createElement('div'); d.className = 'case'; d.style.cssText = 'position:fixed;top:60px;left:8px;z-index:2147483647;background:#fff'; d.innerHTML = h; document.documentElement.append(d); }, html);
     const clear = () => page.evaluate(() => document.querySelectorAll('.case').forEach(n => n.remove()));
-    // 1. Text a script puts in a field (Assistant dictation fires input) is unsent work.
-    await add('<textarea id="dictated"></textarea>');
-    await page.evaluate(() => { const m = document.getElementById('dictated'); m.value = 'received 6 cases of oats'; m.dispatchEvent(new Event('input', { bubbles: true })); });
+    // 1. Text a script puts in a field, with or without an event (dictation, a picker), is unsent work.
+    await add('<textarea id="dictated"></textarea><input id="lot-picker">');
+    await page.evaluate(() => { document.getElementById('lot-picker').value = 'LOT-261210-002'; });
+    assert.equal(await pending(), true, 'picker filled by script without an event');
+    await page.evaluate(() => { document.getElementById('lot-picker').value = ''; document.getElementById('dictated').value = 'received 6 cases of oats'; });
     assert.equal(await pending(), true, 'dictated text'); await clear(); assert.equal(await pending(), false);
-    // 2. An existing note erased without saving is unsaved; typed back, it is not.
-    await add('<textarea id="note-body">Call the customer</textarea>');
-    await page.locator('#note-body').fill('');
-    assert.equal(await pending(), true, 'erased note');
+    // 2. A note loaded into a reused form: loaded text is not work; erasing it is; the next note's
+    //    text is compared with that note, not the first one.
+    await add('<div id="notes"><input id="note-title"><textarea id="note-body"></textarea><select id="note-priority"><option>normal</option><option>high</option></select></div>');
+    const load = (title, body, priority) => page.evaluate(([t, b, p]) => { document.getElementById('note-title').value = t; document.getElementById('note-body').value = b; document.getElementById('note-priority').value = p; FLUpdateNotice.draw(document.getElementById('notes')); }, [title, body, priority]);
+    await load('', '', 'normal');
+    await page.locator('#note-body').fill('half typed'); assert.equal(await pending(), true);
+    await page.evaluate(() => FLUpdateNotice.draw(document.getElementById('notes')));   // Cancel puts it away
+    await load('Labels', 'Call the customer', 'high');
+    assert.equal(await pending(), false, 'a loaded note is not unsaved work');
+    await page.locator('#note-body').fill(''); assert.equal(await pending(), true, 'erased note');
     await page.locator('#note-body').fill('Call the customer'); assert.equal(await pending(), false); await clear();
-    // 3. A successful save settles the page; a draft (prepare) or a failed save does not.
-    await page.route(origin + '/api/**', r => r.fulfill({ status: r.request().url().includes('fail') ? 500 : 200, contentType: 'application/json', body: '{}' }));
-    await add('<input id="po" value="">');
-    await page.locator('#po').fill('PO-77');
-    await page.evaluate(o => fetch(o + '/api/sales/orders/4/header/prepare', { method: 'POST', body: '{}' }), origin);
-    assert.equal(await pending(), true, 'a draft is not recorded');
-    await page.evaluate(o => fetch(o + '/api/fail/commit', { method: 'POST', body: '{}' }), origin);
-    assert.equal(await pending(), true, 'a failed save is not recorded');
-    await page.evaluate(o => fetch(o + '/api/tickets/t1/commit', { method: 'POST', body: '{}' }), origin);
-    assert.equal(await pending(), false, 'recorded'); await clear();
-    // 4. Cancel that puts the form away drops it; Record that hides a form for review does not.
-    await add('<div id="modal"><input id="title"><button type="button" id="cancel-btn" onclick="document.getElementById(\'modal\').style.display=\'none\'">Cancel</button></div>');
-    await page.locator('#title').fill('Order more labels'); assert.equal(await pending(), true);
-    await page.locator('#cancel-btn').click(); await page.waitForTimeout(50);
-    assert.equal(await pending(), false, 'cancelled'); await clear();
+    // 3. A save on its way: Reload waits for the answer (fetch and XMLHttpRequest).
+    let release; const held = new Promise(resolve => { release = resolve; });
+    await page.route(origin + '/api/**', async r => { await held; await r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
+    await page.evaluate(o => { window.saving = fetch(o + '/api/tickets/t1/commit', { method: 'POST', body: '{}' }); }, origin);
+    assert.equal(await pending(), true, 'fetch save on its way');
+    release(); await page.evaluate(() => window.saving); assert.equal(await pending(), false);
+    await page.evaluate(o => new Promise(resolve => { const x = new XMLHttpRequest(); x.open('POST', o + '/api/attachments'); x.onloadend = resolve; x.send('photo'); window.xhrPending = FLUpdateNotice.pending(); }), origin);
+    assert.equal(await page.evaluate(() => window.xhrPending), true, 'upload on its way');
+    assert.equal(await pending(), false);
+    // 4. A form being recorded is disabled but still counts; once recorded the page draws it.
     await add('<form id="entry"><input id="qty"><button type="button" id="record-btn" onclick="document.getElementById(\'entry\').hidden=true">Record</button></form>');
-    await page.locator('#qty').fill('120'); await page.locator('#record-btn').click(); await page.waitForTimeout(50);
+    await page.locator('#qty').fill('120'); await page.locator('#record-btn').click();
     assert.equal(await pending(), true, 'draft under review keeps its form');
-    // 5. A recorded entry disables its form: nothing left to lose.
     await page.evaluate(() => { document.getElementById('qty').disabled = true; });
-    assert.equal(await pending(), false); await clear();
-    // 6. A page that holds work outside fields (photos waiting to be sent).
+    assert.equal(await pending(), true, 'disabled while recording');
+    await page.evaluate(() => FLUpdateNotice.draw(document.getElementById('entry')));
+    assert.equal(await pending(), false, 'recorded'); await clear();
+    // 5. A page that holds work outside fields (photos waiting to be sent).
     await page.evaluate(() => { window.photoWaiting = true; FLUpdateNotice.holdsWork(() => window.photoWaiting); });
     assert.equal(await pending(), true, 'photo waiting');
     await shown.locator('[data-update-reload]').click(); await page.waitForTimeout(500); assert.equal(loads, 1);
@@ -188,6 +190,23 @@ test('real browser: notice appears after a publish, Reload refuses while a field
     await page.waitForFunction(() => window.FLUpdateNotice);
     assert.equal(await page.evaluate(() => FLUpdateNotice.check()), false, 'the new version shows no notice');
     assert.equal(await page.locator('[data-update-notice]').count(), 0);
+
+    // Another page answering at this address (a rewrite) is not an update.
+    const receiptHtml = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, receiptHtml.replace(/<title>[^<]*<\/title>/, '<title>Dashboard · Factory Ledger</title>').replace('update-notice.js?v=2', 'update-notice.js?v=4'));
+    await page.goto(origin + '/receipt.html'); await page.waitForFunction(() => window.FLUpdateNotice);
+    fs.writeFileSync(file, receiptHtml);
+    await page.waitForTimeout(300);
+    fs.writeFileSync(file, receiptHtml.replace(/<title>[^<]*<\/title>/, '<title>Dashboard · Factory Ledger</title>').replace('update-notice.js?v=2', 'update-notice.js?v=4'));
+    assert.equal(await page.evaluate(() => FLUpdateNotice.check()), false, 'another page at this address');
+    fs.writeFileSync(file, receiptHtml);
+
+    // Every staff page, freshly loaded, holds no unsaved work (no refusal when nothing was typed).
+    for (const name of PAGES) {
+      await page.goto(origin + '/' + name + '.html'); await page.waitForFunction(() => window.FLUpdateNotice);
+      await page.waitForTimeout(300);
+      assert.equal(await page.evaluate(() => FLUpdateNotice.pending()), false, name);
+    }
 
     // Phone shell pages: the notice sits above the bottom tab bar, not over it.
     await page.goto(origin + '/index.html'); await page.waitForFunction(() => window.FLUpdateNotice);
@@ -206,4 +225,18 @@ test('real browser: notice appears after a publish, Reload refuses while a field
   } finally {
     await browser.close(); server.close();
   }
+});
+
+test('pages mark a loaded or saved form as drawn: Notes on load and close, Entry once recorded; view dates are ignored', () => {
+  const dash = fs.readFileSync(path.join(root, 'dashboard/dashboard.js'), 'utf8');
+  assert.match(dash, /resetNoteReference\(note\);\s*\/\/[^\n]*\n\s*window\.FLUpdateNotice\?\.draw\?\.\(document\.getElementById\('note-modal-overlay'\)\);/);
+  assert.match(dash, /function closeNoteModal\(\) \{\s*\/\/[^\n]*\n\s*window\.FLUpdateNotice\?\.draw\?\.\(document\.getElementById\('note-modal-overlay'\)\);/);
+  const entry = fs.readFileSync(path.join(root, 'dashboard/entry.js'), 'utf8');
+  assert.match(entry, /onRecorded:\(\)=>\{form\.querySelectorAll\('input,select,textarea,button'\)\.forEach\(c=>c\.disabled=true\);window\.FLUpdateNotice\?\.draw\?\.\(form\);window\.FLUpdateNotice\?\.draw\?\.\(draft\);/);
+  const assistant = fs.readFileSync(path.join(root, 'dashboard/fl-assistant.js'), 'utf8');
+  assert.match(assistant, /FLUpdateNotice\?\.holdsWork\?\.\(\(\) => attachments\.some\(a => \['choose', 'uploading', 'attached'\]\.includes\(a\.state\)\)\)/);
+  for (const [page, id] of [['index', 'daily-entries-date'], ['history', 'history-day'], ['shift-summary', 'date']])
+    assert.match(fs.readFileSync(path.join(root, 'dashboard', page + '.html'), 'utf8'), new RegExp(`<input[^>]*id="${id}"[^>]*data-update-ignore`), page);
+  for (const [page, asset] of [['index', 'dashboard.js?v=92'], ['entry', 'entry.js?v=23'], ['fl-assistant', 'fl-assistant.js?v=23']])
+    assert.ok(fs.readFileSync(path.join(root, 'dashboard', page + '.html'), 'utf8').includes(asset), page);
 });
