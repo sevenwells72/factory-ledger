@@ -56,6 +56,13 @@
 
 ---
 
+## 2026-12-15 08:29 — Record PR 275 deploy and migration 110 applied to production (changelog rows 351 and 352)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 351: PR 275 coconut batch yield merged and deployed (main d6344923, 8:15 AM ET, server and site checked by file checksums). Added row 352: migration 110 applied to production 8:27 AM ET after BACKUP OK 2026-12-15-pre-110-b; read-only checks before and after; live check by one Make draft that was never saved (ticket 937, 364.18 lb per batch).
+- **Why:** Regression guard: every deployment and every production migration gets a changelog row.
+
+---
+
 ## 2026-12-15 08:14 — Coconut batch yield (PR 275): main merged in before the production merge (record PR 286)
 - **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Merged origin/main 686fd2c (record PR 286, changelog row 350, migration 107 applied to production) into feat/coconut-batch-yield. Only CHANGE_LOG.md conflicted: main's new entry placed above the branch's, both sides checked as ordered subsequences (2032 + 1 = 2033 entries). No program, screen, test or migration file differs from 4f270ff, the head checked on staging, in the browser look and by Codex.
