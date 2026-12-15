@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 13:13 — Receive screen: Codex round 1 fixes (rollback locks, undo reopens, None of these, PO re-check at commit)
+- **File(s) changed:** `migrations/111_receive_po_matching.sql`, `migrations/down/111_receive_po_matching_down.sql`, `receive_matching.py`, `write_tickets.py`, `main.py`, `tests/test_receive_po_matching.py`
+- **What changed:** Down migration locks all tables before its checks, keeps the locks through the teardown and reruns as a no-op (all DROPs inside the guarded block). New expected_receipts.auto_closed_at: undoing any late link reopens an order FL closed itself once it is short again; hand-closed orders stay closed. 'None of these' now wins over a typed PO. Commit re-checks a PO match and saves the delivery unmatched if it no longer holds.
+- **Why:** Codex review of PR 291 at cacb10d: 1 P1 and 4 P2 findings.
+
+---
+
 ## 2026-12-15 12:55 — Notices: Michael's photo copy works with migration 101's alert kind; list and count from one snapshot
 - **File(s) changed:** `person_notices.py`, `tests/test_person_notices.py`, `tests/test_notices_ui.js`
 - **What changed:** refresh_alert_mirror now finds the large-correction alert under 101's kind name 'large_adjustment' and updates the 'large_correction' copy; /notices returns cards and unread count from one SQL statement. Tests for both, including either response order on the page.

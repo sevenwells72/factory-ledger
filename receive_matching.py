@@ -145,11 +145,12 @@ def choose(cur, payload, product_id, supplier_id):
                   'That order is for another item. Pick the order line for this item, or "None of these". Nothing was recorded.',
                   'Ese pedido es de otro artículo. Elige la línea de este artículo, o "Ninguno de estos". No se registró nada.')
         return row['id'], 'picked'
+    # "None of these" is Arturo's explicit choice: it wins over a typed PO (kept as evidence).
+    if payload.get('no_order_match'):
+        return None, 'none_of_these'
     if clean(payload.get('po_number')):
         found = po_matches(cur, payload['po_number'], supplier_id, product_id)
         return (found[0] if len(found) == 1 else None), 'po_number'
-    if payload.get('no_order_match'):
-        return None, 'none_of_these'
     return None, 'no_po'
 
 
@@ -393,15 +394,19 @@ def undo(api, cur, link_id, me, note):
         _fail(404, 'LINK_NOT_FOUND', 'Link not found.', 'Vínculo no encontrado.')
     if row['undone_at'] is not None:
         _fail(409, 'LINK_ALREADY_UNDONE', 'This link was already undone.', 'Este vínculo ya se deshizo.')
-    cur.execute('SELECT id,status,expected_qty FROM expected_receipts WHERE id=%s FOR UPDATE', (row['expected_receipt_id'],))
+    cur.execute('SELECT id,status,expected_qty,auto_closed_at FROM expected_receipts WHERE id=%s FOR UPDATE',
+                (row['expected_receipt_id'],))
     order = cur.fetchone()
     cur.execute('''UPDATE receive_order_links SET undone_at=clock_timestamp(),undone_by_actor_id=%s,undo_note=%s
                    WHERE id=%s''', (me['id'], note, link_id))
     received = _received(api, cur, order['id'])
     reopened = False
-    # Reopen only an order this link closed, and only while it is short again.
-    if row['closed_order'] and order['status'] == 'closed' and received + api.BALANCE_EPSILON < float(order['expected_qty']):
-        cur.execute("UPDATE expected_receipts SET status='open',updated_at=clock_timestamp() WHERE id=%s", (order['id'],))
+    # Reopen an order FL closed itself (whichever delivery or link closed it), once it is short
+    # again. An order Luz closed or cancelled by hand stays as she left it.
+    if (order['status'] == 'closed' and order['auto_closed_at'] is not None
+            and received + api.BALANCE_EPSILON < float(order['expected_qty'])):
+        cur.execute("UPDATE expected_receipts SET status='open',auto_closed_at=NULL,updated_at=clock_timestamp() "
+                    "WHERE id=%s", (order['id'],))
         cur.execute('UPDATE receive_order_links SET reopened_order=true WHERE id=%s', (link_id,))
         reopened = True
     return {'link_id': link_id, 'undone': True, 'transaction_id': row['transaction_id'],

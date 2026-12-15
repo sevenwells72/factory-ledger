@@ -420,6 +420,12 @@ def validate_receive(api, cur, payload, *, lock=False):
         else:
             match = draft.get('expected_receipt_match')
             er_id = match['id'] if match else None
+    elif matching and lock and payload.get('order_match') == 'po_number' and er_id is not None:
+        # 111, at commit: a PO match must still be the one open order with that PO. If the office
+        # changed the PO or opened a second order with it since the draft, save the delivery
+        # unmatched (Luz is told and links it) rather than guess.
+        if receive_matching.po_matches(cur, payload.get('po_number'), shipper['id'], product['id']) != [er_id]:
+            er_id = None
     expected = None
     if er_id is not None:
         cur.execute('SELECT id, status, product_id, supplier_id FROM expected_receipts WHERE id=%s' +

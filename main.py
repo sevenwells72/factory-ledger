@@ -6518,7 +6518,9 @@ def settle_expected_receipt(cur, expected_receipt_id: int) -> dict:
     status = er["status"]
     if status == "open" and received + BALANCE_EPSILON >= expected:
         cur.execute(
-            "UPDATE expected_receipts SET status = 'closed', updated_at = clock_timestamp() WHERE id = %s",
+            "UPDATE expected_receipts SET status = 'closed', updated_at = clock_timestamp()"
+            + (", auto_closed_at = clock_timestamp()" if receive_matching.active(cur) else "")
+            + " WHERE id = %s",
             (expected_receipt_id,),
         )
         status = "closed"

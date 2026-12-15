@@ -127,6 +127,9 @@ def test_migration_needs_109_and_reruns_cleanly(db_cursor, people):
 def test_down_refuses_once_a_delivery_is_recorded_and_up_down_up_when_empty(client, db_cursor, on, delivery, actors):
     db_cursor.execute(DOWN.read_text())
     assert not receive_matching.active(db_cursor)
+    db_cursor.execute(DOWN.read_text())          # Codex review of cacb10d (P2): a second run is a no-op
+    assert 'DROP' not in '\n'.join(l for l in DOWN.read_text().splitlines()
+                                   if not l.strip().startswith('--') and 'EXECUTE' not in l)
     db_cursor.execute(MIGRATION.read_text())
     receive(client, delivery, actors['floor']['key'])
     db_cursor.execute('SAVEPOINT down_111')
@@ -255,14 +258,48 @@ def test_a_wrong_pick_is_refused_before_anything_is_recorded(client, db_cursor, 
     assert codes(prepared['blockers']) == [expected] and prepared['can_commit'] is False
 
 
-def test_order_closed_between_prepare_and_commit_records_nothing(client, db_cursor, on, delivery, actors):
+def test_picked_order_closed_between_prepare_and_commit_records_nothing(client, db_cursor, on, delivery, actors):
     key = actors['floor']['key']
     er = order(db_cursor, delivery, 'PO-3')
-    prepared = prepare(client, delivery | {'po_number': 'PO-3'}, key)
+    prepared = prepare(client, delivery | {'order_id': er}, key)
     db_cursor.execute("UPDATE expected_receipts SET status='closed' WHERE id=%s", (er,))
     assert commit(client, prepared, key).status_code == 409
     db_cursor.execute('SELECT count(*) AS n FROM receive_matches')
     assert db_cursor.fetchone()['n'] == 0
+
+
+@pytest.mark.parametrize('case', ['closed', 'po_changed', 'second_order'])
+def test_a_po_match_that_no_longer_holds_at_commit_saves_unmatched(client, db_cursor, on, delivery, actors, case):
+    """Codex review of cacb10d (P2): commit re-checks the PO; it never links to a guess."""
+    key = actors['floor']['key']
+    er = order(db_cursor, delivery, 'PO-3')
+    prepared = prepare(client, delivery | {'po_number': 'po 3'}, key)
+    assert prepared['draft']['order_match']['expected_receipt_id'] == er
+    if case == 'closed':
+        db_cursor.execute("UPDATE expected_receipts SET status='closed' WHERE id=%s", (er,))
+    elif case == 'po_changed':
+        db_cursor.execute("UPDATE expected_receipts SET reference_number='PO-9' WHERE id=%s", (er,))
+    else:
+        order(db_cursor, delivery, 'PO 3')
+    r = commit(client, prepared, key)
+    assert r.status_code == 200, r.text
+    txn = r.json()['transaction_id']
+    assert er_txn(db_cursor, txn) is None
+    row = match_row(db_cursor, txn)
+    assert (row['expected_receipt_id'], row['match_how'], row['po_number']) == (None, 'po_number', 'po 3')
+    assert any('unmatched-deliveries.html' in (n['link'] or '') for n in notices(db_cursor))
+
+
+def test_none_of_these_wins_over_a_typed_po_that_matches(client, db_cursor, on, delivery, actors):
+    """Codex review of cacb10d (P2): the dashboard sends the PO and "None of these" together."""
+    er = order(db_cursor, delivery, 'PO-7')
+    _, result = receive(client, delivery, actors['floor']['key'], po_number='PO-7', no_order_match=True)
+    txn = result['transaction_id']
+    assert er_txn(db_cursor, txn) is None
+    row = match_row(db_cursor, txn)
+    assert (row['expected_receipt_id'], row['match_how'], row['po_number']) == (None, 'none_of_these', 'PO-7')
+    db_cursor.execute('SELECT status FROM expected_receipts WHERE id=%s', (er,))
+    assert db_cursor.fetchone()['status'] == 'open'
 
 
 # ---------------------------------------------------------------------------
@@ -374,6 +411,48 @@ def test_luz_links_late_received_counts_and_michael_undoes_a_wrong_link(client, 
     # The link can be made again, to the right order.
     r = client.post(f'/receive/{txn}/link', json={'expected_receipt_id': er}, headers=headers(owner))
     assert r.status_code == 200, r.text
+
+
+def test_down_locks_every_table_before_it_checks_for_records():
+    """Codex review of cacb10d (P1): a delivery saved during the rollback must never be dropped."""
+    body = DOWN.read_text()
+    first_check = body.index('SELECT EXISTS')
+    for table in ('receive_matches', 'receive_order_links', 'expected_receipts', 'exceptions'):
+        assert body.index(f'LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE') < first_check
+    assert body.index('DROP TABLE IF EXISTS receive_matches') > first_check
+    assert body.count('END $$;') == 1             # checks and teardown share one block and its locks
+
+
+def test_undoing_one_of_two_links_reopens_the_order_closed_by_the_other(client, db_cursor, on, delivery, actors):
+    """Codex review of cacb10d (P2): 2 x 50 lb close a 100 lb order; undoing the FIRST link
+    must reopen it although the second link closed it."""
+    floor, office = actors['floor']['key'], actors['office']['key']
+    er = order(db_cursor, delivery, 'PO-2X', qty=100)
+    _, first = receive(client, delivery, floor)
+    _, second = receive(client, delivery | {'lot_code': delivery['lot_code'] + 'B'}, floor)
+    one = client.post(f"/receive/{first['transaction_id']}/link", json={'expected_receipt_id': er}, headers=headers(office)).json()
+    two = client.post(f"/receive/{second['transaction_id']}/link", json={'expected_receipt_id': er}, headers=headers(office)).json()
+    assert one['order']['auto_closed'] is False and two['order']['auto_closed'] is True
+    r = client.post(f"/receive/links/{one['link_id']}/undo", json={'note': 'Wrong order, other PO'}, headers=headers(office))
+    assert r.status_code == 200, r.text
+    assert r.json()['order_reopened'] is True and r.json()['received_qty'] == 50
+    db_cursor.execute('SELECT status, auto_closed_at FROM expected_receipts WHERE id=%s', (er,))
+    row = db_cursor.fetchone()
+    assert row['status'] == 'open' and row['auto_closed_at'] is None
+    assert [o['id'] for o in client.get(f"/receive/open-orders?supplier_id={delivery['supplier_id']}",
+                                        headers=headers(floor)).json()['orders']] == [er]
+
+
+def test_an_order_luz_closed_by_hand_stays_closed_after_an_undo(client, db_cursor, on, delivery, actors):
+    floor, office = actors['floor']['key'], actors['office']['key']
+    er = order(db_cursor, delivery, 'PO-H', qty=500)
+    _, result = receive(client, delivery, floor)
+    link = client.post(f"/receive/{result['transaction_id']}/link", json={'expected_receipt_id': er}, headers=headers(office)).json()
+    db_cursor.execute("UPDATE expected_receipts SET status='closed' WHERE id=%s", (er,))   # closed by hand
+    r = client.post(f"/receive/links/{link['link_id']}/undo", json={'note': 'Wrong order, other PO'}, headers=headers(office))
+    assert r.json()['order_reopened'] is False
+    db_cursor.execute('SELECT status FROM expected_receipts WHERE id=%s', (er,))
+    assert db_cursor.fetchone()['status'] == 'closed'
 
 
 @pytest.mark.parametrize('case', ['other_supplier', 'other_product', 'matched_at_dock', 'closed_order'])

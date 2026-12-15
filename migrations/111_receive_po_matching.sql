@@ -10,6 +10,8 @@
 --   1. expected_receipts.oats_kind: an oats order is marked Regular or Yoshon.
 --      For a notice only: when it differs from Arturo's choice at the dock,
 --      Luz and Michael are told. The delivery is never changed by it.
+--      expected_receipts.auto_closed_at: set when FL closes an order because
+--      enough arrived, so undoing a late link can reopen it.
 --   2. receive_matches: one row per delivery recorded after this migration.
 --      The PO number Arturo typed (and its forgiving form: no spaces, dashes or
 --      capitals), how the order was found (PO number, picked from the list,
@@ -40,6 +42,9 @@ DO $$ BEGIN
 END $$;
 
 ALTER TABLE expected_receipts ADD COLUMN IF NOT EXISTS oats_kind text;
+-- When FL closed the order itself because enough arrived (not Luz by hand).
+-- An undone link reopens an order only while this is set and it is short again.
+ALTER TABLE expected_receipts ADD COLUMN IF NOT EXISTS auto_closed_at timestamptz;
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='expected_receipts'::regclass
                      AND conname='expected_receipts_oats_kind_check') THEN
