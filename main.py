@@ -15790,8 +15790,8 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                           COALESCE(NULLIF(wt.operator_id, 'legacy-shared-key'), a.name) AS actor_name
                      FROM write_tickets wt
                      LEFT JOIN actors a ON a.id = wt.actor_id
-                    WHERE wt.action = 'cancel_order_line' AND wt.status = 'committed'
-                      AND (wt.payload->>'order_id')::bigint = %s
+                    WHERE wt.result_ref ? 'order_id' AND (wt.result_ref->>'order_id')::bigint = %s
+                      AND wt.action = 'cancel_order_line' AND wt.status = 'committed'
                     ORDER BY (wt.payload->>'line_id')::bigint, wt.committed_at DESC""",
                 (order_id,)
             )
@@ -16697,6 +16697,37 @@ def add_order_lines(order_id: int = Depends(resolve_order_id), req: AddOrderLine
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
+def _shipped_text(pounds) -> str:
+    return f"{float(pounds):,.2f}".rstrip('0').rstrip('.')
+
+
+def _order_line_edit_guard(cur, order, line, action: str, unit_price=None):
+    """The rules every line change follows, on the ticket path and the direct routes
+    (Michael, 2026-12-15): lines change only on an open order, and on a partly
+    shipped line only the part not yet shipped can change. Its quantity may not go
+    below what shipped (the update core refuses that), and its price and the line
+    itself stay, because they also describe the pounds already shipped."""
+    _require_open_state(order['state'], order['order_number'], order['id'],
+                        'changing lines' if action == 'update_order_line' else 'cancelling a line')
+    shipped = _line_shipped_effective(cur, line['id'], int(line['product_id']))
+    if shipped <= BALANCE_EPSILON:
+        return
+    text = _shipped_text(shipped)
+    if action == 'cancel_order_line':
+        raise HTTPException(409, {
+            'error_code': 'LINE_PARTLY_SHIPPED', 'shipped_lb': shipped,
+            'message': f"{text} lb of this line already shipped, so the line cannot be cancelled. To stop the rest, "
+                       "lower its quantity to what shipped (on a line sold by the case: the whole cases that covers it).",
+            'message_es': f"Ya se enviaron {text} lb de esta línea, así que no se puede cancelar. Para no enviar el resto, "
+                          "baja la cantidad a lo enviado (en una línea por caja: las cajas enteras que lo cubren)."})
+    if unit_price is not None and (line.get('unit_price') is None
+                                   or Decimal(str(unit_price)) != Decimal(str(line['unit_price']))):
+        raise HTTPException(409, {
+            'error_code': 'LINE_PRICE_LOCKED_SHIPPED', 'shipped_lb': shipped,
+            'message': f"{text} lb of this line already shipped at its price, so the price cannot change.",
+            'message_es': f"Ya se enviaron {text} lb de esta línea a su precio, así que el precio no puede cambiar."})
+
+
 def _cancel_order_line_core(cur, request, order_id: int, line_id: int):
     """A7 hook: the line-cancel handler body, verbatim, on the caller's cursor
     (shared by the direct route and the cancel_order_line ticket)."""
@@ -16705,8 +16736,13 @@ def _cancel_order_line_core(cur, request, order_id: int, line_id: int):
     # races the administrative exits over the same rows — without
     # the order lock, a line cancel could interleave with a close
     # and release stock the close had already accounted for.
-    _lock_sales_order(cur, order_id)
+    order = _lock_sales_order(cur, order_id)
     _lock_sales_order_lines(cur, order_id, [line_id])
+    cur.execute('SELECT id, product_id, unit_price FROM sales_order_lines WHERE id = %s AND sales_order_id = %s '
+                "AND line_status NOT IN ('fulfilled', 'cancelled')", (line_id, order_id))
+    line = cur.fetchone()
+    if line:
+        _order_line_edit_guard(cur, order, line, 'cancel_order_line')
     cur.execute(
         """UPDATE sales_order_lines SET line_status = 'cancelled'
            WHERE id = %s AND sales_order_id = %s AND line_status != 'fulfilled'
@@ -16741,6 +16777,13 @@ def cancel_order_line(
     line_id: int = Path(...),
     _: bool = Depends(verify_api_key),
 ):
+    if permissions.name_only(_actor_identity(request)):
+        # A person cancels a line on the order page or in Office, where the reason is
+        # required and kept with who and when (Michael, 2026-12-15). This route has no reason.
+        raise HTTPException(422, {
+            'error_code': 'CANCEL_REASON_REQUIRED',
+            'message': 'Cancel the line on the order page or in Office, where the reason is kept. Nothing was changed.',
+            'message_es': 'Cancela la línea en la página del pedido o en Oficina, donde se guarda el motivo. No se cambió nada.'})
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -16760,7 +16803,7 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
     # Normative lock order: order row first. A quantity reduction
     # shrinks the line's reservations, so it contends with the
     # exits for the same allocation rows.
-    _lock_sales_order(cur, order_id)
+    order = _lock_sales_order(cur, order_id)
     cur.execute(
         """SELECT id, product_id, quantity_lb, unit_price, line_status,
                   ordered_quantity, ordered_unit, ordered_case_weight_lb
@@ -16781,6 +16824,7 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
                 "suggestions": [],
             }
         )
+    _order_line_edit_guard(cur, order, existing, 'update_order_line', unit_price)
     fields = []
     values = []
     allocations_released = []

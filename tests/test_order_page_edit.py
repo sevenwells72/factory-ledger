@@ -134,37 +134,94 @@ def ship_part(client, shipping, key, oid, line_id, pounds):
     assert done.status_code == 200, done.text
 
 
+def three_case_order(client, shipping, key):
+    """An order of 3 cases (25 lb each, $30 a case) plus pallets, on the shipping fixture."""
+    from tests.test_order_tickets import create_body
+    r = client.post('/sales/orders/prepare', json=create_body(shipping, cases=3), headers=headers(key))
+    assert r.status_code == 200, r.text
+    done = commit(client, r.json(), key)
+    assert done.status_code == 200, done.text
+    return done.json()['order_id']
+
+
+def code_of(r):
+    """The refusal code of a prepare (a blocker) or of a refused request (detail)."""
+    body = r.json()
+    if r.status_code == 200:
+        return (body.get('blockers') or [{}])[0].get('code')
+    detail = body.get('detail')
+    return detail.get('error_code') if isinstance(detail, dict) else detail
+
+
 def test_partly_shipped_line_only_the_unshipped_part_changes(client, db_cursor, shipping, actors):
     key = actors['office']['key']
-    oid = new_order(client, shipping, key)
+    oid = three_case_order(client, shipping, key)
     lines = line_rows(db_cursor, oid)
     food = next(l for l in lines if l['product_id'] == shipping['products']['food'])
     other = next(l for l in lines if l['id'] != food['id'])
-    ship_part(client, shipping, key, oid, food['id'], 25)
+    ship_part(client, shipping, key, oid, food['id'], 30)
     base = f'/sales/orders/{oid}'
-    # The shipped line cannot be cancelled; the message says how to cancel the rest.
+    # The shipped line cannot be cancelled; the message says how to stop the rest.
     r = prepare_raw(client, base + f"/lines/{food['id']}/cancel/prepare", {'reason': 'customer changed mind'}, key)
-    assert r.status_code in (200, 409), r.text
-    blocker = r.json()['blockers'][0] if r.status_code == 200 else r.json()['detail']
-    assert (blocker.get('code') or blocker.get('error_code')) == 'LINE_PARTLY_SHIPPED'
-    assert '25 lb' in blocker['message']
-    # Its price is locked; its quantity may go down to what shipped, not below.
+    assert code_of(r) == 'LINE_PARTLY_SHIPPED'
+    message = r.json()['blockers'][0]['message'] if r.status_code == 200 else r.json()['detail']['message']
+    assert '30 lb' in message and 'whole cases' in message
+    # Its price is locked; its quantity may go down to whole cases covering what shipped, not below.
     r = prepare_raw(client, base + f"/lines/{food['id']}/update/prepare", {'unit_price': 99}, key)
-    blocker = r.json()['blockers'][0] if r.status_code == 200 else r.json()['detail']
-    assert (blocker.get('code') or blocker.get('error_code')) == 'LINE_PRICE_LOCKED_SHIPPED'
+    assert code_of(r) == 'LINE_PRICE_LOCKED_SHIPPED'
+    r = prepare_raw(client, base + f"/lines/{food['id']}/update/prepare", {'quantity_lb': 25}, key)
+    assert code_of(r) == 'QTY_BELOW_SHIPPED_EFFECTIVE', r.text   # 1 whole case, below the 30 lb shipped
     same_price = prepare(client, base + f"/lines/{food['id']}/update/prepare",
-                         {'quantity_lb': 25, 'unit_price': float(food['unit_price'])}, key)
+                         {'quantity_lb': 50, 'unit_price': float(food['unit_price'])}, key)
     assert same_price['can_commit'], same_price
-    r = prepare_raw(client, base + f"/lines/{food['id']}/update/prepare", {'quantity_lb': 10}, key)
-    assert r.status_code != 200 or r.json()['blockers'], r.text
     receipt = commit(client, same_price, key).json()
-    assert receipt['quantity_lb'] == 25
+    assert receipt['quantity_lb'] == 50
     # A line with nothing shipped on the same order can still be cancelled, and products can be added.
     prepared = prepare(client, base + f"/lines/{other['id']}/cancel/prepare", {'reason': 'no pallets'}, key)
     assert commit(client, prepared, key).json()['line_status'] == 'cancelled'
     prepared = prepare(client, base + '/lines/prepare',
                        {'lines': [{'product_id': shipping['products']['bulk'], 'quantity': 10, 'unit': 'lb', 'unit_price': 3}]}, key)
     assert commit(client, prepared, key).status_code == 200
+
+
+def test_a_shipment_between_prepare_and_commit_is_caught_at_commit(client, db_cursor, shipping, actors):
+    key = actors['office']['key']
+    oid = three_case_order(client, shipping, key)
+    food = next(l for l in line_rows(db_cursor, oid) if l['product_id'] == shipping['products']['food'])
+    base = f'/sales/orders/{oid}'
+    cancel = prepare(client, base + f"/lines/{food['id']}/cancel/prepare", {'reason': 'customer changed mind'}, key)
+    reprice = prepare(client, base + f"/lines/{food['id']}/update/prepare", {'unit_price': 31}, key)
+    assert cancel['can_commit'] and reprice['can_commit']
+    ship_part(client, shipping, key, oid, food['id'], 30)
+    before = line_rows(db_cursor, oid)
+    for prepared, code in [(cancel, 'LINE_PARTLY_SHIPPED'), (reprice, 'LINE_PRICE_LOCKED_SHIPPED')]:
+        r = commit(client, prepared, key)
+        assert r.status_code == 409 and code in r.text, r.text
+    assert line_rows(db_cursor, oid) == before
+
+
+def test_direct_routes_follow_the_same_rules(client, db_cursor, shipping, actors, people):
+    key = actors['office']['key']
+    oid = three_case_order(client, shipping, key)
+    lines = line_rows(db_cursor, oid)
+    food = next(l for l in lines if l['product_id'] == shipping['products']['food'])
+    other = next(l for l in lines if l['id'] != food['id'])
+    ship_part(client, shipping, key, oid, food['id'], 30)
+    before = line_rows(db_cursor, oid)
+    base = f'/sales/orders/{oid}'
+    # Luz by name reaches the direct update route: the price of a partly shipped line stays.
+    r = client.patch(base + f"/lines/{food['id']}/update?unit_price=99", headers=by_name('Luz'))
+    assert r.status_code == 409 and code_of(r) == 'LINE_PRICE_LOCKED_SHIPPED', r.text
+    r = client.patch(base + f"/lines/{food['id']}/update?quantity_lb=25", headers=by_name('Luz'))
+    assert r.status_code == 422 and code_of(r) == 'QTY_BELOW_SHIPPED_EFFECTIVE', r.text
+    # A person cancels a line where the reason is kept; the direct route has no reason.
+    for line in (food, other):
+        r = client.patch(base + f"/lines/{line['id']}/cancel", headers=by_name('Michael'))
+        assert r.status_code == 422 and code_of(r) == 'CANCEL_REASON_REQUIRED', r.text
+    # With a key (the Assistant and scripts) the partly shipped line still cannot be cancelled.
+    r = client.patch(base + f"/lines/{food['id']}/cancel", headers=headers(key))
+    assert r.status_code == 409 and code_of(r) == 'LINE_PARTLY_SHIPPED', r.text
+    assert line_rows(db_cursor, oid) == before
 
 
 def test_staff_key_and_owner_key_rules_are_unchanged(client, catalog, actors):

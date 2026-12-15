@@ -3057,20 +3057,45 @@
   // pounds is priced per pound, one entered in cases, bags or boxes per that unit, a service per
   // unit. Lines saved before units were recorded are per case when the product has a case weight.
   // FL saves the real amount; this only shows it while editing.
+  // Exact decimal arithmetic, so the page shows the cents FL saves.
+  function decimalOf(value) {
+    const raw = typeof value === 'string' ? value.trim() : '';
+    const text = /^\d+(\.\d+)?$/.test(raw) ? raw : Number(value).toFixed(10).replace(/\.?0+$/, '');
+    const [whole, frac = ''] = text.split('.');
+    return { digits: BigInt(whole + frac), scale: frac.length };
+  }
+  // Server rule for lines with a unit (main.py _order_line_contract): quantity × price, half-up to cents.
+  function halfUpCents(quantity, price) {
+    const a = decimalOf(quantity), b = decimalOf(price);
+    const product = a.digits * b.digits, scale = a.scale + b.scale;
+    if (scale <= 2) return Number(product * 10n ** BigInt(2 - scale)) / 100;
+    const divisor = 10n ** BigInt(scale - 2);
+    let cents = product / divisor;
+    if ((product % divisor) * 2n >= divisor) cents += 1n;
+    return Number(cents) / 100;
+  }
+  // Python's round(): halves go to the even neighbour (older lines are valued with it in get_sales_order).
+  function pyRound(value, places = 0) {
+    const factor = 10 ** places, scaled = value * factor, floor = Math.floor(scaled), diff = scaled - floor;
+    if (diff === 0.5) return (floor % 2 === 0 ? floor : floor + 1) / factor;
+    return places ? Number(value.toFixed(places)) : Math.round(value);
+  }
+
+  // A line's amount by the rule live now (PR 263, main.py _order_line_contract): pounds at the
+  // per-pound price, cases at the per-case price, services per unit. Lines from before that rule
+  // (no unit saved) are valued as get_sales_order values them: whole cases (Python rounding) × price.
   function orderLineAmount(line, pounds, price) {
-    if (price == null || price === '' || !Number.isFinite(Number(price))) return null;
-    price = Number(price);
-    if (line.is_service || line.is_non_weight || line.unit === 'each') {
-      const count = Number(line.quantity ?? line.unit_quantity);
-      return Number.isFinite(count) ? roundCents(count * price) : null;
+    if (price == null || price === '' || !Number.isFinite(Number(price)) || Number(price) < 0) return null;
+    const size = Number(line.case_size_lb);
+    if (line.unit === 'each' || ((line.is_service || line.is_non_weight) && line.unit)) {
+      const count = line.quantity ?? line.unit_quantity;
+      return Number.isFinite(Number(count)) ? halfUpCents(count, price) : null;
     }
     if (!Number.isFinite(Number(pounds))) return null;
-    pounds = Number(pounds);
-    const size = Number(line.case_size_lb);
-    if (line.unit === 'lb') return roundCents(pounds * price);
-    if (['cases', 'bags', 'boxes'].includes(line.unit)) return size > 0 ? roundCents(pounds / size * price) : null;
-    if (size > 0) return roundCents(Math.round(pounds / size) * price);
-    return roundCents(pounds * price);
+    if (line.unit === 'lb') return halfUpCents(pounds, price);
+    if (['cases', 'bags', 'boxes'].includes(line.unit)) return size > 0 ? halfUpCents(Number(pounds) / size, price) : null;
+    if (size > 0) return pyRound(pyRound(Number(pounds) / size) * Number(price), 2);
+    return pyRound(Number(pounds) * Number(price), 2);
   }
 
   function orderMoney(value) {
@@ -3141,9 +3166,11 @@
   // Order edits are saved from this page through FL's ticket path: FL prepares
   // the change, then records it under the selected person. Nothing is recorded
   // when FL returns a blocker or a warning that needs a person's acknowledgement.
-  async function recordOrderTicket(path, body) {
-    const post = (url, payload) => fetchSalesAPI(url, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  // samePerson (optional) runs before every request and throws when another name was chosen,
+  // so nothing more is recorded under a name the person did not start with.
+  async function recordOrderTicket(path, body, samePerson = () => {}) {
+    const post = (url, payload) => { samePerson(); return fetchSalesAPI(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); };
     const draft = await post(path, { client_source: 'dashboard', ...body });
     if (!draft || !draft.ticket || !draft.payload_hash) throw new Error('FL did not return a draft.');
     const stop = (draft.blockers || [])[0] || (draft.warnings || []).find(w => w.requires_ack !== false);
@@ -3287,17 +3314,26 @@
     const base = '/sales/orders/' + encodeURIComponent(order.order_id);
     const receipts = [];
     let saved = 0;
+    // Every change is recorded under the name that pressed Save. If another name is chosen
+    // meanwhile, stop before the next request (Codex review of PR 290).
+    const epoch = state.orderPersonEpoch || 0;
+    const samePerson = () => {
+      if ((state.orderPersonEpoch || 0) === epoch) return;
+      const error = new Error('Another name was chosen at the top while saving, so the rest was not saved. Choose your name again and save what is left.');
+      error.orderEditMessage = error.message;
+      throw error;
+    };
     try {
       for (const change of lines) {
-        receipts.push((await recordOrderTicket(base + '/lines/' + encodeURIComponent(change.lineId) + '/update/prepare', change.body)).receipt_number);
+        receipts.push((await recordOrderTicket(base + '/lines/' + encodeURIComponent(change.lineId) + '/update/prepare', change.body, samePerson)).receipt_number);
         saved += 1;
       }
       for (const cancel of cancels) {
-        receipts.push((await recordOrderTicket(base + '/lines/' + encodeURIComponent(cancel.lineId) + '/cancel/prepare', cancel.body)).receipt_number);
+        receipts.push((await recordOrderTicket(base + '/lines/' + encodeURIComponent(cancel.lineId) + '/cancel/prepare', cancel.body, samePerson)).receipt_number);
         saved += 1;
       }
-      if (newLines.length) { receipts.push((await recordOrderTicket(base + '/lines/prepare', { lines: newLines })).receipt_number); saved += 1; }
-      if (header) { receipts.push((await recordOrderTicket(base + '/header/prepare', header)).receipt_number); saved += 1; }
+      if (newLines.length) { receipts.push((await recordOrderTicket(base + '/lines/prepare', { lines: newLines }, samePerson)).receipt_number); saved += 1; }
+      if (header) { receipts.push((await recordOrderTicket(base + '/header/prepare', header, samePerson)).receipt_number); saved += 1; }
       const done = total === 1 ? `Saved. Receipt ${receipts[0]}.` : `Saved ${total} changes. Receipts ${receipts.join(', ')}.`;
       try { await refreshOrderDetail(order.order_id, done); }
       catch (_) { setOrderDetailMessage(container, done + ' The page could not refresh; reload it to see the saved order.', 'success'); }
@@ -3323,6 +3359,15 @@
     } finally {
       state.orderEditSaving = false;
       if (button && button.isConnected) { button.disabled = false; button.textContent = 'Save changes'; }
+      // A name chosen while saving: show what the new person may do (the message stays).
+      if ((state.orderPersonEpoch || 0) !== epoch) {
+        const box = document.getElementById('order-detail-container');
+        const shown = box?.querySelector('.order-edit-message');
+        const message = shown?.textContent || '', kind = shown?.classList.contains('success') ? 'success' : 'error';
+        try { await currentOrderGrants(); } catch (_) {}
+        state.orderDetailEditMode = false;
+        if (box && state.currentOrderDetail) { renderOrderDetail(state.currentOrderDetail, box, false); setOrderDetailMessage(box, message, kind); }
+      }
     }
   }
 
@@ -3347,7 +3392,7 @@
     for (const el of container.querySelectorAll('.order-new-line')) {
       const quantity = Number(el.querySelector('.order-new-qty')?.value);
       const priceText = el.querySelector('.order-new-price')?.value ?? '';
-      const amount = el._flProduct && priceText !== '' && Number.isFinite(quantity) && quantity > 0 ? roundCents(quantity * Number(priceText)) : null;
+      const amount = el._flProduct && priceText !== '' && Number(priceText) >= 0 && Number.isFinite(quantity) && quantity > 0 ? halfUpCents(el.querySelector('.order-new-qty').value, priceText) : null;
       const out = el.querySelector('.order-new-amount'); if (out) out.textContent = amount == null ? '' : 'Amount ' + orderMoney(amount);
       add(amount);
     }

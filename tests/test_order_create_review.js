@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../dashboard/dashboard.js'), 'utf8');
 
-const RENDER = ['orderLineQuantities', 'orderLinePriceBasis', 'orderLineCaseSize', 'orderCasesText', 'orderLineAmount', 'orderMoney',
+const RENDER = ['decimalOf', 'halfUpCents', 'pyRound', 'orderLineQuantities', 'orderLinePriceBasis', 'orderLineCaseSize', 'orderCasesText', 'orderLineAmount', 'orderMoney',
   'orderTotal', 'orderLineShipped', 'orderLineCancelledText', 'renderOrderDetail'];
 
 function functionSource(name, async = false) {
@@ -246,6 +246,16 @@ test('amounts follow the live pricing rule (PR 263): pounds per pound, cases per
   assert.equal(amount({ unit: 'each', is_service: true, quantity: 3 }, 0, 12.5), 37.5);
   assert.equal(amount({ unit: 'lb' }, 1, 0.005), 0.01, 'half a cent rounds up');
   assert.equal(amount({ unit: 'lb' }, 10, ''), null, 'no price, no amount');
+  // Boundaries: the same cents FL saves (Codex review of PR 290).
+  assert.equal(amount({ unit: 'lb' }, 1, '10.075'), 10.08, 'Decimal half-up, not binary rounding');
+  assert.equal(amount({ unit: 'lb' }, 1, 10.075), 10.08);
+  assert.equal(amount({ unit: 'lb' }, '3', '1.005'), 3.02);
+  assert.equal(amount({ unit: 'lb' }, 0.5, '0.01'), 0.01);
+  assert.equal(amount({ unit: 'cases', case_size_lb: 25 }, 75, '33.3333'), 100);
+  assert.equal(amount({ case_size_lb: 25 }, 62.5, 30), 60, 'older line: Python rounds 2.5 cases to 2');
+  assert.equal(amount({ case_size_lb: 25 }, 87.5, 30), 120, 'older line: 3.5 cases to 4');
+  assert.equal(amount({ case_size_lb: null }, 1, 0.125), 0.12, 'older line: round(0.125, 2) in Python');
+  assert.equal(amount({ unit: 'lb' }, 1, -1), null, 'a negative price is never priced');
   // The order total counts every line that is not cancelled, at the amount FL saved.
   assert.equal(context.orderTotal([{ amount: 60 }, { line_value: 37.5 }, { amount: 99, line_status: 'cancelled' }, { amount: null }]), 97.5);
   assert.equal(context.orderTotal([{ amount: 5, line_status: 'cancelled' }]), null);
@@ -358,4 +368,23 @@ test('server refusals are shown in FL\'s own words (English / Spanish)', () => {
   assert.equal(context.parseApiErrorMessage({ status: 403, detail: { error_code: 'PERSON_NOT_ALLOWED', message: 'Arturo can view orders but not change them.', message_es: 'Arturo puede ver los pedidos.' } }),
     'Arturo can view orders but not change them. / Arturo puede ver los pedidos.');
   assert.match(context.parseApiErrorMessage({ status: 409, detail: { error_code: 'ORDER_NOT_OPEN', message: 'x' } }), /no longer open/);
+});
+
+test('a save stops when another name is chosen while saving; nothing more is recorded under the new name', async () => {
+  const order = { order_id: 1, lines: [{ line_id: 21, product: 'Granola', quantity_lb: 100, case_price: 30 }, { line_id: 22, product: 'Oats', quantity_lb: 50, case_price: 20 }] };
+  let commits = 0;
+  const { context, requests, messages } = editContext(order, { respond: (url, n) => {
+    if (url.endsWith('/commit')) { commits += 1; if (commits === 1) context.state.orderPersonEpoch = 1; return { receipt_number: 'ORD-261215-00' + commits, success: true }; }
+    return { ticket: 'T' + n, payload_hash: 'H' + n, can_commit: true, warnings: [], blockers: [] };
+  } });
+  const rerendered = [];
+  context.currentOrderGrants = async () => null;
+  context.renderOrderDetail = (...args) => rerendered.push(args);
+  context.document = { getElementById: () => ({ querySelector: () => ({ textContent: 'x', classList: { contains: () => false } }) }) };
+  await context.saveOrderEdits(editContainer([lineRow(21, '125', '30'), lineRow(22, '75', '20')]));
+  assert.deepEqual(requests.map(r => r.url), ['/sales/orders/1/lines/21/update/prepare', '/tickets/T1/commit'],
+    'the second change is never prepared or committed');
+  assert.match(messages.join('; '), /Saved 1 of 2 changes\. The next one was not saved: Another name was chosen at the top while saving/);
+  assert.equal(rerendered.length, 1, 'the page shows what the new person may do');
+  assert.equal(context.state.orderEditSaving, false);
 });
