@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 00:30 — Coconut batch yield (PR 275): main merged in again (PR 266, migration 107)
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.js`, `dashboard/entry.html`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Merged origin/main 40eec3c (PR 266 signed-paper ship proof, migration 107) into feat/coconut-batch-yield. Conflicts: CHANGE_LOG.md both sides kept (main's new entries above the branch's, no entry moved within its side); dashboard/entry.js our Pack line with the finish box plus main's new No signed copy line; dashboard/entry.html main's line with entry.js?v=23 because both sides changed entry.js. Route contract fixture regenerated; differs from main only by finishes_batch. Migrations 107 and 110 touch different tables. Full Python suite: same 13 failing names as unchanged main on identical fresh databases, each rerun alone with the same result on both; JS 799 of 799.
+- **Why:** Owner 2026-12-15: catch PR 275 up with main once 266 merged, before the staging retest and the Codex review.
+
+---
+
 ## 2026-12-14 21:43 — PR 266: Assistant receipt lookup shows the No signed copy words exactly as typed
 - **File(s) changed:** `dashboard/assistant-display.js`, `tests/test_assistant_display.js`
 - **What changed:** Codex fourth check (APPROVE, one note): readSections passed the worker's explanation through the status-word replacement, so 'reason unknown' became 'reason Unknown' / 'reason Desconocido'. Notes may now be marked verbatim and the explanation is shown unchanged. Test added.
