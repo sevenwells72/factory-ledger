@@ -1,0 +1,30 @@
+/* Unread notices count on the dashboard (migration 109). Reads only; never blocks the page. */
+(function(root){
+  'use strict';
+  function label(n){return n>99?'99+':String(n);}
+  function paint(doc,n){doc.querySelectorAll('[data-fl-notices-count]').forEach(b=>{const show=Number.isFinite(n)&&n>0;b.hidden=!show;b.textContent=show?label(n):'';});}
+  async function count({fetch,base,headers}){
+    if(!headers)return null;                       // no name chosen: nothing to show
+    const response=await fetch(base+'/notices/count',{headers,cache:'no-store'});
+    if(!response.ok)return null;
+    const body=await response.json();
+    return body&&body.available?Number(body.unread)||0:null;
+  }
+  const api={label,paint,count};
+  if(typeof module!=='undefined')module.exports=api;
+  root.FLNoticesBadge=api;
+  if(!root.document||!root.FLDashboard)return;
+  const doc=root.document;
+  async function refresh(){
+    try{
+      const people=root.FLDashboard.person&&root.FLDashboard.person();
+      const headers=people&&typeof people.headers==='function'?people.headers({write:false}):null;
+      const n=await count({fetch:root.fetch.bind(root),base:root.FLDashboard.base,headers});
+      paint(doc,n===null?0:n);
+    }catch(e){paint(doc,0);}
+  }
+  const people=root.FLPersonSelect;
+  if(people&&typeof people.on==='function')people.on(()=>{refresh();});
+  refresh();
+  root.setInterval(refresh,120000);
+})(typeof window==='undefined'?globalThis:window);

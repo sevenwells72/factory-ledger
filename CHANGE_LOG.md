@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 12:27 — Notices for each person: in-FL list and email (migration 109, PR 1 of the receiving plan)
+- **File(s) changed:** `person_notices.py`, `109_person_notices.sql`, `109_person_notices_down.sql`, `notice_reminders.py`, `exceptions_sweep.py`, `adjustment_alerts.py`, `main.py`, `permissions.py`, `notices.html`, `notices.js`, `notices.css`, `notices-badge.js`, `index.html`, `app-shell.css`, `receipt-shell.js`, `ARCHITECTURE-MAP.md`, `test_person_notices.py`, `test_notices_ui.js`, `test_named_actor_writes.py`, `routes.jsonl`, `openapi.jsonl`
+- **What changed:** New notices table and per-person list (Michael, Luz, Arturo) with immediate email through Resend using the one-copy outbox rules; Michael's existing owner emails also land in his list; dashboard 'My notices' page and unread badge; daily-reminder machinery (8 AM New York, Mon-Fri) with no rules yet. Asleep until migration 109 is applied.
+- **Why:** Owner decisions 2026-12-09/11/14: every notice emailed right away and kept in a list in FL; Luz and Michael by email, Arturo list only. Owner go-ahead to build 2026-12-15.
+
+---
+
 ## 2026-12-15 00:28 — Record PR #284, #269 and #266 production deployments (changelog rows 347 to 349)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added rows 347 (PR #284 receiving hint for oats, live), 348 (PR #269 Pack from a list of lots, live; GitHub did not announce the merge, server deployed by hand, site deployed by Michael) and 349 (PR #266 signed paper before Shipped, code live with the rule still off; migration 107 not applied).

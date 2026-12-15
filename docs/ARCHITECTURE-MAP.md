@@ -160,6 +160,14 @@ Pointer syntax: file::text means search that file for that exact text (a section
 - Tests: `tests/test_daily_reconciliation.py`, `tests/fixtures/reconciliation/` (Nov 5/6/9 replay)
 - Risk: Medium (never writes to a ledger table; a test pins that). Not in either GPT schema.
 
+### Notices for each person (in-FL list and email)
+- Code:
+  - `person_notices.py` (migration `migrations/109_person_notices.sql`): `person_notices.py::def notify` records one notice per person (Michael, Luz, Arturo) in the caller's transaction inside a savepoint and never raises; `person_notices.py::def deliver` emails each pending notice once through `reconciliation.py::def send_email_once` (same one-copy-only rules as `adjustment_alerts.py`); Luz's address is in `notice_people`, Michael's is `ALERT_EMAIL_TO`, Arturo has none (list only). `person_notices.py::def mirror_alert` copies Michael's existing alert emails into his list (called from `adjustment_alerts.py::def _mirror`, no second email). Routes `GET /notices`, `GET /notices/count`, `POST /notices/{notice_id}/read`, `POST /notices/read-all`, owner-only `POST /notices/test` (registered last in `main.py`).
+  - Nightly retry `scripts/exceptions_sweep.py::def send_person_notices`; daily reminders `scripts/notice_reminders.py` (8 AM New York, weekdays; `person_notices.py::def run_reminders`, no rule registered yet).
+- UI: `dashboard/notices.html`, `dashboard/notices.js`, unread count `dashboard/notices-badge.js` (index), link in `dashboard/receipt-shell.js`.
+- Tests: `tests/test_person_notices.py`, `tests/test_notices_ui.js`
+- Risk: Medium (no ledger table is read or written). Off until the 109 marker exists.
+
 ### Database and migrations
 - Code: `migrations/` (numbered, idempotent, never edit an applied file), `migrations/down/`, `migrations/dry-runs/`
 - Test schema: `tests/schema/schema.sql` (refresh with `scripts/dump_prod_schema.sh`)

@@ -1,0 +1,30 @@
+/* My notices (migration 109): the signed-in person's own list; mark read, open the link. */
+(() => {
+  const ui=FLLedger;ui.bind();let items=[],unread=0,show='all',loading=false,available=true;
+  const content=document.getElementById('content');
+  const stamp=value=>{try{return new Date(value).toLocaleString(ui.lang==='es'?'es-US':'en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});}catch(e){return value;}};
+  // Only a link inside the dashboard is followed (the server stores relative links).
+  const safeLink=link=>typeof link==='string'&&/^[a-z0-9-]+\.html(\?[^\s"'<>]*)?$/i.test(link)?link:null;
+  const words=(en,es)=>es?ui.t(en,es):ui.t(en,en);
+  function render(){content.replaceChildren();const bar=ui.el('div',undefined,content);bar.className='notices-toolbar';
+    const refresh=ui.el('button',ui.t('Refresh','Actualizar'),bar);refresh.type='button';refresh.onclick=load;
+    const toggle=ui.el('button',show==='all'?ui.t('Show unread only','Mostrar solo no leídos'):ui.t('Show all','Mostrar todos'),bar);toggle.type='button';toggle.onclick=()=>{show=show==='all'?'unread':'all';load();};
+    if(unread){const all=ui.el('button',ui.t('Mark all as read','Marcar todos como leídos'),bar);all.type='button';all.onclick=readAll;}
+    ui.el('span',ui.t(unread+' unread',unread+' sin leer'),bar).className='notice-meta';
+    if(!available){ui.el('p',ui.t('Notices are not switched on yet.','Los avisos aún no están activados.'),content);return;}
+    if(!items.length){ui.el('p',show==='unread'?ui.t('No unread notices.','No hay avisos sin leer.'):ui.t('No notices yet.','Todavía no hay avisos.'),content);return;}
+    for(const item of items){const card=ui.el('article',undefined,content);card.className='notice-item '+(item.read?'read':'unread');card.dataset.noticeId=item.id;
+      ui.el('h2',words(item.subject,item.subject_es),card);
+      const meta=ui.el('p',ui.t(stamp(item.created_at)+(item.emailed?' · emailed':'')+(item.read?'':' · new'),stamp(item.created_at)+(item.emailed?' · enviado por correo':'')+(item.read?'':' · nuevo')),card);meta.className='notice-meta';
+      const body=ui.el('p',words(item.body,item.body_es),card);body.className='notice-body';
+      const actions=ui.el('div',undefined,card);actions.className='notice-actions';const link=safeLink(item.link);
+      if(link){const a=ui.el('a',ui.t('Open','Abrir'),actions);a.href=link;a.onclick=()=>{if(!item.read)markRead(item,true);};}
+      if(!item.read){const b=ui.el('button',ui.t('Mark as read','Marcar como leído'),actions);b.type='button';b.onclick=()=>markRead(item);}}
+  }
+  async function load(){if(loading)return;loading=true;try{const r=await ui.request('/notices?show='+show+'&limit=200');available=r.available!==false;items=r.notices||[];unread=r.unread||0;document.getElementById('notice').hidden=true;render();}
+    catch(error){ui.notice(ui.t('Could not load your notices: '+(error.message||error),'No se pudieron cargar tus avisos: '+(error.message||error)));}finally{loading=false;}}
+  async function markRead(item,quiet){try{await ui.request('/notices/'+item.id+'/read',{});item.read=true;unread=Math.max(0,unread-1);if(!quiet)render();}catch(error){if(!quiet)ui.notice(ui.t('Could not mark it read: '+(error.message||error),'No se pudo marcar como leído: '+(error.message||error)));}}
+  async function readAll(){try{await ui.request('/notices/read-all',{});await load();}catch(error){ui.notice(ui.t('Could not mark them read: '+(error.message||error),'No se pudieron marcar como leídos: '+(error.message||error)));}}
+  window.addEventListener('ledger-language',render);window.addEventListener('ledger-auth',load);window.addEventListener('ledger-signout',()=>{items=[];unread=0;render();});
+  ui.ready.then(on=>{if(on)load();}).catch(()=>{});
+})();

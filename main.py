@@ -46,6 +46,7 @@ import product_archive
 import kosher_oats
 import lot_holds
 import yashan_season
+import person_notices
 import ship_proof
 import reconciliation
 import exceptions_enforcement
@@ -3172,6 +3173,8 @@ ACTOR_WRITE_ALLOWLIST = frozenset({
 # office keys. The handlers enforce the role; the dashboard and read-only keys
 # are refused here because the routes are on neither of their allowlists.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | reconciliation.ROUTES
+# Notices (migration 109): each named person's own list. Never the dashboard or read-only keys.
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | person_notices.ROUTES
 
 
 # Simple user selection (migration 091): what a person tapped on an
@@ -3188,7 +3191,8 @@ SELECTION_EXCLUDED = frozenset({
 })
 SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_tickets.ACTOR_ROUTES
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
-                       | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")}))
+                       | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
+                       | person_notices.ROUTES)
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
 # PERSON_SELECT_ENABLED flag says: GETs on its allowlist plus the SELECT-only
 # resolver. Turning selection off must never reopen anonymous business writes;
@@ -21914,3 +21918,5 @@ shift_summary.register_routes(app, sys.modules[__name__])
 kosher_oats.register_routes(app, sys.modules[__name__])
 # Yashan season dates: GET/PUT /kosher/yashan-seasons (PUT Michael only, migration 106).
 yashan_season.register_routes(app, sys.modules[__name__])
+# Notices for each person: /notices list, count, read, test (migration 109).
+person_notices.register_routes(app, sys.modules[__name__])
