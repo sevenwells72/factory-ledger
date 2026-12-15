@@ -89,12 +89,14 @@ ACTOR_ROUTES = frozenset({
     ('POST', '/exceptions/{exception_id}/resolve/prepare'),
     ('POST', '/exceptions/{exception_id}/approve'),
     ('POST', '/exceptions/{exception_id}/reject'),
+    ('GET', '/exceptions/{exception_id}/hold-again'),     # migration 112: what a re-hold would hold
+    ('POST', '/exceptions/{exception_id}/hold-again'),    # migration 112: owner puts a released batch back on hold
 })
 # §4.3: large-correction approval, late-entry acceptance, proof waiver and the
 # pre-make-adjust tag are the owner's to close. NO_SIGNED_COPY is Luz's own
 # notice: she closes it through self_ack(); otherwise only the owner may.
 OWNER_KINDS = frozenset({'KOSHER_ATTESTATION', 'LARGE_CORRECTION', 'LATE_ENTRY', 'SHIPMENT_PROOF_MISSING', 'BOL_PHOTO_MISSING', 'PRE_MAKE_ADJUST', 'ASSISTANT_OFFLINE',
-                         'KOSHER_OVERRIDE', 'KOSHER_OATS_HOLD', 'NO_SIGNED_COPY'})
+                         'KOSHER_OVERRIDE', 'KOSHER_OATS_HOLD', 'NO_SIGNED_COPY', 'LOT_REHOLD'})
 RESOLUTION_KINDS = {
     'SHORTAGE': ('counted', 'missing_movement', 'voided', 'unverified'),
     'NEGATIVE_BALANCE': ('counted', 'missing_movement', 'voided'),
@@ -105,6 +107,7 @@ RESOLUTION_KINDS = {
     'PRE_MAKE_ADJUST': ('acknowledged',),
     'KOSHER_OVERRIDE': ('acknowledged',),   # migration 101: owner reviews every kosher override
     'KOSHER_OATS_HOLD': ('released',),      # migration 105: Michael releases a wrong-oats batch to ship
+    'LOT_REHOLD': ('released',),            # migration 112: Michael releases a batch he put back on hold
     'ASSISTANT_OFFLINE': ('acknowledged',),
     'NO_SIGNED_COPY': ('acknowledged',),     # migration 107: Luz reviews every shipment with no signed copy
 }
@@ -1268,7 +1271,7 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
             fail(422, 'ATTACHMENT_KIND_INVALID', 'BOL photo evidence is required.')
     elif row['kind'] == 'UNIDENTIFIED_LOT' and body.resolution_kind == 'identified':
         patch = identified_evidence(cur, row)
-    elif row['kind'] == 'KOSHER_OATS_HOLD':
+    elif row['kind'] in ('KOSHER_OATS_HOLD', 'LOT_REHOLD'):
         import lot_holds
         if actor.get('id') is None:
             fail(403, 'NAMED_PERSON_REQUIRED', 'A hold is released by a named person, not a shared key.')
@@ -1413,6 +1416,41 @@ def register_routes(app, api):
             return None, _stale('ROLE_NOT_ALLOWED',
                                 f'{preparer_row["name"]} ({preparer_row["role"]}) is no longer allowed to {permissions.label(ticket["action"])[0]}.')
         return (preparer, preparer_row), None
+
+    class HoldAgainRequest(BaseModel):
+        note: str = Field(..., max_length=2000)
+
+    def _rehold_owner(cur, actor):
+        # The owner's role as it is NOW (FOR SHARE), as for every owner decision.
+        if actor.get('id') is not None and not permissions.name_only(actor):
+            cur.execute('SELECT role, active FROM actors WHERE id=%s FOR SHARE', (actor['id'],))
+            current = cur.fetchone()
+            if not current or not current['active']:
+                fail(403, 'ACTOR_INACTIVE', 'This actor is no longer active.')
+            actor = {**actor, 'role': current['role']}
+        permissions.require('rehold_lot', actor)
+        return actor
+
+    @app.get('/exceptions/{exception_id}/hold-again')
+    def hold_again_preview(exception_id: int, request: Request, _: bool = Depends(api.verify_api_key)):
+        """What putting this released batch back on hold would hold, and what already shipped. Changes nothing."""
+        import lot_holds
+        actor = who(request)
+        permissions.require('rehold_lot', actor)
+        with api.get_transaction() as cur:
+            return lot_holds.rehold_plan(api, cur, exception_id)
+
+    @app.post('/exceptions/{exception_id}/hold-again')
+    def hold_again(exception_id: int, body: HoldAgainRequest, request: Request, _: bool = Depends(api.verify_api_key)):
+        """Owner only (Michael, 2026-12-15): put a released batch back on hold with a required note."""
+        import lot_holds
+        actor = who(request)
+        permissions.require('rehold_lot', actor)
+        with api.get_transaction() as cur:
+            actor = _rehold_owner(cur, actor)
+            result = lot_holds.rehold(api, cur, exception_id, actor.get('id'), body.note)
+            api._record_actor_write(cur, request, 'exceptions', result['rehold_exception_id'])
+            return result
 
     @app.post('/exceptions/{exception_id}/approve')
     def approve_exception(exception_id: int, body: DecisionRequest, request: Request, _: bool = Depends(api.verify_api_key)):

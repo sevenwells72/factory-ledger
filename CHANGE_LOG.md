@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 08:28 — Put a released batch back on hold (owner only, migration 112)
+- **File(s) changed:** `112_lot_rehold.sql`, `112_lot_rehold_down.sql`, `lot_holds.py`, `exceptions_enforcement.py`, `permissions.py`, `shift_summary.py`, `exceptions.js`, `exceptions.html`, `exceptions-guide.js`, `ledger-ui.js`, `entry.html`, `office.html`, `receipt.html`, `test_lot_rehold.py`, `test_background_startup_ui.js`, `test_roles_a2.py`, `test_named_actor_writes.py`, `routes.jsonl`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`
+- **What changed:** Migration 112 adds hold reason OWNER_REHOLD and review kind LOT_REHOLD (one per hold). New owner-only action rehold_lot (owner key, key session or PIN; Michael by name tap alone is refused). GET /exceptions/{id}/hold-again previews the batch and every lot made or packed from it with on hand and shipped; POST with a required note (5+ characters) holds them all again and opens a LOT_REHOLD item that names what already shipped. Release through Resolve, Released, with a note, as for the wrong-oats hold. Nothing in the ledger changes; shipped stock is listed, not reversed. Exceptions page: owner-only Released holds group with Put back on hold (EN/ES). Down file refuses once any re-hold exists
+- **Why:** Michael 2026-12-15: after a held batch has been released, the owner can put it back on hold with a required note; owner only, enforced on the server
+
+---
+
 ## 2026-12-15 08:14 — Coconut batch yield (PR 275): main merged in before the production merge (record PR 286)
 - **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Merged origin/main 686fd2c (record PR 286, changelog row 350, migration 107 applied to production) into feat/coconut-batch-yield. Only CHANGE_LOG.md conflicted: main's new entry placed above the branch's, both sides checked as ordered subsequences (2032 + 1 = 2033 entries). No program, screen, test or migration file differs from 4f270ff, the head checked on staging, in the browser look and by Codex.

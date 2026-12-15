@@ -63,6 +63,7 @@ EXPECTED = {
     'resolve_exception':                'owner floor',
     'approve_exception':                'owner',
     'kosher_attestation':               'owner',
+    'rehold_lot':                       'owner',     # 112: owner key, key session or PIN only
     'backdate_over_14d':                'owner legacy_ledger',
 }
 

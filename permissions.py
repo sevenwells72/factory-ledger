@@ -76,6 +76,9 @@ ROLE_PERMISSIONS = {
     'resolve_exception': frozenset({OWNER, FLOOR}),   # shortage, unidentified lot
     'approve_exception': frozenset({OWNER}),          # held corrections, late-entry ack, proof waiver
     'kosher_attestation': frozenset({OWNER}),
+    # Put a released batch back on hold (migration 112; Michael, 2026-12-15): the owner with
+    # his own credential. Not in SELECTED_OWNER_ACTIONS, so a name tap alone cannot.
+    'rehold_lot': frozenset({OWNER}),
     # Back-dating > 14 days (§6.3). The master key keeps today's backfill path.
     'backdate_over_14d': frozenset({OWNER, LEGACY_LEDGER}),
 }
@@ -121,6 +124,7 @@ _LABELS = {
     'list_exceptions': ('view the exceptions queue', 'ver la cola de excepciones'),
     'resolve_exception': ('resolve an exception', 'resolver una excepción'),
     'approve_exception': ('make an owner-only exception decision', 'tomar una decisión de excepción reservada al dueño'),
+    'rehold_lot': ('put a batch back on hold', 'volver a retener una tanda'),
     'void': ('void a posting', 'anular un registro'),
     'move_lot': ('move a lot', 'mover un lote'),
     # A7 order tickets
@@ -260,6 +264,7 @@ ROUTE_ACTIONS = {
     ('POST', '/exceptions/{exception_id}/resolve/prepare'): 'resolve_exception',
     ('POST', '/exceptions/{exception_id}/approve'): 'approve_exception',
     ('POST', '/exceptions/{exception_id}/reject'): 'approve_exception',
+    ('POST', '/exceptions/{exception_id}/hold-again'): 'rehold_lot',
 }
 # Actor-reachable writes with no §4.3 row. Listed so the completeness test
 # names every exemption; each stays open to every named role as today.

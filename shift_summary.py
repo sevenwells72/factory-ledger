@@ -125,6 +125,8 @@ _KINDS = {
                        'envíos sin copia firmada', 'NO SIGNED COPY', 'SIN COPIA FIRMADA'),
     'KOSHER_OATS_HOLD': ('batch on hold (wrong oats)', 'batches on hold (wrong oats)', 'tanda retenida (avena equivocada)',
                          'tandas retenidas (avena equivocada)', 'ON HOLD: WRONG OATS', 'RETENIDO: AVENA EQUIVOCADA'),
+    'LOT_REHOLD': ('batch back on hold (owner)', 'batches back on hold (owner)', 'tanda retenida de nuevo (dueño)',
+                   'tandas retenidas de nuevo (dueño)', 'BACK ON HOLD', 'RETENIDA DE NUEVO'),
 }
 
 

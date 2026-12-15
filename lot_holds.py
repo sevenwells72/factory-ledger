@@ -27,8 +27,23 @@ lot (`flag`: Today's entries, dashboard search, the lot panel, Daily Entries,
 Ledger History), the Ship lot choice (`held_lots`), and the hold's whole story,
 release included, on receipts and the trace report (`history`, `receipt_holds`).
 
+Putting a batch back on hold (migration 112; Michael, 2026-12-15)
+  * After a hold was released, the owner may put the batch back on hold with a
+    required note (`rehold`). That is a NEW hold (reason OWNER_REHOLD) on the
+    batch lot and on every lot made or packed from it so far, whatever stock
+    they still have; the released holds stay as they were. Michael gets a
+    LOT_REHOLD item on his review list; resolving it as 'released' with a note
+    releases the re-hold everywhere, as for the first hold.
+  * Nothing already recorded changes. Stock already shipped stays shipped (the
+    re-hold names those shipments so Michael can follow up with the customer).
+    Packed stock still on hand is held and cannot ship. A make or pack from a
+    re-held lot carries the hold forward, as with any hold.
+  * Owner only, with his own credential (action `rehold_lot`; a tap on the
+    four-name screen is not enough), enforced on the server.
+
 Off until migration 105's marker exists: every function is a no-op and the
-wrong-oats batch is refused as before. The caller owns the transaction.
+wrong-oats batch is refused as before. Re-holding is off until 112's marker
+exists. The caller owns the transaction.
 """
 from fastapi import HTTPException
 from psycopg2.extras import Json
@@ -40,11 +55,30 @@ REASON = 'KOSHER_OATS_NOT_YASHAN'
 EXCEPTION_KIND = 'KOSHER_OATS_HOLD'
 RELEASED = 'released'
 WARNING_CODE = 'KOSHER_OATS_HOLD'
+REHOLD_MARKER = '112_lot_rehold'
+REHOLD_REASON = 'OWNER_REHOLD'
+REHOLD_KIND = 'LOT_REHOLD'
+HOLD_KINDS = (EXCEPTION_KIND, REHOLD_KIND)      # review items that release holds
+REHOLD_NOTE_MIN = 5
 
 
 def active(cur):
     cur.execute('SELECT 1 FROM migration_markers WHERE name=%s', (MARKER,))
     return cur.fetchone() is not None
+
+
+def rehold_active(cur):
+    if not active(cur):
+        return False
+    cur.execute('SELECT 1 FROM migration_markers WHERE name=%s', (REHOLD_MARKER,))
+    return cur.fetchone() is not None
+
+
+def _why(holds):
+    """Why these lots are held, in plain words (EN, ES)."""
+    if any(h.get('reason_code') == REHOLD_REASON for h in holds):
+        return 'put back on hold by Michael', 'puesto de nuevo en retención por Michael'
+    return 'made with oats that are not Yoshon', 'hecho con avena que no es Yoshon'
 
 
 def open_holds(cur, lot_ids):
@@ -94,7 +128,7 @@ def mark(cur, lots, id_key='id'):
 
 _HISTORY = '''SELECT h.id AS hold_id, h.lot_id, l.lot_code, p.name AS product_name, h.reason_code,
                     h.root_hold_id IS NOT NULL AS carried, h.held_at, ha.name AS held_by,
-                    h.released_at, ra.name AS released_by, h.release_note,
+                    h.released_at, ra.name AS released_by, h.release_note, h.detail->>'note' AS hold_note,
                     EXISTS (SELECT 1 FROM lot_holds live WHERE live.lot_id=h.lot_id
                             AND live.released_at IS NULL) AS on_hold
              FROM lot_holds h JOIN lots l ON l.id = h.lot_id JOIN products p ON p.id = l.product_id
@@ -115,9 +149,14 @@ def history(cur, lot_ids):
 
 
 def _root(cur, exception):
-    """The original hold a KOSHER_OATS_HOLD review item opened (None when there is none)."""
-    cur.execute('SELECT id FROM lot_holds WHERE transaction_id=%s AND root_hold_id IS NULL AND lot_id=%s',
-                (exception['transaction_id'], exception['lot_id']))
+    """The root hold a review item opened (None when there is none): the wrong-oats hold of
+    a KOSHER_OATS_HOLD item, or the re-hold a LOT_REHOLD item names. A batch put back on hold
+    has a second root on the same lot and transaction, so the reason tells them apart."""
+    if exception.get('kind') == REHOLD_KIND:
+        hold_id = (exception.get('detail') or {}).get('hold_id')
+        return int(hold_id) if hold_id is not None else None
+    cur.execute('SELECT id FROM lot_holds WHERE transaction_id=%s AND root_hold_id IS NULL AND lot_id=%s '
+                'AND reason_code=%s', (exception['transaction_id'], exception['lot_id'], REASON))
     row = cur.fetchone()
     return row['id'] if row else None
 
@@ -133,8 +172,8 @@ def receipt_holds(cur, ticket, lot_ids):
         return []
     exception_id = (ticket.get('payload') or {}).get('exception_id') if ticket.get('action') == 'resolve_exception' else None
     if exception_id is not None:
-        cur.execute('SELECT transaction_id, lot_id FROM exceptions WHERE id=%s AND kind=%s',
-                    (exception_id, EXCEPTION_KIND))
+        cur.execute('SELECT kind, transaction_id, lot_id, detail FROM exceptions WHERE id=%s AND kind=ANY(%s)',
+                    (exception_id, list(HOLD_KINDS)))
         exception = cur.fetchone()
         root = _root(cur, exception) if exception else None
         if root is not None:
@@ -180,11 +219,12 @@ def refuse(cur, lot_ids):
     cur.execute('SELECT l.id,l.lot_code,p.name FROM lots l JOIN products p ON p.id=l.product_id WHERE l.id=ANY(%s)',
                 (sorted(held),))
     names = ', '.join(f"{r['name']} lot {r['lot_code']}" for r in cur.fetchall())
+    en, es = _why([h for rows in held.values() for h in rows])
     raise HTTPException(409, {
         'error_code': 'LOT_ON_HOLD', 'lot_ids': sorted(held),
-        'message': f'{names} is on hold (made with oats that are not Yoshon). It cannot ship until Michael '
+        'message': f'{names} is on hold ({en}). It cannot ship until Michael '
                    'releases it. Nothing was recorded. Choose another lot.',
-        'message_es': f'{names} está retenido (hecho con avena que no es Yoshon). No se puede enviar hasta que '
+        'message_es': f'{names} está retenido ({es}). No se puede enviar hasta que '
                       'Michael lo libere. No se registró nada. Elige otro lote.'})
 
 
@@ -198,10 +238,11 @@ def carry_warning(cur, lot_ids):
         return None
     cur.execute('SELECT lot_code FROM lots WHERE id=ANY(%s) ORDER BY id', (sorted(held),))
     codes = ', '.join(r['lot_code'] for r in cur.fetchall())
+    en, es = _why([h for rows in held.values() for h in rows])
     return {'code': CARRY_WARNING_CODE, 'requires_ack': True, 'lot_ids': sorted(held),
-            'message': f'Batch lot {codes} is ON HOLD (made with oats that are not Yoshon). The packed lot will be '
+            'message': f'Batch lot {codes} is ON HOLD ({en}). The packed lot will be '
                        'put ON HOLD too and cannot ship until Michael releases it.',
-            'message_es': f'El lote de producción {codes} está RETENIDO (hecho con avena que no es Yoshon). El lote '
+            'message_es': f'El lote de producción {codes} está RETENIDO ({es}). El lote '
                           'empacado también quedará RETENIDO y no se puede enviar hasta que Michael lo libere.'}
 
 
@@ -219,11 +260,11 @@ def draft_warning(violations):
                           'de inmediato. No se puede enviar hasta que Michael la libere.'}
 
 
-def _insert(cur, lot_id, transaction_id, actor_id, detail, root_hold_id=None):
+def _insert(cur, lot_id, transaction_id, actor_id, detail, root_hold_id=None, reason=REASON):
     cur.execute('''INSERT INTO lot_holds(lot_id,reason_code,root_hold_id,transaction_id,detail,held_by_actor_id)
                    VALUES (%s,%s,%s,%s,%s,%s)
                    ON CONFLICT (lot_id, COALESCE(root_hold_id, id)) DO NOTHING RETURNING id''',
-                (lot_id, REASON, root_hold_id, transaction_id, Json(detail), actor_id))
+                (lot_id, reason, root_hold_id, transaction_id, Json(detail), actor_id))
     row = cur.fetchone()
     return row['id'] if row else None
 
@@ -281,7 +322,7 @@ def _place(api, cur, *, action, product, transaction_id, output_lot_id, violatio
 
 def _carry(cur, transaction_id, output_lot_id, actor_id):
     """Holds on lots this transaction consumed follow to its output lot."""
-    query = '''SELECT DISTINCT h.lot_id,COALESCE(h.root_hold_id,h.id) AS root_id
+    query = '''SELECT DISTINCT h.lot_id,COALESCE(h.root_hold_id,h.id) AS root_id,root.reason_code
                    FROM transaction_lines tl JOIN lot_holds h ON h.lot_id=tl.lot_id AND h.released_at IS NULL
                    JOIN lot_holds root ON root.id=COALESCE(h.root_hold_id,h.id) AND root.released_at IS NULL
                    WHERE tl.transaction_id=%s AND tl.quantity_lb<0 AND tl.lot_id<>%s
@@ -298,7 +339,7 @@ def _carry(cur, transaction_id, output_lot_id, actor_id):
     carried = []
     for row in cur.fetchall():
         if _insert(cur, output_lot_id, transaction_id, actor_id, {'carried_from_lot_id': row['lot_id']},
-                   root_hold_id=row['root_id']):
+                   root_hold_id=row['root_id'], reason=row['reason_code']):
             carried.append({'from_lot_id': row['lot_id'], 'root_hold_id': row['root_id']})
     return carried
 
@@ -318,3 +359,126 @@ def release(cur, exception, actor_id, note):
                    WHERE (id=%s OR root_hold_id=%s) AND released_at IS NULL RETURNING lot_id''',
                 (actor_id, note, root, root))
     return {'root_hold_id': root, 'released_lot_ids': sorted(r['lot_id'] for r in cur.fetchall())}
+
+
+# ── Putting a released batch back on hold (migration 112) ─────────────────────────
+
+def _rehold_fail(status, code, en, es, **extra):
+    raise HTTPException(status, {'error_code': code, 'message': en, 'message_es': es, **extra})
+
+
+def _released_item(cur, exception_id, lock=False):
+    """The released hold review item a re-hold starts from, checked; 4xx otherwise."""
+    cur.execute('SELECT id,kind,status,resolution_kind,transaction_id,lot_id,product_id,receipt_number,detail '
+                'FROM exceptions WHERE id=%s' + (' FOR UPDATE' if lock else ''), (exception_id,))
+    item = cur.fetchone()
+    if not item or item['kind'] not in HOLD_KINDS:
+        _rehold_fail(404, 'HOLD_ITEM_NOT_FOUND', 'No released hold has this number.',
+                     'No hay una retención liberada con este número.')
+    if item['status'] != 'resolved' or item['resolution_kind'] != RELEASED:
+        _rehold_fail(409, 'HOLD_NOT_RELEASED', 'This hold has not been released, so the batch is still on hold.',
+                     'Esta retención no se ha liberado, así que la tanda sigue retenida.')
+    root = _root(cur, item)
+    if root is None:
+        _rehold_fail(409, 'HOLD_ITEM_NOT_FOUND', 'This review item has no hold on record.',
+                     'Este elemento no tiene una retención registrada.')
+    return dict(item), root
+
+
+def _batch_lot(cur, root):
+    cur.execute('SELECT lot_id, transaction_id FROM lot_holds WHERE id=%s', (root,))
+    return cur.fetchone()
+
+
+def _later_rehold(cur, batch_lot_id, root):
+    """A re-hold of this batch placed after this item (open or released): re-hold from the latest one."""
+    cur.execute('SELECT id FROM lot_holds WHERE lot_id=%s AND root_hold_id IS NULL AND reason_code=%s AND id>%s '
+                'ORDER BY id DESC LIMIT 1', (batch_lot_id, REHOLD_REASON, root))
+    row = cur.fetchone()
+    return row['id'] if row else None
+
+
+def rehold_plan(api, cur, exception_id, lock=False):
+    """What putting this batch back on hold would do: the batch lot and every lot made or
+    packed from it so far (posted makes and packs, voided ones left out), with what each
+    still has on hand and what already shipped from it. Read-only."""
+    if not rehold_active(cur):
+        _rehold_fail(409, 'REHOLD_NOT_AVAILABLE', 'Putting a batch back on hold is not switched on yet (migration 112).',
+                     'Volver a retener una tanda aún no está activado (migración 112).')
+    item, root = _released_item(cur, exception_id, lock=lock)
+    batch = _batch_lot(cur, root)
+    later = _later_rehold(cur, batch['lot_id'], root)
+    if later is not None:
+        cur.execute('SELECT id FROM exceptions WHERE kind=%s AND (detail->>%s)::bigint=%s', (REHOLD_KIND, 'hold_id', later))
+        newer = cur.fetchone()
+        _rehold_fail(409, 'REHOLD_NEWER_ITEM', 'This batch was put back on hold again later. Use that newer item.',
+                     'Esta tanda se volvió a retener después. Usa ese elemento más reciente.',
+                     exception_id=newer['id'] if newer else None)
+    import lot_trace
+    graph = lot_trace.forward(cur, batch['lot_id'], api)
+    produced_by = {}
+    for edge in graph['consumption']:
+        if edge.get('lot_id') is not None:
+            produced_by.setdefault(edge['lot_id'], edge['transaction_id'])
+    held_now = open_holds(cur, [n['lot_id'] for n in graph['lots']])
+    lots, shipments = [], []
+    for node in graph['lots']:
+        shipped = round(sum(s['quantity_lb'] for s in node['shipments']), 4)
+        lots.append({'lot_id': node['lot_id'], 'lot_code': node['lot_code'], 'product_name': node['product_name'],
+                     'on_hand_lb': round(node['on_hand'], 4), 'shipped_lb': shipped,
+                     'batch': node['lot_id'] == batch['lot_id'], 'on_hold_now': node['lot_id'] in held_now,
+                     'transaction_id': batch['transaction_id'] if node['lot_id'] == batch['lot_id']
+                     else produced_by.get(node['lot_id'], batch['transaction_id'])})
+        for s in node['shipments']:
+            shipments.append({'lot_id': node['lot_id'], 'lot_code': node['lot_code'], 'product_name': node['product_name'],
+                              'quantity_lb': s['quantity_lb'], 'customer_name': s.get('customer_name'),
+                              'order_reference': s.get('order_reference'),
+                              'order_numbers': [o['order_number'] for o in s.get('sales_orders') or []],
+                              'shipped_at': s.get('shipped_at')})
+    return {'exception_id': item['id'], 'released_root_hold_id': root, 'batch_lot_id': batch['lot_id'],
+            'transaction_id': batch['transaction_id'], 'product_id': item['product_id'],
+            'receipt_number': item['receipt_number'], 'lots': lots, 'shipments': shipments,
+            'on_hand_lb': round(sum(l['on_hand_lb'] for l in lots), 4),
+            'shipped_lb': round(sum(s['quantity_lb'] for s in shipments), 4),
+            'message': 'Putting this batch back on hold holds the batch and every lot made or packed from it. '
+                       'What is on hand cannot ship until Michael releases it again. What already shipped is not '
+                       'changed; it is listed so you can follow up with the customer.',
+            'message_es': 'Volver a retener esta tanda retiene la tanda y todos los lotes hechos o empacados con ella. '
+                          'Lo que hay en existencia no se puede enviar hasta que Michael la libere otra vez. Lo que ya '
+                          'se envió no cambia; aparece en la lista para que hables con el cliente.'}
+
+
+def rehold(api, cur, exception_id, actor_id, note):
+    """Put a released batch back on hold, inside the caller's transaction. Returns the plan
+    as recorded plus the new hold and review item."""
+    note = ' '.join((note or '').split())
+    if len(note) < REHOLD_NOTE_MIN:
+        _rehold_fail(422, 'REHOLD_NOTE_REQUIRED', 'Type why the batch goes back on hold (at least 5 characters).',
+                     'Escribe por qué la tanda vuelve a quedar retenida (al menos 5 caracteres).')
+    if actor_id is None:
+        _rehold_fail(403, 'NAMED_PERSON_REQUIRED', 'A batch is put back on hold by a named person, not a shared key.',
+                     'Una tanda la vuelve a retener una persona con nombre, no una clave compartida.')
+    plan = rehold_plan(api, cur, exception_id, lock=True)   # locks the released item: one re-hold at a time
+    _lock_roots(cur, [plan['released_root_hold_id']])
+    lot_ids = [l['lot_id'] for l in plan['lots']]
+    detail = {'note': note, 'rehold_of_exception_id': plan['exception_id'],
+              'rehold_of_hold_id': plan['released_root_hold_id'], 'lot_ids': lot_ids}
+    root = _insert(cur, plan['batch_lot_id'], plan['transaction_id'], actor_id, detail, reason=REHOLD_REASON)
+    for lot in plan['lots']:
+        if lot['lot_id'] != plan['batch_lot_id']:
+            _insert(cur, lot['lot_id'], lot['transaction_id'], actor_id,
+                    {'note': note, 'from_batch_lot_id': plan['batch_lot_id']}, root_hold_id=root, reason=REHOLD_REASON)
+    cur.execute('''INSERT INTO exceptions(kind,status,severity,product_id,lot_id,transaction_id,receipt_number,
+                       detail,owner_actor_id,opened_at)
+                   VALUES (%s,'open','warn',%s,%s,%s,%s,%s,%s,clock_timestamp()) RETURNING id''',
+                (REHOLD_KIND, plan['product_id'], plan['batch_lot_id'], plan['transaction_id'], plan['receipt_number'],
+                 Json({'hold_id': root, 'note': note, 'actor_id': actor_id, 'rehold_of_exception_id': plan['exception_id'],
+                       'lot_ids': lot_ids, 'on_hand_lb': plan['on_hand_lb'], 'shipped_lb': plan['shipped_lb'],
+                       'shipments': [{k: v for k, v in s.items() if k != 'shipped_at'} for s in plan['shipments']],
+                       'message': f'Put back on hold by Michael: {note}',
+                       'message_es': f'Michael la volvió a retener: {note}'}),
+                 permissions.owner_actor_id(cur)))
+    item_id = cur.fetchone()['id']
+    return dict(plan, hold_id=root, rehold_exception_id=item_id, note=note,
+                message='Put back on hold. Nothing on hand from this batch can ship until Michael releases it again.',
+                message_es='Retenida de nuevo. Nada en existencia de esta tanda se puede enviar hasta que Michael la libere otra vez.')
