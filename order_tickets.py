@@ -805,6 +805,9 @@ def register_routes(app, api):
             payload['fields'] = sorted(req.__fields_set__ - {'client_source'})
             if not payload['fields']:
                 fail(422, 'NO_FIELDS_TO_UPDATE', 'Give at least one header field to change.')
+        if action in wt.EXPECTED_RECEIPT_ACTIONS and 'oats_kind' not in payload.get('fields', ()) \
+                and payload.get('oats_kind') is None:
+            payload.pop('oats_kind', None)   # 111: unchanged payload/hash for orders without an oats mark
         payload.update(ids)
         # Orders carry an order_date, not an event time: happened_at is the plant
         # DAY the entry is made (never back-dated), so two identical prepares on

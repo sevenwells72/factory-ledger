@@ -66,6 +66,15 @@ _worker = {'lock': threading.Lock(), 'thread': None, 'again': False}
 # ---------------------------------------------------------------------------
 # 1. In the posting transaction: record that an email is owed. Never raises.
 # ---------------------------------------------------------------------------
+def _mirror(api, cur, alert):
+    """Copy this alert into Michael's notices list (migration 109). Never raises; no second email."""
+    try:
+        import person_notices
+        person_notices.mirror_alert(api, cur, alert)
+    except Exception:
+        logger.exception('PERSON_NOTICE mirror failed kind=%s (alert and post preserved)', alert.get('kind'))
+
+
 def queue_if_large(api, cur, transaction_id, action, product, quantity, uom=None):
     """Queue the owner email when this correction is over 500 lb. Returns True when queued.
 
@@ -97,6 +106,7 @@ def queue_if_large(api, cur, transaction_id, action, product, quantity, uom=None
         return False
     if queued:
         logger.info('ADJUSTMENT_ALERT queued transaction_id=%s action=%s', transaction_id, action)
+        _mirror(api, cur, {'kind': None, 'transaction_id': transaction_id, 'action': action, 'lb': lb})
         try:
             kick(api)
         except Exception:
@@ -128,6 +138,7 @@ def queue_kosher_oats_hold(api, cur, transaction_id, action, lb):
                              transaction_id)
         return False
     logger.info('KOSHER_OATS_HOLD_ALERT queued transaction_id=%s action=%s', transaction_id, action)
+    _mirror(api, cur, {'kind': 'kosher_oats_hold', 'transaction_id': transaction_id, 'action': action, 'lb': lb})
     try:
         kick(api)
     except Exception:
@@ -158,6 +169,7 @@ def queue_kosher_override(api, cur, transaction_id, action, lb):
             logger.exception('KOSHER_OVERRIDE_ALERT_QUEUE_FAILED could not restore the savepoint, transaction_id=%s', transaction_id)
         return False
     logger.info('KOSHER_OVERRIDE_ALERT queued transaction_id=%s action=%s', transaction_id, action)
+    _mirror(api, cur, {'kind': 'kosher_override', 'transaction_id': transaction_id, 'action': action, 'lb': lb})
     try:
         kick(api)
     except Exception:
@@ -231,6 +243,7 @@ def queue_kosher_hold(api, cur, ticket_id, action, lb):
         return False
     if queued:
         logger.info('KOSHER_HOLD_ALERT queued ticket_id=%s action=%s', ticket_id, action)
+        _mirror(api, cur, {'kind': 'kosher_hold', 'ticket_id': ticket_id, 'action': action, 'lb': lb})
         try:
             kick(api)
         except Exception:

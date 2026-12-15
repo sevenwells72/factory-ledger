@@ -184,14 +184,16 @@
     if(['create_expected_receipt','approve_er'].includes(action)){
       choices.supplier=picker(fields,'supplier','Supplier','Proveedor','supplier');
       field('reference_number','PO / delivery reference','PO / referencia de entrega');field('expected_date','Expected date','Fecha esperada','date');
+      // Migration 111: an oats order is marked Regular or Yoshon; a different choice at the dock tells Luz and Michael.
+      select('oats_kind','Oats order: Regular or Yoshon (leave as Choose if not oats)','Pedido de avena: Regular o Yoshon (deja Elige si no es avena)',[['regular','Regular oats','Avena regular'],['yoshon','Yoshon oats','Avena Yoshon']]);
     }
     if(action==='create_expected_receipt'){choices.product=picker(fields,'product','Product','Producto','product');expectedQuantity();field('notes','Notes','Notas','textarea');}
     if(['update_expected_receipt','cancel_expected_receipt'].includes(action)){
       const input=field('expected_receipt_id','Expected delivery #','Entrega esperada #','number',true);input.step='1';
       const button=ui.el('button',ui.t('Load expected delivery','Cargar entrega esperada'),fields);button.type='button';const view=ui.el('div',undefined,fields);view.className='wide';
       input.oninput=()=>{expectedLoaded=null;view.replaceChildren();};
-      button.onclick=async({background=false}={})=>{expectedLoaded=null;const id=input.value;try{const result=await ui.request('/expected-receipts/'+encodeURIComponent(id),undefined,{background});if(input.value!==id||!form.isConnected)return;expectedLoaded=Number(id);const record=result.expected_receipt||result;view.innerHTML=ui.draftHtml(record);for(const key of ['expected_qty','expected_date','reference_number','notes'])if(controls[key])controls[key].value=record[key]??'';}catch(error){ui.failure(error);}};
-      if(action==='update_expected_receipt'){field('expected_qty','Expected lb','lb esperadas','number',true);field('expected_date','Expected date (blank clears)','Fecha esperada (vacío borra)','date');field('reference_number','Reference (blank clears)','Referencia (vacío borra)');field('notes','Notes (blank clears)','Notas (vacío borra)','textarea');select('status','Delivery state','Estado de entrega',[['','Keep open','Mantener abierta'],['closed','Close delivery','Cerrar entrega']]);}
+      button.onclick=async({background=false}={})=>{expectedLoaded=null;const id=input.value;try{const result=await ui.request('/expected-receipts/'+encodeURIComponent(id),undefined,{background});if(input.value!==id||!form.isConnected)return;expectedLoaded=Number(id);const record=result.expected_receipt||result;view.innerHTML=ui.draftHtml(record);for(const key of ['expected_qty','expected_date','reference_number','notes','oats_kind'])if(controls[key])controls[key].value=record[key]??'';}catch(error){ui.failure(error);}};
+      if(action==='update_expected_receipt'){field('expected_qty','Expected lb','lb esperadas','number',true);field('expected_date','Expected date (blank clears)','Fecha esperada (vacío borra)','date');field('reference_number','Reference (blank clears)','Referencia (vacío borra)');field('notes','Notes (blank clears)','Notas (vacío borra)','textarea');select('status','Delivery state','Estado de entrega',[['','Keep open','Mantener abierta'],['closed','Close delivery','Cerrar entrega']]);select('oats_kind','Oats order: Regular or Yoshon (Choose keeps it)','Pedido de avena: Regular o Yoshon (Elige lo mantiene)',[['regular','Regular oats','Avena regular'],['yoshon','Yoshon oats','Avena Yoshon']]);}
       if(initial.get('expected')){input.value=initial.get('expected');initial.delete('expected');button.onclick(initialRead);}
     }
     if(['create_order','add_order_lines','approve_so','approve_er'].includes(action)){
