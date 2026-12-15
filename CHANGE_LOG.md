@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 08:08 — Update notice: any key press or click (outside navigation and the name screen) also keeps the tab
+- **File(s) changed:** `update-notice.js`, `test_update_notice.js`, `index.html`, `history.html`, `shift-summary.html`, `ARCHITECTURE-MAP.md`
+- **What changed:** Entering work now also counts key presses (except Tab, Shift, Escape and modifier keys) and clicks or taps anywhere except navigation (nav, links, tab bars) and the name screen; nothing is excluded from input/change/paste/drop except the notice itself, so the site search bar and report day pickers count too and their data-update-ignore marks are removed. The new-tab button reports when the browser blocks the tab and shows the address
+- **Why:** Codex review 289-d: an Assistant choice clicked, a recording started with Space, a click-only Entry product pick and an image pasted in the site search bar were not protected
+
+---
+
 ## 2026-12-15 08:01 — Update notice: Reload only when nothing was entered; otherwise open the new version in a new tab
 - **File(s) changed:** `update-notice.js`, `test_update_notice.js`, `dashboard.js`, `entry.js`, `entry.html`, `fl-assistant.js`, `index.html`, `ARCHITECTURE-MAP.md`
 - **What changed:** Replaced the field-value comparison (and the page draw and holdsWork hooks) with one rule: Reload works only if no input, change, paste or drop happened on the page since it loaded (outside the site search bar, role=search and data-update-ignore controls) and no save is on its way; otherwise the notice keeps the tab and offers the new version in a new tab. The first re-read is checked against the running page's own title. dashboard.js, entry.js and their version numbers are back to main (dashboard.js v91, entry.js v22); fl-assistant.js keeps only the dictation input event

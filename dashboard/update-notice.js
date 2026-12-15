@@ -3,7 +3,8 @@
    re-reads its own page as now published (never from the cache) and compares those numbers with
    the ones it is running. When they differ it shows a notice with a Reload button.
    It never reloads by itself, and it never reloads over work: Reload works only while nothing has
-   been typed, picked, pasted or dropped on this page since it loaded and no save is on its way.
+   been typed, clicked, picked, pasted or dropped on this page since it loaded (moving between pages
+   and choosing a name aside) and no save is on its way.
    Otherwise the notice leaves this tab exactly as it is and offers the new version in a new tab. */
 (function(root){
   'use strict';
@@ -11,8 +12,9 @@
   const TEXT={
     ready:['A new version of Factory Ledger is ready. Reload this page to use it.','Hay una versión nueva de Factory Ledger. Recarga esta página para usarla.'],
     reload:['Reload','Recargar'],
-    kept:['Not reloaded: something was entered on this page. Nothing was lost. Finish here, or open the new version in a new tab.','No se recargó: se ingresó algo en esta página. No se perdió nada. Termina aquí o abre la versión nueva en otra pestaña.'],
-    newTab:['Open the new version in a new tab','Abrir la versión nueva en otra pestaña']
+    kept:['Not reloaded: this page has been used since it opened. Nothing was lost. Finish here, or open the new version in a new tab.','No se recargó: esta página se ha usado desde que se abrió. No se perdió nada. Termina aquí o abre la versión nueva en otra pestaña.'],
+    newTab:['Open the new version in a new tab','Abrir la versión nueva en otra pestaña'],
+    blocked:['The browser did not open a new tab. Open this address in a new tab yourself:','El navegador no abrió otra pestaña. Abre esta dirección en otra pestaña:']
   };
   const both=([en,es])=>en+' / '+es;
 
@@ -46,22 +48,29 @@
   }
   // The page's <title>: the same address must still answer with the same page.
   function titleOf(html){const m=String(html).match(/<title[^>]*>([\s\S]*?)<\/title>/i);return m?m[1].trim():'';}
-  // Entering work: any input, change, paste or drop, typed or made by the page (dictation fires
-  // input), anywhere on the page except the notice itself, the site search bar and controls a
-  // page marks data-update-ignore (the day shown on a report).
-  function counts(target){
+  // Entering work, counted from the first moment, typed or not: any input, change, paste or drop
+  // anywhere on the page, any key pressed (a recording started with Space, a typed search), and any
+  // click or tap except on page navigation and the name screen (a picked product, an Assistant
+  // choice, Record). Only the notice itself never counts. A click on a link or tab that only moves
+  // around the dashboard is not work.
+  const NAVIGATION='[data-update-notice],nav,a[href],.fl-tabbar,.mobile-nav,.fl-person-overlay,.fl-person-chip';
+  const MOVE_KEYS=new Set(['Tab','Shift','Control','Alt','Meta','Escape','CapsLock']);
+  function counts(target,type){
     const el=target&&target.nodeType===1?target:target&&target.parentElement;
     if(!el||!el.closest)return true;
-    return !el.closest('[data-update-notice],[role=search],#global-search,[data-update-ignore]');
+    if(el.closest('[data-update-notice]'))return false;
+    if(type==='pointerdown')return !el.closest(NAVIGATION);
+    return true;
   }
+  const countsKey=event=>!MOVE_KEYS.has(event.key);
 
-  const api={versions,htmlAssets,changed,titleOf,counts,TEXT};
+  const api={versions,htmlAssets,changed,titleOf,counts,countsKey,TEXT};
   if(typeof module!=='undefined')module.exports=api;
   if(typeof document==='undefined'||!root.fetch)return;
 
   let entered=false;
-  const mark=event=>{if(counts(event.target))entered=true;};
-  for(const type of ['input','change','paste','drop'])document.addEventListener(type,mark,true);
+  const mark=event=>{if(counts(event.target,event.type)&&(event.type!=='keydown'||countsKey(event)))entered=true;};
+  for(const type of ['input','change','paste','drop','keydown','pointerdown'])document.addEventListener(type,mark,true);
   // A save on its way (any request that is not a plain read): Reload waits for its answer.
   let writing=0;
   const nativeFetch=root.fetch.bind(root);
@@ -143,7 +152,11 @@
         if(!box.querySelector('[data-update-new-tab]')){
           const open=document.createElement('button');open.type='button';open.textContent=both(TEXT.newTab);
           open.setAttribute('data-update-new-tab','');open.style.cssText=BUTTON;
-          open.onclick=()=>{root.open(pageUrl(),'_blank','noopener');};
+          open.onclick=()=>{
+            const tab=root.open(pageUrl(),'_blank');
+            if(tab){try{tab.opener=null;}catch(_){}return;}
+            message.textContent=both(TEXT.blocked)+' '+pageUrl();
+          };
           box.append(open);place();
         }
         return;

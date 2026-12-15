@@ -29,10 +29,20 @@ test('a raised, new or removed-then-renamed version means updated; extra assets 
   assert.equal(notice.changed(running, {}), false, 'an empty or broken page never counts as an update');
 });
 
-test('what counts as entering work: any field on the page except the notice, the site search bar and ignored view controls', () => {
-  const el = inside => ({ nodeType: 1, closest: sel => (inside && sel.split(',').includes(inside) ? {} : null) });
-  for (const target of [el(null), { nodeType: 3, parentElement: el(null) }, null]) assert.equal(notice.counts(target), true);
-  for (const inside of ['[data-update-notice]', '[role=search]', '#global-search', '[data-update-ignore]']) assert.equal(notice.counts(el(inside)), false, inside);
+test('what counts as entering work: everything on the page except the notice; clicks on navigation and the name screen do not', () => {
+  const el = (...inside) => ({ nodeType: 1, closest: sel => (inside.some(i => sel.split(',').includes(i)) ? {} : null) });
+  for (const type of ['input', 'change', 'paste', 'drop', 'keydown', 'pointerdown']) {
+    assert.equal(notice.counts(el(), type), true, type);
+    assert.equal(notice.counts(el('[data-update-notice]'), type), false, 'notice ' + type);
+  }
+  for (const inside of ['nav', 'a[href]', '.fl-tabbar', '.mobile-nav', '.fl-person-overlay', '.fl-person-chip']) {
+    assert.equal(notice.counts(el(inside), 'pointerdown'), false, inside);
+    assert.equal(notice.counts(el(inside), 'input'), true, 'typing in ' + inside + ' still counts');
+  }
+  assert.equal(notice.counts({ nodeType: 3, parentElement: el() }, 'input'), true);
+  assert.equal(notice.counts(null, 'paste'), true);
+  for (const key of [' ', 'a', 'Enter', 'Backspace', 'ArrowDown']) assert.equal(notice.countsKey({ key }), true, key);
+  for (const key of ['Tab', 'Shift', 'Escape', 'Meta']) assert.equal(notice.countsKey({ key }), false, key);
 });
 
 test('a page answering at this address with another title is not an update', () => {
@@ -46,7 +56,7 @@ test('English and Spanish text; the script never reloads except from the Reload 
   assert.equal(source.match(/location\.reload\(/g).length, 1);
   assert.match(source, /if\(pending\(\)\)\{\s*message\.textContent=both\(TEXT\.kept\)[\s\S]*?return;\s*\}\s*location\.reload\(\);/);
   assert.match(source, /const pending=\(\)=>entered\|\|writing>0;/);
-  assert.match(source, /for\(const type of \['input','change','paste','drop'\]\)document\.addEventListener\(type,mark,true\);/);
+  assert.match(source, /for\(const type of \['input','change','paste','drop','keydown','pointerdown'\]\)document\.addEventListener\(type,mark,true\);/);
   assert.doesNotMatch(source, /location\.(assign|replace|href\s*=)/);
 });
 
@@ -125,14 +135,19 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
       'a photo chosen': async () => { await add('<input type="file" id="f">'); await page.locator('#f').setInputFiles({ name: 'bol.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') }); },
       'a paste': async () => { await add('<div id="p" tabindex="0"></div>'); await page.evaluate(() => document.getElementById('p').dispatchEvent(new Event('paste', { bubbles: true }))); },
       'a drop': async () => { await add('<div id="d"></div>'); await page.evaluate(() => document.getElementById('d').dispatchEvent(new Event('drop', { bubbles: true }))); },
-      'a field that a re-render later replaces': async () => { await add('<div id="r"><input id="x"></div>'); await page.locator('#x').fill('7'); await page.evaluate(() => { document.getElementById('r').innerHTML = '<input id="x" value="7">'; }); }
+      'a field that a re-render later replaces': async () => { await add('<div id="r"><input id="x"></div>'); await page.locator('#x').fill('7'); await page.evaluate(() => { document.getElementById('r').innerHTML = '<input id="x" value="7">'; }); },
+      'a click-only pick from a list (Entry product, Assistant choice)': async () => { await add('<ul><li><button id="pick" type="button">Granola Classic</button></li></ul>'); await page.locator('#pick').click(); },
+      'a recording started with Space': async () => { await add('<button id="mic" type="button">Dictate</button>'); await page.locator('#mic').focus(); await page.keyboard.down(' '); assert.equal(await pending(), true); await page.keyboard.up(' '); },
+      'typing in the site search bar, then pasting a picture there': async () => { await add('<input id="global-search">'); await page.locator('#global-search').focus(); await page.keyboard.type('o'); },
+      'a paste anywhere': async () => { await add('<input id="global-search">'); await page.evaluate(() => document.getElementById('global-search').dispatchEvent(new Event('paste', { bubbles: true }))); }
     };
     for (const [name, act] of Object.entries(kinds)) { await fresh(); assert.equal(await pending(), false, 'fresh: ' + name); await act(); assert.equal(await pending(), true, name); }
-    // Not work: the site search bar, a view date, the notice itself.
+    // Not work: moving around (a link, a tab bar, Tab), the name screen, the notice itself.
     await fresh();
-    await add('<input id="global-search"><input type="date" data-update-ignore id="day"><div role="search"><input id="find"></div>');
-    await page.locator('#global-search').fill('oats'); await page.locator('#day').fill('2026-12-10'); await page.locator('#find').fill('lot');
-    assert.equal(await pending(), false, 'searching and changing the day shown are not work');
+    await add('<nav><a href="#exceptions" id="go">Exceptions</a></nav><div class="fl-tabbar"><button id="tab" type="button">Orders</button></div>' +
+      '<div class="fl-person-overlay"><button id="name" type="button">Luz</button></div>');
+    for (const id of ['#go', '#tab', '#name']) await page.locator(id).dispatchEvent('pointerdown'); await page.keyboard.press('Tab');
+    assert.equal(await pending(), false, 'navigation and choosing a name are not work');
     // A save on its way (fetch and XMLHttpRequest): Reload waits for the answer.
     let release; const held = new Promise(resolve => { release = resolve; });
     await page.route(origin + '/api/**', async r => { await held; await r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
@@ -194,10 +209,8 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
   }
 });
 
-test('dictation tells the page its box changed; view dates are ignored; versions raised', () => {
+test('dictation tells the page its box changed; the Assistant version is raised', () => {
   const assistant = fs.readFileSync(path.join(root, 'dashboard/fl-assistant.js'), 'utf8');
   assert.match(assistant, /\$\('message'\)\.value = \[[^\n]*\n[^\n]*\n\s*\$\('message'\)\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\);/);
-  for (const [page, id] of [['index', 'daily-entries-date'], ['history', 'history-day'], ['shift-summary', 'date']])
-    assert.match(fs.readFileSync(path.join(root, 'dashboard', page + '.html'), 'utf8'), new RegExp(`<input[^>]*id="${id}"[^>]*data-update-ignore`), page);
   assert.ok(fs.readFileSync(path.join(root, 'dashboard/fl-assistant.html'), 'utf8').includes('fl-assistant.js?v=23'));
 });
