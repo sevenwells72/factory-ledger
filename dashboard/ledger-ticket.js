@@ -45,7 +45,9 @@
       open.onclick=()=>{form.hidden=false;open.hidden=true;reason.focus?.();};
       go.onclick=()=>{const typed=reason.value.trim();if(typed.length<5||busy||finished||uploading)return;payload.kosher_override={reason:typed};prepare(make?{refresh:true}:{});};}
     // Receiving Oats (migration 103): FL asks Regular or Yoshon; nothing is pre-selected.
-    function oatsKind(blocker){const box=ui.el('div',undefined,card);box.className='oats-kind-choice';box.dataset.oatsKind='';
+    // Owner rule (2026-12-14): the bill of lading decides. The hint sits right above the two buttons.
+    function oatsKind(blocker){const hint=ui.el('p',ui.t('Bill of lading says Kosher or Yoshon: choose Yoshon. Says neither: choose Regular.','El BOL dice Kosher o Yoshon: elige Yoshon. No dice ninguno: elige Regular.'),card);hint.className='muted';hint.dataset.oatsKindHint='';
+      const box=ui.el('div',undefined,card);box.className='oats-kind-choice';box.dataset.oatsKind='';
       blocker.choices.forEach(choice=>{const b=ui.el('button',ui.t(choice.label,choice.label_es||choice.label),box);b.type='button';b.className='primary';b.dataset.oatsKindValue=choice.value;
         b.onclick=()=>{if(busy||finished||uploading)return;payload.oats_kind=choice.value;prepare();};});}
     function render(){card.replaceChildren();statusBox=null;held=false;recordBar=null;expiryLine=null;

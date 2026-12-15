@@ -439,6 +439,19 @@ test('delivery redirect carries the product without inventing a receipt pack siz
   assert.equal(h.field('cases').value,'');assert.equal(h.field('case_size_lb').value,'');
   assert.equal(h.find(node=>node.dataset.picker==='product').children.some(node=>String(node.textContent).includes('Coconut')),true);
 });
+for(const language of ['en','es'])test(`pack in ${language}: listed lots with blank pounds go as source_lot_ids; typed pounds stay allocations; mixed is refused`,async()=>{
+  const h=await harness('pack',language);await h.pick('source');await h.pick('target');h.field('cases').value='2';
+  const add=h.button(language==='en'?'Add a source lot (baking date or delivery)':'Agregar un lote de origen (fecha de horneado o entrega)');add.onclick();add.onclick();
+  const rows=h.all(node=>node.dataset.picker==='allocation-lot');assert.equal(rows.length,2);
+  // Two different lots, as on the floor: the first listed option in row one, the second in row two.
+  for(const [index,scope] of rows.entries()){h.find(node=>node.tag==='input',scope).value='allocation-lot';await h.find(node=>node.tag==='button',scope).onclick();h.find(node=>node.className==='picker-options',scope).children[index].onclick();}
+  const qty=h.all(node=>node.name===undefined&&node.tag==='input'&&node.type==='number'&&node.step==='any'&&node.parent?.tag==='label'&&(language==='en'?/lb from this lot \(optional\)/:/lb de este lote \(opcional\)/).test(String(node.parent.textContent)));
+  assert.equal(qty.length,2);assert.equal(qty[0].required,false);
+  h.submit();assert.deepEqual(h.failures,[]);assert.equal(h.tickets.length,1);const listed=h.tickets[0].body.source_lot_ids;
+  assert.equal(listed.length,2);assert.notEqual(listed[0],listed[1]);assert.equal(listed.every(id=>Number.isInteger(id)&&id>0),true);assert.equal('lot_allocations' in h.tickets[0].body,false);
+  qty[0].value='4';h.submit();assert.equal(h.tickets.length,1);assert.match(h.failures.at(-1),language==='en'?/^Type pounds for every listed lot, or leave them all blank so FL splits the total\.$/:/^Escribe las libras de cada lote listado, o déjalas todas en blanco/);
+  qty[1].value='6';h.submit();assert.equal(h.tickets.length,2);assert.deepEqual(h.tickets[1].body.lot_allocations,[{lot_id:listed[0],quantity_lb:4},{lot_id:listed[1],quantity_lb:6}]);assert.equal('source_lot_ids' in h.tickets[1].body,false);
+});
 test('ship: No signed copy sends the typed note, needs 5 characters and refuses a photo too',async()=>{
   const h=await harness();await h.standalone();
   const choice=h.field('no_signed_copy'),note=h.field('no_signed_copy_note');
