@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 18:55 — A35 owner-only buttons: fixes after the second Codex review (pull request 299)
+- **File(s) changed:** `migrations/down/113_owner_press_choice_down.sql`, `tests/test_owner_press.py`, `tests/test_owner_press_concurrency.py`
+- **What changed:** The undo of migration 113 takes all its locks at once without waiting and stops with nothing changed when someone is saving, so it cannot deadlock with a shift confirmation or a decision. The failed-storage test now checks the state as the failed request left it and covers both kinds of error, before and after the insert.
+- **Why:** Second Codex review of pull request 299
+
+---
+
 ## 2026-12-15 18:50 — A35 owner-only buttons: fixes after the first Codex review (pull request 299)
 - **File(s) changed:** `owner_press.py`, `write_tickets.py`, `shift_summary.py`, `migrations/113_owner_press_choice.sql`, `migrations/down/113_owner_press_choice_down.sql`, `dashboard/receipt.js`, `dashboard/shift-summary.js`, `dashboard/shift-summary.html`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_owner_press.py`, `tests/test_owner_press_concurrency.py`, `tests/test_owner_press_ui.js`
 - **What changed:** Switching migration 113 on or undoing it now waits for decisions in progress, so none can be saved without its choice and no stored choice can be lost. The undo can be run twice. Today's entries and the shift summary show how the button was pressed; a confirmed shift summary does not look changed by it. New race, failure and list tests.

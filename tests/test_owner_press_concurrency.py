@@ -1,5 +1,6 @@
 """Committed local PostgreSQL races for migration 113 (Codex review of pull request 299):
-switching the choice on, or undoing it, waits for a decision in progress, and the other way round.
+switching the choice on waits for a decision in progress, undoing it stops while one is, and a
+decision waits for both.
 """
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -92,11 +93,37 @@ def test_a_decision_during_the_switch_waits_and_is_then_asked(isolated_database,
     assert _read(isolated_database, 'SELECT count(*) FROM lot_holds WHERE lot_id=%s AND released_at IS NULL', (ids['batch'],)) == 0
 
 
-def test_the_undo_waits_for_a_choice_being_stored_and_then_refuses(isolated_database, ids):
+def _undo_while(url, busy):
+    """busy() has run and is still open: the undo stops at once, changing nothing. Returns busy's
+    result after it went on (as a shift confirmation does) to use `exceptions`, and committed."""
+    a = psycopg2.connect(url)
+    try:
+        with a.cursor(cursor_factory=RealDictCursor) as cur:
+            result = busy(cur)
+            with pytest.raises(psycopg2.errors.LockNotAvailable):
+                _apply(url, DOWN)
+            cur.execute("SET LOCAL lock_timeout='2s'")
+            cur.execute('LOCK TABLE exceptions IN ROW EXCLUSIVE MODE')
+        a.commit()
+        return result
+    finally:
+        a.close()
+
+
+def test_the_undo_stops_while_a_choice_is_being_stored_and_then_refuses(isolated_database, ids):
     _apply(isolated_database, UP)
-    item, refused = _race(isolated_database, lambda cur: _hold_again(cur, ids, MICHAEL), lambda cur: cur.execute(DOWN))
-    assert isinstance(refused, psycopg2.errors.RaiseException), refused
+    item = _undo_while(isolated_database, lambda cur: _hold_again(cur, ids, MICHAEL))
+    with pytest.raises(psycopg2.errors.RaiseException):
+        _apply(isolated_database, DOWN)
     assert _read(isolated_database, 'SELECT count(*) FROM owner_decision_presses WHERE exception_id=%s', (item,)) == 1
+
+
+def test_the_undo_never_deadlocks_with_a_reader_that_then_writes_an_exception(isolated_database, ids):
+    """A shift confirmation reads the choices first and may open an exception after."""
+    _apply(isolated_database, UP)
+    _undo_while(isolated_database, lambda cur: cur.execute('SELECT count(*) FROM owner_decision_presses'))
+    _apply(isolated_database, DOWN)
+    assert _read(isolated_database, "SELECT to_regclass('owner_decision_presses') IS NULL") is True
 
 
 def test_a_choice_sent_during_the_undo_records_nothing(isolated_database, ids):

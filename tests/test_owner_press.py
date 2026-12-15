@@ -8,6 +8,7 @@ stores the choice, the words and the time.
 """
 from pathlib import Path
 
+from fastapi import HTTPException
 import psycopg2
 import pytest
 
@@ -465,22 +466,30 @@ def test_todays_entries_and_the_shift_summary_show_a_release(client, db_cursor, 
         assert rows[xr]['owner_press']['pressed_by'] == 'michael' and 'owner_press' not in rows[batch['receipt_number']]
 
 
-def test_a_choice_that_cannot_be_stored_stops_the_whole_approval(client, db_cursor, kosher, actors, monkeypatch):
+@pytest.mark.parametrize('after_insert', [False, True])
+@pytest.mark.parametrize('error', [RuntimeError('the connection broke'),
+                                   HTTPException(409, {'error_code': 'TEST_REFUSED', 'message': 'refused'})])
+def test_a_choice_that_cannot_be_stored_stops_the_whole_approval(client, db_cursor, kosher, actors, monkeypatch,
+                                                                 error, after_insert):
     prepared, held = made(client, kosher, actors)
-    real = owner_press.record
+    real, called = owner_press.record, []
 
     def fails(cur, *args):
-        real(cur, *args)
-        raise RuntimeError('stored, then the connection broke')
+        called.append(args)
+        if after_insert:
+            real(cur, *args)
+        raise error
     monkeypatch.setattr(owner_press, 'record', fails)
-    db_cursor.execute('SAVEPOINT broken')
     try:
-        assert approve(client, held, actors, **MICHAEL).status_code >= 500
+        assert approve(client, held, actors, **MICHAEL).status_code >= 400
     except RuntimeError:
         pass
-    db_cursor.execute('ROLLBACK TO SAVEPOINT broken')
-    monkeypatch.setattr(owner_press, 'record', real)
+    assert len(called) == 1
+    # Read as the failed request left it: no choice, no posting, still waiting for Michael.
     assert presses(db_cursor, held['exception_id']) == [] and posted_count(db_cursor, prepared) == 0
+    db_cursor.execute('SELECT status FROM exceptions WHERE id=%s', (held['exception_id'],))
+    assert db_cursor.fetchone()['status'] == 'open'
+    monkeypatch.setattr(owner_press, 'record', real)
     assert approve(client, held, actors, **MICHAEL).status_code == 200
     assert len(presses(db_cursor, held['exception_id'])) == 1
 
@@ -513,7 +522,6 @@ def test_carried_holds_show_the_press_of_the_hold_they_came_from(client, db_curs
 def test_a_name_picked_on_an_approved_browser_is_still_not_the_owner():
     """Migration 091's approved browsers (not the four name buttons): unchanged, like every owner decision."""
     import permissions
-    from fastapi import HTTPException
     picked = {'id': 1, 'name': 'Michael', 'role': 'owner', 'key_kind': 'actor', 'via': 'selection', 'trusted_browser_id': 7}
     for action in ('rehold_lot', 'approve_exception'):
         assert permissions.permissions_for(picked)[action] is False
