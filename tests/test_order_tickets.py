@@ -646,3 +646,63 @@ def test_concurrent_double_commit_creates_one_order_and_one_receipt(isolated_dat
         # The populated 067 down refuses to discard order-ticket evidence.
         with pytest.raises(psycopg2.Error, match='067 rollback refused'):
             cur.execute((main.pathlib.Path(__file__).resolve().parents[1] / 'migrations/down/067_order_tickets_down.sql').read_text())
+
+
+def test_header_cleared_fields_save_as_empty_untouched_fields_stay(client, db_cursor, catalog, actors):
+    """Office "Update order header": a field left out is left alone, a field sent as null is cleared."""
+    order = create_order(client, catalog, office(actors), requested_ship_date='2026-12-20',
+                         notes='Call before delivery', notes_es='Llamar antes de entregar')
+    base = f"/sales/orders/{order['order_id']}"
+    start = order_row(db_cursor, order['order_id'])
+    assert start['notes'] == 'Call before delivery' and start['notes_es'] == 'Llamar antes de entregar'
+    # Clearing the ship-by date alone: the date goes, everything else stays as it was.
+    prepared = prepare(client, base + '/header/prepare', {'requested_ship_date': None}, office(actors))
+    assert ticket_row(db_cursor, prepared)['payload']['fields'] == ['requested_ship_date']
+    assert not prepared['blockers']
+    assert order_row(db_cursor, order['order_id'])['requested_ship_date'] is not None   # prepare is a dry run
+    receipt = commit(client, prepared, office(actors)).json()
+    assert receipt['fields_updated'] == ['requested_ship_date']
+    row = order_row(db_cursor, order['order_id'])
+    assert row['requested_ship_date'] is None
+    assert (row['notes'], row['notes_es'], row['customer_po'], row['customer_id']) == \
+        (start['notes'], start['notes_es'], start['customer_po'], start['customer_id'])
+    # Clearing both notes saves both as empty.
+    prepared = prepare(client, base + '/header/prepare', {'notes': None, 'notes_es': None}, office(actors))
+    assert not prepared['blockers']
+    commit(client, prepared, office(actors))
+    row = order_row(db_cursor, order['order_id'])
+    assert row['notes'] is None and row['notes_es'] is None and row['customer_po'] == start['customer_po']
+    # Clearing only the Spanish note works; the English one stays.
+    db_cursor.execute("UPDATE sales_orders SET notes='EN', notes_es='ES' WHERE id=%s", (order['order_id'],))
+    commit(client, prepare(client, base + '/header/prepare', {'notes_es': None}, office(actors)), office(actors))
+    row = order_row(db_cursor, order['order_id'])
+    assert (row['notes'], row['notes_es']) == ('EN', None)
+
+
+def test_header_clearing_a_required_field_is_refused_with_a_clear_message(client, db_cursor, catalog, actors):
+    order = create_order(client, catalog, office(actors), notes='EN note', notes_es='Nota ES')
+    base = f"/sales/orders/{order['order_id']}"
+    before = order_row(db_cursor, order['order_id'])
+    # The customer is required: clearing it is refused, never silently ignored.
+    prepared = prepare_raw(client, base + '/header/prepare', {'customer_id': None}, office(actors))
+    body = prepared.json()
+    blocker = (body.get('blockers') or [body.get('detail')])[0]
+    assert blocker['code' if 'code' in blocker else 'error_code'] == 'CUSTOMER_REQUIRED', body
+    assert 'cannot be cleared' in blocker['message'] and 'no se puede borrar' in blocker['message_es']
+    # Clearing the English note while the Spanish one stays is refused (Spanish needs English).
+    prepared = prepare_raw(client, base + '/header/prepare', {'notes': None}, office(actors))
+    body = prepared.json()
+    blocker = (body.get('blockers') or [body.get('detail')])[0]
+    assert blocker['code' if 'code' in blocker else 'error_code'] == 'NOTES_ENGLISH_REQUIRED', body
+    after = order_row(db_cursor, order['order_id'])
+    assert (after['customer_id'], after['notes'], after['notes_es']) == \
+        (before['customer_id'], before['notes'], before['notes_es'])
+
+
+def test_direct_patch_route_still_ignores_null(client, db_cursor, catalog, actors):
+    """The direct PATCH route (GPT) keeps its old meaning: null is "not given", '' clears."""
+    order = create_order(client, catalog, office(actors), notes='keep me')
+    patched = client.patch(f"/sales/orders/{order['order_id']}", json={'notes': None, 'requested_ship_date': '2026-12-22'},
+                           headers=headers(office(actors)))
+    assert patched.status_code == 200, patched.text
+    assert order_row(db_cursor, order['order_id'])['notes'] == 'keep me'
