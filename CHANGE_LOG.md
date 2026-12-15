@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 18:19 — FOLLOWUPS: finish the railway.json move inside the A35 release
+- **File(s) changed:** `FOLLOWUPS.md`
+- **What changed:** Added one entry at the top: delete railway.json in the A35 pull request, add /scripts/** to the four nightly-job services' Watch Paths only, and close A43 when the next record-only merge shows FastAPI SKIPPED.
+- **Why:** Michael's decisions of 2026-12-15, so the A35 session finds them.
+
+---
+
 ## 2026-12-15 18:09 — Railway watch paths now also in each service's settings (changelog row 362)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** Row 362 records the staging test and the watch list set on all six repo-connected Railway services; the architecture map says the list lives in both places and names the scripts/ blind spot.
