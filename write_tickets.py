@@ -16,6 +16,7 @@ import formula_entry as formula
 import kosher_oats
 import batch_yield
 import pack_lot_list
+import receive_matching
 from datetime import date, datetime
 from typing import List, Literal, Optional
 
@@ -128,6 +129,12 @@ class ReceivePrepareRequest(IdInput):
     supplier_lot_entries: Optional[List[SupplierLotEntry]] = None
     # Migration 103: Oats need an explicit "regular" or "yoshon" (no default).
     oats_kind: Optional[Literal['regular', 'yoshon']] = None
+    # Migration 111 (owner 2026-12-10/11): the PO number from the BOL, or an open order of this
+    # supplier picked from the list, or "none of these"; "No paperwork came" with a note.
+    po_number: Optional[str] = Field(None, max_length=100)
+    order_id: Optional[PositiveId] = None
+    no_order_match: StrictBool = False
+    no_paperwork_note: Optional[str] = Field(None, max_length=1000)
     occurred_at: Optional[datetime] = None
     backfill: bool = False
     client_source: ClientSource = 'api'
@@ -384,7 +391,8 @@ def validate_receive(api, cur, payload, *, lock=False):
         entries.append({k: v for k, v in entry.items() if k != 'supplier_id'} |
                        {'supplier_name': party['name'], 'supplier_id': party['id']})
     fields = {k: v for k, v in payload.items()
-              if k not in ('product_id', 'supplier_id', 'expected_receipt_id', 'attachment_ids')}
+              if k not in ('product_id', 'supplier_id', 'expected_receipt_id', 'attachment_ids', 'order_match')
+              and k not in receive_matching.NEW_FIELDS}
     fields.update(product_name=product['name'], shipper_name=shipper['name'] if shipper else '',
                   supplier_lot_entries=entries or None, mode='preview')
     # A5 hook: labels come from the resolved supplier; labels never select IDs.
@@ -406,9 +414,21 @@ def validate_receive(api, cur, payload, *, lock=False):
                      'on_hand_lb': api.lot_on_hand(cur, lot['id'])})
     api._validate_lot_code_twin(cur, product['id'], draft['lot_code'])
     er_id = payload.get('expected_receipt_id')
+    matching = receive_matching.active(cur)
+    receive_matching.refuse_before(cur, payload)
     if 'expected_receipt_id' not in payload:
-        match = draft.get('expected_receipt_match')
-        er_id = match['id'] if match else None
+        if matching:
+            # 111: the PO number or a picked order, never the oldest open order.
+            receive_matching.check_note(payload)
+            er_id, payload['order_match'] = receive_matching.choose(cur, payload, product['id'], shipper['id'])
+        else:
+            match = draft.get('expected_receipt_match')
+            er_id = match['id'] if match else None
+    elif matching and lock and payload.get('order_match') == 'po_number' and er_id is not None:
+        # 111, at commit: a PO match must still be the one open order with that PO. If the office
+        # changed the PO or opened a second order with it since the draft, save the delivery
+        # unmatched (Luz is told and links it) rather than guess.
+        er_id = receive_matching.recheck_po_match(cur, payload, er_id, shipper['id'], product['id'])
     expected = None
     if er_id is not None:
         cur.execute('SELECT id, status, product_id, supplier_id FROM expected_receipts WHERE id=%s' +
@@ -784,6 +804,13 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
             response['attachments'] = attachments.attach_receive(api, cur,
                 effective_payload.get('attachment_ids', []), actor,
                 ticket_id=row['id'], transaction_id=response['transaction_id'])
+            if row['payload'].get('order_match'):
+                # 111: how the order was found, the paperwork photo, Luz's notices.
+                response.update(receive_matching.after_receive(api, cur, transaction_id=response['transaction_id'],
+                    ticket_id=row['id'], receipt_number=receipt, product=product,
+                    supplier_id=row['payload']['supplier_id'], payload=row['payload'], er_id=er_id,
+                    how=row['payload']['order_match'], photos=response['attachments'], actor_id=actor['id'],
+                    occurred_at=occurred_at, lot_code=response.get('lot_code')))
         else:
             response = actions.post(api, cur, row['action'], validated, effective_payload, request,
                 row['id'], receipt, require_new_lot=not row['draft'].get('lot_exists'))
@@ -944,6 +971,9 @@ def register_routes(app, api):
             payload.pop('attachment_ids', None)  # preserve hashes for existing unpictured receives
         if action == 'receive':
             payload['supplier_lot_code'] = (req.supplier_lot_code or '').strip() or 'N/A'
+            for field in receive_matching.NEW_FIELDS:
+                if payload.get(field) in (None, False, ''):
+                    payload.pop(field, None)     # unchanged payload/hash for receipts without them
             if payload.get('oats_kind') is None:
                 payload.pop('oats_kind', None)   # unchanged payload/hash for every other receipt
             if not payload.get('no_supplier_lot'):
@@ -997,6 +1027,12 @@ def register_routes(app, api):
                     draft['already_recorded'] = prior
             warnings = (receive_duplicates(cur, payload) if action == 'receive' else
                         actions.duplicates(cur, action, payload, draft))
+            if action == 'receive' and payload.get('order_match') and not blockers:
+                # 111: which order (or unmatched), the photo, and an order marked the other oats kind.
+                draft['order_match'], notes = receive_matching.draft_info(
+                    cur, payload, payload.get('expected_receipt_id'), payload['order_match'],
+                    oats_kind=payload.get('oats_kind'), photos=draft.get('attachments') or [])
+                warnings.extend(notes)
             late = permissions.late_entry_warning(actor, entry_timing)   # A2 hook
             if late:
                 warnings.append(late)
