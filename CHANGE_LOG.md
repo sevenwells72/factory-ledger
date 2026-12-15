@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 15:28 — PR 290: order detail sends the exact stored quantity; price-only previews use it (Codex 290-g)
+- **File(s) changed:** `main.py`, `dashboard/dashboard.js`, `tests/test_order_create_review.js`, `tests/test_order_page_edit.py`
+- **What changed:** get_sales_order adds quantity_exact (the stored ordered_quantity as text) on lines with a saved unit; orderLineAmount prices a price-only edit on it, so 1/3 of a 3 lb bag at $30.015 previews $10.01 as FL saves. Tests on both sides.
+- **Why:** Codex review 290-g finding 1 (a 28-digit stored quantity was shortened by the JSON number).
+
+---
+
 ## 2026-12-15 15:21 — PR 290: price-only edits priced on the kept quantity; zero in any form accepted (Codex 290-f)
 - **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`
 - **What changed:** orderLineAmount: when the pounds are unchanged, a pound, case, bag or box line is priced on the quantity FL kept (ordered_quantity), as _update_order_line_core does; 1.0001 bags of 0.5 lb at $100 now previews $100.01, not $100.02. beyondFourPlaces no longer refuses zero written with an exponent (0e-6). One new test.

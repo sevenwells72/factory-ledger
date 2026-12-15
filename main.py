@@ -15968,7 +15968,10 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 }
                 if r['ordered_quantity'] is not None:
                     line_data.update(quantity=float(r['ordered_quantity']), unit=r['ordered_unit'],
-                                     unit_price=price, amount=line_value, is_service=is_service)
+                                     unit_price=price, amount=line_value, is_service=is_service,
+                                     # The exact stored quantity (0.3333… bags stays whole), so the order
+                                     # page prices a price-only edit exactly as FL saves it.
+                                     quantity_exact=str(r['ordered_quantity']))
                 if is_non_weight:
                     line_data["is_non_weight"] = True
                     count = float(r['ordered_quantity']) if r['ordered_quantity'] is not None else qty

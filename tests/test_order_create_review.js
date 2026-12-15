@@ -488,6 +488,9 @@ test('price-only edit uses the kept quantity; zero written as 0e-6 is not refuse
   const bag = { unit: 'bags', case_size_lb: 0.5, quantity: 1.0001, quantity_lb: 0.5001 };
   assert.equal(context.orderLineAmount(bag, 0.5001, 100), 100.01, 'Python keeps 1.0001 bags and saves $100.01');
   assert.equal(context.orderLineAmount(bag, 1, 100), 200, 'a changed quantity is priced from the new pounds');
+  // Codex 290-g: a stored 0.3333… bags (28 digits) travels as exact text; $30.015 saves $10.01.
+  const third = { unit: 'bags', case_size_lb: 3, quantity: 0.3333333333333333, quantity_exact: '0.3333333333333333333333333333', quantity_lb: 1 };
+  assert.equal(context.orderLineAmount(third, 1, '30.015'), 10.01);
   const pound = { unit: 'lb', quantity: 2.5, quantity_lb: 2.5 };
   assert.equal(context.orderLineAmount(pound, 2.5, 3), 7.5);
   const edit = editContext({ order_id: 7, lines: [{ line_id: 21, quantity_lb: 1, case_price: 1 }] });

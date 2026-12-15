@@ -244,3 +244,14 @@ def test_person_rule_unit():
     # Not name-only (a key or an approved browser): the person rule does not apply.
     keyed = {'id': 1, 'name': 'Arturo', 'role': 'floor', 'key_kind': 'actor'}
     assert permissions.person_allowed('update_order_line', keyed) is True
+
+
+def test_order_detail_sends_the_exact_stored_quantity(client, db_cursor, catalog, actors):
+    """Codex 290-g: 1/3 of a bag stored to 28 digits reaches the page whole, as text."""
+    key = actors['office']['key']
+    order = create_order(client, catalog, key)
+    oid, first = order['order_id'], order['lines'][0]['line_id']
+    db_cursor.execute("UPDATE sales_order_lines SET ordered_quantity=1::numeric/3 WHERE id=%s RETURNING ordered_quantity", (first,))
+    stored = db_cursor.fetchone()['ordered_quantity']
+    line = next(l for l in client.get(f'/sales/orders/{oid}', headers=headers(key)).json()['lines'] if l['line_id'] == first)
+    assert line['quantity_exact'] == str(stored) and len(line['quantity_exact']) > 18

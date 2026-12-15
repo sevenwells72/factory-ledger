@@ -3140,7 +3140,7 @@
     // Pounds unchanged: FL keeps the quantity as ordered (1.0001 bags, not 0.5001 lb ÷ 0.5) and
     // prices that (_update_order_line_core). Codex 290-f.
     if (['lb', 'cases', 'bags', 'boxes'].includes(line.unit) && line.quantity != null && line.quantity_lb != null
-        && Number(pounds) === Number(line.quantity_lb) && Number.isFinite(Number(line.quantity))) return halfUpCents(line.quantity, price);
+        && Number(pounds) === Number(line.quantity_lb) && Number.isFinite(Number(line.quantity))) return halfUpCents(line.quantity_exact ?? line.quantity, price);
     if (line.unit === 'lb') return halfUpCents(Number(pounds), price);
     // Cases, bags, boxes: count = pounds ÷ case weight in decimal, as the server divides.
     if (['cases', 'bags', 'boxes'].includes(line.unit)) return size > 0 ? halfUpCents(decimalDivide(decimalOf(Number(pounds)), decimalOf(size)), price) : null;
