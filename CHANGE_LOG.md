@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 07:56 — Order page: add a product, cancel a line with a reason, Arturo views only
+- **File(s) changed:** `dashboard.js`, `so-detail.css`, `index.html`, `office.js`, `office-logic.js`, `office.html`, `main.py`, `order_tickets.py`, `permissions.py`, `openapi.jsonl`, `test_order_page_edit.py`, `test_order_create_review.js`, `test_office_ui.js`, `test_order_tickets.py`, `run-order-page-edit.mjs`, `run-office.mjs`, `ARCHITECTURE-MAP.md`
+- **What changed:** Edit order on the order page adds Cancel line (reason required, only on lines with nothing shipped) and Add product (search, unit, quantity, price) with live amounts and order total by the PR 263 rule; the server requires a cancel reason (CANCEL_REASON_REQUIRED), refuses cancelling or repricing a partly shipped line (LINE_PARTLY_SHIPPED, LINE_PRICE_LOCKED_SHIPPED) and line changes on an order that is not open; order detail shows a cancelled line crossed out with who, when and why from its cancel ticket and leaves it out of totals; on the four-name screen only Luz, Miriam and Michael may change orders (PERSON_NOT_ALLOWED for Arturo), and the page shows View only from /auth/whoami grants; Office line cancel asks for the reason (office-logic v8, office v14; dashboard.js v92, so-detail.css v4); route contract snapshot updated for the reason field
+- **Why:** Michael 2026-12-15: one-click edit, add a product, cancel one line with a required reason; only the unshipped part changes; Luz, Miriam, Michael may edit, Arturo views only, enforced on the server
+
+---
+
 ## 2026-12-15 07:10 — Record migration 107 applied to production (changelog row 350)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added row 350: migration 107 (signed paper required before Shipped) applied to production 2026-12-15 7:09 AM ET after BACKUP OK; read-only checks before and after; live check by one Ship draft that was never saved (ticket 936).

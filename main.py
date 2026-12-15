@@ -15779,13 +15779,32 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                    ORDER BY sol.id""",
                 (order_id,)
             )
+            line_rows = cur.fetchall()
+            # Who cancelled a line (the name recorded on the ticket: the tapped name on the four-name
+            # screen), when and why: the committed cancel ticket (its receipt).
+            # Lines cancelled before reasons were asked (or through the direct route) have none.
+            cur.execute(
+                """SELECT DISTINCT ON ((wt.payload->>'line_id')::bigint)
+                          (wt.payload->>'line_id')::bigint AS line_id, wt.payload->>'reason' AS reason,
+                          wt.committed_at, wt.receipt_number,
+                          COALESCE(NULLIF(wt.operator_id, 'legacy-shared-key'), a.name) AS actor_name
+                     FROM write_tickets wt
+                     LEFT JOIN actors a ON a.id = wt.actor_id
+                    WHERE wt.action = 'cancel_order_line' AND wt.status = 'committed'
+                      AND (wt.payload->>'order_id')::bigint = %s
+                    ORDER BY (wt.payload->>'line_id')::bigint, wt.committed_at DESC""",
+                (order_id,)
+            )
+            cancellations = {int(c['line_id']): c for c in cur.fetchall()}
             lines = []
             total_ordered = 0
             total_shipped = 0
             total_value = 0
             total_ordered_units = 0
             total_shipped_units = 0
-            for r in cur.fetchall():
+            for r in line_rows:
+                # A cancelled line stays on the order but counts in no total.
+                counted = r['line_status'] != 'cancelled'
                 qty = float(r['quantity_lb'])
                 shipped = float(r['quantity_shipped_lb'])
                 new_style = r['ordered_quantity'] is not None
@@ -15798,7 +15817,7 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
 
                 # Exclude service/charge lines (pallets, freight, etc.) from weight totals
                 is_service = r['is_service']
-                if not is_service:
+                if not is_service and counted:
                     total_ordered += qty
                     total_shipped += shipped
                     if case_size:
@@ -15809,14 +15828,12 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 line_value = None
                 if r['ordered_quantity'] is not None:
                     line_value = float(r['amount']) if r['amount'] is not None else None
-                    if line_value is not None:
-                        total_value += line_value
                 elif price is not None and cases:
                     line_value = round(cases * price, 2)
-                    total_value += line_value
                 elif price is not None:
                     # Fallback for products without case_size_lb: treat unit_price as price/lb
                     line_value = round(qty * price, 2)
+                if line_value is not None and counted:
                     total_value += line_value
 
                 # Detect non-weight items (pallets, freight, surcharges, etc.)
@@ -15873,6 +15890,12 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                                          remaining_units=count - shipped_count)
                 if r.get('notes_es'):
                     line_data["notes_es"] = r['notes_es']
+                if not counted:
+                    c = cancellations.get(int(r['id']))
+                    line_data["cancelled"] = {
+                        "by": c['actor_name'], "reason": c['reason'], "receipt_number": c['receipt_number'],
+                        "at": c['committed_at'].isoformat() if c['committed_at'] else None,
+                    } if c else None
                 line_readiness = readiness_by_line.get(r['id'])
                 if line_readiness is not None:
                     line_data["readiness"] = line_readiness["readiness"]
@@ -15920,7 +15943,8 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 "total_shipped_units": total_shipped_units,
                 "total_remaining_units": total_ordered_units - total_shipped_units,
                 "total_value": round(total_value, 2) if total_value > 0 or any(
-                    'quantity' in line and line['line_value'] is not None for line in lines
+                    'quantity' in line and line['line_value'] is not None
+                    and line['line_status'] != 'cancelled' for line in lines
                 ) else None
             }
             order.update(readiness_by_order[order_id])

@@ -31,7 +31,7 @@
     if(action==='create_order'){path='/sales/orders/prepare';body.customer_id=id(v.customer_id);body.customer_po=v.no_po?null:(v.customer_po||null);copy(['requested_ship_date','order_date','notes','notes_es']);body.lines=v.lines;}
     if(action==='add_order_lines'){path=order+'/lines/prepare';body.lines=v.lines;}
     if(action==='update_order_line'){path=order+'/lines/'+id(v.line_id)+'/update/prepare';copy(['quantity_lb','unit_price']);}
-    if(action==='cancel_order_line')path=order+'/lines/'+id(v.line_id)+'/cancel/prepare';
+    if(action==='cancel_order_line'){path=order+'/lines/'+id(v.line_id)+'/cancel/prepare';body.reason=typeof v.reason==='string'?v.reason.trim():v.reason;}
     if(action==='update_order_header'){path=order+'/header/prepare';body.customer_po=v.no_po?null:(v.customer_po||null);for(const k of ['requested_ship_date','notes','notes_es'])if(v[k]!==undefined)body[k]=v[k]||null;if(v.customer_id)body.customer_id=id(v.customer_id);}
     if(action==='update_order_status'){path=order+'/status/prepare';body.status=v.status;}
     if(action==='mark_order_ready'){path=order+'/ready/prepare';body.ready=Boolean(v.ready);body.note=v.note||null;}

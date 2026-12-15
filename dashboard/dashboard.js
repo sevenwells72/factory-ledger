@@ -2833,9 +2833,11 @@
     try {
       const [data, allocations] = await Promise.all([
         fetchSalesAPI('/sales/orders/' + orderId, options),
-        fetchSalesAPI('/sales/orders/' + orderId + '/allocations', options)
+        fetchSalesAPI('/sales/orders/' + orderId + '/allocations', options),
+        loadOrderGrants(options)
       ]);
       await ensureOrderDetailFlag(data, options).catch(() => {});
+      await currentOrderGrants(options);
       state.currentOrderDetail = data;
       state.currentOrderAllocations = allocations;
       state.orderDetailEditMode = false;
@@ -2851,9 +2853,11 @@
     const container = document.getElementById('order-detail-container');
     const [data, allocations] = await Promise.all([
       fetchSalesAPI('/sales/orders/' + orderId),
-      fetchSalesAPI('/sales/orders/' + orderId + '/allocations')
+      fetchSalesAPI('/sales/orders/' + orderId + '/allocations'),
+      loadOrderGrants()
     ]);
     await ensureOrderDetailFlag(data).catch(() => {});
+    await currentOrderGrants();
     state.currentOrderDetail = data;
     state.currentOrderAllocations = allocations;
     state.orderDetailEditMode = false;
@@ -2948,6 +2952,49 @@
     });
   }
 
+  // What the signed-in person may change, from FL (GET /auth/whoami). Unknown means view only:
+  // FL refuses the change anyway, and the page never offers what it cannot confirm.
+  // An answer that started before another name was chosen is about the previous person: ask again.
+  async function loadOrderGrants(options = {}) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const epoch = state.orderPersonEpoch || 0;
+      let grants = null, person = null;
+      try {
+        const who = await fetchSalesAPI('/auth/whoami', options);
+        grants = who && typeof who.permissions === 'object' && who.permissions ? who.permissions : null;
+        person = who?.actor?.name || null;
+      } catch (_) { /* unknown: view only */ }
+      if ((state.orderPersonEpoch || 0) !== epoch) continue;
+      state.orderGrants = grants; state.orderGrantsPerson = person; state.orderGrantsEpoch = epoch;
+      return grants;
+    }
+    state.orderGrants = null; state.orderGrantsPerson = null; state.orderGrantsEpoch = state.orderPersonEpoch || 0;
+    return null;
+  }
+
+  // Grants that belong to the name chosen now (a name chosen while the order was loading counts).
+  async function currentOrderGrants(options = {}) {
+    if (state.orderGrantsEpoch !== (state.orderPersonEpoch || 0)) await loadOrderGrants(options);
+    return state.orderGrants;
+  }
+
+  // Another name chosen on this tab: what the order page offers follows the new person.
+  // Edits in progress are dropped, because they would be recorded under the new name.
+  window.addEventListener('fl-person-change', async () => {
+    state.orderPersonEpoch = (state.orderPersonEpoch || 0) + 1;
+    const container = document.getElementById('order-detail-container');
+    const detail = document.getElementById('order-detail-view');
+    if (!state.currentOrderDetail || !container || !detail || detail.classList.contains('hidden')) return;
+    if (state.orderEditSaving) return;
+    await loadOrderGrants();
+    state.orderDetailEditMode = false;
+    renderOrderDetail(state.currentOrderDetail, container, false);
+  });
+
+  function orderGrant(action) {
+    return Boolean(state.orderGrants && state.orderGrants[action] === true);
+  }
+
   function canEditOrderHeader(order) {
     return order.state === 'open' && order.fulfillment === 'unshipped';
   }
@@ -2962,7 +3009,10 @@
       LINE_NOT_FOUND: 'This line changed or can no longer be edited. Refresh the order before trying again.',
       ORDER_NOT_OPEN: 'This order is no longer open. Refresh the order to see its current state.'
     };
-    return messages[detail.error_code] || (error?.status === 403 ? 'You do not have permission to change this order. Ask the office for access.' : 'The change could not be confirmed. Refresh the order and try again.');
+    if (messages[detail.error_code]) return messages[detail.error_code];
+    // FL's own words for the newer refusals (person not allowed, reason missing, shipped part).
+    if (typeof detail.message === 'string' && detail.message.trim()) return detail.message + (detail.message_es ? ' / ' + detail.message_es : '');
+    return (error?.status === 403 ? 'You do not have permission to change this order. Ask the office for access.' : 'The change could not be confirmed. Refresh the order and try again.');
   }
 
   function setOrderDetailMessage(container, message, kind) {
@@ -3001,6 +3051,56 @@
     return `${SOList.number(cases, Number.isInteger(cases) ? 'number' : 'pallets')} ${cases === 1 ? 'case' : 'cases'}`;
   }
 
+  const roundCents = value => Math.round((value + Number.EPSILON) * 100) / 100;
+
+  // A line's amount by FL's live rule (PR 263, main.py _order_line_contract): a line entered in
+  // pounds is priced per pound, one entered in cases, bags or boxes per that unit, a service per
+  // unit. Lines saved before units were recorded are per case when the product has a case weight.
+  // FL saves the real amount; this only shows it while editing.
+  function orderLineAmount(line, pounds, price) {
+    if (price == null || price === '' || !Number.isFinite(Number(price))) return null;
+    price = Number(price);
+    if (line.is_service || line.is_non_weight || line.unit === 'each') {
+      const count = Number(line.quantity ?? line.unit_quantity);
+      return Number.isFinite(count) ? roundCents(count * price) : null;
+    }
+    if (!Number.isFinite(Number(pounds))) return null;
+    pounds = Number(pounds);
+    const size = Number(line.case_size_lb);
+    if (line.unit === 'lb') return roundCents(pounds * price);
+    if (['cases', 'bags', 'boxes'].includes(line.unit)) return size > 0 ? roundCents(pounds / size * price) : null;
+    if (size > 0) return roundCents(Math.round(pounds / size) * price);
+    return roundCents(pounds * price);
+  }
+
+  function orderMoney(value) {
+    return value == null ? '' : SOList.number(value, 'money');
+  }
+
+  // Order total: every line that is not cancelled, at the amount FL saved.
+  function orderTotal(lines) {
+    let total = 0, priced = false;
+    for (const line of lines || []) {
+      if (line.line_status === 'cancelled') continue;
+      const amount = line.amount ?? line.line_value;
+      if (amount == null) continue;
+      total += Number(amount); priced = true;
+    }
+    return priced ? roundCents(total) : null;
+  }
+
+  function orderLineShipped(line) {
+    const shipped = Number(orderLineQuantities(line).shipped || 0);
+    return shipped > 0.0001 ? shipped : 0;
+  }
+
+  // A cancelled line stays on the order, crossed out, with who cancelled it, when and why.
+  function orderLineCancelledText(line) {
+    const c = line.cancelled;
+    if (!c) return 'Cancelled. No reason was recorded (cancelled before reasons were asked).';
+    return ['Cancelled' + (c.by ? ' by ' + c.by : ''), c.at ? SOList.stamp(c.at) : '', c.reason ? 'Reason: ' + c.reason : ''].filter(Boolean).join(' · ');
+  }
+
   // Cases and pounds boxes on one line stay in step; pounds is what FL saves.
   function syncOrderLineQuantity(row, source) {
     const cases = row.querySelector('.order-line-cases-input');
@@ -3014,8 +3114,22 @@
     }
   }
 
+  function canChangeOrder(order) {
+    return orderGrant('update_order_line') && (canEditOrderHeader(order) || canEditOrderLines(order) || canAddOrderLines(order));
+  }
+
+  function canAddOrderLines(order) {
+    return order.state === 'open' && !['shipped', 'invoiced', 'cancelled'].includes(order.status);
+  }
+
   function renderOrderEditActions(order, editMode) {
-    if (!canEditOrderHeader(order) && !canEditOrderLines(order)) return '';
+    if (!canEditOrderHeader(order) && !canEditOrderLines(order) && !canAddOrderLines(order)) return '';
+    if (!orderGrant('update_order_line')) {
+      const who = state.orderGrantsPerson;
+      return `<p class="order-view-only">${state.orderGrants
+        ? `View only${who ? ' for ' + escHtml(who) : ''}: Luz, Miriam or Michael can change this order.`
+        : 'View only: Factory Ledger could not confirm who is signed in. Reload the page to edit.'}</p>`;
+    }
     if (editMode) {
       return '<div class="order-detail-actions">' +
         '<button type="button" class="btn-secondary order-save-btn">Save changes</button>' +
@@ -3091,7 +3205,7 @@
     for (const row of container.querySelectorAll('tr.order-line-edit-row')) {
       const lineId = row.dataset.lineId;
       const original = (order.lines || []).find(line => String(line.line_id) === String(lineId));
-      if (!original) continue;
+      if (!original || row.dataset.cancelling === '1') continue;
       const qtyInput = row.querySelector('.order-line-qty-input');
       const priceInput = row.querySelector('.order-line-price-input');
       if (!priceInput || (!qtyInput && original.unit !== 'each')) continue;
@@ -3102,13 +3216,49 @@
       if (nextPrice != null && !(Number.isFinite(nextPrice) && nextPrice >= 0)) return { error: 'Price must be a valid number.' };
       if (nextQty != null && nextQty !== Number(original.quantity_lb || 0)) body.quantity_lb = nextQty;
       const originalPrice = original.case_price == null ? null : Number(original.case_price);
-      if (nextPrice !== originalPrice) {
+      if (nextPrice !== originalPrice && !priceInput.disabled) {
         if (nextPrice == null) return { error: 'Price cannot be blank for a line edit.' };
         body.unit_price = nextPrice;
       }
       if (Object.keys(body).length) changes.push({ lineId, body });
     }
     return { changes };
+  }
+
+  // Lines marked "Cancel line": each needs the reason typed (FL refuses a cancel without one).
+  function collectOrderLineCancels(container, order) {
+    const cancels = [];
+    for (const row of container.querySelectorAll('tr.order-line-edit-row[data-cancelling="1"]')) {
+      const line = (order.lines || []).find(item => String(item.line_id) === String(row.dataset.lineId));
+      const reasonRow = container.querySelector(`tr.order-line-cancel-row[data-line-id="${CSS.escape(row.dataset.lineId)}"]`);
+      const reason = (reasonRow?.querySelector('.order-line-cancel-reason')?.value || '').trim();
+      const name = line?.product || 'this line';
+      if (!reason) return { error: `Type why ${name} is cancelled, or press Keep line.` };
+      cancels.push({ lineId: row.dataset.lineId, body: { reason } });
+    }
+    return { cancels };
+  }
+
+  // Products added on the page: one add_order_lines ticket for all of them.
+  function collectOrderNewLines(container) {
+    const lines = [];
+    for (const el of container.querySelectorAll('.order-new-line')) {
+      const product = el._flProduct;
+      const quantity = Number(el.querySelector('.order-new-qty')?.value);
+      const unit = el.querySelector('.order-new-unit')?.value;
+      const priceText = el.querySelector('.order-new-price')?.value ?? '';
+      if (!product) return { error: 'Choose the product for each added line (search, then tap it), or remove the line.' };
+      if (!(Number.isFinite(quantity) && quantity > 0)) return { error: `Enter a quantity greater than zero for ${product.label || product.name}.` };
+      if (!['cases', 'lb', 'each'].includes(unit)) return { error: `Choose the unit for ${product.label || product.name}.` };
+      const line = { product_id: product.id, quantity, unit };
+      if (priceText !== '') {
+        const price = Number(priceText);
+        if (!(Number.isFinite(price) && price >= 0)) return { error: `Price must be a valid number for ${product.label || product.name}.` };
+        line.unit_price = price;
+      }
+      lines.push(line);
+    }
+    return { lines };
   }
 
   async function saveOrderEdits(container) {
@@ -3121,7 +3271,12 @@
     const collected = collectOrderLineChanges(container, order);
     if (collected.error) return setOrderDetailMessage(container, collected.error, 'error');
     const lines = collected.changes;
-    const total = lines.length + (header ? 1 : 0);
+    const cancelled = collectOrderLineCancels(container, order);
+    if (cancelled.error) return setOrderDetailMessage(container, cancelled.error, 'error');
+    const added = collectOrderNewLines(container);
+    if (added.error) return setOrderDetailMessage(container, added.error, 'error');
+    const cancels = cancelled.cancels, newLines = added.lines;
+    const total = lines.length + cancels.length + (newLines.length ? 1 : 0) + (header ? 1 : 0);
     if (!total) return setOrderDetailMessage(container, 'Nothing was changed, so there is nothing to save.', 'error');
 
     const button = container.querySelector('.order-save-btn');
@@ -3137,6 +3292,11 @@
         receipts.push((await recordOrderTicket(base + '/lines/' + encodeURIComponent(change.lineId) + '/update/prepare', change.body)).receipt_number);
         saved += 1;
       }
+      for (const cancel of cancels) {
+        receipts.push((await recordOrderTicket(base + '/lines/' + encodeURIComponent(cancel.lineId) + '/cancel/prepare', cancel.body)).receipt_number);
+        saved += 1;
+      }
+      if (newLines.length) { receipts.push((await recordOrderTicket(base + '/lines/prepare', { lines: newLines })).receipt_number); saved += 1; }
       if (header) { receipts.push((await recordOrderTicket(base + '/header/prepare', header)).receipt_number); saved += 1; }
       const done = total === 1 ? `Saved. Receipt ${receipts[0]}.` : `Saved ${total} changes. Receipts ${receipts.join(', ')}.`;
       try { await refreshOrderDetail(order.order_id, done); }
@@ -3166,6 +3326,85 @@
     }
   }
 
+  // Live amounts and order total while editing, by FL's pricing rule. Cancelled lines, and lines
+  // marked to cancel, count nothing; FL recalculates and saves the real amounts on Save.
+  function recalcOrderEditTotals(container, order) {
+    let total = 0, priced = false;
+    const add = amount => { if (amount != null && Number.isFinite(Number(amount))) { total += Number(amount); priced = true; } };
+    for (const line of order.lines || []) {
+      if (line.line_status === 'cancelled') continue;
+      const row = container.querySelector(`tr.order-line-edit-row[data-line-id="${CSS.escape(String(line.line_id))}"]`);
+      if (!row) { add(line.amount ?? line.line_value); continue; }
+      const cell = row.querySelector('.order-line-amount');
+      if (row.dataset.cancelling === '1') { if (cell) cell.textContent = 'Cancelled'; continue; }
+      const qty = row.querySelector('.order-line-qty-input');
+      const price = row.querySelector('.order-line-price-input');
+      const pounds = qty && qty.value !== '' ? Number(qty.value) : Number(line.quantity_lb);
+      const amount = orderLineAmount(line, pounds, price ? (price.value === '' ? null : price.value) : line.case_price);
+      if (cell) cell.textContent = orderMoney(amount);
+      add(amount);
+    }
+    for (const el of container.querySelectorAll('.order-new-line')) {
+      const quantity = Number(el.querySelector('.order-new-qty')?.value);
+      const priceText = el.querySelector('.order-new-price')?.value ?? '';
+      const amount = el._flProduct && priceText !== '' && Number.isFinite(quantity) && quantity > 0 ? roundCents(quantity * Number(priceText)) : null;
+      const out = el.querySelector('.order-new-amount'); if (out) out.textContent = amount == null ? '' : 'Amount ' + orderMoney(amount);
+      add(amount);
+    }
+    const target = container.querySelector('[data-edit-total]');
+    if (target) target.textContent = priced ? orderMoney(roundCents(total)) : 'no prices';
+  }
+
+  // One added product: search FL's product list (the same /resolve the Office page uses), choose,
+  // then quantity, unit and price. A line entered in pounds is priced per pound, in cases per case.
+  function addOrderNewLine(container, recalc) {
+    const host = container.querySelector('.order-new-lines');
+    if (!host) return;
+    const el = document.createElement('div');
+    el.className = 'order-new-line';
+    el.innerHTML = '<div class="order-new-product"><label class="order-edit-field">Product <input type="text" class="order-new-product-query" autocomplete="off" aria-label="Product to add"></label> <button type="button" class="btn-sm order-new-product-search">Find</button><div class="order-new-product-options" role="list"></div><p class="order-new-product-selected" role="status"></p></div>' +
+      '<label class="order-edit-field">Quantity <input type="number" class="order-new-qty" min="0" step="any" aria-label="Quantity to add"></label>' +
+      '<label class="order-edit-field">Unit <select class="order-new-unit" aria-label="Unit"><option value="cases">cases</option><option value="lb">lb</option><option value="each">each (service)</option></select></label>' +
+      '<label class="order-edit-field">Price <input type="number" class="order-new-price" min="0" step="0.01" aria-label="Price for the added line"> <span class="order-new-basis">per case</span></label>' +
+      '<span class="order-new-amount"></span> <button type="button" class="btn-sm order-new-remove">Remove</button>';
+    host.appendChild(el);
+    const query = el.querySelector('.order-new-product-query');
+    const options = el.querySelector('.order-new-product-options');
+    const selected = el.querySelector('.order-new-product-selected');
+    const unit = el.querySelector('.order-new-unit');
+    const basis = () => { el.querySelector('.order-new-basis').textContent = { cases: 'per case', lb: 'per lb', each: 'per unit' }[unit.value] || ''; };
+    let generation = 0;
+    const find = async () => {
+      const text = query.value.trim(); if (!text) return;
+      const mine = ++generation;
+      options.textContent = 'Searching…';
+      try {
+        const result = await fetchSalesAPI('/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kind: 'product', query: text, context: { action: 'order', group: 'office' }, limit: 8 }) });
+        if (mine !== generation || !el.isConnected) return;
+        const rows = (result.candidates && result.candidates.length ? result.candidates : result.match ? [result.match] : []).filter(Boolean);
+        options.innerHTML = '';
+        if (!rows.length) { options.textContent = 'No product found. Try another name or code.'; return; }
+        for (const row of rows) {
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'btn-sm order-new-product-option'; b.setAttribute('role', 'listitem');
+          b.textContent = (row.label || row.name) + (row.odoo_code ? ' · ' + row.odoo_code : '');
+          b.addEventListener('click', () => {
+            el._flProduct = row; options.innerHTML = ''; query.value = row.label || row.name;
+            selected.textContent = 'Selected: ' + (row.label || row.name) + (Number(row.case_size_lb) > 0 ? ` (${SOList.number(Number(row.case_size_lb), 'pallets')} lb per case)` : '');
+            unit.value = Number(row.case_size_lb) > 0 ? 'cases' : 'lb'; basis(); recalc();
+          });
+          options.appendChild(b);
+        }
+      } catch (e) { if (mine === generation) options.textContent = 'Search failed: ' + parseApiErrorMessage(e); }
+    };
+    el.querySelector('.order-new-product-search').addEventListener('click', find);
+    query.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); find(); } });
+    query.addEventListener('input', () => { el._flProduct = null; selected.textContent = ''; recalc(); });
+    unit.addEventListener('change', basis);
+    el.querySelector('.order-new-remove').addEventListener('click', () => { el.remove(); recalc(); });
+    query.focus();
+  }
+
   function bindOrderDetailEditControls(container) {
     const editBtn = container.querySelector('.order-edit-toggle-btn');
     if (editBtn) {
@@ -3186,6 +3425,30 @@
     }
     const saveBtn = container.querySelector('.order-save-btn');
     if (saveBtn) {
+      const order = state.currentOrderDetail;
+      const recalc = () => recalcOrderEditTotals(container, order);
+      container.querySelectorAll('.order-line-cancel-btn').forEach(btn => btn.addEventListener('click', () => {
+        const row = container.querySelector(`tr.order-line-edit-row[data-line-id="${CSS.escape(btn.dataset.lineId)}"]`);
+        const reasonRow = container.querySelector(`tr.order-line-cancel-row[data-line-id="${CSS.escape(btn.dataset.lineId)}"]`);
+        if (!row || !reasonRow) return;
+        row.dataset.cancelling = '1'; row.classList.add('is-cancelling'); reasonRow.classList.remove('hidden'); btn.hidden = true;
+        row.querySelectorAll('input.order-edit-input').forEach(input => { input.disabled = true; });
+        reasonRow.querySelector('.order-line-cancel-reason')?.focus(); recalc();
+      }));
+      container.querySelectorAll('.order-line-keep-btn').forEach(btn => btn.addEventListener('click', () => {
+        const row = container.querySelector(`tr.order-line-edit-row[data-line-id="${CSS.escape(btn.dataset.lineId)}"]`);
+        const reasonRow = btn.closest('tr');
+        if (!row) return;
+        delete row.dataset.cancelling; row.classList.remove('is-cancelling'); reasonRow.classList.add('hidden');
+        reasonRow.querySelector('.order-line-cancel-reason').value = '';
+        row.querySelectorAll('input.order-edit-input').forEach(input => { input.disabled = input.classList.contains('order-line-price-input') && Boolean(input.title); });
+        const cancelBtn = row.querySelector('.order-line-cancel-btn'); if (cancelBtn) { cancelBtn.hidden = false; cancelBtn.focus(); }
+        recalc();
+      }));
+      const addBtn = container.querySelector('.order-add-line-btn');
+      if (addBtn) addBtn.addEventListener('click', () => addOrderNewLine(container, recalc));
+      container.addEventListener('input', event => { if (event.target.closest('tr.order-line-edit-row, .order-new-line')) recalc(); });
+      container.addEventListener('change', event => { if (event.target.closest('.order-new-line')) recalc(); });
       saveBtn.addEventListener('click', () => saveOrderEdits(container));
       // Enter in a quantity, price or date field saves; Enter in the notes box stays a new line.
       container.querySelectorAll('.order-line-cases-input, .order-line-qty-input').forEach(input => input.addEventListener('input', () => {
@@ -3615,7 +3878,7 @@
   function renderOrderDetail(data, container, editMode = state.orderDetailEditMode, successMessage = '') {
     SOList.closeExplanation();
     const editableHeader = canEditOrderHeader(data);
-    editMode = Boolean(editMode && (editableHeader || canEditOrderLines(data)));
+    editMode = Boolean(editMode && canChangeOrder(data));
     const lines = data.lines || [];
     const physical = lines.filter(line => line.line_status !== 'cancelled' && !orderLineQuantities(line).service);
     const ordered = data.ordered_lb ?? physical.reduce((sum, line) => sum + orderLineQuantities(line).ordered, 0);
@@ -3638,6 +3901,8 @@
     if (data.state === 'open' && data.fulfillment === 'unshipped') html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="cancel_duplicate" data-order-id="${escAttr(data.order_id)}">Cancel as duplicate</button>`;
     html += '</div></div><div class="so-case-facts">';
     html += `<span class="so-ordered-total">${SOList.number(ordered)} lb ordered</span>`;
+    const valueTotal = orderTotal(lines);
+    if (valueTotal != null) html += `<span class="so-order-value">Order total ${orderMoney(valueTotal)}</span>`;
     html += editMode && editableHeader ? `<label class="order-edit-field">Ship by <input type="date" class="order-edit-input order-edit-ship-date" value="${escAttr(data.requested_ship_date || '')}"></label>` : `<span class="so-case-ship-date"><span class="so-fact-label">Ship by</span> ${orderDetailShipDate(data)}</span>`;
     if (data.order_date) html += `<span class="so-order-date">Ordered ${escHtml(formatDateShort(data.order_date))}</span>`;
     html += `<span class="so-customer-po">${data.customer_po ? 'Customer PO ' + escHtml(data.customer_po) : 'No PO'}</span>`;
@@ -3655,41 +3920,58 @@
     html += renderOrderEditActions(data, editMode);
     html += `<div class="order-edit-message${successMessage ? ' success' : ''}" role="status" aria-live="polite">${escHtml(successMessage)}</div></header>`;
 
+    const canCancelLines = editMode && orderGrant('cancel_order_line');
     if (lines.length) {
       html += '<div class="order-detail-table-wrap"><table class="orders-table so-detail-lines-table' + (editMode ? ' is-editing' : '') + '"><thead><tr><th>Product</th><th class="num">Ordered</th>';
       if (editMode) html += '<th class="num">Price</th>';
-      html += '<th class="num">Shipped effective lb</th><th class="num">Remaining lb</th><th class="num">Allocated lb</th><th class="num">Unallocated lb</th><th>Health</th><th>Line status</th></tr></thead><tbody>';
+      html += '<th class="num">Amount</th><th class="num">Shipped effective lb</th><th class="num">Remaining lb</th><th class="num">Allocated lb</th><th class="num">Unallocated lb</th><th>Health</th><th>Line status</th></tr></thead><tbody>';
+      const columns = editMode ? 10 : 9;
       for (const line of lines) {
         const q = orderLineQuantities(line);
         const unit = q.service ? 'units' : 'lb';
         const suffix = q.service ? ' units' : '';
         const product = line.product || line.product_name || line.name || 'Product not recorded';
+        const cancelled = line.line_status === 'cancelled';
         const lineEditable = editMode && data.state === 'open' && !['fulfilled', 'cancelled'].includes(line.line_status);
+        const shippedLb = q.service ? 0 : orderLineShipped(line);
         const lineDetails = (data.health?.info_detail || []).filter(item => String(item.line_id) === String(line.line_id));
         const health = lineDetails.length ? SOList.trigger('line-health-' + line.line_id, 'Allocation details', 'Reservation information for this line.', lineDetails.map(item => SOList.paragraph(`${item.product_name || item.sku || product}: ${SOList.number(item.unallocated_lb)} lb not allocated.`)).join(''), 'so-line-health') : '';
         const statusText = { pending: 'Pending', confirmed: 'Confirmed', partial: 'Partial', fulfilled: 'Fulfilled', cancelled: 'Cancelled' }[line.line_status] || 'Pending';
-        const status = SOList.trigger('line-state-' + line.line_id, statusText, 'Line status tracks work on this individual order line.', SOList.paragraph(line.line_status === 'cancelled' ? 'This cancelled line stays in the order history and is excluded from physical totals.' : q.remaining == null ? 'A remaining quantity is not recorded for this line.' : `${product}: ${SOList.number(q.remaining)} ${unit} remains on this line.`), 'so-line-status');
+        const status = SOList.trigger('line-state-' + line.line_id, statusText, 'Line status tracks work on this individual order line.', SOList.paragraph(cancelled ? 'This cancelled line stays in the order history and is excluded from physical totals and the order total.' : q.remaining == null ? 'A remaining quantity is not recorded for this line.' : `${product}: ${SOList.number(q.remaining)} ${unit} remains on this line.`), 'so-line-status');
         const palletResult = PalletCalculations.calculateLinePallets(line, line.unit_count);
         const productContent = (line.sku ? SOList.paragraph('SKU: ' + line.sku) : '') + (q.service ? SOList.paragraph('This service or non-weight line uses units and is excluded from physical-weight totals.') : SOList.paragraph(palletResult.calculatedPallets == null ? 'Pallet estimate unavailable.' : SOList.number(palletResult.calculatedPallets, 'pallets') + ' pallets ordered.'));
         const caseSize = orderLineCaseSize(line);
         const basis = orderLinePriceBasis(line);
-        html += `<tr class="${lineEditable ? 'order-line-edit-row ' : ''}${line.line_status === 'cancelled' ? 'so-line-cancelled' : ''}" data-line-id="${escAttr(line.line_id)}"${lineEditable && caseSize ? ` data-case-size-lb="${escAttr(caseSize)}"` : ''}>`;
-        html += `<td data-label="Product"><div class="order-product-cell">${SOList.trigger('line-product-' + line.line_id, escHtml(product), 'The product or service ordered on this line.', productContent, 'so-line-product')}${q.service ? '' : `<button type="button" class="btn-sm order-inventory-toggle" data-line-id="${escAttr(line.line_id)}" aria-expanded="false" aria-controls="order-inventory-${escAttr(line.line_id)}">Inventory</button>`}</div></td>`;
+        const cancellable = lineEditable && canCancelLines && !shippedLb;
+        const amount = line.amount ?? line.line_value;
+        html += `<tr class="${lineEditable ? 'order-line-edit-row ' : ''}${cancelled ? 'so-line-cancelled' : ''}" data-line-id="${escAttr(line.line_id)}"${lineEditable && caseSize ? ` data-case-size-lb="${escAttr(caseSize)}"` : ''}>`;
+        let productCell = `<div class="order-product-cell">${SOList.trigger('line-product-' + line.line_id, escHtml(product), 'The product or service ordered on this line.', productContent, 'so-line-product')}${q.service ? '' : `<button type="button" class="btn-sm order-inventory-toggle" data-line-id="${escAttr(line.line_id)}" aria-expanded="false" aria-controls="order-inventory-${escAttr(line.line_id)}">Inventory</button>`}</div>`;
+        if (cancelled) productCell += `<p class="order-line-cancelled-note">${escHtml(orderLineCancelledText(line))}</p>`;
+        if (cancellable) productCell += `<button type="button" class="btn-sm order-line-cancel-btn" data-line-id="${escAttr(line.line_id)}">Cancel line</button>`;
+        else if (lineEditable && shippedLb) productCell += `<p class="order-edit-hint order-line-shipped-hint">${SOList.number(shippedLb)} lb already shipped: only the rest can change. The price stays; to cancel the rest, lower the quantity to ${SOList.number(shippedLb)} lb.</p>`;
+        html += `<td data-label="Product">${productCell}</td>`;
         if (lineEditable) {
+          const min = shippedLb ? shippedLb : 0.0001;
           html += line.unit === 'each'
             ? `<td class="num" data-label="Ordered units">${SOList.number(line.quantity)} units</td>`
-            : `<td class="num order-edit-num-cell" data-label="Ordered"><div class="order-edit-quantity">${caseSize ? `<label class="order-edit-unit"><input type="number" class="order-edit-input order-line-cases-input" aria-label="Ordered cases: ${escAttr(product)}" min="0" step="1" value="${escAttr(line.quantity_lb == null ? '' : Math.round(Number(line.quantity_lb) / caseSize * 100) / 100)}"><span>cases</span></label>` : ''}<label class="order-edit-unit"><input type="number" class="order-edit-input order-line-qty-input" aria-label="Ordered ${unit}: ${escAttr(product)}" min="0.0001" step="0.0001" value="${escAttr(line.quantity_lb ?? '')}"><span>lb</span></label></div>${caseSize ? `<span class="order-edit-hint">${SOList.number(caseSize, Number.isInteger(caseSize) ? 'number' : 'pallets')} lb per case</span>` : ''}</td>`;
-          html += `<td class="num order-edit-num-cell" data-label="Price ${basis}"><label class="order-edit-unit"><input type="number" class="order-edit-input order-line-price-input" aria-label="Price ${basis}: ${escAttr(product)}" min="0" step="0.01" value="${escAttr(line.case_price ?? '')}"><span>${basis}</span></label></td>`;
+            : `<td class="num order-edit-num-cell" data-label="Ordered"><div class="order-edit-quantity">${caseSize ? `<label class="order-edit-unit"><input type="number" class="order-edit-input order-line-cases-input" aria-label="Ordered cases: ${escAttr(product)}" min="${escAttr(shippedLb ? Math.ceil(shippedLb / caseSize * 100) / 100 : 0)}" step="1" value="${escAttr(line.quantity_lb == null ? '' : Math.round(Number(line.quantity_lb) / caseSize * 100) / 100)}"><span>cases</span></label>` : ''}<label class="order-edit-unit"><input type="number" class="order-edit-input order-line-qty-input" aria-label="Ordered ${unit}: ${escAttr(product)}" min="${escAttr(min)}" step="0.0001" value="${escAttr(line.quantity_lb ?? '')}"><span>lb</span></label></div>${caseSize ? `<span class="order-edit-hint">${SOList.number(caseSize, Number.isInteger(caseSize) ? 'number' : 'pallets')} lb per case</span>` : ''}</td>`;
+          html += `<td class="num order-edit-num-cell" data-label="Price ${basis}"><label class="order-edit-unit"><input type="number" class="order-edit-input order-line-price-input" aria-label="Price ${basis}: ${escAttr(product)}" min="0" step="0.01" value="${escAttr(line.case_price ?? '')}"${shippedLb ? ' disabled title="Part of this line has shipped at this price"' : ''}><span>${basis}</span></label></td>`;
         } else {
           html += `<td class="num" data-label="Ordered">${SOList.number(q.ordered)}${q.service ? suffix : ' lb'}${caseSize ? ` <span class="order-cases">· ${orderCasesText(q.ordered, caseSize)}</span>` : ''}</td>`;
           if (editMode) html += `<td class="num" data-label="Price">${line.case_price == null ? '' : SOList.number(line.case_price, 'money') + ' ' + basis}</td>`;
         }
+        html += `<td class="num order-line-amount" data-label="Amount">${orderMoney(amount)}</td>`;
         html += `<td class="num" data-label="Shipped effective ${unit}">${q.shipped == null ? 'Not tracked' : SOList.number(q.shipped) + suffix}</td><td class="num" data-label="Remaining ${unit}">${q.remaining == null ? 'Not tracked' : SOList.number(q.remaining) + suffix}</td>`;
         html += `<td class="num" data-label="Allocated lb">${q.service ? '' : SOList.number(q.allocated)}</td><td class="num" data-label="Unallocated lb">${q.service ? '' : SOList.number(q.unallocated)}</td><td data-label="Health">${health}</td><td data-label="Line status">${status}</td></tr>`;
-        html += `<tr id="order-inventory-${escAttr(line.line_id)}" class="order-inventory-row hidden"><td colspan="${editMode ? 9 : 8}"></td></tr>`;
+        if (cancellable) html += `<tr class="order-line-cancel-row hidden" data-line-id="${escAttr(line.line_id)}"><td colspan="${columns}"><label class="order-edit-field order-line-cancel-field">Why is this line cancelled? (required) <input type="text" class="order-edit-input order-line-cancel-reason" maxlength="500" aria-label="Why is ${escAttr(product)} cancelled? (required)"></label> <button type="button" class="btn-sm order-line-keep-btn" data-line-id="${escAttr(line.line_id)}">Keep line</button></td></tr>`;
+        html += `<tr id="order-inventory-${escAttr(line.line_id)}" class="order-inventory-row hidden"><td colspan="${columns}"></td></tr>`;
       }
       html += '</tbody></table></div>';
     } else html += '<p class="so-detail-empty">No line items on this order.</p>';
+    if (editMode && orderGrant('add_order_lines') && canAddOrderLines(data)) {
+      html += '<section class="order-add-lines"><h3>Add product</h3><div class="order-new-lines"></div><button type="button" class="btn-secondary order-add-line-btn">Add product</button></section>';
+    }
+    if (editMode) html += `<p class="order-edit-total">Order total after these changes: <strong data-edit-total>${orderMoney(orderTotal(lines)) || 'no prices'}</strong></p>`;
     html += renderAllocationSection(data) + renderShippingPreviewSection(data);
     if (editMode && editableHeader) html += `<section class="order-notes-card order-notes-edit"><h3>Notes</h3><textarea class="order-edit-input order-edit-notes" aria-label="Order notes" rows="4">${escHtml(data.notes || '')}</textarea></section>`;
     else if (data.notes?.trim()) html += `<section class="order-notes-card"><h3>Notes</h3><p>${escHtml(data.notes)}</p></section>`;

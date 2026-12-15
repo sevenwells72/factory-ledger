@@ -114,7 +114,18 @@ class UpdateLineRequest(OrderRequest):
 
 
 class CancelLineRequest(OrderRequest):
-    pass
+    # Why the line is cancelled, in the person's own words (Michael, 2026-12-15). Kept on the
+    # cancel ticket's receipt and shown on the order with who cancelled the line and when.
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+    _reason = validator('reason', allow_reuse=True)(_trim)
+
+    @root_validator(skip_on_failure=True)
+    def reason_required(cls, values):
+        if not values.get('reason'):
+            fail(422, 'CANCEL_REASON_REQUIRED', 'Type why this line is cancelled.',
+                 message_es='Escribe por qué se cancela esta línea.')
+        return values
 
 
 class HeaderRequest(OrderRequest):
@@ -324,6 +335,28 @@ def validate(api, cur, action, payload, *, lock=False):
             fail(404, 'LINE_NOT_FOUND', f"Line #{payload['line_id']} is not on order {order['order_number']}.")
         if line['line_status'] in ('fulfilled', 'cancelled'):
             fail(409, 'LINE_NOT_EDITABLE', f"Line #{line['id']} is already {line['line_status']}.")
+        api._require_open_state(order['state'], order['order_number'], order['id'],
+                                'changing lines' if action == 'update_order_line' else 'cancelling a line')
+        # On a partly shipped line only the part not yet shipped can change (Michael, 2026-12-15):
+        # its quantity may not go below what shipped (the core refuses that), and its price and
+        # the line itself stay, because they also describe the pounds already shipped.
+        shipped = api._line_shipped_effective(cur, line['id'], line['product_id'])
+        if shipped > api.BALANCE_EPSILON:
+            shipped_text = f"{shipped:,.2f}".rstrip('0').rstrip('.')
+            if action == 'cancel_order_line':
+                fail(409, 'LINE_PARTLY_SHIPPED',
+                     f"{shipped_text} lb of this line already shipped, so the line cannot be cancelled. "
+                     f"To cancel the rest, lower its quantity to {shipped_text} lb.",
+                     message_es=f"Ya se enviaron {shipped_text} lb de esta línea, así que no se puede cancelar. "
+                                f"Para cancelar el resto, baja la cantidad a {shipped_text} lb.",
+                     shipped_lb=shipped)
+            if payload.get('unit_price') is not None and (
+                    line.get('unit_price') is None
+                    or Decimal(str(payload['unit_price'])) != Decimal(str(line['unit_price']))):
+                fail(409, 'LINE_PRICE_LOCKED_SHIPPED',
+                     f"{shipped_text} lb of this line already shipped at its price, so the price cannot change.",
+                     message_es=f"Ya se enviaron {shipped_text} lb de esta línea a su precio, así que el precio no puede cambiar.",
+                     shipped_lb=shipped)
         ctx['line'] = line
     elif action == 'update_order_header':
         fields = payload['fields']

@@ -92,3 +92,11 @@ test('order list and detail offer Cancel as duplicate only on open, unshipped or
  assert.match(source,/open && summary\.fulfillment === 'unshipped'\) html \+= `<button[^`]*data-action="cancel_duplicate"/);
  assert.match(source,/data\.state === 'open' && data\.fulfillment === 'unshipped'\) html \+= `<button[^`]*so-detail-exit-action[^`]*data-action="cancel_duplicate"/);
 });
+test('cancel order line sends the typed reason, trimmed; the form asks for it (required, English and Spanish)',()=>{
+  assert.deepEqual(office.build('cancel_order_line',{order_id:10,line_id:2,reason:'  Customer brings own pallets \n'}),
+    {path:'/sales/orders/10/lines/2/cancel/prepare',prefix:'ORD',body:{client_source:'dashboard',reason:'Customer brings own pallets'}});
+  const source=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.js'),'utf8');
+  assert.match(source,/if\(action==='cancel_order_line'\)field\('reason','Why is this line cancelled\? \(required\)','¿Por qué se cancela esta línea\? \(requerido\)','textarea',true\);/);
+  const html=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.html'),'utf8');
+  assert.match(html,/office-logic\.js\?v=8"/);assert.match(html,/office\.js\?v=14"/);
+});

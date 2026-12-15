@@ -168,6 +168,7 @@
     if(['update_order_line','cancel_order_line'].includes(action)){
       select('line_id','Order line','Línea del pedido',[]).required=true;
       if(action==='update_order_line'){field('quantity_lb','New total ordered lb (optional)','Nuevas lb totales (opcional)','number');field('unit_price','New price per unit (optional)','Nuevo precio por unidad (opcional)','number');}
+      if(action==='cancel_order_line')field('reason','Why is this line cancelled? (required)','¿Por qué se cancela esta línea? (requerido)','textarea',true);
     }
     if(action==='mark_order_ready'){field('ready','Ready to ship','Listo para enviar','checkbox');field('note','Ready to ship note','Nota de listo para enviar','textarea');}
     if(action==='update_order_status')select('status','New status — FL choices','Estado nuevo — opciones FL',[]).required=true;

@@ -309,7 +309,9 @@ def test_add_update_and_cancel_lines_through_tickets(client, db_cursor, catalog,
     assert commit(client, prepared, office(actors)).json()['replayed'] is True
     assert float(line_rows(db_cursor, order['order_id'])[0]['quantity_lb']) == 75
 
-    prepared = prepare(client, base + f'/lines/{line_id}/cancel/prepare', {}, office(actors))
+    error(prepare_raw(client, base + f'/lines/{line_id}/cancel/prepare', {}, office(actors)), 422, 'CANCEL_REASON_REQUIRED')
+    error(prepare_raw(client, base + f'/lines/{line_id}/cancel/prepare', {'reason': '   '}, office(actors)), 422, 'CANCEL_REASON_REQUIRED')
+    prepared = prepare(client, base + f'/lines/{line_id}/cancel/prepare', {'reason': 'Customer dropped this item'}, office(actors))
     assert line_rows(db_cursor, order['order_id'])[0]['line_status'] == 'pending'
     receipt = commit(client, prepared, office(actors)).json()
     assert receipt['line_status'] == 'cancelled'
@@ -321,7 +323,7 @@ def test_add_update_and_cancel_lines_through_tickets(client, db_cursor, catalog,
     assert prepared['blockers'][0]['code'] == 'LINE_NOT_EDITABLE'
     # A line from another order is not found.
     other = create_order(client, catalog, office(actors), customer_po='OTHER-' + catalog['suffix'])
-    prepared = prepare(client, base + f"/lines/{other['lines'][0]['line_id']}/cancel/prepare", {}, office(actors))
+    prepared = prepare(client, base + f"/lines/{other['lines'][0]['line_id']}/cancel/prepare", {'reason': 'wrong order'}, office(actors))
     assert prepared['blockers'][0]['code'] == 'LINE_NOT_FOUND'
     # Nothing to update is a blocker from the live core.
     prepared = prepare(client, base + f"/lines/{lines[1]['id']}/update/prepare", {}, office(actors))
@@ -420,7 +422,7 @@ def test_floor_marks_ready_but_cannot_create(client, db_cursor, catalog, actors)
     for path, body in [('/lines/prepare', {'lines': [{'product_id': catalog['products']['bulk'], 'quantity_lb': 5}]}),
                        ('/header/prepare', {'notes': 'x'}), ('/status/prepare', {'status': 'in_production'}),
                        ('/cancel/prepare', {'reason': 'customer_cancelled'}), ('/close/prepare', {'reason': 'short_closed'}),
-                       ('/reopen/prepare', {}), (f"/lines/{order['lines'][0]['line_id']}/cancel/prepare", {}),
+                       ('/reopen/prepare', {}), (f"/lines/{order['lines'][0]['line_id']}/cancel/prepare", {'reason': 'not wanted'}),
                        (f"/lines/{order['lines'][0]['line_id']}/update/prepare", {'quantity_lb': 1})]:
         error(prepare_raw(client, f"/sales/orders/{order['order_id']}" + path, body, floor), 403, 'ROLE_NOT_ALLOWED')
 
