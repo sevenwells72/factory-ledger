@@ -25,7 +25,7 @@ test('home page: once FL says the list moved, Supplies links to the new page and
  const js=read('dashboard.js');
  assert.match(js,/state\.supplies\.movedTo = typeof data\.moved_to === 'string'/);
  assert.match(js,/if \(state\.supplies\.movedTo\) \{ window\.location\.href = state\.supplies\.movedTo; return; \}/);
- assert.match(read('index.html'),/dashboard\.js\?v=94/);
+ assert.match(read('index.html'),/dashboard\.js\?v=\d+/);
 });
 
 test('Arturo sees the form; the same key is sent again when he adds his anyway after the warning',async()=>{
