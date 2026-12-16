@@ -7,6 +7,7 @@ import kosher_tiers as a12
 import lot_confirmation as a5
 import exceptions_enforcement as a3b
 import stock_by_hand
+import coconut_choice
 import formula_entry as formula
 import oat_bran_substitution as oat_bran
 import kosher_oats
@@ -189,6 +190,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
             fail('SKU_CONFIRMATION_REQUIRED', f'Confirm {p["name"]} as the output SKU and prepare again.')
         # A5 hook: explicitly substitute recipe inputs before selecting lots.
         substitutions = a5.prepare_substitutions(api, cur, payload, draft, overrides, lock)
+        # Card A03: Macaroon or Medium Desiccated in a granola Make (before any lot is suggested).
+        coconut = coconut_choice.apply(api, cur, p, draft, payload, overrides, committing=input_plan is not None)
         frozen_auto = payload.get('specification', {}).get('auto_substitutions') if input_plan is not None else None
         auto_substitutions = oat_bran.apply_preview(api, cur, p, draft, manual=substitutions,
                                                    overrides=overrides, frozen=frozen_auto)
@@ -202,7 +205,13 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         # the suggestion for the ingredients they sent; the rest stay FIFO.
         if payload.get('formula_entry'):
             formula_state = formula.prepare(api, cur, payload, draft, requirements, overrides,
-                                    substitutions, auto_substitutions, lock)
+                                    substitutions, auto_substitutions, lock, coconut=coconut)
+        if coconut:
+            recipe_lb = next(i['needed_lb'] for i in draft['original_ingredients'] if i['ingredient_id'] == coconut['recipe'])
+            draft['coconut_choice'] = coconut_choice.facts(coconut, requirements, recipe_lb, on_screen=formula_state is not None)
+            if formula_state is None:
+                draft['preview_message'] += ' ' + draft['coconut_choice']['draft_en']
+                draft['preview_message_es'] = (draft.get('preview_message_es', '') + ' ' + draft['coconut_choice']['draft_es']).strip()
         if set(overrides) - set(requirements):
             fail('UNUSED_LOT_SELECTION', 'An ingredient override is not part of this batch.')
         if input_plan is None:
@@ -217,11 +226,14 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                 # only these get the "older lot passed over" note.
                 draft['suggested_lot_pids'] = sorted(pid for pid in automatic if pid not in overrides)
         output_product, output_code = p, draft['lot_code']
-        options = {'product': p, 'input_plan': input_plan, 'substitutions': substitutions,
+        options = {'product': p, 'input_plan': input_plan,
+                   'substitutions': substitutions + (coconut_choice.swap(coconut) if coconut else []),
                    'auto_substitutions': auto_substitutions}
         specification = {'requirements': requirements, 'output_lb': draft['total_output_lb'],
                          'excluded': draft.get('excluded_ingredients', []),
                          'original_requirements': {i['ingredient_id']: i['needed_lb'] for i in draft['original_ingredients']}}
+        if coconut:
+            specification['coconut_choice'] = coconut_choice.specification(coconut)   # frozen: see coconut_choice.apply
         if draft.get('batch_output_lb') is not None:
             # Coconut batch yield rule (110): only those makes carry the key; reconciliation
             # reads its pans from the ticket because output / pan weight is no longer the pans.
@@ -485,7 +497,7 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
             draft['formula_entry'] = formula.draft_block(api, cur, p, req.batches, formula_state, requirements, input_plan,
                                                          substitutions, auto_substitutions,
                                                          weighed_output_lb=draft.get('weighed_output_lb'),
-                                                         batch_output_lb=draft.get('batch_output_lb'))
+                                                         batch_output_lb=draft.get('batch_output_lb'), coconut=coconut)
             draft['blockers'] = formula_state['blockers'] + draft['blockers']
         # Kosher oats guard (101): the worker's own picks and the pack source. A refusal
         # is a draft blocker (Override offered); at commit it is raised.
@@ -558,6 +570,10 @@ def post(api, cur, action, validated, payload, request, ticket_id, receipt_numbe
                 cur, response['transaction_id'], draft['input_plan'], ticket_id=ticket_id,
                 receipt_number=receipt_number, actor_id=actor['id'] if actor else None)
             a5.record_substitutions(cur, response['transaction_id'], payload, actor['id'] if actor else None)
+            if draft.get('coconut_choice'):
+                coconut_choice.record(cur, response['transaction_id'], draft['coconut_choice'], draft['input_plan'],
+                                      actor['id'] if actor else None)
+                response['coconut_choice'] = draft['coconut_choice']
             if draft.get('formula_entry'):
                 formula.record(cur, response['transaction_id'], draft['formula_entry'], actor['id'] if actor else None)
                 # Spec D6: the review facts travel on the saved receipt for the weekly view.

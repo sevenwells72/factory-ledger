@@ -217,3 +217,33 @@ test('B75: the oats card says no Yoshon is in stock only when a held-batch regul
   assert.equal(line(card([regular,yoshon,regular])).length,0,'Yoshon is in stock');
   assert.equal(line(card([{kosher_tier:'regular',kosher_hold:false},{},{}])).length,0,'a regular batch, or out of season: no rule');
 });
+// Card A03: Macaroon or Medium Desiccated coconut, switched with one tap.
+const coconut=(over={})=>({pans:2,pan_lb:100,output_lb:200,tolerance_pct:10,ingredients:[{product_id:14,product_name:'Coconut Medium Desiccated',standard_lb:40,
+  coconut:{chosen_product_id:14,recipe_product_id:13,recipe_type:'MACAROON',from_last_make:true,last_receipt:'MK-1',options:[{product_id:13,type:'MACAROON'},{product_id:14,type:'MEDIUM'}]},
+  bags:[{lot_id:41,lot_code:'MED-41',quantity_lb:40,confirmed:false}],
+  candidates:[{lot_id:41,lot_code:'MED-41',product_id:14,coconut_type:'MEDIUM',available_lb:900},{lot_id:42,lot_code:'MED-42',product_id:14,coconut_type:'MEDIUM',available_lb:300},{lot_id:31,lot_code:'MAC-31',product_id:13,coconut_type:'MACAROON',available_lb:1000}],...over}]});
+const types=(h,id=14)=>h.inBox(id,n=>n.dataset.coconut!==undefined);
+test('A03: the coconut card shows both types in large letters, the last granola Make\'s lit, and the recipe\'s beside it',()=>{
+  const h=harness(coconut());
+  assert.deepEqual(types(h).map(b=>[b.textContent,b['aria-checked'],b.className]),[['MACAROON','false','coconut-type'],['MEDIUM','true','coconut-type selected']]);
+  assert.match(h.find(n=>n.dataset.coconutNote==='').textContent,/^Same as the last granola Make/);
+  assert.equal(h.find(n=>n.dataset.standard==='40').textContent,'Recipe: 40 lb MACAROON');
+  assert.equal(h.tap(14).textContent,'Tap to confirm: MEDIUM · MED-41 · 900 lb');
+  assert.deepEqual(h.inBox(14,n=>n.dataset.lotId!==undefined).map(n=>[n.textContent,n.children.length]),[['MEDIUM · MED-41 · 900 lb',1],['MEDIUM · MED-42 · 300 lb',0],['MACAROON · MAC-31 · 1000 lb',1]],'the oldest of each type is marked');
+});
+test('A03: one tap on the other coconut asks FL for it once; the lit one does nothing',()=>{
+  const taps=[],h=harness(coconut(),{switchCoconut:(to,from,total,restore)=>taps.push({to,from,total,restore})});
+  types(h)[1].onclick();assert.equal(taps.length,0);
+  types(h)[0].onclick();types(h)[0].onclick();
+  assert.deepEqual(taps.map(({to,from,total})=>({to,from,total})),[{to:13,from:14,total:40}]);
+  taps[0].restore();assert.equal(types(h)[0].disabled,false,'a failed check gives the buttons back');
+});
+test('A03: the lots decide — picking a lot of the other coconut moves the lit button, and a mix says both',()=>{
+  const h=harness(coconut());h.choice(14,31).onclick();
+  assert.deepEqual(types(h).map(b=>b['aria-checked']),['true','false']);assert.equal(h.dirty,1);
+  h.choice(14,41).onclick();h.button(14,'Add another lot').onclick();const [first,second]=h.lb(14);first.value='30';first.oninput();second.value='10';second.oninput();
+  descendants(h.inBox(14,n=>n.className==='formula-bag')[1]).find(n=>n.dataset.lotId==='31').onclick();
+  assert.equal(h.find(n=>n.dataset.coconutNote==='').textContent,'Both coconuts are used in this batch.');
+  assert.deepEqual(plain(h.api.read()).lines,[{ingredient_product_id:14,bags:[{lot_id:41,quantity_lb:30},{lot_id:31,quantity_lb:10}],reason_code:null,note:null}]);
+});
+test('A03: an ingredient without the choice has no coconut buttons',()=>{const h=harness();assert.equal(h.all(n=>n.dataset.coconut!==undefined).length,0);});

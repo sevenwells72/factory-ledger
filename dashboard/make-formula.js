@@ -16,8 +16,8 @@
   const plural=(n,one,many)=>n===1?one:many;
   // Supplier lot as FL stores it: pooled stock never names one supplier lot.
   function supplierText(c){const s=c?.supplier_lot;if(!s)return null;if(s.kind==='pooled')return ui.t('pooled — no single supplier lot','mezclado — sin un solo lote de proveedor');if(s.kind==='no_lot')return ui.t('no lot on label','sin lote en la etiqueta');if(s.kind==='not_recorded')return ui.t('supplier lot not recorded','lote de proveedor no registrado');return ui.t('supplier lot '+s.code,'lote proveedor '+s.code);}
-  function lotText(c,code){const parts=[c?.lot_code||code];const s=supplierText(c);if(s)parts.push(s);if(c?.received_on)parts.push(ui.t('received '+c.received_on,'recibido '+c.received_on));const book=c?.book_lb;if(book!=null)parts.push(book>0?ui.t('on books '+ui.formatNumber(book)+' lb','en sistema '+ui.formatNumber(book)+' lb'):ui.t('on books '+ui.formatNumber(book)+' lb (none available)','en sistema '+ui.formatNumber(book)+' lb (nada disponible)'));else if(c?.available_lb!=null)parts.push(ui.formatNumber(c.available_lb)+' lb');if(c?.kosher_tier==='extra_kosher')parts.push('YOSHON');if(c?.kosher_hold)parts.push(ui.t('not Yoshon — the batch will be put ON HOLD','no es Yoshon — la tanda quedará RETENIDA'));else if(c?.kosher_allowed===false)parts.push(ui.t('not for this batch — needs Override','no es para esta tanda — requiere Excepción'));return parts.map(String).join(' · ');}
-  ui.formulaEntry=function(card,block,{confirmations=[],dirty=()=>{},update=()=>{},changed=()=>{},checkHost=card}={}){
+  function lotText(c,code){const parts=[...(c?.coconut_type?[c.coconut_type]:[]),c?.lot_code||code];const s=supplierText(c);if(s)parts.push(s);if(c?.received_on)parts.push(ui.t('received '+c.received_on,'recibido '+c.received_on));const book=c?.book_lb;if(book!=null)parts.push(book>0?ui.t('on books '+ui.formatNumber(book)+' lb','en sistema '+ui.formatNumber(book)+' lb'):ui.t('on books '+ui.formatNumber(book)+' lb (none available)','en sistema '+ui.formatNumber(book)+' lb (nada disponible)'));else if(c?.available_lb!=null)parts.push(ui.formatNumber(c.available_lb)+' lb');if(c?.kosher_tier==='extra_kosher')parts.push('YOSHON');if(c?.kosher_hold)parts.push(ui.t('not Yoshon — the batch will be put ON HOLD','no es Yoshon — la tanda quedará RETENIDA'));else if(c?.kosher_allowed===false)parts.push(ui.t('not for this batch — needs Override','no es para esta tanda — requiere Excepción'));return parts.map(String).join(' · ');}
+  ui.formulaEntry=function(card,block,{confirmations=[],dirty=()=>{},update=()=>{},changed=()=>{},switchCoconut=(to,from,total,restore)=>restore(),checkHost=card}={}){
     const pansEn=block.pans+plural(block.pans,' pan',' pans'),pansEs=block.pans+plural(block.pans,' bandeja',' bandejas');
     const weighedEn=block.weighed_output_lb!=null?' Weighed output: '+ui.formatNumber(block.weighed_output_lb)+' lb (booked on the batch lot).':'',weighedEs=block.weighed_output_lb!=null?' Peso de salida: '+ui.formatNumber(block.weighed_output_lb)+' lb (se registra en el lote).':'';
     const intro=ui.el('p',ui.t(pansEn+' × '+ui.formatNumber(block.pan_lb)+' lb = '+ui.formatNumber(block.output_lb)+' lb.'+weighedEn+' Tap the lot you used for each ingredient. Open "Change lot or pounds" only if something was different.',pansEs+' × '+ui.formatNumber(block.pan_lb)+' lb = '+ui.formatNumber(block.output_lb)+' lb.'+weighedEs+' Toca el lote que usaste para cada ingrediente. Abre "Cambiar lote o libras" solo si algo fue diferente.'),card);intro.className='muted';intro.dataset.formulaSummary='';
@@ -34,7 +34,13 @@
       if(ing.candidates.some(c=>c.kosher_hold)&&!ing.candidates.some(c=>c.kosher_tier==='extra_kosher')){const p=ui.el('p',ui.t('No Yoshon '+(ing.product_name||'oats')+' in stock. The regular lot is suggested instead; with it, the batch is saved ON HOLD.','No hay '+(ing.product_name||'avena')+' Yoshon en inventario. Se sugiere el lote regular; con ese lote, la tanda se guarda y queda RETENIDA.'),box);p.className='notice';p.dataset.noYoshon='';}
       if(ing.substituted_for){const p=ui.el('p',ui.t('Swapped in for a recipe ingredient.','Sustituye a un ingrediente de la receta.'),box);p.className='muted';}
       if(ing.swap_role==='to'){const p=ui.el('p',ui.t('Rolled oats can replace missing oat bran pound for pound; the swapped pounds count toward the oat bran recipe.','La avena en hojuelas puede reemplazar el salvado de avena que falta libra por libra; esas libras cuentan para la receta del salvado.'),box);p.className='muted';}
-      const std=ui.el('p',ui.t('Recipe: '+ui.formatNumber(ing.standard_lb)+' lb','Receta: '+ui.formatNumber(ing.standard_lb)+' lb'),box);std.dataset.standard=String(ing.standard_lb);std.className='muted';
+      // Card A03: Macaroon or Medium Desiccated. The card starts on the last granola Make's coconut; one tap switches.
+      let coconutButtons=[],coconutNote=null;
+      if(ing.coconut){const choose=ui.el('div',undefined,box);choose.className='coconut-choice';choose.setAttribute('role','radiogroup');choose.setAttribute('aria-label',String(ui.t('Which coconut?','¿Cuál coco?')));
+        coconutButtons=ing.coconut.options.map(o=>{const b=ui.el('button',o.type,choose);b.type='button';b.setAttribute('role','radio');b.dataset.coconut=String(o.product_id);
+          b.onclick=()=>{if(b.disabled||b.dataset.on==='true')return;coconutButtons.forEach(x=>{x.disabled=true;});switchCoconut(o.product_id,ing.product_id,sum(),()=>coconutButtons.forEach(x=>{x.disabled=false;}));};return b;});
+        coconutNote=ui.el('p','',box);coconutNote.className='muted';coconutNote.dataset.coconutNote='';}
+      const std=ui.el('p',ui.t('Recipe: '+ui.formatNumber(ing.standard_lb)+' lb'+(ing.coconut?' '+ing.coconut.recipe_type:''),'Receta: '+ui.formatNumber(ing.standard_lb)+' lb'+(ing.coconut?' '+ing.coconut.recipe_type:'')),box);std.dataset.standard=String(ing.standard_lb);std.className='muted';
       const total=ui.el('p','',box);total.dataset.total='';total.setAttribute('role','status');
       const picks=ui.el('div',undefined,box);picks.className='formula-picks';
       // Everything that changes the plan lives behind one toggle (collapsed by default).
@@ -46,7 +52,7 @@
       const invalid=()=>bags.filter(b=>pounds(b.lb).invalid).length;
       // Oat bran + the oats that replace it are checked against the recipe bran;
       // the oats card is checked without those pounds (formula_entry.review).
-      function refresh(){const used=sum(),swap=swapLb(),role=ing.swap_role,checked=role==='from'?round(used+swap):role==='to'?round(used-swap):used,swapped=role==='from'&&swap>0;
+      function refresh(){paintCoconut();const used=sum(),swap=swapLb(),role=ing.swap_role,checked=role==='from'?round(used+swap):role==='to'?round(used-swap):used,swapped=role==='from'&&swap>0;
         const pct=ing.standard_lb>0?Math.round((checked-ing.standard_lb)/ing.standard_lb*1000)/10:0,over=ing.standard_lb>0?Math.abs(checked-ing.standard_lb)>ing.standard_lb*block.tolerance_pct/100+1e-9:checked>0.005;
         const diff=pct?' ('+(pct>0?'+':'')+pct+'%)':'';
         ui.setText(legend,swapped?ui.t((block.swap.from_name||'oat bran')+' → '+(block.swap.to_name||'rolled oats')+' (swap)',(block.swap.from_name||'salvado de avena')+' → '+(block.swap.to_name||'avena')+' (sustitución)'):(ing.product_name||'—'));
@@ -60,6 +66,11 @@
         ui.setText(total,zero?ui.t('Not used — 0 lb. Choose a reason.','No se usó — 0 lb. Elige un motivo.'):over?ui.t('Using '+amount+diff+' — more than 10% off the recipe; the owner will review it.','Usando '+amount+diff+' — más de 10% diferente de la receta; el dueño lo revisará.'):ui.t('Using '+amount+diff,'Usando '+amount+diff));
         total.className=!zero&&!over?'muted':'notice';total.dataset.over=String(over&&!zero);
         reasonArea.hidden=!zero;if(zero)edit.open=true;bags.forEach(b=>b.paint());}
+      // The lots decide: the lit button follows the lots on the card, so picking a lot of the other coconut moves it.
+      function paintCoconut(){if(!ing.coconut)return;const lots=[...ing.candidates,...(ing.unstocked_lots||[])],by={};for(const b of bags){const c=lots.find(l=>String(l.lot_id)===b.lot.value);if(c?.product_id)by[c.product_id]=(by[c.product_id]||0)+pounds(b.lb).value;}
+        const inUse=ing.coconut.options.filter(o=>by[o.product_id]>0),both=inUse.length>1,on=both?null:(inUse[0]?.product_id??ing.coconut.chosen_product_id);
+        coconutButtons.forEach(b=>{const lit=on===null||b.dataset.coconut===String(on),only=on!==null&&lit;b.dataset.on=String(only);b.setAttribute('aria-checked',String(only));b.className=lit?'coconut-type selected':'coconut-type';});
+        ui.setText(coconutNote,both?ui.t('Both coconuts are used in this batch.','Esta tanda usa los dos cocos.'):ing.coconut.from_last_make&&on===ing.coconut.chosen_product_id?ui.t('Same as the last granola Make. Tap the other one if you opened a different coconut.','Igual que en la última producción de granola. Toca el otro si abriste un coco diferente.'):ui.t('Tap the coconut you used. Either one is fine.','Toca el coco que usaste. Cualquiera de los dos está bien.'));}
       const item={ing,bags,reason,note,box,edit,sum,refresh,invalid};cards.push(item);
       function addBag(bag){
         const row=ui.el('fieldset',undefined,rows);row.className='formula-bag';
@@ -82,7 +93,7 @@
         // A lot already chosen keeps its full identity even at 0 or negative book stock (FL sends it).
         const options=[...ing.candidates];if(bag?.lot_id&&!options.some(c=>c.lot_id===bag.lot_id)){const known=(ing.unstocked_lots||[]).find(l=>l.lot_id===bag.lot_id);options.unshift({...(known||{lot_id:bag.lot_id,lot_code:bag.lot_code,available_lb:null}),zero:true});}
         const choices=options.map((c,index)=>{const b=ui.el('button',lotText(c),list);b.type='button';b.setAttribute('role','radio');b.dataset.lotId=String(c.lot_id);
-          if(index===0&&!c.zero&&c.kosher_allowed!==false)ui.el('span',ui.t(' · oldest',' · más antiguo'),b).className='muted';if(c.kosher_allowed===false)b.dataset.kosherBlocked='';
+          if((ing.coconut?options.find(x=>x.product_id===c.product_id&&!x.zero)===c:index===0)&&!c.zero&&c.kosher_allowed!==false)ui.el('span',ui.t(' · oldest',' · más antiguo'),b).className='muted';if(c.kosher_allowed===false)b.dataset.kosherBlocked='';
           b.onclick=()=>choose(c);return b;});
         function candidate(){return options.find(c=>String(c.lot_id)===entry.lot.value);}
         function choose(c){const same=String(c.lot_id)===entry.lot.value;entry.lot.value=String(c.lot_id);entry.code=c.lot_code;entry.evidence={lot_id:c.lot_id,method:'selected',value:c.lot_code};
@@ -124,8 +135,8 @@
     function selections(){return cards.flatMap(c=>kept(c.bags)).filter(b=>b.evidence).map(b=>({lot_id:Number(b.lot.value),method:b.evidence.method,value:b.evidence.value}));}
     function pending(){return cards.flatMap(c=>kept(c.bags)).filter(b=>!b.evidence).length;}
     function invalidCount(){return cards.reduce((n,c)=>n+c.invalid(),0);}
-    function read(){const lines=[];let issue=null;
-      for(const {ing,bags,reason,note,invalid} of cards){const used=kept(bags);
+    function read({without}={}){const lines=[];let issue=null;
+      for(const {ing,bags,reason,note,invalid} of cards){if(ing.product_id===without)continue;const used=kept(bags);
         if(invalid())issue=issue||ui.t('Pounds cannot be negative ('+ing.product_name+'). Fix the amount; nothing was changed.','Las libras no pueden ser negativas ('+ing.product_name+'). Corrige la cantidad; no se cambió nada.');
         if(bags.length&&!used.length&&!invalid()&&ing.standard_lb>0&&!(ing.swap_role==='from'&&swapLb()>0))issue=issue||ui.t('Enter the pounds used for '+ing.product_name+', or tap "Not used (0 lb)".','Escribe las libras usadas de '+ing.product_name+', o toca "No se usó (0 lb)".');
         if(bags.some(b=>!b.lot.value&&pounds(b.lb).value>0))issue=issue||ui.t('Choose a lot for every pound entered ('+ing.product_name+').','Elige un lote para cada libra escrita ('+ing.product_name+').');

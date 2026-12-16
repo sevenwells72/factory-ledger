@@ -303,3 +303,33 @@ test('Other entry types keep a box for every warning',async()=>{
   const h=await harness({path:'/ship/prepare',onPrepare:()=>({ticket:'ticket-1',payload_hash:'hash-1',draft:{},can_commit:true,warnings:packWarnings})});
   assert.equal(h.all(node=>node.dataset.warning!==undefined).length,5);assert.equal(h.all(node=>node.dataset.warningInfo!==undefined).length,0);
 });
+// Card A03: one tap on the other coconut re-drafts with it and keeps every other card.
+const coconutDraft=(chosen=14)=>{const lots={14:{lot_id:41,lot_code:'MED-41'},13:{lot_id:31,lot_code:'MAC-31'}};return {input_plan:[],formula_entry:{pans:2,pan_lb:100,output_lb:200,tolerance_pct:10,ingredients:[
+  {product_id:1,product_name:'Oats',standard_lb:160,bags:[{lot_id:11,lot_code:'OATS-A-001',quantity_lb:160,confirmed:false}],candidates:[{lot_id:11,lot_code:'OATS-A-001',product_id:1,available_lb:500}]},
+  {product_id:chosen,product_name:'Coconut',standard_lb:40,coconut:{chosen_product_id:chosen,recipe_product_id:13,recipe_type:'MACAROON',from_last_make:true,options:[{product_id:13,type:'MACAROON'},{product_id:14,type:'MEDIUM'}]},
+   bags:[{...lots[chosen],quantity_lb:40,confirmed:false}],candidates:[{...lots[14],product_id:14,coconut_type:'MEDIUM',available_lb:900},{...lots[13],product_id:13,coconut_type:'MACAROON',available_lb:1000}]}]}};};
+const coconutButton=(h,id)=>h.find(node=>node.dataset.coconut===String(id));
+test('A03: one tap switches the coconut, keeps the other taps, and Record needs no extra check',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]},onPrepare:body=>({draft:coconutDraft(body.coconut_product_id||14)})});
+  h.all(node=>node.dataset.lotConfirm!==undefined).forEach(node=>node.onclick());
+  coconutButton(h,13).onclick();await flush();
+  const body=h.requests[1].body;assert.equal(body.coconut_product_id,13);assert.deepEqual(body.ingredient_lines,[]);
+  assert.deepEqual(body.lot_confirmations,[{lot_id:11,method:'selected',value:'OATS-A-001'}],'the old coconut lot is not sent as confirmed');
+  assert.equal(h.requests.length,2);assert.equal(coconutButton(h,13).className,'coconut-type selected');
+  assert.equal(h.controller.entries().coconut,13,'Edit entry keeps it');
+});
+test('A03: pounds the worker changed stay when the coconut is switched',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
+  const lb=h.all(node=>node.name==='bag_lb')[1];lb.value='42';lb.oninput();
+  coconutButton(h,13).onclick();await flush();
+  assert.deepEqual(h.requests[1].body.ingredient_lines,[{ingredient_product_id:1,bags:[{lot_id:11,quantity_lb:160}],reason_code:null,note:null},{ingredient_product_id:13,bags:[{lot_id:31,quantity_lb:42}],reason_code:null,note:null}]);
+});
+test('A03: a switch FL could not check leaves the draft as it was',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
+  const request=h.ui.request;h.ui.request=async()=>{throw Error('offline');};
+  coconutButton(h,13).onclick();await flush();
+  assert.equal(coconutButton(h,13).disabled,false);assert.match(allText(h.find(node=>node.dataset.entryStatus==='bad')),/^NOT RECORDED/);
+  assert.equal(h.controller.entries().coconut,14);h.ui.request=request;
+  h.all(node=>node.dataset.lotConfirm!==undefined).forEach(node=>node.onclick());await h.button('Record').onclick();
+  assert.deepEqual(h.requests.at(-1).body.lot_confirmations.map(c=>c.lot_id),[11,41]);
+});

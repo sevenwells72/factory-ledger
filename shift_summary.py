@@ -45,6 +45,7 @@ from pydantic import BaseModel, Field
 
 import permissions
 import write_tickets as wt
+import coconut_choice
 import formula_entry
 import kosher_tiers
 import owner_press
@@ -232,6 +233,9 @@ class Catalog:
         """Labels from `correction_reasons` (061) — never hard-coded in a client (contract §6.4)."""
         if code is None:
             return None
+        if code == coconut_choice.REASON:      # not a correction reason: recorded by the coconut choice itself
+            return {'code': code, 'label_en': formula_entry.reason_label(code), 'label_es': formula_entry.reason_label(code, 'es'),
+                    'note_required': False}
         if code not in self._reasons:
             self.cur.execute('SELECT code,label_en,label_es,note_required FROM correction_reasons WHERE code=%s', (code,))
             row = self.cur.fetchone()
@@ -267,7 +271,8 @@ def _lines(receipt, sign=None, posted_only=False):
 
 
 INGREDIENT_FLAGS = {'off_recipe': ('INGREDIENT_OFF_RECIPE', 'warn'), 'not_used': ('INGREDIENT_NOT_USED', 'info'),
-                    'substituted': ('INGREDIENT_SUBSTITUTED', 'info'), 'swap': ('INGREDIENT_SWAP', 'info')}
+                    'substituted': ('INGREDIENT_SUBSTITUTED', 'info'), 'swap': ('INGREDIENT_SWAP', 'info'),
+                    'coconut': ('COCONUT_CHOICE', 'info')}
 
 
 def _flag(code, severity, en, es, refs, due_at=None):
@@ -456,9 +461,10 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
             who = row['actor']['name'] or '?'
             for review in response.get('ingredient_review') or []:
                 code, severity = INGREDIENT_FLAGS[review['kind']]
+                shown = ('listed', 'listado') if review['kind'] == 'coconut' else ('highlighted', 'resaltado')
                 row['flags'].append(_flag(code, severity,
-                                          f'{formula_entry.describe(review, "en")} — recorded by {who} — highlighted on the weekly view',
-                                          f'{formula_entry.describe(review, "es")} — registrado por {who} — resaltado en la vista semanal',
+                                          f'{formula_entry.describe(review, "en")} — recorded by {who} — {shown[0]} on the weekly view',
+                                          f'{formula_entry.describe(review, "es")} — registrado por {who} — {shown[1]} en la vista semanal',
                                           {'product_id': review['product_id'], 'kind': review['kind'],
                                            'standard_lb': review['standard_lb'], 'used_lb': review['used_lb'],
                                            'checked_lb': review.get('checked_lb', review['used_lb']),

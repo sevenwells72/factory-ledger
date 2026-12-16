@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 08:53 — Granola Make: Macaroon or Medium Desiccated coconut, one tap to switch (card A03, branch only)
+- **File(s) changed:** `coconut_choice.py`, `ticket_actions.py`, `formula_entry.py`, `write_tickets.py`, `weekly_view.py`, `shift_summary.py`, `dashboard/make-formula.js`, `dashboard/ledger-ticket.js`, `dashboard/entry.js`, `dashboard/ledger-forms.css`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_coconut_choice.py`, `tests/test_coconut_choice_browser.js`, `tests/visual/run-coconut-choice.mjs`, `tests/test_formula_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_update_notice.js`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** A granola Make starts on the coconut of the previous granola Make, shows both coconuts on one card, switches with one tap, and deducts the coconut and lots really used. Not deployed.
+- **Why:** Michael's decisions of December 16 (card A03): the two desiccated coconuts replace each other pound for pound
+
+---
+
 ## 2026-12-16 08:29 — Record the releases of pull requests 313, 314, 309 and 312 (changelog rows 378 to 381)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Four rows added on top, no existing line moved or changed.

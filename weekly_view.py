@@ -40,6 +40,7 @@ from fastapi import Depends, HTTPException, Request
 
 import batch_yield
 import exceptions_enforcement as review_items
+import coconut_choice
 import formula_entry
 import oat_bran_substitution
 import permissions
@@ -199,8 +200,8 @@ def _receipts(api, cur, catalog, people, start, end):
         for review in response.get('ingredient_review') or []:
             bare = {**review, 'reason_code': None, 'note': None}
             details.append((formula_entry.describe(bare, 'en'), formula_entry.describe(bare, 'es')))
-            if review.get('reason_code') != oat_bran_substitution.REASON:
-                rules.append('RECIPE')          # the automatic oat bran swap is nobody's choice: listed, not highlighted
+            if review.get('reason_code') not in (oat_bran_substitution.REASON, coconut_choice.REASON):
+                rules.append('RECIPE')          # the automatic oat bran swap and the approved coconut choice: listed, not highlighted
             if review.get('reason_code'):
                 reasons.append(tuple(formula_entry.reason_label(review['reason_code'], lang) for lang in ('en', 'es')))
             notes.append(review.get('note'))
@@ -208,6 +209,10 @@ def _receipts(api, cur, catalog, people, start, end):
             for swap in response.get('auto_substitutions') or []:
                 details.append((swap['message_en'], swap['message_es']))
                 reasons.append(tuple(formula_entry.reason_label(oat_bran_substitution.REASON, lang) for lang in ('en', 'es')))
+            choice = response.get('coconut_choice') or {}
+            if choice.get('differs'):
+                details.append((choice['message_en'], choice['message_es']))
+                reasons.append(tuple(formula_entry.reason_label(coconut_choice.REASON, lang) for lang in ('en', 'es')))
         for item in response.get('batch_yield') or []:
             done = item['kind'] == 'finished'
             pct = f' ({item["difference_pct"]:+.1f}%)'.replace('-', '−') if item.get('difference_pct') is not None else ''
