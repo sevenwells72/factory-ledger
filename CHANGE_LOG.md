@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 23:26 — Pull request 247: the seven refusal messages now say 115
+- **File(s) changed:** `migrations/115_merge_a1_bakery_suppliers.sql`, `tests/test_supplier_merge_migration.py`
+- **What changed:** Messages read '115 refused'. The entry just below said this was done; it was not yet.
+- **Why:** Codex read-only check of the merge with main
+
+---
+
 ## 2026-12-15 23:26 — Pull request 247: the A1 supplier merge is blocked by database change 111
 - **File(s) changed:** `migrations/115_merge_a1_bakery_suppliers.sql`, `docs/deployments/a1-supplier-merge.md`
 - **What changed:** Refusal messages carry the new number 115. Written down that the change refuses to run since 111 added receive_matches.supplier_id; not redesigned.

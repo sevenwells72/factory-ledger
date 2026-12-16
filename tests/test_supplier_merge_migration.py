@@ -1,4 +1,4 @@
-"""Review-only migration safety contract. Never execute migration 100 anywhere."""
+"""Review-only migration safety contract. Never execute migration 115 (first numbered 100) anywhere."""
 from pathlib import Path
 import re
 

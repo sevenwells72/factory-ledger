@@ -59,29 +59,29 @@ BEGIN
     actor := nullif(current_setting('factory_ledger.supplier_merge_actor_id', true),'')::integer;
     SELECT name INTO actor_name FROM actors WHERE id=actor AND active AND role='owner';
     IF actor_name IS NULL THEN
-        RAISE EXCEPTION '100 refused: set supplier_merge_actor_id to the approving active owner actor';
+        RAISE EXCEPTION '115 refused: set supplier_merge_actor_id to the approving active owner actor';
     END IF;
     -- Exact approved names only; never guess from lot prefixes or fuzzy names.
     SELECT id INTO keeper FROM suppliers WHERE name IN ('A1 Bakery Supply','A-1 Bakery Supply Inc.');
     IF (SELECT count(*) FROM suppliers WHERE name IN ('A1 Bakery Supply','A-1 Bakery Supply Inc.')) <> 1 THEN
-        RAISE EXCEPTION '100 refused: expected exactly one A1 Bakery Supply / canonical supplier';
+        RAISE EXCEPTION '115 refused: expected exactly one A1 Bakery Supply / canonical supplier';
     END IF;
     SELECT id INTO duplicate FROM suppliers WHERE name='A1 Bakery';
     IF duplicate IS NULL OR keeper IS NULL OR duplicate=keeper THEN
-        RAISE EXCEPTION '100 refused: expected both approved A1 supplier records';
+        RAISE EXCEPTION '115 refused: expected both approved A1 supplier records';
     END IF;
     IF EXISTS (SELECT 1 FROM pg_constraint WHERE contype='f'
         AND confrelid='suppliers'::regclass AND conrelid NOT IN
           ('lots'::regclass,'transactions'::regclass,'lot_supplier_codes'::regclass,
            'expected_receipts'::regclass,'supplier_product_aliases'::regclass,
            'search_aliases'::regclass,'supplier_merge_audit'::regclass)) THEN
-        RAISE EXCEPTION '100 refused: unreviewed supplier foreign key; revise migration before applying';
+        RAISE EXCEPTION '115 refused: unreviewed supplier foreign key; revise migration before applying';
     END IF;
     IF EXISTS (SELECT 1 FROM search_aliases a JOIN search_aliases b
         ON a.kind=b.kind AND a.alias_norm=b.alias_norm
         WHERE a.supplier_id=duplicate AND b.supplier_id=keeper
           AND (a.active,a.language) IS DISTINCT FROM (b.active,b.language)) THEN
-        RAISE EXCEPTION '100 refused: conflicting search aliases need explicit resolution';
+        RAISE EXCEPTION '115 refused: conflicting search aliases need explicit resolution';
     END IF;
     -- Do not silently overwrite conflicting product mappings during a merge.
     IF EXISTS (
@@ -91,7 +91,7 @@ BEGIN
         WHERE a.supplier_id=duplicate AND
           (a.product_id,a.lb_per_unit,a.unit) IS DISTINCT FROM (b.product_id,b.lb_per_unit,b.unit)
     ) THEN
-        RAISE EXCEPTION '100 refused: conflicting supplier product aliases need explicit resolution';
+        RAISE EXCEPTION '115 refused: conflicting supplier product aliases need explicit resolution';
     END IF;
     -- Every changed/deleted metadata row has a before image, named actor,
     -- reason and receipt reference in an append-only, private audit table.
@@ -120,7 +120,7 @@ BEGIN
     -- on any failure. No transaction or append-only evidence trigger is disabled.
     IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='lots'::regclass
         AND tgname='a5_lot_supplier_immutable' AND tgenabled='O') THEN
-        RAISE EXCEPTION '100 refused: expected enabled lot supplier identity guard';
+        RAISE EXCEPTION '115 refused: expected enabled lot supplier identity guard';
     END IF;
     ALTER TABLE lots DISABLE TRIGGER a5_lot_supplier_immutable;
     UPDATE lots SET supplier_id=keeper WHERE supplier_id=duplicate;
