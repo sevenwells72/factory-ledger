@@ -1226,7 +1226,7 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             return receipt_detail(api, cur, receipt_number, identity(api, request))
 
-    # A7 hook: the ten order prepares (ORDER_PREPARE_ROUTES) live in order_tickets.
+    # A7 hook: the order prepares (ORDER_PREPARE_ROUTES) live in order_tickets.
     import order_tickets
     order_tickets.register_routes(app, api)
     import customer_tickets

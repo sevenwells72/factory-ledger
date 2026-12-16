@@ -332,6 +332,12 @@ def notify_shipped_correction(api, cur, ctx, payload, response, actor, ticket_id
 def require_reason_permissions(api, cur, action, payload, actor, *, lock=False):
     if payload.get('after_shipping'):
         require_shipped_quantity_editor(cur, actor)
+        # Order first, then the photo: the order Ship takes them in, so the two never wait for each other.
+        try:
+            load_order(cur, payload['order_id'], lock=True)
+        except HTTPException as exc:
+            if exc.status_code == 404: return  # validate reports the missing order
+            raise
         # Checked before the dry run or the post: a missing photo or an email that cannot be
         # queued is a plain refusal, not a draft to review.
         correction_photo(api, cur, payload, actor)
@@ -870,6 +876,10 @@ def commit(api, cur, row, body, actor, request, entry_timing):
         if ctx['blockers']:
             fail(409, ctx['blockers'][0]['code'], ctx['blockers'][0]['message'], blockers=ctx['blockers'])
         state_changed = wt.canonical_hash(wt.json_value(api, ctx['state'])) != row['state_hash']
+        if payload.get('after_shipping') and state_changed:
+            # The person read "from X to Y, Z shipped" on the draft. If any of it moved, they read it again.
+            fail(409, 'ORDER_CHANGED', 'The order changed after this draft was prepared. Prepare it again and read it again.',
+                 message_es='El pedido cambió después de preparar este borrador. Prepáralo otra vez y vuelve a leerlo.')
         if ctx.get('replay'):
             original = ctx['replay']
             response = {**original['response'], 'replayed': True}

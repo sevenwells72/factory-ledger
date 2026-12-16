@@ -323,14 +323,101 @@ def test_photo_reason_and_a_real_change_are_required(client, db_cursor, shipped,
     error(correction(client, shipped, LUZ, shipped['lb'], attachment_id=used), 422, 'ATTACHMENT_WRONG_CONTEXT')
 
 
+def everything(cur, shipped, picture):
+    """All that a correction writes: line, order, reservations, the photo's claim, notices and the ticket."""
+    cur.execute('SELECT ticket_id FROM attachments WHERE id=%s', (picture,))
+    claim = cur.fetchone()['ticket_id']
+    cur.execute('SELECT count(*) AS n FROM notices')
+    notices = cur.fetchone()['n']
+    cur.execute('SELECT id,status,quantity_lb FROM sales_order_allocations ORDER BY id')
+    return (dict(line_now(cur, shipped)), order_row(cur, shipped['order_id'])['status'], claim, notices,
+            [tuple(r.values()) for r in cur.fetchall()], stock_facts(cur))
+
+
 def test_no_email_means_no_correction(client, db_cursor, shipped, monkeypatch):
-    draft = correction(client, shipped, LUZ, shipped['lb'] + 25).json()
+    picture = photo(client, LUZ)
+    draft = correction(client, shipped, LUZ, shipped['lb'] + 25, attachment_id=picture).json()
+    before = everything(db_cursor, shipped, picture)
+    real = person_notices.notify
+
+    def after_the_insert(*a, **k):
+        assert real(*a, **k)
+        raise RuntimeError('the server stopped right after the notice was written')
     with monkeypatch.context() as patch:       # not undo(): the client fixture's connection is patched too
         patch.setattr(person_notices, 'notify', lambda *a, **k: [])
-        r = record(client, draft, LUZ)
-    assert r.status_code == 503 and r.json()['detail']['error_code'] == 'NOTICE_NOT_RECORDED'
+        error(record(client, draft, LUZ), 503, 'NOTICE_NOT_RECORDED')
+        assert everything(db_cursor, shipped, picture) == before      # neither the correction nor a notice
+        patch.setattr(person_notices, 'notify', after_the_insert)
+        with pytest.raises(RuntimeError, match='right after the notice'):
+            record(client, draft, LUZ)
+        assert everything(db_cursor, shipped, picture) == before
+    # The same draft still works once the notice can be recorded: one correction, one notice.
+    ok = record(client, draft, LUZ)
+    assert ok.status_code == 200, ok.text
+    after = everything(db_cursor, shipped, picture)
+    assert float(after[0]['quantity_lb']) == shipped['lb'] + 25 and after[2] is not None and after[3] == before[3] + 1
     db_cursor.execute("DELETE FROM migration_markers WHERE name='109_person_notices'")
     error(correction(client, shipped, LUZ, shipped['lb'] + 25), 409, 'NOTICE_UNAVAILABLE')
+
+
+def test_a_draft_is_refused_when_the_line_moved_meanwhile(client, db_cursor, shipped):
+    first = correction(client, shipped, LUZ, shipped['lb'] + 25).json()
+    newer = record(client, correction(client, shipped, MICHAEL, shipped['lb'] + 50).json(), MICHAEL)
+    assert newer.status_code == 200, newer.text
+    late = record(client, first, LUZ)
+    assert late.status_code == 409, late.text
+    assert late.json()['detail']['error_code'] == 'TICKET_STALE'
+    assert late.json()['detail']['blockers'][0]['code'] == 'ORDER_CHANGED'
+    assert float(line_now(db_cursor, shipped)['quantity_lb']) == shipped['lb'] + 50      # Michael's number stands
+    db_cursor.execute("SELECT count(*) AS n FROM notices WHERE kind='order_quantity_corrected'")
+    assert db_cursor.fetchone()['n'] == 1
+
+
+def test_a_shipment_after_the_draft_needs_a_new_draft(client, db_cursor, shipping, actors, mailed):
+    oid, line = shipped_order(client, db_cursor, shipping, actors)
+    ship(client, shipping, actors, oid, line, 25)
+    partly = {'order_id': oid, 'line': line, 'lb': float(line['quantity_lb'])}
+    draft = correction(client, partly, LUZ, 100).json()
+    assert draft['draft']['after_shipping']['shipped_lb'] == 25
+    ship(client, shipping, actors, oid, line, 25)
+    late = record(client, draft, LUZ)
+    assert late.status_code == 409 and late.json()['detail']['blockers'][0]['code'] == 'ORDER_CHANGED'
+
+
+def test_a_voided_shipment_does_not_count_as_shipped(client, db_cursor, shipping, actors, mailed):
+    oid, line = shipped_order(client, db_cursor, shipping, actors)
+    db_cursor.execute('UPDATE sales_order_lines SET quantity_lb=100 WHERE id=%s', (line['id'],))
+    db_cursor.execute("UPDATE sales_order_lines SET line_status='cancelled' WHERE sales_order_id=%s AND id<>%s", (oid, line['id']))
+    wrong = ship(client, shipping, actors, oid, line, 60)
+    ship(client, shipping, actors, oid, line, 40)
+    assert order_row(db_cursor, oid)['status'] == 'shipped'
+    db_cursor.execute('''SELECT transaction_id FROM sales_order_shipments WHERE sales_order_line_id=%s
+                         ORDER BY id LIMIT 1''', (line['id'],))
+    void = client.post(f"/void/{db_cursor.fetchone()['transaction_id']}", headers=headers(actors['owner']['key']),
+                       json={'reason': 'Wrong lot on the truck'})
+    assert void.status_code == 200, (void.text, wrong)
+    target = {'order_id': oid, 'line': line, 'lb': 100.0}
+    draft = correction(client, target, LUZ, 75).json()
+    assert draft['draft']['after_shipping']['shipped_lb'] == 40
+    done = record(client, draft, LUZ)
+    assert done.status_code == 200, done.text
+    assert line_now(db_cursor, target)['line_status'] == 'partial'          # 40 of 75, not 100 of 75
+    assert done.json()['order_status'] == order_row(db_cursor, oid)['status'] == 'partial_ship'
+
+
+def test_the_order_is_locked_before_the_photo(client, db_cursor, shipped, monkeypatch):
+    """Ship takes the order, then the photo. The other way round here, two recordings could wait for each other."""
+    import attachments
+    import order_tickets
+    seen = []
+    load, verified = order_tickets.load_order, attachments.verified
+    monkeypatch.setattr(order_tickets, 'load_order', lambda cur, oid, *, lock=False: (seen.append(f'order {lock}'), load(cur, oid, lock=lock))[1])
+    monkeypatch.setattr(attachments, 'verified', lambda *a, **k: (seen.append('photo'), verified(*a, **k))[1])
+    draft = correction(client, shipped, LUZ, shipped['lb'] + 25).json()
+    assert seen[:2] == ['order True', 'photo']
+    seen.clear()
+    assert record(client, draft, LUZ).status_code == 200
+    assert seen[:2] == ['order True', 'photo']
 
 
 def test_the_ordinary_line_update_still_refuses_a_shipped_line(client, db_cursor, shipped, actors):
@@ -406,6 +493,20 @@ def test_unidentified_lots_stay_with_arturo_or_michael(client, db_cursor, unname
     # Correcting the code of a lot that already has one stays open to Luz.
     fix = post(client, url, {'supplier_lot_code': 'REAL-124', 'reason_code': 'data_entry_error'}, LUZ)
     assert fix.status_code == 200, fix.text
+
+
+@pytest.mark.parametrize('code', ['UNKNOWN', 'n/a', 'Not available', 'TBD', ' ', None])
+def test_an_old_lot_with_a_placeholder_code_counts_as_unidentified(client, db_cursor, unnamed_lot, people, code):
+    lot = unnamed_lot['lot_id']      # from before migration 064: no status and no open item, only the word
+    db_cursor.execute('UPDATE lots SET supplier_lot_code=%s, identity_status=NULL WHERE id=%s RETURNING lot_code', (code, lot))
+    lot_code = db_cursor.fetchone()['lot_code']
+    db_cursor.execute("UPDATE exceptions SET status='resolved', resolved_at=clock_timestamp() WHERE id=%s", (unnamed_lot['exception_id'],))
+    for who in (LUZ, MIRIAM):
+        error(post(client, f'/lots/{lot}/supplier-lot/prepare', {'supplier_lot_code': 'REAL-9', 'reason_code': 'data_entry_error'}, who),
+              403, 'PERSON_NOT_ALLOWED')
+        assert client.patch(f'/lots/{lot_code}/supplier-lot', json={'supplier_lot_code': 'REAL-9'}, headers=who).status_code == 403
+    ok = post(client, f'/lots/{lot}/supplier-lot/prepare', {'supplier_lot_code': 'REAL-9', 'reason_code': 'data_entry_error'}, ARTURO)
+    assert ok.status_code == 200, ok.text
 
 
 def test_a_lot_that_loses_its_code_after_the_draft_is_refused_at_record(client, db_cursor, unnamed_lot, people):

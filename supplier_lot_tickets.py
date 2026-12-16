@@ -9,6 +9,11 @@ import lot_confirmation as a5
 import permissions
 
 
+# Words that stand for "no supplier lot", compared as letters and digits only.
+PLACEHOLDER_CODES = frozenset({'NA', 'UNKNOWN', 'UNIDENTIFIED', 'NONE', 'NULL', 'TBD',
+                               'PENDING', 'NOTAVAILABLE', 'NOTAPPLICABLE'})
+
+
 def supplier_code(value):
     """A bounded label, never a placeholder, control sequence or free-form markup."""
     if not isinstance(value, str):
@@ -16,8 +21,7 @@ def supplier_code(value):
     code = value.strip()
     sentinel = re.sub(r'[^A-Z0-9]', '', code.upper())
     if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 ._/#()+-]{0,199}', code)
-            or sentinel in {'NA', 'UNKNOWN', 'UNIDENTIFIED', 'NONE', 'NULL', 'TBD',
-                            'PENDING', 'NOTAVAILABLE', 'NOTAPPLICABLE'}):
+            or sentinel in PLACEHOLDER_CODES):
         a5.fail('SUPPLIER_LOT_CODE_INVALID', 'Enter a real supplier lot code (1–200 characters), not a placeholder.')
     return code
 
@@ -34,7 +38,7 @@ def require_identifier(cur, actor, lot_id):
     if not lot:
         return                      # the caller reports the missing lot
     code = re.sub(r'[^A-Z0-9]', '', (lot['supplier_lot_code'] or '').upper())
-    if lot['flagged'] or lot['identity_status'] == 'unidentified' or code in ('', 'NA'):
+    if lot['flagged'] or lot['identity_status'] == 'unidentified' or not code or code in PLACEHOLDER_CODES:
         permissions.require_inventory_person(actor, 'identify a lot that has no supplier lot',
                                              'identificar un lote que no tiene lote de proveedor')
 

@@ -16855,15 +16855,19 @@ def _shipped_line_correction_guard(cur, order, line) -> float:
 
 
 def _settle_corrected_line(cur, request, order, line_id: int) -> dict:
-    """After the correction: the line's status by the Ship rule (shipped covers ordered or not) and,
-    on an open order that already shipped, Shipped or Partly shipped. A closed order stays closed."""
-    cur.execute("""UPDATE sales_order_lines
-                      SET line_status = CASE WHEN quantity_shipped_lb >= quantity_lb THEN 'fulfilled' ELSE 'partial' END
-                    WHERE id = %s RETURNING line_status""", (line_id,))
-    line_status = cur.fetchone()['line_status']
+    """After the correction: the line's status (shipped covers ordered or not) and, on an open order
+    that already shipped, Shipped or Partly shipped. A closed order stays closed. What shipped is
+    read from the posted shipments: quantity_shipped_lb still counts a shipment that was voided."""
+    cur.execute('SELECT product_id, quantity_lb FROM sales_order_lines WHERE id = %s', (line_id,))
+    line = cur.fetchone()
+    covered = _line_shipped_effective(cur, line_id, int(line['product_id'])) + BALANCE_EPSILON >= float(line['quantity_lb'])
+    line_status = 'fulfilled' if covered else 'partial'
+    cur.execute('UPDATE sales_order_lines SET line_status = %s WHERE id = %s', (line_status, line_id))
     status = order['status']
     if order['state'] == 'open' and status in ('shipped', 'partial_ship'):
-        new_status = 'shipped' if _pending_order_ship_counts(cur, order['id'])['pending_lines'] == 0 else 'partial_ship'
+        cur.execute(f'''SELECT COUNT(*) AS n FROM sales_order_lines sol JOIN products p ON p.id = sol.product_id
+                        WHERE sol.sales_order_id = %s AND sol.id <> %s AND ({ORDER_LINE_PENDING_SQL})''', (order['id'], line_id))
+        new_status = 'shipped' if covered and cur.fetchone()['n'] == 0 else 'partial_ship'
         if new_status != status:
             if new_status == 'shipped':
                 _require_order_close_policy(cur, request, order, 'shipped_recorded')   # as when Ship finishes an order
