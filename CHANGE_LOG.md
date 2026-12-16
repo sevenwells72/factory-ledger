@@ -1,5 +1,54 @@
 # Change Log
 
+## 2026-12-15 19:53 — Saved the useful parts of pull requests 127, 32, 29 and 91
+- **File(s) changed:** `docs/saved-from-closed-pull-requests-2026-12-15.md`, `docs/traceability/FACTORY_LEDGER_TRACEABILITY_RULEBOOK.md`
+- **What changed:** New document with the proxy trust section (127), two open screen findings (32) and the October 8 Dutch supplier cleanup with its script (91). Traceability rulebook raised from version 0.1 to 1.0 (29).
+- **Why:** Michael's yes 2026-12-15: keep the useful parts, then close the old pull requests
+
+---
+
+## 2026-12-15 19:51 — One record pull request for five old ones: 174, 201, 207, 244 and 252 (changelog rows 365 to 370)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `scripts/granola_count_1109.py`, `audits/results/granola-count-1109-execution.json`, `docs/deployments/pr173-production-rollout-plan-2026-11-02.md`
+- **What changed:** Added rows 365-370 with the original text of old rows 248, 276, 286, 320, 321 and 326; brought over the granola count script and journal and the pull request 173 rollout plan unchanged.
+- **Why:** Michael's yes 2026-12-15: keep the records, close the five old pull requests
+
+---
+
+## 2026-12-15 19:51 — Recorded late from pull request 252 (first written 2026-12-01 13:36, now row 370): Recorded kosher oats go-live: PR #250 deployed, migrations 101/102 applied, lot 26-11-25-QUAL-002 upgraded
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Regression row 326: release record for PR #250 (backup, merge, Railway deploy, migrations 101 and 102 in production, owner-key upgrade of lot 1815 with the Yoshon note, read-only production checks).
+- **Why:** Project rule: record every deploy right after it. Michael approved the go-live in the project thread 2026-12-01.
+
+---
+
+## 2026-12-15 19:51 — Recorded late from pull request 244 (first written 2026-11-26 00:33, now rows 368 and 369): Record PR 241 and 242 production deploys (changelog rows 320, 321)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Added changelog rows 320 (ship form, PR #241, cee2fc2) and 321 (duplicate-receipt warning details, PR #242, a915df9).
+- **Why:** Regression guard: record every production deploy.
+
+---
+
+## 2026-12-15 19:51 — Recorded late from pull request 207 (first written 2026-11-13 08:43, now row 367): Link Kookies & Kreme 10 LB to its 25 LB pack source in production (changelog row 286)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** After a verified backup, set product 178 (Kookies & Kreme – 10 LB, 10301) `parent_batch_product_id` NULL → 173 (Kookies & Kreme – 25 LB, 10304) with a guarded one-row SQL update; verified the Pack form's resolver returns 173 as a source and 178 as its packed product. Added row 286.
+- **Why:** Arturo could not record a K&K 10 LB pack on the dashboard; the Pack source list only offers batches and linked bulk items. Michael approved the link.
+
+---
+
+## 2026-12-15 19:51 — Recorded late from pull request 201 (first written 2026-11-10 13:48, now row 366): Record granola batch physical-count write-down (changelog row 276, script and journal)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `scripts/granola_count_1109.py`, `audits/results/granola-count-1109-execution.json`
+- **What changed:** Added changelog row 276 for the 2026-11-10 production write-downs to Arturo's 11/09/26 count (TX 2991-2995, ADJ-261110-001..005: products 114, 108, 116); added the one-off posting script and its execution journal with ticket tokens redacted
+- **Why:** Michael approved recording the executed adjustments on a branch; the script and journal otherwise existed only in a temporary session folder
+
+---
+
+## 2026-12-15 19:34 — Record pull request 300 merge (changelog row 364)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 364: order page save browser test merged as 173606f9; GitHub announced it and Railway skipped it.
+- **Why:** Michael's yes by tap, 2026-12-15 7:32 PM ET
+
+---
+
 ## 2026-12-15 19:33 — A35 release: railway.json deleted; scripts folder added to the staging nightly jobs' watch lists
 - **File(s) changed:** `railway.json`, `FOLLOWUPS.md`, `CLAUDE.md`, `docs/ARCHITECTURE-MAP.md`, `docs/staging.md`, `docs/deployments/a1-write-tickets-part2.md`, `scripts/staging_start_command.py`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Deleted railway.json (its watch list is in each Railway service's own settings) and corrected the pages that named it. On Railway, /scripts/** was added to the Watch Paths of exceptions-sweep-staging and expire-tickets-staging only, 2026-12-15 about 7:35 PM ET; read back, no deploy started by it. Production services not changed.
@@ -32,6 +81,9 @@
 - **File(s) changed:** `owner_press.py`, `migrations/113_owner_press_choice.sql`, `migrations/down/113_owner_press_choice_down.sql`, `exceptions_enforcement.py`, `write_tickets.py`, `resolution_receipts.py`, `lot_holds.py`, `permissions.py`, `dashboard/exceptions.js`, `dashboard/exceptions.css`, `dashboard/ledger-ui.js`, `dashboard/receipt.js`, `dashboard/trace-report.js`, `dashboard/*.html (page version numbers)`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_owner_press.py`, `tests/test_owner_press_ui.js`, `tests/test_lot_rehold.py`, `tests/test_name_only_signin.py`, `tests/test_roles_a2.py`, `tests/test_d12_ui.js`, `tests/test_trace_report.js`, `tests/fixtures/route_contract/openapi.jsonl`
 - **What changed:** Approving a held extra-kosher entry, releasing a wrong-oats hold, putting a released batch back on hold and releasing it again need a choice: Michael himself, or an assistant on his instruction with his exact words. The server enforces it and stores choice, words and time; exceptions, receipts, hold lines, trace report and a new list show it. Exception 144 gets a label; older decisions read Not recorded. Michael's name button is enough for put back on hold (staff and shared keys still refused). Python 8,280 passed with the 7 failures main also has; JavaScript 857 of 857. Nothing applied on staging or production.
 - **Why:** Michael's decisions of 2026-12-15 (board card A35): an approval pressed by an assistant must be told apart from one pressed by Michael; no owner code, sign-in stays the four name buttons
+
+---
+
 ## 2026-12-15 19:03 — Order page save test: accept only a plain local database address
 - **File(s) changed:** `tests/visual/run-order-page-save.mjs`
 - **What changed:** TEST_DATABASE_URL must be exactly postgresql://localhost-or-127.0.0.1[:port]/name; options, fragments and other hosts are refused before PostgreSQL is called.
