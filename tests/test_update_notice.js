@@ -11,7 +11,7 @@ const notice = require('../dashboard/update-notice.js');
 
 const root = path.resolve(__dirname, '..');
 const PAGES = ['entry', 'exceptions', 'fl-assistant', 'history', 'index', 'lot-history', 'notices', 'office', 'process-flow',
-  'receipt', 'runs', 'sankey', 'shift-summary', 'traceability', 'unmatched-deliveries', 'weekly', 'purchase-requests'];
+  'receipt', 'runs', 'sankey', 'shift-summary', 'traceability', 'unmatched-deliveries', 'weekly', 'purchase-requests', 'ready-check'];
 
 test('only versioned scripts and stylesheets in the page folder count', () => {
   const html = '<head><script src="dashboard-runtime.js?v=8"></script><script src="https://cdn.example/d3.js?v=7"></script>' +

@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 11:11 — End-of-day check of the Ready orders (build queue 10)
+- **File(s) changed:** `migrations/117_ready_order_checks.sql`, `ready_check.py`, `main.py`, `permissions.py`, `dashboard/ready-check.html`, `dashboard/ready-check.js`, `tests`, `docs`
+- **What changed:** Arturo answers still in the ready area or Shipped for each Ready order; answers are kept
+- **Why:** Build queue 10, by assistant on Michael's instruction
+
+---
+
 ## 2026-12-16 09:59 — Record pull request 311, database change 114 and the notice-reminders job (changelog rows 385 to 387)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Three rows: 385 purchase requests as built, 386 merged and deployed with migration 114 applied on production, 387 the Railway cron service notice-reminders created.

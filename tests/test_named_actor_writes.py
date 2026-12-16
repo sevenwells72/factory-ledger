@@ -236,6 +236,8 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('GET', '/purchase-requests'), ('GET', '/purchase-requests/check'), ('POST', '/purchase-requests'),
         ('POST', '/purchase-requests/{request_id}/link'), ('POST', '/purchase-requests/{request_id}/unlink'),
         ('POST', '/purchase-requests/{request_id}/cancel'),
+        # 117: the end-of-day check of Ready orders (the handlers let only Arturo and Michael in).
+        ('GET', '/ready-check'), ('POST', '/ready-check/{order_id}'),
     }
     assert ('POST', '/products/resolve') not in main.DASHBOARD_KEY_ALLOWLIST
 
