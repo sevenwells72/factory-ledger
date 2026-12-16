@@ -39,7 +39,7 @@ function screen(tab = 'open') {
   const nodes = Object.fromEntries(Object.keys(fields).map(id => [id, { value: '' }]));
   const state = { ordersTab: tab }, chosen = [];
   const ctx = vm.createContext({ state, document: { getElementById: id => nodes[id] }, selectOrdersTab: t => { state.ordersTab = t; chosen.push(t); }, plantToday: () => '2026-12-16' });
-  vm.runInContext(['ordersFilters', 'ordersSearchChanged', 'clearOrdersFilters', 'getFilteredOrders'].map(fn).join('\n'), ctx);
+  vm.runInContext(['ordersFilters', 'ordersSearchChanged', 'ordersTabClicked', 'clearOrdersFilters', 'getFilteredOrders'].map(fn).join('\n'), ctx);
   return { ctx, state, nodes, chosen };
 }
 
@@ -54,6 +54,16 @@ test('typing searches all orders, a tab narrows, and an empty box goes back to t
   assert.equal(ctx.getFilteredOrders().length, 1);
   state.ordersTab = 'all'; nodes['orders-customer-search'].value = ''; ctx.ordersSearchChanged();
   assert.equal(state.ordersTab, 'overdue');
+});
+
+test('a tab tapped while the typing has not settled', () => {
+  const { ctx, state, nodes } = screen('overdue');
+  nodes['orders-customer-search'].value = 'honey'; ctx.ordersTabClicked('closed');
+  assert.equal(state.ordersTab, 'closed');
+  ctx.ordersSearchChanged(); assert.equal(state.ordersTab, 'closed', 'the late search does not move the tab');
+  ctx.ordersTabClicked('all'); assert.equal(state.ordersTab, 'all');
+  nodes['orders-customer-search'].value = ''; ctx.ordersTabClicked('all');
+  assert.equal(state.ordersTab, 'overdue', 'All orders is about to hide, so it is never left selected');
 });
 
 test('a product or date filter alone keeps the tab; Clear filters empties everything', () => {

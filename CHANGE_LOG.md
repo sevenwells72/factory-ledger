@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 10:21 — Orders list: fixes from the second review (build queue 3)
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_orders_list_ui.js`, `tests/test_purchase_requests_ui.js`
+- **What changed:** "All orders" is never left selected after the search is emptied; a purchase requests test no longer pins the dashboard.js version.
+- **Why:** Codex review round 2, one finding.
+
+---
+
 ## 2026-12-16 10:16 — Orders list: fixes from the first review (build queue 3)
 - **File(s) changed:** `main.py`, `dashboard/dashboard.js`, `tests/test_orders_list_search.py`
 - **What changed:** "Order 4471" finds the short number and also a customer PO that reads like it; a tab tapped while the typing has not settled keeps its choice.

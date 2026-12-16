@@ -2618,6 +2618,15 @@
     selectOrdersTab(state.ordersTab);
   }
 
+  // A tab chosen before the typing settled keeps its choice and takes the typed search with it.
+  // "All orders" exists only while searching: with the search emptied it goes back to the tab from before.
+  function ordersTabClicked(tab) {
+    const searching = Boolean(ordersFilters().search);
+    if (searching && !state.ordersSearching) state.ordersTabBefore = state.ordersTab;
+    state.ordersSearching = searching;
+    selectOrdersTab(tab === 'all' && !searching ? state.ordersTabBefore || 'open' : tab);
+  }
+
   function clearOrdersFilters() {
     for (const id of ['orders-customer-search', 'orders-product-filter', 'orders-date-from', 'orders-date-to']) document.getElementById(id).value = '';
     if (state.ordersTab === 'all') state.ordersTab = state.ordersTabBefore || 'open';
@@ -4182,14 +4191,7 @@
     state.ordersTab = 'open';
     let searchTimer;
     document.querySelectorAll('[data-orders-tab]').forEach(button => {
-      button.addEventListener('click', () => {
-        // A tab chosen before the typing settled keeps its choice and takes the typed search with it.
-        clearTimeout(searchTimer);
-        const searching = Boolean(ordersFilters().search);
-        if (searching && !state.ordersSearching) state.ordersTabBefore = state.ordersTab;
-        state.ordersSearching = searching;
-        selectOrdersTab(button.dataset.ordersTab);
-      });
+      button.addEventListener('click', () => { clearTimeout(searchTimer); ordersTabClicked(button.dataset.ordersTab); });
       button.addEventListener('keydown', event => {
         const tabs = [...document.querySelectorAll('[data-orders-tab]:not([hidden])')];
         const index = tabs.indexOf(button);
