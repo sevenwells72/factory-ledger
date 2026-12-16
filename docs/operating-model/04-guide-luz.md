@@ -62,6 +62,7 @@ The shipment stays marked "No signed copy" either way.
 2. Phone or text order: **Office** → New order.
 3. Watch for the **duplicate** warnings: the same customer PO, or the same products for the same customer within 3 days of the same date wanted. The warning names the other order. If yours is a different order, tick the box and record it.
 4. Check the **Order total**: pounds at the price per pound, cases at the price per case.
+5. In the list, every open order says **Enough stock** or **Short** and how much. Orders marked Ready count first: the cases on their pallet are not free stock for other orders. The rest is counted in order of the date wanted. Batches on hold do not count.
 
 ### Finding an order
 Dashboard → **Sales Orders**. Each order shows its short number ("Order 412"), the customer, the customer's PO and the date wanted. **Late orders are red** and say how many days they are overdue.

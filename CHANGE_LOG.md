@@ -1,5 +1,17 @@
 # Change Log
 
+## 2026-12-16 11:41 — Enough or short: the cases of a Ready order are not free stock for other orders
+- **File(s) changed:** `main.py`, `stock_check.py`, `dashboard/so-list.js`, `dashboard/to-make.html`, `docs/operating-model/04-guide-luz.md`, `tests/test_stock_check.py`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** SALES_ORDER_READINESS_SQL hands stock to orders marked Ready first, then by date wanted; the To make list follows because it reads the same numbers. Screen texts and Luz's guide say so; three tests.
+- **Why:** Michael's decision of December 3 (card 06.2), asked for again on 2026-12-16 before pull request 324 goes live
+
+---
+
+## 2026-12-16 10:26 — Enough or short beside every open order, and the To make list (build queue 5)
+- **File(s) changed:** `stock_check.py`, `main.py`, `dashboard/to-make.html`, `dashboard/to-make.js`, `dashboard/so-list.js`, `dashboard/so-list.css`, `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/runs.html`, `tests`, `docs`
+- **What changed:** Open orders say Enough stock or Short and how much, counted by date wanted, held batches left out; new read-only To make page with ingredients and next deliveries.
+- **Why:** Build queue of 2026-12-16, number 5 (B51, B52); by assistant on Michael's instruction.
+
 ## 2026-12-16 10:28 — Printed pick sheet for an order (build queue 6)
 - **File(s) changed:** `dashboard/pick-sheet.js`, `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_pick_sheet.js`, `docs`
 - **What changed:** Pick sheet button on open orders: order name, products, cases and pounds left to ship, no prices, Pallet __ of __.

@@ -148,3 +148,7 @@
   #orders-list-view .orders-narrow > label:first-child, #orders-list-view .orders-narrow > button { grid-column:1/-1; }
   #orders-list-view .orders-narrow input { width:100%; box-sizing:border-box; }
 }
+/* Enough stock or short, beside every open order (card B51). */
+#orders-list-view .so-stock { font-size:12px; line-height:1.2; color:var(--text-secondary); }
+#orders-list-view .so-stock .so-stock-word { font-size:12px; min-height:28px; padding:0 3px; }
+#orders-list-view .so-stock-short { color:var(--danger); font-weight:700; }

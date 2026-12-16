@@ -51,6 +51,7 @@ import person_notices
 import order_notices
 import receive_matching
 import purchase_requests
+import stock_check
 import weekly_view
 import ship_proof
 import reconciliation
@@ -3186,6 +3187,8 @@ ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | receive_matching.ROUTES
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | weekly_view.ROUTES
 # 114: purchase requests. The handlers let only Arturo, Luz and Michael see the list (never a shared key).
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | purchase_requests.ROUTES
+# To-make list (card B52): read-only, any named person.
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_check.ROUTES
 
 
 # Simple user selection (migration 091): what a person tapped on an
@@ -3204,7 +3207,7 @@ SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_ti
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
                        | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES
-                       | purchase_requests.ROUTES)
+                       | purchase_requests.ROUTES | stock_check.ROUTES)
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
 # PERSON_SELECT_ENABLED flag says: GETs on its allowlist plus the SELECT-only
 # resolver. Turning selection off must never reopen anonymous business writes;
@@ -13763,7 +13766,10 @@ SALES_ORDER_READINESS_SQL = """
                  l.received_at, l.created_at
     ),
     on_hand_sku AS (
-        SELECT product_id, COALESCE(SUM(on_hand_lb), 0) AS on_hand_lb
+        -- A batch on hold cannot ship to anyone, so its stock does not count
+        -- as enough (card B51). A held lot below zero still counts.
+        SELECT product_id, COALESCE(SUM(on_hand_lb) FILTER (
+                   WHERE NOT (lot_id = ANY(%s::integer[]) AND on_hand_lb > 0)), 0) AS on_hand_lb
         FROM lot_balances
         GROUP BY product_id
     ),
@@ -13851,12 +13857,14 @@ SALES_ORDER_READINESS_SQL = """
         -- Remaining is EFFECTIVE (ledger-posted shipments), as everywhere.
         SELECT sol.id AS line_id, sol.sales_order_id, sol.product_id,
                so.requested_ship_date,
+               COALESCE(sof.ready, false) AS order_ready,
                GREATEST(0, sol.quantity_lb - COALESCE(se.shipped_effective_lb, 0))
                    AS remaining_lb,
                COALESCE(abl.allocated_lb, 0) AS allocated_lb
         FROM relevant_products rp
         JOIN sales_order_lines sol ON sol.product_id = rp.product_id
         JOIN sales_orders so ON so.id = sol.sales_order_id
+        LEFT JOIN sales_order_flags sof ON sof.so_number = so.order_number
         LEFT JOIN shipped_eff se ON se.line_id = sol.id
         LEFT JOIN alloc_by_line abl
                ON abl.line_id = sol.id AND abl.product_id = sol.product_id
@@ -13865,8 +13873,10 @@ SALES_ORDER_READINESS_SQL = """
           AND sol.quantity_lb - COALESCE(se.shipped_effective_lb, 0) > %s
     ),
     waterfall AS (
-        -- Priority: requested_ship_date ASC NULLS LAST, then order id, then
-        -- line id — the list's own sort. Overdue orders go first by
+        -- Priority: orders marked Ready first (owner, 2026-12-03, card 06.2:
+        -- the cases on a Ready order's pallet are not free stock for other
+        -- orders), then requested_ship_date ASC NULLS LAST, then order id,
+        -- then line id — the list's own sort. Overdue orders go first by
         -- arithmetic; undated orders go last; ties break on creation order.
         SELECT c.*,
                COALESCE(oh.on_hand_lb, 0) AS on_hand_lb,
@@ -13882,7 +13892,7 @@ SALES_ORDER_READINESS_SQL = """
         LEFT JOIN alloc_by_product abp ON abp.product_id = c.product_id
         WINDOW by_priority AS (
             PARTITION BY c.product_id
-            ORDER BY c.requested_ship_date ASC NULLS LAST,
+            ORDER BY c.order_ready DESC, c.requested_ship_date ASC NULLS LAST,
                      c.sales_order_id ASC, c.line_id ASC)
     ),
     waterfall_alloc AS (
@@ -13916,7 +13926,7 @@ SALES_ORDER_READINESS_SQL = """
         FROM waterfall_need wn
         WINDOW by_priority AS (
             PARTITION BY wn.product_id
-            ORDER BY wn.requested_ship_date ASC NULLS LAST,
+            ORDER BY wn.order_ready DESC, wn.requested_ship_date ASC NULLS LAST,
                      wn.sales_order_id ASC, wn.line_id ASC)
     ),
     coverage AS (
@@ -14130,7 +14140,7 @@ def _load_sales_order_readiness(cur, order_rows: list) -> tuple[dict, dict]:
     if not order_rows:
         return {}, {}
     order_ids = [int(row["id"]) for row in order_rows]
-    cur.execute(SALES_ORDER_READINESS_SQL, (order_ids, BALANCE_EPSILON))
+    cur.execute(SALES_ORDER_READINESS_SQL, (order_ids, stock_check.held_lot_ids(cur), BALANCE_EPSILON))
     inputs = cur.fetchall()
 
     order_meta = {int(row["id"]): row for row in order_rows}
@@ -14932,7 +14942,8 @@ def list_sales_orders(
                     "total_units": total_units,
                     "shipped_units": shipped_units,
                     "remaining_units": total_units - round(float(r['covered_units'] or 0)),
-                    "pallet_lines": [dict(line, remaining_lb=readiness_by_line.get(line['line_id'], {}).get('readiness', {}).get('remaining_lb', 0))
+                    "pallet_lines": [dict(line, **{key: readiness_by_line.get(line['line_id'], {}).get('readiness', {}).get(key, 0)
+                                                   for key in ('remaining_lb', 'shortage_lb')})
                                      for line in r['pallet_lines']],
                     "ready": bool(r['ready']),
                     "ready_at": r['ready_at'].isoformat() if r['ready_at'] else None,
@@ -22222,3 +22233,5 @@ receive_matching.register_routes(app, sys.modules[__name__])
 weekly_view.register_routes(app, sys.modules[__name__])
 # Purchase requests: /purchase-requests list, check, enter, link, unlink, cancel (migration 114).
 purchase_requests.register_routes(app, sys.modules[__name__])
+# What all open orders together are short, per product: GET /production/to-make (read-only; card B52).
+stock_check.register_routes(app, sys.modules[__name__])

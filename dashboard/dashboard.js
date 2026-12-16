@@ -2561,8 +2561,22 @@
     }
   }
 
-  async function refreshOrders({ headers } = {}) {
-    const generation = state.ordersGeneration = (state.ordersGeneration || 0) + 1;
+  // "Enough stock" / "Short" follows the ledger by itself: the list reloads every two minutes and when
+  // the window comes back, unless someone is reading or typing in it. A failed reload keeps the list.
+  // Someone is in the list: focus in it, an order opened, an explanation open, or a Ready tick being saved.
+  function ordersListInUse() {
+    const list = document.getElementById('orders-list-view');
+    return Boolean(state.orderReadyWrites.size || list?.contains(document.activeElement) || list?.querySelector('.order-lines-row:not(.hidden), .so-explanation:not([hidden])'));
+  }
+
+  function refreshOrdersQuietly() {
+    const list = document.getElementById('orders-list-view');
+    if (document.hidden || !state.ordersLoaded || !list || !list.offsetParent || ordersListInUse()) return;
+    refreshOrders({ ...BACKGROUND_READ, quiet: true });
+  }
+
+  async function refreshOrders({ headers, quiet = false } = {}) {
+    const generation = state.ordersGeneration = (state.ordersGeneration || 0) + 1, writes = state.orderReadyWriteCount || 0;
     hideError('orders-error');
     const container = document.getElementById('orders-table-container');
     container.setAttribute('aria-busy', 'true');
@@ -2582,6 +2596,8 @@
     try {
       const [data, counts] = await Promise.all([fetchSalesAPI('/sales/orders?' + params, { headers }), fetchSalesAPI('/sales/orders/counts', { headers })]);
       if (generation !== state.ordersGeneration) return;
+      // A reload nobody asked for is dropped when the list came into use, or a tick was saved, while it loaded.
+      if (quiet && (ordersListInUse() || writes !== (state.orderReadyWriteCount || 0))) return;
       state.ordersData = (data.orders || []).map(order => ({ ...order, readyInFlight: state.orderReadyWrites.has(String(order.order_id)) }));
       state.ordersCounts = counts;
       state.ordersLoaded = true;
@@ -2592,7 +2608,7 @@
       renderOrdersList();
       renderAttentionStrip();
     } catch (e) {
-      if (generation !== state.ordersGeneration) return;
+      if (generation !== state.ordersGeneration || quiet) return;
       container.innerHTML = '';
       state.ordersData = [];
       state.ordersLoaded = false;
@@ -2766,7 +2782,7 @@
         const order = state.ordersData.find(o => String(o.order_id) === String(orderId));
         const input = container.querySelector(`.order-ready-note-input[data-order-id="${orderId}"]`);
         if (!order || !input || order.state !== 'open' || state.orderReadyWrites.has(String(orderId))) return;
-        state.orderReadyWrites.add(String(orderId));
+        state.orderReadyWrites.add(String(orderId)); state.orderReadyWriteCount = (state.orderReadyWriteCount || 0) + 1;
         order.readyInFlight = true;
         const oldNote = order.note || null;
         order.note = input.value.trim() || null;
@@ -2795,7 +2811,7 @@
       checkbox.addEventListener('change', async () => {
         const order = state.ordersData.find(o => String(o.order_id) === checkbox.dataset.orderId);
         if (!order || state.orderReadyWrites.has(String(order.order_id))) { if (order) checkbox.checked = Boolean(order.ready); return; }
-        state.orderReadyWrites.add(String(order.order_id));
+        state.orderReadyWrites.add(String(order.order_id)); state.orderReadyWriteCount = (state.orderReadyWriteCount || 0) + 1;
         const restoreFocus = checkbox === document.activeElement;
         const previous = Boolean(order.ready);
         order.readyInFlight = true;
@@ -4062,7 +4078,7 @@
       const flag = orderDetailFlag(order);
       if (order.state !== 'open' || state.orderReadyWrites.has(key)) { checkbox.checked = flag.ready; return; }
       const requestedReady = checkbox.checked;
-      state.orderReadyWrites.add(key);
+      state.orderReadyWrites.add(key); state.orderReadyWriteCount = (state.orderReadyWriteCount || 0) + 1;
       checkbox.disabled = true;
       const restoreFocus = document.activeElement === checkbox;
       try {
@@ -6552,7 +6568,9 @@
     initHealthDetails();
 
     document.getElementById('recent-entries-refresh').addEventListener('click', refreshRecentEntries);
+    window.setInterval(refreshOrdersQuietly, 120000);
     document.addEventListener('visibilitychange', () => {
+      refreshOrdersQuietly();
       if (document.hidden) {
         stopRecentEntriesPolling();
       } else if (state.currentTab === 'recent') {
