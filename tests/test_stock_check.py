@@ -299,3 +299,22 @@ def test_the_other_coconut_counts_for_granola_only(client, shop, granola, other_
     order(shop, 'bar', 10, day(2))
     item = to_make(client, shop)['bar']
     assert [(m['product_id'], m['short_lb']) for m in item['missing']] == ([(shop['honey']['id'], short)] if short else [])
+
+
+def test_the_coconut_split_comes_after_a_mix_inside_the_granola_took_its_share(client, shop):
+    cur, token = shop['cur'], shop['token']
+    cur.execute("UPDATE products SET odoo_code='11013' WHERE id=%s", (shop['honey']['id'],))
+    cur.execute("UPDATE products SET odoo_code='11014' WHERE id=%s", (shop['water']['id'],))
+    outer = _product(cur, 'Granola outer', 'batch', token)
+    cur.execute('UPDATE products SET default_batch_lb=14 WHERE id=%s', (outer['id'],))
+    for item, lb in ((shop['honey'], 4), (shop['batch'], 10)):          # the mix takes 4 lb of the same coconut
+        cur.execute('INSERT INTO batch_formulas(product_id,ingredient_product_id,quantity_lb,exclude_from_inventory) VALUES (%s,%s,%s,false)',
+                    (outer['id'], item['id'], lb))
+    bar = _product(cur, 'outerbar', 'finished', token, parent_batch_product_id=outer['id'])
+    stock(shop, 'oats', 6)
+    stock(shop, 'honey', 4)
+    stock(shop, 'water', 4)
+    order_id, _ = _seed_order(cur, shop['customer'], shop['seed'], ship_date=day(2))
+    _add_line(cur, order_id, bar['id'], 14)
+    item = next(i for i in to_make(client) if i['product_id'] == bar['id'])
+    assert (item['ingredients'], item['missing']) == ('enough', [])

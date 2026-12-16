@@ -180,13 +180,10 @@ class _Needs:
             sums['kind'] = sums['kind'] or entry['kind']
         return found
 
-    def lines(self, product, formula, batches):
-        """[(ingredient, lb)] of so many batches; missing oat bran becomes extra
+    def swaps(self, product, wanted):
+        """The same {ingredient: lb}, as Make would use it now: missing oat bran becomes extra
         oats, and a granola's missing coconut the other coconut as far as there is any."""
-        wanted = {}
-        for line in formula:
-            if not line['excluded']:
-                wanted[line['product_id']] = wanted.get(line['product_id'], 0.0) + line['quantity_lb'] * batches
+        wanted = dict(wanted)
         if product['type'] == 'batch' and self.bran in wanted and self.oats:
             have = min(wanted[self.bran], self.free(self.bran))
             wanted[self.oats] = wanted.get(self.oats, 0.0) + wanted[self.bran] - have
@@ -197,7 +194,7 @@ class _Needs:
             swap = min(max(0.0, wanted[mine] - self.free(mine)), self.free(other))
             wanted[mine] -= swap
             wanted[other] = swap
-        return [(item, lb) for item, lb in wanted.items() if lb > 0]
+        return {item: lb for item, lb in wanted.items() if lb > 0}
 
     def make(self, pid, lb, missing, path=()):
         """Cover lb of batch `pid`: stock, then what is left of batches already asked for above,
@@ -220,10 +217,15 @@ class _Needs:
             return None
         batches = math.ceil(lb / self.output(product) - 1e-9)
         known, mine = True, {}
-        for item, need in self.lines(product, formula, batches):
-            if self.products[item]['type'] == 'batch' and self.formulas.get(item):
-                known = self.make(item, need, mine, path + (pid,)) is not None and known
-                continue
+        wanted, inner = defaultdict(float), defaultdict(float)
+        for line in formula:
+            if not line['excluded']:
+                item = line['product_id']
+                batch = self.products[item]['type'] == 'batch' and self.formulas.get(item)
+                (inner if batch else wanted)[item] += line['quantity_lb'] * batches
+        for item, need in inner.items():          # first: a batch inside this one draws from the same stock
+            known = self.make(item, need, mine, path + (pid,)) is not None and known
+        for item, need in self.swaps(product, wanted).items():
             self.add(mine, item, need, self.draw(item, need, batch=product), self.rule(product, item)[0])
         missing.update(mine)
         left = batches * self.output(product) - lb
