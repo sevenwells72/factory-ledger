@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 20:20 — Weekly view: fixes after the second Codex review (branch feat/weekly-view, not deployed)
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** Old direct Found entries show only their own note, also those that made a new product; an order close or cancel is matched to the ticket that made it, so a later direct change is not hidden; odd saved order numbers cannot break the page.
+- **Why:** Second Codex review
+
+---
+
 ## 2026-12-15 20:14 — Weekly view: fixes after the first Codex review (branch feat/weekly-view, not deployed)
 - **File(s) changed:** `weekly_view.py`, `docs/deployments/weekly-view.md`, `tests/test_weekly_view.py`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`
 - **What changed:** Book balance taken as it stood at the entry; old direct Found entries listed as found stock with their note; oat bran swap listed also without an ingredient review; Make, Pack and Spanish Found notes shown; orders closed or cancelled by a status ticket or without a ticket listed once; unfinished batch names the Make that counts; undo steps corrected; the page added to two test lists.

@@ -271,10 +271,12 @@ def _other_adjustments(cur, catalog, people, start, end):
             FROM ledger_current_transaction_lines l JOIN products p ON p.id=l.product_id
             LEFT JOIN lots x ON x.id=l.lot_id
             LEFT JOIN LATERAL (SELECT a.reason_notes, a.reason_notes_es FROM inventory_adjustments a
-                               WHERE a.lot_id=l.lot_id AND a.adjustment_type='found' ORDER BY a.id LIMIT 1) f ON true
+                               WHERE a.lot_id=l.lot_id AND a.adjustment_type='found' AND a.quantity_adjustment=l.quantity_lb
+                                 AND abs(extract(epoch FROM a.created_at-%(at)s)) < 10   -- saved in the same step
+                               ORDER BY abs(extract(epoch FROM a.created_at-%(at)s)), a.id LIMIT 1) f ON true
             WHERE l.transaction_id=%(id)s ORDER BY l.id""",
             {'id': txn['id'], 'at': txn['created_at'], 'tx_ids': None})     # the book as it stood then: later voids aside
-        is_found = (txn['notes'] or '').startswith('Found inventory: ')     # the old direct Found routes write this
+        is_found = (txn['notes'] or '').startswith(('Found inventory: ', 'Found inventory with new product: '))  # the old direct routes
         rules, texts = [], []
         for line in lines:
             delta, book = float(line['quantity_lb']), float(line['book'])
@@ -522,7 +524,7 @@ def _orders(cur, people, start, end):
         SELECT 'receipt:'||w.receipt_number AS key, w.receipt_number, w.actor_id, w.operator_id, w.committed_at AS at,
                CASE WHEN w.action='cancel_order' OR w.payload->>'status'='cancelled' THEN 'cancel_order' ELSE 'close_order' END AS kind,
                w.payload->>'reason' AS reason, w.payload->>'note' AS note, so.order_number, c.name AS customer
-        FROM write_tickets w LEFT JOIN sales_orders so ON so.id=(w.payload->>'order_id')::integer
+        FROM write_tickets w LEFT JOIN sales_orders so ON so.id::text=w.payload->>'order_id'
         LEFT JOIN customers c ON c.id=so.customer_id
         WHERE {ORDER_EXIT} AND w.committed_at >= %(start)s AND w.committed_at < %(end)s
         UNION ALL
@@ -531,8 +533,10 @@ def _orders(cur, people, start, end):
                so.state_reason, so.state_note, so.order_number, c.name
         FROM sales_orders so LEFT JOIN customers c ON c.id=so.customer_id
         WHERE so.state IN ('closed','cancelled') AND so.state_changed_at >= %(start)s AND so.state_changed_at < %(end)s
-          AND NOT EXISTS (SELECT 1 FROM write_tickets w WHERE {ORDER_EXIT} AND (w.payload->>'order_id')::integer=so.id
-                          AND abs(extract(epoch FROM w.committed_at-so.state_changed_at)) < 60)
+          AND NOT EXISTS (SELECT 1 FROM write_tickets w WHERE {ORDER_EXIT} AND w.payload->>'order_id'=so.id::text
+                          -- the ticket that made this change: same outcome, committed moments after it
+                          AND (w.action='cancel_order' OR w.payload->>'status' IS NOT DISTINCT FROM 'cancelled')=(so.state='cancelled')
+                          AND w.committed_at >= so.state_changed_at AND w.committed_at < so.state_changed_at + interval '60 seconds')
         ORDER BY at""", {'start': start, 'end': end}):
         what = ', '.join(x for x in (t['order_number'], t['customer']) if x)
         rows.append(_row(t['key'], t['at'], t['kind'], people.name(t['actor_id'], t['operator_id']), (what, what),

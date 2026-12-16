@@ -369,14 +369,22 @@ def test_a_later_void_does_not_change_what_an_older_correction_was_compared_with
     assert why(row(weekly(client, '2026-12-07'), key=f'transaction:{txn}')) == []
 
 
-def test_found_stock_from_the_old_direct_route_is_found_stock(client, db_cursor, people, lot_of_1000, items):
+def test_found_stock_from_the_old_direct_routes_is_found_stock_with_its_own_note(client, db_cursor, people, lot_of_1000, items):
     lot, line = lot_of_1000
-    txn = line('adjust', 40, 'Found inventory: found_during_count', datetime(2026, 12, 8, 9, tzinfo=NY), reason_code='physical_count')
-    db_cursor.execute('''INSERT INTO inventory_adjustments(lot_id,product_id,adjustment_type,quantity_before,quantity_adjustment,quantity_after,
-                             uom,reason_code,reason_notes_es) VALUES (%s,%s,'found',0,40,40,'lb','found_during_count','Detrás de la tarima')''',
-                      (lot, items['ingredient']['id']))
-    got = row(weekly(client, '2026-12-07'), key=f'transaction:{txn}')
-    assert (got['kind'], got['highlighted'], got['note']) == ('found', False, 'Detrás de la tarima')
+    db_cursor.execute('ALTER TABLE inventory_adjustments DISABLE TRIGGER USER')
+    first, second = datetime(2026, 12, 8, 9, tzinfo=NY), datetime(2026, 12, 8, 15, tzinfo=NY)
+    entries = [(line('adjust', 40, f'{start}found_during_count', at, reason_code='physical_count'), at, note) for start, at, note in (
+        ('Found inventory: ', first, 'Detrás de la tarima'), ('Found inventory with new product: ', second, 'Arriba'))]
+    other = line('adjust', 40, 'Found inventory: found_during_count', second + timedelta(hours=1), reason_code='physical_count')
+    for _, at, note in entries:
+        db_cursor.execute('''INSERT INTO inventory_adjustments(lot_id,product_id,adjustment_type,quantity_before,quantity_adjustment,quantity_after,
+                                 uom,reason_code,reason_notes_es,created_at) VALUES (%s,%s,'found',0,40,40,'lb','found_during_count',%s,%s)''',
+                          (lot, items['ingredient']['id'], note, at + timedelta(milliseconds=20)))
+    doc = weekly(client, '2026-12-07')
+    for txn, _, note in entries:
+        got = row(doc, key=f'transaction:{txn}')
+        assert (got['kind'], got['highlighted'], got['note']) == ('found', False, note)
+    assert row(doc, key=f'transaction:{other}')['note'] is None              # no saved note of its own: none shown
 
 
 def test_a_found_ticket_keeps_the_spanish_note(client, actors, people, items):
@@ -407,9 +415,14 @@ def test_orders_show_once_however_they_were_closed(client, db_cursor, people):
     ticket('update_order_status', {'order_id': by_status, 'status': 'cancelled'}, 'ORD-WV-2')
     ticket('close_order', {'order_id': own, 'reason': 'short_closed'}, 'ORD-WV-3')
     ticket('update_order_status', {'order_id': own, 'status': 'ready'}, 'ORD-WV-4')          # not an exit
+    again = order('SO-WV-5', 'cancelled', 'other', 'Closed, reopened, then cancelled')       # the close ticket is another event
+    ticket('close_order', {'order_id': again, 'reason': 'short_closed'}, 'ORD-WV-5')
+    ticket('close_order', {'order_id': 'SO-123', 'reason': 'other'}, 'ORD-WV-6')              # odd saved data never breaks the page
     got = sorted((r['key'], r['kind'], r['who_en'], r['note']) for r in weekly(client)['rows'] if 'SO-WV' in r['what_en'])
     assert got == [(f'order:{direct}', 'cancel_order', 'Luz', 'Same as SO-WV-0'),
-                   ('receipt:ORD-WV-2', 'cancel_order', 'Luz', None), ('receipt:ORD-WV-3', 'close_order', 'Luz', None)]
+                   (f'order:{again}', 'cancel_order', 'Luz', 'Closed, reopened, then cancelled'),
+                   ('receipt:ORD-WV-2', 'cancel_order', 'Luz', None), ('receipt:ORD-WV-3', 'close_order', 'Luz', None),
+                   ('receipt:ORD-WV-5', 'close_order', 'Luz', None)]
 
 
 def test_shift_reports_show_with_their_notes(client, db_cursor, people):
