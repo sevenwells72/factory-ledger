@@ -3,9 +3,11 @@
 Read only. Nothing is set aside and nothing is locked: both screens are worked out
 from the ledger each time they are read.
 
-* Enough or short (`main.py::SALES_ORDER_READINESS_SQL`): stock is counted once, in
-  order of the date wanted. Orders without a date wanted come last; the older order
-  number goes first on the same date. Later orders show short, and by how much.
+* Enough or short (`main.py::SALES_ORDER_READINESS_SQL`): stock is counted once.
+  Orders marked Ready come first: the cases on their pallet are not free stock for other
+  orders (card 06.2; owner, 2026-12-03). Then in order of the date wanted. Orders without a date wanted come
+  last; the older order number goes first on the same date. Later orders show short, and by
+  how much. Taking the Ready mark off frees the cases again.
 * Batches on hold do not count. Factory Ledger refuses to ship a held batch to
   anyone, so the rule for "needs Yashan oats" customers (leave held batches out)
   holds for every customer.

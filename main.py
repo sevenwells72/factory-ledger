@@ -13853,12 +13853,14 @@ SALES_ORDER_READINESS_SQL = """
         -- Remaining is EFFECTIVE (ledger-posted shipments), as everywhere.
         SELECT sol.id AS line_id, sol.sales_order_id, sol.product_id,
                so.requested_ship_date,
+               COALESCE(sof.ready, false) AS order_ready,
                GREATEST(0, sol.quantity_lb - COALESCE(se.shipped_effective_lb, 0))
                    AS remaining_lb,
                COALESCE(abl.allocated_lb, 0) AS allocated_lb
         FROM relevant_products rp
         JOIN sales_order_lines sol ON sol.product_id = rp.product_id
         JOIN sales_orders so ON so.id = sol.sales_order_id
+        LEFT JOIN sales_order_flags sof ON sof.so_number = so.order_number
         LEFT JOIN shipped_eff se ON se.line_id = sol.id
         LEFT JOIN alloc_by_line abl
                ON abl.line_id = sol.id AND abl.product_id = sol.product_id
@@ -13867,8 +13869,10 @@ SALES_ORDER_READINESS_SQL = """
           AND sol.quantity_lb - COALESCE(se.shipped_effective_lb, 0) > %s
     ),
     waterfall AS (
-        -- Priority: requested_ship_date ASC NULLS LAST, then order id, then
-        -- line id — the list's own sort. Overdue orders go first by
+        -- Priority: orders marked Ready first (owner, 2026-12-03, card 06.2:
+        -- the cases on a Ready order's pallet are not free stock for other
+        -- orders), then requested_ship_date ASC NULLS LAST, then order id,
+        -- then line id — the list's own sort. Overdue orders go first by
         -- arithmetic; undated orders go last; ties break on creation order.
         SELECT c.*,
                COALESCE(oh.on_hand_lb, 0) AS on_hand_lb,
@@ -13884,7 +13888,7 @@ SALES_ORDER_READINESS_SQL = """
         LEFT JOIN alloc_by_product abp ON abp.product_id = c.product_id
         WINDOW by_priority AS (
             PARTITION BY c.product_id
-            ORDER BY c.requested_ship_date ASC NULLS LAST,
+            ORDER BY c.order_ready DESC, c.requested_ship_date ASC NULLS LAST,
                      c.sales_order_id ASC, c.line_id ASC)
     ),
     waterfall_alloc AS (
@@ -13918,7 +13922,7 @@ SALES_ORDER_READINESS_SQL = """
         FROM waterfall_need wn
         WINDOW by_priority AS (
             PARTITION BY wn.product_id
-            ORDER BY wn.requested_ship_date ASC NULLS LAST,
+            ORDER BY wn.order_ready DESC, wn.requested_ship_date ASC NULLS LAST,
                      wn.sales_order_id ASC, wn.line_id ASC)
     ),
     coverage AS (

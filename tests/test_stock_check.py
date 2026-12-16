@@ -42,7 +42,7 @@ def stock(shop, key, lb, code='A'):
 
 
 def order(shop, key, lb, wanted):
-    order_id, number = _seed_order(shop['cur'], shop['customer'], shop['seed'], ship_date=wanted)
+    order_id, number = _seed_order(shop['cur'], shop['customer'], shop['seed'], ship_date=wanted, floor_ready=False)
     return order_id, _add_line(shop['cur'], order_id, shop[key]['id'], lb)
 
 
@@ -74,6 +74,47 @@ def test_the_order_wanted_first_gets_the_stock_and_the_list_adds_up_the_rest(cli
     assert (item['short_lb'], item['short_cases'], item['owed_lb'], item['on_hand_lb']) == (55, 11, 155, 100)
     assert item['first_date'] == day(9).isoformat()
     assert [(o['order_id'], o['short_lb']) for o in item['orders']] == [(late, 50), (undated, 5)]
+
+
+def ready(shop, order_id, on=True):
+    shop['cur'].execute("""INSERT INTO sales_order_flags(so_number,ready,ready_at,ready_by)
+                           SELECT order_number,%s,now(),'Arturo' FROM sales_orders WHERE id=%s
+                           ON CONFLICT (so_number) DO UPDATE SET ready=EXCLUDED.ready""", (on, order_id))
+
+
+def test_cases_of_a_ready_order_are_not_free_stock_for_an_earlier_order(client, shop):
+    """Card 06.2 (owner, 2026-12-03): from Ready on, the pallet's cases no longer count for other orders."""
+    stock(shop, 'bar', 100)
+    soon, _ = order(shop, 'bar', 70, day(1))
+    late, _ = order(shop, 'bar', 80, day(9))
+    assert [listed(client, shop)[o]['shortage_lb'] for o in (soon, late)] == [0, 50]
+    ready(shop, late)
+    assert [listed(client, shop)[o]['shortage_lb'] for o in (soon, late)] == [50, 0]
+    item = to_make(client, shop)['bar']
+    assert (item['short_lb'], item['first_date']) == (50, day(1).isoformat())
+    assert [(o['order_id'], o['short_lb']) for o in item['orders']] == [(soon, 50)]
+    ready(shop, late, on=False)        # off the pallet again: the date decides
+    assert [listed(client, shop)[o]['shortage_lb'] for o in (soon, late)] == [0, 50]
+
+
+def test_two_ready_orders_go_by_date_and_an_undated_ready_order_keeps_its_pallet(client, shop):
+    stock(shop, 'bar', 100)
+    plain, _ = order(shop, 'bar', 30, day(1))
+    undated, _ = order(shop, 'bar', 40, None)
+    dated, _ = order(shop, 'bar', 50, day(8))
+    ready(shop, undated)
+    ready(shop, dated)
+    assert [listed(client, shop)[o]['shortage_lb'] for o in (dated, undated, plain)] == [0, 0, 20]
+
+
+def test_a_cancelled_ready_order_holds_nothing_back(client, shop):
+    stock(shop, 'bar', 100)
+    plain, _ = order(shop, 'bar', 100, day(1))
+    gone, _ = order(shop, 'bar', 60, day(5))
+    ready(shop, gone)
+    assert listed(client, shop)[plain]['shortage_lb'] == 60
+    shop['cur'].execute("UPDATE sales_orders SET state='cancelled',state_reason='customer_cancelled' WHERE id=%s", (gone,))
+    assert listed(client, shop)[plain]['shortage_lb'] == 0
 
 
 def test_nothing_short_and_closed_or_cancelled_orders_are_not_listed(client, shop):

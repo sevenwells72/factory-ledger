@@ -73,7 +73,7 @@
     const stockWord = open ? stockText(order) : '';
     const pallet = palletContent(order.pallet_lines);
     const pallets = trigger('pallets-' + id, escape(pallet.text), 'Pallets estimate the space needed from case quantities. Mixed pallets combine products; parentheses show the pallet equivalent.', pallet.specifics);
-    const stockCell = stockWord ? `${remaining}<div class="so-stock${order.shortage_lb > 0.01 ? ' so-stock-short' : ''}">${trigger('stock-' + id, escape(stockWord), 'Stock is counted in order of the date wanted. Nothing is set aside. Batches on hold do not count.', stockContent(order), 'so-stock-word')}</div>` : remaining;
+    const stockCell = stockWord ? `${remaining}<div class="so-stock${order.shortage_lb > 0.01 ? ' so-stock-short' : ''}">${trigger('stock-' + id, escape(stockWord), 'Orders marked Ready are counted first: the cases on their pallet are not free for other orders. Then in order of the date wanted. Batches on hold do not count.', stockContent(order), 'so-stock-word')}</div>` : remaining;
     const cells = [readyCell,identity,trigger('customer-' + id,escape(order.customer || '—'),'The customer receiving this sales order.',paragraph(order.customer || 'Customer not recorded.'),'so-customer'),ship,fulfillment,health,stockCell,pallets];
     const names = ['Ready to ship','SO #','Customer','Ship by','Fulfillment','Health','Left to ship','Pallets'];
     const classes = ['order-ready-cell','order-identity-cell','so-customer-cell','ship-by-cell','so-fulfillment-cell','so-health-cell','num','num order-pallet-total'];
