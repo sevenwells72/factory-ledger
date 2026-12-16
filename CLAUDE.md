@@ -106,7 +106,7 @@ Classify each task before reading code. The tier depends on what the change can 
   * authentication, keys, roles or PINs;
   * migrations or startup DDL, idempotency, or helpers shared across modules;
   * GPT schema or instructions;
-  * deploy config (`railway.json`, `Procfile`, `netlify.toml`, `requirements.txt`).
+  * deploy config (`Procfile`, `netlify.toml`, `requirements.txt`, Railway service settings such as Watch Paths).
 
   For High changes:
   * Trace dependencies both ways.

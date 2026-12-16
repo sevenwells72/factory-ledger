@@ -2,21 +2,18 @@
 
 ## For the owner-only buttons release (board card A35): finish the railway.json move (Michael, 2026-12-15)
 
-Decided by Michael on 2026-12-15. Do both inside the A35 pull request, the next one that
-deploys the live server anyway, and before 2027-01-01 (Railway stops reading `railway.json`
-then). Not separately.
+Railway stops reading `railway.json` on 2027-01-01. State on 2026-12-15:
 
-- **Delete `railway.json`** in that pull request. Since 2026-12-15 (changelog row 362) its
-  watch list is also set in the own Railway settings (Watch Paths) of all six
-  repo-connected services, and a staging branch test showed the service setting alone
-  decides deploys once the file is gone. Remove `/railway.json` from the map wording in
-  `docs/ARCHITECTURE-MAP.md` in the same change.
-- **Add `/scripts/**` to the Watch Paths of exceptions-sweep, expire-tickets,
-  exceptions-sweep-staging and expire-tickets-staging only.** Not FastAPI, not
-  FastAPI-staging. Today a change to only `scripts/` does not redeploy the nightly jobs.
-  This is a production setting: it needs Michael's yes for that step, read each service
-  back afterwards, and confirm no service started a deploy.
-- **Proof that closes board card A43:** after that release, the next record-only merge
+- **`railway.json` deleted** in the A35 pull request (#299). Its watch list is in the own
+  Railway settings (Watch Paths) of all six repo-connected services (changelog row 362).
+- **`/scripts/**` added to the Watch Paths of exceptions-sweep-staging and
+  expire-tickets-staging** on 2026-12-15 at 7:35 PM ET; read back, no deploy started. While
+  `railway.json` is still on main it overrides the settings, so this starts to count with the
+  merge of #299.
+- **Still to do: the same for exceptions-sweep and expire-tickets (production).** It needs
+  Michael's yes for that step; read each service back afterwards and confirm no service
+  started a deploy. Not FastAPI, not FastAPI-staging.
+- **Proof that closes board card A43:** after the A35 release, the next record-only merge
   to main must show the live server (FastAPI) as SKIPPED in Railway's deployment list.
   Record it in the changelog.
 

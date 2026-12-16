@@ -41,14 +41,14 @@ new module. To regenerate the non-secret command:
 python scripts/staging_start_command.py
 ```
 
-Set the resulting command on **FastAPI-staging only**. Do not put it in the shared
-`railway.json` or update production settings. Regenerate this embedded command
+Set the resulting command on **FastAPI-staging only**. Do not put it in a shared
+config file or update production settings. Regenerate this embedded command
 when changing the guard. The service listens on `PORT=8000` and checks `/health`.
 
 Both web launch paths use a 75-second uvicorn keep-alive timeout: production's
 autodetected command is in `Procfile`; the staging command generator passes
 `timeout_keep_alive=75`. Keep start commands service-specific: a shared
-`railway.json` start command would also override the scheduled jobs. When applying
+start command would also override the scheduled jobs. When applying
 this change to FastAPI-staging, add `timeout_keep_alive=75` to the **current**
 embedded `uvicorn.Config` call, preserving its database guard and Railway proxy
 adapter. The hosted command includes that adapter ahead of this branch; do not
