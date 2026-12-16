@@ -2,7 +2,8 @@
 """Daily notice reminders (migration 109): 8 AM New York time, Monday to Friday.
 
 Owner, 2026-12-11: a reminder repeats every weekday morning until its cause is
-settled ("purchase request still not ordered" comes with purchase requests).
+settled: a purchase request still not ordered (`purchase_requests.reminder_rule`, 114),
+reminded to the person who orders it.
 Owner, 2026-12-15: every Monday, one short email with a link to last week's page
 goes to Michael only (`weekly_view.monday_notice`). This script runs every
 rule once per plant day (`person_notices.run_reminders`), then sends the emails
@@ -30,6 +31,7 @@ from psycopg2.extras import RealDictCursor
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import permissions  # noqa: E402
 import person_notices  # noqa: E402
+import purchase_requests  # noqa: E402
 import weekly_view  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exceptions_sweep import guarded_database_url  # noqa: E402
@@ -62,7 +64,7 @@ def main(argv=None, pauses=(0, 45, 90), sleep=time.sleep):
     today = now.astimezone(permissions.PLANT_TIMEZONE).date()
     with transaction() as cur:
         counts = person_notices.run_reminders(None, cur, today,   # None: no web sender; sent below
-                                              [*person_notices.REMINDER_RULES, WEEKLY_RULE])
+                                              [*person_notices.REMINDER_RULES, purchase_requests.RULE, WEEKLY_RULE])
     print(f'Reminders for {today}: ' + (', '.join(f'{k} {v}' for k, v in counts.items()) or 'no rules'))
     for pause in pauses:            # an email the service did not take is tried again this morning; after
         sleep(pause)                # that the nightly job (scripts/exceptions_sweep.py) keeps trying

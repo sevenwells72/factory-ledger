@@ -5926,6 +5926,8 @@
     }
     try {
       const data = await fetchSalesAPI('/supply-requests?status=all&limit=500', { headers });
+      // 114: FL hides the old list from the shared key and points to the Purchase requests page.
+      state.supplies.requestsMovedTo = data.hidden && data.moved_to ? String(data.moved_to) : '';
       state.supplies.requests = (data.supply_requests || []).sort((a, b) =>
         Date.parse(b.created_at || '') - Date.parse(a.created_at || '') || Number(b.id) - Number(a.id)
       );
@@ -5949,6 +5951,11 @@
     countBadge.textContent = String(openCount);
     countBadge.setAttribute('aria-label', `${openCount} open supply requests`);
     renderAttentionStrip();
+    if (state.supplies.requestsMovedTo === 'purchase-requests.html') {
+      container.innerHTML = '<div class="orders-empty">Purchase requests now have their own page (Arturo, Luz and Michael only): ' +
+        '<a href="purchase-requests.html">Purchase requests / Solicitudes de compra</a></div>';
+      return;
+    }
     const showDone = document.getElementById('supply-requests-show-done').checked;
     const requests = state.supplies.requests.filter(request => showDone || request.status === 'open');
     if (requests.length === 0) {
@@ -6016,6 +6023,7 @@
   }
 
   function openSupplyRequestModal() {
+    if (state.supplies.requestsMovedTo === 'purchase-requests.html') { window.location.href = 'purchase-requests.html'; return; }
     state.supplies.lastFocusedElement = document.activeElement;
     const form = document.getElementById('supply-request-form');
     form.reset();

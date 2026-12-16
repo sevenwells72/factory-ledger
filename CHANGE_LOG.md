@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 04:04 — Purchase requests: Arturo enters, Luz or Michael order, closes at first delivery (migration 114, not applied anywhere)
+- **File(s) changed:** `migrations/114_purchase_requests.sql`, `migrations/down/114_purchase_requests_down.sql`, `purchase_requests.py`, `supplies.py`, `main.py`, `permissions.py`, `person_notices.py`, `scripts/notice_reminders.py`, `dashboard/purchase-requests.html`, `dashboard/purchase-requests.js`, `dashboard/index.html`, `dashboard/dashboard.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_purchase_requests.py`, `tests/test_purchase_requests_ui.js`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`, `tests/fixtures/route_contract/routes.jsonl`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** New purchase_requests.py and migration 114 (columns on supply_requests: who entered, orderer Luz/Michael, ordered/cancelled with who and why, duplicate acknowledgement). Routes GET/POST /purchase-requests, POST /purchase-requests/{id}/ordered and /cancel; only Arturo, Luz and Michael (server-enforced); Arturo or Michael enter; FL warns about an open request or order on the way and the request can still be added; notice to the orderer right away; ordered = an open FL order of the same item or a typed note; closed is derived from the first live delivery for that order (voids and undone links reopen it); 8 AM weekday reminder rule in scripts/notice_reminders.py. Old /supply-requests writes refused once 114 is on; its list is empty for anyone else and the home page points to the new page. New page purchase-requests.html/.js, home nav link.
+- **Why:** Owner's overnight build request 2026-12-15 10:51 PM ET: the purchase-request part of procurement left out of PRs 288 and 291.
+
+---
+
 ## 2026-12-15 22:31 — Record the release of pull request 304 (changelog row 377)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** One row added on top, no existing line moved or changed. Row 371 came in with pull request 304 and stays as written.

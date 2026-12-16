@@ -232,6 +232,9 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         # 111: open orders for the receive form, unmatched deliveries, late link and undo (Luz or Michael).
         ('GET', '/receive/open-orders'), ('GET', '/receive/unmatched'),
         ('POST', '/receive/{transaction_id}/link'), ('POST', '/receive/links/{link_id}/undo'),
+        # 114: purchase requests (Arturo, Luz and Michael only; checked in the handlers).
+        ('GET', '/purchase-requests'), ('POST', '/purchase-requests'),
+        ('POST', '/purchase-requests/{request_id}/ordered'), ('POST', '/purchase-requests/{request_id}/cancel'),
     }
     assert ('POST', '/products/resolve') not in main.DASHBOARD_KEY_ALLOWLIST
 

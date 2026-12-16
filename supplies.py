@@ -18,8 +18,10 @@ transactions, lots or allocations.
 import re
 from typing import Literal, Optional
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel
+
+import purchase_requests
 
 
 class SupplyRequestCreate(BaseModel):
@@ -214,7 +216,7 @@ def register_routes(app, api):
 
 
     @app.post("/supply-requests", status_code=201)
-    def create_supply_request(req: SupplyRequestCreate, _: bool = Depends(api.verify_api_key)):
+    def create_supply_request(req: SupplyRequestCreate, request: Request, _: bool = Depends(api.verify_api_key)):
         """Create a supply request. Exactly one of product_id / item_text (422
         otherwise). No inventory effect."""
         item_text = re.sub(r"\s+", " ", (req.item_text or "").strip()) or None
@@ -236,6 +238,7 @@ def register_routes(app, api):
             raise HTTPException(status_code=422, detail={"error_code": "INVALID_QUANTITY", "message": "qty must be > 0 when provided"})
 
         with api.get_transaction() as cur:
+            purchase_requests.old_routes_write(cur)   # 114: the purchase request page enters requests now
             if has_product:
                 cur.execute("SELECT id FROM products WHERE id = %s", (req.product_id,))
                 if not cur.fetchone():
@@ -259,11 +262,12 @@ def register_routes(app, api):
 
     @app.get("/supply-requests")
     def list_supply_requests(
+        request: Request,
         status: Optional[str] = Query("all", description="open | done | all (default all)"),
         limit: int = Query(500, ge=1, le=2000),
         _: bool = Depends(api.verify_api_key),
     ):
-        """List supply requests, newest first."""
+        """List supply requests, newest first. With 114: Arturo, Luz and Michael only."""
         where, params = [], []
         st = (status or "all").strip().lower()
         if st != "all":
@@ -277,6 +281,11 @@ def register_routes(app, api):
         sql += " ORDER BY sr.created_at DESC, sr.id DESC LIMIT %s"
         params.append(limit)
         with api.get_transaction() as cur:
+            if not purchase_requests.old_routes_read(api, cur, request):
+                # 114: the home page reads this with the shared key. Nothing is shown to anyone but
+                # Arturo, Luz and Michael; the page points to Purchase requests instead of an error.
+                return {"supply_requests": [], "count": 0, "open_count": 0, "done_count": 0, "status": st,
+                        "hidden": True, "moved_to": purchase_requests.PAGE}
             cur.execute(sql, params)
             rows = cur.fetchall()
         items = [_serialize_supply_request(dict(r)) for r in rows]
@@ -290,9 +299,10 @@ def register_routes(app, api):
 
 
     @app.patch("/supply-requests/{supply_request_id}")
-    def update_supply_request(supply_request_id: int, req: SupplyRequestUpdate, _: bool = Depends(api.verify_api_key)):
+    def update_supply_request(supply_request_id: int, req: SupplyRequestUpdate, request: Request, _: bool = Depends(api.verify_api_key)):
         """The only transition: open -> done (sets done_at). Anything else 409."""
         with api.get_transaction() as cur:
+            purchase_requests.old_routes_write(cur)   # 114: ordered/cancelled go through the purchase request page
             cur.execute("SELECT id, status FROM supply_requests WHERE id = %s FOR UPDATE", (supply_request_id,))
             sr = cur.fetchone()
             if not sr:

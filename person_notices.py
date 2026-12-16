@@ -27,7 +27,7 @@ each also appears in his notices list (`mirror_alert`, email_status 'none').
 
 Daily reminders: `run_reminders` runs every registered rule once per plant day
 (scripts/notice_reminders.py, meant for a cron at 8 AM New York, Monday to
-Friday). No rule is registered yet: purchase requests add the first one.
+Friday). Purchase requests (114) add theirs there (`purchase_requests.RULE`).
 
 Off until migration 109's marker exists: `notify` records nothing and the
 routes answer "not switched on yet".
