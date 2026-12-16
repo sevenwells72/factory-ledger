@@ -189,13 +189,17 @@ def test_an_unknown_lot_or_entry_saves_and_goes_on_the_review_list(client, db_cu
     [row] = reviews(db_cursor, done['transaction_id'])
     assert row['detail']['review'] == ['OTHER_LOT_UNKNOWN', 'ENTRY_UNKNOWN'] and row['detail']['message_es']
     assert row['owner_actor_id'] == on_actor(db_cursor, 'Arturo')
-    # Luz does not close it; Arturo does, with a note; stock does not move.
+    # A note closes it for nobody: it shows the pounds until the correction is voided (Michael, 2026-12-16).
+    assert '300 lb' in row['detail']['message'] and '300 lb' in row['detail']['message_es']
     body = {'resolution_kind': 'acknowledged', 'note': 'Asked the night shift, nobody knows'}
     assert client.post(f'/exceptions/{row["id"]}/resolve', json=body, headers=named('Luz')).status_code == 403
-    before = ingredient.stock()
-    closed = client.post(f'/exceptions/{row["id"]}/resolve', json=body, headers=named('Arturo'))
-    assert closed.status_code == 200, closed.text
-    assert ingredient.stock() == before
+    for name in ('Arturo', 'Michael'):
+        error(client.post(f'/exceptions/{row["id"]}/resolve', json=body, headers=named(name)), 409, 'WRONG_LOT_NEEDS_BOTH_LOTS')
+        shown = client.get('/exceptions', params={'kind': 'WRONG_LOT_REVIEW'}, headers=named(name)).json()['exceptions']
+        assert [e['allowed_actions'] for e in shown if e['id'] == row['id']] == [[]]
+    event(db_cursor, done['transaction_id'], 'void')
+    assert [(r['status'], r['resolution_kind']) for r in reviews(db_cursor, done['transaction_id'])] == [('resolved', 'voided')]
+    assert ingredient.stock() == (700, 1000)
 
 
 def on_actor(cur, name):

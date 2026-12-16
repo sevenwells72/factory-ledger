@@ -10,7 +10,7 @@ Michael's decisions of 2026-12-16. NOT DEPLOYED.
 |---|---|
 | Batch or shipment chosen | Recall from either lot names it as CORRECTED, with both lots |
 | Not sure | Everything linked to either lot shows as POSSIBLE; review list |
-| Other lot not known | Saves one side only (total stock changes by that side, as before); review list |
+| Other lot not known | Saves one side only (total stock changes by that side, as before); review list, showing the pounds. A note does not close it: it stays until the correction is voided (and entered again with both lots) |
 | Really used lot goes below zero | Saves and opens a shortage |
 | Regular / Yoshon / kosher status differs, or one lot is on hold | Saves; review list; notice to Michael, who alone closes it. No hold is placed or released |
 | Same product, pounds and lot again within 24 hours | Warning only: both sides are already recorded |

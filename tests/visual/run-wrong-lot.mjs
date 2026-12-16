@@ -140,6 +140,7 @@ try {
   await record();
   assert.equal(sql("SELECT count(*) FROM exceptions WHERE kind='WRONG_LOT_REVIEW' AND status='open'"), '1');
   await page.goto(origin + '/dashboard/exceptions.html'); await page.getByText('Wrong-lot correction to review').first().waitFor();
+  await page.getByText('Stays here until it is fixed: void the correction').waitFor();
 
   assert.deepEqual(errors, []);
   console.log('PASS: a wrong-lot correction records both lots in one entry, names the shipment in the recall, and the second side only warns (' + receipt.receipt_number + ')');

@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 15:12 — A wrong-lot correction with an unknown other lot stays on the review list until fixed
+- **File(s) changed:** `exceptions_enforcement.py`, `dashboard/exceptions.js`, `exceptions-guide.js`, `docs/deployments/wrong-lot-corrections.md`, `tests`
+- **What changed:** A note no longer closes such an item for anybody; voiding the correction does. The screen says so in both languages.
+- **Why:** Michael, 2026-12-16: it must stay on the review list, showing the pounds, until it is fixed.
+
+---
+
 ## 2026-12-16 15:11 — Ingredient recall: read shared lots once (extra Codex review)
 - **File(s) changed:** `wrong_lot.py`, `main.py`, `tests/test_wrong_lot.py`
 - **What changed:** The search for corrections further back reads each lot once and only when a correction is on record, instead of building the whole backward tree.

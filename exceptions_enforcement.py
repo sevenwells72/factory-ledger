@@ -1156,6 +1156,12 @@ def allowed_actions(row, actor, *, unverified=True, cur=None):
     return base
 
 
+def needs_both_lots(row):
+    """118: a correction whose other lot is not known leaves total stock wrong, so a note does not close
+    it (Michael, 2026-12-16). Voiding the correction closes it; it is then entered again with both lots."""
+    return row['kind'] == 'WRONG_LOT_REVIEW' and 'OTHER_LOT_UNKNOWN' in ((row.get('detail') or {}).get('review') or [])
+
+
 def _owner_only(row):
     """Kinds only the owner closes, plus a wrong-lot correction between two kinds of lot (118)."""
     return row['kind'] in OWNER_KINDS or (
@@ -1169,7 +1175,7 @@ def _allowed_actions(row, actor, *, unverified=True):
     if row['status'] not in ('open', 'escalated') or not permissions.allowed('resolve_exception', role):
         return []
     owner = permissions.allowed('approve_exception', role)
-    if _owner_only(row) and not owner:
+    if needs_both_lots(row) or (_owner_only(row) and not owner):
         return []
     if row['kind'] in INVENTORY_KINDS and not permissions.inventory_person(actor):
         return []
@@ -1364,6 +1370,10 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
     import resolution_receipts
     actor = resolution_receipts.current_actor(cur, actor)
     row = lock_resolution(cur, exception_id)
+    if needs_both_lots(row) and row['status'] in ('open', 'escalated') and permissions.inventory_person(actor):
+        fail(409, 'WRONG_LOT_NEEDS_BOTH_LOTS',
+             'This stays on the list until it is fixed: total stock is still wrong. Void the correction and enter it again with both lots.',
+             message_es='Esto queda en la lista hasta que se corrija: el inventario total sigue mal. Anula la corrección y regístrala otra vez con los dos lotes.')
     require_resolution(row, actor, body.resolution_kind, cur)
     press = owner_press.check(cur, row['kind'], body.resolution_kind, body,
                               client_source=prepared['client_source'] if prepared else None)
