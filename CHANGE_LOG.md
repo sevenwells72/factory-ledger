@@ -21,6 +21,69 @@
 
 ---
 
+## 2026-12-15 22:51 — Pack form tidy-up: open batches first, finished ones named, fewer ticks, Cancel keeps the form
+- **File(s) changed:** `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_pilot_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_update_notice.js`
+- **What changed:** Recent batches list batches with stock first and mark a batch at 0 lb as Finished; a batch below zero is not called finished. The box for 'This finishes the batch' sits on one line with its words. On a Pack draft, warnings FL does not need a tick for show as notes; the shortage and held-batch boxes stay. Cancel on a Pack draft brings the filled-in form back, as Make does. Screens only: the request sent to the server is unchanged except that the codes of notes are no longer listed as ticked.
+- **Why:** Michael's second overnight list, item 6 (2026-12-15).
+
+---
+
+## 2026-12-16 08:12 — Weekly view branch: main taken in after the staff guides were merged
+- **File(s) changed:** `docs/operating-model/05-guide-michael.md`
+- **What changed:** Kept the rewritten guide from main and added this branch's words to its Week line; both sides of the change log kept in full.
+- **Why:** Release of pull request 314, by assistant on Michael's instruction
+
+---
+
+## 2026-12-15 23:19 — Browser test pictures taken out of the branch feat/weekly-view-order-changes
+- **File(s) changed:** `work/lot-history-browser`
+- **What changed:** Removed 27 generated test pictures and reports (made-up data) that an earlier commit on this branch had picked up.
+- **Why:** They are test output, not part of the change
+
+---
+
+## 2026-12-15 23:10 — Weekly view: no customer name when the order changed between draft and Record
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** An order change saved after someone else's change shows the order number without a customer name.
+- **Why:** Codex read-only review, round 2
+
+---
+
+## 2026-12-15 23:06 — Weekly view: six accuracy fixes from the Codex review
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** Old pounds are shown as 'about' (the draft keeps whole pounds only) and left out when someone else changed the order in between; the customer is the one the order had then; the duplicate-PO permission is not listed as a change; a saved entry in an unknown shape shows without details instead of breaking the page; the older reopen route's limit is written down.
+- **Why:** Codex read-only review, round 1
+
+---
+
+## 2026-12-15 22:56 — Weekly view lists order changes, corrections after shipping and reopened orders
+- **File(s) changed:** `weekly_view.py`, `dashboard/weekly.js`, `dashboard/weekly.html`, `tests/test_weekly_view.py`, `tests/test_weekly_ui.js`, `docs/operating-model/05-guide-michael.md`
+- **What changed:** Three new kinds of lines on Michael's weekly view, read from saved order tickets: an ordered quantity corrected after shipping (old, new, shipped, typed reason), changes to an order already entered (lines, price, ship-by date, customer PO, customer, notes), and reopened orders. None is highlighted. Read-only; no database change.
+- **Why:** Second overnight list, item 7
+
+---
+
+## 2026-12-15 23:17 — Staff guides: what Edit order can change, and extra-kosher found stock
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/08-standard-operating-procedures.md`
+- **What changed:** Edit order changes quantity, price, ship-by date and notes; customer, PO number and an empty date go through Office. Extra-kosher found stock waits for Michael.
+- **Why:** Codex read-only review, round 2
+
+---
+
+## 2026-12-15 23:13 — Staff guides: eight corrections from the Codex fact check
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`
+- **What changed:** Removed the count-to-zero limit that is not switched on yet; said that the newest of several listed batches stays open, that quantity and price cannot be emptied, what Reload does after typing, that rejecting does not ask who pressed, that the test system has a red banner.
+- **Why:** Codex read-only review, round 1
+
+---
+
+## 2026-12-15 23:07 — Staff guides brought up to date with everything live on December 15
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`
+- **What changed:** Rewrote the guides for Arturo, Luz and Miriam, and Michael to match the live screens: name buttons, ChatGPT assistants read-only, purchase order match and photo on Receive, Regular or Yoshon, holds, several source lots and batch finish on Pack, signed paper on Ship, own-words reasons, order page editing, Luz's limits, notices, Week page, who pressed. Access page and procedures updated; the October 28 review marked as history.
+- **Why:** Michael's overnight list, item 9. Documents only.
+
+---
+
 ## 2026-12-15 22:31 — Record the release of pull request 304 (changelog row 377)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** One row added on top, no existing line moved or changed. Row 371 came in with pull request 304 and stays as written.

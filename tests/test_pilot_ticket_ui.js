@@ -288,3 +288,18 @@ test('the Recorded screen says ON HOLD when FL put the saved lot on hold',async(
   await plain.button('Record').onclick();
   assert.equal(plain.find(node=>node.dataset.lotHold!==undefined),undefined);
 });
+
+// Pack form tidy-up (owner list 2026-12-15): a warning that needs no tick is a note; held and shortage boxes stay.
+const packWarnings=[{code:'BATCH_YIELD_DIFFERENCE',requires_ack:false,message:'lot A: the batch ends at zero.',message_es:'lote A: queda en cero.'},{code:'PACK_LOT_SPLIT',requires_ack:false,message:'FL split the pounds.',message_es:'FL repartió las libras.'},{code:'WILL_CREATE_SHORTAGE',requires_ack:false,message:'Short 5 lb.',message_es:'Faltan 5 lb.'},{code:'SOURCE_LOT_ON_HOLD',requires_ack:true,message:'This lot is on hold.',message_es:'Este lote está retenido.'},{code:'NO_FLAG',message:'Unknown kind.',message_es:'Tipo desconocido.'}];
+for(const language of ['en','es'])test(`Pack draft: information is a note, only real questions keep a box in ${language}`,async()=>{
+  const h=await harness({path:'/pack/prepare',language,onPrepare:()=>({ticket:'ticket-1',payload_hash:'hash-1',draft:{},can_commit:true,warnings:packWarnings}),result:{receipt_number:'PK-261020-001',success:true}});
+  assert.deepEqual(h.all(node=>node.dataset.warning!==undefined).map(node=>node.dataset.warning),['WILL_CREATE_SHORTAGE','SOURCE_LOT_ON_HOLD','NO_FLAG']);
+  const notes=h.all(node=>node.dataset.warningInfo!==undefined);assert.deepEqual(notes.map(node=>node.dataset.warningInfo),['BATCH_YIELD_DIFFERENCE','PACK_LOT_SPLIT']);
+  assert.equal(notes[0].textContent,language==='es'?'lote A: queda en cero.':'lot A: the batch ends at zero.');
+  h.find(node=>node.dataset.warning==='SOURCE_LOT_ON_HOLD').checked=true;await (h.button('Record')||h.button('Registrar')).onclick();
+  assert.deepEqual(h.requests.at(-1).body.acknowledged_warnings,['SOURCE_LOT_ON_HOLD']);
+});
+test('Other entry types keep a box for every warning',async()=>{
+  const h=await harness({path:'/ship/prepare',onPrepare:()=>({ticket:'ticket-1',payload_hash:'hash-1',draft:{},can_commit:true,warnings:packWarnings})});
+  assert.equal(h.all(node=>node.dataset.warning!==undefined).length,5);assert.equal(h.all(node=>node.dataset.warningInfo!==undefined).length,0);
+});
