@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 19:01 — Order page save test: wait for the database to exist before dropping it
+- **File(s) changed:** `tests/visual/run-order-page-save.mjs`
+- **What changed:** When the test is stopped while its own database is still being created, it now waits for that to finish and then drops it.
+- **Why:** Second Codex review: a database could be left behind
+
+---
+
 ## 2026-12-15 18:55 — Order page save test: fixes after the Codex review
 - **File(s) changed:** `tests/visual/run-order-page-save.mjs`, `tests/visual/person_selection_fixture.py`
 - **What changed:** The test refuses a database address with options and passes no PG settings on, cleans up its own app and database when it is stopped or the app cannot start, uses an address only its own app holds (PERSON_BROWSER_PORT=0), and checks the reason of a refusal and the saved quantity and price on the receipt.

@@ -27,7 +27,7 @@ const dbUrl = name => { const url = new URL(server); url.pathname = '/' + name; 
 const psql = async (name, ...args) => (await run('psql', [dbUrl(name), '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', ...args], { env: clean, maxBuffer: 16 * 1024 * 1024 })).stdout.trim();
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'fl-order-page-save-'));
 
-let base = null, app = null, appError = null, browser = null, created = false, log = '', page = null, cleaning = null;
+let base = null, app = null, appError = null, browser = null, creating = null, log = '', page = null, cleaning = null;
 // Runs once, whether the test passed, failed or was told to stop (the parent test's time limit sends SIGTERM).
 const cleanup = () => cleaning ??= (async () => {
   await Promise.race([browser?.close().catch(() => {}), new Promise(r => setTimeout(r, 5000).unref())]);
@@ -35,7 +35,8 @@ const cleanup = () => cleaning ??= (async () => {
     const gone = new Promise(r => app.once('exit', r)), hard = setTimeout(() => app.kill('SIGKILL'), 5000);
     app.kill('SIGTERM'); await gone; clearTimeout(hard);
   }
-  if (created) await psql('postgres', '-c', `DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+  // Wait for CREATE DATABASE to finish or fail first: a drop sent before it ends would find nothing.
+  if (creating) { await creating.catch(() => {}); await psql('postgres', '-c', `DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`); }
   await fs.rm(work, { recursive: true, force: true });
 })();
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(signal, () => {
@@ -44,8 +45,9 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(signal, () =>
 });
 
 async function startApp() {
-  created = true;   // set first: a stop during CREATE still drops it
-  await psql('postgres', '-c', `CREATE DATABASE ${dbName}`);
+  creating = psql('postgres', '-c', `CREATE DATABASE ${dbName}`);
+  await creating;
+  if (cleaning) throw new Error('Stopped.');
   await psql(dbName, '-c', 'CREATE EXTENSION IF NOT EXISTS pg_trgm', '-f', path.join(root, 'tests/schema/schema.sql'));
   const env = { ...clean, TEST_DATABASE_URL: dbUrl(dbName), PERSON_BROWSER_PORT: '0', PERSON_BROWSER_FIXTURE_DIR: work };
   // Same workaround as scripts/run_tests.sh for this Mac's Python.
