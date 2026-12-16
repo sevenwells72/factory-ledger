@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 13:18 — Clearer sentence for a lot code FL cannot use (changelog row 406)
+- **File(s) changed:** `receive_new_lot.py`, `tests/test_receive_new_lot.py`
+- **What changed:** The list of allowed signs no longer runs into the next sentence.
+- **Why:** Read-through of every message
+
+---
+
 ## 2026-12-16 13:14 — Assistant keeps a refused delivery's reason and button after a reload (review of changelog row 406)
 - **File(s) changed:** `fl_assistant.py`, `dashboard/fl-assistant.js`, `tests/test_assistant_receive_new_lot.py`, `tests/test_receive_new_lot.py`, `tests/test_assistant_page_round_a.js`
 - **What changed:** A refusal when saving is stored on the draft card; a replaced draft shows Cancelled without a button; tests for photo, order match, supplier lots and Yoshon in the Assistant.

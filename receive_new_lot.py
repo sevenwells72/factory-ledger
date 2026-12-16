@@ -38,8 +38,8 @@ def check_code(code):
     if CODE.fullmatch(code):
         en, es = 'Write the month in English, for example DEC.', 'Escribe el mes en inglés, por ejemplo DEC.'
     else:
-        en = 'A lot code has 3 to 50 characters, starts with a letter or a number, and uses only letters, numbers, spaces and . / # -'
-        es = 'Un código de lote tiene de 3 a 50 caracteres, empieza con una letra o un número y usa solo letras, números, espacios y . / # -'
+        en = 'A lot code starts with a letter or a number, uses only letters, numbers, spaces and . / # - and has 3 to 50 characters.'
+        es = 'Un código de lote empieza con una letra o un número, usa solo letras, números, espacios y . / # - y tiene de 3 a 50 caracteres.'
     raise HTTPException(422, detail('LOT_CODE_INVALID', f'FL cannot use the lot code {code}. {en}',
                                     f'FL no puede usar el código de lote {code}. {es}'))
 

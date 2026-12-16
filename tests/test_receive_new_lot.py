@@ -169,7 +169,9 @@ def test_other_refusals_about_the_lot_code_get_the_same_way_forward(client, db_c
         assert b[0]['message'].endswith(WAY[0]) and b[0]['message_es'].endswith(WAY[1])
         return b[0]
     for code in ('AB', 'LOT_5', '-5 TRUCK', 'X' * 51):
-        assert f'FL cannot use the lot code {code}. A lot code has 3 to 50 characters' in refusal(code, 'LOT_CODE_INVALID')['message']
+        b = refusal(code, 'LOT_CODE_INVALID')
+        assert f'FL cannot use the lot code {code}. A lot code starts with' in b['message'] and 'has 3 to 50 characters. You can' in b['message']
+        assert f'FL no puede usar el código de lote {code}. Un código' in b['message_es'] and 'de 3 a 50 caracteres. Todavía' in b['message_es']
     assert 'Write the month in English' in refusal('DIC 14 2026', 'LOT_CODE_INVALID')['message']
     survivor = make_lot(db_cursor, delivery, 'SURVIVOR-1', None)
     assert f'FL already has lot SURVIVOR-1 of {product}. The lot code SURVIVOR-1 LOT is almost the same' in refusal('survivor-1 lot', 'LOT_CODE_ALMOST_THE_SAME')['message']
