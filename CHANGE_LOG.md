@@ -1,5 +1,33 @@
 # Change Log
 
+## 2026-12-15 19:03 — Order page save test: accept only a plain local database address
+- **File(s) changed:** `tests/visual/run-order-page-save.mjs`
+- **What changed:** TEST_DATABASE_URL must be exactly postgresql://localhost-or-127.0.0.1[:port]/name; options, fragments and other hosts are refused before PostgreSQL is called.
+- **Why:** Third Codex review: a fragment could still name another host
+
+---
+
+## 2026-12-15 19:01 — Order page save test: wait for the database to exist before dropping it
+- **File(s) changed:** `tests/visual/run-order-page-save.mjs`
+- **What changed:** When the test is stopped while its own database is still being created, it now waits for that to finish and then drops it.
+- **Why:** Second Codex review: a database could be left behind
+
+---
+
+## 2026-12-15 18:55 — Order page save test: fixes after the Codex review
+- **File(s) changed:** `tests/visual/run-order-page-save.mjs`, `tests/visual/person_selection_fixture.py`
+- **What changed:** The test refuses a database address with options and passes no PG settings on, cleans up its own app and database when it is stopped or the app cannot start, uses an address only its own app holds (PERSON_BROWSER_PORT=0), and checks the reason of a refusal and the saved quantity and price on the receipt.
+- **Why:** Read-only Codex review of commit 8f0b7dad: two must fix, four should fix
+
+---
+
+## 2026-12-15 18:48 — Automatic browser test for saving on the order page (card A26, part 1)
+- **File(s) changed:** `tests/test_order_page_save_browser.js`, `tests/visual/run-order-page-save.mjs`, `tests/visual/person_selection_fixture.py`, `tests/visual/README.md`
+- **What changed:** New test in the JavaScript suite: a real browser saves on the order page against the real app on its own throwaway local database. It checks a save of cases and pounds with their price units, the receipts, values the page refuses, a change FL refuses, one saved and the next refused, no connection then Save again, and a recorded save whose answer is lost. The fixture server can keep its files in its own folder (PERSON_BROWSER_FIXTURE_DIR). No app code changed.
+- **Why:** Overnight work for Michael 2026-12-15, item 15: the order page save had no automatic browser test
+
+---
+
 ## 2026-12-15 18:19 — FOLLOWUPS: finish the railway.json move inside the A35 release
 - **File(s) changed:** `FOLLOWUPS.md`
 - **What changed:** Added one entry at the top: delete railway.json in the A35 pull request, add /scripts/** to the four nightly-job services' Watch Paths only, and close A43 when the next record-only merge shows FastAPI SKIPPED.

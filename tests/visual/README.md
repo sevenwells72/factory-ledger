@@ -164,6 +164,20 @@ order, retaining the same requested and shippable amounts. These cases verify
 that rendered warning quantities use the shared whole-pound formatter and
 plain action copy instead of raw backend warning strings.
 
+## Order page save (`run-order-page-save.mjs`)
+
+Saving on the order page ("Edit order", "Save changes") against the real app, not route stubs. It starts
+itself: it creates one local database, serves the app on a free port, and drops that database at the end.
+It is part of `node --test tests/*.js` (`tests/test_order_page_save_browser.js`), or alone:
+
+```sh
+node tests/visual/run-order-page-save.mjs    # PLAYWRIGHT_CHANNEL=chrome uses the installed Chrome
+```
+
+It covers a saved change to cases and to pounds (priced per case and per lb), the receipts, values the page
+refuses, a change Factory Ledger refuses, one change saved and the next refused, no connection and then Save
+again, and a recorded save whose answer is lost. Needs local PostgreSQL and `.venv-test`.
+
 ## Output
 
 * `docs/design/audit/06-browser-check.md` — the matrix. Committed.
