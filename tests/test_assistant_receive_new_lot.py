@@ -17,22 +17,22 @@ def fresh(client, chat, card):
 @pytest.mark.parametrize('when', ['prepare', 'save'])
 @pytest.mark.parametrize('rule', list('abcd'))
 def test_refused_delivery_becomes_one_new_lot(client, chat, payload, db_cursor, monkeypatch, rule, when):
-    body = payload | {'lot_code': 'CHAT-LOT-1'}
+    body = payload | {'lot_code': 'CHAT-777-1'}
     if rule == 'b':
         body = {k: v for k, v in body.items() if k != 'supplier_lot_code'} | {'no_supplier_lot': True}
     start = deliveries(db_cursor, payload['product_id'])['n']
     lot = None
     if when == 'prepare' or rule != 'd':
-        lot = make_lot(db_cursor, payload, 'CHAT-LOT-1', rule, changed=when == 'prepare')
+        lot = make_lot(db_cursor, payload, 'CHAT-777-1', rule, changed=when == 'prepare')
     supplier = one(db_cursor, 'SELECT name FROM suppliers WHERE id=%s', payload['supplier_id'])['name']
     model(monkeypatch, resolve_product(db_cursor, payload['product_id']), ('resolve', {'kind': 'supplier', 'query': supplier}), ('prepare_receive', body))
-    card = turn(client, chat, 'receive test stock into FL lot CHAT-LOT-1' + (', no lot on label' if rule == 'b' else '')).json()['cards'][0]
+    card = turn(client, chat, 'receive test stock into FL lot CHAT-777-1' + (', no lot on label' if rule == 'b' else '')).json()['cards'][0]
     assert card['kind'] == 'draft', card
     if when == 'prepare':
         assert card['prepared']['blockers'][0]['code'] == RULES[rule]
     else:
         assert fresh(client, chat, card).status_code == 409, 'a draft that can be saved is not replaced'
-        lot = lot or make_lot(db_cursor, payload, 'CHAT-LOT-1', rule)
+        lot = lot or make_lot(db_cursor, payload, 'CHAT-777-1', rule)
         set_lot(db_cursor, lot, rule)
         refused = record(client, chat, card)
         assert refused.status_code == 409 and refused.json()['result']['detail']['blockers'][0]['code'] == RULES[rule]
@@ -54,8 +54,8 @@ def test_refused_delivery_becomes_one_new_lot(client, chat, payload, db_cursor, 
 
 
 def test_a_failed_new_draft_leaves_the_button_working(client, chat, payload, db_cursor, monkeypatch):
-    make_lot(db_cursor, payload, 'CHAT-LOT-1', 'c')
-    card, _ = make_draft(client, chat, payload | {'lot_code': 'CHAT-LOT-1'}, db_cursor, monkeypatch)
+    make_lot(db_cursor, payload, 'CHAT-777-1', 'c')
+    card, _ = make_draft(client, chat, payload | {'lot_code': 'CHAT-777-1'}, db_cursor, monkeypatch)
     db_cursor.execute('UPDATE suppliers SET active=false WHERE id=%s', (payload['supplier_id'],))
     assert fresh(client, chat, card).status_code == 422
     db_cursor.execute('UPDATE suppliers SET active=true WHERE id=%s', (payload['supplier_id'],))
