@@ -21,7 +21,7 @@ On older receipts and in some lists your account is shown as **"Blubber"**. That
 
 | What | Where |
 |---|---|
-| **What changed and why** | **Week** (menu; only you can open it). Monday to Sunday, New York time: corrections, found stock, voids, changed entries, review items opened, resolved and waived, differences from the recipe or the coconut yield, unfinished batches, closed and cancelled orders, shift reports with notes. Each line says who, when, what and the typed reason. Read the highlighted lines first. **Week before** goes back. The page changes nothing |
+| **What changed and why** | **Week** (menu; only you can open it). Monday to Sunday, New York time: corrections, found stock, voids, changed entries, review items opened, resolved and waived, differences from the recipe or the coconut yield, unfinished batches, changes to orders already entered, quantities corrected after shipping, closed, cancelled and reopened orders, shift reports with notes. Each line says who, when, what and the typed reason. Read the highlighted lines first. **Week before** goes back. The page changes nothing |
 | **The same problem again** | **Week**, week by week: the same product short, the same supplier with no lot code, late entries by the same person. The Exceptions page shows mainly open items |
 | **Traceability spot check** | **Traceability** → one finished lot → back to the supplier lots. Coconut Flake FOUND-011 is a **pooled** lot from at least 10 supplier lots; a recall of any of them covers the whole pool |
 | **QuickBooks** | With Luz: shipped orders against invoices |

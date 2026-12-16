@@ -1,5 +1,40 @@
 # Change Log
 
+## 2026-12-16 08:12 — Weekly view branch: main taken in after the staff guides were merged
+- **File(s) changed:** `docs/operating-model/05-guide-michael.md`
+- **What changed:** Kept the rewritten guide from main and added this branch's words to its Week line; both sides of the change log kept in full.
+- **Why:** Release of pull request 314, by assistant on Michael's instruction
+
+---
+
+## 2026-12-15 23:19 — Browser test pictures taken out of the branch feat/weekly-view-order-changes
+- **File(s) changed:** `work/lot-history-browser`
+- **What changed:** Removed 27 generated test pictures and reports (made-up data) that an earlier commit on this branch had picked up.
+- **Why:** They are test output, not part of the change
+
+---
+
+## 2026-12-15 23:10 — Weekly view: no customer name when the order changed between draft and Record
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** An order change saved after someone else's change shows the order number without a customer name.
+- **Why:** Codex read-only review, round 2
+
+---
+
+## 2026-12-15 23:06 — Weekly view: six accuracy fixes from the Codex review
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** Old pounds are shown as 'about' (the draft keeps whole pounds only) and left out when someone else changed the order in between; the customer is the one the order had then; the duplicate-PO permission is not listed as a change; a saved entry in an unknown shape shows without details instead of breaking the page; the older reopen route's limit is written down.
+- **Why:** Codex read-only review, round 1
+
+---
+
+## 2026-12-15 22:56 — Weekly view lists order changes, corrections after shipping and reopened orders
+- **File(s) changed:** `weekly_view.py`, `dashboard/weekly.js`, `dashboard/weekly.html`, `tests/test_weekly_view.py`, `tests/test_weekly_ui.js`, `docs/operating-model/05-guide-michael.md`
+- **What changed:** Three new kinds of lines on Michael's weekly view, read from saved order tickets: an ordered quantity corrected after shipping (old, new, shipped, typed reason), changes to an order already entered (lines, price, ship-by date, customer PO, customer, notes), and reopened orders. None is highlighted. Read-only; no database change.
+- **Why:** Second overnight list, item 7
+
+---
+
 ## 2026-12-15 23:17 — Staff guides: what Edit order can change, and extra-kosher found stock
 - **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/08-standard-operating-procedures.md`
 - **What changed:** Edit order changes quantity, price, ship-by date and notes; customer, PO number and an empty date go through Office. Extra-kosher found stock waits for Michael.
