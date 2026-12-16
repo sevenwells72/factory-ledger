@@ -1,75 +1,108 @@
 # D2. Luz and Miriam — Office daily guide
 
-> **Names (confirmed by Michael, 2026-11-10).** The office staff are **Luz** and **Miriam**. Each has her own office account; there is no "Liz". Each person uses only her own account.
+*Checked against the live system on December 15, 2026 (changelog rows up to 377).*
 
-**Primary tool: the dashboard on a desktop**, with these screens:
-- **Sales Orders** tab;
-- **Expected Receipts** tab;
-- **Activity** tab;
-- the **Office** screen, for changes.
+**Main tool: the dashboard on a desktop.** For a quick order from a phone message you can also use the **FL Assistant**.
 
-**Secondary: FL Assistant**, for a quick order or customer from a phone message.
-**Interim (today): the Office GPT** for writes the dashboard can't do yet.
+The old Office GPT can still answer questions, but it **can no longer record anything**.
 
-Luz's account: **"Luz", role office**. It is active but **has never been used**.
-
-## What the office role can and cannot do
-
-| Can do | Cannot do (Arturo or Michael) |
-|---|---|
-| Create and change customers, sales orders and lines; close, cancel and reopen orders | Make, Pack, Adjust, Found |
-| Expected receipts (create, edit, cancel; approve from a supplier document) | Void any entry |
-| Receive ingredients (if the office logs a delivery) | Resolve shortages or unidentified lots; approve exceptions |
-| All shipment types, including standalone | Kosher attestation, large-correction approval |
-| Close her own "No signed copy" items: add the photo later, or pick a reason and type a note | Give a supplier code to a lot that has none (an unidentified lot) |
-| Correct an ordered quantity after shipping (Luz only): paperwork photo, reason, email to Michael | Change a received date to more than 14 days back (Michael only) |
-| Fix a supplier lot code; rename a lot | |
-
-So when the office makes an **inventory** mistake, such as a wrong receive, Luz cannot void it herself. **Send the receipt number to Michael.** Mistakes on orders and expected receipts she fixes herself on the Office screen.
-
----
-
-## Part 1 — Target workflow (after switch-on)
-
-### Bookmarks (desktop browser)
+## Opening Factory Ledger
 
 - Dashboard: `https://cns-factory-ledger.netlify.app/`
 - Office: `https://cns-factory-ledger.netlify.app/office.html`
-- History: `https://cns-factory-ledger.netlify.app/history.html`
-- Traceability: `https://cns-factory-ledger.netlify.app/traceability.html`
+- My notices: `https://cns-factory-ledger.netlify.app/notices.html`
+- Unmatched deliveries: `https://cns-factory-ledger.netlify.app/unmatched-deliveries.html`
 
-Sign in once per day with the **personal actor key**, which is stored in the browser's password manager. Sign out when leaving.
+**Tap your own name.** There is no key or password to type. Luz taps Luz and Miriam taps Miriam: everything you save carries that name, and some buttons are for one of you only.
 
-### Daily routine
+**"Update available":** finish and save what you are doing, then press **Reload**. If you already typed or tapped something on that page, it does not reload, so nothing is lost; it offers to open the new version in a new tab. Use the new tab and close the old one.
 
-| Time | Activity | Where | How / buttons |
-|---|---|---|---|
-| Morning | **Incoming orders** | Dashboard → **Sales Orders → Open** | New PO by email: **New Sales Order** → upload the PO PDF or photo → check the extracted lines → **approve**. This opens a draft in **Office**; press Record. Watch for **"duplicate customer PO"** warnings. Phone or text order: Office → Create order (or FL Assistant). |
-| Morning | **Orders for desiccated coconut sold as-is** | Office → Create order | Use the ingredient item. **Coconut Flake** and **Coconut Fancy Desiccated**: quantity in **bags** (50 lb each). **Coconut Medium, Coconut Chips and Coconut Macaroon Desiccated**: quantity in **pounds** only, because the bags are not one size (for example three 25 lb bags = 75 lb); write the bag sizes in the line note. The old "Desiccated … LB" and "Coconut Chips 25 LB" items are archived. Ask Michael before a **macaroon** order (some stock is still on "Desiccated Macaroon Bakers 25 LB"), a flake order in bags that are not 50 lb, or any "CNS" desiccated item. Slips and exports show the ingredient name; QuickBooks keeps its own item (SOP-12). |
-| Morning | **Expected receipts** | Dashboard → **Expected Receipts** | Add each PO you placed with a supplier (Office → Create expected delivery, or upload the supplier confirmation and approve it). Overdue ones appear in Needs Attention. |
-| On delivery | **Supplier paperwork** | Dashboard → **Activity → Receipts**, then open the receipt | Arturo records the receipt on the floor with a BOL photo. Check the receipt against the paper BOL and invoice: product, cases, lb, supplier lot. If wrong, send the receipt number to Arturo (same day) or Michael. Keep the paper filed by receipt number (RCV-…). |
-| Anytime | **Inventory and lots** | Operations stock panels → click a product → lot detail; **Traceability** for "where did lot X go" | Read-only. |
-| Midday | **Production progress** | Operations → **Today So Far** tile; **Activity** | Shows today's batches, pans and cases as Arturo records them. |
-| Afternoon | **Prepare shipments** | Sales Orders → **Ready to ship** / **Overdue** → open the order → **Preview** (shipping capacity) | Preview shows whether stock covers each line. Set aside stock with **allocations** if needed. Mark ready on the Office screen. |
-| Afternoon | **Packing slips / shipping documents** | ⚠ **No packing-slip button on the dashboard today.** | Interim: the Floor GPT returns a 10-minute slip link when a shipment is recorded. Proposed fix: a **Packing slip** button on the order (issue F-6). |
-| Anytime | **Correct office errors** | **Office** → choose the action (update header, update / cancel line, cancel / reopen order, update / cancel expected delivery) | Every change is a draft → Record, with your name on it. |
-| Daily | **Exceptions** | Dashboard → Operations → **Needs Attention** | Office can see exceptions but cannot resolve them. Chase Arturo or Michael on overdue ones. |
-| Weekly | **QuickBooks reconciliation** | Dashboard → Sales Orders → **Shipped** → **Export CSV / Export Matrix**, compared against QuickBooks invoices | ⚠ **There is no QuickBooks connection.** QuickBooks is the price and invoice source of truth; Factory Ledger is the quantity and lot source of truth. Check every shipped order has an invoice, and every invoice a shipment. |
-| End of day | **Office review** | **History** (filter today) and **Sales Orders** counts | Check every order shipped today shows Shipped, every new PO is entered, and expected receipts that arrived are matched. |
+## What you can and cannot do
+
+| | Luz | Miriam |
+|---|---|---|
+| Customers; new orders; change an order's lines and header; cancel or close an order | Yes | Yes |
+| Expected deliveries: add, change, cancel | Yes | Yes |
+| Correct an ordered quantity **after it shipped** | Yes | No (Luz or Michael) |
+| Link an unmatched delivery to its order | Yes | No (Luz or Michael) |
+| Close a "photo missing" item of a delivery with a typed reason | Yes | No (Michael, Luz or Arturo) |
+| Close a "No signed copy" item | Yes, they are assigned to Luz | No |
+| Correct a supplier code that is **already** on a lot | Yes | Yes |
+| Void your own entry on the same day | Yes | Yes |
+| **Reopen** an order | No (Michael) | No (Michael) |
+| Counts, found stock, shortages, a lot with no supplier code | No (Arturo or Michael) | No (Arturo or Michael) |
+| Release a batch that is ON HOLD | No (Michael) | No (Michael) |
+| Enter something, or move a received date, more than 14 days back | No (Michael) | No (Michael) |
 
 ---
 
-## Part 2 — Today (interim, until switch-on)
+## Luz: what comes to you
 
-| Task | Use |
+You get a notice in **My notices**, and also by email from `notices@cnscoinc.com`, when (Miriam gets no notices):
+
+| Notice | What to do |
 |---|---|
-| New orders from a PO, order changes, customers | Dashboard **Sales Orders** tab (New Sales Order from PDF or photo; edit; close; cancel). It works today but records **no name**. Or the **Office GPT**. |
-| Expected receipts | Dashboard **Expected Receipts** tab (works today). |
-| Review everything | Dashboard tabs (all work today). |
-| Shipping / packing slips | Arturo ships through the Floor GPT; open the 10-minute slip link from his GPT chat, or ask him to forward it immediately. |
+| **A delivery matched no order** | Open **Unmatched deliveries**, choose the order and press **Link to this order**. You can link to an order that is already closed; it stays closed. Wrong link: **Undo link** with a note |
+| **No paperwork came** with a delivery | Ask the supplier for the bill of lading |
+| **A delivery photo is missing** | Arturo adds it. If it will never come, close the item with a typed reason |
+| **The oats do not match the order** (Regular or Yoshon) | Check with the supplier. The delivery keeps what Arturo chose. Michael is told too |
 
-**Rule for the interim:** pick **one** place per kind of work. Orders go on the dashboard tab, so the GPT is only for when the dashboard can't do it. Never enter the same order in both.
+**A shipment with no signed copy** does not send a notice. It appears on the **Exceptions** page with Luz's name on it, so look there every day. To close it:
+- add the photo of the signed paper when it comes, on the item or on the shipment; or
+- choose one of the five reasons (the customer confirmed the delivery; the carrier or driver kept the paper; the paper was lost; nobody signed; other) and type a note.
 
-**Office GPT warnings:**
-- It **creates orders straight from an uploaded PO without asking again**. Check the order on the dashboard afterwards.
-- It can adjust inventory, which the office role normally cannot. **Don't use it for adjustments.**
+The shipment stays marked "No signed copy" either way.
+
+## Daily work
+
+### New orders
+1. Dashboard → **Sales Orders** → **New Sales Order** → upload the PO (PDF or photo) → check every line → approve. This opens a draft; press **Record**.
+2. Phone or text order: **Office** → New order.
+3. Watch for the **duplicate customer PO** warning.
+4. Check the **Order total**: pounds at the price per pound, cases at the price per case.
+
+### Changing an order
+Open the order → **Edit order**. In one place you can:
+- **change** quantity, price, the ship-by date and the notes. Only what you change is saved;
+- **Add product**;
+- **Cancel line**: a reason is required. The line stays on the order, crossed out, with your name, the time and the reason.
+
+For the **customer** or the **PO number**, or to **empty** the ship-by date, use **Office → Update order header**. There, a field you empty is saved empty.
+
+**If part of a line already shipped**, you cannot cancel it, change its price, or go below what shipped. To drop the rest, lower the quantity to what shipped.
+
+Arturo sees orders but cannot change them.
+
+### Luz only: the ordered quantity was wrong and it already shipped
+Open the order → correct the shipped line. You need a **photo of the paperwork** and a **reason**, and Michael gets an email. This changes the ordered quantity and the amount of that line. It does not change the shipment, the stock or the price.
+
+### Expected deliveries
+1. Add each PO you place with a supplier: **Office → Expected delivery**, or upload the supplier's confirmation.
+2. **Write the PO number exactly as the supplier prints it.** Arturo's delivery is matched to your order by that number, for the same supplier and item.
+3. **Oats:** mark the order **Regular** or **Yoshon**.
+
+### Shipping
+- **Ready to ship** and **Overdue** are in Sales Orders. **Preview** on an order shows whether the stock covers it.
+- **Packing slip** is a button on the order.
+- A lot that is **ON HOLD** does not ship until Michael releases it.
+
+### Desiccated coconut sold in the supplier's bags
+Use the ingredient item. **Coconut Flake** and **Coconut Fancy Desiccated**: quantity in **bags** (50 lb each). **Coconut Medium, Coconut Chips and Coconut Macaroon Desiccated**: quantity in **pounds** only, because the bags are not one size (for example three 25 lb bags = 75 lb); write the bag sizes in the line note. The old "Desiccated … LB" and "Coconut Chips 25 LB" items are archived. Ask Michael before a **macaroon** order (some stock is still on "Desiccated Macaroon Bakers 25 LB"), a flake order in bags that are not 50 lb, or any "CNS" desiccated item. Slips and exports show the ingredient name; QuickBooks keeps its own item (SOP-12).
+
+### Supplier paperwork
+Open the receipt (Dashboard → **Activity → Receipts**) and compare it with the paper: product, cases, pounds, supplier lot, BOL photo. If something is wrong, send the receipt number to Arturo the same day, or to Michael later.
+
+### End of the day
+- Every order that left today shows Shipped.
+- Every new PO is entered.
+- **Unmatched deliveries** is empty, or you know why not.
+- **My notices** is read, and Luz's items on **Exceptions** are closed or waiting for a paper.
+
+### Every week: QuickBooks
+Sales Orders → **Shipped** → **Export CSV** or **Export Matrix**, compared with the QuickBooks invoices. The two systems are not connected. QuickBooks is right about prices and invoices; Factory Ledger is right about quantities and lots.
+
+## If it does not work
+
+- **No answer after saving:** reload the order and look before you save again.
+- **"Another name was chosen":** choose your own name again and save what is left.
+- **Factory Ledger is down:** write it on paper and enter it the same day.
