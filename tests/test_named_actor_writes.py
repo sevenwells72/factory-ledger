@@ -230,12 +230,17 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('GET', '/notices'), ('GET', '/notices/count'), ('POST', '/notices/{notice_id}/read'),
         ('POST', '/notices/read-all'), ('POST', '/notices/test'),
         # 111: open orders for the receive form, unmatched deliveries, late link and undo (Luz or Michael).
-        ('GET', '/receive/open-orders'), ('GET', '/receive/unmatched'),
+        ('GET', '/receive/open-orders'), ('GET', '/receive/unmatched'), ('GET', '/receive/by-paperwork'),
         ('POST', '/receive/{transaction_id}/link'), ('POST', '/receive/links/{link_id}/undo'),
+        # To-make list (card B52): read-only, any named person.
+        ('GET', '/production/to-make'),
         # 114: purchase requests (Arturo enters; Luz or Michael link and cancel; only those three see the list).
         ('GET', '/purchase-requests'), ('GET', '/purchase-requests/check'), ('POST', '/purchase-requests'),
         ('POST', '/purchase-requests/{request_id}/link'), ('POST', '/purchase-requests/{request_id}/unlink'),
         ('POST', '/purchase-requests/{request_id}/cancel'),
+        # 116: counts and their review (the handlers let only Arturo and Michael in).
+        ('GET', '/stock-counts'), ('GET', '/stock-counts/{count_id}/batches'), ('POST', '/stock-counts'),
+        ('POST', '/stock-counts/{count_id}/review'),
         # 117: the end-of-day check of Ready orders (the handlers let only Arturo and Michael in).
         ('GET', '/ready-check'), ('POST', '/ready-check/{order_id}'),
     }

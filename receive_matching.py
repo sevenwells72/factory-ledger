@@ -37,6 +37,7 @@ from typing import Optional
 
 import permissions
 import person_notices
+import supplier_codes
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,7 @@ NEW_FIELDS = ('po_number', 'order_id', 'no_order_match', 'no_paperwork_note')
 ROUTES = frozenset({
     ('GET', '/receive/open-orders'),
     ('GET', '/receive/unmatched'),
+    ('GET', '/receive/by-paperwork'),
     ('POST', '/receive/{transaction_id}/link'),
     ('POST', '/receive/links/{link_id}/undo'),
 })
@@ -515,6 +517,66 @@ def unmatched(cur, limit=200):
     return out
 
 
+FOUND_LIMIT = 25
+
+
+def _squeezed(column):
+    return f"regexp_replace(upper(COALESCE({column},'')),'[^[:alnum:]]','','g')"
+
+
+def by_paperwork(cur, number):
+    """Past deliveries whose BOL, PO or order number holds this number (card B38), newest first.
+    Spaces, dashes and capitals are ignored. Voided deliveries are left out. Works before 111 too:
+    then only the BOL and the linked order's number are read."""
+    wanted = re.sub(r'[\W_]', '', (number or '').upper())
+    if len(wanted) < 3:
+        _fail(422, 'PAPERWORK_NUMBER_TOO_SHORT', 'Type at least 3 letters or numbers.',
+              'Escribe al menos 3 letras o números.')
+    on = active(cur)
+    po = 'm.po_number' if on else 'NULL::text'
+    links = ('''LEFT JOIN receive_matches m ON m.transaction_id=t.id
+                LEFT JOIN receive_order_links rol ON rol.transaction_id=t.id AND rol.undone_at IS NULL''' if on else '')
+    order = 'COALESCE(rol.expected_receipt_id, t.expected_receipt_id)' if on else 't.expected_receipt_id'
+    cur.execute(f'''SELECT DISTINCT ON (t.id) t.id, t.receipt_number, t.bol_reference, t.business_date, t.shipper_name,
+                           s.name AS supplier_name, {po} AS po_number, er.reference_number
+                    FROM transactions t
+                    JOIN ledger_current_transactions ct ON ct.id=t.id AND ct.effective_status='posted'
+                    LEFT JOIN suppliers s ON s.id=t.supplier_id
+                    {links}
+                    LEFT JOIN expected_receipts er ON er.id={order}
+                    WHERE t.type='receive'
+                      AND (strpos({_squeezed('t.bol_reference')},%(n)s)>0 OR strpos({_squeezed(po)},%(n)s)>0
+                           OR strpos({_squeezed('er.reference_number')},%(n)s)>0)
+                    ORDER BY t.id DESC LIMIT %(limit)s''', {'n': wanted, 'limit': FOUND_LIMIT + 1})
+    rows = cur.fetchall()
+    more, rows = len(rows) > FOUND_LIMIT, rows[:FOUND_LIMIT]
+    lines = {}
+    if rows:
+        cur.execute('''SELECT tl.transaction_id, tl.lot_id, p.name AS product_name, l.lot_code, l.supplier_lot_code,
+                              SUM(tl.quantity_lb) AS quantity_lb
+                       FROM ledger_current_transaction_lines tl JOIN products p ON p.id=tl.product_id
+                       LEFT JOIN lots l ON l.id=tl.lot_id
+                       WHERE tl.transaction_id=ANY(%s)
+                       GROUP BY tl.transaction_id, tl.lot_id, p.name, l.lot_code, l.supplier_lot_code
+                       ORDER BY tl.transaction_id, tl.lot_id''', ([r['id'] for r in rows],))
+        for line in cur.fetchall():
+            lines.setdefault(line['transaction_id'], []).append(line)
+    several = supplier_codes.by_lot(cur, [l['lot_id'] for group in lines.values() for l in group])
+    out = []
+    for r in rows:
+        for line in lines.get(r['id'], []):
+            own = (line['supplier_lot_code'] or '').strip()
+            codes = ([] if supplier_codes.missing(own) else [own])
+            codes += [c for c in several.get(line['lot_id'], []) if c.casefold() != own.casefold()]
+            out.append({'transaction_id': r['id'], 'receipt_number': r['receipt_number'],
+                        'received_on': r['business_date'].isoformat() if r['business_date'] else None,
+                        'product_name': line['product_name'], 'quantity_lb': float(line['quantity_lb'] or 0),
+                        'supplier_name': r['supplier_name'] or r['shipper_name'],
+                        'bol_reference': r['bol_reference'], 'po_number': r['po_number'] or r['reference_number'],
+                        'lot_code': line['lot_code'], 'supplier_lots': codes})
+    return {'deliveries': out, 'more': more}
+
+
 def recent_links(cur, limit=50):
     cur.execute('''SELECT l.*, t.receipt_number, p.name AS product_name, s.name AS supplier_name,
                           er.reference_number, a.name AS linked_by, b.name AS undone_by
@@ -571,6 +633,14 @@ def register_routes(app, api):
             if not active(cur):
                 return dict(_off(), orders=[])
             return {'available': True, 'orders': open_orders(cur, supplier_id, product_id)}
+
+    # Left out of the published API description: the Receive screen is its only reader.
+    @app.get('/receive/by-paperwork', include_in_schema=False)
+    def receive_by_paperwork(request: Request, number: str = Query(..., max_length=100),
+                             _: bool = Depends(api.verify_api_key)):
+        _me(api, request)
+        with api.get_transaction() as cur:
+            return by_paperwork(cur, number)
 
     @app.get('/receive/unmatched')
     def receive_unmatched(request: Request, _: bool = Depends(api.verify_api_key)):

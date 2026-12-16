@@ -41,6 +41,21 @@
     }).join('') || paragraph('No pallet quantities recorded.');
     return { text, calculated, specifics };
   }
+  // Card B51: "Enough stock" or "Short 300 lb" beside every open order that still has something to ship.
+  function stockText(order) {
+    if (order.shortage_lb == null || !(Number(order.remaining_effective_lb) > 0.01)) return '';
+    return Number(order.shortage_lb) > 0.01 ? 'Short ' + pounds(Math.max(1, order.shortage_lb)) : 'Enough stock';
+  }
+  function stockContent(order) {
+    const short = (order.pallet_lines || []).filter(line => line.line_status !== 'cancelled' && Number(line.shortage_lb) > 0.01);
+    if (!short.length) return paragraph('Everything still to ship on this order is in stock.');
+    return short.map(line => paragraph(`${line.product || line.sku || 'Line'}: short ${pounds(Math.max(1, line.shortage_lb))} of ${pounds(line.remaining_lb)} still to ship`)).join('')
+      + '<p><a href="to-make.html">Open the To make list</a></p>';
+  }
+  // "Customer, date wanted, order N" (B49). N is the order's own short number; it never changes.
+  function orderName(order) {
+    return [order.customer || 'Customer not recorded', order.requested_ship_date ? date(order.requested_ship_date) : 'no date wanted', 'order ' + (order.order_id ?? '—')].join(', ');
+  }
   function row(order) {
     const id = order.order_id;
     const open = order.state === 'open';
@@ -48,7 +63,7 @@
     const readyCell = open ? `<label class="so-ready-target"><input class="order-ready-checkbox" type="checkbox" data-order-id="${id}" aria-label="Ready to ship: ${escape(order.order_number)}" ${ready.attrs} ${order.ready ? 'checked' : ''}${order.readyInFlight ? ' disabled' : ''}></label>${ready.content}` : '';
     const identityInfo = paragraph(order.order_date ? 'Order date · ' + FLDesign.date(order.order_date) : 'Order date not recorded.') + (order.customer_po ? paragraph('Customer PO · ' + order.customer_po) : '') + (order.health?.level === 'quiet' ? healthContent(order) : '');
     const expand = `<button type="button" class="order-expand-toggle" data-order-id="${id}" aria-expanded="false" aria-controls="order-lines-${id}" aria-label="Show line items and actions for ${escape(order.order_number)}"><span class="order-expand-caret">▸</span></button>`;
-    let identity = expand + trigger('order-' + id, escape(order.order_number), 'Sales order identifier and the date the order was placed.', identityInfo, 'order-link');
+    let identity = expand + trigger('order-' + id, `<span class="so-short">Order ${escape(id)}</span><span class="so-small">${escape(order.order_number)}</span>`, 'The order\'s short number and its full number.', paragraph(orderName(order)) + identityInfo, 'order-link');
     if (!open) identity += trigger('exit-' + id, `${order.state === 'closed' ? 'Closed' : 'Cancelled'} · ${escape(reasons[order.state_reason] || 'reason not recorded')}`, 'This order has been taken off the open orders board.', paragraph((order.state === 'closed' ? 'Closed' : 'Cancelled') + ' · ' + (reasons[order.state_reason] || 'reason not recorded')) + paragraph(order.state_note || 'No note recorded.') + (order.state_changed_at ? paragraph('Changed ' + stamp(order.state_changed_at)) : '') + (order.related_so_id ? paragraph('Related order reference: ' + order.related_so_id) : ''), 'so-exit-chip');
     const today = new Date().toLocaleDateString('en-CA', {timeZone:'America/New_York'});
     const days = order.requested_ship_date ? Math.round((Date.parse(order.requested_ship_date + 'T12:00:00Z') - Date.parse(today + 'T12:00:00Z')) / 86400000) : null;
@@ -59,13 +74,15 @@
     const level = order.health?.level;
     const health = open && ['critical','warning'].includes(level) ? trigger('health-' + id, '⚠', 'Health highlights work that needs attention based on stock and the ship-by date.', healthContent(order), 'so-health so-health-' + level, (level === 'critical' ? 'Critical' : 'Warning') + ' health for ' + order.order_number) : '';
     const remaining = trigger('remaining-' + id, pounds(order.remaining_effective_lb), 'The quantity still to ship on active order lines.', paragraph(`${pounds(order.remaining_effective_lb)} remains after effective shipments; voided shipments and cancelled lines are excluded.`));
+    const stockWord = open ? stockText(order) : '';
     const pallet = palletContent(order.pallet_lines);
     const pallets = trigger('pallets-' + id, escape(pallet.text), 'Pallets estimate the space needed from case quantities. Mixed pallets combine products; parentheses show the pallet equivalent.', pallet.specifics);
-    const cells = [readyCell,identity,trigger('customer-' + id,escape(order.customer || '—'),'The customer receiving this sales order.',paragraph(order.customer || 'Customer not recorded.'),'so-customer'),ship,fulfillment,health,remaining,pallets];
-    const names = ['Ready to ship','SO #','Customer','Ship by','Fulfillment','Health','Left to ship','Pallets'];
+    const stockCell = stockWord ? `${remaining}<div class="so-stock${order.shortage_lb > 0.01 ? ' so-stock-short' : ''}">${trigger('stock-' + id, escape(stockWord), 'Orders marked Ready are counted first: the cases on their pallet are not free for other orders. Then in order of the date wanted. Batches on hold do not count.', stockContent(order), 'so-stock-word')}</div>` : remaining;
+    const cells = [readyCell,identity,trigger('customer-' + id,`<span class="so-name">${escape(order.customer || '—')}</span>` + (order.customer_po ? `<span class="so-small">PO ${escape(order.customer_po)}</span>` : ''),'The customer receiving this sales order.',paragraph(order.customer || 'Customer not recorded.'),'so-customer'),ship,fulfillment,health,stockCell,pallets];
+    const names = ['Ready to ship','Order','Customer','Ship by','Fulfillment','Health','Left to ship','Pallets'];
     const classes = ['order-ready-cell','order-identity-cell','so-customer-cell','ship-by-cell','so-fulfillment-cell','so-health-cell','num','num order-pallet-total'];
     const sorts = [String(Boolean(order.ready)),order.order_number,order.customer,order.requested_ship_date,order.fulfillment,level,order.remaining_effective_lb,pallet.calculated];
-    return `<tr class="order-row" data-order-id="${id}" data-state="${escape(order.state)}">` + cells.map((cell,i) => `<td class="${classes[i]}${typeof cell === 'object' ? ' so-empty-explained' : ''}" data-label="${names[i]}" data-sort-value="${escape(sorts[i])}"${typeof cell === 'object' ? ' tabindex="0" ' + cell.attrs + ' aria-label="' + names[i] + ' explanation"' : ''}>${typeof cell === 'object' ? cell.content : cell}</td>`).join('') + '</tr>';
+    return `<tr class="order-row${order.overdue ? ' so-late' : ''}" data-order-id="${id}" data-state="${escape(order.state)}">` + cells.map((cell,i) => `<td class="${classes[i]}${typeof cell === 'object' ? ' so-empty-explained' : ''}" data-label="${names[i]}" data-sort-value="${escape(sorts[i])}"${typeof cell === 'object' ? ' tabindex="0" ' + cell.attrs + ' aria-label="' + names[i] + ' explanation"' : ''}>${typeof cell === 'object' ? cell.content : cell}</td>`).join('') + '</tr>';
   }
 
   // STATUS-005: one shared data-explain / aria-describedby / focus hook.
@@ -120,5 +137,5 @@
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && active) { const anchor = active.anchor; const focusInside = active.panel.contains(document.activeElement); closeExplanation(); if (focusInside) { anchor.focus(); closeExplanation(); } event.stopPropagation(); } });
   window.addEventListener('resize', closeExplanation);
   window.addEventListener('scroll', event => { if (active && !active.panel.contains(event.target)) closeExplanation(); }, true);
-  window.SOList = {number,row,bindExplanations,closeExplanation,explanation,trigger,healthContent,paragraph,stamp,date,reasons};
+  window.SOList = {number,row,orderName,stockText,bindExplanations,closeExplanation,explanation,trigger,healthContent,paragraph,stamp,date,reasons};
 })();

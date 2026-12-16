@@ -25,6 +25,7 @@ import assistant_runtime as runtime
 import assistant_tools as catalog
 import write_tickets
 import resolution
+import stock_counts
 import assistant_replies as replies
 import assistant_service
 from assistant_intents import office_handoff, is_receive_continuation, customer_creation, customer_only
@@ -392,7 +393,8 @@ def register_routes(app, api):
         with reason_lock:
             if reason_cache['source'] != source or reason_cache['data'] is None:
                 with api.get_transaction() as cur:
-                    cur.execute('SELECT code,label_en,label_es,applies_to,adjust_sign,note_required FROM correction_reasons ORDER BY sort_order,code')
+                    cur.execute('SELECT code,label_en,label_es,applies_to,adjust_sign,note_required FROM correction_reasons WHERE code<>%s ORDER BY sort_order,code',
+                                (stock_counts.REASON,))
                     data = {'reasons': [dict(r) for r in cur.fetchall()]}
                 reason_cache.update(source=source, data=data)
             return reason_cache['data']

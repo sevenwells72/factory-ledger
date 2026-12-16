@@ -21,6 +21,7 @@ import kosher_tiers
 import lot_holds
 import lot_confirmation as a5
 import ship_proof
+import order_notices
 import order_tickets
 import permissions
 import ticket_actions
@@ -369,6 +370,7 @@ def commit(api,cur,row,body,actor,request,entry_timing):
         if row['action']=='ship_order': result['packing_slip_url']=packing_link(payload['order_id'],receipt)
         kosher_tiers.snapshot_response(cur,result,row['action'],ctx['draft'],lot_ids=actual_lots)
         result=wt.json_value(api,result)
+        order_notices.shipped_order(api,cur,result,receipt=receipt,who=api.actor_name(request) or 'Factory Ledger')
     except HTTPException as exc:
         if exc.status_code>=500: raise
         cur.execute('ROLLBACK TO SAVEPOINT ticket_post')
