@@ -21,7 +21,9 @@ url = os.environ['TEST_DATABASE_URL']
 parsed = urlsplit(url)
 assert parsed.hostname in ('localhost', '127.0.0.1')
 assert parsed.path.startswith('/fl_person_browser_'), 'Dedicated browser database required'
-out = ROOT / '.venv-test/person-selection'
+# PERSON_BROWSER_FIXTURE_DIR keeps a self-starting run (run-order-page-save.mjs) apart from the
+# shared folder: .venv-test is one symlinked folder for several checkouts.
+out = Path(os.environ.get('PERSON_BROWSER_FIXTURE_DIR') or ROOT / '.venv-test/person-selection')
 out.mkdir(parents=True, exist_ok=True)
 os.environ.update(
     DATABASE_URL=url, API_KEY='person-browser-machine', DASHBOARD_API_KEY='person-browser-read',
@@ -101,5 +103,13 @@ with psycopg2.connect(url) as conn, conn.cursor(cursor_factory=RealDictCursor) a
     (out / 'fixture.json').write_text(json.dumps(fixture))
 
 import uvicorn
-uvicorn.run('main:app', host='127.0.0.1', port=int(os.environ.get('PERSON_BROWSER_PORT', '8149')),
-            log_level='warning', access_log=False)
+port = int(os.environ.get('PERSON_BROWSER_PORT', '8149'))
+if port:
+    uvicorn.run('main:app', host='127.0.0.1', port=port, log_level='warning', access_log=False)
+else:
+    # Port 0: take any free port, keep it, and write it down for the runner.
+    import socket
+    listener = socket.socket()
+    listener.bind(('127.0.0.1', 0))
+    (out / 'port').write_text(str(listener.getsockname()[1]))
+    uvicorn.Server(uvicorn.Config('main:app', host='127.0.0.1', log_level='warning', access_log=False)).run([listener])

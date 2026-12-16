@@ -7,7 +7,7 @@ Railway stops reading `railway.json` on 2027-01-01. State on 2026-12-15:
 - **`railway.json` deleted** in the A35 pull request (#299). Its watch list is in the own
   Railway settings (Watch Paths) of all six repo-connected services (changelog row 362).
 - **`/scripts/**` added to the Watch Paths of exceptions-sweep-staging and
-  expire-tickets-staging** on 2026-12-15 at 7:35 PM ET; read back, no deploy started. While
+  expire-tickets-staging** on 2026-12-15 about 7:33 PM ET; read back, no deploy started. While
   `railway.json` is still on main it overrides the settings, so this starts to count with the
   merge of #299.
 - **Still to do: the same for exceptions-sweep and expire-tickets (production).** It needs

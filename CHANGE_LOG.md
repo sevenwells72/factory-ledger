@@ -32,6 +32,31 @@
 - **File(s) changed:** `owner_press.py`, `migrations/113_owner_press_choice.sql`, `migrations/down/113_owner_press_choice_down.sql`, `exceptions_enforcement.py`, `write_tickets.py`, `resolution_receipts.py`, `lot_holds.py`, `permissions.py`, `dashboard/exceptions.js`, `dashboard/exceptions.css`, `dashboard/ledger-ui.js`, `dashboard/receipt.js`, `dashboard/trace-report.js`, `dashboard/*.html (page version numbers)`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_owner_press.py`, `tests/test_owner_press_ui.js`, `tests/test_lot_rehold.py`, `tests/test_name_only_signin.py`, `tests/test_roles_a2.py`, `tests/test_d12_ui.js`, `tests/test_trace_report.js`, `tests/fixtures/route_contract/openapi.jsonl`
 - **What changed:** Approving a held extra-kosher entry, releasing a wrong-oats hold, putting a released batch back on hold and releasing it again need a choice: Michael himself, or an assistant on his instruction with his exact words. The server enforces it and stores choice, words and time; exceptions, receipts, hold lines, trace report and a new list show it. Exception 144 gets a label; older decisions read Not recorded. Michael's name button is enough for put back on hold (staff and shared keys still refused). Python 8,280 passed with the 7 failures main also has; JavaScript 857 of 857. Nothing applied on staging or production.
 - **Why:** Michael's decisions of 2026-12-15 (board card A35): an approval pressed by an assistant must be told apart from one pressed by Michael; no owner code, sign-in stays the four name buttons
+## 2026-12-15 19:03 — Order page save test: accept only a plain local database address
+- **File(s) changed:** `tests/visual/run-order-page-save.mjs`
+- **What changed:** TEST_DATABASE_URL must be exactly postgresql://localhost-or-127.0.0.1[:port]/name; options, fragments and other hosts are refused before PostgreSQL is called.
+- **Why:** Third Codex review: a fragment could still name another host
+
+---
+
+## 2026-12-15 19:01 — Order page save test: wait for the database to exist before dropping it
+- **File(s) changed:** `tests/visual/run-order-page-save.mjs`
+- **What changed:** When the test is stopped while its own database is still being created, it now waits for that to finish and then drops it.
+- **Why:** Second Codex review: a database could be left behind
+
+---
+
+## 2026-12-15 18:55 — Order page save test: fixes after the Codex review
+- **File(s) changed:** `tests/visual/run-order-page-save.mjs`, `tests/visual/person_selection_fixture.py`
+- **What changed:** The test refuses a database address with options and passes no PG settings on, cleans up its own app and database when it is stopped or the app cannot start, uses an address only its own app holds (PERSON_BROWSER_PORT=0), and checks the reason of a refusal and the saved quantity and price on the receipt.
+- **Why:** Read-only Codex review of commit 8f0b7dad: two must fix, four should fix
+
+---
+
+## 2026-12-15 18:48 — Automatic browser test for saving on the order page (card A26, part 1)
+- **File(s) changed:** `tests/test_order_page_save_browser.js`, `tests/visual/run-order-page-save.mjs`, `tests/visual/person_selection_fixture.py`, `tests/visual/README.md`
+- **What changed:** New test in the JavaScript suite: a real browser saves on the order page against the real app on its own throwaway local database. It checks a save of cases and pounds with their price units, the receipts, values the page refuses, a change FL refuses, one saved and the next refused, no connection then Save again, and a recorded save whose answer is lost. The fixture server can keep its files in its own folder (PERSON_BROWSER_FIXTURE_DIR). No app code changed.
+- **Why:** Overnight work for Michael 2026-12-15, item 15: the order page save had no automatic browser test
 
 ---
 
