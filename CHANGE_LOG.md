@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 23:05 — Purchase requests: migration 114, server routes, 8 AM reminder rule and page (branch feat/purchase-requests, not merged)
+- **File(s) changed:** `migrations/114_purchase_requests.sql`, `migrations/down/114_purchase_requests_down.sql`, `purchase_requests.py`, `main.py`, `permissions.py`, `supplies.py`, `scripts/notice_reminders.py`, `dashboard/purchase-requests.html`, `dashboard/purchase-requests.js`, `dashboard/index.html`, `tests/test_purchase_requests.py`, `tests/test_purchase_requests_ui.js`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`, `tests/test_weekly_view.py`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Migration 114 widens the unused supply_requests table (043) into purchase requests: who entered it, an optional link to an order on the way, cancel with reason, a double-tap key, audit attribution, RLS. New purchase_requests.py: list/check/enter/link/unlink/cancel routes (kept out of the GPT schema); only Arturo, Luz and Michael see the list, only Arturo enters, a warning with the open request or order on the way that he can override; Luz and Michael are told at once; ordered/closed worked out from orders and deliveries; reminder rule for the weekday 8 AM script. Old /supply-requests answers 410 once 114 is on. New dashboard page and menu link. Tests (Python and JS).
+- **Why:** Owner's overnight build request of 2026-12-16: purchase requests were left out of PRs 288 and 291. Not applied to production; the 8 AM job is not created.
+
+---
+
 ## 2026-12-15 22:31 — Record the release of pull request 304 (changelog row 377)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** One row added on top, no existing line moved or changed. Row 371 came in with pull request 304 and stays as written.

@@ -74,6 +74,18 @@ def _serialize_supply_request(row: dict) -> dict:
     }
 
 
+def refuse_once_replaced(cur):
+    """Migration 114 turns this queue into purchase requests, which only Arturo, Luz and Michael
+    see (owner, 2026-12-03 and 2026-12-10). From then on this older route reads and writes nothing."""
+    import purchase_requests
+    if purchase_requests.active(cur):
+        raise HTTPException(status_code=410, detail={
+            "error_code": "SUPPLY_REQUESTS_REPLACED",
+            "message": "Supply requests are now Purchase requests: open Purchase requests in the menu.",
+            "message_es": "Las solicitudes de suministros ahora son Solicitudes de compra: abre Solicitudes de compra en el menú.",
+        })
+
+
 def fetch_supply_request(cur, supply_request_id: int) -> Optional[dict]:
     cur.execute(SUPPLY_REQUEST_SELECT_SQL + " WHERE sr.id = %s", (supply_request_id,))
     row = cur.fetchone()
@@ -236,6 +248,7 @@ def register_routes(app, api):
             raise HTTPException(status_code=422, detail={"error_code": "INVALID_QUANTITY", "message": "qty must be > 0 when provided"})
 
         with api.get_transaction() as cur:
+            refuse_once_replaced(cur)
             if has_product:
                 cur.execute("SELECT id FROM products WHERE id = %s", (req.product_id,))
                 if not cur.fetchone():
@@ -277,6 +290,7 @@ def register_routes(app, api):
         sql += " ORDER BY sr.created_at DESC, sr.id DESC LIMIT %s"
         params.append(limit)
         with api.get_transaction() as cur:
+            refuse_once_replaced(cur)
             cur.execute(sql, params)
             rows = cur.fetchall()
         items = [_serialize_supply_request(dict(r)) for r in rows]
@@ -293,6 +307,7 @@ def register_routes(app, api):
     def update_supply_request(supply_request_id: int, req: SupplyRequestUpdate, _: bool = Depends(api.verify_api_key)):
         """The only transition: open -> done (sets done_at). Anything else 409."""
         with api.get_transaction() as cur:
+            refuse_once_replaced(cur)
             cur.execute("SELECT id, status FROM supply_requests WHERE id = %s FOR UPDATE", (supply_request_id,))
             sr = cur.fetchone()
             if not sr:
