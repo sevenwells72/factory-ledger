@@ -130,3 +130,7 @@
   #section-orders .so-table-header { padding:8px; }
   #orders-table-tools { width:100%; }
 }
+/* Enough stock or short, beside every open order (card B51). */
+#orders-list-view .so-stock { font-size:12px; line-height:1.2; color:var(--text-secondary); }
+#orders-list-view .so-stock .so-stock-word { font-size:12px; min-height:28px; padding:0 3px; }
+#orders-list-view .so-stock-short { color:var(--danger); font-weight:700; }

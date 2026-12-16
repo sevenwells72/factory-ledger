@@ -60,6 +60,7 @@ The shipment stays marked "No signed copy" either way.
 2. Phone or text order: **Office** → New order.
 3. Watch for the **duplicate customer PO** warning.
 4. Check the **Order total**: pounds at the price per pound, cases at the price per case.
+5. In the list, every open order says **Enough stock** or **Short** and how much. Stock is counted in order of the date wanted, nothing is set aside, and batches on hold do not count.
 
 ### Changing an order
 Open the order → **Edit order**. In one place you can:

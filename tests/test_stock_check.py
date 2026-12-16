@@ -1,0 +1,228 @@
+"""Enough stock beside each open order, and the "to make" list (stock_check.py; cards B51, B52)."""
+from datetime import timedelta
+from uuid import uuid4
+
+import pytest
+
+import main
+from tests.test_actor_attribution import actors, client  # noqa: F401
+from tests.test_health_v3 import _add_line, _seed_customer, _seed_order
+from tests.test_kosher_oats_guard import _lot, _product, world  # noqa: F401
+from tests.test_lot_holds import held_world  # noqa: F401
+from tests.test_yashan_season import _off_season, seasons_world  # noqa: F401
+from tests.test_write_tickets import headers
+
+pytestmark = pytest.mark.db
+
+
+def day(n):
+    return main._factory_today() + timedelta(days=n)
+
+
+@pytest.fixture
+def shop(db_cursor):
+    """A 10 lb batch of 6 lb oats and 4 lb honey (and water, not counted), packed in two 5 lb cases."""
+    cur, token = db_cursor, uuid4().hex[:8].upper()
+    customer, name, seed = _seed_customer(cur)
+    p = {'oats': _product(cur, 'rolled', 'ingredient', token), 'honey': _product(cur, 'honey', 'ingredient', token),
+         'water': _product(cur, 'water', 'ingredient', token), 'batch': _product(cur, 'b1', 'batch', token)}
+    for key, lb, out in (('oats', 6, False), ('honey', 4, False), ('water', 1, True)):
+        cur.execute('''INSERT INTO batch_formulas(product_id,ingredient_product_id,quantity_lb,exclude_from_inventory)
+                       VALUES (%s,%s,%s,%s)''', (p['batch']['id'], p[key]['id'], lb, out))
+    for key in ('bar', 'bag'):
+        p[key] = _product(cur, key, 'finished', token, parent_batch_product_id=p['batch']['id'])
+    p['chips'] = _product(cur, 'chips', 'finished', token)
+    return {'cur': cur, 'customer': customer, 'name': name, 'seed': seed, 'token': token, **p}
+
+
+def stock(shop, key, lb, code='A'):
+    return _lot(shop['cur'], shop[key]['id'], f"SC-{key}-{code}-{shop['token']}".upper(), lb, 1)
+
+
+def order(shop, key, lb, wanted):
+    order_id, number = _seed_order(shop['cur'], shop['customer'], shop['seed'], ship_date=wanted)
+    return order_id, _add_line(shop['cur'], order_id, shop[key]['id'], lb)
+
+
+def listed(client, shop):
+    response = client.get('/sales/orders', params={'customer': shop['name']}, headers=headers())
+    assert response.status_code == 200, response.text
+    return {row['order_id']: row for row in response.json()['orders']}
+
+
+def to_make(client, shop=None, key=None):
+    response = client.get('/production/to-make', headers=headers(key))
+    assert response.status_code == 200, response.text
+    items = response.json()['items']
+    if shop is None:
+        return items
+    names = {v['id']: k for k, v in shop.items() if isinstance(v, dict)}
+    return {names[i['product_id']]: i for i in items if i['product_id'] in names}
+
+
+def test_the_order_wanted_first_gets_the_stock_and_the_list_adds_up_the_rest(client, shop):
+    stock(shop, 'bar', 100)
+    late, _ = order(shop, 'bar', 80, day(9))
+    soon, _ = order(shop, 'bar', 70, day(2))
+    undated, _ = order(shop, 'bar', 5, None)
+    rows = listed(client, shop)
+    assert rows[soon]['shortage_lb'] == 0 and rows[late]['shortage_lb'] == 50 and rows[undated]['shortage_lb'] == 5
+    assert [line['shortage_lb'] for line in rows[late]['pallet_lines']] == [50]
+    item = to_make(client, shop)['bar']
+    assert (item['short_lb'], item['short_cases'], item['owed_lb'], item['on_hand_lb']) == (55, 11, 155, 100)
+    assert item['first_date'] == day(9).isoformat()
+    assert [(o['order_id'], o['short_lb']) for o in item['orders']] == [(late, 50), (undated, 5)]
+
+
+def test_nothing_short_and_closed_or_cancelled_orders_are_not_listed(client, shop):
+    stock(shop, 'bar', 100)
+    order(shop, 'bar', 100, day(2))
+    cur = shop['cur']
+    for state, reason in (('closed', 'short_closed'), ('cancelled', 'customer_cancelled')):
+        order_id, _ = _seed_order(cur, shop['customer'], shop['seed'], ship_date=day(1), state=state, reason=reason)
+        _add_line(cur, order_id, shop['bar']['id'], 500)
+    open_id, _ = _seed_order(cur, shop['customer'], shop['seed'], ship_date=day(1))
+    _add_line(cur, open_id, shop['bar']['id'], 500, status='cancelled')
+    assert 'bar' not in to_make(client, shop)
+
+
+def test_the_part_that_shipped_no_longer_counts(client, shop):
+    order_id, line_id = order(shop, 'bar', 50, day(3))
+    lot = stock(shop, 'bar', 20)
+    cur = shop['cur']
+    cur.execute("INSERT INTO transactions(type,notes) VALUES ('ship','SC') RETURNING id")
+    txn = cur.fetchone()['id']
+    cur.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,-20)',
+                (txn, shop['bar']['id'], lot['id']))
+    cur.execute('''INSERT INTO sales_order_shipments(sales_order_line_id,transaction_id,quantity_lb)
+                   VALUES (%s,%s,20)''', (line_id, txn))
+    item = to_make(client, shop)['bar']
+    assert (item['short_lb'], item['owed_lb'], item['on_hand_lb']) == (30, 30, 0)
+
+
+def test_ingredients_enough_in_whole_batches_after_the_batch_already_made(client, shop):
+    stock(shop, 'batch', 4)
+    stock(shop, 'oats', 12)
+    stock(shop, 'honey', 8)
+    order(shop, 'bar', 20, day(3))
+    item = to_make(client, shop)['bar']
+    assert (item['ingredients'], item['how'], item['batches'], item['missing']) == ('enough', 'make', 2, [])
+    assert item['source']['free_lb'] == 4
+
+
+def test_two_products_never_count_the_same_ingredient_twice(client, shop):
+    stock(shop, 'oats', 100)
+    stock(shop, 'honey', 5)
+    order(shop, 'bag', 12, day(8))
+    order(shop, 'bar', 8, day(2))
+    items = to_make(client, shop)
+    assert list(items) == ['bar', 'bag']                                   # wanted first, listed first
+    assert (items['bar']['batches'], items['bar']['ingredients']) == (1, 'enough')
+    # The bar's batch leaves 2 lb over, which the bags use; 10 lb more is one batch, with 1 lb honey left of 4.
+    assert (items['bag']['batches'], items['bag']['ingredients']) == (1, 'short')
+    [missing] = items['bag']['missing']
+    assert (missing['product_id'], missing['needed_lb'], missing['short_lb']) == (shop['honey']['id'], 4, 3)
+    assert missing['next_delivery'] is None
+
+
+def test_next_expected_delivery_is_the_earliest_dated_open_order_still_expecting(client, shop):
+    cur = shop['cur']
+    order(shop, 'bar', 10, day(2))
+    order(shop, 'chips', 10, day(2))
+    stock(shop, 'honey', 4)
+    cur.execute("INSERT INTO suppliers(name) VALUES (%s) RETURNING id", ('Mill ' + shop['token'],))
+    supplier = cur.fetchone()['id']
+    for key, qty, when, status in (('oats', 500, None, 'open'), ('oats', 300, day(9), 'open'), ('oats', 200, day(4), 'open'),
+                                   ('oats', 100, day(1), 'cancelled'), ('chips', 40, None, 'open')):
+        cur.execute('''INSERT INTO expected_receipts(product_id,supplier_id,expected_qty,expected_date,reference_number,status)
+                       VALUES (%s,%s,%s,%s,%s,%s)''', (shop[key]['id'], supplier, qty, when, f'PO-{qty}', status))
+    items = to_make(client, shop)
+    [missing] = items['bar']['missing']
+    assert missing['next_delivery'] == {'expected_date': day(4).isoformat(), 'expected_lb': 200,
+                                        'supplier': 'Mill ' + shop['token'], 'reference_number': 'PO-200'}
+    assert (items['chips']['how'], items['chips']['ingredients']) == ('buy', 'buy')
+    assert items['chips']['next_delivery']['expected_date'] is None and items['chips']['next_delivery']['expected_lb'] == 40
+
+
+def test_an_ingredient_sold_on_its_own_is_not_free_for_the_batch(client, shop):
+    stock(shop, 'oats', 10)
+    stock(shop, 'honey', 100)
+    order(shop, 'oats', 7, day(30))
+    order(shop, 'bar', 10, day(2))
+    [missing] = to_make(client, shop)['bar']['missing']
+    assert (missing['product_id'], missing['short_lb']) == (shop['oats']['id'], 3)
+
+
+def test_a_repacked_item_checks_the_item_it_is_packed_from(client, shop):
+    cur = shop['cur']
+    shop['small'] = _product(cur, 'small', 'finished', shop['token'], parent_batch_product_id=shop['chips']['id'])
+    stock(shop, 'chips', 6)
+    order(shop, 'small', 10, day(2))
+    item = to_make(client, shop)['small']
+    assert (item['how'], item['ingredients'], item['batches']) == ('repack', 'short', None)
+    assert [(m['product_id'], m['short_lb']) for m in item['missing']] == [(shop['chips']['id'], 4)]
+
+
+def test_no_recipe_says_so(client, shop):
+    cur = shop['cur']
+    shop['odd_batch'] = _product(cur, 'odd', 'batch', shop['token'])
+    shop['odd'] = _product(cur, 'odd fg', 'finished', shop['token'], parent_batch_product_id=shop['odd_batch']['id'])
+    order(shop, 'odd', 10, day(2))
+    item = to_make(client, shop)['odd']
+    assert (item['ingredients'], item['batches'], item['missing']) == ('unknown', None, [])
+
+
+def test_a_batch_inside_a_batch_is_followed_to_its_ingredients(client, shop):
+    cur = shop['cur']
+    shop['mix'] = _product(cur, 'mix', 'batch', shop['token'])
+    cur.execute('INSERT INTO batch_formulas(product_id,ingredient_product_id,quantity_lb) VALUES (%s,%s,10)',
+                (shop['mix']['id'], shop['batch']['id']))
+    shop['mixed'] = _product(cur, 'mixed', 'finished', shop['token'], parent_batch_product_id=shop['mix']['id'])
+    stock(shop, 'honey', 100)
+    order(shop, 'mixed', 20, day(2))
+    item = to_make(client, shop)['mixed']
+    assert (item['batches'], item['ingredients']) == (2, 'short')
+    assert [(m['product_id'], m['short_lb']) for m in item['missing']] == [(shop['oats']['id'], 12)]
+
+
+def _hold(cur, lot_id):
+    cur.execute("INSERT INTO transactions(type,notes) VALUES ('make','SC hold') RETURNING id")
+    cur.execute("INSERT INTO lot_holds(lot_id,reason_code,transaction_id) VALUES (%s,'KOSHER_OATS_NOT_YASHAN',%s)",
+                (lot_id, cur.fetchone()['id']))
+
+
+def test_a_batch_on_hold_is_not_enough_until_it_is_released(client, shop, held_world, actors):
+    cur = shop['cur']
+    held = stock(shop, 'bar', 60, 'HELD')
+    stock(shop, 'bar', 10)
+    order_id, _ = order(shop, 'bar', 50, day(2))
+    assert listed(client, shop)[order_id]['shortage_lb'] == 0
+    _hold(cur, held['id'])
+    assert listed(client, shop)[order_id]['shortage_lb'] == 40
+    item = to_make(client, shop)['bar']
+    assert (item['short_lb'], item['on_hand_lb'], item['held_lb']) == (40, 10, 60)
+    cur.execute('''UPDATE lot_holds SET released_at=clock_timestamp(), release_note='Test release',
+                   released_by_actor_id=%s WHERE lot_id=%s''', (actors['owner']['id'], held['id']))
+    assert listed(client, shop)[order_id]['shortage_lb'] == 0
+
+
+def test_yashan_batches_count_only_yashan_oats_in_season(client, seasons_world, actors, db_cursor):
+    """Sunshine batch: 5 lb oats and 5 lb sugar. 100 lb Yashan and 100 lb regular oats in stock."""
+    customer, name, seed = _seed_customer(db_cursor)
+    order_id, _ = _seed_order(db_cursor, customer, seed, ship_date=day(2))
+    _add_line(db_cursor, order_id, seasons_world['setton']['id'], 100 + 250)          # 100 lb batch in stock, 25 batches
+    item = next(i for i in to_make(client) if i['product_id'] == seasons_world['setton']['id'])
+    assert (item['batches'], item['ingredients']) == (25, 'short')
+    assert [(m['product_id'], m['short_lb']) for m in item['missing']] == [(seasons_world['oats']['id'], 25)]
+    _off_season(client, actors)
+    item = next(i for i in to_make(client) if i['product_id'] == seasons_world['setton']['id'])
+    assert item['ingredients'] == 'enough'
+
+
+@pytest.mark.parametrize('role', ['floor', 'office', 'owner'])
+def test_named_people_can_read_it(client, actors, role):
+    to_make(client, key=actors[role]['key'])
+
+
+def test_it_needs_a_key(client):
+    assert client.get('/production/to-make', headers={'X-API-Key': 'wrong'}).status_code in (401, 403)

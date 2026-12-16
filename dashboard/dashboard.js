@@ -2560,7 +2560,16 @@
     }
   }
 
-  async function refreshOrders({ headers } = {}) {
+  // "Enough stock" / "Short" follows the ledger by itself: the list reloads every two minutes and when
+  // the window comes back, unless someone is reading or typing in it. A failed reload keeps the list.
+  function refreshOrdersQuietly() {
+    const list = document.getElementById('orders-list-view');
+    if (document.hidden || !state.ordersLoaded || state.orderReadyWrites.size || !list || !list.offsetParent) return;
+    if (list.contains(document.activeElement) || list.querySelector('.order-lines-row:not(.hidden), .so-explanation:not([hidden])')) return;
+    refreshOrders({ ...BACKGROUND_READ, quiet: true });
+  }
+
+  async function refreshOrders({ headers, quiet = false } = {}) {
     const generation = state.ordersGeneration = (state.ordersGeneration || 0) + 1;
     hideError('orders-error');
     const container = document.getElementById('orders-table-container');
@@ -2590,7 +2599,7 @@
       renderOrdersList();
       renderAttentionStrip();
     } catch (e) {
-      if (generation !== state.ordersGeneration) return;
+      if (generation !== state.ordersGeneration || quiet) return;
       container.innerHTML = '';
       state.ordersData = [];
       state.ordersLoaded = false;
@@ -6475,7 +6484,9 @@
     initHealthDetails();
 
     document.getElementById('recent-entries-refresh').addEventListener('click', refreshRecentEntries);
+    window.setInterval(refreshOrdersQuietly, 120000);
     document.addEventListener('visibilitychange', () => {
+      refreshOrdersQuietly();
       if (document.hidden) {
         stopRecentEntriesPolling();
       } else if (state.currentTab === 'recent') {

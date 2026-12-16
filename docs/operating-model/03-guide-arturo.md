@@ -39,7 +39,8 @@ Every link must start with exactly `cns-factory-ledger.netlify.app`. Any other a
 |---|---|
 | Today's plan | From Michael |
 | Ingredients on hand | Dashboard → **Supplies**, or ask the Assistant: "¿Cuánta avena tenemos?" |
-| Orders | Dashboard → **Sales Orders** → **Ready to ship** and **Overdue** |
+| Orders | Dashboard → **Sales Orders** → **Ready to ship** and **Overdue**. Every open order says **Enough stock** or **Short**, and how much |
+| What to make | Menu → **To make / Por hacer**: per product, how much all open orders are short, the first date wanted, whether the ingredients are enough, and the next expected delivery of what is missing |
 | Messages for you | **My notices / Mis avisos**. The number in the menu shows how many you have not read. Your notices are only there; you get no email |
 
 ## During the day: record it when it happens
@@ -142,6 +143,7 @@ Open the receipt → **Prepare void** → Record. Then enter it again correctly.
 - **Enviar:** foto del papel firmado, o "Sin copia firmada" con lo que pasó.
 - **Ajustar:** escribe la razón con tus palabras.
 - **Al final del día:** revisa las entradas de hoy, tus excepciones y confirma el turno.
+- **Por hacer:** en el menú, lo que falta por producto, la primera fecha y si alcanzan los ingredientes.
 - **Sin número de recibo, no quedó registrado.**
 
 ---

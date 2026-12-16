@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 10:26 — Enough or short beside every open order, and the To make list (build queue 5)
+- **File(s) changed:** `stock_check.py`, `main.py`, `dashboard/to-make.html`, `dashboard/to-make.js`, `dashboard/so-list.js`, `dashboard/so-list.css`, `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/runs.html`, `tests`, `docs`
+- **What changed:** Open orders say Enough stock or Short and how much, counted by date wanted, held batches left out; new read-only To make page with ingredients and next deliveries.
+- **Why:** Build queue of 2026-12-16, number 5 (B51, B52); by assistant on Michael's instruction.
+
+---
+
 ## 2026-12-16 09:59 — Record pull request 311, database change 114 and the notice-reminders job (changelog rows 385 to 387)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Three rows: 385 purchase requests as built, 386 merged and deployed with migration 114 applied on production, 387 the Railway cron service notice-reminders created.

@@ -50,6 +50,7 @@ import yashan_season
 import person_notices
 import receive_matching
 import purchase_requests
+import stock_check
 import weekly_view
 import ship_proof
 import reconciliation
@@ -3185,6 +3186,8 @@ ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | receive_matching.ROUTES
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | weekly_view.ROUTES
 # 114: purchase requests. The handlers let only Arturo, Luz and Michael see the list (never a shared key).
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | purchase_requests.ROUTES
+# To-make list (card B52): read-only, any named person.
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_check.ROUTES
 
 
 # Simple user selection (migration 091): what a person tapped on an
@@ -3203,7 +3206,7 @@ SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_ti
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
                        | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES
-                       | purchase_requests.ROUTES)
+                       | purchase_requests.ROUTES | stock_check.ROUTES)
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
 # PERSON_SELECT_ENABLED flag says: GETs on its allowlist plus the SELECT-only
 # resolver. Turning selection off must never reopen anonymous business writes;
@@ -13759,7 +13762,10 @@ SALES_ORDER_READINESS_SQL = """
                  l.received_at, l.created_at
     ),
     on_hand_sku AS (
-        SELECT product_id, COALESCE(SUM(on_hand_lb), 0) AS on_hand_lb
+        -- A batch on hold cannot ship to anyone, so its stock does not count
+        -- as enough (card B51). A held lot below zero still counts.
+        SELECT product_id, COALESCE(SUM(on_hand_lb) FILTER (
+                   WHERE NOT (lot_id = ANY(%s::integer[]) AND on_hand_lb > 0)), 0) AS on_hand_lb
         FROM lot_balances
         GROUP BY product_id
     ),
@@ -14126,7 +14132,7 @@ def _load_sales_order_readiness(cur, order_rows: list) -> tuple[dict, dict]:
     if not order_rows:
         return {}, {}
     order_ids = [int(row["id"]) for row in order_rows]
-    cur.execute(SALES_ORDER_READINESS_SQL, (order_ids, BALANCE_EPSILON))
+    cur.execute(SALES_ORDER_READINESS_SQL, (order_ids, stock_check.held_lot_ids(cur), BALANCE_EPSILON))
     inputs = cur.fetchall()
 
     order_meta = {int(row["id"]): row for row in order_rows}
@@ -14877,7 +14883,8 @@ def list_sales_orders(
                     "total_units": total_units,
                     "shipped_units": shipped_units,
                     "remaining_units": total_units - round(float(r['covered_units'] or 0)),
-                    "pallet_lines": [dict(line, remaining_lb=readiness_by_line.get(line['line_id'], {}).get('readiness', {}).get('remaining_lb', 0))
+                    "pallet_lines": [dict(line, **{key: readiness_by_line.get(line['line_id'], {}).get('readiness', {}).get(key, 0)
+                                                   for key in ('remaining_lb', 'shortage_lb')})
                                      for line in r['pallet_lines']],
                     "ready": bool(r['ready']),
                     "ready_at": r['ready_at'].isoformat() if r['ready_at'] else None,
@@ -22154,3 +22161,5 @@ receive_matching.register_routes(app, sys.modules[__name__])
 weekly_view.register_routes(app, sys.modules[__name__])
 # Purchase requests: /purchase-requests list, check, enter, link, unlink, cancel (migration 114).
 purchase_requests.register_routes(app, sys.modules[__name__])
+# What all open orders together are short, per product: GET /production/to-make (read-only; card B52).
+stock_check.register_routes(app, sys.modules[__name__])
