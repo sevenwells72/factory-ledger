@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 23:10 — Weekly view: no customer name when the order changed between draft and Record
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** An order change saved after someone else's change shows the order number without a customer name.
+- **Why:** Codex read-only review, round 2
+
+---
+
 ## 2026-12-15 23:06 — Weekly view: six accuracy fixes from the Codex review
 - **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
 - **What changed:** Old pounds are shown as 'about' (the draft keeps whole pounds only) and left out when someone else changed the order in between; the customer is the one the order had then; the duplicate-PO permission is not listed as a change; a saved entry in an unknown shape shows without details instead of breaking the page; the older reopen route's limit is written down.

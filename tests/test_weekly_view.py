@@ -499,8 +499,10 @@ def test_a_change_drafted_before_someone_elses_change_does_not_claim_the_old_val
     done = client.post(f'/tickets/{draft.json()["ticket"]}/commit', headers=named('Luz'),
                        json={'payload_hash': draft.json()['payload_hash'], 'acknowledged_warnings': []})
     assert done.status_code == 200 and done.json()['state_changed'] is True, done.text
-    said = texts(row(weekly(client), receipt_number=done.json()['receipt_number']))
-    assert len(said) == 1 and said[0].endswith(': now 125 lb')
+    line = row(weekly(client), receipt_number=done.json()['receipt_number'])
+    assert len(texts(line)) == 1 and texts(line)[0].endswith(': now 125 lb')
+    db_cursor.execute('SELECT order_number FROM sales_orders WHERE id=%s', (oid,))
+    assert line['what_en'] == db_cursor.fetchone()['order_number']      # no customer name the draft cannot prove
 
 
 def test_an_order_change_keeps_the_customer_it_had_and_hides_the_duplicate_po_permission(client, db_cursor, actors, people, shipping):

@@ -611,10 +611,10 @@ def _order_change(t):
     """(order and customer, kind, details, note) of one committed order ticket."""
     action, payload, response, draft = t['action'], t['payload'] or {}, t['response'] or {}, t['draft'] or {}
     before = draft.get('order') or {}
-    # The customer the order had then, not the one it has today.
-    what = ', '.join(x for x in (t['order_number'], before.get('customer') or t['customer']) if x)
     # Someone else changed the order between the draft and Record: the draft's old values are not what was replaced.
     moved = bool(response.get('state_changed'))
+    # The customer the order had then, not the one it has today; left out when the draft cannot prove it.
+    what = ', '.join(x for x in (t['order_number'], None if moved else before.get('customer') or t['customer']) if x)
     kind, details, note = 'order_changed', [], payload.get('reason')
     shipped = response.get('after_shipping')
     if shipped:
