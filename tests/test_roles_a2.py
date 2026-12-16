@@ -52,6 +52,7 @@ EXPECTED = {
     'cancel_order':                     'owner office legacy_ledger',
     'close_order':                      'owner office legacy_ledger',
     'close_order_shipped_not_recorded': 'owner',
+    'correct_shipped_quantity':         'owner office',   # Luz or Michael, by name (order_tickets)
     'reopen_order':                     'owner legacy_ledger',
     'reopen_order_shipped_not_recorded': 'owner',
     'create_expected_receipt':          'owner office legacy_ledger',
@@ -63,6 +64,7 @@ EXPECTED = {
     'resolve_exception':                'owner floor',
     'approve_exception':                'owner',
     'kosher_attestation':               'owner',
+    'rehold_lot':                       'owner',     # 112: owner only, his name button included
     'backdate_over_14d':                'owner legacy_ledger',
 }
 
@@ -430,7 +432,7 @@ def test_direct_routes_record_entered_by_and_keep_legacy_placeholder(client, db_
     key = key_for(which, actors)
     legacy = {'product_name': items['ingredient']['name'], 'lot_code': items['ingredient']['lot_code'],
               'adjustment_lb': -1, 'reason': 'physical_count', 'reason_es': 'Corrección de conteo',
-              'mode': 'commit'}
+              'note': 'Counted the shelf again', 'mode': 'commit'}
     response = client.post('/adjust', json=legacy, headers=headers(key))
     assert response.status_code == 200, response.text
     txn = response.json()['transaction_id']
@@ -449,7 +451,7 @@ LEGACY_BODIES = {
                            'cases': 1, 'mode': 'commit'},
     'adjust': lambda items: {'product_name': items['ingredient']['name'], 'lot_code': items['ingredient']['lot_code'],
                              'adjustment_lb': -1, 'reason': 'physical_count', 'reason_es': 'Corrección de conteo',
-                             'mode': 'commit'},
+                             'note': 'Counted the shelf again', 'mode': 'commit'},
 }
 
 

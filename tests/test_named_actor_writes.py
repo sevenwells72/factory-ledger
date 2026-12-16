@@ -128,7 +128,8 @@ def _payload(cur, route, seed):
         base.update(source_product=batch['name'], target_product=fg['name'], cases=2)
     elif route == '/adjust':
         base.update(product_name=seed['product_name'], lot_code=seed['lot_code'],
-                    adjustment_lb=-10, reason='physical_count', reason_es='Prueba de actor')
+                    adjustment_lb=-10, reason='physical_count', reason_es='Prueba de actor',
+                    note='Counted the shelf again')
     elif route.startswith('/void/'):
         return {'reason': 'Actor test void'}
     elif route == '/customers':
@@ -178,6 +179,8 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         # Daily reconciliation (094): three read-only GETs; the handlers allow owner / office only.
         ('GET', '/verification/reconciliation/runs'), ('GET', '/verification/reconciliation/runs/{run_id}'),
         ('GET', '/verification/reconciliation/preview'),
+        # A49: the weekly view, read-only; the handler allows Michael only.
+        ('GET', '/reports/weekly'),
         # A3b: the exceptions queue is named-actor only (shared keys get nothing new).
         ('GET', '/exceptions'), ('GET', '/exceptions/{exception_id}'),
         ('POST', '/exceptions/{exception_id}/resolve'),
@@ -185,6 +188,8 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/void/{transaction_id}/prepare'),
         ('POST', '/exceptions/{exception_id}/approve'),
         ('POST', '/exceptions/{exception_id}/reject'),
+        # 112: the owner puts a released batch back on hold (preview and record).
+        ('GET', '/exceptions/{exception_id}/hold-again'), ('POST', '/exceptions/{exception_id}/hold-again'),
         # Pilot ship picker: named shipping actors may read available physical lots.
         ('GET', '/ship/lots'),
         ('POST', '/ship/prepare'), ('POST', '/ship/bulk/prepare'),
@@ -202,6 +207,8 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/sales/orders/prepare'),
         ('POST', '/sales/orders/{order_id}/lines/prepare'),
         ('POST', '/sales/orders/{order_id}/lines/{line_id}/update/prepare'),
+        # Luz or Michael only: the ordered quantity of a line that already shipped.
+        ('POST', '/sales/orders/{order_id}/lines/{line_id}/correct-shipped/prepare'),
         ('POST', '/sales/orders/{order_id}/lines/{line_id}/cancel/prepare'),
         ('POST', '/sales/orders/{order_id}/header/prepare'),
         ('POST', '/sales/orders/{order_id}/status/prepare'),
@@ -219,6 +226,12 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/assistant/cancel'), ('POST', '/assistant/attachment'),
         ('POST', '/assistant/confirm-sku'),
         ('POST', '/assistant/attachment/read'), ('POST', '/assistant/transcribe'),
+        # 109: each named person's own notices list (the handlers refuse shared keys).
+        ('GET', '/notices'), ('GET', '/notices/count'), ('POST', '/notices/{notice_id}/read'),
+        ('POST', '/notices/read-all'), ('POST', '/notices/test'),
+        # 111: open orders for the receive form, unmatched deliveries, late link and undo (Luz or Michael).
+        ('GET', '/receive/open-orders'), ('GET', '/receive/unmatched'),
+        ('POST', '/receive/{transaction_id}/link'), ('POST', '/receive/links/{link_id}/undo'),
     }
     assert ('POST', '/products/resolve') not in main.DASHBOARD_KEY_ALLOWLIST
 
@@ -308,6 +321,11 @@ def test_each_write_persists_the_authenticated_operator(
     response = _request(client, method, route, prepared, body, key)
     if _denied(identity, method, route):
         _assert_role_denied(response, identity, before, db_cursor)
+        return
+    if route == '/lots/{lot_code}/supplier-lot' and ROLES.get(identity) == 'office':
+        # The seeded lot has no supplier code: an unidentified lot is Arturo's or Michael's.
+        assert response.status_code == 403 and response.json()['detail']['error_code'] == 'PERSON_NOT_ALLOWED', response.text
+        assert _snapshot(db_cursor) == before
         return
     assert response.status_code == 200, response.text
     after = _snapshot(db_cursor)
@@ -647,7 +665,13 @@ def test_audit_table_rls_blocks_other_roles_but_not_the_owning_backend_role(
         db_cursor.execute(f'GRANT USAGE ON SCHEMA public TO {role}')
         db_cursor.execute(f'GRANT ALL ON ALL TABLES IN SCHEMA public TO {role}')
         db_cursor.execute(f'GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO {role}')
-    db_cursor.execute(f'ALTER TABLE public.actor_write_audit OWNER TO {owner}')
+        db_cursor.execute(f'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO {role}')
+    # The backend role owns every table. Since migration 108 every table has row
+    # level security on, so the stand-in must own all of them, not only the audit table.
+    db_cursor.execute("""SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace
+        AND relkind = 'r' AND relrowsecurity ORDER BY relname""")
+    for row in db_cursor.fetchall():
+        db_cursor.execute(f'ALTER TABLE public."{row["relname"]}" OWNER TO {owner}')
     try:
         # The real app write path, running as the non-superuser owning role.
         db_cursor.execute(f'SET LOCAL ROLE {owner}')

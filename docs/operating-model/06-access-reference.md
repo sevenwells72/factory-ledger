@@ -52,7 +52,7 @@ The staging server refuses to start if it is ever pointed at the production data
 |---|---|---|
 | owner | Michael | Everything, including approvals, kosher attestation, voiding anyone's entry and backdating over 14 days |
 | floor | Arturo | Receive, make, pack, adjust, found, ship against orders, mark ready, void own same-day entries, lot fixes, resolve shortages and unidentified lots |
-| office | Luz, Miriam | Customers, orders, expected receipts, receive, all shipping, lot fixes. No make, pack, adjust, found, void or exception resolution. |
+| office | Luz, Miriam | Customers, orders, expected receipts, receive, all shipping, lot fixes. May correct an ordered quantity after shipping (Luz only, with a paperwork photo and an email to Michael) and close the "No signed copy" items assigned to them. No make, pack, adjust, found or void; shortages, unidentified lots and counts belong to Arturo or Michael. |
 
 Roles are enforced **only on the personal-sign-in routes** (dashboard forms and FL Assistant). The GPTs use the master key, which bypasses roles.
 

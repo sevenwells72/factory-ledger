@@ -17,3 +17,13 @@
 @media (hover:none){.ledger-page .tip-toggle {display:inline-flex;align-items:center;justify-content:center}}
 .ledger-page .badge-unverified {display:inline-block;padding:2px 8px;border-radius:999px;border:1px solid var(--fl-amber-line);background:var(--fl-amber-bg);color:var(--fl-amber);font-size:13px;font-weight:700;vertical-align:middle}
 @media(max-width:520px){.ledger-page .row-actions button:not(.tip-toggle){min-height:44px}}
+/* 113: who is pressing an owner-only button. The warning sits beside the two options. */
+.ledger-page .press-choice {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 16px;align-items:start;min-width:0;border:1px solid var(--border);border-radius:8px;padding:12px}
+.ledger-page .press-options {display:grid;gap:8px}
+.ledger-page .press-options label {display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600}
+.ledger-page .press-options input {width:20px;min-width:20px;height:20px;min-height:20px;margin:0;flex:none}
+.ledger-page .press-warning {margin:0;padding:10px 12px;border:1px solid var(--fl-amber-line);border-radius:8px;background:var(--fl-amber-bg);color:var(--fl-amber)}
+.ledger-page .press-choice>label {grid-column:1/-1}
+.ledger-page .press-choice>label[hidden] {display:none}
+.ledger-page .press-line {margin:6px 0;max-width:72ch;overflow-wrap:anywhere;white-space:pre-line}
+@media(max-width:640px){.ledger-page .press-choice {grid-template-columns:minmax(0,1fr)}}

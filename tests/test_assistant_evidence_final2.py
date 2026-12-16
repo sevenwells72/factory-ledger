@@ -3,6 +3,7 @@
 Only the model tool choice is scripted. Accepted photos must survive Record,
 replay, receipt detail and Assistant lookup; rejected photos create no draft.
 """
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -193,3 +194,60 @@ def test_old_recorded_unsupported_integer_photo_does_not_block_receipt_recovery(
     refused = record(client, chat, card)
     assert refused.status_code == 409, refused.text
     assert refused.json()['result']['detail']['error_code'] == 'TICKET_PAYLOAD_MISMATCH'
+
+
+# PR 266 (migration 107), Codex review: through the Assistant, a shipment refused for its signed-paper proof
+# could never be finished (Record again repeats the refusal; the draft's photos are fixed when it is made).
+# The way out is Cancel, then a new draft with the photo attached or with the person's "no signed copy" words.
+@pytest.mark.parametrize('way_out', ['signed_packing_slip', 'bol', 'no_signed_copy'])
+def test_shipment_refused_for_proof_is_finished_after_cancel(client, actors, db_cursor, items, payload,
+        monkeypatch, customer_ticket_schema, way_out):
+    db_cursor.execute((Path(__file__).resolve().parents[1] / 'migrations/107_ship_proof_required.sql').read_text())
+    chat, args = setup_prepare(client, actors, db_cursor, items, payload, 'ship_order')
+    assert 'no_signed_copy_note' in assistant_tools.strict_schema(assistant_tools.PREPARES['prepare_ship_order'][1])['properties']
+    assert 'no_signed_copy_note; otherwise null. Never invent' in assistant_tools.INSTRUCTIONS
+
+    def confirmations(card):
+        return [{'lot_id': row['lot_id'], 'method': 'full_code', 'value': row['lot_code']}
+                for row in card['prepared']['draft'].get('input_plan', [])]
+
+    def shipped():
+        db_cursor.execute("SELECT count(*) AS n FROM transactions WHERE type='ship'")
+        return db_cursor.fetchone()['n']
+
+    before = shipped()
+    model(monkeypatch, ('prepare_ship_order', {**args, 'no_signed_copy_note': None}))
+    first = turn(client, chat, 'Ship all of this order').json()['cards'][0]
+    assert first['kind'] == 'draft', first
+    assert 'SHIP_PROOF_REQUIRED' in {w['code'] for w in first['prepared']['warnings']}      # the card already says what is missing
+    for _ in range(2):                                                                      # Record again never helps
+        refused = record(client, chat, first, lot_confirmations=confirmations(first))
+        assert refused.status_code == 422, refused.text
+        detail = refused.json()['result']['detail']
+        assert detail['error_code'] == 'SHIP_PROOF_REQUIRED'
+        assert 'No signed copy' in detail['message'] and 'Sin copia firmada' in detail['message_es']
+    assert shipped() == before
+    cancelled = client.post('/assistant/cancel', headers=chat[1], json={'draft_id': first['id']})
+    assert cancelled.status_code == 200, cancelled.text
+
+    if way_out == 'no_signed_copy':
+        model(monkeypatch, ('prepare_ship_order', {**args, 'no_signed_copy_note': 'Driver left before signing'}))
+        second = turn(client, chat, 'Ship all of this order. No signed copy: driver left before signing').json()['cards'][0]
+    else:
+        photo = upload_photo(client, chat, way_out)
+        model(monkeypatch, ('prepare_ship_order', {**args, 'no_signed_copy_note': None}))
+        second = turn(client, chat, 'Ship all of this order', attachment_ids=[photo]).json()['cards'][0]
+    assert second['kind'] == 'draft', second
+    assert 'SHIP_PROOF_REQUIRED' not in {w['code'] for w in second['prepared']['warnings']}
+    draft = second['prepared']['draft']
+    if way_out == 'no_signed_copy':                           # the person sees their own words on the card before Record
+        assert draft['photo'] == 'no_signed_copy' and draft['no_signed_copy_note'] == 'Driver left before signing'
+    else:
+        assert draft['photo'] == 'attached'
+    saved = record(client, chat, second, lot_confirmations=confirmations(second))
+    assert saved.status_code == 200, saved.text
+    receipt = saved.json()['result']
+    assert receipt['receipt_number'] and shipped() == before + 1
+    assert receipt['proof_status'] == ('no_signed_copy' if way_out == 'no_signed_copy' else 'complete')
+    if way_out == 'no_signed_copy':
+        assert receipt['no_signed_copy_note'] == 'Driver left before signing'

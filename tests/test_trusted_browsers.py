@@ -309,7 +309,7 @@ def test_selected_owner_allowlist_is_explicit_and_new_owner_actions_are_denied(m
                 'update_order_line', 'cancel_order_line', 'update_order_header', 'update_order_status',
                 'mark_order_ready', 'cancel_order', 'close_order', 'create_expected_receipt',
                 'update_expected_receipt', 'cancel_expected_receipt', 'manage_customers', 'manage_aliases',
-                'list_exceptions', 'resolve_exception'}
+                'list_exceptions', 'resolve_exception', 'correct_shipped_quantity'}
     assert set(permissions.SELECTED_OWNER_ACTIONS) == reviewed
     for action, roles in permissions.ROLE_PERMISSIONS.items():
         assert (permissions.SELECTED_OWNER in roles) == (action in reviewed), action

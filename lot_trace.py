@@ -206,6 +206,11 @@ def report(cur, lot, direction, api):
         result['output_lb']=origin.get('output_lb',0)
         first=(origin.get('transactions') or [{}])[0]
         result.update(produced_date=first.get('produced_date',''),produced_time=first.get('produced_time',''))
+    # 105: every hold ever placed on a traced lot, open or released (who, when, the release note).
+    import lot_holds
+    holds=lot_holds.history(cur,[n['lot_id'] for n in graph['lots']])
+    if holds:
+        result['lot_holds']=holds
     return result
 
 
@@ -280,5 +285,7 @@ def history(cur, product_id, api):
                 GROUP BY t.id,t.effective_record,a.lot_code,b.lot_code ORDER BY t.id''', (lot['lot_id'],))
             lot['moves'] = [dict(r) for r in cur.fetchall()]
         lots.append(lot)
+    import lot_holds
+    lot_holds.flag(cur, lots)
     return {'product_id': product_id, 'product_name': product['name'], 'product_type': product['type'],
             'unit': 'lb' if product['type'] in ('batch', 'finished') else api.ledger_quantity_unit(product['uom']), 'lots': lots}

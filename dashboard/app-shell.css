@@ -358,3 +358,11 @@ body.fl-app { padding-top: 0; padding-left: var(--fl-side-w); padding-bottom: 0;
   .fl-sidebar, .fl-scrim, .fl-topbar, .fl-tabbar { display: none !important; }
   body.fl-app { padding: 0; }
 }
+
+/* My notices (migration 109): unread count next to the link. */
+.fl-nav-badge {
+  display: inline-block; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px;
+  background: var(--fl-danger-line); color: var(--fl-white); font: 700 11px/18px system-ui, sans-serif;
+  text-align: center; vertical-align: middle;
+}
+.fl-nav-badge[hidden] { display: none; }

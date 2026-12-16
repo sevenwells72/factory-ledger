@@ -44,6 +44,14 @@ import shift_summary
 import lot_confirmation
 import oat_bran_substitution
 import product_archive
+import kosher_oats
+import batch_yield
+import lot_holds
+import yashan_season
+import person_notices
+import receive_matching
+import weekly_view
+import ship_proof
 import reconciliation
 import exceptions_enforcement
 import stock_by_hand
@@ -1075,6 +1083,8 @@ def _sales_order_ship_plan(
                 "quantity_lb": qty,
             })
 
+    if lot_allocations:
+        lot_holds.refuse(cur, [r.get('lot_id') for r in lot_allocations])   # 105: plain refusal for a held pick
     if lot_allocations is not None:
         if (not lot_allocations or len({int(r['lot_id']) for r in lot_allocations}) != len(lot_allocations)
                 or any(float(r['quantity_lb']) <= 0 for r in lot_allocations)
@@ -3077,6 +3087,7 @@ DASHBOARD_KEY_ALLOWLIST = frozenset({
     ("POST", "/supply-requests"),
     ("PATCH", "/supply-requests/{supply_request_id}"),
 }) | write_tickets.DASHBOARD_ROUTES | shift_summary.ROUTES   # A9: the shift summary GET + confirm POST (contract §1, §3)
+DASHBOARD_KEY_ALLOWLIST = DASHBOARD_KEY_ALLOWLIST | yashan_season.ROUTES   # 106: season dates, read-only
 
 
 # G1: the read-only GPT key (READONLY_API_KEY). Exactly the operations left in
@@ -3166,6 +3177,12 @@ ACTOR_WRITE_ALLOWLIST = frozenset({
 # office keys. The handlers enforce the role; the dashboard and read-only keys
 # are refused here because the routes are on neither of their allowlists.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | reconciliation.ROUTES
+# Notices (migration 109): each named person's own list. Never the dashboard or read-only keys.
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | person_notices.ROUTES
+# 111: open orders for the receive form, the unmatched-deliveries list, late link and undo (named people only).
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | receive_matching.ROUTES
+# Weekly view (card A49): read-only. The handler refuses everyone but Michael, shared keys included.
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | weekly_view.ROUTES
 
 
 # Simple user selection (migration 091): what a person tapped on an
@@ -3182,7 +3199,8 @@ SELECTION_EXCLUDED = frozenset({
 })
 SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_tickets.ACTOR_ROUTES
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
-                       | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")}))
+                       | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
+                       | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES)
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
 # PERSON_SELECT_ENABLED flag says: GETs on its allowlist plus the SELECT-only
 # resolver. Turning selection off must never reopen anonymous business writes;
@@ -3962,6 +3980,8 @@ class ReceiveRequest(InventoryWriteRequest):
     no_supplier_lot: StrictBool = False
     lot_type: Optional[str] = None  # "single_supplier" or "commingled"
     supplier_lot_entries: Optional[List[Dict]] = None  # For commingled receipts
+    # Migration 103: Oats (a kosher-controlled ingredient) need "regular" or "yoshon"; no default.
+    oats_kind: Optional[Literal["regular", "yoshon"]] = None
 
 class SupplierCreate(BaseModel):
     name: str
@@ -4095,6 +4115,8 @@ class ExpectedReceiptUpdate(BaseModel):
     reference_number: Optional[str] = None
     notes: Optional[str] = None
     status: Optional[Literal["closed", "cancelled"]] = None
+    # 111: an oats order marked Regular or Yoshon (for a notice only); null clears it.
+    oats_kind: Optional[Literal["regular", "yoshon"]] = None
 
 
 class ShipRequest(InventoryWriteRequest):
@@ -5572,11 +5594,14 @@ def update_supplier_lot(lot_code: str, req: SupplierLotUpdate, product_id: Optio
                 })
             lot = rows[0]
 
-            old_supplier_lot = lot['supplier_lot_code']
+            # Locked before the person check: the code it judges is the one replaced below.
+            cur.execute('SELECT supplier_lot_code FROM lots WHERE id = %s FOR UPDATE', (lot['id'],))
+            old_supplier_lot = cur.fetchone()['supplier_lot_code']
             new_supplier_lot = req.supplier_lot_code.strip()
+            import supplier_lot_tickets
+            supplier_lot_tickets.require_identifier(cur, _actor_identity(request), lot['id'], new_code=new_supplier_lot)
             # Same evidence rule as the supplier-lot correction ticket: pooled opening stock never
             # takes one code, other opening-stock lots only a code their entry note documents.
-            import supplier_lot_tickets
             cur.execute("SELECT entry_source_notes FROM lots WHERE id = %s", (lot['id'],))
             try:
                 supplier_lot_tickets.opening_stock_identity(cur.fetchone()['entry_source_notes'], new_supplier_lot)
@@ -5814,7 +5839,8 @@ def _validate_lot_code_twin(cur, product_id: int, lot_code: str):
 
 def find_or_create_lot(cur, product_id: int, lot_code: str, entry_source: str,
                        entry_source_notes: str = None, entry_source_notes_es: str = None,
-                       found_location: str = None, estimated_age: str = None, supplier_id: int = None) -> tuple:
+                       found_location: str = None, estimated_age: str = None, supplier_id: int = None,
+                       kosher_tier: str = None) -> tuple:
     """Find existing lot or create a new one. Returns (lot_id, is_new, lot_uuid).
 
     Uses INSERT ... ON CONFLICT DO NOTHING + SELECT to guarantee exactly one lot
@@ -5837,6 +5863,12 @@ def find_or_create_lot(cur, product_id: int, lot_code: str, entry_source: str,
     if supplier_id is not None:
         columns.append("supplier_id")
         values.append(supplier_id)
+        placeholders.append("%s")
+    # Migration 103: a Yoshon receipt creates its lot extra_kosher (the trigger keeps
+    # this value only for a kosher-controlled ingredient; everything else takes the product's).
+    if kosher_tier is not None:
+        columns.append("kosher_tier")
+        values.append(kosher_tier)
         placeholders.append("%s")
 
     if entry_source_notes:
@@ -5967,6 +5999,7 @@ def _receive_preview_core(cur, req: ReceiveRequest, *, product=None):
     """Read-only receive draft, shared by legacy preview and A1 prepare."""
     product = product if product is not None else resolve_product_full(cur, req.product_name)
     kosher_tiers.refuse_receive(product)
+    receive_tier, oats_chosen = kosher_oats.receive_choice(cur, product, req.oats_kind)
     lot_confirmation.require_receive_supplier_lot(cur, req.dict(), product['id'])
 
     # Lot Identity Policy: honor physical lot code if provided
@@ -5999,6 +6032,8 @@ def _receive_preview_core(cur, req: ReceiveRequest, *, product=None):
         "preview_message": f"Ready to receive {req.cases} cases ({_fmt_quantity(total_lb)} lb) of {product['name']} as lot {lot_code}"
     }
     if existing:
+        if oats_chosen:   # both directions: Yoshon onto Regular and Regular onto Yoshon
+            kosher_oats.receive_lot_matches(cur, existing['id'], receive_tier, product)
         response["lot_exists"] = True
         response["existing_lot_id"] = existing['id']
         response["preview_message"] += f" (lot already exists — will add to existing)"
@@ -6007,14 +6042,16 @@ def _receive_preview_core(cur, req: ReceiveRequest, *, product=None):
         response["supplier_lot_entries"] = req.supplier_lot_entries
     # FR-2 lookahead: which open expected receipt (if any) this
     # commit would link to. Informational only.
-    er_match = preview_expected_receipt_match(cur, product['id'], req.shipper_name)
+    # 111: no lookahead to the oldest open order; the PO number or a picked order decides.
+    er_match = None if receive_matching.active(cur) else preview_expected_receipt_match(cur, product['id'], req.shipper_name)
     response["expected_receipt_match"] = (
         {"id": er_match["id"], "expected_qty": er_match["expected_qty"],
          "remaining": er_match["remaining"], "expected_date": er_match["expected_date"],
          "reference_number": er_match["reference_number"]}
         if er_match else None
     )
-    response.update(kosher_tiers.fields(product))
+    response.update(kosher_tiers.fields({'kosher_tier': receive_tier, 'type': product.get('type'),
+                                         'product_type': 'ingredient' if oats_chosen else None}))
     return response
 
 
@@ -6025,6 +6062,7 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
     cur.execute("SELECT pg_advisory_xact_lock(1)")
     product = product if product is not None else resolve_product_full(cur, req.product_name)
     kosher_tiers.refuse_receive(product)
+    receive_tier, oats_chosen = kosher_oats.receive_choice(cur, product, req.oats_kind)
     lot_confirmation.require_receive_supplier_lot(cur, req.dict(), product['id'])
 
     if req.lot_code:
@@ -6038,13 +6076,17 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
     # Determine lot_type
     lot_type = req.lot_type or ("commingled" if req.supplier_lot_entries else "single_supplier")
 
-    lot_id, is_new_lot, lot_uuid = find_or_create_lot(cur, product['id'], lot_code, 'received', supplier_id=supplier_id)
+    lot_id, is_new_lot, lot_uuid = find_or_create_lot(cur, product['id'], lot_code, 'received', supplier_id=supplier_id,
+                                                      kosher_tier=receive_tier if receive_tier != kosher_tiers.tier(product) else None)
     cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (lot_id,))
     stock_by_hand.receive(cur, req, product['id'], lot_id)
     if stock_by_hand.live_at(cur):
         lot_confirmation.real_supplier(cur, supplier_id, lock=True)
         _receive_supplier_parties(cur, req, lock=True)
-    kosher_tiers.output_matches(cur, lot_id, product)
+    if oats_chosen:   # both directions, in plain English and Spanish
+        kosher_oats.receive_lot_matches(cur, lot_id, receive_tier, product)
+    else:
+        kosher_tiers.output_matches(cur, lot_id, product)
     code_similarity = (
         check_suspicious_code_similarity(cur, product['id'], lot_id, lot_code)
         if is_new_lot else None
@@ -6062,10 +6104,15 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
     # FIFO by expected_date. Supplier resolved by normalised name;
     # unknown OR INACTIVE supplier, or no open record → post normally,
     # unlinked. The link is set at INSERT (transactions is append-only).
+    matching = receive_matching.active(cur)
     if ticket_id is None:
         expected_receipt_id = None
         er_supplier = resolve_supplier(cur, req.shipper_name)
-        if er_supplier and er_supplier["active"]:
+        # 111 (owner 2026-12-10): the oldest-open-order match stops. The older routes carry
+        # no PO number or photo: the delivery is saved unmatched and the photo item opens.
+        if matching:
+            pass
+        elif er_supplier and er_supplier["active"]:
             er_match = find_open_expected_receipt(cur, product['id'], er_supplier['id'], lock=True)
             if er_match:
                 expected_receipt_id = er_match['id']
@@ -6083,7 +6130,7 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
         now, req.bol_reference, req.shipper_name, shipper_code,
         req.cases, req.case_size_lb, expected_receipt_id,
         occurred_at, created_at_source, _operator_id(request), ticket_id, receipt_number, supplier_id,
-        _entered_by_actor_id(request), kosher_tiers.tier(product), note,
+        _entered_by_actor_id(request), receive_tier, note,
     ))
     txn_row = cur.fetchone()
     txn_id = txn_row['id']
@@ -6097,6 +6144,16 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
     expected_receipt_summary = (
         settle_expected_receipt(cur, expected_receipt_id) if expected_receipt_id else None
     )
+    older_route_match = None
+    if matching and ticket_id is None:
+        # 111: an older route (no ticket) records the delivery as unmatched, photo missing.
+        known = resolve_supplier(cur, req.shipper_name)
+        older_route_match = receive_matching.after_receive(
+            sys.modules[__name__], cur, transaction_id=txn_id, ticket_id=None, receipt_number=receipt_number,
+            product=product, supplier_id=supplier_id or (known['id'] if known else None),
+            payload={'bol_reference': req.bol_reference, 'oats_kind': req.oats_kind}, er_id=None,
+            how='older_route', photos=[], actor_id=_entered_by_actor_id(request), occurred_at=txn_row['occurred_at'],
+            lot_code=lot_code)
 
     # Insert commingled supplier lot entries if provided
     supplier_entries_saved = []
@@ -6160,7 +6217,10 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
             + (" (now closed)" if expected_receipt_summary["auto_closed"] else
                f" ({expected_receipt_summary['remaining']:g} lb still expected)")
         )
-    response.update(kosher_tiers.fields(product))
+    if older_route_match:
+        response.update(older_route_match)
+    response.update(kosher_tiers.fields({'kosher_tier': receive_tier, 'type': product.get('type'),
+                                         'product_type': 'ingredient' if oats_chosen else None}))
     return response
 
 
@@ -6398,11 +6458,21 @@ def _serialize_expected_receipt(row: dict, today: Optional[date] = None) -> dict
         "created_by": row["created_by"],
         "updated_at": row["updated_at"].isoformat() if row.get("updated_at") else None,
         "source_document_id": row.get("source_document_id"),
+        **({"oats_kind": row["oats_kind"]} if "oats_kind" in row else {}),
     }
 
 
+def expected_receipt_select_sql(cur) -> str:
+    """EXPECTED_RECEIPT_SELECT_SQL; after 111 the received pounds also count live late
+    links (receive_order_links) and the order's Regular/Yoshon mark is read."""
+    if not receive_matching.active(cur):
+        return EXPECTED_RECEIPT_SELECT_SQL
+    sql = EXPECTED_RECEIPT_SELECT_SQL.replace("WHERE t.expected_receipt_id = er.id", "WHERE " + receive_matching.received_filter(cur))
+    return sql.replace("er.source_document_id,", "er.source_document_id, er.oats_kind,", 1)
+
+
 def fetch_expected_receipt(cur, expected_receipt_id: int) -> Optional[dict]:
-    cur.execute(EXPECTED_RECEIPT_SELECT_SQL + " WHERE er.id = %s", (expected_receipt_id,))
+    cur.execute(expected_receipt_select_sql(cur) + " WHERE er.id = %s", (expected_receipt_id,))
     row = cur.fetchone()
     return _serialize_expected_receipt(dict(row)) if row else None
 
@@ -6442,7 +6512,13 @@ def settle_expected_receipt(cur, expected_receipt_id: int) -> dict:
         (expected_receipt_id,),
     )
     er = cur.fetchone()
-    cur.execute(EXPECTED_RECEIPT_RECEIVED_SQL, (expected_receipt_id,))
+    if receive_matching.active(cur):
+        # 111: deliveries linked late by Luz or Michael count too (live links only).
+        cur.execute(EXPECTED_RECEIPT_RECEIVED_SQL.replace(
+            "WHERE t.expected_receipt_id = %s", "WHERE " + receive_matching.received_filter(cur, er="%(er)s")),
+            {"er": expected_receipt_id})
+    else:
+        cur.execute(EXPECTED_RECEIPT_RECEIVED_SQL, (expected_receipt_id,))
     rcv = cur.fetchone()
     expected = float(er["expected_qty"])
     received = float(rcv["received_qty"] or 0)
@@ -6450,7 +6526,9 @@ def settle_expected_receipt(cur, expected_receipt_id: int) -> dict:
     status = er["status"]
     if status == "open" and received + BALANCE_EPSILON >= expected:
         cur.execute(
-            "UPDATE expected_receipts SET status = 'closed', updated_at = clock_timestamp() WHERE id = %s",
+            "UPDATE expected_receipts SET status = 'closed', updated_at = clock_timestamp()"
+            + (", auto_closed_at = clock_timestamp()" if receive_matching.active(cur) else "")
+            + " WHERE id = %s",
             (expected_receipt_id,),
         )
         status = "closed"
@@ -6637,13 +6715,13 @@ def list_expected_receipts(
     if overdue_only:
         where.append("er.status = 'open' AND er.expected_date < %s")
         params.append(today)
-    sql = EXPECTED_RECEIPT_SELECT_SQL
-    if where:
-        sql += " WHERE " + " AND ".join(where)
-    sql += """ ORDER BY (er.status = 'open') DESC, er.expected_date ASC NULLS LAST, er.id ASC
-               LIMIT %s"""
     params.append(limit)
     with get_transaction() as cur:
+        sql = expected_receipt_select_sql(cur)
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += """ ORDER BY (er.status = 'open') DESC, er.expected_date ASC NULLS LAST, er.id ASC
+                   LIMIT %s"""
         cur.execute(sql, params)
         rows = cur.fetchall()
     items = [_serialize_expected_receipt(dict(r), today) for r in rows]
@@ -6671,10 +6749,10 @@ def get_expected_receipt(expected_receipt_id: int, _: bool = Depends(verify_api_
                JOIN ledger_current_transactions ct ON ct.id = t.id
                LEFT JOIN ledger_current_transaction_lines tl ON tl.transaction_id = t.id
                LEFT JOIN lots l ON l.id = tl.lot_id
-               WHERE t.expected_receipt_id = %s
+               WHERE """ + receive_matching.received_filter(cur, er="%(er)s") + """
                GROUP BY t.id, t.timestamp, t.bol_reference, t.shipper_name, ct.effective_status
                ORDER BY t.timestamp, t.id""",
-            (expected_receipt_id,),
+            {"er": expected_receipt_id},
         )
         receipts = [
             {
@@ -6727,6 +6805,9 @@ def _update_expected_receipt_core(cur, expected_receipt_id, req):
     if "notes" in field_edits:
         v = (field_edits["notes"] or "").strip() or None
         sets.append("notes = %s"); params.append(v)
+    if "oats_kind" in field_edits:
+        receive_matching.require_oats_mark(cur)
+        sets.append("oats_kind = %s"); params.append(field_edits["oats_kind"])
     if new_status:
         sets.append("status = %s"); params.append(new_status)
     sets.append("updated_at = clock_timestamp()")
@@ -8254,6 +8335,8 @@ def _ship_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
     # other lots to avoid its reserved pounds. Observe mode
     # takes the pinned lot's reserved stock instead (warning +
     # inventory_shipped shrink below).
+    if req.lot_code:
+        lot_holds.refuse(cur, [lot['lot_id'] for lot in all_lots if lot['lot_code'].lower() == req.lot_code.lower()])
     all_lots = kosher_tiers.sale_lots(cur, product['id'], all_lots)
     plan_lots = all_lots
     if req.lot_code:
@@ -8850,6 +8933,7 @@ def ship(req: ShipRequest, _: bool = Depends(verify_api_key), request: Request =
         try:
             with get_db_connection() as conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    ship_proof.refuse_legacy(cur)   # 107: shipments need the signed-paper photo (Ship form)
                     return _ship_commit_core(cur, req, request, occurred_at, created_at_source)
         except HTTPException:
             raise
@@ -8913,12 +8997,46 @@ def _require_recipe_inputs(formula, product, excluded_ids=()):
         })
 
 
-def _make_preview_core(cur, req, *, product=None, auto_substitute=True):
+# A weighed batch output further than this from pans x pan weight is refused as a
+# likely typo (e.g. 43,650 for 4,365). Weighed sweetened coconut runs ~1% over.
+# Between 5% and this the draft asks for an acknowledgement (formula_entry.output_warnings).
+MAKE_WEIGHED_OUTPUT_LIMIT = 0.25
+
+
+def _make_weighed_output(product, standard_output, weighed_output_lb):
+    """The output to book for a make: the weighed pounds when given, else the standard.
+
+    Only the output lot's pounds change. Ingredient pounds stay recipe x batches."""
+    if weighed_output_lb is None:
+        return standard_output, None
+    weighed = float(to_decimal(weighed_output_lb))
+    if standard_output <= 0:
+        raise HTTPException(422, {'error_code': 'INVALID_OUTPUT',
+            'message': f"{product['name']} has no pan weight on file, so a weighed output cannot be checked.",
+            'message_es': f"{product['name']} no tiene peso por bandeja registrado; no se puede revisar el peso de salida."})
+    difference = (weighed - standard_output) / standard_output
+    if abs(difference) > MAKE_WEIGHED_OUTPUT_LIMIT + 1e-9:
+        raise HTTPException(422, {'error_code': 'WEIGHED_OUTPUT_IMPLAUSIBLE',
+            'message': (f"Weighed output {_fmt_quantity(weighed)} lb is {abs(difference) * 100:.0f}% "
+                        f"{'over' if difference > 0 else 'under'} the expected {_fmt_quantity(standard_output)} lb "
+                        f"for these pans. Check the scale reading and the number of pans."),
+            'message_es': (f"El peso de salida {_fmt_quantity(weighed)} lb está {abs(difference) * 100:.0f}% "
+                           f"{'por encima' if difference > 0 else 'por debajo'} de las {_fmt_quantity(standard_output)} lb "
+                           f"esperadas para estas bandejas. Revisa la báscula y el número de bandejas.")})
+    return weighed, round(difference * 100, 1)
+
+
+def _make_preview_core(cur, req, *, product=None, auto_substitute=True, weighed_output_lb=None):
     product = product if product is not None else resolve_product_full(cur, req.product_name)
     batch_size = float(product.get('default_batch_lb') or 0)
     yield_multiplier = float(product.get('yield_multiplier') or 1.0)
     formula_weight_lb = batch_size * req.batches
-    total_output = formula_weight_lb * yield_multiplier
+    standard_output = formula_weight_lb * yield_multiplier
+    # Coconut batch yield rule (migration 110): formula total x factor per batch.
+    batch_output_lb = batch_yield.per_batch_output(cur, product)
+    if batch_output_lb is not None:
+        standard_output = round(batch_output_lb * req.batches, 4)
+    total_output, weighed_difference_pct = _make_weighed_output(product, standard_output, weighed_output_lb)
     manual_excluded_ids = set(req.excluded_ingredients or [])
 
     cur.execute("""
@@ -8961,6 +9079,10 @@ def _make_preview_core(cur, req, *, product=None, auto_substitute=True):
             if pid not in ingredient_lots_map:
                 ingredient_lots_map[pid] = []
             ingredient_lots_map[pid].append(dict(row))
+        # Kosher oats guard (101): show only the lots this batch may use.
+        for pid in list(ingredient_lots_map):
+            ingredient_lots_map[pid] = kosher_oats.pick(cur, product, pid, ingredient_lots_map[pid],
+                                                        stock_key='available', raise_on_empty=False)
 
     for ing in formula:
         ing_id = ing['ingredient_product_id']
@@ -9020,6 +9142,10 @@ def _make_preview_core(cur, req, *, product=None, auto_substitute=True):
 
     siblings = get_sibling_skus(cur, product['id'])
     yield_note = f" (estimated yield with {yield_multiplier}x multiplier; actual weight may differ)" if yield_multiplier != 1.0 else ""
+    if batch_output_lb is not None:
+        yield_note = f" (booked {_fmt_quantity(batch_output_lb)} lb per batch: formula total x yield factor)"
+    if weighed_difference_pct is not None:
+        yield_note = f" (weighed; standard {_fmt_quantity(standard_output)} lb, {weighed_difference_pct:+g}%)"
 
     response = {
         "mode": "preview",
@@ -9031,6 +9157,11 @@ def _make_preview_core(cur, req, *, product=None, auto_substitute=True):
         "all_ingredients_available": all_sufficient,
         "preview_message": f"Ready to make {req.batches} batch(es) of {product['name']} ({_fmt_quantity(total_output)} lb){yield_note}"
     }
+    if weighed_difference_pct is not None:
+        response.update(weighed_output_lb=total_output, standard_output_lb=standard_output,
+                        weighed_difference_pct=weighed_difference_pct)
+    if batch_output_lb is not None:
+        response['batch_output_lb'] = batch_output_lb
     production_warning = build_production_warning(product)
     if production_warning:
         response["production_warning"] = production_warning
@@ -9062,7 +9193,8 @@ def _make_preview_core(cur, req, *, product=None, auto_substitute=True):
     return response
 
 
-def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, product=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, substitutions=None, auto_substitutions=None, kosher_attestation=None, note=None, required_lb=None):
+def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, product=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, substitutions=None, auto_substitutions=None, kosher_attestation=None, note=None, required_lb=None, kosher_override=None, weighed_output_lb=None):
+    yashan_season.lock_for_posting(cur)  # same guard for legacy and ticket postings
     product = product if product is not None else resolve_product_full(cur, req.product_name)
 
     if kosher_tiers.tier(product)==kosher_tiers.EXTRA:
@@ -9080,7 +9212,12 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
     batch_size = float(product.get('default_batch_lb') or 0)
     yield_multiplier = float(product.get('yield_multiplier') or 1.0)
     formula_weight_lb = float(to_decimal(batch_size) * to_decimal(req.batches))
-    total_output = float(to_decimal(formula_weight_lb) * to_decimal(yield_multiplier))
+    standard_output = float(to_decimal(formula_weight_lb) * to_decimal(yield_multiplier))
+    # Coconut batch yield rule (migration 110): formula total x factor per batch.
+    batch_output_lb = batch_yield.per_batch_output(cur, product)
+    if batch_output_lb is not None:
+        standard_output = float(to_decimal(batch_output_lb) * to_decimal(req.batches))
+    total_output, weighed_difference_pct = _make_weighed_output(product, standard_output, weighed_output_lb)
     if total_output <= 0:
         raise HTTPException(400, f"Make rejected: output quantity is 0 lb. Product '{product['name']}' has batch_size={batch_size}, batches={req.batches}.")
     cur.execute("""
@@ -9177,7 +9314,12 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
         VALUES ('make', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING id, occurred_at, business_date
     """, (
-        now, f"{req.batches} batch(es) of {product['name']}{exclusion_note}" + ("\n" + note if note else ""),
+        now, f"{req.batches} batch(es) of {product['name']}"
+             + (f" — weighed output {_fmt_quantity(total_output)} lb (standard {_fmt_quantity(standard_output)} lb, {weighed_difference_pct:+g}%)"
+                if weighed_difference_pct is not None else
+                (f" — booked {_fmt_quantity(total_output)} lb ({_fmt_quantity(batch_output_lb)} lb per batch, formula total x yield factor)"
+                 if batch_output_lb is not None else ""))
+             + exclusion_note + ("\n" + note if note else ""),
         occurred_at, created_at_source, _operator_id(request), ticket_id, receipt_number,
         _entered_by_actor_id(request), kosher_tiers.tier(product),
         kosher_attestation['actor_id'] if kosher_attestation else None,
@@ -9268,6 +9410,8 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
                 HAVING COALESCE(SUM(tl.quantity_lb), 0) > 0 ORDER BY COALESCE(l.received_at, l.created_at) ASC
             """, (lot_ids,))
             lots = cur.fetchall()
+            # Kosher oats guard (101): oldest first among the lots this batch may use.
+            lots = kosher_oats.pick(cur, product, ing_id, lots, override=kosher_override, stock_key='available')
             remaining = needed
             for lot in lots:
                 if remaining <= BALANCE_EPSILON: break
@@ -9284,6 +9428,18 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
                 raise HTTPException(status_code=400, detail=f"Insufficient inventory for ingredient ID {ing_id}. Missing {remaining:.2f} lb")
 
     oat_bran_substitution.record(cur, txn_id, auto_substitutions, _entered_by_actor_id(request))
+    # Kosher oats guard (101): the lines actually written, whatever path chose them.
+    # Refused without an override (the whole make rolls back); recorded with one.
+    # Card 02.5 (105): wrong oats in a kosher-oats batch -> saved, output lot held,
+    # Michael emailed; holds on consumed lots follow to the output lot.
+    lot_hold_record = lot_holds.after_post(
+        sys.modules[__name__], cur, action='make', product=product, transaction_id=txn_id,
+        output_lot_id=output_lot_id, request=request, ticket_id=ticket_id, receipt_number=receipt_number,
+        exclude_product_ids=[product['id']])
+    kosher_override_record = kosher_oats.enforce_posted(
+        sys.modules[__name__], cur, action='make', product=product, transaction_id=txn_id,
+        output_lot_id=output_lot_id, override=kosher_override, request=request, ticket_id=ticket_id,
+        receipt_number=receipt_number, exclude_product_ids=[product['id']])
 
     # Trace emission (§4): after every transaction_lines/ILC
     # write, fail-hard. /make has no allocation side-writes.
@@ -9313,6 +9469,12 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
         "ingredients_consumed_grouped": list(consumed_by_ingredient.values()),
         "message": f"Produced {_fmt_quantity(total_output)} lb as lot {lot_code}"
     }
+    if weighed_difference_pct is not None:
+        response.update(weighed_output_lb=total_output, standard_output_lb=standard_output,
+                        weighed_difference_pct=weighed_difference_pct)
+        response['message'] += f" (weighed; standard {_fmt_quantity(standard_output)} lb)"
+    if batch_output_lb is not None:
+        response['batch_output_lb'] = batch_output_lb
     if oat_bran_substitution.eligible(product, cur):
         response['auto_substitutions'] = posted_substitutions
     if posted_substitutions:
@@ -9320,6 +9482,11 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
         response['message_es'] = f"Se produjeron {_fmt_quantity(total_output)} lb como lote {lot_code}. " + ' '.join(row['message_es'] for row in posted_substitutions)
     if code_similarity:
         response.setdefault("warnings", []).append(code_similarity)
+    if kosher_override_record:
+        response["kosher_override"] = kosher_override_record
+    if lot_hold_record:
+        response["lot_hold"] = lot_hold_record
+        response["message"] += " " + lot_hold_record["message"]
     production_warning = build_production_warning(product)
     if production_warning:
         response["production_warning"] = production_warning
@@ -9341,10 +9508,10 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
     cur.execute("""
         SELECT id, name, case_size_lb
         FROM products
-        WHERE parent_batch_product_id = %s
+        WHERE (parent_batch_product_id = %s OR id = ANY(%s::int[]))
           AND type != 'ingredient'
         ORDER BY name
-    """, (product['id'],))
+    """, (product['id'], [r['finished_product_id'] for r in resolution.pack_links(cur, source_id=product['id'])]))
     fg_products = cur.fetchall()
     if fg_products:
         response["pack_needed"] = {
@@ -9471,10 +9638,15 @@ def _pack_preview_core(cur, req, *, source=None, target=None):
     return result
 
 
-def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, source=None, target=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, note=None):
+def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, source=None, target=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, note=None, kosher_override=None):
+    yashan_season.lock_for_posting(cur)  # same guard for legacy and ticket postings
     source = source if source is not None else resolve_product_full(cur, req.source_product)
     target = target if target is not None else resolve_product_full(cur, req.target_product)
     kosher_tiers.refuse_batch_pack(target)
+    # Kosher oats guard (101): a Sunshine/Setton product from a regular batch needs an override.
+    pack_source_violation = kosher_oats.pack_source_violation(cur, source, target)
+    if pack_source_violation and not kosher_override:
+        raise kosher_oats.refusal([pack_source_violation], target)
     case_weight = req.case_weight_lb
     if case_weight is None:
         case_weight = float(target.get('case_size_lb') or 0)
@@ -9644,6 +9816,8 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
                 ORDER BY COALESCE(l.received_at, l.created_at) ASC
             """, (lot_ids,))
             ing_lots = cur.fetchall()
+            # Kosher oats guard (101): add-ins follow the packed product's rule.
+            ing_lots = kosher_oats.pick(cur, target, ing_id, ing_lots, override=kosher_override, stock_key='available')
             remaining = needed
             cur.execute("SELECT name FROM products WHERE id = %s", (ing_id,))
             ing_name = cur.fetchone()['name']
@@ -9661,6 +9835,16 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
                 remaining -= take
             if remaining > BALANCE_EPSILON:
                 raise HTTPException(400, f"Insufficient inventory for add-in ingredient {ing_name}: need {_fmt_quantity(needed)} lb, could only allocate {needed - remaining:.2f} lb")
+
+    lot_hold_record = lot_holds.after_post(
+        sys.modules[__name__], cur, action='pack', product=target, transaction_id=txn_id,
+        output_lot_id=output_lot_id, request=request, ticket_id=ticket_id, receipt_number=receipt_number,
+        exclude_product_ids=[source['id'], target['id']])
+    kosher_override_record = kosher_oats.enforce_posted(
+        sys.modules[__name__], cur, action='pack', product=target, transaction_id=txn_id,
+        output_lot_id=output_lot_id, override=kosher_override, request=request, ticket_id=ticket_id,
+        receipt_number=receipt_number, exclude_product_ids=[source['id'], target['id']],
+        extra=[pack_source_violation] if pack_source_violation else [])
 
     # Trace emission (§4, §10): after the source + add-in ILC
     # writes and the allocation expiry that ran inside
@@ -9705,6 +9889,11 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
         if add_in_info.get('warning_es'):
             response["warning_es"] = add_in_info["warning_es"]
     response.update(kosher_tiers.fields(target),transaction_kosher_downgrade=is_downgrade)
+    if kosher_override_record:
+        response["kosher_override"] = kosher_override_record
+    if lot_hold_record:
+        response["lot_hold"] = lot_hold_record
+        response["message"] += " " + lot_hold_record["message"]
     response["daily_production_summary"] = get_daily_production_summary(cur)
     return response
 
@@ -9750,6 +9939,16 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
         cur.execute('SELECT id FROM lots WHERE id=ANY(%s) ORDER BY id FOR UPDATE', ([lot['lot_id'], paired_lot_id],))
     else:
         cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (lot['lot_id'],))
+    if count_to is None and not held_reason and not stock_by_hand.live_at(cur):
+        # B10 (card 03.3): the direct /adjust route (Floor GPT) needs the person's own
+        # words before migration 098 too (with 098, resolve_reason checks them after its
+        # more specific refusals). A shortage count checks the person's note before FL
+        # adds its prefix (exceptions_enforcement).
+        exceptions_enforcement.require_own_words(note or req.note)
+    if note is None and not stock_by_hand.live_at(cur):
+        # Before 098 resolve_reason does not run, so the direct route's typed note was
+        # checked above and then dropped from the ledger row (TX 3260–3262, 2026-12-09).
+        note = (req.note or '').strip() or None
     reason_code, note, allowance, paired, code = _adjust_stock_guard(
         cur, req, product, lot, reason_code=reason_code, note=note, count_to=count_to,
         paired_lot_id=paired_lot_id, sales_order_id=sales_order_id, held_reason=held_reason)
@@ -9988,6 +10187,7 @@ def make(req: MakeRequest, _: bool = Depends(verify_api_key), request: Request =
     occurred_at, created_at_source = validate_inventory_occurred_at(
         req.occurred_at, req.backfill, request
     )
+    yashan_season.set_entry_date(occurred_at)   # 106: season judged on the batch's own date
     if req.mode == "preview":
         try:
             with get_transaction() as cur:
@@ -10033,6 +10233,8 @@ def resolve_pack_add_ins(cur, source: dict, target: dict, total_lb: float) -> di
     parent_id = row['parent_batch_product_id'] if row else None
     if parent_id is None or parent_id == source['id']:
         return None  # no mismatch — normal pack
+    if resolution.pack_links(cur, finished_id=target['id'], source_id=source['id']):
+        return None  # an approved extra pack source (migration 099): straight repack, no add-ins
 
     # Look up intermediate batch BOM
     cur.execute("""
@@ -10130,6 +10332,7 @@ def pack(req: PackRequest, _: bool = Depends(verify_api_key), request: Request =
     occurred_at, created_at_source = validate_inventory_occurred_at(
         req.occurred_at, req.backfill, request
     )
+    yashan_season.set_entry_date(occurred_at)   # 106: season judged on the batch's own date
     if req.mode == "preview":
         try:
             with get_transaction() as cur:
@@ -10281,6 +10484,7 @@ def _append_transaction_correction(
     entered_by_actor_id: Optional[int] = None,
     receipt_ticket=None,
     actor_identity=None,
+    _follows_pack=False,
 ):
     reason = (reason or "").strip()
     if not reason:
@@ -10302,8 +10506,14 @@ def _append_transaction_correction(
 
     if event_type == "void" and current_status == "voided":
         raise HTTPException(400, f"Transaction #{transaction_id} is already voided")
+    if not _follows_pack:
+        # Coconut batch yield rule (110): a yield difference is voided/restored with its pack.
+        batch_yield.refuse_direct_correction(cur, transaction_id, event_type)
     if event_type == "restore" and current_status != "voided":
         raise HTTPException(400, f"Transaction #{transaction_id} is not voided")
+    if event_type == "restore" and transaction["type"] == "pack":
+        # ...and a settling pack comes back only while that is still safe for its batch.
+        batch_yield.refuse_unsafe_restore(sys.modules[__name__], cur, transaction_id)
 
     if event_type == 'void':
         import resolution_receipts
@@ -10412,6 +10622,21 @@ def _append_transaction_correction(
             correction_id=correction_id,
             operator_id=trace_operator_id,
         )
+    if event_type in ('void', 'restore') and transaction['type'] == 'pack':
+        # Coconut batch yield rule (110): the pack's yield differences follow it.
+        followed = []
+        for yield_id in batch_yield.linked_to_pack(cur, transaction_id):
+            cur.execute('SELECT effective_status FROM ledger_current_transactions WHERE id=%s', (yield_id,))
+            status = cur.fetchone()['effective_status']
+            if (event_type == 'void') != (status == 'posted'):
+                continue
+            _append_transaction_correction(
+                cur, yield_id, event_type, f'{reason} (follows {event_type} of pack #{transaction_id})', None,
+                operator_id, trace_operator_id=trace_operator_id, entered_by_actor_id=entered_by_actor_id,
+                actor_identity=actor_identity, _follows_pack=True)
+            followed.append(yield_id)
+        if followed:
+            result['yield_differences_followed'] = followed
     if event_type == 'void':
         result = resolution_receipts.record_void(sys.modules[__name__], cur, transaction_id, result,
                                                  receipt_actor, reason, ticket=receipt_ticket)
@@ -10497,6 +10722,8 @@ def void_transaction(transaction_id: int, req: VoidRequest, _: bool = Depends(ve
                     "reversal_lines": [],
                     "allocations_restored": event.get("allocations_restored", []),
                     "allocations_released": event.get("allocations_released", []),
+                    **({"yield_differences_followed": event["yield_differences_followed"]}
+                       if event.get("yield_differences_followed") else {}),
                     "message": (
                         f"Transaction #{transaction_id} voided by append-only correction; "
                         "the original is preserved and its lines are excluded from balances"
@@ -10931,7 +11158,7 @@ def trace_batch(lot_code: str, product_id: Optional[int] = Query(None), _: bool 
             db_lb = float(prod_info['default_batch_lb']) if prod_info and prod_info['default_batch_lb'] else None
             output_lb = float(batch['output_lb'])
             result = {
-                **kosher_tiers.fields(lot_row),
+                **kosher_tiers.lot_fields(cur, lot_row),
                 "kosher_attested_by_actor_id":lot_row.get("kosher_attested_by_actor_id"),
                 "kosher_attested_at":lot_row.get("kosher_attested_at"),
                 "trace_type": "batch",
@@ -11092,7 +11319,7 @@ def _trace_ingredient_backward(cur, lot_row, with_pairs=True):
     on_hand = lot_on_hand(cur, lot_row['id'])
 
     return {
-        **kosher_tiers.fields(lot_row),
+        **kosher_tiers.lot_fields(cur, lot_row),
         "trace_type": "ingredient",
         "lot_id": lot_row['id'],
         "product_id": lot_row['product_id'],
@@ -11242,7 +11469,7 @@ def trace_ingredient(lot_code: str, product_id: Optional[int] = Query(None), _: 
             result = {
                 "lot_id": lot['id'],
                 "product_id": lot['product_id'],
-                **kosher_tiers.fields(lot),
+                **kosher_tiers.lot_fields(cur, lot),
                 "ingredient_lot_code": lot['lot_code'],
                 "supplier_lot_code": lot['supplier_lot_code'],
                 "ingredient_name": lot['ingredient_name'],
@@ -11838,7 +12065,9 @@ def get_transaction_history(
                         cs = float(ln['case_size_lb']) if ln.get('case_size_lb') else None
                         qty = abs(float(ln['quantity_lb'] or 0))
                         ln['unit_count'] = round(qty / cs) if cs and cs > 0 and ln.get('product_type') != 'ingredient' else None
-            
+            # 105: Ledger History marks a line whose lot is on hold.
+            lot_holds.flag(cur, [ln for txn in transactions for ln in (txn.get('lines') or [])])
+
             return {"count": len(transactions), "transactions": transactions}
     except Exception as e:
         logger.error(f"Get transaction history failed: {e}")
@@ -11879,7 +12108,8 @@ def get_recent_ledger_events(
                                'product_name', p.name,
                                'quantity', ctl.quantity_lb,
                                'unit', COALESCE(p.uom, 'lb'),
-                               'lot_code', l.lot_code
+                               'lot_code', l.lot_code,
+                               'lot_id', ctl.lot_id
                            ) ORDER BY ctl.id) AS lines
                     FROM ledger_current_transaction_lines ctl
                     LEFT JOIN products p ON p.id = ctl.product_id
@@ -11977,6 +12207,10 @@ def get_recent_ledger_events(
             """, (limit,))
             rows = cur.fetchall()
             _dashboard_receipt_ids(cur, rows, 'transaction_id')
+            # 105: Recent Entries marks a line whose lot is on hold. lot_id is read only for
+            # this lookup and is not returned, so every line keeps its earlier shape.
+            feed_lines = [line for row in rows for line in (row['lines'] or [])]
+            lot_holds.flag_pairs(cur, [(line.pop('lot_id', None), line) for line in feed_lines])
 
         events = []
         for row in rows:
@@ -12826,7 +13060,13 @@ def _order_request_hash(req, customer_id):
 
 
 def _order_line_contract(line, product, product_name):
-    """Separate service count from pounds; retain existing per-case pricing."""
+    """Separate service count from pounds and price the line per the unit it was entered in.
+
+    Owner rule (2026-12-08): a quantity entered in pounds is priced per pound; a
+    quantity entered in cases, bags or boxes is priced per that unit; a service
+    is priced per unit. Until then a pound-entered line on a cased product was
+    priced per case, which understated orders typed with per-pound prices.
+    """
     service = bool(product['is_service'])
     unit = line.get('unit') or ('each' if service else 'lb')
     quantity = line.get('quantity')
@@ -12863,14 +13103,13 @@ def _order_line_contract(line, product, product_name):
         price = Decimal(str(price))
         if price < 0 or price != price.quantize(Decimal('0.0001')):
             raise HTTPException(422, 'unit_price must be non-negative with at most four decimal places')
-        priced_quantity = quantity
-        if not service and unit in ('lb', 'cases') and weight:
-            priced_quantity = pounds / weight if unit == 'lb' else quantity
-            if priced_quantity != priced_quantity.to_integral_value():
-                raise HTTPException(422, detail={
-                    'error_code': 'WHOLE_CASE_QUANTITY_REQUIRED',
-                    'message': f"'{product_name}' is priced per case. Specify whole cases or whole-case pounds (multiples of {weight} lb).",
-                })
+        # Price times the entered quantity: pounds for 'lb', the count for cases/bags/boxes/each.
+        priced_quantity = Decimal(str(quantity))
+        if not service and unit == 'cases' and priced_quantity != priced_quantity.to_integral_value():
+            raise HTTPException(422, detail={
+                'error_code': 'WHOLE_CASE_QUANTITY_REQUIRED',
+                'message': f"'{product_name}' is priced per case on this line. Specify whole cases (multiples of {weight} lb).",
+            })
         amount = (priced_quantity * price).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
     if line.get('amount') is not None:
         supplied = Decimal(str(line['amount']))
@@ -14613,8 +14852,11 @@ def list_sales_orders(
                        COUNT(sol.id) AS line_count,
                        COALESCE(SUM(sol.quantity_lb) FILTER (WHERE NOT COALESCE(p.is_service, false)), 0) AS total_lb,
                        COALESCE(SUM(sol.quantity_shipped_lb) FILTER (WHERE NOT COALESCE(p.is_service, false)), 0) AS shipped_lb,
+                       -- A quantity corrected after shipping can be below what shipped: it never offsets another line.
+                       COALESCE(SUM(GREATEST(sol.quantity_lb - sol.quantity_shipped_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false)), 0) AS remaining_lb,
                        COALESCE(SUM(sol.quantity_lb / NULLIF(p.case_size_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false) AND p.case_size_lb IS NOT NULL AND p.case_size_lb > 0), 0) AS total_units,
                        COALESCE(SUM(sol.quantity_shipped_lb / NULLIF(p.case_size_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false) AND p.case_size_lb IS NOT NULL AND p.case_size_lb > 0), 0) AS shipped_units,
+                       COALESCE(SUM(LEAST(sol.quantity_shipped_lb, sol.quantity_lb) / NULLIF(p.case_size_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false) AND p.case_size_lb IS NOT NULL AND p.case_size_lb > 0), 0) AS covered_units,
                        COALESCE((
                            SELECT jsonb_agg(jsonb_build_object(
                                'line_id', pallet_sol.id,
@@ -14626,7 +14868,7 @@ def list_sales_orders(
                                'ordered_unit', pallet_sol.ordered_unit,
                                'unit_count', CASE WHEN pallet_p.case_size_lb > 0 THEN ROUND(pallet_sol.quantity_lb / pallet_p.case_size_lb) END,
                                'shipped_units', CASE WHEN pallet_p.case_size_lb > 0 THEN ROUND(pallet_sol.quantity_shipped_lb / pallet_p.case_size_lb) END,
-                               'remaining_units', CASE WHEN pallet_p.case_size_lb > 0 THEN ROUND((pallet_sol.quantity_lb - pallet_sol.quantity_shipped_lb) / pallet_p.case_size_lb) END,
+                               'remaining_units', CASE WHEN pallet_p.case_size_lb > 0 THEN ROUND(GREATEST(pallet_sol.quantity_lb - pallet_sol.quantity_shipped_lb, 0) / pallet_p.case_size_lb) END,
                                'is_non_weight', COALESCE(pallet_p.is_service, false)
                            ) ORDER BY pallet_sol.id)
                            FROM sales_order_lines pallet_sol
@@ -14714,10 +14956,10 @@ def list_sales_orders(
                     "line_count": r['line_count'],
                     "total_lb": total,
                     "shipped_lb": shipped,
-                    "remaining_lb": total - shipped,
+                    "remaining_lb": float(r['remaining_lb'] or 0),
                     "total_units": total_units,
                     "shipped_units": shipped_units,
-                    "remaining_units": total_units - shipped_units,
+                    "remaining_units": total_units - round(float(r['covered_units'] or 0)),
                     "pallet_lines": [dict(line, remaining_lb=readiness_by_line.get(line['line_id'], {}).get('readiness', {}).get('remaining_lb', 0))
                                      for line in r['pallet_lines']],
                     "ready": bool(r['ready']),
@@ -15722,13 +15964,34 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                    ORDER BY sol.id""",
                 (order_id,)
             )
+            line_rows = cur.fetchall()
+            # Who cancelled a line (the name recorded on the ticket: the tapped name on the four-name
+            # screen), when and why: the committed cancel ticket (its receipt).
+            # Lines cancelled before reasons were asked (or through the direct route) have none.
+            cur.execute(
+                """SELECT DISTINCT ON ((wt.payload->>'line_id')::bigint)
+                          (wt.payload->>'line_id')::bigint AS line_id, wt.payload->>'reason' AS reason,
+                          wt.committed_at, wt.receipt_number,
+                          COALESCE(NULLIF(wt.operator_id, 'legacy-shared-key'), a.name) AS actor_name
+                     FROM write_tickets wt
+                     LEFT JOIN actors a ON a.id = wt.actor_id
+                    WHERE wt.result_ref ? 'order_id' AND (wt.result_ref->>'order_id')::bigint = %s
+                      AND wt.action = 'cancel_order_line' AND wt.status = 'committed'
+                    ORDER BY (wt.payload->>'line_id')::bigint, wt.committed_at DESC""",
+                (order_id,)
+            )
+            cancellations = {int(c['line_id']): c for c in cur.fetchall()}
             lines = []
             total_ordered = 0
             total_shipped = 0
             total_value = 0
             total_ordered_units = 0
             total_shipped_units = 0
-            for r in cur.fetchall():
+            total_remaining = 0          # per line: a line that shipped more than it orders never offsets another
+            total_remaining_units = 0
+            for r in line_rows:
+                # A cancelled line stays on the order but counts in no total.
+                counted = r['line_status'] != 'cancelled'
                 qty = float(r['quantity_lb'])
                 shipped = float(r['quantity_shipped_lb'])
                 new_style = r['ordered_quantity'] is not None
@@ -15741,25 +16004,25 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
 
                 # Exclude service/charge lines (pallets, freight, etc.) from weight totals
                 is_service = r['is_service']
-                if not is_service:
+                if not is_service and counted:
                     total_ordered += qty
                     total_shipped += shipped
+                    total_remaining += max(0.0, qty - shipped)
                     if case_size:
                         total_ordered_units += round(qty / case_size)
                         total_shipped_units += round(shipped / case_size)
+                        total_remaining_units += max(0, round(qty / case_size) - round(shipped / case_size))
 
                 # line_value = cases * price_per_case (not lb * price)
                 line_value = None
                 if r['ordered_quantity'] is not None:
                     line_value = float(r['amount']) if r['amount'] is not None else None
-                    if line_value is not None:
-                        total_value += line_value
                 elif price is not None and cases:
                     line_value = round(cases * price, 2)
-                    total_value += line_value
                 elif price is not None:
                     # Fallback for products without case_size_lb: treat unit_price as price/lb
                     line_value = round(qty * price, 2)
+                if line_value is not None and counted:
                     total_value += line_value
 
                 # Detect non-weight items (pallets, freight, surcharges, etc.)
@@ -15771,6 +16034,9 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
 
                 if is_non_weight:
                     price_basis = "per_unit"
+                elif new_style:
+                    # Saved lines are priced per the unit they were entered in.
+                    price_basis = "per_lb" if r['ordered_unit'] == 'lb' else "per_case"
                 elif case_size:
                     price_basis = "per_case"
                 else:
@@ -15778,7 +16044,7 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
 
                 line_units = round(qty / case_size) if case_size else None
                 shipped_units_line = round(shipped / case_size) if case_size else None
-                remaining_units_line = (line_units - shipped_units_line) if line_units is not None and shipped_units_line is not None else None
+                remaining_units_line = max(0, line_units - shipped_units_line) if line_units is not None and shipped_units_line is not None else None
                 line_data = {
                     "line_id": r['id'],
                     "product_id": r['product_id'],
@@ -15792,7 +16058,7 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                     "unit_count": line_units,
                     "quantity_shipped_lb": shipped,
                     "shipped_units": shipped_units_line,
-                    "remaining_lb": qty - shipped,
+                    "remaining_lb": max(0.0, qty - shipped),
                     "remaining_units": remaining_units_line,
                     "case_price": price,
                     "price_basis": price_basis,
@@ -15802,7 +16068,10 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 }
                 if r['ordered_quantity'] is not None:
                     line_data.update(quantity=float(r['ordered_quantity']), unit=r['ordered_unit'],
-                                     unit_price=price, amount=line_value, is_service=is_service)
+                                     unit_price=price, amount=line_value, is_service=is_service,
+                                     # The exact stored quantity (0.3333… bags stays whole), so the order
+                                     # page prices a price-only edit exactly as FL saves it.
+                                     quantity_exact=str(r['ordered_quantity']))
                 if is_non_weight:
                     line_data["is_non_weight"] = True
                     count = float(r['ordered_quantity']) if r['ordered_quantity'] is not None else qty
@@ -15813,6 +16082,12 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                                          remaining_units=count - shipped_count)
                 if r.get('notes_es'):
                     line_data["notes_es"] = r['notes_es']
+                if not counted:
+                    c = cancellations.get(int(r['id']))
+                    line_data["cancelled"] = {
+                        "by": c['actor_name'], "reason": c['reason'], "receipt_number": c['receipt_number'],
+                        "at": c['committed_at'].isoformat() if c['committed_at'] else None,
+                    } if c else None
                 line_readiness = readiness_by_line.get(r['id'])
                 if line_readiness is not None:
                     line_data["readiness"] = line_readiness["readiness"]
@@ -15855,12 +16130,13 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
             order["totals"] = {
                 "total_ordered_lb": total_ordered,
                 "total_shipped_lb": total_shipped,
-                "remaining_lb": total_ordered - total_shipped,
+                "remaining_lb": total_remaining,
                 "total_ordered_units": total_ordered_units,
                 "total_shipped_units": total_shipped_units,
-                "total_remaining_units": total_ordered_units - total_shipped_units,
+                "total_remaining_units": total_remaining_units,
                 "total_value": round(total_value, 2) if total_value > 0 or any(
-                    'quantity' in line and line['line_value'] is not None for line in lines
+                    'quantity' in line and line['line_value'] is not None
+                    and line['line_status'] != 'cancelled' for line in lines
                 ) else None
             }
             order.update(readiness_by_order[order_id])
@@ -16152,6 +16428,7 @@ def release_sales_order_allocation(
 def update_lot_received_at(
     lot_id: int,
     payload: Dict[str, Any],
+    request: Request,
     _: bool = Depends(verify_api_key),
 ):
     if "received_at" not in payload or payload.get("received_at") in (None, ""):
@@ -16192,6 +16469,8 @@ def update_lot_received_at(
             status_code=422,
             lot_id=lot_id,
         )
+    # The same rule as every dated entry (Michael, 2026-12-09): more than 14 days back is his alone.
+    permissions.require_backdating(_actor_identity(request), parsed, get_plant_now())
     try:
         with get_transaction() as cur:
             cur.execute(
@@ -16613,6 +16892,82 @@ def add_order_lines(order_id: int = Depends(resolve_order_id), req: AddOrderLine
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
+def _shipped_text(pounds) -> str:
+    return f"{float(pounds):,.2f}".rstrip('0').rstrip('.')
+
+
+def _order_line_edit_guard(cur, order, line, action: str, unit_price=None):
+    """The rules every line change follows, on the ticket path and the direct routes
+    (Michael, 2026-12-15): lines change only on an open order, and on a partly
+    shipped line only the part not yet shipped can change. Its quantity may not go
+    below what shipped (the update core refuses that), and its price and the line
+    itself stay, because they also describe the pounds already shipped."""
+    _require_open_state(order['state'], order['order_number'], order['id'],
+                        'changing lines' if action == 'update_order_line' else 'cancelling a line')
+    shipped = _line_shipped_effective(cur, line['id'], int(line['product_id']))
+    if shipped <= BALANCE_EPSILON:
+        return
+    text = _shipped_text(shipped)
+    if action == 'cancel_order_line':
+        raise HTTPException(409, {
+            'error_code': 'LINE_PARTLY_SHIPPED', 'shipped_lb': shipped,
+            'message': f"{text} lb of this line already shipped, so the line cannot be cancelled. To stop the rest, "
+                       "lower its quantity to what shipped (on a line sold by the case: the whole cases that covers it).",
+            'message_es': f"Ya se enviaron {text} lb de esta línea, así que no se puede cancelar. Para no enviar el resto, "
+                          "baja la cantidad a lo enviado (en una línea por caja: las cajas enteras que lo cubren)."})
+    if unit_price is not None and (line.get('unit_price') is None
+                                   or Decimal(str(unit_price)) != Decimal(str(line['unit_price']))):
+        raise HTTPException(409, {
+            'error_code': 'LINE_PRICE_LOCKED_SHIPPED', 'shipped_lb': shipped,
+            'message': f"{text} lb of this line already shipped at its price, so the price cannot change.",
+            'message_es': f"Ya se enviaron {text} lb de esta línea a su precio, así que el precio no puede cambiar."})
+
+
+def _shipped_line_correction_guard(cur, order, line) -> float:
+    """Correcting the ordered quantity of a line that already shipped (Michael, 2026-12-09).
+    The order is open or closed (never cancelled), the line is a product sold by weight and some
+    of it shipped. Returns the shipped pounds, which this correction never changes."""
+    if order['state'] not in ('open', 'closed'):
+        raise HTTPException(409, {
+            'error_code': 'ORDER_NOT_CORRECTABLE',
+            'message': f"Order {order['order_number']} is {order['state']}, so its quantities cannot be corrected.",
+            'message_es': f"El pedido {order['order_number']} está cancelado, así que sus cantidades no se pueden corregir."})
+    if line['line_status'] == 'cancelled' or line.get('ordered_unit') == 'each':
+        raise HTTPException(409, {
+            'error_code': 'LINE_NOT_CORRECTABLE',
+            'message': 'Only a product line that shipped can be corrected here, not a cancelled line or a service.',
+            'message_es': 'Aquí solo se corrige una línea de producto que ya se envió, no una línea cancelada ni un servicio.'})
+    shipped = _line_shipped_effective(cur, line['id'], int(line['product_id']))
+    if shipped <= BALANCE_EPSILON:
+        raise HTTPException(409, {
+            'error_code': 'LINE_NOT_SHIPPED',
+            'message': 'Nothing of this line has shipped. Change its quantity with "Update order line" instead.',
+            'message_es': 'Nada de esta línea se ha enviado. Cambia la cantidad con "Modificar línea".'})
+    return shipped
+
+
+def _settle_corrected_line(cur, request, order, line_id: int) -> dict:
+    """After the correction: the line's status (shipped covers ordered or not) and, on an open order
+    that already shipped, Shipped or Partly shipped. A closed order stays closed. What shipped is
+    read from the posted shipments: quantity_shipped_lb still counts a shipment that was voided."""
+    cur.execute('SELECT product_id, quantity_lb FROM sales_order_lines WHERE id = %s', (line_id,))
+    line = cur.fetchone()
+    covered = _line_shipped_effective(cur, line_id, int(line['product_id'])) + BALANCE_EPSILON >= float(line['quantity_lb'])
+    line_status = 'fulfilled' if covered else 'partial'
+    cur.execute('UPDATE sales_order_lines SET line_status = %s WHERE id = %s', (line_status, line_id))
+    status = order['status']
+    if order['state'] == 'open' and status in ('shipped', 'partial_ship'):
+        cur.execute(f'''SELECT COUNT(*) AS n FROM sales_order_lines sol JOIN products p ON p.id = sol.product_id
+                        WHERE sol.sales_order_id = %s AND sol.id <> %s AND ({ORDER_LINE_PENDING_SQL})''', (order['id'], line_id))
+        new_status = 'shipped' if covered and cur.fetchone()['n'] == 0 else 'partial_ship'
+        if new_status != status:
+            if new_status == 'shipped':
+                _require_order_close_policy(cur, request, order, 'shipped_recorded')   # as when Ship finishes an order
+            cur.execute('UPDATE sales_orders SET status = %s WHERE id = %s', (new_status, order['id']))
+            status = new_status
+    return {'line_status': line_status, 'order_status': status}
+
+
 def _cancel_order_line_core(cur, request, order_id: int, line_id: int):
     """A7 hook: the line-cancel handler body, verbatim, on the caller's cursor
     (shared by the direct route and the cancel_order_line ticket)."""
@@ -16621,8 +16976,13 @@ def _cancel_order_line_core(cur, request, order_id: int, line_id: int):
     # races the administrative exits over the same rows — without
     # the order lock, a line cancel could interleave with a close
     # and release stock the close had already accounted for.
-    _lock_sales_order(cur, order_id)
+    order = _lock_sales_order(cur, order_id)
     _lock_sales_order_lines(cur, order_id, [line_id])
+    cur.execute('SELECT id, product_id, unit_price FROM sales_order_lines WHERE id = %s AND sales_order_id = %s '
+                "AND line_status NOT IN ('fulfilled', 'cancelled')", (line_id, order_id))
+    line = cur.fetchone()
+    if line:
+        _order_line_edit_guard(cur, order, line, 'cancel_order_line')
     cur.execute(
         """UPDATE sales_order_lines SET line_status = 'cancelled'
            WHERE id = %s AND sales_order_id = %s AND line_status != 'fulfilled'
@@ -16657,6 +17017,13 @@ def cancel_order_line(
     line_id: int = Path(...),
     _: bool = Depends(verify_api_key),
 ):
+    if permissions.name_only(_actor_identity(request)):
+        # A person cancels a line on the order page or in Office, where the reason is
+        # required and kept with who and when (Michael, 2026-12-15). This route has no reason.
+        raise HTTPException(422, {
+            'error_code': 'CANCEL_REASON_REQUIRED',
+            'message': 'Cancel the line on the order page or in Office, where the reason is kept. Nothing was changed.',
+            'message_es': 'Cancela la línea en la página del pedido o en Oficina, donde se guarda el motivo. No se cambió nada.'})
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -16670,21 +17037,25 @@ def cancel_order_line(
 
 
 def _update_order_line_core(cur, request, order_id: int, line_id: int,
-                            quantity_lb: Optional[float], unit_price: Optional[float]):
+                            quantity_lb: Optional[float], unit_price: Optional[float],
+                            *, after_shipping: bool = False):
     """A7 hook: the line-update handler body, verbatim, on the caller's cursor
-    (shared by the direct route and the update_order_line ticket)."""
+    (shared by the direct route and the update_order_line ticket).
+
+    `after_shipping` (the ticket only, order_tickets.py): correct the ordered quantity of a line
+    that already shipped. Shipments, stock and the price are never touched."""
     # Normative lock order: order row first. A quantity reduction
     # shrinks the line's reservations, so it contends with the
     # exits for the same allocation rows.
-    _lock_sales_order(cur, order_id)
+    order = _lock_sales_order(cur, order_id)
     cur.execute(
         """SELECT id, product_id, quantity_lb, unit_price, line_status,
                   ordered_quantity, ordered_unit, ordered_case_weight_lb
              FROM sales_order_lines
             WHERE id = %s AND sales_order_id = %s
-              AND line_status NOT IN ('fulfilled', 'cancelled')
+              AND (%s OR line_status NOT IN ('fulfilled', 'cancelled'))
             FOR NO KEY UPDATE""",
-        (line_id, order_id),
+        (line_id, order_id, after_shipping),
     )
     existing = cur.fetchone()
     if not existing:
@@ -16697,6 +17068,10 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
                 "suggestions": [],
             }
         )
+    if after_shipping:
+        _shipped_line_correction_guard(cur, order, existing)
+    else:
+        _order_line_edit_guard(cur, order, existing, 'update_order_line', unit_price)
     fields = []
     values = []
     allocations_released = []
@@ -16714,7 +17089,7 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
         shipped_effective = _line_shipped_effective(
             cur, line_id, int(existing['product_id'])
         )
-        if quantity_lb + BALANCE_EPSILON < shipped_effective:
+        if quantity_lb + BALANCE_EPSILON < shipped_effective and not after_shipping:
             _allocation_error(
                 "QTY_BELOW_SHIPPED_EFFECTIVE",
                 f"Line #{line_id} cannot be reduced below {shipped_effective:.2f} lb already shipped",
@@ -16741,9 +17116,9 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
     values.extend([line_id, order_id])
     cur.execute(
         f"""UPDATE sales_order_lines SET {', '.join(fields)}
-            WHERE id = %s AND sales_order_id = %s AND line_status NOT IN ('fulfilled', 'cancelled')
+            WHERE id = %s AND sales_order_id = %s AND (%s OR line_status NOT IN ('fulfilled', 'cancelled'))
             RETURNING id, quantity_lb, unit_price, product_id""",
-        values
+        values + [after_shipping]
     )
     row = cur.fetchone()
     if existing['ordered_quantity'] is not None:
@@ -16797,6 +17172,7 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
                 'line_quantity_reduced',
                 released_by,
             )
+    settled = _settle_corrected_line(cur, request, order, line_id) if after_shipping else {}
     # Fetch case_size_lb for unit count
     cur.execute("SELECT case_size_lb FROM products WHERE id = %s", (row['product_id'],))
     prow = cur.fetchone()
@@ -16806,7 +17182,7 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
              and (existing['ordered_quantity'] is not None or row['unit_price']) else None)
     return {"line_id": row['id'], "quantity_lb": qty, "unit_price": price,
             "case_size_lb": cs, "unit_count": round(qty / cs) if cs else None,
-            "allocations_released": allocations_released}
+            "allocations_released": allocations_released, **settled}
 
 
 @app.patch("/sales/orders/{order_id}/lines/{line_id}/update")
@@ -17031,6 +17407,7 @@ def ship_order(
                     # lock a concurrent close/cancel could commit between this
                     # eligibility read and the shipment write, shipping stock
                     # against an order that is no longer on the board.
+                    ship_proof.refuse_legacy(cur)   # 107: shipments need the signed-paper photo (Ship form)
                     guard = _ship_order_retry_guard(cur, order_id, req)
                     result = _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at_source,
                                                      retry_guard=guard)
@@ -17670,7 +18047,7 @@ def sales_dashboard(_: bool = Depends(verify_api_key)):
             # Overdue
             cur.execute(
                 """SELECT so.order_number, c.name AS customer, so.requested_ship_date,
-                          SUM(sol.quantity_lb - sol.quantity_shipped_lb) FILTER (WHERE NOT COALESCE(p.is_service, false)) AS remaining_lb
+                          SUM(GREATEST(sol.quantity_lb - sol.quantity_shipped_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false)) AS remaining_lb
                    FROM sales_orders so
                    JOIN customers c ON c.id = so.customer_id
                    JOIN sales_order_lines sol ON sol.sales_order_id = so.id
@@ -17678,7 +18055,7 @@ def sales_dashboard(_: bool = Depends(verify_api_key)):
                    WHERE so.requested_ship_date < CURRENT_DATE
                      AND so.status NOT IN ('shipped', 'invoiced', 'cancelled')
                    GROUP BY so.id, c.name
-                   HAVING SUM(sol.quantity_lb - sol.quantity_shipped_lb) FILTER (WHERE NOT COALESCE(p.is_service, false)) > 0
+                   HAVING SUM(GREATEST(sol.quantity_lb - sol.quantity_shipped_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false)) > 0
                    ORDER BY so.requested_ship_date ASC"""
             )
             overdue = [
@@ -17690,7 +18067,7 @@ def sales_dashboard(_: bool = Depends(verify_api_key)):
             # Due this week
             cur.execute(
                 """SELECT so.order_number, c.name AS customer, so.requested_ship_date,
-                          SUM(sol.quantity_lb - sol.quantity_shipped_lb) FILTER (WHERE NOT COALESCE(p.is_service, false)) AS remaining_lb
+                          SUM(GREATEST(sol.quantity_lb - sol.quantity_shipped_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false)) AS remaining_lb
                    FROM sales_orders so
                    JOIN customers c ON c.id = so.customer_id
                    JOIN sales_order_lines sol ON sol.sales_order_id = so.id
@@ -17698,7 +18075,7 @@ def sales_dashboard(_: bool = Depends(verify_api_key)):
                    WHERE so.requested_ship_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '7 days'
                      AND so.status NOT IN ('shipped', 'invoiced', 'cancelled')
                    GROUP BY so.id, c.name
-                   HAVING SUM(sol.quantity_lb - sol.quantity_shipped_lb) FILTER (WHERE NOT COALESCE(p.is_service, false)) > 0
+                   HAVING SUM(GREATEST(sol.quantity_lb - sol.quantity_shipped_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false)) > 0
                    ORDER BY so.requested_ship_date ASC"""
             )
             due_this_week = [
@@ -18097,6 +18474,7 @@ def dashboard_api_finished_goods(include_archived: bool = Query(default=False)):
                     HAVING COALESCE(SUM(tl.quantity_lb), 0) > 0
                     ORDER BY COALESCE(l.received_at, l.created_at) ASC
                 """, (matched_ids,))
+                lot_rows = []
                 for lr in cur.fetchall():
                     pid = lr['product_id']
                     if pid not in lot_map:
@@ -18106,6 +18484,8 @@ def dashboard_api_finished_goods(include_archived: bool = Query(default=False)):
                         "on_hand_lbs": float(lr['on_hand_lbs']),
                         "product_id": pid
                     })
+                    lot_rows.append((lr['lot_id'], lot_map[pid][-1]))
+                lot_holds.flag_pairs(cur, lot_rows)   # 105: a held lot says ON HOLD in the on-hand list
 
         # Enrich lot rows with unit counts using product case_size_lb
         for pid, lots in lot_map.items():
@@ -18230,7 +18610,8 @@ def dashboard_api_batches(include_archived: bool = Query(default=False)):
             if matched_ids:
                 cur.execute(f"""
                     SELECT l.product_id, l.lot_code,
-                           COALESCE(SUM(tl.quantity_lb), 0) as on_hand_lbs
+                           COALESCE(SUM(tl.quantity_lb), 0) as on_hand_lbs,
+                           l.id as lot_id
                     FROM lots l
                     LEFT JOIN {POSTED_LINES} tl ON tl.lot_id = l.id
                     WHERE l.product_id = ANY(%s)
@@ -18238,6 +18619,7 @@ def dashboard_api_batches(include_archived: bool = Query(default=False)):
                     HAVING COALESCE(SUM(tl.quantity_lb), 0) > 0
                     ORDER BY COALESCE(l.received_at, l.created_at) ASC
                 """, (matched_ids,))
+                lot_rows = []
                 for lr in cur.fetchall():
                     pid = lr['product_id']
                     if pid not in lot_map:
@@ -18247,6 +18629,8 @@ def dashboard_api_batches(include_archived: bool = Query(default=False)):
                         "on_hand_lbs": float(lr['on_hand_lbs']),
                         "product_id": pid
                     })
+                    lot_rows.append((lr['lot_id'], lot_map[pid][-1]))
+                lot_holds.flag_pairs(cur, lot_rows)   # 105: a held lot says ON HOLD in the on-hand list
 
         family_rank = {name: i for i, name in enumerate(_BATCH_PANEL_FAMILIES)}
         found_names = {r['name'].lower() for r in product_rows}
@@ -18610,6 +18994,7 @@ def dashboard_api_daily_entries(
                            'product_id', p.id,
                            'sku', p.odoo_code,
                            'lot_code', l.lot_code,
+                           'lot_id', l.id,
                            'quantity_lb', tl.quantity_lb
                        ) ORDER BY tl.id) AS lines
                 FROM ledger_current_transactions ct
@@ -18627,6 +19012,8 @@ def dashboard_api_daily_entries(
             """, (target_date,))
             rows = cur.fetchall()
             _dashboard_receipt_ids(cur, rows, 'id')
+            # 105: a line whose lot is on hold says so.
+            lot_holds.flag(cur, [line for row in rows for line in (row['lines'] or [])])
 
         entries = []
         for t in rows:
@@ -18741,6 +19128,7 @@ def dashboard_api_lot_detail(lot_code: str, product_id: Optional[int] = Query(de
                 ORDER BY t.timestamp ASC
             """, (lot['id'],))
             timeline_rows = cur.fetchall()
+            lot_on_hold = bool(lot_holds.open_holds(cur, [lot['id']]))   # 105
 
         product_case_size = float(lot['product_case_size_lb']) if lot['product_case_size_lb'] else None
 
@@ -18781,7 +19169,7 @@ def dashboard_api_lot_detail(lot_code: str, product_id: Optional[int] = Query(de
         original_cases = round(original_qty / product_case_size) if product_case_size else None
         on_hand_cases = round(on_hand_lbs / product_case_size) if product_case_size else None
 
-        return {
+        detail = {
             "lot_code": lot['lot_code'],
             "product_name": lot['product_name'],
             "entry_source": lot['entry_source'],
@@ -18792,6 +19180,9 @@ def dashboard_api_lot_detail(lot_code: str, product_id: Optional[int] = Query(de
             "case_size_lb": product_case_size,
             "timeline": timeline
         }
+        if lot_on_hold:
+            detail["on_hold"] = True   # 105: the lot panel shows ON HOLD; other lots keep their shape
+        return detail
     except HTTPException:
         raise
     except Exception as e:
@@ -18817,14 +19208,15 @@ def dashboard_api_product_lots(product_id: int):
 
             cur.execute(f"""
                 SELECT l.lot_code, l.entry_source,
-                       COALESCE(SUM(tl.quantity_lb), 0) as on_hand_lbs
+                       COALESCE(SUM(tl.quantity_lb), 0) as on_hand_lbs,
+                       l.id as lot_id
                 FROM lots l
                 LEFT JOIN {POSTED_LINES} tl ON tl.lot_id = l.id
                 WHERE l.product_id = %s
                 GROUP BY l.id
                 ORDER BY l.id DESC
             """, (product_id,))
-            lots = []
+            lots, lot_rows = [], []
             for r in cur.fetchall():
                 oh = float(r["on_hand_lbs"])
                 lot_entry = {"lot_code": r["lot_code"], "entry_source": r["entry_source"],
@@ -18836,6 +19228,8 @@ def dashboard_api_product_lots(product_id: int):
                     lot_entry["default_batch_lb"] = db
                     lot_entry["batch_count"] = round(oh / db, 1) if db > 0 else None
                 lots.append(lot_entry)
+                lot_rows.append((r["lot_id"], lot_entry))
+            lot_holds.flag_pairs(cur, lot_rows)   # 105: a held lot says ON HOLD in the product's lot list
 
         return {
             "product_name": product["name"],
@@ -18879,7 +19273,7 @@ def dashboard_api_search(q: str = Query(min_length=1)):
 
             # Lots
             cur.execute(f"""
-                SELECT l.lot_code, l.product_id, p.name as product_name,
+                SELECT l.id AS lot_id, l.lot_code, l.product_id, p.name as product_name,
                        COALESCE(p.active, true) = false AS product_archived,
                        COALESCE(SUM(tl.quantity_lb), 0) as on_hand_lbs
                 FROM lots l
@@ -18893,6 +19287,7 @@ def dashboard_api_search(q: str = Query(min_length=1)):
             results["lots"] = [dict(r) for r in cur.fetchall()]
             for lt in results["lots"]:
                 lt["on_hand_lbs"] = float(lt["on_hand_lbs"])
+            lot_holds.flag(cur, results["lots"])   # 105: a held lot says ON HOLD in search results
 
             # Sales orders (also search by customer alias)
             cur.execute("""
@@ -21831,3 +22226,12 @@ ship_tickets.register_routes(app, sys.modules[__name__])
 fl_assistant.register_routes(app, sys.modules[__name__])
 # A9: GET /reports/shift-summary + POST /reports/shift-summary/confirm (docs/contracts/shift-summary.md).
 shift_summary.register_routes(app, sys.modules[__name__])
+# Kosher oats guard: POST /lots/{lot_id}/kosher-upgrade (Michael only, migration 101).
+kosher_oats.register_routes(app, sys.modules[__name__])
+# Yashan season dates: GET/PUT /kosher/yashan-seasons (PUT Michael only, migration 106).
+yashan_season.register_routes(app, sys.modules[__name__])
+# Notices for each person: /notices list, count, read, test (migration 109).
+person_notices.register_routes(app, sys.modules[__name__])
+receive_matching.register_routes(app, sys.modules[__name__])
+# Michael's weekly view: GET /reports/weekly (read-only, Michael only; card A49).
+weekly_view.register_routes(app, sys.modules[__name__])

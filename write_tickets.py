@@ -13,6 +13,11 @@ import ticket_actions as actions
 import lot_confirmation as a5
 import exceptions_enforcement as a3b
 import formula_entry as formula
+import kosher_oats
+import batch_yield
+import pack_lot_list
+import receive_matching
+import supplier_lot_tickets as supplier_lots
 from datetime import date, datetime
 from typing import List, Literal, Optional
 
@@ -46,6 +51,7 @@ ORDER_PREPARE_ROUTES = frozenset({
     ('POST', '/sales/orders/{order_id}/lines/prepare'),
     ('POST', '/sales/orders/{order_id}/lines/{line_id}/update/prepare'),
     ('POST', '/sales/orders/{order_id}/lines/{line_id}/cancel/prepare'),
+    ('POST', '/sales/orders/{order_id}/lines/{line_id}/correct-shipped/prepare'),
     ('POST', '/sales/orders/{order_id}/header/prepare'),
     ('POST', '/sales/orders/{order_id}/status/prepare'),
     ('POST', '/sales/orders/{order_id}/ready/prepare'),
@@ -123,6 +129,14 @@ class ReceivePrepareRequest(IdInput):
     no_supplier_lot: StrictBool = False
     lot_type: Optional[Literal['single_supplier', 'commingled']] = None
     supplier_lot_entries: Optional[List[SupplierLotEntry]] = None
+    # Migration 103: Oats need an explicit "regular" or "yoshon" (no default).
+    oats_kind: Optional[Literal['regular', 'yoshon']] = None
+    # Migration 111 (owner 2026-12-10/11): the PO number from the BOL, or an open order of this
+    # supplier picked from the list, or "none of these"; "No paperwork came" with a note.
+    po_number: Optional[str] = Field(None, max_length=100)
+    order_id: Optional[PositiveId] = None
+    no_order_match: StrictBool = False
+    no_paperwork_note: Optional[str] = Field(None, max_length=1000)
     occurred_at: Optional[datetime] = None
     backfill: bool = False
     client_source: ClientSource = 'api'
@@ -210,6 +224,12 @@ class MakePrepareRequest(ActionPrepareRequest):
     # One id per Make-screen form: re-prepares and retries of the same Make carry it,
     # so FL refuses to record that Make twice (formula_entry.attempt_recorded).
     entry_attempt_id: Optional[constr(strict=True, pattern=r'^[A-Za-z0-9-]{8,64}$')] = None
+    # The batch output read off the scale, in lb, for the whole run (all pans).
+    # Omitted = pans x pan weight (default_batch_lb x yield_multiplier), as before.
+    # Ingredient pounds stay recipe x pans; only the output lot's pounds change.
+    weighed_output_lb: Optional[confloat(gt=0, le=1000000)] = None
+    # Kosher oats guard (migration 101): a typed reason that lets a refused oats pick through.
+    kosher_override: Optional[kosher_oats.KosherOverride] = None
 
 
 class LotAllocation(IdInput):
@@ -225,7 +245,14 @@ class PackPrepareRequest(ActionPrepareRequest):
     cases: conint(strict=True, gt=0)
     case_weight_lb: Optional[confloat(gt=0)] = None
     lot_allocations: Optional[List[LotAllocation]] = None
+    # Cards 04.3/04.5 (B07): baking dates or deliveries with no pounds; FL splits the total.
+    source_lot_ids: Optional[List[PositiveId]] = Field(None, min_length=1, max_length=20)
     target_lot_code: Optional[str] = None
+    # Coconut batch yield rule (110): the Pack form's "This finishes the batch" box
+    # (ticked by default). Omitted = not finishing; dropped from the payload when omitted.
+    finishes_batch: Optional[bool] = None
+    # Kosher oats guard (migration 101): packing a Sunshine/Setton product from a regular batch.
+    kosher_override: Optional[kosher_oats.KosherOverride] = None
 
 
 class AdjustPrepareRequest(ActionPrepareRequest):
@@ -366,15 +393,15 @@ def validate_receive(api, cur, payload, *, lock=False):
         entries.append({k: v for k, v in entry.items() if k != 'supplier_id'} |
                        {'supplier_name': party['name'], 'supplier_id': party['id']})
     fields = {k: v for k, v in payload.items()
-              if k not in ('product_id', 'supplier_id', 'expected_receipt_id', 'attachment_ids')}
+              if k not in ('product_id', 'supplier_id', 'expected_receipt_id', 'attachment_ids', 'order_match')
+              and k not in receive_matching.NEW_FIELDS}
     fields.update(product_name=product['name'], shipper_name=shipper['name'] if shipper else '',
                   supplier_lot_entries=entries or None, mode='preview')
     # A5 hook: labels come from the resolved supplier; labels never select IDs.
     fields['shipper_code_override'] = shipper['short_code']
     req = api.ReceiveRequest(**fields)
+    # The preview sets kosher_tier/kosher_label from the Regular/Yoshon choice (103).
     draft = api._receive_preview_core(cur, req, product=product)
-    import kosher_tiers
-    draft.update(kosher_tiers.fields(product))
     draft.update(supplier_id=shipper['id'], supplier_name=shipper['name'])
     lots = []
     cur.execute('SELECT id, status, supplier_id FROM lots WHERE product_id=%s AND lot_code=%s' +
@@ -389,9 +416,21 @@ def validate_receive(api, cur, payload, *, lock=False):
                      'on_hand_lb': api.lot_on_hand(cur, lot['id'])})
     api._validate_lot_code_twin(cur, product['id'], draft['lot_code'])
     er_id = payload.get('expected_receipt_id')
+    matching = receive_matching.active(cur)
+    receive_matching.refuse_before(cur, payload)
     if 'expected_receipt_id' not in payload:
-        match = draft.get('expected_receipt_match')
-        er_id = match['id'] if match else None
+        if matching:
+            # 111: the PO number or a picked order, never the oldest open order.
+            receive_matching.check_note(payload)
+            er_id, payload['order_match'] = receive_matching.choose(cur, payload, product['id'], shipper['id'])
+        else:
+            match = draft.get('expected_receipt_match')
+            er_id = match['id'] if match else None
+    elif matching and lock and payload.get('order_match') == 'po_number' and er_id is not None:
+        # 111, at commit: a PO match must still be the one open order with that PO. If the office
+        # changed the PO or opened a second order with it since the draft, save the delivery
+        # unmatched (Luz is told and links it) rather than guess.
+        er_id = receive_matching.recheck_po_match(cur, payload, er_id, shipper['id'], product['id'])
     expected = None
     if er_id is not None:
         cur.execute('SELECT id, status, product_id, supplier_id FROM expected_receipts WHERE id=%s' +
@@ -418,7 +457,11 @@ def validate_receive(api, cur, payload, *, lock=False):
 def receive_duplicates(cur, payload):
     """Use effective posted ledger values, across all actors, by entry time."""
     cur.execute('''
-        SELECT t.id, raw.receipt_number, t.operator_id,
+        SELECT t.id, raw.receipt_number, t.operator_id, raw.bol_reference,
+               (SELECT array_agg(DISTINCT lot.supplier_lot_code ORDER BY lot.supplier_lot_code)
+                  FILTER (WHERE lot.supplier_lot_code IS NOT NULL)
+                FROM ledger_current_transaction_lines l JOIN lots lot ON lot.id=l.lot_id
+                WHERE l.transaction_id=t.id AND l.product_id=%s) AS supplier_lot_codes,
                EXTRACT(EPOCH FROM (clock_timestamp()-t.created_at))/60 AS minutes_ago
         FROM ledger_current_transactions t JOIN transactions raw ON raw.id=t.id
         WHERE t.type='receive' AND t.effective_status='posted'
@@ -431,7 +474,7 @@ def receive_duplicates(cur, payload):
                 SELECT 1 FROM ledger_current_transaction_lines l JOIN lots lot ON lot.id=l.lot_id
                 WHERE l.transaction_id=t.id AND l.product_id=%s AND lot.supplier_lot_code=%s)))
         ORDER BY t.created_at DESC, t.id DESC LIMIT 1
-    ''', (payload['product_id'], payload['product_id'],
+    ''', (payload['product_id'], payload['product_id'], payload['product_id'],
           payload['cases'] * payload['case_size_lb'], payload['supplier_lot_code'],
           payload['supplier_lot_code'], payload['product_id'], payload['supplier_lot_code']))
     row = cur.fetchone()
@@ -439,11 +482,38 @@ def receive_duplicates(cur, payload):
         return []
     minutes = max(0, int(row['minutes_ago']))
     ref = row['receipt_number'] or f"transaction {row['id']} (legacy; no receipt number)"
+    # Show both deliveries side by side so the floor can tell two trucks from one entered twice
+    # (2026-11-25: two real oats trucks, same weight, different BOL and supplier lot).
+    previous_bol = (row.get('bol_reference') or '').strip()
+    new_bol = str(payload.get('bol_reference') or '').strip()
+    previous_lots = list(row.get('supplier_lot_codes') or [])
+    new_lot = str(payload.get('supplier_lot_code') or '').strip()
+    if new_lot.upper() == 'N/A':
+        new_lot = ''
+    same_bol = bool(previous_bol and new_bol and previous_bol.casefold() == new_bol.casefold())
+
+    def side(bol, lots, lang):
+        bol_text = bol or '—'
+        if lang == 'es':
+            return f"BOL {bol_text}, lote del proveedor {', '.join(lots) if lots else 'sin lote en la etiqueta'}"
+        return f"BOL {bol_text}, supplier lot {', '.join(lots) if lots else 'no lot on label'}"
+
+    new_lots = [new_lot] if new_lot else []
+    advice = ("Same BOL number: this is most likely the same delivery entered twice."
+              if same_bol else "Tick the box only if this is a separate truck or delivery.")
+    advice_es = ("Mismo número de BOL: lo más probable es que sea la misma entrega registrada dos veces."
+                 if same_bol else "Marca la casilla solo si es otro camión u otra entrega.")
     return [{'code': 'POSSIBLE_DUPLICATE', 'requires_ack': True,
-             'message': f"A matching receive was posted {minutes} minutes ago as {ref} by {row['operator_id']}.",
-             'message_es': f"Una recepción similar se registró hace {minutes} {'minuto' if minutes == 1 else 'minutos'} como {ref} por {row['operator_id']}.",
+             'message': (f"A matching receive was posted {minutes} minutes ago as {ref} by {row['operator_id']}. "
+                         f"Earlier receipt: {side(previous_bol, previous_lots, 'en')}. "
+                         f"This receipt: {side(new_bol, new_lots, 'en')}. {advice}"),
+             'message_es': (f"Una recepción similar se registró hace {minutes} {'minuto' if minutes == 1 else 'minutos'} como {ref} por {row['operator_id']}. "
+                            f"Recepción anterior: {side(previous_bol, previous_lots, 'es')}. "
+                            f"Esta recepción: {side(new_bol, new_lots, 'es')}. {advice_es}"),
              'refs': {'transaction_id': row['id'], 'receipt_number': row['receipt_number'],
-                      'operator_id': row['operator_id'], 'minutes_ago': minutes}}]
+                      'operator_id': row['operator_id'], 'minutes_ago': minutes,
+                      'previous_bol_reference': previous_bol or None,
+                      'previous_supplier_lot_codes': previous_lots, 'same_bol': same_bol}}]
 
 
 def allocate_receipt(cur, action, business_date):
@@ -496,6 +566,10 @@ def receipt_detail(api, cur, number, actor=None):
     lots = [dict(row) for row in cur.fetchall()]
     for lot in lots:
         lot['on_hand_lb'] = api.lot_on_hand(cur, lot['id'])
+    import lot_holds
+    lot_holds.mark(cur, lots)   # 105: a held lot shows ON HOLD, never Active
+    # 105: the hold's whole story for this receipt (held, and released by whom, when, with what note).
+    holds = lot_holds.receipt_holds(cur, ticket, [lot['id'] for lot in lots])
     # A5 hook: explicit supplier and lot evidence in interface-neutral receipts.
     a5.receipt_evidence(cur, transactions, lots)
     import kosher_tiers
@@ -542,6 +616,12 @@ def receipt_detail(api, cur, number, actor=None):
                                    'posted' if statuses else ticket['status'])
     receipt['void_receipt_number'] = next((t['void_receipt_number'] for t in transactions if t['void_receipt_number']), None)
     receipt.update(kosher_tiers.summary_fields(receipt))
+    import owner_press
+    press = owner_press.for_receipt(cur, ticket)   # 113: who pressed the owner's approval or release
+    if press:
+        receipt['owner_press'] = press
+    if holds:
+        receipt['lot_holds'] = holds   # only when a lot here has ever been held; other receipts keep their shape
     return receipt
 
 
@@ -618,8 +698,19 @@ def receipt_summaries(api, cur, day, *, actor_terms=None, action=None, status=No
             if line['product_id'] is not None:
                 transaction['lines'].append({key: line[key] for key in
                     ('product_id', 'product_name', 'uom', 'lot_id', 'lot_code', 'quantity_lb')})
+    import lot_holds
+    import owner_press
+    presses = owner_press.for_tickets(cur, rows)   # 113: an approval or release says who pressed it
+    # 105: Today's entries marks an entry whose lot is on hold (one lookup for the whole day).
+    lot_holds.flag(cur, [line for row in rows for txn in row['transactions'] for line in txn['lines']])
     for row in rows:
-        row.pop('id')
+        press = presses.get(row.pop('id'))
+        if press:
+            row['owner_press'] = press
+        held = list(dict.fromkeys(line['lot_code'] for txn in row['transactions'] for line in txn['lines']
+                                  if line.get('on_hold')))
+        if held:
+            row['on_hold_lots'] = held
         statuses = {txn['effective_status'] for txn in row['transactions']}
         row['effective_status'] = ('voided' if statuses == {'voided'} else
                                    'partially_voided' if 'voided' in statuses else
@@ -662,6 +753,13 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
             validated = actions.validate(api, cur, row['action'], effective_payload, lock=True, held=held,
                                          held_reason=(row['draft'] or {}).get('reason_code') if held else None)
             draft, state, _, _, occurred_at, source, _, _ = validated
+            if row['action'] in ('make', 'pack'):
+                reviewed = {w['code'] for w in row['warnings']}
+                required_holds = {draft[key]['code'] for key in ('kosher_hold', 'pack_hold') if draft.get(key)}
+                if required_holds - reviewed:
+                    fail(409, 'HOLD_REVIEW_REQUIRED',
+                         'This entry now needs a hold warning. Nothing was recorded; prepare again and review it.',
+                         message_es='Esta entrada ahora requiere una advertencia de retención. No se registró nada; prepara de nuevo y revísala.')
         unresolved = [b for b in row['draft'].get('blockers', []) if b['code'] != 'LOT_NOT_CONFIRMED']
         if unresolved:
             fail(409, 'DRAFT_BLOCKED', 'Prepare again after resolving the draft blockers.',
@@ -716,12 +814,22 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
             response['attachments'] = attachments.attach_receive(api, cur,
                 effective_payload.get('attachment_ids', []), actor,
                 ticket_id=row['id'], transaction_id=response['transaction_id'])
+            if row['payload'].get('order_match'):
+                # 111: how the order was found, the paperwork photo, Luz's notices.
+                response.update(receive_matching.after_receive(api, cur, transaction_id=response['transaction_id'],
+                    ticket_id=row['id'], receipt_number=receipt, product=product,
+                    supplier_id=row['payload']['supplier_id'], payload=row['payload'], er_id=er_id,
+                    how=row['payload']['order_match'], photos=response['attachments'], actor_id=actor['id'],
+                    occurred_at=occurred_at, lot_code=response.get('lot_code')))
         else:
             response = actions.post(api, cur, row['action'], validated, effective_payload, request,
                 row['id'], receipt, require_new_lot=not row['draft'].get('lot_exists'))
         if row['action'] in ('adjust', 'found') and photo:
             cur.execute('UPDATE attachments SET transaction_id=%s WHERE attachment_ref=%s', (response.get('transaction_id'), photo))
             response['attachments'] = attachments.for_receipt(cur, row['id'])
+            # 109: Michael's copy of a large-correction email was written before the photo was linked.
+            import person_notices
+            person_notices.refresh_alert_mirror(api, cur, response.get('transaction_id'))
         if row['action'] in ('receive', 'make', 'pack'):
             note = effective_payload.get('note')
             response['note'] = note
@@ -753,6 +861,9 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
             closed_id = a3b.release_hold(cur, row['id'], resolution_kind=kind, actor_id=resolver['id'],
                              note=approval.get('note') if approval else None, response=response, attachment_ref=photo)
             if closed_id:
+                if approval:
+                    import owner_press   # 113: who pressed the approval, in the approval's own savepoint
+                    owner_press.record(cur, closed_id, 'approved', approval.get('press'), resolver['id'])
                 xr = a3b._record_resolution(api, cur, a3b._one(cur, closed_id), resolver, kind)
                 response['resolution_receipt_number'] = xr['resolution_receipt_number']
         a12.snapshot_response(cur, response, row['action'], draft)
@@ -850,6 +961,15 @@ def register_routes(app, api):
             payload.pop('entry_attempt_id', None)
         if action == 'make' and not payload.get('entry_attempt_id'):
             payload.pop('entry_attempt_id', None)
+        if action == 'make' and payload.get('weighed_output_lb') is None:
+            payload.pop('weighed_output_lb', None)  # unchanged payload/hash for unweighed makes
+        if action == 'pack' and payload.get('finishes_batch') is None:
+            payload.pop('finishes_batch', None)      # unchanged payload/hash for other pack callers
+        if action in ('make', 'pack'):
+            if payload.get('kosher_override') is None:
+                payload.pop('kosher_override', None)     # unchanged payload/hash without an override
+            else:
+                kosher_oats.require_named(actor['id'], payload['kosher_override'])
         if lot_id is not None:
             payload['lot_id'] = lot_id
         event_time = req.occurred_at or api.get_plant_now()
@@ -864,9 +984,16 @@ def register_routes(app, api):
             payload.pop('attachment_ids', None)  # preserve hashes for existing unpictured receives
         if action == 'receive':
             payload['supplier_lot_code'] = (req.supplier_lot_code or '').strip() or 'N/A'
+            for field in receive_matching.NEW_FIELDS:
+                if payload.get(field) in (None, False, ''):
+                    payload.pop(field, None)     # unchanged payload/hash for receipts without them
+            if payload.get('oats_kind') is None:
+                payload.pop('oats_kind', None)   # unchanged payload/hash for every other receipt
             if not payload.get('no_supplier_lot'):
                 payload.pop('no_supplier_lot', None)  # unchanged hashes for ordinary identified receipts
         with api.get_transaction() as cur:
+            if action == 'update_supplier_lot':
+                supplier_lots.require_identifier(cur, actor, lot_id)
             blockers = []
             draft = {}
             state = {}
@@ -915,12 +1042,28 @@ def register_routes(app, api):
                     draft['already_recorded'] = prior
             warnings = (receive_duplicates(cur, payload) if action == 'receive' else
                         actions.duplicates(cur, action, payload, draft))
+            if action == 'receive' and payload.get('order_match') and not blockers:
+                # 111: which order (or unmatched), the photo, and an order marked the other oats kind.
+                draft['order_match'], notes = receive_matching.draft_info(
+                    cur, payload, payload.get('expected_receipt_id'), payload['order_match'],
+                    oats_kind=payload.get('oats_kind'), photos=draft.get('attachments') or [])
+                warnings.extend(notes)
             late = permissions.late_entry_warning(actor, entry_timing)   # A2 hook
             if late:
                 warnings.append(late)
             warnings.extend(a3b.shortage_warnings(draft))   # A3b hook (R3): warns, never blocks
             if action == 'make':
                 warnings.extend(formula.warnings(draft))     # spec 3.8: > 10% off recipe
+                warnings.extend(formula.output_warnings(draft))  # weighed output far from pans x pan lb
+                warnings.extend(formula.older_lot_warnings(draft))  # older lot with a small leftover passed over
+            if action == 'pack' and draft.get('lot_split'):
+                warnings.append(pack_lot_list.warning(draft['lot_split']))   # B07: FL's split, not weighed
+            if action in ('make', 'pack') and draft.get('kosher_hold'):
+                warnings.append(draft['kosher_hold'])        # card 02.5 (105): saved, held, Michael emailed
+            if action == 'pack' and draft.get('pack_hold'):
+                warnings.append(draft['pack_hold'])          # 105: the packed lot inherits the batch's hold
+            if action == 'pack':
+                warnings.extend(batch_yield.warnings(draft))     # coconut batch yield rule (110)
             draft['entry_timing'] = entry_timing
             return issue_ticket(api, cur, actor=actor, action=action, payload=payload, draft=draft,
                                 state=state, warnings=warnings, blockers=blockers,
@@ -989,7 +1132,12 @@ def register_routes(app, api):
                 current_actor = cur.fetchone()
                 if current_actor:
                     actor['role'] = current_actor['role']
-            permissions.require(row['action'], actor)
+            if row['action'] == 'resolve_exception':
+                a3b.require_resolver(actor)   # row check re-runs under the lock (resolution_state)
+            else:
+                permissions.require(row['action'], actor)
+            if row['action'] == 'update_supplier_lot':
+                supplier_lots.require_identifier(cur, actor, row['payload']['lot_id'])
             entry_timing = permissions.require_backdating(
                 actor, datetime.fromisoformat(row['payload']['occurred_at']), api.get_plant_now())
             # A3b: a held correction (awaiting_approval) is committable again — with a
@@ -1089,7 +1237,7 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             return receipt_detail(api, cur, receipt_number, identity(api, request))
 
-    # A7 hook: the ten order prepares (ORDER_PREPARE_ROUTES) live in order_tickets.
+    # A7 hook: the order prepares (ORDER_PREPARE_ROUTES) live in order_tickets.
     import order_tickets
     order_tickets.register_routes(app, api)
     import customer_tickets
