@@ -117,17 +117,17 @@
       ui.setText(chosen,ui.t('No batch chosen yet. For cases, enter the baking date or choose the batch. For pouches, FL uses the oldest batch first unless you choose.','Aún no hay lote elegido. Para cajones, escribe la fecha de horneado o elige el lote. Para bolsas, FL usa primero el lote más antiguo si no eliges.'));
       const label=ui.el('label',ui.t('Baking date on the cases','Fecha de horneado en los cajones'),parent),input=ui.el('input',undefined,label);input.type='date';input.dataset.bakingDate='';bakingDate=input;
       const status=ui.el('p','',parent),found=ui.el('div',undefined,parent);status.setAttribute('role','status');
-      input.onchange=async()=>{const day=input.value,turn=++bakingAsked;found.replaceChildren();clear();
+      input.onchange=async()=>{const day=input.value,turn=++bakingAsked;fifoChosen=false;found.replaceChildren();clear();
         ui.setText(chosen,ui.t('No batch chosen yet.','Aún no hay lote elegido.'));if(!day){ui.setText(status,'');return;}
         ui.setText(status,ui.t('Looking for that day…','Buscando ese día…'));
         try{const data=await ui.request('/entry/lots?'+new URLSearchParams({product_id:String(source.id),pack_source:'true',baked_on:day}),undefined,{background:true,read:true});
-          if(turn!==bakingAsked||choices.source.value?.id!==source.id)return;
+          if(turn!==bakingAsked||!form.isConnected||choices.source.value?.id!==source.id)return;
           const lots=data.baked_on===day?data.lots||[]:[];
           if(!lots.length){ui.setText(status,ui.t('No batch of this product was baked that day in FL. Check the date, or choose the batch below.','En FL no hay lote de este producto horneado ese día. Revisa la fecha o elige el lote abajo.'));return;}
           if(lots.length===1){useLot(lots[0]);ui.setText(status,lots[0].on_hold?ui.t('This batch is ON HOLD.','Este lote está RETENIDO.'):'');return;}
           ui.setText(status,ui.t('That day has more than one batch. Choose yours.','Ese día tiene más de un lote. Elige el tuyo.'));
           lots.forEach(lot=>{const b=ui.el('button',lot.lot_code+' · '+ui.formatNumber(lot.available_lb??lot.on_hand_lb)+' lb'+(lot.on_hold?ui.t(' · ON HOLD',' · RETENIDO'):''),found);b.type='button';b.dataset.bakedLot=String(lot.id);b.onclick=()=>useLot(lot);});
-        }catch(error){if(turn===bakingAsked)ui.setText(status,ui.t('That day could not be looked up. Choose the batch below.','No se pudo buscar ese día. Elige el lote abajo.'));}
+        }catch(error){if(turn===bakingAsked&&form.isConnected)ui.setText(status,ui.t('That day could not be looked up. Choose the batch below.','No se pudo buscar ese día. Elige el lote abajo.'));}
       };
     }
     if(action==='pack'){

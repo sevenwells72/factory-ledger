@@ -579,6 +579,15 @@ test('A tap on a batch wins over a slower baking-date answer, and a failed batch
   const failed=await harness('pack');failed.setResolver(async()=>({outcome:'match',match:{id:1561,label:'product',type:'batch',case_size_lb:25}}));failed.setStock(async()=>{throw new Error('offline');});await failed.pick('source');await failed.pick('target');failed.field('cases').value='4';
   failed.submit();assert.equal(failed.tickets.length,0);failed.button('Use suggested FIFO (oldest first)').onclick();failed.submit();assert.equal(failed.tickets.length,1);
 });
+test('A new baking date cancels an earlier FIFO tap, and an answer for a form that is gone changes nothing',async()=>{
+  const h=await harness('pack'),lot={id:21,lot_id:21,lot_code:'DEC 14 2026',available_lb:300};let answer;
+  h.setStock(path=>/baked_on/.test(path)?new Promise(done=>{answer=done;}):Promise.resolve({lots:[lot],baking_date_applies:true}));
+  await h.pick('source');await h.pick('target');h.field('cases').value='4';h.button('Use suggested FIFO (oldest first)').onclick();
+  const input=h.find(node=>node.dataset.bakingDate!==undefined);input.value='2026-12-02';const waiting=input.onchange();
+  h.submit();assert.equal(h.tickets.length,0);assert.match(h.failures.at(-1),/Enter the baking date/);answer({lots:[],baked_on:'2026-12-02'});await waiting;h.submit();assert.equal(h.tickets.length,0);
+  input.value='2026-12-14';const late=input.onchange(),select=h.byId('entry-action');select.value='make';await select.onchange();await new Promise(setImmediate);await h.pick('product');h.field('batches').value='1';h.submit();assert.equal(h.tickets.length,1);
+  answer({lots:[lot],baked_on:'2026-12-14'});await late;assert.equal(h.tickets[0].invalidated,undefined,'the Make draft stays');
+});
 test('Pack of a bought bulk item keeps FIFO without a question',async()=>{
   const h=await harness('pack');h.setStock(async()=>({lots:[{id:21,lot_id:21,lot_code:'26-11-02-CREA-001',available_lb:300}]}));await h.pick('source');await h.pick('target');h.field('cases').value='4';
   assert.equal(h.find(node=>node.dataset.bakingDate!==undefined),undefined);h.submit();assert.equal(h.tickets.length,1);
