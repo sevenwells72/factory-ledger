@@ -83,12 +83,18 @@ def _who(entry):
     return (entry.get('supplier_lot_code') or '').strip().casefold(), supplier
 
 
+def _is_number(code):
+    """Older lots can carry words instead of a number: MULTIPLE, N/A - FOUND INVENTORY."""
+    return not missing(code) and not code.strip().upper().startswith(('MULTIPLE', 'N/A'))
+
+
 def join(cur, lot_id, code, entries, supplier_id=None, supplier_name=None):
     """A delivery on a lot that is already there: (single number, numbers to add, pooled).
 
     Nothing is refused and no number is lost. When the lot or the delivery has a list, the lot is
     pooled: its own number, if it had one, moves to the list, and the delivery's numbers are added
-    to the list unless they are on it already (pounds or a note are always kept). Two single
+    to the list unless they are on it already (pounds or a note are always kept). A word such as
+    MULTIPLE is no supplier lot: it stays where it is and never enters the list. Two single
     numbers are not handled here: the older single-number check decides. The caller holds the lot."""
     cur.execute('SELECT supplier_lot_code, supplier_id, supplier_name FROM lot_supplier_codes WHERE lot_id=%s', (lot_id,))
     recorded = [dict(r) for r in cur.fetchall()]
@@ -100,7 +106,7 @@ def join(cur, lot_id, code, entries, supplier_id=None, supplier_name=None):
     new = list(entries or [])
     if not new and not missing(code):
         new = [{'supplier_lot_code': code, 'supplier_id': supplier_id, 'supplier_name': supplier_name}]
-    if not missing(own['supplier_lot_code']):
+    if _is_number(own['supplier_lot_code']):
         if not recorded and {_who(e) for e in new} <= {_who(own)}:
             return own['supplier_lot_code'], None, False        # the lot's own number again
         cur.execute('INSERT INTO lot_supplier_codes (lot_id, supplier_lot_code, supplier_name, supplier_id) VALUES (%s,%s,%s,%s)',

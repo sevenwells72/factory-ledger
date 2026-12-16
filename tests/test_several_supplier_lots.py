@@ -162,6 +162,18 @@ def test_a_list_on_a_lot_with_one_number_pools_it_and_keeps_that_number(client, 
     assert one['lot_code'] in client.get('/trace/supplier-lot/S-1', headers=headers(key)).text
 
 
+@pytest.mark.parametrize('word', ['MULTIPLE', 'N/A - FOUND INVENTORY'])
+def test_a_word_on_an_older_pooled_lot_never_becomes_a_supplier_lot(client, db_cursor, delivery, actors, word):
+    key = actors['floor']['key']
+    _, saved = receive(client, several(delivery, 'A-100', 'B-200'), key)
+    db_cursor.execute('UPDATE lots SET supplier_lot_code=%s WHERE id=%s', (word, saved['lot_id']))
+    for n, number in enumerate(('A-100', 'C-300')):
+        receive(client, delivery | {'supplier_lot_code': number, 'lot_code': saved['lot_code'], 'bol_reference': f'TRUCK-{n}'}, key)
+    lot = lot_row(db_cursor, saved['lot_id'])
+    assert listed(db_cursor, saved['lot_id']) == ['A-100', 'B-200', 'C-300']
+    assert lot['supplier_lot_code'] == word and lot['lot_type'] == 'commingled'
+
+
 def test_a_lot_that_waits_for_its_number_is_never_pooled(client, db_cursor, delivery, actors):
     key = actors['floor']['key']
     none = {k: v for k, v in delivery.items() if k != 'supplier_lot_code'} | {'no_supplier_lot': True}
