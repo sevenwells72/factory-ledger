@@ -18,6 +18,7 @@ import baking_date
 import batch_yield
 import pack_lot_list
 import receive_matching
+import stock_counts
 import supplier_codes
 import supplier_lot_tickets as supplier_lots
 from datetime import date, datetime
@@ -264,6 +265,9 @@ class AdjustPrepareRequest(ActionPrepareRequest):
     paired_lot_id: Optional[PositiveId] = None
     lot_id: PositiveId
     delta_lb: float
+    # 116: the amount counted on this lot, in place of delta_lb and reason_code; FL works out
+    # the change (stock_counts.fill) and `note` is the reason in the person's own words.
+    counted_lb: Optional[confloat(ge=0, lt=10_000_000)] = None
     reason_code: str = Field(min_length=1)
     reason_es: Optional[str] = None
     # A3b: `note` is required for reason 'unknown'; `attachment_ref` is the photo
@@ -280,6 +284,11 @@ class AdjustPrepareRequest(ActionPrepareRequest):
     @root_validator(pre=True)
     def reason_alias(cls, values):
         values = dict(values)
+        if values.get('counted_lb') is not None:
+            if any(values.get(k) for k in ('delta_lb', 'reason_code', 'reason', 'paired_lot_id', 'resolves_shortage_ids', 'sales_order_id')):
+                fail(422, 'AMBIGUOUS_COUNT', 'Send the counted amount alone; FL works out the change.')
+            values.update(delta_lb=0.0, reason_code=stock_counts.REASON)
+            return values
         if 'reason' in values:
             if 'reason_code' in values:
                 fail(422, 'AMBIGUOUS_REASON', 'Supply reason or reason_code, not both.')
@@ -960,6 +969,8 @@ def register_routes(app, api):
         payload = json.loads(req.json(exclude={'client_source'}))
         if action == 'adjust' and not payload.get('resolves_shortage_ids'):
             payload.pop('resolves_shortage_ids', None)   # unchanged payload/hash for ordinary adjusts
+        if action == 'adjust' and payload.get('counted_lb') is None:
+            payload.pop('counted_lb', None)              # same: only a count carries it
         if action == 'adjust' and payload.get('paired_lot_id') is None:
             payload.pop('paired_lot_id', None)
         if action == 'adjust' and payload.get('sales_order_id') is None:

@@ -112,8 +112,18 @@ The packing slip is on the order page: button **Packing slip**.
 | You found product with no paperwork | **Found**, as a new lot, with a photo |
 | There is less than FL says | **Adjust**, a negative change, and choose where it went: shipped but not recorded, sent to Sunshine as bulk, used but not recorded, damaged or thrown out, or count correction with cause unknown |
 | It was never on that lot | **Adjust**: *Wrong lot used* or *Data-entry error* |
+| You counted a lot | **Count**: pick the lot and type the pounds you counted. FL works out the difference |
 
 **Type the reason in your own words.** FL does not write it for you. An adjustment is recorded right away, whatever its size. Over 500 lb, Michael gets an email. Found stock of an extra-kosher product waits for Michael's approval.
+
+### Count: type what you counted
+
+1. **First record every Make, Pack, Receive and Ship that already happened.** Otherwise FL compares your count with the wrong amount.
+2. Choose **Count**, pick the lot, type the pounds you counted. One lot at a time.
+3. If it matches, tap **Record the count**. No stock changes.
+4. If it does not match, write why in your own words. The draft shows what FL expected, what you counted and the difference. Record it: the stock is corrected at once.
+
+Every difference waits on **Count differences** until you or Michael marks it as reviewed. **Show the batches** lists what used that item since the count before. An item that was off three counts in a row is marked. If a batch is entered after the count, count that item again.
 
 ### A mistake you made today
 

@@ -59,6 +59,7 @@ from psycopg2.extras import Json
 import owner_press
 import permissions
 import stock_by_hand
+import stock_counts
 
 PLANT_TIMEZONE = ZoneInfo('America/New_York')
 LARGE_CORRECTION_LB = 500.0     # |Δ lb| above this → highlighted AND photo required
@@ -74,7 +75,7 @@ PREPARE_REFUSALS = frozenset({'REASON_CODE_REQUIRED', 'REASON_CODE_INVALID', 'NO
                               'SHORTAGE_CLOSE_REASON', 'SHORTAGE_SET_CHANGED', 'COUNT_NEGATIVE',
                               'SALES_ORDER_REQUIRED', 'SALES_ORDER_NOT_FOUND', 'SALES_ORDER_CANCELLED',
                               'SALES_ORDER_NOT_APPLICABLE', 'USE_RECEIVE', 'NO_STOCK_BY_HAND', 'PAIRED_MOVE_REQUIRED',
-                              'PAIRED_MOVE_UNAVAILABLE', 'WRONG_LOT_SAME_PRODUCT', 'INVALID_PAIRED_MOVE', 'LOT_ALREADY_HAS_STOCK', 'BOL_REQUIRED', 'INVALID_QUANTITY'})
+                              'COUNT_UNAVAILABLE', 'COUNT_MATCHES', 'COUNT_STOCK_MOVED', 'PAIRED_MOVE_UNAVAILABLE', 'WRONG_LOT_SAME_PRODUCT', 'INVALID_PAIRED_MOVE', 'LOT_ALREADY_HAS_STOCK', 'BOL_REQUIRED', 'INVALID_QUANTITY'})
 # Owner decision (Michael, 2026-11-18), switched on by migration 096's marker: a
 # removal names where the stock went, and nothing over 500 lb is held any more.
 # Until the marker exists every rule below behaves exactly as before (fail safe).
@@ -229,7 +230,7 @@ def _valid_reasons(cur, source, *, delta_lb=None, destinations=False):
     unknown → all, each flagged so the form can filter. Before 096 the list and its
     keys are unchanged."""
     cur.execute('SELECT * FROM correction_reasons WHERE active AND %s=ANY(applies_to) ORDER BY sort_order,code', (source,))
-    rows = [dict(r) for r in cur.fetchall()]
+    rows = [dict(r) for r in cur.fetchall() if r['code'] != stock_counts.REASON]   # 116: never picked from the list
     keys = ['code', 'label_en', 'label_es', 'note_required', 'adjust_sign']
     if destinations:
         keys += ['removal_allowed', 'removal_destination', 'sales_order_required']
@@ -296,7 +297,7 @@ def require_own_words(note, **extra):
 
 
 def resolve_reason(cur, source, raw, *, note=None, delta_lb=None, sales_order_id=None, destination_exempt=False,
-                   held_reason=None):
+                   held_reason=None, counted=False):
     """The fixed-list reason for a ticket correction, or a 422.
 
     `source` is 'adjust' or 'found'. The codes are accepted as written
@@ -334,6 +335,9 @@ def resolve_reason(cur, source, raw, *, note=None, delta_lb=None, sales_order_id
              message_es='Una corrección necesita un reason_code de la lista fija.',
              valid_reasons=valid())
     norm = normalise(raw)
+    if norm.replace(' ', '_') == stock_counts.REASON and not counted:
+        fail(422, 'REASON_CODE_INVALID', 'This reason belongs to a counted amount. Use Count.',
+             message_es='Este motivo es de una cantidad contada. Usa Contar.', reason_code=str(raw), valid_reasons=valid())
     additions = source == 'adjust' and stock_by_hand.live_at(cur) and not held_reason
     adding = additions and delta_lb is not None and float(delta_lb) > 0
     if additions and norm.replace(' ', '_') == 'missing_receipt':
@@ -355,7 +359,7 @@ def resolve_reason(cur, source, raw, *, note=None, delta_lb=None, sales_order_id
              f'{label!r} is not a correction reason for {source}; use one of the fixed list.',
              message_es=f'{label!r} no es un motivo de corrección para {source}; use uno de la lista fija.',
              reason_code=str(raw), valid_reasons=valid())
-    if adding and row['code'] not in _ADDITION_LABELS:
+    if adding and row['code'] not in _ADDITION_LABELS and not counted:
         fail(422, 'REASON_CODE_INVALID', 'Choose where this stock came from. Unknown stock goes through Found as a new lot.',
              message_es='Elige de dónde vino el inventario. El inventario desconocido entra por Encontrado como lote nuevo.')
     if removing and not row.get('removal_allowed'):

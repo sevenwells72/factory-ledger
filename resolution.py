@@ -1053,7 +1053,8 @@ def build_router(transaction, authenticate):
         with transaction() as cur:
             if rules_only:
                 import stock_by_hand
-                return {'no_stock_by_hand': bool(stock_by_hand.live_at(cur))}
+                import stock_counts
+                return {'no_stock_by_hand': bool(stock_by_hand.live_at(cur)), 'stock_counts': stock_counts.active(cur)}
             import baking_date
             if baked_on is not None:
                 # B62: the batch lots of one baking date, also one at 0 lb on the books.

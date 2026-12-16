@@ -59,6 +59,7 @@ import ship_proof
 import reconciliation
 import exceptions_enforcement
 import stock_by_hand
+import stock_counts
 import adjustment_alerts
 import resolution
 import permissions
@@ -3191,6 +3192,8 @@ ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | weekly_view.ROUTES
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | purchase_requests.ROUTES
 # To-make list (card B52): read-only, any named person.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_check.ROUTES
+# 116: counts. The handlers let only Arturo and Michael see and review the differences.
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_counts.ROUTES
 
 
 # Simple user selection (migration 091): what a person tapped on an
@@ -3209,7 +3212,7 @@ SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_ti
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
                        | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES
-                       | purchase_requests.ROUTES | stock_check.ROUTES)
+                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES)
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
 # PERSON_SELECT_ENABLED flag says: GETs on its allowlist plus the SELECT-only
 # resolver. Turning selection off must never reopen anonymous business writes;
@@ -9926,7 +9929,7 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
     return response
 
 
-def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, product=None, lot_id=None, ticket_id=None, receipt_number=None, reason_code=None, note=None, count_to=None, paired_lot_id=None, sales_order_id=None, held_reason=None):
+def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, product=None, lot_id=None, ticket_id=None, receipt_number=None, reason_code=None, note=None, count_to=None, paired_lot_id=None, sales_order_id=None, held_reason=None, counted=None):
     product = product if product is not None else resolve_product_full(cur, req.product_name)
     if lot_id is None:
         cur.execute("SELECT id as lot_id, lot_code, status FROM lots WHERE product_id = %s AND LOWER(lot_code) = LOWER(%s)", (product['id'], req.lot_code))
@@ -9956,7 +9959,7 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
             stock_by_hand.fail('LOT_MERGED', 'Use the surviving lot.', 'Usa el lote sobreviviente.', 409)
         if paired_lot_id is not None:
             paired = stock_by_hand.validate_pair(sys.modules[__name__], cur, product, lot['lot_id'], paired_lot_id, req.adjustment_lb, reason_code or req.reason, note)
-        code = exceptions_enforcement.resolve_reason(cur, 'adjust', reason_code or req.reason, note=note or req.note, delta_lb=req.adjustment_lb, sales_order_id=sales_order_id or req.sales_order_id, destination_exempt=count_to is not None or bool(held_reason), held_reason=held_reason)
+        code = exceptions_enforcement.resolve_reason(cur, 'adjust', reason_code or req.reason, note=note or req.note, delta_lb=req.adjustment_lb, sales_order_id=sales_order_id or req.sales_order_id, destination_exempt=count_to is not None or bool(held_reason), held_reason=held_reason, counted=counted is not None)
         reason_code = code['code']
         note = exceptions_enforcement.destination_note(code)
         if paired is None and reason_code == 'wrong_lot' and req.adjustment_lb > 0:
@@ -9977,6 +9980,9 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
     # the ticket's validated code, or the 061 mapping of the direct route's free text.
     if reason_code is None:
         reason_code = exceptions_enforcement.legacy_reason_code(cur, 'adjust', req.reason)
+    if reason_code == stock_counts.REASON and counted is None:      # 116: only a counted amount carries this reason
+        exceptions_enforcement.fail(422, 'REASON_CODE_INVALID', 'This reason belongs to a counted amount. Use Count.',
+                                    message_es='Este motivo es de una cantidad contada. Usa Contar.', reason_code=req.reason)
     cur.execute("""
         INSERT INTO transactions (
             type, timestamp, adjust_reason, adjust_reason_es,
@@ -10005,6 +10011,11 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
             exceptions_enforcement.record_shortages(cur, txn_id, [dict(product_id=product['id'], lot_id=paired_lot_id,
                 short_lb=min(req.adjustment_lb, -after), needed_lb=req.adjustment_lb, on_hand_lb=paired['on_hand_lb'], balance_after_lb=after)],
                 ticket_id=ticket_id, receipt_number=receipt_number, action='adjust', actor_id=_entered_by_actor_id(request))
+    # 116: a correction made by counting is kept as a count (expected, counted, who, why).
+    stock_counts.keep(cur, transaction_id=txn_id, product_id=product['id'], lot_id=lot['lot_id'], counted_at=txn_row['occurred_at'],
+                      after_lb=lot_on_hand(cur, lot['lot_id']), change_lb=req.adjustment_lb, reason_code=reason_code,
+                      reason=note or req.note or req.reason, actor_id=_entered_by_actor_id(request),
+                      counted=counted, lot_code=lot['lot_code'])
     # Migration 096: over 500 lb is never held; it posts and the owner is emailed.
     # Savepoint-guarded and never raises, so the email can never undo this post.
     adjustment_alerts.queue_if_large(sys.modules[__name__], cur, txn_id, 'adjust', result, req.adjustment_lb)
@@ -22259,3 +22270,5 @@ weekly_view.register_routes(app, sys.modules[__name__])
 purchase_requests.register_routes(app, sys.modules[__name__])
 # What all open orders together are short, per product: GET /production/to-make (read-only; card B52).
 stock_check.register_routes(app, sys.modules[__name__])
+# Counts: /stock-counts list, batches since the count before, matching count, review (migration 116).
+stock_counts.register_routes(app, sys.modules[__name__])

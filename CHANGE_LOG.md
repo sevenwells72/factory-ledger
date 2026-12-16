@@ -1,5 +1,38 @@
 # Change Log
 
+## 2026-12-16 11:50 — Counts: another ingredient's lot in the same Make no longer disturbs a count
+- **File(s) changed:** `stock_counts.py`, `tests/test_stock_counts.py`
+- **What changed:** The check that a lot changed between draft and save now looks only at that lot's own lines.
+- **Why:** Finding of the extra Codex review of pull request 328
+
+---
+
+## 2026-12-16 11:20 — Counts: movements of merged lots are noticed too
+- **File(s) changed:** `stock_counts.py`, `tests`
+- **What changed:** The lot's fingerprint follows lines that a merge moved onto the lot
+- **Why:** Review finding on build queue 9, by assistant on Michael's instruction
+
+---
+
+## 2026-12-16 11:16 — Counts: fixes from review round 2
+- **File(s) changed:** `stock_counts.py`, `dashboard/ledger-ticket.js`, `tests`
+- **What changed:** The lot's fingerprint includes corrections, so a void that was taken back is noticed; a matching count is compared with the lot as the person saw it
+- **Why:** Review findings on build queue 9, by assistant on Michael's instruction
+
+---
+
+## 2026-12-16 11:10 — Counts: fixes from review round 1
+- **File(s) changed:** `stock_counts.py`, `main.py`, `ticket_actions.py`, `dashboard/counts.js`, `tests`
+- **What changed:** A count refuses when the lot moved at all since the draft or during the posting; the old route cannot use the reason; same-day batches start at the lot's own earlier count; retries and future dates
+- **Why:** Review findings on build queue 9, by assistant on Michael's instruction
+
+---
+
+## 2026-12-16 11:02 — Counts entered as counted, with a review list (build queue 9)
+- **File(s) changed:** `migrations/116_stock_counts.sql`, `stock_counts.py`, `ticket_actions.py`, `write_tickets.py`, `main.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/counts.html`, `dashboard/counts.js`, `tests`, `docs`
+- **What changed:** New entry type Count, differences list with review, batches since the count before, three-in-a-row flag
+- **Why:** Build queue 9, by assistant on Michael's instruction
+
 ## 2026-12-16 11:44 — Pack: a draft waits for the baking date answer, also for pouches
 - **File(s) changed:** `dashboard/entry.js`, `tests/test_pilot_entry_ui.js`
 - **What changed:** While Factory Ledger still looks up a typed baking date, Prepare says so instead of making a draft the late answer would cancel. A failed lookup or a cleared date frees the form.
