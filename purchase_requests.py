@@ -94,8 +94,12 @@ def require_seer(cur, me):
 # 2. Reading: status worked out from orders and deliveries
 # ---------------------------------------------------------------------------
 def _select(cur):
-    """Every request with its order (linked, or placed after it) and its first delivery."""
-    delivered = receive_matching.received_filter(cur, t='t', er='o.id')
+    """Every request with its order and that order's first delivery entered after the request.
+
+    A hand-made link wins outright (if its order is cancelled, the request is not ordered).
+    Otherwise, among the item's orders placed at or after the request (cancelled ones never
+    count), the one with the earliest such delivery wins, else the earliest order."""
+    delivered = receive_matching.received_filter(cur, t='t', er='x.id')
     return f'''
       SELECT sr.id, sr.product_id, sr.item_text, sr.qty, sr.note, sr.requested_by, sr.status AS row_status,
              sr.created_at, sr.done_at, sr.requested_by_actor_id, sr.order_id AS linked_order_id,
@@ -104,7 +108,7 @@ def _select(cur):
              ra.name AS requested_by_actor, la.name AS linked_by, ca.name AS cancelled_by,
              o.id AS order_id, o.how AS order_how, o.reference_number, o.expected_qty, o.expected_date,
              o.order_status, o.order_created_at, o.supplier_name,
-             d.id AS delivery_transaction_id, d.receipt_number AS delivery_receipt, d.occurred_at AS delivered_at
+             o.delivery_id AS delivery_transaction_id, o.delivery_receipt, o.delivered_at
       FROM supply_requests sr
       LEFT JOIN products p ON p.id = sr.product_id
       LEFT JOIN actors ra ON ra.id = sr.requested_by_actor_id
@@ -112,20 +116,22 @@ def _select(cur):
       LEFT JOIN actors ca ON ca.id = sr.cancelled_by_actor_id
       LEFT JOIN LATERAL (
           SELECT er.id, x.how, er.reference_number, er.expected_qty, er.expected_date, er.status AS order_status,
-                 er.created_at AS order_created_at, s.name AS supplier_name
-          FROM (SELECT sr.order_id AS id, 'linked' AS how, 0 AS rank
+                 er.created_at AS order_created_at, s.name AS supplier_name,
+                 dd.id AS delivery_id, dd.receipt_number AS delivery_receipt, dd.occurred_at AS delivered_at
+          FROM (SELECT sr.order_id AS id, 'linked' AS how WHERE sr.order_id IS NOT NULL
                 UNION ALL
-                SELECT e2.id, 'placed', 1 FROM expected_receipts e2
-                 WHERE sr.product_id IS NOT NULL AND e2.product_id = sr.product_id AND e2.created_at >= sr.created_at
+                SELECT e2.id, 'placed' FROM expected_receipts e2
+                 WHERE sr.order_id IS NULL AND sr.product_id IS NOT NULL
+                   AND e2.product_id = sr.product_id AND e2.created_at >= sr.created_at
                ) x
           JOIN expected_receipts er ON er.id = x.id AND er.status <> 'cancelled'
           LEFT JOIN suppliers s ON s.id = er.supplier_id
-          ORDER BY x.rank, er.created_at, er.id LIMIT 1) o ON sr.status = 'open'
-      LEFT JOIN LATERAL (
-          SELECT t.id, t.receipt_number, t.occurred_at FROM transactions t
-          JOIN ledger_current_transactions ct ON ct.id = t.id AND ct.effective_status = 'posted'
-          WHERE t.type = 'receive' AND {delivered} AND t.created_at >= sr.created_at
-          ORDER BY t.created_at, t.id LIMIT 1) d ON o.id IS NOT NULL'''
+          LEFT JOIN LATERAL (
+              SELECT t.id, t.receipt_number, t.occurred_at, t.created_at FROM transactions t
+              JOIN ledger_current_transactions ct ON ct.id = t.id AND ct.effective_status = 'posted'
+              WHERE t.type = 'receive' AND {delivered} AND t.created_at >= sr.created_at
+              ORDER BY t.created_at, t.id LIMIT 1) dd ON true
+          ORDER BY (dd.id IS NULL), dd.created_at, er.created_at, er.id LIMIT 1) o ON sr.status = 'open' '''
 
 
 def status_of(row):
@@ -182,18 +188,25 @@ def fetch(cur, request_id, *, lock=False):
     return view(row) if row else None
 
 
-def listing(cur, show='open', limit=200):
-    """Open = not ordered or ordered. All = also the closed and cancelled ones (newest first)."""
-    cur.execute(_select(cur) + ' ORDER BY sr.created_at DESC, sr.id DESC')
+def listing(cur, show='open', limit=None, product_id=None):
+    """Open = not ordered or ordered: every one, never cut. All = also the closed and cancelled
+    ones, newest first (the page asks for at most `limit` of those)."""
+    where, params = [], []
+    if show == 'open':
+        where.append("sr.status = 'open'")             # closed ones are dropped below, after working them out
+    if product_id is not None:
+        where.append('sr.product_id = %s'); params.append(product_id)
+    cur.execute(_select(cur) + (' WHERE ' + ' AND '.join(where) if where else '')
+                + ' ORDER BY sr.created_at DESC, sr.id DESC', params)
     items = [view(r) for r in cur.fetchall()]
     if show == 'open':
         items = [i for i in items if i['status'] in ('not_ordered', 'ordered')]
-    return items[:limit]
+    return items[:limit] if limit else items
 
 
 def existing(cur, product_id, exclude=None):
     """What a new request for this item would duplicate: open requests and orders on the way."""
-    requests = [r for r in listing(cur, 'open', 500) if r['product_id'] == product_id and r['id'] != exclude]
+    requests = [r for r in listing(cur, 'open', product_id=product_id) if r['id'] != exclude]
     return {'open_requests': requests, 'orders_on_the_way': on_the_way(cur, product_id)}
 
 
@@ -252,6 +265,8 @@ def create(api, cur, me, req):
               'Arturo registra las solicitudes de compra. Avísale qué se está acabando.')
     key = clean(req.client_request_id, 100)
     if key:
+        # Two sends of the same form at once: the second waits here, then replays the first.
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext('purchase_request_key'), hashtext(%s))", (key,))
         cur.execute('SELECT id, product_id FROM supply_requests WHERE client_request_id=%s', (key,))
         again = cur.fetchone()
         if again:      # the same form sent twice (double tap, retry): one request, one notice
@@ -313,9 +328,10 @@ def link(cur, me, request_id, order_id, note):
     item = _open_for_change(cur, request_id)
     cur.execute('SELECT id, product_id, status FROM expected_receipts WHERE id=%s FOR SHARE', (order_id,))
     order = cur.fetchone()
-    if not order or order['status'] != 'open':
-        _fail(409, 'ORDER_NOT_OPEN', 'Link only to an order that is still open.',
-              'Vincula solo a un pedido que siga abierto.')
+    if not order or order['status'] == 'cancelled':
+        # A closed order still counts: its delivery may have come in before anyone linked it.
+        _fail(409, 'ORDER_CANCELLED', 'That order was cancelled or does not exist.',
+              'Ese pedido se canceló o no existe.')
     if order['product_id'] != item['product_id']:
         _fail(422, 'ORDER_PRODUCT_MISMATCH', 'That order is for another item.', 'Ese pedido es de otro artículo.')
     cur.execute('''UPDATE supply_requests SET order_id=%s, linked_by_actor_id=%s, linked_at=clock_timestamp(), link_note=%s
@@ -330,7 +346,12 @@ def unlink(cur, me, request_id, note):
     if not note or len(note) < 5:
         _fail(422, 'UNLINK_REASON_REQUIRED', 'Type why the link was wrong (at least 5 characters).',
               'Escribe por qué el vínculo estaba mal (al menos 5 caracteres).')
-    item = _open_for_change(cur, request_id)
+    item = fetch(cur, request_id, lock=True)    # also once the linked order's delivery closed it
+    if not item:
+        _fail(404, 'PURCHASE_REQUEST_NOT_FOUND', 'No purchase request has that number.',
+              'Ninguna solicitud de compra tiene ese número.')
+    if item['status'] == 'cancelled':
+        _fail(409, 'PURCHASE_REQUEST_FINISHED', 'This request is already cancelled.', 'Esta solicitud ya está cancelada.')
     cur.execute('SELECT order_id FROM supply_requests WHERE id=%s', (request_id,))
     if cur.fetchone()['order_id'] is None:
         _fail(409, 'NOT_LINKED', 'This request is not linked to an order by hand.',
@@ -373,21 +394,26 @@ def reminders(cur, today):
         return []
     start = datetime.combine(today, day_time(0, 0), tzinfo=permissions.PLANT_TIMEZONE)
     out = []
-    for item in reversed(listing(cur, 'open', 1000)):
+    for item in reversed(listing(cur, 'open')):
         if item['status'] != 'not_ordered' or datetime.fromisoformat(item['created_at']) >= start:
             continue
         since = datetime.fromisoformat(item['created_at']).astimezone(permissions.PLANT_TIMEZONE)
         day = since.strftime('%b %-d')
+        way = on_the_way(cur, item['product_id']) if item['product_id'] is not None else []
+        refs = ', '.join(('PO ' + o['reference_number']) if o['reference_number'] else f"#{o['id']}" for o in way)
         out.append({'to': list(ORDERERS), 'kind': 'purchase_request_reminder',
                     'source_key': f'purchase_request_reminder:{item["id"]}',
                     'subject': f"Still not ordered: {item['item']}",
                     'subject_es': f"Aún sin pedir: {item['item']}",
                     'body': (f"{item['requested_by'] or 'Arturo'} asked for {item['item']}{_amount(item)} on {day}. "
-                             'No order for it is in Factory Ledger yet. This reminder repeats every weekday morning '
-                             'until the request shows "ordered".'),
+                             'No order placed after the request is in Factory Ledger yet'
+                             + (f' (already on the way from before: {refs}; link it if it covers this)' if refs else '')
+                             + '. This reminder repeats every weekday morning until the request shows "ordered".'),
                     'body_es': (f"{item['requested_by'] or 'Arturo'} pidió {item['item']}{_amount(item)} el {day}. "
-                                'Todavía no hay un pedido en Factory Ledger. Este recordatorio se repite cada mañana '
-                                'de lunes a viernes hasta que la solicitud aparezca como "pedido".'),
+                                'Todavía no hay en Factory Ledger un pedido hecho después de la solicitud'
+                                + (f' (ya en camino de antes: {refs}; vincúlalo si la cubre)' if refs else '')
+                                + '. Este recordatorio se repite cada mañana de lunes a viernes hasta que la '
+                                'solicitud aparezca como "pedido".'),
                     'link': f'{LINK}?id={item["id"]}'})
     return out
 
@@ -435,7 +461,7 @@ def register_routes(app, api):
             if not active(cur):
                 return dict(_off(), requests=[])
             name = require_seer(cur, me)
-            items = listing(cur, show)
+            items = listing(cur, show, limit=300 if show == 'all' else None)
             for item in items:
                 if item['status'] == 'not_ordered' and item['product_id'] is not None and name in ORDERERS:
                     item['orders_on_the_way'] = on_the_way(cur, item['product_id'])

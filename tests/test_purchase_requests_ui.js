@@ -59,6 +59,16 @@ test('Luz links a request to an order on the way and has no form',async()=>{
  assert.deepEqual(page.sent[1],['/purchase-requests/6/unlink',{note:'Wrong order for this'}]);
 });
 
+test('a request closed through a hand-made link can still have that link undone; nothing else on closed cards',async()=>{
+ const page=await run({available:true,me:'Michael',can_enter:false,can_order:true,products:[],
+  requests:[request({id:7,status:'closed',order:{id:9,how:'linked',reference_number:'PO-9'},delivery:{receipt_number:'RCV-1'}}),
+            request({id:8,status:'closed',order:{id:10,how:'placed',reference_number:'PO-10'},delivery:{receipt_number:'RCV-2'}})]});
+ const linked=page.nodes().find(n=>n.dataset.requestId===7),placed=page.nodes().find(n=>n.dataset.requestId===8);
+ assert.ok(walk(linked).some(n=>n.dataset.unlinkRequest===''));
+ assert.equal(walk(linked).some(n=>n.dataset.cancelRequest===''),false);
+ assert.equal(walk(placed).some(n=>n.tag==='button'),false);
+});
+
 test('before FL switches it on the page says so and shows nothing else',async()=>{
  const page=await run({available:false,requests:[]});
  assert.ok(page.nodes().some(n=>/not switched on yet/.test(n.textContent)));

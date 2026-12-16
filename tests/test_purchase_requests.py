@@ -374,3 +374,58 @@ def test_reminder_is_quiet_before_114(db_cursor, before):
 def test_the_8_am_script_runs_the_purchase_request_rule():
     from scripts import notice_reminders
     assert notice_reminders.PURCHASE_RULE == ('purchase_requests', purchase_requests.reminders)
+
+
+# ---------------------------------------------------------------------------
+# Codex round 1
+# ---------------------------------------------------------------------------
+def test_an_order_closed_without_delivery_does_not_hide_a_later_orders_delivery(client, db_cursor, on, item, actors):
+    r = made(client, item)
+    first = order(db_cursor, item, reference='PO-A', qty=50)
+    db_cursor.execute("UPDATE expected_receipts SET status='closed' WHERE id=%s", (first,))
+    second = order(db_cursor, item, reference='PO-B', qty=50)
+    photo = upload(client, actors['floor']['key'])
+    receive(client, item | {'cases': 1, 'case_size_lb': 25.0, 'order_id': second, 'attachment_ids': [photo['id']]},
+            actors['floor']['key'])
+    found = one(client, r['id'])
+    assert found['status'] == 'closed' and found['order']['id'] == second
+
+
+def test_luz_can_link_a_closed_order_and_undo_the_link_after_it_closed_the_request(client, db_cursor, on, item, actors):
+    er = order(db_cursor, item, reference='PO-C', qty=25)
+    r = made(client, item, acknowledged_existing=True)
+    photo = upload(client, actors['floor']['key'])
+    receive(client, item | {'cases': 1, 'case_size_lb': 25.0, 'order_id': er, 'attachment_ids': [photo['id']]},
+            actors['floor']['key'])
+    db_cursor.execute("UPDATE expected_receipts SET status='closed' WHERE id=%s", (er,))
+    linked = client.post(f"/purchase-requests/{r['id']}/link", json={'order_id': er}, headers=named('Luz'))
+    assert linked.status_code == 200, linked.text
+    assert linked.json()['request']['status'] == 'closed'        # delivered after the request, before the link
+    undone = client.post(f"/purchase-requests/{r['id']}/unlink", json={'note': 'That delivery was for another job'},
+                         headers=named('Luz'))
+    assert undone.status_code == 200, undone.text
+    assert undone.json()['request']['status'] == 'not_ordered'
+    db_cursor.execute("UPDATE expected_receipts SET status='cancelled' WHERE id=%s", (er,))
+    error(client.post(f"/purchase-requests/{r['id']}/link", json={'order_id': er}, headers=named('Luz')),
+          409, 'ORDER_CANCELLED')
+
+
+def test_the_warning_finds_an_old_request_among_many(client, db_cursor, on, item):
+    oldest = made(client, item)
+    age(db_cursor, oldest['id'], 30)
+    for _ in range(3):
+        made(client, seed(db_cursor))
+    found = purchase_requests.existing(db_cursor, item['product_id'])
+    assert [r['id'] for r in found['open_requests']] == [oldest['id']]
+
+
+def test_reminder_names_an_order_already_on_the_way(client, db_cursor, on, item):
+    today = main.get_plant_now().date()
+    old = order(db_cursor, item, reference='PO-OLD', qty=10)
+    db_cursor.execute("UPDATE expected_receipts SET created_at = created_at - interval '3 days' WHERE id=%s", (old,))
+    r = made(client, item, acknowledged_existing=True)
+    age(db_cursor, r['id'], 1)
+    rule = purchase_requests.reminders(db_cursor, today)
+    assert len(rule) == 1 and rule[0]['to'] == ['Luz', 'Michael']
+    assert 'already on the way from before: PO PO-OLD' in rule[0]['body']
+    assert 'ya en camino de antes: PO PO-OLD' in rule[0]['body_es']

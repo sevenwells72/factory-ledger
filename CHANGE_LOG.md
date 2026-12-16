@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 23:13 — Purchase requests: fixes from Codex review round 1
+- **File(s) changed:** `purchase_requests.py`, `dashboard/purchase-requests.js`, `dashboard/purchase-requests.html`, `tests/test_purchase_requests.py`, `tests/test_purchase_requests_ui.js`
+- **What changed:** Ordered/closed: among the item's orders placed after the request, the one with the earliest delivery wins (an order closed without delivery no longer hides a later order's delivery); a hand-made link may name a closed order (not a cancelled one) and can be undone after it closed the request (page shows Undo link on such cards). Double tap: the request key is locked before anything else. Warnings and reminders are no longer cut at 500/1000 rows (filtered in SQL). Reminder wording names orders already on the way from before the request.
+- **Why:** Codex read-only review round 1 of PR 311 (CHANGES REQUESTED, 6 of 7 findings taken; the 8 AM same-day cutoff kept as the cautious reading of 'after 1 day').
+
+---
+
 ## 2026-12-15 23:07 — Purchase requests: home page Supplies section points to the new page once 114 is on
 - **File(s) changed:** `supplies.py`, `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_purchase_requests.py`, `tests/test_purchase_requests_ui.js`
 - **What changed:** GET /supply-requests answers an empty list with moved_to=purchase-requests.html once migration 114 is on (no row shown to anyone there; writes still 410). The home page shows a link to Purchase requests in place of the list and Request Supply opens that page. dashboard.js v94.

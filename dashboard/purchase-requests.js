@@ -66,7 +66,9 @@
       if(o.link_note){const p=ui.el('p',o.link_note,card);p.className='notice-body';}}
     if(r.delivery)line(card,'First delivery '+(r.delivery.receipt_number||'')+' '+when(r.delivery.delivered_at)+' · the order stays open for the rest','Primera entrega '+(r.delivery.receipt_number||'')+' '+when(r.delivery.delivered_at)+' · el pedido sigue abierto para el resto');
     if(r.cancelled){line(card,'Cancelled by '+(r.cancelled.by||'?')+' '+when(r.cancelled.at),'Cancelada por '+(r.cancelled.by||'?')+' '+when(r.cancelled.at));const p=ui.el('p',r.cancelled.reason||'',card);p.className='notice-body';}
-    if(['closed','cancelled'].includes(r.status))return;
+    if(r.status==='cancelled')return;
+    const closedByLink=r.status==='closed'&&data.can_order&&r.order&&r.order.how==='linked';
+    if(r.status==='closed'&&!closedByLink)return;
     const actions=ui.el('div',undefined,card);actions.className='notice-actions';
     if(data.can_order&&r.status==='not_ordered'){
       if((r.orders_on_the_way||[]).length){
@@ -82,7 +84,7 @@
     const ask=(path,button)=>()=>{if(reason.value.trim().length<5)return ui.notice(ui.t('Type the reason (at least 5 characters).','Escribe el motivo (al menos 5 caracteres).'));send(path,{note:reason.value.trim()});};
     if(data.can_order&&r.order&&r.order.how==='linked'){const undo=ui.el('button',ui.t('Undo link','Deshacer vínculo'),actions);undo.type='button';undo.dataset.unlinkRequest='';undo.onclick=ask('/purchase-requests/'+r.id+'/unlink');}
     const mine=data.can_enter&&r.status==='not_ordered'&&r.requested_by===data.me;
-    if(data.can_order||mine){const cancel=ui.el('button',ui.t('Cancel request','Cancelar solicitud'),actions);cancel.type='button';cancel.dataset.cancelRequest='';cancel.onclick=ask('/purchase-requests/'+r.id+'/cancel');}
+    if((data.can_order&&r.status!=='closed')||mine){const cancel=ui.el('button',ui.t('Cancel request','Cancelar solicitud'),actions);cancel.type='button';cancel.dataset.cancelRequest='';cancel.onclick=ask('/purchase-requests/'+r.id+'/cancel');}
     if(!actions.children.length)actions.remove&&actions.remove();}
 
   function render(){content.replaceChildren();if(!data)return;
