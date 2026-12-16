@@ -220,7 +220,7 @@ def link_choices(cur, product_id):
                    FROM expected_receipts er LEFT JOIN suppliers s ON s.id = er.supplier_id
                    WHERE er.status = 'closed' AND er.product_id = %s
                      AND COALESCE(er.updated_at, er.created_at) >= now() - interval '90 days'
-                   ORDER BY COALESCE(er.updated_at, er.created_at) DESC, er.id DESC LIMIT 20''', (product_id,))
+                   ORDER BY COALESCE(er.updated_at, er.created_at) DESC, er.id DESC''', (product_id,))
     closed = [{'id': r['id'], 'reference_number': r['reference_number'], 'supplier_name': r['supplier_name'],
                'expected_qty': float(r['expected_qty']), 'expected_date': _iso(r['expected_date']),
                'placed_at': _iso(r['created_at']), 'closed': True} for r in cur.fetchall()]

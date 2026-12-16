@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 23:18 — Purchase requests: fix from Codex review round 3
+- **File(s) changed:** `purchase_requests.py`
+- **What changed:** The closed orders offered for linking (last 90 days) are no longer cut at 20.
+- **Why:** Codex read-only review round 3 of PR 311 (CHANGES REQUESTED, one P2).
+
+---
+
 ## 2026-12-15 23:16 — Purchase requests: fixes from Codex review round 2
 - **File(s) changed:** `purchase_requests.py`, `dashboard/purchase-requests.js`, `dashboard/purchase-requests.html`, `tests/test_purchase_requests.py`, `tests/test_purchase_requests_ui.js`
 - **What changed:** Luz and Michael are offered the item's orders closed in the last 90 days as well as open ones when linking. Each request carries its stored link, so a link to an order cancelled since still shows Undo link (with a line saying the order was cancelled) and can be cleared so a new order counts.
