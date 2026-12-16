@@ -38,8 +38,9 @@ Putting a batch back on hold (migration 112; Michael, 2026-12-15)
     re-hold names those shipments so Michael can follow up with the customer).
     Packed stock still on hand is held and cannot ship. A make or pack from a
     re-held lot carries the hold forward, as with any hold.
-  * Owner only, with his own credential (action `rehold_lot`; a tap on the
-    four-name screen is not enough), enforced on the server.
+  * Owner only (action `rehold_lot`), enforced on the server. Michael's name
+    button is enough, for this and for the release; with migration 113 both
+    need the choice of who is pressing (owner_press.py).
 
 Off until migration 105's marker exists: every function is a no-op and the
 wrong-oats batch is refused as before. Re-holding is off until 112's marker
@@ -50,6 +51,7 @@ import psycopg2
 import psycopg2.errors
 from psycopg2.extras import Json
 
+import owner_press
 import permissions
 
 MARKER = '105_lot_holds'
@@ -149,7 +151,7 @@ def history(cur, lot_ids):
     if not ids or not active(cur):
         return []
     cur.execute(_HISTORY + ' WHERE h.lot_id = ANY(%s) ORDER BY h.id', (ids,))
-    return [dict(row) for row in cur.fetchall()]
+    return owner_press.for_holds(cur, [dict(row) for row in cur.fetchall()])
 
 
 def _root(cur, exception):
@@ -182,7 +184,7 @@ def receipt_holds(cur, ticket, lot_ids):
         root = _root(cur, exception) if exception else None
         if root is not None:
             cur.execute(_HISTORY + ' WHERE h.id = %s OR h.root_hold_id = %s ORDER BY h.id', (root, root))
-            return [dict(row) for row in cur.fetchall()]
+            return owner_press.for_holds(cur, [dict(row) for row in cur.fetchall()])
     return history(cur, lot_ids)   # any other receipt, other review items included
 
 

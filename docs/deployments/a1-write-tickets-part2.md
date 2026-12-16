@@ -101,7 +101,7 @@ Railway cron service setup (documentation only; no service is created by this PR
 2. Set the cron schedule to **`15 7 * * *`** (daily at 07:15 UTC, 03:15 EDT /
    02:15 EST). Set its start command to **`python scripts/expire_tickets.py`**,
    with the repository root as the working directory. Include `/scripts/**`
-   in this cron service's watch paths (the shared `railway.json` only watches
+   in this cron service's watch paths (the other services only watch
    root Python files). The process exits after one sweep; no loop or web listener
    is needed. See [Railway cron jobs](https://docs.railway.com/cron-jobs).
 3. In the cron service's Variables settings, reference `DATABASE_URL` from
