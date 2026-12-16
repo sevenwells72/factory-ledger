@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 14:15 — Documents: void first when the wrong lot was recorded; database change 098 retired
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/deployments/no-stock-by-hand.md`, `docs/validation/no-stock-by-hand-draft.md`, `docs/validation/no-stock-by-hand-owner-review-2026-11-20.md`, `docs/validation/no-stock-by-hand-review-fixes.md`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Arturo's guide: if you can, void the entry and enter it again with the right lot; Adjust with Wrong lot used only when that is not possible, with the other lot in the note. The retired note on every document that describes 098. Changelog row 408.
+- **Why:** Michael's decisions of December 16, 2026
+
+---
+
 ## 2026-12-16 13:34 — Pull request 333 live: clear messages and Receive as a new lot (changelog row 407)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Record of the release; no code.

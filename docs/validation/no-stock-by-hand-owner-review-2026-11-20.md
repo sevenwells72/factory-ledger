@@ -1,5 +1,7 @@
 # Owner-directed review fixes — 2026-11-20
 
+> **Database change 098: Retired December 16, 2026. Do not apply without a new written decision from Michael. It blocks real counts and deliveries.**
+
 Implementation response to Claude Code comment [7026524246](https://github.com/sevenwells72/factory-ledger/pull/232#issuecomment-7026524246). This is test evidence, not a new cross-review. No Claude Code invocation was made in this task.
 
 ## Changes and regression evidence

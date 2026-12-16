@@ -1,5 +1,7 @@
 # Receiving and hand additions — migration 098
 
+> **Database change 098: Retired December 16, 2026. Do not apply without a new written decision from Michael. It blocks real counts and deliveries.**
+
 **DRAFT — not merged. Cross-reviewed 2026-11-20 (code approved); replayed onto main 2026-11-24 after the shared-key shutdown (PR #234) went live.**
 
 The final owner decision keeps reason-list policy in code, gated by marker 098. The migration does not edit or add columns to `correction_reasons`; applying it under old code leaves that catalog and old reason validation unchanged. Removing the marker restores the prior inventory/reason policy. The shared-key shutdown is not part of this PR any more: it shipped separately as PR #234 and has been live in production since 2026-11-24 (`docs/named-actor-writes.md`).
