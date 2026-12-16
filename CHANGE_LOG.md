@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 11:20 — Ready orders check: refresh and change of person while saving
+- **File(s) changed:** `dashboard/ready-check.js`, `tests`
+- **What changed:** A refresh ends lost taps; another person chosen during a save gets their own list
+- **Why:** Review findings on build queue 10, by assistant on Michael's instruction
+
+---
+
 ## 2026-12-16 11:16 — Ready orders check: fixes from review round 1
 - **File(s) changed:** `migrations/117_ready_order_checks.sql`, `ready_check.py`, `dashboard/ready-check.js`, `docs/ARCHITECTURE-MAP.md`, `tests`
 - **What changed:** Answers cannot be changed or deleted; the Ship link stays after the day; retry, refresh and next-day fixes on the page

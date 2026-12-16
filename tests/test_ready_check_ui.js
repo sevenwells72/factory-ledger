@@ -49,4 +49,14 @@ test('the next day the page asks FL again by itself',async()=>{
  const old={...page([order({today:answer('in_ready_area')})]),day:'2026-01-01'};const p=await run([old,page([order()])],()=>{});
  assert.match(p.text(),/Every Ready order is checked today/);p.on.visibilitychange();await tick();assert.match(p.text(),/Still to check today: 1 of 1/);p.on.minute();await tick();assert.equal(p.asked.length,2);
 });
+test('after a refresh a lost tap gets a new number',async()=>{
+ const p=await run([page([order()]),page([order({today:answer('in_ready_area','Michael')})])],()=>{throw Error('lost');});
+ await p.button('shipped').onclick();await p.nodes().find(n=>n.textContent==='Refresh').onclick();await p.button('shipped').onclick();
+ assert.notEqual(p.sent[0][1].client_request_id,p.sent[1][1].client_request_id);
+});
+test('another person chosen while an answer is saved gets their own list',async()=>{
+ let done;const p=await run(page([order()]),()=>new Promise(r=>{done=r;}));const waiting=p.button('shipped').onclick();
+ p.on['ledger-auth']();await tick();assert.equal(p.asked.length,2);assert.ok(p.button('shipped'));
+ done(page([order({today:answer('shipped')})]));await waiting;assert.doesNotMatch(p.text(),/Today:/);assert.ok(p.button('shipped'));
+});
 test('switched off says so',async()=>{const p=await run({available:false,message:'The Ready check is not switched on yet.',message_es:''},()=>{});assert.match(p.text(),/not switched on yet/);});
