@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 09:56 — Notices about shipments and Ready orders (build queue 1)
+- **File(s) changed:** `order_notices.py`, `order_tickets.py`, `ship_tickets.py`, `main.py`, `scripts/notice_reminders.py`, `tests/test_order_notices.py`, `tests/test_weekly_view.py`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Luz: what each shipment really took out, a new Ready tick, and a weekday reminder after 3 working days (no job created). Arturo: a Ready order changed, cancelled or closed. No database change, not deployed.
+- **Why:** Build queue item 1, Michael's yes 2026-12-16, by assistant on Michael's instruction.
+
+---
+
 ## 2026-12-16 09:47 — Record pull request 316 and the master key replacement (changelog rows 383 and 384)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Two rows added, nothing else changed. Pull request 316 is live as d55d0637; the production master key was replaced and the old one is refused. No key value is written anywhere.
