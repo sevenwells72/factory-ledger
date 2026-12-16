@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 13:34 — Pull request 333 live: clear messages and Receive as a new lot (changelog row 407)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Record of the release; no code.
+- **Why:** Michael's decision of 2026-12-16
+
+---
+
 ## 2026-12-16 13:18 — Clearer sentence for a lot code FL cannot use (changelog row 406)
 - **File(s) changed:** `receive_new_lot.py`, `tests/test_receive_new_lot.py`
 - **What changed:** The list of allowed signs no longer runs into the next sentence.
