@@ -63,9 +63,11 @@ The shipment stays marked "No signed copy" either way.
 
 ### Changing an order
 Open the order → **Edit order**. In one place you can:
-- **change** quantity, price, dates, PO and notes. Only what you change is saved. A date, PO or note that you empty is saved empty; a quantity or a price cannot be emptied;
+- **change** quantity, price, the ship-by date and the notes. Only what you change is saved;
 - **Add product**;
 - **Cancel line**: a reason is required. The line stays on the order, crossed out, with your name, the time and the reason.
+
+For the **customer** or the **PO number**, or to **empty** the ship-by date, use **Office → Update order header**. There, a field you empty is saved empty.
 
 **If part of a line already shipped**, you cannot cancel it, change its price, or go below what shipped. To drop the rest, lower the quantity to what shipped.
 

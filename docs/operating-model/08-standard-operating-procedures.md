@@ -58,7 +58,7 @@ If the owner of an entry is absent, Michael names a stand-in for the day. The st
 - **More than expected:** Found, with a photo.
 - **Less than expected:** Adjust, and choose where it went. If nobody knows, choose "Count correction — cause unknown".
 - **Type the reason in your own words.** FL does not fill it in.
-- The correction is recorded right away, whatever its size. Over 500 lb, Michael gets an email. A photo is optional.
+- The correction is recorded right away, whatever its size. One exception: found stock of an extra-kosher product waits for Michael's approval. Over 500 lb, Michael gets an email. A photo is optional.
 - Only Arturo and Michael record counts and found stock.
 - **Never** "fix" stock by recording a fake receipt, batch or shipment.
 - An open shortage must be resolved on the Exceptions page, not covered with a Found entry. The system blocks that anyway.

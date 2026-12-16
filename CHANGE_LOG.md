@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 23:17 — Staff guides: what Edit order can change, and extra-kosher found stock
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/08-standard-operating-procedures.md`
+- **What changed:** Edit order changes quantity, price, ship-by date and notes; customer, PO number and an empty date go through Office. Extra-kosher found stock waits for Michael.
+- **Why:** Codex read-only review, round 2
+
+---
+
 ## 2026-12-15 23:13 — Staff guides: eight corrections from the Codex fact check
 - **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`
 - **What changed:** Removed the count-to-zero limit that is not switched on yet; said that the newest of several listed batches stays open, that quantity and price cannot be emptied, what Reload does after typing, that rejecting does not ask who pressed, that the test system has a red banner.

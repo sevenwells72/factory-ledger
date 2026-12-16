@@ -101,7 +101,7 @@ The packing slip is on the order page: button **Packing slip**.
 | There is less than FL says | **Adjust**, a negative change, and choose where it went: shipped but not recorded, sent to Sunshine as bulk, used but not recorded, damaged or thrown out, or count correction with cause unknown |
 | It was never on that lot | **Adjust**: *Wrong lot used* or *Data-entry error* |
 
-**Type the reason in your own words.** FL does not write it for you. An adjustment is recorded right away, whatever its size. Over 500 lb, Michael gets an email.
+**Type the reason in your own words.** FL does not write it for you. An adjustment is recorded right away, whatever its size. Over 500 lb, Michael gets an email. Found stock of an extra-kosher product waits for Michael's approval.
 
 ### A mistake you made today
 
