@@ -252,6 +252,14 @@ test('a receipt with no hold line shows no hold, dates the saved hold warning, a
     ['When this was recorded: This batch will be saved and put ON HOLD.', 'Recorded two days late.']);
 });
 
+test('an entry waiting for approval keeps the drafted wording: nothing was saved yet', async () => {
+  const h = holdHarness('?number=MK-261208-006', () => ({ action: 'make', receipt_number: 'MK-261208-006', status: 'awaiting_approval', transactions: [], warnings: [holdWarning] }));
+  h.run('receipt.js'); await settle();
+  const nodes = descendants(h.get('content'));
+  assert.equal(nodes.filter(n => n.dataset?.holdWarningPast !== undefined).length, 0);
+  assert.ok(nodes.some(n => n.textContent === 'This batch will be saved and put ON HOLD.' && n.className === 'notice'));
+});
+
 for(const otherHoldIncluded of [false,true])test(`a released hold never promises shipment while another root remains (${otherHoldIncluded})`,async()=>{
   const released={hold_id:1,lot_id:9,lot_code:'PACK-<two>',product_name:'Setton',held_at:'2026-12-08T18:40:00Z',released_at:'2026-12-09T15:05:00Z',released_by:'Michael',release_note:'Approved <first> root',on_hold:true};
   const holds=[released,...(otherHoldIncluded?[{...released,hold_id:2,released_at:null}]:[])];

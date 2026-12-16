@@ -23,7 +23,8 @@
         :ui.el('p',ui.t('ON HOLD now — '+name+'lot '+h.lot_code+' cannot ship until Michael releases it. Held since '+ui.plantTime(h.held_at,'en')+'.'+(h.reason_code==='OWNER_REHOLD'?' Put back on hold by Michael: '+(h.hold_note||'—'):''),'RETENIDO ahora — '+name+'lote '+h.lot_code+' no se puede enviar hasta que Michael lo libere. Retenido desde '+ui.plantTime(h.held_at,'es')+'.'+(h.reason_code==='OWNER_REHOLD'?' Michael la volvió a retener: '+(h.hold_note||'—'):'')),card);
       if(h.released_at&&h.on_hold){ui.el('p',ui.t('This lot is still ON HOLD under another hold and cannot ship.','Este lote sigue RETENIDO por otra retención y no se puede enviar.'),card).className='notice bad';}p.className=h.released_at?'good':'notice bad';p.dataset.lotHold=h.released_at?'released':'open';if(h.hold_press)pressLine(h.hold_press,true);if(h.press&&!(receipt.action==='resolve_exception'&&receipt.owner_press))pressLine(h.press);});
     // B79: a saved "will be put ON HOLD" warning tells what happened then, with its date. What the hold is NOW is said only by the lines above.
-    const holdWarnings=['KOSHER_OATS_HOLD','PACKED_LOT_WILL_BE_HELD'];
+    // An entry still waiting for approval (or rejected) was not recorded: its wording stays as drafted.
+    const holdWarnings=receipt.status==='committed'?['KOSHER_OATS_HOLD','PACKED_LOT_WILL_BE_HELD']:[];
     const asRecorded=text=>String(text||'')
       .replace('The batch will be saved and put ON HOLD. Michael is emailed at once. It cannot ship until Michael releases it.','The batch was saved and put ON HOLD.')
       .replace('The packed lot will be put ON HOLD too and cannot ship until Michael releases it.','The packed lot was put ON HOLD too.')

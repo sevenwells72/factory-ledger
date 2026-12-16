@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 23:15 — Receipts: an entry waiting for approval keeps the drafted hold wording
+- **File(s) changed:** `dashboard/receipt.js`, `tests/test_background_startup_ui.js`
+- **What changed:** The past-tense hold wording is used only on recorded entries.
+- **Why:** Codex read-only review, round 2
+
+---
+
 ## 2026-12-15 23:13 — Receipts date every saved hold warning; a refused Put back on hold is brought into view
 - **File(s) changed:** `dashboard/receipt.js`, `dashboard/exceptions.js`, `tests/test_background_startup_ui.js`
 - **What changed:** A saved 'will be put ON HOLD' warning now always reads 'When this was recorded: ... was saved and put ON HOLD', in the list and in the details; only the hold lines say what is true now. A refusal before the Put back on hold form opens also scrolls into view.
