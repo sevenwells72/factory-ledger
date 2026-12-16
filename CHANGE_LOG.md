@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 19:34 — Record pull request 300 merge (changelog row 364)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 364: order page save browser test merged as 173606f9; GitHub announced it and Railway skipped it.
+- **Why:** Michael's yes by tap, 2026-12-15 7:32 PM ET
+
+---
+
 ## 2026-12-15 19:03 — Order page save test: accept only a plain local database address
 - **File(s) changed:** `tests/visual/run-order-page-save.mjs`
 - **What changed:** TEST_DATABASE_URL must be exactly postgresql://localhost-or-127.0.0.1[:port]/name; options, fragments and other hosts are refused before PostgreSQL is called.
