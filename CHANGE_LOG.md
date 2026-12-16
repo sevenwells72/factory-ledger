@@ -126,6 +126,41 @@
 
 ---
 
+## 2026-12-15 23:18 — Purchase requests: fix from Codex review round 3
+- **File(s) changed:** `purchase_requests.py`
+- **What changed:** The closed orders offered for linking (last 90 days) are no longer cut at 20.
+- **Why:** Codex read-only review round 3 of PR 311 (CHANGES REQUESTED, one P2).
+
+---
+
+## 2026-12-15 23:16 — Purchase requests: fixes from Codex review round 2
+- **File(s) changed:** `purchase_requests.py`, `dashboard/purchase-requests.js`, `dashboard/purchase-requests.html`, `tests/test_purchase_requests.py`, `tests/test_purchase_requests_ui.js`
+- **What changed:** Luz and Michael are offered the item's orders closed in the last 90 days as well as open ones when linking. Each request carries its stored link, so a link to an order cancelled since still shows Undo link (with a line saying the order was cancelled) and can be cleared so a new order counts.
+- **Why:** Codex read-only review round 2 of PR 311 (CHANGES REQUESTED, both findings fixed).
+
+---
+
+## 2026-12-15 23:13 — Purchase requests: fixes from Codex review round 1
+- **File(s) changed:** `purchase_requests.py`, `dashboard/purchase-requests.js`, `dashboard/purchase-requests.html`, `tests/test_purchase_requests.py`, `tests/test_purchase_requests_ui.js`
+- **What changed:** Ordered/closed: among the item's orders placed after the request, the one with the earliest delivery wins (an order closed without delivery no longer hides a later order's delivery); a hand-made link may name a closed order (not a cancelled one) and can be undone after it closed the request (page shows Undo link on such cards). Double tap: the request key is locked before anything else. Warnings and reminders are no longer cut at 500/1000 rows (filtered in SQL). Reminder wording names orders already on the way from before the request.
+- **Why:** Codex read-only review round 1 of PR 311 (CHANGES REQUESTED, 6 of 7 findings taken; the 8 AM same-day cutoff kept as the cautious reading of 'after 1 day').
+
+---
+
+## 2026-12-15 23:07 — Purchase requests: home page Supplies section points to the new page once 114 is on
+- **File(s) changed:** `supplies.py`, `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_purchase_requests.py`, `tests/test_purchase_requests_ui.js`
+- **What changed:** GET /supply-requests answers an empty list with moved_to=purchase-requests.html once migration 114 is on (no row shown to anyone there; writes still 410). The home page shows a link to Purchase requests in place of the list and Request Supply opens that page. dashboard.js v94.
+- **Why:** Without it the home page would show an error in Supplies for everyone after 114 (idea taken from the alternative build, PR 310).
+
+---
+
+## 2026-12-15 23:05 — Purchase requests: migration 114, server routes, 8 AM reminder rule and page (branch feat/purchase-requests, not merged)
+- **File(s) changed:** `migrations/114_purchase_requests.sql`, `migrations/down/114_purchase_requests_down.sql`, `purchase_requests.py`, `main.py`, `permissions.py`, `supplies.py`, `scripts/notice_reminders.py`, `dashboard/purchase-requests.html`, `dashboard/purchase-requests.js`, `dashboard/index.html`, `tests/test_purchase_requests.py`, `tests/test_purchase_requests_ui.js`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`, `tests/test_weekly_view.py`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Migration 114 widens the unused supply_requests table (043) into purchase requests: who entered it, an optional link to an order on the way, cancel with reason, a double-tap key, audit attribution, RLS. New purchase_requests.py: list/check/enter/link/unlink/cancel routes (kept out of the GPT schema); only Arturo, Luz and Michael see the list, only Arturo enters, a warning with the open request or order on the way that he can override; Luz and Michael are told at once; ordered/closed worked out from orders and deliveries; reminder rule for the weekday 8 AM script. Old /supply-requests answers 410 once 114 is on. New dashboard page and menu link. Tests (Python and JS).
+- **Why:** Owner's overnight build request of 2026-12-16: purchase requests were left out of PRs 288 and 291. Not applied to production; the 8 AM job is not created.
+
+---
+
 ## 2026-12-15 22:31 — Record the release of pull request 304 (changelog row 377)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** One row added on top, no existing line moved or changed. Row 371 came in with pull request 304 and stays as written.
