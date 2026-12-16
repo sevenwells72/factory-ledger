@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 13:07 — Refusals about the FL lot code say what does not match and offer Receive as a new lot (changelog row 406)
+- **File(s) changed:** `receive_new_lot.py`, `write_tickets.py`, `main.py`, `fl_assistant.py`, `permissions.py`, `dashboard/ledger-ticket.js`, `dashboard/entry.js`, `dashboard/fl-assistant.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/office.html`, `dashboard/receipt.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_assistant_page_round_a.js`, `tests/test_named_actor_writes.py`, `tests/test_pilot_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_update_notice.js`, `tests/test_write_tickets.py`, `tests/test_yoshon_receiving.py`, `tests/test_assistant_receive_new_lot.py`, `tests/test_receive_new_lot.py`
+- **What changed:** See changelog row 406; tests for each of the four rules, on the draft and when saving.
+- **Why:** Michael's decision of 2026-12-16: keep the four rules, give each a clear message and a way forward
+
+---
+
 ## 2026-12-16 12:52 — Three small fixes live: pull request 331 (changelog row 405)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Row 405 records the merge, backup, reviews and live check; row 404 describes the fixes.

@@ -26,6 +26,11 @@
   const display = root.FLAssistantDisplay || (typeof require === 'function' ? require('./assistant-display.js') : null);
   const isTodayQuery = text => /^(?:(?:open|show|list)(?: me)?(?: all)?(?: of)? (?:today[’']?s entries|entries (?:for |from )?today)|what (?:did|have) (?:i|we) (?:enter(?:ed)?|record(?:ed)?) today|today[’']?s entries|is everything there correct|open today[’']?s entries[?.!]?\s*is everything there correct|[¿]?(?:est[aá] todo|todo est[aá]) (?:ah[ií] )?correcto|entradas de hoy|(?:abre|abrir|mostrar|muestra|ver|lista)(?: todas)?(?: las)? entradas de hoy|[¿]?qu[eé] registr(?:[eé]|amos) hoy)[?.!¿]*$/i.test(String(text || '').trim());
   const voidTarget = text => /\b(void|anular|anula)\b/i.test(text || '') ? (String(text).match(/\b(?:RCV|MK|PK|ADJ|FND|SHP)-\d{6}-\d{3,}\b/i)?.[0]?.toUpperCase() || null) : null;
+  // A delivery refused because of its FL lot code: FL marks it, and the same delivery can be a new lot.
+  const newLotRefusal = result => {
+    const data = result?.result || result, detail = data?.detail || data;
+    return [...(detail?.blockers || []), ...(data?.blockers || [])].find(b => b?.receive_as_new_lot);
+  };
   const refusalDraft = prepared => !!prepared?.blockers?.some(b => !['LOT_NOT_CONFIRMED', 'SKU_CONFIRMATION_REQUIRED', 'BOL_REQUIRED'].includes(b.code)
     && !(prepared.action === 'create_customer' && display.existingCustomerChoice(b)));
   function supplierChoices(candidates = []) {
@@ -104,7 +109,7 @@
     return [[['Photo status', 'Estado de foto'], value],
       [['No signed copy: what happened', 'Sin copia firmada: qué pasó'], [result.no_signed_copy_note, result.no_signed_copy_note]]];
   }
-  const exports = { recordRetryHint, receiptProofFields, assistantOffline, safeOfficeLink, supplierChoices, isTodayQuery, voidTarget, refusalDraft, validReceipt, canRecord, validAttachment, evidenceKinds, errorText, awaitingApproval, neutralMessages,
+  const exports = { newLotRefusal, recordRetryHint, receiptProofFields, assistantOffline, safeOfficeLink, supplierChoices, isTodayQuery, voidTarget, refusalDraft, validReceipt, canRecord, validAttachment, evidenceKinds, errorText, awaitingApproval, neutralMessages,
     dayLabel, dividerLabel, showJump, photoKinds, photoStatus, photoProblem, MAX_PHOTO };
   if (typeof module !== 'undefined') module.exports = exports;
   if (!root.document) return;
@@ -434,6 +439,18 @@
     });
     node.append(check, errorArea); details(node, result);
   }
+  // Makes a new draft without the refused FL lot code; everything else stays. It never records.
+  function newLotButton(host, draftId, node) {
+    const errorArea = el('div');
+    host.append(button(t('Receive as a new lot', 'Recibir como lote nuevo'), async () => {
+      if (busy) return; setBusy(true); errorArea.replaceChildren();
+      try {
+        const response = await api('/assistant/receive-new-lot', { body: { draft_id: draftId } });
+        node.replaceChildren(el('p', t('Review the new draft below. Nothing is recorded yet.', 'Revisa el nuevo borrador abajo. Todavía no se registró nada.'))); renderCard(response.card);
+      } catch (error) { failed(errorArea, error); }
+      finally { setBusy(false); }
+    }, 'primary'), errorArea);
+  }
   function renderDraft(card, existing, fallback) {
     const prepared = card.prepared, draft = prepared.draft || {};
     if (refusalDraft(prepared)) {
@@ -441,6 +458,7 @@
       node.append(el('span', t('CANNOT RECORD', 'NO SE PUEDE REGISTRAR'), 'draft-badge'), el('h3', t('This entry was refused', 'Esta entrada fue rechazada')));
       for (const blocker of prepared.blockers || []) node.append(el('p', t(display.errorMessage(blocker, 'en'), display.errorMessage(blocker, 'es'))));
       node.append(el('p', t('Nothing was recorded. Update the details or ask the office for help.', 'No se registró nada. Corrige los datos o pide ayuda a la oficina.')));
+      if (newLotRefusal(prepared)) newLotButton(node, card.id, node);
       return;
     }
     const node = existing || shell();
@@ -572,7 +590,12 @@
       try {
         const response = await api('/assistant/record', { body: recordBody });
         renderRecordOutcome(node, response);
-      } catch (error) { failed(errorArea, error); errorArea.append(el('p', t(...recordRetryHint(error)), 'muted')); }
+      } catch (error) {
+        const lotRefusal = newLotRefusal(error?.result);
+        failed(errorArea, lotRefusal ? { result: { detail: lotRefusal } } : error);
+        if (lotRefusal) { prepared.can_commit = false; newLotButton(errorArea, card.id, node); }
+        else errorArea.append(el('p', t(...recordRetryHint(error)), 'muted'));
+      }
       finally { setBusy(false); cancelButton.disabled = false; refreshRecord(); }
     }, 'primary');
     const cancelButton = button(t('Cancel', 'Cancelar'), async () => {

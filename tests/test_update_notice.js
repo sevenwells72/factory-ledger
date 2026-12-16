@@ -230,11 +230,11 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
 test('dictation and the Office and Receive handovers tell the page it holds work; versions raised', () => {
   const assistant = fs.readFileSync(path.join(root, 'dashboard/fl-assistant.js'), 'utf8');
   assert.match(assistant, /\$\('message'\)\.value = \[[^\n]*\n[^\n]*\n\s*\$\('message'\)\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\);/);
-  assert.ok(fs.readFileSync(path.join(root, 'dashboard/fl-assistant.html'), 'utf8').includes('fl-assistant.js?v=23'));
+  assert.ok(fs.readFileSync(path.join(root, 'dashboard/fl-assistant.html'), 'utf8').includes('fl-assistant.js?v=24'));
   const office = fs.readFileSync(path.join(root, 'dashboard/office.js'), 'utf8');
   assert.match(office, /sessionStorage\.removeItem\('fl-order-ready-draft'\);\s*\/\/[^\n]*\n\s*if\(readyIntent\)document\.dispatchEvent\(new Event\('change'\)\);/);
   assert.ok(fs.readFileSync(path.join(root, 'dashboard/office.html'), 'utf8').includes('office.js?v=18'));
   const entry = fs.readFileSync(path.join(root, 'dashboard/entry.js'), 'utf8');
   assert.match(entry, /syncReceiveLotControl\(\);\s*\/\/[^\n]*\n\s*document\.dispatchEvent\(new Event\('change'\)\);/);
-  assert.ok(fs.readFileSync(path.join(root, 'dashboard/entry.html'), 'utf8').includes('entry.js?v=40'));
+  assert.ok(fs.readFileSync(path.join(root, 'dashboard/entry.html'), 'utf8').includes('entry.js?v=41'));
 });

@@ -224,7 +224,7 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/assistant/session'), ('POST', '/assistant/resume'),
         ('POST', '/assistant/turn'), ('POST', '/assistant/record'),
         ('POST', '/assistant/cancel'), ('POST', '/assistant/attachment'),
-        ('POST', '/assistant/confirm-sku'),
+        ('POST', '/assistant/confirm-sku'), ('POST', '/assistant/receive-new-lot'),
         ('POST', '/assistant/attachment/read'), ('POST', '/assistant/transcribe'),
         # 109: each named person's own notices list (the handlers refuse shared keys).
         ('GET', '/notices'), ('GET', '/notices/count'), ('POST', '/notices/{notice_id}/read'),

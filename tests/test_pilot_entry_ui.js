@@ -627,3 +627,9 @@ test('Pack of a bought bulk item keeps FIFO without a question',async()=>{
   const h=await harness('pack');h.setStock(async()=>({lots:[{id:21,lot_id:21,lot_code:'26-11-02-CREA-001',available_lb:300}]}));await h.pick('source');await h.pick('target');h.field('cases').value='4';
   assert.equal(h.find(node=>node.dataset.bakingDate!==undefined),undefined);h.submit();assert.equal(h.tickets.length,1);
 });
+
+test('After "Receive as a new lot" the form has no FL lot code either, and keeps the rest',async()=>{
+  const h=await harness('receive');await h.pick('product');await h.pick('supplier');h.field('lot_code').value='SHARED-1';h.field('bol_reference').value='BOL-9';h.field('note').value='wet corner';h.submit();
+  const first=h.tickets[0];assert.equal(first.body.lot_code,'SHARED-1');first.options.onNewLot();assert.equal(first.invalidated,undefined,'the draft on screen stays');
+  assert.equal(h.field('lot_code').value,'');first.options.onEdit();h.submit();const {lot_code,...rest}=first.body;assert.deepEqual(h.tickets[1].body,rest);
+});

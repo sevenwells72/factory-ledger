@@ -374,3 +374,17 @@ for (const language of ['en', 'es']) test(`spoken Today language follows the mes
   await h.ready(); h.submit(language === 'en' ? '¿Qué registré hoy?' : 'What did I record today?'); await flush();
   assert.match(text(h.cards()[0]), language === 'en' ? /Registraste 0 entradas hoy; el equipo registró 0/ : /You recorded 0 entries today; the team recorded 0/);
 });
+
+for (const language of ['en', 'es']) for (const when of ['prepare', 'save']) test(`A delivery refused for its lot code on ${when} can become a new lot, as a draft (${language})`, async () => {
+  const blocker = { code: 'LOT_SUPPLIER_MISMATCH', message: 'Why', message_es: 'Por qué', receive_as_new_lot: true }, seen = [];
+  const h = page({ language, cards: [draft(when === 'prepare' ? { action: 'receive', can_commit: false, blockers: [blocker] } : { action: 'receive' })],
+    request: ({ url, body }) => { seen.push(url.pathname); if (url.pathname === '/assistant/receive-new-lot') { assert.ok(body.draft_id); return response({ card: draft({ action: 'receive' }) }); }
+      return { ok: false, status: 409, json: async () => ({ kind: 'not_recorded', result: { detail: { error_code: 'TICKET_STALE', message: 'Stale', blockers: [blocker] } } }) }; } });
+  await h.ready(); const find = name => descendants(h.get('messages')).filter(node => node.tag === 'button' && name.test(node.textContent));
+  const record = language === 'en' ? /^Record$/ : /^Registrar$/, fresh = language === 'en' ? /Receive as a new lot/ : /Recibir como lote nuevo/;
+  if (when === 'save') { assert.equal(find(fresh).length, 0); h.click(find(record)[0]); await flush(); assert.equal(find(record)[0].disabled, true); }
+  assert.match(h.text(), language === 'en' ? /Why/ : /Por qué/); assert.equal(find(fresh).length, 1);
+  h.click(find(fresh)[0]); await flush();
+  assert.deepEqual(seen, when === 'save' ? ['/assistant/record', '/assistant/receive-new-lot'] : ['/assistant/receive-new-lot']);
+  assert.equal(find(fresh).length, 0); assert.equal(find(record).length, 1); assert.equal(find(record)[0].disabled, false);
+});

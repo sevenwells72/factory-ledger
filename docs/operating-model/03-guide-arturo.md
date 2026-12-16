@@ -174,4 +174,6 @@ Open the receipt → **Prepare void** → Record. Then enter it again correctly.
 
 Every delivery gets its own Receive before you use it. Never add a delivery to an old lot. If FL says a lot is short but you have product, ask: was this delivery ever received? If not, Receive it. If there is no paperwork, use Found as a new lot. Use Adjust only when you counted the same bags FL already has. If a lot is short by less than one bag, close it on Exceptions as Counted at zero. If it is short by a bag or more, another lot was used: tell FL which one.
 
+If FL says a delivery does not match the FL lot you typed, tap **Receive as a new lot**. FL keeps everything you typed and the photo. Check the draft, then tap **Record**.
+
 Cada entrega tiene su propio Recibir antes de usarla. Nunca agregues una entrega a un lote viejo. Si FL dice que falta inventario pero tienes producto, pregunta: ¿se recibió esta entrega? Si no, Recíbela. Sin documentos, usa Encontrado como lote nuevo. Usa Ajustar solo al contar las mismas bolsas que FL ya tiene. Si falta menos de una bolsa, cierra en Excepciones como Contado en cero. Si falta una bolsa o más, se usó otro lote: dile a FL cuál.
