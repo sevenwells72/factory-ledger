@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 10:59 — Baking date: voided batches are not offered; a pouch keeps its draft
+- **File(s) changed:** `baking_date.py`, `dashboard/entry.js`, `tests`
+- **What changed:** Fixes from three reviews of build queue 8
+- **Why:** By assistant on Michael's instruction
+
+---
+
 ## 2026-12-16 10:47 — The baking date names the batch lot and the cases (build queue 8)
 - **File(s) changed:** `baking_date.py`, `main.py`, `write_tickets.py`, `resolution.py`, `dashboard/entry.js`, `tests`, `docs`
 - **What changed:** Made-up batch codes carry the baking date; the Pack form finds the batch by the baking date on the cases; a code that says another day or another batch gets a note, never a block

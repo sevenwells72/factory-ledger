@@ -96,6 +96,16 @@ def test_the_baking_date_finds_the_batch_even_when_it_is_empty_or_named_for_anot
 
 
 @pytest.mark.db
+def test_a_batch_whose_make_was_voided_is_not_offered(client, actors, coconut):
+    when = at(3)
+    _, done = make(client, actors, coconut['granola'], lot_code=label(when), occurred_at=when.isoformat())
+    assert [row['lot_code'] for row in baked(client, coconut['granola'], when.date())] == [label(when)]
+    void = client.post(f"/void/{done['transaction_id']}", json={'reason': 'Entered twice by mistake'}, headers=headers(actors['owner']['key']))
+    assert void.status_code == 200, void.text
+    assert baked(client, coconut['granola'], when.date()) == []
+
+
+@pytest.mark.db
 def test_only_a_batch_is_asked_for_a_baking_date(client, coconut, db_cursor):
     bulk = _product(db_cursor, 'BD Crumbs 50 LB', 'finished')
     for product, applies in ((coconut['granola'], True), (bulk, None)):

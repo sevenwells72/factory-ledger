@@ -60,15 +60,21 @@ def bulk_case(cur, source_id, target):
 
 
 def lots_baked_on(cur, product_id, baked):
-    """Ids of the product's lots made that day, by the Make on file or by the date in the code."""
+    """Ids of the product's lots made that day, by the Make on file or by the date in the code.
+    A lot whose only Make was voided is no batch any more."""
     cur.execute("""SELECT l.id, l.lot_code, (l.created_at AT TIME ZONE 'America/New_York')::date AS created,
                EXISTS (SELECT 1 FROM ledger_current_transaction_lines tl
                        JOIN ledger_current_transactions t ON t.id=tl.transaction_id
                        WHERE tl.lot_id=l.id AND tl.quantity_lb>0 AND t.type='make'
-                         AND t.effective_status='posted' AND t.business_date=%s) AS made
+                         AND t.effective_status='posted' AND t.business_date=%s) AS made,
+               EXISTS (SELECT 1 FROM transaction_lines tl JOIN ledger_current_transactions t ON t.id=tl.transaction_id
+                       WHERE tl.lot_id=l.id AND tl.quantity_lb>0 AND t.type='make')
+               AND NOT EXISTS (SELECT 1 FROM ledger_current_transaction_lines tl
+                       JOIN ledger_current_transactions t ON t.id=tl.transaction_id
+                       WHERE tl.lot_id=l.id AND tl.quantity_lb>0 AND t.effective_status='posted') AS cancelled
         FROM lots l WHERE l.product_id=%s AND l.status IS DISTINCT FROM 'merged'""", (baked, product_id))
     return [row['id'] for row in cur.fetchall()
-            if row['made'] or date_in_code(row['lot_code'], row['created'] or baked) == baked]
+            if row['made'] or not row['cancelled'] and date_in_code(row['lot_code'], row['created'] or baked) == baked]
 
 
 def _day(value, lang):
