@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 18:13 — Record the wrong-lot release (changelog row 410)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/wrong-lot-corrections.md`
+- **What changed:** Row 410: pull request 336 and database change 118 live on production, with the checks; deployment doc marked live.
+- **Why:** Record of the approved release of 2026-12-16.
+
+---
+
 ## 2026-12-16 15:12 — A wrong-lot correction with an unknown other lot stays on the review list until fixed
 - **File(s) changed:** `exceptions_enforcement.py`, `dashboard/exceptions.js`, `exceptions-guide.js`, `docs/deployments/wrong-lot-corrections.md`, `tests`
 - **What changed:** A note no longer closes such an item for anybody; voiding the correction does. The screen says so in both languages.
