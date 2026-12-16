@@ -73,7 +73,7 @@ components:
         no_supplier_lot:
           type: boolean
           default: false
-          description: 'Set true only when the operator explicitly confirms "No lot on label" / "Sin lote en la etiqueta". The ingredient lot remains unidentified with the existing 7-business-day exception. Never infer this from a blank lot.'
+          description: 'Set true only when the operator explicitly confirms "No lot on label" / "Sin lote en la etiqueta". The ingredient lot is recorded unidentified; no follow-up task is opened. Never infer this from a blank lot.'
         lot_type:
           type: string
           enum: [single_supplier, commingled]

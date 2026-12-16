@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 09:59 — No supplier lot number found is accepted without a task (build queue 2)
+- **File(s) changed:** `lot_confirmation.py`, `shift_summary.py`, `reconciliation.py`, `assistant_receive.py`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `openapi-gpt-v3.yaml`, `gpt-configs/schemas/openapi-floor.yaml`, `docs/operating-model`, `tests`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** The Receive box is renamed and no longer opens the 7-day task. Open tasks stay. No database change, not deployed.
+- **Why:** Build queue item 2 (B09, option A), by assistant on Michael's instruction.
+
+---
+
 ## 2026-12-16 09:47 — Record pull request 316 and the master key replacement (changelog rows 383 and 384)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Two rows added, nothing else changed. Pull request 316 is live as d55d0637; the production master key was replaced and the old one is refused. No key value is written anywhere.
