@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 22:51 — Pack form tidy-up: open batches first, finished ones named, fewer ticks, Cancel keeps the form
+- **File(s) changed:** `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_pilot_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_update_notice.js`
+- **What changed:** Recent batches list batches with stock first and mark a batch at 0 lb as Finished; a batch below zero is not called finished. The box for 'This finishes the batch' sits on one line with its words. On a Pack draft, warnings FL does not need a tick for show as notes; the shortage and held-batch boxes stay. Cancel on a Pack draft brings the filled-in form back, as Make does. Screens only: the request sent to the server is unchanged except that the codes of notes are no longer listed as ticked.
+- **Why:** Michael's second overnight list, item 6 (2026-12-15).
+
+---
+
 ## 2026-12-16 08:12 — Weekly view branch: main taken in after the staff guides were merged
 - **File(s) changed:** `docs/operating-model/05-guide-michael.md`
 - **What changed:** Kept the rewritten guide from main and added this branch's words to its Week line; both sides of the change log kept in full.

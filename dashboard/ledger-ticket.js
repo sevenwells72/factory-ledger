@@ -10,7 +10,9 @@
     if(!allowPhoto)initialAttachment=null;
     if(path==='/receive/prepare')photoKind=['bol','lot_tag'].includes(initialAttachment?.kind)?initialAttachment.kind:['bol','lot_tag'].includes(photoKind)?photoKind:'lot_tag';
     let prepared=null,busy=false,finished=false,locked=false,attachment=initialAttachment,photoFile=initialPhoto,uploading=false,confirmations=[...initialConfirmations],lastLots=[],lastFormula=null,anchor=null,formulaApi=null,statusBox=null,held=false,recordBar=null,expiryLine=null;
-    const make=path==='/make/prepare';
+    const make=path==='/make/prepare',pack=path==='/pack/prepare';
+    // A warning FL does not need a tick for is a note. On Pack a shortage keeps its box.
+    const noteOnly=w=>w.requires_ack===false&&(make||(pack&&w.code!=='WILL_CREATE_SHORTAGE'));
     // Make: one status line at the top of the draft that never leaves doubt whether it was recorded.
     // A Make held for the owner's kosher approval is SAVED: say so plainly, hide the Record
     // bar and show the hold's own deadline (7 days), not the 30-minute draft expiry.
@@ -62,7 +64,7 @@
         const warning=ui.el('p',ui.t('Only '+amount+' lb of '+name+' on hand — this will be recorded as a shortage.','Solo hay '+amount+' lb de '+name+' — se registrará como un faltante.'),card);warning.className='notice';warning.dataset.shortageWarning='';
       }
       const ack=[];let evidenceDirty=false;
-      (prepared.warnings||[]).forEach(w=>{if(make&&w.requires_ack===false){const note=ui.el('p',ui.t(ui.text(w,'en'),ui.text(w,'es')),card);note.className='notice';note.dataset.warningInfo=w.code;if(w.code==='WILL_CREATE_SHORTAGE')note.dataset.shortageWarning='';return;}const label=ui.el('label',undefined,card);label.className='check notice';const input=ui.el('input',undefined,label);input.type='checkbox';input.dataset.warning=w.code;ui.el('span',ui.t(ui.text(w,'en'),ui.text(w,'es')),label);ack.push([input,w.code]);});
+      (prepared.warnings||[]).forEach(w=>{if(noteOnly(w)){const note=ui.el('p',ui.t(ui.text(w,'en'),ui.text(w,'es')),card);note.className='notice';note.dataset.warningInfo=w.code;if(w.code==='WILL_CREATE_SHORTAGE')note.dataset.shortageWarning='';return;}const label=ui.el('label',undefined,card);label.className='check notice';const input=ui.el('input',undefined,label);input.type='checkbox';input.dataset.warning=w.code;ui.el('span',ui.t(ui.text(w,'en'),ui.text(w,'es')),label);ack.push([input,w.code]);});
       // Formula Make: untapped lots are shown on each lot and counted next to Record, not as blockers.
       const tapLater=make&&prepared.draft.formula_entry,otherBlockers=held?[]:(prepared.blockers||[]).filter(b=>!(tapLater&&b.code==='LOT_NOT_CONFIRMED'));
       if(prepared.can_commit!==true&&(!tapLater||otherBlockers.length)){const state=ui.el('p',ui.t('NOT recorded — resolve the blockers below.','NO registrado — resuelve los bloqueos abajo.'),card);state.className='bad';}
