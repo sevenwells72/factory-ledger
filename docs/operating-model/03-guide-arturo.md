@@ -96,6 +96,8 @@ You get a receipt number (RCV-…, MK-…, PK-…, SHP-…, ADJ-…, FND-…). *
 
 The packing slip is on the order page: button **Packing slip**.
 
+**Pick sheet:** open the order → **Pick sheet** → **Print / Imprimir**. It shows the order's name, the products and the cases and pounds still to ship, never a price. Print one for each pallet, write **Pallet 1 of 3** and so on by hand, and tape it to the pallet.
+
 **Desiccated coconut sold in the supplier's bags:** Ship the order line as usual and pick the lot from the list. The lot is the **ingredient lot**. No pack step, and never a "receive" for stock already in the building. **Medium, chips and macaroon** are by the pound (bag sizes vary): ship the pounds on the order and check the bags you load add up to it. If no lot shows, stop and tell Michael (SOP-12).
 
 ### Found and Adjust: when the stock is wrong
@@ -139,6 +141,7 @@ Open the receipt → **Prepare void** → Record. Then enter it again correctly.
 - **Producir:** mira la etiqueta y toca cada lote. Si la avena no es la correcta para Sunshine o Setton, la tanda se guarda **EN ESPERA** hasta que Michael la libere.
 - **Coco en la granola:** FL empieza con el coco de la última producción. Si abriste el otro, toca **MACAROON** o **MEDIUM** y luego el lote.
 - **Empacar:** agrega todos los lotes usados y deja las libras en blanco; FL las reparte. En coco, deja marcado "termina la tanda" si ya no queda nada.
+- **Hoja de surtido:** en la página del pedido, botón **Pick sheet**. Imprime una por tarima, escribe "Tarima 1 de 3" y pégala.
 - **Enviar:** foto del papel firmado, o "Sin copia firmada" con lo que pasó.
 - **Ajustar:** escribe la razón con tus palabras.
 - **Al final del día:** revisa las entradas de hoy, tus excepciones y confirma el turno.

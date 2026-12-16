@@ -1,5 +1,10 @@
 # Change Log
 
+## 2026-12-16 10:28 — Printed pick sheet for an order (build queue 6)
+- **File(s) changed:** `dashboard/pick-sheet.js`, `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_pick_sheet.js`, `docs`
+- **What changed:** Pick sheet button on open orders: order name, products, cases and pounds left to ship, no prices, Pallet __ of __.
+- **Why:** Build queue of 2026-12-16, number 6 (B53); by assistant on Michael's instruction.
+
 ## 2026-12-16 10:17 — Warning for a possible duplicate order (build queue 4, card B48)
 - **File(s) changed:** `order_tickets.py`, `tests/test_similar_order_warning.py`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/04-guide-luz.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** A new order warns when the same customer already has an order with the same products within 3 days of the same date wanted; one tick saves it anyway.
