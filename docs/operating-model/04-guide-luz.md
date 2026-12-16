@@ -42,6 +42,8 @@ You get a notice in **My notices**, and also by email from `notices@cnscoinc.com
 
 | Notice | What to do |
 |---|---|
+| A shipment was recorded: what really went out, and what is left on the order | Make the invoice from it |
+| An order was marked Ready to ship | Plan the pickup or the truck |
 | **A delivery matched no order** | Open **Unmatched deliveries**, choose the order and press **Link to this order**. You can link to an order that is already closed; it stays closed. Wrong link: **Undo link** with a note |
 | **No paperwork came** with a delivery | Ask the supplier for the bill of lading |
 | **A delivery photo is missing** | Arturo adds it. If it will never come, close the item with a typed reason |
