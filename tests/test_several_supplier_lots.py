@@ -1,0 +1,92 @@
+"""Several supplier lots on one delivery (card B21) and finding a delivery by its
+paperwork number (card B38). LOCAL test database only."""
+import pytest
+
+import formula_entry
+import supplier_codes
+from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
+from tests.test_receive_po_matching import on, order, prepare, receive, codes, storage, delivery  # noqa: F401
+from tests.test_trusted_browsers import migrated, people  # noqa: F401
+from tests.test_write_tickets import headers
+
+pytestmark = pytest.mark.db
+
+
+def several(payload, *numbers, **extra):
+    body = {k: v for k, v in payload.items() if k != 'supplier_lot_code'}
+    return body | {'supplier_lot_entries': [{'supplier_lot_code': n} for n in numbers]} | extra
+
+
+def find(client, number, key):
+    r = client.get('/receive/by-paperwork', params={'number': number}, headers=headers(key))
+    assert r.status_code == 200, r.text
+    return r.json()['deliveries']
+
+
+def test_one_delivery_keeps_every_supplier_lot_on_one_cns_lot(client, db_cursor, delivery, actors):
+    prepared, saved = receive(client, several(delivery, 'A-100', 'B-200', 'C-300'), actors['floor']['key'])
+    assert prepared['draft']['supplier_lots'] == 'A-100, B-200, C-300'
+    assert 'A-100, B-200, C-300' in saved['receipt_text'] and saved['supplier_lots'] == 'A-100, B-200, C-300'
+    db_cursor.execute('SELECT * FROM lots WHERE id=%s', (saved['lot_id'],))
+    lot = db_cursor.fetchone()
+    # Pooled: no single number is ever named as the lot's own, and it counts as identified.
+    assert lot['supplier_lot_code'] is None and lot['lot_type'] == 'commingled'
+    assert lot['identity_status'] in (None, 'identified')
+    assert supplier_codes.by_lot(db_cursor, [lot['id']]) == {lot['id']: ['A-100', 'B-200', 'C-300']}
+    db_cursor.execute("SELECT count(*) AS n FROM exceptions WHERE kind='UNIDENTIFIED_LOT' AND lot_id=%s", (lot['id'],))
+    assert db_cursor.fetchone()['n'] == 0
+    # Each number finds the lot in the recall search.
+    for number in ('A-100', 'b-200', 'C-300'):
+        r = client.get(f'/trace/supplier-lot/{number}', headers=headers(actors['floor']['key']))
+        assert r.status_code == 200 and lot['lot_code'] in r.text
+
+
+def test_a_number_twice_or_blank_is_refused(client, delivery, actors):
+    key = actors['floor']['key']
+    twice = prepare(client, several(delivery, 'A-100', ' a-100 '), key)
+    assert codes(twice['blockers']) == ['DUPLICATE_SUPPLIER_LOT'] and twice['blockers'][0]['message_es']
+    blank = client.post('/receive/prepare', json=several(delivery, 'A-100', ' '), headers=headers(key))
+    assert blank.status_code == 422 and blank.json()['detail']['error_code'] == 'SUPPLIER_LOT_REQUIRED'
+    many = prepare(client, several(delivery, *[f'L{i}' for i in range(21)]), key)
+    assert codes(many['blockers']) == ['TOO_MANY_SUPPLIER_LOTS']
+
+
+def test_the_make_list_names_every_number_and_one_number_stays_as_it_was(db_cursor):
+    assert formula_entry.supplier_lot({'lot_type': 'commingled', 'supplier_lot_code': None}, ['A', 'B']) == {
+        'kind': 'pooled', 'code': None, 'codes': ['A', 'B']}
+    assert formula_entry.supplier_lot({'lot_type': 'commingled', 'supplier_lot_code': None}) == {'kind': 'pooled', 'code': None}
+    assert formula_entry.supplier_lot({'lot_type': 'single_supplier', 'supplier_lot_code': 'A'}) == {'kind': 'supplier', 'code': 'A'}
+    assert supplier_codes.listed([{'supplier_lot_code': ' A '}, {'supplier_lot_code': 'a'}, {'supplier_lot_code': 'N/A'}]) == 'A'
+    assert supplier_codes.listed(None) is None
+
+
+def test_the_data_check_accepts_a_lot_with_several_numbers(client, db_cursor, delivery, actors):
+    _, saved = receive(client, several(delivery, 'A-100', 'B-200'), actors['floor']['key'])
+    r = client.get('/audit/integrity', headers=headers(actors['owner']['key']))
+    assert r.status_code == 200, r.text
+    (check,) = [c for c in r.json()['checks'] if c['name'] == 'lots_missing_supplier_lot_code']
+    assert saved['lot_id'] not in [d['lot_id'] for d in check['details']]
+
+
+def test_find_a_delivery_by_bol_po_or_linked_order(client, db_cursor, on, delivery, actors):
+    key = actors['floor']['key']
+    _, first = receive(client, several(delivery, 'A-100', 'B-200', bol_reference='BOL 77-1234'), key)
+    er = order(db_cursor, delivery, reference='PO-5566')
+    _, second = receive(client, delivery | {'bol_reference': 'TRUCK9', 'lot_code': delivery['lot_code'] + '-2', 'supplier_lot_code': 'Z-9', 'po_number': 'po 5566'}, key)
+    (found,) = find(client, '771234', key)
+    assert found['transaction_id'] == first['transaction_id'] and found['supplier_lots'] == ['A-100', 'B-200']
+    assert found['bol_reference'] == 'BOL 77-1234' and found['quantity_lb'] > 0 and found['received_on']
+    (found,) = find(client, 'PO 5566', key)
+    assert found['transaction_id'] == second['transaction_id'] and found['supplier_lots'] == ['Z-9'] and er
+    assert find(client, 'NOTHING77', key) == []
+    short = client.get('/receive/by-paperwork', params={'number': '-1-2'}, headers=headers(key))
+    assert short.status_code == 422 and short.json()['detail']['error_code'] == 'PAPERWORK_NUMBER_TOO_SHORT'
+
+
+def test_find_works_before_111_and_leaves_out_voided_deliveries(client, db_cursor, delivery, actors):
+    key = actors['floor']['key']
+    _, saved = receive(client, delivery | {'bol_reference': 'ZED-4321'}, key)
+    assert [d['transaction_id'] for d in find(client, 'zed4321', key)] == [saved['transaction_id']]
+    voided = client.post(f"/void/{saved['transaction_id']}", json={'reason': 'TEST entry'}, headers=headers(actors['owner']['key']))
+    assert voided.status_code == 200, voided.text
+    assert find(client, 'zed4321', key) == []

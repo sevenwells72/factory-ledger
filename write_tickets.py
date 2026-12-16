@@ -17,6 +17,7 @@ import kosher_oats
 import batch_yield
 import pack_lot_list
 import receive_matching
+import supplier_codes
 import supplier_lot_tickets as supplier_lots
 from datetime import date, datetime
 from typing import List, Literal, Optional
@@ -395,6 +396,7 @@ def validate_receive(api, cur, payload, *, lock=False):
         party = supplier(cur, entry.get('supplier_id') or shipper['id'], lock=lock)
         entries.append({k: v for k, v in entry.items() if k != 'supplier_id'} |
                        {'supplier_name': party['name'], 'supplier_id': party['id']})
+    supplier_codes.refuse_bad(entries, lambda status, code, en, es: fail(status, code, en, message_es=es))
     fields = {k: v for k, v in payload.items()
               if k not in ('product_id', 'supplier_id', 'expected_receipt_id', 'attachment_ids', 'order_match')
               and k not in receive_matching.NEW_FIELDS}
@@ -450,7 +452,7 @@ def validate_receive(api, cur, payload, *, lock=False):
         draft['expected_receipt_match'] = None
     # A5 hook: unresolved supplier lot identity is a flag, not a stock blocker.
     a5.identity_draft(api, cur, payload, draft)
-    draft['supplier_lot_code'] = payload.get('supplier_lot_code')
+    draft['supplier_lot_code'] = payload.get('supplier_lot_code') or None
     draft['note'] = payload.get('note')
     state = {'supplier': dict(shipper), 'product': {'id': product['id'], 'active': product['active']},
              'lots': lots, 'expected_receipt': dict(expected) if expected else None}
@@ -988,7 +990,9 @@ def register_routes(app, api):
         if action == 'receive' and not payload.get('attachment_ids'):
             payload.pop('attachment_ids', None)  # preserve hashes for existing unpictured receives
         if action == 'receive':
-            payload['supplier_lot_code'] = (req.supplier_lot_code or '').strip() or 'N/A'
+            # Several numbers are listed one by one; the lot has no single number of its own then.
+            payload['supplier_lot_code'] = (req.supplier_lot_code or '').strip() or (
+                None if payload.get('supplier_lot_entries') else 'N/A')
             for field in receive_matching.NEW_FIELDS:
                 if payload.get(field) in (None, False, ''):
                     payload.pop(field, None)     # unchanged payload/hash for receipts without them

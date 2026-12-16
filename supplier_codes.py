@@ -1,0 +1,55 @@
+"""Every supplier lot number recorded on one CNS lot (card B21).
+
+One delivery can carry several supplier lots on one CNS lot. `lots.supplier_lot_code`
+then stays empty and the numbers are rows of `lot_supplier_codes`. Stock on such a lot
+is pooled: screens list every number, and never name one of them as the lot's own.
+Read only.
+"""
+
+PLACEHOLDERS = ('', 'N/A', 'NA', 'UNKNOWN')
+MAX_CODES = 20
+
+
+def missing(code):
+    return (code or '').strip().upper() in PLACEHOLDERS
+
+
+def by_lot(cur, lot_ids):
+    """{lot_id: [number, ...]} in the order recorded; lots without extra numbers are left out."""
+    ids = sorted({i for i in lot_ids if i is not None})
+    if not ids:
+        return {}
+    cur.execute('SELECT lot_id, supplier_lot_code FROM lot_supplier_codes WHERE lot_id=ANY(%s) ORDER BY lot_id, id', (ids,))
+    out = {}
+    for row in cur.fetchall():
+        code = (row['supplier_lot_code'] or '').strip()
+        listed = out.setdefault(row['lot_id'], [])
+        if not missing(code) and code.casefold() not in {c.casefold() for c in listed}:
+            listed.append(code)
+    return {lot_id: codes for lot_id, codes in out.items() if codes}
+
+
+def listed(entries):
+    """'A, B' for a draft, a receipt or a line of the shift summary; None when no number is known."""
+    codes = []
+    for entry in entries or []:
+        code = (entry.get('supplier_lot_code') or '').strip()
+        if not missing(code) and code.casefold() not in {c.casefold() for c in codes}:
+            codes.append(code)
+    return ', '.join(codes) or None
+
+
+def refuse_bad(entries, fail):
+    """Receive: each number once, none blank, and no more than a label sheet holds."""
+    codes = [(e.get('supplier_lot_code') or '').strip() for e in entries]
+    if len(codes) > MAX_CODES:
+        fail(422, 'TOO_MANY_SUPPLIER_LOTS', f'List at most {MAX_CODES} supplier lots on one delivery.',
+             f'Escribe como máximo {MAX_CODES} lotes del proveedor en una entrega.')
+    # A number may repeat for two suppliers on one commingled receipt, never for the same one.
+    seen = set()
+    for entry, code in zip(entries, codes):
+        key = (entry.get('supplier_id'), code.casefold())
+        if not missing(code) and key in seen:
+            fail(422, 'DUPLICATE_SUPPLIER_LOT', f'Supplier lot {code} is listed twice.',
+                 f'El lote del proveedor {code} está dos veces.')
+        seen.add(key)

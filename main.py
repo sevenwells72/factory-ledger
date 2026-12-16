@@ -49,6 +49,7 @@ import lot_holds
 import yashan_season
 import person_notices
 import receive_matching
+import supplier_codes as supplier_lot_list
 import purchase_requests
 import weekly_view
 import ship_proof
@@ -6043,6 +6044,7 @@ def _receive_preview_core(cur, req: ReceiveRequest, *, product=None):
     if req.supplier_lot_entries:
         response["commingled"] = True
         response["supplier_lot_entries"] = req.supplier_lot_entries
+        response["supplier_lots"] = supplier_lot_list.listed(req.supplier_lot_entries)
     # FR-2 lookahead: which open expected receipt (if any) this
     # commit would link to. Informational only.
     # 111: no lookahead to the oldest open order; the PO number or a picked order decides.
@@ -6213,6 +6215,7 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
         response.setdefault("warnings", []).append(code_similarity)
     if supplier_entries_saved:
         response["supplier_lot_entries_created"] = len(supplier_entries_saved)
+        response["supplier_lots"] = supplier_lot_list.listed(req.supplier_lot_entries)
     response["expected_receipt"] = expected_receipt_summary
     if expected_receipt_summary:
         response["message"] += (
@@ -6236,7 +6239,7 @@ def receive(req: ReceiveRequest, _: bool = Depends(verify_api_key), request: Req
     if not req.shipper_name.strip():
         lot_confirmation.fail(
             "SUPPLIER_REQUIRED", "Enter the supplier name.", "Ingresa el nombre del proveedor.")
-    req.supplier_lot_code = (req.supplier_lot_code or "").strip() or "N/A"
+    req.supplier_lot_code = (req.supplier_lot_code or "").strip() or (None if req.supplier_lot_entries else "N/A")
 
     try:
         with get_transaction() as cur:
@@ -18298,6 +18301,7 @@ def dashboard_api_production_trace(
             """, (kind, ids))
             lines = cur.fetchall()
         recorded = _recorded_make_inputs(cur, ids) if kind == 'make' else {}
+        several = supplier_lot_list.by_lot(cur, [row['lot_id'] for row in lines])
     by_transaction = {tid: [] for tid in ids}
     totals = {}
     for row in lines:
@@ -18307,6 +18311,8 @@ def dashboard_api_production_trace(
             'product_id', 'product_name', 'product_type', 'lot_id',
             'lot_code', 'supplier_lot_code')}
         item.update(quantity=float(quantity), unit=unit)
+        if several.get(row['lot_id']):
+            item['supplier_lots'] = several[row['lot_id']]
         by_transaction[row['transaction_id']].append(item)
         key = (row['product_id'], unit)
         if key not in totals:
@@ -22046,6 +22052,9 @@ def audit_integrity():
                 JOIN products p ON p.id = l.product_id
                 WHERE l.entry_source = 'received'
                   AND l.supplier_lot_code IS NULL
+                  -- a delivery with several supplier lots lists them in lot_supplier_codes
+                  AND NOT EXISTS (SELECT 1 FROM lot_supplier_codes c
+                                  WHERE c.lot_id = l.id AND NULLIF(btrim(c.supplier_lot_code), '') IS NOT NULL)
             """)
             missing_slc = cur.fetchall()
             checks.append({

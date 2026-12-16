@@ -51,6 +51,8 @@ You get a receipt number (RCV-…, MK-…, PK-…, SHP-…, ADJ-…, FND-…). *
 ### Receive
 
 1. Enter the product, the quantity, the supplier and the **supplier lot** from the label. If the label has none, choose **No lot on label**; you then have 7 business days to find the code.
+   - Several supplier lots on one delivery: tap **Add another supplier lot** and type each number once.
+   - The top of the screen lists the deliveries that are due. **Find a delivery by its paperwork number** finds a past one by its BOL, delivery or PO number.
 2. **Which order is it?** Type the **PO number on the BOL**, or pick one of the supplier's open orders, or choose **None of these**. "None of these" still saves the delivery, and Luz is told so she can link it later.
 3. **Photo of the BOL on every delivery.** If you cannot:
    - **No paperwork came:** type what happened and take a photo of the pallet or label;
@@ -135,7 +137,7 @@ Open the receipt → **Prepare void** → Record. Then enter it again correctly.
 
 - **Toca tu nombre** al abrir. No hay clave. Revisa que el nombre sea el tuyo antes de registrar.
 - **El Floor GPT ya no registra nada.** Usa Registrar entrada o el Asistente FL.
-- **Recibir:** foto del BOL siempre. Número de PO del BOL, o elige el pedido, o "Ninguno". Avena: si el BOL dice Kosher o Yoshon, elige **Yoshon**; si no dice ninguno, **Regular**.
+- **Recibir:** foto del BOL siempre. Varios lotes del proveedor: **Agregar otro lote del proveedor**, cada número una vez. Número de PO del BOL, o elige el pedido, o "Ninguno". Avena: si el BOL dice Kosher o Yoshon, elige **Yoshon**; si no dice ninguno, **Regular**.
 - **Producir:** mira la etiqueta y toca cada lote. Si la avena no es la correcta para Sunshine o Setton, la tanda se guarda **EN ESPERA** hasta que Michael la libere.
 - **Coco en la granola:** FL empieza con el coco de la última producción. Si abriste el otro, toca **MACAROON** o **MEDIUM** y luego el lote.
 - **Empacar:** agrega todos los lotes usados y deja las libras en blanco; FL las reparte. En coco, deja marcado "termina la tanda" si ya no queda nada.

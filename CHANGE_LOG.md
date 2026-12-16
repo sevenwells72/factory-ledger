@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 10:39 — Receive: several supplier lots, expected deliveries, find by paperwork number (build queue 7)
+- **File(s) changed:** `supplier_codes.py`, `receive_matching.py`, `write_tickets.py`, `formula_entry.py`, `shift_summary.py`, `main.py`, `dashboard/receive-extras.js`, `dashboard/entry.js`, `tests`, `docs`
+- **What changed:** Up to 20 supplier lot numbers on one delivery, named on every screen that shows the lot; list of expected deliveries and a search by BOL, delivery or PO number on the Receive screen
+- **Why:** Cards B21, B36 and B38, by assistant on Michael's instruction of 2026-12-16
+
+---
+
 ## 2026-12-16 09:59 — Record pull request 311, database change 114 and the notice-reminders job (changelog rows 385 to 387)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Three rows: 385 purchase requests as built, 386 merged and deployed with migration 114 applied on production, 387 the Railway cron service notice-reminders created.
