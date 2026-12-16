@@ -6,6 +6,7 @@ not an assertion of physically verified ingredient allocation.
 """
 from collections import deque
 
+import wrong_lot
 
 
 def supplier_entries(cur, lot_id):
@@ -18,13 +19,30 @@ def supplier_entries(cur, lot_id):
             for r in cur.fetchall()]
 
 
-def forward(cur, lot_id, api):
-    """Complete closure in exactly five set-based queries, independent of lot count.
+def forward(cur, lot_id, api, corrections=None):
+    """Complete closure in a fixed number of set-based queries, independent of lot count.
 
     Materialize current posted make/pack lines once. UNION (not UNION ALL)
     terminates cycles without a depth/fanout cap. The other four queries fetch
     metadata/balances, receipts, supplier entries and shipments for the closure.
+
+    Wrong-lot corrections (118, wrong_lot.py) are read first and add to the closure; nothing
+    recorded is removed. corrections: None reads them, a list reuses them, False leaves them out
+    (holds). The lot really used reaches the batch or shipment it went into ("corrected"); when
+    that entry is not known, the two lots are linked both ways and what is reached only through
+    such a link is marked "possible".
     """
+    if corrections is None:
+        corrections=wrong_lot.corrections(cur,api)
+    corrections=corrections or []
+    corrected=[c for c in corrections if c['link']=='corrected']
+    links=[]        # (from lot, to lot, 'corrected' | 'possible')
+    for c in corrections:
+        if c['link']=='possible':
+            a,b=c['recorded_lot']['lot_id'],c['used_lot']['lot_id']
+            links+=[(a,b,'possible'),(b,a,'possible')]
+    for c in corrected:
+        links+=[(c['used_lot']['lot_id'],o['lot_id'],'corrected') for o in c['entry']['outputs'] if o['lot_id'] is not None]
     cur.execute("""
         WITH RECURSIVE posted AS MATERIALIZED (
             SELECT t.id, t.type, t.timestamp, i.lot_id, i.product_id, i.quantity_lb
@@ -41,28 +59,40 @@ def forward(cur, lot_id, api):
             SELECT c.id AS transaction_id,c.type,c.timestamp,c.lot_id AS source_lot_id,
                    c.quantity_used,o.lot_id,o.product_id,o.output_quantity
             FROM consumed c LEFT JOIN produced o ON o.id=c.id
+        ), step AS MATERIALIZED (
+            SELECT source_lot_id AS from_id, lot_id AS to_id FROM edges WHERE lot_id IS NOT NULL
+            UNION
+            SELECT * FROM unnest(%s::integer[], %s::integer[])
         ), reachable(lot_id) AS (
             SELECT %s::integer
             UNION
-            SELECT e.lot_id FROM reachable r JOIN edges e ON e.source_lot_id=r.lot_id
-            WHERE e.lot_id IS NOT NULL
+            SELECT s.to_id FROM reachable r JOIN step s ON s.from_id=r.lot_id
         )
         SELECT e.*,l.lot_code AS batch_lot_code,p.name AS batch_product
         FROM edges e JOIN reachable r ON r.lot_id=e.source_lot_id
         LEFT JOIN lots l ON l.id=e.lot_id LEFT JOIN products p ON p.id=e.product_id
         ORDER BY e.timestamp,e.transaction_id,e.source_lot_id,e.lot_id
-    """, (lot_id,))
+    """, ([l[0] for l in links],[l[1] for l in links],lot_id))
     edges=[dict(r) for r in cur.fetchall()]
     adjacency={}
     for e in edges:
         adjacency.setdefault(e['source_lot_id'],[]).append(e)
-    pending, visited, ordered = deque([lot_id]), set(), []
-    while pending:
-        current=pending.popleft()
-        if current in visited:
-            continue
-        visited.add(current); ordered.append(current)
-        pending.extend(e['lot_id'] for e in adjacency.get(current,[]) if e['lot_id'] is not None)
+    # Recorded and corrected steps first; whatever is left was reached only through a "possible" link.
+    visited, ordered, possible = set(), [], set()
+    for certain in (True, False):
+        pending = deque([lot_id] if certain else ordered)
+        walked = set()
+        while pending:
+            current=pending.popleft()
+            if current in walked:
+                continue
+            walked.add(current)
+            if current not in visited:
+                visited.add(current); ordered.append(current)
+                if not certain:
+                    possible.add(current)
+            pending.extend(e['lot_id'] for e in adjacency.get(current,[]) if e['lot_id'] is not None)
+            pending.extend(to for source,to,link in links if source==current and (link=='corrected' or not certain))
     cur.execute("""
         WITH balances AS (
             SELECT i.lot_id,SUM(i.quantity_lb) AS on_hand
@@ -84,6 +114,11 @@ def forward(cur, lot_id, api):
         n.pop('uom');n['on_hand']=float(n['on_hand'])
         n['case_size_lb']=float(n['case_size_lb']) if n['case_size_lb'] else None
         n.update(receipts=[],shipments=[],supplier_lot_entries=[])
+        if n['lot_id'] in possible:
+            n['possible']=True
+        notes=[wrong_lot.note_for(c,n['lot_id']) for c in wrong_lot.touching(corrections,n['lot_id'])]
+        if notes:
+            n['wrong_lot']=notes
         by_id[n['lot_id']]=n
     cur.execute("""
         SELECT i.lot_id,t.id,t.timestamp,t.shipper_name,s.name AS supplier_name,
@@ -140,12 +175,20 @@ def forward(cur, lot_id, api):
         FROM shipped sh LEFT JOIN orders o USING(transaction_id,product_id)
         LEFT JOIN refs r USING(transaction_id,product_id)
         ORDER BY sh.shipped_at,sh.transaction_id,sh.lot_id
-    """, (ordered,))
+    """, (ordered+[c['recorded_lot']['lot_id'] for c in corrected
+                    if c['entry']['type']=='ship' and c['used_lot']['lot_id'] in visited],))
+    recorded_shipments={}
     for r in cur.fetchall():
-        n=by_id[r.pop('lot_id')]
+        source=r.pop('lot_id')
         r['quantity_lb']=float(r['quantity_lb'])
         r.update(api._trace_stamp('shipped',r['shipped_at']))
-        n['shipments'].append(dict(r))
+        recorded_shipments[(source,r['transaction_id'])]=r
+        if source in visited:
+            shipment=dict(r)
+            notes=wrong_lot.input_notes(corrections,source,r['transaction_id'])
+            if notes:
+                shipment['wrong_lot']=notes
+            by_id[source]['shipments'].append(shipment)
     result_edges,gaps=[],[]
     for current in ordered:
         for e in adjacency.get(current,[]):
@@ -154,25 +197,66 @@ def forward(cur, lot_id, api):
             result_edges.append(e)
             if e['lot_id'] is None:
                 gaps.append({'transaction_id':e['transaction_id'],'lot_id':current,'reason':'Consumed lot has no identified output lot'})
-    return {'start_lot_id':lot_id,'lots':[by_id[i] for i in ordered],'consumption':result_edges,'gaps':gaps,
+            notes=wrong_lot.input_notes(corrections,current,e['transaction_id'])
+            if notes:
+                e['wrong_lot']=notes
+        # The lot really used: the batch or shipment it went into, for the corrected pounds only.
+        for c in corrected:
+            if c['used_lot']['lot_id']!=current:
+                continue
+            entry,note=c['entry'],[wrong_lot.note_for(c,current)]
+            if entry['type']=='ship':
+                shipped=recorded_shipments.get((c['recorded_lot']['lot_id'],entry['transaction_id']))
+                again=next((s for s in by_id[current]['shipments'] if s.get('corrected') and s['transaction_id']==entry['transaction_id']),None)
+                if again:       # corrected in parts: one row, all its pounds and notes
+                    again['quantity_lb']=round(again['quantity_lb']+c['quantity_lb'],4);again['wrong_lot']+=note
+                elif shipped:
+                    by_id[current]['shipments'].append(dict(shipped,quantity_lb=c['quantity_lb'],corrected=True,wrong_lot=note))
+                continue
+            for o in entry['outputs']:
+                result_edges.append({'transaction_id':entry['transaction_id'],'type':entry['type'],'source_lot_id':current,
+                    'quantity_used':c['quantity_lb'],'lot_id':o['lot_id'],'product_id':o['product_id'],
+                    'output_quantity':o['quantity_lb'],'batch_lot_code':o['lot_code'],'batch_product':o['product_name'],
+                    'unit':by_id[current]['unit'],'corrected':True,'wrong_lot':note,
+                    **{'produced_'+k:entry['entry_'+k] for k in ('at','date','time')}})
+    graph={'start_lot_id':lot_id,'lots':[by_id[i] for i in ordered],'consumption':result_edges,'gaps':gaps,
             'quantity_basis':'Recorded consumption per transaction; downstream lots are potential exposure, not allocated ingredient weight.'}
+    shown=[c for c in corrections if any(i in visited for i in wrong_lot.lot_ids(c))]
+    if shown:
+        graph['wrong_lot_corrections']=shown
+    return graph
 
 
 def report(cur, lot, direction, api):
-    graph=forward(cur,lot['id'],api)
+    items=wrong_lot.corrections(cur,api)
+    graph=forward(cur,lot['id'],api,corrections=items)
     start=graph['lots'][0]
     result={'report_version':1,'complete':True,'direction':direction,'lot_id':lot['id'],
             'product_id':lot['product_id'],'batch_lot_code':lot['lot_code'],'product_name':lot['product_name'],
             'forward_trace':graph,'customer_shipments':start['shipments'],'on_hand_lb':start['on_hand'],
-            'total_shipped_lb':sum(s['quantity_lb'] for s in start['shipments'])}
+            # Recorded shipments only. A shipment that really left this lot is listed, marked corrected.
+            'total_shipped_lb':sum(s['quantity_lb'] for s in start['shipments'] if not s.get('corrected'))}
+    shown={c['transaction_id'] for c in graph.get('wrong_lot_corrections') or []}
     if direction=='backward':
         from lot_trace_backward import BackwardTrace
-        origin=BackwardTrace(api)._trace_lot_origin(cur,dict(lot,lot_id=lot['id']),0,frozenset())
+        tracer=BackwardTrace(api)
+        origin=tracer._trace_lot_origin(cur,dict(lot,lot_id=lot['id']),0,frozenset())
+        other_origin=lambda c,other:tracer._trace_lot_origin(c,other,1,frozenset())
+        wrong_lot.annotate_tree(cur,origin,items,other_origin)
+        shown|={c['transaction_id'] for c in wrong_lot.in_tree(items,origin)}
+        possible=[row for row in (wrong_lot.lot_row(cur,i) for i in wrong_lot.possible_lots(items,lot['id'])) if row]
+        if possible:
+            result['possible_lots']=[dict(row,link='possible',origin=other_origin(cur,row)) for row in possible]
+            for row in result['possible_lots']:
+                wrong_lot.annotate_tree(cur,row['origin'],items,other_origin)
+                shown|={c['transaction_id'] for c in wrong_lot.in_tree(items,row['origin'])}
         result['origin']=origin
         result['input_tree']=origin if origin['kind']=='made' else None
         result['output_lb']=origin.get('output_lb',0)
         first=(origin.get('transactions') or [{}])[0]
         result.update(produced_date=first.get('produced_date',''),produced_time=first.get('produced_time',''))
+    if shown:
+        result['wrong_lot_corrections']=[c for c in items if c['transaction_id'] in shown]
     # 105: every hold ever placed on a traced lot, open or released (who, when, the release note).
     import lot_holds
     holds=lot_holds.history(cur,[n['lot_id'] for n in graph['lots']])
@@ -202,9 +286,14 @@ def history(cur, product_id, api):
                OR ({move_clause}))
         GROUP BY l.id ORDER BY latest_at DESC, l.id DESC
     """, (product_id, kinds))
+    listed = cur.fetchall()
+    corrections = wrong_lot.corrections(cur, api)
     lots = []
-    for row in cur.fetchall():
+    for row in listed:
         lot = dict(row)
+        notes = [wrong_lot.note_for(c, lot['lot_id']) for c in wrong_lot.touching(corrections, lot['lot_id'])]
+        if notes:
+            lot['wrong_lot'] = notes
         lot.update(api._trace_stamp('latest', lot.pop('latest_at')))
         lot['remaining'] = api.lot_on_hand(cur, lot['lot_id'])
         lot['supplier_lot_entries'] = supplier_entries(cur, lot['lot_id'])

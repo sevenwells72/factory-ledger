@@ -1,5 +1,47 @@
 # Change Log
 
+## 2026-12-16 15:12 — A wrong-lot correction with an unknown other lot stays on the review list until fixed
+- **File(s) changed:** `exceptions_enforcement.py`, `dashboard/exceptions.js`, `exceptions-guide.js`, `docs/deployments/wrong-lot-corrections.md`, `tests`
+- **What changed:** A note no longer closes such an item for anybody; voiding the correction does. The screen says so in both languages.
+- **Why:** Michael, 2026-12-16: it must stay on the review list, showing the pounds, until it is fixed.
+
+---
+
+## 2026-12-16 15:11 — Ingredient recall: read shared lots once (extra Codex review)
+- **File(s) changed:** `wrong_lot.py`, `main.py`, `tests/test_wrong_lot.py`
+- **What changed:** The search for corrections further back reads each lot once and only when a correction is on record, instead of building the whole backward tree.
+- **Why:** Extra Codex review before release of pull request 336: deep histories with shared lots could make the ingredient lookup slow.
+
+---
+
+## 2026-12-16 15:01 — Wrong-lot corrections: fixes after the third Codex review
+- **File(s) changed:** `wrong_lot.py`, `main.py`, `dashboard/traceability.html`, `tests`
+- **What changed:** The ingredient lookup names corrections further back; one shipment is one row in the affected list, with the surer mark; what is reached only through a possible link stays possible; the recall graph also shows extra receipts of the lot really used.
+- **Why:** Codex round 3 (the last) on pull request 336.
+
+---
+
+## 2026-12-16 14:55 — Wrong-lot corrections: fixes after the second Codex review
+- **File(s) changed:** `wrong_lot.py`, `lot_trace.py`, `main.py`, `ticket_actions.py`, `dashboard/trace-report.js`, `traceability.html`, `tests`
+- **What changed:** Backward recalls follow corrections inside a possible batch; the recall graph goes on to the suppliers of the lot really used; a shipment corrected in parts is one row with all its pounds; the corrected entry is locked before the lots, as a void does; the review item is worked out afresh after every void and restore.
+- **Why:** Codex round 2 on pull request 336.
+
+---
+
+## 2026-12-16 14:48 — Wrong-lot corrections: fixes after the first Codex review
+- **File(s) changed:** `wrong_lot.py`, `main.py`, `migrations/down/118`, `dashboard/trace-report.js`, `traceability.html`, `ledger-ticket.js`, `receipt.js`, `tests`
+- **What changed:** Older lookups list everything downstream to the customer; chained and partial corrections are followed and added up; an entry voided since it was picked saves and goes on the review list, and closes when restored; the second-half note also appears on the receipt; corrected pounds are marked as part of the recorded amount; an unknown other lot says what it does to total stock; undo locks in the posting order.
+- **Why:** Codex round 1 on pull request 336.
+
+---
+
+## 2026-12-16 14:36 — Wrong-lot corrections: both lots in one entry, recall follows them (migration 118, not deployed)
+- **File(s) changed:** `wrong_lot.py`, `ticket_actions.py`, `write_tickets.py`, `main.py`, `lot_trace.py`, `lot_holds.py`, `exceptions_enforcement.py`, `resolution.py`, `adjustment_alerts.py`, `weekly_view.py`, `shift_summary.py`, `stock_by_hand.py`, `migrations/098`, `migrations/118 and its undo`, `dashboard/wrong-lot.js and pages`, `docs`, `tests`
+- **What changed:** Adjust with Wrong lot used records both lots in one entry and can name the batch or shipment recorded wrong; every recall lookup shows it as corrected or possible; unknown lots, status differences and shortages save and go on the review lists; a hand-typed second half only warns. Retired note on 098.
+- **Why:** Michael's decisions of 2026-12-16: a recall on the really used lot did not show the batch or shipment when the correction was made through Adjust.
+
+---
+
 ## 2026-12-16 14:15 — Documents: void first when the wrong lot was recorded; database change 098 retired
 - **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/deployments/no-stock-by-hand.md`, `docs/validation/no-stock-by-hand-draft.md`, `docs/validation/no-stock-by-hand-owner-review-2026-11-20.md`, `docs/validation/no-stock-by-hand-review-fixes.md`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Arturo's guide: if you can, void the entry and enter it again with the right lot; Adjust with Wrong lot used only when that is not possible, with the other lot in the note. The retired note on every document that describes 098. Changelog row 408.

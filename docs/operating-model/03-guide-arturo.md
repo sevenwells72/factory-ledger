@@ -117,11 +117,11 @@ Open **Ready orders check**. For each order, tap **Still in the ready area** or 
 | A delivery was never received | **Receive** it. Never add it to an old lot |
 | You found product with no paperwork | **Found**, as a new lot, with a photo |
 | There is less than FL says | **Adjust**, a negative change, and choose where it went: shipped but not recorded, sent to Sunshine as bulk, used but not recorded, damaged or thrown out, or count correction with cause unknown |
-| The wrong lot was recorded on a Make, Pack or Ship | If you can, void the entry and enter it again with the right lot. Only when that is not possible: **Adjust**, *Wrong lot used*, and write the other lot in the note |
+| The wrong lot was recorded on a Make, Pack or Ship | If you can, void the entry and enter it again with the right lot. Only when that is not possible: **Adjust**, *Wrong lot used*, and pick the other lot. FL records both lots in one entry, so never enter the second side |
 | A typing mistake put stock on this lot | **Adjust**: *Data-entry error* |
 | You counted a lot | **Count**: pick the lot and type the pounds you counted. FL works out the difference |
 
-**Why void first?** After a void and a new entry, a recall search finds the batch or shipment under the right lot. An adjustment changes the pounds, but today the recall search does not follow it to the lot that was really used.
+**Why void first?** After a void and a new entry, a recall search finds the batch or shipment under the right lot. An adjustment leaves the batch or shipment as it was recorded, and FL shows the other lot next to it. Pick the batch or shipment from the list if you know it. With *Not sure*, a recall has to include everything linked to either lot. If you do not know the other lot, save it anyway: it goes on the review list.
 
 **Type the reason in your own words.** FL does not write it for you. An adjustment is recorded right away, whatever its size. Over 500 lb, Michael gets an email. Found stock of an extra-kosher product waits for Michael's approval.
 

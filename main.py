@@ -62,6 +62,7 @@ import reconciliation
 import exceptions_enforcement
 import stock_by_hand
 import stock_counts
+import wrong_lot
 import adjustment_alerts
 import resolution
 import permissions
@@ -9945,7 +9946,7 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
     return response
 
 
-def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, product=None, lot_id=None, ticket_id=None, receipt_number=None, reason_code=None, note=None, count_to=None, paired_lot_id=None, sales_order_id=None, held_reason=None, counted=None):
+def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, product=None, lot_id=None, ticket_id=None, receipt_number=None, reason_code=None, note=None, count_to=None, paired_lot_id=None, sales_order_id=None, held_reason=None, counted=None, wrong=None):
     product = product if product is not None else resolve_product_full(cur, req.product_name)
     if lot_id is None:
         cur.execute("SELECT id as lot_id, lot_code, status FROM lots WHERE product_id = %s AND LOWER(lot_code) = LOWER(%s)", (product['id'], req.lot_code))
@@ -9978,11 +9979,11 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
         code = exceptions_enforcement.resolve_reason(cur, 'adjust', reason_code or req.reason, note=note or req.note, delta_lb=req.adjustment_lb, sales_order_id=sales_order_id or req.sales_order_id, destination_exempt=count_to is not None or bool(held_reason), held_reason=held_reason, counted=counted is not None)
         reason_code = code['code']
         note = exceptions_enforcement.destination_note(code)
-        if paired is None and reason_code == 'wrong_lot' and req.adjustment_lb > 0:
+        if paired is None and wrong is None and reason_code == 'wrong_lot' and req.adjustment_lb > 0:
             stock_by_hand.addition(cur, product['id'], lot['lot_id'], req.adjustment_lb, reason='wrong_lot')
-        if count_to is None and paired is None:
+        if count_to is None and paired is None and wrong is None:
             exceptions_enforcement.refuse_cover_up(cur, 'adjust', product['id'], lot['lot_id'], req.adjustment_lb)
-        allowance = stock_by_hand.addition(cur, product['id'], lot['lot_id'], req.adjustment_lb, count_to=count_to, reason=reason_code, paired=paired is not None)
+        allowance = stock_by_hand.addition(cur, product['id'], lot['lot_id'], req.adjustment_lb, count_to=count_to, reason=reason_code, paired=paired is not None or wrong is not None)
     cur.execute("SELECT COALESCE(label_type, 'house') as label_type FROM products WHERE id = %s", (product['id'],))
     lt_row = cur.fetchone()
     result = {**product, 'product_id': product['id'], 'lot_id': lot['lot_id'], 'lot_code': lot['lot_code'],
@@ -9999,6 +10000,13 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
     if reason_code == stock_counts.REASON and counted is None:      # 116: only a counted amount carries this reason
         exceptions_enforcement.fail(422, 'REASON_CODE_INVALID', 'This reason belongs to a counted amount. Use Count.',
                                     message_es='Este motivo es de una cantidad contada. Usa Contar.', reason_code=req.reason)
+    # 118: every "Wrong lot used" is kept for recall searches. The ticket brings its plan (both lots when
+    # known); the direct route names one lot only, so the other lot goes on the review list.
+    # Checked again here, under the lot lock: both sides may have been recorded after this draft was made.
+    second_half = None if counted is not None else wrong_lot.second_half(cur, product['id'], lot['lot_id'], req.adjustment_lb, saved=True)
+    if wrong is None and paired is None and counted is None and reason_code == wrong_lot.REASON and req.adjustment_lb and wrong_lot.active(cur):
+        wrong = wrong_lot.plan(sys.modules[__name__], cur, product, lot['lot_id'], req.adjustment_lb)
+    used_lot = wrong['used'] if wrong and wrong['recorded'] and wrong['used'] else None
     cur.execute("""
         INSERT INTO transactions (
             type, timestamp, adjust_reason, adjust_reason_es,
@@ -10016,6 +10024,13 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
     txn_row = cur.fetchone()
     txn_id = txn_row['id']
     cur.execute("INSERT INTO transaction_lines (transaction_id, product_id, lot_id, quantity_lb) VALUES (%s, %s, %s, %s)", (txn_id, result['product_id'], result['lot_id'], req.adjustment_lb))
+    wrong_info = None
+    if used_lot:
+        cur.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,%s)',
+                    (txn_id, product['id'], used_lot['id'], -req.adjustment_lb))
+    if wrong:
+        wrong_info = wrong_lot.keep(sys.modules[__name__], cur, wrong, product=product, transaction_id=txn_id, ticket_id=ticket_id,
+                                    receipt_number=receipt_number, actor_id=_entered_by_actor_id(request))
     if allowance:
         cur.execute('INSERT INTO under_pack_counts(transaction_id,lot_id,lb) VALUES (%s,%s,%s)', (txn_id, lot['lot_id'], allowance))
     if paired:
@@ -10040,7 +10055,8 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
     if trace_emit_enabled():
         emit_trace_event(
             cur, txn_id, 'adjust', 'object',
-            [(result['lot_id'], 'adjusted', req.adjustment_lb)] + ([(paired_lot_id, 'adjusted', -req.adjustment_lb)] if paired else []),
+            [(result['lot_id'], 'adjusted', req.adjustment_lb)] + ([(paired_lot_id, 'adjusted', -req.adjustment_lb)] if paired else [])
+            + ([(used_lot['id'], 'adjusted', -req.adjustment_lb)] if used_lot else []),
             txn_row['occurred_at'], txn_row['business_date'],
             operator_id=actor_name(request),
         )
@@ -10063,6 +10079,14 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
         response['move'] = {'restored_lot_id': lot['lot_id'], 'used_lot_id': paired_lot_id, 'lb': req.adjustment_lb,
                             'used_lot_code': paired['lot_code'], 'used_before_lb': paired['on_hand_lb'], 'used_after_lb': lot_on_hand(cur, paired_lot_id)}
         response['message'] = f"Moved {req.adjustment_lb:g} lb from lot {paired['lot_code']} to lot {lot['lot_code']}"
+    if wrong_info:
+        response['wrong_lot'] = wrong_info
+    if used_lot:
+        response['move'] = wrong_lot.move(wrong, new_balance, lot_on_hand(cur, used_lot['id']))
+        response['message'] = (f"Both sides recorded: {_fmt_quantity(req.adjustment_lb)} lb back to lot {lot['lot_code']}, "
+                               f"taken from lot {used_lot['lot_code']}")
+    if second_half:
+        response['warnings'] = [second_half]
     if req.reason_es:
         response["reason_es"] = req.reason_es
     return response
@@ -10443,6 +10467,9 @@ def adjust(req: AdjustRequest, _: bool = Depends(verify_api_key), request: Reque
                     response["reason_es"] = req.reason_es
                 if new_balance < 0:
                     response["balance_warning"] = f"This will result in negative inventory ({_fmt_quantity(new_balance)} lb)"
+                repeated = wrong_lot.second_half(cur, result['product_id'], result['lot_id'], req.adjustment_lb)
+                if repeated:
+                    response['warnings'] = [repeated]       # 118: a warning only; committing still works
                 return response
         except Exception as e:
             logger.error(f"Adjust preview failed: {e}")
@@ -10673,6 +10700,7 @@ def _append_transaction_correction(
     if event_type == 'void':
         result = resolution_receipts.record_void(sys.modules[__name__], cur, transaction_id, result,
                                                  receipt_actor, reason, ticket=receipt_ticket)
+    wrong_lot.after_correction_event(cur, transaction_id, event_type, entered_by_actor_id)     # 118: the review list follows
     return result
 
 
@@ -11034,7 +11062,20 @@ def _trace_input_tree(cur, lot_row):
     origin = _trace_lot_origin(cur, {
         'lot_id': lot_row['id'], 'entry_source': lot_row.get('entry_source'),
         'supplier_lot_code': lot_row.get('supplier_lot_code')}, 0, frozenset())
-    return origin if origin['kind'] == 'made' else None
+    if origin['kind'] != 'made':
+        return None
+    # 118: an input that a wrong-lot correction concerns names the other lot too.
+    wrong_lot.annotate_tree(cur, origin, wrong_lot.corrections(cur, sys.modules[__name__]),
+                            lambda c, other: _trace_lot_origin(c, other, 1, frozenset()))
+    return origin
+
+
+def _trace_wrong_lots(cur, own_lot_ids, inputs=()):
+    """Wrong-lot corrections (118) for the /trace lookups; {} when none applies. Only adds keys."""
+    def summary(c, row):
+        tree = _trace_input_tree(c, row)
+        return dict(_trace_ingredient_backward(c, row, corrections=False), **({'input_tree': tree} if tree else {}))
+    return wrong_lot.lookup(cur, sys.modules[__name__], own_lot_ids, inputs, summary=summary)
 
 @app.get("/trace/batch/{lot_code}")
 def trace_batch(lot_code: str, product_id: Optional[int] = Query(None), _: bool = Depends(verify_api_key)):
@@ -11180,6 +11221,7 @@ def trace_batch(lot_code: str, product_id: Optional[int] = Query(None), _: bool 
                 # Full backward chain from posted current-ledger lines (dashboard
                 # Traceability). "ingredients" above is unchanged for GPT readers.
                 "input_tree": _trace_input_tree(cur, lot_row),
+                **_trace_wrong_lots(cur, [lot_row['id']], [(ing['lot_id'], batch['transaction_id']) for ing in ingredients]),
             }
             if cs_lb and cs_lb > 0:
                 result["case_size_lb"] = cs_lb
@@ -11198,8 +11240,10 @@ def trace_batch(lot_code: str, product_id: Optional[int] = Query(None), _: bool 
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
-def _trace_ingredient_backward(cur, lot_row):
-    """Backward trace for an ingredient lot: supplier origin + downstream batches."""
+def _trace_ingredient_backward(cur, lot_row, corrections=True):
+    """Backward trace for an ingredient lot: supplier origin + downstream batches.
+
+    corrections adds the wrong-lot corrections of this lot (off when describing a linked lot)."""
     lot_code = lot_row['lot_code']
 
     # 1. Find receive transaction (supplier origin)
@@ -11312,7 +11356,8 @@ def _trace_ingredient_backward(cur, lot_row):
         "downstream_batches": batches_out,
         "direct_shipments": shipments_out,
         "total_shipped_lb": total_shipped,
-        "on_hand_lb": on_hand
+        "on_hand_lb": on_hand,
+        **(_trace_wrong_lots(cur, [lot_row['id']]) if corrections else {}),
     }
 
 
@@ -11475,6 +11520,8 @@ def trace_ingredient(lot_code: str, product_id: Optional[int] = Query(None), _: 
                 )
                 result["upstream_ingredients"] = upstream_ingredients
 
+            result.update(_trace_wrong_lots(cur, [lot['id']], [
+                (u['lot_id'], prod_txn['transaction_id']) for u in upstream_ingredients or []]))
             return result
     except HTTPException:
         raise
@@ -11626,7 +11673,9 @@ def trace_supplier_lot(supplier_lot_code: str, product_id: Optional[int] = Query
                     "total_in_production_lb": total_in_production,
                     "total_shipped_to_customers_lb": total_shipped,
                     "total_on_hand_lb": total_on_hand
-                }
+                },
+                # 118: listed apart; the totals above stay the recorded figures for this supplier lot code.
+                **_trace_wrong_lots(cur, [lot['lot_id'] for lot in matched_lots]),
             }
     except HTTPException:
         raise
@@ -18443,6 +18492,7 @@ def dashboard_api_production_trace(
             lines = cur.fetchall()
         recorded = _recorded_make_inputs(cur, ids) if kind == 'make' else {}
         several = supplier_lot_list.by_lot(cur, [row['lot_id'] for row in lines])
+        corrections = wrong_lot.corrections(cur, sys.modules[__name__]) if lines else []
     by_transaction = {tid: [] for tid in ids}
     totals = {}
     for row in lines:
@@ -18454,6 +18504,9 @@ def dashboard_api_production_trace(
         item.update(quantity=float(quantity), unit=unit)
         if several.get(row['lot_id']):
             item['supplier_lots'] = several[row['lot_id']]
+        notes = wrong_lot.input_notes(corrections, row['lot_id'], row['transaction_id'])     # 118
+        if notes:
+            item['wrong_lot'] = notes
         by_transaction[row['transaction_id']].append(item)
         key = (row['product_id'], unit)
         if key not in totals:

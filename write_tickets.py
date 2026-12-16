@@ -264,6 +264,10 @@ class PackPrepareRequest(ActionPrepareRequest):
 
 class AdjustPrepareRequest(ActionPrepareRequest):
     paired_lot_id: Optional[PositiveId] = None
+    # 118 (wrong_lot.py), only for reason wrong_lot: the lot on the other side, and the Make, Pack or
+    # Ship that was recorded wrong. Omitted = not known: it saves and goes on the review list.
+    other_lot_id: Optional[PositiveId] = None
+    wrong_entry_id: Optional[PositiveId] = None
     lot_id: PositiveId
     delta_lb: float
     # 116: the amount counted on this lot, in place of delta_lb and reason_code; FL works out
@@ -286,7 +290,7 @@ class AdjustPrepareRequest(ActionPrepareRequest):
     def reason_alias(cls, values):
         values = dict(values)
         if values.get('counted_lb') is not None:
-            if any(values.get(k) for k in ('delta_lb', 'reason_code', 'reason', 'paired_lot_id', 'resolves_shortage_ids', 'sales_order_id')):
+            if any(values.get(k) for k in ('delta_lb', 'reason_code', 'reason', 'paired_lot_id', 'other_lot_id', 'wrong_entry_id', 'resolves_shortage_ids', 'sales_order_id')):
                 fail(422, 'AMBIGUOUS_COUNT', 'Send the counted amount alone; FL works out the change.')
             values.update(delta_lb=0.0, reason_code=stock_counts.REASON)
             return values
@@ -976,6 +980,10 @@ def register_routes(app, api):
             payload.pop('counted_lb', None)              # same: only a count carries it
         if action == 'adjust' and payload.get('paired_lot_id') is None:
             payload.pop('paired_lot_id', None)
+        if action == 'adjust':
+            for field in ('other_lot_id', 'wrong_entry_id'):
+                if payload.get(field) is None:
+                    payload.pop(field, None)     # 118: unchanged payload/hash for every other adjustment
         if action == 'adjust' and payload.get('sales_order_id') is None:
             payload.pop('sales_order_id', None)          # same: only a named order is part of the payload
         if action == 'make' and not payload.get('formula_entry'):
@@ -1079,6 +1087,8 @@ def register_routes(app, api):
                     cur, payload, payload.get('expected_receipt_id'), payload['order_match'],
                     oats_kind=payload.get('oats_kind'), photos=draft.get('attachments') or [])
                 warnings.extend(notes)
+            if action == 'adjust' and draft and not blockers:
+                warnings = actions.wrong_lot_warnings(cur, payload, draft, warnings)     # 118: notes only, never a block
             late = permissions.late_entry_warning(actor, entry_timing)   # A2 hook
             if late:
                 warnings.append(late)

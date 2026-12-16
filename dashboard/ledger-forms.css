@@ -20,7 +20,7 @@
 .ledger-page :focus-visible {outline:3px solid var(--fl-focus);outline-offset:3px}
 .ledger-page label {display:grid;gap:5px}
 .ledger-page label.check {display:flex;align-items:center;gap:10px}
-.ledger-page input[type=checkbox] {width:24px;flex:none}
+.ledger-page input[type=checkbox],.ledger-page label.check input[type=radio] {width:24px;min-height:24px;flex:none;margin:0}
 .ledger-page .toolbar {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .ledger-page .panel {background:var(--surface);border:1px solid var(--border);border-radius:var(--fl-radius);padding:20px;margin:16px 0;overflow-wrap:anywhere}
 .ledger-page .fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}

@@ -421,7 +421,7 @@ def rehold_plan(api, cur, exception_id, lock=False):
                      'Esta tanda se volvió a retener después. Usa ese elemento más reciente.',
                      exception_id=newer['id'] if newer else None)
     import lot_trace
-    graph = lot_trace.forward(cur, batch['lot_id'], api)
+    graph = lot_trace.forward(cur, batch['lot_id'], api, corrections=False)     # 118: a correction never widens a hold
     produced_by = {}
     for edge in graph['consumption']:
         if edge.get('lot_id') is not None:

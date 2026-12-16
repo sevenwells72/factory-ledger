@@ -34,6 +34,8 @@
       ?{...value,message:'When this was recorded: '+asRecorded(ui.text(value,'en')),message_es:'Cuando se registró: '+asRecorded(ui.text(value,'es'))}
       :Object.fromEntries(Object.entries(value).map(([key,item])=>[key,dated(item)]));
     dated(receipt.warnings||[]).forEach(w=>{const past=holdWarnings.includes(w?.code);const p=ui.el('p',past?ui.t(w.message,w.message_es):ui.text(w,ui.lang),card);p.className='notice';if(past)p.dataset.holdWarningPast='';});
+    if(state.state!=='voided')(receipt.response?.warnings||[]).filter(w=>String(w?.code||'').startsWith('WRONG_LOT_')&&!(receipt.warnings||[]).some(x=>x.code===w.code)).forEach(w=>{const p=ui.el('p',ui.t(w.message,w.message_es||w.message),card);p.className='notice bad';});
+    ui.wrongLotSides?.(card,receipt.response?.wrong_lot?receipt.response:receipt.draft||{},receipt.status!=='committed',state.state==='voided');
     const view=ui.el('div',undefined,card);view.innerHTML=ui.draftHtml(ui.receiptData(dated(data)));
     const photos=receipt.attachments||receipt.response?.attachments||[];
     if(photos.length){const section=ui.el('section',undefined,card);section.className='receipt-photos';ui.el('h3',ui.t('Receipt photos','Fotos del recibo'),section);

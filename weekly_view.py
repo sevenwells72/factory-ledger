@@ -242,10 +242,13 @@ def _correction(number, entered_at, ticket, source, subject, who, base):
     if move:
         what = (f'{subject[0]}: {lb(delta)} lb moved here from lot {move["used_lot_code"]}',
                 f'{subject[1]}: {lb(delta)} lb traídas aquí del lote {move["used_lot_code"]}')
+    entry = (response.get('wrong_lot') or {}).get('entry')      # 118: the batch or shipment that was recorded wrong
     rules = [rule for rule in review.get('rules') or [] if rule in RULES]
     if not review and review_items.is_large(delta):
         rules = ['OVER_500_LB']             # an entry from before the review was stored
     details = []
+    if entry:
+        details.append((f'Corrected entry: {entry["label"]}', f'Entrada corregida: {entry["label_es"]}'))
     if review.get('pct_of_book') is not None:
         share, book = review['pct_of_book'] * 100, lb(review['book_balance_before'])
         details.append((f'{f"{share:.0f}%" if share >= 1 else "Under 1%"} of the {book} lb on the lot',
