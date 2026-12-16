@@ -406,7 +406,7 @@ def validate_receive(api, cur, payload, *, lock=False):
         party = supplier(cur, entry.get('supplier_id') or shipper['id'], lock=lock)
         entries.append({k: v for k, v in entry.items() if k != 'supplier_id'} |
                        {'supplier_name': party['name'], 'supplier_id': party['id']})
-    supplier_codes.refuse_bad(entries, lambda status, code, en, es: fail(status, code, en, message_es=es))
+    entries = supplier_codes.once(entries)
     fields = {k: v for k, v in payload.items()
               if k not in ('product_id', 'supplier_id', 'expected_receipt_id', 'attachment_ids', 'order_match')
               and k not in receive_matching.NEW_FIELDS}
@@ -427,9 +427,6 @@ def validate_receive(api, cur, payload, *, lock=False):
             fail(409, 'LOT_MERGED', 'This lot was merged; prepare again with the surviving lot.')
         if lot['supplier_id'] is not None and lot['supplier_id'] != shipper['id']:
             fail(422, 'LOT_SUPPLIER_MISMATCH', 'This lot belongs to a different supplier; receive into a new lot.')
-        if not supplier_codes.same_numbers(cur, lot['id'], entries):
-            fail(409, 'LOT_IDENTITY_MISMATCH', 'This lot already has other supplier lots; use a new lot for this delivery.',
-                 message_es='Este lote ya tiene otros lotes del proveedor; usa un lote nuevo para esta entrega.')
         lots.append({'id': lot['id'], 'status': lot['status'],
                      'on_hand_lb': api.lot_on_hand(cur, lot['id'])})
     api._validate_lot_code_twin(cur, product['id'], draft['lot_code'])

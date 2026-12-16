@@ -9,6 +9,8 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, conint, constr
 
+import supplier_codes
+
 
 class LotConfirmation(BaseModel):
     lot_id: conint(strict=True, gt=0)
@@ -380,12 +382,15 @@ def identity_draft(api, cur, payload, draft):
         cur.execute('SELECT identity_status,identify_by,supplier_lot_code FROM lots WHERE id=%s', (lid,))
         prior = cur.fetchone()
         if prior['identity_status'] == 'unidentified':
-            if status == 'identified':
+            # A list, also one with a blank number, would pool the lot and end its correction.
+            if status == 'identified' or payload.get('supplier_lot_entries'):
                 fail('LOT_IDENTITY_REQUIRES_CORRECTION', 'Identify this lot through a supplier-lot correction with a reason, not another receipt.')
             due = prior['identify_by']
         elif prior['identity_status'] == 'identified' and status == 'unidentified':
             fail('LOT_IDENTITY_MISMATCH', 'An unidentified delivery needs its own lot; this lot is already identified.')
-        elif prior['identity_status'] == 'identified' and prior['supplier_lot_code'] != payload.get('supplier_lot_code'):
+        elif (prior['identity_status'] == 'identified' and prior['supplier_lot_code'] != payload.get('supplier_lot_code')
+              and not payload.get('supplier_lot_entries') and not supplier_codes.has_list(cur, lid)):
+            # A list on either side is no mismatch: the lot lists every number (supplier_codes.join).
             fail('LOT_IDENTITY_MISMATCH', 'This delivery has a different supplier lot code; use a new lot.')
     if status == 'unidentified' and due is None and followed_up(payload):
         cur.execute('SELECT clock_timestamp() AS entered_at')
@@ -408,7 +413,8 @@ def record_identity(cur, payload, response, ticket_id, receipt_number):
     due = identification_deadline(entered) if status == 'unidentified' and followed_up(payload) else None
     if lot['identity_status'] is None:
         cur.execute('UPDATE lots SET identity_status=%s,identify_by=%s,supplier_lot_code=COALESCE(%s,supplier_lot_code) WHERE id=%s',
-                    (status,due.date() if due else None,payload.get('supplier_lot_code'),lot['id']))
+                    (status,due.date() if due else None,
+                     None if supplier_codes.has_list(cur, lot['id']) else payload.get('supplier_lot_code'),lot['id']))
     else:
         status = lot['identity_status']
     exception = None

@@ -605,6 +605,24 @@ test('A pouch with a baking date still being looked up makes no draft until the 
   late=input.onchange();fail(new Error('gone'));await late;h.submit();assert.equal(h.tickets.length,2,'a failed lookup never blocks a pouch');
   late=input.onchange();input.value='';await input.onchange();h.submit();assert.equal(h.tickets.length,3,'clearing the date frees the form');
 });
+test('A source lot added and removed, a batch or FIFO tapped during a baking-date lookup never leaves Pack waiting',async()=>{
+  const h=await harness('pack'),lot={id:21,lot_id:21,lot_code:'DEC 14 2026',available_lb:300};let answer,fail;
+  h.setStock(path=>/baked_on/.test(path)?new Promise((done,no)=>{answer=done;fail=no;}):Promise.resolve({lots:[lot],baking_date_applies:true}));await h.pick('source');
+  h.setResolver(async()=>({outcome:'match',match:{id:9,label:'Classic 12x10 OZ Case',name:'Classic 12x10 OZ Case',type:'finished',case_size_lb:7.5}}));await h.pick('target');h.field('cases').value='4';
+  const input=h.find(node=>node.dataset.bakingDate!==undefined),text=()=>h.all(node=>node.textContent).map(node=>node.textContent).join(' | ');
+  const addAndRemove=()=>{h.button('Add a source lot (baking date or delivery)').onclick();h.button('Remove allocation').onclick();};
+  for(const end of [()=>answer({lots:[lot],baked_on:'2026-12-14'}),()=>fail(new Error('gone'))]){
+    input.value='2026-12-14';const late=input.onchange();h.submit();assert.match(h.failures.at(-1),/Still looking/);
+    const tickets=h.tickets.length;addAndRemove();assert.equal(input.value,'','the date is typed again if it is still wanted');assert.doesNotMatch(text(),/Looking for that day/);
+    h.submit();assert.equal(h.tickets.length,tickets+1,'free at once, before the answer');assert.equal('lot_allocations' in h.tickets.at(-1).body,false);
+    end();await late;assert.equal(h.tickets.at(-1).invalidated,undefined,'the late answer changes nothing');h.submit();assert.equal(h.tickets.length,tickets+2);
+  }
+  input.value='2026-12-14';let late=input.onchange();addAndRemove();input.value='2026-12-14';const again=input.onchange();answer({lots:[lot],baked_on:'2026-12-14'});await again;
+  h.submit();assert.equal(h.tickets.at(-1).body.lot_allocations[0].lot_id,21,'a new lookup still works');
+  for(const tap of [()=>h.find(node=>node.dataset.recentLot==='21').onclick(),()=>h.button('Use suggested FIFO (oldest first)').onclick()]){
+    input.value='2026-12-14';late=input.onchange();tap();assert.doesNotMatch(text(),/Looking for that day/);const n=h.tickets.length;h.submit();assert.equal(h.tickets.length,n+1,'the tap alone frees the form');addAndRemove();h.submit();assert.equal(h.tickets.length,n+2);
+    answer({lots:[lot],baked_on:'2026-12-14'});await late;}
+});
 test('Pack of a bought bulk item keeps FIFO without a question',async()=>{
   const h=await harness('pack');h.setStock(async()=>({lots:[{id:21,lot_id:21,lot_code:'26-11-02-CREA-001',available_lb:300}]}));await h.pick('source');await h.pick('target');h.field('cases').value='4';
   assert.equal(h.find(node=>node.dataset.bakingDate!==undefined),undefined);h.submit();assert.equal(h.tickets.length,1);

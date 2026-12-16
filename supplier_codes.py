@@ -3,11 +3,12 @@
 One delivery can carry several supplier lots on one CNS lot. `lots.supplier_lot_code`
 then stays empty and the numbers are rows of `lot_supplier_codes`. Stock on such a lot
 is pooled: screens list every number, and never name one of them as the lot's own.
-Read only.
+
+Supplier lot numbers never refuse a delivery (owner, 2026-12-16): a repeated number counts
+once, and a delivery on a lot that is already there adds the numbers the lot did not have.
 """
 
 PLACEHOLDERS = ('', 'N/A', 'NA', 'UNKNOWN')
-MAX_CODES = 20
 
 
 def missing(code):
@@ -39,20 +40,23 @@ def listed(entries):
     return ', '.join(codes) or None
 
 
-def refuse_bad(entries, fail):
-    """Receive: each number once, none blank, and no more than a label sheet holds."""
-    codes = [(e.get('supplier_lot_code') or '').strip() for e in entries]
-    if len(codes) > MAX_CODES:
-        fail(422, 'TOO_MANY_SUPPLIER_LOTS', f'List at most {MAX_CODES} supplier lots on one delivery.',
-             f'Escribe como máximo {MAX_CODES} lotes del proveedor en una entrega.')
-    # A number may repeat for two suppliers on one commingled receipt, never for the same one.
-    seen = set()
-    for entry, code in zip(entries, codes):
-        key = (entry.get('supplier_id'), code.casefold())
-        if not missing(code) and key in seen:
-            fail(422, 'DUPLICATE_SUPPLIER_LOT', f'Supplier lot {code} is listed twice.',
-                 f'El lote del proveedor {code} está dos veces.')
-        seen.add(key)
+def once(entries):
+    """Each supplier lot once, in the order typed: the same number from the same supplier typed
+    twice is one lot, with the pounds added up. The same number from two suppliers is two lots."""
+    out = {}
+    for entry in entries or []:
+        key = _who(entry)
+        if missing(entry.get('supplier_lot_code')) or key not in out:
+            out[key if key not in out else (key, len(out))] = dict(entry)
+            continue
+        kept = out[key]
+        pounds = [e['quantity_lb'] for e in (kept, entry) if e.get('quantity_lb') is not None]
+        notes = [n for n in dict.fromkeys((kept.get('notes'), entry.get('notes'))) if n]
+        if pounds:
+            kept['quantity_lb'] = sum(pounds)
+        if notes:
+            kept['notes'] = '; '.join(notes)
+    return list(out.values())
 
 
 def gather(single, entries, shipper_id=None, shipper_name=None):
@@ -73,46 +77,46 @@ def gather(single, entries, shipper_id=None, shipper_name=None):
     return None, entries
 
 
-def _who(code, supplier_id, supplier_name):
-    return ((code or '').strip().casefold(), supplier_id, ' '.join((supplier_name or '').split()).casefold())
+def _who(entry):
+    """One supplier lot: the number and its supplier, by name only where no supplier id is known."""
+    supplier = entry.get('supplier_id') or ' '.join((entry.get('supplier_name') or '').split()).casefold()
+    return (entry.get('supplier_lot_code') or '').strip().casefold(), supplier
 
 
-def _same_lot(a, b):
-    """The same number from the same supplier; by name where an older row has no supplier id."""
-    if a[0] != b[0]:
-        return False
-    if a[1] is not None and b[1] is not None:
-        return a[1] == b[1]
-    return not a[2] or not b[2] or a[2] == b[2]
+def _is_number(code):
+    """Older lots can carry words instead of a number: MULTIPLE, N/A - FOUND INVENTORY."""
+    return not missing(code) and not code.strip().upper().startswith(('MULTIPLE', 'N/A'))
 
 
-def _one_to_one(have, new):
-    """Each recorded supplier lot pairs with one of the new ones and none is left over, so one
-    older row without a supplier never stands for the same number from two suppliers."""
-    taken = {}
+def join(cur, lot_id, code, entries, supplier_id=None, supplier_name=None):
+    """A delivery on a lot that is already there: (single number, numbers to add, pooled).
 
-    def place(i, tried):
-        for j, entry in enumerate(new):
-            if j not in tried and _same_lot(have[i], entry):
-                tried.add(j)
-                if j not in taken or place(taken[j], tried):
-                    taken[j] = i
-                    return True
-        return False
-    return len(have) == len(new) and all(place(i, set()) for i in range(len(have)))
-
-
-def same_numbers(cur, lot_id, entries):
-    """False when the lot already carries other supplier lots than this delivery: a lot's
-    numbers are added once, so another delivery or a corrected list needs a new lot. The
-    same number from two suppliers is two supplier lots."""
+    Nothing is refused and no number is lost. When the lot or the delivery has a list, the lot is
+    pooled: its own number, if it had one, moves to the list, and the delivery's numbers are added
+    to the list unless they are on it already (pounds or a note are always kept). A word such as
+    MULTIPLE is no supplier lot: it stays where it is and never enters the list. Two single
+    numbers are not handled here: the older single-number check decides. The caller holds the lot."""
     cur.execute('SELECT supplier_lot_code, supplier_id, supplier_name FROM lot_supplier_codes WHERE lot_id=%s', (lot_id,))
-    recorded = [_who(*(r[k] for k in ('supplier_lot_code', 'supplier_id', 'supplier_name')))
-                for r in cur.fetchall() if not missing(r['supplier_lot_code'])]
-    cur.execute('SELECT supplier_lot_code, supplier_id FROM lots WHERE id=%s', (lot_id,))
-    own = cur.fetchone()
-    if not recorded and (not entries or missing(own['supplier_lot_code'])):
-        return not entries or own['supplier_lot_code'] is None      # an ordinary lot: the single-number check decides
-    have = recorded or [_who(own['supplier_lot_code'], own['supplier_id'], None)]
-    new = [_who(*(e.get(k) for k in ('supplier_lot_code', 'supplier_id', 'supplier_name'))) for e in entries or []]
-    return _one_to_one(have, new)
+    recorded = [dict(r) for r in cur.fetchall()]
+    if not recorded and not entries:
+        return code, None, False
+    cur.execute('''SELECT l.supplier_lot_code, l.supplier_id, s.name AS supplier_name
+                   FROM lots l LEFT JOIN suppliers s ON s.id=l.supplier_id WHERE l.id=%s''', (lot_id,))
+    own = dict(cur.fetchone())
+    new = list(entries or [])
+    if not new and not missing(code):
+        new = [{'supplier_lot_code': code, 'supplier_id': supplier_id, 'supplier_name': supplier_name}]
+    if _is_number(own['supplier_lot_code']):
+        if not recorded and {_who(e) for e in new} <= {_who(own)}:
+            return own['supplier_lot_code'], None, False        # the lot's own number again
+        cur.execute('INSERT INTO lot_supplier_codes (lot_id, supplier_lot_code, supplier_name, supplier_id) VALUES (%s,%s,%s,%s)',
+                    (lot_id, own['supplier_lot_code'], own['supplier_name'], own['supplier_id']))
+        cur.execute('UPDATE lots SET supplier_lot_code=NULL WHERE id=%s', (lot_id,))
+        recorded.append(own)
+    known = {_who(r) for r in recorded}
+    return None, [e for e in new if _who(e) not in known or e.get('quantity_lb') or e.get('notes')], True
+
+
+def has_list(cur, lot_id):
+    cur.execute('SELECT 1 FROM lot_supplier_codes WHERE lot_id=%s LIMIT 1', (lot_id,))
+    return cur.fetchone() is not None

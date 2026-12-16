@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 12:34 — Three small fixes: supplier lots never refuse a delivery, no false Not Ready warning on shipped orders, Pack never stuck on Still looking (changelog row 404)
+- **File(s) changed:** `supplier_codes.py`, `write_tickets.py`, `lot_confirmation.py`, `main.py`, `dashboard/entry.js`, `dashboard/receive-extras.js`, `dashboard/so-list.js`, `dashboard/dashboard.js`, `dashboard/entry.html`, `dashboard/index.html`, `dashboard/runs.html`, `docs/operating-model/03-guide-arturo.md`, `tests`
+- **What changed:** See changelog row 404; a test for each fix.
+- **Why:** Michael's yes of 2026-12-16 after Codex found two problems in the last fixes and the false warning was found
+
+---
+
 ## 2026-12-16 12:08 — Build queue released: pull requests 319 to 326, 328 and 329 live, database changes 116 and 117 applied (changelog rows 399 to 403)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Five rows record the three release groups and the two production database changes, with backups and checks.

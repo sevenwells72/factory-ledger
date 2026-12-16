@@ -2427,7 +2427,7 @@
       if (['open', 'ready_to_ship'].includes(state.ordersTab) && order.fulfillment === 'shipped') return false;
       if (state.ordersTab === 'ready_to_ship' && !order.ready) return false;
       if (state.ordersTab === 'shipped' && order.fulfillment !== 'shipped') return false;
-      if (state.ordersTab === 'overdue' && !(order.requested_ship_date < plantToday() && order.fulfillment !== 'shipped')) return false;
+      if (state.ordersTab === 'overdue' && !(order.requested_ship_date < plantToday() && order.fulfillment !== 'shipped' && !order.nothing_to_ship)) return false;
       return true;
     });
   }
@@ -4009,7 +4009,7 @@
     if (!order.requested_ship_date) return 'Ship-by date not set';
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
     const days = Math.round((Date.parse(order.requested_ship_date + 'T12:00:00Z') - Date.parse(today + 'T12:00:00Z')) / 86400000);
-    const relative = days < 0 ? `${SOList.number(-days)} ${days === -1 ? 'day' : 'days'} ${order.state === 'open' && order.fulfillment !== 'shipped' ? 'overdue' : 'ago'}` : days === 0 ? 'today' : `in ${SOList.number(days)} ${days === 1 ? 'day' : 'days'}`;
+    const relative = days < 0 ? `${SOList.number(-days)} ${days === -1 ? 'day' : 'days'} ${order.state === 'open' && order.fulfillment !== 'shipped' && !order.nothing_to_ship ? 'overdue' : 'ago'}` : days === 0 ? 'today' : `in ${SOList.number(days)} ${days === 1 ? 'day' : 'days'}`;
     return `${escHtml(SOList.date(order.requested_ship_date))} <span class="so-relative">${relative}</span>`;
   }
 

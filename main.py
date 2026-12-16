@@ -6096,14 +6096,15 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
                                                       kosher_tier=receive_tier if receive_tier != kosher_tiers.tier(product) else None)
     cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (lot_id,))
     stock_by_hand.receive(cur, req, product['id'], lot_id)
-    if not is_new_lot and not supplier_lot_list.same_numbers(cur, lot_id, req.supplier_lot_entries):
-        # Every route: a corrected list never adds to the numbers of an older delivery.
-        raise HTTPException(409, {'error_code': 'LOT_IDENTITY_MISMATCH',
-                                  'message': 'This lot already has other supplier lots; use a new lot for this delivery.',
-                                  'message_es': 'Este lote ya tiene otros lotes del proveedor; usa un lote nuevo para esta entrega.'})
     if stock_by_hand.live_at(cur):
         lot_confirmation.real_supplier(cur, supplier_id, lock=True)
         _receive_supplier_parties(cur, req, lock=True)
+    own_code, new_numbers = req.supplier_lot_code, req.supplier_lot_entries
+    if not is_new_lot:
+        # Every route: supplier lot numbers never refuse a delivery; the lot lists all of them.
+        own_code, new_numbers, pooled = supplier_lot_list.join(
+            cur, lot_id, req.supplier_lot_code, req.supplier_lot_entries, supplier_id, req.shipper_name)
+        lot_type = 'commingled' if pooled else req.lot_type or 'single_supplier'
     if oats_chosen:   # both directions, in plain English and Spanish
         kosher_oats.receive_lot_matches(cur, lot_id, receive_tier, product)
     else:
@@ -6119,7 +6120,7 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
                         supplier_lot_code = COALESCE(%s, supplier_lot_code),
                         lot_type = COALESCE(%s, lot_type)
         WHERE id = %s
-    """, (now, req.supplier_lot_code, lot_type, lot_id))
+    """, (now, own_code, lot_type, lot_id))
 
     # FR-2 auto-match: open expected receipt for (product, supplier),
     # FIFO by expected_date. Supplier resolved by normalised name;
@@ -6178,8 +6179,8 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
 
     # Insert commingled supplier lot entries if provided
     supplier_entries_saved = []
-    if req.supplier_lot_entries:
-        for entry in req.supplier_lot_entries:
+    if new_numbers:
+        for entry in new_numbers:
             cur.execute("""
                 INSERT INTO lot_supplier_codes (lot_id, supplier_lot_code, supplier_name, quantity_lb, notes, supplier_id)
                 VALUES (%s, %s, %s, %s, %s, %s)
@@ -6231,6 +6232,7 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
         response.setdefault("warnings", []).append(code_similarity)
     if supplier_entries_saved:
         response["supplier_lot_entries_created"] = len(supplier_entries_saved)
+    if req.supplier_lot_entries:
         response["supplier_lots"] = supplier_lot_list.listed(req.supplier_lot_entries)
     response["expected_receipt"] = expected_receipt_summary
     if expected_receipt_summary:
@@ -6278,6 +6280,7 @@ def receive(req: ReceiveRequest, _: bool = Depends(verify_api_key), request: Req
                 party = resolve_supplier(cur, party_name)
                 entry.update(supplier_id=party['id'] if party and party['active'] else None,
                              supplier_name=party_name)
+            req.supplier_lot_entries = supplier_lot_list.once(req.supplier_lot_entries) or None
             payload = req.dict() | {'product_id': product['id'], 'supplier_id': supplier_id}
             draft = _receive_preview_core(cur, req, product=product)
             if req.mode == 'commit' and draft.get('existing_lot_id'):
@@ -14198,6 +14201,14 @@ def _load_sales_order_readiness(cur, order_rows: list) -> tuple[dict, dict]:
             "readiness": readiness,
         }
 
+    # No product line left that is not cancelled: done when there were cancelled ones. An order
+    # nobody typed lines on, or with charges only, is not done.
+    bare, all_cancelled = [order_id for order_id in order_ids if not grouped[order_id]], set()
+    if bare:
+        cur.execute("SELECT DISTINCT sales_order_id FROM sales_order_lines "
+                    "WHERE sales_order_id = ANY(%s) AND line_status = 'cancelled'", (bare,))
+        all_cancelled = {int(row["sales_order_id"]) for row in cur.fetchall()}
+
     order_results = {}
     for order_id in order_ids:
         physical = grouped[order_id]
@@ -14241,6 +14252,7 @@ def _load_sales_order_readiness(cur, order_rows: list) -> tuple[dict, dict]:
             blocker["severity"] == "block" for blocker in blockers
         )
         order_results[order_id] = {
+            "all_lines_cancelled": order_id in all_cancelled,
             "ordered_lb": ordered,
             "shipped_recorded_lb": shipped_recorded,
             "shipped_effective_lb": shipped_effective,
@@ -14330,6 +14342,11 @@ def derive_fulfillment(readiness: dict) -> str:
     if remaining > BALANCE_EPSILON:
         return "partial"
     return "shipped"
+
+
+def so_nothing_to_ship(readiness: dict) -> bool:
+    """Every product line is shipped in full or cancelled: never overdue, never "Not Ready to Ship"."""
+    return derive_fulfillment(readiness) == "shipped" or bool(readiness.get("all_lines_cancelled"))
 
 
 # ── Sales-order health v3 (availability + coverage, factory-local) ──────────
@@ -14508,6 +14525,7 @@ def compute_so_health(
     floor_ready: bool,
     line_readiness: list,
     today=None,
+    nothing_to_ship: bool = False,
 ) -> dict:
     """v3 — availability and coverage. Shape is the contract.
 
@@ -14548,7 +14566,7 @@ def compute_so_health(
                 covering run still `planned` past its planned date ("run
                 overdue"); OR overdue and not fully shipped with the stock
                 actually available; OR Ready to Ship unset with the ship date
-                two days out or less and nothing short
+                two days out or less, nothing short and something left to ship
       info      a shortage fully covered by planned runs, stated with the run
                 date(s); an uncovered shortage further out than the warning
                 window; unallocated pounds, aggregated to one entry per order
@@ -14569,6 +14587,7 @@ def compute_so_health(
     days_out = (None if requested_ship_date is None
                 else (requested_ship_date - today).days)
     phrase = _so_ship_phrase(requested_ship_date, today)
+    done = nothing_to_ship or fulfillment == "shipped"      # every line shipped in full or cancelled
 
     def _lb(line: dict, key: str) -> float:
         return float(line["readiness"].get(key) or 0)
@@ -14675,7 +14694,7 @@ def compute_so_health(
     if (not short_lines
             and days_out is not None
             and days_out < 0
-            and fulfillment != "shipped"):
+            and not done):
         reasons.append(f"{phrase} — stock on hand")
 
     # ── Ready to Ship unset with the date closing in ───────────────────────
@@ -14689,7 +14708,9 @@ def compute_so_health(
     # material is not also news for want of a flag, and two reasons read as two
     # problems. With stock on hand the flag IS the thing standing in the way,
     # so it is kept.
+    # An order with nothing left to ship is never waiting for the flag.
     if (not floor_ready
+            and not done
             and not short_lines
             and days_out is not None
             and days_out <= SO_HEALTH_READY_DAYS):
@@ -14770,12 +14791,14 @@ def _so_derived_fields(row, readiness: dict, line_readiness_by_line: dict) -> di
     fulfillment = derive_fulfillment(readiness)
     fields = _so_state_fields(row)
     fields["fulfillment"] = fulfillment
+    fields["nothing_to_ship"] = so_nothing_to_ship(readiness)
     fields["health"] = compute_so_health(
         state=fields["state"],
         fulfillment=fulfillment,
         requested_ship_date=row.get("requested_ship_date"),
         floor_ready=bool(row.get("ready")),
         line_readiness=lines,
+        nothing_to_ship=fields["nothing_to_ship"],
     )
     return fields
 
@@ -14942,7 +14965,7 @@ def list_sales_orders(
                 derived = _so_derived_fields(r, readiness, readiness_by_line)
                 is_open = derived['state'] == 'open'
                 overdue = (ship_date is not None and ship_date < today
-                           and is_open and derived['fulfillment'] != 'shipped')
+                           and is_open and not derived['nothing_to_ship'])
                 if overdue_only and not overdue:
                     continue
 
@@ -15314,7 +15337,7 @@ def sales_order_counts(_: bool = Depends(verify_api_key)):
                     ready_to_ship += 1
                 ship_date = row["requested_ship_date"]
                 if (ship_date is not None and ship_date < today
-                        and fulfillment != "shipped"):
+                        and not so_nothing_to_ship(readiness_by_order[row["id"]])):
                     overdue += 1
 
             return {

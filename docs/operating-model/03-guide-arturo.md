@@ -52,7 +52,7 @@ You get a receipt number (RCV-…, MK-…, PK-…, SHP-…, ADJ-…, FND-…). *
 ### Receive
 
 1. Enter the product, the quantity, the supplier and the **supplier lot** from the label. If you looked and there is none, choose **No supplier lot number found**. That is enough: no task is opened.
-   - Several supplier lots on one delivery: tap **Add another supplier lot** and type each number once.
+   - Several supplier lots on one delivery: tap **Add another supplier lot** and type each number once. If the delivery goes on an FL lot that already has a list, FL adds the new numbers to that list.
    - The top of the screen lists the deliveries that are due. **Find a delivery by its paperwork number** finds a past one by its BOL, delivery or PO number.
 2. **Which order is it?** Type the **PO number on the BOL**, or pick one of the supplier's open orders, or choose **None of these**. "None of these" still saves the delivery, and Luz is told so she can link it later.
 3. **Photo of the BOL on every delivery.** If you cannot:

@@ -27,7 +27,7 @@ test('rows can be added, removed and hidden; the body carries what is left',()=>
  walk(box).find(n=>n.textContent==='Remove').onclick();assert.equal(inputs().length,1);assert.equal(inputs()[0].value,'C3');assert.equal(changed,3);
  rows.show(false);assert.equal(box.hidden,true);const none={no_supplier_lot:true};rows.apply(none);assert.deepEqual(none,{no_supplier_lot:true},'No lot on label: typed rows are not sent');
  rows.show(true);rows.set(['D4']);assert.equal(rows.count(),2);
- for(let i=0;i<30;i++)if(!add.hidden)add.onclick();assert.equal(inputs().length,19);
+ for(let i=0;i<30;i++)add.onclick();assert.equal(inputs().length,32,'a long delivery is never stopped');assert.notEqual(add.hidden,true);
 });
 
 const er=(over)=>({id:1,status:'open',remaining:500,expected_date:'2026-12-18',product_name:'Oats',supplier_name:'Mill',reference_number:'88',is_overdue:false,...over});
