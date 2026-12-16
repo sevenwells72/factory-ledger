@@ -11,21 +11,21 @@ const notice = require('../dashboard/update-notice.js');
 
 const root = path.resolve(__dirname, '..');
 const PAGES = ['entry', 'exceptions', 'fl-assistant', 'history', 'index', 'lot-history', 'notices', 'office', 'process-flow',
-  'receipt', 'runs', 'sankey', 'shift-summary', 'traceability', 'unmatched-deliveries', 'weekly', 'purchase-requests'];
+  'receipt', 'runs', 'sankey', 'shift-summary', 'traceability', 'unmatched-deliveries', 'weekly', 'purchase-requests', 'to-make'];
 
 test('only versioned scripts and stylesheets in the page folder count', () => {
   const html = '<head><script src="dashboard-runtime.js?v=8"></script><script src="https://cdn.example/d3.js?v=7"></script>' +
     '<link rel="stylesheet" href="ledger.css?v=3"><link rel="icon" href="favicon.png?v=2"><script src="plain.js"></script>' +
     '<script src="../other.js?v=1"></script><script src="/root.js?v=1"></script><script src="sub/x.js?v=1"></script><script src="./dot.js?v=1"></script>' +
-    "<script defer src='office.js?v=12'></script></head>";
-  assert.deepEqual(notice.htmlAssets(html), { 'dashboard-runtime.js': 'dashboard-runtime.js?v=8', 'ledger.css': 'ledger.css?v=3', 'office.js': "office.js?v=12" });
+    "<script defer src='office.js?v=18'></script></head>";
+  assert.deepEqual(notice.htmlAssets(html), { 'dashboard-runtime.js': 'dashboard-runtime.js?v=8', 'ledger.css': 'ledger.css?v=3', 'office.js': "office.js?v=18" });
 });
 
 test('a raised, new or removed-then-renamed version means updated; extra assets the tab added do not', () => {
-  const running = notice.versions(['a.js?v=1', 'b.css?v=2', 'added-by-script.js?v=9']);
-  assert.equal(notice.changed(running, notice.versions(['a.js?v=1', 'b.css?v=2'])), false);
+  const running = notice.versions(['a.js?v=2', 'b.css?v=2', 'added-by-script.js?v=9']);
+  assert.equal(notice.changed(running, notice.versions(['a.js?v=2', 'b.css?v=2'])), false);
   assert.equal(notice.changed(running, notice.versions(['a.js?v=2', 'b.css?v=2'])), true);
-  assert.equal(notice.changed(running, notice.versions(['a.js?v=1', 'b.css?v=2', 'c.js?v=1'])), true);
+  assert.equal(notice.changed(running, notice.versions(['a.js?v=2', 'b.css?v=2', 'c.js?v=1'])), true);
   assert.equal(notice.changed(running, {}), false, 'an empty or broken page never counts as an update');
 });
 
@@ -101,7 +101,7 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
 
     // Publish: raise one version in the served copy.
     const file = path.join(site, 'receipt.html');
-    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('update-notice.js?v=1', 'update-notice.js?v=2'));
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('update-notice.js?v=4', 'update-notice.js?v=4'));
     // The person is typing into a field when the update is noticed.
     await page.evaluate(() => { const box = document.createElement('textarea'); box.id = 'typing-test'; box.style.cssText = 'position:fixed;top:8px;left:8px;width:200px;height:40px;z-index:2147483646;display:block'; document.documentElement.append(box); });
     await page.locator('#typing-test').fill('120 lb of oats, lot 26-12-10');
@@ -125,7 +125,7 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
     assert.equal(await page.evaluate(() => FLUpdateNotice.pending()), true, 'once entered, always kept');
     const [tab] = await Promise.all([page.context().waitForEvent('page'), shown.locator('[data-update-new-tab]').click()]);
     await tab.waitForLoadState(); assert.equal(new URL(tab.url()).pathname, '/receipt.html');
-    assert.ok(await tab.evaluate(() => [...document.scripts].some(s => s.getAttribute('src') === 'update-notice.js?v=2')), 'the new tab runs the new version');
+    assert.ok(await tab.evaluate(() => [...document.scripts].some(s => s.getAttribute('src') === 'update-notice.js?v=4')), 'the new tab runs the new version');
     await tab.close(); assert.equal(loads, 1);
 
     // Each kind of entering, on a fresh copy of the page (Codex reviews of PR 289).
@@ -177,12 +177,12 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
     assert.equal(await pending(), false);
 
     // Nothing entered: Reload loads the new version.
-    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('update-notice.js?v=2', 'update-notice.js?v=3'));
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('update-notice.js?v=4', 'update-notice.js?v=4'));
     assert.equal(await page.evaluate(() => FLUpdateNotice.check()), true);
     await page.locator('[data-update-notice]').waitFor();
     await Promise.all([page.waitForEvent('load'), page.locator('[data-update-reload]').click()]);
     assert.equal(loads, 1);
-    assert.ok(await page.evaluate(() => [...document.scripts].some(s => s.getAttribute('src') === 'update-notice.js?v=3')));
+    assert.ok(await page.evaluate(() => [...document.scripts].some(s => s.getAttribute('src') === 'update-notice.js?v=4')));
     await page.waitForFunction(() => window.FLUpdateNotice);
     assert.equal(await page.evaluate(() => FLUpdateNotice.check()), false, 'the new version shows no notice');
     assert.equal(await page.locator('[data-update-notice]').count(), 0);
@@ -190,7 +190,7 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
     // Another page answering at this address (a rewrite) is not an update.
     //   Checked on the very first read too: the first answer is compared with the running page.
     const receiptHtml = fs.readFileSync(file, 'utf8');
-    const other = receiptHtml.replace(/<title>[^<]*<\/title>/, '<title>Dashboard · Factory Ledger</title>').replace('update-notice.js?v=3', 'update-notice.js?v=4');
+    const other = receiptHtml.replace(/<title>[^<]*<\/title>/, '<title>Dashboard · Factory Ledger</title>').replace('update-notice.js?v=4', 'update-notice.js?v=4');
     await page.route(origin + '/receipt.html', async r => {
       const first = r.request().resourceType() === 'document';   // the page load itself; the checks are fetches
       await r.fulfill({ status: 200, contentType: 'text/html', body: first ? receiptHtml : other });
@@ -211,7 +211,7 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
     // Phone shell pages: the notice sits above the bottom tab bar, not over it.
     await page.goto(origin + '/index.html'); await page.waitForFunction(() => window.FLUpdateNotice);
     const index = path.join(site, 'index.html');
-    fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace('update-notice.js?v=1', 'update-notice.js?v=3'));
+    fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace('update-notice.js?v=4', 'update-notice.js?v=4'));
     assert.equal(await page.evaluate(() => FLUpdateNotice.check()), true);
     await page.locator('[data-update-notice]').waitFor();
     const overlap = await page.evaluate(() => {
@@ -236,5 +236,5 @@ test('dictation and the Office and Receive handovers tell the page it holds work
   assert.ok(fs.readFileSync(path.join(root, 'dashboard/office.html'), 'utf8').includes('office.js?v=18'));
   const entry = fs.readFileSync(path.join(root, 'dashboard/entry.js'), 'utf8');
   assert.match(entry, /syncReceiveLotControl\(\);\s*\/\/[^\n]*\n\s*document\.dispatchEvent\(new Event\('change'\)\);/);
-  assert.ok(fs.readFileSync(path.join(root, 'dashboard/entry.html'), 'utf8').includes('entry.js?v=31'));
+  assert.ok(fs.readFileSync(path.join(root, 'dashboard/entry.html'), 'utf8').includes('entry.js?v=36'));
 });

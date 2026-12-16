@@ -97,7 +97,7 @@ flowchart LR
 ### 2. Back-end server (Railway, FastAPI)
 
 - **Purpose:** the brain. Every interface sends its requests here. This is where the rules live:
-  - supplier lot required on receiving (or an explicit "no lot on label");
+  - supplier lot required on receiving (or an explicit "No supplier lot number found", which opens no task);
   - kosher tiers;
   - no shipping more than is on hand;
   - shortages and unidentified lots opening exceptions;

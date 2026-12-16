@@ -191,6 +191,7 @@ def test_order_list_exposes_compact_case_line_data_for_pallet_display(client, _d
         "case_size_lb": 25.0,
         "ordered_unit": None,
         "remaining_lb": 600.0,
+        "shortage_lb": 600.0,
         "unit_count": 24,
         "shipped_units": 0,
         "remaining_units": 24,

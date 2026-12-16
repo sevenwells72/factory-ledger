@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 import exceptions_enforcement as a3b
+import lot_confirmation
 import main
 import permissions
 import person_notices
@@ -456,7 +457,8 @@ def open_item(cur, kind, lot=None, product=None):
 
 
 @pytest.fixture
-def unnamed_lot(client, payload, actors, people):
+def unnamed_lot(client, payload, actors, people, monkeypatch):
+    monkeypatch.setattr(lot_confirmation, 'followed_up', lambda payload: True)      # a task opened before B09
     draft = receive_prepare(client, payload | {'supplier_lot_code': 'UNKNOWN', 'no_supplier_lot': True}, actors['floor']['key'])
     r = commit(client, draft, actors['floor']['key'])
     assert r.status_code == 200, r.text
