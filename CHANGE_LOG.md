@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 11:22 — Record the stop of notice 2's stuck email (changelog row 396)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Row 396: notice 2's email_status set from pending to none on production; backup, checks and read-back recorded.
+- **Why:** Michael's yes by tap, 2026-12-16 11:20 AM ET. Record only; append only.
+
+---
+
 ## 2026-12-16 09:59 — Record pull request 311, database change 114 and the notice-reminders job (changelog rows 385 to 387)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Three rows: 385 purchase requests as built, 386 merged and deployed with migration 114 applied on production, 387 the Railway cron service notice-reminders created.
