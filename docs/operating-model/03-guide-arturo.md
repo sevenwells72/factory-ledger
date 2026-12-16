@@ -40,7 +40,7 @@ Every link must start with exactly `cns-factory-ledger.netlify.app`. Any other a
 | Today's plan | From Michael |
 | Ingredients on hand | Dashboard → **Supplies**, or ask the Assistant: "¿Cuánta avena tenemos?" |
 | Orders | Dashboard → **Sales Orders** → **Ready to ship** and **Overdue** |
-| Messages for you | **My notices / Mis avisos**. The number in the menu shows how many you have not read. Your notices are only there; you get no email |
+| Messages for you | **My notices / Mis avisos**. The number in the menu shows how many you have not read. Your notices are only there; you get no email. You get one when an order marked Ready is changed or cancelled: check the pallets before loading |
 
 ## During the day: record it when it happens
 

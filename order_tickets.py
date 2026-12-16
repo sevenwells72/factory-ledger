@@ -24,6 +24,7 @@ from fastapi import Depends, HTTPException, Request
 from psycopg2.extras import Json
 from pydantic import Field, confloat, root_validator, validator
 
+import order_notices
 import permissions
 import person_notices
 import ship_proof
@@ -894,8 +895,9 @@ def commit(api, cur, row, body, actor, request, entry_timing):
         receipt = wt.allocate_receipt(cur, action, business_date)
         allow_po = (bool(payload.get('allow_duplicate_po') or payload.get('force'))
                     or bool({'DUPLICATE_CUSTOMER_PO', 'DUPLICATE_REFERENCE'} & acknowledged))
-        response = post(api, cur, action, payload, request, ctx, ticket_id=row['id'], receipt=receipt,
-                        allow_duplicate_po=allow_po)
+        with order_notices.watch(api, cur, request, order_id=payload.get('order_id'), ticket_id=row['id']):
+            response = post(api, cur, action, payload, request, ctx, ticket_id=row['id'], receipt=receipt,
+                            allow_duplicate_po=allow_po)
         if payload.get('after_shipping'):
             response['after_shipping']['paperwork_photo'] = correction_photo(api, cur, payload, actor, ticket_id=row['id'])
             notify_shipped_correction(api, cur, ctx, payload, response, actor, row['id'], receipt)

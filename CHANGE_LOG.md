@@ -1,5 +1,24 @@
 # Change Log
 
+## 2026-12-16 10:05 — Order notices: second review fixed, main taken in (build queue 1)
+- **File(s) changed:** `order_notices.py`, `main.py`, `scripts/notice_reminders.py`, `tests/test_order_notices.py`
+- **What changed:** Cancel and close previews tell nobody; a tick renewed after it was taken off tells Luz. Main taken in; change-log row renumbered to 388; the reminder runs next to the purchase-request rule in the live 8 AM job.
+- **Why:** Codex review round 2, two findings.
+
+---
+
+## 2026-12-16 10:01 — Order notices: fixes from the first review (build queue 1)
+- **File(s) changed:** `order_notices.py`, `main.py`, `ship_tickets.py`, `tests/test_order_notices.py`
+- **What changed:** No row lock before the save; voided shipments do not count as shipped; cases use the weight saved on the order; direct shipping routes tell Luz too.
+- **Why:** Codex review round 1, four findings.
+
+---
+
+## 2026-12-16 09:56 — Notices about shipments and Ready orders (build queue 1)
+- **File(s) changed:** `order_notices.py`, `order_tickets.py`, `ship_tickets.py`, `main.py`, `scripts/notice_reminders.py`, `tests/test_order_notices.py`, `tests/test_weekly_view.py`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Luz: what each shipment really took out, a new Ready tick, and a weekday reminder after 3 working days (no job created). Arturo: a Ready order changed, cancelled or closed. No database change, not deployed.
+- **Why:** Build queue item 1, Michael's yes 2026-12-16, by assistant on Michael's instruction.
+
 ## 2026-12-16 11:22 — Record the stop of notice 2's stuck email (changelog row 396)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Row 396: notice 2's email_status set from pending to none on production; backup, checks and read-back recorded.

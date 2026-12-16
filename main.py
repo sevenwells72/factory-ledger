@@ -48,6 +48,7 @@ import batch_yield
 import lot_holds
 import yashan_season
 import person_notices
+import order_notices
 import receive_matching
 import purchase_requests
 import weekly_view
@@ -8937,7 +8938,10 @@ def ship(req: ShipRequest, _: bool = Depends(verify_api_key), request: Request =
             with get_db_connection() as conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
                     ship_proof.refuse_legacy(cur)   # 107: shipments need the signed-paper photo (Ship form)
-                    return _ship_commit_core(cur, req, request, occurred_at, created_at_source)
+                    result = _ship_commit_core(cur, req, request, occurred_at, created_at_source)
+                    order_notices.shipped(sys.modules[__name__], cur, shipment_id=result["shipment_id"], receipt=None,
+                                          who=actor_name(request) or "Factory Ledger")
+                    return result
         except HTTPException:
             raise
         except Exception as e:
@@ -14977,7 +14981,8 @@ def set_sales_order_ready_flag(so_number: str, req: SalesOrderReadyFlagRequest,
                                request: Request, _: bool = Depends(verify_api_key)):
     """Upsert the dashboard-only Factory Ready annotation for a sales order."""
     try:
-        with get_transaction() as cur:
+        with get_transaction() as cur,\
+                order_notices.watch(sys.modules[__name__], cur, request, order_number=so_number):
             return _set_sales_order_ready_flag_core(cur, request, so_number, req)
     except Exception as e:
         if _is_readonly_error(e): raise
@@ -15640,7 +15645,9 @@ def close_sales_order(
     stock it was still holding.
     """
     try:
-        with get_transaction() as cur:
+        with get_transaction() as cur,\
+                order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id,
+                                    saves=req.mode == 'commit'):
             return _close_sales_order_core(cur, request, order_id, req)
     except HTTPException:
         raise
@@ -15730,7 +15737,9 @@ def cancel_sales_order(
     it with reason 'short_closed' instead.
     """
     try:
-        with get_transaction() as cur:
+        with get_transaction() as cur,\
+                order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id,
+                                    saves=req.mode == 'commit'):
             return _cancel_sales_order_core(cur, request, order_id, req)
     except HTTPException:
         raise
@@ -16563,7 +16572,8 @@ def update_order_status(request: Request, order_id: int = Depends(resolve_order_
 
     try:
         with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur,\
+                    order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
                 return _update_order_status_core(cur, request, order_id, req)
     except HTTPException:
         raise
@@ -16691,7 +16701,8 @@ def update_order_header(order_id: int = Depends(resolve_order_id), req: OrderHea
     """Update order header fields (ship date, notes, customer). Only allowed when status is 'new' or 'confirmed'."""
     try:
         with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur,\
+                    order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
                 return _update_order_header_core(cur, request, order_id, req)
     except HTTPException:
         raise
@@ -16716,7 +16727,8 @@ def add_order_lines(order_id: int = Depends(resolve_order_id), req: AddOrderLine
         validate_bilingual(line.notes, line.notes_es, "notes")
     try:
         with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur,\
+                    order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
                 # Step 1 of the normative lock order, taken BEFORE the
                 # eligibility read below and before the inserts. Adding a line
                 # advances the order, so state is authoritative here too: an
@@ -16943,7 +16955,8 @@ def cancel_order_line(
             'message_es': 'Cancela la línea en la página del pedido o en Oficina, donde se guarda el motivo. No se cambió nada.'})
     try:
         with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur,\
+                    order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
                 return _cancel_order_line_core(cur, request, order_id, line_id)
     except HTTPException:
         raise
@@ -17113,7 +17126,8 @@ def update_order_line(
 ):
     try:
         with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur,\
+                    order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
                 return _update_order_line_core(cur, request, order_id, line_id, quantity_lb, unit_price)
     except HTTPException:
         raise
@@ -17330,6 +17344,9 @@ def ship_order(
                                                      retry_guard=guard)
                     if guard and not result.get("idempotent_replay"):
                         _ship_order_store_receipt(cur, order_id, guard["request_hash"], result)
+                    if result.get("shipment_id") and not result.get("idempotent_replay"):
+                        order_notices.shipped_order(sys.modules[__name__], cur, result, receipt=None,
+                                                    who=actor_name(request) or "Factory Ledger")
                     return result
         except HTTPException:
             raise
