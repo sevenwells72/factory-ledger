@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 19:03 — Order page save test: accept only a plain local database address
+- **File(s) changed:** `tests/visual/run-order-page-save.mjs`
+- **What changed:** TEST_DATABASE_URL must be exactly postgresql://localhost-or-127.0.0.1[:port]/name; options, fragments and other hosts are refused before PostgreSQL is called.
+- **Why:** Third Codex review: a fragment could still name another host
+
+---
+
 ## 2026-12-15 19:01 — Order page save test: wait for the database to exist before dropping it
 - **File(s) changed:** `tests/visual/run-order-page-save.mjs`
 - **What changed:** When the test is stopped while its own database is still being created, it now waits for that to finish and then drops it.

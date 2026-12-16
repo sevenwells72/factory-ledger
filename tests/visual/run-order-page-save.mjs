@@ -17,13 +17,13 @@ import { chromium } from 'playwright';
 const run = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const python = path.join(root, '.venv-test/bin/python');
-const server = new URL(process.env.TEST_DATABASE_URL || 'postgresql://localhost:5432/postgres');
-assert.ok(['localhost', '127.0.0.1'].includes(server.hostname), 'Local PostgreSQL only');
-assert.equal(server.search, '', 'TEST_DATABASE_URL may not carry options: one of them could name another host');
+// One exact form only, so no option or fragment can name another host to PostgreSQL.
+const server = /^postgres(?:ql)?:\/\/((?:[\w.-]+(?::[\w.-]*)?@)?(?:localhost|127\.0\.0\.1)(?::\d+)?)\/[\w-]*$/.exec(process.env.TEST_DATABASE_URL || 'postgresql://localhost:5432/postgres')?.[1];
+assert.ok(server, 'TEST_DATABASE_URL must be a plain local address: postgresql://localhost:5432/name');
 // PGHOST, PGHOSTADDR, PGSERVICE and the like can also send a connection elsewhere: none is passed on.
 const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('PG')));
 const dbName = `fl_person_browser_save_${process.pid}_${Date.now()}`;
-const dbUrl = name => { const url = new URL(server); url.pathname = '/' + name; return url.href; };
+const dbUrl = name => `postgresql://${server}/${name}`;
 const psql = async (name, ...args) => (await run('psql', [dbUrl(name), '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', ...args], { env: clean, maxBuffer: 16 * 1024 * 1024 })).stdout.trim();
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'fl-order-page-save-'));
 
