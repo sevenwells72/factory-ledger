@@ -55,13 +55,20 @@ def refuse_bad(entries, fail):
         seen.add(key)
 
 
-def gather(single, entries):
+def gather(single, entries, shipper_id=None, shipper_name=None):
     """(single number, entries) to post: with a list, the lot has no number of its own, and
-    a single number sent beside the list joins it instead of naming the pooled lot."""
+    a single number sent beside the list joins it instead of naming the pooled lot. The same
+    number from another supplier on the list is another lot, so the single one is kept too."""
     if not entries:
         return single, entries
-    single = (single or '').strip()
-    if not missing(single) and single.casefold() not in {(e.get('supplier_lot_code') or '').strip().casefold() for e in entries}:
+    single, shipper = (single or '').strip(), ' '.join((shipper_name or '').split()).casefold()
+
+    def same(entry):
+        name = ' '.join((entry.get('supplier_name') or '').split()).casefold()
+        return ((entry.get('supplier_lot_code') or '').strip().casefold() == single.casefold()
+                and entry.get('supplier_id') in (None, shipper_id) and (not name or not shipper or name == shipper))
+
+    if not missing(single) and not any(same(e) for e in entries):
         entries = [{'supplier_lot_code': single}] + list(entries)
     return None, entries
 

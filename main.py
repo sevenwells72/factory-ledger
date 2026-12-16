@@ -6085,6 +6085,11 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
                                                       kosher_tier=receive_tier if receive_tier != kosher_tiers.tier(product) else None)
     cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (lot_id,))
     stock_by_hand.receive(cur, req, product['id'], lot_id)
+    if not is_new_lot and not supplier_lot_list.same_numbers(cur, lot_id, req.supplier_lot_entries):
+        # Every route: a corrected list never adds to the numbers of an older delivery.
+        raise HTTPException(409, {'error_code': 'LOT_IDENTITY_MISMATCH',
+                                  'message': 'This lot already has other supplier lots; use a new lot for this delivery.',
+                                  'message_es': 'Este lote ya tiene otros lotes del proveedor; usa un lote nuevo para esta entrega.'})
     if stock_by_hand.live_at(cur):
         lot_confirmation.real_supplier(cur, supplier_id, lock=True)
         _receive_supplier_parties(cur, req, lock=True)
@@ -6242,7 +6247,8 @@ def receive(req: ReceiveRequest, _: bool = Depends(verify_api_key), request: Req
     req.supplier_lot_code = (req.supplier_lot_code or "").strip() or "N/A"
     # A pooled delivery has no number of its own: one sent beside the list joins the list.
     req.supplier_lot_code, req.supplier_lot_entries = supplier_lot_list.gather(
-        None if req.supplier_lot_entries and getattr(req, 'no_supplier_lot', None) else req.supplier_lot_code, req.supplier_lot_entries)
+        None if req.supplier_lot_entries and getattr(req, 'no_supplier_lot', None) else req.supplier_lot_code, req.supplier_lot_entries,
+        shipper_name=req.shipper_name)
 
     try:
         with get_transaction() as cur:

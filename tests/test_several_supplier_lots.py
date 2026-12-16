@@ -127,3 +127,26 @@ def test_a_single_number_beside_a_list_joins_the_list(client, db_cursor, deliver
     assert supplier_codes.by_lot(db_cursor, [saved['lot_id']]) == {saved['lot_id']: ['A-100', 'B-200', 'C-300']}
     assert supplier_codes.gather('N/A', [{'supplier_lot_code': 'B'}]) == (None, [{'supplier_lot_code': 'B'}])
     assert supplier_codes.gather('A', None) == ('A', None)
+
+
+def test_the_older_receive_route_never_joins_a_corrected_list_to_the_old_lot(client, db_cursor, delivery, actors):
+    key = actors['floor']['key']
+    _, saved = receive(client, several(delivery, 'A-100', 'B-200'), key)
+    db_cursor.execute("""SELECT p.name, l.lot_code, s.name AS supplier FROM lots l JOIN products p ON p.id=l.product_id
+                         JOIN suppliers s ON s.id=l.supplier_id WHERE l.id=%s""", (saved['lot_id'],))
+    row = db_cursor.fetchone()
+    body = {'mode': 'commit', 'product_name': row['name'], 'lot_code': row['lot_code'], 'shipper_name': row['supplier'],
+            'cases': 1, 'case_size_lb': 50, 'bol_reference': 'TRUCK-9',
+            'supplier_lot_entries': [{'supplier_lot_code': 'A-100'}, {'supplier_lot_code': 'C-300'}]}
+    r = client.post('/receive', json=body, headers=headers(key))
+    assert r.status_code == 409 and r.json()['detail']['error_code'] == 'LOT_IDENTITY_MISMATCH', r.text
+    assert supplier_codes.by_lot(db_cursor, [saved['lot_id']]) == {saved['lot_id']: ['A-100', 'B-200']}
+
+
+def test_the_same_number_from_another_supplier_is_kept_beside_the_shippers():
+    other = {'supplier_lot_code': 'A-100', 'supplier_id': 2}
+    assert supplier_codes.gather('A-100', [other], 1) == (None, [{'supplier_lot_code': 'A-100'}, other])
+    assert supplier_codes.gather('A-100', [{'supplier_lot_code': 'a-100'}], 1) == (None, [{'supplier_lot_code': 'a-100'}])
+    named = {'supplier_lot_code': 'A-100', 'supplier_name': 'Other Mill'}
+    assert supplier_codes.gather('A-100', [named], shipper_name='First Mill') == (None, [{'supplier_lot_code': 'A-100'}, named])
+    assert supplier_codes.gather('A-100', [named], shipper_name='other  mill') == (None, [named])

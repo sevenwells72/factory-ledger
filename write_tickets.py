@@ -996,7 +996,8 @@ def register_routes(app, api):
             payload['supplier_lot_code'] = (req.supplier_lot_code or '').strip() or 'N/A'
             if payload.get('supplier_lot_entries'):
                 payload['supplier_lot_code'], payload['supplier_lot_entries'] = supplier_codes.gather(
-                    None if payload.get('no_supplier_lot') else payload['supplier_lot_code'], payload['supplier_lot_entries'])
+                    None if payload.get('no_supplier_lot') else payload['supplier_lot_code'], payload['supplier_lot_entries'],
+                    payload.get('supplier_id'))
             for field in receive_matching.NEW_FIELDS:
                 if payload.get(field) in (None, False, ''):
                     payload.pop(field, None)     # unchanged payload/hash for receipts without them
