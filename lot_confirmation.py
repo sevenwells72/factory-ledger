@@ -333,6 +333,13 @@ def unidentified(payload):
     return missing(payload.get('supplier_lot_code'))
 
 
+def followed_up(payload):
+    """Whether a lot without a supplier code opens the 7-working-day task. Not when the worker said
+    there is no supplier lot number (Michael, B09, option A, 2026-12-11): the lot stays marked
+    unidentified for tracing, and nobody is chased. Tasks already open stay open."""
+    return payload.get('no_supplier_lot') is not True
+
+
 def supplier_lot_identity_applies(cur, product_id):
     """Supplier-lot identity is only meaningful for purchased ingredients.
 
@@ -359,8 +366,8 @@ def require_receive_supplier_lot(cur, payload, product_id):
     if (supplier_lot_identity_applies(cur, product_id) and unidentified(payload)
             and payload.get('no_supplier_lot') is not True):
         fail('SUPPLIER_LOT_REQUIRED',
-             'Enter the supplier lot code from the label, or select "No lot on label" if the label has no lot code.',
-             'Ingresa el lote del proveedor que aparece en la etiqueta, o selecciona "Sin lote en la etiqueta" si la etiqueta no tiene código de lote.')
+             'Enter the supplier lot code from the label, or select "No supplier lot number found" if there is none.',
+             'Ingresa el lote del proveedor que aparece en la etiqueta, o selecciona "No se encontró número de lote del proveedor" si no hay ninguno.')
 
 
 def identity_draft(api, cur, payload, draft):
@@ -380,15 +387,16 @@ def identity_draft(api, cur, payload, draft):
             fail('LOT_IDENTITY_MISMATCH', 'An unidentified delivery needs its own lot; this lot is already identified.')
         elif prior['identity_status'] == 'identified' and prior['supplier_lot_code'] != payload.get('supplier_lot_code'):
             fail('LOT_IDENTITY_MISMATCH', 'This delivery has a different supplier lot code; use a new lot.')
-    if status == 'unidentified' and due is None:
+    if status == 'unidentified' and due is None and followed_up(payload):
         cur.execute('SELECT clock_timestamp() AS entered_at')
         due = identification_deadline(cur.fetchone()['entered_at']).date()
     draft.update(identity_status=status, identify_by=due,
-                 identity_notice=f'UNIDENTIFIED — resolve by {due}' if due else None)
+                 identity_notice=(f'UNIDENTIFIED — resolve by {due}' if due
+                                  else 'No supplier lot number found. Accepted: no task is opened.' if status == 'unidentified' else None))
 
 
 def record_identity(cur, payload, response, ticket_id, receipt_number):
-    """One open clock per unidentified lot, anchored to ledger entry time."""
+    """Mark the lot; one open clock per unidentified lot that is followed up, anchored to ledger entry time."""
     from psycopg2.extras import Json
     cur.execute('SELECT id,product_id,identity_status,identify_by FROM lots WHERE id=%s FOR UPDATE', (response['lot_id'],))
     lot = cur.fetchone()
@@ -397,7 +405,7 @@ def record_identity(cur, payload, response, ticket_id, receipt_number):
     status = 'unidentified' if unidentified(payload) else 'identified'
     cur.execute('SELECT created_at FROM transactions WHERE id=%s', (response['transaction_id'],))
     entered = cur.fetchone()['created_at']
-    due = identification_deadline(entered) if status == 'unidentified' else None
+    due = identification_deadline(entered) if status == 'unidentified' and followed_up(payload) else None
     if lot['identity_status'] is None:
         cur.execute('UPDATE lots SET identity_status=%s,identify_by=%s,supplier_lot_code=COALESCE(%s,supplier_lot_code) WHERE id=%s',
                     (status,due.date() if due else None,payload.get('supplier_lot_code'),lot['id']))
@@ -407,7 +415,7 @@ def record_identity(cur, payload, response, ticket_id, receipt_number):
     if status == 'unidentified':
         cur.execute("SELECT id,due_at FROM exceptions WHERE kind='UNIDENTIFIED_LOT' AND lot_id=%s AND status IN ('open','escalated') ORDER BY id LIMIT 1", (lot['id'],))
         exception = cur.fetchone()
-        if exception is None:
+        if exception is None and followed_up(payload):
             cur.execute("""SELECT id FROM actors WHERE role='floor' AND active
                 ORDER BY CASE WHEN lower(name)='arturo' THEN 0 ELSE 1 END,id LIMIT 1""")
             owner = cur.fetchone()
@@ -418,7 +426,7 @@ def record_identity(cur, payload, response, ticket_id, receipt_number):
                  Json({'supplier_lot_code':payload.get('supplier_lot_code'), 'clock':'7 business days; Mon–Fri; entry date excluded; 23:59 America/New_York'}),
                  owner['id'] if owner else None,entered,due))
             exception = cur.fetchone()
-        due = exception['due_at']
+        due = exception['due_at'] if exception else None
     from zoneinfo import ZoneInfo
     response.update(identity_status=status,identify_by=due.astimezone(ZoneInfo('America/New_York')).date() if due else None,
                     identification_due_at=due,exception_id=exception['id'] if exception else None)

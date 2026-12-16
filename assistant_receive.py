@@ -36,6 +36,9 @@ _NO_LOT_ON_LABEL = re.compile(
     r'|(?:supplier\s+)?lot(?:\s+(?:code|number))?\s+(?:(?:is|was)\s+)?(?:unreadable|illegible)'
     r'|(?:sin|no\s+(?:hay|tiene))\s+(?:(?:n[uú]mero|c[oó]digo)\s+de\s+)?lote'
     r'(?:\s+del\s+proveedor)?(?:\s+en\s+(?:la\s+)?etiqueta)?'
+    # Only the supplier's number, as the box says it: a lot FL could not find is not a bag without a number.
+    r'|no\s+se\s+encontr[oó]\s+(?:(?:el|un|ning[uú]n)\s+)?(?:n[uú]mero|c[oó]digo)\s+de\s+lote\s+del\s+proveedor'
+    r'(?=\s*(?:[,.;!\n]|$)|\s+en\s+(?:la\s+|el\s+)?(?:etiqueta|bolsa|saco|caja)\b)(?:\s+en\s+(?:la\s+)?etiqueta)?'
     r'|lote(?:\s+del\s+proveedor)?\s+(?:ilegible|no\s+(?:se\s+(?:puede\s+leer|lee)|es\s+legible)))\b', re.I)
 _CLAUSE_BOUNDARY = re.compile(r'[;.!?\n]')
 _LABEL_ASSERTION_PREFIX_GUARD = re.compile(

@@ -50,6 +50,7 @@ import formula_entry
 import kosher_tiers
 import owner_press
 import shift_receipts
+import supplier_codes
 
 ROUTES = frozenset({('GET', '/reports/shift-summary'), ('POST', '/reports/shift-summary/confirm')})
 
@@ -386,16 +387,18 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
         row['detail'] = {'supplier': supplier, 'supplier_lot_code': payload.get('supplier_lot_code'),
                          'cases': cases, 'case_size_lb': payload.get('case_size_lb'), 'bol_reference': payload.get('bol_reference'),
                          'expected_receipt': {'id': er['id'], 'reference_number': er.get('reference_number')} if er else None}
-        sup = f' (supplier lot {row["lot"]["supplier_lot_code"]})' if row['lot'] and row['lot'].get('supplier_lot_code') else ''
-        sup_es = sup.replace('supplier lot', 'lote del proveedor')
+        several = supplier_codes.listed(payload.get('supplier_lot_entries'))
+        sup = (f' (supplier lots {several})' if several else
+               f' (supplier lot {row["lot"]["supplier_lot_code"]})' if row['lot'] and row['lot'].get('supplier_lot_code') else '')
+        sup_es = sup.replace('(supplier lots ', '(lotes del proveedor ').replace('(supplier lot ', '(lote del proveedor ')
         row.update(pair(f'{number}  {row["product"]["name"]}  {fmt_lb(lb)} lb  lot {row["lot"]["lot_code"] if row["lot"] else "?"}{sup}  {clock}',
                         f'{number}  {row["product"]["name"]}  {fmt_lb(lb)} lb  lote {row["lot"]["lot_code"] if row["lot"] else "?"}{sup_es}  {clock}', 'line'))
         if row['lot'] and row['lot']['identity_status'] == 'unidentified':
             exc = _open_exception(cur, catalog, kind='UNIDENTIFIED_LOT', lot_id=lot_id)
             due = exc['due_at'] if exc else None
-            row['flags'].append(_flag('UNIDENTIFIED_LOT', 'warn',
-                                      f'UNIDENTIFIED — resolve by {short_date(due, "en")}' if due else 'UNIDENTIFIED',
-                                      f'SIN IDENTIFICAR — resolver antes del {short_date(due, "es")}' if due else 'SIN IDENTIFICAR',
+            row['flags'].append(_flag('UNIDENTIFIED_LOT', 'warn' if exc else 'info',
+                                      f'UNIDENTIFIED — resolve by {short_date(due, "en")}' if due else 'NO SUPPLIER LOT NUMBER FOUND',
+                                      f'SIN IDENTIFICAR — resolver antes del {short_date(due, "es")}' if due else 'SIN NÚMERO DE LOTE DEL PROVEEDOR',
                                       {'lot_id': lot_id, 'exception_id': exc['id'] if exc else None, 'due_at': iso(due, api)}, iso(due, api)))
             if exc:
                 row['exceptions_opened'].append(exc['id'])

@@ -12,6 +12,7 @@ from fastapi import HTTPException
 import lot_confirmation as a5
 import coconut_choice
 import kosher_oats
+import supplier_codes
 
 # Blubber, 2026-11-01 (spec D3). The note is required only for 'other'.
 REASONS = (
@@ -266,11 +267,11 @@ def review(standard, actual, substitutions, reasons_by_pid, names, swap=None, co
     return rows
 
 
-def supplier_lot(row):
+def supplier_lot(row, codes=None):
     """What the lot list shows as the supplier lot. Pooled stock never names one
     supplier lot; a label without a lot code says so explicitly."""
     if (row.get('lot_type') or '') == 'commingled':
-        return {'kind': 'pooled', 'code': None}
+        return {'kind': 'pooled', 'code': None, **({'codes': codes} if codes else {})}
     code = (row.get('supplier_lot_code') or '').strip()
     if not code:
         return {'kind': 'not_recorded', 'code': None}   # never claim "no lot on label" for a blank
@@ -309,10 +310,12 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
             WHERE l.product_id=ANY(%s) AND l.status IS DISTINCT FROM 'merged'
             GROUP BY l.id HAVING COALESCE(sum(tl.quantity_lb),0)>0 OR l.id=ANY(%s)
             ORDER BY l.product_id,COALESCE(l.received_at,l.created_at),l.id''', (pids, planned))
-        for row in cur.fetchall():
+        lots_ = cur.fetchall()
+        several = supplier_codes.by_lot(cur, [r['lot_id'] for r in lots_])
+        for row in lots_:
             book = float(row['book_lb'])
             detail = {'lot_id': row['lot_id'], 'lot_code': row['lot_code'], 'product_id': row['product_id'],
-                      'supplier_lot': supplier_lot(row),
+                      'supplier_lot': supplier_lot(row, several.get(row['lot_id'])),
                       'received_on': row['received_on'].isoformat() if row['received_on'] else None,
                       'book_lb': round(book, 2), 'available_lb': round(max(book, 0.0), 2),
                       # Kosher oats guard (101): a lot this batch may not use stays listed

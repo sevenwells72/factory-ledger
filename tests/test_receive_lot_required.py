@@ -1,7 +1,6 @@
 """Supplier lot capture is required on every receive surface, with an explicit exception."""
 import pytest
 
-import lot_confirmation
 from tests.test_actor_attribution import client  # noqa: F401
 from tests.test_write_tickets import payload, headers, commit, prepare  # noqa: F401
 
@@ -30,8 +29,8 @@ def test_missing_supplier_lot_is_bilingual_422_before_any_write(client, db_curso
     assert response.status_code == 422, response.text
     detail = response.json()['detail']
     assert detail['error_code'] == 'SUPPLIER_LOT_REQUIRED'
-    assert 'No lot on label' in detail['message']
-    assert 'Sin lote en la etiqueta' in detail['message_es']
+    assert 'No supplier lot number found' in detail['message']
+    assert 'No se encontró número de lote del proveedor' in detail['message_es']
     db_cursor.execute('SELECT count(*) AS n FROM transaction_lines WHERE product_id=%s', (payload['product_id'],))
     assert db_cursor.fetchone()['n'] == 0
     db_cursor.execute('SELECT count(*) AS n FROM lots WHERE product_id=%s', (payload['product_id'],))
@@ -50,7 +49,7 @@ def test_only_explicit_boolean_true_exempts_blank_supplier_lot(client, db_cursor
 
 @pytest.mark.parametrize('path', ['/receive/prepare', '/receive', '/receive/commit'])
 @pytest.mark.parametrize('code', ['', 'UNKNOWN'])
-def test_no_label_flag_records_unidentified_lot_and_existing_deadline(client, db_cursor, payload, path, code):
+def test_no_supplier_lot_is_accepted_without_a_task(client, db_cursor, payload, path, code):
     response = client.post(path, headers=headers(), json=body_for(
         db_cursor, payload, path, supplier_lot_code=code, no_supplier_lot=True))
     assert response.status_code == 200, response.text
@@ -61,23 +60,20 @@ def test_no_label_flag_records_unidentified_lot_and_existing_deadline(client, db
         assert response.status_code == 200, response.text
     result = response.json()
     assert result['identity_status'] == 'unidentified'
-    assert result['exception_id']
+    assert result['exception_id'] is None and result['identify_by'] is None and result['identification_due_at'] is None
     assert result['supplier_id'] == payload['supplier_id']
     assert result['supplier_lot_code'] == (code or 'N/A')
     db_cursor.execute('SELECT * FROM lots WHERE id=%s', (result['lot_id'],))
     lot = db_cursor.fetchone()
     assert lot['identity_status'] == 'unidentified'
     assert lot['supplier_id'] == payload['supplier_id']
-    db_cursor.execute('SELECT created_at,supplier_id FROM transactions WHERE id=%s', (result['transaction_id'],))
+    db_cursor.execute('SELECT supplier_id FROM transactions WHERE id=%s', (result['transaction_id'],))
     transaction = db_cursor.fetchone()
-    due = lot_confirmation.identification_deadline(transaction['created_at'])
     assert transaction['supplier_id'] == payload['supplier_id']
-    assert lot['identify_by'] == due.date()
-    db_cursor.execute('SELECT kind,due_at,lot_id FROM exceptions WHERE id=%s', (result['exception_id'],))
-    exception = db_cursor.fetchone()
-    assert exception['kind'] == 'UNIDENTIFIED_LOT'
-    assert exception['due_at'] == due
-    assert exception['lot_id'] == lot['id']
+    assert lot['identify_by'] is None
+    # Michael, B09 (option A, 2026-12-11): "No supplier lot number found" is accepted with no chase.
+    db_cursor.execute('SELECT count(*) AS n FROM exceptions WHERE lot_id=%s', (lot['id'],))
+    assert db_cursor.fetchone()['n'] == 0
 
 
 @pytest.mark.parametrize('path', ['/receive/prepare', '/receive', '/receive/commit'])

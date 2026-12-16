@@ -42,6 +42,8 @@ You get a notice in **My notices**, and also by email from `notices@cnscoinc.com
 
 | Notice | What to do |
 |---|---|
+| A shipment was recorded: what really went out, and what is left on the order | Make the invoice from it |
+| An order was marked Ready to ship | Plan the pickup or the truck |
 | **A delivery matched no order** | Open **Unmatched deliveries**, choose the order and press **Link to this order**. You can link to an order that is already closed; it stays closed. Wrong link: **Undo link** with a note |
 | **No paperwork came** with a delivery | Ask the supplier for the bill of lading |
 | **A delivery photo is missing** | Arturo adds it. If it will never come, close the item with a typed reason |
@@ -58,8 +60,14 @@ The shipment stays marked "No signed copy" either way.
 ### New orders
 1. Dashboard → **Sales Orders** → **New Sales Order** → upload the PO (PDF or photo) → check every line → approve. This opens a draft; press **Record**.
 2. Phone or text order: **Office** → New order.
-3. Watch for the **duplicate customer PO** warning.
+3. Watch for the **duplicate** warnings: the same customer PO, or the same products for the same customer within 3 days of the same date wanted. The warning names the other order. If yours is a different order, tick the box and record it.
 4. Check the **Order total**: pounds at the price per pound, cases at the price per case.
+5. In the list, every open order says **Enough stock** or **Short** and how much. Orders marked Ready count first: the cases on their pallet are not free stock for other orders. The rest is counted in order of the date wanted. Batches on hold do not count.
+
+### Finding an order
+Dashboard → **Sales Orders**. Each order shows its short number ("Order 412"), the customer, the customer's PO and the date wanted. **Late orders are red** and say how many days they are overdue.
+- **Search all orders:** type any part of the customer, a product, the order number or the PO. It looks through every order, also shipped, closed and cancelled ones. Then choose a tab if you want only the open or only the closed ones.
+- **Product**, **Wanted from** and **Wanted to** narrow the list. **Clear filters** shows everything again.
 
 ### Changing an order
 Open the order → **Edit order**. In one place you can:
