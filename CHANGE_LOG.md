@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 21:18 — Pull request 304: main taken in again after the weekly view went live
+- **File(s) changed:** `dashboard/weekly.html`, `tests/fixtures/route_contract/routes.jsonl`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Weekly page loads ledger-ui.js version 31, the number of this branch; route list regenerated; both sides of the two logs kept in full. Full server and page tests run again.
+- **Why:** Pull request 305 landed while 304 was being tested on staging; by assistant on Michael's instruction
+
+---
+
 ## 2026-12-15 21:07 — Pull request 304: main taken in after pull request 299 went live
 - **File(s) changed:** `permissions.py`, `exceptions_enforcement.py`, `resolution_receipts.py`, `dashboard/exceptions.js`, `dashboard/ledger-ui.js`, `dashboard/*.html`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
 - **What changed:** Both changes kept in full where they touched the same lines; page versions stay at the higher number of the two. Full server tests and page tests run on the combined code.
@@ -25,6 +32,55 @@
 - **File(s) changed:** `permissions.py`, `exceptions_enforcement.py`, `order_tickets.py`, `supplier_lot_tickets.py`, `attachments.py`, `resolution_receipts.py`, `write_tickets.py`, `main.py`, `dashboard/*.js`, `dashboard/*.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/06-access-reference.md`, `docs/security/simple-user-selection.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_luz_office_limits.py`, `tests/visual/run-luz-limits.mjs`, `tests/*`
 - **What changed:** Luz closes her own No signed copy items with a photo or a set reason and note; Luz or Michael corrects an ordered quantity after shipping with a paperwork photo, reason and email to Michael; shortages, unidentified lots, counts and found stock refused for Luz and Miriam; received dates more than 14 days back need Michael. No migration. Changelog row 371.
 - **Why:** Michael's decision of 2026-12-09, confirmed 2026-12-15 7:31 PM ET. Built as its own pull request; stops before staging and any merge.
+
+---
+
+## 2026-12-15 21:11 — Record the release of pull request 299, migration 113 and the production watch lists (changelog rows 372, 373 and 376)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `FOLLOWUPS.md`
+- **What changed:** Three rows added on top, no existing line moved or changed; FOLLOWUPS notes that the railway.json move is finished.
+- **Why:** Michael's yes of 2026-12-15 8:57 PM ET; by assistant on Michael's instruction
+
+---
+
+## 2026-12-15 21:08 — Record PR 305 release and the new notice sender (changelog rows 374 and 375)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Two rows added. Production: weekly view live as 7b7abf01; RECONCILIATION_EMAIL_FROM set on FastAPI and exceptions-sweep, TEST email to Michael accepted.
+- **Why:** By assistant on Michael's instruction, December 15, 2026, 8:58 PM ET
+
+---
+
+## 2026-12-15 20:59 — Weekly view: took in main with PR 299 (PR 305, not deployed)
+- **File(s) changed:** `dashboard/weekly.html`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Page loads ledger-ui.js version 30, the number PR 299 set; code map lists the weekly view.
+- **Why:** PR 299 landed first; by assistant on Michael's instruction
+
+---
+
+## 2026-12-15 20:59 — Weekly view: an overdue batch finished on Monday shows in that week too (PR 305, not deployed)
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** The unfinished-batch check now also looks at Monday 00:00; test added that fails without it.
+- **Why:** Last finding of the third Codex review; by assistant on Michael's instruction
+
+---
+
+## 2026-12-15 20:20 — Weekly view: fixes after the second Codex review (branch feat/weekly-view, not deployed)
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** Old direct Found entries show only their own note, also those that made a new product; an order close or cancel is matched to the ticket that made it, so a later direct change is not hidden; odd saved order numbers cannot break the page.
+- **Why:** Second Codex review
+
+---
+
+## 2026-12-15 20:14 — Weekly view: fixes after the first Codex review (branch feat/weekly-view, not deployed)
+- **File(s) changed:** `weekly_view.py`, `docs/deployments/weekly-view.md`, `tests/test_weekly_view.py`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`
+- **What changed:** Book balance taken as it stood at the entry; old direct Found entries listed as found stock with their note; oat bran swap listed also without an ingredient review; Make, Pack and Spanish Found notes shown; orders closed or cancelled by a status ticket or without a ticket listed once; unfinished batch names the Make that counts; undo steps corrected; the page added to two test lists.
+- **Why:** First Codex review and the first full test run
+
+---
+
+## 2026-12-15 20:08 — Weekly view page for Michael (card A49, branch feat/weekly-view, not deployed)
+- **File(s) changed:** `weekly_view.py`, `main.py`, `dashboard/weekly.html`, `dashboard/weekly.js`, `dashboard/weekly.css`, `dashboard/weekly-link.js`, `dashboard/index.html`, `scripts/notice_reminders.py`, `docs/operating-model/05-guide-michael.md`, `docs/deployments/weekly-view.md`, `tests/test_weekly_view.py`, `tests/test_weekly_ui.js`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** New read-only page and GET /reports/weekly (Michael only, checked on the server): Monday to Sunday New York time, newest first, corrections, voids, changed entries, review items opened/resolved/waived, recipe and yield differences, unfinished batches, order closes, shift reports; larger items highlighted. Monday rule added to the 8 AM reminder script (link only, Michael only); its cron service does not exist yet. Owner guide corrected; release steps written. No migration.
+- **Why:** Michael's decisions of 2026-12-15 on board card A49
 
 ---
 

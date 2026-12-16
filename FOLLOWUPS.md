@@ -16,6 +16,8 @@ Railway stops reading `railway.json` on 2027-01-01. State on 2026-12-15:
 - **Proof that closes board card A43:** after the A35 release, the next record-only merge
   to main must show the live server (FastAPI) as SKIPPED in Railway's deployment list.
   Record it in the changelog.
+- **DONE 2026-12-15:** #299 is live, the two production services have `/scripts/**` (changelog row
+  376), and the record-only merge #306 (main `d8aa9a1b`) shows FastAPI as SKIPPED. Nothing left here.
 
 ## Architecture-map validator misses new root modules (2026-11-01; found in modularization PR1)
 

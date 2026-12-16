@@ -146,6 +146,8 @@
         <a data-fl-write-ui href="exceptions.html" class="fl-nav-link" title="Exceptions / Excepciones"><svg class="fl-svg" aria-hidden="true" focusable="false"><use href="#i-warning"></use></svg><span class="fl-label">Exceptions / Excepciones</span></a>
         <a data-fl-write-ui href="office.html" class="fl-nav-link" title="Office / Oficina"><svg class="fl-svg" aria-hidden="true" focusable="false"><use href="#i-office"></use></svg><span class="fl-label">Office / Oficina</span></a>
         <a data-fl-write-ui href="fl-assistant.html" class="fl-nav-link" title="FL Assistant / Asistente FL"><svg class="fl-svg" aria-hidden="true" focusable="false"><use href="#i-chat"></use></svg><span class="fl-label">FL Assistant / Asistente FL</span></a>
+        <!-- Michael's weekly view: shown only while his name is chosen (weekly-link.js); the server refuses everyone else. -->
+        <div data-fl-michael-only hidden><a data-fl-write-ui href="weekly.html" class="fl-nav-link" title="Week / Semana"><svg class="fl-svg" aria-hidden="true" focusable="false"><use href="#i-calendar"></use></svg><span class="fl-label">Week / Semana</span></a></div>
         <!-- Read-only views of the day work without personal sign-in, so this link always shows. -->
         <a href="shift-summary.html" class="fl-nav-link" title="Shift summary / Resumen del turno"><svg class="fl-svg" aria-hidden="true" focusable="false"><use href="#i-clipboard"></use></svg><span class="fl-label">Shift summary / Resumen del turno</span></a>
       </nav>
@@ -827,5 +829,6 @@
 
   <script src="shell.js?v=5"></script>
   <script src="notices-badge.js?v=4"></script>
+  <script src="weekly-link.js?v=1"></script>
 </body>
 </html>
