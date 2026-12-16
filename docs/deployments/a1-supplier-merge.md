@@ -1,6 +1,6 @@
 # A1 supplier merge — review only
 
-Migration `114_merge_a1_bakery_suppliers.sql` has **not been applied anywhere**,
+Migration `115_merge_a1_bakery_suppliers.sql` has **not been applied anywhere**,
 including the local test database. This PR does not authorize a future apply.
 The SQL and PL/pgSQL were parsed without execution; runtime rehearsal remains
 required before any approved production step.

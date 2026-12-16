@@ -53,7 +53,7 @@ BEGIN
     LOCK TABLE suppliers, lots, lot_supplier_codes, expected_receipts,
         supplier_product_aliases, search_aliases, transactions, ledger_corrections
         IN SHARE ROW EXCLUSIVE MODE;
-    IF EXISTS (SELECT 1 FROM migration_markers WHERE name='114_merge_a1_bakery_suppliers') THEN
+    IF EXISTS (SELECT 1 FROM migration_markers WHERE name='115_merge_a1_bakery_suppliers') THEN
         RETURN;
     END IF;
     actor := nullif(current_setting('factory_ledger.supplier_merge_actor_id', true),'')::integer;
@@ -99,7 +99,7 @@ BEGIN
             'expected_receipts','supplier_product_aliases','search_aliases'] LOOP
         EXECUTE format('INSERT INTO supplier_merge_audit
             (migration,target_table,target_id,previous_values,canonical_supplier_id,actor_id,reason,receipt_reference)
-            SELECT ''114_merge_a1_bakery_suppliers'',%L,id,to_jsonb(r),$1,$3,$4,''SUPPLIER-MERGE-A1-20261130''
+            SELECT ''115_merge_a1_bakery_suppliers'',%L,id,to_jsonb(r),$1,$3,$4,''SUPPLIER-MERGE-A1-20261130''
             FROM %I r WHERE %s ON CONFLICT DO NOTHING', relation,relation,
             CASE WHEN relation='suppliers' THEN 'id IN ($1,$2)' ELSE 'supplier_id=$2' END)
             USING keeper,duplicate,actor,reason_text;
@@ -139,6 +139,6 @@ BEGIN
     UPDATE suppliers SET name='A-1 Bakery Supply Inc.',active=true WHERE id=keeper;
     UPDATE suppliers SET active=false WHERE id=duplicate;
     -- Preserve short codes and the retired row so historical snapshots still resolve.
-    INSERT INTO migration_markers(name) VALUES ('114_merge_a1_bakery_suppliers') ON CONFLICT DO NOTHING;
+    INSERT INTO migration_markers(name) VALUES ('115_merge_a1_bakery_suppliers') ON CONFLICT DO NOTHING;
 END $$;
 COMMIT;

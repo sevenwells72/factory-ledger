@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 23:19 — Pull request 247: database change renumbered again, 114 to 115
+- **File(s) changed:** `migrations/115_merge_a1_bakery_suppliers.sql`, `FACTORY_LEDGER_CHANGELOG.md`, `docs/ARCHITECTURE-MAP.md`, `docs/deployments/a1-supplier-merge.md`, `tests/test_supplier_merge_migration.py`
+- **What changed:** File name, marker and references only.
+- **Why:** Pull requests 310 and 311 took number 114 the same evening
+
+---
+
 ## 2026-12-15 23:02 — Pull request 247 brought up to date with main; database change renumbered 100 to 114
 - **File(s) changed:** `migrations/114_merge_a1_bakery_suppliers.sql`, `dashboard/index.html`, `main.py`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/fixtures/route_contract/openapi.jsonl`
 - **What changed:** Merged main 763194f5 into fix/trace-display-bol, resolved the conflicts without changing what the branch does, renumbered its database change from 100 to 114, regenerated the route record (only the three legacy ship bodies differ from main). Not applied, not merged, not deployed.
