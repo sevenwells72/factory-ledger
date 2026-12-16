@@ -1068,7 +1068,7 @@ def register_routes(app, api):
                 warnings.append(draft['kosher_hold'])        # card 02.5 (105): saved, held, Michael emailed
             if action == 'pack' and draft.get('pack_hold'):
                 warnings.append(draft['pack_hold'])          # 105: the packed lot inherits the batch's hold
-            if action in ('make', 'pack') and not blockers:
+            if action in ('make', 'pack') and draft:
                 warnings.extend(baking_date.notes(cur, action, payload, draft,   # B61/B62: notes only, never a block
                                                   event_time.astimezone(api.PLANT_TIMEZONE).date()))
             if action == 'pack':

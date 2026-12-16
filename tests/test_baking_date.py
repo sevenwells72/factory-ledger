@@ -59,6 +59,16 @@ def test_a_typed_code_with_another_date_is_a_note_and_still_records(client, acto
         assert 'LOT_DATE_DIFFERS' not in codes(_prepare(client, '/make/prepare', body, actors['floor']['key']))
 
 
+@pytest.mark.db
+def test_the_note_is_there_while_the_ingredient_tags_still_wait_for_a_tap(client, actors, coconut):
+    body = {'occurred_at': at(1).isoformat(), 'product_id': coconut['sweet']['id'], 'batches': 1, 'confirmed_sku': True,
+            'lot_code': label(at(2))}
+    response = client.post('/make/prepare', json=body, headers=headers(actors['floor']['key']))
+    assert response.status_code in (200, 201), response.text
+    prepared = response.json()
+    assert {b['code'] for b in prepared['blockers']} == {'LOT_NOT_CONFIRMED'} and 'LOT_DATE_DIFFERS' in codes(prepared)
+
+
 def baked(client, product, day):
     response = client.get('/entry/lots', params={'product_id': product['id'], 'pack_source': 'true', 'baked_on': day.isoformat()}, headers=headers())
     assert response.status_code == 200, response.text

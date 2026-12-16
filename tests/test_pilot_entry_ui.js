@@ -570,6 +570,15 @@ test('Pack asks a bulk case for the baking date on the case, finds that batch, a
   await day('2026-12-14',{lots:[today,{...older,on_hold:true}],baked_on:'2026-12-14'});assert.match(text(),/more than one batch/);h.all(node=>node.dataset.bakedLot).at(0).onclick();h.submit();assert.deepEqual(h.tickets.at(-1).body.lot_allocations,[{lot_id:21,quantity_lb:100}]);
   h.tickets.at(-1).options.onEdit();h.button('Use suggested FIFO (oldest first)').onclick();h.submit();assert.equal('lot_allocations' in h.tickets.at(-1).body,false);
 });
+test('A tap on a batch wins over a slower baking-date answer, and a failed batch list never means FIFO by itself',async()=>{
+  const h=await harness('pack'),today={id:21,lot_id:21,lot_code:'DEC 14 2026',available_lb:300},older={id:20,lot_id:20,lot_code:'DEC 01 2026',available_lb:500};let answer;
+  h.setStock(path=>/baked_on/.test(path)?new Promise(done=>{answer=done;}):Promise.resolve({lots:[today,older],baking_date_applies:true}));
+  await h.pick('source');await h.pick('target');h.field('cases').value='4';const input=h.find(node=>node.dataset.bakingDate!==undefined);
+  input.value='2026-12-14';const waiting=input.onchange();h.find(node=>node.dataset.recentLot==='20').onclick();answer({lots:[today],baked_on:'2026-12-14'});await waiting;
+  h.submit();assert.equal(h.tickets.at(-1).body.lot_allocations[0].lot_id,20);
+  const failed=await harness('pack');failed.setResolver(async()=>({outcome:'match',match:{id:1561,label:'product',type:'batch',case_size_lb:25}}));failed.setStock(async()=>{throw new Error('offline');});await failed.pick('source');await failed.pick('target');failed.field('cases').value='4';
+  failed.submit();assert.equal(failed.tickets.length,0);failed.button('Use suggested FIFO (oldest first)').onclick();failed.submit();assert.equal(failed.tickets.length,1);
+});
 test('Pack of a bought bulk item keeps FIFO without a question',async()=>{
   const h=await harness('pack');h.setStock(async()=>({lots:[{id:21,lot_id:21,lot_code:'26-11-02-CREA-001',available_lb:300}]}));await h.pick('source');await h.pick('target');h.field('cases').value='4';
   assert.equal(h.find(node=>node.dataset.bakingDate!==undefined),undefined);h.submit();assert.equal(h.tickets.length,1);

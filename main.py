@@ -9253,7 +9253,7 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
     if req.lot_code:
         lot_code = normalize_lot_code_input(req.lot_code)
     else:
-        prefix = baking_date.code_prefix(_plant_day(occurred_at))     # B61, as in the preview
+        prefix = baking_date.code_prefix(_plant_day(occurred_at or now))     # B61, as in the preview
         lot_code = f"{prefix}{next_lot_sequence(cur, prefix + '%'):03d}"
 
     output_lot_id, is_new_lot, output_lot_uuid = find_or_create_lot(cur, product['id'], lot_code, 'production_output')
