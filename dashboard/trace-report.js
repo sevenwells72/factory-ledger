@@ -77,13 +77,15 @@
     }
     // 105: every hold on a traced lot, open or released, before anything else an auditor reads.
     const holds=data.lot_holds||[],when=x=>x?new Date(x).toLocaleString('en-US',{timeZone:'America/New_York',year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' ET':'';
+    // 113: Michael himself, or an assistant with his words. Holds he placed himself do not ask.
+    const anyPress=holds.some(h=>h.press||h.hold_press),pressed=p=>!p?'':!p.recorded?p.label:p.label+' ('+when(p.pressed_at)+')'+(p.go_ahead_words?(p.words_are_summary?'. ':'. His words: “')+p.go_ahead_words+(p.words_are_summary?'':'”'):'');
     report.holdsOpen=holds.filter(h=>!h.released_at).length;
     if(holds.length) report.sections.unshift({title:`Lots on hold: ${report.holdsOpen} now, ${holds.length-report.holdsOpen} released`,
       note:'A lot on hold cannot ship until the owner releases it. Released holds stay listed with who released them, when, and the note typed at release.',
-      headers:['Lot / product','Status','Reason','Held (ET)','Held by','Released (ET)','Released by','Release note'],
+      headers:['Lot / product','Status','Reason','Held (ET)','Held by','Released (ET)','Released by','Release note',...(anyPress?['How the button was pressed']:[])],
       rows:holds.map(h=>[`${h.lot_code} · ${h.product_name||''} (lot ID ${h.lot_id})`,h.released_at?'Released':'ON HOLD',
         (h.reason_code==='KOSHER_OATS_NOT_YASHAN'?'Made with oats that are not Yoshon':h.reason_code==='OWNER_REHOLD'?'Put back on hold by the owner'+(h.hold_note?': '+h.hold_note:''):h.reason_code)+(h.carried?' (carried from the batch it was made or packed from)':''),
-        when(h.held_at),h.held_by||'Not recorded',h.released_at?when(h.released_at):'Not released',h.released_by||(h.released_at?'Not recorded':''),h.release_note||''])});
+        when(h.held_at),h.held_by||'Not recorded',h.released_at?when(h.released_at):'Not released',h.released_by||(h.released_at?'Not recorded':''),h.release_note||'',...(anyPress?[[h.hold_press&&'Put back on hold: '+pressed(h.hold_press),h.press&&(h.hold_press?'Released: ':'')+pressed(h.press)].filter(Boolean).join('. ')]:[])])});
     report.sections.push({title:'Supplier receipts', note:'Names and supplier lots are shown as recorded. Different spellings are not merged.',
       headers:['Lot / product','Transaction','Received (ET)','Supplier / origin','Supplier lot','BOL','Receipt','Received quantity'], rows:receipts});
     for (const n of forward.lots) {

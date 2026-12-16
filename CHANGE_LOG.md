@@ -77,6 +77,41 @@
 
 ---
 
+## 2026-12-15 19:33 — A35 release: railway.json deleted; scripts folder added to the staging nightly jobs' watch lists
+- **File(s) changed:** `railway.json`, `FOLLOWUPS.md`, `CLAUDE.md`, `docs/ARCHITECTURE-MAP.md`, `docs/staging.md`, `docs/deployments/a1-write-tickets-part2.md`, `scripts/staging_start_command.py`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Deleted railway.json (its watch list is in each Railway service's own settings) and corrected the pages that named it. On Railway, /scripts/** was added to the Watch Paths of exceptions-sweep-staging and expire-tickets-staging only, 2026-12-15 about 7:35 PM ET; read back, no deploy started by it. Production services not changed.
+- **Why:** Michael's yes, 2026-12-15 7:31 PM ET; Railway stops reading railway.json on 2027-01-01
+
+---
+
+## 2026-12-15 18:57 — A35 owner-only buttons: fixes after the third Codex review (pull request 299)
+- **File(s) changed:** `migrations/113_owner_press_choice.sql`, `dashboard/assistant-display.js`, `dashboard/fl-assistant.html`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_owner_press_concurrency.py`, `tests/test_owner_press_ui.js`
+- **What changed:** Running migration 113 a second time takes its locks at once without waiting and stops with nothing changed when someone is using the table. The FL Assistant's list of today's entries, shift summary and receipt answer now show how the button was pressed, in English and Spanish.
+- **Why:** Third Codex review of pull request 299
+
+---
+
+## 2026-12-15 18:55 — A35 owner-only buttons: fixes after the second Codex review (pull request 299)
+- **File(s) changed:** `migrations/down/113_owner_press_choice_down.sql`, `tests/test_owner_press.py`, `tests/test_owner_press_concurrency.py`
+- **What changed:** The undo of migration 113 takes all its locks at once without waiting and stops with nothing changed when someone is saving, so it cannot deadlock with a shift confirmation or a decision. The failed-storage test now checks the state as the failed request left it and covers both kinds of error, before and after the insert.
+- **Why:** Second Codex review of pull request 299
+
+---
+
+## 2026-12-15 18:50 — A35 owner-only buttons: fixes after the first Codex review (pull request 299)
+- **File(s) changed:** `owner_press.py`, `write_tickets.py`, `shift_summary.py`, `migrations/113_owner_press_choice.sql`, `migrations/down/113_owner_press_choice_down.sql`, `dashboard/receipt.js`, `dashboard/shift-summary.js`, `dashboard/shift-summary.html`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_owner_press.py`, `tests/test_owner_press_concurrency.py`, `tests/test_owner_press_ui.js`
+- **What changed:** Switching migration 113 on or undoing it now waits for decisions in progress, so none can be saved without its choice and no stored choice can be lost. The undo can be run twice. Today's entries and the shift summary show how the button was pressed; a confirmed shift summary does not look changed by it. New race, failure and list tests.
+- **Why:** Codex review of pull request 299 asked for changes: two timing gaps, two lists without the choice, undo not repeatable
+
+---
+
+## 2026-12-15 18:44 — Owner-only buttons record who pressed them (migration 113); Michael's name is enough to put a batch back on hold (A35, not deployed)
+- **File(s) changed:** `owner_press.py`, `migrations/113_owner_press_choice.sql`, `migrations/down/113_owner_press_choice_down.sql`, `exceptions_enforcement.py`, `write_tickets.py`, `resolution_receipts.py`, `lot_holds.py`, `permissions.py`, `dashboard/exceptions.js`, `dashboard/exceptions.css`, `dashboard/ledger-ui.js`, `dashboard/receipt.js`, `dashboard/trace-report.js`, `dashboard/*.html (page version numbers)`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_owner_press.py`, `tests/test_owner_press_ui.js`, `tests/test_lot_rehold.py`, `tests/test_name_only_signin.py`, `tests/test_roles_a2.py`, `tests/test_d12_ui.js`, `tests/test_trace_report.js`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Approving a held extra-kosher entry, releasing a wrong-oats hold, putting a released batch back on hold and releasing it again need a choice: Michael himself, or an assistant on his instruction with his exact words. The server enforces it and stores choice, words and time; exceptions, receipts, hold lines, trace report and a new list show it. Exception 144 gets a label; older decisions read Not recorded. Michael's name button is enough for put back on hold (staff and shared keys still refused). Python 8,280 passed with the 7 failures main also has; JavaScript 857 of 857. Nothing applied on staging or production.
+- **Why:** Michael's decisions of 2026-12-15 (board card A35): an approval pressed by an assistant must be told apart from one pressed by Michael; no owner code, sign-in stays the four name buttons
+
+---
+
 ## 2026-12-15 19:03 — Order page save test: accept only a plain local database address
 - **File(s) changed:** `tests/visual/run-order-page-save.mjs`
 - **What changed:** TEST_DATABASE_URL must be exactly postgresql://localhost-or-127.0.0.1[:port]/name; options, fragments and other hosts are refused before PostgreSQL is called.

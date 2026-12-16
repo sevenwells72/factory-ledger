@@ -42,6 +42,8 @@ test('only server allowed_actions are offered, with held-decision mappings',()=>
 test('fix 3: owner approve note is optional; reject and write-off require one',()=>{
  assert.deepEqual(ui.decisionRequest('approved','   '),{action:'approve',body:{}});
  assert.deepEqual(ui.decisionRequest('approved',' ok '),{action:'approve',body:{note:'ok'}});
+ assert.deepEqual(ui.decisionRequest('approved','ok',{pressed_by:'assistant',go_ahead_words:'Yes'}),{action:'approve',body:{note:'ok',pressed_by:'assistant',go_ahead_words:'Yes'}});
+ assert.deepEqual(ui.decisionRequest('approved','',{pressed_by:'michael'}),{action:'approve',body:{pressed_by:'michael'}});
  assert.deepEqual(ui.decisionRequest('declined','wrong count'),{action:'reject',body:{resolution_kind:'declined',note:'wrong count'}});
  assert.deepEqual(ui.decisionRequest('counted','recount',{counted_lb:0}),{action:'resolve',body:{resolution_kind:'counted',note:'recount',counted_lb:0}});
  assert.equal(ui.noteRequired('approved'),false);for(const k of ['declined','written_off','waived','counted'])assert.equal(ui.noteRequired(k),true,k);
