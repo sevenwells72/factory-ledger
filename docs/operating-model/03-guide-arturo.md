@@ -19,7 +19,7 @@ Save these on the phone's home screen:
 Every link must start with exactly `cns-factory-ledger.netlify.app`. Any other address that ends in `netlify.app` is the test system.
 
 - **Tap your name (Arturo).** There is no key or password to type. Always check that the name shown is yours before you record. On a shared device, change the name when another person takes over.
-- **"Update available":** finish what you are typing, then press **Reload**. The page never reloads by itself.
+- **"Update available":** finish and save what you are doing, then press **Reload**. If you already typed or tapped something on that page, it does not reload, so nothing is lost; it offers to open the new version in a new tab. Use the new tab and close the old one.
 
 ## What you can and cannot do
 
@@ -79,7 +79,7 @@ You get a receipt number (RCV-…, MK-…, PK-…, SHP-…, ADJ-…, FND-…). *
 2. **Which batches did you use?** Choose the batch. If you used more than one, press **Add a source lot (baking date or delivery)** for each one. **Leave the pounds blank** and FL divides the total for you, or type the pounds for every lot. Do not mix the two.
 3. On the draft, confirm each batch tag, then Record.
 
-**"This finishes the batch"** (coconut batches only) is already ticked. Leave it ticked when the batch is used up: FL writes the small leftover as a yield difference and the batch ends at zero. **Untick it only if you will pack more of that batch later.** If the difference is more than 10% FL will not finish the batch: untick it, or count.
+**"This finishes the batch"** (coconut batches only) is already ticked. Leave it ticked when the batch is used up: FL writes the small leftover as a yield difference and the batch ends at zero. **Untick it only if you will pack more of that batch later.** If you list several batches, FL finishes the older ones and leaves the newest open. If the difference is more than 10% FL will not finish the batch: untick it, or count.
 
 ### Ship
 
@@ -144,7 +144,3 @@ Open the receipt → **Prepare void** → Record. Then enter it again correctly.
 Every delivery gets its own Receive before you use it. Never add a delivery to an old lot. If FL says a lot is short but you have product, ask: was this delivery ever received? If not, Receive it. If there is no paperwork, use Found as a new lot. Use Adjust only when you counted the same bags FL already has. If a lot is short by less than one bag, close it on Exceptions as Counted at zero. If it is short by a bag or more, another lot was used: tell FL which one.
 
 Cada entrega tiene su propio Recibir antes de usarla. Nunca agregues una entrega a un lote viejo. Si FL dice que falta inventario pero tienes producto, pregunta: ¿se recibió esta entrega? Si no, Recíbela. Sin documentos, usa Encontrado como lote nuevo. Usa Ajustar solo al contar las mismas bolsas que FL ya tiene. Si falta menos de una bolsa, cierra en Excepciones como Contado en cero. Si falta una bolsa o más, se usó otro lote: dile a FL cuál.
-
-The count-to-zero allowance is cumulative for the lot: strictly less than its effective received pack weight and never 100 lb or more. Repeated small counts cannot replace a delivery. If the allowance is unavailable, name the paired wrong-lot move receipt under missing_movement; or void and re-enter the wrong entry; or close unverified with a note and keep the book balance.
-
-El límite de conteo en cero es acumulado por lote: estrictamente menor que el peso del envase recibido efectivo y nunca 100 lb o más. Los conteos pequeños repetidos no sustituyen una entrega. Si no hay margen, indica el recibo del movimiento pareado como missing_movement; o anula y registra de nuevo la entrada equivocada; o cierra unverified con nota y conserva el saldo.

@@ -36,7 +36,7 @@ The staging server refuses to start if it is ever pointed at the production data
 
 - **Look at the address bar.** Production is exactly `cns-factory-ledger.netlify.app`. Anything with `deploy-preview-` or `--` in front, or any other `.netlify.app` name, is **staging**.
 - **Look at the data.** Staging products and customers are named "STAGING Test …", and staging uses a test owner called "Michael (staging)".
-- ⚠ **The page itself has no banner** saying PRODUCTION or STAGING. This is a real risk (issue F-7).
+- **Look for the banner.** The test system shows a red banner "STAGING — test system" and `[STAGING]` in the page title. The live system shows none.
 
 ## Accounts in production (checked 2026-12-15)
 
@@ -75,4 +75,4 @@ This is what the server **allows**. Who **normally** does each job is in [08](08
 
 1. **A name is not a proof.** Anyone who can open the page can tap any name, including Michael. This was decided on purpose: the names say who did it.
 2. **Shared devices:** change the name when another person takes over.
-3. **Test and live look alike.** Always check the address: live is exactly `cns-factory-ledger.netlify.app`.
+3. **Test and live pages look alike**, apart from the red STAGING banner. Live is exactly `cns-factory-ledger.netlify.app`.

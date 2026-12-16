@@ -91,7 +91,7 @@ If the owner of an entry is absent, Michael names a stand-in for the day. The st
 
 - Work only at **`cns-factory-ledger.netlify.app`**.
 - Any other address is the test system: never record real work there.
-- If in doubt, look for "STAGING" names in the data, and ask Michael.
+- The test system shows a red banner "STAGING — test system". If in doubt, ask Michael.
 
 ## SOP-10: Chat tools
 

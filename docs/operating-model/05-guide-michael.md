@@ -22,7 +22,7 @@ On older receipts and in some lists your account is shown as **"Blubber"**. That
 | What | Where |
 |---|---|
 | **What changed and why** | **Week** (menu; only you can open it). Monday to Sunday, New York time: corrections, found stock, voids, changed entries, review items opened, resolved and waived, differences from the recipe or the coconut yield, unfinished batches, closed and cancelled orders, shift reports with notes. Each line says who, when, what and the typed reason. Read the highlighted lines first. **Week before** goes back. The page changes nothing |
-| **The same problem again** | **Week**, week by week: the same product short, the same supplier with no lot code, late entries by the same person. The Exceptions page lists only open items |
+| **The same problem again** | **Week**, week by week: the same product short, the same supplier with no lot code, late entries by the same person. The Exceptions page shows mainly open items |
 | **Traceability spot check** | **Traceability** → one finished lot → back to the supplier lots. Coconut Flake FOUND-011 is a **pooled** lot from at least 10 supplier lots; a recall of any of them covers the whole pool |
 | **QuickBooks** | With Luz: shipped orders against invoices |
 
@@ -39,11 +39,11 @@ On older receipts and in some lists your account is shown as **"Blubber"**. That
 | Reopen an order; close one as "shipped, not recorded" | Order page or Office |
 | Close a missing signed-BOL photo of a shipment, a late entry, or an unidentified lot without a code | Exceptions |
 
-**Who is pressing this button?** The first four buttons ask this every time:
+**Who is pressing this button?** Approving an extra-kosher entry, releasing a hold, putting a batch back on hold and releasing that hold ask this every time (rejecting does not):
 - **I am pressing this myself**, or
 - **An assistant is pressing this on my instruction**, with your exact words.
 
-Nothing is chosen for you. The answer is kept with the decision and shown on the receipt, the trace report and the list **Kosher approvals and releases**. Decisions before December 15 say "Not recorded". The choice records what the person at the button said; it does not prove it.
+Nothing is chosen for you. The answer is kept with the decision and shown on the receipt, the trace report and the list **Kosher approvals and releases**. Decisions before December 15 say "Not recorded", except one: the late label on MK-261203-002. The choice records what the person at the button said; it does not prove it.
 
 You and Luz can also correct an ordered quantity after it shipped, with a photo of the paperwork and a reason.
 

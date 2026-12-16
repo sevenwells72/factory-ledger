@@ -15,7 +15,7 @@ The old Office GPT can still answer questions, but it **can no longer record any
 
 **Tap your own name.** There is no key or password to type. Luz taps Luz and Miriam taps Miriam: everything you save carries that name, and some buttons are for one of you only.
 
-**"Update available":** finish what you are typing, then press **Reload**. The page never reloads by itself.
+**"Update available":** finish and save what you are doing, then press **Reload**. If you already typed or tapped something on that page, it does not reload, so nothing is lost; it offers to open the new version in a new tab. Use the new tab and close the old one.
 
 ## What you can and cannot do
 
@@ -63,7 +63,7 @@ The shipment stays marked "No signed copy" either way.
 
 ### Changing an order
 Open the order → **Edit order**. In one place you can:
-- **change** quantity, price, dates, PO and notes. Only what you change is saved. If you empty a field, it is saved empty;
+- **change** quantity, price, dates, PO and notes. Only what you change is saved. A date, PO or note that you empty is saved empty; a quantity or a price cannot be emptied;
 - **Add product**;
 - **Cancel line**: a reason is required. The line stays on the order, crossed out, with your name, the time and the reason.
 
