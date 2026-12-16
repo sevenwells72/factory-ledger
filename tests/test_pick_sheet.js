@@ -15,7 +15,12 @@ test('the sheet has the order name, products, cases and pounds, and blank pallet
  assert.match(t,/Pallet \/ Tarima/);assert.equal(walk(d.body).filter(n=>n.className==='blank').length,2);
  walk(d.body).find(n=>n.tag==='button').onclick();assert.equal(d.defaultView.printed,1);
 });
-test('the name and pallet numbers repeat on every printed page: they are in the table head',()=>{const d=doc();sheet.build(d,order());const head=walk(d.body).find(n=>n.tag==='thead');assert.ok(walk(head).some(n=>n.tag==='h1'));assert.ok(walk(head).some(n=>n.className==='pallet'));assert.match(read('pick-sheet.js'),/thead\{display:table-header-group\}/);});
+test('a long order becomes several pages, each with the name, the number and the pallet line',()=>{
+ const d=doc();sheet.build(d,order({lines:Array.from({length:16},(_,i)=>line({product:'P'+i}))}));
+ const pages=walk(d.body).filter(n=>n.className==='page');assert.equal(pages.length,3);
+ pages.forEach((p,i)=>{const t=walk(p).map(n=>n.textContent).join('|');assert.match(t,/order 412/);assert.match(t,/SO-261218-001/);assert.match(t,/Pallet/);assert.match(t,new RegExp('page / página '+(i+1)+' of / de 3'));});
+ assert.equal(walk(d.body).filter(n=>/^P\d+$/.test(n.textContent)).length,16);assert.match(read('pick-sheet.js'),/\.page\+\.page\{break-before:page\}/);
+});
 test('no price, amount or note is ever on it',()=>{const d=doc();sheet.build(d,order());assert.doesNotMatch(text(d),/61\.5|2,?460|\$|price/i);assert.doesNotMatch(read('pick-sheet.js'),/innerHTML|case_price|\.amount|unit_price|\.notes/);});
 test('only what is left to ship: shipped, cancelled and service lines stay off',()=>{
  const rows=sheet.rows(order({lines:[line({readiness:{ordered_lb:1000,shipped_effective_lb:400,remaining_lb:600}}),line({product:'Done',readiness:{ordered_lb:50,shipped_effective_lb:50,remaining_lb:0}}),line({product:'Gone',line_status:'cancelled'}),line({product:'Freight',is_service:true})]}));

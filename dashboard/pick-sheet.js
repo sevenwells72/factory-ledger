@@ -5,6 +5,7 @@
   'use strict';
   const number = value => new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }).format(value);
   const LEFT = 0.0001; // FL's own limit: anything above it is still owed (main.py BALANCE_EPSILON).
+  const PAGE_ROWS = 7;   // fits a letter page even when every product name takes two lines
   const day = iso => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(iso + 'T12:00:00Z'));
 
   // "Customer, Dec 18, order 412": the order's name, as the orders list says it.
@@ -36,7 +37,7 @@
 h1{font-size:30pt;line-height:1.15;margin:0 0 2mm;overflow-wrap:anywhere}.kind,.number,.note{margin:0 0 2mm;font-size:13pt}
 .pallet{font-size:30pt;font-weight:700;margin:6mm 0;padding:5mm;border:1mm solid #000}.blank{display:inline-block;min-width:26mm;border-bottom:.6mm solid #000}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:3mm 2mm;border-bottom:.3mm solid #000;vertical-align:top;overflow-wrap:anywhere}
-thead .id td{border:0;padding:0}th{font-size:12pt}td{font-size:20pt}.num{text-align:right;white-space:nowrap}thead{display:table-header-group}tr{break-inside:avoid}
+.page+.page{break-before:page}th{font-size:12pt}td{font-size:18pt}.num{text-align:right;white-space:nowrap}tr{break-inside:avoid}
 button{font:inherit;min-height:44px;padding:8px 16px;margin:0 0 6mm}@media print{body{padding:0}button{display:none}}`;
 
   function build(doc, order) {
@@ -55,27 +56,30 @@ button{font:inherit;min-height:44px;padding:8px 16px;margin:0 0 6mm}@media print
     const print = node('button', 'Print / Imprimir', body);
     print.type = 'button';
     print.addEventListener('click', () => doc.defaultView.print());
-    // The name and the pallet numbers sit in the table head, so a long order repeats them on every printed page.
-    const table = node('table', undefined, body), top = node('thead', undefined, table), id = node('td', undefined, node('tr', undefined, top, 'id'));
-    id.colSpan = 3;
-    node('p', 'Pick sheet / Hoja de surtido', id, 'kind');
-    node('h1', orderName(order), id);
-    node('p', order.order_number || '', id, 'number');
-    const pallet = node('p', undefined, id, 'pallet');
-    node('span', 'Pallet / Tarima ', pallet);
-    node('span', '\u00a0', pallet, 'blank');
-    node('span', ' of / de ', pallet);
-    node('span', '\u00a0', pallet, 'blank');
-    const head = node('tr', undefined, top);
-    node('th', 'Product / Producto', head);
-    node('th', 'Cases / Cajas', head, 'num');
-    node('th', 'Pounds / Libras', head, 'num');
-    const rowsBody = node('tbody', undefined, table);
-    for (const line of lines) {
-      const row = node('tr', undefined, rowsBody);
-      node('td', line.product, row);
-      node('td', line.cases, row, 'num');
-      node('td', number(line.pounds), row, 'num');
+    // A long order becomes several pages, each with the order's name and the pallet numbers.
+    // (Browsers do not repeat a table heading this tall, so the pages are made here.)
+    const pages = Math.max(1, Math.ceil(lines.length / PAGE_ROWS));
+    for (let index = 0; index < pages; index++) {
+      const page = node('section', undefined, body, 'page');
+      node('p', 'Pick sheet / Hoja de surtido' + (pages > 1 ? ` · page / página ${index + 1} of / de ${pages}` : ''), page, 'kind');
+      node('h1', orderName(order), page);
+      node('p', order.order_number || '', page, 'number');
+      const pallet = node('p', undefined, page, 'pallet');
+      node('span', 'Pallet / Tarima ', pallet);
+      node('span', '\u00a0', pallet, 'blank');
+      node('span', ' of / de ', pallet);
+      node('span', '\u00a0', pallet, 'blank');
+      const table = node('table', undefined, page), head = node('tr', undefined, node('thead', undefined, table));
+      node('th', 'Product / Producto', head);
+      node('th', 'Cases / Cajas', head, 'num');
+      node('th', 'Pounds / Libras', head, 'num');
+      const rowsBody = node('tbody', undefined, table);
+      for (const line of lines.slice(index * PAGE_ROWS, (index + 1) * PAGE_ROWS)) {
+        const row = node('tr', undefined, rowsBody);
+        node('td', line.product, row);
+        node('td', line.cases, row, 'num');
+        node('td', number(line.pounds), row, 'num');
+      }
     }
     if ((order.lines || []).some(line => line.line_status !== 'cancelled' && Number((line.readiness || {}).shipped_effective_lb ?? line.shipped_effective_lb ?? 0) > 0 && !line.is_service)) {
       node('p', 'Part of this order already shipped. This sheet shows only what is left. / Una parte ya se envió. Esta hoja muestra solo lo que falta.', body, 'note');
