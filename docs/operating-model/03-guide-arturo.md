@@ -1,108 +1,143 @@
 # D1. Arturo — Plant Manager daily guide
 
-**Primary tool: FL Assistant on your phone.**
-**Backup: the Record entry screen on the dashboard** (same sign-in, same records).
+*Checked against the live system on December 15, 2026 (changelog rows up to 377).*
+
+**Main tool: Factory Ledger on your phone**, the **Record entry** form or the **FL Assistant**. Both make the same records with your name on them.
 **For looking things up: the dashboard.**
 
-> **Two versions of this guide.**
-> - **Part 1 (target)** is how Arturo works once Michael approves switching on personal sign-in and the FL Assistant in production.
-> - **Part 2 (today / interim)** is how to work until then, using the Floor GPT.
->
-> Do not mix the two: on any given day, record everything in one place.
+The old Floor GPT can still answer questions, but it **can no longer record anything**.
 
-Arturo's account in production: **"Arturo", role floor**. It is active but **has never been used**.
+## Opening Factory Ledger
 
-## What the floor role can and cannot do
+Save these on the phone's home screen:
 
-| Can do | Cannot do (ask Luz or Michael) |
+1. **Dashboard:** `https://cns-factory-ledger.netlify.app/`
+2. **Record entry:** `https://cns-factory-ledger.netlify.app/entry.html`
+3. **FL Assistant:** `https://cns-factory-ledger.netlify.app/fl-assistant.html`
+4. **Shift Summary:** `https://cns-factory-ledger.netlify.app/shift-summary.html`
+
+Every link must start with exactly `cns-factory-ledger.netlify.app`. Any other address that ends in `netlify.app` is the test system.
+
+- **Tap your name (Arturo).** There is no key or password to type. Always check that the name shown is yours before you record. On a shared device, change the name when another person takes over.
+- **"Update available":** finish what you are typing, then press **Reload**. The page never reloads by itself.
+
+## What you can and cannot do
+
+| You can | You cannot (who can) |
 |---|---|
-| Receive, Make (granola and coconut), Pack, Ship against a sales order (or several), Adjust, Found | Create or change sales orders or customers |
-| Mark an order ready to ship | Ship without a sales order (standalone) |
-| Void **your own** entry **on the same plant day** | Void someone else's entry, or an older one |
-| Fix a supplier lot code; rename a lot | Approve large corrections (owner only) |
-| Resolve shortage and unidentified-lot exceptions | Backdate more than 14 days |
+| Receive, Make, Pack, Ship, Adjust, Found | Change the lines or the header of an order: you see orders, but Luz, Miriam or Michael change them |
+| Mark an order ready | Correct an ordered quantity after shipping (Luz or Michael) |
+| Void **your own** entry **on the same day** | Void another person's entry, or an older one (Michael) |
+| Close shortages, and give the supplier code to an unidentified lot. Only you and Michael can | Release a batch that is ON HOLD (Michael) |
+| Close a missing delivery photo with a typed reason | Enter something more than 14 days back (Michael) |
 
 ---
 
-## Part 1 — Target workflow (after switch-on)
+## Beginning of the day
 
-### Bookmarks on the phone (home-screen icons)
+| Check | Where |
+|---|---|
+| Today's plan | From Michael |
+| Ingredients on hand | Dashboard → **Supplies**, or ask the Assistant: "¿Cuánta avena tenemos?" |
+| Orders | Dashboard → **Sales Orders** → **Ready to ship** and **Overdue** |
+| Messages for you | **My notices / Mis avisos**. The number in the menu shows how many you have not read. Your notices are only there; you get no email |
 
-1. **FL Assistant:** `https://cns-factory-ledger.netlify.app/fl-assistant.html`
-2. **Dashboard:** `https://cns-factory-ledger.netlify.app/`
-3. **Shift Summary:** `https://cns-factory-ledger.netlify.app/shift-summary.html`
+## During the day: record it when it happens
 
-Every link must start with exactly `cns-factory-ledger.netlify.app`. **Any other address that ends in `netlify.app` is the test system.**
+Choose the entry type → fill in the form → **Prepare draft** → read the draft → **Record**. With the Assistant, say what happened and check the same kind of draft.
 
-### Signing in, once per shift
+You get a receipt number (RCV-…, MK-…, PK-…, SHP-…, ADJ-…, FND-…). **If there is no receipt number, it was not recorded.**
 
-1. Open FL Assistant.
-2. Paste your **personal actor key** once (keep it in the phone's password manager, never in WhatsApp).
-3. You stay signed in until you have been idle for 3 hours, or until you press Sign out.
-4. On a shared device, always **Sign out** at the end of the shift.
+### Receive
 
-### Beginning of day (about 10 minutes)
+1. Enter the product, the quantity, the supplier and the **supplier lot** from the label. If the label has none, choose **No lot on label**; you then have 7 business days to find the code.
+2. **Which order is it?** Type the **PO number on the BOL**, or pick one of the supplier's open orders, or choose **None of these**. "None of these" still saves the delivery, and Luz is told so she can link it later.
+3. **Photo of the BOL on every delivery.** If you cannot:
+   - **No paperwork came:** type what happened and take a photo of the pallet or label;
+   - **The photo will not upload:** the delivery is saved, and a "photo missing" item opens for you, due 11:59 that night.
+4. **Oats: Regular or Yoshon?** Read the bill of lading. If it says **Kosher or Yoshon, choose Yoshon**. If it says neither, choose **Regular**.
+5. **"Possible duplicate":** compare the BOL number and supplier lot of the earlier receipt shown next to yours. Two trucks with different BOLs are two deliveries.
+6. Write the **FL lot code** from the receipt on the pallet tag.
 
-| Step | Where | How |
-|---|---|---|
-| Review today's production plan | **Dashboard → Runs** (if Michael or Luz plan runs there), otherwise the plan you get from Michael | ⚠ Factory Ledger holds no production plan today (the schedule is empty and the Runs page has never been used). Michael should decide whether the plan lives in **Runs**; see [07](07-issues-and-recommendations.md) F-12. |
-| Check ingredients | **Dashboard → Supplies** (ingredients and packaging on hand), or ask the Assistant: "¿Cuánta avena tenemos?" | The dashboard gives the full list; the Assistant is quicker for one item |
-| Pending orders and shortages | **Dashboard → Sales Orders → "Ready to ship" and "Overdue"**; **Operations → Needs Attention** | Needs Attention shows overdue orders, blocked dispatch, low stock and supply requests |
-| Assign work | Outside Factory Ledger (in person) | Factory Ledger does not assign tasks |
+### Make (granola and coconut)
 
-### During production: one rule, record it when it happens
+1. Pick the product and the number of batches or pans.
+2. FL suggests the ingredient lots: the oldest lot that covers the whole amount. **Tap each lot only after you look at its tag.** If you used another lot, change it.
+3. Record. This is also how the ingredients leave the stock; you record nothing else for them.
 
-Everything below is done in **FL Assistant**. You describe what happened, the Assistant shows a **draft card**, you check it, tick any warnings, type the lot-tag codes it asks for, then press **Record**. You get a receipt number (RCV-…, MK-…, PK-…, SHP-…, ADJ-…, FND-…). **If there is no receipt number, it was not recorded.**
+**Oats**
+- **Regular granola** may use any oats, Regular or Yoshon.
+- **Sunshine and Setton batches** need Yoshon oats in season (since September 25, 2026).
+- If a batch has the wrong oats, FL **saves it and puts it ON HOLD**. Record what really happened. The batch, and anything packed from it, cannot ship until Michael releases it.
+- **Extra-kosher batches** wait for Michael's approval. He gets an email right away.
 
-| Action | What to say / do | Notes |
-|---|---|---|
-| **Ingredients received** | "Recibí 40 cajas de avena de Quali Pack, BOL 12345, lote del proveedor 26-0915." Take a photo of the BOL and the lot tag. | The **supplier lot is required**. If the label has none, say "no lot on label". It is still recorded, but it opens a follow-up to identify the lot within 7 days. Write the **FL lot code** shown on the receipt on the pallet tag. |
-| **Granola batch** | "Hicimos 3 batches de #8 Regular." | The Assistant offers the recipe's ingredient lots, oldest first. Confirm each physical lot tag you actually used: **this is how ingredient consumption is recorded**. Nothing is recorded separately. |
-| **Coconut batch** | "Hicimos 4 pans de coco endulzado fancy." | Same "make" action with the coconut product. |
-| **Packing** | "Empacamos 120 cajas de Granola Setton 25 LB del batch de hoy." | Pick the source batch from the buttons (oldest first) or tap "Different batch". |
-| **Shipping** | "Enviamos la orden SO-261027-002 completa, BOL 7788." Photo of the BOL and the signed slip. | The BOL is required. If you are not sure the order is ready, check the dashboard first. The packing-slip link is not yet shown in the Assistant (issue F-6): print slips from the office. |
-| **Shipping desiccated coconut sold as-is** (flake and fancy in 50 lb bags; medium, chips and macaroon by the pound) | Ship the order line as usual and pick the lot from the list. | The lot is the **ingredient lot**. No pack step, and never a "receive" for stock already in the building. **Medium, chips and macaroon** are by the pound (bag sizes vary): ship the pounds on the order and check the bags you load add up to it. If no lot shows, stop and tell Michael (SOP-12). |
-| **Discrepancy: more than the system says** | "Encontré 50 lb de linaza sin registrar." → **Found** | Add a photo. A Found entry with no lot code opens an "unidentified lot" follow-up. |
-| **Discrepancy: less than the system says** | **Adjust**, a negative change, and pick **where it went**: *Shipped but not recorded* (also pick the sales order), *Sent to Sunshine as bulk*, *Used in production but not recorded*, *Damaged or thrown out*, or *Count correction — cause unknown* (write a note). If the stock was never really on that lot, pick *Wrong lot used* or *Data-entry error* and write a note. | It is recorded right away, whatever the size. **Over 500 lb** Michael gets an email; **over 10% of a lot** it is highlighted for him. A photo is optional. (From the release with migration 096; until then: reason *physical count*, and over 500 lb needs a photo or waits for Michael.) |
-| **Mistake you just made today** | Type "anular RCV-261028-003". The Assistant opens the **Receipt** page. There, press **Prepare void for entry #…**, then Record. Then record the correct entry. | Only your own entries, same day. Otherwise tell Michael with the receipt number. |
+**Coconut batches** (sweetened and toasted): if you do not type a weighed amount, FL books the set yield per batch: **364.18 lb** for Sweetened Fancy, Flake and Medium, and **312 lb** for Toasted Flake, Medium and Macaroon. If you weighed the batch, type the weight.
 
-**When to switch to the Record entry form instead of the Assistant:**
-- the Assistant is down (it shows an "offline" card with a link to Record entry);
-- it keeps misunderstanding you;
-- you are entering a long list of identical items.
+### Pack
 
-Same sign-in, same rules, same receipts.
+1. Enter the product and the cases.
+2. **Which batches did you use?** Choose the batch. If you used more than one, press **Add a source lot (baking date or delivery)** for each one. **Leave the pounds blank** and FL divides the total for you, or type the pounds for every lot. Do not mix the two.
+3. On the draft, confirm each batch tag, then Record.
 
-**If you get "possible duplicate":** stop. Open "Today's entries" and check. If it really is a second delivery or batch, tick the warning and Record. If not, cancel.
+**"This finishes the batch"** (coconut batches only) is already ticked. Leave it ticked when the batch is used up: FL writes the small leftover as a yield difference and the batch ends at zero. **Untick it only if you will pack more of that batch later.** If the difference is more than 10% FL will not finish the batch: untick it, or count.
 
-### End of day (about 10 minutes)
+### Ship
 
-| Step | Where | How |
-|---|---|---|
-| Confirm everything was recorded | **FL Assistant → "Today's entries"** (or Dashboard → Receipt → Today) | Compare with the BOLs and batch sheets in your hand. Anything missing: record it now. Entries 2–14 days late open an exception for Michael. |
-| Check inventory accuracy | **Dashboard → Operations** stock panels for what you used today | If something looks wrong, count it and enter Found or Adjust with a photo. |
-| Unfinished work | **Dashboard → Sales Orders → Ready to ship** | Orders that did not ship today stay there. |
-| Exceptions | **Dashboard → Exceptions** (button on the tool bar) | Shortages and unidentified lots are assigned to you by default. Resolve them, or write in "Confirm with notes" why you can't. **How this works** explains the page; **Explain** on each item says what happened. If you cannot count a short lot, **Resolve without count** closes it with your note: stock does not change and it is marked **Unverified** for Michael. If unsure, leave it open and tell Michael. |
-| Close the day | **Shift Summary → pick today → Confirm** (or **Confirm with notes**, or **Something is missing**) | This is the daily sign-off Michael reviews. |
+1. Choose the sales order, the quantities, the lots and the BOL number.
+2. **A photo of the signed paper is required**: the signed bill of lading, pickup receipt or packing slip. A photo of the truck alone does not count.
+3. No signed paper? Tick **No signed copy** and type what happened. It goes on Luz's list. Attach the photo **or** tick the box, never both.
+4. A lot that is **ON HOLD** cannot ship. Ask Michael.
+
+The packing slip is on the order page: button **Packing slip**.
+
+**Desiccated coconut sold in the supplier's bags:** Ship the order line as usual and pick the lot from the list. The lot is the **ingredient lot**. No pack step, and never a "receive" for stock already in the building. **Medium, chips and macaroon** are by the pound (bag sizes vary): ship the pounds on the order and check the bags you load add up to it. If no lot shows, stop and tell Michael (SOP-12).
+
+### Found and Adjust: when the stock is wrong
+
+| What happened | What to do |
+|---|---|
+| A delivery was never received | **Receive** it. Never add it to an old lot |
+| You found product with no paperwork | **Found**, as a new lot, with a photo |
+| There is less than FL says | **Adjust**, a negative change, and choose where it went: shipped but not recorded, sent to Sunshine as bulk, used but not recorded, damaged or thrown out, or count correction with cause unknown |
+| It was never on that lot | **Adjust**: *Wrong lot used* or *Data-entry error* |
+
+**Type the reason in your own words.** FL does not write it for you. An adjustment is recorded right away, whatever its size. Over 500 lb, Michael gets an email.
+
+### A mistake you made today
+
+Open the receipt → **Prepare void** → Record. Then enter it again correctly. If it is from another day or another person, send Michael the receipt number.
+
+## End of the day
+
+1. **Today's entries:** compare with your BOLs and batch sheets. Record anything missing now. An entry more than 2 days late opens an item for Michael.
+2. **Exceptions:** close what is yours.
+   - **Shortage:** count the lot and choose **Counted**; or name the missing movement; or **Resolve without count** with a note, which changes no stock and is marked Unverified.
+   - **Unidentified lot:** enter the supplier code.
+   - **Photo missing:** add the photo, or type why there is none.
+   - **How this works** and **Explain** on the page tell you more.
+3. **Shift Summary → today → Confirm**, or **Confirm with notes**, or **Something is missing**. Michael reads this.
+
+## If it does not work
+
+1. The Assistant is down or does not understand you: use **Record entry**.
+2. Factory Ledger is down: write it on paper with the time, and enter it the same day when it is back.
+3. No answer after **Record**: open **Today's entries** before you try again.
 
 ---
 
-## Part 2 — Today (interim, until switch-on)
+## Resumen en español
 
-Use the **Floor GPT ("Factory Ledger - Floor 2.0")** for all entries. Look things up on the dashboard.
+- **Toca tu nombre** al abrir. No hay clave. Revisa que el nombre sea el tuyo antes de registrar.
+- **El Floor GPT ya no registra nada.** Usa Registrar entrada o el Asistente FL.
+- **Recibir:** foto del BOL siempre. Número de PO del BOL, o elige el pedido, o "Ninguno". Avena: si el BOL dice Kosher o Yoshon, elige **Yoshon**; si no dice ninguno, **Regular**.
+- **Producir:** mira la etiqueta y toca cada lote. Si la avena no es la correcta para Sunshine o Setton, la tanda se guarda **EN ESPERA** hasta que Michael la libere.
+- **Empacar:** agrega todos los lotes usados y deja las libras en blanco; FL las reparte. En coco, deja marcado "termina la tanda" si ya no queda nada.
+- **Enviar:** foto del papel firmado, o "Sin copia firmada" con lo que pasó.
+- **Ajustar:** escribe la razón con tus palabras.
+- **Al final del día:** revisa las entradas de hoy, tus excepciones y confirma el turno.
+- **Sin número de recibo, no quedó registrado.**
 
-| Action | Floor GPT |
-|---|---|
-| Receive, make, pack, adjust | Describe it. The GPT shows a **preview**. Say "sí, registrar" only if the preview is right. A real entry always ends with a **receipt number**; if there is none, it did not happen. |
-| Ship an order | The GPT previews (`shipOrder`). You approve explicitly. It records (`commitShipOrder`) and returns a **packing-slip link valid for 10 minutes**. Open it right away. |
-| Found inventory | **Not possible in the GPT.** Write it down and send it to Michael. |
-| Void | Possible, using the transaction ID from History. Confirm with Michael first while the GPT has no role limits. |
-| End of day | Ask "resumen del día"; compare with your paperwork. |
-
-**Interim warnings:**
-- Your entries are recorded as "legacy-shared-key", not as Arturo. Keep your paperwork; it is the only proof of who did what.
-- Do not ask the Office GPT, Luz or Michael to record the same entry "just in case". There is no duplicate check between GPT entries except for order shipments.
-
+---
 
 ## Every delivery gets its own Receive
 

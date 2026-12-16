@@ -1,4 +1,10 @@
-# Factory Ledger operating model review (2026-10-28)
+# Factory Ledger operating model
+
+> **Updated December 15, 2026.** The staff guides ([Arturo](03-guide-arturo.md), [Luz and Miriam](04-guide-luz.md), [Michael](05-guide-michael.md)), the [access page](06-access-reference.md) and the [procedures](08-standard-operating-procedures.md) match what is live now.
+>
+> Everything else here (this page below, 01, 02, 07 and 09) is the **review of October 28, 2026**, kept as history. Much of it is no longer true: people now record under their own names, the FL Assistant is on, and the two ChatGPT assistants can no longer record.
+
+## The review of 2026-10-28
 
 Read-only review of how Factory Ledger is built, what production actually runs today, and how Arturo, Luz, Miriam and Michael should use it. Nothing in production, the code, the GPTs or any setting was changed to produce this.
 
