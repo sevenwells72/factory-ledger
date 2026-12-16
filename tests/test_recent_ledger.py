@@ -251,7 +251,7 @@ def test_dashboard_activity_renders_occurred_entered_lag_and_backfill_badge():
 
     # Read the cache-buster from index.html instead of hardcoding it. The old
     # assertions pinned dashboard.css?v=40 / shell-layout.css?v=3 /
-    # dashboard.js?v=57 and rotted the moment any of the three was bumped —
+    # dashboard.js?v=56 and rotted the moment any of the three was bumped —
     # index.html was at v=42 / v=5 / v=59 while this test still asserted the
     # old numbers. What actually matters here is that each asset the Activity
     # feed depends on is referenced ONCE, with a numeric cache-buster, and that
