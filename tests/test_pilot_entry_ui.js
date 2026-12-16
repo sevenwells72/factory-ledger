@@ -555,3 +555,22 @@ test('Ship lot choice shows no hold line when nothing is on hold',async()=>{
   assert.equal(h.find(node=>node.dataset.heldShipLots!==undefined,scope).hidden,true);h.manual(scope);
   assert.equal(h.all(node=>node.tag==='option'&&node.dataset.onHold!==undefined,scope).length,0);
 });
+
+// Cases keep the lot of their baking date (cards 04.1/04.2, build queue 8).
+test('Pack asks a bulk case for the baking date on the case, finds that batch, and never asks for pouches',async()=>{
+  const h=await harness('pack'),today={id:21,lot_id:21,lot_code:'DEC 14 2026',available_lb:300},older={id:20,lot_id:20,lot_code:'DEC 01 2026',available_lb:0};
+  let answer={lots:[today],baking_date_applies:true};const asked=[];h.setStock(async path=>{asked.push(path);return /baked_on/.test(path)?answer:{lots:[today,older],baking_date_applies:true};});
+  await h.pick('source');await h.pick('target');h.field('cases').value='4';h.submit();assert.equal(h.tickets.length,0);assert.match(h.failures.at(-1),/Enter the baking date on the cases/);
+  const input=h.find(node=>node.dataset.bakingDate!==undefined),text=()=>h.all(node=>node.textContent).map(node=>node.textContent).join(' | ');
+  const day=async(value,next)=>{answer=next;input.value=value;await input.onchange();};
+  await day('2026-12-01',{lots:[older],baked_on:'2026-12-01'});assert.match(asked.at(-1),/product_id=1561&pack_source=true&baked_on=2026-12-01/);assert.match(text(),/Selected batch: DEC 01 2026/);
+  h.submit();assert.deepEqual(h.tickets.at(-1).body.lot_allocations,[{lot_id:20,quantity_lb:100}]);h.tickets.at(-1).options.onEdit();
+  await day('2026-12-02',{lots:[],baked_on:'2026-12-02'});assert.match(text(),/No batch of this product was baked that day/);const before=h.tickets.length;h.submit();assert.equal(h.tickets.length,before,'the batch of the earlier date is not kept');
+  await day('2026-12-14',{lots:[today,older]});assert.match(text(),/No batch of this product/,'a server that does not know baking dates never picks a lot');
+  await day('2026-12-14',{lots:[today,{...older,on_hold:true}],baked_on:'2026-12-14'});assert.match(text(),/more than one batch/);h.all(node=>node.dataset.bakedLot).at(0).onclick();h.submit();assert.deepEqual(h.tickets.at(-1).body.lot_allocations,[{lot_id:21,quantity_lb:100}]);
+  h.tickets.at(-1).options.onEdit();h.button('Use suggested FIFO (oldest first)').onclick();h.submit();assert.equal('lot_allocations' in h.tickets.at(-1).body,false);
+});
+test('Pack of a bought bulk item keeps FIFO without a question',async()=>{
+  const h=await harness('pack');h.setStock(async()=>({lots:[{id:21,lot_id:21,lot_code:'26-11-02-CREA-001',available_lb:300}]}));await h.pick('source');await h.pick('target');h.field('cases').value='4';
+  assert.equal(h.find(node=>node.dataset.bakingDate!==undefined),undefined);h.submit();assert.equal(h.tickets.length,1);
+});

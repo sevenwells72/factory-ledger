@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 10:47 — The baking date names the batch lot and the cases (build queue 8)
+- **File(s) changed:** `baking_date.py`, `main.py`, `write_tickets.py`, `resolution.py`, `dashboard/entry.js`, `tests`, `docs`
+- **What changed:** Made-up batch codes carry the baking date; the Pack form finds the batch by the baking date on the cases; a code that says another day or another batch gets a note, never a block
+- **Why:** Cards B61 and B62, by assistant on Michael's instruction of 2026-12-16
+
+---
+
 ## 2026-12-16 09:59 — Record pull request 311, database change 114 and the notice-reminders job (changelog rows 385 to 387)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Three rows: 385 purchase requests as built, 386 merged and deployed with migration 114 applied on production, 387 the Railway cron service notice-reminders created.

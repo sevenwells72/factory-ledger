@@ -44,6 +44,7 @@ import lot_confirmation
 import oat_bran_substitution
 import product_archive
 import kosher_oats
+import baking_date
 import batch_yield
 import lot_holds
 import yashan_season
@@ -9029,6 +9030,13 @@ def _make_weighed_output(product, standard_output, weighed_output_lb):
     return weighed, round(difference * 100, 1)
 
 
+def _plant_day(happened):
+    """The day in New York something happened; today when no time was given."""
+    if happened is None:
+        return get_plant_now().date()
+    return (happened.astimezone(PLANT_TIMEZONE) if happened.tzinfo else happened).date()
+
+
 def _make_preview_core(cur, req, *, product=None, auto_substitute=True, weighed_output_lb=None):
     product = product if product is not None else resolve_product_full(cur, req.product_name)
     batch_size = float(product.get('default_batch_lb') or 0)
@@ -9138,10 +9146,9 @@ def _make_preview_core(cur, req, *, product=None, auto_substitute=True, weighed_
     if req.lot_code:
         lot_code = normalize_lot_code_input(req.lot_code)
     else:
-        now = get_plant_now()
-        date_part = now.strftime("%y-%m%d")
-        seq = next_lot_sequence(cur, f"B{date_part}-%")
-        lot_code = f"B{date_part}-{seq:03d}"
+        # B61: a code FL makes up carries the baking date, not the day of entry.
+        prefix = baking_date.code_prefix(_plant_day(req.occurred_at))
+        lot_code = f"{prefix}{next_lot_sequence(cur, prefix + '%'):03d}"
 
     siblings = get_sibling_skus(cur, product['id'])
     yield_note = f" (estimated yield with {yield_multiplier}x multiplier; actual weight may differ)" if yield_multiplier != 1.0 else ""
@@ -9246,9 +9253,8 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
     if req.lot_code:
         lot_code = normalize_lot_code_input(req.lot_code)
     else:
-        date_part = now.strftime("%y-%m%d")
-        seq = next_lot_sequence(cur, f"B{date_part}-%")
-        lot_code = f"B{date_part}-{seq:03d}"
+        prefix = baking_date.code_prefix(_plant_day(occurred_at))     # B61, as in the preview
+        lot_code = f"{prefix}{next_lot_sequence(cur, prefix + '%'):03d}"
 
     output_lot_id, is_new_lot, output_lot_uuid = find_or_create_lot(cur, product['id'], lot_code, 'production_output')
     kosher_tiers.output_matches(cur, output_lot_id, product)
