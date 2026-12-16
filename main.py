@@ -11070,12 +11070,12 @@ def _trace_input_tree(cur, lot_row):
     return origin
 
 
-def _trace_wrong_lots(cur, own_lot_ids, inputs=(), trees=()):
+def _trace_wrong_lots(cur, own_lot_ids, inputs=()):
     """Wrong-lot corrections (118) for the /trace lookups; {} when none applies. Only adds keys."""
     def summary(c, row):
         tree = _trace_input_tree(c, row)
         return dict(_trace_ingredient_backward(c, row, corrections=False), **({'input_tree': tree} if tree else {}))
-    return wrong_lot.lookup(cur, sys.modules[__name__], own_lot_ids, inputs, summary=summary, trees=trees)
+    return wrong_lot.lookup(cur, sys.modules[__name__], own_lot_ids, inputs, summary=summary)
 
 @app.get("/trace/batch/{lot_code}")
 def trace_batch(lot_code: str, product_id: Optional[int] = Query(None), _: bool = Depends(verify_api_key)):
@@ -11193,7 +11193,6 @@ def trace_batch(lot_code: str, product_id: Optional[int] = Query(None), _: bool 
             cs_lb = float(prod_info['case_size_lb']) if prod_info and prod_info['case_size_lb'] else None
             db_lb = float(prod_info['default_batch_lb']) if prod_info and prod_info['default_batch_lb'] else None
             output_lb = float(batch['output_lb'])
-            input_tree = _trace_input_tree(cur, lot_row)
             result = {
                 **kosher_tiers.lot_fields(cur, lot_row),
                 "kosher_attested_by_actor_id":lot_row.get("kosher_attested_by_actor_id"),
@@ -11221,9 +11220,8 @@ def trace_batch(lot_code: str, product_id: Optional[int] = Query(None), _: bool 
                 "on_hand_lb": on_hand,
                 # Full backward chain from posted current-ledger lines (dashboard
                 # Traceability). "ingredients" above is unchanged for GPT readers.
-                "input_tree": input_tree,
-                **_trace_wrong_lots(cur, [lot_row['id']], [(ing['lot_id'], batch['transaction_id']) for ing in ingredients],
-                                    trees=[input_tree]),
+                "input_tree": _trace_input_tree(cur, lot_row),
+                **_trace_wrong_lots(cur, [lot_row['id']], [(ing['lot_id'], batch['transaction_id']) for ing in ingredients]),
             }
             if cs_lb and cs_lb > 0:
                 result["case_size_lb"] = cs_lb
@@ -11523,8 +11521,7 @@ def trace_ingredient(lot_code: str, product_id: Optional[int] = Query(None), _: 
                 result["upstream_ingredients"] = upstream_ingredients
 
             result.update(_trace_wrong_lots(cur, [lot['id']], [
-                (u['lot_id'], prod_txn['transaction_id']) for u in upstream_ingredients or []],
-                trees=[_trace_input_tree(cur, lot)]))
+                (u['lot_id'], prod_txn['transaction_id']) for u in upstream_ingredients or []]))
             return result
     except HTTPException:
         raise

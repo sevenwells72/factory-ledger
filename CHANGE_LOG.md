@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 15:11 — Ingredient recall: read shared lots once (extra Codex review)
+- **File(s) changed:** `wrong_lot.py`, `main.py`, `tests/test_wrong_lot.py`
+- **What changed:** The search for corrections further back reads each lot once and only when a correction is on record, instead of building the whole backward tree.
+- **Why:** Extra Codex review before release of pull request 336: deep histories with shared lots could make the ingredient lookup slow.
+
+---
+
 ## 2026-12-16 15:01 — Wrong-lot corrections: fixes after the third Codex review
 - **File(s) changed:** `wrong_lot.py`, `main.py`, `dashboard/traceability.html`, `tests`
 - **What changed:** The ingredient lookup names corrections further back; one shipment is one row in the affected list, with the surer mark; what is reached only through a possible link stays possible; the recall graph also shows extra receipts of the lot really used.

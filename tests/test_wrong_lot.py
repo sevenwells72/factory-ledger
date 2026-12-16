@@ -694,3 +694,31 @@ def test_a_possible_link_stays_possible_down_the_line(client, db_cursor, actors,
         '/trace/batch/' + code, params={'product_id': world.product}, headers=READ).json()['affected_shipments']}
     assert (world.uc, 'corrected') in links(world.uc)
     assert (world.uc, 'possible') in links('C' + world.uc[1:]) and (world.uc, 'corrected') not in links('C' + world.uc[1:])
+
+
+# ── The extra review before release ──
+
+def test_the_ingredient_lookup_reads_shared_lots_once(client, db_cursor, on, monkeypatch):
+    """Six steps of four lots, each made from all four of the step before: 4^6 paths, 24 lots."""
+    tag = uuid4().hex[:8].upper()
+    level = [item(db_cursor, f'WL step 0 {tag} {n}', 'ingredient', f'S0{n}-{tag}', 'received') for n in range(4)]
+    for step in range(1, 7):
+        made = [item(db_cursor, f'WL step {step} {tag} {n}', 'batch', f'S{step}{n}-{tag}', 'production_output') for n in range(4)]
+        for out in made:
+            post(db_cursor, 'make', '2026-12-02 08:00', [(out, 40), *[(lot, -10) for lot in level]])
+        level = made
+    asked, real = [], main._trace_input_tree
+    monkeypatch.setattr(main, '_trace_input_tree', lambda *a: asked.append(1) or real(*a))
+    get = lambda: client.get(f'/trace/ingredient/S60-{tag}', params={'product_id': level[0][0]}, headers=READ)
+    before = get()
+    assert before.status_code == 200 and 'wrong_lot_corrections' not in before.json() and not asked
+
+    class Counting:
+        count = 0
+        def execute(self, sql, params=None):
+            Counting.count += 1
+            return db_cursor.execute(sql, params)
+        def fetchall(self):
+            return db_cursor.fetchall()
+    unrelated = [{'transaction_id': 1, 'entry': None, 'link': 'possible', 'recorded_lot': {'lot_id': -1}, 'used_lot': {'lot_id': -2}}]
+    assert wrong_lot.upstream(Counting(), unrelated, [level[0][1]]) == [] and Counting.count == 7

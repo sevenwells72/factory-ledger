@@ -615,7 +615,33 @@ def in_tree(items, origin):
     return [c for c in items if c['transaction_id'] in found]
 
 
-def lookup(cur, api, own_lot_ids, inputs=(), summary=None, trees=()):
+def upstream(cur, items, lot_ids_):
+    """The corrections named on any Make or Pack behind these lots, however far back. Every lot is read
+    once and one query reads a whole step, so shared ingredients cost nothing extra."""
+    found, level = {}, set(lot_ids_)
+    seen = set(level)
+    while level and items:
+        cur.execute("""
+            SELECT i.lot_id, i.transaction_id FROM ledger_current_transaction_lines i
+            WHERE i.transaction_id IN (
+                SELECT t.id FROM ledger_current_transactions t
+                JOIN ledger_current_transaction_lines o ON o.transaction_id=t.id AND o.lot_id=ANY(%s) AND o.quantity_lb>0
+                WHERE t.effective_status='posted' AND t.type IN ('make','pack'))
+              AND i.lot_id IS NOT NULL
+            GROUP BY i.transaction_id, i.lot_id HAVING SUM(i.quantity_lb)<0""", (sorted(level),))
+        level = set()
+        for row in cur.fetchall():
+            level.add(row['lot_id'])
+            for note in input_notes(items, row['lot_id'], row['transaction_id']):
+                found[note['transaction_id']] = True
+                if note.get('other_lot'):
+                    level |= {note['other_lot']['lot_id'], *possible_lots(items, note['other_lot']['lot_id'])}
+        level -= seen
+        seen |= level
+    return [c for c in items if c['transaction_id'] in found]
+
+
+def lookup(cur, api, own_lot_ids, inputs=(), summary=None):
     """For the older lookups (/trace/...): {} when nothing applies, else
 
       wrong_lot_corrections  every correction of these lots, or of an input lot in that very
@@ -625,7 +651,7 @@ def lookup(cur, api, own_lot_ids, inputs=(), summary=None, trees=()):
       affected_batches, affected_shipments
                              everything downstream of these lots through recorded and corrected
                              entries, to the customer; link = linked, corrected or possible
-    `inputs`: [(lot_id, transaction_id)] the lots a batch used; `trees`: backward trees already annotated. Recorded figures are not changed."""
+    `inputs`: [(lot_id, transaction_id)] the lots a batch used. Recorded figures are not changed."""
     items = corrections(cur, api)
     if not items:
         return {}
@@ -663,8 +689,7 @@ def lookup(cur, api, own_lot_ids, inputs=(), summary=None, trees=()):
                     'quantity_lb': sh['quantity_lb']})
     for lot_id, transaction_id in inputs:
         found.update({n['transaction_id']: by_id[n['transaction_id']] for n in input_notes(items, lot_id, transaction_id)})
-    for tree in trees:
-        found.update({c['transaction_id']: c for c in in_tree(items, tree)})
+    found.update({c['transaction_id']: c for c in upstream(cur, items, own)})
     if not found:
         return {}
     known = set(own) | {lot_id for lot_id, _ in inputs}
