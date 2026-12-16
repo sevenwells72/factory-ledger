@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 19:53 — Saved the useful parts of pull requests 127, 32, 29 and 91
+- **File(s) changed:** `docs/saved-from-closed-pull-requests-2026-12-15.md`, `docs/traceability/FACTORY_LEDGER_TRACEABILITY_RULEBOOK.md`
+- **What changed:** New document with the proxy trust section (127), two open screen findings (32) and the October 8 Dutch supplier cleanup with its script (91). Traceability rulebook raised from version 0.1 to 1.0 (29).
+- **Why:** Michael's yes 2026-12-15: keep the useful parts, then close the old pull requests
+
+---
+
 ## 2026-12-15 19:51 — One record pull request for five old ones: 174, 201, 207, 244 and 252 (changelog rows 365 to 370)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `scripts/granola_count_1109.py`, `audits/results/granola-count-1109-execution.json`, `docs/deployments/pr173-production-rollout-plan-2026-11-02.md`
 - **What changed:** Added rows 365-370 with the original text of old rows 248, 276, 286, 320, 321 and 326; brought over the granola count script and journal and the pull request 173 rollout plan unchanged.
