@@ -230,7 +230,7 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('GET', '/notices'), ('GET', '/notices/count'), ('POST', '/notices/{notice_id}/read'),
         ('POST', '/notices/read-all'), ('POST', '/notices/test'),
         # 111: open orders for the receive form, unmatched deliveries, late link and undo (Luz or Michael).
-        ('GET', '/receive/open-orders'), ('GET', '/receive/unmatched'),
+        ('GET', '/receive/open-orders'), ('GET', '/receive/unmatched'), ('GET', '/receive/by-paperwork'),
         ('POST', '/receive/{transaction_id}/link'), ('POST', '/receive/links/{link_id}/undo'),
         # To-make list (card B52): read-only, any named person.
         ('GET', '/production/to-make'),

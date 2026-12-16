@@ -1,5 +1,24 @@
 # Change Log
 
+## 2026-12-16 11:42 — Several supplier lots: an older number without a supplier stands for one supplier only
+- **File(s) changed:** `supplier_codes.py`, `tests/test_several_supplier_lots.py`
+- **What changed:** Lists are compared one to one, so a recorded number with no supplier no longer matches the same number from two suppliers; such a list needs a new lot.
+- **Why:** Finding of the extra Codex review of pull request 325
+
+---
+
+## 2026-12-16 10:57 — Several supplier lots: numbers are compared with their supplier, and Receive again keeps each supplier
+- **File(s) changed:** `supplier_codes.py`, `main.py`, `write_tickets.py`, `dashboard/receive-extras.js`, `dashboard/receipt.js`, `tests`
+- **What changed:** A lot refuses a corrected list on every receive route; the same number from two suppliers is two lots
+- **Why:** Review findings on build queue 7, by assistant on Michael's instruction
+
+---
+
+## 2026-12-16 10:39 — Receive: several supplier lots, expected deliveries, find by paperwork number (build queue 7)
+- **File(s) changed:** `supplier_codes.py`, `receive_matching.py`, `write_tickets.py`, `formula_entry.py`, `shift_summary.py`, `main.py`, `dashboard/receive-extras.js`, `dashboard/entry.js`, `tests`, `docs`
+- **What changed:** Up to 20 supplier lot numbers on one delivery, named on every screen that shows the lot; list of expected deliveries and a search by BOL, delivery or PO number on the Receive screen
+- **Why:** Cards B21, B36 and B38, by assistant on Michael's instruction of 2026-12-16
+
 ## 2026-12-16 11:41 — Enough or short: the cases of a Ready order are not free stock for other orders
 - **File(s) changed:** `main.py`, `stock_check.py`, `dashboard/so-list.js`, `dashboard/to-make.html`, `docs/operating-model/04-guide-luz.md`, `tests/test_stock_check.py`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** SALES_ORDER_READINESS_SQL hands stock to orders marked Ready first, then by date wanted; the To make list follows because it reads the same numbers. Screen texts and Luz's guide say so; three tests.

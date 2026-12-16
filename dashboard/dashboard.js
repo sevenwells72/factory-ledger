@@ -1166,6 +1166,7 @@
         const parts = [lot.lot_code];
         // No-break spaces keep "Supplier 260901" and "80 lb" whole; lines wrap at the dots.
         if (lot.supplier_lot_code) parts.push('Supplier\u00a0' + lot.supplier_lot_code);
+        else if (lot.supplier_lots?.length) parts.push('Supplier lots ' + lot.supplier_lots.join(', ') + ' (pooled)');
         if (group.lots.length > 1) parts.push(traceQuantity(lot).replace(' ', '\u00a0'));
         traceText(lots, 'span', parts.join(' · ')).className = 'ingredient-lot';
       }
@@ -1193,7 +1194,7 @@
       traceText(panel, 'h6', `${data.kind === 'pack' ? 'Packed' : 'Made'} #${transaction.transaction_id}`);
       if (!transaction.consumed.length) traceText(panel, 'p', 'No consumed lots recorded.');
       for (const item of transaction.consumed) {
-        const label = `${item.product_name} · Lot ${item.lot_code}${item.supplier_lot_code ? ' · Supplier lot ' + item.supplier_lot_code : ''} · ${traceQuantity(item)}`;
+        const label = `${item.product_name} · Lot ${item.lot_code}${item.supplier_lot_code ? ' · Supplier lot ' + item.supplier_lot_code : item.supplier_lots?.length ? ' · Supplier lots ' + item.supplier_lots.join(', ') + ' (pooled)' : ''} · ${traceQuantity(item)}`;
         if (data.kind === 'pack' && item.product_type === 'batch') {
           const batch = document.createElement('details');
           batch.className = 'production-trace';

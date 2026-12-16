@@ -50,6 +50,7 @@ import yashan_season
 import person_notices
 import order_notices
 import receive_matching
+import supplier_codes as supplier_lot_list
 import purchase_requests
 import stock_check
 import weekly_view
@@ -6047,6 +6048,7 @@ def _receive_preview_core(cur, req: ReceiveRequest, *, product=None):
     if req.supplier_lot_entries:
         response["commingled"] = True
         response["supplier_lot_entries"] = req.supplier_lot_entries
+        response["supplier_lots"] = supplier_lot_list.listed(req.supplier_lot_entries)
     # FR-2 lookahead: which open expected receipt (if any) this
     # commit would link to. Informational only.
     # 111: no lookahead to the oldest open order; the PO number or a picked order decides.
@@ -6087,6 +6089,11 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
                                                       kosher_tier=receive_tier if receive_tier != kosher_tiers.tier(product) else None)
     cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (lot_id,))
     stock_by_hand.receive(cur, req, product['id'], lot_id)
+    if not is_new_lot and not supplier_lot_list.same_numbers(cur, lot_id, req.supplier_lot_entries):
+        # Every route: a corrected list never adds to the numbers of an older delivery.
+        raise HTTPException(409, {'error_code': 'LOT_IDENTITY_MISMATCH',
+                                  'message': 'This lot already has other supplier lots; use a new lot for this delivery.',
+                                  'message_es': 'Este lote ya tiene otros lotes del proveedor; usa un lote nuevo para esta entrega.'})
     if stock_by_hand.live_at(cur):
         lot_confirmation.real_supplier(cur, supplier_id, lock=True)
         _receive_supplier_parties(cur, req, lock=True)
@@ -6217,6 +6224,7 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
         response.setdefault("warnings", []).append(code_similarity)
     if supplier_entries_saved:
         response["supplier_lot_entries_created"] = len(supplier_entries_saved)
+        response["supplier_lots"] = supplier_lot_list.listed(req.supplier_lot_entries)
     response["expected_receipt"] = expected_receipt_summary
     if expected_receipt_summary:
         response["message"] += (
@@ -6241,6 +6249,10 @@ def receive(req: ReceiveRequest, _: bool = Depends(verify_api_key), request: Req
         lot_confirmation.fail(
             "SUPPLIER_REQUIRED", "Enter the supplier name.", "Ingresa el nombre del proveedor.")
     req.supplier_lot_code = (req.supplier_lot_code or "").strip() or "N/A"
+    # A pooled delivery has no number of its own: one sent beside the list joins the list.
+    req.supplier_lot_code, req.supplier_lot_entries = supplier_lot_list.gather(
+        None if req.supplier_lot_entries and getattr(req, 'no_supplier_lot', None) else req.supplier_lot_code, req.supplier_lot_entries,
+        shipper_name=req.shipper_name)
 
     try:
         with get_transaction() as cur:
@@ -18377,6 +18389,7 @@ def dashboard_api_production_trace(
             """, (kind, ids))
             lines = cur.fetchall()
         recorded = _recorded_make_inputs(cur, ids) if kind == 'make' else {}
+        several = supplier_lot_list.by_lot(cur, [row['lot_id'] for row in lines])
     by_transaction = {tid: [] for tid in ids}
     totals = {}
     for row in lines:
@@ -18386,6 +18399,8 @@ def dashboard_api_production_trace(
             'product_id', 'product_name', 'product_type', 'lot_id',
             'lot_code', 'supplier_lot_code')}
         item.update(quantity=float(quantity), unit=unit)
+        if several.get(row['lot_id']):
+            item['supplier_lots'] = several[row['lot_id']]
         by_transaction[row['transaction_id']].append(item)
         key = (row['product_id'], unit)
         if key not in totals:
@@ -22125,6 +22140,9 @@ def audit_integrity():
                 JOIN products p ON p.id = l.product_id
                 WHERE l.entry_source = 'received'
                   AND l.supplier_lot_code IS NULL
+                  -- a delivery with several supplier lots lists them in lot_supplier_codes
+                  AND NOT EXISTS (SELECT 1 FROM lot_supplier_codes c
+                                  WHERE c.lot_id = l.id AND NULLIF(btrim(c.supplier_lot_code), '') IS NOT NULL)
             """)
             missing_slc = cur.fetchall()
             checks.append({
