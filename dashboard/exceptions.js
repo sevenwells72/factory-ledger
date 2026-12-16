@@ -31,6 +31,8 @@
       const explain=tipped(actions,'button',ui.t('Explain','Explicar'),'explain');explain.dataset.explain=item.id;explain.setAttribute('aria-controls',explanation.id);explain.setAttribute('aria-expanded','false');
       explain.onclick=()=>{explanation.hidden=!explanation.hidden;explain.setAttribute('aria-expanded',String(!explanation.hidden));};
       if(ui.resolutionChoices(item).length){const button=tipped(actions,'button',ui.t('Resolve','Resolver'),'resolve');button.dataset.resolve=item.id;button.onclick=()=>open(item.id);}
+      // Shortages and unidentified lots stay with Arturo or Michael (Michael, 2026-12-09); FL refuses anyone else.
+      else if(Array.isArray(item.allowed_actions)&&['SHORTAGE','NEGATIVE_BALANCE','UNIDENTIFIED_LOT'].includes(item.kind))ui.el('p',ui.t('Arturo or Michael closes this one.','Arturo o Michael cierra este.'),actions).className='muted inventory-people';
     }}
     if(recent.length){const section=ui.el('section',undefined,content);section.className='panel';ui.el('h2',ui.t('Needs follow-up','Necesita seguimiento')+' · '+recent.length,section);renderRows(recent,section);}
     if(opening.length){const group=ui.el('details',undefined,content);group.className='panel opening-stock';ui.el('summary',ui.t('Opening-stock items','Elementos del inventario inicial')+' · '+opening.length,group);renderRows(opening,group);}
@@ -93,33 +95,37 @@
     const form=ui.el('form',undefined,panel);form.className='fields';
     const choices=ui.resolutionChoices(item);
     if(!choices.length){const p=ui.el('p',ui.t('You cannot resolve this one. The owner decides it.','No puedes resolver esta. La decide el propietario.'),panel);p.className='neutral';form.remove();return;}
-    const label=ui.el('label',ui.t('Resolution','Resolución'),form),kind=ui.el('select',undefined,label);label.title=G.field('resolution',ui.lang);const receivePhoto=item.kind==='RECEIVE_PHOTO_MISSING';choices.forEach(k=>{const own=receivePhoto&&k==='waived'?['Waive (type why)','Eximir (escribe por qué)']:labels[k];const o=ui.el('option',own?ui.t(...own):k,kind);o.value=k;});
+    const label=ui.el('label',ui.t('Resolution','Resolución'),form),kind=ui.el('select',undefined,label);label.title=G.field('resolution',ui.lang);const receivePhoto=item.kind==='RECEIVE_PHOTO_MISSING',noCopy=item.kind==='NO_SIGNED_COPY';choices.forEach(k=>{const own=receivePhoto&&k==='waived'?['Waive (type why)','Eximir (escribe por qué)']:noCopy&&k==='photo_attached'?['Add the photo of the signed paper','Agregar la foto del papel firmado']:noCopy&&k==='acknowledged'?['Close without a photo (reason and note)','Cerrar sin foto (motivo y nota)']:labels[k];const o=ui.el('option',own?ui.t(...own):k,kind);o.value=k;});
     ui.el('small',both(G.field,'resolution'),label).className='field-help';
     const guide=ui.el('div',undefined,form);guide.className='wide option-guide';guide.setAttribute('aria-live','polite');
     const fields=ui.el('div',undefined,form);fields.className='wide fields';
     function field(name,en,es,type='text',help=name){const l=ui.el('label',ui.t(en,es),fields),i=ui.el(type==='textarea'?'textarea':'input',undefined,l);i.name=name;if(type!=='textarea')i.type=type;
       const text=both(G.field,help);l.title=String(text);const small=ui.el('small',text,l);small.className='field-help';return i;}
     let note,count,receipt,photo,code,reason;
-    function renderGuide(){guide.replaceChildren();const help=['en','es'].map(lang=>G.option(kind.value,lang));if(!help[0])return;
+    function renderGuide(){guide.replaceChildren();const help=['en','es'].map(lang=>G.option(kind.value,lang,item.kind));if(!help[0])return;
       for(const [key,en,es] of [['use','Use when: ','Úsalo cuando: '],['example','Example: ','Ejemplo: '],['effect','This will: ','Esto hará: ']]){const p=ui.el('p',undefined,guide);p.dataset.guide=key;ui.el('strong',ui.t(en,es),p);ui.el('span',ui.t(help[0][key],help[1][key]),p);}}
     function update(){fields.replaceChildren();renderGuide();const required=ui.noteRequired(kind.value);const words=ui.ownWordsMin(kind.value);note=words?field('note','Why is it off? In your own words (required)','¿Por qué no cuadra? Con tus propias palabras (obligatoria)','textarea','note'):required?field('note','Note (required)','Nota (obligatoria)','textarea',kind.value==='unverified'?'note_unverified':'note'):field('note','Note (optional)','Nota (opcional)','textarea');note.required=required;if(words)note.minLength=words;if(receivePhoto&&kind.value==='waived')note.minLength=5;count=receipt=photo=code=reason=null;
+      if(noCopy){fields.replaceChildren();
+        if(kind.value==='acknowledged'){const l=ui.el('label',ui.t('Why is there no signed copy? (required)','¿Por qué no hay copia firmada? (obligatorio)'),fields);reason=ui.el('select',undefined,l);reason.name='reason_code';reason.required=true;ui.el('option',ui.t('Choose','Elige'),reason).value='';for(const [v,en,es] of ui.noSignedCopyReasons)ui.el('option',ui.t(en,es),reason).value=v;ui.el('small',both(G.field,'no_copy_reason'),l).className='field-help';
+          note=field('note','What did you find out? (required)','¿Qué averiguaste? (obligatorio)','textarea','note_no_copy');note.required=true;note.minLength=5;note.maxLength=2000;}
+        else note=field('note','Note (required)','Nota (obligatoria)','textarea');note.required=true;}
       if(kind.value==='counted'){count=field('counted_lb','Physically counted lb','Libras contadas físicamente','number');count.step='any';count.min='0';count.required=true;}
       if(kind.value==='missing_movement'){receipt=field('receipt_number','Evidence Receipt #','Recibo de evidencia #');receipt.required=true;}
       if(kind.value==='identified'){code=field('supplier_lot_code','Supplier lot code','Código de lote del proveedor');code.required=true;const l=ui.el('label',ui.t('Reason','Motivo'),fields);reason=ui.el('select',undefined,l);[['data_entry_error','Data-entry error / Error de captura'],['wrong_lot','Wrong lot used / Lote equivocado']].forEach(([v,t])=>{const o=ui.el('option',t,reason);o.value=v;});const text=both(G.field,'reason');l.title=String(text);ui.el('small',text,l).className='field-help';}
-      if(['counted','photo_attached'].includes(kind.value)){photo=field('photo','Photo','Foto','file',kind.value==='photo_attached'?'photo_bol':'photo');photo.accept='image/jpeg,image/png,image/webp';if(kind.value==='photo_attached')photo.required=true;}
+      if(['counted','photo_attached'].includes(kind.value)){photo=field('photo','Photo','Foto','file',kind.value==='photo_attached'?(noCopy?'photo_signed':'photo_bol'):'photo');photo.accept='image/jpeg,image/png,image/webp';if(kind.value==='photo_attached')photo.required=true;}
       preview.replaceChildren();
     }
     const button=tipped(form,'button',ui.t('Review resolution','Revisar resolución'),'review');button.type='submit';button.className='primary';const preview=ui.el('div',undefined,panel);kind.onchange=update;update();form.oninput=()=>preview.replaceChildren();
     const confirm=values=>{const p=ui.el('p',undefined,preview);p.className='notice confirm-line';p.dataset.confirm=kind.value;ui.el('strong',both(G.confirmLine,item,kind.value,values),p);};
     form.onsubmit=async event=>{event.preventDefault();button.disabled=true;preview.replaceChildren();try{
       if(kind.value==='identified'){confirm({supplier_lot_code:code.value.trim()});const host=ui.el('div',undefined,preview);ui.ticketCard(host,'/lots/'+item.lot.id+'/supplier-lot/prepare',{supplier_lot_code:code.value,reason_code:reason.value,...(note.value.trim()?{note:note.value}:{}),client_source:'dashboard'},{onRecorded:result=>{form.remove();const ids=result.resolved_exception_ids||[];const p=ui.el('p',ids.length?ui.t('Resolved exception ','Excepción resuelta ')+ids.map(id=>'#'+id).join(', '):ui.t('No open exception was closed by this correction.','Esta corrección no cerró ninguna excepción abierta.'),preview);p.className='neutral';p.dataset.resolved=ids.join(',');load();}});return;}
-      const extra={};if(count)extra.counted_lb=Number(count.value);if(receipt)extra.receipt_number=receipt.value;
+      const extra={};if(count)extra.counted_lb=Number(count.value);if(receipt)extra.receipt_number=receipt.value;if(noCopy&&reason)extra.reason_code=reason.value;
       if(photo?.files[0])extra.attachment_id=(await ui.upload(photo.files[0],kind.value==='photo_attached'?'bol':'correction_photo')).attachment_id;
       const {action,body}=ui.decisionRequest(kind.value,note.value,extra);
       // Use FL's compatible explicit decision routes; its response identifies the XR action receipt.
       // Show the latest FL snapshot and exact submitted evidence before the decision.
       const current=await ui.request('/exceptions/'+item.id);if(!ui.resolutionChoices(current).includes(kind.value)){selected=current;renderForm();await load();return;}
-      confirm({counted_lb:extra.counted_lb,receipt_number:extra.receipt_number});
+      confirm({counted_lb:extra.counted_lb,receipt_number:extra.receipt_number,reason:noCopy&&reason?reason.selectedOptions?.[0]?.textContent:undefined});
       ui.el('h3',ui.t('Review — no decision recorded yet','Revisa — aún no se ha registrado la decisión'),preview);const data=ui.el('div',undefined,preview);data.innerHTML=ui.draftHtml(current.detail)+ui.draftHtml(body.resolution_kind&&labels[body.resolution_kind]?{...body,resolution_kind:String(ui.t(...labels[body.resolution_kind]))}:body);
       const record=tipped(preview,'button',ui.t('Confirm resolution','Confirmar resolución'),'confirm');record.className='primary';const chosen=kind.value;record.onclick=async()=>{record.disabled=true;
         try{const result=await ui.request('/exceptions/'+item.id+'/'+action,body),outcome=ui.decisionOutcome(action,result);

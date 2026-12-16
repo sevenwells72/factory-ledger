@@ -6,6 +6,7 @@ from psycopg2.extras import Json
 
 import exceptions_enforcement as a3b
 import lot_confirmation as a5
+import permissions
 
 
 def supplier_code(value):
@@ -19,6 +20,23 @@ def supplier_code(value):
                             'PENDING', 'NOTAVAILABLE', 'NOTAPPLICABLE'}):
         a5.fail('SUPPLIER_LOT_CODE_INVALID', 'Enter a real supplier lot code (1–200 characters), not a placeholder.')
     return code
+
+
+def require_identifier(cur, actor, lot_id):
+    """Identifying a lot that has no supplier lot yet is Arturo's or Michael's (2026-12-09).
+    Correcting the code of a lot that already has one stays open to everyone who could before."""
+    if permissions.inventory_person(actor):
+        return
+    cur.execute('''SELECT identity_status, supplier_lot_code, EXISTS (SELECT 1 FROM exceptions e
+                          WHERE e.lot_id=lots.id AND e.kind='UNIDENTIFIED_LOT' AND e.status IN ('open','escalated')) AS flagged
+                   FROM lots WHERE id=%s''', (lot_id,))
+    lot = cur.fetchone()
+    if not lot:
+        return                      # the caller reports the missing lot
+    code = re.sub(r'[^A-Z0-9]', '', (lot['supplier_lot_code'] or '').upper())
+    if lot['flagged'] or lot['identity_status'] == 'unidentified' or code in ('', 'NA'):
+        permissions.require_inventory_person(actor, 'identify a lot that has no supplier lot',
+                                             'identificar un lote que no tiene lote de proveedor')
 
 
 def _norm(code):

@@ -109,13 +109,26 @@ RESOLUTION_KINDS = {
     'KOSHER_OATS_HOLD': ('released',),      # migration 105: Michael releases a wrong-oats batch to ship
     'LOT_REHOLD': ('released',),            # migration 112: Michael releases a batch he put back on hold
     'ASSISTANT_OFFLINE': ('acknowledged',),
-    'NO_SIGNED_COPY': ('acknowledged',),     # migration 107: Luz reviews every shipment with no signed copy
+    # migration 107: Luz reviews every shipment with no signed copy. She closes it with the signed
+    # paper's photo added later, or with one of the set reasons plus a typed note (Michael, 2026-12-09).
+    'NO_SIGNED_COPY': ('photo_attached', 'acknowledged'),
     # 111: a delivery saved without its photo. Arturo closes it by attaching the photo.
     # Owner decision 2026-12-15: Michael, Luz or Arturo (not Miriam) may waive it, each with a
     # typed reason (named_waiver, waiver_reason). Shipping's photo items stay owner-only.
     'RECEIVE_PHOTO_MISSING': ('photo_attached', 'waived'),
 }
 DEFAULT_RESOLUTIONS = ('resolved', 'waived')
+# Inventory work: closed by Arturo or Michael, never Luz or Miriam (Michael, 2026-12-09).
+INVENTORY_KINDS = frozenset({'SHORTAGE', 'NEGATIVE_BALANCE', 'UNIDENTIFIED_LOT'})
+# Why a shipment stays without a signed copy: one set reason, always with a typed note.
+NO_SIGNED_COPY_REASONS = {
+    'customer_confirmed': ('The customer confirmed the delivery', 'El cliente confirmó la entrega'),
+    'carrier_has_copy': ('The carrier or driver kept the signed paper', 'El transportista o chofer se quedó con el papel firmado'),
+    'paper_lost': ('The signed paper was lost', 'El papel firmado se perdió'),
+    'nobody_signed': ('Nobody signed', 'Nadie firmó'),
+    'other': ('Other: explained in the note', 'Otro: explicado en la nota'),
+}
+NO_SIGNED_COPY_NOTE_MIN = 5
 WAIVE_KINDS = frozenset({'waived', 'written_off'})
 OWNER_RESOLUTIONS = WAIVE_KINDS            # closing without evidence is the owner's call (any role may list)
 EVIDENCE_KINDS = frozenset({'SHORTAGE', 'NEGATIVE_BALANCE'})   # closing needs a matching correction or receipt
@@ -890,6 +903,7 @@ class ResolveRequest(BaseModel):
     # 'counted': what is physically on the lot now — finite and sane, or 422 (NaN/±inf/1e400/absurd never reach SQL).
     counted_lb: Optional[float] = Field(None, ge=0, le=MAX_COUNTED_LB, allow_inf_nan=False)
     attachment_ref: Optional[str] = Field(None, min_length=1, max_length=500)   # photo for a > 500 lb counted correction
+    reason_code: Optional[str] = Field(None, max_length=40)   # NO_SIGNED_COPY closed without a photo: one of the set reasons
 
     _strip = field_validator('note', 'receipt_number', 'attachment_ref')(_non_blank)
 
@@ -1128,11 +1142,13 @@ def allowed_actions(row, actor, *, unverified=True, cur=None):
 def _allowed_actions(row, actor, *, unverified=True):
     role = permissions.role_of(actor)
     if row['status'] in ('open', 'escalated') and self_ack(row, actor):
-        return [SELF_ACK_RESOLUTION]
+        return list(RESOLUTION_KINDS[row['kind']])
     if row['status'] not in ('open', 'escalated') or not permissions.allowed('resolve_exception', role):
         return []
     owner = permissions.allowed('approve_exception', role)
     if row['kind'] in OWNER_KINDS and not owner:
+        return []
+    if row['kind'] in INVENTORY_KINDS and not permissions.inventory_person(actor):
         return []
     if row['kind'] == 'LOT_REHOLD' and (actor.get('id') is None or actor.get('key_kind') != 'actor'
                                         or permissions.selected(actor)):
@@ -1210,19 +1226,18 @@ def _record_resolution(api, cur, row, actor, kind, *, prepared=None):
         {'exception_id': row['id'], 'transaction_ids': [], 'lot_ids': []})
 
 
-# Owner decision 2026-12-08: Luz closes her own review items. An office person may
-# acknowledge a NO_SIGNED_COPY item assigned to them (owner_actor_id), and nothing else;
-# every other exception keeps the resolve_exception / approve_exception matrix.
+# Owner decision 2026-12-08: Luz closes her own review items. An office person may close a
+# NO_SIGNED_COPY item assigned to them (owner_actor_id), and nothing else; every other
+# exception keeps the resolve_exception / approve_exception matrix.
 SELF_ACK_KINDS = frozenset({'NO_SIGNED_COPY'})
-SELF_ACK_RESOLUTION = 'acknowledged'
 
 
-def self_ack(row, actor, kind=SELF_ACK_RESOLUTION):
+def self_ack(row, actor, kind='acknowledged'):
     # The person the notice is assigned to, however she signed in: with her own office
     # key or approved browser (office role), or tapped on the four-name screen, which
     # gives every staff member the staff_selected role (Codex review of PR 266: that is
     # how Luz signs in every day). The assignment (owner_actor_id) is the real gate.
-    return (row['kind'] in SELF_ACK_KINDS and kind == SELF_ACK_RESOLUTION
+    return (row['kind'] in SELF_ACK_KINDS and kind in RESOLUTION_KINDS[row['kind']]
             and permissions.role_of(actor) in (permissions.OFFICE, permissions.SELECTED_STAFF)
             and actor.get('id') is not None and row.get('owner_actor_id') == actor.get('id'))
 
@@ -1251,6 +1266,26 @@ def waiver_reason(row, kind, note):
                  f'Type why the photo is being waived (at least {WAIVER_REASON_MIN} characters). Nothing was changed.')
         return reason
     return note
+
+
+def no_signed_copy_reason(row, body):
+    """Closing "No signed copy" without the photo needs one of the set reasons and a typed note
+    (whoever closes it). Returns the resolution block kept on the item, or None for other closes."""
+    if row.get('kind') != 'NO_SIGNED_COPY' or body.resolution_kind != 'acknowledged':
+        if body.reason_code is not None:
+            fail(422, 'REASON_NOT_USED', 'A set reason is only used to close "No signed copy" without a photo.')
+        return None
+    if body.reason_code not in NO_SIGNED_COPY_REASONS:
+        fail(422, 'NO_SIGNED_COPY_REASON_REQUIRED',
+             'Choose why there is no signed copy, or attach the photo of the signed paper. Nothing was changed.',
+             message_es='Elige por qué no hay copia firmada, o adjunta la foto del papel firmado. No se cambió nada.',
+             reasons=[{'code': code, 'label_en': en, 'label_es': es} for code, (en, es) in NO_SIGNED_COPY_REASONS.items()])
+    if len(' '.join((body.note or '').split())) < NO_SIGNED_COPY_NOTE_MIN:
+        fail(422, 'NO_SIGNED_COPY_NOTE_REQUIRED',
+             f'Type what you found out (at least {NO_SIGNED_COPY_NOTE_MIN} characters). Nothing was changed.',
+             message_es=f'Escribe lo que averiguaste (al menos {NO_SIGNED_COPY_NOTE_MIN} caracteres). No se cambió nada.')
+    en, es = NO_SIGNED_COPY_REASONS[body.reason_code]
+    return {'kind': 'acknowledged', 'reason_code': body.reason_code, 'reason': en, 'reason_es': es}
 
 
 def require_resolver(actor):
@@ -1285,6 +1320,10 @@ def require_resolution(row, actor, kind, cur=None):
     mine = self_ack(row, actor, kind) or named_waiver(cur, row, actor, kind)
     if not mine:
         permissions.require('resolve_exception', actor)
+    if row['kind'] in INVENTORY_KINDS:
+        what = (('identify a lot', 'identificar un lote') if row['kind'] == 'UNIDENTIFIED_LOT'
+                else ('close an inventory shortage', 'cerrar un faltante de inventario'))
+        permissions.require_inventory_person(actor, *what)
     if not mine and (row['kind'] in OWNER_KINDS or kind in OWNER_RESOLUTIONS):
         permissions.require('approve_exception', actor)
     if row['kind'] in ('LARGE_CORRECTION', 'KOSHER_ATTESTATION'):
@@ -1305,7 +1344,7 @@ def lock_resolution(cur, exception_id):
     # Same order as attachment writes: shipment before exception, then lot.
     cur.execute('SELECT shipment_id,kind FROM exceptions WHERE id=%s', (exception_id,))
     head = cur.fetchone()
-    if head and head['kind'] == 'BOL_PHOTO_MISSING':
+    if head and head['kind'] in ('BOL_PHOTO_MISSING', 'NO_SIGNED_COPY') and head['shipment_id'] is not None:
         cur.execute('SELECT id FROM shipments WHERE id=%s FOR UPDATE', (head['shipment_id'],))
     return _one(cur, exception_id, lock=True)
 
@@ -1317,11 +1356,23 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
     row = lock_resolution(cur, exception_id)
     require_resolution(row, actor, body.resolution_kind, cur)
     note = waiver_reason(row, body.resolution_kind, body.note)
+    no_copy = no_signed_copy_reason(row, body)
     # Evidence: a shortage closes on a matching correction or receipt, never on a note
     # alone — except the explicit 'unverified' close (owner decision 2026-11-05).
     resolution_ticket_id, patch, closes = None, {}, True
     if row['kind'] in EVIDENCE_KINDS:
         resolution_ticket_id, patch, closes = shortage_evidence(api, cur, request, actor, row, body)
+    elif no_copy:
+        patch = {'resolution': no_copy}
+    elif row['kind'] == 'NO_SIGNED_COPY':
+        if not body.attachment_ref:
+            fail(422, 'PHOTO_REQUIRED', 'Upload and attach the photo of the signed paper.',
+                 message_es='Sube y adjunta la foto del papel firmado.')
+        import attachments, ship_proof
+        patch = {'photo': attachments.attach_shipment(api, cur, row['shipment_id'], body.attachment_ref, actor)}
+        if not ship_proof.is_proof(patch['photo']):
+            fail(422, 'ATTACHMENT_KIND_INVALID', 'Attach a photo of the signed BOL, pickup receipt or packing slip.',
+                 message_es='Adjunta una foto del BOL, recibo de recogida o nota de empaque firmados.')
     elif row['kind'] in ('BOL_PHOTO_MISSING', 'SHIPMENT_PROOF_MISSING') and body.resolution_kind == 'photo_attached':
         if not body.attachment_ref:
             fail(422, 'PHOTO_REQUIRED', 'Upload and attach the BOL photo.')

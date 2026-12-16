@@ -51,7 +51,8 @@ def unidentified(client, payload, actors):
     return result
 
 
-@pytest.mark.parametrize('role', ['owner', 'floor', 'office'])
+# Identifying a lot is Arturo's or Michael's, not the office's (Michael, 2026-12-09): test_luz_office_limits.py.
+@pytest.mark.parametrize('role', ['owner', 'floor'])
 @pytest.mark.parametrize('session', [False, True])
 def test_correct_identify_audit_and_replay(client, db_cursor, actors, unidentified, role, session, monkeypatch):
     actor = actors[role]
@@ -138,12 +139,13 @@ def test_wrong_role_shared_keys_and_wrong_actor(client, db_cursor, unidentified,
     error(client.post(url, headers=headers(), json=body), 403, 'ACTOR_REQUIRED')
     assert client.post(url, headers=headers(main.DASHBOARD_API_KEY), json=body).status_code == 403
     assert client.post(url, headers=headers(actors['retired']['key']), json=body).status_code == 403
-    # All three named roles are allowed by §4.3; an unrecognized role fails closed.
+    # The office role may not identify a lot (Michael, 2026-12-09); an unrecognized role fails closed.
+    error(client.post(url, headers=headers(actors['office']['key']), json=body), 403, 'PERSON_NOT_ALLOWED')
     original = main._resolve_actor
     monkeypatch.setattr(main, '_resolve_actor', lambda key: dict(original(key), role='viewer') if key == actors['floor']['key'] else original(key))
     error(client.post(url, headers=headers(actors['floor']['key']), json=body), 403, 'ROLE_NOT_ALLOWED')
     monkeypatch.setattr(main, '_resolve_actor', original)
-    draft = prepare(client, unidentified['lot_id'], actors['office']['key'], reason_code='wrong_lot')
+    draft = prepare(client, unidentified['lot_id'], actors['owner']['key'], reason_code='wrong_lot')
     error(commit(client, draft, actors['floor']['key']), 403, 'TICKET_WRONG_USER')
     error(commit(client, draft), 403, 'TICKET_WRONG_USER')
     assert get_exception(db_cursor, unidentified['exception_id'])['status'] == 'open'
@@ -179,16 +181,16 @@ def test_live_permission_and_reason_recheck(client, db_cursor, unidentified, act
 
 
 def test_inactive_actor_rechecked(client, db_cursor, unidentified, actors):
-    key = actors['office']['key']
+    key = actors['floor']['key']
     draft = prepare(client, unidentified['lot_id'], key)
-    db_cursor.execute('UPDATE actors SET active=false WHERE id=%s', (actors['office']['id'],))
+    db_cursor.execute('UPDATE actors SET active=false WHERE id=%s', (actors['floor']['id'],))
     r = commit(client, draft, key)
     error(r, 409, 'TICKET_STALE')
     assert r.json()['detail']['blockers'][0]['code'] == 'ACTOR_INACTIVE'
 
 
 def test_correct_twice_resolves_once_and_rejects_stale_draft(client, db_cursor, unidentified, actors):
-    key = actors['office']['key']
+    key = actors['floor']['key']
     first = prepare(client, unidentified['lot_id'], key)
     stale = prepare(client, unidentified['lot_id'], actors['floor']['key'], supplier_lot_code='OTHER-123')
     assert commit(client, first, key).status_code == 200
@@ -210,7 +212,7 @@ def test_escalated_and_count_packet_lot_without_receive(client, db_cursor, paylo
     db_cursor.execute("""INSERT INTO exceptions(kind,status,severity,lot_id,product_id,detail,escalated_at)
         VALUES ('UNIDENTIFIED_LOT','escalated','warn',%s,%s,'{}',clock_timestamp()) RETURNING id""", (lot_id, payload['product_id']))
     eid = db_cursor.fetchone()['id']
-    key = actors['office']['key']
+    key = actors['floor']['key']
     draft = prepare(client, lot_id, key)
     result = commit(client, draft, key)
     assert result.status_code == 200, result.text
@@ -313,7 +315,7 @@ def test_concurrent_commits_post_once(isolated_database, monkeypatch, same_ticke
     key = 'a5-test-' + uuid4().hex
     with psycopg2.connect(isolated_database) as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
         receive_body = seed(cur) | {'supplier_lot_code': 'UNKNOWN', 'no_supplier_lot': True}
-        cur.execute("INSERT INTO actors(name,role,key_hash) VALUES (%s,'office',%s) RETURNING id",
+        cur.execute("INSERT INTO actors(name,role,key_hash) VALUES (%s,'floor',%s) RETURNING id",
                     ('A5 concurrent ' + uuid4().hex, sha256(key.encode()).hexdigest()))
         actor_id = cur.fetchone()['id']
     @contextmanager
@@ -379,7 +381,7 @@ def test_pooled_opening_lot_never_takes_one_supplier_code(client, db_cursor, uni
 
 
 def test_opening_lot_takes_only_a_documented_source_code(client, db_cursor, unidentified, actors):
-    lid, key = unidentified['lot_id'], actors['office']['key']
+    lid, key = unidentified['lot_id'], actors['floor']['key']
     set_entry_note(db_cursor, lid, OPENING_NOTE)
     undocumented = prepare(client, lid, key, supplier_lot_code='99999')
     assert not undocumented['can_commit']

@@ -102,9 +102,12 @@ def resolution_state(api, cur, exception_id, actor, body, *, lock=False):
     row = exceptions._one(cur, exception_id)
     exceptions.require_resolution(row, actor, body.resolution_kind, cur)
     exceptions.waiver_reason(row, body.resolution_kind, body.note)
+    no_copy = exceptions.no_signed_copy_reason(row, body)
     state = {'status': row['status'], 'detail': row['detail'], 'resolution_kind': row['resolution_kind']}
     draft = {'exception_id': exception_id, 'kind': row['kind'], 'resolution_kind': body.resolution_kind,
              'source_receipt_number': row['receipt_number'], 'note': body.note}
+    if no_copy:
+        draft.update(reason_code=no_copy['reason_code'], reason=no_copy['reason'], reason_es=no_copy['reason_es'])
     if body.resolution_kind == 'counted':
         if body.counted_lb is None:
             exceptions.fail(422, 'COUNT_REQUIRED', 'A counted resolution needs counted_lb.')
@@ -155,8 +158,10 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             actor = current_actor(cur, actor)
             draft, state = resolution_state(api, cur, exception_id, actor, body)
-            _, prepared = start(api, cur, actor, 'resolve_exception',
-                {'exception_id': exception_id, **body.model_dump(exclude={'client_source','attachment_id'})},
+            payload = body.model_dump(exclude={'client_source','attachment_id'})
+            if payload.get('reason_code') is None:
+                payload.pop('reason_code')      # unchanged payload/hash for every other resolution
+            _, prepared = start(api, cur, actor, 'resolve_exception', {'exception_id': exception_id, **payload},
                 draft, state, body.client_source)
             return prepared
 

@@ -119,11 +119,13 @@ def test_no_signed_copy_posts_and_tells_luz(client, db_cursor, shipping, actors,
     sweep(db_cursor)
     db_cursor.execute("SELECT count(*) AS n FROM exceptions WHERE kind='BOL_PHOTO_MISSING' AND shipment_id=%s", (s['id'],))
     assert db_cursor.fetchone()['n'] == 0
-    # A photo found later is kept as evidence; the recorded choice and note stay.
+    # A photo found later is kept as evidence and closes Luz's item; the recorded choice and note stay.
     photo = upload(client, key)
     a = client.post(f"/shipments/{s['id']}/attachments", json={'attachment_id': photo['id']}, headers=headers(key))
     assert a.status_code == 200, a.text
     assert shipment(db_cursor, s['id'])['proof_status'] == 'no_signed_copy'
+    db_cursor.execute('SELECT status,resolution_kind FROM exceptions WHERE id=%s', (rows[0]['id'],))
+    assert dict(db_cursor.fetchone()) == {'status': 'resolved', 'resolution_kind': 'photo_attached'}
 
 
 def test_luz_acknowledges_her_own_notice(client, db_cursor, shipping, actors, proof_on):
@@ -134,14 +136,14 @@ def test_luz_acknowledges_her_own_notice(client, db_cursor, shipping, actors, pr
     exc = r.json()['no_signed_copy']['exception_id']
     seen = client.get(f'/exceptions/{exc}', headers=headers(LUZ_KEY))
     assert seen.status_code == 200, seen.text
-    assert seen.json()['owner']['id'] == proof_on and seen.json()['allowed_actions'] == ['acknowledged']
+    assert seen.json()['owner']['id'] == proof_on and seen.json()['allowed_actions'] == ['photo_attached', 'acknowledged']
     # Another office person sees it but cannot close it.
     other = client.get(f'/exceptions/{exc}', headers=headers(key))
     assert other.json()['allowed_actions'] == []
     error(client.post(f'/exceptions/{exc}/resolve', json={'resolution_kind': 'acknowledged', 'note': 'Seen it, thanks'},
                       headers=headers(key)), 403, 'ROLE_NOT_ALLOWED')
     error(client.post(f'/exceptions/{exc}/resolve', json={'resolution_kind': 'waived', 'note': 'Not needed here'},
-                      headers=headers(LUZ_KEY)), 403, 'ROLE_NOT_ALLOWED')   # only acknowledging is hers
+                      headers=headers(LUZ_KEY)), 403, 'ROLE_NOT_ALLOWED')   # only the photo or a set reason is hers
     # A floor login cannot close it either, on any route (review of #266).
     floor = actors['floor']['key']
     assert client.get(f'/exceptions/{exc}', headers=headers(floor)).json()['allowed_actions'] == []
@@ -149,9 +151,10 @@ def test_luz_acknowledges_her_own_notice(client, db_cursor, shipping, actors, pr
         error(client.post(f'/exceptions/{exc}/{route}', json={'resolution_kind': 'acknowledged', 'note': 'Seen it, thanks'},
                           headers=headers(floor)), 403, 'ROLE_NOT_ALLOWED')
     # The owner still can (shown, not used here).
-    assert client.get(f'/exceptions/{exc}', headers=headers(actors['owner']['key'])).json()['allowed_actions'] == ['acknowledged']
+    assert client.get(f'/exceptions/{exc}', headers=headers(actors['owner']['key'])).json()['allowed_actions'] == ['photo_attached', 'acknowledged']
     # Luz closes it through the receipt flow the review list uses (prepare, then Record).
-    prep = client.post(f'/exceptions/{exc}/resolve/prepare', json={'resolution_kind': 'acknowledged', 'note': 'Called the customer'},
+    prep = client.post(f'/exceptions/{exc}/resolve/prepare', json={'resolution_kind': 'acknowledged', 'note': 'Called the customer',
+                             'reason_code': 'customer_confirmed'},
                        headers=headers(LUZ_KEY))
     assert prep.status_code == 200, prep.text
     done = commit(client, prep.json(), LUZ_KEY)
@@ -171,15 +174,16 @@ def test_luz_acknowledges_her_notice_signed_in_by_name_button(client, db_cursor,
     exc = notice['exception_id']
     assert notice['notice_actor_id'] == people['luz']
     luz, arturo, miriam = ({'X-FL-Person': name} for name in ('Luz', 'Arturo', 'Miriam'))
-    assert client.get(f'/exceptions/{exc}', headers=luz).json()['allowed_actions'] == ['acknowledged']
+    assert client.get(f'/exceptions/{exc}', headers=luz).json()['allowed_actions'] == ['photo_attached', 'acknowledged']
     for other in (arturo, miriam):
         assert client.get(f'/exceptions/{exc}', headers=other).json()['allowed_actions'] == []
         for route in ('resolve', 'resolve/prepare'):
             error(client.post(f'/exceptions/{exc}/{route}', json={'resolution_kind': 'acknowledged', 'note': 'Seen it, thanks'},
                               headers=other), 403, 'ROLE_NOT_ALLOWED')
     error(client.post(f'/exceptions/{exc}/resolve', json={'resolution_kind': 'waived', 'note': 'Not needed here'},
-                      headers=luz), 403, 'ROLE_NOT_ALLOWED')        # only acknowledging is hers
-    prep = client.post(f'/exceptions/{exc}/resolve/prepare', json={'resolution_kind': 'acknowledged', 'note': 'Called the customer'},
+                      headers=luz), 403, 'ROLE_NOT_ALLOWED')        # only the photo or a set reason is hers
+    prep = client.post(f'/exceptions/{exc}/resolve/prepare', json={'resolution_kind': 'acknowledged', 'note': 'Called the customer',
+                             'reason_code': 'customer_confirmed'},
                        headers=luz)
     assert prep.status_code == 200, prep.text
     done = client.post('/tickets/' + prep.json()['ticket'] + '/commit', json={'payload_hash': prep.json()['payload_hash']}, headers=luz)

@@ -52,6 +52,7 @@ EXPECTED = {
     'cancel_order':                     'owner office legacy_ledger',
     'close_order':                      'owner office legacy_ledger',
     'close_order_shipped_not_recorded': 'owner',
+    'correct_shipped_quantity':         'owner office',   # Luz or Michael, by name (order_tickets)
     'reopen_order':                     'owner legacy_ledger',
     'reopen_order_shipped_not_recorded': 'owner',
     'create_expected_receipt':          'owner office legacy_ledger',

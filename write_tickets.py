@@ -17,6 +17,7 @@ import kosher_oats
 import batch_yield
 import pack_lot_list
 import receive_matching
+import supplier_lot_tickets as supplier_lots
 from datetime import date, datetime
 from typing import List, Literal, Optional
 
@@ -50,6 +51,7 @@ ORDER_PREPARE_ROUTES = frozenset({
     ('POST', '/sales/orders/{order_id}/lines/prepare'),
     ('POST', '/sales/orders/{order_id}/lines/{line_id}/update/prepare'),
     ('POST', '/sales/orders/{order_id}/lines/{line_id}/cancel/prepare'),
+    ('POST', '/sales/orders/{order_id}/lines/{line_id}/correct-shipped/prepare'),
     ('POST', '/sales/orders/{order_id}/header/prepare'),
     ('POST', '/sales/orders/{order_id}/status/prepare'),
     ('POST', '/sales/orders/{order_id}/ready/prepare'),
@@ -979,6 +981,8 @@ def register_routes(app, api):
             if not payload.get('no_supplier_lot'):
                 payload.pop('no_supplier_lot', None)  # unchanged hashes for ordinary identified receipts
         with api.get_transaction() as cur:
+            if action == 'update_supplier_lot':
+                supplier_lots.require_identifier(cur, actor, lot_id)
             blockers = []
             draft = {}
             state = {}
@@ -1121,6 +1125,8 @@ def register_routes(app, api):
                 a3b.require_resolver(actor)   # row check re-runs under the lock (resolution_state)
             else:
                 permissions.require(row['action'], actor)
+            if row['action'] == 'update_supplier_lot':
+                supplier_lots.require_identifier(cur, actor, row['payload']['lot_id'])
             entry_timing = permissions.require_backdating(
                 actor, datetime.fromisoformat(row['payload']['occurred_at']), api.get_plant_now())
             # A3b: a held correction (awaiting_approval) is committable again — with a

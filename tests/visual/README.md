@@ -178,6 +178,13 @@ It covers a saved change to cases and to pounds (priced per case and per lb), th
 refuses, a change Factory Ledger refuses, one change saved and the next refused, no connection and then Save
 again, and a recorded save whose answer is lost. Needs local PostgreSQL and `.venv-test`.
 
+## What Luz may and may not do (`run-luz-limits.mjs`)
+
+Starts itself like the order page test: a throwaway local database, the real app, a real browser. Luz closes
+one "No signed copy" item with a set reason and a note and one with a photo, corrects an ordered quantity
+after shipping (photo, reason, email queued for Michael) and has no counts, found stock or shortages; Arturo
+keeps those. Part of `node --test tests/*.js` (`tests/test_luz_limits_browser.js`).
+
 ## Output
 
 * `docs/design/audit/06-browser-check.md` — the matrix. Committed.

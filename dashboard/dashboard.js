@@ -3199,6 +3199,17 @@
     return order.state === 'open' && !['shipped', 'invoiced', 'cancelled'].includes(order.status);
   }
 
+  // Luz or Michael: the ordered quantity of a line that already shipped, with the paperwork photo and a
+  // reason (Michael, 2026-12-09). The form is on the Office page; FL checks the person, photo and reason.
+  function renderShippedCorrection(order, editMode) {
+    if (editMode || !orderGrant('correct_shipped_quantity') || !['open', 'closed'].includes(order.state)) return '';
+    const shipped = (order.lines || []).some(line => line.line_status !== 'cancelled' && !line.is_service && line.unit !== 'each' && orderLineShipped(line));
+    if (!shipped) return '';
+    return '<div class="order-detail-actions"><a data-fl-write-ui class="btn-secondary order-correct-shipped" href="'
+      + escAttr(FLReceipts.page('office.html', { action: 'correct_shipped_quantity', order: order.order_id }))
+      + '">Correct a quantity after shipping</a></div>';
+  }
+
   function renderOrderEditActions(order, editMode) {
     if (!canEditOrderHeader(order) && !canEditOrderLines(order) && !canAddOrderLines(order)) return '';
     if (!orderGrant('update_order_line')) {
@@ -4049,7 +4060,7 @@
       if (changed || data.related_so_id) html += `<p class="so-state-provenance">${changed ? escHtml(stateLabel + ' ' + changed) : ''}${data.related_so_id ? ` <a class="so-related-order" data-related-so-id="${escAttr(data.related_so_id)}" href="${escAttr(FLDesign.recordURL({ type: 'order', id: data.related_so_id }))}" data-order-id="${escAttr(data.related_so_id)}">Related SO ${escHtml(data.related_so_number || SOList.number(data.related_so_id))}</a>` : ''}</p>`;
     }
     if (!editableHeader) html += `<p class="order-edit-locked">${data.state === 'open' ? 'Header editing is unavailable after pounds have shipped.' : 'Reopen the order before editing its header.'}</p>`;
-    html += renderOrderEditActions(data, editMode);
+    html += renderOrderEditActions(data, editMode) + renderShippedCorrection(data, editMode);
     html += `<div class="order-edit-message${successMessage ? ' success' : ''}" role="status" aria-live="polite">${escHtml(successMessage)}</div></header>`;
 
     const canCancelLines = editMode && orderGrant('cancel_order_line');

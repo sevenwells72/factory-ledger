@@ -112,6 +112,10 @@
     if(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/i.test(raw)){const words=raw.replaceAll('_',' ').toLowerCase();return words.charAt(0).toUpperCase()+words.slice(1);}
     return raw;
   }
+  Object.assign(labels,{after_shipping:['Correction after shipping','Corrección después del envío'],old_quantity_lb:['Ordered before (lb)','Pedido antes (lb)'],new_quantity_lb:['Ordered now (lb)','Pedido ahora (lb)']});
+  // Why a shipment stays without a signed copy (same list as exceptions_enforcement.NO_SIGNED_COPY_REASONS).
+  const noSignedCopyReasons=[['customer_confirmed','The customer confirmed the delivery','El cliente confirmó la entrega'],['carrier_has_copy','The carrier or driver kept the signed paper','El transportista o chofer se quedó con el papel firmado'],['paper_lost','The signed paper was lost','El papel firmado se perdió'],['nobody_signed','Nobody signed','Nadie firmó'],['other','Other: explained in the note','Otro: explicado en la nota']];
+  Object.assign(codeLabels,Object.fromEntries(noSignedCopyReasons.filter(([code])=>code!=='other').map(([code,...names])=>[code,names])));
   Object.assign(labels,{destination:['Where it went','A dónde se fue'],owner_email:['Owner gets an email','El dueño recibe un correo']});
   Object.assign(codeLabels,{hold_lifted:['Recorded without the photo (rule changed)','Registrado sin la foto (cambió la regla)']});
   Object.assign(labels,{notes_es:['Note — Spanish','Nota — español'],found_location:['Found location','Lugar del hallazgo'],target_product_name:['Packed product','Producto empacado'],suggested_lots:['Suggested lots','Lotes sugeridos'],more_lots:['Other available lots','Otros lotes disponibles'],lots_used:['Shipped lots','Lotes enviados'],lines_shipped:['Shipped lines','Líneas enviadas'],shipped_lb:['Shipped lb','lb enviadas'],consumed_lb:['Used lb','lb usadas']});
@@ -158,7 +162,7 @@
     if(codeFields.has(field)&&codeLabels[String(value).toLowerCase()])return '<span data-en="'+esc(codeText(value,'en'))+'" data-es="'+esc(codeText(value,'es'))+'">'+esc(codeText(value,api.lang))+'</span>';
     return esc(codeFields.has(field)?codeText(value,api.lang):(typeof value==='number'||/^(?:quantity|quantity_lb|cases|cases_received|batches|counted_lb|.*_lb|unit_price|amount|total)$/.test(field||'')&&value!==null&&value!==''&&Number.isFinite(Number(value)))?formatNumber(value):value);
   }
-  const api={receiveLotCodes,receiveLotHtml,correctionReasons,adjustReasons,adjustNoteRequired,removalDestinations,removalReasons,removalNoteReasons,additionReasons,orderDestination,noteRequiredReasons,formatNumber,exceptionLabel,exceptionQueue,openingStock,esc,text,errorText,recorded,decisionOutcome,resolutionChoices,decisionRequest,noteRequired,ownWordsMin,voidChoices,voidRequest,receiptState,transportText,groups,dataHtml,draftHtml,makeDraftHtml,receiptData,autoSubstitutionsHtml,plantTime,codeText};
+  const api={noSignedCopyReasons,receiveLotCodes,receiveLotHtml,correctionReasons,adjustReasons,adjustNoteRequired,removalDestinations,removalReasons,removalNoteReasons,additionReasons,orderDestination,noteRequiredReasons,formatNumber,exceptionLabel,exceptionQueue,openingStock,esc,text,errorText,recorded,decisionOutcome,resolutionChoices,decisionRequest,noteRequired,ownWordsMin,voidChoices,voidRequest,receiptState,transportText,groups,dataHtml,draftHtml,makeDraftHtml,receiptData,autoSubstitutionsHtml,plantTime,codeText};
   if(typeof module!=='undefined')module.exports=api;
   root.FLLedger=api;
   if(!root.document)return;
