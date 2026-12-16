@@ -7,6 +7,7 @@ import kosher_tiers as a12
 import lot_confirmation as a5
 import exceptions_enforcement as a3b
 import stock_by_hand
+import stock_counts
 import coconut_choice
 import formula_entry as formula
 import oat_bran_substitution as oat_bran
@@ -337,6 +338,7 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
             # Again under the lot lock: no shortage opened meanwhile, no negative count.
             a3b.shortages_closed_by_count(cur, current['id'], closing, code,
                                           new_balance_lb=float(current['on_hand_lb']) + float(payload['delta_lb']))
+        count = stock_counts.fill(cur, payload, current) if payload.get('counted_lb') is not None else None   # 116
         p = product(api, cur, current['product_id'], lock)
         products.append(p)
         # A3b hook (R2/R3): fixed-list reason, no covering an open shortage, review facts.
@@ -344,7 +346,7 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         # stock that shipped). A shortage-closing count and a pre-096 hold are exempt.
         reason = a3b.resolve_reason(cur, 'adjust', payload['reason_code'], note=payload.get('note'), delta_lb=payload['delta_lb'],
                                     sales_order_id=payload.get('sales_order_id'), destination_exempt=bool(closing) or held,
-                                    held_reason=held_reason)
+                                    held_reason=held_reason, counted=count is not None)
         immediate = a3b.destination_rules(cur)
         paired = None
         if pair_id is not None:
@@ -372,11 +374,15 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                                                             immediate=immediate)}
         if 'destination' in reason:
             draft['destination'] = reason['destination']
+        if count:
+            draft['count'] = count
         if draft['new_balance_lb'] < 0:
             draft['balance_warning'] = f'{p["name"]} lot {current["lot_code"]} will have negative inventory ({api._fmt_quantity(draft["new_balance_lb"])} lb).'
         options = {'product': p, 'lot_id': payload['lot_id'], 'reason_code': reason['code'],
                    'note': reason['note'] if stock_by_hand.live_at(cur) else a3b.destination_note(reason), 'count_to': count_to, 'paired_lot_id': pair_id,
                    'sales_order_id': payload.get('sales_order_id'), 'held_reason': held_reason}
+        if count:
+            options['counted'] = True
         if paired:
             draft['move'] = dict(restored_lot_id=current['id'], restored_lot_code=current['lot_code'],
                 restored_before_lb=current['on_hand_lb'], restored_after_lb=draft['new_balance_lb'],
@@ -613,6 +619,8 @@ def post(api, cur, action, validated, payload, request, ticket_id, receipt_numbe
         # A3b hook (R2): the review facts travel on the receipt for the weekly view.
         response['reason_code'] = draft['reason_code']
         response['correction_review'] = dict(draft['correction_review'], attachment_ref=draft.get('attachment_ref'))
+        if draft.get('count'):
+            response['count'] = draft['count']           # 116: expected, counted, difference
         if 'destination' in draft:
             # Migration 096: where removed stock went, on the receipt.
             response['destination'] = draft['destination']

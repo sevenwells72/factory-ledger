@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 11:02 — Counts entered as counted, with a review list (build queue 9)
+- **File(s) changed:** `migrations/116_stock_counts.sql`, `stock_counts.py`, `ticket_actions.py`, `write_tickets.py`, `main.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/counts.html`, `dashboard/counts.js`, `tests`, `docs`
+- **What changed:** New entry type Count, differences list with review, batches since the count before, three-in-a-row flag
+- **Why:** Build queue 9, by assistant on Michael's instruction
+
+---
+
 ## 2026-12-16 09:59 — Record pull request 311, database change 114 and the notice-reminders job (changelog rows 385 to 387)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Three rows: 385 purchase requests as built, 386 merged and deployed with migration 114 applied on production, 387 the Railway cron service notice-reminders created.

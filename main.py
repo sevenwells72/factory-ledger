@@ -55,6 +55,7 @@ import ship_proof
 import reconciliation
 import exceptions_enforcement
 import stock_by_hand
+import stock_counts
 import adjustment_alerts
 import resolution
 import permissions
@@ -3185,6 +3186,8 @@ ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | receive_matching.ROUTES
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | weekly_view.ROUTES
 # 114: purchase requests. The handlers let only Arturo, Luz and Michael see the list (never a shared key).
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | purchase_requests.ROUTES
+# 116: counts. The handlers let only Arturo and Michael see and review the differences.
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_counts.ROUTES
 
 
 # Simple user selection (migration 091): what a person tapped on an
@@ -3203,7 +3206,7 @@ SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_ti
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
                        | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES
-                       | purchase_requests.ROUTES)
+                       | purchase_requests.ROUTES | stock_counts.ROUTES)
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
 # PERSON_SELECT_ENABLED flag says: GETs on its allowlist plus the SELECT-only
 # resolver. Turning selection off must never reopen anonymous business writes;
@@ -9901,7 +9904,7 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
     return response
 
 
-def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, product=None, lot_id=None, ticket_id=None, receipt_number=None, reason_code=None, note=None, count_to=None, paired_lot_id=None, sales_order_id=None, held_reason=None):
+def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, product=None, lot_id=None, ticket_id=None, receipt_number=None, reason_code=None, note=None, count_to=None, paired_lot_id=None, sales_order_id=None, held_reason=None, counted=False):
     product = product if product is not None else resolve_product_full(cur, req.product_name)
     if lot_id is None:
         cur.execute("SELECT id as lot_id, lot_code, status FROM lots WHERE product_id = %s AND LOWER(lot_code) = LOWER(%s)", (product['id'], req.lot_code))
@@ -9931,7 +9934,7 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
             stock_by_hand.fail('LOT_MERGED', 'Use the surviving lot.', 'Usa el lote sobreviviente.', 409)
         if paired_lot_id is not None:
             paired = stock_by_hand.validate_pair(sys.modules[__name__], cur, product, lot['lot_id'], paired_lot_id, req.adjustment_lb, reason_code or req.reason, note)
-        code = exceptions_enforcement.resolve_reason(cur, 'adjust', reason_code or req.reason, note=note or req.note, delta_lb=req.adjustment_lb, sales_order_id=sales_order_id or req.sales_order_id, destination_exempt=count_to is not None or bool(held_reason), held_reason=held_reason)
+        code = exceptions_enforcement.resolve_reason(cur, 'adjust', reason_code or req.reason, note=note or req.note, delta_lb=req.adjustment_lb, sales_order_id=sales_order_id or req.sales_order_id, destination_exempt=count_to is not None or bool(held_reason), held_reason=held_reason, counted=counted)
         reason_code = code['code']
         note = exceptions_enforcement.destination_note(code)
         if paired is None and reason_code == 'wrong_lot' and req.adjustment_lb > 0:
@@ -9980,6 +9983,10 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
             exceptions_enforcement.record_shortages(cur, txn_id, [dict(product_id=product['id'], lot_id=paired_lot_id,
                 short_lb=min(req.adjustment_lb, -after), needed_lb=req.adjustment_lb, on_hand_lb=paired['on_hand_lb'], balance_after_lb=after)],
                 ticket_id=ticket_id, receipt_number=receipt_number, action='adjust', actor_id=_entered_by_actor_id(request))
+    # 116: a correction made by counting is kept as a count (expected, counted, who, why).
+    stock_counts.keep(cur, transaction_id=txn_id, product_id=product['id'], lot_id=lot['lot_id'], counted_at=txn_row['occurred_at'],
+                      after_lb=lot_on_hand(cur, lot['lot_id']), change_lb=req.adjustment_lb, reason_code=reason_code,
+                      reason=note or req.note or req.reason, actor_id=_entered_by_actor_id(request))
     # Migration 096: over 500 lb is never held; it posts and the owner is emailed.
     # Savepoint-guarded and never raises, so the email can never undo this post.
     adjustment_alerts.queue_if_large(sys.modules[__name__], cur, txn_id, 'adjust', result, req.adjustment_lb)
@@ -22154,3 +22161,5 @@ receive_matching.register_routes(app, sys.modules[__name__])
 weekly_view.register_routes(app, sys.modules[__name__])
 # Purchase requests: /purchase-requests list, check, enter, link, unlink, cancel (migration 114).
 purchase_requests.register_routes(app, sys.modules[__name__])
+# Counts: /stock-counts list, batches since the count before, matching count, review (migration 116).
+stock_counts.register_routes(app, sys.modules[__name__])

@@ -1051,7 +1051,8 @@ def build_router(transaction, authenticate):
         with transaction() as cur:
             if rules_only:
                 import stock_by_hand
-                return {'no_stock_by_hand': bool(stock_by_hand.live_at(cur))}
+                import stock_counts
+                return {'no_stock_by_hand': bool(stock_by_hand.live_at(cur)), 'stock_counts': stock_counts.active(cur)}
             import batch_yield
             coconut = batch_yield.applies_to_product_id(cur, product_id)
             # Coconut batch yield rule (110): the Pack form may name a batch already finished
