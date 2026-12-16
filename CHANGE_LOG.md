@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-12-15 23:15 — Receipts: an entry waiting for approval keeps the drafted hold wording
+- **File(s) changed:** `dashboard/receipt.js`, `tests/test_background_startup_ui.js`
+- **What changed:** The past-tense hold wording is used only on recorded entries.
+- **Why:** Codex read-only review, round 2
+
+---
+
+## 2026-12-15 23:13 — Receipts date every saved hold warning; a refused Put back on hold is brought into view
+- **File(s) changed:** `dashboard/receipt.js`, `dashboard/exceptions.js`, `tests/test_background_startup_ui.js`
+- **What changed:** A saved 'will be put ON HOLD' warning now always reads 'When this was recorded: ... was saved and put ON HOLD', in the list and in the details; only the hold lines say what is true now. A refusal before the Put back on hold form opens also scrolls into view.
+- **Why:** Codex read-only review, round 1
+
+---
+
+## 2026-12-15 22:58 — Requirements B75, B76, B79: no Yoshon oats message, short release note refused at Review, receipt says Saved and ON HOLD
+- **File(s) changed:** `dashboard/make-formula.js`, `dashboard/exceptions.js`, `dashboard/receipt.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/receipt.html`, `tests/test_formula_entry_ui.js`, `tests/test_owner_press_ui.js`, `tests/test_background_startup_ui.js`
+- **What changed:** Make card says no Yoshon is in stock when a regular lot is suggested for a Sunshine or Setton batch. The Review page refuses a release note under 5 characters at Review and scrolls every refusal on that form into view. A held batch's receipt says Saved and ON HOLD instead of the draft's future wording.
+- **Why:** Second overnight list, item 8 (owner's staging tests of December 8)
+
+---
+
 ## 2026-12-15 22:51 — Pack form tidy-up: open batches first, finished ones named, fewer ticks, Cancel keeps the form
 - **File(s) changed:** `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_pilot_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_update_notice.js`
 - **What changed:** Recent batches list batches with stock first and mark a batch at 0 lb as Finished; a batch below zero is not called finished. The box for 'This finishes the batch' sits on one line with its words. On a Pack draft, warnings FL does not need a tick for show as notes; the shortage and held-batch boxes stay. Cancel on a Pack draft brings the filled-in form back, as Make does. Screens only: the request sent to the server is unchanged except that the codes of notes are no longer listed as ticked.

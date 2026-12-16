@@ -208,3 +208,12 @@ test('shortage on a lot already below zero: -25 before, 25 used → 25 lb more s
   const es=descendants(card).find(n=>n.dataset.bagShort===''&&!n.hidden&&/COCO|ya está/.test(n.textContent));
   assert.equal(es.textContent,'Este lote ya está en -25 lb en el sistema — nada disponible. Usar 25 lb agrega 25 lb de faltante; saldo en el sistema después: -50 lb. Si también usaste otro lote, abre "Cambiar lote o libras" y agrégalo con sus libras.');
 });
+test('B75: the oats card says no Yoshon is in stock only when a held-batch regular lot is the fallback',()=>{
+  const card=lots=>{const data=one();data.ingredients[0].candidates=data.ingredients[0].candidates.map((c,i)=>({...c,...lots[i]}));return harness(data);};
+  const regular={kosher_tier:'regular',kosher_hold:true},yoshon={kosher_tier:'extra_kosher',kosher_hold:false},line=h=>h.inBox(10,n=>n.dataset.noYoshon==='');
+  const none=card([regular,regular,regular]);
+  assert.match(line(none)[0].textContent,/^No Yoshon Plain Oats in stock\. The regular lot is suggested instead; with it, the batch is saved ON HOLD\.$/);
+  assert.equal(none.inBox(20,n=>n.dataset.noYoshon==='').length,0,'only on the oats card');
+  assert.equal(line(card([regular,yoshon,regular])).length,0,'Yoshon is in stock');
+  assert.equal(line(card([{kosher_tier:'regular',kosher_hold:false},{},{}])).length,0,'a regular batch, or out of season: no rule');
+});
