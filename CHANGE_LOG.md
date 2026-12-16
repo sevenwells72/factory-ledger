@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 21:08 — Record PR 305 release and the new notice sender (changelog rows 374 and 375)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Two rows added. Production: weekly view live as 7b7abf01; RECONCILIATION_EMAIL_FROM set on FastAPI and exceptions-sweep, TEST email to Michael accepted.
+- **Why:** By assistant on Michael's instruction, December 15, 2026, 8:58 PM ET
+
+---
+
 ## 2026-12-15 20:59 — Weekly view: took in main with PR 299 (PR 305, not deployed)
 - **File(s) changed:** `dashboard/weekly.html`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** Page loads ledger-ui.js version 30, the number PR 299 set; code map lists the weekly view.
