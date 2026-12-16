@@ -487,7 +487,7 @@ def _unfinished(cur, people, start, end, now):
         moments.append(min(last, datetime.combine(moments[-1].date() + timedelta(days=1), time(0),
                                                   tzinfo=permissions.PLANT_TIMEZONE)))
     found, still = {}, set()
-    for moment in moments[1:]:
+    for moment in moments:                  # the first is Monday 00:00: a batch finished that Monday still counts
         batches = reconciliation._unfinished_batches(cur, moment)
         still = {b['lot_id'] for b in batches}
         found.update({b['lot_id']: {**b, 'seen_at': moment} for b in batches})

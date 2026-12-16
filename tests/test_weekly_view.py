@@ -310,6 +310,12 @@ def test_a_batch_nobody_finished_shows_from_its_deadline_until_it_is_finished(cl
     assert (week['who_en'], why(week), week['at'][:10]) == ('Arturo', ['UNFINISHED'], '2026-12-07')
     assert week['details'][-1]['en'] == 'Finished after the deadline'
     assert not [r for r in weekly(client, '2026-11-30')['rows'] if r['kind'] == 'unfinished']
+    # Due the week before and finished on this Monday: it still shows in the week it was finished.
+    batch['due_at'] = datetime(2026, 12, 3, 23, 59, tzinfo=NY)
+    finished = datetime(2026, 12, 7, 12, 0, tzinfo=NY)
+    late = row(weekly(client, '2026-12-07'), kind='unfinished')
+    assert (why(late), late['details'][-1]['en']) == (['UNFINISHED'], 'Finished after the deadline')
+    assert not [r for r in weekly(client, '2026-12-14')['rows'] if r['kind'] == 'unfinished']
 
 
 def test_recipe_differences_are_highlighted_but_not_the_automatic_oat_bran_swap(db_cursor, people, monkeypatch):

@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 20:59 — Weekly view: an overdue batch finished on Monday shows in that week too (PR 305, not deployed)
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** The unfinished-batch check now also looks at Monday 00:00; test added that fails without it.
+- **Why:** Last finding of the third Codex review; by assistant on Michael's instruction
+
+---
+
 ## 2026-12-15 20:20 — Weekly view: fixes after the second Codex review (branch feat/weekly-view, not deployed)
 - **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
 - **What changed:** Old direct Found entries show only their own note, also those that made a new product; an order close or cancel is matched to the ticket that made it, so a later direct change is not hidden; odd saved order numbers cannot break the page.
