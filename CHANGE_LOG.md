@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 09:08 — Granola coconut choice: test helper accepts the new setting
+- **File(s) changed:** `tests/test_batch_lot_balances_round_d.py`
+- **What changed:** The frozen copy of the old lot picker in this test accepts the new optional setting and checks it is not used there. Test only.
+- **Why:** The full run on the final code showed this one new failure.
+
+---
+
 ## 2026-12-16 09:03 — Granola coconut choice: a tapped lot stays when the coconut is switched
 - **File(s) changed:** `dashboard/ledger-ticket.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_coconut_choice.py`
 - **What changed:** Switching the coconut now sends every lot the worker already tapped on the other ingredients, so a stock change in between cannot move the draft to another lot.
