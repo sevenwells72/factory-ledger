@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 21:11 — Record the release of pull request 299, migration 113 and the production watch lists (changelog rows 372, 373 and 376)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `FOLLOWUPS.md`
+- **What changed:** Three rows added on top, no existing line moved or changed; FOLLOWUPS notes that the railway.json move is finished.
+- **Why:** Michael's yes of 2026-12-15 8:57 PM ET; by assistant on Michael's instruction
+
+---
+
 ## 2026-12-15 21:08 — Record PR 305 release and the new notice sender (changelog rows 374 and 375)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Two rows added. Production: weekly view live as 7b7abf01; RECONCILIATION_EMAIL_FROM set on FastAPI and exceptions-sweep, TEST email to Michael accepted.
