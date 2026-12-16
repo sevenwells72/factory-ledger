@@ -1,5 +1,6 @@
 """Counts entered as counted and the count-differences list (migration 116, stock_counts.py).
 LOCAL test database only. Owner decisions: card 03.3 (2026-12-03), build queue 9 (2026-12-16)."""
+import json
 from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -153,6 +154,29 @@ def test_a_matching_count_is_refused_when_the_lot_moved_after_the_comparison(cli
     assert void.status_code == 200 and book(items, db_cursor) == before
     error(same(client, items, before, movements=seen), 409, 'COUNT_BOOK_CHANGED')
     assert same(client, items, before).status_code == 201
+
+
+def correct(cur, table, row_id, values, event='amend'):
+    cur.execute('''INSERT INTO ledger_corrections(target_table,target_id,event_type,previous_values,replacement_values,reason,operator_id)
+                   VALUES (%s,%s,%s,'{}'::jsonb,%s::jsonb,'TEST merge','test')''', (table, row_id, event, json.dumps(values)))
+
+
+def test_a_movement_of_a_lot_merged_into_this_one_counts_too(client, db_cursor, items, actors, on):
+    """After a merge the moved line still names the old lot as written; only its correction names this one."""
+    lot_id = items['ingredient']['lot_id']
+    db_cursor.execute("INSERT INTO lots(product_id,lot_code) VALUES (%s,'MERGED-AWAY') RETURNING id", (items['ingredient']['id'],))
+    old = db_cursor.fetchone()['id']
+    db_cursor.execute("INSERT INTO transactions(type,timestamp) VALUES ('receive',now()) RETURNING id")
+    txn = db_cursor.fetchone()['id']
+    db_cursor.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,5) RETURNING id',
+                      (txn, items['ingredient']['id'], old))
+    line = db_cursor.fetchone()['id']
+    correct(db_cursor, 'transaction_lines', line, {'lot_id': lot_id})
+    before = stock_counts._movements(db_cursor, lot_id)
+    db_cursor.execute('SELECT count(*) n FROM ledger_current_transaction_lines WHERE lot_id=%s AND transaction_id=%s', (lot_id, txn))
+    assert db_cursor.fetchone()['n'] == 1
+    correct(db_cursor, 'transactions', txn, {'status': 'voided'}, 'void')
+    assert stock_counts._movements(db_cursor, lot_id) != before
 
 
 def test_stock_that_changed_under_the_posting_saves_nothing(client, db_cursor, items, actors, on, monkeypatch):

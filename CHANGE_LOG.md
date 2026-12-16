@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 11:20 — Counts: movements of merged lots are noticed too
+- **File(s) changed:** `stock_counts.py`, `tests`
+- **What changed:** The lot's fingerprint follows lines that a merge moved onto the lot
+- **Why:** Review finding on build queue 9, by assistant on Michael's instruction
+
+---
+
 ## 2026-12-16 11:16 — Counts: fixes from review round 2
 - **File(s) changed:** `stock_counts.py`, `dashboard/ledger-ticket.js`, `tests`
 - **What changed:** The lot's fingerprint includes corrections, so a void that was taken back is noticed; a matching count is compared with the lot as the person saw it
