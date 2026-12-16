@@ -1,5 +1,24 @@
 # Change Log
 
+## 2026-12-16 11:44 — Pack: a draft waits for the baking date answer, also for pouches
+- **File(s) changed:** `dashboard/entry.js`, `tests/test_pilot_entry_ui.js`
+- **What changed:** While Factory Ledger still looks up a typed baking date, Prepare says so instead of making a draft the late answer would cancel. A failed lookup or a cleared date frees the form.
+- **Why:** Finding of the extra Codex review of pull request 326
+
+---
+
+## 2026-12-16 10:59 — Baking date: voided batches are not offered; a pouch keeps its draft
+- **File(s) changed:** `baking_date.py`, `dashboard/entry.js`, `tests`
+- **What changed:** Fixes from three reviews of build queue 8
+- **Why:** By assistant on Michael's instruction
+
+---
+
+## 2026-12-16 10:47 — The baking date names the batch lot and the cases (build queue 8)
+- **File(s) changed:** `baking_date.py`, `main.py`, `write_tickets.py`, `resolution.py`, `dashboard/entry.js`, `tests`, `docs`
+- **What changed:** Made-up batch codes carry the baking date; the Pack form finds the batch by the baking date on the cases; a code that says another day or another batch gets a note, never a block
+- **Why:** Cards B61 and B62, by assistant on Michael's instruction of 2026-12-16
+
 ## 2026-12-16 11:42 — Several supplier lots: an older number without a supplier stands for one supplier only
 - **File(s) changed:** `supplier_codes.py`, `tests/test_several_supplier_lots.py`
 - **What changed:** Lists are compared one to one, so a recorded number with no supplier no longer matches the same number from two suppliers; such a list needs a new lot.

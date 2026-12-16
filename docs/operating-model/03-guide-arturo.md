@@ -66,7 +66,8 @@ You get a receipt number (RCV-…, MK-…, PK-…, SHP-…, ADJ-…, FND-…). *
 
 1. Pick the product and the number of batches or pans.
 2. FL suggests the ingredient lots: the oldest lot that covers the whole amount. **Tap each lot only after you look at its tag.** If you used another lot, change it.
-3. Record. This is also how the ingredients leave the stock; you record nothing else for them.
+3. If you enter it the next day, set **When it happened** to the baking day. The lot is named for that day, and FL tells you when a typed lot says another day.
+4. Record. This is also how the ingredients leave the stock; you record nothing else for them.
 
 **Oats**
 - **Regular granola** may use any oats, Regular or Yoshon.
@@ -85,7 +86,7 @@ You get a receipt number (RCV-…, MK-…, PK-…, SHP-…, ADJ-…, FND-…). *
 ### Pack
 
 1. Enter the product and the cases.
-2. **Which batches did you use?** Choose the batch. If you used more than one, press **Add a source lot (baking date or delivery)** for each one. **Leave the pounds blank** and FL divides the total for you, or type the pounds for every lot. Do not mix the two.
+2. **Which batches did you use?** For cases, enter the **baking date on the cases** and FL finds the batch. The cases keep that batch's lot. Cases with different dates: one pack for each date. For pouches, or if the date finds nothing, choose the batch. If you used more than one, press **Add a source lot (baking date or delivery)** for each one. **Leave the pounds blank** and FL divides the total for you, or type the pounds for every lot. Do not mix the two.
 3. On the draft, confirm each batch tag, then Record.
 
 **"This finishes the batch"** (coconut batches only) is already ticked. Leave it ticked when the batch is used up: FL writes the small leftover as a yield difference and the batch ends at zero. **Untick it only if you will pack more of that batch later.** If you list several batches, FL finishes the older ones and leaves the newest open. If the difference is more than 10% FL will not finish the batch: untick it, or count.

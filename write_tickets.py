@@ -14,6 +14,7 @@ import lot_confirmation as a5
 import exceptions_enforcement as a3b
 import formula_entry as formula
 import kosher_oats
+import baking_date
 import batch_yield
 import pack_lot_list
 import receive_matching
@@ -1076,6 +1077,9 @@ def register_routes(app, api):
                 warnings.append(draft['kosher_hold'])        # card 02.5 (105): saved, held, Michael emailed
             if action == 'pack' and draft.get('pack_hold'):
                 warnings.append(draft['pack_hold'])          # 105: the packed lot inherits the batch's hold
+            if action in ('make', 'pack') and draft:
+                warnings.extend(baking_date.notes(cur, action, payload, draft,   # B61/B62: notes only, never a block
+                                                  event_time.astimezone(api.PLANT_TIMEZONE).date()))
             if action == 'pack':
                 warnings.extend(batch_yield.warnings(draft))     # coconut batch yield rule (110)
             draft['entry_timing'] = entry_timing
