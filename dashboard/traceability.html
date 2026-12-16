@@ -808,16 +808,7 @@ function addTreeInputs(parentId, origin, layer, stats) {
                layer, parentId, stats);
     return;
   }
-  const byLot = new Map();
-  for (const t of origin.transactions || []) {
-    for (const input of t.inputs || []) {
-      const entry = byLot.get(input.lot_id) || { input, quantity: 0, txns: [] };
-      entry.quantity += input.quantity;
-      entry.txns.push(t.transaction_id);
-      byLot.set(input.lot_id, entry);
-    }
-  }
-  for (const { input, quantity, txns } of byLot.values()) {
+  for (const { input, quantity, txns, notes, others } of FLTraceReport.inputsByLot(origin)) {
     const lotOrigin = input.origin || { kind: 'unknown' };
     const made = lotOrigin.kind === 'made';
     const isLb = (input.unit || 'lb') === 'lb';
@@ -826,13 +817,13 @@ function addTreeInputs(parentId, origin, layer, stats) {
       type: made ? 'batch' : 'ingredient',
       label: input.lot_code, sublabel: input.product_name,
       detail: [`${fmtQty(quantity, input.unit)} recorded across whole make/pack transactions`, `Txn #${txns.join(', #')}`,
-               input.supplier_lot_code ? `Supplier lot ${FLTraceReport.supplierLot(input)}` : ''].filter(Boolean).join(' | ') + FLTraceReport.marks(input),
+               input.supplier_lot_code ? `Supplier lot ${FLTraceReport.supplierLot(input)}` : ''].filter(Boolean).join(' | ') + FLTraceReport.marks({ wrong_lot: notes }),
       lotCode: input.lot_code, productId: input.product_id,
       quantity: isLb ? quantity : 0, layer
     };
     applyMadeOrigin(node, lotOrigin, stats);
     // 118: the lot really used (or possibly used) stands next to the recorded one, linked to the same batch.
-    for (const other of input.other_lots || []) {
+    for (const other of others) {
       const otherMade = other.origin?.kind === 'made', word = other.link === 'corrected' ? 'CORRECTED: really used' : 'POSSIBLE';
       const otherId = addNode({ id: (otherMade ? 'batch-' : 'ing-') + other.lot_id, type: otherMade ? 'batch' : 'ingredient',
         label: other.lot_code, sublabel: other.product_name, detail: `${word}, recorded as lot ${input.lot_code}`,

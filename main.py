@@ -10002,9 +10002,8 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
                                     message_es='Este motivo es de una cantidad contada. Usa Contar.', reason_code=req.reason)
     # 118: every "Wrong lot used" is kept for recall searches. The ticket brings its plan (both lots when
     # known); the direct route names one lot only, so the other lot goes on the review list.
-    second_half = None
-    if ticket_id is None:
-        second_half = wrong_lot.second_half(cur, product['id'], lot['lot_id'], req.adjustment_lb)
+    # Checked again here, under the lot lock: both sides may have been recorded after this draft was made.
+    second_half = None if counted is not None else wrong_lot.second_half(cur, product['id'], lot['lot_id'], req.adjustment_lb, saved=True)
     if wrong is None and paired is None and counted is None and reason_code == wrong_lot.REASON and req.adjustment_lb and wrong_lot.active(cur):
         wrong = wrong_lot.plan(sys.modules[__name__], cur, product, lot['lot_id'], req.adjustment_lb)
     used_lot = wrong['used'] if wrong and wrong['recorded'] and wrong['used'] else None

@@ -13,6 +13,24 @@
     : n.link === 'corrected' ? ` · CORRECTED (${n.receipt_number || '#' + n.transaction_id}): ${number(n.quantity_lb)} lb really came from lot ${other(n)}`
     : n.link === 'possible' ? ` · POSSIBLE (${n.receipt_number || '#' + n.transaction_id}): may really be lot ${other(n)}`
     : ` · OTHER LOT NOT KNOWN (${n.receipt_number || '#' + n.transaction_id}): ${number(n.quantity_lb)} lb`).join('');
+  // The corrected pounds are part of what was recorded on the other lot: never a second amount.
+  const partOf = x => x.corrected ? ` (part of the amount recorded on lot ${other(x.wrong_lot?.[0] || {})}, do not add)` : '';
+  // One node per consumed lot: pounds, entries and wrong-lot notes of every make or pack that used it.
+  const inputsByLot = origin => {
+    const lots = new Map();
+    for (const t of origin.transactions || []) for (const input of t.inputs || []) {
+      const entry = lots.get(input.lot_id) || { input, quantity: 0, txns: [], notes: new Map(), others: new Map() };
+      entry.quantity += input.quantity; entry.txns.push(t.transaction_id);
+      for (const n of input.wrong_lot || []) entry.notes.set(n.transaction_id, n);
+      for (const o of input.other_lots || []) {
+        const seen = entry.others.get(o.lot_id);
+        if (!seen) entry.others.set(o.lot_id, { ...o });
+        else if (o.link === 'corrected') Object.assign(seen, { link: 'corrected', corrected_lb: (seen.corrected_lb || 0) + o.corrected_lb });
+      }
+      lots.set(input.lot_id, entry);
+    }
+    return [...lots.values()].map(e => ({ ...e, notes: [...e.notes.values()], others: [...e.others.values()] }));
+  };
   const named = n => (n.possible ? 'POSSIBLE · ' : '') + lot(n);
   const date = x => root.FLDesign ? root.FLDesign.date(x) : (x || 'Not recorded');
   function link(n, direction='backward') {
@@ -121,13 +139,13 @@
       headers:['Consumed lot / product','Transaction','Date (ET)','Recorded quantity used','Output lot / product','Output quantity'],
       rows:forward.consumption.map(e=>{
         const key=`${e.source_lot_id}:${e.transaction_id}${e.corrected ? ':' + e.wrong_lot?.[0]?.transaction_id : ''}`, repeated=shownConsumption.has(key);shownConsumption.add(key);
-        return [named(byId.get(e.source_lot_id)), `${e.type} #${e.transaction_id}${marks(e)}`,date(e.produced_date),repeated ? 'Same consumption as above, do not add' : qty(e.quantity_used,e.unit),
+        return [named(byId.get(e.source_lot_id)), `${e.type} #${e.transaction_id}${marks(e)}`,date(e.produced_date),repeated ? 'Same consumption as above, do not add' : qty(e.quantity_used,e.unit) + partOf(e),
         e.lot_id == null ? 'No identified output lot' : named(byId.get(e.lot_id)), qty(e.output_quantity,byId.get(e.lot_id)?.unit)];})});
     const shipped=[];
     for (const n of forward.lots) for (const sh of n.shipments) {
       shipped.push([named(n),`Txn #${sh.transaction_id}${marks(sh)}`, date(sh.shipped_date), sh.customer_name || 'Customer not named',
         sh.sales_orders.map(o=>o.order_number).join(', ') || sh.order_reference || 'Not recorded',
-        sh.shipment_ids.join(', ') || 'Not recorded',qty(sh.quantity_lb,n.unit)]);
+        sh.shipment_ids.join(', ') || 'Not recorded',qty(sh.quantity_lb,n.unit) + partOf(sh)]);
       if (!sh.customer_name) gap(n,'Shipment customer not named',sh.transaction_id);
     }
     for (const g of forward.gaps) gap(byId.get(g.lot_id),g.reason,g.transaction_id);
@@ -148,7 +166,7 @@
     return `LOT TRACEABILITY AUDIT REPORT\n${r.title}\n${r.product}\nGenerated: ${r.generated}\n${r.holdsOpen ? `ON HOLD: ${r.holdsOpen} traced lot${r.holdsOpen === 1 ? '' : 's'} cannot ship until released.\n` : ''}${r.wrongLots ? `WRONG-LOT CORRECTIONS: ${r.wrongLots}. Both lots are included; look for CORRECTED and POSSIBLE.\n` : ''}Trace gaps: ${r.gaps.length}\n` +
       r.sections.map(s=>`\n${s.title.toUpperCase()}\n${s.note || ''}\n${s.rows.length ? s.rows.map(row=>row.map((v,i)=>`${s.headers[i]}: ${v}`).join('\n')).join('\n\n') : 'No records in this section.'}\n`).join('');
   }
-  const api={build,html,text,link,esc,qty,supplierLot,marks};
+  const api={build,html,text,link,esc,qty,supplierLot,marks,inputsByLot};
   if(typeof module!=='undefined')module.exports=api;
   root.FLTraceReport=api;
 })(typeof window==='undefined'?globalThis:window);

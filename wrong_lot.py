@@ -100,6 +100,14 @@ def one_entry(cur, transaction_id, lot_id):
     return _entry(row) if row else None
 
 
+def voided_entry(cur, transaction_id, lot_id):
+    """True when this Make, Pack or Ship used the lot but was voided in the meantime."""
+    cur.execute("""SELECT 1 FROM ledger_current_transactions t JOIN transaction_lines i ON i.transaction_id=t.id
+                   WHERE t.id=%s AND t.type=ANY(%s) AND t.effective_status<>'posted' AND i.lot_id=%s AND i.quantity_lb<0 LIMIT 1""",
+                (transaction_id, list(ENTRY_TYPES), lot_id))
+    return cur.fetchone() is not None
+
+
 def entry_text(entry, es=0):
     """'Make #812 (MK-261208-001), 2026-12-08: Batch X, lot DEC 08 2026' in English or Spanish."""
     name = TYPE_NAMES.get(entry['type'], (entry['type'],) * 2)[es]
@@ -155,18 +163,21 @@ def plan(api, cur, product, lot_id, delta, *, other_lot_id=None, entry_id=None):
             a3b.fail(409, 'LOT_MERGED', f'Lot {other["lot_code"]} was merged; choose the surviving lot.',
                      message_es=f'El lote {other["lot_code"]} fue fusionado; elige el lote que quedó.')
     recorded, used = (mine, other) if float(delta) > 0 else (other, mine)
-    entry = None
+    entry, voided = None, False
     if entry_id is not None:
         entry = one_entry(cur, entry_id, recorded['id']) if recorded else None
-        if not entry:
+        # Voided since it was picked: still saved, with the question on the review list.
+        voided = not entry and bool(recorded) and voided_entry(cur, entry_id, recorded['id'])
+        if not entry and not voided:
             a3b.fail(409, 'WRONG_LOT_ENTRY', 'That batch or shipment does not use the wrongly recorded lot any more. '
                      'Choose it again, or choose Not sure.',
                      message_es='Esa tanda o ese envío ya no usa el lote mal registrado. Elígelo otra vez, o elige No estoy seguro.')
-    result = {'recorded': recorded, 'used': used, 'lb': abs(float(delta)), 'entry': entry, 'status': None, 'reasons': []}
+    result = {'recorded': recorded, 'used': used, 'lb': abs(float(delta)), 'entry': entry,
+              'entry_id': entry_id if entry or voided else None, 'status': None, 'reasons': []}
     if other is None:
         result['reasons'].append(OTHER_LOT_UNKNOWN)
     if entry is None:
-        result['reasons'].append(ENTRY_UNKNOWN)
+        result['reasons'].append(ENTRY_VOIDED if voided else ENTRY_UNKNOWN)
     if other is not None:
         held = lot_holds.open_holds(cur, [recorded['id'], used['id']])      # wrong oats, or put back on hold
         kinds = [(side['kosher_tier'] or 'regular', side['id'] in held) for side in (recorded, used)]
@@ -199,18 +210,23 @@ def facts(planned):
 def reason_texts(info):
     """[(code, English, Spanish)] for the draft, the review item and Michael's notice."""
     known = info['recorded_lot_code'] or info['used_lot_code']
+    gains = bool(info['recorded_lot_code'])
     texts = {
         OTHER_LOT_UNKNOWN: (
-            f'The other lot is not known. Only lot {known} changes, and this goes on the review list.',
-            f'No se sabe cuál es el otro lote. Solo cambia el lote {known}, y esto pasa a la lista de revisión.'),
+            f'The other lot is not known. Only lot {known} changes, so total stock in FL is {lb(info["lb"])} lb too '
+            f'{"high" if gains else "low"} until the other lot is found. This goes on the review list. Once the other lot is '
+            'known, void this entry and enter it again with both lots.',
+            f'No se sabe cuál es el otro lote. Solo cambia el lote {known}, así que el inventario total en FL queda '
+            f'{lb(info["lb"])} lb {"de más" if gains else "de menos"} hasta saber cuál es. Esto pasa a la lista de revisión. Cuando '
+            'se sepa, anula esta entrada y regístrala otra vez con los dos lotes.'),
         ENTRY_UNKNOWN: (
             'The batch or shipment is not known. This goes on the review list, and a recall search shows everything '
             'linked to either lot as possible.',
             'No se sabe cuál tanda o envío fue. Esto pasa a la lista de revisión, y una búsqueda de retiro muestra como '
             'posible todo lo ligado a cualquiera de los lotes.'),
         ENTRY_VOIDED: (
-            'The batch or shipment that this corrected was voided later. Check whether the correction must be voided too.',
-            'La tanda o el envío que esto corrigió se anuló después. Revisa si la corrección también debe anularse.')}
+            'The batch or shipment that this corrects was voided. Check whether the correction must be voided too.',
+            'La tanda o el envío que esto corrige fue anulado. Revisa si la corrección también debe anularse.')}
     if info.get('status'):
         spanish = [info['status'][side].replace('ON HOLD', 'RETENIDO') for side in ('recorded', 'used')]
         texts[STATUS_DIFFERS] = (
@@ -244,8 +260,11 @@ def warnings(info, moved=None, balance_after=None):
     return result
 
 
-def second_half(cur, product_id, lot_id, delta):
-    """A posted two-sided correction of the last 24 hours with this product, these pounds and this lot."""
+def second_half(cur, product_id, lot_id, delta, *, saved=False):
+    """A posted two-sided correction of the last 24 hours with this product, these pounds and this lot.
+
+    saved: the words for an entry that was just recorded (somebody else may have recorded both
+    sides after this draft was made)."""
     if delta is None or lot_id is None or not active(cur):
         return None
     cur.execute("""
@@ -262,6 +281,15 @@ def second_half(cur, product_id, lot_id, delta):
     if not row:
         return None
     number = row['receipt_number'] or f'#{row["transaction_id"]}'
+    if saved:
+        return {'code': 'WRONG_LOT_ALREADY_BOTH_SIDES', 'requires_ack': False,
+                'refs': {'transaction_id': row['transaction_id'], 'receipt_number': row['receipt_number']},
+                'message': f'Check this entry: wrong-lot correction {number} had already recorded BOTH sides, {lb(row["quantity_lb"])} '
+                           f'lb back to lot {row["recorded"]} and taken from lot {row["used"]}. This entry was recorded too. If it '
+                           'was the second side, void it.',
+                'message_es': f'Revisa esta entrada: la corrección de lote {number} ya había registrado LOS DOS lados, '
+                              f'{lb(row["quantity_lb"])} lb de regreso al lote {row["recorded"]} y tomadas del lote {row["used"]}. '
+                              'Esta entrada también se registró. Si era el segundo lado, anúlala.'}
     return {'code': 'WRONG_LOT_ALREADY_BOTH_SIDES', 'requires_ack': False,
             'refs': {'transaction_id': row['transaction_id'], 'receipt_number': row['receipt_number']},
             'message': f'Stop and check: wrong-lot correction {number} already recorded BOTH sides: {lb(row["quantity_lb"])} lb '
@@ -282,7 +310,7 @@ def keep(api, cur, planned, *, product, transaction_id, ticket_id, receipt_numbe
                                                      entry_transaction_id, status_differs)
                    VALUES (%s,%s,%s,%s,%s,%s,%s)''',
                 (transaction_id, product['id'], info['recorded_lot_id'], info['used_lot_id'], planned['lb'],
-                 planned['entry'] and planned['entry']['transaction_id'], planned['status'] is not None))
+                 planned['entry_id'], planned['status'] is not None))
     used = planned['used']
     if used:
         after = float(api.lot_on_hand(cur, used['id']))
@@ -357,8 +385,6 @@ def after_correction_event(cur, transaction_id, event_type, actor_id):
                        FROM (SELECT * FROM exceptions WHERE kind=%s AND transaction_id=%s ORDER BY id DESC LIMIT 1) last
                        WHERE last.resolution_kind='voided'
                        ON CONFLICT DO NOTHING''', (KIND, mine['transaction_id']))
-    if event_type != 'void':
-        return
     cur.execute('''SELECT c.transaction_id, c.product_id, c.recorded_lot_id, c.used_lot_id, c.quantity_lb,
                           a.lot_code AS recorded, b.lot_code AS used, raw.ticket_id, raw.receipt_number
                    FROM wrong_lot_corrections c
@@ -367,10 +393,22 @@ def after_correction_event(cur, transaction_id, event_type, actor_id):
                    LEFT JOIN lots a ON a.id=c.recorded_lot_id LEFT JOIN lots b ON b.id=c.used_lot_id
                    WHERE c.entry_transaction_id=%s ORDER BY c.transaction_id''', (transaction_id,))
     for row in cur.fetchall():
-        cur.execute("SELECT detail FROM exceptions WHERE kind=%s AND transaction_id=%s AND status IN ('open','escalated')",
+        cur.execute("SELECT id, detail FROM exceptions WHERE kind=%s AND transaction_id=%s AND status IN ('open','escalated')",
                     (KIND, row['transaction_id']))
         item = cur.fetchone()
         detail = (item or {}).get('detail') or {}
+        if event_type == 'restore':
+            # The batch or shipment counts again: the question goes away, any other one stays.
+            left = [r for r in detail.get('review') or [] if r != ENTRY_VOIDED]
+            if item and not left:
+                cur.execute('''UPDATE exceptions SET status='resolved', resolved_at=clock_timestamp(), resolved_by_actor_id=%s,
+                                      resolution_kind='acknowledged', resolution_note='The batch or shipment was restored.'
+                               WHERE id=%s''', (actor_id, item['id']))
+            elif item and left != detail.get('review'):
+                texts = reason_texts(dict(detail, review=left))
+                cur.execute('UPDATE exceptions SET detail=%s WHERE id=%s', (Json(dict(
+                    detail, review=left, message=' '.join(t[1] for t in texts), message_es=' '.join(t[2] for t in texts))), item['id']))
+            continue
         info = {'recorded_lot_id': row['recorded_lot_id'], 'recorded_lot_code': row['recorded'],
                 'used_lot_id': row['used_lot_id'], 'used_lot_code': row['used'], 'lb': float(row['quantity_lb']),
                 'entry': detail.get('entry'), 'status': detail.get('status'),
@@ -524,10 +562,13 @@ def other_lots(cur, items, lot_id, transaction_id, lot_origin):
     wanted = {}
     for note in input_notes(items, lot_id, transaction_id):
         if note['link'] == 'corrected':
-            wanted[note['other_lot']['lot_id']] = ('corrected', note['quantity_lb'])
-    for other in possible_lots(items, lot_id) if any(
-            c['link'] == 'possible' for c in touching(items, lot_id)) else []:
-        wanted.setdefault(other, ('possible', None))
+            other = note['other_lot']['lot_id']
+            wanted[other] = ('corrected', wanted.get(other, (None, 0))[1] + note['quantity_lb'])
+    # A lot really used can itself have been corrected again, with the entry not known.
+    for start in [lot_id, *wanted]:
+        for other in possible_lots(items, start):
+            if other != lot_id:
+                wanted.setdefault(other, ('possible', None))
     result = []
     for other, (link, quantity) in wanted.items():
         row = lot_row(cur, other)
@@ -576,6 +617,9 @@ def lookup(cur, api, own_lot_ids, inputs=(), summary=None):
                              entry, with both lots, the entry and one label
       possible_lots          every lot joined by a correction whose entry is not known, each
                              with its origin, batches and shipments, marked possible
+      affected_batches, affected_shipments
+                             everything downstream of these lots through recorded and corrected
+                             entries, to the customer; link = linked, corrected or possible
     `inputs`: [(lot_id, transaction_id)] the lots a batch used. Recorded figures are not changed."""
     items = corrections(cur, api)
     if not items:
@@ -584,15 +628,42 @@ def lookup(cur, api, own_lot_ids, inputs=(), summary=None):
     for lot_id in own:
         found.update({c['transaction_id']: c for c in touching(items, lot_id)})
     by_id = {c['transaction_id']: c for c in items}
+    import lot_trace
+    batches, shipments = {}, {}
+    for lot_id in own:
+        graph = lot_trace.forward(cur, lot_id, api, corrections=items)
+        if not graph.get('wrong_lot_corrections'):
+            continue
+        found.update({c['transaction_id']: c for c in graph['wrong_lot_corrections']})
+        lots = {n['lot_id']: n for n in graph['lots']}
+        for edge in graph['consumption']:
+            link = 'corrected' if edge.get('corrected') else 'possible' if lots[edge['source_lot_id']].get('possible') else 'linked'
+            batches.setdefault((edge['transaction_id'], edge['lot_id'], edge['source_lot_id'], link), {
+                'transaction_id': edge['transaction_id'], 'type': edge['type'], 'lot_id': edge['lot_id'],
+                'lot_code': edge['batch_lot_code'], 'product_name': edge['batch_product'], 'produced_date': edge['produced_date'],
+                'from_lot_code': lots[edge['source_lot_id']]['lot_code'], 'link': link})
+        for node in graph['lots']:
+            for sh in node['shipments']:
+                link = 'corrected' if sh.get('corrected') else 'possible' if node.get('possible') else 'linked'
+                shipments.setdefault((sh['transaction_id'], node['lot_id'], link), {
+                    'transaction_id': sh['transaction_id'], 'customer_name': sh['customer_name'], 'shipped_date': sh['shipped_date'],
+                    'lot_id': node['lot_id'], 'lot_code': node['lot_code'], 'product_name': node['product_name'],
+                    'quantity_lb': sh['quantity_lb'], 'link': link})
     for lot_id, transaction_id in inputs:
         found.update({n['transaction_id']: by_id[n['transaction_id']] for n in input_notes(items, lot_id, transaction_id)})
     if not found:
         return {}
     known = set(own) | {lot_id for lot_id, _ in inputs}
-    for lot_id in [*own, *[lot_id for lot_id, _ in inputs]]:
+    # From an input on to the lot really used, which can have been corrected again.
+    starts = [*own, *[lot_id for lot_id, _ in inputs]]
+    starts += [note['other_lot']['lot_id'] for lot_id, transaction_id in inputs
+               for note in input_notes(items, lot_id, transaction_id) if note['link'] == 'corrected']
+    for lot_id in starts:
         linked += [other for other in possible_lots(items, lot_id) if other not in known and other not in linked]
     result = {'wrong_lot_corrections': [found[key] for key in sorted(found)]}
     rows = [row for row in (lot_row(cur, other) for other in linked) if row]
     if rows and summary:
         result['possible_lots'] = [dict(summary(cur, row), link='possible') for row in rows]
+    if batches or shipments:
+        result['affected_batches'], result['affected_shipments'] = list(batches.values()), list(shipments.values())
     return result

@@ -18,3 +18,11 @@ test('the form and the receipt load it, it never writes HTML, and the old single
  assert.match(read('entry.js'),/pairBox\.hidden=bothSides\|\|/);assert.match(read('entry.js'),/if\(bothSides\)wrongLot=ui\.wrongLotForm/);
  assert.match(read('ledger-ticket.js'),/startsWith\('WRONG_LOT_'\)/);
 });
+test('corrected pounds are never a second amount, and one graph node gathers the notes of every make',()=>{
+ const input=(id,lb,extra={})=>({lot_id:1,lot_code:'A',quantity:lb,...extra});
+ const origin={transactions:[{transaction_id:10,inputs:[input(1,400)]},{transaction_id:11,inputs:[input(1,300,{wrong_lot:[note('corrected')],other_lots:[{lot_id:2,link:'corrected',corrected_lb:100}]})]},
+  {transaction_id:12,inputs:[input(1,200,{wrong_lot:[note('corrected',{transaction_id:13})],other_lots:[{lot_id:2,link:'corrected',corrected_lb:50}]})]}]};
+ const [lot]=report.inputsByLot(origin);assert.equal(lot.quantity,900);assert.deepEqual(lot.txns,[10,11,12]);assert.equal(lot.notes.length,2);assert.equal(lot.others[0].corrected_lb,150);
+ assert.match(read('traceability.html'),/FLTraceReport\.inputsByLot\(origin\)/);
+ assert.match(read('trace-report.js'),/qty\(sh\.quantity_lb,n\.unit\) \+ partOf\(sh\)/);assert.match(read('trace-report.js'),/part of the amount recorded on lot/);
+});

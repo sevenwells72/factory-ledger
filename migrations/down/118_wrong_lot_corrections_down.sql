@@ -11,12 +11,13 @@
 DO $$
 DECLARE found boolean;
 BEGIN
-    EXECUTE 'LOCK TABLE exceptions IN SHARE ROW EXCLUSIVE MODE';
+    -- Same order as a posting: the correction first, then its review item.
     IF to_regclass('public.wrong_lot_corrections') IS NOT NULL THEN
         EXECUTE 'LOCK TABLE wrong_lot_corrections IN ACCESS EXCLUSIVE MODE';
         EXECUTE 'SELECT EXISTS (SELECT 1 FROM wrong_lot_corrections)' INTO found;
         IF found THEN RAISE EXCEPTION '118 has wrong-lot corrections on record; keep it'; END IF;
     END IF;
+    EXECUTE 'LOCK TABLE exceptions IN SHARE ROW EXCLUSIVE MODE';
     IF EXISTS (SELECT 1 FROM exceptions WHERE kind = 'WRONG_LOT_REVIEW') THEN
         RAISE EXCEPTION '118 has review items on record; keep it';
     END IF;

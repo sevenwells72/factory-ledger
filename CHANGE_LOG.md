@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 14:48 — Wrong-lot corrections: fixes after the first Codex review
+- **File(s) changed:** `wrong_lot.py`, `main.py`, `migrations/down/118`, `dashboard/trace-report.js`, `traceability.html`, `ledger-ticket.js`, `receipt.js`, `tests`
+- **What changed:** Older lookups list everything downstream to the customer; chained and partial corrections are followed and added up; an entry voided since it was picked saves and goes on the review list, and closes when restored; the second-half note also appears on the receipt; corrected pounds are marked as part of the recorded amount; an unknown other lot says what it does to total stock; undo locks in the posting order.
+- **Why:** Codex round 1 on pull request 336.
+
+---
+
 ## 2026-12-16 14:36 — Wrong-lot corrections: both lots in one entry, recall follows them (migration 118, not deployed)
 - **File(s) changed:** `wrong_lot.py`, `ticket_actions.py`, `write_tickets.py`, `main.py`, `lot_trace.py`, `lot_holds.py`, `exceptions_enforcement.py`, `resolution.py`, `adjustment_alerts.py`, `weekly_view.py`, `shift_summary.py`, `stock_by_hand.py`, `migrations/098`, `migrations/118 and its undo`, `dashboard/wrong-lot.js and pages`, `docs`, `tests`
 - **What changed:** Adjust with Wrong lot used records both lots in one entry and can name the batch or shipment recorded wrong; every recall lookup shows it as corrected or possible; unknown lots, status differences and shortages save and go on the review lists; a hand-typed second half only warns. Retired note on 098.

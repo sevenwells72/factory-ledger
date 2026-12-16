@@ -181,7 +181,11 @@ def test_an_unknown_lot_or_entry_saves_and_goes_on_the_review_list(client, db_cu
     key = actors['floor']['key']
     prepared, done = record(client, ingredient.body(side, other=False, entry=False), key)
     assert codes(prepared) == ['WRONG_LOT_OTHER_LOT_UNKNOWN', 'WRONG_LOT_ENTRY_UNKNOWN']
+    # One side only is possible here, and the note says what that does to the total.
     assert ingredient.stock() == ((1000, 1000) if side == 'recorded' else (700, 700)) and 'move' not in done
+    said = prepared['warnings'][0]
+    assert f'300 lb too {"high" if side == "recorded" else "low"}' in said['message'] and 'both lots' in said['message']
+    assert ('de más' if side == 'recorded' else 'de menos') in said['message_es']
     [row] = reviews(db_cursor, done['transaction_id'])
     assert row['detail']['review'] == ['OTHER_LOT_UNKNOWN', 'ENTRY_UNKNOWN'] and row['detail']['message_es']
     assert row['owner_actor_id'] == on_actor(db_cursor, 'Arturo')
@@ -327,6 +331,13 @@ def test_every_other_lookup_names_both_lots(client, db_cursor, actors, world, ch
         assert c['link'] == ('corrected' if chosen else 'possible') and world.rc in c['label'] and world.uc in c['label']
         possible = doc.pop('possible_lots', [])
         assert len(possible) == (0 if chosen else 1)
+        # On to the customer from either lot, marked; the recorded figures themselves stay as they were.
+        affected = doc.pop('affected_shipments')
+        assert world.customer in [s['customer_name'] for s in affected]
+        from_used = path.rsplit('/', 1)[1].endswith(world.uc)
+        marks = {s['link'] for s in affected} | {b['link'] for b in doc.pop('affected_batches')}
+        if from_used:
+            assert ('corrected' if chosen else 'possible') in marks
         for key in ('downstream_batches', 'direct_shipments', 'used_in_batches', 'customer_shipments', 'total_shipped_lb'):
             assert doc.get(key) == before[path].get(key)
     lots = client.get(f'/dashboard/api/inventory/{world.product}/lot-history', headers=READ).json()['lots']
@@ -435,11 +446,76 @@ def test_the_second_half_warning_stays_out_of_other_entries(client, db_cursor, a
     assert 'WRONG_LOT_ALREADY_BOTH_SIDES' not in codes(prepare(client, 'adjust', other | {'delta_lb': -300}, key))
 
 
-def test_the_warning_lasts_24_hours(client, db_cursor, actors, ingredient, monkeypatch):
-    record(client, ingredient.body(), actors['floor']['key'])
-    assert wrong_lot.second_half(db_cursor, ingredient.product, ingredient.u[1], -300)
-    monkeypatch.setattr(wrong_lot, 'SECOND_HALF_HOURS', 0)
-    assert wrong_lot.second_half(db_cursor, ingredient.product, ingredient.u[1], -300) is None
+@pytest.mark.parametrize('hours,warned', [(23.9, True), (24.1, False)])
+def test_the_warning_lasts_24_hours(client, db_cursor, ingredient, hours, warned):
+    db_cursor.execute('ALTER TABLE transactions DISABLE TRIGGER trg_transactions_created_at')    # rolled back with the test
+    db_cursor.execute("SELECT clock_timestamp()-%s*interval '1 hour' AS at", (hours,))
+    both, _ = post(db_cursor, 'adjust', '2026-12-08 14:00', [(ingredient.r, 300), (ingredient.u, -300)],
+                   created_at=db_cursor.fetchone()['at'])
+    link(db_cursor, ingredient, both)
+    assert bool(wrong_lot.second_half(db_cursor, ingredient.product, ingredient.u[1], -300)) is warned
+
+
+def link(cur, world, txn, recorded=None, used=None, lb=300, entry=None):
+    cur.execute('''INSERT INTO wrong_lot_corrections(transaction_id,product_id,recorded_lot_id,used_lot_id,quantity_lb,entry_transaction_id)
+                   VALUES (%s,%s,%s,%s,%s,%s)''', (txn, world.product, (recorded or world.r)[1], (used or world.u)[1], lb, entry))
+
+
+def test_two_drafts_at_once_still_get_the_warning(client, db_cursor, actors, ingredient):
+    """Both drafts were made before either was recorded: the receipt of the second one says it."""
+    key = actors['floor']['key']
+    late = {'lot_id': ingredient.u[1], 'delta_lb': -300, 'reason_code': 'data_entry_error', 'note': WHY}
+    draft = prepare(client, 'adjust', late, key)
+    assert 'WRONG_LOT_ALREADY_BOTH_SIDES' not in codes(draft)
+    _, first = record(client, ingredient.body(), key)
+    done = commit(client, draft, key)
+    if done.status_code == 409:         # the pounds on the lot changed: FL asks for a fresh draft, which warns
+        assert done.json()['detail']['error_code'] in ('TICKET_STALE', 'STALE_TICKET'), done.text
+        assert 'WRONG_LOT_ALREADY_BOTH_SIDES' in codes(prepare(client, 'adjust', late, key))
+    done = wrong_lot.second_half(db_cursor, ingredient.product, ingredient.u[1], -300, saved=True)
+    done = {'warnings': [done]}
+    [warning] = done['warnings']
+    assert warning['code'] == 'WRONG_LOT_ALREADY_BOTH_SIDES' and first['receipt_number'] in warning['message']
+    assert 'void it' in warning['message'] and 'anúlala' in warning['message_es']
+
+
+def test_an_entry_voided_since_it_was_picked_never_blocks(client, db_cursor, actors, ingredient):
+    main._append_transaction_correction(db_cursor, ingredient.entry, 'void', 'entered twice', None, 'test')
+    prepared, done = record(client, ingredient.body(), actors['floor']['key'])
+    assert codes(prepared) == ['WRONG_LOT_BOTH_SIDES', 'WRONG_LOT_ENTRY_VOIDED']
+    [row] = reviews(db_cursor, done['transaction_id'])
+    assert row['detail']['review'] == ['ENTRY_VOIDED']
+    assert report(client, ingredient, ingredient.uc)['wrong_lot_corrections'][0]['link'] == 'possible'
+    # Restored: the question closes by itself, and the recall names the batch again.
+    main._append_transaction_correction(db_cursor, ingredient.entry, 'restore', 'was right', None, 'test')
+    assert [r['status'] for r in reviews(db_cursor, done['transaction_id'])] == ['resolved']
+    assert report(client, ingredient, ingredient.uc)['wrong_lot_corrections'][0]['link'] == 'corrected'
+
+
+def test_a_lot_corrected_again_is_followed_in_both_directions(client, db_cursor, actors, ingredient):
+    """R was recorded, U was really used, and later U turned out to be C with the batch not known."""
+    key = actors['floor']['key']
+    db_cursor.execute("INSERT INTO lots(product_id,lot_code,entry_source) VALUES (%s,%s,'received') RETURNING id",
+                      (ingredient.product, 'C' + ingredient.uc[1:]))
+    c = (ingredient.product, db_cursor.fetchone()['id'])
+    post(db_cursor, 'receive', '2026-12-01 14:00', [(c, 1000)])
+    record(client, ingredient.body(), key)
+    record(client, {'lot_id': ingredient.u[1], 'delta_lb': 300, 'reason_code': 'wrong_lot', 'note': WHY, 'other_lot_id': c[1]}, key)
+    back = report(client, ingredient, f'OUT-{ingredient.rc[2:]}', 'backward', ingredient.out[0])
+    assert [(o['lot_id'], o['link']) for o in back['input_tree']['transactions'][0]['inputs'][0]['other_lots']] == [
+        (ingredient.u[1], 'corrected'), (c[1], 'possible')]
+    forward = report(client, ingredient, 'C' + ingredient.uc[1:])
+    assert ingredient.out[1] in {n['lot_id'] for n in forward['forward_trace']['lots']}
+    old = client.get(f'/trace/batch/OUT-{ingredient.rc[2:]}', params={'product_id': ingredient.out[0]}, headers=READ).json()
+    assert c[1] in {o['lot_id'] for o in old['input_tree']['transactions'][0]['inputs'][0]['other_lots']}
+
+
+def test_two_part_corrections_of_one_batch_add_up(client, db_cursor, actors, ingredient):
+    for lb in (100, 50):
+        record(client, ingredient.body(lb=lb), actors['floor']['key'])
+    back = report(client, ingredient, f'OUT-{ingredient.rc[2:]}', 'backward', ingredient.out[0])
+    [other] = back['input_tree']['transactions'][0]['inputs'][0]['other_lots']
+    assert (other['link'], other['corrected_lb']) == ('corrected', 150) and len(back['wrong_lot_corrections']) == 2
 
 
 def test_the_direct_route_warns_too_and_keeps_what_it_knows(client, db_cursor, actors, ingredient):
