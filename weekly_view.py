@@ -199,6 +199,10 @@ def _receipts(api, cur, catalog, people, start, end):
             if review.get('reason_code'):
                 reasons.append(tuple(formula_entry.reason_label(review['reason_code'], lang) for lang in ('en', 'es')))
             notes.append(review.get('note'))
+        if not response.get('ingredient_review'):       # a Make not entered from the formula: only the swap is saved
+            for swap in response.get('auto_substitutions') or []:
+                details.append((swap['message_en'], swap['message_es']))
+                reasons.append(tuple(formula_entry.reason_label(oat_bran_substitution.REASON, lang) for lang in ('en', 'es')))
         for item in response.get('batch_yield') or []:
             done = item['kind'] == 'finished'
             pct = f' ({item["difference_pct"]:+.1f}%)'.replace('-', '−') if item.get('difference_pct') is not None else ''
@@ -211,6 +215,7 @@ def _receipts(api, cur, catalog, people, start, end):
                 rules.append('YIELD')
         if any(flag['code'] == 'KOSHER_DOWNGRADE' for flag in source['flags']):
             details.append(('Extra-kosher batch packed as regular', 'Lote extra-kosher empacado como regular'))
+        notes.append((ticket['draft'] or {}).get('note'))
         if details:
             reasons, notes = list(dict.fromkeys(reasons)), list(dict.fromkeys(n for n in notes if n))
             rows.append(_row(f'receipt:{number}', receipt['entered_at'], action, who, subject, details=details,
@@ -236,9 +241,10 @@ def _correction(number, entered_at, ticket, source, subject, who, base):
         details.append((f'{f"{share:.0f}%" if share >= 1 else "Under 1%"} of the {book} lb on the lot',
                         f'{f"{share:.0f}%" if share >= 1 else "Menos del 1%"} de las {book} lb del lote'))
     reason = detail['reason_code']
+    notes = (detail.get('note'), draft.get('notes_es') if ticket['action'] == 'found' else None)
     return _row(f'receipt:{number}', entered_at, ticket['action'], who, what, details=details, rules=rules,
                 reason=(reason['label_en'], reason['label_es'] or reason['label_en']) if reason else None,
-                reason_code=reason['code'] if reason else None, note=detail.get('note'), **base)
+                reason_code=reason['code'] if reason else None, note='; '.join(dict.fromkeys(n for n in notes if n)), **base)
 
 
 # ---------------------------------------------------------------------------
@@ -259,18 +265,24 @@ def _other_adjustments(cur, catalog, people, start, end):
         ORDER BY t.id""", (start, end)):
         lines = _rows(cur, """
             SELECT l.quantity_lb, p.name AS product, x.lot_code,
-                   (SELECT COALESCE(sum(b.quantity_lb),0) FROM ledger_current_transaction_lines b
-                    JOIN ledger_current_transactions bt ON bt.id=b.transaction_id
-                    WHERE b.lot_id=l.lot_id AND b.transaction_id < l.transaction_id
-                      AND bt.effective_status='posted') AS book
+                   (SELECT COALESCE(sum(b.quantity_lb),0) FROM (""" + reconciliation._LINES_AT + """) b
+                    WHERE b.lot_id=l.lot_id AND b.transaction_id < l.transaction_id) AS book,
+                   f.reason_notes, f.reason_notes_es
             FROM ledger_current_transaction_lines l JOIN products p ON p.id=l.product_id
-            LEFT JOIN lots x ON x.id=l.lot_id WHERE l.transaction_id=%s ORDER BY l.id""", (txn['id'],))
+            LEFT JOIN lots x ON x.id=l.lot_id
+            LEFT JOIN LATERAL (SELECT a.reason_notes, a.reason_notes_es FROM inventory_adjustments a
+                               WHERE a.lot_id=l.lot_id AND a.adjustment_type='found' ORDER BY a.id LIMIT 1) f ON true
+            WHERE l.transaction_id=%(id)s ORDER BY l.id""",
+            {'id': txn['id'], 'at': txn['created_at'], 'tx_ids': None})     # the book as it stood then: later voids aside
+        is_found = (txn['notes'] or '').startswith('Found inventory: ')     # the old direct Found routes write this
         rules, texts = [], []
         for line in lines:
             delta, book = float(line['quantity_lb']), float(line['book'])
             texts.append(tuple(f'{s}: {lb(delta, signed=True)} lb' for s in _subject(line['product'], line['lot_code'])))
             if review_items.is_large(delta):
                 rules.append('OVER_500_LB')
+            if is_found:
+                continue                        # a new lot starts empty: the size of the lot says nothing
             if line['lot_code'] and book <= review_items.EPSILON:
                 rules.append('BOOK_BALANCE_NOT_POSITIVE')
             elif line['lot_code'] and abs(delta) > review_items.LARGE_CORRECTION_PCT * book + review_items.EPSILON:
@@ -280,12 +292,13 @@ def _other_adjustments(cur, catalog, people, start, end):
         # "Adjustment: -400 lb — the typed words": only the words after the dash are the person's.
         typed = (txn['notes'] or '').partition(' — ')[2]
         words = txn['adjust_reason'] if txn['adjust_reason'] != txn['reason_code'] else None
-        rows.append(_row(f'transaction:{txn["id"]}', txn['created_at'], 'adjust',
+        found = [line[k] for line in lines for k in ('reason_notes', 'reason_notes_es')] if is_found else []
+        rows.append(_row(f'transaction:{txn["id"]}', txn['created_at'], 'found' if is_found else 'adjust',
                          people.name(txn['entered_by_actor_id'], txn['operator_id']),
                          texts[0] if texts else ('Adjustment', 'Ajuste'), details=texts[1:],
                          rules=list(dict.fromkeys(rules)), reason=_reason(catalog, txn['reason_code']),
                          reason_code=txn['reason_code'],
-                         note='; '.join(dict.fromkeys(t for t in (words, typed) if t)),
+                         note='; '.join(dict.fromkeys(t for t in (words, typed, *found) if t)),
                          receipt=txn['receipt_number'], happened_at=txn['occurred_at'],
                          voided=txn['effective_status'] == 'voided'))
     return rows
@@ -475,12 +488,14 @@ def _unfinished(cur, people, start, end, now):
     for moment in moments[1:]:
         batches = reconciliation._unfinished_batches(cur, moment)
         still = {b['lot_id'] for b in batches}
-        found.update({b['lot_id']: b for b in batches})
+        found.update({b['lot_id']: {**b, 'seen_at': moment} for b in batches})
     rows = []
     for lot_id, batch in found.items():
-        [maker] = _rows(cur, """SELECT t.operator_id, t.entered_by_actor_id, t.receipt_number FROM transactions t
-                                JOIN transaction_lines l ON l.transaction_id=t.id
-                                WHERE l.lot_id=%s AND t.type='make' AND l.quantity_lb>0 ORDER BY t.id LIMIT 1""", (lot_id,))
+        # The Make that counts (made_at is its time): never one that was already voided then.
+        [maker] = _rows(cur, 'SELECT t.operator_id, t.entered_by_actor_id, t.receipt_number FROM (' + reconciliation._LINES_AT
+                        + """) x JOIN transactions t ON t.id=x.transaction_id
+                           WHERE x.lot_id=%(lot)s AND x.type='make' AND x.quantity_lb>0 ORDER BY t.created_at, t.id LIMIT 1""",
+                        {'at': batch['seen_at'], 'tx_ids': None, 'lot': lot_id})
         made = _day(batch['made_at'])
         left = lb(batch['balance_lb'])
         state = ((f'{left} lb still on the batch', f'quedan {left} lb en el lote') if lot_id in still else
@@ -496,18 +511,31 @@ def _unfinished(cur, people, start, end, now):
 # ---------------------------------------------------------------------------
 # 6. Orders closed or cancelled, shifts confirmed
 # ---------------------------------------------------------------------------
+# An order leaves the open list through its own ticket, a status ticket, or (older screens) no ticket.
+ORDER_EXIT = """(w.status='committed' AND (w.action IN ('close_order','cancel_order')
+                  OR (w.action='update_order_status' AND w.payload->>'status' IN ('cancelled','invoiced'))))"""
+
+
 def _orders(cur, people, start, end):
     rows = []
-    for t in _rows(cur, """
-        SELECT w.receipt_number, w.action, w.actor_id, w.operator_id, w.committed_at, w.payload->>'reason' AS reason,
-               w.payload->>'note' AS note, so.order_number, c.name AS customer
+    for t in _rows(cur, f"""
+        SELECT 'receipt:'||w.receipt_number AS key, w.receipt_number, w.actor_id, w.operator_id, w.committed_at AS at,
+               CASE WHEN w.action='cancel_order' OR w.payload->>'status'='cancelled' THEN 'cancel_order' ELSE 'close_order' END AS kind,
+               w.payload->>'reason' AS reason, w.payload->>'note' AS note, so.order_number, c.name AS customer
         FROM write_tickets w LEFT JOIN sales_orders so ON so.id=(w.payload->>'order_id')::integer
         LEFT JOIN customers c ON c.id=so.customer_id
-        WHERE w.status='committed' AND w.action IN ('close_order','cancel_order')
-          AND w.committed_at >= %s AND w.committed_at < %s ORDER BY w.id""", (start, end)):
+        WHERE {ORDER_EXIT} AND w.committed_at >= %(start)s AND w.committed_at < %(end)s
+        UNION ALL
+        SELECT 'order:'||so.id, NULL, NULL, so.state_changed_by, so.state_changed_at,
+               CASE WHEN so.state='cancelled' THEN 'cancel_order' ELSE 'close_order' END,
+               so.state_reason, so.state_note, so.order_number, c.name
+        FROM sales_orders so LEFT JOIN customers c ON c.id=so.customer_id
+        WHERE so.state IN ('closed','cancelled') AND so.state_changed_at >= %(start)s AND so.state_changed_at < %(end)s
+          AND NOT EXISTS (SELECT 1 FROM write_tickets w WHERE {ORDER_EXIT} AND (w.payload->>'order_id')::integer=so.id
+                          AND abs(extract(epoch FROM w.committed_at-so.state_changed_at)) < 60)
+        ORDER BY at""", {'start': start, 'end': end}):
         what = ', '.join(x for x in (t['order_number'], t['customer']) if x)
-        rows.append(_row(f'receipt:{t["receipt_number"]}', t['committed_at'], t['action'],
-                         people.name(t['actor_id'], t['operator_id']), (what, what),
+        rows.append(_row(t['key'], t['at'], t['kind'], people.name(t['actor_id'], t['operator_id']), (what, what),
                          reason_code=t['reason'], note=t['note'], receipt=t['receipt_number']))
     return rows
 

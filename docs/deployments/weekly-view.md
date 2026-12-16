@@ -33,4 +33,6 @@ Check on the first Monday: the log says `Reminders for <date>: weekly_view 1`, a
 
 ## Undo
 
-Delete the cron service (email stops), or revert the pull request (page goes). No data to undo.
+- Delete the cron service: no new Monday notice is made. One already made but not yet sent can still go out with the nightly job.
+- Revert the pull request: the page goes. Delete the cron service first, so no email links to a page that is gone.
+- No ledger data to undo. The page changes nothing in the ledger; like every screen, opening it updates the sign-in's own "last used" time.

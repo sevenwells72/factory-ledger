@@ -6,6 +6,7 @@ and waived review items included, read-only.
 """
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
+import hashlib
 from pathlib import Path
 
 import psycopg2
@@ -281,7 +282,7 @@ def test_coconut_yield_difference_and_highlight(client, db_cursor, actors, peopl
     assert not [r for r in doc['rows'] if r['key'].startswith('transaction:')]
 
 
-def test_a_batch_nobody_finished_shows_from_its_deadline_until_it_is_finished(client, db_cursor, people, monkeypatch):
+def test_a_batch_nobody_finished_shows_from_its_deadline_until_it_is_finished(client, db_cursor, people, past_entries, monkeypatch):
     made = datetime(2026, 12, 3, 15, 0, tzinfo=NY)                              # a Thursday: due Monday Dec 7, 23:59
     batch = {'lot_id': None, 'lot_code': 'DEC 03 2026', 'product_id': 1, 'product_name': 'Batch Coconut', 'balance_lb': 80,
              'booked_lb': 600, 'made_at': made, 'due_at': exceptions_enforcement.business_deadline(made, 2)}
@@ -289,10 +290,19 @@ def test_a_batch_nobody_finished_shows_from_its_deadline_until_it_is_finished(cl
     product = db_cursor.fetchone()['id']
     db_cursor.execute("INSERT INTO lots(product_id,lot_code) VALUES (%s,'DEC 03 2026') RETURNING id", (product,))
     batch['lot_id'] = db_cursor.fetchone()['id']
-    db_cursor.execute("INSERT INTO transactions(type,operator_id,entered_by_actor_id) VALUES ('make','Arturo',%s) RETURNING id",
-                      (people['arturo'],))
+    db_cursor.execute("INSERT INTO transactions(type,operator_id,entered_by_actor_id,created_at) VALUES ('make','Arturo',%s,%s) RETURNING id",
+                      (people['arturo'], made))
     db_cursor.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,600)',
                       (db_cursor.fetchone()['id'], product, batch['lot_id']))
+    # An earlier Make into the same lot, by Michael, voided the same day: never the one named.
+    db_cursor.execute("INSERT INTO transactions(type,operator_id,entered_by_actor_id,created_at) VALUES ('make','Michael',%s,%s) RETURNING id",
+                      (people['michael'], made - timedelta(hours=2)))
+    wrong = db_cursor.fetchone()['id']
+    db_cursor.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,600)',
+                      (wrong, product, batch['lot_id']))
+    db_cursor.execute("INSERT INTO ledger_corrections(target_table,target_id,event_type,previous_values,replacement_values,reason,operator_id,created_at) "
+                      "VALUES ('transactions',%s,'void','{\"status\":\"posted\"}','{\"status\":\"voided\"}','data_entry_error','Michael',%s)",
+                      (wrong, made - timedelta(hours=1)))
     finished = datetime(2026, 12, 9, 9, 0, tzinfo=NY)                           # the Wednesday after the deadline
     monkeypatch.setattr(weekly_view.reconciliation, '_unfinished_batches',
                         lambda cur, at: [batch] if batch['due_at'] < at <= finished else [])
@@ -312,20 +322,95 @@ def test_recipe_differences_are_highlighted_but_not_the_automatic_oat_bran_swap(
         reviews = {'MK-1': [base | {'kind': 'swap', 'product_name': 'Oat Bran', 'reason_code': oat_bran_substitution.REASON}],
                    'MK-2': [base | {'kind': 'off_recipe', 'product_name': 'Honey', 'reason_code': 'other', 'used_lb': 35.0,
                                     'difference_pct': 25, 'note': 'Pail was heavier'}],
-                   'MK-3': []}
-        return {n: ({'happened_at': now, 'entered_at': now}, {'action': 'make', 'response': {'ingredient_review': v},
-                    'draft': {}, 'actor_id': people['arturo'], 'operator_id': 'Arturo'}) for n, v in reviews.items()}
+                   'MK-3': [], 'MK-4': []}
+        swap = {'message_en': '28 lb oats used', 'message_es': '28 lb de avena'}
+        return {n: ({'happened_at': now, 'entered_at': now}, {'action': 'make', 'response': {'ingredient_review': v, 'auto_substitutions': [swap] if n == 'MK-4' else []},
+                    'draft': {'note': 'Two bags spilled'}, 'actor_id': people['arturo'], 'operator_id': 'Arturo'}) for n, v in reviews.items()}
     monkeypatch.setattr(weekly_view.shift_receipts, 'load', receipts)
     monkeypatch.setattr(weekly_view.shift_summary, 'receipt_row', lambda *a, **k: {
         'product': {'name': 'Granola'}, 'lot': {'lot_code': 'L1'}, 'effective_status': 'posted', 'flags': []})
     start, end = weekly_view.week_bounds(weekly_view.monday_of(now.date()))
-    swap, honey = weekly_view._receipts(main, db_cursor, weekly_view.shift_summary.Catalog(db_cursor),
+    swap, honey, plain = weekly_view._receipts(main, db_cursor, weekly_view.shift_summary.Catalog(db_cursor),
                                         weekly_view.People(db_cursor), start, end)       # MK-3 followed the recipe
+    assert plain['details'] == [{'en': '28 lb oats used', 'es': '28 lb de avena'}] and plain['highlighted'] is False
     assert swap['highlighted'] is False and swap['reason_en'] == 'automatic swap: oat bran short'
-    assert why(honey) == ['RECIPE'] and honey['note'] == 'Pail was heavier' and '+25%' in honey['details'][0]['en']
+    assert why(honey) == ['RECIPE'] and honey['note'] == 'Pail was heavier; Two bags spilled' and '+25%' in honey['details'][0]['en']
+
+
+@pytest.fixture
+def past_entries(db_cursor):
+    """Entries with a chosen entry time: on production the database sets it."""
+    db_cursor.execute('ALTER TABLE transactions DISABLE TRIGGER trg_transactions_created_at')
+    db_cursor.execute('ALTER TABLE ledger_corrections DISABLE TRIGGER trg_ledger_corrections_created_at')
+
+
+@pytest.fixture
+def lot_of_1000(db_cursor, items, past_entries):
+    db_cursor.execute("INSERT INTO lots(product_id,lot_code) VALUES (%s,'WV-LOT') RETURNING id", (items['ingredient']['id'],))
+    lot = db_cursor.fetchone()['id']
+
+    def line(kind, pounds, notes, created, **more):
+        cols = {'type': kind, 'notes': notes, 'operator_id': 'legacy-shared-key', 'created_at': created, **more}
+        db_cursor.execute(f'INSERT INTO transactions({",".join(cols)}) VALUES ({",".join(["%s"] * len(cols))}) RETURNING id', tuple(cols.values()))
+        txn = db_cursor.fetchone()['id']
+        db_cursor.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,%s)',
+                          (txn, items['ingredient']['id'], lot, pounds))
+        return txn
+    return lot, line
+
+
+def test_a_later_void_does_not_change_what_an_older_correction_was_compared_with(client, db_cursor, people, lot_of_1000):
+    _, line = lot_of_1000
+    received = line('receive', 1000, None, datetime(2026, 12, 7, 9, tzinfo=NY))
+    txn = line('adjust', 50, 'Adjustment: 50 lb — shelf count', datetime(2026, 12, 8, 9, tzinfo=NY), reason_code='physical_count')
+    db_cursor.execute("INSERT INTO ledger_corrections(target_table,target_id,event_type,previous_values,replacement_values,reason,operator_id,created_at) "
+                      "VALUES ('transactions',%s,'void','{\"status\":\"posted\"}','{\"status\":\"voided\"}','data_entry_error','Michael',%s)",
+                      (received, datetime(2026, 12, 9, 9, tzinfo=NY)))
+    assert why(row(weekly(client, '2026-12-07'), key=f'transaction:{txn}')) == []
+
+
+def test_found_stock_from_the_old_direct_route_is_found_stock(client, db_cursor, people, lot_of_1000, items):
+    lot, line = lot_of_1000
+    txn = line('adjust', 40, 'Found inventory: found_during_count', datetime(2026, 12, 8, 9, tzinfo=NY), reason_code='physical_count')
+    db_cursor.execute('''INSERT INTO inventory_adjustments(lot_id,product_id,adjustment_type,quantity_before,quantity_adjustment,quantity_after,
+                             uom,reason_code,reason_notes_es) VALUES (%s,%s,'found',0,40,40,'lb','found_during_count','Detrás de la tarima')''',
+                      (lot, items['ingredient']['id']))
+    got = row(weekly(client, '2026-12-07'), key=f'transaction:{txn}')
+    assert (got['kind'], got['highlighted'], got['note']) == ('found', False, 'Detrás de la tarima')
+
+
+def test_a_found_ticket_keeps_the_spanish_note(client, actors, people, items):
+    entry = post(client, 'found', found(items, 40, notes_es='Encontrado detrás de la tarima'), actors['floor']['key'])
+    assert 'Encontrado detrás de la tarima' in row(weekly(client), receipt_number=entry['receipt_number'], kind='found')['note']
 
 
 # ── orders, shifts, read-only ────────────────────────────────────────────────
+
+def test_orders_show_once_however_they_were_closed(client, db_cursor, people):
+    cur = db_cursor
+    cur.execute("INSERT INTO customers(name) VALUES ('WV Customer') RETURNING id")
+    customer = cur.fetchone()['id']
+
+    def order(number, state, reason, note=None):
+        cur.execute('''INSERT INTO sales_orders(order_number,customer_id,status,state,state_reason,state_note,state_changed_at,state_changed_by)
+                       VALUES (%s,%s,'cancelled',%s,%s,%s,now(),'Luz') RETURNING id''', (number, customer, state, reason, note))
+        return cur.fetchone()['id']
+
+    def ticket(action, payload, receipt):
+        cur.execute('''INSERT INTO write_tickets(ticket_hash,action,status,payload,payload_hash,state_hash,draft,key_kind,client_source,actor_id,
+                                                 operator_id,committed_at,expires_at,receipt_number)
+                       VALUES (%s,%s,'committed',%s,%s,%s,'{}','actor','dashboard',%s,'Luz',now(),now(),%s)''',
+                    (hashlib.sha256(receipt.encode()).hexdigest(), action, psycopg2.extras.Json(payload), 'a' * 64, 'b' * 64, people['luz'], receipt))
+    direct = order('SO-WV-1', 'cancelled', 'duplicate', 'Same as SO-WV-0')
+    by_status = order('SO-WV-2', 'cancelled', 'other')
+    own = order('SO-WV-3', 'closed', 'short_closed')
+    ticket('update_order_status', {'order_id': by_status, 'status': 'cancelled'}, 'ORD-WV-2')
+    ticket('close_order', {'order_id': own, 'reason': 'short_closed'}, 'ORD-WV-3')
+    ticket('update_order_status', {'order_id': own, 'status': 'ready'}, 'ORD-WV-4')          # not an exit
+    got = sorted((r['key'], r['kind'], r['who_en'], r['note']) for r in weekly(client)['rows'] if 'SO-WV' in r['what_en'])
+    assert got == [(f'order:{direct}', 'cancel_order', 'Luz', 'Same as SO-WV-0'),
+                   ('receipt:ORD-WV-2', 'cancel_order', 'Luz', None), ('receipt:ORD-WV-3', 'close_order', 'Luz', None)]
+
 
 def test_shift_reports_show_with_their_notes(client, db_cursor, people):
     db_cursor.execute("""INSERT INTO shift_confirmations(business_date,actor_id,outcome,notes,receipts_seen,summary_hash,summary_snapshot)
