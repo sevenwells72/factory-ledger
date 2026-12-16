@@ -267,3 +267,35 @@ def test_yashan_batches_show_a_delivery_that_can_help():
     rows = {7: [{'oats_kind': 'regular', 'n': 1}, {'oats_kind': None, 'n': 2}, {'oats_kind': 'yoshon', 'n': 3}], 8: [{'oats_kind': 'regular', 'n': 4}]}
     assert stock_check._next(rows, 7)['n'] == 1 and stock_check._next(rows, 7, 'extra_kosher')['n'] == 3
     assert stock_check._next(rows, 8, 'extra_kosher') is None and stock_check._next(rows, 9) is None
+
+
+def test_a_batch_used_twice_inside_one_product_shows_its_shortage_once(client, shop):
+    # The outer batch takes 4 lb of the batch itself and 5 lb of a mix that is half the same batch:
+    # one 10 lb batch covers both, so it lacks one batch's oats (6 lb), not two.
+    cur, token = shop['cur'], shop['token']
+    mix, outer = _product(cur, 'mix', 'batch', token), _product(cur, 'outer', 'batch', token)
+    cur.execute('UPDATE products SET default_batch_lb=10 WHERE id=ANY(%s)', ([mix['id'], outer['id']],))
+    for batch, item, lb in ((mix, shop['batch'], 5), (mix, shop['honey'], 5), (outer, shop['batch'], 4), (outer, mix, 6)):
+        cur.execute('INSERT INTO batch_formulas(product_id,ingredient_product_id,quantity_lb,exclude_from_inventory) VALUES (%s,%s,%s,false)',
+                    (batch['id'], item['id'], lb))
+    bar = _product(cur, 'outerbar', 'finished', token, parent_batch_product_id=outer['id'])
+    stock(shop, 'honey', 100)
+    order_id, _ = _seed_order(cur, shop['customer'], shop['seed'], ship_date=day(2))
+    _add_line(cur, order_id, bar['id'], 10)
+    item = next(i for i in to_make(client) if i['product_id'] == bar['id'])
+    assert [(m['product_id'], m['short_lb']) for m in item['missing']] == [(shop['oats']['id'], 6)]
+
+
+@pytest.mark.parametrize('granola,other_lb,short', [(True, 100, None), (True, 1, 3), (False, 100, 4)])
+def test_the_other_coconut_counts_for_granola_only(client, shop, granola, other_lb, short):
+    cur = shop['cur']
+    cur.execute("UPDATE products SET odoo_code='11013' WHERE id=%s", (shop['honey']['id'],))
+    cur.execute("UPDATE products SET odoo_code='11014' WHERE id=%s", (shop['water']['id'],))
+    cur.execute('DELETE FROM batch_formulas WHERE product_id=%s AND ingredient_product_id=%s', (shop['batch']['id'], shop['water']['id']))
+    if granola:
+        cur.execute("UPDATE products SET name='Granola '||name WHERE id=%s", (shop['batch']['id'],))
+    stock(shop, 'oats', 100)
+    stock(shop, 'water', other_lb)
+    order(shop, 'bar', 10, day(2))
+    item = to_make(client, shop)['bar']
+    assert [(m['product_id'], m['short_lb']) for m in item['missing']] == ([(shop['honey']['id'], short)] if short else [])

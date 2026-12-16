@@ -19,12 +19,13 @@ from the ledger each time they are read.
     - A batch that must have Yashan (extra-kosher) oats counts only those lots, and
       its next delivery is one marked Yoshon, or one with no mark; never a Regular one.
     - No oat bran: extra oats are used pound for pound, as Make does by itself.
+    - Granola: when the recipe's coconut (Macaroon or Medium Desiccated) runs out, the other
+      one counts pound for pound, as Make allows.
     - What is left of a batch that is still to be made is used for the next product, but
       that product is short of the same ingredients as that batch.
     - What an open order of the ingredient itself still needs is not free to use.
     - An item that is bought, not made, shows the next expected delivery.
 """
-import copy
 import math
 from collections import defaultdict
 
@@ -34,6 +35,7 @@ import batch_yield
 import kosher_oats
 import kosher_tiers as a12
 import lot_holds
+import coconut_choice
 import oat_bran_substitution as oat_bran
 import receive_matching
 
@@ -126,6 +128,9 @@ class _Needs:
         codes = {p['odoo_code']: p['id'] for p in products.values()
                  if p['odoo_code'] in (oat_bran.BRAN_CODE, oat_bran.OATS_CODE) and p['active'] is not False}
         self.bran, self.oats = codes.get(oat_bran.BRAN_CODE), codes.get(oat_bran.OATS_CODE)
+        self.coconuts = [p['id'] for p in products.values() if p['odoo_code'] in coconut_choice.TYPES
+                         and p['type'] == 'ingredient' and p['active'] is not False]
+        self.made = 0     # numbers each use, so a shortage reached by two ways counts once
 
     def output(self, product):
         pid = product['id']
@@ -160,15 +165,24 @@ class _Needs:
             lb -= use
         return max(0.0, lb)
 
+    def add(self, missing, item, need, short, kind):
+        self.made += 1
+        missing[(self.made, item)] = {'needed': need, 'short': short, 'kind': kind}
+
     @staticmethod
-    def add(missing, item, need, short, kind):
-        entry = missing.setdefault(item, {'needed': 0.0, 'short': 0.0, 'kind': None})
-        entry['needed'] += need
-        entry['short'] += short
-        entry['kind'] = entry['kind'] or kind
+    def total(missing):
+        """{ingredient: needed, short, kind} over every separate use."""
+        found = {}
+        for (_, item), entry in missing.items():
+            sums = found.setdefault(item, {'needed': 0.0, 'short': 0.0, 'kind': None})
+            sums['needed'] += entry['needed']
+            sums['short'] += entry['short']
+            sums['kind'] = sums['kind'] or entry['kind']
+        return found
 
     def lines(self, product, formula, batches):
-        """[(ingredient, lb)] of so many batches; missing oat bran becomes extra oats."""
+        """[(ingredient, lb)] of so many batches; missing oat bran becomes extra
+        oats, and a granola's missing coconut the other coconut as far as there is any."""
         wanted = {}
         for line in formula:
             if not line['excluded']:
@@ -177,11 +191,17 @@ class _Needs:
             have = min(wanted[self.bran], self.free(self.bran))
             wanted[self.oats] = wanted.get(self.oats, 0.0) + wanted[self.bran] - have
             wanted[self.bran] = have
+        named = [c for c in self.coconuts if c in wanted]
+        if product['type'] == 'batch' and 'granola' in product['name'].lower() and len(named) == 1 and len(self.coconuts) == 2:
+            [mine], [other] = named, [c for c in self.coconuts if c not in named]
+            swap = min(max(0.0, wanted[mine] - self.free(mine)), self.free(other))
+            wanted[mine] -= swap
+            wanted[other] = swap
         return [(item, lb) for item, lb in wanted.items() if lb > 0]
 
     def make(self, pid, lb, missing, path=()):
         """Cover lb of batch `pid`: stock, then what is left of batches already asked for above,
-        then whole batches. Adds each ingredient's needed and short pounds to `missing`; returns
+        then whole batches. Adds each use of an ingredient to `missing` (see total); returns
         the number of batches, or None when FL cannot tell."""
         lb = self.draw(pid, lb)
         unknown = False
@@ -192,8 +212,7 @@ class _Needs:
             if not path:
                 self.used_left = use
             unknown = pid in self.left_unknown
-            for item, entry in self.left_short.get(pid, {}).items():      # the same shortage, not a second one
-                self.add(missing, item, entry['needed'], entry['short'], entry['kind'])
+            missing.update(self.left_short.get(pid, {}))      # the same shortage, not a second one
         if lb <= EPSILON:
             return None if unknown else 0
         product, formula = self.products[pid], self.formulas.get(pid)
@@ -206,12 +225,11 @@ class _Needs:
                 known = self.make(item, need, mine, path + (pid,)) is not None and known
                 continue
             self.add(mine, item, need, self.draw(item, need, batch=product), self.rule(product, item)[0])
-        for item, entry in mine.items():
-            self.add(missing, item, entry['needed'], entry['short'], entry['kind'])
+        missing.update(mine)
         left = batches * self.output(product) - lb
         if left > EPSILON:
             self.left[pid] += left
-            self.left_short[pid] = {i: copy.copy(e) for i, e in mine.items() if e['short'] > EPSILON}
+            self.left_short[pid] = {use: e for use, e in mine.items() if e['short'] > EPSILON}
             (self.left_unknown.discard if known else self.left_unknown.add)(pid)
         return batches if known and not unknown else None
 
@@ -280,7 +298,7 @@ def to_make(api, cur):
                 lacking = needs.draw(source, item['short_lb'])
                 needs.add(missing, source, item['short_lb'], lacking, None)
                 status = 'short' if lacking > EPSILON else 'enough'
-        lacking = {i: n for i, n in missing.items() if n['short'] > EPSILON}
+        lacking = {i: n for i, n in needs.total(missing).items() if n['short'] > EPSILON}
         buy.update(lacking)
         items.append({
             'product_id': pid, 'product': product['name'], 'sku': product['odoo_code'],
