@@ -14739,7 +14739,7 @@ def _sales_order_search_sql(search, product, date_from, date_to):
 
     Each word has to match the customer (or an alias), the order number, the customer PO or a
     product on a line that is not cancelled. "order 412", alone or in the whole order name
-    ("Customer, Dec 18, order 412"), asks for that one order."""
+    ("Customer, Dec 18, order 412"), also finds the order with that short number."""
     def like(text):
         return '%' + text.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
 
@@ -14750,8 +14750,6 @@ def _sales_order_search_sql(search, product, date_from, date_to):
     where, values = '', []
     words = (search or '').replace(',', ' ').replace('#', ' ').split()
     short = re.search(r'\b(?:order|pedido) (\d{1,9})(?!\S)', ' '.join(words), re.I)
-    if short:
-        where, values, words = ' AND so.id = %s', [int(short.group(1))], []
     if len(words) > 1:
         words = [w for w in words if w.lower() != 'po'] or words       # "PO 4471"
     for word in words:
@@ -14760,6 +14758,8 @@ def _sales_order_search_sql(search, product, date_from, date_to):
                       OR EXISTS (SELECT 1 FROM customer_aliases fa WHERE fa.customer_id = c.id AND fa.alias ILIKE %s)
                       OR {on_a_line(1)})"""
         values += [like(word)] * 3 + ([int(word)] if short_number else []) + [like(word)] * 3
+    if short:                                   # or a customer PO that itself reads "Order 4471"
+        where, values = f' AND (so.id = %s OR (TRUE{where}))', [int(short.group(1))] + values
     words = (product or '').split()
     if words:                                   # all the words on one and the same product
         where += f' AND {on_a_line(len(words))}'

@@ -4180,8 +4180,16 @@
 
   function initOrders() {
     state.ordersTab = 'open';
+    let searchTimer;
     document.querySelectorAll('[data-orders-tab]').forEach(button => {
-      button.addEventListener('click', () => selectOrdersTab(button.dataset.ordersTab));
+      button.addEventListener('click', () => {
+        // A tab chosen before the typing settled keeps its choice and takes the typed search with it.
+        clearTimeout(searchTimer);
+        const searching = Boolean(ordersFilters().search);
+        if (searching && !state.ordersSearching) state.ordersTabBefore = state.ordersTab;
+        state.ordersSearching = searching;
+        selectOrdersTab(button.dataset.ordersTab);
+      });
       button.addEventListener('keydown', event => {
         const tabs = [...document.querySelectorAll('[data-orders-tab]:not([hidden])')];
         const index = tabs.indexOf(button);
@@ -4193,7 +4201,6 @@
         if (next) { event.preventDefault(); next.focus(); next.click(); next.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
       });
     });
-    let searchTimer;
     document.getElementById('orders-customer-search').addEventListener('input', () => {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(ordersSearchChanged, 250);

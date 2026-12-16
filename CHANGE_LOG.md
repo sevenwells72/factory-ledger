@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 10:16 — Orders list: fixes from the first review (build queue 3)
+- **File(s) changed:** `main.py`, `dashboard/dashboard.js`, `tests/test_orders_list_search.py`
+- **What changed:** "Order 4471" finds the short number and also a customer PO that reads like it; a tab tapped while the typing has not settled keeps its choice.
+- **Why:** Codex review round 1, two findings.
+
+---
+
 ## 2026-12-16 10:11 — Orders list that is easy to search (build queue 3)
 - **File(s) changed:** `main.py`, `dashboard/so-list.js`, `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_orders_list_search.py`, `tests/test_orders_list_ui.js`
 - **What changed:** Order names with a short number, one search over all orders, product and date filters, late orders highlighted, Reservations card hidden. No database change, not deployed.

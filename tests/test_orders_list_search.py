@@ -71,6 +71,12 @@ def test_the_short_number_and_the_whole_order_name_find_that_order(client, order
     assert 'Q1' in found(client, orders, search=str(n))
 
 
+def test_a_customer_po_that_reads_like_a_short_number_is_still_found(client, orders, db_cursor):
+    db_cursor.execute("UPDATE sales_orders SET customer_po=%s WHERE id=%s", (f"Order {orders['Q1']}", orders['A2']))
+    assert found(client, orders, search=f"PO Order {orders['Q1']}") == ['Q1', 'A2']
+    assert found(client, orders, search=f"Order {orders['Q1']}", date_from='2027-01-08') == ['A2']      # filters still narrow
+
+
 def test_product_and_date_filters_narrow_with_and_without_a_search(client, orders):
     assert found(client, orders, product='honey 25', state='open') == ['A1', 'Q1']
     assert found(client, orders, product='cocoa 25') == []                        # all words on one product
