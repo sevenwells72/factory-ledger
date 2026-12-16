@@ -77,11 +77,17 @@ def listing(cur, today):
     said = answers(cur, today - timedelta(days=HISTORY_DAYS - 1), today)
     now = {a['sales_order_id']: a for a in said if a['checked_on'] == today}
     cur.execute(READY_SQL + ' ORDER BY so.requested_ship_date NULLS LAST, so.id')
+    ready = cur.fetchall()
+    # The last answer of any day: an order called Shipped keeps its Ship link until the shipment is in FL.
+    cur.execute('''SELECT DISTINCT ON (sales_order_id) sales_order_id, answer, checked_on FROM ready_order_checks
+                   WHERE sales_order_id=ANY(%s) ORDER BY sales_order_id, id DESC''', ([r['id'] for r in ready],))
+    shipped = {r['sales_order_id']: r['checked_on'].isoformat() for r in cur.fetchall() if r['answer'] == 'shipped'}
     orders = [{'id': r['id'], 'order_number': r['order_number'], 'customer': r['customer'], 'customer_po': r['customer_po'],
                'ship_date': r['requested_ship_date'].isoformat() if r['requested_ship_date'] else None,
                'late': bool(r['requested_ship_date'] and r['requested_ship_date'] < today),
                'ready_at': r['ready_at'].isoformat() if r['ready_at'] else None,
-               'today': _view(now[r['id']]) if r['id'] in now else None} for r in cur.fetchall()]
+               'said_shipped_on': shipped.get(r['id']),
+               'today': _view(now[r['id']]) if r['id'] in now else None} for r in ready]
     return {'available': True, 'day': today.isoformat(), 'orders': orders,
             'to_check': sum(1 for o in orders if not o['today']),
             'history': [{'day': a['checked_on'].isoformat(), 'order_id': a['sales_order_id'], 'order_number': a['order_number'],

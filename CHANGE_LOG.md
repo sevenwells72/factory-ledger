@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 11:16 — Ready orders check: fixes from review round 1
+- **File(s) changed:** `migrations/117_ready_order_checks.sql`, `ready_check.py`, `dashboard/ready-check.js`, `docs/ARCHITECTURE-MAP.md`, `tests`
+- **What changed:** Answers cannot be changed or deleted; the Ship link stays after the day; retry, refresh and next-day fixes on the page
+- **Why:** Review findings on build queue 10, by assistant on Michael's instruction
+
+---
+
 ## 2026-12-16 11:11 — End-of-day check of the Ready orders (build queue 10)
 - **File(s) changed:** `migrations/117_ready_order_checks.sql`, `ready_check.py`, `main.py`, `permissions.py`, `dashboard/ready-check.html`, `dashboard/ready-check.js`, `tests`, `docs`
 - **What changed:** Arturo answers still in the ready area or Shipped for each Ready order; answers are kept

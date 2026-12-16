@@ -125,13 +125,33 @@ def test_changing_the_answer_keeps_both_and_a_repeated_tap_is_one(client, db_cur
     assert len([h for h in look(client)['history'] if h['order_id'] == order['id']]) == 1
 
 
-def test_yesterdays_answer_does_not_count_for_today(client, db_cursor, on, order):
+def test_yesterdays_answer_does_not_count_for_today(client, db_cursor, on, order, people):
+    today = main.get_plant_now().date()
+    say(client, {'id': order['id']}, 'in_ready_area')
+    db_cursor.execute('SELECT checked_by_actor_id a FROM ready_order_checks')
+    actor = db_cursor.fetchone()['a']
+    db_cursor.execute('ALTER TABLE ready_order_checks DISABLE TRIGGER USER')
+    db_cursor.execute('DELETE FROM ready_order_checks')
+    db_cursor.execute('ALTER TABLE ready_order_checks ENABLE TRIGGER USER')
+    for days, answer in ((14, 'in_ready_area'), (1, 'shipped')):
+        db_cursor.execute("""INSERT INTO ready_order_checks(sales_order_id,checked_on,answer,checked_by_actor_id,client_request_id)
+                             VALUES (%s,%s,%s,%s,%s)""", (order['id'], today - timedelta(days=days), answer, actor, uuid4().hex))
+    found, yesterday = one(client, order), (today - timedelta(days=1)).isoformat()
+    assert found['today'] is None and look(client)['to_check'] >= 1
+    assert [h['day'] for h in look(client)['history']] == [yesterday]           # 14 days, today included
+    # Called Shipped yesterday, still not in FL: the Ship link stays until another answer or the shipment.
+    assert found['said_shipped_on'] == yesterday
     say(client, order, 'in_ready_area')
-    db_cursor.execute('UPDATE ready_order_checks SET checked_on=checked_on-1')
-    assert one(client, order)['today'] is None and look(client)['to_check'] >= 1
-    assert look(client)['history'][0]['day'] == (main.get_plant_now().date() - timedelta(days=1)).isoformat()
-    db_cursor.execute('UPDATE ready_order_checks SET checked_on=checked_on-13')
-    assert look(client)['history'] == []
+    assert one(client, order)['said_shipped_on'] is None
+
+
+@pytest.mark.parametrize('change', ["UPDATE ready_order_checks SET answer='shipped'", 'DELETE FROM ready_order_checks'])
+def test_an_answer_cannot_be_changed_or_deleted(client, db_cursor, on, order, change):
+    say(client, order, 'in_ready_area')
+    db_cursor.execute('SAVEPOINT keep')
+    with pytest.raises(Exception, match='append-only|append only'):
+        db_cursor.execute(change)
+    db_cursor.execute('ROLLBACK TO SAVEPOINT keep')
 
 
 def test_an_order_without_the_tick_is_not_listed(client, on, order, key):

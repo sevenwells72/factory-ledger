@@ -9,6 +9,7 @@
 --      day, "still in the ready area" or "shipped", who and when. Answers are
 --      only added; a later answer on the same day replaces the earlier one on
 --      the screen and both stay on record.
+--      Changing or deleting an answer is refused by the add-only guard of 039.
 --   2. actor_write_audit may name ready_order_checks.
 --   3. The marker.
 --
@@ -26,6 +27,14 @@ CREATE TABLE IF NOT EXISTS ready_order_checks (
     client_request_id     text NOT NULL UNIQUE CHECK (char_length(client_request_id) BETWEEN 8 AND 100)
 );
 CREATE INDEX IF NOT EXISTS ready_order_checks_day_idx ON ready_order_checks(checked_on, sales_order_id, id);
+
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='ready_order_checks'::regclass
+                     AND tgname='ready_order_checks_append_only') THEN
+        CREATE TRIGGER ready_order_checks_append_only BEFORE UPDATE OR DELETE ON ready_order_checks
+            FOR EACH ROW EXECUTE FUNCTION ledger_block_append_only_change();
+    END IF;
+END $$;
 
 -- Who answered is attributed in actor_write_audit.
 DO $$ DECLARE definition text; BEGIN
