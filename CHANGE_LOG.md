@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 13:14 — Assistant keeps a refused delivery's reason and button after a reload (review of changelog row 406)
+- **File(s) changed:** `fl_assistant.py`, `dashboard/fl-assistant.js`, `tests/test_assistant_receive_new_lot.py`, `tests/test_receive_new_lot.py`, `tests/test_assistant_page_round_a.js`
+- **What changed:** A refusal when saving is stored on the draft card; a replaced draft shows Cancelled without a button; tests for photo, order match, supplier lots and Yoshon in the Assistant.
+- **Why:** Codex review, round 1
+
+---
+
 ## 2026-12-16 13:07 — Refusals about the FL lot code say what does not match and offer Receive as a new lot (changelog row 406)
 - **File(s) changed:** `receive_new_lot.py`, `write_tickets.py`, `main.py`, `fl_assistant.py`, `permissions.py`, `dashboard/ledger-ticket.js`, `dashboard/entry.js`, `dashboard/fl-assistant.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/office.html`, `dashboard/receipt.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_assistant_page_round_a.js`, `tests/test_named_actor_writes.py`, `tests/test_pilot_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_update_notice.js`, `tests/test_write_tickets.py`, `tests/test_yoshon_receiving.py`, `tests/test_assistant_receive_new_lot.py`, `tests/test_receive_new_lot.py`
 - **What changed:** See changelog row 406; tests for each of the four rules, on the draft and when saving.

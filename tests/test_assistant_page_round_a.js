@@ -388,3 +388,16 @@ for (const language of ['en', 'es']) for (const when of ['prepare', 'save']) tes
   assert.deepEqual(seen, when === 'save' ? ['/assistant/record', '/assistant/receive-new-lot'] : ['/assistant/receive-new-lot']);
   assert.equal(find(fresh).length, 0); assert.equal(find(record).length, 1); assert.equal(find(record)[0].disabled, false);
 });
+
+test('After a reload a refused delivery shows its reason and one button, and a replaced one shows none', async () => {
+  const blocker = { code: 'LOT_SUPPLIER_MISMATCH', message: 'Why', message_es: 'Por qué', receive_as_new_lot: true };
+  const refusedCard = draft({ action: 'receive', can_commit: false, blockers: [blocker] });
+  const buttons = (h, name) => descendants(h.get('messages')).filter(node => node.tag === 'button' && name.test(node.textContent));
+  for (const shown of [draft({ action: 'receive' }), refusedCard]) {       // refused when saving, or on the draft itself
+    const h = page({ cards: [shown], drafts: [{ id: 'draft-1', status: 'pending', card: refusedCard }] }); await h.ready();
+    assert.match(h.text(), /Why/); assert.equal(buttons(h, /Receive as a new lot/).length, 1); assert.equal(buttons(h, /^Record$/).length, 0);
+    const next = { ...draft({ action: 'receive' }), id: 'draft-2' };
+    const later = page({ cards: [shown], drafts: [{ id: 'draft-1', status: 'cancelled', card: refusedCard }, { id: 'draft-2', status: 'pending', card: next }] }); await later.ready();
+    assert.equal(buttons(later, /Receive as a new lot/).length, 0); assert.equal(buttons(later, /^Record$/).length, 1); assert.match(later.text(), /Cancelled · NOT recorded/);
+  }
+});

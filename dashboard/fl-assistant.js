@@ -458,7 +458,7 @@
       node.append(el('span', t('CANNOT RECORD', 'NO SE PUEDE REGISTRAR'), 'draft-badge'), el('h3', t('This entry was refused', 'Esta entrada fue rechazada')));
       for (const blocker of prepared.blockers || []) node.append(el('p', t(display.errorMessage(blocker, 'en'), display.errorMessage(blocker, 'es'))));
       node.append(el('p', t('Nothing was recorded. Update the details or ask the office for help.', 'No se registró nada. Corrige los datos o pide ayuda a la oficina.')));
-      if (newLotRefusal(prepared)) newLotButton(node, card.id, node);
+      if (newLotRefusal(prepared)) { drafts.set(card.id, node); node.dataset.draftId = card.id; newLotButton(node, card.id, node); }
       return;
     }
     const node = existing || shell();
@@ -821,6 +821,8 @@
       let node = drafts.get(draft.id);
       if (!node) { renderDraft(draft.card, null, lastIntent); node = drafts.get(draft.id); }
       if (!node) continue;
+      // Refused when saving because of its lot code: the saved draft says why, also after a reload.
+      else if (draft.status === 'pending' && newLotRefusal(draft.card?.prepared)) { node.replaceChildren(); renderDraft(draft.card, node, lastIntent); }
       if (draft.status === 'committed' && validReceipt(draft.result)) renderReceipt(node, draft.result);
       else if (awaitingApproval(draft.result)) renderHeld(node, draft.id, draft.result);
       if (draft.status === 'cancelled') node.replaceChildren(el('p', t('Cancelled · NOT recorded', 'Cancelado · NO registrado')));

@@ -1521,6 +1521,14 @@ def register_routes(app, api):
                 'kind': 'awaiting_approval', 'draft_id': str(body.draft_id),
                 'result': catalog.safe_result(result)}))
         if not receipt_ok(status, result):
+            lot_refusals = write_tickets.receive_new_lot.refused((result.get('detail') or {}).get('blockers')
+                                                                 if isinstance(result.get('detail'), dict) else None)
+            if lot_refusals:
+                # The ticket is closed for good. Keep the reason and "Receive as a new lot" on the card after a reload.
+                prepared = {**row['card']['prepared'], 'can_commit': False, 'warnings': [], 'blockers': catalog.safe_result(lot_refusals)}
+                with api.get_transaction() as cur:
+                    cur.execute("UPDATE assistant_drafts SET card=%s WHERE id=%s AND status='pending'",
+                                (Json({**row['card'], 'prepared': prepared}), str(body.draft_id)))
             if 400 <= status < 500 and prior_attempt is None:
                 # Clear only this definitive attempt. A concurrent retry changes
                 # the marker; a prior lost response remains uncertain even when

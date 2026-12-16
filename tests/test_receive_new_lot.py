@@ -208,6 +208,12 @@ def test_other_refusals_and_found_stock_keep_their_own_words(client, db_cursor, 
     db_cursor.execute('UPDATE products SET active=false WHERE id=%s', (delivery['product_id'],))
     refused = prepare(client, delivery | {'lot_code': 'ANY-LOT-1'}, key)['blockers'][0]
     assert refused['code'] == 'PRODUCT_NOT_FOUND' and 'receive_as_new_lot' not in refused
+    db_cursor.execute('UPDATE products SET active=true WHERE id=%s', (delivery['product_id'],))
+    make_lot(db_cursor, delivery, 'FOUND-1', None)
+    found = client.post('/inventory/found/prepare', headers=headers(key), json={'product_id': delivery['product_id'], 'quantity': 5,
+                        'lot_code': 'FOUND-1 LOT', 'reason_code': 'physical_count', 'occurred_at': delivery['occurred_at']})
+    assert found.status_code == 200, found.text
+    assert 'normalizes' in found.json()['blockers'][0]['message'] and 'receive_as_new_lot' not in found.json()['blockers'][0]
 
 
 @pytest.mark.parametrize('mode', ['preview', 'commit'])
