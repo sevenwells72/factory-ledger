@@ -50,6 +50,7 @@ const waiting = { id: 144, kind: 'KOSHER_ATTESTATION', status: 'open', detail: {
 async function openForm(item) {
   const h = page(pathname => pathname.startsWith('/exceptions?status=open') ? { exceptions: [item], count: 1 }
     : pathname.startsWith('/exceptions?') ? { exceptions: [] } : pathname === '/auth/whoami' ? { permissions: {} }
+    : /\/(approve|resolve|reject)$/.test(pathname) && h.refuse ? Promise.reject(Error(h.refuse))
     : /\/(approve|resolve|reject)$/.test(pathname) ? { success: true, status: 'resolved', resolution_receipt_number: 'XR-261216-001', receipt_number: 'MK-261216-001' } : item);
   h.run('exceptions.js'); await settle();
   await descendants(h.get('content')).find(n => n.dataset.resolve).onclick(); await settle();
@@ -80,6 +81,24 @@ test('the assistant choice needs words, shows them before recording, and sends t
   assert.match(h.form().find(n => n.dataset.pressPreview === 'assistant').textContent, /Yes, release B-1/);
   await h.confirm().onclick(); await settle();
   assert.deepEqual(h.sent(), [{ pathname: '/exceptions/186/resolve', body: { resolution_kind: 'released', note: 'Oats confirmed', pressed_by: 'assistant', go_ahead_words: 'Yes, release B-1' } }]);
+});
+
+test('B76: a release note under 5 characters is refused at Review, in view, before any Confirm button', async () => {
+  const h = await openForm(held), [michael] = h.radios(); let shown = 0; h.get('notice').scrollIntoView = () => { shown++; };
+  michael.checked = true; michael.onchange(); assert.equal(h.note().minLength, 5);
+  for (const short of ['ok', '  o k  ', '     ']) {
+    h.note().value = short; await h.review();
+    assert.equal(h.confirm(), undefined); assert.match(h.notices.at(-1)[0], /^Type why this batch may ship \(at least 5 characters\)\.$/);
+  }
+  assert.equal(shown, 3); assert.deepEqual(h.sent(), []);
+  h.note().value = 'Setton OK'; await h.review(); assert.ok(h.confirm());
+});
+
+test('B76: a refusal at Confirm is brought into view and Confirm can be pressed again', async () => {
+  const h = await openForm(held), [michael] = h.radios(); let shown = 0; h.get('notice').scrollIntoView = () => { shown++; };
+  michael.checked = true; michael.onchange(); h.note().value = 'Setton OK'; await h.review();
+  h.refuse = 'The hold changed.'; await h.confirm().onclick(); await settle();
+  assert.deepEqual([h.notices.at(-1), shown, h.confirm().disabled], [['The hold changed.', 'error'], 1, false]);
 });
 
 test('Michael approving himself sends his choice and no words, even if the box was filled first', async () => {

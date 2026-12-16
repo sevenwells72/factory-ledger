@@ -30,6 +30,8 @@
       const box=ui.el('fieldset',undefined,card);box.className='formula-ingredient';box.dataset.productId=String(ing.product_id);
       const touch=()=>{lastEdited=box;dirty();};
       const legend=ui.el('legend',ing.product_name||'—',box);
+      // B75: say why the regular lot is suggested. A Sunshine or Setton batch draws Yoshon first whenever any is in stock.
+      if(ing.candidates.some(c=>c.kosher_hold)&&!ing.candidates.some(c=>c.kosher_tier==='extra_kosher')){const p=ui.el('p',ui.t('No Yoshon '+(ing.product_name||'oats')+' in stock. The regular lot is suggested instead; with it, the batch is saved ON HOLD.','No hay '+(ing.product_name||'avena')+' Yoshon en inventario. Se sugiere el lote regular; con ese lote, la tanda se guarda y queda RETENIDA.'),box);p.className='notice';p.dataset.noYoshon='';}
       if(ing.substituted_for){const p=ui.el('p',ui.t('Swapped in for a recipe ingredient.','Sustituye a un ingrediente de la receta.'),box);p.className='muted';}
       if(ing.swap_role==='to'){const p=ui.el('p',ui.t('Rolled oats can replace missing oat bran pound for pound; the swapped pounds count toward the oat bran recipe.','La avena en hojuelas puede reemplazar el salvado de avena que falta libra por libra; esas libras cuentan para la receta del salvado.'),box);p.className='muted';}
       const std=ui.el('p',ui.t('Recipe: '+ui.formatNumber(ing.standard_lb)+' lb','Receta: '+ui.formatNumber(ing.standard_lb)+' lb'),box);std.dataset.standard=String(ing.standard_lb);std.className='muted';

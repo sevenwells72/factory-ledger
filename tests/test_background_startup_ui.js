@@ -199,8 +199,27 @@ test('a Make receipt says ON HOLD now while the hold is open', async () => {
   assert.equal(open.length, 1); assert.equal(open[0].className, 'notice bad');
   assert.match(open[0].textContent, /^ON HOLD now — Sunshine Granola lot B261208-004 cannot ship until Michael releases it\. Held since Dec 8, 2026/);
   assert.match(open[0].es, /^RETENIDO ahora — Sunshine Granola lote B261208-004 no se puede enviar/);
-  assert.equal(nodes.filter(n => n.dataset?.holdWarningPast !== undefined).length, 0, 'the saved warning still reads as current');
-  assert.ok(nodes.some(n => n.textContent === 'This batch will be saved and put ON HOLD.'));
+  // B79: wording this page does not know is dated, never shown as if it were still to come.
+  assert.equal(nodes.filter(n => n.dataset?.holdWarningPast !== undefined)[0].textContent, 'When this was recorded: This batch will be saved and put ON HOLD.');
+});
+
+test('B79: while the hold is open the saved warning says Saved and ON HOLD, in both languages', async () => {
+  // The exact sentences lot_holds.py writes (tests/test_lot_holds.py checks them on the server).
+  const make = { code: 'KOSHER_OATS_HOLD', message: 'Wrong oats: lot OATS-1 is regular. The batch will be saved and put ON HOLD. Michael is emailed at once. It cannot ship until Michael releases it.',
+    message_es: 'Avena equivocada: el lote OATS-1 es regular. La tanda se guarda y queda RETENIDA. Se avisa a Michael por correo de inmediato. No se puede enviar hasta que Michael la libere.' };
+  const pack = { code: 'PACKED_LOT_WILL_BE_HELD', message: 'Batch lot B-1 is ON HOLD (wrong oats). The packed lot will be put ON HOLD too and cannot ship until Michael releases it.',
+    message_es: 'El lote de producción B-1 está RETENIDO (avena). El lote empacado también quedará RETENIDO y no se puede enviar hasta que Michael lo libere.' };
+  const source = fs.readFileSync(path.join(__dirname, '..', 'lot_holds.py'), 'utf8').replace(/'\s*\n\s*f?'/g, '');
+  for (const sentence of ['The batch will be saved and put ON HOLD. Michael is emailed at once. It cannot ship', 'The packed lot will be put ON HOLD too and cannot ship',
+    'La tanda se guarda y queda RETENIDA. Se avisa a Michael por correo de inmediato. No se puede enviar', 'El lote empacado también quedará RETENIDO y no se puede enviar'])
+    assert.ok(source.includes(sentence), 'lot_holds.py still writes: ' + sentence);
+  const h = holdHarness('?number=MK-261208-004', () => ({ ...heldReceipt([{ hold_id: 1, lot_id: 9, lot_code: 'B-1', held_at: '2026-12-08T18:40:00Z', released_at: null }]), warnings: [make, pack] }));
+  h.run('receipt.js'); await settle();
+  const saved = descendants(h.get('content')).filter(n => n.dataset?.holdSaved !== undefined);
+  assert.deepEqual(saved.map(n => n.textContent), ['Wrong oats: lot OATS-1 is regular. Saved and ON HOLD. It cannot ship until Michael releases it.',
+    'Batch lot B-1 is ON HOLD (wrong oats). The packed lot was saved and is ON HOLD too: it cannot ship until Michael releases it.']);
+  assert.deepEqual(saved.map(n => n.es), ['Avena equivocada: el lote OATS-1 es regular. Guardada y RETENIDA. No se puede enviar hasta que Michael la libere.',
+    'El lote de producción B-1 está RETENIDO (avena). El lote empacado se guardó y también está RETENIDO: no se puede enviar hasta que Michael lo libere.']);
 });
 
 test('after release the receipt says released, by whom, when, and the note; the old warning is dated', async () => {
