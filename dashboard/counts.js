@@ -48,9 +48,9 @@
   function render(){content.replaceChildren();if(!data)return;
     if(!data.available){ui.el('p',ui.t(data.message,data.message_es),content);return;}
     const bar=ui.el('div',undefined,content);bar.className='notice-actions';
-    const refresh=ui.el('button',ui.t('Refresh','Actualizar'),bar);refresh.type='button';refresh.onclick=load;
+    const refresh=ui.el('button',ui.t('Refresh','Actualizar'),bar);refresh.type='button';refresh.onclick=()=>{opened.clear();load();};
     const toggle=ui.el('button',show==='open'?ui.t('Show every count','Mostrar todos los conteos'):ui.t('Show only what is not reviewed','Mostrar solo lo que falta revisar'),bar);toggle.type='button';toggle.dataset.toggleShow='';
-    toggle.onclick=()=>{show=show==='open'?'all':'open';load();};
+    toggle.onclick=()=>{show=show==='open'?'all':'open';opened.clear();load();};
     if(!data.counts.length)ui.el('p',show==='open'?ui.t('Nothing to review.','Nada que revisar.'):ui.t('No counts yet.','Aún no hay conteos.'),content);
     [...data.counts].sort((a,b)=>show==='open'?Number(b.flagged)-Number(a.flagged):0).forEach(count);}
   async function load(){const mine=++revision;try{const r=await ui.request('/stock-counts?show='+show);if(mine!==revision)return;data=r;document.getElementById('notice').hidden=true;render();}

@@ -29,6 +29,9 @@ test('the batches since the count before open on a tap and name the ones entered
  await page.nodes().find(n=>n.dataset.batches!==undefined).onclick();const text=page.text();
  assert.match(text,/since the count before/);assert.match(text,/MK-1/);assert.match(text,/Granola · DEC 14 2026 · 200 lb/);assert.match(text,/entered in FL after the count/);assert.match(text,/Count this item again/);
  await page.nodes().find(n=>n.dataset.batches!==undefined).onclick();assert.doesNotMatch(page.text(),/MK-1/);
+ // Refresh forgets the opened answer, so a batch typed in meanwhile shows.
+ await page.nodes().find(n=>n.dataset.batches!==undefined).onclick();assert.match(page.text(),/MK-1/);
+ page.nodes().find(n=>n.textContent==='Refresh').onclick();await tick();assert.doesNotMatch(page.text(),/MK-1/);
 });
 test('matched, voided and reviewed counts have nothing to mark; switched off says so',async()=>{
  const page=await run({'/stock-counts?show=open':{available:true,counts:[count({id:1,status:'matched',transaction_id:null,difference_lb:0}),count({id:2,status:'voided'}),count({id:3,status:'reviewed',reviewed_by:'Michael',reviewed_at:'2026-12-16T13:00:00Z'})]}});

@@ -382,7 +382,7 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                    'note': reason['note'] if stock_by_hand.live_at(cur) else a3b.destination_note(reason), 'count_to': count_to, 'paired_lot_id': pair_id,
                    'sales_order_id': payload.get('sales_order_id'), 'held_reason': held_reason}
         if count:
-            options['counted'] = True
+            options['counted'] = float(payload['counted_lb'])
         if paired:
             draft['move'] = dict(restored_lot_id=current['id'], restored_lot_code=current['lot_code'],
                 restored_before_lb=current['on_hand_lb'], restored_after_lb=draft['new_balance_lb'],

@@ -128,6 +128,55 @@ def test_a_lot_that_moved_meanwhile_is_counted_again(client, db_cursor, items, a
     error(same(client, items, before - 2, occurred_at=earlier), 409, 'COUNT_STOCK_MOVED')
 
 
+def test_movements_that_cancel_out_still_need_a_new_count(client, db_cursor, items, actors, on):
+    key, before = actors['floor']['key'], book(items, db_cursor)
+    waiting = prepare(client, 'adjust', body(items, before - 5), key)
+    _, done = count(client, items, before - 2, key)
+    void = client.post(f'/void/{done["transaction_id"]}', json={'reason': 'Entered on the wrong lot'}, headers=headers(actors['owner']['key']))
+    assert void.status_code == 200 and book(items, db_cursor) == before
+    late = commit(client, waiting, key)
+    assert late.status_code == 409 and 'COUNT_BOOK_CHANGED' in late.text and book(items, db_cursor) == before
+
+
+def test_stock_that_changed_under_the_posting_saves_nothing(client, db_cursor, items, actors, on, monkeypatch):
+    key, before = actors['floor']['key'], book(items, db_cursor)
+    waiting = prepare(client, 'adjust', body(items, before - 5), key)
+    real, calls = main.lot_on_hand, []
+
+    def moved(cur, lot_id):                            # a void that lands after the posting's own line
+        calls.append(lot_id)
+        return real(cur, lot_id) + 10
+    monkeypatch.setattr(main, '_adjust_commit_core', _patched(main._adjust_commit_core, main, 'lot_on_hand', moved))
+    late = commit(client, waiting, key)
+    assert calls and late.status_code == 409 and 'COUNT_BOOK_CHANGED' in late.text
+
+
+def _patched(call, module, name, value):
+    def run(*args, **kwargs):
+        was = getattr(module, name)
+        setattr(module, name, value)
+        try:
+            return call(*args, **kwargs)
+        finally:
+            setattr(module, name, was)
+    return run
+
+
+def test_the_reason_cannot_be_sent_on_the_old_direct_route(client, db_cursor, items, actors, people, pre_098_contract):
+    db_cursor.execute(DESTINATIONS.read_text())
+    db_cursor.execute(MIGRATION.read_text())
+    before = book(items, db_cursor)
+    r = client.post('/adjust', headers=headers(actors['owner']['key']), json={
+        'mode': 'commit', 'product_name': items['ingredient']['name'], 'lot_code': items['ingredient']['lot_code'],
+        'adjustment_lb': -3, 'reason': 'stock_count', 'reason_es': 'conteo', 'note': WHY})
+    assert r.status_code == 422 and 'REASON_CODE_INVALID' in r.text and book(items, db_cursor) == before
+
+
+def test_a_count_cannot_be_in_the_future(client, db_cursor, items, actors, on):
+    ahead = (main.get_plant_now() + timedelta(days=30)).isoformat()
+    error(same(client, items, book(items, db_cursor), occurred_at=ahead), 400, 'OCCURRED_AT_IN_FUTURE')
+
+
 def test_an_open_shortage_is_still_resolved_on_its_own(client, db_cursor, items, actors, on):
     open_shortage(client, db_cursor, items, actors)
     assert book(items, db_cursor) < 0
@@ -206,6 +255,12 @@ def test_a_correction_shows_the_batches_since_the_count_before(client, db_cursor
     second = listed(client)[0]
     r = client.get(f'/stock-counts/{second["id"]}/batches', headers=named('Michael')).json()
     assert r['since'] and [(b['transaction_id'], b['entered_after_count']) for b in r['batches']] == [(late, True), (recent, False)]
+    # Counted again on the same day: the batches start after this lot's own count of that morning.
+    db_cursor.execute("UPDATE stock_counts SET counted_at=counted_at-interval '1 minute' WHERE id=%s", (second['id'],))
+    same(client, items, book(items, db_cursor))
+    third = listed(client, show='all')[0]
+    again = client.get(f'/stock-counts/{third["id"]}/batches', headers=named('Michael')).json()
+    assert again['batches'] == [] and again['since'] > r['since']
     assert r['batches'][0]['used_lb'] > 0 and r['batches'][0]['product'] and r['batches'][0]['used_lots']
 
 
@@ -218,6 +273,8 @@ def test_with_098_a_bought_ingredient_still_cannot_be_counted_up(client, db_curs
     error(up, 422, 'NO_STOCK_BY_HAND')
     count(client, items, before - 5, actors['floor']['key'])
     assert len(listed(client)) == 1
+    count(client, items, 0, actors['floor']['key'])          # counted nothing left: 0 is an amount too
+    assert book(items, db_cursor) == 0 and len(listed(client)) == 2
 
 
 def test_before_116_nothing_changes(client, db_cursor, items, actors, people, pre_098_contract):

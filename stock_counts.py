@@ -67,6 +67,21 @@ def _refuse_moved(cur, lot, counted_at):
              'Cuéntalo otra vez ahora y deja la hora en blanco.')
 
 
+def _movements(cur, lot_id):
+    """Changes with every posting and every void on the lot, also when the pounds end up the same."""
+    cur.execute('''SELECT count(*) AS lines, count(*) FILTER (WHERE t.effective_status='posted') AS posted
+                   FROM ledger_current_transaction_lines l JOIN ledger_current_transactions t ON t.id=l.transaction_id
+                   WHERE l.lot_id=%s''', (lot_id,))
+    row = cur.fetchone()
+    return f"{row['lines']}:{row['posted']}"
+
+
+def _changed(lot_code):
+    fail(409, 'COUNT_BOOK_CHANGED',
+         f'Lot {lot_code} changed in FL after this draft. Nothing was recorded; count it again.',
+         f'El lote {lot_code} cambió en FL después de este borrador. No se registró nada; cuéntalo otra vez.')
+
+
 def fill(cur, payload, lot):
     """Turn the counted amount into the change an Adjust ticket posts. At commit the change must
     still be the reviewed one: if the books moved since the draft, the person counts again."""
@@ -75,10 +90,8 @@ def fill(cur, payload, lot):
     expected, counted = float(lot['on_hand_lb']), float(payload['counted_lb'])
     change = round(counted - expected, 4)
     if 'specification' in payload:
-        if abs(change - float(payload['delta_lb'])) > 0.00005:
-            fail(409, 'COUNT_BOOK_CHANGED',
-                 f'Lot {lot["lot_code"]} changed in FL after this draft. Nothing was recorded; count it again.',
-                 f'El lote {lot["lot_code"]} cambió en FL después de este borrador. No se registró nada; cuéntalo otra vez.')
+        if abs(change - float(payload['delta_lb'])) > 0.00005 or payload.get('count_movements') != _movements(cur, lot['id']):
+            _changed(lot['lot_code'])
     else:
         _refuse_moved(cur, lot, datetime.fromisoformat(payload['occurred_at']))
         if abs(change) < MATCH_LB:
@@ -86,14 +99,19 @@ def fill(cur, payload, lot):
                  f'Lote {lot["lot_code"]}: el conteo coincide con FL. El inventario no cambia.',
                  lot_id=lot['id'], counted_lb=counted, expected_lb=expected)
         payload['delta_lb'], payload['reason_code'] = change, REASON
+        payload['count_movements'] = _movements(cur, lot['id'])
         import exceptions_enforcement
         exceptions_enforcement.require_own_words(payload.get('note'))
     return {'expected_lb': expected, 'counted_lb': counted, 'difference_lb': float(payload['delta_lb'])}
 
 
-def keep(cur, *, transaction_id, product_id, lot_id, counted_at, after_lb, change_lb, reason_code, reason, actor_id):
+def keep(cur, *, transaction_id, product_id, lot_id, counted_at, after_lb, change_lb, reason_code, reason, actor_id, counted=None, lot_code=None):
     """Called where every adjustment posts: a correction made by counting is kept as a count."""
     after = Decimal(str(after_lb))
+    # Voiding a shipment without an order does not wait for the lot lock: if one got in between the
+    # check and this posting, the stock is not what was counted, so nothing is saved.
+    if counted is not None and abs(float(after) - float(counted)) > 0.00005:
+        _changed(lot_code)
     if reason_code not in COUNT_REASONS or after < 0 or not active(cur):
         return
     cur.execute('''INSERT INTO stock_counts(product_id,lot_id,transaction_id,counted_at,expected_lb,counted_lb,reason,entered_by_actor_id)
@@ -104,6 +122,9 @@ def keep(cur, *, transaction_id, product_id, lot_id, counted_at, after_lb, chang
 
 def match(api, cur, me, body):
     """A count equal to the books: kept, and no stock changes."""
+    # The lot first: a second tap waits here and then finds the count the first one saved.
+    cur.execute('SELECT id, product_id, lot_code, status FROM lots WHERE id=%s FOR UPDATE', (body.lot_id,))
+    lot = cur.fetchone()
     cur.execute('SELECT * FROM stock_counts WHERE client_request_id=%s', (body.client_request_id,))
     saved = cur.fetchone()
     if saved:
@@ -111,14 +132,10 @@ def match(api, cur, me, body):
             fail(409, 'COUNT_KEY_REUSED', 'This count was already sent for another lot. Reload the page.',
                  'Este conteo ya se envió para otro lote. Recarga la página.')
         return fetch(cur, saved['id']), True
-    cur.execute('SELECT id, product_id, lot_code, status FROM lots WHERE id=%s FOR UPDATE', (body.lot_id,))
-    lot = cur.fetchone()
     if not lot or lot['status'] == 'merged':
         fail(409, 'LOT_NOT_FOUND', 'This lot is missing or merged.', 'Este lote no existe o fue fusionado.')
     now = api.get_plant_now()
-    at = body.occurred_at or now
-    if at.tzinfo is None:
-        at = at.replace(tzinfo=api.PLANT_TIMEZONE)
+    at = api.validate_inventory_occurred_at(body.occurred_at)[0] or now       # not in the future, at most 14 days back
     permissions.require_backdating(me, at, now)
     _refuse_moved(cur, lot, at)
     book = api.lot_on_hand(cur, lot['id'])
@@ -144,7 +161,10 @@ _SELECT = '''SELECT c.*, p.name AS item, l.lot_code, a.name AS counted_by, r.nam
 
 
 def _streaks(cur, product_ids):
-    """{(product_id, day): how many counting days in a row, up to that day, had a difference}."""
+    """{(product_id, day): how many counting days in a row, up to that day, had a difference}.
+
+    A day is one count on purpose: an item lies in several lots, each counted on its own, and a lot
+    counted again right after its correction matches by itself, which says nothing about the item."""
     if not product_ids:
         return {}
     cur.execute('''SELECT c.product_id, (c.counted_at AT TIME ZONE 'America/New_York')::date AS day,
@@ -195,21 +215,25 @@ def listing(cur, show, limit=300):
 
 
 def batches(cur, count_id, limit=200):
-    """Every make or pack that used the item between the counting day before and this count."""
+    """Every make or pack that used the item between the count before and this count. The count before is
+    this lot's own earlier count, or the last one of the item on an earlier day, whichever is later."""
     cur.execute(_SELECT + 'WHERE c.id=%s', (count_id,))
     row = cur.fetchone()
     if not row:
         fail(404, 'COUNT_NOT_FOUND', 'This count does not exist.', 'Este conteo no existe.')
     # Corrections by count from before migration 116 also mark a count.
     cur.execute('''SELECT max(at) AS at FROM (
-            SELECT c.counted_at AS at FROM stock_counts c LEFT JOIN ledger_current_transactions ct ON ct.id=c.transaction_id
+            SELECT c.counted_at AS at, c.lot_id, c.id AS count_id FROM stock_counts c LEFT JOIN ledger_current_transactions ct ON ct.id=c.transaction_id
              WHERE c.product_id=%s AND (c.transaction_id IS NULL OR ct.effective_status='posted')
             UNION ALL
-            SELECT t.occurred_at FROM ledger_current_transactions t JOIN ledger_current_transaction_lines l ON l.transaction_id=t.id
+            SELECT t.occurred_at, l.lot_id, NULL FROM ledger_current_transactions t JOIN ledger_current_transaction_lines l ON l.transaction_id=t.id
               JOIN transactions raw ON raw.id=t.id
-             WHERE l.product_id=%s AND t.type='adjust' AND t.effective_status='posted' AND raw.reason_code=ANY(%s)) x
-        WHERE (at AT TIME ZONE 'America/New_York')::date < %s''',
-                (row['product_id'], row['product_id'], list(COUNT_REASONS), row['day']))
+             WHERE l.product_id=%s AND t.type='adjust' AND t.effective_status='posted' AND raw.reason_code=ANY(%s)
+               AND NOT EXISTS (SELECT 1 FROM stock_counts own WHERE own.transaction_id=t.id)) x
+        WHERE (at AT TIME ZONE 'America/New_York')::date < %s
+           OR (lot_id=%s AND (at < %s OR (at = %s AND count_id < %s)))''',
+                (row['product_id'], row['product_id'], list(COUNT_REASONS), row['day'],
+                 row['lot_id'], row['counted_at'], row['counted_at'], row['id']))
     since = cur.fetchone()['at']
     cur.execute('''SELECT t.id, t.type, raw.receipt_number, t.occurred_at, raw.created_at, -sum(l.quantity_lb) AS used_lb,
                           array_agg(DISTINCT lot.lot_code ORDER BY lot.lot_code) AS used_lots, o.product, o.lot_code
