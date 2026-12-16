@@ -80,7 +80,7 @@
       if(chosen==='assistant'&&!typed)throw ui.problem(ui.t("Paste Michael's exact go-ahead words.",'Pega las palabras exactas de la autorización de Michael.'));
       return {pressed_by:chosen,...(chosen==='assistant'?{go_ahead_words:typed}:{})};};}
   async function openHoldAgain(id){selected=null;resolution.replaceChildren();let plan;
-    try{plan=await ui.request('/exceptions/'+id+'/hold-again');}catch(error){ui.failure(error);return;}
+    try{plan=await ui.request('/exceptions/'+id+'/hold-again');}catch(error){refused(error);return;}
     const panel=ui.el('section',undefined,resolution);panel.className='panel hold-again';panel.dataset.holdAgainFor=id;
     ui.el('h2',ui.t('Put back on hold','Volver a retener'),panel);ui.el('p',ui.t(plan.message,plan.message_es),panel);
     const table=ui.el('table',undefined,panel),head=ui.el('tr',undefined,ui.el('thead',undefined,table));

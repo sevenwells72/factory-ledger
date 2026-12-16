@@ -17,19 +17,23 @@
     // 113: who pressed the owner's approval (or, on the XR receipt, the release) this receipt records.
     const pressLine=(press,heldAgain=false)=>{const p=ui.el('p',ui.t(ui.pressText(press,'en',heldAgain),ui.pressText(press,'es',heldAgain)),card);p.className='press-line';p.dataset.ownerPress=press.pressed_by||'not_recorded';};
     if(receipt.owner_press)pressLine(receipt.owner_press);
-    const holds=receipt.lot_holds||[],holdsAllReleased=holds.length>0&&holds.every(h=>h.released_at);
+    const holds=receipt.lot_holds||[];
     holds.forEach(h=>{const name=(h.product_name?h.product_name+' ':''),who=h.released_by||'—';
       const p=h.released_at?ui.el('p',ui.t('Hold RELEASED — '+name+'lot '+h.lot_code+'. Released by '+who+' on '+ui.plantTime(h.released_at,'en')+'. Note: '+(h.release_note||'—'),'Retención LIBERADA — '+name+'lote '+h.lot_code+'. Liberado por '+who+' el '+ui.plantTime(h.released_at,'es')+'. Nota: '+(h.release_note||'—')),card)
         :ui.el('p',ui.t('ON HOLD now — '+name+'lot '+h.lot_code+' cannot ship until Michael releases it. Held since '+ui.plantTime(h.held_at,'en')+'.'+(h.reason_code==='OWNER_REHOLD'?' Put back on hold by Michael: '+(h.hold_note||'—'):''),'RETENIDO ahora — '+name+'lote '+h.lot_code+' no se puede enviar hasta que Michael lo libere. Retenido desde '+ui.plantTime(h.held_at,'es')+'.'+(h.reason_code==='OWNER_REHOLD'?' Michael la volvió a retener: '+(h.hold_note||'—'):'')),card);
       if(h.released_at&&h.on_hold){ui.el('p',ui.t('This lot is still ON HOLD under another hold and cannot ship.','Este lote sigue RETENIDO por otra retención y no se puede enviar.'),card).className='notice bad';}p.className=h.released_at?'good':'notice bad';p.dataset.lotHold=h.released_at?'released':'open';if(h.hold_press)pressLine(h.hold_press,true);if(h.press&&!(receipt.action==='resolve_exception'&&receipt.owner_press))pressLine(h.press);});
-    // B79: while the hold is open, the draft's "will be saved and put ON HOLD" reads as what happened. Other wording keeps its date.
-    const savedHeld=(text,lang)=>lang==='es'
-      ?text.replace(/La tanda se guarda y queda RETENIDA\. Se avisa a Michael por correo de inmediato\. No se puede enviar/,'Guardada y RETENIDA. No se puede enviar').replace(/El lote empacado también quedará RETENIDO y no se puede enviar/,'El lote empacado se guardó y también está RETENIDO: no se puede enviar')
-      :text.replace(/The batch will be saved and put ON HOLD\. Michael is emailed at once\. It cannot ship/,'Saved and ON HOLD. It cannot ship').replace(/The packed lot will be put ON HOLD too and cannot ship/,'The packed lot was saved and is ON HOLD too: it cannot ship');
-    (receipt.warnings||[]).forEach(w=>{const ofHold=holds.length>0&&['KOSHER_OATS_HOLD','PACKED_LOT_WILL_BE_HELD'].includes(w?.code),now=['en','es'].map(lang=>savedHeld(ui.text(w,lang),lang));
-      if(ofHold&&!holdsAllReleased&&['en','es'].every((lang,i)=>now[i]!==ui.text(w,lang))){const p=ui.el('p',ui.t(...now),card);p.className='notice';p.dataset.holdSaved='';return;}
-      const past=ofHold;const p=ui.el('p',past?ui.t('When this was recorded: '+ui.text(w,'en'),'Cuando se registró: '+ui.text(w,'es')):ui.text(w,ui.lang),card);p.className='notice';if(past)p.dataset.holdWarningPast='';});
-    const view=ui.el('div',undefined,card);view.innerHTML=ui.draftHtml(ui.receiptData(data));
+    // B79: a saved "will be put ON HOLD" warning tells what happened then, with its date. What the hold is NOW is said only by the lines above.
+    const holdWarnings=['KOSHER_OATS_HOLD','PACKED_LOT_WILL_BE_HELD'];
+    const asRecorded=text=>String(text||'')
+      .replace('The batch will be saved and put ON HOLD. Michael is emailed at once. It cannot ship until Michael releases it.','The batch was saved and put ON HOLD.')
+      .replace('The packed lot will be put ON HOLD too and cannot ship until Michael releases it.','The packed lot was put ON HOLD too.')
+      .replace('La tanda se guarda y queda RETENIDA. Se avisa a Michael por correo de inmediato. No se puede enviar hasta que Michael la libere.','La tanda se guardó y quedó RETENIDA.')
+      .replace('El lote empacado también quedará RETENIDO y no se puede enviar hasta que Michael lo libere.','El lote empacado también quedó RETENIDO.');
+    const dated=value=>Array.isArray(value)?value.map(dated):!value||typeof value!=='object'?value:holdWarnings.includes(value.code)
+      ?{...value,message:'When this was recorded: '+asRecorded(ui.text(value,'en')),message_es:'Cuando se registró: '+asRecorded(ui.text(value,'es'))}
+      :Object.fromEntries(Object.entries(value).map(([key,item])=>[key,dated(item)]));
+    dated(receipt.warnings||[]).forEach(w=>{const past=holdWarnings.includes(w?.code);const p=ui.el('p',past?ui.t(w.message,w.message_es):ui.text(w,ui.lang),card);p.className='notice';if(past)p.dataset.holdWarningPast='';});
+    const view=ui.el('div',undefined,card);view.innerHTML=ui.draftHtml(ui.receiptData(dated(data)));
     const photos=receipt.attachments||receipt.response?.attachments||[];
     if(photos.length){const section=ui.el('section',undefined,card);section.className='receipt-photos';ui.el('h3',ui.t('Receipt photos','Fotos del recibo'),section);
       const names={lot_tag:['Lot tag','Etiqueta de lote'],bol:['BOL','BOL'],truck_photo:['Truck','Camión'],signed_packing_slip:['Signed packing slip','Nota de empaque firmada'],correction_photo:['Correction','Corrección']};

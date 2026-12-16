@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 23:13 — Receipts date every saved hold warning; a refused Put back on hold is brought into view
+- **File(s) changed:** `dashboard/receipt.js`, `dashboard/exceptions.js`, `tests/test_background_startup_ui.js`
+- **What changed:** A saved 'will be put ON HOLD' warning now always reads 'When this was recorded: ... was saved and put ON HOLD', in the list and in the details; only the hold lines say what is true now. A refusal before the Put back on hold form opens also scrolls into view.
+- **Why:** Codex read-only review, round 1
+
+---
+
 ## 2026-12-15 22:58 — Requirements B75, B76, B79: no Yoshon oats message, short release note refused at Review, receipt says Saved and ON HOLD
 - **File(s) changed:** `dashboard/make-formula.js`, `dashboard/exceptions.js`, `dashboard/receipt.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/receipt.html`, `tests/test_formula_entry_ui.js`, `tests/test_owner_press_ui.js`, `tests/test_background_startup_ui.js`
 - **What changed:** Make card says no Yoshon is in stock when a regular lot is suggested for a Sunshine or Setton batch. The Review page refuses a release note under 5 characters at Review and scrolls every refusal on that form into view. A held batch's receipt says Saved and ON HOLD instead of the draft's future wording.
