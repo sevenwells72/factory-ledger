@@ -41,5 +41,5 @@ test('matched, voided and reviewed counts have nothing to mark; switched off say
 test('the entry form sends the counted amount alone, and a matching count is offered to be kept',()=>{
  const entry=read('entry.js'),ticket=read('ledger-ticket.js');
  assert.match(entry,/if\(action==='count'\)\{path='\/adjust\/prepare';body\.lot_id=choices\.lot\.id\(\);\}/);
- assert.match(entry,/v!=='count'\|\|countsOn!==false/);assert.match(ticket,/codeOf\(error\)==='COUNT_MATCHES'/);assert.match(ticket,/ui\.request\('\/stock-counts',\{lot_id:payload\.lot_id,counted_lb:payload\.counted_lb/);
+ assert.match(entry,/v!=='count'\|\|countsOn!==false/);assert.match(ticket,/codeOf\(error\)==='COUNT_MATCHES'/);assert.match(ticket,/ui\.request\('\/stock-counts',\{lot_id:payload\.lot_id,counted_lb:payload\.counted_lb,movements:detail\.movements/);
 });

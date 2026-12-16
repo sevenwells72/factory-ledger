@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 11:16 — Counts: fixes from review round 2
+- **File(s) changed:** `stock_counts.py`, `dashboard/ledger-ticket.js`, `tests`
+- **What changed:** The lot's fingerprint includes corrections, so a void that was taken back is noticed; a matching count is compared with the lot as the person saw it
+- **Why:** Review findings on build queue 9, by assistant on Michael's instruction
+
+---
+
 ## 2026-12-16 11:10 — Counts: fixes from review round 1
 - **File(s) changed:** `stock_counts.py`, `main.py`, `ticket_actions.py`, `dashboard/counts.js`, `tests`
 - **What changed:** A count refuses when the lot moved at all since the draft or during the posting; the old route cannot use the reason; same-day batches start at the lot's own earlier count; retries and future dates

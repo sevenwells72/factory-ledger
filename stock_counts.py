@@ -69,11 +69,15 @@ def _refuse_moved(cur, lot, counted_at):
 
 def _movements(cur, lot_id):
     """Changes with every posting and every void on the lot, also when the pounds end up the same."""
-    cur.execute('''SELECT count(*) AS lines, count(*) FILTER (WHERE t.effective_status='posted') AS posted
-                   FROM ledger_current_transaction_lines l JOIN ledger_current_transactions t ON t.id=l.transaction_id
-                   WHERE l.lot_id=%s''', (lot_id,))
+    cur.execute('''SELECT (SELECT count(*) FROM transaction_lines WHERE lot_id=%s) AS lines,
+                          (SELECT count(*) FROM transaction_lines l JOIN transactions t ON t.id=l.transaction_id
+                            WHERE l.lot_id=%s AND t.status='posted') AS posted,
+                          (SELECT count(*) FROM ledger_corrections c
+                            WHERE (c.target_table='transactions' AND c.target_id IN (SELECT transaction_id FROM transaction_lines WHERE lot_id=%s))
+                               OR (c.target_table='transaction_lines' AND c.target_id IN (SELECT id FROM transaction_lines WHERE lot_id=%s))) AS corrections''',
+                (lot_id, lot_id, lot_id, lot_id))
     row = cur.fetchone()
-    return f"{row['lines']}:{row['posted']}"
+    return f"{row['lines']}:{row['posted']}:{row['corrections']}"
 
 
 def _changed(lot_code):
@@ -97,7 +101,7 @@ def fill(cur, payload, lot):
         if abs(change) < MATCH_LB:
             fail(409, 'COUNT_MATCHES', f'Lot {lot["lot_code"]}: the count matches FL. No stock changes.',
                  f'Lote {lot["lot_code"]}: el conteo coincide con FL. El inventario no cambia.',
-                 lot_id=lot['id'], counted_lb=counted, expected_lb=expected)
+                 lot_id=lot['id'], counted_lb=counted, expected_lb=expected, movements=_movements(cur, lot['id']))
         payload['delta_lb'], payload['reason_code'] = change, REASON
         payload['count_movements'] = _movements(cur, lot['id'])
         import exceptions_enforcement
@@ -109,7 +113,8 @@ def keep(cur, *, transaction_id, product_id, lot_id, counted_at, after_lb, chang
     """Called where every adjustment posts: a correction made by counting is kept as a count."""
     after = Decimal(str(after_lb))
     # Voiding a shipment without an order does not wait for the lot lock: if one got in between the
-    # check and this posting, the stock is not what was counted, so nothing is saved.
+    # check and this posting, the stock is not what was counted, so nothing is saved. A void that lands
+    # after this read is simply a void after the count: the same end as voiding it a minute later.
     if counted is not None and abs(float(after) - float(counted)) > 0.00005:
         _changed(lot_code)
     if reason_code not in COUNT_REASONS or after < 0 or not active(cur):
@@ -138,6 +143,8 @@ def match(api, cur, me, body):
     at = api.validate_inventory_occurred_at(body.occurred_at)[0] or now       # not in the future, at most 14 days back
     permissions.require_backdating(me, at, now)
     _refuse_moved(cur, lot, at)
+    if body.movements != _movements(cur, lot['id']):      # the lot moved since the person saw "it matches"
+        _changed(lot['lot_code'])
     book = api.lot_on_hand(cur, lot['id'])
     if abs(float(body.counted_lb) - float(book)) >= MATCH_LB:
         fail(409, 'COUNT_BOOK_CHANGED', f'Lot {lot["lot_code"]} changed in FL. Nothing was recorded; enter the count again.',
@@ -280,6 +287,7 @@ class MatchRequest(BaseModel):
     lot_id: int = Field(..., gt=0)
     counted_lb: confloat(ge=0, lt=10_000_000)
     occurred_at: Optional[datetime] = None
+    movements: str = Field(..., max_length=60)          # from COUNT_MATCHES: the lot as it was compared
     client_request_id: str = Field(..., min_length=8, max_length=100)
     client_source: Optional[str] = Field(None, max_length=40)
 

@@ -40,9 +40,9 @@
       ui.el('p',ui.t('No stock changes. Record it so FL knows this lot was counted.','El inventario no cambia. Regístralo para que FL sepa que este lote se contó.'),card);
       const save=ui.el('button',ui.t('Record the count','Registrar el conteo'),card);save.type='button';save.className='primary';save.dataset.recordCount='';
       save.onclick=async()=>{if(busy||finished)return;busy=true;save.disabled=true;onBusy(true);
-        try{await ui.request('/stock-counts',{lot_id:payload.lot_id,counted_lb:payload.counted_lb,...(payload.occurred_at?{occurred_at:payload.occurred_at}:{}),client_request_id:key,client_source:'dashboard'});
+        try{await ui.request('/stock-counts',{lot_id:payload.lot_id,counted_lb:payload.counted_lb,movements:detail.movements,...(payload.occurred_at?{occurred_at:payload.occurred_at}:{}),client_request_id:key,client_source:'dashboard'});
           if(finished)return;finished=true;card.replaceChildren();document.getElementById('notice').hidden=true;ui.el('h2',ui.t('Count recorded','Conteo registrado'),card);ui.el('p',ui.t('It matches FL. No stock changed.','Coincide con FL. El inventario no cambió.'),card);onBusy(false);onRecorded({});}
-        catch(error){if(finished)return;onBusy(false);save.disabled=false;failure(error);}finally{busy=false;}};
+        catch(error){if(finished)return;onBusy(false);failure(error);if(codeOf(error)==='COUNT_BOOK_CHANGED'||codeOf(error)==='COUNT_STOCK_MOVED')save.hidden=true;else save.disabled=false;}finally{busy=false;}};
       editButton();}
     function countLines(count){const list=ui.el('dl',undefined,card);list.dataset.count='';
       for(const [en,es,value] of [['FL expected','FL esperaba',count.expected_lb],['Counted','Contado',count.counted_lb],['Difference','Diferencia',count.difference_lb]]){ui.el('dt',ui.t(en,es),list);ui.el('dd',(en==='Difference'&&Number(value)>0?'+':'')+ui.formatNumber(Number(value))+' lb',list);}}

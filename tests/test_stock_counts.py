@@ -50,8 +50,12 @@ def count(client, items, counted, key, note=WHY, **extra):
     return prepared, done.json()
 
 
-def same(client, items, counted, who='Arturo', **extra):
-    return client.post('/stock-counts', headers=named(who), json={'lot_id': items['ingredient']['lot_id'], 'counted_lb': counted,
+def same(client, items, counted, who='Arturo', movements=None, **extra):
+    lot_id = items['ingredient']['lot_id']
+    if movements is None:
+        with main.get_transaction() as cur:
+            movements = stock_counts._movements(cur, lot_id)
+    return client.post('/stock-counts', headers=named(who), json={'lot_id': lot_id, 'counted_lb': counted, 'movements': movements,
                                                                  'client_request_id': uuid4().hex} | extra)
 
 
@@ -136,6 +140,19 @@ def test_movements_that_cancel_out_still_need_a_new_count(client, db_cursor, ite
     assert void.status_code == 200 and book(items, db_cursor) == before
     late = commit(client, waiting, key)
     assert late.status_code == 409 and 'COUNT_BOOK_CHANGED' in late.text and book(items, db_cursor) == before
+
+
+def test_a_matching_count_is_refused_when_the_lot_moved_after_the_comparison(client, db_cursor, items, actors, on):
+    key, before = actors['floor']['key'], book(items, db_cursor)
+    matched = client.post('/adjust/prepare', json=body(items, before), headers=headers(key))
+    assert matched.status_code == 409
+    seen = matched.json()['detail']['movements']
+    _, done = count(client, items, before - 2, key)
+    # A void taken back leaves the same pounds and the same number of postings.
+    void = client.post(f'/void/{done["transaction_id"]}', json={'reason': 'Entered on the wrong lot'}, headers=headers(actors['owner']['key']))
+    assert void.status_code == 200 and book(items, db_cursor) == before
+    error(same(client, items, before, movements=seen), 409, 'COUNT_BOOK_CHANGED')
+    assert same(client, items, before).status_code == 201
 
 
 def test_stock_that_changed_under_the_posting_saves_nothing(client, db_cursor, items, actors, on, monkeypatch):
