@@ -12,7 +12,8 @@
     let prepared=null,busy=false,finished=false,locked=false,attachment=initialAttachment,photoFile=initialPhoto,uploading=false,confirmations=[...initialConfirmations],lastLots=[],lastFormula=null,anchor=null,formulaApi=null,statusBox=null,held=false,recordBar=null,expiryLine=null;
     const make=path==='/make/prepare',pack=path==='/pack/prepare';
     // A warning FL does not need a tick for is a note. On Pack a shortage keeps its box.
-    const noteOnly=w=>w.requires_ack===false&&(make||(pack&&w.code!=='WILL_CREATE_SHORTAGE'));
+    // Wrong-lot corrections (118): plain notes; none needs a tick and none stops the entry.
+    const noteOnly=w=>w.requires_ack===false&&(make||String(w.code||'').startsWith('WRONG_LOT_')||(pack&&w.code!=='WILL_CREATE_SHORTAGE'));
     // Make: one status line at the top of the draft that never leaves doubt whether it was recorded.
     // A Make held for the owner's kosher approval is SAVED: say so plainly, hide the Record
     // bar and show the hold's own deadline (7 days), not the 30-minute draft expiry.
@@ -76,6 +77,7 @@
       if(make){const done=prepared.draft.already_recorded;if(done?.receipt_number&&done.status==='committed')status('good','Already RECORDED as '+done.receipt_number+'. Nothing new will be recorded.','Ya REGISTRADO como '+done.receipt_number+'. No se registrará nada nuevo.',receiptLink(done.receipt_number));else if(done?.status==='awaiting_approval')waitingForOwner(done.hold_expires_at);else status('draft','NOT RECORDED YET — this is a draft. Inventory changes only when you tap Record.','AÚN NO REGISTRADO — esto es un borrador. El inventario cambia solo cuando tocas Registrar.');}
       editButton();ui.el('h2',ui.t('Draft — review before recording','Borrador — revisa antes de registrar'),card);ui.el('p',ui.t('Recording as '+(prepared.actor?.name||prepared.draft.actor?.name||'—'),'Registrando como '+(prepared.actor?.name||prepared.draft.actor?.name||'—')),card);expiryLine=ui.el('p',ui.t('Expires: '+ui.plantTime(prepared.expires_at,'en'),'Vence: '+ui.plantTime(prepared.expires_at,'es')),card);expiryLine.dataset.draftExpires='';
       if(prepared.draft.count)countLines(prepared.draft.count);
+      ui.wrongLotSides?.(card,prepared.draft,true);
       const view=ui.el('div',undefined,card);view.className='draft-data';view.innerHTML=path==='/make/prepare'?ui.makeDraftHtml(prepared.draft,root.matchMedia?.('(max-width: 520px)').matches!==false):ui.draftHtml(prepared.draft);
       // Make (phone): FL's own warnings already name each short lot; a warning that needs
       // no tick is shown as a note, never as a checkbox (commit checks only requires_ack).

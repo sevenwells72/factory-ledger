@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 14:36 — Wrong-lot corrections: both lots in one entry, recall follows them (migration 118, not deployed)
+- **File(s) changed:** `wrong_lot.py`, `ticket_actions.py`, `write_tickets.py`, `main.py`, `lot_trace.py`, `lot_holds.py`, `exceptions_enforcement.py`, `resolution.py`, `adjustment_alerts.py`, `weekly_view.py`, `shift_summary.py`, `stock_by_hand.py`, `migrations/098`, `migrations/118 and its undo`, `dashboard/wrong-lot.js and pages`, `docs`, `tests`
+- **What changed:** Adjust with Wrong lot used records both lots in one entry and can name the batch or shipment recorded wrong; every recall lookup shows it as corrected or possible; unknown lots, status differences and shortages save and go on the review lists; a hand-typed second half only warns. Retired note on 098.
+- **Why:** Michael's decisions of 2026-12-16: a recall on the really used lot did not show the batch or shipment when the correction was made through Adjust.
+
+---
+
 ## 2026-12-16 14:15 — Documents: void first when the wrong lot was recorded; database change 098 retired
 - **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/deployments/no-stock-by-hand.md`, `docs/validation/no-stock-by-hand-draft.md`, `docs/validation/no-stock-by-hand-owner-review-2026-11-20.md`, `docs/validation/no-stock-by-hand-review-fixes.md`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Arturo's guide: if you can, void the entry and enter it again with the right lot; Adjust with Wrong lot used only when that is not possible, with the other lot in the note. The retired note on every document that describes 098. Changelog row 408.

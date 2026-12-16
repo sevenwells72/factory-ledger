@@ -75,7 +75,8 @@ PREPARE_REFUSALS = frozenset({'REASON_CODE_REQUIRED', 'REASON_CODE_INVALID', 'NO
                               'SHORTAGE_CLOSE_REASON', 'SHORTAGE_SET_CHANGED', 'COUNT_NEGATIVE',
                               'SALES_ORDER_REQUIRED', 'SALES_ORDER_NOT_FOUND', 'SALES_ORDER_CANCELLED',
                               'SALES_ORDER_NOT_APPLICABLE', 'USE_RECEIVE', 'NO_STOCK_BY_HAND', 'PAIRED_MOVE_REQUIRED',
-                              'COUNT_UNAVAILABLE', 'COUNT_MATCHES', 'COUNT_STOCK_MOVED', 'PAIRED_MOVE_UNAVAILABLE', 'WRONG_LOT_SAME_PRODUCT', 'INVALID_PAIRED_MOVE', 'LOT_ALREADY_HAS_STOCK', 'BOL_REQUIRED', 'INVALID_QUANTITY'})
+                              'COUNT_UNAVAILABLE', 'COUNT_MATCHES', 'COUNT_STOCK_MOVED', 'PAIRED_MOVE_UNAVAILABLE', 'WRONG_LOT_SAME_PRODUCT', 'INVALID_PAIRED_MOVE', 'LOT_ALREADY_HAS_STOCK', 'BOL_REQUIRED', 'INVALID_QUANTITY',
+                              'WRONG_LOT_UNAVAILABLE', 'WRONG_LOT_ONLY', 'WRONG_LOT_OTHER_LOT', 'WRONG_LOT_ENTRY'})
 # Owner decision (Michael, 2026-11-18), switched on by migration 096's marker: a
 # removal names where the stock went, and nothing over 500 lb is held any more.
 # Until the marker exists every rule below behaves exactly as before (fail safe).
@@ -118,10 +119,13 @@ RESOLUTION_KINDS = {
     # Owner decision 2026-12-15: Michael, Luz or Arturo (not Miriam) may waive it, each with a
     # typed reason (named_waiver, waiver_reason). Shipping's photo items stay owner-only.
     'RECEIVE_PHOTO_MISSING': ('photo_attached', 'waived'),
+    # 118: a wrong-lot correction with something not known, or between two kinds of lot. Reviewed, no
+    # stock change; the Regular/Yoshon/kosher ones are Michael's to close (`_owner_only`).
+    'WRONG_LOT_REVIEW': ('acknowledged',),
 }
 DEFAULT_RESOLUTIONS = ('resolved', 'waived')
 # Inventory work: closed by Arturo or Michael, never Luz or Miriam (Michael, 2026-12-09).
-INVENTORY_KINDS = frozenset({'SHORTAGE', 'NEGATIVE_BALANCE', 'UNIDENTIFIED_LOT'})
+INVENTORY_KINDS = frozenset({'SHORTAGE', 'NEGATIVE_BALANCE', 'UNIDENTIFIED_LOT', 'WRONG_LOT_REVIEW'})
 # Why a shipment stays without a signed copy: one set reason, always with a typed note.
 NO_SIGNED_COPY_REASONS = {
     'customer_confirmed': ('The customer confirmed the delivery', 'El cliente confirmó la entrega'),
@@ -1152,6 +1156,12 @@ def allowed_actions(row, actor, *, unverified=True, cur=None):
     return base
 
 
+def _owner_only(row):
+    """Kinds only the owner closes, plus a wrong-lot correction between two kinds of lot (118)."""
+    return row['kind'] in OWNER_KINDS or (
+        row['kind'] == 'WRONG_LOT_REVIEW' and 'STATUS_DIFFERS' in ((row.get('detail') or {}).get('review') or []))
+
+
 def _allowed_actions(row, actor, *, unverified=True):
     role = permissions.role_of(actor)
     if row['status'] in ('open', 'escalated') and self_ack(row, actor):
@@ -1159,7 +1169,7 @@ def _allowed_actions(row, actor, *, unverified=True):
     if row['status'] not in ('open', 'escalated') or not permissions.allowed('resolve_exception', role):
         return []
     owner = permissions.allowed('approve_exception', role)
-    if row['kind'] in OWNER_KINDS and not owner:
+    if _owner_only(row) and not owner:
         return []
     if row['kind'] in INVENTORY_KINDS and not permissions.inventory_person(actor):
         return []
@@ -1321,9 +1331,10 @@ def require_resolution(row, actor, kind, cur=None):
         permissions.require('resolve_exception', actor)
     if row['kind'] in INVENTORY_KINDS:
         what = (('identify a lot', 'identificar un lote') if row['kind'] == 'UNIDENTIFIED_LOT'
+                else ('review a wrong-lot correction', 'revisar una corrección de lote') if row['kind'] == 'WRONG_LOT_REVIEW'
                 else ('close an inventory shortage', 'cerrar un faltante de inventario'))
         permissions.require_inventory_person(actor, *what)
-    if not mine and (row['kind'] in OWNER_KINDS or kind in OWNER_RESOLUTIONS):
+    if not mine and (_owner_only(row) or kind in OWNER_RESOLUTIONS):
         permissions.require('approve_exception', actor)
     if row['kind'] in ('LARGE_CORRECTION', 'KOSHER_ATTESTATION'):
         fail(409, 'USE_APPROVE_OR_REJECT', 'A held correction is approved or rejected, not resolved.',

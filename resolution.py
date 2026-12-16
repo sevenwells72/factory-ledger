@@ -1049,12 +1049,19 @@ def build_router(transaction, authenticate):
     def entry_lots_endpoint(product_id: Optional[int] = Query(None, gt=0),
                             query: str = Query('', max_length=500),
                             include_empty: bool = False, rules_only: bool = False,
-                            pack_source: bool = False, baked_on: Optional[date] = Query(None), _: bool = Depends(authenticate)):
+                            pack_source: bool = False, baked_on: Optional[date] = Query(None),
+                            used_lot_id: Optional[int] = Query(None, gt=0), _: bool = Depends(authenticate)):
         with transaction() as cur:
             if rules_only:
                 import stock_by_hand
                 import stock_counts
-                return {'no_stock_by_hand': bool(stock_by_hand.live_at(cur)), 'stock_counts': stock_counts.active(cur)}
+                import wrong_lot
+                return {'no_stock_by_hand': bool(stock_by_hand.live_at(cur)), 'stock_counts': stock_counts.active(cur),
+                        'wrong_lot_both_sides': wrong_lot.active(cur)}
+            if used_lot_id is not None:
+                # 118: the Adjust form asks which Make, Pack or Ship was recorded with the wrong lot.
+                import wrong_lot
+                return {'lot_id': used_lot_id, 'entries': wrong_lot.recent_entries(cur, used_lot_id)}
             import baking_date
             if baked_on is not None:
                 # B62: the batch lots of one baking date, also one at 0 lb on the books.

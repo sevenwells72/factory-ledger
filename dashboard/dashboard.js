@@ -1169,9 +1169,20 @@
         else if (lot.supplier_lots?.length) parts.push('Supplier lots ' + lot.supplier_lots.join(', ') + ' (pooled)');
         if (group.lots.length > 1) parts.push(traceQuantity(lot).replace(' ', '\u00a0'));
         traceText(lots, 'span', parts.join(' · ')).className = 'ingredient-lot';
+        wrongLotNotes(lots, lot);
       }
     }
     panel.appendChild(table);
+  }
+
+  // Wrong-lot corrections (118): the other lot, next to the lot that was recorded.
+  function wrongLotNotes(host, lot) {
+    for (const note of lot.wrong_lot || []) {
+      const p = traceText(host, 'span', note.label);
+      p.className = 'ingredient-lot';
+      p.title = note.label_es;
+      p.dataset.wrongLot = note.link;
+    }
   }
 
   function renderProductionTrace(panel, data, packedBatch) {
@@ -1208,6 +1219,7 @@
         } else {
           traceText(panel, 'p', label);
         }
+        wrongLotNotes(panel, item);
       }
     }
     if (data.subtotals.length) {

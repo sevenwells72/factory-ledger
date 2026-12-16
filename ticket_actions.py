@@ -16,6 +16,7 @@ import batch_yield
 import lot_holds
 import yashan_season
 import pack_lot_list
+import wrong_lot
 
 from fastapi import HTTPException
 
@@ -333,6 +334,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
             stock_by_hand.fail('PAIRED_MOVE_UNAVAILABLE', 'Paired lot moves are not enabled. Nothing was recorded.', 'Los movimientos pareados no están habilitados. No se registró nada.')
         if pair_id is not None and lock:
             cur.execute('SELECT id FROM lots WHERE id=ANY(%s) ORDER BY id FOR UPDATE', ([payload['lot_id'], pair_id],))
+        if lock:
+            wrong_lot.lock_lots(cur, payload['lot_id'], payload.get('other_lot_id'))
         current = lot(api, cur, payload['lot_id'], payload.get('product_id'), lock)
         if closing:
             # Again under the lot lock: no shortage opened meanwhile, no negative count.
@@ -348,17 +351,28 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                                     sales_order_id=payload.get('sales_order_id'), destination_exempt=bool(closing) or held,
                                     held_reason=held_reason, counted=count is not None)
         immediate = a3b.destination_rules(cur)
+        # 118: "Wrong lot used" records both lots in one entry, whichever side the person started from.
+        two_lots = wrong_lot.active(cur)
+        wrong_lot.require_fields(cur, reason['code'], payload.get('other_lot_id'), payload.get('wrong_entry_id'), on=two_lots)
+        planned, delta, used = None, payload['delta_lb'], None
+        if two_lots and pair_id is None and reason['code'] == wrong_lot.REASON:
+            planned = wrong_lot.plan(api, cur, p, current['id'], delta, other_lot_id=payload.get('other_lot_id'),
+                                     entry_id=payload.get('wrong_entry_id'))
+            if planned['recorded'] and planned['used']:
+                # From here on the entry is told from the lot that gets the pounds back.
+                delta = planned['lb']
+                current, used = (lot(api, cur, planned[side]['id'], p['id'], lock) for side in ('recorded', 'used'))
         paired = None
         if pair_id is not None:
             paired = stock_by_hand.validate_pair(api, cur, p, current['id'], pair_id, payload['delta_lb'], reason['code'], reason['note'])
-        if paired is None and reason['code'] == 'wrong_lot' and payload['delta_lb'] > 0:
+        if paired is None and planned is None and reason['code'] == 'wrong_lot' and payload['delta_lb'] > 0:
             stock_by_hand.addition(cur, p['id'], current['id'], payload['delta_lb'], reason='wrong_lot')
-        if paired is None:
+        if paired is None and planned is None:      # 118: a wrong-lot correction is never blocked
             a3b.refuse_cover_up(cur, 'adjust', p['id'], current['id'], payload['delta_lb'], closing)
         count_to = round(float(current['on_hand_lb']) + float(payload['delta_lb']), 4) if closing else None
-        stock_by_hand.addition(cur, p['id'], current['id'], payload['delta_lb'], count_to=count_to, reason=reason['code'], paired=paired is not None)
+        stock_by_hand.addition(cur, p['id'], current['id'], payload['delta_lb'], count_to=count_to, reason=reason['code'], paired=paired is not None or planned is not None)
         req = api.AdjustRequest(**common, product_name=p['name'], lot_code=current['lot_code'],
-            adjustment_lb=payload['delta_lb'], reason=reason['label_en'], reason_es=payload.get('reason_es') or reason['label_es'])
+            adjustment_lb=delta, reason=reason['label_en'], reason_es=payload.get('reason_es') or reason['label_es'])
         api.validate_bilingual(req.reason, req.reason_es, 'reason')
         warning = api.check_private_label_merge(p['name'], p.get('label_type') or 'house', req.reason, req.adjustment_lb)
         if warning:
@@ -383,6 +397,11 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                    'sales_order_id': payload.get('sales_order_id'), 'held_reason': held_reason}
         if count:
             options['counted'] = float(payload['counted_lb'])
+        if planned:
+            options.update(lot_id=current['id'], wrong=planned)
+            draft['wrong_lot'] = wrong_lot.facts(planned)
+            if used:
+                draft['move'] = wrong_lot.move(planned)
         if paired:
             draft['move'] = dict(restored_lot_id=current['id'], restored_lot_code=current['lot_code'],
                 restored_before_lb=current['on_hand_lb'], restored_after_lb=draft['new_balance_lb'],
@@ -391,6 +410,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         specification = {'product_id': p['id'], 'lot_id': current['id'], 'delta_lb': req.adjustment_lb}
         if paired:
             specification['paired_lot_id'] = pair_id
+        if used:
+            specification['used_lot_id'] = used['id']
     elif action == 'found':
         p = product(api, cur, payload['product_id'], lock)
         products.append(p)
@@ -462,6 +483,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                 fail('INPUT_PLAN_CHANGED', 'The reviewed oat bran is no longer available; prepare again to use extra oats.')
     if action == 'adjust':
         states.append(current)
+        if used:
+            states.append(used)
     if output_product:
         output_code = api.normalize_lot_code_input(output_code)
         api._validate_lot_code_twin(cur, output_product['id'], output_code)
@@ -607,7 +630,7 @@ def post(api, cur, action, validated, payload, request, ticket_id, receipt_numbe
         # `new_balance_lb` (the shift summary shows lot_on_hand before/after per receipt).
         response['new_balance_lb'] = api.lot_on_hand(cur, response['lot_id'])
     elif action == 'adjust':
-        response['lot_id'] = payload['lot_id']
+        response['lot_id'] = draft['lot_id']
         if payload.get('resolves_shortage_ids'):
             # Cutover reset: the counted correction closes the lot's named shortages.
             response['shortages_closed'] = a3b.close_shortages_by_count(
@@ -625,6 +648,20 @@ def post(api, cur, action, validated, payload, request, ticket_id, receipt_numbe
             # Migration 096: where removed stock went, on the receipt.
             response['destination'] = draft['destination']
     return response
+
+
+def wrong_lot_warnings(cur, payload, draft, warnings):
+    """118: both sides are in this one entry, what goes on the review list, and the possible second
+    half of a correction already recorded. Notes only: that last one takes the place of the duplicate
+    question for a one-sided entry, so nothing has to be ticked and nothing is refused."""
+    info, moved = draft.get('wrong_lot'), draft.get('move')
+    if payload.get('counted_lb') is None:
+        repeated = wrong_lot.second_half(cur, draft['product_id'], payload['lot_id'], payload['delta_lb'])
+        if repeated:
+            warnings = [repeated] + [w for w in warnings if moved or w['code'] != 'POSSIBLE_DUPLICATE']
+    if info:
+        warnings = wrong_lot.warnings(info, moved, None if moved else draft['new_balance_lb']) + warnings
+    return warnings
 
 
 def duplicates(cur, action, payload, draft):

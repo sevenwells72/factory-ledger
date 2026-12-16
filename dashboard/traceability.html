@@ -327,7 +327,7 @@ svg text { font-family: var(--font); }
 <link rel="stylesheet" href="interaction.css?v=2">
   <link rel="stylesheet" href="shell-layout.css?v=6">
 <script src="design-controls.js?v=11"></script>
-<script src="trace-report.js?v=9"></script>
+<script src="trace-report.js?v=10"></script>
 <link rel="stylesheet" href="lot-history.css?v=1">
 <link rel="stylesheet" href="ledger-forms.css?v=18"><script defer src="receipt-shell.js?v=10"></script><link rel="stylesheet" href="wallpaper.css?v=2">
 </head>
@@ -826,11 +826,19 @@ function addTreeInputs(parentId, origin, layer, stats) {
       type: made ? 'batch' : 'ingredient',
       label: input.lot_code, sublabel: input.product_name,
       detail: [`${fmtQty(quantity, input.unit)} recorded across whole make/pack transactions`, `Txn #${txns.join(', #')}`,
-               input.supplier_lot_code ? `Supplier lot ${FLTraceReport.supplierLot(input)}` : ''].filter(Boolean).join(' | '),
+               input.supplier_lot_code ? `Supplier lot ${FLTraceReport.supplierLot(input)}` : ''].filter(Boolean).join(' | ') + FLTraceReport.marks(input),
       lotCode: input.lot_code, productId: input.product_id,
       quantity: isLb ? quantity : 0, layer
     };
     applyMadeOrigin(node, lotOrigin, stats);
+    // 118: the lot really used (or possibly used) stands next to the recorded one, linked to the same batch.
+    for (const other of input.other_lots || []) {
+      const otherMade = other.origin?.kind === 'made', word = other.link === 'corrected' ? 'CORRECTED: really used' : 'POSSIBLE';
+      const otherId = addNode({ id: (otherMade ? 'batch-' : 'ing-') + other.lot_id, type: otherMade ? 'batch' : 'ingredient',
+        label: other.lot_code, sublabel: other.product_name, detail: `${word}, recorded as lot ${input.lot_code}`,
+        lotCode: other.lot_code, productId: other.product_id, quantity: 0, layer });
+      addLink(otherId, parentId, other.corrected_lb || 0, 'legacy');
+    }
     const seen = graphNodes.some(n => n.id === node.id);
     const nodeId = addNode(node);
     addLinkSum(nodeId, parentId, quantity, 'confirmed', input.unit);
@@ -916,13 +924,13 @@ function renderCompleteForward(forward, append=false) {
   for (const n of forward.lots) {
     const id=prefix(n), layer=layers.get(n.lot_id)||0;
     addNode({id,type:n.product_type==='ingredient'?'ingredient':'batch',label:n.lot_code,
-      sublabel:n.product_name,detail:`Remaining: ${fmtQty(n.on_hand,n.unit)}`,lotCode:n.lot_code,productId:n.product_id,layer});
+      sublabel:n.product_name,detail:`${n.possible ? 'POSSIBLE | ' : ''}Remaining: ${fmtQty(n.on_hand,n.unit)}`,lotCode:n.lot_code,productId:n.product_id,layer});
     if (!append || n.lot_id!==forward.start_lot_id) {
       for (const sh of n.shipments) {
         const sid=`ship-${n.lot_id}-${sh.transaction_id}`;
         addNode({id:sid,type:'customer',label:sh.customer_name||'Customer not named',
           sublabel:sh.sales_orders.map(o=>o.order_number).join(', ')||sh.order_reference||'',
-          detail:`Txn #${sh.transaction_id} · ${fmtQty(sh.quantity_lb,n.unit)}`,quantity:sh.quantity_lb,layer:layer+1});
+          detail:`Txn #${sh.transaction_id} · ${fmtQty(sh.quantity_lb,n.unit)}${FLTraceReport.marks(sh)}`,quantity:sh.quantity_lb,layer:layer+1});
         addLink(id,sid,sh.quantity_lb,'confirmed');
       }
     }

@@ -1,4 +1,6 @@
-"""Migration 098 guards. Call while holding the posting lot locks.
+"""Retired December 16, 2026. Do not apply without a new written decision from Michael. It blocks real counts and deliveries.
+
+Migration 098 guards. Call while holding the posting lot locks.
 
 Balances and receipt pack sizes come exclusively from the effective ledger.
 Allowance records are retained for audit; only effective posted counts use allowance.
