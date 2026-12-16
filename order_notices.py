@@ -5,7 +5,7 @@ Michael, 2026-12-16 (build queue, number 1):
 * Luz is told when an order is ticked Ready to ship.
 * Arturo is told when a Ready order is changed or cancelled.
 * Luz is reminded about an order still Ready after 3 working days. The rule runs with the
-  other daily reminders (scripts/notice_reminders.py); nothing schedules that script yet.
+  other daily reminders (scripts/notice_reminders.py), weekdays at 8 AM New York (Railway job `notice-reminders`).
 
 Every notice goes through `person_notices.notify`, so it is recorded with the save, never gets
 in the way of it, and is off until migration 109's marker exists. `watch` compares the order

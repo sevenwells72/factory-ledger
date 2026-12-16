@@ -5926,6 +5926,8 @@
     }
     try {
       const data = await fetchSalesAPI('/supply-requests?status=all&limit=500', { headers });
+      // Migration 114: the list moved to Purchase requests, which only Arturo, Luz and Michael see.
+      state.supplies.movedTo = typeof data.moved_to === 'string' ? data.moved_to : '';
       state.supplies.requests = (data.supply_requests || []).sort((a, b) =>
         Date.parse(b.created_at || '') - Date.parse(a.created_at || '') || Number(b.id) - Number(a.id)
       );
@@ -5949,6 +5951,13 @@
     countBadge.textContent = String(openCount);
     countBadge.setAttribute('aria-label', `${openCount} open supply requests`);
     renderAttentionStrip();
+    if (state.supplies.movedTo) {
+      const box = document.createElement('div'); box.className = 'orders-empty';
+      const link = document.createElement('a'); link.href = state.supplies.movedTo;
+      link.textContent = 'Supply requests are now Purchase requests / Ahora son Solicitudes de compra';
+      box.append(link); container.replaceChildren(box);
+      return;
+    }
     const showDone = document.getElementById('supply-requests-show-done').checked;
     const requests = state.supplies.requests.filter(request => showDone || request.status === 'open');
     if (requests.length === 0) {
@@ -6016,6 +6025,7 @@
   }
 
   function openSupplyRequestModal() {
+    if (state.supplies.movedTo) { window.location.href = state.supplies.movedTo; return; }
     state.supplies.lastFocusedElement = document.activeElement;
     const form = document.getElementById('supply-request-form');
     form.reset();

@@ -612,5 +612,6 @@ def test_the_script_runs_the_weekly_rule_with_the_others(monkeypatch, capsys):
     monkeypatch.setattr(person_notices, 'run_reminders', lambda api, cur, today, rules: seen.append((today, rules)) or {})
     monkeypatch.setattr(person_notices, 'deliver', lambda transaction: {'status': next(passes), 'count': 1})
     assert notice_reminders.main([], sleep=naps.append) == 0
-    assert seen == [(MONDAY, [*person_notices.REMINDER_RULES, notice_reminders.WEEKLY_RULE, notice_reminders.READY_RULE])]
+    assert seen == [(MONDAY, [*person_notices.REMINDER_RULES, notice_reminders.WEEKLY_RULE, notice_reminders.PURCHASE_RULE,
+                              notice_reminders.READY_RULE])]
     assert naps == [0, 45]                                                       # tried again once, then done
