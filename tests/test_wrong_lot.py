@@ -657,8 +657,40 @@ def test_a_shipment_corrected_in_two_parts_is_one_row(client, db_cursor, actors,
 
 
 def test_the_corrected_entry_is_locked_before_the_lots():
-    """A void takes the entry first and then its lots; the same order here means the two cannot deadlock."""
+    """A void takes the entry first and then its lots; the correction asks for them in the same order."""
     asked = []
     wrong_lot.lock_lots(type('Cursor', (), {'execute': lambda self, sql, params: asked.append(sql)})(), 5, 3, entry_id=9)
     assert 'FROM transactions' in asked[0] and 'FOR KEY SHARE' in asked[0]
     assert 'FROM lots' in asked[1] and 'ORDER BY id FOR UPDATE' in asked[1]
+
+
+# ── Codex round 3 ──
+
+def test_the_ingredient_lookup_names_a_correction_two_steps_back(client, db_cursor, actors, ingredient):
+    packed = item(db_cursor, 'WL packed ' + ingredient.rc, 'finished', 'PK' + ingredient.rc[1:], 'pack_output')
+    post(db_cursor, 'pack', '2026-12-03 10:00', [(ingredient.out, -100), (packed, 100)])
+    _, done = record(client, ingredient.body(), actors['floor']['key'])
+    doc = client.get('/trace/ingredient/PK' + ingredient.rc[1:], params={'product_id': packed[0]}, headers=READ).json()
+    assert [c['receipt_number'] for c in doc['wrong_lot_corrections']] == [done['receipt_number']]
+    assert doc['wrong_lot_corrections'][0]['used_lot']['lot_code'] == ingredient.uc
+
+
+def test_two_deliveries_of_one_supplier_lot_count_a_shipment_once(client, db_cursor, actors, ingredient):
+    db_cursor.execute("UPDATE lots SET supplier_lot_code='SAME-' || %s WHERE id=ANY(%s)", (ingredient.rc, [ingredient.r[1], ingredient.u[1]]))
+    record(client, ingredient.body(entry=False), actors['floor']['key'])
+    doc = client.get('/trace/supplier-lot/SAME-' + ingredient.rc, headers=READ).json()
+    assert [(s['transaction_id'], s['link']) for s in doc['affected_shipments']] == [(ingredient.shipped, 'linked')]
+
+
+def test_a_possible_link_stays_possible_down_the_line(client, db_cursor, actors, on):
+    """Recorded on R, really U (shipment chosen); U and C are linked with the entry not known."""
+    world, key = World(db_cursor, 'finished'), actors['floor']['key']
+    db_cursor.execute("INSERT INTO lots(product_id,lot_code,entry_source) VALUES (%s,%s,'pack_output') RETURNING id",
+                      (world.product, 'C' + world.uc[1:]))
+    c = db_cursor.fetchone()['id']
+    record(client, world.body(), key)
+    record(client, {'lot_id': world.u[1], 'delta_lb': 10, 'reason_code': 'wrong_lot', 'note': WHY, 'other_lot_id': c}, key)
+    links = lambda code: {(s['lot_code'], s['link']) for s in client.get(
+        '/trace/batch/' + code, params={'product_id': world.product}, headers=READ).json()['affected_shipments']}
+    assert (world.uc, 'corrected') in links(world.uc)
+    assert (world.uc, 'possible') in links('C' + world.uc[1:]) and (world.uc, 'corrected') not in links('C' + world.uc[1:])

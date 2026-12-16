@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 15:01 — Wrong-lot corrections: fixes after the third Codex review
+- **File(s) changed:** `wrong_lot.py`, `main.py`, `dashboard/traceability.html`, `tests`
+- **What changed:** The ingredient lookup names corrections further back; one shipment is one row in the affected list, with the surer mark; what is reached only through a possible link stays possible; the recall graph also shows extra receipts of the lot really used.
+- **Why:** Codex round 3 (the last) on pull request 336.
+
+---
+
 ## 2026-12-16 14:55 — Wrong-lot corrections: fixes after the second Codex review
 - **File(s) changed:** `wrong_lot.py`, `lot_trace.py`, `main.py`, `ticket_actions.py`, `dashboard/trace-report.js`, `traceability.html`, `tests`
 - **What changed:** Backward recalls follow corrections inside a possible batch; the recall graph goes on to the suppliers of the lot really used; a shipment corrected in parts is one row with all its pounds; the corrected entry is locked before the lots, as a void does; the review item is worked out afresh after every void and restore.

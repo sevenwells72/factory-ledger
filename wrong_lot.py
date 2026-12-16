@@ -641,19 +641,26 @@ def lookup(cur, api, own_lot_ids, inputs=(), summary=None, trees=()):
             continue
         found.update({c['transaction_id']: c for c in graph['wrong_lot_corrections']})
         lots = {n['lot_id']: n for n in graph['lots']}
+        # Reached only through a "possible" link = possible, also when the entry itself was corrected. The same
+        # line reached from two starting lots is one row, and the surer of its two marks counts.
+        def add(rows, key, node, line, values):
+            link = 'possible' if node.get('possible') else 'corrected' if line.get('corrected') else 'linked'
+            if line.get('corrected'):       # these pounds are part of what was recorded on that lot
+                values['recorded_on_lots'] = sorted({n['other_lot']['lot_code'] for n in line['wrong_lot']})
+            if key not in rows or rows[key]['link'] == 'possible':
+                rows[key] = dict(values, link=link)
         for edge in graph['consumption']:
-            link = 'corrected' if edge.get('corrected') else 'possible' if lots[edge['source_lot_id']].get('possible') else 'linked'
-            batches.setdefault((edge['transaction_id'], edge['lot_id'], edge['source_lot_id'], link), {
+            source = lots[edge['source_lot_id']]
+            add(batches, (edge['transaction_id'], edge['lot_id'], edge['source_lot_id'], bool(edge.get('corrected'))), source, edge, {
                 'transaction_id': edge['transaction_id'], 'type': edge['type'], 'lot_id': edge['lot_id'],
                 'lot_code': edge['batch_lot_code'], 'product_name': edge['batch_product'], 'produced_date': edge['produced_date'],
-                'from_lot_code': lots[edge['source_lot_id']]['lot_code'], 'link': link})
+                'from_lot_code': source['lot_code']})
         for node in graph['lots']:
             for sh in node['shipments']:
-                link = 'corrected' if sh.get('corrected') else 'possible' if node.get('possible') else 'linked'
-                shipments.setdefault((sh['transaction_id'], node['lot_id'], link), {
+                add(shipments, (sh['transaction_id'], node['lot_id'], bool(sh.get('corrected'))), node, sh, {
                     'transaction_id': sh['transaction_id'], 'customer_name': sh['customer_name'], 'shipped_date': sh['shipped_date'],
                     'lot_id': node['lot_id'], 'lot_code': node['lot_code'], 'product_name': node['product_name'],
-                    'quantity_lb': sh['quantity_lb'], 'link': link})
+                    'quantity_lb': sh['quantity_lb']})
     for lot_id, transaction_id in inputs:
         found.update({n['transaction_id']: by_id[n['transaction_id']] for n in input_notes(items, lot_id, transaction_id)})
     for tree in trees:

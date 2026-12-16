@@ -11523,7 +11523,8 @@ def trace_ingredient(lot_code: str, product_id: Optional[int] = Query(None), _: 
                 result["upstream_ingredients"] = upstream_ingredients
 
             result.update(_trace_wrong_lots(cur, [lot['id']], [
-                (u['lot_id'], prod_txn['transaction_id']) for u in upstream_ingredients or []]))
+                (u['lot_id'], prod_txn['transaction_id']) for u in upstream_ingredients or []],
+                trees=[_trace_input_tree(cur, lot)]))
             return result
     except HTTPException:
         raise

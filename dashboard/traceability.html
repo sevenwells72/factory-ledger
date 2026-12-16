@@ -854,8 +854,10 @@ function expandOther(nodeId, other, layer, stats) {
   const node = graphNodes.find(n => n.id === nodeId), origin = other.origin || { kind: 'unknown' };
   if (!node || node.expanded) return;
   node.expanded = true;
-  if (origin.kind === 'made') addTreeInputs(nodeId, origin, layer, stats);
-  else addOriginNode(nodeId, other, origin, layer, stats);
+  if (origin.kind === 'made') {
+    addTreeInputs(nodeId, origin, layer, stats);
+    addAlsoReceived(nodeId, other.lot_id, origin, layer, stats, other);
+  } else addOriginNode(nodeId, other, origin, layer, stats);
 }
 
 function addCustomerNodes(lotNodeId, shipments, lotId, layer) {
