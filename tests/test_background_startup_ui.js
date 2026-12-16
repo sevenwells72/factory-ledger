@@ -294,3 +294,28 @@ test("Today's entries marks an entry whose lot is on hold", async () => {
   assert.equal(held[0].textContent, 'ON HOLD — lot B261208-004 cannot ship until Michael releases it.');
   assert.equal(held[0].es, 'RETENIDO — el lote B261208-004 no se puede enviar hasta que Michael lo libere.');
 });
+
+// B09: "No supplier lot number found" opens no task, so the receipt is where a number found later goes in.
+test('the receipt of an unidentified lot lets Arturo or Michael enter the supplier number later, and nobody else', async () => {
+  const answer = (over = {}, lot = {}) => () => ({ action: 'receive', receipt_number: 'RCV-261216-001', status: 'committed', effective_status: 'posted',
+    transactions: [{ id: 5, effective_status: 'posted' }], lots: [{ id: 9, lot_code: '26-12-16-OATS-001', identity_status: 'unidentified', ...lot }], warnings: [], ...over });
+  const form = async (name, reply) => {
+    const h = holdHarness('?number=RCV-261216-001', reply); h.ui.session.actor.name = name; h.ui.voidChoices = () => [];
+    h.ui.receiptState = require('../dashboard/ledger-ui.js').receiptState;
+    const cards = []; h.ui.ticketCard = (host, url, body, options) => { cards.push({ url, body, options }); return { invalidate() {} }; };
+    h.run('receipt.js'); await settle();
+    return { h, cards, node: descendants(h.get('content')).find(n => n.dataset?.supplierLotLater === 9) };
+  };
+  for (const name of ['Arturo', 'Michael']) {
+    const { cards, node } = await form(name, answer());
+    assert.ok(node, name);
+    const code = descendants(node).find(n => n.name === 'supplier_lot_code');
+    node.onsubmit({ preventDefault() {} }); assert.equal(cards.length, 0, 'empty is not sent');
+    code.value = ' L4471 '; node.onsubmit({ preventDefault() {} });
+    assert.equal(cards[0].url, '/lots/9/supplier-lot/prepare');
+    assert.equal(cards[0].body.supplier_lot_code, 'L4471'); assert.equal(cards[0].body.reason_code, 'data_entry_error');
+  }
+  assert.equal((await form('Luz', answer())).node, undefined);
+  assert.equal((await form('Arturo', answer({}, { identity_status: 'identified' }))).node, undefined);
+  assert.equal((await form('Arturo', answer({ action: 'make' }))).node, undefined);
+});

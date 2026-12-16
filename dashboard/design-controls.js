@@ -77,7 +77,9 @@
       const index=select.value===''?null:Number(select.value);direction.disabled=index===null;
       preferences.sort=select.value;preferences.descending=descending;persist();
       headers.forEach((h,i)=>h.setAttribute('aria-sort',i===index?(descending?'descending':'ascending'):'none'));
-      const ordered=[...groups].sort((a,b)=>{if(index===null)return a.original-b.original;
+      // Orders taken off the board (closed, cancelled) stay below the open ones, however the list is sorted.
+      const off=g=>salesList&&!['open',undefined].includes(g.row.dataset.state)?1:0;
+      const ordered=[...groups].sort((a,b)=>{if(off(a)!==off(b))return off(a)-off(b);if(index===null)return a.original-b.original;
         const av=value(a,index),bv=value(b,index);let cmp;
         const missing=v=>!v||v==='—';if(missing(av)!==missing(bv))return missing(av)?1:-1;
         if(headers[index].classList.contains('num'))cmp=(parseFloat(av.replaceAll(',',''))||0)-(parseFloat(bv.replaceAll(',',''))||0);
@@ -98,7 +100,7 @@
     else if(preferences.sort!==undefined && [...select.options].some(o=>o.value===String(preferences.sort))){select.value=preferences.sort;sort();}
   }
   function init(){
-    [['global-search','Search all records'],['orders-customer-search','Filter by customer'],['supplies-search','Search supplies'],['er-text-filter','Filter expected receipts'],['er-supplier-filter','Find supplier by name or ID'],['lotSearch','Trace a lot'],['notes-search','Filter notes'],['recent-search','Filter recent entries']].forEach(x=>field(...x));
+    [['global-search','Search all records'],['orders-customer-search','Search all orders'],['supplies-search','Search supplies'],['er-text-filter','Filter expected receipts'],['er-supplier-filter','Find supplier by name or ID'],['lotSearch','Trace a lot'],['notes-search','Filter notes'],['recent-search','Filter recent entries']].forEach(x=>field(...x));
     document.querySelectorAll('.site-nav-toggle').forEach(b=>b.innerHTML=F.icon('menu'));
     document.querySelectorAll('.btn-close').forEach(b=>b.innerHTML=F.icon('close'));
     document.querySelectorAll('.graph-ctrl-btn').forEach(b=>{const label=b.getAttribute('aria-label')||'';if(label==='Zoom in'||label==='Zoom out')b.innerHTML=F.icon(label==='Zoom in'?'plus':'minus');});

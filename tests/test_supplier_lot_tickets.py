@@ -42,7 +42,14 @@ def get_exception(cur, exception_id):
 
 
 @pytest.fixture
-def unidentified(client, payload, actors):
+def unidentified(client, payload, actors, monkeypatch):
+    import lot_confirmation
+    with monkeypatch.context() as m:        # a lot whose task was opened before B09; those stay open
+        m.setattr(lot_confirmation, 'followed_up', lambda payload: True)
+        return _unidentified(client, payload, actors)
+
+
+def _unidentified(client, payload, actors):
     draft = receive_prepare(client, payload | {'supplier_lot_code': 'UNKNOWN', 'no_supplier_lot': True}, actors['floor']['key'])
     response = commit(client, draft, actors['floor']['key'])
     assert response.status_code == 200, response.text
@@ -324,6 +331,8 @@ def test_concurrent_commits_post_once(isolated_database, monkeypatch, same_ticke
             with conn.cursor() as cur:
                 cur.execute("SET LOCAL lock_timeout='10s'")
             yield conn
+    import lot_confirmation
+    monkeypatch.setattr(lot_confirmation, 'followed_up', lambda payload: True)      # a task opened before B09
     monkeypatch.setattr(main, 'get_db_connection', connection)
     main._reset_actor_cache()
     try:
