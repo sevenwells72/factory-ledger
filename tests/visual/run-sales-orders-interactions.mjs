@@ -26,7 +26,9 @@ async function installStatefulList(context){
   if(p==='/sales/orders'&&request.method()==='GET'){
    requests.push({kind:'list',query:Object.fromEntries(url.searchParams)});
    if(failList)return route.fulfill({status:503,json:{error:'HTTP 503: database_connection failed',internal_trace:'raw_json_secret'}});
-   const rows=orders.filter(o=>(!url.searchParams.has('state')||o.state===url.searchParams.get('state'))&&(!url.searchParams.has('fulfillment')||o.fulfillment===url.searchParams.get('fulfillment'))&&(!url.searchParams.has('overdue_only')||(o.state==='open'&&o.overdue&&o.fulfillment!=='shipped'))&&(!url.searchParams.has('customer')||o.customer.toLowerCase().includes(url.searchParams.get('customer').toLowerCase())));
+   const rows=orders.filter(o=>(!url.searchParams.has('state')||o.state===url.searchParams.get('state'))&&(!url.searchParams.has('fulfillment')||o.fulfillment===url.searchParams.get('fulfillment'))&&(!url.searchParams.has('overdue_only')||(o.state==='open'&&o.overdue&&o.fulfillment!=='shipped'))&&((url.searchParams.get('search')||'').toLowerCase().split(/\s+/).every(w=>JSON.stringify([o.customer,o.order_number,o.customer_po,(o.pallet_lines||[]).map(l=>l.product)]).toLowerCase().includes(w)))
+     &&(!url.searchParams.has('product')||(o.pallet_lines||[]).some(l=>l.product.toLowerCase().includes(url.searchParams.get('product').toLowerCase())))
+     &&(!url.searchParams.has('date_from')||o.requested_ship_date>=url.searchParams.get('date_from')));
    return route.fulfill({json:{orders:rows,count:rows.length}});
   }
   if(p==='/sales/orders/counts'){
@@ -120,6 +122,26 @@ try{
   await page.waitForFunction(()=>document.querySelectorAll('#orders-table-container .order-row').length===1);
   assert.deepEqual(await ids(page),[101]);
   await page.locator('#orders-customer-search').fill('');await page.locator('#orders-customer-search').press('Enter');await loaded(page);
+  await page.waitForFunction(()=>document.querySelectorAll('#orders-table-container .order-row').length===8);
+  // B50: a search goes through every order, closed and cancelled too; a tab narrows it; an empty box goes back.
+  assert.equal(await page.locator('#so-tab-all').isVisible(),false);
+  await page.locator('#orders-customer-search').fill('SO-');
+  await page.waitForFunction(()=>document.querySelectorAll('#orders-table-container .order-row').length===11);
+  assert.equal(await page.locator('#so-tab-all').getAttribute('aria-selected'),'true');
+  assert.equal(api.requests.filter(r=>r.kind==='list').at(-1).query.state,undefined);
+  const shown=await page.locator('#orders-table-container .order-row').evaluateAll(rows=>rows.map(r=>r.dataset.state));
+  assert.equal(shown.lastIndexOf('open')<shown.indexOf('closed')&&shown.lastIndexOf('open')<shown.indexOf('cancelled'),true,'open orders come first');
+  await page.screenshot({path:path.join(out,`${width}-search-all.png`)});
+  await switchTab(page,'Closed');assert.deepEqual(await ids(page),[110]);
+  assert.equal(api.requests.filter(r=>r.kind==='list').at(-1).query.search,'SO-');
+  await page.locator('#orders-clear-filters').click();await loaded(page);
+  assert.equal(await page.locator('#orders-customer-search').inputValue(),'');assert.equal(await page.locator('#so-tab-all').isVisible(),false);
+  await switchTab(page,'Open');assert.equal((await ids(page)).length,8);
+  assert.equal(await page.locator('.order-row.so-late').count(),3,'late orders stand out');
+  assert.match(await page.locator('.order-row[data-order-id="101"] .order-link').innerText(),/Order 101/);
+  await page.locator('#orders-product-filter').fill('zzz');
+  await page.locator('.orders-empty').waitFor();assert.equal(api.requests.filter(r=>r.kind==='list').at(-1).query.state,'open','a filter keeps the tab');
+  await page.locator('#orders-clear-filters').click();
   await page.waitForFunction(()=>document.querySelectorAll('#orders-table-container .order-row').length===8);
   assert.equal(await page.getByLabel('Hide ready to ship',{exact:true}).count(),0,'Ready membership is controlled by the Ready to ship tab');
   assert.equal(await page.locator('#section-orders > .section-header .table-tools').count(),1,'Sort and Resize belong in the table header');

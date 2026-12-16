@@ -5,6 +5,58 @@
 - **What changed:** A new order warns when the same customer already has an order with the same products within 3 days of the same date wanted; one tick saves it anyway.
 - **Why:** Build queue of 2026-12-16, number 4; by assistant on Michael's instruction.
 
+## 2026-12-16 10:21 — Orders list: fixes from the second review (build queue 3)
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_orders_list_ui.js`, `tests/test_purchase_requests_ui.js`
+- **What changed:** "All orders" is never left selected after the search is emptied; a purchase requests test no longer pins the dashboard.js version.
+- **Why:** Codex review round 2, one finding.
+
+---
+
+## 2026-12-16 10:16 — Orders list: fixes from the first review (build queue 3)
+- **File(s) changed:** `main.py`, `dashboard/dashboard.js`, `tests/test_orders_list_search.py`
+- **What changed:** "Order 4471" finds the short number and also a customer PO that reads like it; a tab tapped while the typing has not settled keeps its choice.
+
+## 2026-12-16 10:04 — No supplier lot number found: fixes from the first review (build queue 2)
+- **File(s) changed:** `assistant_receive.py`, `dashboard/receipt.js`, `dashboard/receipt.html`, `tests`
+- **What changed:** The receipt page lets Arturo or Michael enter a supplier number found later; the Assistant takes only the supplier's number as missing, not a lot FL could not find. Main taken in; change-log row renumbered to 389.
+- **Why:** Codex review round 1, two findings.
+
+---
+
+## 2026-12-16 10:11 — Orders list that is easy to search (build queue 3)
+- **File(s) changed:** `main.py`, `dashboard/so-list.js`, `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_orders_list_search.py`, `tests/test_orders_list_ui.js`
+- **What changed:** Order names with a short number, one search over all orders, product and date filters, late orders highlighted, Reservations card hidden. No database change, not deployed.
+- **Why:** Build queue item 3 (B49, B50, B12), by assistant on Michael's instruction.
+
+## 2026-12-16 09:59 — No supplier lot number found is accepted without a task (build queue 2)
+- **File(s) changed:** `lot_confirmation.py`, `shift_summary.py`, `reconciliation.py`, `assistant_receive.py`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `openapi-gpt-v3.yaml`, `gpt-configs/schemas/openapi-floor.yaml`, `docs/operating-model`, `tests`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** The Receive box is renamed and no longer opens the 7-day task. Open tasks stay. No database change, not deployed.
+- **Why:** Build queue item 2 (B09, option A), by assistant on Michael's instruction.
+
+## 2026-12-16 10:05 — Order notices: second review fixed, main taken in (build queue 1)
+- **File(s) changed:** `order_notices.py`, `main.py`, `scripts/notice_reminders.py`, `tests/test_order_notices.py`
+- **What changed:** Cancel and close previews tell nobody; a tick renewed after it was taken off tells Luz. Main taken in; change-log row renumbered to 388; the reminder runs next to the purchase-request rule in the live 8 AM job.
+- **Why:** Codex review round 2, two findings.
+
+---
+
+## 2026-12-16 10:01 — Order notices: fixes from the first review (build queue 1)
+- **File(s) changed:** `order_notices.py`, `main.py`, `ship_tickets.py`, `tests/test_order_notices.py`
+- **What changed:** No row lock before the save; voided shipments do not count as shipped; cases use the weight saved on the order; direct shipping routes tell Luz too.
+- **Why:** Codex review round 1, four findings.
+
+---
+
+## 2026-12-16 09:56 — Notices about shipments and Ready orders (build queue 1)
+- **File(s) changed:** `order_notices.py`, `order_tickets.py`, `ship_tickets.py`, `main.py`, `scripts/notice_reminders.py`, `tests/test_order_notices.py`, `tests/test_weekly_view.py`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Luz: what each shipment really took out, a new Ready tick, and a weekday reminder after 3 working days (no job created). Arturo: a Ready order changed, cancelled or closed. No database change, not deployed.
+- **Why:** Build queue item 1, Michael's yes 2026-12-16, by assistant on Michael's instruction.
+
+## 2026-12-16 11:22 — Record the stop of notice 2's stuck email (changelog row 396)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Row 396: notice 2's email_status set from pending to none on production; backup, checks and read-back recorded.
+- **Why:** Michael's yes by tap, 2026-12-16 11:20 AM ET. Record only; append only.
+
 ---
 
 ## 2026-12-16 09:59 — Record pull request 311, database change 114 and the notice-reminders job (changelog rows 385 to 387)

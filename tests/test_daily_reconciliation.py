@@ -1467,7 +1467,7 @@ def test_receive_problem(kit):
     flags = {f['transaction_id']: f for f in kit.flags(outcome, 'RECEIVE_PROBLEM')}
     assert sorted(flags) == sorted([no_code, reused, wrong]) and good not in flags
     assert flags[no_code]['detail']['problems'] == [
-        'no supplier lot code was recorded and "No lot on label" was not selected']
+        'no supplier lot code was recorded and "No supplier lot number found" was not selected']
     assert flags[reused]['detail']['problems'][0].startswith('the lot already had 1 stock entry before this receipt')
     assert flags[wrong]['detail']['problems'] == [
         'it records +0 lb, not a positive amount', f'it is booked as {kit.tag} Oats, but the lot is {kit.tag} Honey']
@@ -1507,13 +1507,13 @@ def test_receive_no_lot_on_label(kit):
     flags = {f['transaction_id']: f for f in kit.flags(outcome, 'RECEIVE_PROBLEM')}
     assert by_status not in flags and by_ticket not in flags
     assert sorted(flags) == sorted([blank, placeholder, unticked, reused])
-    missing = 'no supplier lot code was recorded and "No lot on label" was not selected'
+    missing = 'no supplier lot code was recorded and "No supplier lot number found" was not selected'
     for tx in (blank, placeholder, unticked):
         assert flags[tx]['detail']['problems'] == [missing] and flags[tx]['severity'] == 'alarm'
     # The choice excuses only the missing code: the receipt still needs its own Factory Ledger lot.
     assert len(flags[reused]['detail']['problems']) == 1
     assert flags[reused]['detail']['problems'][0].startswith('the lot already had 1 stock entry before this receipt')
-    assert 'Supplier lot: No lot on label' in flags[reused]['detail']['facts']
+    assert 'Supplier lot: No supplier lot number found' in flags[reused]['detail']['facts']
     assert 'Supplier lot: none' in flags[blank]['detail']['facts']
 
 

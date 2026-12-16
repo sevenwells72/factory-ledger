@@ -130,7 +130,20 @@ def test_received_row_fields_lines_and_language_copies(client, db_cursor, actors
 
 
 @pytest.mark.usefixtures("legacy_shared_key_compat")
-def test_unidentified_receive_flag_and_open_exception_rollup(client, db_cursor, actors):
+def test_no_supplier_lot_is_a_plain_note_without_a_task(client, db_cursor, actors):
+    key = actors['floor']['key']
+    result, payload, p = receive(client, db_cursor, key, supplier_lot_code=None, no_supplier_lot=True)
+    doc = summary(client, key)
+    [flag] = section(doc, 'received')['rows'][0]['flags']
+    assert (flag['severity'], flag['message_en'], flag['message_es']) == (
+        'info', 'NO SUPPLIER LOT NUMBER FOUND', 'SIN NÚMERO DE LOTE DEL PROVEEDOR')
+    assert section(doc, 'open_exceptions')['rows'] == [] and section(doc, 'received')['rows'][0]['exceptions_opened'] == []
+
+
+@pytest.mark.usefixtures("legacy_shared_key_compat")
+def test_unidentified_receive_flag_and_open_exception_rollup(client, db_cursor, actors, monkeypatch):
+    import lot_confirmation
+    monkeypatch.setattr(lot_confirmation, 'followed_up', lambda payload: True)      # a task opened before B09
     key = actors['floor']['key']
     result, payload, p = receive(client, db_cursor, key, supplier_lot_code='N/A', no_supplier_lot=True)
     doc = summary(client, key)
