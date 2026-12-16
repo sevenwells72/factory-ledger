@@ -98,6 +98,12 @@ The packing slip is on the order page: button **Packing slip**.
 
 **Desiccated coconut sold in the supplier's bags:** Ship the order line as usual and pick the lot from the list. The lot is the **ingredient lot**. No pack step, and never a "receive" for stock already in the building. **Medium, chips and macaroon** are by the pound (bag sizes vary): ship the pounds on the order and check the bags you load add up to it. If no lot shows, stop and tell Michael (SOP-12).
 
+### End of the day: check the Ready orders
+
+Open **Ready orders check**. For each order, tap **Still in the ready area** or **Shipped**. Your answer is kept with your name and the time. If you tap the wrong one, tap the other; the last one counts.
+
+**Shipped** does not ship the order in FL. The order stays on the list, with a link to the Ship form, until the shipment is recorded.
+
 ### Found and Adjust: when the stock is wrong
 
 | What happened | What to do |
