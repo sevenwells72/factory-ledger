@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 09:03 — Granola coconut choice: a tapped lot stays when the coconut is switched
+- **File(s) changed:** `dashboard/ledger-ticket.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_coconut_choice.py`
+- **What changed:** Switching the coconut now sends every lot the worker already tapped on the other ingredients, so a stock change in between cannot move the draft to another lot.
+- **Why:** Finding of the second independent review of card A03, by assistant on Michael's instruction. Not deployed.
+
+---
+
 ## 2026-12-16 09:00 — Granola coconut choice: fixes after the first review
 - **File(s) changed:** `coconut_choice.py`, `formula_entry.py`, `ticket_actions.py`, `shift_summary.py`, `dashboard/make-formula.js`, `dashboard/ledger-ticket.js`, `tests/test_coconut_choice.py`, `tests/test_pilot_ticket_ui.js`, `tests/fixtures/route_contract/openapi.jsonl`
 - **What changed:** Switching the coconut keeps the worker's entered pounds, Not used and its reason, and refuses invalid pounds. Edit entry carries the coconut really on the card. Assistant drafts use the oldest coconut lot that covers the whole amount. The daily summary names the coconut for Assistant drafts. The recipe test makes its own recipes. The saved request format has the new coconut_product_id field.

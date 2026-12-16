@@ -85,13 +85,15 @@
         // One tap: FL drafts again with its suggested lot of the other coconut; every other card is kept as it is.
         const {lines,issue}=formulaApi.read();if(issue){restore();ui.failure(ui.problem(issue));return;}
         const ing=lastFormula.ingredients.find(i=>i.product_id===from),ids=ing.coconut.options.map(o=>o.product_id),mine=new Set([...ing.candidates,...(ing.unstocked_lots||[]),...ing.bags].map(c=>c.lot_id)),old={lines:payload.ingredient_lines,confirmations,wanted:payload.coconut_product_id};
-        const next=(evidenceDirty?lines:old.lines||[]).filter(l=>!ids.includes(l.ingredient_product_id));
+        // A lot already tapped on another card stays that lot, even if its stock changed meanwhile.
+        const keep=formulaApi.selections().filter(c=>!mine.has(c.lot_id));
+        const next=(evidenceDirty||keep.length?lines:old.lines||[]).filter(l=>!ids.includes(l.ingredient_product_id));
         // What the worker entered stays. "Not used" keeps its reason. Changed pounds go on the oldest lot of the other
         // coconut that covers them (the rule FL uses), or on the lot FL would mark short when it has no stock.
         const mineLine=lines.find(l=>l.ingredient_product_id===from);
         if(mineLine&&!mineLine.bags.length)next.push({...mineLine,ingredient_product_id:to});
         else if(Math.abs(total-ing.standard_lb)>0.005){const stocked=ing.candidates.filter(c=>c.product_id===to),lot=(stocked.find(c=>c.available_lb>=total)||stocked[0])?.lot_id??ing.coconut.options.find(o=>o.product_id===to)?.short_lot_id;if(lot)next.push({ingredient_product_id:to,bags:[{lot_id:lot,quantity_lb:total}],reason_code:null,note:null});}
-        payload.ingredient_lines=next;payload.coconut_product_id=to;confirmations=formulaApi.selections().filter(c=>!mine.has(c.lot_id));
+        payload.ingredient_lines=next;payload.coconut_product_id=to;confirmations=keep;
         const box=[...(card.querySelectorAll?.('.formula-ingredient')||[])].find(n=>n.dataset.productId===String(from));anchor=box?{id:String(to),top:box.getBoundingClientRect?.().top}:null;
         prepare({refresh:true,failed(){payload.ingredient_lines=old.lines;confirmations=old.confirmations;if(old.wanted===undefined)delete payload.coconut_product_id;else payload.coconut_product_id=old.wanted;restore();}});},update:(lines,next)=>{if(busy||finished||uploading)return;payload.ingredient_lines=lines;confirmations=next;const at=formulaApi.anchor();anchor=at?{id:at.dataset.productId,top:at.getBoundingClientRect?.().top}:null;prepare({refresh:true});}}):null;
       function syncUpdate(){if(!formulaApi)return;formulaApi.check.hidden=!evidenceDirty;formulaApi.check.disabled=formulaApi.invalid()>0;formulaApi.check.className=evidenceDirty?'primary':'secondary';if(updateHint)updateHint.hidden=!evidenceDirty;}

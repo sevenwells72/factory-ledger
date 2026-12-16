@@ -197,6 +197,17 @@ def test_someone_elses_make_in_between_never_changes_a_draft(client, db_cursor, 
     assert consumed(db_cursor, response.json()['transaction_id'])[coco['mac']['id']] == 40.0
 
 
+def test_a_tapped_oats_lot_stays_when_its_stock_changes_before_the_switch(client, db_cursor, actors, coco):
+    made_with(db_cursor, coco['batch'], (coco['macaroon'], coco['mac'], 5), days_ago=0.02)
+    bag(db_cursor, coco['oats'], 5000, 5)
+    tapped = [{'lot_id': coco['oats_bag']['id'], 'method': 'full_code', 'value': coco['oats_bag']['code']}]
+    made_with(db_cursor, coco['batch'], (coco['oats'], coco['oats_bag'], 4900))     # another Make left 100 lb
+    prepared = prepare(client, actors, body(coco, coconut_product_id=coco['medium'],
+                                            ingredient_lines=[line(coco['oats'], (coco['oats_bag'], 160))]), tapped)
+    assert [(b['lot_id'], b['confirmed']) for b in card(prepared, coco['oats'])['bags']] == [(coco['oats_bag']['id'], True)]
+    assert 'WILL_CREATE_SHORTAGE' in {w['code'] for w in prepared['warnings']}
+
+
 def test_a_lot_of_any_other_product_is_refused(client, actors, coco):
     for pid, lot in ((coco['macaroon'], coco['oats_bag']), (coco['oats'], coco['med'])):
         response = client.post('/make/prepare', json=body(coco, ingredient_lines=[line(pid, (lot, 5))]), headers=headers(actors['floor']['key']))

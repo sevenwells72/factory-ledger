@@ -313,10 +313,16 @@ test('A03: one tap switches the coconut, keeps the other taps, and Record needs 
   const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]},onPrepare:body=>({draft:coconutDraft(body.coconut_product_id||14)})});
   h.all(node=>node.dataset.lotConfirm!==undefined).forEach(node=>node.onclick());
   coconutButton(h,13).onclick();await flush();
-  const body=h.requests[1].body;assert.equal(body.coconut_product_id,13);assert.deepEqual(body.ingredient_lines,[]);
+  const body=h.requests[1].body;assert.equal(body.coconut_product_id,13);
+  assert.deepEqual(body.ingredient_lines,[{ingredient_product_id:1,bags:[{lot_id:11,quantity_lb:160}],reason_code:null,note:null}],'the tapped oats lot is sent, so a stock change cannot swap it');
   assert.deepEqual(body.lot_confirmations,[{lot_id:11,method:'selected',value:'OATS-A-001'}],'the old coconut lot is not sent as confirmed');
   assert.equal(h.requests.length,2);assert.equal(coconutButton(h,13).className,'coconut-type selected');
   assert.equal(h.controller.entries().coconut,13,'Edit entry keeps it');
+});
+test('A03: with nothing tapped yet, a switch sends no lines and FL suggests every lot again',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
+  coconutButton(h,13).onclick();await flush();
+  assert.deepEqual(h.requests[1].body.ingredient_lines,[]);assert.equal(h.requests[1].body.lot_confirmations?.length||0,0);
 });
 test('A03: pounds the worker changed stay when the coconut is switched',async()=>{
   const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
