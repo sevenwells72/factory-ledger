@@ -16,10 +16,14 @@ test('the sheet has the order name, products, cases and pounds, and blank pallet
  walk(d.body).find(n=>n.tag==='button').onclick();assert.equal(d.defaultView.printed,1);
 });
 test('a long order becomes several pages, each with the name, the number and the pallet line',()=>{
- const d=doc();sheet.build(d,order({lines:Array.from({length:16},(_,i)=>line({product:'P'+i}))}));
+ const d=doc();sheet.build(d,order({lines:Array.from({length:25},(_,i)=>line({product:'P'+i}))}));
  const pages=walk(d.body).filter(n=>n.className==='page');assert.equal(pages.length,3);
  pages.forEach((p,i)=>{const t=walk(p).map(n=>n.textContent).join('|');assert.match(t,/order 412/);assert.match(t,/SO-261218-001/);assert.match(t,/Pallet/);assert.match(t,new RegExp('page / página '+(i+1)+' of / de 3'));});
- assert.equal(walk(d.body).filter(n=>/^P\d+$/.test(n.textContent)).length,16);assert.match(read('pick-sheet.js'),/\.page\+\.page\{break-before:page\}/);
+ assert.equal(walk(d.body).filter(n=>/^P\d+$/.test(n.textContent)).length,25);assert.match(read('pick-sheet.js'),/\.page\+\.page\{break-before:page\}/);
+});
+test('longer names mean fewer lines on a page, and one line always fits somewhere',()=>{
+ const pages=(n,length,title='A, Dec 18, order 1')=>sheet.paginate(Array.from({length:n},()=>({product:'W'.repeat(length)})),title);const sizes=(...a)=>Array.from(pages(...a),p=>p.length);
+ assert.deepEqual(sizes(7,60),[7]);assert.deepEqual(sizes(7,90),[5,2]);assert.deepEqual(sizes(2,900),[1,1]);assert.deepEqual(sizes(0,1),[0]);assert.ok(sizes(9,60,'C'.repeat(130))[0]<7);
 });
 test('no price, amount or note is ever on it',()=>{const d=doc();sheet.build(d,order());assert.doesNotMatch(text(d),/61\.5|2,?460|\$|price/i);assert.doesNotMatch(read('pick-sheet.js'),/innerHTML|case_price|\.amount|unit_price|\.notes/);});
 test('only what is left to ship: shipped, cancelled and service lines stay off',()=>{

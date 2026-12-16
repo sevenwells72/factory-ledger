@@ -5,7 +5,21 @@
   'use strict';
   const number = value => new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }).format(value);
   const LEFT = 0.0001; // FL's own limit: anything above it is still owed (main.py BALANCE_EPSILON).
-  const PAGE_ROWS = 7;   // fits a letter page even when every product name takes two lines
+  // Splits the lines so each page fits a Letter sheet with its own heading. Measured on paper, in
+  // 1/1240 of the page height; names are counted at 30 letters a line, fewer than really fit.
+  const PAGE = { room: 720, row: 27, textLine: 34, titleLine: 54, rowLetters: 30, titleLetters: 26 };
+  function paginate(lines, title) {
+    const room = Math.max(200, PAGE.room - PAGE.titleLine * Math.max(0, Math.ceil(title.length / PAGE.titleLetters) - 2));
+    const pages = [[]];
+    let used = 0;
+    for (const line of lines) {
+      const height = PAGE.row + PAGE.textLine * Math.ceil(line.product.length / PAGE.rowLetters);
+      if (used + height > room && pages.at(-1).length) { pages.push([]); used = 0; }
+      pages.at(-1).push(line);
+      used += height;
+    }
+    return pages;
+  }
   const day = iso => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(iso + 'T12:00:00Z'));
 
   // "Customer, Dec 18, order 412": the order's name, as the orders list says it.
@@ -58,10 +72,10 @@ button{font:inherit;min-height:44px;padding:8px 16px;margin:0 0 6mm}@media print
     print.addEventListener('click', () => doc.defaultView.print());
     // A long order becomes several pages, each with the order's name and the pallet numbers.
     // (Browsers do not repeat a table heading this tall, so the pages are made here.)
-    const pages = Math.max(1, Math.ceil(lines.length / PAGE_ROWS));
-    for (let index = 0; index < pages; index++) {
+    const pages = paginate(lines, orderName(order));
+    pages.forEach((onPage, index) => {
       const page = node('section', undefined, body, 'page');
-      node('p', 'Pick sheet / Hoja de surtido' + (pages > 1 ? ` · page / página ${index + 1} of / de ${pages}` : ''), page, 'kind');
+      node('p', 'Pick sheet / Hoja de surtido' + (pages.length > 1 ? ` · page / página ${index + 1} of / de ${pages.length}` : ''), page, 'kind');
       node('h1', orderName(order), page);
       node('p', order.order_number || '', page, 'number');
       const pallet = node('p', undefined, page, 'pallet');
@@ -74,17 +88,17 @@ button{font:inherit;min-height:44px;padding:8px 16px;margin:0 0 6mm}@media print
       node('th', 'Cases / Cajas', head, 'num');
       node('th', 'Pounds / Libras', head, 'num');
       const rowsBody = node('tbody', undefined, table);
-      for (const line of lines.slice(index * PAGE_ROWS, (index + 1) * PAGE_ROWS)) {
+      for (const line of onPage) {
         const row = node('tr', undefined, rowsBody);
         node('td', line.product, row);
         node('td', line.cases, row, 'num');
         node('td', number(line.pounds), row, 'num');
       }
-    }
+    });
     if ((order.lines || []).some(line => line.line_status !== 'cancelled' && Number((line.readiness || {}).shipped_effective_lb ?? line.shipped_effective_lb ?? 0) > 0 && !line.is_service)) {
       node('p', 'Part of this order already shipped. This sheet shows only what is left. / Una parte ya se envió. Esta hoja muestra solo lo que falta.', body, 'note');
     }
   }
 
-  window.FLPickSheet = { build, rows, cases, orderName };
+  window.FLPickSheet = { build, rows, cases, orderName, paginate };
 })();
