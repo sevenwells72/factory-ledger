@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 22:31 — Record the release of pull request 304 (changelog row 377)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** One row added on top, no existing line moved or changed. Row 371 came in with pull request 304 and stays as written.
+- **Why:** Michael's yes of 2026-12-15 10:27 PM ET; by assistant on Michael's instruction
+
+---
+
 ## 2026-12-15 21:18 — Pull request 304: main taken in again after the weekly view went live
 - **File(s) changed:** `dashboard/weekly.html`, `tests/fixtures/route_contract/routes.jsonl`, `tests/fixtures/route_contract/openapi.jsonl`
 - **What changed:** Weekly page loads ledger-ui.js version 31, the number of this branch; route list regenerated; both sides of the two logs kept in full. Full server and page tests run again.
