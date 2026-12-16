@@ -3,7 +3,7 @@
    collects and shows. */
 (function(root){
   'use strict';
-  const SOON_DAYS=7,MAX_CODES=20,MIN_SEARCH=3;
+  const SOON_DAYS=7,MIN_SEARCH=3;
   // Pure: what the typed supplier lots add to the receive body. One number stays the lot's own;
   // several are listed one by one and the stock is pooled. A number brought back by "Receive again"
   // may belong to another supplier than the delivery: it keeps that supplier.
@@ -31,7 +31,7 @@
       const add=ui.el('button',ui.t('Add another supplier lot','Agregar otro lote del proveedor'),box);add.type='button';
       const note=ui.el('p',ui.t('FL lists every number on this one delivery. Type each number once.','FL guarda todos los números en esta entrega. Escribe cada número una vez.'),box);note.className='muted';note.hidden=true;
       const list=[];
-      const sync=()=>{note.hidden=!list.length;add.hidden=list.length>=MAX_CODES-1;};
+      const sync=()=>{note.hidden=!list.length;};
       function row(value=''){const label=ui.el('label',ui.t('Another supplier lot','Otro lote del proveedor'),rows),input=ui.el('input',undefined,label);input.name='more_supplier_lot';input.autocomplete='off';input.value=value?.code??value;
         const supplier=value?.supplier_id?{supplier_id:value.supplier_id}:null;if(supplier)ui.el('small',ui.t('From '+value.supplier_name,'De '+value.supplier_name),label);
         const drop=ui.el('button',ui.t('Remove','Quitar'),label);drop.type='button';const entry={input,label,supplier};

@@ -34,6 +34,14 @@ test('a row shows the short number, the full number and the customer PO, escaped
   assert.doesNotMatch(row(order({ customer_po: null, overdue: false })), /so-late|PO /);
 });
 
+test('only an order with something left to ship is called overdue', () => {
+  const { row } = list(), old = { requested_ship_date: '2026-01-05' };
+  assert.match(row(order(old)), /days overdue/); assert.match(row(order({ ...old, fulfillment: 'partial' })), /days overdue/);
+  for (const done of [{ fulfillment: 'shipped', nothing_to_ship: true }, { nothing_to_ship: true, remaining_effective_lb: 0 }]) {
+    const html = row(order({ ...old, ...done })); assert.doesNotMatch(html, /overdue|so-late/); assert.match(html, /days ago/);
+  }
+});
+
 function screen(tab = 'open') {
   const fields = { 'orders-customer-search': '', 'orders-product-filter': '', 'orders-date-from': '', 'orders-date-to': '' };
   const nodes = Object.fromEntries(Object.keys(fields).map(id => [id, { value: '' }]));

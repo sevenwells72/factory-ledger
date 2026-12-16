@@ -17,6 +17,19 @@ def several(payload, *numbers, **extra):
     return body | {'supplier_lot_entries': [{'supplier_lot_code': n} for n in numbers]} | extra
 
 
+def listed(db_cursor, lot_id):
+    db_cursor.execute('SELECT supplier_lot_code FROM lot_supplier_codes WHERE lot_id=%s ORDER BY id', (lot_id,))
+    return [r['supplier_lot_code'] for r in db_cursor.fetchall()]
+
+
+def lot_row(db_cursor, lot_id):
+    db_cursor.execute("""SELECT l.supplier_lot_code, l.lot_type, l.identity_status,
+                                (SELECT sum(quantity_lb) FROM transaction_lines t WHERE t.lot_id=l.id) AS lb,
+                                (SELECT count(*) FROM transaction_lines t WHERE t.lot_id=l.id) AS deliveries
+                         FROM lots l WHERE l.id=%s""", (lot_id,))
+    return db_cursor.fetchone()
+
+
 def find(client, number, key):
     r = client.get('/receive/by-paperwork', params={'number': number}, headers=headers(key))
     assert r.status_code == 200, r.text
@@ -41,14 +54,25 @@ def test_one_delivery_keeps_every_supplier_lot_on_one_cns_lot(client, db_cursor,
         assert r.status_code == 200 and lot['lot_code'] in r.text
 
 
-def test_a_number_twice_or_blank_is_refused(client, delivery, actors):
+def test_a_number_typed_twice_counts_once_and_a_long_list_is_accepted(client, db_cursor, delivery, actors):
     key = actors['floor']['key']
-    twice = prepare(client, several(delivery, 'A-100', ' a-100 '), key)
-    assert codes(twice['blockers']) == ['DUPLICATE_SUPPLIER_LOT'] and twice['blockers'][0]['message_es']
+    _, twice = receive(client, several(delivery, 'A-100', ' a-100 ', 'B-200'), key)
+    assert listed(db_cursor, twice['lot_id']) == ['A-100', 'B-200'] and twice['supplier_lots'] == 'A-100, B-200'
+    many = [f'L{i}' for i in range(25)]
+    _, saved = receive(client, several(delivery, *many, lot_code=twice['lot_code'] + '-M', bol_reference='TRUCK-M'), key)
+    assert listed(db_cursor, saved['lot_id']) == many
+    # A blank number still needs the number or "No supplier lot number found" (the older rule).
     blank = client.post('/receive/prepare', json=several(delivery, 'A-100', ' '), headers=headers(key))
     assert blank.status_code == 422 and blank.json()['detail']['error_code'] == 'SUPPLIER_LOT_REQUIRED'
-    many = prepare(client, several(delivery, *[f'L{i}' for i in range(21)]), key)
-    assert codes(many['blockers']) == ['TOO_MANY_SUPPLIER_LOTS']
+
+
+def test_a_repeated_number_keeps_its_pounds_and_notes():
+    one = {'supplier_lot_code': 'A', 'supplier_id': 1, 'quantity_lb': 50, 'notes': 'first pallet'}
+    assert supplier_codes.once([one, {'supplier_lot_code': ' a', 'supplier_id': 1, 'quantity_lb': 25, 'notes': 'second'},
+                                {'supplier_lot_code': 'A', 'supplier_id': 2}]) == [
+        one | {'quantity_lb': 75, 'notes': 'first pallet; second'}, {'supplier_lot_code': 'A', 'supplier_id': 2}]
+    assert len(supplier_codes.once([{'supplier_lot_code': 'N/A'}, {'supplier_lot_code': 'N/A'}])) == 2
+    assert supplier_codes.once(None) == []
 
 
 def test_the_make_list_names_every_number_and_one_number_stays_as_it_was(db_cursor):
@@ -92,20 +116,57 @@ def test_find_works_before_111_and_leaves_out_voided_deliveries(client, db_curso
     assert find(client, 'zed4321', key) == []
 
 
-def test_a_corrected_list_never_joins_the_old_lot(client, db_cursor, delivery, actors):
+def test_the_same_supplier_lots_arrive_on_one_lot_any_number_of_times(client, db_cursor, delivery, actors):
     key = actors['floor']['key']
     _, saved = receive(client, several(delivery, 'A-100', 'B-200'), key)
-    again = {'lot_code': saved['lot_code'], 'bol_reference': 'TRUCK-2'}
-    for body in (several(delivery, 'A-100', 'C-300', **again), delivery | again | {'supplier_lot_code': 'A-100'},
-                 several(delivery, 'A-100', **again)):
-        assert 'LOT_IDENTITY_MISMATCH' in codes(prepare(client, body, key)['blockers'])
-    same = prepare(client, several(delivery, 'b-200', 'A-100', **again), key)
-    assert 'LOT_IDENTITY_MISMATCH' not in codes(same['blockers'])
-    # And a list never joins a lot that already has one number of its own.
-    single = delivery | {'supplier_lot_code': 'S-1', 'lot_code': saved['lot_code'] + '-S', 'bol_reference': 'TRUCK-3'}
-    _, one = receive(client, single, key)
-    mixed = prepare(client, several(delivery, 'S-1', 'S-2', lot_code=one['lot_code'], bol_reference='TRUCK-4'), key)
-    assert 'LOT_IDENTITY_MISMATCH' in codes(mixed['blockers'])
+    before = lot_row(db_cursor, saved['lot_id'])
+    for n in range(2, 6):
+        numbers = ('b-200', 'A-100') if n % 2 else ('A-100', 'B-200')
+        prepared, again = receive(client, several(delivery, *numbers, lot_code=saved['lot_code'], bol_reference=f'TRUCK-{n}'), key)
+        assert prepared['blockers'] == [] and again['lot_id'] == saved['lot_id']
+        assert again['supplier_lots'] == ', '.join(numbers)       # the receipt names this delivery's numbers
+    after = lot_row(db_cursor, saved['lot_id'])
+    assert after['deliveries'] == 5 and after['lb'] == 5 * before['lb']
+    assert listed(db_cursor, saved['lot_id']) == ['A-100', 'B-200'] and after['supplier_lot_code'] is None
+
+
+def test_other_supplier_lots_on_the_same_lot_are_added_to_its_list(client, db_cursor, delivery, actors):
+    key = actors['floor']['key']
+    _, saved = receive(client, several(delivery, 'A-100', 'B-200'), key)
+    again = {'lot_code': saved['lot_code']}
+    receive(client, several(delivery, 'A-100', 'C-300', bol_reference='TRUCK-2', **again), key)
+    assert listed(db_cursor, saved['lot_id']) == ['A-100', 'B-200', 'C-300']
+    # One number on a lot with a list joins the list and never becomes the pooled lot's own number.
+    for bol, number in (('TRUCK-3', 'B-200'), ('TRUCK-4', 'D-400')):
+        _, one = receive(client, delivery | again | {'supplier_lot_code': number, 'bol_reference': bol}, key)
+        assert number in one['receipt_text']
+    lot = lot_row(db_cursor, saved['lot_id'])
+    assert listed(db_cursor, saved['lot_id']) == ['A-100', 'B-200', 'C-300', 'D-400']
+    assert lot['supplier_lot_code'] is None and lot['lot_type'] == 'commingled' and lot['deliveries'] == 4
+    for number in ('A-100', 'B-200', 'C-300', 'D-400'):
+        assert saved['lot_code'] in client.get(f'/trace/supplier-lot/{number}', headers=headers(key)).text
+
+
+def test_a_list_on_a_lot_with_one_number_pools_it_and_keeps_that_number(client, db_cursor, delivery, actors):
+    key = actors['floor']['key']
+    _, one = receive(client, delivery | {'supplier_lot_code': 'S-1'}, key)
+    again = {'lot_code': one['lot_code']}
+    # Its own number again, also as a list of one, changes nothing.
+    receive(client, several(delivery, 's-1', bol_reference='TRUCK-2', **again), key)
+    lot = lot_row(db_cursor, one['lot_id'])
+    assert lot['supplier_lot_code'] == 'S-1' and lot['lot_type'] == 'single_supplier' and listed(db_cursor, one['lot_id']) == []
+    receive(client, several(delivery, 'S-2', 'S-3', bol_reference='TRUCK-3', **again), key)
+    lot = lot_row(db_cursor, one['lot_id'])
+    assert lot['supplier_lot_code'] is None and lot['lot_type'] == 'commingled' and lot['deliveries'] == 3
+    assert listed(db_cursor, one['lot_id']) == ['S-1', 'S-2', 'S-3']
+    assert one['lot_code'] in client.get('/trace/supplier-lot/S-1', headers=headers(key)).text
+
+
+def test_two_different_single_numbers_keep_the_older_rule(client, delivery, actors):
+    key = actors['floor']['key']
+    _, one = receive(client, delivery | {'supplier_lot_code': 'S-1'}, key)
+    other = prepare(client, delivery | {'supplier_lot_code': 'S-2', 'lot_code': one['lot_code'], 'bol_reference': 'T2'}, key)
+    assert codes(other['blockers']) == ['LOT_IDENTITY_MISMATCH']
 
 
 def test_the_duplicate_warning_compares_every_number(client, delivery, actors):
@@ -129,7 +190,7 @@ def test_a_single_number_beside_a_list_joins_the_list(client, db_cursor, deliver
     assert supplier_codes.gather('A', None) == ('A', None)
 
 
-def test_the_older_receive_route_never_joins_a_corrected_list_to_the_old_lot(client, db_cursor, delivery, actors):
+def test_the_older_receive_route_adds_the_numbers_the_same_way(client, db_cursor, delivery, actors):
     key = actors['floor']['key']
     _, saved = receive(client, several(delivery, 'A-100', 'B-200'), key)
     db_cursor.execute("""SELECT p.name, l.lot_code, s.name AS supplier FROM lots l JOIN products p ON p.id=l.product_id
@@ -138,9 +199,10 @@ def test_the_older_receive_route_never_joins_a_corrected_list_to_the_old_lot(cli
     body = {'mode': 'commit', 'product_name': row['name'], 'lot_code': row['lot_code'], 'shipper_name': row['supplier'],
             'cases': 1, 'case_size_lb': 50, 'bol_reference': 'TRUCK-9',
             'supplier_lot_entries': [{'supplier_lot_code': 'A-100'}, {'supplier_lot_code': 'C-300'}]}
-    r = client.post('/receive', json=body, headers=headers(key))
-    assert r.status_code == 409 and r.json()['detail']['error_code'] == 'LOT_IDENTITY_MISMATCH', r.text
-    assert supplier_codes.by_lot(db_cursor, [saved['lot_id']]) == {saved['lot_id']: ['A-100', 'B-200']}
+    for n in range(3):
+        r = client.post('/receive', json=body | {'bol_reference': f'TRUCK-9{n}'}, headers=headers(key))
+        assert r.status_code == 200 and r.json()['lot_id'] == saved['lot_id'], r.text
+    assert listed(db_cursor, saved['lot_id']) == ['A-100', 'B-200', 'C-300']
 
 
 def test_the_same_number_from_another_supplier_is_kept_beside_the_shippers():
@@ -152,7 +214,7 @@ def test_the_same_number_from_another_supplier_is_kept_beside_the_shippers():
     assert supplier_codes.gather('A-100', [named], shipper_name='other  mill') == (None, [named])
 
 
-def test_the_same_numbers_from_other_suppliers_are_another_list(client, db_cursor, delivery, actors):
+def test_the_same_number_from_two_suppliers_is_two_supplier_lots(client, db_cursor, delivery, actors):
     key, other = actors['floor']['key'], []
     for name in ('Second Mill SSL', 'Third Mill SSL'):
         db_cursor.execute('INSERT INTO suppliers(name) VALUES (%s) RETURNING id', (name,))
@@ -162,13 +224,7 @@ def test_the_same_numbers_from_other_suppliers_are_another_list(client, db_curso
         return several(delivery, **extra) | {'supplier_lot_entries': [{'supplier_lot_code': 'X-1'},
                                                                      {'supplier_lot_code': 'X-1', 'supplier_id': supplier_id}]}
     _, saved = receive(client, both(other[0]), key)
-    again = {'lot_code': saved['lot_code'], 'bol_reference': 'TRUCK-2'}
-    assert 'LOT_IDENTITY_MISMATCH' in codes(prepare(client, both(other[1], **again), key)['blockers'])
-    assert 'LOT_IDENTITY_MISMATCH' not in codes(prepare(client, both(other[0], **again), key)['blockers'])
-
-
-def test_an_older_number_without_a_supplier_stands_for_one_supplier_only():
-    who, pair = supplier_codes._who, supplier_codes._one_to_one
-    old, a, b = who('X', None, None), who('X', 1, 'Acme'), who('x', 2, 'Best')
-    assert pair([old], [a]) and pair([a], [old]) and pair([old, a], [a, b]) and pair([a, b], [b, a])
-    assert not pair([old], [a, b]) and not pair([a, b], [old]) and not pair([a], [b]) and not pair([a, a], [a, b])
+    for n, supplier_id in enumerate((other[0], other[1], other[0], other[1])):
+        receive(client, both(supplier_id, lot_code=saved['lot_code'], bol_reference=f'TRUCK-{n}'), key)
+    db_cursor.execute('SELECT supplier_id FROM lot_supplier_codes WHERE lot_id=%s ORDER BY id', (saved['lot_id'],))
+    assert [r['supplier_id'] for r in db_cursor.fetchall()] == [delivery['supplier_id'], *other]
