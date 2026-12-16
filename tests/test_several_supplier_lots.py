@@ -165,3 +165,10 @@ def test_the_same_numbers_from_other_suppliers_are_another_list(client, db_curso
     again = {'lot_code': saved['lot_code'], 'bol_reference': 'TRUCK-2'}
     assert 'LOT_IDENTITY_MISMATCH' in codes(prepare(client, both(other[1], **again), key)['blockers'])
     assert 'LOT_IDENTITY_MISMATCH' not in codes(prepare(client, both(other[0], **again), key)['blockers'])
+
+
+def test_an_older_number_without_a_supplier_stands_for_one_supplier_only():
+    who, pair = supplier_codes._who, supplier_codes._one_to_one
+    old, a, b = who('X', None, None), who('X', 1, 'Acme'), who('x', 2, 'Best')
+    assert pair([old], [a]) and pair([a], [old]) and pair([old, a], [a, b]) and pair([a, b], [b, a])
+    assert not pair([old], [a, b]) and not pair([a, b], [old]) and not pair([a], [b]) and not pair([a, a], [a, b])

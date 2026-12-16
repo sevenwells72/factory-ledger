@@ -86,6 +86,22 @@ def _same_lot(a, b):
     return not a[2] or not b[2] or a[2] == b[2]
 
 
+def _one_to_one(have, new):
+    """Each recorded supplier lot pairs with one of the new ones and none is left over, so one
+    older row without a supplier never stands for the same number from two suppliers."""
+    taken = {}
+
+    def place(i, tried):
+        for j, entry in enumerate(new):
+            if j not in tried and _same_lot(have[i], entry):
+                tried.add(j)
+                if j not in taken or place(taken[j], tried):
+                    taken[j] = i
+                    return True
+        return False
+    return len(have) == len(new) and all(place(i, set()) for i in range(len(have)))
+
+
 def same_numbers(cur, lot_id, entries):
     """False when the lot already carries other supplier lots than this delivery: a lot's
     numbers are added once, so another delivery or a corrected list needs a new lot. The
@@ -99,4 +115,4 @@ def same_numbers(cur, lot_id, entries):
         return not entries or own['supplier_lot_code'] is None      # an ordinary lot: the single-number check decides
     have = recorded or [_who(own['supplier_lot_code'], own['supplier_id'], None)]
     new = [_who(*(e.get(k) for k in ('supplier_lot_code', 'supplier_id', 'supplier_name'))) for e in entries or []]
-    return all(any(_same_lot(a, b) for b in new) for a in have) and all(any(_same_lot(a, b) for a in have) for b in new)
+    return _one_to_one(have, new)

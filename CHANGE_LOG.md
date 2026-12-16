@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 11:42 — Several supplier lots: an older number without a supplier stands for one supplier only
+- **File(s) changed:** `supplier_codes.py`, `tests/test_several_supplier_lots.py`
+- **What changed:** Lists are compared one to one, so a recorded number with no supplier no longer matches the same number from two suppliers; such a list needs a new lot.
+- **Why:** Finding of the extra Codex review of pull request 325
+
+---
+
 ## 2026-12-16 10:57 — Several supplier lots: numbers are compared with their supplier, and Receive again keeps each supplier
 - **File(s) changed:** `supplier_codes.py`, `main.py`, `write_tickets.py`, `dashboard/receive-extras.js`, `dashboard/receipt.js`, `tests`
 - **What changed:** A lot refuses a corrected list on every receive route; the same number from two suppliers is two lots
