@@ -120,13 +120,14 @@ def test_luz_is_told_once_when_an_order_is_ticked_ready(client, db_cursor, order
     assert len(rows(db_cursor)) == 1
     tick(client, order, key, ready=False)
     assert len(rows(db_cursor)) == 1                               # taking the tick off tells nobody
+    db_cursor.execute("UPDATE notices SET source_key='earlier'")    # the whole test is one transaction: one now()
     tick(client, order, key)
     assert len(rows(db_cursor, kind='order_ready')) == 2
 
 
 def test_the_ready_ticket_tells_luz_too(client, db_cursor, order, key):
     save(client, f"/sales/orders/{order['id']}/ready/prepare", {'ready': True}, key)
-    assert only(db_cursor, 'order_ready')['source_key'].startswith(f"order_ready:{order['id']}:ticket-")
+    assert only(db_cursor, 'order_ready')['source_key'].startswith(f"order_ready:{order['id']}:")
 
 
 # ── A Ready order changed or cancelled: Arturo ───────────────────────────────
@@ -229,3 +230,70 @@ def test_nothing_is_read_or_told_before_109(client, db_cursor, people, shipping,
     db_cursor.execute('SELECT order_number FROM sales_orders WHERE id=%s', (oid,))
     order = {'id': oid, 'number': db_cursor.fetchone()['order_number']}
     assert tick(client, order, key)['ready'] is True
+
+
+# ── Codex round 1 ────────────────────────────────────────────────────────────
+
+def test_a_voided_shipment_does_not_count_as_shipped(client, db_cursor, order, shipping, key):
+    tick(client, order, key)
+    first = ship(client, order, shipping, key, 25)
+    r = client.post(f"/void/{first['lines_shipped'][0]['transaction_id']}", headers=headers(), json={'reason': 'wrong truck'})
+    assert r.status_code == 200, r.text
+    ship(client, order, shipping, key, 25)
+    assert f"on this order:\n- Granola {shipping['suffix']}: 25 lb (1 case)" in rows(db_cursor, kind='order_shipped')[-1]['body']
+    ready_since(db_cursor, order, datetime(2026, 12, 14, 10, 0, tzinfo=main.PLANT_TIMEZONE))
+    assert len(order_notices.ready_reminders(db_cursor, date(2026, 12, 18))) == 1       # 25 lb never really left
+
+
+def test_cases_use_the_weight_saved_on_the_order(client, db_cursor, order, shipping, key):
+    db_cursor.execute('UPDATE products SET case_size_lb=50 WHERE id=%s', (shipping['products']['food'],))
+    tick(client, order, key)
+    assert '50 lb (2 cases)' in only(db_cursor, 'order_ready')['body']
+    ship(client, order, shipping, key, 50)
+    assert '50 lb (2 cases)' in only(db_cursor, 'order_shipped')['body']
+
+
+def test_direct_shipping_routes_tell_luz_once_and_a_resend_does_not(client, db_cursor, order, shipping, key):
+    body = {'lines': [{'line_id': order['line']['id'], 'quantity_lb': 25}]}
+    r = client.post(f"/sales/orders/{order['id']}/ship/commit", headers={'X-API-Key': key}, json=body)
+    assert r.status_code == 200, r.text
+    note = only(db_cursor, 'order_shipped')
+    assert note['link'] is None and '25 lb (1 case)' in note['body'] and 'Receipt' not in note['body']
+    again = client.post(f"/sales/orders/{order['id']}/ship/commit", headers={'X-API-Key': key}, json=body)
+    assert again.status_code == 200 and len(rows(db_cursor, kind='order_shipped')) == (1 if again.json().get('idempotent_replay') else 2)
+    db_cursor.execute('SELECT c.name, p.name AS product FROM customers c, products p WHERE c.id=%s AND p.id=%s',
+                      (shipping['customer'], shipping['products']['food']))
+    names = db_cursor.fetchone()
+    before = len(rows(db_cursor))
+    body = {'product_name': names['product'], 'customer_name': names['name'], 'quantity_lb': 25, 'order_reference': 'x',
+            'lot_code': shipping['lot_code'], 'force_standalone': True}
+    assert client.post('/ship/preview', headers={'X-API-Key': key}, json=body).status_code == 200
+    assert len(rows(db_cursor)) == before
+    r = client.post('/ship/commit', headers={'X-API-Key': key}, json=body)
+    assert r.status_code == 200, r.text
+    assert len(rows(db_cursor)) == before + 1
+
+
+def test_the_first_reading_takes_no_lock(client, db_cursor, order):
+    """A cancel as duplicate locks two orders in its own order; a lock here first could deadlock with it."""
+    class Spy:
+        def __init__(self, cur):
+            self.cur, self.seen = cur, []
+
+        def execute(self, sql, args=None):
+            self.seen.append(sql)
+            return self.cur.execute(sql, args)
+
+        def __getattr__(self, name):
+            return getattr(self.cur, name)
+    spy = Spy(db_cursor)
+    with order_notices.watch(main, spy, None, order_id=order['id']):
+        pass
+    assert spy.seen and not any('FOR ' in s and ('UPDATE' in s or 'SHARE' in s) for s in spy.seen)
+
+
+def test_a_tick_saved_just_before_a_cancel_still_reaches_arturo(client, db_cursor, order, key):
+    with order_notices.watch(main, db_cursor, None, order_id=order['id']):       # read before the tick
+        db_cursor.execute("INSERT INTO sales_order_flags(so_number,ready,ready_at) VALUES (%s,true,now())", (order['number'],))
+        db_cursor.execute("UPDATE sales_orders SET state='cancelled', state_reason='customer_cancelled', status='cancelled' WHERE id=%s", (order['id'],))
+    assert only(db_cursor, 'ready_order_cancelled')['recipient_name'] == 'Arturo'

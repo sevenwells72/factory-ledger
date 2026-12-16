@@ -370,8 +370,7 @@ def commit(api,cur,row,body,actor,request,entry_timing):
         if row['action']=='ship_order': result['packing_slip_url']=packing_link(payload['order_id'],receipt)
         kosher_tiers.snapshot_response(cur,result,row['action'],ctx['draft'],lot_ids=actual_lots)
         result=wt.json_value(api,result)
-        order_notices.shipped(api,cur,shipment_id=sid,receipt=receipt,who=api.actor_name(request) or 'Factory Ledger',
-            service_line_ids=[r['line_id'] for r in result.get('lines_shipped') or [] if r.get('is_service')])
+        order_notices.shipped_order(api,cur,result,receipt=receipt,who=api.actor_name(request) or 'Factory Ledger')
     except HTTPException as exc:
         if exc.status_code>=500: raise
         cur.execute('ROLLBACK TO SAVEPOINT ticket_post')

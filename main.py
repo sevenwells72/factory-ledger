@@ -8934,7 +8934,10 @@ def ship(req: ShipRequest, _: bool = Depends(verify_api_key), request: Request =
             with get_db_connection() as conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
                     ship_proof.refuse_legacy(cur)   # 107: shipments need the signed-paper photo (Ship form)
-                    return _ship_commit_core(cur, req, request, occurred_at, created_at_source)
+                    result = _ship_commit_core(cur, req, request, occurred_at, created_at_source)
+                    order_notices.shipped(sys.modules[__name__], cur, shipment_id=result["shipment_id"], receipt=None,
+                                          who=actor_name(request) or "Factory Ledger")
+                    return result
         except HTTPException:
             raise
         except Exception as e:
@@ -17335,6 +17338,9 @@ def ship_order(
                                                      retry_guard=guard)
                     if guard and not result.get("idempotent_replay"):
                         _ship_order_store_receipt(cur, order_id, guard["request_hash"], result)
+                    if result.get("shipment_id") and not result.get("idempotent_replay"):
+                        order_notices.shipped_order(sys.modules[__name__], cur, result, receipt=None,
+                                                    who=actor_name(request) or "Factory Ledger")
                     return result
         except HTTPException:
             raise

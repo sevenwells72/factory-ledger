@@ -30,11 +30,19 @@ logger = logging.getLogger(__name__)
 READY_REMINDER_WORKING_DAYS = 3
 MAX_LISTED = 25
 
+# Pounds of an order line that really left: posted shipments only, because voiding one does not
+# lower `quantity_shipped_lb`. Lines from before shipments were linked only have that counter.
+SHIPPED_SQL = '''(CASE WHEN EXISTS (SELECT 1 FROM sales_order_shipments x WHERE x.sales_order_line_id=l.id)
+    THEN (SELECT COALESCE(SUM(ABS(tl.quantity_lb)),0) FROM sales_order_shipments x
+          JOIN ledger_current_transactions ct ON ct.id=x.transaction_id AND ct.effective_status='posted' AND ct.type='ship'
+          JOIN ledger_current_transaction_lines tl ON tl.transaction_id=x.transaction_id AND tl.product_id=l.product_id
+          WHERE x.sales_order_line_id=l.id)
+    ELSE COALESCE(l.quantity_shipped_lb,0) END)'''
 # A line that still has something to ship. Service charges (pallets, freight) never wait on the floor.
-WAITING_SQL = '''EXISTS (SELECT 1 FROM sales_order_lines l JOIN products lp ON lp.id=l.product_id
-                         WHERE l.sales_order_id=so.id AND l.line_status <> 'cancelled'
-                           AND NOT COALESCE(lp.is_service,false)
-                           AND l.quantity_lb - COALESCE(l.quantity_shipped_lb,0) > 0.0001)'''
+WAITING_SQL = f'''EXISTS (SELECT 1 FROM sales_order_lines l JOIN products lp ON lp.id=l.product_id
+                          WHERE l.sales_order_id=so.id AND l.line_status <> 'cancelled'
+                            AND NOT COALESCE(lp.is_service,false)
+                            AND l.quantity_lb - {SHIPPED_SQL} > 0.0001)'''
 
 
 def _number(value):
@@ -82,8 +90,8 @@ def snapshot(cur, order_id):
     if not row:
         return None
     order = dict(row)
-    cur.execute('''SELECT l.id, p.name, l.quantity_lb, l.quantity_shipped_lb, l.ordered_quantity, l.ordered_unit,
-                          l.unit_price, l.line_status, p.case_size_lb, COALESCE(p.is_service,false) AS is_service
+    cur.execute('''SELECT l.id, p.name, l.quantity_lb, l.ordered_quantity, l.ordered_unit,
+                          l.unit_price, l.line_status, COALESCE(l.ordered_case_weight_lb,p.case_size_lb) AS case_size_lb, COALESCE(p.is_service,false) AS is_service
                    FROM sales_order_lines l JOIN products p ON p.id=l.product_id
                    WHERE l.sales_order_id=%s ORDER BY l.id''', (order['id'],))
     order['lines'] = {r['id']: dict(r) for r in cur.fetchall()}
@@ -138,17 +146,18 @@ def _notify_difference(api, cur, request, before, after, key):
                  if line['line_status'] != 'cancelled']
         wanted = after['requested_ship_date']
         person_notices.notify(
-            api, cur, to=['Luz'], kind='order_ready', source_key=f"order_ready:{after['id']}:{key}",
+            api, cur, to=['Luz'], kind='order_ready', source_key=f"order_ready:{after['id']}:{after['ready_at'].isoformat()}",
             subject=f"Ready to ship: {after['customer']}, {after['order_number']}",
             subject_es=f"Listo para enviar: {after['customer']}, {after['order_number']}",
             body=(f"{who} marked order {label} Ready to ship. Date wanted: {wanted or 'none'}.\n"
                   + '\n'.join(f'- {name}: {en}' for name, en, _ in lines)),
             body_es=(f"{who} marcó el pedido {label} como listo para enviar. Fecha pedida: {wanted or 'ninguna'}.\n"
                      + '\n'.join(f'- {name}: {es}' for name, _, es in lines)),
-            link=link)
+            link=link)      # keyed by the moment of the tick: two saves at once tell her once
+    # The tick as it is after the save: the save holds the order row by then, so a tick saved a moment
+    # before this one counts too. Off now: it was not Ready, or this save took the tick off.
+    if not after['ready'] or before['state'] != 'open' or not (before['waiting'] or after['waiting']):
         return
-    if not is_ready(before) or not after['ready']:
-        return      # not Ready before, or the tick itself was just taken off
     if after['state'] == 'cancelled':
         person_notices.notify(
             api, cur, to=['Arturo'], kind='ready_order_cancelled', source_key=f"ready_order_cancelled:{after['id']}:{key}",
@@ -212,9 +221,9 @@ def watch(api, cur, request, *, order_id=None, order_number=None, ticket_id=None
     def read():
         if not person_notices.active(cur):
             return None
-        # The order row first, as every order save does: without it a Ready tick saved at the same
-        # moment as a cancel would be missed.
-        cur.execute(f"SELECT id FROM sales_orders WHERE {'id' if order_id is not None else 'order_number'}=%s FOR NO KEY UPDATE",
+        # No lock here: the save takes its own locks in its own order (a cancel as duplicate locks two
+        # orders). What another save changed in between is caught by reading the order again after.
+        cur.execute(f"SELECT id FROM sales_orders WHERE {'id' if order_id is not None else 'order_number'}=%s",
                     (order_id if order_id is not None else order_number,))
         row = cur.fetchone()
         return snapshot(cur, row['id']) if row else None
@@ -243,7 +252,7 @@ def shipped(api, cur, *, shipment_id, receipt, who, service_line_ids=()):
                        FROM shipments s JOIN customers c ON c.id=s.customer_id
                        LEFT JOIN sales_orders so ON so.id=s.sales_order_id WHERE s.id=%s''', (shipment_id,))
         head = cur.fetchone()
-        cur.execute('''SELECT p.name, p.case_size_lb, SUM(sl.quantity_lb) AS shipped_lb,
+        cur.execute('''SELECT p.name, COALESCE(sol.ordered_case_weight_lb,p.case_size_lb) AS case_size_lb, SUM(sl.quantity_lb) AS shipped_lb,
                               sl.sales_order_line_id AS line_id, sol.quantity_lb AS ordered_lb
                        FROM shipment_lines sl JOIN products p ON p.id=sl.product_id
                        LEFT JOIN sales_order_lines sol ON sol.id=sl.sales_order_line_id
@@ -252,19 +261,20 @@ def shipped(api, cur, *, shipment_id, receipt, who, service_line_ids=()):
         went = cur.fetchall()
         left = []
         if head['order_id'] is not None:
-            cur.execute('''SELECT p.name, p.case_size_lb, l.quantity_lb - COALESCE(l.quantity_shipped_lb,0) AS left_lb
+            cur.execute(f'''SELECT p.name, COALESCE(l.ordered_case_weight_lb,p.case_size_lb) AS case_size_lb,
+                                  l.quantity_lb - {SHIPPED_SQL} AS left_lb
                            FROM sales_order_lines l JOIN products p ON p.id=l.product_id
                            WHERE l.sales_order_id=%s AND l.line_status <> 'cancelled' AND NOT COALESCE(p.is_service,false)
-                             AND l.quantity_lb - COALESCE(l.quantity_shipped_lb,0) > 0.0001 ORDER BY l.id''',
+                             AND l.quantity_lb - {SHIPPED_SQL} > 0.0001 ORDER BY l.id''',
                         (head['order_id'],))
             left = cur.fetchall()
         day = head['shipped_at'].astimezone(permissions.PLANT_TIMEZONE).date()
         name = head['order_number'] or 'no order'
         po = f", PO {head['customer_po']}" if head['customer_po'] else ''
         en = [f"Shipped to {head['customer']} on {day}, " + (f"order {head['order_number']}{po}" if head['order_number'] else 'without an order')
-              + f". Receipt {receipt}, recorded by {who}.", '', 'What went out:']
+              + (f'. Receipt {receipt}' if receipt else '') + f'. Recorded by {who}.', '', 'What went out:']
         es = [f"Enviado a {head['customer']} el {day}, " + (f"pedido {head['order_number']}{po}" if head['order_number'] else 'sin pedido')
-              + f". Recibo {receipt}, registrado por {who}.", '', 'Lo que salió:']
+              + (f'. Recibo {receipt}' if receipt else '') + f'. Registrado por {who}.', '', 'Lo que salió:']
         for row in went:
             a, b = _amount(row['shipped_lb'], row['case_size_lb'])
             note_en = note_es = ''
@@ -294,8 +304,14 @@ def shipped(api, cur, *, shipment_id, receipt, who, service_line_ids=()):
             api, cur, to=['Luz'], kind='order_shipped', source_key=f'order_shipped:{shipment_id}',
             subject=f"Shipped: {head['customer']}, {name}",
             subject_es=f"Enviado: {head['customer']}, {head['order_number'] or 'sin pedido'}",
-            body='\n'.join(en), body_es='\n'.join(es), link=f'receipt.html?number={receipt}')
+            body='\n'.join(en), body_es='\n'.join(es), link=f'receipt.html?number={receipt}' if receipt else None)
     return _safely(cur, f'shipped {shipment_id}', work) or []
+
+
+def shipped_order(api, cur, result, *, receipt, who):
+    """`shipped` from a ship answer: the shipment and the service lines it finished."""
+    return shipped(api, cur, shipment_id=result['shipment_id'], receipt=receipt, who=who,
+                   service_line_ids=[r['line_id'] for r in result.get('lines_shipped') or [] if r.get('is_service')])
 
 
 def ready_reminders(cur, today):
