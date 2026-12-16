@@ -37,3 +37,7 @@ links, inactive duplicate, audit and correction counts, unchanged codes and
 posted quantities, unchanged originals and enabled identity guard afterward.
 Rollback after application must be an independently approved, audited company
 correction using the before images; never delete correction or audit history.
+
+## Blocked since database change 111 (found December 15, 2026)
+
+Main's table `receive_matches` now points at `suppliers`. This change refuses to run when an unreviewed table does that, so on any database with 111 it stops and changes nothing. Before it can be applied someone must decide and build how deliveries matched to the retired supplier are handled; only allowing the table would leave them pointing at the retired supplier, and their later order links would not be found.
