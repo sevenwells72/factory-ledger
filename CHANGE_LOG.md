@@ -1,5 +1,40 @@
 # Change Log
 
+## 2026-12-15 21:18 — Pull request 304: main taken in again after the weekly view went live
+- **File(s) changed:** `dashboard/weekly.html`, `tests/fixtures/route_contract/routes.jsonl`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Weekly page loads ledger-ui.js version 31, the number of this branch; route list regenerated; both sides of the two logs kept in full. Full server and page tests run again.
+- **Why:** Pull request 305 landed while 304 was being tested on staging; by assistant on Michael's instruction
+
+---
+
+## 2026-12-15 21:07 — Pull request 304: main taken in after pull request 299 went live
+- **File(s) changed:** `permissions.py`, `exceptions_enforcement.py`, `resolution_receipts.py`, `dashboard/exceptions.js`, `dashboard/ledger-ui.js`, `dashboard/*.html`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Both changes kept in full where they touched the same lines; page versions stay at the higher number of the two. Full server tests and page tests run on the combined code.
+- **Why:** Michael's yes of 2026-12-15 8:57 PM ET to test 304 on staging together with 299.
+
+---
+
+## 2026-12-15 20:17 — Luz's office limits: Codex second review fixes (lot locked before the person check, reservations in the rollback test)
+- **File(s) changed:** `main.py`, `supplier_lot_tickets.py`, `tests/test_luz_office_limits.py`
+- **What changed:** The direct supplier-code route locks the lot before it asks who may change it, and an office key cannot replace a real supplier code with a blank or a word like UNKNOWN; the no-notice-no-correction test now covers a reservation that a lower quantity releases.
+- **Why:** Codex read-only review of the branch, round 2.
+
+---
+
+## 2026-12-15 20:12 — Luz's office limits: Codex review fixes (stale draft refused, voided shipments, placeholder codes, lock order)
+- **File(s) changed:** `main.py`, `order_tickets.py`, `supplier_lot_tickets.py`, `write_tickets.py`, `tests/test_luz_office_limits.py`, `tests/test_named_actor_writes.py`, `tests/test_background_startup_ui.js`
+- **What changed:** A correction draft is refused when the line, order or shipped pounds moved after it was prepared; the line status after a correction reads posted shipments, not a voided one; a lot whose supplier code is only a word like UNKNOWN counts as unidentified; the order is locked before the photo, as Ship does; tests for each, and for no notice means no correction.
+- **Why:** Codex read-only review of the branch, round 1.
+
+---
+
+## 2026-12-15 20:05 — Luz's office limits: no-signed-copy closes, quantity after shipping, inventory stays with Arturo or Michael (not deployed)
+- **File(s) changed:** `permissions.py`, `exceptions_enforcement.py`, `order_tickets.py`, `supplier_lot_tickets.py`, `attachments.py`, `resolution_receipts.py`, `write_tickets.py`, `main.py`, `dashboard/*.js`, `dashboard/*.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/06-access-reference.md`, `docs/security/simple-user-selection.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_luz_office_limits.py`, `tests/visual/run-luz-limits.mjs`, `tests/*`
+- **What changed:** Luz closes her own No signed copy items with a photo or a set reason and note; Luz or Michael corrects an ordered quantity after shipping with a paperwork photo, reason and email to Michael; shortages, unidentified lots, counts and found stock refused for Luz and Miriam; received dates more than 14 days back need Michael. No migration. Changelog row 371.
+- **Why:** Michael's decision of 2026-12-09, confirmed 2026-12-15 7:31 PM ET. Built as its own pull request; stops before staging and any merge.
+
+---
+
 ## 2026-12-15 21:11 — Record the release of pull request 299, migration 113 and the production watch lists (changelog rows 372, 373 and 376)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `FOLLOWUPS.md`
 - **What changed:** Three rows added on top, no existing line moved or changed; FOLLOWUPS notes that the railway.json move is finished.

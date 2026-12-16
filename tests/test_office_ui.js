@@ -98,7 +98,7 @@ test('cancel order line sends the typed reason, trimmed; the form asks for it (r
   const source=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.js'),'utf8');
   assert.match(source,/if\(action==='cancel_order_line'\)field\('reason','Why is this line cancelled\? \(required\)','¿Por qué se cancela esta línea\? \(requerido\)','textarea',true\);/);
   const html=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.html'),'utf8');
-  assert.match(html,/office-logic\.js\?v=9"/);assert.match(html,/office\.js\?v=17"/);
+  assert.match(html,/office-logic\.js\?v=10"/);assert.match(html,/office\.js\?v=18"/);
 });
 
 test('update order header sends only what the person changed; a cleared field goes as null', () => {
@@ -139,6 +139,23 @@ test('office form loads the header it compares against and refuses before the or
   assert.match(source, /headerLoaded=\{order_id:selected\.id,no_po:controls\.no_po\.checked\};for\(const name of \['customer_po','requested_ship_date','notes','notes_es'\]\)headerLoaded\[name\]=controls\[name\]\.value;/);
   assert.match(source, /headerLoaded=null;\n\s*\/\/ A new customer chosen for one order never carries over to the next order picked\.\n\s*if\(action==='update_order_header'&&choices\.customer\)\{choices\.customer\.input\.value='';choices\.customer\.clear\(\);\}\n\s*if\(!selected\)return;/);
   assert.match(source, /action==='update_order_header'\)\{if\(!headerLoaded\|\|headerLoaded\.order_id!==v\.order_id\)throw/);
-  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=9"/);
-  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=17"/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=10"/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=18"/);
+});
+
+test('correct a quantity after shipping: only shipped physical lines, and the photo and reason go with it', () => {
+  const lines = [
+    { line_id: 1, line_status: 'fulfilled', quantity_lb: 100, readiness: { shipped_effective_lb: 100 } },
+    { line_id: 2, line_status: 'pending', quantity_lb: 50, shipped_lb: 0 },
+    { line_id: 3, line_status: 'cancelled', quantity_lb: 50, shipped_lb: 50 },
+    { line_id: 4, line_status: 'fulfilled', quantity_lb: 3, shipped_lb: 3, is_service: true },
+    { line_id: 5, line_status: 'partial', quantity_lb: 60, shipped_lb: 20 },
+    // A voided shipment counts by what is still shipped, not by the stored total.
+    { line_id: 6, line_status: 'pending', quantity_lb: 60, shipped_lb: 60, readiness: { shipped_effective_lb: 0 } },
+  ];
+  assert.deepEqual(office.shippedLines(lines).map(l => l.line_id), [1, 5]);
+  assert.deepEqual(office.shippedLines(null), []);
+  assert.deepEqual(office.build('correct_shipped_quantity', { order_id: 10, line_id: 5, quantity_lb: 75, attachment_id: 9, reason: '  PO says 75 lb ' }),
+    { path: '/sales/orders/10/lines/5/correct-shipped/prepare', prefix: 'ORD', body: { client_source: 'dashboard', quantity_lb: 75, attachment_id: 9, reason: 'PO says 75 lb' } });
+  assert.equal(office.actions.filter(a => a[0] === 'correct_shipped_quantity').length, 1);
 });

@@ -74,3 +74,17 @@ test('exceptions page loads the guide before the page script and offers the no-c
   assert.match(page,/unverified:\['Resolve without count','Resolver sin conteo'\]/);
   assert.match(page,/status=resolved&resolution_kind=unverified/);
 });
+
+test('No signed copy: both ways to close it have their own words, and the set reasons match the server', () => {
+  for (const kind of ['photo_attached', 'acknowledged']) for (const lang of ['en', 'es']) {
+    const own = g.option(kind, lang, 'NO_SIGNED_COPY'), general = g.option(kind, lang);
+    for (const key of ['use', 'example', 'effect']) assert.ok(own[key].length > 10, `${kind}.${key} ${lang}`);
+    assert.notEqual(own.use, general.use);
+  }
+  assert.match(g.option('acknowledged', 'en', 'NO_SIGNED_COPY').effect, /stays marked No signed copy/);
+  const server = fs.readFileSync(path.join(__dirname, '..', 'exceptions_enforcement.py'), 'utf8');
+  const codes = [...server.match(/NO_SIGNED_COPY_REASONS = [({]([\s\S]*?)\n[)}]/)[1].matchAll(/^\s*\(?'([a-z_]+)'\s*[:,]/gm)].map(m => m[1]);
+  const shared = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'ledger-ui.js'), 'utf8');
+  assert.equal(codes.length, 5);
+  for (const code of codes) assert.ok(shared.includes(`'${code}'`), code);
+});

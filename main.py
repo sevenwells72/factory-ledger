@@ -5593,11 +5593,14 @@ def update_supplier_lot(lot_code: str, req: SupplierLotUpdate, product_id: Optio
                 })
             lot = rows[0]
 
-            old_supplier_lot = lot['supplier_lot_code']
+            # Locked before the person check: the code it judges is the one replaced below.
+            cur.execute('SELECT supplier_lot_code FROM lots WHERE id = %s FOR UPDATE', (lot['id'],))
+            old_supplier_lot = cur.fetchone()['supplier_lot_code']
             new_supplier_lot = req.supplier_lot_code.strip()
+            import supplier_lot_tickets
+            supplier_lot_tickets.require_identifier(cur, _actor_identity(request), lot['id'], new_code=new_supplier_lot)
             # Same evidence rule as the supplier-lot correction ticket: pooled opening stock never
             # takes one code, other opening-stock lots only a code their entry note documents.
-            import supplier_lot_tickets
             cur.execute("SELECT entry_source_notes FROM lots WHERE id = %s", (lot['id'],))
             try:
                 supplier_lot_tickets.opening_stock_identity(cur.fetchone()['entry_source_notes'], new_supplier_lot)
@@ -14762,8 +14765,11 @@ def list_sales_orders(
                        COUNT(sol.id) AS line_count,
                        COALESCE(SUM(sol.quantity_lb) FILTER (WHERE NOT COALESCE(p.is_service, false)), 0) AS total_lb,
                        COALESCE(SUM(sol.quantity_shipped_lb) FILTER (WHERE NOT COALESCE(p.is_service, false)), 0) AS shipped_lb,
+                       -- A quantity corrected after shipping can be below what shipped: it never offsets another line.
+                       COALESCE(SUM(GREATEST(sol.quantity_lb - sol.quantity_shipped_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false)), 0) AS remaining_lb,
                        COALESCE(SUM(sol.quantity_lb / NULLIF(p.case_size_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false) AND p.case_size_lb IS NOT NULL AND p.case_size_lb > 0), 0) AS total_units,
                        COALESCE(SUM(sol.quantity_shipped_lb / NULLIF(p.case_size_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false) AND p.case_size_lb IS NOT NULL AND p.case_size_lb > 0), 0) AS shipped_units,
+                       COALESCE(SUM(LEAST(sol.quantity_shipped_lb, sol.quantity_lb) / NULLIF(p.case_size_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false) AND p.case_size_lb IS NOT NULL AND p.case_size_lb > 0), 0) AS covered_units,
                        COALESCE((
                            SELECT jsonb_agg(jsonb_build_object(
                                'line_id', pallet_sol.id,
@@ -14775,7 +14781,7 @@ def list_sales_orders(
                                'ordered_unit', pallet_sol.ordered_unit,
                                'unit_count', CASE WHEN pallet_p.case_size_lb > 0 THEN ROUND(pallet_sol.quantity_lb / pallet_p.case_size_lb) END,
                                'shipped_units', CASE WHEN pallet_p.case_size_lb > 0 THEN ROUND(pallet_sol.quantity_shipped_lb / pallet_p.case_size_lb) END,
-                               'remaining_units', CASE WHEN pallet_p.case_size_lb > 0 THEN ROUND((pallet_sol.quantity_lb - pallet_sol.quantity_shipped_lb) / pallet_p.case_size_lb) END,
+                               'remaining_units', CASE WHEN pallet_p.case_size_lb > 0 THEN ROUND(GREATEST(pallet_sol.quantity_lb - pallet_sol.quantity_shipped_lb, 0) / pallet_p.case_size_lb) END,
                                'is_non_weight', COALESCE(pallet_p.is_service, false)
                            ) ORDER BY pallet_sol.id)
                            FROM sales_order_lines pallet_sol
@@ -14863,10 +14869,10 @@ def list_sales_orders(
                     "line_count": r['line_count'],
                     "total_lb": total,
                     "shipped_lb": shipped,
-                    "remaining_lb": total - shipped,
+                    "remaining_lb": float(r['remaining_lb'] or 0),
                     "total_units": total_units,
                     "shipped_units": shipped_units,
-                    "remaining_units": total_units - shipped_units,
+                    "remaining_units": total_units - round(float(r['covered_units'] or 0)),
                     "pallet_lines": [dict(line, remaining_lb=readiness_by_line.get(line['line_id'], {}).get('readiness', {}).get('remaining_lb', 0))
                                      for line in r['pallet_lines']],
                     "ready": bool(r['ready']),
@@ -15894,6 +15900,8 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
             total_value = 0
             total_ordered_units = 0
             total_shipped_units = 0
+            total_remaining = 0          # per line: a line that shipped more than it orders never offsets another
+            total_remaining_units = 0
             for r in line_rows:
                 # A cancelled line stays on the order but counts in no total.
                 counted = r['line_status'] != 'cancelled'
@@ -15912,9 +15920,11 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 if not is_service and counted:
                     total_ordered += qty
                     total_shipped += shipped
+                    total_remaining += max(0.0, qty - shipped)
                     if case_size:
                         total_ordered_units += round(qty / case_size)
                         total_shipped_units += round(shipped / case_size)
+                        total_remaining_units += max(0, round(qty / case_size) - round(shipped / case_size))
 
                 # line_value = cases * price_per_case (not lb * price)
                 line_value = None
@@ -15947,7 +15957,7 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
 
                 line_units = round(qty / case_size) if case_size else None
                 shipped_units_line = round(shipped / case_size) if case_size else None
-                remaining_units_line = (line_units - shipped_units_line) if line_units is not None and shipped_units_line is not None else None
+                remaining_units_line = max(0, line_units - shipped_units_line) if line_units is not None and shipped_units_line is not None else None
                 line_data = {
                     "line_id": r['id'],
                     "product_id": r['product_id'],
@@ -15961,7 +15971,7 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                     "unit_count": line_units,
                     "quantity_shipped_lb": shipped,
                     "shipped_units": shipped_units_line,
-                    "remaining_lb": qty - shipped,
+                    "remaining_lb": max(0.0, qty - shipped),
                     "remaining_units": remaining_units_line,
                     "case_price": price,
                     "price_basis": price_basis,
@@ -16033,10 +16043,10 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
             order["totals"] = {
                 "total_ordered_lb": total_ordered,
                 "total_shipped_lb": total_shipped,
-                "remaining_lb": total_ordered - total_shipped,
+                "remaining_lb": total_remaining,
                 "total_ordered_units": total_ordered_units,
                 "total_shipped_units": total_shipped_units,
-                "total_remaining_units": total_ordered_units - total_shipped_units,
+                "total_remaining_units": total_remaining_units,
                 "total_value": round(total_value, 2) if total_value > 0 or any(
                     'quantity' in line and line['line_value'] is not None
                     and line['line_status'] != 'cancelled' for line in lines
@@ -16331,6 +16341,7 @@ def release_sales_order_allocation(
 def update_lot_received_at(
     lot_id: int,
     payload: Dict[str, Any],
+    request: Request,
     _: bool = Depends(verify_api_key),
 ):
     if "received_at" not in payload or payload.get("received_at") in (None, ""):
@@ -16371,6 +16382,8 @@ def update_lot_received_at(
             status_code=422,
             lot_id=lot_id,
         )
+    # The same rule as every dated entry (Michael, 2026-12-09): more than 14 days back is his alone.
+    permissions.require_backdating(_actor_identity(request), parsed, get_plant_now())
     try:
         with get_transaction() as cur:
             cur.execute(
@@ -16823,6 +16836,51 @@ def _order_line_edit_guard(cur, order, line, action: str, unit_price=None):
             'message_es': f"Ya se enviaron {text} lb de esta línea a su precio, así que el precio no puede cambiar."})
 
 
+def _shipped_line_correction_guard(cur, order, line) -> float:
+    """Correcting the ordered quantity of a line that already shipped (Michael, 2026-12-09).
+    The order is open or closed (never cancelled), the line is a product sold by weight and some
+    of it shipped. Returns the shipped pounds, which this correction never changes."""
+    if order['state'] not in ('open', 'closed'):
+        raise HTTPException(409, {
+            'error_code': 'ORDER_NOT_CORRECTABLE',
+            'message': f"Order {order['order_number']} is {order['state']}, so its quantities cannot be corrected.",
+            'message_es': f"El pedido {order['order_number']} está cancelado, así que sus cantidades no se pueden corregir."})
+    if line['line_status'] == 'cancelled' or line.get('ordered_unit') == 'each':
+        raise HTTPException(409, {
+            'error_code': 'LINE_NOT_CORRECTABLE',
+            'message': 'Only a product line that shipped can be corrected here, not a cancelled line or a service.',
+            'message_es': 'Aquí solo se corrige una línea de producto que ya se envió, no una línea cancelada ni un servicio.'})
+    shipped = _line_shipped_effective(cur, line['id'], int(line['product_id']))
+    if shipped <= BALANCE_EPSILON:
+        raise HTTPException(409, {
+            'error_code': 'LINE_NOT_SHIPPED',
+            'message': 'Nothing of this line has shipped. Change its quantity with "Update order line" instead.',
+            'message_es': 'Nada de esta línea se ha enviado. Cambia la cantidad con "Modificar línea".'})
+    return shipped
+
+
+def _settle_corrected_line(cur, request, order, line_id: int) -> dict:
+    """After the correction: the line's status (shipped covers ordered or not) and, on an open order
+    that already shipped, Shipped or Partly shipped. A closed order stays closed. What shipped is
+    read from the posted shipments: quantity_shipped_lb still counts a shipment that was voided."""
+    cur.execute('SELECT product_id, quantity_lb FROM sales_order_lines WHERE id = %s', (line_id,))
+    line = cur.fetchone()
+    covered = _line_shipped_effective(cur, line_id, int(line['product_id'])) + BALANCE_EPSILON >= float(line['quantity_lb'])
+    line_status = 'fulfilled' if covered else 'partial'
+    cur.execute('UPDATE sales_order_lines SET line_status = %s WHERE id = %s', (line_status, line_id))
+    status = order['status']
+    if order['state'] == 'open' and status in ('shipped', 'partial_ship'):
+        cur.execute(f'''SELECT COUNT(*) AS n FROM sales_order_lines sol JOIN products p ON p.id = sol.product_id
+                        WHERE sol.sales_order_id = %s AND sol.id <> %s AND ({ORDER_LINE_PENDING_SQL})''', (order['id'], line_id))
+        new_status = 'shipped' if covered and cur.fetchone()['n'] == 0 else 'partial_ship'
+        if new_status != status:
+            if new_status == 'shipped':
+                _require_order_close_policy(cur, request, order, 'shipped_recorded')   # as when Ship finishes an order
+            cur.execute('UPDATE sales_orders SET status = %s WHERE id = %s', (new_status, order['id']))
+            status = new_status
+    return {'line_status': line_status, 'order_status': status}
+
+
 def _cancel_order_line_core(cur, request, order_id: int, line_id: int):
     """A7 hook: the line-cancel handler body, verbatim, on the caller's cursor
     (shared by the direct route and the cancel_order_line ticket)."""
@@ -16892,9 +16950,13 @@ def cancel_order_line(
 
 
 def _update_order_line_core(cur, request, order_id: int, line_id: int,
-                            quantity_lb: Optional[float], unit_price: Optional[float]):
+                            quantity_lb: Optional[float], unit_price: Optional[float],
+                            *, after_shipping: bool = False):
     """A7 hook: the line-update handler body, verbatim, on the caller's cursor
-    (shared by the direct route and the update_order_line ticket)."""
+    (shared by the direct route and the update_order_line ticket).
+
+    `after_shipping` (the ticket only, order_tickets.py): correct the ordered quantity of a line
+    that already shipped. Shipments, stock and the price are never touched."""
     # Normative lock order: order row first. A quantity reduction
     # shrinks the line's reservations, so it contends with the
     # exits for the same allocation rows.
@@ -16904,9 +16966,9 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
                   ordered_quantity, ordered_unit, ordered_case_weight_lb
              FROM sales_order_lines
             WHERE id = %s AND sales_order_id = %s
-              AND line_status NOT IN ('fulfilled', 'cancelled')
+              AND (%s OR line_status NOT IN ('fulfilled', 'cancelled'))
             FOR NO KEY UPDATE""",
-        (line_id, order_id),
+        (line_id, order_id, after_shipping),
     )
     existing = cur.fetchone()
     if not existing:
@@ -16919,7 +16981,10 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
                 "suggestions": [],
             }
         )
-    _order_line_edit_guard(cur, order, existing, 'update_order_line', unit_price)
+    if after_shipping:
+        _shipped_line_correction_guard(cur, order, existing)
+    else:
+        _order_line_edit_guard(cur, order, existing, 'update_order_line', unit_price)
     fields = []
     values = []
     allocations_released = []
@@ -16937,7 +17002,7 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
         shipped_effective = _line_shipped_effective(
             cur, line_id, int(existing['product_id'])
         )
-        if quantity_lb + BALANCE_EPSILON < shipped_effective:
+        if quantity_lb + BALANCE_EPSILON < shipped_effective and not after_shipping:
             _allocation_error(
                 "QTY_BELOW_SHIPPED_EFFECTIVE",
                 f"Line #{line_id} cannot be reduced below {shipped_effective:.2f} lb already shipped",
@@ -16964,9 +17029,9 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
     values.extend([line_id, order_id])
     cur.execute(
         f"""UPDATE sales_order_lines SET {', '.join(fields)}
-            WHERE id = %s AND sales_order_id = %s AND line_status NOT IN ('fulfilled', 'cancelled')
+            WHERE id = %s AND sales_order_id = %s AND (%s OR line_status NOT IN ('fulfilled', 'cancelled'))
             RETURNING id, quantity_lb, unit_price, product_id""",
-        values
+        values + [after_shipping]
     )
     row = cur.fetchone()
     if existing['ordered_quantity'] is not None:
@@ -17020,6 +17085,7 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
                 'line_quantity_reduced',
                 released_by,
             )
+    settled = _settle_corrected_line(cur, request, order, line_id) if after_shipping else {}
     # Fetch case_size_lb for unit count
     cur.execute("SELECT case_size_lb FROM products WHERE id = %s", (row['product_id'],))
     prow = cur.fetchone()
@@ -17029,7 +17095,7 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
              and (existing['ordered_quantity'] is not None or row['unit_price']) else None)
     return {"line_id": row['id'], "quantity_lb": qty, "unit_price": price,
             "case_size_lb": cs, "unit_count": round(qty / cs) if cs else None,
-            "allocations_released": allocations_released}
+            "allocations_released": allocations_released, **settled}
 
 
 @app.patch("/sales/orders/{order_id}/lines/{line_id}/update")
@@ -17894,7 +17960,7 @@ def sales_dashboard(_: bool = Depends(verify_api_key)):
             # Overdue
             cur.execute(
                 """SELECT so.order_number, c.name AS customer, so.requested_ship_date,
-                          SUM(sol.quantity_lb - sol.quantity_shipped_lb) FILTER (WHERE NOT COALESCE(p.is_service, false)) AS remaining_lb
+                          SUM(GREATEST(sol.quantity_lb - sol.quantity_shipped_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false)) AS remaining_lb
                    FROM sales_orders so
                    JOIN customers c ON c.id = so.customer_id
                    JOIN sales_order_lines sol ON sol.sales_order_id = so.id
@@ -17902,7 +17968,7 @@ def sales_dashboard(_: bool = Depends(verify_api_key)):
                    WHERE so.requested_ship_date < CURRENT_DATE
                      AND so.status NOT IN ('shipped', 'invoiced', 'cancelled')
                    GROUP BY so.id, c.name
-                   HAVING SUM(sol.quantity_lb - sol.quantity_shipped_lb) FILTER (WHERE NOT COALESCE(p.is_service, false)) > 0
+                   HAVING SUM(GREATEST(sol.quantity_lb - sol.quantity_shipped_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false)) > 0
                    ORDER BY so.requested_ship_date ASC"""
             )
             overdue = [
@@ -17914,7 +17980,7 @@ def sales_dashboard(_: bool = Depends(verify_api_key)):
             # Due this week
             cur.execute(
                 """SELECT so.order_number, c.name AS customer, so.requested_ship_date,
-                          SUM(sol.quantity_lb - sol.quantity_shipped_lb) FILTER (WHERE NOT COALESCE(p.is_service, false)) AS remaining_lb
+                          SUM(GREATEST(sol.quantity_lb - sol.quantity_shipped_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false)) AS remaining_lb
                    FROM sales_orders so
                    JOIN customers c ON c.id = so.customer_id
                    JOIN sales_order_lines sol ON sol.sales_order_id = so.id
@@ -17922,7 +17988,7 @@ def sales_dashboard(_: bool = Depends(verify_api_key)):
                    WHERE so.requested_ship_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '7 days'
                      AND so.status NOT IN ('shipped', 'invoiced', 'cancelled')
                    GROUP BY so.id, c.name
-                   HAVING SUM(sol.quantity_lb - sol.quantity_shipped_lb) FILTER (WHERE NOT COALESCE(p.is_service, false)) > 0
+                   HAVING SUM(GREATEST(sol.quantity_lb - sol.quantity_shipped_lb, 0)) FILTER (WHERE NOT COALESCE(p.is_service, false)) > 0
                    ORDER BY so.requested_ship_date ASC"""
             )
             due_this_week = [

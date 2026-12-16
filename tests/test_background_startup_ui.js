@@ -121,7 +121,8 @@ test('not the owner: no released-holds list is loaded or shown', async () => {
 
 test('shipping preload and chained detail are background; selecting another order is user activity', async () => {
   const h = harness('?action=ship&order=17'); h.run('entry.js'); await settle();
-  assert.equal(h.calls.length, 2);
+  // The two form preloads, and who is signed in (which entry types this person has).
+  assert.equal(h.calls.length, 3);
   assert.ok(h.calls.every(call => call.options.background === true));
   const picker = descendants(h.get('content')).find(node => node.dataset.picker === 'order');
   const search = picker.children.find(node => node.tag === 'button');

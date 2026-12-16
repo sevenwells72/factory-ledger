@@ -104,9 +104,12 @@ def resolution_state(api, cur, exception_id, actor, body, *, lock=False, client_
     exceptions.require_resolution(row, actor, body.resolution_kind, cur)
     press = owner_press.check(cur, row['kind'], body.resolution_kind, body, client_source=client_source)
     exceptions.waiver_reason(row, body.resolution_kind, body.note)
+    no_copy = exceptions.no_signed_copy_reason(row, body)
     state = {'status': row['status'], 'detail': row['detail'], 'resolution_kind': row['resolution_kind']}
     draft = {'exception_id': exception_id, 'kind': row['kind'], 'resolution_kind': body.resolution_kind,
              'source_receipt_number': row['receipt_number'], 'note': body.note}
+    if no_copy:
+        draft.update(reason_code=no_copy['reason_code'], reason=no_copy['reason'], reason_es=no_copy['reason_es'])
     if press:
         draft['owner_press'] = press
     if body.resolution_kind == 'counted':
@@ -159,8 +162,8 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             actor = current_actor(cur, actor)
             draft, state = resolution_state(api, cur, exception_id, actor, body, client_source=body.client_source)
-            # The press choice is in the payload only when one was given; other payloads keep their shape.
-            skipped = {'client_source', 'attachment_id'} | {f for f in owner_press.FIELDS if getattr(body, f) is None}
+            # The press choice and the No signed copy reason are in the payload only when given; other payloads keep their shape.
+            skipped = {'client_source', 'attachment_id'} | {f for f in (*owner_press.FIELDS, 'reason_code') if getattr(body, f) is None}
             _, prepared = start(api, cur, actor, 'resolve_exception',
                 {'exception_id': exception_id, **body.model_dump(exclude=skipped)},
                 draft, state, body.client_source)

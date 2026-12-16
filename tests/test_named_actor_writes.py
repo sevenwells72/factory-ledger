@@ -207,6 +207,8 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/sales/orders/prepare'),
         ('POST', '/sales/orders/{order_id}/lines/prepare'),
         ('POST', '/sales/orders/{order_id}/lines/{line_id}/update/prepare'),
+        # Luz or Michael only: the ordered quantity of a line that already shipped.
+        ('POST', '/sales/orders/{order_id}/lines/{line_id}/correct-shipped/prepare'),
         ('POST', '/sales/orders/{order_id}/lines/{line_id}/cancel/prepare'),
         ('POST', '/sales/orders/{order_id}/header/prepare'),
         ('POST', '/sales/orders/{order_id}/status/prepare'),
@@ -319,6 +321,11 @@ def test_each_write_persists_the_authenticated_operator(
     response = _request(client, method, route, prepared, body, key)
     if _denied(identity, method, route):
         _assert_role_denied(response, identity, before, db_cursor)
+        return
+    if route == '/lots/{lot_code}/supplier-lot' and ROLES.get(identity) == 'office':
+        # The seeded lot has no supplier code: an unidentified lot is Arturo's or Michael's.
+        assert response.status_code == 403 and response.json()['detail']['error_code'] == 'PERSON_NOT_ALLOWED', response.text
+        assert _snapshot(db_cursor) == before
         return
     assert response.status_code == 200, response.text
     after = _snapshot(db_cursor)

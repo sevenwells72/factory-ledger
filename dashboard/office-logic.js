@@ -7,6 +7,7 @@
     ['add_order_lines','Add order lines','Agregar líneas'],
     ['update_order_line','Update order line','Modificar línea'],
     ['cancel_order_line','Cancel order line','Cancelar línea'],
+    ['correct_shipped_quantity','Correct a quantity after shipping','Corregir cantidad después del envío'],
     ['update_order_header','Update order header','Modificar encabezado'],
     ['update_order_status','Update order status','Cambiar estado'],
     ['mark_order_ready','Ready to ship and note','Listo para enviar y nota'],
@@ -26,12 +27,14 @@
   function build(action,v){
     const body={client_source:'dashboard'},copy=names=>names.forEach(k=>{if(v[k]!==undefined&&v[k]!=='')body[k]=v[k];});
     let path,prefix='ORD',order;
-    if(['add_order_lines','update_order_line','cancel_order_line','update_order_header','update_order_status','mark_order_ready','close_order','cancel_order','cancel_duplicate','reopen_order'].includes(action))order='/sales/orders/'+id(v.order_id);
+    if(['add_order_lines','update_order_line','cancel_order_line','correct_shipped_quantity','update_order_header','update_order_status','mark_order_ready','close_order','cancel_order','cancel_duplicate','reopen_order'].includes(action))order='/sales/orders/'+id(v.order_id);
     if(action==='create_customer'){path='/customers/prepare';prefix='CUS';body.name=v.name;copy(['contact_name','email','phone','address','notes','notes_es']);}
     if(action==='create_order'){path='/sales/orders/prepare';body.customer_id=id(v.customer_id);body.customer_po=v.no_po?null:(v.customer_po||null);copy(['requested_ship_date','order_date','notes','notes_es']);body.lines=v.lines;}
     if(action==='add_order_lines'){path=order+'/lines/prepare';body.lines=v.lines;}
     if(action==='update_order_line'){path=order+'/lines/'+id(v.line_id)+'/update/prepare';copy(['quantity_lb','unit_price']);}
     if(action==='cancel_order_line'){path=order+'/lines/'+id(v.line_id)+'/cancel/prepare';body.reason=typeof v.reason==='string'?v.reason.trim():v.reason;}
+    // A line that already shipped: Luz or Michael, with the paperwork photo and a typed reason (FL checks all three).
+    if(action==='correct_shipped_quantity'){path=order+'/lines/'+id(v.line_id)+'/correct-shipped/prepare';copy(['quantity_lb','attachment_id']);body.reason=typeof v.reason==='string'?v.reason.trim():v.reason;}
     if(action==='update_order_header'){
       // Only fields the person changed are sent: an untouched field is left alone, a cleared one goes as null
       // (FL saves it as empty). Without the loaded values (API callers) every given field is sent, as before.
@@ -89,6 +92,9 @@
     const hits=(rows||[]).filter(row=>row&&String(row.order_number??'').trim().toUpperCase()===typed);
     return hits.length===1?hits[0]:null;
   }
+  // Lines whose ordered quantity can be corrected after shipping: products with shipped pounds, not cancelled.
+  const shippedPounds=line=>Number(line?.readiness?.shipped_effective_lb??line?.shipped_lb??line?.quantity_shipped_lb??0)||0;
+  const shippedLines=lines=>(lines||[]).filter(line=>line&&line.line_status!=='cancelled'&&!line.is_service&&line.unit!=='each'&&shippedPounds(line)>0);
   const duplicateNote=code=>'Duplicate of '+code;
   // What blocks the one Confirm button, from FL's read-only duplicate-check facts.
   function duplicateBlockers(check,original){
@@ -99,6 +105,6 @@
     else for(const p of original.problems||[])if(p.blocks)out.push(p);
     return out;
   }
-  const api={actions,permission,permitted,build,exactOrder,duplicateNote,duplicateBlockers,resolvedLine,customerChoice,existingCustomer,productChoices,expectedPounds};
+  const api={actions,shippedLines,shippedPounds,permission,permitted,build,exactOrder,duplicateNote,duplicateBlockers,resolvedLine,customerChoice,existingCustomer,productChoices,expectedPounds};
   if(typeof module!=='undefined')module.exports=api;root.FLOffice=api;
 })(typeof window==='undefined'?globalThis:window);

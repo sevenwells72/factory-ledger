@@ -1,7 +1,9 @@
 """Roles for machine credentials and the owner's four-name dashboard policy.
 
 Name-only Michael has full owner authority. The other three fixed names have
-all routine dashboard actions, regardless of legacy actor role/active flags.
+all routine dashboard actions, regardless of legacy actor role/active flags,
+except the few actions `person_allowed` limits by name (order changes, counts and
+found stock, the quantity of a shipped line).
 Legacy credential and approved-browser clients keep the A2 matrix below.
 
 A2: roles enforced in FL — the per-action permission matrix and the back-dating rule.
@@ -64,6 +66,9 @@ ROLE_PERMISSIONS = {
     'cancel_order': _NAMED_AND_MASTER - {FLOOR},
     'close_order': _NAMED_AND_MASTER - {FLOOR},            # A7 ticket action; reason shipped_not_recorded ALSO needs the row below
     'close_order_shipped_not_recorded': frozenset({OWNER}),
+    # The ordered quantity of a line that already shipped (Michael, 2026-12-09): Luz or Michael,
+    # with a paperwork photo, a reason and an email to Michael. Carried by an update_order_line ticket.
+    'correct_shipped_quantity': frozenset({OWNER, OFFICE}),
     'reopen_order': frozenset({OWNER, LEGACY_LEDGER}),
     'reopen_order_shipped_not_recorded': frozenset({OWNER}),
     'create_expected_receipt': _NAMED_AND_MASTER - {FLOOR},
@@ -101,6 +106,7 @@ SELECTED_OWNER_ACTIONS = frozenset({
     'ship_order', 'ship_standalone', 'ship_bulk',
     'create_customer', 'create_order', 'add_order_lines', 'update_order_line', 'cancel_order_line',
     'update_order_header', 'update_order_status', 'mark_order_ready', 'cancel_order', 'close_order',
+    'correct_shipped_quantity',  # narrowed to Luz and Michael by name (person_allowed, order_tickets)
     'create_expected_receipt', 'update_expected_receipt', 'cancel_expected_receipt', 'manage_customers',
     'manage_aliases', 'list_exceptions',
     'resolve_exception',         # owner kinds and waivers still need approve_exception (owner proof)
@@ -138,6 +144,8 @@ _LABELS = {
     'mark_order_ready': ('mark an order ready', 'marcar un pedido como listo'),
     'cancel_order': ('cancel an order', 'cancelar un pedido'),
     'close_order': ('close an order', 'cerrar un pedido'),
+    'correct_shipped_quantity': ('correct an ordered quantity after shipping',
+                                 'corregir la cantidad pedida después del envío'),
     'close_order_shipped_not_recorded': ('close an order as shipped without a recorded shipment',
                                          'cerrar un pedido como enviado sin envío registrado'),
     'reopen_order': ('reopen an order', 'reabrir un pedido'),
@@ -193,9 +201,43 @@ ORDER_EDIT_ACTIONS = frozenset({'add_order_lines', 'update_order_line', 'cancel_
 ORDER_EDITORS = frozenset({'Michael', 'Luz', 'Miriam'})
 
 
+SHIPPED_QUANTITY_EDITORS = frozenset({'Michael', 'Luz'})
+
+# Michael's decision of 2026-12-09, confirmed 2026-12-15: shortages, unidentified lots, count
+# corrections and found stock stay with Arturo or Michael, never Luz (nor Miriam). The matrix
+# already denies the office role 'adjust', 'found' and 'resolve_exception'; on the four-name
+# screen every staff member shares one role, so the person is checked by name there.
+INVENTORY_PEOPLE = frozenset({'Michael', 'Arturo'})
+INVENTORY_ACTIONS = frozenset({'adjust', 'found'})
+
+
+def inventory_person(identity):
+    """May this person correct inventory: counts, found stock, shortages, unidentified lots?"""
+    if name_only(identity):
+        return identity.get('name') in INVENTORY_PEOPLE
+    return role_of(identity) != OFFICE
+
+
+def require_inventory_person(identity, en, es):
+    """403 PERSON_NOT_ALLOWED unless Arturo or Michael (shared keys keep their own route lists)."""
+    if inventory_person(identity):
+        return
+    who = identity.get('name') or _ROLE_NAMES.get(role_of(identity), 'this key')
+    fail(403, 'PERSON_NOT_ALLOWED',
+         f'{who} cannot {en}. Arturo or Michael can. Nothing was recorded.',
+         message_es=f'{who} no puede {es}. Arturo o Michael pueden hacerlo. No se registró nada.',
+         role=role_of(identity), actor=identity.get('name'), key_kind=identity.get('key_kind'))
+
+
 def person_allowed(action, identity):
-    if action in ORDER_EDIT_ACTIONS and name_only(identity):
+    if not name_only(identity):
+        return True
+    if action in ORDER_EDIT_ACTIONS:
         return identity.get('name') in ORDER_EDITORS
+    if action in INVENTORY_ACTIONS:
+        return inventory_person(identity)
+    if action == 'correct_shipped_quantity':
+        return identity.get('name') in SHIPPED_QUANTITY_EDITORS
     return True
 
 
@@ -214,6 +256,12 @@ def require(action, identity):
     who = identity.get('name') or _ROLE_NAMES.get(role, 'this key')
     en, es = label(action)
     if allowed(action, role) and not person_allowed(action, identity):
+        if action in INVENTORY_ACTIONS:
+            require_inventory_person(identity, en, es)
+        if action == 'correct_shipped_quantity':
+            fail(403, 'PERSON_NOT_ALLOWED', f'{who} cannot {en}. Luz or Michael can. Nothing was recorded.',
+                 message_es=f'{who} no puede {es}. Luz o Michael pueden hacerlo. No se registró nada.',
+                 action=action, role=role, actor=identity.get('name'), key_kind=identity.get('key_kind'))
         fail(403, 'PERSON_NOT_ALLOWED',
              f'{who} can view orders but not change them. Luz, Miriam or Michael can {en}.',
              message_es=f'{who} puede ver los pedidos pero no cambiarlos. Luz, Miriam o Michael pueden {es}.',
@@ -306,7 +354,7 @@ UNGATED_ROUTES = frozenset({
     ('POST', '/resolve'),                          # A4 resolution, read-only
     ('POST', '/sales/orders/{order_id}/allocations'),                           # planning board
     ('POST', '/sales/orders/{order_id}/allocations/{allocation_id}/release'),
-    ('PATCH', '/lots/{lot_id}/received-at'),       # dashboard date fix, FOLLOWUPS P1.11
+    ('PATCH', '/lots/{lot_id}/received-at'),       # date fix; more than 14 days back is Michael's, checked in the handler
     ('POST', '/suppliers'),                        # vendor list, FOLLOWUPS P1.11
     ('POST', '/expected-receipts/extract'),        # intake: stores the document only
     ('POST', '/expected-receipts/match'),

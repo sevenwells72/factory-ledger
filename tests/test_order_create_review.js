@@ -26,7 +26,7 @@ test('edit mode renders service counts read-only and physical pounds editable', 
     orderDetailFlag: () => ({ ready: false, metadataKnown: true }),
     orderDetailShipDate: noop, escHtml: String, escAttr: String,
     PalletCalculations: { calculateLinePallets: () => ({ calculatedPallets: null }) },
-    renderOrderEditActions: noop, renderAllocationSection: noop, renderShippingPreviewSection: noop,
+    renderOrderEditActions: noop, renderShippedCorrection: noop, renderAllocationSection: noop, renderShippingPreviewSection: noop,
     bindOrderInventoryToggles: noop, bindOrderDetailEditControls: noop,
     bindOrderDetailActions: noop, bindAllocationControls: noop,
   });
@@ -57,7 +57,7 @@ test('edit mode offers cases beside pounds and names what the price is per', () 
     orderDetailFlag: () => ({ ready: false, metadataKnown: true }),
     orderDetailShipDate: noop, escHtml: String, escAttr: String,
     PalletCalculations: { calculateLinePallets: () => ({ calculatedPallets: null }) },
-    renderOrderEditActions: noop, renderAllocationSection: noop, renderShippingPreviewSection: noop,
+    renderOrderEditActions: noop, renderShippedCorrection: noop, renderAllocationSection: noop, renderShippingPreviewSection: noop,
     bindOrderInventoryToggles: noop, bindOrderDetailEditControls: noop,
     bindOrderDetailActions: noop, bindAllocationControls: noop,
   });
@@ -228,7 +228,7 @@ function renderContext(extra = {}) {
     orderDetailFlag: () => ({ ready: false, metadataKnown: true }),
     orderDetailShipDate: noop, escHtml: String, escAttr: String,
     PalletCalculations: { calculateLinePallets: () => ({ calculatedPallets: null }) },
-    renderOrderEditActions: noop, renderAllocationSection: noop, renderShippingPreviewSection: noop,
+    renderOrderEditActions: noop, renderShippedCorrection: noop, renderAllocationSection: noop, renderShippingPreviewSection: noop,
     bindOrderInventoryToggles: noop, bindOrderDetailEditControls: noop, bindOrderDetailActions: noop, bindAllocationControls: noop,
   });
   vm.runInContext(RENDER.map(name => functionSource(name)).join('\n'), context);
