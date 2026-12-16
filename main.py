@@ -15642,7 +15642,8 @@ def close_sales_order(
     """
     try:
         with get_transaction() as cur,\
-                order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
+                order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id,
+                                    saves=req.mode == 'commit'):
             return _close_sales_order_core(cur, request, order_id, req)
     except HTTPException:
         raise
@@ -15733,7 +15734,8 @@ def cancel_sales_order(
     """
     try:
         with get_transaction() as cur,\
-                order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
+                order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id,
+                                    saves=req.mode == 'commit'):
             return _cancel_sales_order_core(cur, request, order_id, req)
     except HTTPException:
         raise

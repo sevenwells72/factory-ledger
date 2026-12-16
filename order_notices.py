@@ -141,7 +141,8 @@ def _who(request, api):
 def _notify_difference(api, cur, request, before, after, key):
     who, label = _who(request, api), _label(after)
     link = order_link(after['id'])
-    if not before['ready'] and is_ready(after):
+    # A fresh tick has a new moment: taken off by someone else and ticked again by this save counts.
+    if is_ready(after) and after['ready_at'] != (before['ready_at'] if before['ready'] else None):
         lines = [(line['name'], *_line_text(line)) for line in after['lines'].values()
                  if line['line_status'] != 'cancelled']
         wanted = after['requested_ship_date']
@@ -213,11 +214,14 @@ def _safely(cur, what, work):
 
 
 @contextmanager
-def watch(api, cur, request, *, order_id=None, order_number=None, ticket_id=None):
+def watch(api, cur, request, *, order_id=None, order_number=None, ticket_id=None, saves=True):
     """Compare the order before and after the save inside this block and tell Luz or Arturo.
 
-    Only around a real save, never around a draft: the email sender starts at once. An error in
-    the block passes through and no notice is made."""
+    Only around a real save: `saves=False` (a preview) tells nobody, also when someone else saves
+    the order meanwhile. An error in the block passes through and no notice is made."""
+    if not saves:
+        yield
+        return
     def read():
         if not person_notices.active(cur):
             return None

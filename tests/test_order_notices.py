@@ -297,3 +297,30 @@ def test_a_tick_saved_just_before_a_cancel_still_reaches_arturo(client, db_curso
         db_cursor.execute("INSERT INTO sales_order_flags(so_number,ready,ready_at) VALUES (%s,true,now())", (order['number'],))
         db_cursor.execute("UPDATE sales_orders SET state='cancelled', state_reason='customer_cancelled', status='cancelled' WHERE id=%s", (order['id'],))
     assert only(db_cursor, 'ready_order_cancelled')['recipient_name'] == 'Arturo'
+
+
+# ── Codex round 2 ────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize('route,reason', [('cancel', 'customer_cancelled'), ('close', 'short_closed')])
+def test_a_preview_tells_nobody_even_when_someone_else_changes_the_order_meanwhile(
+        client, db_cursor, order, shipping, key, monkeypatch, route, reason):
+    tick(client, order, key)
+    if route == 'close':
+        ship(client, order, shipping, key, 25)      # a short close needs a shipment
+    real = main._load_so_for_state_change
+
+    def other_save_first(cur, order_id, *args, **kwargs):
+        cur.execute("UPDATE sales_orders SET requested_ship_date='2027-02-03' WHERE id=%s", (order_id,))
+        return real(cur, order_id, *args, **kwargs)
+    monkeypatch.setattr(main, '_load_so_for_state_change', other_save_first)
+    before = len(rows(db_cursor))
+    r = client.post(f"/sales/orders/{order['id']}/{route}", headers={'X-API-Key': key}, json={'mode': 'preview', 'reason': reason})
+    assert r.status_code == 200, r.text
+    assert len(rows(db_cursor)) == before
+
+
+def test_a_tick_renewed_after_someone_took_it_off_reaches_luz(client, db_cursor, order):
+    db_cursor.execute("INSERT INTO sales_order_flags(so_number,ready,ready_at) VALUES (%s,true,now()-interval '2 hours')", (order['number'],))
+    with order_notices.watch(main, db_cursor, None, order_id=order['id']):       # reads: Ready since two hours ago
+        db_cursor.execute("UPDATE sales_order_flags SET ready_at=now() WHERE so_number=%s", (order['number'],))
+    assert only(db_cursor, 'order_ready')['recipient_name'] == 'Luz'
