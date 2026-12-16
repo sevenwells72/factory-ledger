@@ -44,12 +44,16 @@ import lot_confirmation
 import oat_bran_substitution
 import product_archive
 import kosher_oats
+import baking_date
 import batch_yield
 import lot_holds
 import yashan_season
 import person_notices
+import order_notices
 import receive_matching
+import supplier_codes as supplier_lot_list
 import purchase_requests
+import stock_check
 import weekly_view
 import ship_proof
 import reconciliation
@@ -3186,6 +3190,8 @@ ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | receive_matching.ROUTES
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | weekly_view.ROUTES
 # 114: purchase requests. The handlers let only Arturo, Luz and Michael see the list (never a shared key).
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | purchase_requests.ROUTES
+# To-make list (card B52): read-only, any named person.
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_check.ROUTES
 # 116: counts. The handlers let only Arturo and Michael see and review the differences.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_counts.ROUTES
 
@@ -3206,7 +3212,7 @@ SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_ti
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
                        | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES
-                       | purchase_requests.ROUTES | stock_counts.ROUTES)
+                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES)
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
 # PERSON_SELECT_ENABLED flag says: GETs on its allowlist plus the SELECT-only
 # resolver. Turning selection off must never reopen anonymous business writes;
@@ -6046,6 +6052,7 @@ def _receive_preview_core(cur, req: ReceiveRequest, *, product=None):
     if req.supplier_lot_entries:
         response["commingled"] = True
         response["supplier_lot_entries"] = req.supplier_lot_entries
+        response["supplier_lots"] = supplier_lot_list.listed(req.supplier_lot_entries)
     # FR-2 lookahead: which open expected receipt (if any) this
     # commit would link to. Informational only.
     # 111: no lookahead to the oldest open order; the PO number or a picked order decides.
@@ -6086,6 +6093,11 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
                                                       kosher_tier=receive_tier if receive_tier != kosher_tiers.tier(product) else None)
     cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (lot_id,))
     stock_by_hand.receive(cur, req, product['id'], lot_id)
+    if not is_new_lot and not supplier_lot_list.same_numbers(cur, lot_id, req.supplier_lot_entries):
+        # Every route: a corrected list never adds to the numbers of an older delivery.
+        raise HTTPException(409, {'error_code': 'LOT_IDENTITY_MISMATCH',
+                                  'message': 'This lot already has other supplier lots; use a new lot for this delivery.',
+                                  'message_es': 'Este lote ya tiene otros lotes del proveedor; usa un lote nuevo para esta entrega.'})
     if stock_by_hand.live_at(cur):
         lot_confirmation.real_supplier(cur, supplier_id, lock=True)
         _receive_supplier_parties(cur, req, lock=True)
@@ -6216,6 +6228,7 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
         response.setdefault("warnings", []).append(code_similarity)
     if supplier_entries_saved:
         response["supplier_lot_entries_created"] = len(supplier_entries_saved)
+        response["supplier_lots"] = supplier_lot_list.listed(req.supplier_lot_entries)
     response["expected_receipt"] = expected_receipt_summary
     if expected_receipt_summary:
         response["message"] += (
@@ -6240,6 +6253,10 @@ def receive(req: ReceiveRequest, _: bool = Depends(verify_api_key), request: Req
         lot_confirmation.fail(
             "SUPPLIER_REQUIRED", "Enter the supplier name.", "Ingresa el nombre del proveedor.")
     req.supplier_lot_code = (req.supplier_lot_code or "").strip() or "N/A"
+    # A pooled delivery has no number of its own: one sent beside the list joins the list.
+    req.supplier_lot_code, req.supplier_lot_entries = supplier_lot_list.gather(
+        None if req.supplier_lot_entries and getattr(req, 'no_supplier_lot', None) else req.supplier_lot_code, req.supplier_lot_entries,
+        shipper_name=req.shipper_name)
 
     try:
         with get_transaction() as cur:
@@ -8940,7 +8957,10 @@ def ship(req: ShipRequest, _: bool = Depends(verify_api_key), request: Request =
             with get_db_connection() as conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
                     ship_proof.refuse_legacy(cur)   # 107: shipments need the signed-paper photo (Ship form)
-                    return _ship_commit_core(cur, req, request, occurred_at, created_at_source)
+                    result = _ship_commit_core(cur, req, request, occurred_at, created_at_source)
+                    order_notices.shipped(sys.modules[__name__], cur, shipment_id=result["shipment_id"], receipt=None,
+                                          who=actor_name(request) or "Factory Ledger")
+                    return result
         except HTTPException:
             raise
         except Exception as e:
@@ -9030,6 +9050,13 @@ def _make_weighed_output(product, standard_output, weighed_output_lb):
                            f"{'por encima' if difference > 0 else 'por debajo'} de las {_fmt_quantity(standard_output)} lb "
                            f"esperadas para estas bandejas. Revisa la báscula y el número de bandejas.")})
     return weighed, round(difference * 100, 1)
+
+
+def _plant_day(happened):
+    """The day in New York something happened; today when no time was given."""
+    if happened is None:
+        return get_plant_now().date()
+    return (happened.astimezone(PLANT_TIMEZONE) if happened.tzinfo else happened).date()
 
 
 def _make_preview_core(cur, req, *, product=None, auto_substitute=True, weighed_output_lb=None):
@@ -9141,10 +9168,9 @@ def _make_preview_core(cur, req, *, product=None, auto_substitute=True, weighed_
     if req.lot_code:
         lot_code = normalize_lot_code_input(req.lot_code)
     else:
-        now = get_plant_now()
-        date_part = now.strftime("%y-%m%d")
-        seq = next_lot_sequence(cur, f"B{date_part}-%")
-        lot_code = f"B{date_part}-{seq:03d}"
+        # B61: a code FL makes up carries the baking date, not the day of entry.
+        prefix = baking_date.code_prefix(_plant_day(req.occurred_at))
+        lot_code = f"{prefix}{next_lot_sequence(cur, prefix + '%'):03d}"
 
     siblings = get_sibling_skus(cur, product['id'])
     yield_note = f" (estimated yield with {yield_multiplier}x multiplier; actual weight may differ)" if yield_multiplier != 1.0 else ""
@@ -9249,9 +9275,8 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
     if req.lot_code:
         lot_code = normalize_lot_code_input(req.lot_code)
     else:
-        date_part = now.strftime("%y-%m%d")
-        seq = next_lot_sequence(cur, f"B{date_part}-%")
-        lot_code = f"B{date_part}-{seq:03d}"
+        prefix = baking_date.code_prefix(_plant_day(occurred_at or now))     # B61, as in the preview
+        lot_code = f"{prefix}{next_lot_sequence(cur, prefix + '%'):03d}"
 
     output_lot_id, is_new_lot, output_lot_uuid = find_or_create_lot(cur, product['id'], lot_code, 'production_output')
     kosher_tiers.output_matches(cur, output_lot_id, product)
@@ -13770,7 +13795,10 @@ SALES_ORDER_READINESS_SQL = """
                  l.received_at, l.created_at
     ),
     on_hand_sku AS (
-        SELECT product_id, COALESCE(SUM(on_hand_lb), 0) AS on_hand_lb
+        -- A batch on hold cannot ship to anyone, so its stock does not count
+        -- as enough (card B51). A held lot below zero still counts.
+        SELECT product_id, COALESCE(SUM(on_hand_lb) FILTER (
+                   WHERE NOT (lot_id = ANY(%s::integer[]) AND on_hand_lb > 0)), 0) AS on_hand_lb
         FROM lot_balances
         GROUP BY product_id
     ),
@@ -13858,12 +13886,14 @@ SALES_ORDER_READINESS_SQL = """
         -- Remaining is EFFECTIVE (ledger-posted shipments), as everywhere.
         SELECT sol.id AS line_id, sol.sales_order_id, sol.product_id,
                so.requested_ship_date,
+               COALESCE(sof.ready, false) AS order_ready,
                GREATEST(0, sol.quantity_lb - COALESCE(se.shipped_effective_lb, 0))
                    AS remaining_lb,
                COALESCE(abl.allocated_lb, 0) AS allocated_lb
         FROM relevant_products rp
         JOIN sales_order_lines sol ON sol.product_id = rp.product_id
         JOIN sales_orders so ON so.id = sol.sales_order_id
+        LEFT JOIN sales_order_flags sof ON sof.so_number = so.order_number
         LEFT JOIN shipped_eff se ON se.line_id = sol.id
         LEFT JOIN alloc_by_line abl
                ON abl.line_id = sol.id AND abl.product_id = sol.product_id
@@ -13872,8 +13902,10 @@ SALES_ORDER_READINESS_SQL = """
           AND sol.quantity_lb - COALESCE(se.shipped_effective_lb, 0) > %s
     ),
     waterfall AS (
-        -- Priority: requested_ship_date ASC NULLS LAST, then order id, then
-        -- line id — the list's own sort. Overdue orders go first by
+        -- Priority: orders marked Ready first (owner, 2026-12-03, card 06.2:
+        -- the cases on a Ready order's pallet are not free stock for other
+        -- orders), then requested_ship_date ASC NULLS LAST, then order id,
+        -- then line id — the list's own sort. Overdue orders go first by
         -- arithmetic; undated orders go last; ties break on creation order.
         SELECT c.*,
                COALESCE(oh.on_hand_lb, 0) AS on_hand_lb,
@@ -13889,7 +13921,7 @@ SALES_ORDER_READINESS_SQL = """
         LEFT JOIN alloc_by_product abp ON abp.product_id = c.product_id
         WINDOW by_priority AS (
             PARTITION BY c.product_id
-            ORDER BY c.requested_ship_date ASC NULLS LAST,
+            ORDER BY c.order_ready DESC, c.requested_ship_date ASC NULLS LAST,
                      c.sales_order_id ASC, c.line_id ASC)
     ),
     waterfall_alloc AS (
@@ -13923,7 +13955,7 @@ SALES_ORDER_READINESS_SQL = """
         FROM waterfall_need wn
         WINDOW by_priority AS (
             PARTITION BY wn.product_id
-            ORDER BY wn.requested_ship_date ASC NULLS LAST,
+            ORDER BY wn.order_ready DESC, wn.requested_ship_date ASC NULLS LAST,
                      wn.sales_order_id ASC, wn.line_id ASC)
     ),
     coverage AS (
@@ -14137,7 +14169,7 @@ def _load_sales_order_readiness(cur, order_rows: list) -> tuple[dict, dict]:
     if not order_rows:
         return {}, {}
     order_ids = [int(row["id"]) for row in order_rows]
-    cur.execute(SALES_ORDER_READINESS_SQL, (order_ids, BALANCE_EPSILON))
+    cur.execute(SALES_ORDER_READINESS_SQL, (order_ids, stock_check.held_lot_ids(cur), BALANCE_EPSILON))
     inputs = cur.fetchall()
 
     order_meta = {int(row["id"]): row for row in order_rows}
@@ -14745,6 +14777,45 @@ def _so_derived_fields(row, readiness: dict, line_readiness_by_line: dict) -> di
     return fields
 
 
+def _sales_order_search_sql(search, product, date_from, date_to):
+    """WHERE text and values for the orders list's one search box and its filters (B50).
+
+    Each word has to match the customer (or an alias), the order number, the customer PO or a
+    product on a line that is not cancelled. "order 412", alone or in the whole order name
+    ("Customer, Dec 18, order 412"), also finds the order with that short number."""
+    def like(text):
+        return '%' + text.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+
+    def on_a_line(words):
+        return f"""EXISTS (SELECT 1 FROM sales_order_lines fl JOIN products fp ON fp.id = fl.product_id
+                     WHERE fl.sales_order_id = so.id AND fl.line_status <> 'cancelled'
+                       {'AND (fp.name ILIKE %s OR fp.odoo_code ILIKE %s)' * words})"""
+    where, values = '', []
+    words = (search or '').replace(',', ' ').replace('#', ' ').split()
+    short = re.search(r'\b(?:order|pedido) (\d{1,9})(?!\S)', ' '.join(words), re.I)
+    if len(words) > 1:
+        words = [w for w in words if w.lower() != 'po'] or words       # "PO 4471"
+    for word in words:
+        short_number = ' OR so.id = %s' if re.fullmatch(r'\d{1,9}', word) else ''
+        where += f""" AND (c.name ILIKE %s OR so.order_number ILIKE %s OR so.customer_po ILIKE %s{short_number}
+                      OR EXISTS (SELECT 1 FROM customer_aliases fa WHERE fa.customer_id = c.id AND fa.alias ILIKE %s)
+                      OR {on_a_line(1)})"""
+        values += [like(word)] * 3 + ([int(word)] if short_number else []) + [like(word)] * 3
+    if short:                                   # or a customer PO that itself reads "Order 4471"
+        where, values = f' AND (so.id = %s OR (TRUE{where}))', [int(short.group(1))] + values
+    words = (product or '').split()
+    if words:                                   # all the words on one and the same product
+        where += f' AND {on_a_line(len(words))}'
+        values += [like(word) for word in words for _ in range(2)]
+    if date_from:
+        where += ' AND so.requested_ship_date >= %s'
+        values.append(date_from)
+    if date_to:
+        where += ' AND so.requested_ship_date <= %s'
+        values.append(date_to)
+    return where, values
+
+
 @app.get("/sales/orders")
 @retry_database_read
 def list_sales_orders(
@@ -14752,6 +14823,10 @@ def list_sales_orders(
     state: Optional[str] = None,
     customer: Optional[str] = None,
     overdue_only: bool = False,
+    search: Optional[str] = Query(default=None, max_length=200, description="Every word must match the customer, a product, the order number or the customer PO"),
+    product: Optional[str] = Query(default=None, max_length=200, description="Product name or code on a line that is not cancelled"),
+    date_from: Optional[date] = Query(default=None, description="Date wanted on or after"),
+    date_to: Optional[date] = Query(default=None, description="Date wanted on or before"),
     limit: int = Query(default=50, ge=1, le=200),
     _: bool = Depends(verify_api_key)
 ):
@@ -14808,7 +14883,6 @@ def list_sales_orders(
                 LEFT JOIN sales_order_lines sol ON sol.sales_order_id = so.id
                 LEFT JOIN products p ON p.id = sol.product_id
                 LEFT JOIN sales_order_flags sof ON sof.so_number = so.order_number
-                LEFT JOIN customer_aliases ca ON ca.customer_id = c.id
                 WHERE 1=1
             """
             params = []
@@ -14824,9 +14898,14 @@ def list_sales_orders(
                 query += " AND so.state = %s"
                 params.append(state)
             if customer:
-                query += " AND (LOWER(c.name) LIKE LOWER(%s) OR LOWER(ca.alias) LIKE LOWER(%s))"
+                # EXISTS, not a join: a customer with two aliases doubled the totals above.
+                query += """ AND (LOWER(c.name) LIKE LOWER(%s) OR EXISTS (
+                    SELECT 1 FROM customer_aliases ca WHERE ca.customer_id = c.id AND LOWER(ca.alias) LIKE LOWER(%s)))"""
                 params.append(f"%{customer}%")
                 params.append(f"%{customer}%")
+            where, values = _sales_order_search_sql(search, product, date_from, date_to)
+            query += where
+            params += values
             today = _factory_today()
             if overdue_only:
                 # Parameterised with the factory's date rather than
@@ -14836,7 +14915,11 @@ def list_sales_orders(
                 query += " AND so.requested_ship_date < %s AND so.state = 'open'"
                 params.append(today)
 
-            query += " GROUP BY so.id, c.name, sof.ready, sof.ready_at, sof.ready_by, sof.note ORDER BY so.requested_ship_date ASC NULLS LAST, so.id ASC"
+            query += " GROUP BY so.id, c.name, sof.ready, sof.ready_at, sof.ready_by, sof.note ORDER BY "
+            # A search goes through every order: open ones first as always, then the newest of the rest.
+            query += ("(so.state <> 'open'), CASE WHEN so.state = 'open' THEN so.requested_ship_date END ASC NULLS LAST, "
+                      "CASE WHEN so.state <> 'open' THEN so.id END DESC, so.id ASC" if search and search.strip() else
+                      "so.requested_ship_date ASC NULLS LAST, so.id ASC")
             # Fulfillment is derived from effective ledger rows, not status.
             # Apply the overdue limit after that shared derivation so already
             # shipped orders cannot consume slots in the overdue result.
@@ -14888,7 +14971,8 @@ def list_sales_orders(
                     "total_units": total_units,
                     "shipped_units": shipped_units,
                     "remaining_units": total_units - round(float(r['covered_units'] or 0)),
-                    "pallet_lines": [dict(line, remaining_lb=readiness_by_line.get(line['line_id'], {}).get('readiness', {}).get('remaining_lb', 0))
+                    "pallet_lines": [dict(line, **{key: readiness_by_line.get(line['line_id'], {}).get('readiness', {}).get(key, 0)
+                                                   for key in ('remaining_lb', 'shortage_lb')})
                                      for line in r['pallet_lines']],
                     "ready": bool(r['ready']),
                     "ready_at": r['ready_at'].isoformat() if r['ready_at'] else None,
@@ -14988,7 +15072,8 @@ def set_sales_order_ready_flag(so_number: str, req: SalesOrderReadyFlagRequest,
                                request: Request, _: bool = Depends(verify_api_key)):
     """Upsert the dashboard-only Factory Ready annotation for a sales order."""
     try:
-        with get_transaction() as cur:
+        with get_transaction() as cur,\
+                order_notices.watch(sys.modules[__name__], cur, request, order_number=so_number):
             return _set_sales_order_ready_flag_core(cur, request, so_number, req)
     except Exception as e:
         if _is_readonly_error(e): raise
@@ -15651,7 +15736,9 @@ def close_sales_order(
     stock it was still holding.
     """
     try:
-        with get_transaction() as cur:
+        with get_transaction() as cur,\
+                order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id,
+                                    saves=req.mode == 'commit'):
             return _close_sales_order_core(cur, request, order_id, req)
     except HTTPException:
         raise
@@ -15741,7 +15828,9 @@ def cancel_sales_order(
     it with reason 'short_closed' instead.
     """
     try:
-        with get_transaction() as cur:
+        with get_transaction() as cur,\
+                order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id,
+                                    saves=req.mode == 'commit'):
             return _cancel_sales_order_core(cur, request, order_id, req)
     except HTTPException:
         raise
@@ -16574,7 +16663,8 @@ def update_order_status(request: Request, order_id: int = Depends(resolve_order_
 
     try:
         with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur,\
+                    order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
                 return _update_order_status_core(cur, request, order_id, req)
     except HTTPException:
         raise
@@ -16702,7 +16792,8 @@ def update_order_header(order_id: int = Depends(resolve_order_id), req: OrderHea
     """Update order header fields (ship date, notes, customer). Only allowed when status is 'new' or 'confirmed'."""
     try:
         with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur,\
+                    order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
                 return _update_order_header_core(cur, request, order_id, req)
     except HTTPException:
         raise
@@ -16727,7 +16818,8 @@ def add_order_lines(order_id: int = Depends(resolve_order_id), req: AddOrderLine
         validate_bilingual(line.notes, line.notes_es, "notes")
     try:
         with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur,\
+                    order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
                 # Step 1 of the normative lock order, taken BEFORE the
                 # eligibility read below and before the inserts. Adding a line
                 # advances the order, so state is authoritative here too: an
@@ -16954,7 +17046,8 @@ def cancel_order_line(
             'message_es': 'Cancela la línea en la página del pedido o en Oficina, donde se guarda el motivo. No se cambió nada.'})
     try:
         with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur,\
+                    order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
                 return _cancel_order_line_core(cur, request, order_id, line_id)
     except HTTPException:
         raise
@@ -17124,7 +17217,8 @@ def update_order_line(
 ):
     try:
         with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur,\
+                    order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
                 return _update_order_line_core(cur, request, order_id, line_id, quantity_lb, unit_price)
     except HTTPException:
         raise
@@ -17341,6 +17435,9 @@ def ship_order(
                                                      retry_guard=guard)
                     if guard and not result.get("idempotent_replay"):
                         _ship_order_store_receipt(cur, order_id, guard["request_hash"], result)
+                    if result.get("shipment_id") and not result.get("idempotent_replay"):
+                        order_notices.shipped_order(sys.modules[__name__], cur, result, receipt=None,
+                                                    who=actor_name(request) or "Factory Ledger")
                     return result
         except HTTPException:
             raise
@@ -18309,6 +18406,7 @@ def dashboard_api_production_trace(
             """, (kind, ids))
             lines = cur.fetchall()
         recorded = _recorded_make_inputs(cur, ids) if kind == 'make' else {}
+        several = supplier_lot_list.by_lot(cur, [row['lot_id'] for row in lines])
     by_transaction = {tid: [] for tid in ids}
     totals = {}
     for row in lines:
@@ -18318,6 +18416,8 @@ def dashboard_api_production_trace(
             'product_id', 'product_name', 'product_type', 'lot_id',
             'lot_code', 'supplier_lot_code')}
         item.update(quantity=float(quantity), unit=unit)
+        if several.get(row['lot_id']):
+            item['supplier_lots'] = several[row['lot_id']]
         by_transaction[row['transaction_id']].append(item)
         key = (row['product_id'], unit)
         if key not in totals:
@@ -22057,6 +22157,9 @@ def audit_integrity():
                 JOIN products p ON p.id = l.product_id
                 WHERE l.entry_source = 'received'
                   AND l.supplier_lot_code IS NULL
+                  -- a delivery with several supplier lots lists them in lot_supplier_codes
+                  AND NOT EXISTS (SELECT 1 FROM lot_supplier_codes c
+                                  WHERE c.lot_id = l.id AND NULLIF(btrim(c.supplier_lot_code), '') IS NOT NULL)
             """)
             missing_slc = cur.fetchall()
             checks.append({
@@ -22165,5 +22268,7 @@ receive_matching.register_routes(app, sys.modules[__name__])
 weekly_view.register_routes(app, sys.modules[__name__])
 # Purchase requests: /purchase-requests list, check, enter, link, unlink, cancel (migration 114).
 purchase_requests.register_routes(app, sys.modules[__name__])
+# What all open orders together are short, per product: GET /production/to-make (read-only; card B52).
+stock_check.register_routes(app, sys.modules[__name__])
 # Counts: /stock-counts list, batches since the count before, matching count, review (migration 116).
 stock_counts.register_routes(app, sys.modules[__name__])

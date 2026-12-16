@@ -5,7 +5,6 @@ from jsonschema import Draft202012Validator
 import pytest
 import yaml
 
-import lot_confirmation
 from tests.test_actor_attribution import client  # noqa: F401
 from tests.test_write_tickets import headers, payload  # noqa: F401
 
@@ -34,8 +33,8 @@ def test_floor_receive_schema_exposes_the_explicit_no_label_path(floor_schema):
         'no_supplier_lot is true. Never send UNKNOWN or N/A.')
     assert schema['properties']['no_supplier_lot']['description'] == (
         'True only when the operator says the label has no lot or the lot is unreadable '
-        '("No lot on label" / "Sin lote en la etiqueta"). The lot is recorded unidentified '
-        'with the 7-business-day follow-up.')
+        '("No lot on label" / "Sin lote en la etiqueta"). The lot is recorded unidentified; '
+        'no follow-up task is opened.')
     operation = floor_schema['paths']['/receive']['post']
     assert operation['requestBody']['content']['application/json']['schema']['$ref'] == (
         '#/components/schemas/ReceiveRequest')
@@ -110,19 +109,12 @@ def test_floor_gpt_no_label_preview_and_commit_with_deployable_schema(
     result = committed.json()
     assert result['identity_status'] == 'unidentified'
     assert result['supplier_id'] == payload['supplier_id']
-    assert result['exception_id']
+    assert result['exception_id'] is None          # accepted without a task (B09)
     db_cursor.execute('SELECT supplier_id,identity_status,identify_by FROM lots WHERE id=%s',
                       (result['lot_id'],))
     lot = db_cursor.fetchone()
     assert lot['supplier_id'] == payload['supplier_id']
-    assert lot['identity_status'] == 'unidentified'
-    db_cursor.execute('SELECT created_at FROM transactions WHERE id=%s', (result['transaction_id'],))
-    deadline = lot_confirmation.identification_deadline(db_cursor.fetchone()['created_at'])
-    assert lot['identify_by'] == deadline.date()
-    db_cursor.execute('SELECT kind,due_at FROM exceptions WHERE id=%s', (result['exception_id'],))
-    exception = db_cursor.fetchone()
-    assert exception['kind'] == 'UNIDENTIFIED_LOT'
-    assert exception['due_at'] == deadline
+    assert lot['identity_status'] == 'unidentified' and lot['identify_by'] is None
 
 
 def _all_descriptions(value):

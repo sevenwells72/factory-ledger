@@ -1,7 +1,6 @@
 """Review regressions use real Assistant prepare, record and ledger handlers."""
 import pytest
 
-import lot_confirmation
 from assistant_replies import refusal_message
 from tests.test_actor_attribution import actors, client  # noqa: F401
 from tests.test_fl_assistant import enabled, reason_catalog, chat, model, turn, record, resolve_product  # noqa: F401
@@ -25,7 +24,7 @@ pytestmark = pytest.mark.db
     'No tiene lote',
     'Sin lote',
 ])
-def test_sentence_no_lot_reaches_real_draft_and_records_unidentified_exception(
+def test_sentence_no_lot_reaches_real_draft_and_records_without_a_task(
         client, chat, payload, db_cursor, monkeypatch, text):
     args = {k: v for k, v in payload.items() if k not in ('supplier_lot_code', 'lot_code')}
     # Omit the flag deliberately: the worker's text, rather than a model guess,
@@ -43,19 +42,14 @@ def test_sentence_no_lot_reaches_real_draft_and_records_unidentified_exception(
     result = response.json()['result']
     assert result['identity_status'] == 'unidentified'
     assert result['supplier_id'] == payload['supplier_id']
-    assert result['exception_id']
+    assert result['exception_id'] is None
     db_cursor.execute('SELECT supplier_id,identity_status,identify_by FROM lots WHERE id=%s', (result['lot_id'],))
     lot = db_cursor.fetchone()
     assert lot['supplier_id'] == payload['supplier_id']
     assert lot['identity_status'] == 'unidentified'
-    db_cursor.execute('SELECT created_at FROM transactions WHERE id=%s', (result['transaction_id'],))
-    due = lot_confirmation.identification_deadline(db_cursor.fetchone()['created_at'])
-    assert lot['identify_by'] == due.date()
-    db_cursor.execute('SELECT kind,due_at,lot_id FROM exceptions WHERE id=%s', (result['exception_id'],))
-    exception = db_cursor.fetchone()
-    assert exception['kind'] == 'UNIDENTIFIED_LOT'
-    assert exception['due_at'] == due
-    assert exception['lot_id'] == result['lot_id']
+    assert lot['identify_by'] is None          # accepted, nobody is chased (B09)
+    db_cursor.execute('SELECT count(*) AS n FROM exceptions WHERE lot_id=%s', (result['lot_id'],))
+    assert db_cursor.fetchone()['n'] == 0
 
 
 @pytest.mark.parametrize('spanish', [False, True])
@@ -118,3 +112,19 @@ def test_assistant_missing_lot_copy_overrides_dashboard_select_copy(spanish):
     message = refusal_message(detail, spanish)
     assert ('di "sin lote en la etiqueta"' if spanish else 'say "no lot on label"') in message
     assert not any(word in message.lower() for word in ('select', 'seleccion'))
+
+
+@pytest.mark.parametrize('text,expected', [
+    ('10 bolsas de avena, no se encontró número de lote del proveedor, de Grain Millers.', True),
+    ('10 bolsas de avena, no se encontró el número de lote del proveedor en la etiqueta.', True),
+    ('No se encontró lote A123 en FL', None),
+    ('No se encontró el lote del proveedor SUP-123 en el sistema', None),
+    ('No se encontró el número de lote del proveedor SUP-123', None),
+    ('No se encontró el número de lote del proveedor en FL', None),
+    ('No se encontró el número de lote del proveedor: SUP-123 en FL', None),
+    ('No se encontró el número de lote del proveedor SUP-ABC en FL', None),
+    ('No se encontró el número de lote del proveedor en la bolsa', True),
+])
+def test_a_lot_fl_could_not_find_is_not_a_bag_without_a_number(text, expected):
+    import assistant_receive
+    assert (assistant_receive._explicit_no_lot_on_label(text) or None) == expected

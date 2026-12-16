@@ -9,6 +9,7 @@ from decimal import Decimal, InvalidOperation
 from functools import partial
 import re
 import unicodedata
+from datetime import date
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Query
@@ -979,7 +980,7 @@ def resolve_bulk_product(cur, name):
                 suggestions=result.get('near_misses', []))
 
 
-def entry_lots(cur, *, product_id=None, query='', include_empty=False):
+def entry_lots(cur, *, product_id=None, query='', include_empty=False, only=None):
     """Bounded display choices only; ticket prepare/commit still verify every tag."""
     # Literal text, not SQL wildcards; product words also find lots in Adjust/Found.
     terms = [term.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
@@ -999,8 +1000,9 @@ def entry_lots(cur, *, product_id=None, query='', include_empty=False):
           AND (%s::int IS NULL OR l.product_id=%s)
           AND (%s OR b.on_hand_lb>0)
           AND (l.lot_code ILIKE %s OR p.name ILIKE %s)
+          AND (%s::int[] IS NULL OR l.id=ANY(%s::int[]))
         ORDER BY COALESCE(l.received_at,l.created_at) DESC,l.id DESC LIMIT 51""",
-        (product_id,product_id,include_empty,pattern,pattern))
+        (product_id,product_id,include_empty,pattern,pattern,only,only))
     rows = [dict(row) for row in cur.fetchall()]
     import stock_by_hand
     if stock_by_hand.live_at(cur):
@@ -1047,12 +1049,17 @@ def build_router(transaction, authenticate):
     def entry_lots_endpoint(product_id: Optional[int] = Query(None, gt=0),
                             query: str = Query('', max_length=500),
                             include_empty: bool = False, rules_only: bool = False,
-                            pack_source: bool = False, _: bool = Depends(authenticate)):
+                            pack_source: bool = False, baked_on: Optional[date] = Query(None), _: bool = Depends(authenticate)):
         with transaction() as cur:
             if rules_only:
                 import stock_by_hand
                 import stock_counts
                 return {'no_stock_by_hand': bool(stock_by_hand.live_at(cur)), 'stock_counts': stock_counts.active(cur)}
+            import baking_date
+            if baked_on is not None:
+                # B62: the batch lots of one baking date, also one at 0 lb on the books.
+                found = baking_date.lots_baked_on(cur, product_id, baked_on) if product_id else []
+                return {**entry_lots(cur, product_id=product_id, include_empty=True, only=found), 'baked_on': baked_on}
             import batch_yield
             coconut = batch_yield.applies_to_product_id(cur, product_id)
             # Coconut batch yield rule (110): the Pack form may name a batch already finished
@@ -1063,6 +1070,8 @@ def build_router(transaction, authenticate):
             if coconut:
                 # Coconut batch yield rule (110): the Pack form shows "This finishes the batch".
                 result = {**result, 'finishes_batch_applies': True}
+            if pack_source and product_id and baking_date.is_batch(cur, product_id):
+                result = {**result, 'baking_date_applies': True}     # B62: cases are found by baking date
             return result
 
     @router.get('/entry/make-products')

@@ -39,8 +39,9 @@ Every link must start with exactly `cns-factory-ledger.netlify.app`. Any other a
 |---|---|
 | Today's plan | From Michael |
 | Ingredients on hand | Dashboard → **Supplies**, or ask the Assistant: "¿Cuánta avena tenemos?" |
-| Orders | Dashboard → **Sales Orders** → **Ready to ship** and **Overdue** |
-| Messages for you | **My notices / Mis avisos**. The number in the menu shows how many you have not read. Your notices are only there; you get no email |
+| Orders | Dashboard → **Sales Orders** → **Ready to ship** and **Overdue**. Every open order says **Enough stock** or **Short**, and how much |
+| What to make | Menu → **To make / Por hacer**: per product, how much all open orders are short, the first date wanted, whether the ingredients are enough, and the next expected delivery of what is missing |
+| Messages for you | **My notices / Mis avisos**. The number in the menu shows how many you have not read. Your notices are only there; you get no email. You get one when an order marked Ready is changed or cancelled: check the pallets before loading |
 
 ## During the day: record it when it happens
 
@@ -50,7 +51,9 @@ You get a receipt number (RCV-…, MK-…, PK-…, SHP-…, ADJ-…, FND-…). *
 
 ### Receive
 
-1. Enter the product, the quantity, the supplier and the **supplier lot** from the label. If the label has none, choose **No lot on label**; you then have 7 business days to find the code.
+1. Enter the product, the quantity, the supplier and the **supplier lot** from the label. If you looked and there is none, choose **No supplier lot number found**. That is enough: no task is opened.
+   - Several supplier lots on one delivery: tap **Add another supplier lot** and type each number once.
+   - The top of the screen lists the deliveries that are due. **Find a delivery by its paperwork number** finds a past one by its BOL, delivery or PO number.
 2. **Which order is it?** Type the **PO number on the BOL**, or pick one of the supplier's open orders, or choose **None of these**. "None of these" still saves the delivery, and Luz is told so she can link it later.
 3. **Photo of the BOL on every delivery.** If you cannot:
    - **No paperwork came:** type what happened and take a photo of the pallet or label;
@@ -63,7 +66,8 @@ You get a receipt number (RCV-…, MK-…, PK-…, SHP-…, ADJ-…, FND-…). *
 
 1. Pick the product and the number of batches or pans.
 2. FL suggests the ingredient lots: the oldest lot that covers the whole amount. **Tap each lot only after you look at its tag.** If you used another lot, change it.
-3. Record. This is also how the ingredients leave the stock; you record nothing else for them.
+3. If you enter it the next day, set **When it happened** to the baking day. The lot is named for that day, and FL tells you when a typed lot says another day.
+4. Record. This is also how the ingredients leave the stock; you record nothing else for them.
 
 **Oats**
 - **Regular granola** may use any oats, Regular or Yoshon.
@@ -82,7 +86,7 @@ You get a receipt number (RCV-…, MK-…, PK-…, SHP-…, ADJ-…, FND-…). *
 ### Pack
 
 1. Enter the product and the cases.
-2. **Which batches did you use?** Choose the batch. If you used more than one, press **Add a source lot (baking date or delivery)** for each one. **Leave the pounds blank** and FL divides the total for you, or type the pounds for every lot. Do not mix the two.
+2. **Which batches did you use?** For cases, enter the **baking date on the cases** and FL finds the batch. The cases keep that batch's lot. Cases with different dates: one pack for each date. For pouches, or if the date finds nothing, choose the batch. If you used more than one, press **Add a source lot (baking date or delivery)** for each one. **Leave the pounds blank** and FL divides the total for you, or type the pounds for every lot. Do not mix the two.
 3. On the draft, confirm each batch tag, then Record.
 
 **"This finishes the batch"** (coconut batches only) is already ticked. Leave it ticked when the batch is used up: FL writes the small leftover as a yield difference and the batch ends at zero. **Untick it only if you will pack more of that batch later.** If you list several batches, FL finishes the older ones and leaves the newest open. If the difference is more than 10% FL will not finish the batch: untick it, or count.
@@ -95,6 +99,8 @@ You get a receipt number (RCV-…, MK-…, PK-…, SHP-…, ADJ-…, FND-…). *
 4. A lot that is **ON HOLD** cannot ship. Ask Michael.
 
 The packing slip is on the order page: button **Packing slip**.
+
+**Pick sheet:** open the order → **Pick sheet** → **Print / Imprimir**. It shows the order's name, the products and the cases and pounds still to ship, never a price. Print one for each pallet, write **Pallet 1 of 3** and so on by hand, and tape it to the pallet.
 
 **Desiccated coconut sold in the supplier's bags:** Ship the order line as usual and pick the lot from the list. The lot is the **ingredient lot**. No pack step, and never a "receive" for stock already in the building. **Medium, chips and macaroon** are by the pound (bag sizes vary): ship the pounds on the order and check the bags you load add up to it. If no lot shows, stop and tell Michael (SOP-12).
 
@@ -145,13 +151,15 @@ Open the receipt → **Prepare void** → Record. Then enter it again correctly.
 
 - **Toca tu nombre** al abrir. No hay clave. Revisa que el nombre sea el tuyo antes de registrar.
 - **El Floor GPT ya no registra nada.** Usa Registrar entrada o el Asistente FL.
-- **Recibir:** foto del BOL siempre. Número de PO del BOL, o elige el pedido, o "Ninguno". Avena: si el BOL dice Kosher o Yoshon, elige **Yoshon**; si no dice ninguno, **Regular**.
+- **Recibir:** foto del BOL siempre. Varios lotes del proveedor: **Agregar otro lote del proveedor**, cada número una vez. Número de PO del BOL, o elige el pedido, o "Ninguno". Avena: si el BOL dice Kosher o Yoshon, elige **Yoshon**; si no dice ninguno, **Regular**.
 - **Producir:** mira la etiqueta y toca cada lote. Si la avena no es la correcta para Sunshine o Setton, la tanda se guarda **EN ESPERA** hasta que Michael la libere.
 - **Coco en la granola:** FL empieza con el coco de la última producción. Si abriste el otro, toca **MACAROON** o **MEDIUM** y luego el lote.
 - **Empacar:** agrega todos los lotes usados y deja las libras en blanco; FL las reparte. En coco, deja marcado "termina la tanda" si ya no queda nada.
+- **Hoja de surtido:** en la página del pedido, botón **Pick sheet**. Imprime una por tarima, escribe "Tarima 1 de 3" y pégala.
 - **Enviar:** foto del papel firmado, o "Sin copia firmada" con lo que pasó.
 - **Ajustar:** escribe la razón con tus palabras.
 - **Al final del día:** revisa las entradas de hoy, tus excepciones y confirma el turno.
+- **Por hacer:** en el menú, lo que falta por producto, la primera fecha y si alcanzan los ingredientes.
 - **Sin número de recibo, no quedó registrado.**
 
 ---

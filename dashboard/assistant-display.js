@@ -54,7 +54,8 @@
   function receiptEvidence(receipt = {}, language = 'en') {
     const values = [receipt, receipt.response || {}, receipt.draft || {}, receipt.shipment || {}, ...(receipt.lots || []), ...(receipt.transactions || [])];
     const unique = key => [...new Set(values.map(value => scalar(value[key])).filter(Boolean))].join(', ');
-    return [[choose(language, 'Supplier lot', 'Lote del proveedor'), unique('supplier_lot_code')], ['BOL', unique('bol_reference')]].filter(([, value]) => value);
+    const several = unique('supplier_lots');
+    return [several ? [choose(language, 'Supplier lots', 'Lotes del proveedor'), several] : [choose(language, 'Supplier lot', 'Lote del proveedor'), unique('supplier_lot_code')], ['BOL', unique('bol_reference')]].filter(([, value]) => value);
   }
   // A looked-up shipment recorded with "No signed copy" (migration 107): say so, with the worker's own words.
   function receiptProof(receipt = {}, language = 'en') {
@@ -135,6 +136,7 @@
     add('Order', 'Pedido', scalar(draft.order || draft.order_id));
     add('Lot', 'Lote', draft.lot_code || draft.output_lot_code);
     add('Supplier lot', 'Lote del proveedor', draft.supplier_lot_code);
+    add('Supplier lots', 'Lotes del proveedor', draft.supplier_lots);
     add('BOL', 'BOL', draft.bol_reference);
     add('Photo status', 'Estado de foto', plainLabel(draft.photo || draft.proof_status, language));
     // 107: the worker's own words for "No signed copy", shown before Record so nobody records words they did not say.

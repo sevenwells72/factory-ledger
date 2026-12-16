@@ -9,7 +9,7 @@
     if(receipt.action==='resolve_exception'&&receipt.draft?.resolution_kind==='unverified'){const p=ui.el('p',undefined,card);p.className='notice';p.dataset.unverified='';const b=ui.el('span',ui.t('Unverified','Sin verificar'),p);b.className='badge-unverified';p.append(' ');ui.el('span',ui.t('Closed without a count. No stock was changed.','Cerrada sin conteo. No se cambió el inventario.'),p);}
     if(stockRules&&receipt.action==='receive'&&state.state==='voided'){
       const again=ui.el('button',ui.t('Receive again','Recibir de nuevo'),card);again.type='button';
-      again.onclick=()=>{const d=receipt.draft||{},r=receipt.response||{};sessionStorage.setItem('fl-receive-carry',JSON.stringify({product_id:d.product_id||r.product_id,product_name:d.product_name||r.product_name,supplier_id:d.supplier_id||r.supplier_id,supplier_name:d.supplier_name||r.supplier_name,lot_code:r.lot_code||d.lot_code,supplier_lot_code:r.supplier_lot_code||d.supplier_lot_code,no_supplier_lot:d.no_supplier_lot||r.identity_status==='unidentified'||d.identity_status==='unidentified'||['N/A','NO LOT ON LABEL'].includes(String(r.supplier_lot_code||d.supplier_lot_code).toUpperCase()),bol_reference:r.bol_reference||d.bol_reference}));location.href=FLReceipts.page('entry.html',{action:'receive'});};
+      again.onclick=()=>{const d=receipt.draft||{},r=receipt.response||{};sessionStorage.setItem('fl-receive-carry',JSON.stringify({product_id:d.product_id||r.product_id,product_name:d.product_name||r.product_name,supplier_id:d.supplier_id||r.supplier_id,supplier_name:d.supplier_name||r.supplier_name,lot_code:r.lot_code||d.lot_code,...(()=>{const own=d.supplier_id||r.supplier_id,listed=(r.supplier_lot_entries||d.supplier_lot_entries||[]).filter(e=>e.supplier_lot_code),mine=e=>!e.supplier_id||e.supplier_id===own;if(listed.length){const codes=listed.filter(mine).map(e=>e.supplier_lot_code),others=listed.filter(e=>!mine(e)).map(e=>({code:e.supplier_lot_code,supplier_id:e.supplier_id,supplier_name:e.supplier_name}));return {supplier_lot_code:codes[0]||'',more_supplier_lots:[...codes.slice(1),...others]};}return {supplier_lot_code:r.supplier_lot_code||d.supplier_lot_code};})(),no_supplier_lot:d.no_supplier_lot||r.identity_status==='unidentified'||d.identity_status==='unidentified'||['N/A','NO LOT ON LABEL'].includes(String(r.supplier_lot_code||d.supplier_lot_code).toUpperCase()),bol_reference:r.bol_reference||d.bol_reference}));location.href=FLReceipts.page('entry.html',{action:'receive'});};
     }
     if(state.voidReceipt){const p=ui.el('p',ui.t('Voided by receipt ','Anulado por el recibo '),card);const a=ui.el('a',state.voidReceipt,p);a.href=FLReceipts.link(state.voidReceipt);}
     const data={action:receipt.action,status:receipt.status,actor:receipt.actor,happened_at:receipt.happened_at,entered_at:receipt.entered_at,supplier_lot_code:receipt.supplier_lot_code,bol_reference:receipt.bol_reference,transactions:receipt.transactions,lots:receipt.lots,shipment:receipt.shipment,order:receipt.order,warnings:receipt.warnings,acknowledged:receipt.acknowledged,draft:receipt.draft,response:receipt.response};
@@ -56,6 +56,19 @@
         resolution.scrollIntoView({block:'start',behavior:'smooth'});
       };
     }
+    // "No supplier lot number found" opens no task (B09): if the number turns up later, Arturo or Michael enter it here.
+    if(ui.session.token&&FLDashboard.writesEnabled&&receipt.action==='receive'&&state.state==='recorded'&&['arturo','michael'].includes(String(ui.session.actor?.name||'').toLowerCase()))
+      for(const lot of (receipt.lots||[]).filter(l=>l.identity_status==='unidentified')){
+        const form=ui.el('form',undefined,card);form.className='fields';form.dataset.flWriteUi='';form.dataset.supplierLotLater=lot.id;
+        ui.el('p',ui.t('Found the supplier’s lot number for lot '+lot.lot_code+' later? Enter it here.','¿Encontró después el número de lote del proveedor del lote '+lot.lot_code+'? Escríbalo aquí.'),form);
+        const label=ui.el('label',ui.t('Supplier lot number','Número de lote del proveedor'),form),code=ui.el('input',undefined,label);code.name='supplier_lot_code';code.required=true;code.maxLength=200;code.disabled=busy;
+        const go=ui.el('button',ui.t('Review the number','Revisar el número'),form);go.type='submit';go.disabled=busy;
+        form.onsubmit=event=>{event.preventDefault();if(busy||!code.value.trim())return;
+          ticket?.invalidate();resolution.replaceChildren();
+          ticket=ui.ticketCard(resolution,'/lots/'+lot.id+'/supplier-lot/prepare',{supplier_lot_code:code.value.trim(),reason_code:'data_entry_error',note:'Supplier lot number found after receiving',client_source:'dashboard'},{receiptPrefix:'LOT',allowPhoto:false,
+            onBusy(value){busy=value;document.getElementById('sign-out').disabled=value;render();},onRecorded(){load();}});
+          resolution.scrollIntoView({block:'start',behavior:'smooth'});};
+      }
     const link=ui.el('a',ui.t('Open exceptions','Ver excepciones'),card);link.dataset.flWriteUi='';link.href=FLReceipts.page('exceptions.html',{receipt:receipt.receipt_number});
   }
   async function today({background=false}={}){

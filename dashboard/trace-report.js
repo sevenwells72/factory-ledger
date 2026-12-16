@@ -6,7 +6,7 @@
   const number = x => Number(x).toLocaleString('en-US', {maximumFractionDigits:4});
   const qty = (x, unit='lb') => x == null ? 'Not determinable' : `${number(x)} ${unit}`;
   const lot = n => `${n.lot_code || 'Unidentified lot'} · ${n.product_name || ''} (lot ID ${n.lot_id ?? 'missing'})`;
-  const supplierLot = n => (n.lot_type === 'commingled' || (n.supplier_lot_entries || []).length > 1 || /pooled/i.test(n.entry_source_notes || '')) ? 'Pooled inventory — no single supplier lot' : n.supplier_lot_code || 'Not recorded';
+  const supplierLot = n => (n.lot_type === 'commingled' || (n.supplier_lot_entries || []).length > 1 || /pooled/i.test(n.entry_source_notes || '')) ? 'Pooled inventory — no single supplier lot' + (codes => codes.length ? ` (${codes.join(', ')})` : '')([...new Set([n.supplier_lot_code, ...(n.supplier_lot_entries || []).map(e => e.supplier_lot_code)].filter(Boolean))]) : n.supplier_lot_code || 'Not recorded';
   const date = x => root.FLDesign ? root.FLDesign.date(x) : (x || 'Not recorded');
   function link(n, direction='backward') {
     return 'traceability.html?' + new URLSearchParams({lot:n.lot_code, product_id:n.product_id, direction});
