@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 23:19 — Browser test pictures taken out of the branch feat/weekly-view-order-changes
+- **File(s) changed:** `work/lot-history-browser`
+- **What changed:** Removed 27 generated test pictures and reports (made-up data) that an earlier commit on this branch had picked up.
+- **Why:** They are test output, not part of the change
+
+---
+
 ## 2026-12-15 23:10 — Weekly view: no customer name when the order changed between draft and Record
 - **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
 - **What changed:** An order change saved after someone else's change shows the order number without a customer name.
