@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 20:05 — Luz's office limits: no-signed-copy closes, quantity after shipping, inventory stays with Arturo or Michael (not deployed)
+- **File(s) changed:** `permissions.py`, `exceptions_enforcement.py`, `order_tickets.py`, `supplier_lot_tickets.py`, `attachments.py`, `resolution_receipts.py`, `write_tickets.py`, `main.py`, `dashboard/*.js`, `dashboard/*.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/06-access-reference.md`, `docs/security/simple-user-selection.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_luz_office_limits.py`, `tests/visual/run-luz-limits.mjs`, `tests/*`
+- **What changed:** Luz closes her own No signed copy items with a photo or a set reason and note; Luz or Michael corrects an ordered quantity after shipping with a paperwork photo, reason and email to Michael; shortages, unidentified lots, counts and found stock refused for Luz and Miriam; received dates more than 14 days back need Michael. No migration. Changelog row 371.
+- **Why:** Michael's decision of 2026-12-09, confirmed 2026-12-15 7:31 PM ET. Built as its own pull request; stops before staging and any merge.
+
+---
+
 ## 2026-12-15 19:53 — Saved the useful parts of pull requests 127, 32, 29 and 91
 - **File(s) changed:** `docs/saved-from-closed-pull-requests-2026-12-15.md`, `docs/traceability/FACTORY_LEDGER_TRACEABILITY_RULEBOOK.md`
 - **What changed:** New document with the proxy trust section (127), two open screen findings (32) and the October 8 Dutch supplier cleanup with its script (91). Traceability rulebook raised from version 0.1 to 1.0 (29).
