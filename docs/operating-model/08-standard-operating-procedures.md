@@ -48,7 +48,7 @@ If the owner of an entry is absent, Michael names a stand-in for the day. The st
 
 - Every ingredient receipt carries the **supplier lot code** from the label. If there is genuinely none, choose **"No supplier lot number found"** and photograph the label. It is accepted and opens no task.
 - Write the FL lot code from the receipt on the pallet tag.
-- Unidentified-lot tasks opened before this rule stay on the Exceptions page until Arturo or Michael identifies the lot. If a number turns up later for any lot, either of them can add it.
+- Unidentified-lot tasks opened before this rule stay on the Exceptions page until Arturo or Michael identifies the lot. If a number turns up later for any other lot, either of them enters it at the bottom of that delivery's receipt page.
 - Never assign a supplier lot to a **pooled** lot. The system refuses this anyway.
 - **Oats:** the bill of lading says Kosher or Yoshon: choose **Yoshon**. It says neither: choose **Regular**.
 - **Wrong oats in a Sunshine or Setton batch:** record what was really used. FL puts the batch ON HOLD, and only Michael releases it.

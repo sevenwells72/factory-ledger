@@ -112,3 +112,16 @@ def test_assistant_missing_lot_copy_overrides_dashboard_select_copy(spanish):
     message = refusal_message(detail, spanish)
     assert ('di "sin lote en la etiqueta"' if spanish else 'say "no lot on label"') in message
     assert not any(word in message.lower() for word in ('select', 'seleccion'))
+
+
+@pytest.mark.parametrize('text,expected', [
+    ('10 bolsas de avena, no se encontró número de lote del proveedor, de Grain Millers.', True),
+    ('10 bolsas de avena, no se encontró el número de lote del proveedor en la etiqueta.', True),
+    ('No se encontró lote A123 en FL', None),
+    ('No se encontró el lote del proveedor SUP-123 en el sistema', None),
+    ('No se encontró el número de lote del proveedor SUP-123', None),
+    ('No se encontró el número de lote del proveedor en FL', None),
+])
+def test_a_lot_fl_could_not_find_is_not_a_bag_without_a_number(text, expected):
+    import assistant_receive
+    assert (assistant_receive._explicit_no_lot_on_label(text) or None) == expected
