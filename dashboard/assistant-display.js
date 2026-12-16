@@ -201,8 +201,17 @@
     const quantity = receipt.action === 'pack' && number(cases) !== null ? quantityLabel(cases, 'cases', language) : quantityLabel(lb, 'lb', language);
     return [verb, quantity, product].filter(Boolean).join(' ') || choose(language, 'Entry recorded', 'Entrada registrada');
   }
+  // 113: who pressed the owner's approval or release, as FL stored it. Text only, never HTML.
+  function pressNote(press, opts) {
+    if (!press) return '';
+    const label = choose(opts.language, press.label, press.label_es);
+    if (!press.recorded) return '. ' + choose(opts.language, 'How the button was pressed: ', 'Cómo se presionó el botón: ') + label;
+    const words = press.go_ahead_words;
+    return '. ' + label + ' (' + formatTime(press.pressed_at, opts) + ')' + (!words ? '' : press.words_are_summary ? '. ' + words
+      : choose(opts.language, '. Michael’s words: “', '. Palabras de Michael: “') + words + '”');
+  }
   function entryRow(receipt, opts) {
-    return [formatTime(receipt.entered_at || receipt.happened_at, { ...opts, timeOnly: true }), receiptSummary(receipt, opts.language), scalar(receipt.receipt_number), name(receipt.actor) || receipt.actor_name || receipt.operator_id || choose(opts.language, 'Unknown person', 'Persona desconocida')];
+    return [formatTime(receipt.entered_at || receipt.happened_at, { ...opts, timeOnly: true }), receiptSummary(receipt, opts.language) + pressNote(receipt.owner_press, opts), scalar(receipt.receipt_number), name(receipt.actor) || receipt.actor_name || receipt.operator_id || choose(opts.language, 'Unknown person', 'Persona desconocida')];
   }
   function orderRemaining(order, language) {
     const items = (order.items || []).filter(item => !item.is_service && !item.is_non_weight && item.line_type !== 'service' && number(item.remaining_lb) > 0);
@@ -290,14 +299,14 @@
       for (const section of data.sections) {
         const label = scalar(section['label_' + language] || section.label || plainLabel(section.key, language)), rows = section.rows || [];
         table(label + ': ' + (rows.length ? String(rows.length) : scalar(section['empty_' + language] || section.empty) || choose(language, 'none', 'ninguno')) + '.',
-          rows.length ? [choose(language, 'Details', 'Detalles')] : [], rows.map(row => [plainMessage(row['line_' + language] || row.line || receiptSummary(row, language), language)]));
+          rows.length ? [choose(language, 'Details', 'Detalles')] : [], rows.map(row => [plainMessage(row['line_' + language] || row.line || receiptSummary(row, language), language) + pressNote(row.owner_press, opts)]));
       }
     } else if (data.receipt_number) {
       const voided = data.effective_status === 'voided' || data.voided === true || data.status === 'voided';
       const lines = (data.transactions || []).flatMap(txn => txn.lines || []);
       table(receiptSummary(data, language) + '.', [choose(language, 'Product', 'Producto'), choose(language, 'Lot', 'Lote'), choose(language, 'Quantity', 'Cantidad'), choose(language, 'Unit', 'Unidad')],
         lines.map(line => [name(line.product_name || line.product), scalar(line.lot_code), fmt(line.quantity_lb), 'lb']),
-        [voided ? choose(language, 'VOIDED', 'ANULADO') : '', voided ? plainLabel('voided', language) : '', data.receipt_number, formatTime(data.happened_at, opts), name(data.actor) || data.operator_id, ...receiptEvidence(data, language).map(([label, value]) => `${label}: ${value}`), ...receiptProof(data, language).map(text => ({ verbatim: text }))]);   // the worker's words exactly as typed
+        [voided ? choose(language, 'VOIDED', 'ANULADO') : '', voided ? plainLabel('voided', language) : '', data.receipt_number, formatTime(data.happened_at, opts), name(data.actor) || data.operator_id, ...receiptEvidence(data, language).map(([label, value]) => `${label}: ${value}`), ...(data.owner_press ? [{ verbatim: pressNote(data.owner_press, opts).slice(2) }] : []), ...receiptProof(data, language).map(text => ({ verbatim: text }))]);   // the worker's words exactly as typed
     } else {
       const message = data['message_' + language] || data.message || data['summary_' + language] || data.summary || (card.language === language ? card.summary || card.message : '');
       table(typeof message === 'string' && message.trim() ? message : choose(language, 'FL returned this information.', 'FL devolvió esta información.'));

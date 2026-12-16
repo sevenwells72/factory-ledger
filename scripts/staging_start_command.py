@@ -1,7 +1,7 @@
 """Print a secret-free Railway start command that also works on unmerged main.
 
 The command embeds the same safety module used by main.py. Set it ONLY on the
-FastAPI-staging service, never in railway.json (which production also consumes).
+FastAPI-staging service, never in a shared config file (production would also consume it).
 """
 from pathlib import Path
 import shlex

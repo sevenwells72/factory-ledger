@@ -81,8 +81,8 @@ ROLE_PERMISSIONS = {
     'resolve_exception': frozenset({OWNER, FLOOR}),   # shortage, unidentified lot
     'approve_exception': frozenset({OWNER}),          # held corrections, late-entry ack, proof waiver
     'kosher_attestation': frozenset({OWNER}),
-    # Put a released batch back on hold (migration 112; Michael, 2026-12-15): the owner with
-    # his own credential. Not in SELECTED_OWNER_ACTIONS, so a name tap alone cannot.
+    # Put a released batch back on hold (migration 112; Michael, 2026-12-15): the owner, with
+    # his four-name button too (Michael, 2026-12-15). Not in SELECTED_OWNER_ACTIONS, like approve_exception.
     'rehold_lot': frozenset({OWNER}),
     # Back-dating > 14 days (§6.3). The master key keeps today's backfill path.
     'backdate_over_14d': frozenset({OWNER, LEGACY_LEDGER}),
@@ -192,11 +192,6 @@ def allowed(action, role):
     return role in ROLE_PERMISSIONS.get(action, frozenset())
 
 
-# Actions a picked name never reaches, not even Michael on the four name buttons (which
-# otherwise act as the owner): his own key, key session or PIN only (migration 112).
-CREDENTIAL_ONLY_ACTIONS = frozenset({'rehold_lot'})
-
-
 # Changing an order's lines or header (Michael, 2026-12-15): Luz, Miriam and Michael may;
 # Arturo views only. With a key, PIN or approved browser the actor's own role already
 # decides (Arturo's is floor, which the matrix denies). On the four-name screen everyone
@@ -248,9 +243,7 @@ def person_allowed(action, identity):
 
 def permissions_for(identity):
     role = role_of(identity)
-    return {action: allowed(action, role) and person_allowed(action, identity)
-                    and not (action in CREDENTIAL_ONLY_ACTIONS and selected(identity))
-            for action in ACTIONS}
+    return {action: allowed(action, role) and person_allowed(action, identity) for action in ACTIONS}
 
 
 def label(action):
@@ -262,8 +255,7 @@ def require(action, identity):
     role = role_of(identity)
     who = identity.get('name') or _ROLE_NAMES.get(role, 'this key')
     en, es = label(action)
-    credential_only = action in CREDENTIAL_ONLY_ACTIONS and selected(identity)
-    if allowed(action, role) and not credential_only and not person_allowed(action, identity):
+    if allowed(action, role) and not person_allowed(action, identity):
         if action in INVENTORY_ACTIONS:
             require_inventory_person(identity, en, es)
         if action == 'correct_shipped_quantity':
@@ -274,9 +266,9 @@ def require(action, identity):
              f'{who} can view orders but not change them. Luz, Miriam or Michael can {en}.',
              message_es=f'{who} puede ver los pedidos pero no cambiarlos. Luz, Miriam o Michael pueden {es}.',
              action=action, role=role, actor=identity.get('name'), key_kind=identity.get('key_kind'))
-    if allowed(action, role) and not credential_only:
+    if allowed(action, role):
         return role
-    if (role == SELECTED_OWNER and allowed(action, OWNER)) or credential_only:
+    if role == SELECTED_OWNER and allowed(action, OWNER):
         fail(403, 'OWNER_PROOF_REQUIRED',
              f'Choosing a name does not prove who you are. The owner must sign in with his own key or PIN to {en}.',
              message_es=f'Elegir un nombre no prueba quién eres. El dueño debe iniciar sesión con su propia clave o PIN para {es}.',

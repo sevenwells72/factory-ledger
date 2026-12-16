@@ -56,6 +56,7 @@ from fastapi import Depends, HTTPException, Query, Request
 from pydantic import model_validator, BaseModel, Field, field_validator
 from psycopg2.extras import Json
 
+import owner_press
 import permissions
 import stock_by_hand
 
@@ -885,6 +886,10 @@ def _non_blank(value):
     return value.strip() if isinstance(value, str) else value
 
 
+def _trimmed(value):
+    return value.strip() or None if isinstance(value, str) else value
+
+
 class ResolveRequest(BaseModel):
     attachment_id: Optional[int] = Field(None, gt=0)
 
@@ -904,8 +909,12 @@ class ResolveRequest(BaseModel):
     counted_lb: Optional[float] = Field(None, ge=0, le=MAX_COUNTED_LB, allow_inf_nan=False)
     attachment_ref: Optional[str] = Field(None, min_length=1, max_length=500)   # photo for a > 500 lb counted correction
     reason_code: Optional[str] = Field(None, max_length=40)   # NO_SIGNED_COPY closed without a photo: one of the set reasons
+    # Releasing a hold: who is pressing (migration 113, owner_press.check).
+    pressed_by: Optional[Literal['michael', 'assistant']] = None
+    go_ahead_words: Optional[str] = Field(None, max_length=2000)
 
     _strip = field_validator('note', 'receipt_number', 'attachment_ref')(_non_blank)
+    _words = field_validator('go_ahead_words')(_trimmed)
 
     class Config:
         extra = 'forbid'
@@ -915,11 +924,11 @@ class DecisionRequest(BaseModel):
     attachment_ref: Optional[str] = Field(None, min_length=1, max_length=500)
     attachment_id: Optional[int] = Field(None, gt=0)
     note: Optional[str] = Field(None, max_length=2000)
+    # Approving a held extra-kosher entry: who is pressing (migration 113, owner_press.check).
+    pressed_by: Optional[Literal['michael', 'assistant']] = None
+    go_ahead_words: Optional[str] = Field(None, max_length=2000)
 
-    @field_validator('note')
-    @classmethod
-    def optional_note(cls, value):
-        return value.strip() or None if isinstance(value, str) else value
+    _trim = field_validator('note', 'go_ahead_words')(_trimmed)
 
     class Config:
         extra = 'forbid'
@@ -1150,16 +1159,13 @@ def _allowed_actions(row, actor, *, unverified=True):
         return []
     if row['kind'] in INVENTORY_KINDS and not permissions.inventory_person(actor):
         return []
-    if row['kind'] == 'LOT_REHOLD' and (actor.get('id') is None or actor.get('key_kind') != 'actor'
-                                        or permissions.selected(actor)):
-        return []          # released only with Michael's own credential (require_owner_proof)
     if row['kind'] in ('LARGE_CORRECTION', 'KOSHER_ATTESTATION'):
         return ['approve', 'reject'] if row.get('ticket_status') == HELD and owner else []
     return [kind for kind in RESOLUTION_KINDS.get(row['kind'], DEFAULT_RESOLUTIONS)
             if (kind not in OWNER_RESOLUTIONS or owner) and (kind != UNVERIFIED or unverified)]
 
 
-def _view(cur, row, actor=None, *, unverified=None):
+def _view(cur, row, actor=None, *, unverified=None, presses=None, press_on=None):
     item = dict(row)
     # Only the recorded opening-balance source marks a historical stock item.
     item['is_opening_stock'] = (item.get('kind') == 'UNIDENTIFIED_LOT' and
@@ -1167,6 +1173,10 @@ def _view(cur, row, actor=None, *, unverified=None):
     if actor and unverified is None and row['kind'] == 'SHORTAGE':
         unverified = unverified_close_enabled(cur)
     item['allowed_actions'] = allowed_actions(row, actor, unverified=bool(unverified), cur=cur) if actor else []
+    # 113: the approve/release button asks who is pressing, and a closed item says who pressed it.
+    if {'approve', 'released'} & set(item['allowed_actions']) and owner_press.asked(cur, item['kind'], on=press_on):
+        item['press_choice_required'] = True
+    item.update((owner_press.for_exceptions(cur, [row]) if presses is None else presses).get(row['id'], {}))
     # Closed on a note alone (owner decision 2026-11-05): never shown as verified.
     item['unverified'] = item.get('resolution_kind') == UNVERIFIED
     item['overdue'] = bool(item['due_at'] and item['status'] in ('open', 'escalated')
@@ -1297,24 +1307,9 @@ def require_resolver(actor):
     return permissions.require('resolve_exception', actor)
 
 
-def require_owner_proof(actor):
-    """Putting a batch back on hold, previewing it and releasing it again (migration 112):
-    Michael with his own credential (key, key session or PIN). A picked name is never enough,
-    neither the four name buttons nor an approved browser. Callers reload the actor's current
-    role and active state first (resolution_receipts.current_actor)."""
-    if actor.get('id') is None or actor.get('key_kind') != 'actor' or permissions.selected(actor):
-        fail(403, 'OWNER_PROOF_REQUIRED',
-             'Only Michael, signed in with his own key or PIN, can put a batch back on hold or release it. '
-             'Picking his name is not enough.',
-             message_es='Solo Michael, con su propia clave o PIN, puede volver a retener una tanda o liberarla. '
-             'Elegir su nombre no basta.')
-    permissions.require('rehold_lot', actor)
-    return actor
-
-
 def require_resolution(row, actor, kind, cur=None):
     if row.get('kind') == 'LOT_REHOLD':
-        require_owner_proof(actor)
+        permissions.require('rehold_lot', actor)
     if row.get('kind') == 'RECEIVE_PHOTO_MISSING' and kind == 'waived' and (not actor or actor.get('id') is None):
         fail(403, 'NAMED_PERSON_REQUIRED', 'A missing photo is waived by a named person (Michael, Luz or Arturo), not a shared key.')
     mine = self_ack(row, actor, kind) or named_waiver(cur, row, actor, kind)
@@ -1355,6 +1350,8 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
     actor = resolution_receipts.current_actor(cur, actor)
     row = lock_resolution(cur, exception_id)
     require_resolution(row, actor, body.resolution_kind, cur)
+    press = owner_press.check(cur, row['kind'], body.resolution_kind, body,
+                              client_source=prepared['client_source'] if prepared else None)
     note = waiver_reason(row, body.resolution_kind, body.note)
     no_copy = no_signed_copy_reason(row, body)
     # Evidence: a shortage closes on a matching correction or receipt, never on a note
@@ -1406,6 +1403,7 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
                        detail = detail || %s::jsonb WHERE id=%s''',
                 (new_status, actor['id'], body.resolution_kind, note, resolution_ticket_id,
                  json.dumps(patch, default=str), exception_id))
+    owner_press.record(cur, exception_id, body.resolution_kind, press, actor['id'])
     if row['kind'] == 'SHORTAGE':
         cur.execute('''UPDATE shortage_flags SET status='resolved', resolution_kind=%s, resolved_at=clock_timestamp(),
                            resolved_by_actor_id=%s, resolution_ticket_id=%s
@@ -1452,8 +1450,11 @@ def register_routes(app, api):
                  product_id, product_id, lot_id, lot_id, resolution_kind, resolution_kind, limit))
             rows = cur.fetchall()
             unverified = unverified_close_enabled(cur)
+            press_on = owner_press.active(cur)
+            presses = owner_press.for_exceptions(cur, rows, on=press_on)
             return {'count': len(rows), 'status': status,
-                    'exceptions': [_view(cur, r, who(request), unverified=unverified) for r in rows]}
+                    'exceptions': [_view(cur, r, who(request), unverified=unverified, presses=presses, press_on=press_on)
+                                   for r in rows]}
 
     @app.get('/exceptions/{exception_id}')
     def get_exception(exception_id: int, request: Request, _: bool = Depends(api.verify_api_key)):
@@ -1533,24 +1534,37 @@ def register_routes(app, api):
 
     class HoldAgainRequest(BaseModel):
         note: str = Field(..., max_length=2000)
+        # Who is pressing (migration 113, owner_press.check_rehold).
+        pressed_by: Optional[Literal['michael', 'assistant']] = None
+        go_ahead_words: Optional[str] = Field(None, max_length=2000)
+        _words = field_validator('go_ahead_words')(_trimmed)
 
     @app.get('/exceptions/{exception_id}/hold-again')
     def hold_again_preview(exception_id: int, request: Request, _: bool = Depends(api.verify_api_key)):
         """What putting this released batch back on hold would hold, and what already shipped. Changes nothing."""
         import lot_holds, resolution_receipts
-        actor = require_owner_proof(who(request))
+        actor = who(request)
+        permissions.require('rehold_lot', actor)
         with api.get_transaction() as cur:
-            require_owner_proof(resolution_receipts.current_actor(cur, actor))   # role and active as they are now
-            return lot_holds.rehold_plan(api, cur, exception_id)
+            permissions.require('rehold_lot', resolution_receipts.current_actor(cur, actor))   # role and active as they are now
+            plan = lot_holds.rehold_plan(api, cur, exception_id)
+            if owner_press.active(cur):
+                plan['press_choice_required'] = True
+            return plan
 
     @app.post('/exceptions/{exception_id}/hold-again')
     def hold_again(exception_id: int, body: HoldAgainRequest, request: Request, _: bool = Depends(api.verify_api_key)):
-        """Owner only (Michael, 2026-12-15): put a released batch back on hold with a required note."""
+        """Owner only (Michael, 2026-12-15): put a released batch back on hold with a required note.
+        His name button is enough, as for his other owner-only buttons; the press choice is required."""
         import lot_holds, resolution_receipts
-        actor = require_owner_proof(who(request))
+        actor = who(request)
+        permissions.require('rehold_lot', actor)
         with api.get_transaction() as cur:
-            actor = require_owner_proof(resolution_receipts.current_actor(cur, actor))   # role and active as they are now
+            actor = resolution_receipts.current_actor(cur, actor)   # role and active as they are now
+            permissions.require('rehold_lot', actor)
+            press = owner_press.check_rehold(cur, body)
             result = lot_holds.rehold(api, cur, exception_id, actor.get('id'), body.note)
+            owner_press.record(cur, result['rehold_exception_id'], owner_press.HELD_AGAIN, press, actor.get('id'))
             api._record_actor_write(cur, request, 'exceptions', result['rehold_exception_id'])
             return result
 
@@ -1572,6 +1586,7 @@ def register_routes(app, api):
             if ((row['detail'] or {}).get('payload_hash') != ticket['payload_hash']
                     or write_tickets.canonical_hash(ticket['payload']) != ticket['payload_hash']):
                 fail(409, 'TICKET_PAYLOAD_MISMATCH', 'The held ticket no longer matches the approval request.')
+            press = owner_press.check(cur, row['kind'], 'approved', body)
             current, stale = _current_preparer(cur, ticket)
             if stale:
                 return stale
@@ -1585,6 +1600,8 @@ def register_routes(app, api):
                     fail(409, 'TICKET_EXPIRED', 'The seven-day kosher hold expired; reject it and prepare again.')
             approval = {'kind':row['kind'], 'exception_id': exception_id, 'approved_by': {'id': owner['id'], 'name': owner['name'], 'role': owner['role']},
                         'note': body.note or None}
+            if press:
+                approval['press'] = press   # stored by execute_commit with the approval itself
             if permissions.name_only(owner):
                 approval['approved_by'].update(via='selection', trusted_browser_id=None)
             result = write_tickets.execute_commit(

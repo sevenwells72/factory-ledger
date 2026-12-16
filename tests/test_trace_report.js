@@ -90,6 +90,16 @@ test('holds on traced lots are listed with status, who released, when and the no
   const freed=structuredClone(held);freed.lot_holds=[held.lot_holds[1]];const after=report.build(freed,'backward');
   assert.equal(after.holdsOpen,0);assert(!report.html(after).includes('data-on-hold')&&!/^ON HOLD: /m.test(report.text(after)));assert(report.text(after).toLowerCase().includes('lots on hold: 0 now, 1 released'));assert(/^ON HOLD: 1 traced lot cannot ship until released\.$/m.test(text));
 });
+// Migration 113: how the release button was pressed, only where FL says so.
+test('a released hold says how the button was pressed',()=>{
+  const held=structuredClone(fixture),base={lot_id:616,lot_code:'B-HELD',product_name:'Sunshine',reason_code:'KOSHER_OATS_NOT_YASHAN',carried:false,held_at:'2026-12-08T18:40:00Z',held_by:'Arturo',released_at:'2026-12-16T15:05:00Z',released_by:'Michael',release_note:'ok now'};
+  held.lot_holds=[{...base,hold_id:1,press:{recorded:true,label:"Pressed by assistant on Michael's instruction",go_ahead_words:'Yes <b>release</b>',words_are_summary:false,pressed_at:'2026-12-16T15:05:00Z'}},
+    {...base,hold_id:2,press:{recorded:false,label:'Not recorded (before December 2026 change)'}},{...base,hold_id:3,reason_code:'OWNER_REHOLD',hold_press:{recorded:true,label:'Pressed by Michael',pressed_at:'2026-12-15T15:05:00Z'},press:{recorded:false,label:'Not recorded (before December 2026 change)'}}];
+  const data=report.build(held,'backward'),section=data.sections.find(s=>s.title.startsWith('Lots on hold'));
+  assert.equal(section.headers.at(-1),'How the button was pressed');
+  assert.deepEqual(section.rows.map(r=>r.at(-1)),["Pressed by assistant on Michael's instruction (Dec 16, 2026, 10:05 AM ET). His words: “Yes <b>release</b>”",'Not recorded (before December 2026 change)','Put back on hold: Pressed by Michael (Dec 15, 2026, 10:05 AM ET). Released: Not recorded (before December 2026 change)']);
+  assert(!report.html(data).includes('<b>release'),'the words stay text');
+});
 test('a trace with no holds reads exactly as before',()=>{
   const data=report.build(fixture,'backward');
   assert.equal(data.sections.some(s=>s.title.startsWith('Lots on hold')),false);
