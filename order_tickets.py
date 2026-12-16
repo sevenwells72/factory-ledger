@@ -37,6 +37,7 @@ ACTIONS = wt.ORDER_ACTIONS
 PositiveId = wt.PositiveId
 fail = wt.fail
 DUPLICATE_WINDOW = '24 hours'
+SIMILAR_ORDER_DAYS = 3        # B48: "around the same date wanted", either way
 REFERENCE_CONSTRAINTS = ('sales_orders_customer_external_reference_uniq', 'sales_order_create_receipts_pkey',
                          'sales_orders_external_reference_uniq', 'sales_order_receipts_reference_uniq',
                          'write_tickets_order_reference_uniq')
@@ -799,6 +800,54 @@ def possible_duplicate(cur, action, payload, key_field):
     return []
 
 
+def similar_orders(cur, payload, named=()):
+    """B48: this customer already has an order with the same products around the same date wanted.
+
+    Same products: every product of one order is on the other, whatever the quantities; services
+    (freight, pallets) and cancelled lines do not count. Around: the dates wanted are at most
+    SIMILAR_ORDER_DAYS apart; an order without a date wanted has nothing to compare. Cancelled
+    orders do not count. `named` holds the orders another warning already shows. A warning only:
+    the order can always be saved."""
+    wanted = payload.get('requested_ship_date')
+    if not wanted:
+        return []
+    product_ids = sorted({line['product_id'] for line in payload['lines']})
+    cur.execute('SELECT id FROM products WHERE id=ANY(%s) AND NOT COALESCE(is_service,false)', (product_ids,))
+    mine = {r['id'] for r in cur.fetchall()}
+    if not mine:
+        return []
+    cur.execute('''SELECT so.id, so.order_number, so.requested_ship_date, so.customer_po, so.state,
+                          array_agg(DISTINCT sol.product_id) AS product_ids
+                   FROM sales_orders so
+                   JOIN sales_order_lines sol ON sol.sales_order_id=so.id AND sol.line_status<>'cancelled'
+                   JOIN products p ON p.id=sol.product_id AND NOT COALESCE(p.is_service,false)
+                   WHERE so.customer_id=%(customer)s AND so.state<>'cancelled' AND so.id<>ALL(%(named)s)
+                     AND so.requested_ship_date BETWEEN %(wanted)s::date - %(days)s AND %(wanted)s::date + %(days)s
+                   GROUP BY so.id ORDER BY abs(so.requested_ship_date - %(wanted)s::date), so.id''',
+                {'customer': payload['customer_id'], 'named': list(named), 'wanted': wanted, 'days': SIMILAR_ORDER_DAYS})
+    found = [r for r in cur.fetchall() if mine <= set(r['product_ids']) or set(r['product_ids']) <= mine]
+    if not found:
+        return []
+
+    def name(row, es):
+        day = row['requested_ship_date']
+        words = [f'fecha pedida {day}' if es else f'wanted {day}']
+        if row['customer_po']:
+            words.append(f"PO {row['customer_po']}")
+        if row['state'] == 'closed':
+            words.append('ya cerrado' if es else 'already closed')
+        return f"{row['order_number']} ({', '.join(words)})"
+    shown, more = found[:3], len(found) - 3
+    en = ', '.join(name(r, False) for r in shown) + (f' and {more} more' if more > 0 else '')
+    es = ', '.join(name(r, True) for r in shown) + (f' y {more} más' if more > 0 else '')
+    return [{'code': 'SIMILAR_ORDER', 'requires_ack': True,
+             'message': f'This customer already has an order with the same products around the same date: {en}. '
+                        'Tick to save this one too.',
+             'message_es': f'Este cliente ya tiene un pedido con los mismos productos alrededor de la misma fecha: {es}. '
+                           'Marca la casilla para guardar este también.',
+             'refs': {'existing_orders': [{'order_id': r['id'], 'order_number': r['order_number']} for r in found]}}]
+
+
 def shipped_correction_warnings(payload, ctx):
     """What the new quantity does to the order, said before recording. Nothing to acknowledge."""
     shipped, new = ctx['after_shipping']['shipped_lb'], payload['quantity_lb']
@@ -838,6 +887,10 @@ def warnings_for(cur, action, payload, ctx):
         if ctx['duplicates']:
             warnings.append(duplicate_po_warning(payload['customer_po'], ctx['duplicates'], payload['allow_duplicate_po']))
         warnings += possible_duplicate(cur, action, payload, 'customer_id')
+        # One order, one tick: what the warnings above already name is not named again.
+        named = [ctx.get('dry_run_order_id')] + [d.get('order_id') for d in ctx['duplicates'] or []] + [
+            w['refs']['order_id'] for w in warnings if w['code'] == 'POSSIBLE_DUPLICATE']
+        warnings += similar_orders(cur, payload, [n for n in named if n])
     elif action == 'add_order_lines':
         warnings += possible_duplicate(cur, action, payload, 'order_id')
     elif action == 'update_order_line' and payload.get('after_shipping'):
@@ -1011,6 +1064,7 @@ def register_routes(app, api):
                                 allow_duplicate_po=True)
                 draft = draft_from(action, payload, wt.json_value(api, response), ctx)
                 blockers, state = ctx['blockers'], ctx['state']
+                ctx['dry_run_order_id'] = response.get('order_id')    # exists until the rollback below
                 warnings = warnings_for(cur, action, payload, ctx)
             except HTTPException as exc:
                 if exc.status_code >= 500:

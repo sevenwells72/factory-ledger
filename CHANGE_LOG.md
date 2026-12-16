@@ -1,5 +1,10 @@
 # Change Log
 
+## 2026-12-16 10:17 — Warning for a possible duplicate order (build queue 4, card B48)
+- **File(s) changed:** `order_tickets.py`, `tests/test_similar_order_warning.py`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/04-guide-luz.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** A new order warns when the same customer already has an order with the same products within 3 days of the same date wanted; one tick saves it anyway.
+- **Why:** Build queue of 2026-12-16, number 4; by assistant on Michael's instruction.
+
 ## 2026-12-16 10:21 — Orders list: fixes from the second review (build queue 3)
 - **File(s) changed:** `dashboard/dashboard.js`, `tests/test_orders_list_ui.js`, `tests/test_purchase_requests_ui.js`
 - **What changed:** "All orders" is never left selected after the search is emptied; a purchase requests test no longer pins the dashboard.js version.
