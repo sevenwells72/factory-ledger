@@ -7,8 +7,9 @@ either lot, and may name the Make, Pack or Ship that was recorded wrong.
 
 Nothing here blocks a correction. An unknown other lot, an unknown batch or shipment,
 and two lots that differ in Regular, Yoshon or kosher status all save and go on the
-review list (WRONG_LOT_REVIEW); a different status also notifies Michael. No hold is
-placed or released. A really used lot that goes below zero opens a shortage.
+review list (WRONG_LOT_REVIEW); a different status also notifies Michael. A
+correction never releases a hold; with migration 119 it may place one afterwards
+(wrong_lot_holds.py). A really used lot that goes below zero opens a shortage.
 
 Recall searches read the two lots from the correction's CURRENT posted lines, so a void
 undoes the link together with both sides, and a lot merge is followed:
@@ -36,6 +37,8 @@ RECENT_ENTRIES = 20
 SECOND_HALF_HOURS = 24
 OTHER_LOT_UNKNOWN, ENTRY_UNKNOWN = 'OTHER_LOT_UNKNOWN', 'ENTRY_UNKNOWN'
 STATUS_DIFFERS, ENTRY_VOIDED = 'STATUS_DIFFERS', 'ENTRY_VOIDED'
+# 119 (wrong_lot_holds.py): what the hold after a correction did.
+PACKED_LOT_HELD, HOLD_FAILED, HOLD_SAVED_LATER = 'PACKED_LOT_HELD', 'HOLD_FAILED', 'HOLD_SAVED_LATER'
 TYPE_NAMES = {'make': ('Make', 'Producción'), 'pack': ('Pack', 'Empaque'), 'ship': ('shipment', 'envío')}
 
 
@@ -178,6 +181,9 @@ def plan(api, cur, product, lot_id, delta, *, other_lot_id=None, entry_id=None):
                      message_es='Esa tanda o ese envío ya no usa el lote mal registrado. Elígelo otra vez, o elige No estoy seguro.')
     result = {'recorded': recorded, 'used': used, 'lb': abs(float(delta)), 'entry': entry,
               'entry_id': entry_id if entry or voided else None, 'status': None, 'reasons': []}
+    import wrong_lot_holds
+    if wrong_lot_holds.active(cur):
+        result['holds_on'] = True
     if other is None:
         result['reasons'].append(OTHER_LOT_UNKNOWN)
     if entry is None:
@@ -208,7 +214,8 @@ def facts(planned):
     return {'recorded_lot_id': a and a['id'], 'recorded_lot_code': a and a['lot_code'],
             'used_lot_id': b and b['id'], 'used_lot_code': b and b['lot_code'], 'lb': planned['lb'],
             'entry': dict(entry, label=entry_text(entry), label_es=entry_text(entry, 1)) if entry else None,
-            'status': planned['status'], 'review': list(planned['reasons'])}
+            'status': planned['status'], 'review': list(planned['reasons']),
+            **({'holds_on': True} if planned.get('holds_on') else {})}
 
 
 def reason_texts(info):
@@ -230,16 +237,32 @@ def reason_texts(info):
             'posible todo lo ligado a cualquiera de los lotes.'),
         ENTRY_VOIDED: (
             'The batch or shipment that this corrects was voided. Check whether the correction must be voided too.',
-            'La tanda o el envío que esto corrige fue anulado. Revisa si la corrección también debe anularse.')}
+            'La tanda o el envío que esto corrige fue anulado. Revisa si la corrección también debe anularse.'),
+        PACKED_LOT_HELD: (
+            'The lot really used is on hold, so what was made or packed from it was put on hold too. Both are released together, with '
+            'the hold on that lot.',
+            'El lote realmente usado está retenido, así que lo hecho o empacado con él también quedó retenido. Los dos se liberan '
+            'juntos, con la retención de ese lote.'),
+        HOLD_FAILED: (
+            'FL COULD NOT CHECK OR SAVE THE HOLD for this correction. Nothing is on hold because of it yet. FL tries again by itself.',
+            'FL NO PUDO REVISAR O GUARDAR LA RETENCIÓN de esta corrección. Todavía no hay nada retenido por ella. FL lo intenta otra '
+            'vez solo.'),
+        HOLD_SAVED_LATER: (
+            'FL could not save the hold when this correction was recorded. It has checked again since, and what had to be held is on '
+            'hold now.',
+            'FL no pudo guardar la retención cuando se registró esta corrección. Ya la revisó otra vez, y lo que había que retener '
+            'está retenido ahora.')}
     if info.get('status'):
         spanish = [info['status'][side].replace('ON HOLD', 'RETENIDO') for side in ('recorded', 'used')]
+        ends = (('A hold is never released by this.', 'Esto nunca libera una retención.') if info.get('holds_on') else
+                ('No hold is placed or released.', 'No se retiene ni se libera nada.'))
         texts[STATUS_DIFFERS] = (
             f'The lots are not the same kind: lot {info["recorded_lot_code"]} is {info["status"]["recorded"]}, lot '
             f'{info["used_lot_code"]} is {info["status"]["used"]}. It is recorded, goes on the review list and Michael is '
-            'notified. No hold is placed or released.',
+            f'notified. {ends[0]}',
             f'Los lotes no son del mismo tipo: el lote {info["recorded_lot_code"]} es {spanish[0]}, el lote '
             f'{info["used_lot_code"]} es {spanish[1]}. Se registra, pasa a la lista de revisión y se avisa a '
-            'Michael. No se retiene ni se libera nada.')
+            f'Michael. {ends[1]}')
     return [(code, *texts[code]) for code in info['review'] if code in texts]
 
 
@@ -327,14 +350,14 @@ def keep(api, cur, planned, *, product, transaction_id, ticket_id, receipt_numbe
     if info['review']:
         info['review_exception_id'] = _open_review(cur, info, product=product, transaction_id=transaction_id,
                                                    ticket_id=ticket_id, receipt_number=receipt_number)
-    if info['status']:
-        _notify(api, cur, info, product, transaction_id, receipt_number)
+    if info['status'] and not info.get('holds_on'):     # 119: said after the hold, so there is one email
+        notify_status(api, cur, info, product, transaction_id, receipt_number)
     return info
 
 
 def _open_review(cur, info, *, product, transaction_id, ticket_id, receipt_number):
     texts = reason_texts(info)
-    owner = permissions.owner_actor_id(cur) if STATUS_DIFFERS in info['review'] else a3b.floor_owner_id(cur)
+    owner = (a3b.floor_owner_id(cur) if a3b.OWNER_REVIEWS.isdisjoint(info['review']) else permissions.owner_actor_id(cur))
     detail = dict(info, message=' '.join(t[1] for t in texts), message_es=' '.join(t[2] for t in texts))
     cur.execute('''INSERT INTO exceptions(kind,status,severity,product_id,lot_id,transaction_id,receipt_number,ticket_id,detail,
                                           owner_actor_id,opened_at)
@@ -346,7 +369,35 @@ def _open_review(cur, info, *, product, transaction_id, ticket_id, receipt_numbe
     return cur.fetchone()['id']
 
 
-def _notify(api, cur, info, product, transaction_id, receipt_number):
+def review_holds(cur, facts, holds, add=()):
+    """119: put what the hold did on this correction's review item. Opens one only when `add` names something to review."""
+    cur.execute('''SELECT detail FROM exceptions WHERE kind=%s AND transaction_id=%s AND status IN ('open','escalated')''',
+                (KIND, facts['transaction_id']))
+    item = cur.fetchone()
+    info = dict(item['detail']) if item else {
+        'recorded_lot_id': facts['recorded_lot_id'], 'recorded_lot_code': facts['recorded_lot_code'],
+        'used_lot_id': facts['used_lot_id'], 'used_lot_code': facts['used_lot_code'], 'lb': facts['lb'], 'entry': None,
+        'status': None, 'review': []}
+    info.update(review=list(dict.fromkeys([*info['review'], *add])), holds_on=True)
+    if holds:
+        info['holds'] = holds
+    if info['review']:
+        _open_review(cur, info, product={'id': facts['product_id']}, transaction_id=facts['transaction_id'],
+                     ticket_id=facts['ticket_id'], receipt_number=facts['receipt_number'])
+
+
+def hold_saved_later(cur, transaction_id):
+    """119: the hold that failed is settled now; the open review item says so."""
+    cur.execute('''SELECT detail, product_id, ticket_id, receipt_number FROM exceptions
+                   WHERE kind=%s AND transaction_id=%s AND status IN ('open','escalated')''', (KIND, transaction_id))
+    item = cur.fetchone()
+    if item and HOLD_FAILED in (item['detail'].get('review') or []):
+        info = dict(item['detail'], review=[HOLD_SAVED_LATER if r == HOLD_FAILED else r for r in item['detail']['review']])
+        _open_review(cur, info, product={'id': item['product_id']}, transaction_id=transaction_id,
+                     ticket_id=item['ticket_id'], receipt_number=item['receipt_number'])
+
+
+def notify_status(api, cur, info, product, transaction_id, receipt_number):
     import person_notices
     number = receipt_number or f'#{transaction_id}'
     texts = {code: (en, es) for code, en, es in reason_texts(info)}[STATUS_DIFFERS]
@@ -416,7 +467,8 @@ def _review_again(cur, row, actor_id, restored):
         return
     info = {'recorded_lot_id': row['recorded_lot_id'], 'recorded_lot_code': row['recorded'],
             'used_lot_id': row['used_lot_id'], 'used_lot_code': row['used'], 'lb': float(row['quantity_lb']),
-            'entry': detail.get('entry'), 'status': detail.get('status'), 'review': review}
+            'entry': detail.get('entry'), 'status': detail.get('status'), 'review': review,
+            **{k: detail[k] for k in ('holds_on', 'holds') if k in detail}}
     if row['entry_voided']:
         info['voided_entry_transaction_id'] = row['entry_transaction_id']
     _open_review(cur, info, product={'id': row['product_id']}, transaction_id=row['transaction_id'],

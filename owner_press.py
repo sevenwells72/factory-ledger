@@ -1,8 +1,9 @@
 """Who pressed an owner-only button (board card A35, migration 113; Michael, 2026-12-15).
 
-Four buttons ask for a choice: approving a held extra-kosher entry (KOSHER_ATTESTATION),
-releasing a wrong-oats hold (KOSHER_OATS_HOLD), putting a released batch back on hold, and
-releasing that hold again (LOT_REHOLD). Either Michael is pressing it himself,
+Five buttons ask for a choice: approving a held extra-kosher entry (KOSHER_ATTESTATION),
+releasing a wrong-oats hold (KOSHER_OATS_HOLD), putting a released batch back on hold,
+releasing that hold again (LOT_REHOLD), and releasing a hold a wrong-lot correction placed
+(WRONG_LOT_HOLD, migration 119). Either Michael is pressing it himself,
 or an assistant is pressing it on his instruction and pastes his exact go-ahead words.
 The server refuses the decision without the choice, stores choice, words and time in
 `owner_decision_presses` (never changed or deleted) in the same transaction, and shows
@@ -15,7 +16,8 @@ from fastapi import HTTPException
 
 MARKER = '113_owner_press_choice'
 # exception kind -> the resolution kind that asks for the choice
-DECISIONS = {'KOSHER_ATTESTATION': 'approved', 'KOSHER_OATS_HOLD': 'released', 'LOT_REHOLD': 'released'}
+DECISIONS = {'KOSHER_ATTESTATION': 'approved', 'KOSHER_OATS_HOLD': 'released', 'LOT_REHOLD': 'released',
+             'WRONG_LOT_HOLD': 'released'}
 HELD_AGAIN = 'held_again'   # putting a batch back on hold; kept on the LOT_REHOLD item it opens
 MICHAEL, ASSISTANT = 'michael', 'assistant'
 FIELDS = ('pressed_by', 'go_ahead_words')
@@ -168,6 +170,7 @@ def for_holds(cur, holds):
                          WHEN 'KOSHER_OATS_NOT_YASHAN' THEN e.kind='KOSHER_OATS_HOLD'
                               AND e.transaction_id=root.transaction_id AND e.lot_id=root.lot_id
                          WHEN 'OWNER_REHOLD' THEN e.kind='LOT_REHOLD' AND e.detail->>'hold_id'=root.id::text
+                         WHEN 'WRONG_LOT_CORRECTION' THEN e.kind='WRONG_LOT_HOLD' AND e.detail->>'hold_id'=root.id::text
                          ELSE false END
                        WHERE h.id=ANY(%s)''', (ids,))
         items = {r['hold_id']: r for r in cur.fetchall()}

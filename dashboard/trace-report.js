@@ -116,7 +116,7 @@
       note:'A lot on hold cannot ship until the owner releases it. Released holds stay listed with who released them, when, and the note typed at release.',
       headers:['Lot / product','Status','Reason','Held (ET)','Held by','Released (ET)','Released by','Release note',...(anyPress?['How the button was pressed']:[])],
       rows:holds.map(h=>[`${h.lot_code} · ${h.product_name||''} (lot ID ${h.lot_id})`,h.released_at?'Released':'ON HOLD',
-        (h.reason_code==='KOSHER_OATS_NOT_YASHAN'?'Made with oats that are not Yoshon':h.reason_code==='OWNER_REHOLD'?'Put back on hold by the owner'+(h.hold_note?': '+h.hold_note:''):h.reason_code)+(h.carried?' (carried from the batch it was made or packed from)':''),
+        (h.reason_code==='KOSHER_OATS_NOT_YASHAN'?'Made with oats that are not Yoshon':h.reason_code==='OWNER_REHOLD'?'Put back on hold by the owner'+(h.hold_note?': '+h.hold_note:''):h.why?h.why+' / '+h.why_es:h.reason_code)+(h.carried?' (carried from the batch it was made or packed from)':''),
         when(h.held_at),h.held_by||'Not recorded',h.released_at?when(h.released_at):'Not released',h.released_by||(h.released_at?'Not recorded':''),h.release_note||'',...(anyPress?[[h.hold_press&&'Put back on hold: '+pressed(h.hold_press),h.press&&(h.hold_press?'Released: ':'')+pressed(h.press)].filter(Boolean).join('. ')]:[])])});
     const fixes = data.wrong_lot_corrections || [];
     report.wrongLots = fixes.length;

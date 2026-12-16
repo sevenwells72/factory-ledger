@@ -23,7 +23,7 @@
       ui.el('h3',ui.exceptionLabel(item.kind,ui.lang),desc);
       if(number){const a=ui.el('a',number,desc);a.href=FLReceipts.link(number);a.className='record-id';}
       ui.el('p',[item.product?.name,item.lot?.lot_code].filter(Boolean).join(' · '),desc);
-      const note=ui.lang==='es'?item.detail?.message_es:item.detail?.message;if(note)ui.el('p',note,desc);pressLine(desc,item.hold_press,true);
+      const note=ui.lang==='es'?item.detail?.message_es:item.detail?.message;if(note)ui.el('p',note,desc);heldBatches(desc,item);pressLine(desc,item.hold_press,true);
       const explanation=ui.el('p',both(G.explain,item),desc);explanation.className='neutral exception-explain';explanation.hidden=true;explanation.id='explain-'+item.id;
       ui.el('div',ui.t('Owner: ','Responsable: ')+(item.owner?.name||ui.t('Unassigned','Sin asignar')),row);
       ui.el('div',(item.overdue?ui.t('Overdue · ','Vencido · '):'')+(item.due_at?new Date(item.due_at).toLocaleString(ui.lang==='es'?'es-US':'en-US',{timeZone:'America/New_York'}):ui.t('No deadline','Sin fecha límite')),row);
@@ -32,7 +32,7 @@
       explain.onclick=()=>{explanation.hidden=!explanation.hidden;explain.setAttribute('aria-expanded',String(!explanation.hidden));};
       if(ui.resolutionChoices(item).length){const button=tipped(actions,'button',ui.t('Resolve','Resolver'),'resolve');button.dataset.resolve=item.id;button.onclick=()=>open(item.id);}
       // Shortages and unidentified lots stay with Arturo or Michael (Michael, 2026-12-09); FL refuses anyone else.
-      else if(Array.isArray(item.allowed_actions)&&['SHORTAGE','NEGATIVE_BALANCE','UNIDENTIFIED_LOT','WRONG_LOT_REVIEW'].includes(item.kind))ui.el('p',(item.detail?.review||[]).includes('OTHER_LOT_UNKNOWN')?ui.t('Stays here until it is fixed: void the correction and enter it again with both lots.','Queda aquí hasta que se corrija: anula la corrección y regístrala otra vez con los dos lotes.'):(item.detail?.review||[]).includes('STATUS_DIFFERS')?ui.t('Michael closes this one.','Michael cierra este.'):ui.t('Arturo or Michael closes this one.','Arturo o Michael cierra este.'),actions).className='muted inventory-people';
+      else if(Array.isArray(item.allowed_actions)&&['SHORTAGE','NEGATIVE_BALANCE','UNIDENTIFIED_LOT','WRONG_LOT_REVIEW'].includes(item.kind))ui.el('p',(item.detail?.review||[]).includes('OTHER_LOT_UNKNOWN')?ui.t('Stays here until it is fixed: void the correction and enter it again with both lots.','Queda aquí hasta que se corrija: anula la corrección y regístrala otra vez con los dos lotes.'):(item.detail?.review||[]).some(r=>['STATUS_DIFFERS','PACKED_LOT_HELD','HOLD_FAILED','HOLD_SAVED_LATER'].includes(r))?ui.t('Michael closes this one.','Michael cierra este.'):ui.t('Arturo or Michael closes this one.','Arturo o Michael cierra este.'),actions).className='muted inventory-people';
     }}
     if(recent.length){const section=ui.el('section',undefined,content);section.className='panel';ui.el('h2',ui.t('Needs follow-up','Necesita seguimiento')+' · '+recent.length,section);renderRows(recent,section);}
     if(opening.length){const group=ui.el('details',undefined,content);group.className='panel opening-stock';ui.el('summary',ui.t('Opening-stock items','Elementos del inventario inicial')+' · '+opening.length,group);renderRows(opening,group);}
@@ -49,7 +49,21 @@
   }
   // Migration 112 (owner only): a released batch can be put back on hold with a note. The server
   // decides who may (Michael, his name button included); the page only hides the list from others.
-  const HOLD_KINDS=['KOSHER_OATS_HOLD','LOT_REHOLD'];
+  const HOLD_KINDS=['KOSHER_OATS_HOLD','LOT_REHOLD','WRONG_LOT_HOLD'];
+  // Migration 119: a hold from a wrong-lot correction. Certain or only possible, what is still here, and every shipment.
+  function heldBatch(host,b,open){const possible=b.certainty==='possible',box=ui.el('div',undefined,host);box.className='held-batch';box.dataset.holdCertainty=b.certainty;
+    const tag=ui.el('span',b.held===false?ui.t('POSSIBLE, nothing left here to hold','POSIBLE, ya no queda nada aquí que retener'):possible?ui.t('ON HOLD: only POSSIBLE','RETENIDO: solo POSIBLE'):ui.t('ON HOLD: CERTAIN','RETENIDO: SEGURO'),box);tag.className='badge stock-critical';
+    ui.el('span',ui.t(' '+b.product_name+' lot '+b.lot_code+(b.made_on?', made '+b.made_on:''),' '+b.product_name+' lote '+b.lot_code+(b.made_on?', hecho el '+b.made_on:'')),box);
+    const lb=n=>ui.formatNumber(Number(n))+' lb',here=(b.lots||[]).filter(x=>Number(x.on_hand_lb)>0.005),more=ui.el('details',undefined,box);more.open=open;
+    ui.el('summary',ui.t('Still here: '+lb(b.on_hand_lb)+' · Shipped: '+lb(b.shipped_lb),'Aún aquí: '+lb(b.on_hand_lb)+' · Enviado: '+lb(b.shipped_lb)),more);
+    if(here.length){const list=ui.el('ul',undefined,more);for(const x of here)ui.el('li',ui.t(x.product_name+' lot '+x.lot_code+': '+lb(x.on_hand_lb)+' on hold when this was recorded',x.product_name+' lote '+x.lot_code+': '+lb(x.on_hand_lb)+' retenidas al registrarse'),list);}
+    if((b.shipments||[]).length){ui.el('p',ui.t('Already shipped. Nothing was changed and no customer was contacted:','Ya enviado. No se cambió nada y no se contactó a ningún cliente:'),more);const list=ui.el('ul',undefined,more);list.className='hold-again-shipments';
+      for(const s of b.shipments)ui.el('li',ui.t([s.customer_name||'customer not named',s.order,s.shipped_on,'lot '+s.lot_code,lb(s.quantity_lb)].filter(Boolean).join(' · '),[s.customer_name||'cliente sin nombre',s.order,s.shipped_on,'lote '+s.lot_code,lb(s.quantity_lb)].filter(Boolean).join(' · ')),list);}
+    else ui.el('p',ui.t('Nothing from this batch has shipped.','Nada de esta tanda se ha enviado.'),more);}
+  function heldBatches(host,item,open=false){const d=item.detail||{};
+    if(item.kind==='WRONG_LOT_HOLD')heldBatch(host,d,open);
+    else if(item.kind==='WRONG_LOT_REVIEW'&&d.holds){const all=[...(d.holds.held||[]),...(d.holds.shipped_out||[])];if(!all.length)return;
+      const box=ui.el('details',undefined,host);box.open=open;box.dataset.correctionHolds='';ui.el('summary',ui.t('Holds from this correction: '+(d.holds.held||[]).length,'Retenciones de esta corrección: '+(d.holds.held||[]).length),box);all.forEach(b=>heldBatch(box,b,open));}}
   function renderReleased(){if(!canRehold||!released.length)return;
     const group=ui.el('details',undefined,content);group.className='panel released-holds';ui.el('summary',ui.t('Released holds','Retenciones liberadas')+' · '+released.length,group);
     ui.el('p',ui.t('Batches the owner released to ship. Only the owner can put one back on hold.','Tandas que el dueño liberó para enviar. Solo el dueño puede volver a retener una.'),group).className='muted';
@@ -63,7 +77,7 @@
   function renderOwnerPressed(){if(!ownerPressed.length)return;
     const group=ui.el('details',undefined,content);group.className='panel owner-pressed';ui.el('summary',ui.t('Kosher approvals and releases','Aprobaciones y liberaciones kosher')+' · '+ownerPressed.length,group);
     for(const item of ownerPressed){const row=ui.el('article',undefined,group);row.className='exception-row';row.dataset.pressedFor=item.id;const desc=ui.el('div',undefined,row);
-      ui.el('h3',(item.resolution_kind==='approved'?ui.t('Extra-kosher entry approved','Entrada extra kosher aprobada'):item.kind==='LOT_REHOLD'?ui.t('Batch put back on hold, then released','Tanda vuelta a retener y luego liberada'):ui.t('Wrong-oats hold released','Retención por avena equivocada liberada'))+' #'+item.id,desc);
+      ui.el('h3',(item.resolution_kind==='approved'?ui.t('Extra-kosher entry approved','Entrada extra kosher aprobada'):item.kind==='LOT_REHOLD'?ui.t('Batch put back on hold, then released','Tanda vuelta a retener y luego liberada'):item.kind==='WRONG_LOT_HOLD'?ui.t('Hold from a wrong-lot correction released','Retención por corrección de lote liberada'):ui.t('Wrong-oats hold released','Retención por avena equivocada liberada'))+' #'+item.id,desc);
       const number=item.receipt_number||item.ticket_receipt_number;if(number){const a=ui.el('a',number,desc);a.href=FLReceipts.link(number);a.className='record-id';}
       ui.el('p',[item.product?.name,item.lot?.lot_code||item.detail?.lot_code].filter(Boolean).join(' · '),desc);
       if(item.resolution_note)ui.el('p',ui.t('Note: ','Nota: ')+item.resolution_note,desc);pressLine(desc,item.hold_press,true);pressLine(desc,item.owner_press);
@@ -110,7 +124,7 @@
       const list=canRehold?await ui.request('/exceptions?status=resolved&resolution_kind=released&kind='+HOLD_KINDS.join(',')+'&limit=1000',undefined,{background:true}):{exceptions:[]};releasedCut=(list.exceptions||[]).length>=1000;
       released=byReceipt((list.exceptions||[]).filter(r=>HOLD_KINDS.includes(r.kind)&&r.resolution_kind==='released'));}catch{canRehold=false;released=[];}
     // A failure here never hides the open queue.
-    try{const list=await ui.request('/exceptions?status=resolved&kind=KOSHER_ATTESTATION,KOSHER_OATS_HOLD,LOT_REHOLD&limit=1000',undefined,{background:true});ownerPressed=byReceipt((list.exceptions||[]).filter(r=>r.owner_press));}catch{ownerPressed=[];}
+    try{const list=await ui.request('/exceptions?status=resolved&kind=KOSHER_ATTESTATION,KOSHER_OATS_HOLD,LOT_REHOLD,WRONG_LOT_HOLD&limit=1000',undefined,{background:true});ownerPressed=byReceipt((list.exceptions||[]).filter(r=>r.owner_press));}catch{ownerPressed=[];}
     render();if(result.count>=1000)ui.notice(ui.t('First 1,000 items shown.','Se muestran los primeros 1.000 elementos.'),'notice');}catch(error){ui.failure(error);}}
   // B76: the message box is at the top of the page; a refusal pressed further down is brought into view.
   function inView(){document.getElementById('notice').scrollIntoView?.({block:'center'});}
@@ -119,7 +133,9 @@
   function renderForm(){resolution.replaceChildren();const item=selected;if(!item)return;
     const panel=ui.el('section',undefined,resolution);panel.className='panel';ui.el('h2',ui.t('Resolve ','Resolver ')+ui.exceptionLabel(item.kind,ui.lang)+' #'+item.id,panel);
     const why=ui.el('p',both(G.explain,item),panel);why.className='neutral exception-explain';
-    const detail=ui.el('div',undefined,panel);detail.innerHTML=ui.draftHtml(item.detail);
+    if(item.kind==='WRONG_LOT_HOLD'){const p=ui.el('p',ui.t(item.detail.message,item.detail.message_es),panel);p.className='notice';}
+    heldBatches(panel,item,true);
+    const detail=ui.el('div',undefined,panel);if(item.kind!=='WRONG_LOT_HOLD')detail.innerHTML=ui.draftHtml(item.detail);
     const form=ui.el('form',undefined,panel);form.className='fields';
     const choices=ui.resolutionChoices(item);
     if(!choices.length){const p=ui.el('p',ui.t('You cannot resolve this one. The owner decides it.','No puedes resolver esta. La decide el propietario.'),panel);p.className='neutral';form.remove();return;}
@@ -158,7 +174,7 @@
       // Show the latest FL snapshot and exact submitted evidence before the decision.
       const current=await ui.request('/exceptions/'+item.id);if(!ui.resolutionChoices(current).includes(kind.value)){selected=current;renderForm();await load();return;}
       confirm({counted_lb:extra.counted_lb,receipt_number:extra.receipt_number,reason:noCopy&&reason?reason.selectedOptions?.[0]?.textContent:undefined});
-      ui.el('h3',ui.t('Review — no decision recorded yet','Revisa — aún no se ha registrado la decisión'),preview);const data=ui.el('div',undefined,preview);data.innerHTML=ui.draftHtml(current.detail)+ui.draftHtml(body.resolution_kind&&labels[body.resolution_kind]?{...body,resolution_kind:String(ui.t(...labels[body.resolution_kind]))}:body);
+      ui.el('h3',ui.t('Review — no decision recorded yet','Revisa — aún no se ha registrado la decisión'),preview);const data=ui.el('div',undefined,preview);data.innerHTML=(current.kind==='WRONG_LOT_HOLD'?'':ui.draftHtml(current.detail))+ui.draftHtml(body.resolution_kind&&labels[body.resolution_kind]?{...body,resolution_kind:String(ui.t(...labels[body.resolution_kind]))}:body);
       if(extra.pressed_by){const p=ui.el('p',extra.pressed_by==='assistant'?ui.t('Will be recorded as: pressed by assistant on Michael’s instruction. Michael’s words: “'+extra.go_ahead_words+'”','Se registrará como: presionado por un asistente por instrucción de Michael. Palabras de Michael: “'+extra.go_ahead_words+'”'):ui.t('Will be recorded as: pressed by Michael himself.','Se registrará como: presionado por Michael mismo.'),preview);p.className='notice';p.dataset.pressPreview=extra.pressed_by;}
       const record=tipped(preview,'button',ui.t('Confirm resolution','Confirmar resolución'),'confirm');record.className='primary';const chosen=kind.value;record.onclick=async()=>{record.disabled=true;
         try{const result=await ui.request('/exceptions/'+item.id+'/'+action,body),outcome=ui.decisionOutcome(action,result);

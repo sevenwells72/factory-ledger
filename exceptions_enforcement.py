@@ -99,7 +99,7 @@ ACTOR_ROUTES = frozenset({
 # pre-make-adjust tag are the owner's to close. NO_SIGNED_COPY is Luz's own
 # notice: she closes it through self_ack(); otherwise only the owner may.
 OWNER_KINDS = frozenset({'KOSHER_ATTESTATION', 'LARGE_CORRECTION', 'LATE_ENTRY', 'SHIPMENT_PROOF_MISSING', 'BOL_PHOTO_MISSING', 'PRE_MAKE_ADJUST', 'ASSISTANT_OFFLINE',
-                         'KOSHER_OVERRIDE', 'KOSHER_OATS_HOLD', 'NO_SIGNED_COPY', 'LOT_REHOLD'})
+                         'KOSHER_OVERRIDE', 'KOSHER_OATS_HOLD', 'NO_SIGNED_COPY', 'LOT_REHOLD', 'WRONG_LOT_HOLD'})
 RESOLUTION_KINDS = {
     'SHORTAGE': ('counted', 'missing_movement', 'voided', 'unverified'),
     'NEGATIVE_BALANCE': ('counted', 'missing_movement', 'voided'),
@@ -111,6 +111,7 @@ RESOLUTION_KINDS = {
     'KOSHER_OVERRIDE': ('acknowledged',),   # migration 101: owner reviews every kosher override
     'KOSHER_OATS_HOLD': ('released',),      # migration 105: Michael releases a wrong-oats batch to ship
     'LOT_REHOLD': ('released',),            # migration 112: Michael releases a batch he put back on hold
+    'WRONG_LOT_HOLD': ('released',),        # migration 119: Michael releases a batch a wrong-lot correction held
     'ASSISTANT_OFFLINE': ('acknowledged',),
     # migration 107: Luz reviews every shipment with no signed copy. She closes it with the signed
     # paper's photo added later, or with one of the set reasons plus a typed note (Michael, 2026-12-09).
@@ -125,6 +126,7 @@ RESOLUTION_KINDS = {
 }
 DEFAULT_RESOLUTIONS = ('resolved', 'waived')
 # Inventory work: closed by Arturo or Michael, never Luz or Miriam (Michael, 2026-12-09).
+OWNER_REVIEWS = frozenset({'STATUS_DIFFERS', 'PACKED_LOT_HELD', 'HOLD_FAILED', 'HOLD_SAVED_LATER'})      # on a WRONG_LOT_REVIEW item
 INVENTORY_KINDS = frozenset({'SHORTAGE', 'NEGATIVE_BALANCE', 'UNIDENTIFIED_LOT', 'WRONG_LOT_REVIEW'})
 # Why a shipment stays without a signed copy: one set reason, always with a typed note.
 NO_SIGNED_COPY_REASONS = {
@@ -1163,9 +1165,10 @@ def needs_both_lots(row):
 
 
 def _owner_only(row):
-    """Kinds only the owner closes, plus a wrong-lot correction between two kinds of lot (118)."""
-    return row['kind'] in OWNER_KINDS or (
-        row['kind'] == 'WRONG_LOT_REVIEW' and 'STATUS_DIFFERS' in ((row.get('detail') or {}).get('review') or []))
+    """Kinds only the owner closes, plus a wrong-lot correction between two kinds of lot (118) or with
+    something about a hold (119)."""
+    return row['kind'] in OWNER_KINDS or (row['kind'] == 'WRONG_LOT_REVIEW' and not OWNER_REVIEWS.isdisjoint(
+        (row.get('detail') or {}).get('review') or []))
 
 
 def _allowed_actions(row, actor, *, unverified=True):
@@ -1407,7 +1410,7 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
         patch = {'photo': receive_matching.attach_missing_photo(api, cur, row, body.attachment_ref, actor)}
     elif row['kind'] == 'UNIDENTIFIED_LOT' and body.resolution_kind == 'identified':
         patch = identified_evidence(cur, row)
-    elif row['kind'] in ('KOSHER_OATS_HOLD', 'LOT_REHOLD'):
+    elif row['kind'] in ('KOSHER_OATS_HOLD', 'LOT_REHOLD', 'WRONG_LOT_HOLD'):
         import lot_holds
         if actor.get('id') is None:
             fail(403, 'NAMED_PERSON_REQUIRED', 'A hold is released by a named person, not a shared key.')

@@ -130,6 +130,9 @@ _KINDS = {
                          'tandas retenidas (avena equivocada)', 'ON HOLD: WRONG OATS', 'RETENIDO: AVENA EQUIVOCADA'),
     'LOT_REHOLD': ('batch back on hold (owner)', 'batches back on hold (owner)', 'tanda retenida de nuevo (dueño)',
                    'tandas retenidas de nuevo (dueño)', 'BACK ON HOLD', 'RETENIDA DE NUEVO'),
+    'WRONG_LOT_HOLD': ('batch on hold after a lot correction', 'batches on hold after a lot correction',
+                       'tanda retenida por corrección de lote', 'tandas retenidas por corrección de lote',
+                       'ON HOLD: LOT CORRECTION', 'RETENIDA: CORRECCIÓN DE LOTE'),
     'WRONG_LOT_REVIEW': ('wrong-lot correction to review', 'wrong-lot corrections to review', 'corrección de lote por revisar',
                          'correcciones de lote por revisar', 'WRONG-LOT REVIEW', 'REVISAR LOTE'),
 }

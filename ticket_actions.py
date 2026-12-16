@@ -17,6 +17,7 @@ import lot_holds
 import yashan_season
 import pack_lot_list
 import wrong_lot
+import wrong_lot_holds
 
 from fastapi import HTTPException
 
@@ -660,7 +661,11 @@ def wrong_lot_warnings(cur, payload, draft, warnings):
         if repeated:
             warnings = [repeated] + [w for w in warnings if moved or w['code'] != 'POSSIBLE_DUPLICATE']
     if info:
-        warnings = wrong_lot.warnings(info, moved, None if moved else draft['new_balance_lb']) + warnings
+        notes = wrong_lot.warnings(info, moved, None if moved else draft['new_balance_lb'])
+        if info.get('holds_on'):        # 119: what goes on hold after it is saved
+            held = wrong_lot_holds.draft_warning(cur, info, draft['product_id'], payload.get('wrong_entry_id'))
+            notes += [held] if held else []
+        warnings = notes + warnings
     return warnings
 
 
