@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 10:11 — Orders list that is easy to search (build queue 3)
+- **File(s) changed:** `main.py`, `dashboard/so-list.js`, `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_orders_list_search.py`, `tests/test_orders_list_ui.js`
+- **What changed:** Order names with a short number, one search over all orders, product and date filters, late orders highlighted, Reservations card hidden. No database change, not deployed.
+- **Why:** Build queue item 3 (B49, B50, B12), by assistant on Michael's instruction.
+
+---
+
 ## 2026-12-16 09:59 — Record pull request 311, database change 114 and the notice-reminders job (changelog rows 385 to 387)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Three rows: 385 purchase requests as built, 386 merged and deployed with migration 114 applied on production, 387 the Railway cron service notice-reminders created.

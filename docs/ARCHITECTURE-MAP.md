@@ -99,6 +99,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
   - `main.py::@app.post("/customers"`, `main.py::def _create_sales_order_core`
   - Routes `/sales/*` and `/export/*` sit between `main.py::# REASON CODES ENDPOINT` and `main.py::# ADMIN PRODUCT & BOM MANAGEMENT`, with no section banner. Find them with `grep -n '^@app.*"/sales' main.py`.
   - `order_tickets.py`, `customer_tickets.py`, `sales_document_tickets.py`
+  - Orders list search and filters: `main.py::def _sales_order_search_sql`
 - UI: `dashboard/so-list.js`, `dashboard/so-detail.css`, `dashboard/office.js`, `dashboard/office-logic.js`
 - Tests:
   - `tests/test_sales_order_*`, `tests/test_order_*`, `tests/test_customer_tickets.py`, `tests/test_resolve_customer.py`

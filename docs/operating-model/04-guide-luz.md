@@ -61,6 +61,11 @@ The shipment stays marked "No signed copy" either way.
 3. Watch for the **duplicate customer PO** warning.
 4. Check the **Order total**: pounds at the price per pound, cases at the price per case.
 
+### Finding an order
+Dashboard → **Sales Orders**. Each order shows its short number ("Order 412"), the customer, the customer's PO and the date wanted. **Late orders are red** and say how many days they are overdue.
+- **Search all orders:** type any part of the customer, a product, the order number or the PO. It looks through every order, also shipped, closed and cancelled ones. Then choose a tab if you want only the open or only the closed ones.
+- **Product**, **Wanted from** and **Wanted to** narrow the list. **Clear filters** shows everything again.
+
 ### Changing an order
 Open the order → **Edit order**. In one place you can:
 - **change** quantity, price, the ship-by date and the notes. Only what you change is saved;

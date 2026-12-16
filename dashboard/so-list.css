@@ -10,6 +10,19 @@
 #orders-list-view .so-explain-trigger { font:inherit; color:inherit; background:transparent; border:0; border-radius:4px; padding:0 3px; min-height:44px; min-width:44px; max-width:100%; text-align:inherit; cursor:help; vertical-align:middle; white-space:nowrap; }
 #orders-list-view .so-explain-trigger::before { content:none; }
 #orders-list-view .order-link { color:var(--primary-text); }
+#orders-list-view :is(.so-short,.so-name,.so-small) { display:block; overflow:hidden; text-overflow:ellipsis; }
+#orders-list-view .so-short { font-weight:600; }
+#orders-list-view .so-small { font-size:12px; font-weight:400; color:var(--text-secondary); }
+/* Late: past its date wanted and not shipped. The words "N days overdue" stand beside it, so color is not the only sign. */
+#orders-list-view .orders-table tr.order-row.so-late > td { background:color-mix(in srgb, var(--danger) 12%, transparent); }
+#orders-list-view .orders-table tr.order-row.so-late > td:first-child { box-shadow:inset 4px 0 0 var(--danger); }
+#orders-list-view .so-late .so-relative { color:var(--danger); font-weight:600; }
+#orders-list-view .so-tabs button[hidden] { display:none; }
+#orders-list-view .orders-narrow { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; }
+#orders-list-view .orders-narrow label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--text-secondary); }
+#orders-list-view .orders-narrow :is(input,button) { min-height:44px; }
+#orders-list-view .orders-narrow input { padding:7px 10px; background:var(--search-bg); border:1px solid var(--search-border); border-radius:var(--radius-sm); color:var(--text); font-size:var(--fl-caption,14px); }
+#orders-list-view #orders-customer-search { width:min(320px,100%); }
 #orders-list-view :is(button,input,summary):focus-visible, .so-explanation summary:focus-visible { outline:2px solid var(--primary-text); outline-offset:2px; }
 #orders-list-view .so-relative { color:var(--text-muted); font-size:12px; margin-left:4px; }
 #orders-list-view .so-health { min-width:44px; font-size:24px; line-height:1; }
@@ -102,14 +115,14 @@
 /* Exited rows leave the readiness and health dimensions silent, including
    their headings, so the complete reason can be read beside the identifier. */
 @media (min-width:769px) {
-  #orders-list-view .so-list-table:has(.order-row[data-state="closed"]) th:nth-child(1),
-  #orders-list-view .so-list-table:has(.order-row[data-state="cancelled"]) th:nth-child(1),
-  #orders-list-view .so-list-table:has(.order-row[data-state="closed"]) th:nth-child(6),
-  #orders-list-view .so-list-table:has(.order-row[data-state="cancelled"]) th:nth-child(6) { width:24px; min-width:24px; visibility:hidden; }
-  #orders-list-view .so-list-table:has(.order-row[data-state="closed"]) th:nth-child(2),
-  #orders-list-view .so-list-table:has(.order-row[data-state="cancelled"]) th:nth-child(2) { width:400px; }
-  #orders-list-view .so-list-table:has(.order-row[data-state="closed"]) th:nth-child(4),
-  #orders-list-view .so-list-table:has(.order-row[data-state="cancelled"]) th:nth-child(4) { width:170px; }
+  #orders-list-view .so-list-table:not(.so-mixed):has(.order-row[data-state="closed"]) th:nth-child(1),
+  #orders-list-view .so-list-table:not(.so-mixed):has(.order-row[data-state="cancelled"]) th:nth-child(1),
+  #orders-list-view .so-list-table:not(.so-mixed):has(.order-row[data-state="closed"]) th:nth-child(6),
+  #orders-list-view .so-list-table:not(.so-mixed):has(.order-row[data-state="cancelled"]) th:nth-child(6) { width:24px; min-width:24px; visibility:hidden; }
+  #orders-list-view .so-list-table:not(.so-mixed):has(.order-row[data-state="closed"]) th:nth-child(2),
+  #orders-list-view .so-list-table:not(.so-mixed):has(.order-row[data-state="cancelled"]) th:nth-child(2) { width:400px; }
+  #orders-list-view .so-list-table:not(.so-mixed):has(.order-row[data-state="closed"]) th:nth-child(4),
+  #orders-list-view .so-list-table:not(.so-mixed):has(.order-row[data-state="cancelled"]) th:nth-child(4) { width:170px; }
   #orders-list-view .order-row[data-state="closed"] .so-exit-chip,
   #orders-list-view .order-row[data-state="cancelled"] .so-exit-chip { max-width:none; }
 }
@@ -129,4 +142,9 @@
 @media (max-width:768px) {
   #section-orders .so-table-header { padding:8px; }
   #orders-table-tools { width:100%; }
+}
+@media (max-width:768px) {
+  #orders-list-view .orders-narrow { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); width:100%; grid-column:1/-1; }
+  #orders-list-view .orders-narrow > label:first-child, #orders-list-view .orders-narrow > button { grid-column:1/-1; }
+  #orders-list-view .orders-narrow input { width:100%; box-sizing:border-box; }
 }
