@@ -429,3 +429,27 @@ def test_reminder_names_an_order_already_on_the_way(client, db_cursor, on, item)
     assert len(rule) == 1 and rule[0]['to'] == ['Luz', 'Michael']
     assert 'already on the way from before: PO PO-OLD' in rule[0]['body']
     assert 'ya en camino de antes: PO PO-OLD' in rule[0]['body_es']
+
+
+# ---------------------------------------------------------------------------
+# Codex round 2
+# ---------------------------------------------------------------------------
+def test_luz_is_offered_a_recently_closed_order_to_link(client, db_cursor, on, item):
+    er = order(db_cursor, item, reference='PO-D', qty=25)
+    db_cursor.execute("UPDATE expected_receipts SET status='closed' WHERE id=%s", (er,))
+    r = made(client, item)
+    [found] = [x for x in listed(client, 'Luz')['requests'] if x['id'] == r['id']]
+    assert [(o['id'], o.get('closed')) for o in found['orders_on_the_way']] == [(er, True)]
+
+
+def test_a_link_to_an_order_cancelled_since_can_be_undone(client, db_cursor, on, item):
+    er = order(db_cursor, item, reference='PO-E', qty=25)
+    r = made(client, item, acknowledged_existing=True)
+    client.post(f"/purchase-requests/{r['id']}/link", json={'order_id': er}, headers=named('Michael'))
+    db_cursor.execute("UPDATE expected_receipts SET status='cancelled' WHERE id=%s", (er,))
+    found = one(client, r['id'])
+    assert found['status'] == 'not_ordered' and found['order'] is None and found['linked_order_id'] == er
+    undone = client.post(f"/purchase-requests/{r['id']}/unlink", json={'note': 'PO-E was cancelled'}, headers=named('Luz'))
+    assert undone.status_code == 200 and undone.json()['request']['linked_order_id'] is None
+    order(db_cursor, item, reference='PO-F')
+    assert one(client, r['id'])['status'] == 'ordered'

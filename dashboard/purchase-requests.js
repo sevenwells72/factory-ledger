@@ -14,7 +14,7 @@
   const key=()=>{try{if(window.crypto&&window.crypto.randomUUID)return window.crypto.randomUUID();}catch(e){}return 'pr-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12);};
   function line(parent,en,es){const p=ui.el('p',ui.t(en,es),parent);p.className='notice-meta';return p;}
   function orderRef(o){return o.reference_number?'PO '+o.reference_number:'#'+o.id;}
-  function orderText(o){return orderRef(o)+(o.supplier_name?' · '+o.supplier_name:'')+' · '+qty(o.remaining!==undefined?o.remaining:o.expected_qty)+ui.t(' still expected',' pendientes')+(o.expected_date?' · '+ui.t('due ','llega ')+day(o.expected_date):'');}
+  function orderText(o){return orderRef(o)+(o.supplier_name?' · '+o.supplier_name:'')+' · '+(o.closed?ui.t('closed','cerrado'):qty(o.remaining!==undefined?o.remaining:o.expected_qty)+ui.t(' still expected',' pendientes'))+(o.expected_date?' · '+ui.t('due ','llega ')+day(o.expected_date):'');}
   async function send(path,body,done){if(busy)return;busy=true;const mine=revision;
     try{const r=await ui.request(path,body);if(mine!==revision)return;document.getElementById('notice').hidden=true;done&&done(r);await load();}
     catch(error){if(mine===revision){if(!(done&&done.refused&&done.refused(error)))ui.failure(error);}}finally{busy=false;}}
@@ -67,7 +67,8 @@
     if(r.delivery)line(card,'First delivery '+(r.delivery.receipt_number||'')+' '+when(r.delivery.delivered_at)+' · the order stays open for the rest','Primera entrega '+(r.delivery.receipt_number||'')+' '+when(r.delivery.delivered_at)+' · el pedido sigue abierto para el resto');
     if(r.cancelled){line(card,'Cancelled by '+(r.cancelled.by||'?')+' '+when(r.cancelled.at),'Cancelada por '+(r.cancelled.by||'?')+' '+when(r.cancelled.at));const p=ui.el('p',r.cancelled.reason||'',card);p.className='notice-body';}
     if(r.status==='cancelled')return;
-    const closedByLink=r.status==='closed'&&data.can_order&&r.order&&r.order.how==='linked';
+    const hasLink=data.can_order&&r.linked_order_id!==null&&r.linked_order_id!==undefined;
+    const closedByLink=r.status==='closed'&&hasLink;
     if(r.status==='closed'&&!closedByLink)return;
     const actions=ui.el('div',undefined,card);actions.className='notice-actions';
     if(data.can_order&&r.status==='not_ordered'){
@@ -82,7 +83,8 @@
       }else line(actions,'No open order for this item yet. Enter the order in Factory Ledger and this request shows Ordered by itself.','Aún no hay pedido abierto de este artículo. Registra el pedido en Factory Ledger y esta solicitud aparecerá como Pedido sola.');}
     const reasonLabel=ui.el('label',ui.t('Reason','Motivo'),actions),reason=ui.el('input',undefined,reasonLabel);reason.maxLength=1000;reason.dataset.reason='';
     const ask=(path,button)=>()=>{if(reason.value.trim().length<5)return ui.notice(ui.t('Type the reason (at least 5 characters).','Escribe el motivo (al menos 5 caracteres).'));send(path,{note:reason.value.trim()});};
-    if(data.can_order&&r.order&&r.order.how==='linked'){const undo=ui.el('button',ui.t('Undo link','Deshacer vínculo'),actions);undo.type='button';undo.dataset.unlinkRequest='';undo.onclick=ask('/purchase-requests/'+r.id+'/unlink');}
+    if(hasLink){
+      if(!r.order)line(actions,'Linked to order #'+r.linked_order_id+', which was cancelled. Undo the link so a new order counts.','Vinculada al pedido #'+r.linked_order_id+', que se canceló. Deshaz el vínculo para que cuente un pedido nuevo.');const undo=ui.el('button',ui.t('Undo link','Deshacer vínculo'),actions);undo.type='button';undo.dataset.unlinkRequest='';undo.onclick=ask('/purchase-requests/'+r.id+'/unlink');}
     const mine=data.can_enter&&r.status==='not_ordered'&&r.requested_by===data.me;
     if((data.can_order&&r.status!=='closed')||mine){const cancel=ui.el('button',ui.t('Cancel request','Cancelar solicitud'),actions);cancel.type='button';cancel.dataset.cancelRequest='';cancel.onclick=ask('/purchase-requests/'+r.id+'/cancel');}
     if(!actions.children.length)actions.remove&&actions.remove();}

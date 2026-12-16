@@ -159,6 +159,7 @@ def view(row):
            'unit': (row['uom'] or 'lb') if row['product_id'] is not None else None,
            'note': row['note'], 'requested_by': row['requested_by_actor'] or row['requested_by'],
            'requested_by_actor_id': row['requested_by_actor_id'], 'created_at': _iso(row['created_at']),
+           'linked_order_id': row['linked_order_id'],          # kept even if that order was cancelled since
            'order': None, 'delivery': None, 'cancelled': None}
     if row['order_id'] is not None and status in ('ordered', 'closed'):
         out['order'] = {'id': row['order_id'], 'how': row['order_how'], 'reference_number': row['reference_number'],
@@ -208,6 +209,22 @@ def existing(cur, product_id, exclude=None):
     """What a new request for this item would duplicate: open requests and orders on the way."""
     requests = [r for r in listing(cur, 'open', product_id=product_id) if r['id'] != exclude]
     return {'open_requests': requests, 'orders_on_the_way': on_the_way(cur, product_id)}
+
+
+def link_choices(cur, product_id):
+    """Orders Luz or Michael may link a request to: this item's open orders, and its orders closed
+    in the last 90 days (a delivery may have closed one before anyone linked it). Never cancelled."""
+    open_ = on_the_way(cur, product_id)
+    cur.execute('''SELECT er.id, er.reference_number, er.expected_qty, er.expected_date, er.created_at,
+                          s.name AS supplier_name
+                   FROM expected_receipts er LEFT JOIN suppliers s ON s.id = er.supplier_id
+                   WHERE er.status = 'closed' AND er.product_id = %s
+                     AND COALESCE(er.updated_at, er.created_at) >= now() - interval '90 days'
+                   ORDER BY COALESCE(er.updated_at, er.created_at) DESC, er.id DESC LIMIT 20''', (product_id,))
+    closed = [{'id': r['id'], 'reference_number': r['reference_number'], 'supplier_name': r['supplier_name'],
+               'expected_qty': float(r['expected_qty']), 'expected_date': _iso(r['expected_date']),
+               'placed_at': _iso(r['created_at']), 'closed': True} for r in cur.fetchall()]
+    return open_ + closed
 
 
 def on_the_way(cur, product_id):
@@ -464,7 +481,7 @@ def register_routes(app, api):
             items = listing(cur, show, limit=300 if show == 'all' else None)
             for item in items:
                 if item['status'] == 'not_ordered' and item['product_id'] is not None and name in ORDERERS:
-                    item['orders_on_the_way'] = on_the_way(cur, item['product_id'])
+                    item['orders_on_the_way'] = link_choices(cur, item['product_id'])
             return {'available': True, 'me': name, 'show': show, 'requests': items,
                     'can_enter': name == ENTERER, 'can_order': name in ORDERERS,
                     'products': products(cur) if name == ENTERER else []}

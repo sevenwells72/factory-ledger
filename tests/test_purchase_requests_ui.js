@@ -48,7 +48,7 @@ test('Arturo sees the form; the same key is sent again when he adds his anyway a
 
 test('Luz links a request to an order on the way and has no form',async()=>{
  const page=await run({available:true,me:'Luz',can_enter:false,can_order:true,products:[],
-  requests:[request({orders_on_the_way:[{id:8,reference_number:'PO-8',remaining:200}]}),request({id:6,status:'ordered',order:{id:9,how:'linked',reference_number:'PO-9',linked_by:'Michael'}})]});
+  requests:[request({orders_on_the_way:[{id:8,reference_number:'PO-8',remaining:200}]}),request({id:6,status:'ordered',linked_order_id:9,order:{id:9,how:'linked',reference_number:'PO-9',linked_by:'Michael'}})]});
  assert.equal(page.nodes().some(n=>n.dataset.requestForm===''),false);
  const select=page.nodes().find(n=>n.dataset.linkOrder==='');select.value='8';
  page.nodes().find(n=>n.dataset.linkRequest==='').onclick();await tick();
@@ -61,12 +61,22 @@ test('Luz links a request to an order on the way and has no form',async()=>{
 
 test('a request closed through a hand-made link can still have that link undone; nothing else on closed cards',async()=>{
  const page=await run({available:true,me:'Michael',can_enter:false,can_order:true,products:[],
-  requests:[request({id:7,status:'closed',order:{id:9,how:'linked',reference_number:'PO-9'},delivery:{receipt_number:'RCV-1'}}),
+  requests:[request({id:7,status:'closed',linked_order_id:9,order:{id:9,how:'linked',reference_number:'PO-9'},delivery:{receipt_number:'RCV-1'}}),
             request({id:8,status:'closed',order:{id:10,how:'placed',reference_number:'PO-10'},delivery:{receipt_number:'RCV-2'}})]});
  const linked=page.nodes().find(n=>n.dataset.requestId===7),placed=page.nodes().find(n=>n.dataset.requestId===8);
  assert.ok(walk(linked).some(n=>n.dataset.unlinkRequest===''));
  assert.equal(walk(linked).some(n=>n.dataset.cancelRequest===''),false);
  assert.equal(walk(placed).some(n=>n.tag==='button'),false);
+});
+
+test('a link to an order cancelled since still shows Undo link; closed orders are offered to link',async()=>{
+ const page=await run({available:true,me:'Luz',can_enter:false,can_order:true,products:[],
+  requests:[request({id:9,linked_order_id:4,order:null}),request({id:10,orders_on_the_way:[{id:5,reference_number:'PO-5',closed:true}]})]});
+ const cancelled=page.nodes().find(n=>n.dataset.requestId===9);
+ assert.ok(walk(cancelled).some(n=>n.dataset.unlinkRequest===''));
+ assert.ok(walk(cancelled).some(n=>/order #4, which was cancelled/.test(n.textContent)));
+ const other=page.nodes().find(n=>n.dataset.requestId===10);
+ assert.ok(walk(other).some(n=>n.tag==='option'&&/PO PO-5 · closed/.test(n.textContent)));
 });
 
 test('before FL switches it on the page says so and shows nothing else',async()=>{
