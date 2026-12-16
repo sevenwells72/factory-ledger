@@ -162,6 +162,19 @@ def test_a_list_on_a_lot_with_one_number_pools_it_and_keeps_that_number(client, 
     assert one['lot_code'] in client.get('/trace/supplier-lot/S-1', headers=headers(key)).text
 
 
+def test_a_lot_that_waits_for_its_number_is_never_pooled(client, db_cursor, delivery, actors):
+    key = actors['floor']['key']
+    none = {k: v for k, v in delivery.items() if k != 'supplier_lot_code'} | {'no_supplier_lot': True}
+    _, saved = receive(client, none, key)
+    again = {'lot_code': saved['lot_code'], 'bol_reference': 'TRUCK-2'}
+    for body in (several(none, 'A-100', 'N/A', **again), several(none, 'N/A', 'N/A', **again),
+                 several(delivery, 'A-100', 'B-200', **again)):
+        assert codes(prepare(client, body, key)['blockers']) == ['LOT_IDENTITY_REQUIRES_CORRECTION']
+    assert prepare(client, none | again, key)['blockers'] == []      # another one without a number, as before
+    lot = lot_row(db_cursor, saved['lot_id'])
+    assert lot['identity_status'] == 'unidentified' and lot['lot_type'] == 'single_supplier' and listed(db_cursor, saved['lot_id']) == []
+
+
 def test_two_different_single_numbers_keep_the_older_rule(client, delivery, actors):
     key = actors['floor']['key']
     _, one = receive(client, delivery | {'supplier_lot_code': 'S-1'}, key)

@@ -620,7 +620,7 @@ test('A source lot added and removed, a batch or FIFO tapped during a baking-dat
   input.value='2026-12-14';let late=input.onchange();addAndRemove();input.value='2026-12-14';const again=input.onchange();answer({lots:[lot],baked_on:'2026-12-14'});await again;
   h.submit();assert.equal(h.tickets.at(-1).body.lot_allocations[0].lot_id,21,'a new lookup still works');
   for(const tap of [()=>h.find(node=>node.dataset.recentLot==='21').onclick(),()=>h.button('Use suggested FIFO (oldest first)').onclick()]){
-    input.value='2026-12-14';late=input.onchange();tap();assert.doesNotMatch(text(),/Looking for that day/);addAndRemove();const n=h.tickets.length;h.submit();assert.equal(h.tickets.length,n+1);
+    input.value='2026-12-14';late=input.onchange();tap();assert.doesNotMatch(text(),/Looking for that day/);const n=h.tickets.length;h.submit();assert.equal(h.tickets.length,n+1,'the tap alone frees the form');addAndRemove();h.submit();assert.equal(h.tickets.length,n+2);
     answer({lots:[lot],baked_on:'2026-12-14'});await late;}
 });
 test('Pack of a bought bulk item keeps FIFO without a question',async()=>{

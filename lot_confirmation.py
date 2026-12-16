@@ -382,7 +382,8 @@ def identity_draft(api, cur, payload, draft):
         cur.execute('SELECT identity_status,identify_by,supplier_lot_code FROM lots WHERE id=%s', (lid,))
         prior = cur.fetchone()
         if prior['identity_status'] == 'unidentified':
-            if status == 'identified':
+            # A list, also one with a blank number, would pool the lot and end its correction.
+            if status == 'identified' or payload.get('supplier_lot_entries'):
                 fail('LOT_IDENTITY_REQUIRES_CORRECTION', 'Identify this lot through a supplier-lot correction with a reason, not another receipt.')
             due = prior['identify_by']
         elif prior['identity_status'] == 'identified' and status == 'unidentified':
