@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 09:59 — Record pull request 311, database change 114 and the notice-reminders job (changelog rows 385 to 387)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Three rows: 385 purchase requests as built, 386 merged and deployed with migration 114 applied on production, 387 the Railway cron service notice-reminders created.
+- **Why:** Michael's yes by tap, 2026-12-16 9:44 AM ET. Record only; append only.
+
+---
+
 ## 2026-12-16 09:47 — Record pull request 316 and the master key replacement (changelog rows 383 and 384)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Two rows added, nothing else changed. Pull request 316 is live as d55d0637; the production master key was replaced and the old one is refused. No key value is written anywhere.
