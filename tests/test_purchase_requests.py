@@ -154,13 +154,17 @@ def test_before_114_the_list_says_not_switched_on_and_the_older_queue_works(clie
 
 
 def test_after_114_the_older_queue_reads_and_writes_nothing(client, db_cursor, on, item):
-    for r in (client.get('/supply-requests', headers=headers()),
-              client.post('/supply-requests', json={'product_id': item['product_id'], 'requested_by': 'Floor'},
+    made(client, item)
+    for key in (headers(), headers(main.DASHBOARD_API_KEY), named('Miriam'), named('Luz')):
+        old = client.get('/supply-requests?status=all', headers=key)
+        assert old.status_code == 200, old.text
+        assert old.json()['supply_requests'] == [] and old.json()['moved_to'] == 'purchase-requests.html'
+    for r in (client.post('/supply-requests', json={'product_id': item['product_id'], 'requested_by': 'Floor'},
                           headers=headers()),
               client.patch('/supply-requests/1', json={'status': 'done'}, headers=headers())):
         error(r, 410, 'SUPPLY_REQUESTS_REPLACED')
     db_cursor.execute('SELECT count(*) AS n FROM supply_requests')
-    assert db_cursor.fetchone()['n'] == 0
+    assert db_cursor.fetchone()['n'] == 1
 
 
 # ---------------------------------------------------------------------------

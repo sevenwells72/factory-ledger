@@ -74,11 +74,21 @@ def _serialize_supply_request(row: dict) -> dict:
     }
 
 
+MOVED = {"supply_requests": [], "count": 0, "open_count": 0, "moved_to": "purchase-requests.html",
+         "message": "Supply requests are now Purchase requests.",
+         "message_es": "Las solicitudes de suministros ahora son Solicitudes de compra."}
+
+
+def replaced(cur):
+    import purchase_requests
+    return purchase_requests.active(cur)
+
+
 def refuse_once_replaced(cur):
     """Migration 114 turns this queue into purchase requests, which only Arturo, Luz and Michael
-    see (owner, 2026-12-03 and 2026-12-10). From then on this older route reads and writes nothing."""
-    import purchase_requests
-    if purchase_requests.active(cur):
+    see (owner, 2026-12-03 and 2026-12-10). From then on this older route writes nothing, and its
+    list answers empty with a pointer to the new page (no row is shown to anyone here)."""
+    if replaced(cur):
         raise HTTPException(status_code=410, detail={
             "error_code": "SUPPLY_REQUESTS_REPLACED",
             "message": "Supply requests are now Purchase requests: open Purchase requests in the menu.",
@@ -290,7 +300,8 @@ def register_routes(app, api):
         sql += " ORDER BY sr.created_at DESC, sr.id DESC LIMIT %s"
         params.append(limit)
         with api.get_transaction() as cur:
-            refuse_once_replaced(cur)
+            if replaced(cur):
+                return dict(MOVED)
             cur.execute(sql, params)
             rows = cur.fetchall()
         items = [_serialize_supply_request(dict(r)) for r in rows]

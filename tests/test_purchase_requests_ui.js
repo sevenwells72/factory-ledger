@@ -21,6 +21,13 @@ test('page loads its script, never writes HTML, and is in the dashboard menu',()
  assert.match(read('index.html'),/href="purchase-requests\.html"/);
 });
 
+test('home page: once FL says the list moved, Supplies links to the new page and Request Supply goes there',()=>{
+ const js=read('dashboard.js');
+ assert.match(js,/state\.supplies\.movedTo = typeof data\.moved_to === 'string'/);
+ assert.match(js,/if \(state\.supplies\.movedTo\) \{ window\.location\.href = state\.supplies\.movedTo; return; \}/);
+ assert.match(read('index.html'),/dashboard\.js\?v=94/);
+});
+
 test('Arturo sees the form; the same key is sent again when he adds his anyway after the warning',async()=>{
  const found={open_requests:[request({id:3,requested_by:'Arturo'})],orders_on_the_way:[{id:8,reference_number:'PO-8',supplier_name:'Mill',remaining:200}]};
  const page=await run({available:true,me:'Arturo',can_enter:true,can_order:false,requests:[request()],products:[{id:2,name:'Coconut'}]},
