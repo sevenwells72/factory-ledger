@@ -58,7 +58,7 @@ The shipment stays marked "No signed copy" either way.
 ### New orders
 1. Dashboard → **Sales Orders** → **New Sales Order** → upload the PO (PDF or photo) → check every line → approve. This opens a draft; press **Record**.
 2. Phone or text order: **Office** → New order.
-3. Watch for the **duplicate customer PO** warning.
+3. Watch for the **duplicate** warnings: the same customer PO, or the same products for the same customer within 3 days of the same date wanted. The warning names the other order. If yours is a different order, tick the box and record it.
 4. Check the **Order total**: pounds at the price per pound, cases at the price per case.
 
 ### Changing an order

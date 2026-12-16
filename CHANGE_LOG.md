@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 10:17 — Warning for a possible duplicate order (build queue 4, card B48)
+- **File(s) changed:** `order_tickets.py`, `tests/test_similar_order_warning.py`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/04-guide-luz.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** A new order warns when the same customer already has an order with the same products within 3 days of the same date wanted; one tick saves it anyway.
+- **Why:** Build queue of 2026-12-16, number 4; by assistant on Michael's instruction.
+
+---
+
 ## 2026-12-16 09:59 — Record pull request 311, database change 114 and the notice-reminders job (changelog rows 385 to 387)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Three rows: 385 purchase requests as built, 386 merged and deployed with migration 114 applied on production, 387 the Railway cron service notice-reminders created.
