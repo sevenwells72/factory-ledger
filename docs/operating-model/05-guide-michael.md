@@ -1,77 +1,85 @@
 # D3. Michael — Owner guide
 
-**Primary tool: the dashboard.** You use these parts of it:
-- **Operations → Needs Attention**;
-- **Exceptions**, for approvals;
-- **Week**, the weekly list only you can open;
-- **History**;
-- **Traceability**;
-- **Shift Summary**.
+*Checked against the live system on December 15, 2026 (changelog rows up to 377).*
 
-**Secondary:** the Office GPT, and later FL Assistant or the read-only connector, for quick questions ("how much coconut flake is on hand by lot?").
-**Aim: no routine entries.** Your entries should be approvals, decisions and the rare owner-only correction.
+**Main tool: the dashboard.** Tap **Michael**. Your name button is enough for every owner button; there is no key or password to type.
+**Aim: no routine entries.** Your work here is approvals, decisions and the rare correction.
 
-Your production account is **"Blubber", role owner**. It is the only account that has been used, and it was used from engineering sessions, not from the dashboard.
+On older receipts and in some lists your account is shown as **"Blubber"**. That is you.
 
-> **Corrected Dec 15, 2026:** the Exceptions page is visible in production. Tap your name and do your approvals there yourself. It lists **open** items. Items already resolved or waived are on the **Week** page, in the week they were closed.
+## Daily, about 15 minutes
 
----
-
-## Daily (about 15 minutes, morning)
-
-| Purpose | Where | What to look at |
+| What | Where | What to look at |
 |---|---|---|
-| **Operational overview** | Dashboard → **Operations** → **Needs Attention** chips | Overdue expected receipts, overdue orders, blocked dispatch, low stock, supply requests, refresh failures |
-| **Production status** | Operations → **Today So Far**; **Production Calendar** | Batches, pans and cases recorded; compare with what you expected |
-| **Yesterday's sign-off** | **Shift Summary** → yesterday | Did Arturo press **Confirm**? Read every "Confirm with notes" and "Something is missing" |
-| **Exceptions / approvals** | **Exceptions** page | Large corrections (over 500 lb with no photo) waiting for you; late entries; overdue shortages and unidentified lots. Approve or reject each one. Approving produces an XR receipt. |
-| **Outstanding orders** | **Sales Orders → Overdue / Ready to ship** | Orders at risk |
-| **Shortages** | Needs Attention → low stock; Exceptions → SHORTAGE | Ingredients short for planned work |
-| **Unidentified supplier lots** | Exceptions → UNIDENTIFIED_LOT | Each has a 7-business-day deadline. Today 2 are open: flax (66) and monk fruit (67), from the Oct 28 Found entries. |
-| **Inventory accuracy** | Operations → **ledger health checks** (integrity panel) | Any red check is a data problem; ask for it to be investigated |
+| **Your notices** | **My notices** (number in the menu) | Large corrections, holds and orders whose oats do not match. These also reach you by email |
+| **Items waiting for you** | **Exceptions** | See "What only you can do" below |
+| **Yesterday's sign-off** | **Shift Summary** → yesterday | Did Arturo confirm? Read every note, and the coconut yield differences |
+| **Orders at risk** | **Sales Orders** → Overdue, Ready to ship | |
+| **Nightly check** | The reconciliation email | Lots below zero, makes that do not match the recipe, coconut batches left unfinished |
 
-## Weekly (about 45 minutes)
+## Weekly, about 45 minutes
 
-| Purpose | Where | What |
-|---|---|---|
-| **What changed and why** | **Week** (menu, shown only when your name is chosen) | One list for Monday to Sunday, New York time: corrections, found stock, voids, changed entries, review items opened, resolved and waived, differences from the recipe or the coconut yield, unfinished batches, changes to orders already entered, quantities corrected after shipping, closed, cancelled and reopened orders, shift reports with notes. Each line says who, when, what and the typed reason. Read the highlighted lines first. **Week before** goes back. The page changes nothing. |
-| **Employee activity and accountability** | **History**, filtered by week; each entry shows who entered it | After switch-on, every entry has a name. Look for entries by "legacy-shared-key": after the cutover there should be **none**. |
-| **Weekly operations report** | History (Production, Packing, Shipping) + Sales Orders → Shipped + **Export Matrix** | Volume made, packed and shipped |
-| **Production efficiency** | **Runs** page (if runs are planned there); Production Calendar; batch yields compared to the recipe | Yields and the #8 monk-fruit recipe question are listed in `UNVERIFIED-BALANCES.md` |
-| **Recurring problems** | **Week** page: resolved and waived review items, week by week (the Exceptions page lists only open items) | Same product short again and again, same supplier with no lot code, many late entries by one person |
-| **Traceability spot check** | **Traceability** → pick one finished lot → trace back to supplier lots | Should resolve without gaps. Note: Coconut Flake FOUND-011 is a **pooled** lot (159,250 lb from at least 10 supplier lots). A recall on any of those supplier lots covers the whole pool and lot 6013. |
-| **QuickBooks check** | With Luz | Shipped orders vs invoices |
+| What | Where |
+|---|---|
+| **What changed and why** | **Week** (menu; only you can open it). Monday to Sunday, New York time: corrections, found stock, voids, changed entries, review items opened, resolved and waived, differences from the recipe or the coconut yield, unfinished batches, changes to orders already entered, quantities corrected after shipping, closed, cancelled and reopened orders, shift reports with notes. Each line says who, when, what and the typed reason. Read the highlighted lines first. **Week before** goes back. The page changes nothing |
+| **The same problem again** | **Week**, week by week: the same product short, the same supplier with no lot code, late entries by the same person. The Exceptions page shows mainly open items |
+| **Traceability spot check** | **Traceability** → one finished lot → back to the supplier lots. Coconut Flake FOUND-011 is a **pooled** lot from at least 10 supplier lots; a recall of any of them covers the whole pool |
+| **QuickBooks** | With Luz: shipped orders against invoices |
 
-## What should reach you automatically
+## What only you can do
 
-**Built and working:** these become owner exceptions and appear on the Exceptions page.
-- Any correction over 500 lb **with no photo** (a block: it waits for you).
-- Any entry 2–14 days late, made by anyone but you.
-- Kosher attestations for extra-kosher production.
-- Shortages and unidentified lots that pass their deadline (they show as overdue).
-- Assistant outage (an `ASSISTANT_OFFLINE` exception to you).
+| Button | When |
+|---|---|
+| **Approve or reject an extra-kosher entry** | The batch waits for you and is not in stock until you approve |
+| **Release a wrong-oats batch** | A Sunshine or Setton batch was made with oats that are not Yoshon. It is saved but ON HOLD, with everything packed from it. Releasing lets it ship |
+| **Put a released batch back on hold** | Exceptions → **Released holds**. First you see every lot that would be held and what has already shipped. Nothing already shipped is called back |
+| **Release that hold again** | The same page |
+| Void any entry, of any day and person | On the receipt |
+| Enter something more than 14 days back; move a received date more than 14 days back | |
+| Reopen an order; close one as "shipped, not recorded" | Order page or Office |
+| Close a missing signed-BOL photo of a shipment, a late entry, or an unidentified lot without a code | Exceptions |
 
-**Gaps:**
-- **There is no text message or phone notification.** Some things are emailed to your alert address: large corrections, production holds, the nightly check and your personal notices. Everything else waits on the Exceptions page until you open it.
-- **The Monday email** (8 AM New York time, a link to last week's page, no list) starts only after its scheduled job is created in Railway. Steps: [weekly-view.md](../deployments/weekly-view.md).
-- **Corrections made through the GPTs never reach you**, because the direct route skips the approval rule. That is a reason to make the GPTs read-only.
-- Over 500 lb **with** a photo posts without your approval and is only highlighted. Decide whether that is acceptable.
+**Who is pressing this button?** Approving an extra-kosher entry, releasing a hold, putting a batch back on hold and releasing that hold ask this every time (rejecting does not):
+- **I am pressing this myself**, or
+- **An assistant is pressing this on my instruction**, with your exact words.
 
-## Owner-only actions
+Nothing is chosen for you. The answer is kept with the decision and shown on the receipt, the trace report and the list **Kosher approvals and releases**. Decisions before December 15 say "Not recorded", except one: the late label on MK-261203-002. The choice records what the person at the button said; it does not prove it.
 
-- Approve or reject held corrections.
-- Kosher attestation.
-- Void anyone's entry.
-- Backdate more than 14 days.
-- Close an order as "shipped, not recorded".
-- Waive or write off an exception.
+You and Luz can also correct an ordered quantity after it shipped, with a photo of the paperwork and a reason.
 
-Do them on the **Exceptions** and **Receipt** pages.
+## Who decides what
 
-## Decisions waiting for you now
+| | Arturo | Luz | Miriam | Michael |
+|---|---|---|---|---|
+| Counts, found stock, shortages, lots with no supplier code | Yes | No | No | Yes |
+| Change an order's lines or header | No, views only | Yes | Yes | Yes |
+| Cancel or close a whole order | Yes | Yes | Yes | Yes |
+| Correct an ordered quantity after shipping | No | Yes | No | Yes |
+| Link a delivery to its order later | No | Yes | No | Yes |
+| Close a missing delivery photo with a reason | Yes | Yes | No | Yes |
+| Void | Own, same day | Own, same day | Own, same day | Any |
 
-1. **Switch-on of personal sign-in and FL Assistant in production.** See [07](07-issues-and-recommendations.md) §1.
-2. **#9 Regular:** Factory Ledger shows 7,883 lb; Arturo counted 1,682. Decide the lot split (container labels or oldest first).
-3. **Confirm** that "Almond Vanilla" = product 113 and "PB and Banana Mix" = product 122 (Found 475 lb and 1,120 lb).
-4. **Is the absence of receive, make, pack and ship entries since Oct 23 real?** If work happened, it needs to be entered (late-entry rules will apply).
-5. **Master-key rotation** (it has been exposed) and the read-only GPT cutover date.
+The name buttons say **who did it**. They do not prove it: anyone who can open the page can tap any name.
+
+## Emails you get
+
+- an adjustment over 500 lb (it is recorded at once; nothing waits for you);
+- an extra-kosher entry waiting for approval, or a kosher override;
+- a batch put ON HOLD for the wrong oats;
+- an order whose Regular or Yoshon mark differs from the delivery;
+- an ordered quantity corrected after shipping;
+- the nightly check.
+
+They come from `notices@cnscoinc.com`. There is no text message. **The Monday email** with the link to the week does not exist yet: its scheduled job has not been created. Steps: [weekly-view.md](../deployments/weekly-view.md).
+
+## Rules that run by themselves
+
+| Rule | What happens |
+|---|---|
+| **Yoshon season** | From September 25, 2026 to April 19, 2027, Sunshine and Setton batches need Yoshon oats. The next season starts September 25, 2027 and **has no end date yet** |
+| **Regular batches** | May use any oats |
+| **Ship** | Needs a photo of the signed paper, or "No signed copy" with a typed explanation, which goes to Luz |
+| **Receive** | Asks for the BOL photo and the PO number. A missing photo never stops the delivery; it opens an item |
+| **Coconut batches** | Booked at the set yield (364.18 lb or 312 lb per batch) unless a weight is typed. The Pack that finishes the batch writes the difference, up to 10% |
+| **Stock corrections** | Need a reason typed in the person's own words |
+| **The two ChatGPT assistants** | Can read, but can no longer record |
