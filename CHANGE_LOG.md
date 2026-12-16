@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 09:47 — Record pull request 316 and the master key replacement (changelog rows 383 and 384)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Two rows added, nothing else changed. Pull request 316 is live as d55d0637; the production master key was replaced and the old one is refused. No key value is written anywhere.
+- **Why:** Michael's yes by tap, 2026-12-16 9:40 AM ET, by assistant on Michael's instruction.
+
+---
+
 ## 2026-12-16 09:08 — Granola coconut choice: test helper accepts the new setting
 - **File(s) changed:** `tests/test_batch_lot_balances_round_d.py`
 - **What changed:** The frozen copy of the old lot picker in this test accepts the new optional setting and checks it is not used there. Test only.
