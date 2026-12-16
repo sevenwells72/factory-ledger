@@ -124,8 +124,8 @@ def test_delivery_of_the_other_kind_onto_an_existing_lot_is_refused(client, db_c
         again = prepare(client, second, key)
         assert again['can_commit'] is False
         blocker = next(b for b in again['blockers'] if b['code'] == 'LOT_KOSHER_TIER_MISMATCH')
-        assert f'is {lot_is}; this delivery is {delivery_is}' in blocker['message']
-        assert f'es {lot_is}; esta entrega es {delivery_is}' in blocker['message_es']
+        assert f'is {lot_is}. This delivery is {delivery_is}, so' in blocker['message']
+        assert f'es {lot_is}. Esta entrega es {delivery_is}, así' in blocker['message_es']
         assert 'will add to existing' not in str(again['draft'])
         refused = commit(client, again, key)
         assert refused.status_code == 409, refused.text

@@ -32,7 +32,7 @@ from assistant_intents import office_handoff, is_receive_continuation, customer_
 from assistant_voice import normalize_voice_text, normalize_order_code
 from assistant_receive import merge_receive_lot_facts, normalize_receive_arguments, package_facts, split_receive_items
 
-ROUTES = ('session', 'resume', 'turn', 'record', 'cancel', 'confirm-sku', 'attachment', 'attachment/read', 'transcribe')
+ROUTES = ('session', 'resume', 'turn', 'record', 'cancel', 'confirm-sku', 'receive-new-lot', 'attachment', 'attachment/read', 'transcribe')
 ACTOR_ROUTES = frozenset({('POST', '/assistant/' + p) for p in ROUTES} |
                          {('GET', '/correction-reasons')})
 MAX_PHOTO = 5 * 1024 * 1024
@@ -1065,6 +1065,57 @@ def register_routes(app, api):
             cur.execute("UPDATE assistant_drafts SET status='cancelled' WHERE id=%s AND status='pending' AND record_started_at IS NULL", (str(body.draft_id),))
         return {'card': card}
 
+    @app.post('/assistant/receive-new-lot')
+    async def receive_new_lot(body: DraftBody, request: Request, actor=Depends(authenticate)):
+        """The same delivery without its refused FL lot code, as a new draft. Records nothing."""
+        def unavailable():
+            raise HTTPException(409, {'error_code': 'NEW_LOT_UNAVAILABLE',
+                'message': 'This draft cannot be changed any more. Use the newest draft.',
+                'message_es': 'Este borrador ya no se puede cambiar. Usa el borrador más reciente.'})
+        row = draft_row(api, body.draft_id, actor['id'])
+        with api.get_transaction() as cur:
+            cur.execute('SELECT status,draft,reject_reason FROM write_tickets WHERE ticket_hash=%s',
+                        (write_tickets.token_hash(row['ticket']),))
+            ticket = cur.fetchone()
+        # Only a ticket that can never post: refused when prepared, or refused and closed when saving.
+        refusals = (ticket['draft'].get('blockers') if ticket and ticket['status'] == 'prepared' else
+                    json.loads(ticket['reject_reason'] or '[]') if ticket and ticket['status'] == 'rejected' else [])
+        if (row['status'] != 'pending' or row['card']['prepared'].get('action') != 'receive'
+                or not write_tickets.receive_new_lot.refused(refusals)):
+            unavailable()
+        photos = row['card'].get('attachment_ids', [])
+        args = {k: v for k, v in row['prepare_body'].items() if k != 'lot_code'}
+        evidence = evidence_fields('receive', linked_attachments(api, row['session_id'], actor['id'], record_attachment_ids(row['card'])))
+
+        def settle(old, new):
+            with api.get_transaction() as cur:
+                cur.execute('UPDATE assistant_drafts SET status=%s WHERE id=%s AND status=%s RETURNING id', (new, str(body.draft_id), old))
+                return cur.fetchone()
+        # Claimed first: two taps make one new draft.
+        if not settle('pending', 'cancelled'):
+            unavailable()
+        card = None
+        try:
+            status, result = await relay(app, request, 'POST', '/receive/prepare',
+                                         body={**args, **evidence, 'client_source': 'fl_assistant'})
+            if status != 200 or not result.get('ticket'):
+                return JSONResponse(status_code=status, content=catalog.safe_result(result))
+            card = store_draft(result, args, row['session_id'], actor['id'], photos, row['card'].get('language', 'en'))
+        finally:
+            if card is None:
+                settle('cancelled', 'pending')
+        with api.get_transaction() as cur:
+            # A later "the total was 500" or the next delivery in the list follows the new draft.
+            cur.execute('SELECT state FROM assistant_sessions WHERE id=%s AND actor_id=%s FOR UPDATE', (str(row['session_id']), actor['id']))
+            state = cur.fetchone()['state'] or {}
+            if (state.get('receive_context') or {}).get('draft_id') == str(body.draft_id):
+                state['receive_context'] = {**state['receive_context'], 'args': args, 'draft_id': card['id']}
+                (state.get('receive_facts') or {}).pop('lot_code', None)
+            if state.get('receive_queue_draft_id') == str(body.draft_id):
+                state['receive_queue_draft_id'] = card['id']
+            cur.execute('UPDATE assistant_sessions SET state=%s WHERE id=%s', (Json(state), str(row['session_id'])))
+        return {'card': card}
+
     def renew_lease(sid, lease):
         # A crashed worker holds the chat for at most two minutes. Active turns
         # renew between bounded OpenAI calls; a replaced worker cannot save.
@@ -1470,6 +1521,14 @@ def register_routes(app, api):
                 'kind': 'awaiting_approval', 'draft_id': str(body.draft_id),
                 'result': catalog.safe_result(result)}))
         if not receipt_ok(status, result):
+            lot_refusals = write_tickets.receive_new_lot.refused((result.get('detail') or {}).get('blockers')
+                                                                 if isinstance(result.get('detail'), dict) else None)
+            if lot_refusals:
+                # The ticket is closed for good. Keep the reason and "Receive as a new lot" on the card after a reload.
+                prepared = {**row['card']['prepared'], 'can_commit': False, 'warnings': [], 'blockers': catalog.safe_result(lot_refusals)}
+                with api.get_transaction() as cur:
+                    cur.execute("UPDATE assistant_drafts SET card=%s WHERE id=%s AND status='pending'",
+                                (Json({**row['card'], 'prepared': prepared}), str(body.draft_id)))
             if 400 <= status < 500 and prior_attempt is None:
                 # Clear only this definitive attempt. A concurrent retry changes
                 # the marker; a prior lost response remains uncertain even when

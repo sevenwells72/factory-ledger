@@ -18,6 +18,7 @@ import baking_date
 import batch_yield
 import pack_lot_list
 import receive_matching
+import receive_new_lot
 import stock_counts
 import supplier_codes
 import supplier_lot_tickets as supplier_lots
@@ -400,6 +401,7 @@ def validate_receive(api, cur, payload, *, lock=False):
         fail(422, 'PRODUCT_NOT_FOUND', 'Product is missing or inactive; resolve an active product.')
     import kosher_tiers
     kosher_tiers.refuse_receive(product)
+    receive_new_lot.check_code(payload.get('lot_code'))
     shipper = supplier(cur, payload.get('supplier_id'), lock=lock)
     entries = []
     for entry in payload.get('supplier_lot_entries') or []:
@@ -429,6 +431,8 @@ def validate_receive(api, cur, payload, *, lock=False):
             fail(422, 'LOT_SUPPLIER_MISMATCH', 'This lot belongs to a different supplier; receive into a new lot.')
         lots.append({'id': lot['id'], 'status': lot['status'],
                      'on_hand_lb': api.lot_on_hand(cur, lot['id'])})
+        if not kosher_oats.receive_choice(cur, product, payload.get('oats_kind'))[1]:
+            kosher_tiers.output_matches(cur, lot['id'], product)    # saving refuses it: say so on the draft
     api._validate_lot_code_twin(cur, product['id'], draft['lot_code'])
     er_id = payload.get('expected_receipt_id')
     matching = receive_matching.active(cur)
@@ -887,6 +891,8 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
         if exc.status_code >= 500:
             raise
         cur.execute('ROLLBACK TO SAVEPOINT ticket_post')
+        if row['action'] == 'receive':
+            exc = receive_new_lot.explain(api, cur, exc, row['payload'])
         errors = exc.detail.get('blockers') if isinstance(exc.detail, dict) else None
         errors = errors or [blocker(exc)]
         if errors[0]['code'] == 'ATTACHMENT_WRONG_ACTOR':
@@ -1047,6 +1053,8 @@ def register_routes(app, api):
             except HTTPException as exc:
                 if exc.status_code >= 500:
                     raise
+                if action == 'receive':
+                    exc = receive_new_lot.explain(api, cur, exc, payload)
                 if action == 'update_supplier_lot' and isinstance(exc.detail, dict) and exc.detail.get('error_code') == 'SUPPLIER_LOT_CODE_INVALID':
                     raise
                 # A5 §5.2: choose a real resolved supplier before issuing a receipt draft.
@@ -1054,7 +1062,7 @@ def register_routes(app, api):
                     raise
                 # A3b: a bad reason or a shortage cover-up is refused, not drafted.
                 if isinstance(exc.detail, dict) and exc.detail.get('error_code') in a3b.PREPARE_REFUSALS:
-                    raise
+                    raise exc
                 blockers = [blocker(exc)]
             blockers = blockers or draft.get('blockers', [])
             if action == 'make':

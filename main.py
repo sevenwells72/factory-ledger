@@ -51,6 +51,7 @@ import yashan_season
 import person_notices
 import order_notices
 import receive_matching
+import receive_new_lot
 import supplier_codes as supplier_lot_list
 import purchase_requests
 import stock_check
@@ -5830,8 +5831,8 @@ def check_suspicious_code_similarity(cur, product_id: int, lot_id: int, lot_code
     }
 
 
-def _validate_lot_code_twin(cur, product_id: int, lot_code: str):
-    """Read-only lot identity guard shared by draft validation and creation."""
+def lot_code_twin(cur, product_id: int, lot_code: str):
+    """The other lot of this product whose code is the same but for capitals, spaces or 'LOT'."""
     t1_col = _LOT_CODE_T1_NORM_SQL.format(expr="lot_code")
     t1_param = _LOT_CODE_T1_NORM_SQL.format(expr="%s")
     cur.execute(f"""
@@ -5842,7 +5843,12 @@ def _validate_lot_code_twin(cur, product_id: int, lot_code: str):
           AND {t1_col} = {t1_param}
         LIMIT 1
     """, (product_id, lot_code, lot_code))
-    twin = cur.fetchone()
+    return cur.fetchone()
+
+
+def _validate_lot_code_twin(cur, product_id: int, lot_code: str):
+    """Read-only lot identity guard shared by draft validation and creation."""
+    twin = lot_code_twin(cur, product_id, lot_code)
     if twin:
         raise HTTPException(409,
             f"Lot code '{lot_code}' normalizes to the same code as existing lot "
@@ -6282,14 +6288,18 @@ def receive(req: ReceiveRequest, _: bool = Depends(verify_api_key), request: Req
                              supplier_name=party_name)
             req.supplier_lot_entries = supplier_lot_list.once(req.supplier_lot_entries) or None
             payload = req.dict() | {'product_id': product['id'], 'supplier_id': supplier_id}
-            draft = _receive_preview_core(cur, req, product=product)
-            if req.mode == 'commit' and draft.get('existing_lot_id'):
-                cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (draft['existing_lot_id'],))
-            lot_confirmation.identity_draft(sys.modules[__name__], cur, payload, draft)
-            if req.mode == "preview":
-                return draft
-            response = _receive_commit_core(cur, req, request, occurred_at, created_at_source,
-                                            product=product, supplier_id=supplier_id)
+            try:
+                receive_new_lot.check_code(normalize_lot_code_input(req.lot_code or ''))
+                draft = _receive_preview_core(cur, req, product=product)
+                if req.mode == 'commit' and draft.get('existing_lot_id'):
+                    cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (draft['existing_lot_id'],))
+                lot_confirmation.identity_draft(sys.modules[__name__], cur, payload, draft)
+                if req.mode == "preview":
+                    return draft
+                response = _receive_commit_core(cur, req, request, occurred_at, created_at_source,
+                                                product=product, supplier_id=supplier_id)
+            except HTTPException as exc:
+                raise receive_new_lot.explain(sys.modules[__name__], cur, exc, payload, supplier_name=req.shipper_name)
             lot_confirmation.record_identity(cur, payload, response, None, None)
             if supplier_id is not None:
                 lot_confirmation.supplier_receipt(cur, response)
