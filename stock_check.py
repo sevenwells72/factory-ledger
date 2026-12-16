@@ -16,10 +16,15 @@ from the ledger each time they are read.
       Batch stock that is already made is used first. The rest is whole batches.
     - Ingredients are counted once too, in the same order: the product wanted first
       draws first. Water and other lines kept out of inventory are not checked.
-    - A batch that must have Yashan (extra-kosher) oats counts only those lots.
+    - A batch that must have Yashan (extra-kosher) oats counts only those lots, and
+      its next delivery is one marked Yoshon, or one with no mark; never a Regular one.
+    - No oat bran: extra oats are used pound for pound, as Make does by itself.
+    - What is left of a batch that is still to be made is used for the next product, but
+      that product is short of the same ingredients as that batch.
     - What an open order of the ingredient itself still needs is not free to use.
     - An item that is bought, not made, shows the next expected delivery.
 """
+import copy
 import math
 from collections import defaultdict
 
@@ -29,6 +34,7 @@ import batch_yield
 import kosher_oats
 import kosher_tiers as a12
 import lot_holds
+import oat_bran_substitution as oat_bran
 import receive_matching
 
 ROUTES = frozenset({('GET', '/production/to-make')})
@@ -64,13 +70,13 @@ def _stock(cur, products):
 
 
 def _deliveries(cur, product_ids):
-    """{product_id: next expected delivery}: the open order with the earliest date that still
-    expects something; one without a date only when no other has one."""
+    """{product_id: [expected deliveries]}: the open orders that still expect something, the
+    earliest date first, those without a date last."""
     if not product_ids:
         return {}
     delivered = receive_matching.received_filter(cur)
     cur.execute(f'''SELECT * FROM (
-                      SELECT er.id, er.product_id, er.reference_number, er.expected_date, s.name AS supplier,
+                      SELECT er.*, s.name AS supplier,
                              er.expected_qty - COALESCE((SELECT SUM(tl.quantity_lb) FROM transactions t
                                  JOIN ledger_current_transactions ct ON ct.id=t.id AND ct.effective_status='posted'
                                  JOIN ledger_current_transaction_lines tl ON tl.transaction_id=t.id
@@ -80,11 +86,21 @@ def _deliveries(cur, product_ids):
                     WHERE expected_lb > %s ORDER BY expected_date NULLS LAST, id''', (sorted(product_ids), EPSILON))
     found = {}
     for row in cur.fetchall():
-        found.setdefault(row['product_id'], {
+        found.setdefault(row['product_id'], []).append({
             'expected_date': row['expected_date'].isoformat() if row['expected_date'] else None,
             'expected_lb': round(float(row['expected_lb']), 2), 'supplier': row['supplier'],
-            'reference_number': row['reference_number']})
+            'reference_number': row['reference_number'], 'oats_kind': row.get('oats_kind')})
     return found
+
+
+def _next(deliveries, pid, kind=None):
+    """The next delivery that can help. For a batch that needs Yashan oats: one marked Yoshon,
+    else one with no mark (older orders have none); a Regular one cannot help."""
+    rows = deliveries.get(pid) or []
+    if kind != a12.EXTRA:
+        return rows[0] if rows else None
+    return (next((r for r in rows if r['oats_kind'] == 'yoshon'), None)
+            or next((r for r in rows if r['oats_kind'] is None), None))
 
 
 class _Needs:
@@ -103,62 +119,101 @@ class _Needs:
                 kinds[kind] -= use
                 taken -= use
             self.stock[pid] = kinds
-        self.made, self.per_batch, self.rules = defaultdict(float), {}, {}
+        self.per_batch, self.rules = {}, {}
+        # What is left of batches this list still asks for, and what those batches are short of.
+        self.left, self.left_short, self.left_unknown = defaultdict(float), {}, set()
+        self.used_left = 0.0
+        codes = {p['odoo_code']: p['id'] for p in products.values()
+                 if p['odoo_code'] in (oat_bran.BRAN_CODE, oat_bran.OATS_CODE) and p['active'] is not False}
+        self.bran, self.oats = codes.get(oat_bran.BRAN_CODE), codes.get(oat_bran.OATS_CODE)
 
     def output(self, product):
         pid = product['id']
         if pid not in self.per_batch:
-            self.per_batch[pid] = float(batch_yield.per_batch_output(self.cur, product)
-                                        or product['default_batch_lb'] or 0)
+            # As Make books it: the coconut rule, else the batch weight times its yield.
+            self.per_batch[pid] = float(batch_yield.per_batch_output(self.cur, product) or
+                                        float(product['default_batch_lb'] or 0) * float(product.get('yield_multiplier') or 1))
         return self.per_batch[pid]
 
     def free(self, pid):
-        return sum(self.stock.get(pid, {}).values()) + self.made[pid]
+        return sum(self.stock.get(pid, {}).values())
+
+    def rule(self, batch, pid):
+        """(the only oats kind this batch may use, the kind it uses first)"""
+        if batch is None or not self.products[pid].get('kosher_controlled'):
+            return None, None
+        key = (batch['id'], pid)
+        if key not in self.rules:
+            self.rules[key] = (kosher_oats.required_tier(self.cur, batch, pid),
+                               kosher_oats.preferred_tier(self.cur, batch, pid))
+        return self.rules[key]
 
     def draw(self, pid, lb, batch=None):
         """Take up to lb from stock; returns what is missing."""
         kinds = self.stock.setdefault(pid, {})
-        only, first = None, None
-        if batch is not None and self.products[pid].get('kosher_controlled'):
-            key = (batch['id'], pid)
-            if key not in self.rules:
-                self.rules[key] = (kosher_oats.required_tier(self.cur, batch, pid),
-                                   kosher_oats.preferred_tier(self.cur, batch, pid))
-            only, first = self.rules[key]
+        only, first = self.rule(batch, pid)
         for kind in sorted(kinds, key=lambda k: (k != first, k)):
             if only and kind != only:
                 continue
             use = min(kinds[kind], lb)
             kinds[kind] -= use
             lb -= use
-        use = min(self.made[pid], lb)
-        self.made[pid] -= use
-        return max(0.0, lb - use)
+        return max(0.0, lb)
+
+    @staticmethod
+    def add(missing, item, need, short, kind):
+        entry = missing.setdefault(item, {'needed': 0.0, 'short': 0.0, 'kind': None})
+        entry['needed'] += need
+        entry['short'] += short
+        entry['kind'] = entry['kind'] or kind
+
+    def lines(self, product, formula, batches):
+        """[(ingredient, lb)] of so many batches; missing oat bran becomes extra oats."""
+        wanted = {}
+        for line in formula:
+            if not line['excluded']:
+                wanted[line['product_id']] = wanted.get(line['product_id'], 0.0) + line['quantity_lb'] * batches
+        if product['type'] == 'batch' and self.bran in wanted and self.oats:
+            have = min(wanted[self.bran], self.free(self.bran))
+            wanted[self.oats] = wanted.get(self.oats, 0.0) + wanted[self.bran] - have
+            wanted[self.bran] = have
+        return [(item, lb) for item, lb in wanted.items() if lb > 0]
 
     def make(self, pid, lb, missing, path=()):
-        """Cover lb of batch `pid`: stock, then whole batches. Adds {ingredient: [needed, short]}
-        to `missing`; returns the number of batches, or None when FL cannot tell."""
+        """Cover lb of batch `pid`: stock, then what is left of batches already asked for above,
+        then whole batches. Adds each ingredient's needed and short pounds to `missing`; returns
+        the number of batches, or None when FL cannot tell."""
         lb = self.draw(pid, lb)
+        unknown = False
+        if lb > EPSILON and self.left[pid] > EPSILON:
+            use = min(self.left[pid], lb)
+            self.left[pid] -= use
+            lb -= use
+            if not path:
+                self.used_left = use
+            unknown = pid in self.left_unknown
+            for item, entry in self.left_short.get(pid, {}).items():      # the same shortage, not a second one
+                self.add(missing, item, entry['needed'], entry['short'], entry['kind'])
         if lb <= EPSILON:
-            return 0
+            return None if unknown else 0
         product, formula = self.products[pid], self.formulas.get(pid)
         if not formula or pid in path or self.output(product) <= 0:
             return None
         batches = math.ceil(lb / self.output(product) - 1e-9)
-        known = True
-        for line in formula:
-            if line['excluded']:
-                continue
-            item, need = line['product_id'], line['quantity_lb'] * batches
+        known, mine = True, {}
+        for item, need in self.lines(product, formula, batches):
             if self.products[item]['type'] == 'batch' and self.formulas.get(item):
-                known = self.make(item, need, missing, path + (pid,)) is not None and known
+                known = self.make(item, need, mine, path + (pid,)) is not None and known
                 continue
-            short = self.draw(item, need, batch=product)
-            entry = missing.setdefault(item, [0.0, 0.0])
-            entry[0] += need
-            entry[1] += short
-        self.made[pid] += batches * self.output(product) - lb
-        return batches if known else None
+            self.add(mine, item, need, self.draw(item, need, batch=product), self.rule(product, item)[0])
+        for item, entry in mine.items():
+            self.add(missing, item, entry['needed'], entry['short'], entry['kind'])
+        left = batches * self.output(product) - lb
+        if left > EPSILON:
+            self.left[pid] += left
+            self.left_short[pid] = {i: copy.copy(e) for i, e in mine.items() if e['short'] > EPSILON}
+            (self.left_unknown.discard if known else self.left_unknown.add)(pid)
+        return batches if known and not unknown else None
 
 
 def to_make(api, cur):
@@ -210,6 +265,7 @@ def to_make(api, cur):
         case = float(product['case_size_lb'] or 0)
         source = pid if formulas.get(pid) else product['parent_batch_product_id']
         missing, batches, free_before = {}, None, None
+        needs.used_left = 0.0
         if source is None:
             how, status = 'buy', 'buy'
             buy.add(pid)
@@ -219,12 +275,12 @@ def to_make(api, cur):
             if how == 'make':
                 batches = needs.make(source, item['short_lb'], missing)
                 status = ('unknown' if batches is None else
-                          'short' if any(s > EPSILON for _, s in missing.values()) else 'enough')
+                          'short' if any(m['short'] > EPSILON for m in missing.values()) else 'enough')
             else:
                 lacking = needs.draw(source, item['short_lb'])
-                missing[source] = [item['short_lb'], lacking]
+                needs.add(missing, source, item['short_lb'], lacking, None)
                 status = 'short' if lacking > EPSILON else 'enough'
-        lacking = {i: n for i, n in missing.items() if n[1] > EPSILON}
+        lacking = {i: n for i, n in missing.items() if n['short'] > EPSILON}
         buy.update(lacking)
         items.append({
             'product_id': pid, 'product': product['name'], 'sku': product['odoo_code'],
@@ -233,16 +289,18 @@ def to_make(api, cur):
             'owed_lb': round(owed[pid], 2), 'on_hand_lb': round(sum(usable.get(pid, {}).values()), 2),
             'held_lb': round(held.get(pid, 0.0), 2), 'planned_lb': round(item['planned_lb'], 2),
             'first_date': item['first_date'].isoformat() if item['first_date'] else None, 'orders': item['orders'],
-            'how': how, 'ingredients': status, 'batches': batches,
+            'how': how, 'ingredients': status, 'batches': batches, 'leftover_lb': round(needs.used_left, 2),
             'source': None if source is None or source == pid else {
                 'product_id': source, 'product': products[source]['name'], 'free_lb': round(free_before, 2)},
-            'missing': [{'product_id': i, 'product': products[i]['name'], 'needed_lb': round(n[0], 2),
-                         'short_lb': round(n[1], 2)} for i, n in sorted(lacking.items(), key=lambda kv: -kv[1][1])]})
+            'missing': [{'product_id': i, 'product': products[i]['name'], 'needed_lb': round(n['needed'], 2),
+                         'short_lb': round(n['short'], 2), 'kind': n['kind']}
+                        for i, n in sorted(lacking.items(), key=lambda kv: -kv[1]['short'])]})
     deliveries = _deliveries(cur, buy)
     for item in items:
-        item['next_delivery'] = deliveries.get(item['product_id']) if item['how'] == 'buy' else None
+        item['next_delivery'] = _next(deliveries, item['product_id']) if item['how'] == 'buy' else None
         for row in item['missing']:
-            row['next_delivery'] = deliveries.get(row['product_id'])
+            row['next_delivery'] = _next(deliveries, row['product_id'], row['kind'])
+            row['yoshon_only'] = row.pop('kind') == a12.EXTRA
     return {'items': items, 'orders_checked': len(orders), 'as_of': api.get_plant_now().isoformat()}
 
 

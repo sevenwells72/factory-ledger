@@ -4,6 +4,8 @@ from uuid import uuid4
 
 import pytest
 
+import stock_check
+
 import main
 from tests.test_actor_attribution import actors, client  # noqa: F401
 from tests.test_health_v3 import _add_line, _seed_customer, _seed_order
@@ -139,7 +141,7 @@ def test_next_expected_delivery_is_the_earliest_dated_open_order_still_expecting
     items = to_make(client, shop)
     [missing] = items['bar']['missing']
     assert missing['next_delivery'] == {'expected_date': day(4).isoformat(), 'expected_lb': 200,
-                                        'supplier': 'Mill ' + shop['token'], 'reference_number': 'PO-200'}
+                                        'supplier': 'Mill ' + shop['token'], 'reference_number': 'PO-200', 'oats_kind': None}
     assert (items['chips']['how'], items['chips']['ingredients']) == ('buy', 'buy')
     assert items['chips']['next_delivery']['expected_date'] is None and items['chips']['next_delivery']['expected_lb'] == 40
 
@@ -226,3 +228,42 @@ def test_named_people_can_read_it(client, actors, role):
 
 def test_it_needs_a_key(client):
     assert client.get('/production/to-make', headers={'X-API-Key': 'wrong'}).status_code in (401, 403)
+
+
+def test_what_is_left_of_a_batch_still_to_make_is_not_called_made_and_keeps_its_shortage(client, shop):
+    # Nothing in stock: the bar (8 lb) needs one 10 lb batch; the bag (2 lb) fits in what is left of it.
+    order(shop, 'bar', 8, day(2))
+    order(shop, 'bag', 2, day(8))
+    items = to_make(client, shop)
+    assert (items['bar']['batches'], items['bar']['ingredients'], items['bar']['leftover_lb']) == (1, 'short', 0)
+    bag = items['bag']
+    assert (bag['batches'], bag['leftover_lb'], bag['ingredients'], bag['source']['free_lb']) == (0, 2, 'short', 0)
+    assert bag['missing'] == items['bar']['missing'] and bag['missing']
+
+
+def test_a_batch_counts_as_many_pounds_as_make_books(client, shop):
+    shop['cur'].execute('UPDATE products SET yield_multiplier=0.8 WHERE id=%s', (shop['batch']['id'],))
+    stock(shop, 'oats', 100)
+    stock(shop, 'honey', 100)
+    order(shop, 'bar', 10, day(2))
+    assert to_make(client, shop)['bar']['batches'] == 2
+
+
+def test_missing_oat_bran_becomes_extra_oats_as_make_does(client, shop):
+    cur = shop['cur']
+    cur.execute("UPDATE products SET odoo_code='11032' WHERE id=%s", (shop['oats']['id'],))
+    cur.execute("UPDATE products SET odoo_code='11031' WHERE id=%s", (shop['honey']['id'],))
+    stock(shop, 'oats', 9)
+    stock(shop, 'honey', 1)
+    order(shop, 'bar', 10, day(2))
+    item = to_make(client, shop)['bar']
+    assert (item['ingredients'], item['batches']) == ('enough', 1)
+    order(shop, 'bar', 10, day(3))
+    [missing] = to_make(client, shop)['bar']['missing']
+    assert (missing['product_id'], missing['short_lb']) == (shop['oats']['id'], 10)
+
+
+def test_yashan_batches_show_a_delivery_that_can_help():
+    rows = {7: [{'oats_kind': 'regular', 'n': 1}, {'oats_kind': None, 'n': 2}, {'oats_kind': 'yoshon', 'n': 3}], 8: [{'oats_kind': 'regular', 'n': 4}]}
+    assert stock_check._next(rows, 7)['n'] == 1 and stock_check._next(rows, 7, 'extra_kosher')['n'] == 3
+    assert stock_check._next(rows, 8, 'extra_kosher') is None and stock_check._next(rows, 9) is None

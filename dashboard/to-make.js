@@ -11,7 +11,7 @@
   function line(parent,en,es,cls){const p=ui.el('p',ui.t(en,es),parent);p.className=cls||'notice-meta';return p;}
   function delivery(d){
     if(!d)return ['no delivery expected yet','aún no se espera entrega'];
-    const from=d.supplier?' · '+d.supplier:'',po=d.reference_number?' · PO '+d.reference_number:'';
+    const from=d.supplier?' · '+d.supplier:'',po=(d.reference_number?' · PO '+d.reference_number:'')+(d.oats_kind==='yoshon'?' · Yoshon':d.oats_kind==='regular'?' · Regular':'');
     if(!d.expected_date)return [lb(d.expected_lb)+' ordered, no date given'+from+po,lb(d.expected_lb)+' pedidas, sin fecha'+from+po];
     return ['next delivery '+day(d.expected_date)+', '+lb(d.expected_lb)+from+po,'próxima entrega '+day(d.expected_date)+', '+lb(d.expected_lb)+from+po];}
 
@@ -19,12 +19,12 @@
     if(item.how==='buy'){const d=delivery(item.next_delivery);
       line(card,'Bought, not made here: '+d[0],'Se compra, no se hace aquí: '+d[1],'notice-body').dataset.ingredients='buy';return;}
     if(item.ingredients==='unknown'){line(card,'Factory Ledger has no complete recipe for this, so it cannot check every ingredient.','Factory Ledger no tiene la receta completa, así que no puede revisar todos los ingredientes.','notice-body').dataset.ingredients='unknown';}
-    else if(item.ingredients==='enough'){line(card,item.batches===0?'Enough already made to pack it.':item.how==='repack'?'Enough to pack it.':'Ingredients: enough.',
-      item.batches===0?'Ya hay suficiente hecho para empacarlo.':item.how==='repack'?'Suficiente para empacarlo.':'Ingredientes: suficientes.','notice-body').dataset.ingredients='enough';}
+    else if(item.ingredients==='enough'){line(card,item.leftover_lb>0&&item.batches===0?'Ingredients: enough. No batch of its own.':item.batches===0?'Enough already made to pack it.':item.how==='repack'?'Enough to pack it.':'Ingredients: enough.',
+      item.leftover_lb>0&&item.batches===0?'Ingredientes: suficientes. No necesita lote propio.':item.batches===0?'Ya hay suficiente hecho para empacarlo.':item.how==='repack'?'Suficiente para empacarlo.':'Ingredientes: suficientes.','notice-body').dataset.ingredients='enough';}
     if(!item.missing.length)return;
     const head=line(card,item.how==='repack'?'Not enough to pack it:':'Ingredients: short.',item.how==='repack'?'No alcanza para empacarlo:':'Ingredientes: faltan.','notice-body');head.dataset.ingredients='short';head.className='notice-body to-make-short';
     const list=ui.el('ul',undefined,card);
-    for(const m of item.missing){const d=delivery(m.next_delivery);const li=ui.el('li',ui.t(m.product+': short '+lb(m.short_lb)+' of '+lb(m.needed_lb)+' · '+d[0],m.product+': faltan '+lb(m.short_lb)+' de '+lb(m.needed_lb)+' · '+d[1]),list);li.dataset.missing=m.product_id;}}
+    for(const m of item.missing){const d=delivery(m.next_delivery);const li=ui.el('li',ui.t(m.product+(m.yoshon_only?' (Yoshon)':'')+': short '+lb(m.short_lb)+' of '+lb(m.needed_lb)+' · '+d[0],m.product+(m.yoshon_only?' (Yoshon)':'')+': faltan '+lb(m.short_lb)+' de '+lb(m.needed_lb)+' · '+d[1]),list);li.dataset.missing=m.product_id;}}
 
   function product(item){
     const card=ui.el('article',undefined,content);card.className='notice-item unread';card.dataset.productId=item.product_id;
@@ -34,6 +34,7 @@
     const held=item.held_lb>0?[' · '+lb(item.held_lb)+' more on hold, not counted',' · '+lb(item.held_lb)+' más retenidas, no cuentan']:['',''];
     line(card,first[0]+' · '+lb(item.owed_lb)+' still to ship · '+lb(item.on_hand_lb)+' in stock'+held[0],first[1]+' · '+lb(item.owed_lb)+' por enviar · '+lb(item.on_hand_lb)+' en inventario'+held[1]);
     if(item.planned_lb>0)line(card,lb(item.planned_lb)+' of this is on a planned run',lb(item.planned_lb)+' de esto está en una producción planeada');
+    if(item.leftover_lb>0)line(card,'Uses '+lb(item.leftover_lb)+' left over from the batches above','Usa '+lb(item.leftover_lb)+' que sobran de los lotes de arriba');
     if(item.batches>0)line(card,ui.formatNumber(item.batches)+(item.batches===1?' batch':' batches')+' to make'+(item.source&&item.source.free_lb>0?', after using '+lb(item.source.free_lb)+' already made':''),
       ui.formatNumber(item.batches)+(item.batches===1?' lote':' lotes')+' por hacer'+(item.source&&item.source.free_lb>0?', después de usar '+lb(item.source.free_lb)+' ya hechas':''));
     ingredients(card,item);

@@ -72,10 +72,27 @@ test('the order list says enough or short beside every open order with something
 });
 
 test('the order list reloads by itself only when nobody is using it',()=>{
- const js=read('dashboard.js'),from=js.indexOf('function refreshOrdersQuietly'),src=js.slice(from,js.indexOf('\n  }',from)+4);
+ const js=read('dashboard.js'),from=js.indexOf('function ordersListInUse'),src=js.slice(from,js.indexOf('async function refreshOrders('));
  const run=over=>{let n=0;const view={offsetParent:{},contains:()=>false,querySelector:()=>null,...over.view};
   const ctx=vm.createContext({state:{ordersLoaded:true,orderReadyWrites:new Set(),...over.state},document:{hidden:false,getElementById:()=>view,...over.document},BACKGROUND_READ:{headers:{'X-FL-Background':'1'}},refreshOrders:o=>{n++;assert.equal(o.quiet,true);assert.equal(o.headers['X-FL-Background'],'1');}});
   vm.runInContext(src+'\nrefreshOrdersQuietly()',ctx);return n;};
  assert.equal(run({}),1);assert.equal(run({document:{hidden:true}}),0);assert.equal(run({view:{offsetParent:null}}),0);assert.equal(run({view:{contains:()=>true}}),0);
  assert.equal(run({view:{querySelector:()=>({})}}),0);assert.equal(run({state:{ordersLoaded:false}}),0);assert.equal(run({state:{orderReadyWrites:new Set(['4'])}}),0);
+});
+
+test('a reload nobody asked for is dropped when the list came into use, or a tick was saved, while it loaded',async()=>{
+ const js=read('dashboard.js'),src=js.slice(js.indexOf('async function refreshOrders('),js.indexOf('function updateOrdersTabs'));
+ const run=async(quiet,during)=>{let drawn=0,busy=false;const state={ordersLoaded:true,ordersTab:'open',ordersScope:'open:',orderReadyWrites:new Set(),ordersData:['old']};
+  const node={setAttribute(){},removeAttribute(){},value:''};
+  const ctx=vm.createContext({state,URLSearchParams,String,Boolean,Promise,document:{getElementById:()=>node},hideError(){},SOList:{closeExplanation(){}},ordersListInUse:()=>busy,
+   fetchSalesAPI:async()=>{during({state,use:()=>{busy=true;}});return {orders:[{order_id:1}]};},updateOrdersTabs(){},updateShipByCalendarIndicators(){},renderOrdersList(){drawn++;},renderAttentionStrip(){},showError(){},showLoadError(){}});
+  vm.runInContext(src,ctx);await ctx.refreshOrders({quiet});return drawn;};
+ assert.equal(await run(true,()=>{}),1);assert.equal(await run(true,c=>c.use()),0);assert.equal(await run(true,c=>{c.state.orderReadyWriteCount=1;}),0);
+ assert.equal(await run(false,c=>c.use()),1,'a reload the person asked for is always drawn');
+ assert.equal((js.match(/orderReadyWriteCount = \(state\.orderReadyWriteCount \|\| 0\) \+ 1/g)||[]).length,3);
+});
+
+test('what is left of a batch above is named, and a Yoshon shortage says so',async()=>{
+ const p=await page([answer(item({batches:0,leftover_lb:40,source:{free_lb:0},ingredients:'enough'}),item({product_id:2,ingredients:'short',leftover_lb:0,missing:[{product_id:7,product:'Oats',yoshon_only:true,needed_lb:9,short_lb:3,next_delivery:{expected_date:'2026-12-20',expected_lb:2000,supplier:'Mill',reference_number:'88',oats_kind:'yoshon'}}]}))]);
+ assert.match(p.text(),/Uses 40 lb left over from the batches above/);assert.doesNotMatch(p.text(),/Enough already made/);assert.match(p.text(),/Oats \(Yoshon\): short 3 lb of 9 lb · next delivery Dec 20, 2,000 lb · Mill · PO 88 · Yoshon/);
 });
