@@ -193,12 +193,41 @@ test('Pack "This finishes the batch" box: hidden and not sent for other products
   assert.equal('finishes_batch' in await fill(),false);
   h.tickets.at(-1).options.onEdit();h.setStock(async()=>({lots,finishes_batch_applies:true}));await h.pick('source');
   assert.equal(box().hidden,false);assert.equal(input().type,'checkbox');assert.equal(input().checked,true);
-  assert.equal(h.all(node=>node.textContent===' This finishes the batch').length,1);
+  assert.equal(h.all(node=>node.textContent==='This finishes the batch').length,1);
   let body=await fill();assert.equal(body.finishes_batch,true);assert.deepEqual(body.lot_allocations,[{lot_id:21,quantity_lb:100}]);
   h.tickets.at(-1).options.onEdit();input().checked=false;input().onchange();h.submit();assert.equal(h.tickets.at(-1).body.finishes_batch,false);
   h.tickets.at(-1).options.onEdit();await h.pick('source');assert.equal(input().checked,true);   // a new batch choice starts ticked again
   h.setStock(async()=>({lots}));await h.pick('source');assert.equal(box().hidden,true);await h.pick('target');h.field('cases').value='4';h.submit();assert.equal('finishes_batch' in h.tickets.at(-1).body,false);
   assert.deepEqual(h.failures,[]);
+});
+
+// Pack form tidy-up (owner list 2026-12-15): open batches first, finished ones named, box beside its words, Cancel keeps the form.
+for(const language of ['en','es'])test(`Pack recent batches list open ones first and name the finished ones in ${language}`,async()=>{
+  const es=language==='es',h=await harness('pack',language);
+  h.setStock(async()=>({finishes_batch_applies:true,lots:[{lot_id:30,lot_code:'DEC 15',available_lb:0},{lot_id:29,lot_code:'DEC 14',available_lb:-10},{lot_id:28,lot_code:'DEC 12',available_lb:728.36},{lot_id:27,lot_code:'DEC 10',available_lb:0.001,on_hold:true},{lot_id:26,lot_code:'DEC 09',available_lb:5}]}));
+  await h.pick('source');const rows=h.all(node=>node.dataset.recentLot);
+  assert.deepEqual(rows.map(r=>r.dataset.recentLot),['28','26','30','29','27']);
+  assert.deepEqual(rows.map(r=>r.dataset.finishedBatch!==undefined),[false,false,true,false,true]);
+  assert.match(rows[2].textContent,es?/DEC 15 · 0 lb · Terminado$/:/DEC 15 · 0 lb · Finished$/);
+  assert.match(rows[3].textContent,/DEC 14 · -10 lb$/);                     // below zero is not "finished"
+  assert.match(rows[4].textContent,es?/Terminado · RETENIDO$/:/Finished · ON HOLD$/);
+  h.switchLanguage(es?'en':'es');assert.match(rows[2].textContent,es?/Finished$/:/Terminado$/);
+  // A finished batch can still be named, and is sent exactly as before.
+  rows[2].onclick();await h.pick('target');h.field('cases').value='4';h.submit();assert.deepEqual(h.tickets[0].body.lot_allocations,[{lot_id:30,quantity_lb:100}]);assert.deepEqual(h.failures,[]);
+});
+test('Pack recent batches: an open batch is never pushed off the list of eight by newer finished ones',async()=>{
+  const h=await harness('pack');h.setStock(async()=>({finishes_batch_applies:true,lots:[...Array.from({length:9},(_,i)=>({lot_id:50-i,lot_code:'DONE-'+i,available_lb:0})),{lot_id:7,lot_code:'OPEN',available_lb:360}]}));
+  await h.pick('source');const rows=h.all(node=>node.dataset.recentLot);assert.equal(rows.length,8);assert.equal(rows[0].dataset.recentLot,'7');
+});
+test('Pack "This finishes the batch" box sits on one line with its words',async()=>{
+  const h=await harness('pack');h.setStock(async()=>({lots:h.lots,finishes_batch_applies:true}));await h.pick('source');assert.equal(h.field('finishes_batch').parentElement.className,'check');
+});
+test('Cancel on a Pack draft brings the filled-in form back and records nothing',async()=>{
+  const h=await harness('pack');h.setStock(async()=>({lots:[{lot_id:21,lot_code:'BATCH-TODAY',available_lb:323}],finishes_batch_applies:true}));
+  await h.pick('source');h.find(node=>node.dataset.recentLot==='21').onclick();await h.pick('target');h.field('cases').value='4';h.field('note').value='Second shift';h.field('finishes_batch').checked=false;h.submit();
+  const first=h.tickets[0],form=h.byId('entry-form');assert.equal(form.hidden,true);first.options.onCancel();
+  assert.equal(h.byId('entry-form'),form);assert.equal(form.hidden,false);assert.equal(first.invalidated,true);assert.equal(h.field('cases').value,'4');assert.equal(h.field('note').value,'Second shift');
+  h.submit();assert.deepEqual(h.tickets[1].body,first.body);assert.equal(h.tickets.length,2);assert.deepEqual(h.failures,[]);
 });
 
 // PR 269 lot list + coconut rule (owner 2026-12-14): batches listed with blank pounds still send the box.

@@ -1,5 +1,124 @@
 # Change Log
 
+## 2026-12-16 09:08 — Granola coconut choice: test helper accepts the new setting
+- **File(s) changed:** `tests/test_batch_lot_balances_round_d.py`
+- **What changed:** The frozen copy of the old lot picker in this test accepts the new optional setting and checks it is not used there. Test only.
+- **Why:** The full run on the final code showed this one new failure.
+
+---
+
+## 2026-12-16 09:03 — Granola coconut choice: a tapped lot stays when the coconut is switched
+- **File(s) changed:** `dashboard/ledger-ticket.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_coconut_choice.py`
+- **What changed:** Switching the coconut now sends every lot the worker already tapped on the other ingredients, so a stock change in between cannot move the draft to another lot.
+- **Why:** Finding of the second independent review of card A03, by assistant on Michael's instruction. Not deployed.
+
+---
+
+## 2026-12-16 09:00 — Granola coconut choice: fixes after the first review
+- **File(s) changed:** `coconut_choice.py`, `formula_entry.py`, `ticket_actions.py`, `shift_summary.py`, `dashboard/make-formula.js`, `dashboard/ledger-ticket.js`, `tests/test_coconut_choice.py`, `tests/test_pilot_ticket_ui.js`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Switching the coconut keeps the worker's entered pounds, Not used and its reason, and refuses invalid pounds. Edit entry carries the coconut really on the card. Assistant drafts use the oldest coconut lot that covers the whole amount. The daily summary names the coconut for Assistant drafts. The recipe test makes its own recipes. The saved request format has the new coconut_product_id field.
+- **Why:** Findings of the first independent review of card A03, by assistant on Michael's instruction. Not deployed.
+
+---
+
+## 2026-12-16 08:53 — Granola Make: Macaroon or Medium Desiccated coconut, one tap to switch (card A03, branch only)
+- **File(s) changed:** `coconut_choice.py`, `ticket_actions.py`, `formula_entry.py`, `write_tickets.py`, `weekly_view.py`, `shift_summary.py`, `dashboard/make-formula.js`, `dashboard/ledger-ticket.js`, `dashboard/entry.js`, `dashboard/ledger-forms.css`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_coconut_choice.py`, `tests/test_coconut_choice_browser.js`, `tests/visual/run-coconut-choice.mjs`, `tests/test_formula_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_update_notice.js`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** A granola Make starts on the coconut of the previous granola Make, shows both coconuts on one card, switches with one tap, and deducts the coconut and lots really used. Not deployed.
+- **Why:** Michael's decisions of December 16 (card A03): the two desiccated coconuts replace each other pound for pound
+
+---
+
+## 2026-12-16 08:29 — Record the releases of pull requests 313, 314, 309 and 312 (changelog rows 378 to 381)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Four rows added on top, no existing line moved or changed.
+- **Why:** Michael's yes of 2026-12-16 8:06 AM ET; by assistant on Michael's instruction
+
+---
+
+## 2026-12-15 23:15 — Receipts: an entry waiting for approval keeps the drafted hold wording
+- **File(s) changed:** `dashboard/receipt.js`, `tests/test_background_startup_ui.js`
+- **What changed:** The past-tense hold wording is used only on recorded entries.
+- **Why:** Codex read-only review, round 2
+
+---
+
+## 2026-12-15 23:13 — Receipts date every saved hold warning; a refused Put back on hold is brought into view
+- **File(s) changed:** `dashboard/receipt.js`, `dashboard/exceptions.js`, `tests/test_background_startup_ui.js`
+- **What changed:** A saved 'will be put ON HOLD' warning now always reads 'When this was recorded: ... was saved and put ON HOLD', in the list and in the details; only the hold lines say what is true now. A refusal before the Put back on hold form opens also scrolls into view.
+- **Why:** Codex read-only review, round 1
+
+---
+
+## 2026-12-15 22:58 — Requirements B75, B76, B79: no Yoshon oats message, short release note refused at Review, receipt says Saved and ON HOLD
+- **File(s) changed:** `dashboard/make-formula.js`, `dashboard/exceptions.js`, `dashboard/receipt.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/receipt.html`, `tests/test_formula_entry_ui.js`, `tests/test_owner_press_ui.js`, `tests/test_background_startup_ui.js`
+- **What changed:** Make card says no Yoshon is in stock when a regular lot is suggested for a Sunshine or Setton batch. The Review page refuses a release note under 5 characters at Review and scrolls every refusal on that form into view. A held batch's receipt says Saved and ON HOLD instead of the draft's future wording.
+- **Why:** Second overnight list, item 8 (owner's staging tests of December 8)
+
+---
+
+## 2026-12-15 22:51 — Pack form tidy-up: open batches first, finished ones named, fewer ticks, Cancel keeps the form
+- **File(s) changed:** `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_pilot_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_update_notice.js`
+- **What changed:** Recent batches list batches with stock first and mark a batch at 0 lb as Finished; a batch below zero is not called finished. The box for 'This finishes the batch' sits on one line with its words. On a Pack draft, warnings FL does not need a tick for show as notes; the shortage and held-batch boxes stay. Cancel on a Pack draft brings the filled-in form back, as Make does. Screens only: the request sent to the server is unchanged except that the codes of notes are no longer listed as ticked.
+- **Why:** Michael's second overnight list, item 6 (2026-12-15).
+
+---
+
+## 2026-12-16 08:12 — Weekly view branch: main taken in after the staff guides were merged
+- **File(s) changed:** `docs/operating-model/05-guide-michael.md`
+- **What changed:** Kept the rewritten guide from main and added this branch's words to its Week line; both sides of the change log kept in full.
+- **Why:** Release of pull request 314, by assistant on Michael's instruction
+
+---
+
+## 2026-12-15 23:19 — Browser test pictures taken out of the branch feat/weekly-view-order-changes
+- **File(s) changed:** `work/lot-history-browser`
+- **What changed:** Removed 27 generated test pictures and reports (made-up data) that an earlier commit on this branch had picked up.
+- **Why:** They are test output, not part of the change
+
+---
+
+## 2026-12-15 23:10 — Weekly view: no customer name when the order changed between draft and Record
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** An order change saved after someone else's change shows the order number without a customer name.
+- **Why:** Codex read-only review, round 2
+
+---
+
+## 2026-12-15 23:06 — Weekly view: six accuracy fixes from the Codex review
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** Old pounds are shown as 'about' (the draft keeps whole pounds only) and left out when someone else changed the order in between; the customer is the one the order had then; the duplicate-PO permission is not listed as a change; a saved entry in an unknown shape shows without details instead of breaking the page; the older reopen route's limit is written down.
+- **Why:** Codex read-only review, round 1
+
+---
+
+## 2026-12-15 22:56 — Weekly view lists order changes, corrections after shipping and reopened orders
+- **File(s) changed:** `weekly_view.py`, `dashboard/weekly.js`, `dashboard/weekly.html`, `tests/test_weekly_view.py`, `tests/test_weekly_ui.js`, `docs/operating-model/05-guide-michael.md`
+- **What changed:** Three new kinds of lines on Michael's weekly view, read from saved order tickets: an ordered quantity corrected after shipping (old, new, shipped, typed reason), changes to an order already entered (lines, price, ship-by date, customer PO, customer, notes), and reopened orders. None is highlighted. Read-only; no database change.
+- **Why:** Second overnight list, item 7
+
+---
+
+## 2026-12-15 23:17 — Staff guides: what Edit order can change, and extra-kosher found stock
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/08-standard-operating-procedures.md`
+- **What changed:** Edit order changes quantity, price, ship-by date and notes; customer, PO number and an empty date go through Office. Extra-kosher found stock waits for Michael.
+- **Why:** Codex read-only review, round 2
+
+---
+
+## 2026-12-15 23:13 — Staff guides: eight corrections from the Codex fact check
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`
+- **What changed:** Removed the count-to-zero limit that is not switched on yet; said that the newest of several listed batches stays open, that quantity and price cannot be emptied, what Reload does after typing, that rejecting does not ask who pressed, that the test system has a red banner.
+- **Why:** Codex read-only review, round 1
+
+---
+
+## 2026-12-15 23:07 — Staff guides brought up to date with everything live on December 15
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`
+- **What changed:** Rewrote the guides for Arturo, Luz and Miriam, and Michael to match the live screens: name buttons, ChatGPT assistants read-only, purchase order match and photo on Receive, Regular or Yoshon, holds, several source lots and batch finish on Pack, signed paper on Ship, own-words reasons, order page editing, Luz's limits, notices, Week page, who pressed. Access page and procedures updated; the October 28 review marked as history.
+- **Why:** Michael's overnight list, item 9. Documents only.
+
+---
+
 ## 2026-12-15 23:18 — Purchase requests: fix from Codex review round 3
 - **File(s) changed:** `purchase_requests.py`
 - **What changed:** The closed orders offered for linking (last 90 days) are no longer cut at 20.

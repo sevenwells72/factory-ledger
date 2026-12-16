@@ -80,7 +80,7 @@
       if(chosen==='assistant'&&!typed)throw ui.problem(ui.t("Paste Michael's exact go-ahead words.",'Pega las palabras exactas de la autorización de Michael.'));
       return {pressed_by:chosen,...(chosen==='assistant'?{go_ahead_words:typed}:{})};};}
   async function openHoldAgain(id){selected=null;resolution.replaceChildren();let plan;
-    try{plan=await ui.request('/exceptions/'+id+'/hold-again');}catch(error){ui.failure(error);return;}
+    try{plan=await ui.request('/exceptions/'+id+'/hold-again');}catch(error){refused(error);return;}
     const panel=ui.el('section',undefined,resolution);panel.className='panel hold-again';panel.dataset.holdAgainFor=id;
     ui.el('h2',ui.t('Put back on hold','Volver a retener'),panel);ui.el('p',ui.t(plan.message,plan.message_es),panel);
     const table=ui.el('table',undefined,panel),head=ui.el('tr',undefined,ui.el('thead',undefined,table));
@@ -96,11 +96,11 @@
     const confirm=ui.el('button',ui.t('Put back on hold','Volver a retener'),actions);confirm.type='button';confirm.className='primary';confirm.dataset.confirmHoldAgain=id;
     const cancel=ui.el('button',ui.t('Cancel','Cancelar'),actions);cancel.type='button';cancel.onclick=()=>resolution.replaceChildren();
     confirm.onclick=async()=>{const text=note.value.split(/\s+/).filter(Boolean).join(' ');
-      if(text.length<5){ui.notice(ui.t('Type why the batch goes back on hold (at least 5 characters).','Escribe por qué la tanda vuelve a quedar retenida (al menos 5 caracteres).'));note.focus();return;}
-      let choice={};try{if(press)choice=press();}catch(error){ui.failure(error);return;}
+      if(text.length<5){ui.notice(ui.t('Type why the batch goes back on hold (at least 5 characters).','Escribe por qué la tanda vuelve a quedar retenida (al menos 5 caracteres).'));note.focus({preventScroll:true});inView();return;}
+      let choice={};try{if(press)choice=press();}catch(error){refused(error);return;}
       confirm.disabled=true;
       try{const result=await ui.request('/exceptions/'+id+'/hold-again',{note:text,...choice});resolution.replaceChildren();ui.notice(ui.t(result.message,result.message_es),'good');await load();}
-      catch(error){ui.failure(error);confirm.disabled=false;}};
+      catch(error){refused(error);confirm.disabled=false;}};
     resolution.scrollIntoView({block:'start'});}
   const byReceipt=list=>{const number=new URLSearchParams(location.search).get('receipt');return number?list.filter(r=>(r.receipt_number||r.ticket_receipt_number)===number):list;};
   async function load({background=false}={}){try{const result=await ui.request('/exceptions?status=open&limit=1000',undefined,{background});rows=byReceipt(result.exceptions||[]);
@@ -112,6 +112,9 @@
     // A failure here never hides the open queue.
     try{const list=await ui.request('/exceptions?status=resolved&kind=KOSHER_ATTESTATION,KOSHER_OATS_HOLD,LOT_REHOLD&limit=1000',undefined,{background:true});ownerPressed=byReceipt((list.exceptions||[]).filter(r=>r.owner_press));}catch{ownerPressed=[];}
     render();if(result.count>=1000)ui.notice(ui.t('First 1,000 items shown.','Se muestran los primeros 1.000 elementos.'),'notice');}catch(error){ui.failure(error);}}
+  // B76: the message box is at the top of the page; a refusal pressed further down is brought into view.
+  function inView(){document.getElementById('notice').scrollIntoView?.({block:'center'});}
+  function refused(error){ui.failure(error);inView();}
   async function open(id){try{selected=await ui.request('/exceptions/'+id);renderForm();resolution.scrollIntoView({block:'start'});}catch(error){ui.failure(error);}}
   function renderForm(){resolution.replaceChildren();const item=selected;if(!item)return;
     const panel=ui.el('section',undefined,resolution);panel.className='panel';ui.el('h2',ui.t('Resolve ','Resolver ')+ui.exceptionLabel(item.kind,ui.lang)+' #'+item.id,panel);
@@ -129,7 +132,7 @@
     let note,count,receipt,photo,code,reason,press;
     function renderGuide(){guide.replaceChildren();const help=['en','es'].map(lang=>G.option(kind.value,lang,item.kind));if(!help[0])return;
       for(const [key,en,es] of [['use','Use when: ','Úsalo cuando: '],['example','Example: ','Ejemplo: '],['effect','This will: ','Esto hará: ']]){const p=ui.el('p',undefined,guide);p.dataset.guide=key;ui.el('strong',ui.t(en,es),p);ui.el('span',ui.t(help[0][key],help[1][key]),p);}}
-    function update(){fields.replaceChildren();renderGuide();const required=ui.noteRequired(kind.value);const words=ui.ownWordsMin(kind.value);note=words?field('note','Why is it off? In your own words (required)','¿Por qué no cuadra? Con tus propias palabras (obligatoria)','textarea','note'):required?field('note','Note (required)','Nota (obligatoria)','textarea',kind.value==='unverified'?'note_unverified':'note'):field('note','Note (optional)','Nota (opcional)','textarea');note.required=required;if(words)note.minLength=words;if(receivePhoto&&kind.value==='waived')note.minLength=5;count=receipt=photo=code=reason=press=null;
+    function update(){fields.replaceChildren();renderGuide();const required=ui.noteRequired(kind.value);const words=ui.ownWordsMin(kind.value);note=words?field('note','Why is it off? In your own words (required)','¿Por qué no cuadra? Con tus propias palabras (obligatoria)','textarea','note'):required?field('note','Note (required)','Nota (obligatoria)','textarea',kind.value==='unverified'?'note_unverified':'note'):field('note','Note (optional)','Nota (opcional)','textarea');note.required=required;if(words)note.minLength=words;if((receivePhoto&&kind.value==='waived')||kind.value==='released')note.minLength=5;count=receipt=photo=code=reason=press=null;
       if(item.press_choice_required&&['approved','released'].includes(kind.value))press=pressField(fields);
       if(noCopy){fields.replaceChildren();
         if(kind.value==='acknowledged'){const l=ui.el('label',ui.t('Why is there no signed copy? (required)','¿Por qué no hay copia firmada? (obligatorio)'),fields);reason=ui.el('select',undefined,l);reason.name='reason_code';reason.required=true;ui.el('option',ui.t('Choose','Elige'),reason).value='';for(const [v,en,es] of ui.noSignedCopyReasons)ui.el('option',ui.t(en,es),reason).value=v;ui.el('small',both(G.field,'no_copy_reason'),l).className='field-help';
@@ -144,6 +147,8 @@
     const button=tipped(form,'button',ui.t('Review resolution','Revisar resolución'),'review');button.type='submit';button.className='primary';const preview=ui.el('div',undefined,panel);kind.onchange=update;update();form.oninput=()=>preview.replaceChildren();
     const confirm=values=>{const p=ui.el('p',undefined,preview);p.className='notice confirm-line';p.dataset.confirm=kind.value;ui.el('strong',both(G.confirmLine,item,kind.value,values),p);};
     form.onsubmit=async event=>{event.preventDefault();button.disabled=true;preview.replaceChildren();try{
+      // B76: the server refuses a release note under 5 characters; say so now, not after Confirm.
+      if(kind.value==='released'&&note.value.split(/\s+/).filter(Boolean).join(' ').length<5)throw ui.problem(ui.t('Type why this batch may ship (at least 5 characters).','Escribe por qué se puede enviar esta tanda (al menos 5 caracteres).'));
       if(kind.value==='identified'){confirm({supplier_lot_code:code.value.trim()});const host=ui.el('div',undefined,preview);ui.ticketCard(host,'/lots/'+item.lot.id+'/supplier-lot/prepare',{supplier_lot_code:code.value,reason_code:reason.value,...(note.value.trim()?{note:note.value}:{}),client_source:'dashboard'},{onRecorded:result=>{form.remove();const ids=result.resolved_exception_ids||[];const p=ui.el('p',ids.length?ui.t('Resolved exception ','Excepción resuelta ')+ids.map(id=>'#'+id).join(', '):ui.t('No open exception was closed by this correction.','Esta corrección no cerró ninguna excepción abierta.'),preview);p.className='neutral';p.dataset.resolved=ids.join(',');load();}});return;}
       const extra={};if(count)extra.counted_lb=Number(count.value);if(receipt)extra.receipt_number=receipt.value;if(noCopy&&reason)extra.reason_code=reason.value;
       if(photo?.files[0])extra.attachment_id=(await ui.upload(photo.files[0],kind.value==='photo_attached'?'bol':'correction_photo')).attachment_id;
@@ -159,8 +164,8 @@
         try{const result=await ui.request('/exceptions/'+item.id+'/'+action,body),outcome=ui.decisionOutcome(action,result);
           if(outcome.tone==='good'){showOutcome(outcome,result.resolution_kind||chosen);selected=null;resolution.replaceChildren();}
           else ui.failure(Error(ui.errorText(result,ui.lang)));await load();preview.replaceChildren();
-        }catch(error){ui.failure(error);record.disabled=false;}};
-    }catch(error){ui.failure(error);}finally{button.disabled=false;}};
+        }catch(error){refused(error);record.disabled=false;}};
+    }catch(error){refused(error);}finally{button.disabled=false;}};
   }
   function showOutcome(outcome,kind){
     ui.notice(ui.t('Recorded decision — receipt ','Decisión registrada — recibo '),'good');const box=document.getElementById('notice');

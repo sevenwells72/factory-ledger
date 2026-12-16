@@ -10,7 +10,9 @@
     if(!allowPhoto)initialAttachment=null;
     if(path==='/receive/prepare')photoKind=['bol','lot_tag'].includes(initialAttachment?.kind)?initialAttachment.kind:['bol','lot_tag'].includes(photoKind)?photoKind:'lot_tag';
     let prepared=null,busy=false,finished=false,locked=false,attachment=initialAttachment,photoFile=initialPhoto,uploading=false,confirmations=[...initialConfirmations],lastLots=[],lastFormula=null,anchor=null,formulaApi=null,statusBox=null,held=false,recordBar=null,expiryLine=null;
-    const make=path==='/make/prepare';
+    const make=path==='/make/prepare',pack=path==='/pack/prepare';
+    // A warning FL does not need a tick for is a note. On Pack a shortage keeps its box.
+    const noteOnly=w=>w.requires_ack===false&&(make||(pack&&w.code!=='WILL_CREATE_SHORTAGE'));
     // Make: one status line at the top of the draft that never leaves doubt whether it was recorded.
     // A Make held for the owner's kosher approval is SAVED: say so plainly, hide the Record
     // bar and show the hold's own deadline (7 days), not the 30-minute draft expiry.
@@ -25,11 +27,11 @@
     function failure(error){ui.failure(error);onFailure(error);}
     function invalidate(){finished=true;card.replaceChildren();ui.el('p',ui.t('Draft cleared. Prepare again after signing in.','Borrador borrado. Prepara de nuevo tras iniciar sesión.'),card);}
     window.addEventListener('ledger-signout',invalidate,{once:true});
-    async function prepare({refresh=false}={}){if(busy||finished)return;busy=true;
+    async function prepare({refresh=false,failed}={}){if(busy||finished)return;busy=true;
       // refresh: an edited Make draft stays on screen (dimmed) while FL re-checks it.
       if(refresh){card.setAttribute('aria-busy','true');card.classList?.add('updating');}else{card.replaceChildren();ui.el('p',ui.t('Preparing…','Preparando…'),card);}
       try{const next=await ui.request(path,{...payload,...(confirmations.length?{lot_confirmations:confirmations}:{})});if(finished)return;if(!next.ticket||!next.payload_hash||!next.draft)throw Error('FL did not return a draft / FL no devolvió un borrador');prepared=next;document.getElementById('notice').hidden=true;render();keepInView();onPrepared(prepared);}
-      catch(error){if(finished)return;if(make)onFailure(error);else failure(error);if(refresh){anchor=null;if(make)status('bad','NOT RECORDED — the check did not finish: '+ui.errorText(error.result||{detail:{message:error.message}},'en')+' Your lots and pounds are kept; try again.','NO REGISTRADO — la verificación no terminó: '+ui.errorText(error.result||{detail:{message:error.message}},'es')+' Tus lotes y libras se conservan; intenta de nuevo.');return;}card.replaceChildren();
+      catch(error){if(finished)return;if(make)onFailure(error);else failure(error);if(refresh){anchor=null;failed?.();if(make)status('bad','NOT RECORDED — the check did not finish: '+ui.errorText(error.result||{detail:{message:error.message}},'en')+' Your lots and pounds are kept; try again.','NO REGISTRADO — la verificación no terminó: '+ui.errorText(error.result||{detail:{message:error.message}},'es')+' Tus lotes y libras se conservan; intenta de nuevo.');return;}card.replaceChildren();
         if(make)status('bad','NOT RECORDED — FL could not prepare the draft: '+(error.transport?error.message:ui.errorText(error.result||{detail:{message:error.message}},'en'))+' Your entries are kept.','NO REGISTRADO — FL no pudo preparar el borrador: '+(error.transport?error.message:ui.errorText(error.result||{detail:{message:error.message}},'es'))+' Tus datos se conservan.');
         const retry=ui.el('button',ui.t('Try prepare again','Preparar de nuevo'),card);retry.type='button';retry.onclick=()=>prepare();editButton();}finally{busy=false;if(refresh){card.setAttribute('aria-busy','false');card.classList?.remove('updating');}}}
     function keepInView(){if(!anchor)return;const box=[...(card.querySelectorAll?.('.formula-ingredient')||[])].find(b=>b.dataset.productId===anchor.id),top=box?.getBoundingClientRect?.().top;if(top!=null&&anchor.top!=null)root.scrollBy?.(0,top-anchor.top);anchor=null;}
@@ -62,7 +64,7 @@
         const warning=ui.el('p',ui.t('Only '+amount+' lb of '+name+' on hand — this will be recorded as a shortage.','Solo hay '+amount+' lb de '+name+' — se registrará como un faltante.'),card);warning.className='notice';warning.dataset.shortageWarning='';
       }
       const ack=[];let evidenceDirty=false;
-      (prepared.warnings||[]).forEach(w=>{if(make&&w.requires_ack===false){const note=ui.el('p',ui.t(ui.text(w,'en'),ui.text(w,'es')),card);note.className='notice';note.dataset.warningInfo=w.code;if(w.code==='WILL_CREATE_SHORTAGE')note.dataset.shortageWarning='';return;}const label=ui.el('label',undefined,card);label.className='check notice';const input=ui.el('input',undefined,label);input.type='checkbox';input.dataset.warning=w.code;ui.el('span',ui.t(ui.text(w,'en'),ui.text(w,'es')),label);ack.push([input,w.code]);});
+      (prepared.warnings||[]).forEach(w=>{if(noteOnly(w)){const note=ui.el('p',ui.t(ui.text(w,'en'),ui.text(w,'es')),card);note.className='notice';note.dataset.warningInfo=w.code;if(w.code==='WILL_CREATE_SHORTAGE')note.dataset.shortageWarning='';return;}const label=ui.el('label',undefined,card);label.className='check notice';const input=ui.el('input',undefined,label);input.type='checkbox';input.dataset.warning=w.code;ui.el('span',ui.t(ui.text(w,'en'),ui.text(w,'es')),label);ack.push([input,w.code]);});
       // Formula Make: untapped lots are shown on each lot and counted next to Record, not as blockers.
       const tapLater=make&&prepared.draft.formula_entry,otherBlockers=held?[]:(prepared.blockers||[]).filter(b=>!(tapLater&&b.code==='LOT_NOT_CONFIRMED'));
       if(prepared.can_commit!==true&&(!tapLater||otherBlockers.length)){const state=ui.el('p',ui.t('NOT recorded — resolve the blockers below.','NO registrado — resuelve los bloqueos abajo.'),card);state.className='bad';}
@@ -75,11 +77,25 @@
         const undo=ui.el('button',ui.t('Remove the override','Quitar la excepción'),card);undo.type='button';undo.className='secondary';undo.dataset.kosherOverrideRemove='';undo.onclick=()=>{if(busy||finished||uploading)return;delete payload.kosher_override;prepare(make?{refresh:true}:{});};}
       if(prepared.draft.input_plan?.length)lastLots=prepared.draft.input_plan;
       // Formula-driven Make: ingredient cards replace the per-lot rows (make-formula.js).
-      if(prepared.draft.formula_entry)lastFormula=prepared.draft.formula_entry;const formula=path==='/make/prepare'&&ui.formulaEntry?lastFormula:null;
+      if(prepared.draft.formula_entry){lastFormula=prepared.draft.formula_entry;const coconut=lastFormula.ingredients.find(i=>i.coconut);if(coconut)payload.coconut_product_id=coconut.product_id;}const formula=path==='/make/prepare'&&ui.formulaEntry?lastFormula:null;
       // The re-check button lives in the record bar (sticky on a phone) and shows once something changed.
       const actions=ui.el('div');recordBar=actions;actions.className=formula?'record-bar sticky':'record-bar';let updateHint=null;
       let record=null,pendingNote=null;
-      formulaApi=formula?ui.formulaEntry(card,formula,{confirmations,checkHost:actions,changed:()=>syncRecord(),dirty:()=>{evidenceDirty=true;syncRecord();syncUpdate();},update:(lines,next)=>{if(busy||finished||uploading)return;payload.ingredient_lines=lines;confirmations=next;const at=formulaApi.anchor();anchor=at?{id:at.dataset.productId,top:at.getBoundingClientRect?.().top}:null;prepare({refresh:true});}}):null;
+      formulaApi=formula?ui.formulaEntry(card,formula,{confirmations,checkHost:actions,changed:()=>syncRecord(),dirty:()=>{evidenceDirty=true;syncRecord();syncUpdate();},switchCoconut:(to,from,total,restore)=>{if(busy||finished||uploading||held)return restore();
+        // One tap: FL drafts again with its suggested lot of the other coconut; every other card is kept as it is.
+        const {lines,issue}=formulaApi.read();if(issue){restore();ui.failure(ui.problem(issue));return;}
+        const ing=lastFormula.ingredients.find(i=>i.product_id===from),ids=ing.coconut.options.map(o=>o.product_id),mine=new Set([...ing.candidates,...(ing.unstocked_lots||[]),...ing.bags].map(c=>c.lot_id)),old={lines:payload.ingredient_lines,confirmations,wanted:payload.coconut_product_id};
+        // A lot already tapped on another card stays that lot, even if its stock changed meanwhile.
+        const keep=formulaApi.selections().filter(c=>!mine.has(c.lot_id));
+        const next=(evidenceDirty||keep.length?lines:old.lines||[]).filter(l=>!ids.includes(l.ingredient_product_id));
+        // What the worker entered stays. "Not used" keeps its reason. Changed pounds go on the oldest lot of the other
+        // coconut that covers them (the rule FL uses), or on the lot FL would mark short when it has no stock.
+        const mineLine=lines.find(l=>l.ingredient_product_id===from);
+        if(mineLine&&!mineLine.bags.length)next.push({...mineLine,ingredient_product_id:to});
+        else if(Math.abs(total-ing.standard_lb)>0.005){const stocked=ing.candidates.filter(c=>c.product_id===to),lot=(stocked.find(c=>c.available_lb>=total)||stocked[0])?.lot_id??ing.coconut.options.find(o=>o.product_id===to)?.short_lot_id;if(lot)next.push({ingredient_product_id:to,bags:[{lot_id:lot,quantity_lb:total}],reason_code:null,note:null});}
+        payload.ingredient_lines=next;payload.coconut_product_id=to;confirmations=keep;
+        const box=[...(card.querySelectorAll?.('.formula-ingredient')||[])].find(n=>n.dataset.productId===String(from));anchor=box?{id:String(to),top:box.getBoundingClientRect?.().top}:null;
+        prepare({refresh:true,failed(){payload.ingredient_lines=old.lines;confirmations=old.confirmations;if(old.wanted===undefined)delete payload.coconut_product_id;else payload.coconut_product_id=old.wanted;restore();}});},update:(lines,next)=>{if(busy||finished||uploading)return;payload.ingredient_lines=lines;confirmations=next;const at=formulaApi.anchor();anchor=at?{id:at.dataset.productId,top:at.getBoundingClientRect?.().top}:null;prepare({refresh:true});}}):null;
       function syncUpdate(){if(!formulaApi)return;formulaApi.check.hidden=!evidenceDirty;formulaApi.check.disabled=formulaApi.invalid()>0;formulaApi.check.className=evidenceDirty?'primary':'secondary';if(updateHint)updateHint.hidden=!evidenceDirty;}
       // Formula Make: unconfirmed lots are tapped on this screen and sent with Record, so
       // "lots not confirmed" is the only draft blocker the browser may clear (FL re-checks).
@@ -129,7 +145,7 @@
         }finally{busy=false;onBusy(false);if(!finished)syncRecord();else record.disabled=true;}};
     }
     // Make: what the worker entered on the draft, so "Edit entry" + Prepare keeps it (entry.js).
-    function entries(){return formulaApi?{...formulaApi.read(),confirmations:formulaApi.selections()}:null;}
+    function entries(){return formulaApi?{...formulaApi.read(),confirmations:formulaApi.selections(),coconut:formulaApi.coconut()}:null;}
     prepare();return {invalidate,entries};
   };
 })(window);

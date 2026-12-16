@@ -123,6 +123,9 @@
 .ledger-page .lot-list {display:grid;gap:6px;margin-bottom:8px}
 .ledger-page .lot-choice {width:100%;text-align:left;min-height:48px}
 .ledger-page .lot-choice.selected {border:2px solid var(--fl-success-line);background:var(--fl-success-bg);font-weight:650}
+.ledger-page .coconut-choice {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:6px 0}
+.ledger-page .coconut-type {min-height:56px;margin:0;font-size:20px;font-weight:700}
+.ledger-page .coconut-type.selected {border:2px solid var(--fl-success-line);background:var(--fl-success-bg)}
 .ledger-page .formula-bag label {display:block;margin:4px 0}
 .ledger-page .formula-bag input[name=bag_lb] {width:100%;font-size:16px}
 .ledger-page .formula-tools {display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}

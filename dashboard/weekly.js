@@ -7,6 +7,7 @@
     void:['Voided','Anulado'],restore:['Void undone','Anulación deshecha'],amend:['Changed','Cambiado'],
     review_opened:['Review item opened','Asunto de revisión abierto'],review_closed:['Review item closed','Asunto de revisión cerrado'],review_waived:['Review item waived','Asunto de revisión dispensado'],
     unfinished:['Batch not finished','Lote sin terminar'],close_order:['Order closed','Pedido cerrado'],cancel_order:['Order cancelled','Pedido cancelado'],
+    reopen_order:['Order reopened','Pedido reabierto'],order_changed:['Order changed','Pedido cambiado'],order_quantity_corrected:['Quantity corrected after shipping','Cantidad corregida después del envío'],
     shift_confirmed:['Shift confirmed','Turno confirmado'],shift_missing:['Shift: something is missing','Turno: falta algo']};
   const REASONS={shipped_recorded:['Shipped, shipment recorded','Enviado, envío registrado'],shipped_not_recorded:['Shipped, but no shipment recorded','Enviado, pero sin envío registrado'],short_closed:['Closed short','Cerrado incompleto'],
     duplicate:['Duplicate','Duplicado'],customer_cancelled:['Cancelled by the customer','Cancelado por el cliente'],cns_declined:['Declined by CNS','Rechazado por CNS'],superseded:['Replaced by another order','Reemplazado por otro pedido'],other:['Other','Otro']};
