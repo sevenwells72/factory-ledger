@@ -69,16 +69,18 @@ def _refuse_moved(cur, lot, counted_at):
 
 def _movements(cur, lot_id):
     """Changes with every posting and every void on the lot, also when the pounds end up the same."""
-    # Every transaction on the lot: as written, and as it stands now (a merge moves lines between lots).
+    # Every transaction on the lot: as written, and as it stands now (a merge moves lines between
+    # lots). Of the lines only this lot's own: another ingredient's lot in the same Make says nothing here.
     cur.execute('''WITH mine AS (SELECT transaction_id AS id FROM transaction_lines WHERE lot_id=%s
                                  UNION SELECT transaction_id FROM ledger_current_transaction_lines WHERE lot_id=%s),
-                        lines AS (SELECT l.id FROM transaction_lines l JOIN mine ON mine.id=l.transaction_id)
+                        lines AS (SELECT id FROM transaction_lines WHERE lot_id=%s
+                                  UNION SELECT id FROM ledger_current_transaction_lines WHERE lot_id=%s)
                    SELECT (SELECT count(*) FROM lines) AS lines,
                           (SELECT count(*) FROM transactions t JOIN mine ON mine.id=t.id WHERE t.status='posted') AS posted,
                           (SELECT count(*) FROM ledger_corrections c
                             WHERE (c.target_table='transactions' AND c.target_id IN (SELECT id FROM mine))
                                OR (c.target_table='transaction_lines' AND c.target_id IN (SELECT id FROM lines))) AS corrections''',
-                (lot_id, lot_id))
+                (lot_id,) * 4)
     row = cur.fetchone()
     return f"{row['lines']}:{row['posted']}:{row['corrections']}"
 

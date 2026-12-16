@@ -175,6 +175,16 @@ def test_a_movement_of_a_lot_merged_into_this_one_counts_too(client, db_cursor, 
     before = stock_counts._movements(db_cursor, lot_id)
     db_cursor.execute('SELECT count(*) n FROM ledger_current_transaction_lines WHERE lot_id=%s AND transaction_id=%s', (lot_id, txn))
     assert db_cursor.fetchone()['n'] == 1
+    # Another lot in the same entry that is merged elsewhere is no movement of this lot.
+    db_cursor.execute("INSERT INTO lots(product_id,lot_code) VALUES (%s,'OTHER-OLD'),(%s,'OTHER-NEW') RETURNING id",
+                      (items['ingredient']['id'],) * 2)
+    other, target = [r['id'] for r in db_cursor.fetchall()]
+    db_cursor.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,-2) RETURNING id',
+                      (txn, items['ingredient']['id'], other))
+    second = db_cursor.fetchone()['id']
+    assert stock_counts._movements(db_cursor, lot_id) == before
+    correct(db_cursor, 'transaction_lines', second, {'lot_id': target})
+    assert stock_counts._movements(db_cursor, lot_id) == before
     correct(db_cursor, 'transactions', txn, {'status': 'voided'}, 'void')
     assert stock_counts._movements(db_cursor, lot_id) != before
 

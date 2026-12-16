@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 11:50 — Counts: another ingredient's lot in the same Make no longer disturbs a count
+- **File(s) changed:** `stock_counts.py`, `tests/test_stock_counts.py`
+- **What changed:** The check that a lot changed between draft and save now looks only at that lot's own lines.
+- **Why:** Finding of the extra Codex review of pull request 328
+
+---
+
 ## 2026-12-16 11:20 — Counts: movements of merged lots are noticed too
 - **File(s) changed:** `stock_counts.py`, `tests`
 - **What changed:** The lot's fingerprint follows lines that a merge moved onto the lot
