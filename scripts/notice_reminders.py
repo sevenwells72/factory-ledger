@@ -2,9 +2,11 @@
 """Daily notice reminders (migration 109): 8 AM New York time, Monday to Friday.
 
 Owner, 2026-12-11: a reminder repeats every weekday morning until its cause is
-settled (the first rule, "purchase request still not ordered", comes with
-purchase requests). This script runs every registered rule once per plant day
-(`person_notices.run_reminders`), then sends the emails it created.
+settled ("purchase request still not ordered" comes with purchase requests).
+Owner, 2026-12-15: every Monday, one short email with a link to last week's page
+goes to Michael only (`weekly_view.monday_notice`). This script runs every
+rule once per plant day (`person_notices.run_reminders`), then sends the emails
+it created.
 
 Meant for a Railway cron service that runs at 12:00 and 13:00 UTC on weekdays
 (`0 12,13 * * 1-5`): the script itself only acts when it is 8 AM in New York,
@@ -20,6 +22,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 import sys
+import time
 
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -27,11 +30,15 @@ from psycopg2.extras import RealDictCursor
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import permissions  # noqa: E402
 import person_notices  # noqa: E402
+import weekly_view  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exceptions_sweep import guarded_database_url  # noqa: E402
 
+# Monday's link to the weekly view lives here, not in person_notices: that module knows no page.
+WEEKLY_RULE = ('weekly_view', weekly_view.monday_notice)
 
-def main(argv=None):
+
+def main(argv=None, pauses=(0, 45, 90), sleep=time.sleep):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--force', action='store_true', help='run even when it is not 8 AM on a weekday in New York')
     args = parser.parse_args(argv)
@@ -54,10 +61,15 @@ def main(argv=None):
 
     today = now.astimezone(permissions.PLANT_TIMEZONE).date()
     with transaction() as cur:
-        counts = person_notices.run_reminders(None, cur, today)   # None: no web sender; sent below
+        counts = person_notices.run_reminders(None, cur, today,   # None: no web sender; sent below
+                                              [*person_notices.REMINDER_RULES, WEEKLY_RULE])
     print(f'Reminders for {today}: ' + (', '.join(f'{k} {v}' for k, v in counts.items()) or 'no rules'))
-    result = person_notices.deliver(transaction)
-    print(f'Notice emails: {result["status"]} ({result["count"]})')
+    for pause in pauses:            # an email the service did not take is tried again this morning; after
+        sleep(pause)                # that the nightly job (scripts/exceptions_sweep.py) keeps trying
+        result = person_notices.deliver(transaction)
+        print(f'Notice emails: {result["status"]} ({result["count"]})')
+        if result['status'] not in ('failed', 'error'):
+            break
     return 0
 
 

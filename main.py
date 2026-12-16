@@ -49,6 +49,7 @@ import lot_holds
 import yashan_season
 import person_notices
 import receive_matching
+import weekly_view
 import ship_proof
 import reconciliation
 import exceptions_enforcement
@@ -3179,6 +3180,8 @@ ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | reconciliation.ROUTES
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | person_notices.ROUTES
 # 111: open orders for the receive form, the unmatched-deliveries list, late link and undo (named people only).
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | receive_matching.ROUTES
+# Weekly view (card A49): read-only. The handler refuses everyone but Michael, shared keys included.
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | weekly_view.ROUTES
 
 
 # Simple user selection (migration 091): what a person tapped on an
@@ -3196,7 +3199,7 @@ SELECTION_EXCLUDED = frozenset({
 SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_tickets.ACTOR_ROUTES
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
-                       | person_notices.ROUTES | receive_matching.ROUTES)
+                       | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES)
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
 # PERSON_SELECT_ENABLED flag says: GETs on its allowlist plus the SELECT-only
 # resolver. Turning selection off must never reopen anonymous business writes;
@@ -22077,3 +22080,5 @@ yashan_season.register_routes(app, sys.modules[__name__])
 # Notices for each person: /notices list, count, read, test (migration 109).
 person_notices.register_routes(app, sys.modules[__name__])
 receive_matching.register_routes(app, sys.modules[__name__])
+# Michael's weekly view: GET /reports/weekly (read-only, Michael only; card A49).
+weekly_view.register_routes(app, sys.modules[__name__])
