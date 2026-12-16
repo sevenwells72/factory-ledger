@@ -393,9 +393,9 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
         if row['lot'] and row['lot']['identity_status'] == 'unidentified':
             exc = _open_exception(cur, catalog, kind='UNIDENTIFIED_LOT', lot_id=lot_id)
             due = exc['due_at'] if exc else None
-            row['flags'].append(_flag('UNIDENTIFIED_LOT', 'warn',
-                                      f'UNIDENTIFIED — resolve by {short_date(due, "en")}' if due else 'UNIDENTIFIED',
-                                      f'SIN IDENTIFICAR — resolver antes del {short_date(due, "es")}' if due else 'SIN IDENTIFICAR',
+            row['flags'].append(_flag('UNIDENTIFIED_LOT', 'warn' if exc else 'info',
+                                      f'UNIDENTIFIED — resolve by {short_date(due, "en")}' if due else 'NO SUPPLIER LOT NUMBER FOUND',
+                                      f'SIN IDENTIFICAR — resolver antes del {short_date(due, "es")}' if due else 'SIN NÚMERO DE LOTE DEL PROVEEDOR',
                                       {'lot_id': lot_id, 'exception_id': exc['id'] if exc else None, 'due_at': iso(due, api)}, iso(due, api)))
             if exc:
                 row['exceptions_opened'].append(exc['id'])

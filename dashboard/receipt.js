@@ -56,6 +56,19 @@
         resolution.scrollIntoView({block:'start',behavior:'smooth'});
       };
     }
+    // "No supplier lot number found" opens no task (B09): if the number turns up later, Arturo or Michael enter it here.
+    if(ui.session.token&&FLDashboard.writesEnabled&&receipt.action==='receive'&&state.state==='recorded'&&['arturo','michael'].includes(String(ui.session.actor?.name||'').toLowerCase()))
+      for(const lot of (receipt.lots||[]).filter(l=>l.identity_status==='unidentified')){
+        const form=ui.el('form',undefined,card);form.className='fields';form.dataset.flWriteUi='';form.dataset.supplierLotLater=lot.id;
+        ui.el('p',ui.t('Found the supplier’s lot number for lot '+lot.lot_code+' later? Enter it here.','¿Encontró después el número de lote del proveedor del lote '+lot.lot_code+'? Escríbalo aquí.'),form);
+        const label=ui.el('label',ui.t('Supplier lot number','Número de lote del proveedor'),form),code=ui.el('input',undefined,label);code.name='supplier_lot_code';code.required=true;code.maxLength=200;code.disabled=busy;
+        const go=ui.el('button',ui.t('Review the number','Revisar el número'),form);go.type='submit';go.disabled=busy;
+        form.onsubmit=event=>{event.preventDefault();if(busy||!code.value.trim())return;
+          ticket?.invalidate();resolution.replaceChildren();
+          ticket=ui.ticketCard(resolution,'/lots/'+lot.id+'/supplier-lot/prepare',{supplier_lot_code:code.value.trim(),reason_code:'data_entry_error',note:'Supplier lot number found after receiving',client_source:'dashboard'},{receiptPrefix:'LOT',allowPhoto:false,
+            onBusy(value){busy=value;document.getElementById('sign-out').disabled=value;render();},onRecorded(){load();}});
+          resolution.scrollIntoView({block:'start',behavior:'smooth'});};
+      }
     const link=ui.el('a',ui.t('Open exceptions','Ver excepciones'),card);link.dataset.flWriteUi='';link.href=FLReceipts.page('exceptions.html',{receipt:receipt.receipt_number});
   }
   async function today({background=false}={}){

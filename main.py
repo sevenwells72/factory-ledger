@@ -48,6 +48,7 @@ import batch_yield
 import lot_holds
 import yashan_season
 import person_notices
+import order_notices
 import receive_matching
 import purchase_requests
 import weekly_view
@@ -8937,7 +8938,10 @@ def ship(req: ShipRequest, _: bool = Depends(verify_api_key), request: Request =
             with get_db_connection() as conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
                     ship_proof.refuse_legacy(cur)   # 107: shipments need the signed-paper photo (Ship form)
-                    return _ship_commit_core(cur, req, request, occurred_at, created_at_source)
+                    result = _ship_commit_core(cur, req, request, occurred_at, created_at_source)
+                    order_notices.shipped(sys.modules[__name__], cur, shipment_id=result["shipment_id"], receipt=None,
+                                          who=actor_name(request) or "Factory Ledger")
+                    return result
         except HTTPException:
             raise
         except Exception as e:
@@ -14734,6 +14738,45 @@ def _so_derived_fields(row, readiness: dict, line_readiness_by_line: dict) -> di
     return fields
 
 
+def _sales_order_search_sql(search, product, date_from, date_to):
+    """WHERE text and values for the orders list's one search box and its filters (B50).
+
+    Each word has to match the customer (or an alias), the order number, the customer PO or a
+    product on a line that is not cancelled. "order 412", alone or in the whole order name
+    ("Customer, Dec 18, order 412"), also finds the order with that short number."""
+    def like(text):
+        return '%' + text.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+
+    def on_a_line(words):
+        return f"""EXISTS (SELECT 1 FROM sales_order_lines fl JOIN products fp ON fp.id = fl.product_id
+                     WHERE fl.sales_order_id = so.id AND fl.line_status <> 'cancelled'
+                       {'AND (fp.name ILIKE %s OR fp.odoo_code ILIKE %s)' * words})"""
+    where, values = '', []
+    words = (search or '').replace(',', ' ').replace('#', ' ').split()
+    short = re.search(r'\b(?:order|pedido) (\d{1,9})(?!\S)', ' '.join(words), re.I)
+    if len(words) > 1:
+        words = [w for w in words if w.lower() != 'po'] or words       # "PO 4471"
+    for word in words:
+        short_number = ' OR so.id = %s' if re.fullmatch(r'\d{1,9}', word) else ''
+        where += f""" AND (c.name ILIKE %s OR so.order_number ILIKE %s OR so.customer_po ILIKE %s{short_number}
+                      OR EXISTS (SELECT 1 FROM customer_aliases fa WHERE fa.customer_id = c.id AND fa.alias ILIKE %s)
+                      OR {on_a_line(1)})"""
+        values += [like(word)] * 3 + ([int(word)] if short_number else []) + [like(word)] * 3
+    if short:                                   # or a customer PO that itself reads "Order 4471"
+        where, values = f' AND (so.id = %s OR (TRUE{where}))', [int(short.group(1))] + values
+    words = (product or '').split()
+    if words:                                   # all the words on one and the same product
+        where += f' AND {on_a_line(len(words))}'
+        values += [like(word) for word in words for _ in range(2)]
+    if date_from:
+        where += ' AND so.requested_ship_date >= %s'
+        values.append(date_from)
+    if date_to:
+        where += ' AND so.requested_ship_date <= %s'
+        values.append(date_to)
+    return where, values
+
+
 @app.get("/sales/orders")
 @retry_database_read
 def list_sales_orders(
@@ -14741,6 +14784,10 @@ def list_sales_orders(
     state: Optional[str] = None,
     customer: Optional[str] = None,
     overdue_only: bool = False,
+    search: Optional[str] = Query(default=None, max_length=200, description="Every word must match the customer, a product, the order number or the customer PO"),
+    product: Optional[str] = Query(default=None, max_length=200, description="Product name or code on a line that is not cancelled"),
+    date_from: Optional[date] = Query(default=None, description="Date wanted on or after"),
+    date_to: Optional[date] = Query(default=None, description="Date wanted on or before"),
     limit: int = Query(default=50, ge=1, le=200),
     _: bool = Depends(verify_api_key)
 ):
@@ -14797,7 +14844,6 @@ def list_sales_orders(
                 LEFT JOIN sales_order_lines sol ON sol.sales_order_id = so.id
                 LEFT JOIN products p ON p.id = sol.product_id
                 LEFT JOIN sales_order_flags sof ON sof.so_number = so.order_number
-                LEFT JOIN customer_aliases ca ON ca.customer_id = c.id
                 WHERE 1=1
             """
             params = []
@@ -14813,9 +14859,14 @@ def list_sales_orders(
                 query += " AND so.state = %s"
                 params.append(state)
             if customer:
-                query += " AND (LOWER(c.name) LIKE LOWER(%s) OR LOWER(ca.alias) LIKE LOWER(%s))"
+                # EXISTS, not a join: a customer with two aliases doubled the totals above.
+                query += """ AND (LOWER(c.name) LIKE LOWER(%s) OR EXISTS (
+                    SELECT 1 FROM customer_aliases ca WHERE ca.customer_id = c.id AND LOWER(ca.alias) LIKE LOWER(%s)))"""
                 params.append(f"%{customer}%")
                 params.append(f"%{customer}%")
+            where, values = _sales_order_search_sql(search, product, date_from, date_to)
+            query += where
+            params += values
             today = _factory_today()
             if overdue_only:
                 # Parameterised with the factory's date rather than
@@ -14825,7 +14876,11 @@ def list_sales_orders(
                 query += " AND so.requested_ship_date < %s AND so.state = 'open'"
                 params.append(today)
 
-            query += " GROUP BY so.id, c.name, sof.ready, sof.ready_at, sof.ready_by, sof.note ORDER BY so.requested_ship_date ASC NULLS LAST, so.id ASC"
+            query += " GROUP BY so.id, c.name, sof.ready, sof.ready_at, sof.ready_by, sof.note ORDER BY "
+            # A search goes through every order: open ones first as always, then the newest of the rest.
+            query += ("(so.state <> 'open'), CASE WHEN so.state = 'open' THEN so.requested_ship_date END ASC NULLS LAST, "
+                      "CASE WHEN so.state <> 'open' THEN so.id END DESC, so.id ASC" if search and search.strip() else
+                      "so.requested_ship_date ASC NULLS LAST, so.id ASC")
             # Fulfillment is derived from effective ledger rows, not status.
             # Apply the overdue limit after that shared derivation so already
             # shipped orders cannot consume slots in the overdue result.
@@ -14977,7 +15032,8 @@ def set_sales_order_ready_flag(so_number: str, req: SalesOrderReadyFlagRequest,
                                request: Request, _: bool = Depends(verify_api_key)):
     """Upsert the dashboard-only Factory Ready annotation for a sales order."""
     try:
-        with get_transaction() as cur:
+        with get_transaction() as cur,\
+                order_notices.watch(sys.modules[__name__], cur, request, order_number=so_number):
             return _set_sales_order_ready_flag_core(cur, request, so_number, req)
     except Exception as e:
         if _is_readonly_error(e): raise
@@ -15640,7 +15696,9 @@ def close_sales_order(
     stock it was still holding.
     """
     try:
-        with get_transaction() as cur:
+        with get_transaction() as cur,\
+                order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id,
+                                    saves=req.mode == 'commit'):
             return _close_sales_order_core(cur, request, order_id, req)
     except HTTPException:
         raise
@@ -15730,7 +15788,9 @@ def cancel_sales_order(
     it with reason 'short_closed' instead.
     """
     try:
-        with get_transaction() as cur:
+        with get_transaction() as cur,\
+                order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id,
+                                    saves=req.mode == 'commit'):
             return _cancel_sales_order_core(cur, request, order_id, req)
     except HTTPException:
         raise
@@ -16563,7 +16623,8 @@ def update_order_status(request: Request, order_id: int = Depends(resolve_order_
 
     try:
         with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur,\
+                    order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
                 return _update_order_status_core(cur, request, order_id, req)
     except HTTPException:
         raise
@@ -16691,7 +16752,8 @@ def update_order_header(order_id: int = Depends(resolve_order_id), req: OrderHea
     """Update order header fields (ship date, notes, customer). Only allowed when status is 'new' or 'confirmed'."""
     try:
         with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur,\
+                    order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
                 return _update_order_header_core(cur, request, order_id, req)
     except HTTPException:
         raise
@@ -16716,7 +16778,8 @@ def add_order_lines(order_id: int = Depends(resolve_order_id), req: AddOrderLine
         validate_bilingual(line.notes, line.notes_es, "notes")
     try:
         with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur,\
+                    order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
                 # Step 1 of the normative lock order, taken BEFORE the
                 # eligibility read below and before the inserts. Adding a line
                 # advances the order, so state is authoritative here too: an
@@ -16943,7 +17006,8 @@ def cancel_order_line(
             'message_es': 'Cancela la línea en la página del pedido o en Oficina, donde se guarda el motivo. No se cambió nada.'})
     try:
         with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur,\
+                    order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
                 return _cancel_order_line_core(cur, request, order_id, line_id)
     except HTTPException:
         raise
@@ -17113,7 +17177,8 @@ def update_order_line(
 ):
     try:
         with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur,\
+                    order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id):
                 return _update_order_line_core(cur, request, order_id, line_id, quantity_lb, unit_price)
     except HTTPException:
         raise
@@ -17330,6 +17395,9 @@ def ship_order(
                                                      retry_guard=guard)
                     if guard and not result.get("idempotent_replay"):
                         _ship_order_store_receipt(cur, order_id, guard["request_hash"], result)
+                    if result.get("shipment_id") and not result.get("idempotent_replay"):
+                        order_notices.shipped_order(sys.modules[__name__], cur, result, receipt=None,
+                                                    who=actor_name(request) or "Factory Ledger")
                     return result
         except HTTPException:
             raise
