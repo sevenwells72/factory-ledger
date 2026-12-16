@@ -15,6 +15,7 @@ test('the sheet has the order name, products, cases and pounds, and blank pallet
  assert.match(t,/Pallet \/ Tarima/);assert.equal(walk(d.body).filter(n=>n.className==='blank').length,2);
  walk(d.body).find(n=>n.tag==='button').onclick();assert.equal(d.defaultView.printed,1);
 });
+test('the name and pallet numbers repeat on every printed page: they are in the table head',()=>{const d=doc();sheet.build(d,order());const head=walk(d.body).find(n=>n.tag==='thead');assert.ok(walk(head).some(n=>n.tag==='h1'));assert.ok(walk(head).some(n=>n.className==='pallet'));assert.match(read('pick-sheet.js'),/thead\{display:table-header-group\}/);});
 test('no price, amount or note is ever on it',()=>{const d=doc();sheet.build(d,order());assert.doesNotMatch(text(d),/61\.5|2,?460|\$|price/i);assert.doesNotMatch(read('pick-sheet.js'),/innerHTML|case_price|\.amount|unit_price|\.notes/);});
 test('only what is left to ship: shipped, cancelled and service lines stay off',()=>{
  const rows=sheet.rows(order({lines:[line({readiness:{ordered_lb:1000,shipped_effective_lb:400,remaining_lb:600}}),line({product:'Done',readiness:{ordered_lb:50,shipped_effective_lb:50,remaining_lb:0}}),line({product:'Gone',line_status:'cancelled'}),line({product:'Freight',is_service:true})]}));
@@ -24,7 +25,8 @@ test('only what is left to ship: shipped, cancelled and service lines stay off',
 });
 test('cases: whole, loose pounds, and products without a case size',()=>{
  assert.equal(sheet.cases(1000,25),'40');assert.equal(sheet.cases(1010,25),'40 + 10 lb');assert.equal(sheet.cases(10,25),'10 lb');assert.equal(sheet.cases(700,NaN),'');
- assert.equal(sheet.cases(10.5,3.5),'3');assert.equal(sheet.cases(0.3,0.1),'3');assert.equal(sheet.orderName(order({requested_ship_date:null})),'Sunny <b>Foods</b>, no date wanted, order 412');
+ assert.equal(sheet.cases(10.5,3.5),'3');assert.equal(sheet.cases(0.3,0.1),'3');assert.equal(sheet.cases(25.0123,25),'1 + 0.0123 lb');
+ assert.deepEqual(sheet.rows(order({lines:[line({readiness:{ordered_lb:25,shipped_effective_lb:24.99,remaining_lb:0.01}}),line({readiness:{ordered_lb:25,shipped_effective_lb:25,remaining_lb:0.00005}})]})).map(r=>r.pounds),[0.01]);assert.equal(sheet.orderName(order({requested_ship_date:null})),'Sunny <b>Foods</b>, no date wanted, order 412');
 });
 test('the button is on open orders with something left, and the order is read again before printing',async()=>{
  const js=read('dashboard.js');assert.match(js,/data\.state === 'open' && data\.fulfillment !== 'shipped'\) html \+= '<button type="button" data-fl-write-ui class="btn-secondary so-pick-sheet-btn"/);
