@@ -244,7 +244,7 @@ def test_direct_adjust_preview_refuses_what_the_commit_refuses(client, db_cursor
     received(client, db_cursor, items, actors)
     key = actors['owner']['key']
     data = dict(product_name=items['ingredient']['name'], lot_code=items['ingredient']['lot_code'],
-                adjustment_lb=25, reason='data_entry_error', note='typo')
+                adjustment_lb=25, reason='data_entry_error', note='typed wrong')
     db_cursor.execute('SELECT count(*) AS n FROM transactions'); before = db_cursor.fetchone()['n']
     for path, mode in [('/adjust', 'preview'), ('/adjust/preview', 'commit')]:   # the shortcut forces preview
         response = client.post(path, json=data | {'mode': mode}, headers=headers(key))

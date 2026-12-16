@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 23:06 — Pull request 238: one test sample reason lengthened to main's five-character rule
+- **File(s) changed:** `tests/test_paired_move_recall_trace.py`
+- **What changed:** The sample note 'typo' became 'typed wrong', because main now requires at least five characters for a correction reason. Test only.
+- **Why:** Michael's overnight list, item 10: rerun the tests after bringing the branch up to date
+
+---
+
 ## 2026-12-15 22:59 — Pull request 238 brought up to date with main
 - **File(s) changed:** `main.py`, `dashboard/lot-history.html`, `dashboard/traceability.html`, `tests/test_trace_report.js`, `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Merged origin/main (763194f5) into feat/paired-move-recall-trace. Main's rule for the person's own words stays in the adjust commit core; migration 098's rules stay in the shared guard. trace-report.js version 6. Changelog row 317 is still free and kept.
