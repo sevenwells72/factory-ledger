@@ -3971,7 +3971,28 @@
     }
   }
 
+  // The pick sheet (pick-sheet.js) is built from a fresh read of the order, so a screen left open never prints old quantities.
+  async function openPickSheet(order, button, container) {
+    const sheet = window.open('', '_blank');
+    button.disabled = true;
+    setOrderDetailMessage(container, '');
+    try {
+      if (!sheet) throw Object.assign(new Error('blocked'), { pickSheet: 'Your browser blocked the pick sheet. Allow pop-ups for this page and press Pick sheet again.' });
+      const fresh = await fetchSalesAPI('/sales/orders/' + encodeURIComponent(order.order_id));
+      if (fresh.state !== 'open' || !FLPickSheet.rows(fresh).length) throw Object.assign(new Error('nothing to pick'), { pickSheet: 'Nothing is left to pick on this order.' });
+      FLPickSheet.build(sheet.document, fresh);
+      sheet.focus();
+    } catch (error) {
+      sheet?.close();
+      setOrderDetailMessage(container, error.pickSheet || 'Couldn’t open the pick sheet. Please try again.', 'error');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   function bindOrderDetailActions(container, order) {
+    const pickButton = container.querySelector('.so-pick-sheet-btn');
+    pickButton?.addEventListener('click', () => openPickSheet(order, pickButton, container));
     const slipButton = container.querySelector('.so-packing-slip-btn');
     slipButton?.addEventListener('click', () => openPackingSlip(order, slipButton, container));
     container.querySelectorAll('.so-detail-exit-action').forEach(button => button.addEventListener('click', () => {
@@ -4039,6 +4060,7 @@
     html += `<h2 class="order-number">${escHtml(data.order_number || 'Sales order')}</h2>`;
     if (data.customer) html += `<p class="order-customer">${escHtml(data.customer)}</p>`;
     html += '</div><div class="so-case-actions">';
+    if (data.state === 'open' && data.fulfillment !== 'shipped') html += '<button type="button" data-fl-write-ui class="btn-secondary so-pick-sheet-btn" title="Opens a sheet to print and tape to the pallet: products and quantities left to ship, no prices.">Pick sheet</button>';
     if (data.state !== 'cancelled') html += `<button type="button" data-fl-write-ui class="btn-secondary so-packing-slip-btn" title="Opens a printable PDF. Before shipping it lists the oldest lots first; after shipping, the lots actually shipped.">Packing slip</button>`;
     for (const action of (data.state === 'open' ? ['close', 'cancel'] : ['reopen'])) html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="${action}" data-order-id="${escAttr(data.order_id)}">${action[0].toUpperCase() + action.slice(1)}</button>`;
     if (data.state === 'open' && data.fulfillment === 'unshipped') html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="cancel_duplicate" data-order-id="${escAttr(data.order_id)}">Cancel as duplicate</button>`;
