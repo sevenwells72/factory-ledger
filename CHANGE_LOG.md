@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 23:06 — Weekly view: six accuracy fixes from the Codex review
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** Old pounds are shown as 'about' (the draft keeps whole pounds only) and left out when someone else changed the order in between; the customer is the one the order had then; the duplicate-PO permission is not listed as a change; a saved entry in an unknown shape shows without details instead of breaking the page; the older reopen route's limit is written down.
+- **Why:** Codex read-only review, round 1
+
+---
+
 ## 2026-12-15 22:56 — Weekly view lists order changes, corrections after shipping and reopened orders
 - **File(s) changed:** `weekly_view.py`, `dashboard/weekly.js`, `dashboard/weekly.html`, `tests/test_weekly_view.py`, `tests/test_weekly_ui.js`, `docs/operating-model/05-guide-michael.md`
 - **What changed:** Three new kinds of lines on Michael's weekly view, read from saved order tickets: an ordered quantity corrected after shipping (old, new, shipped, typed reason), changes to an order already entered (lines, price, ship-by date, customer PO, customer, notes), and reopened orders. None is highlighted. Read-only; no database change.

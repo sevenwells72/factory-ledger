@@ -31,6 +31,7 @@ Only Michael may open it; tapping his name is enough. The handler decides, so sh
 The Monday email (`monday_notice`) is one rule of the daily reminder script
 (scripts/notice_reminders.py): a link to last week, to Michael only, no list inside.
 """
+import logging
 import re
 from datetime import date, datetime, time, timedelta
 from typing import Optional
@@ -46,6 +47,8 @@ import reconciliation
 import shift_receipts
 import shift_summary
 import write_tickets
+
+logger = logging.getLogger(__name__)
 
 ROUTES = frozenset({('GET', '/reports/weekly')})
 
@@ -577,50 +580,18 @@ def _order_changes(cur, people, start, end):
         LEFT JOIN sales_order_lines sol ON sol.id::text=w.payload->>'line_id' LEFT JOIN products p ON p.id=sol.product_id
         WHERE w.status='committed' AND w.action=ANY(%s) AND w.committed_at >= %s AND w.committed_at < %s
         ORDER BY w.id""", (list(ORDER_CHANGES), start, end)):
-        action, payload, response, draft = t['action'], t['payload'] or {}, t['response'] or {}, t['draft'] or {}
-        if response.get('replayed'):
+        if isinstance(t['response'], dict) and t['response'].get('replayed'):
             continue
-        what = ', '.join(x for x in (t['order_number'], t['customer']) if x)
-        kind, details, note = 'order_changed', [], payload.get('reason')
-        shipped = response.get('after_shipping')
-        if shipped:
-            kind, note = 'order_quantity_corrected', shipped.get('reason')
-            old, new, sent = (_amount(shipped[k]) for k in ('old_quantity_lb', 'new_quantity_lb', 'shipped_lb'))
-            details = [(f'{shipped["product"]}: {old} lb → {new} lb ordered', f'{shipped["product"]}: {old} lb → {new} lb pedidas'),
-                       (f'{sent} lb shipped; the shipment and the stock did not change',
-                        f'{sent} lb enviadas; el envío y el inventario no cambiaron')]
-        elif action == 'update_order_line':
-            product = t['product'] or '?'
-            if payload.get('quantity_lb') is not None:
-                old = _old_quantity(draft)
-                details.append((f'{product}: ' + (f'{old} lb → ' if old else 'now ') + f'{_amount(payload["quantity_lb"])} lb',
-                                f'{product}: ' + (f'{old} lb → ' if old else 'ahora ') + f'{_amount(payload["quantity_lb"])} lb'))
-            if payload.get('unit_price') is not None:
-                price = _price(payload['unit_price'])
-                details.append((f'{product}: price now {price}', f'{product}: precio ahora {price}'))
-        elif action == 'add_order_lines':
-            details = [(f'Added {text}', f'Agregado {text}') for text in map(_line_text, response.get('lines_added') or [])]
-        elif action == 'cancel_order_line':
-            text = f'{t["product"] or "?"}' + (f', {_amount(t["line_lb"])} lb' if t['line_lb'] else '')
-            details = [(f'Line cancelled: {text}', f'Línea cancelada: {text}')]
-        elif action == 'update_order_header':
-            before = draft.get('order') or {}
-            for field in payload.get('fields') or []:
-                names = HEADER_FIELDS.get(field, (field, field))
-                old = before.get('customer' if field == 'customer_id' else field)
-                new = response.get('customer_name') if field == 'customer_id' else payload.get(field)
-                if field in ('notes', 'notes_es'):
-                    details.append((f'{names[0]}: {_short(new)}', f'{names[1]}: {_short(new)}'))
-                elif field == 'requested_ship_date':
-                    (old_en, old_es), (new_en, new_es) = _ship_date(old), _ship_date(new)
-                    details.append((f'{names[0]}: {old_en} → {new_en}', f'{names[1]}: {old_es} → {new_es}'))
-                else:
-                    details.append(tuple(f'{name}: {old or "—"} → {new or "—"}' for name in names))
-        else:
-            kind, note = 'reopen_order', payload.get('note')
+        try:
+            what, kind, details, note = _order_change(t)
+        except Exception:   # a ticket saved in an unknown shape still shows: who, when and which order
+            logger.exception('WEEKLY_VIEW order ticket not understood receipt=%s', t['receipt_number'])
+            what = ', '.join(x for x in (t['order_number'], t['customer']) if x)
+            kind, details, note = 'reopen_order' if t['action'] == 'reopen_order' else 'order_changed', [], None
         rows.append(_row(f'receipt:{t["receipt_number"]}', t['at'], kind, people.name(t['actor_id'], t['operator_id']),
                          (what, what), details=details, note=note, receipt=t['receipt_number']))
-    # Reopened on the older direct route: no ticket, only the order itself says so.
+    # Reopened on the older direct route: no ticket, only the order itself says so, and only until
+    # its next close or cancel (the order keeps its latest change, not a history).
     for o in _rows(cur, """
         SELECT so.id, so.order_number, so.state_changed_at AS at, so.state_changed_by, so.state_note, c.name AS customer
         FROM sales_orders so LEFT JOIN customers c ON c.id=so.customer_id
@@ -636,8 +607,56 @@ def _order_changes(cur, people, start, end):
     return rows
 
 
+def _order_change(t):
+    """(order and customer, kind, details, note) of one committed order ticket."""
+    action, payload, response, draft = t['action'], t['payload'] or {}, t['response'] or {}, t['draft'] or {}
+    before = draft.get('order') or {}
+    # The customer the order had then, not the one it has today.
+    what = ', '.join(x for x in (t['order_number'], before.get('customer') or t['customer']) if x)
+    # Someone else changed the order between the draft and Record: the draft's old values are not what was replaced.
+    moved = bool(response.get('state_changed'))
+    kind, details, note = 'order_changed', [], payload.get('reason')
+    shipped = response.get('after_shipping')
+    if shipped:
+        kind, note = 'order_quantity_corrected', shipped.get('reason')
+        old, new, sent = (_amount(shipped[k]) for k in ('old_quantity_lb', 'new_quantity_lb', 'shipped_lb'))
+        details = [(f'{shipped["product"]}: {old} lb → {new} lb ordered', f'{shipped["product"]}: {old} lb → {new} lb pedidas'),
+                   (f'{sent} lb shipped; the shipment and the stock did not change',
+                    f'{sent} lb enviadas; el envío y el inventario no cambiaron')]
+    elif action == 'update_order_line':
+        product = t['product'] or '?'
+        if payload.get('quantity_lb') is not None:
+            new, old = _amount(payload['quantity_lb']), None if moved else _old_quantity(draft)
+            details.append((f'{product}: now {new} lb' + (f' (was about {old} lb)' if old else ''),
+                            f'{product}: ahora {new} lb' + (f' (antes unas {old} lb)' if old else '')))
+        if payload.get('unit_price') is not None:
+            price = _price(payload['unit_price'])
+            details.append((f'{product}: price now {price}', f'{product}: precio ahora {price}'))
+    elif action == 'add_order_lines':
+        details = [(f'Added {text}', f'Agregado {text}') for text in map(_line_text, response.get('lines_added') or [])]
+    elif action == 'cancel_order_line':
+        text = f'{t["product"] or "?"}' + (f', {_amount(t["line_lb"])} lb' if t['line_lb'] else '')
+        details = [(f'Line cancelled: {text}', f'Línea cancelada: {text}')]
+    elif action == 'update_order_header':
+        for field, names in HEADER_FIELDS.items():   # not allow_duplicate_po: a permission, not a change
+            if field not in (payload.get('fields') or []):
+                continue
+            old = before.get('customer' if field == 'customer_id' else field)
+            new = response.get('customer_name') if field == 'customer_id' else payload.get(field)
+            if field in ('notes', 'notes_es'):
+                details.append(tuple(f'{name}: {_short(new)}' for name in names))
+                continue
+            (old_en, old_es), (new_en, new_es) = ((_ship_date(old), _ship_date(new)) if field == 'requested_ship_date'
+                                                  else ((old or '—',) * 2, (new or '—',) * 2))
+            details.append((f'{names[0]}: now {new_en}', f'{names[1]}: ahora {new_es}') if moved else
+                           (f'{names[0]}: {old_en} → {new_en}', f'{names[1]}: {old_es} → {new_es}'))
+    else:
+        kind, note = 'reopen_order', payload.get('note')
+    return what, kind, details, note
+
+
 def _old_quantity(draft):
-    """The pounds before the change: only the sentence the person read on the draft holds them."""
+    """The pounds before the change, to the whole pound: only the sentence on the draft holds them."""
     found = re.search(r'quantity ([\d,.]+) lb → ', draft.get('summary') or '')
     return found.group(1) if found else None
 

@@ -477,7 +477,7 @@ def test_changes_to_an_open_order_say_what_changed_from_what(client, db_cursor, 
     doc = weekly(client)
     edit, header, cleared, added, cancelled = (row(doc, receipt_number=r['receipt_number']) for r in receipts)
     assert {r['kind'] for r in (edit, header, cleared, added, cancelled)} == {'order_changed'}
-    assert texts(edit) == [f'{product}: 50 lb → 125 lb', f'{product}: price now $1.61']
+    assert texts(edit) == [f'{product}: now 125 lb (was about 50 lb)', f'{product}: price now $1.61']
     assert texts(edit, 'es')[1] == f'{product}: precio ahora $1.61'
     assert any(t.startswith('ship-by date: ') and t.endswith(' → Jan 15') for t in texts(header))
     assert any(t.startswith('fecha de envío: ') and t.endswith(' → 15 ene') for t in texts(header, 'es'))
@@ -487,6 +487,30 @@ def test_changes_to_an_open_order_say_what_changed_from_what(client, db_cursor, 
     assert (texts(cancelled), cancelled['note']) == ([f'Line cancelled: {product}, 125 lb'], 'Customer does not want it')
     assert [r['who_en'] for r in (edit, cleared, added, cancelled)] == ['Luz', 'Miriam', 'Miriam', 'Luz']
     assert not any(r['highlighted'] for r in (edit, header, cleared, added, cancelled))
+
+
+def test_a_change_drafted_before_someone_elses_change_does_not_claim_the_old_value(client, db_cursor, actors, people, shipping):
+    oid = new_order(client, shipping, actors['owner']['key'])
+    db_cursor.execute('SELECT id FROM sales_order_lines WHERE sales_order_id=%s AND quantity_lb>0 ORDER BY id', (oid,))
+    line = db_cursor.fetchone()['id']
+    draft = client.post(f'/sales/orders/{oid}/lines/{line}/update/prepare', json={'quantity_lb': 125}, headers=named('Luz'))
+    assert draft.status_code == 200, draft.text
+    order_ticket(client, f'{oid}/lines/{line}/update', {'quantity_lb': 100}, 'Miriam')
+    done = client.post(f'/tickets/{draft.json()["ticket"]}/commit', headers=named('Luz'),
+                       json={'payload_hash': draft.json()['payload_hash'], 'acknowledged_warnings': []})
+    assert done.status_code == 200 and done.json()['state_changed'] is True, done.text
+    said = texts(row(weekly(client), receipt_number=done.json()['receipt_number']))
+    assert len(said) == 1 and said[0].endswith(': now 125 lb')
+
+
+def test_an_order_change_keeps_the_customer_it_had_and_hides_the_duplicate_po_permission(client, db_cursor, actors, people, shipping):
+    oid = new_order(client, shipping, actors['owner']['key'])
+    done = order_ticket(client, f'{oid}/header', {'customer_po': 'WV-PO-3', 'allow_duplicate_po': True}, 'Luz')
+    before = row(weekly(client), receipt_number=done['receipt_number'])
+    assert len(texts(before)) == 1 and texts(before)[0].startswith('customer PO: ')
+    db_cursor.execute("INSERT INTO customers(name) VALUES ('Another Customer WV') RETURNING id")
+    db_cursor.execute('UPDATE sales_orders SET customer_id=%s WHERE id=%s', (db_cursor.fetchone()['id'], oid))
+    assert row(weekly(client), receipt_number=done['receipt_number'])['what_en'] == before['what_en']
 
 
 def test_a_reopened_order_is_listed_once_by_ticket_or_by_the_older_direct_route(client, db_cursor, actors, people, shipping):
@@ -509,12 +533,14 @@ def test_a_reopened_order_is_listed_once_by_ticket_or_by_the_older_direct_route(
 def test_odd_saved_order_tickets_never_break_the_page(client, db_cursor, people):
     for n, (action, payload) in enumerate([('update_order_line', {'order_id': 'SO-1', 'line_id': None, 'quantity_lb': 5}),
                                            ('update_order_header', {'order_id': 10**9, 'fields': ['customer_po', 'new_field']}),
-                                           ('add_order_lines', {}), ('cancel_order_line', {}), ('reopen_order', {})]):
+                                           ('add_order_lines', {}), ('cancel_order_line', {}), ('reopen_order', {}),
+                                           ('update_order_line', []), ('update_order_header', {'fields': ['requested_ship_date'], 'requested_ship_date': 'soon'}),
+                                           ('update_order_header', 'text')]):
         db_cursor.execute("""INSERT INTO write_tickets(ticket_hash,action,status,payload,payload_hash,state_hash,draft,key_kind,client_source,
                                                        actor_id,operator_id,committed_at,expires_at,receipt_number)
                              VALUES (%s,%s,'committed',%s,%s,%s,'{}','actor','dashboard',%s,'Luz',now(),now(),%s)""",
                           (hashlib.sha256(f'odd{n}'.encode()).hexdigest(), action, psycopg2.extras.Json(payload), 'a' * 64, 'b' * 64, people['luz'], f'ORD-ODD-{n}'))
-    assert len([r for r in weekly(client)['rows'] if (r['receipt_number'] or '').startswith('ORD-ODD-')]) == 5
+    assert len([r for r in weekly(client)['rows'] if (r['receipt_number'] or '').startswith('ORD-ODD-')]) == 8
 
 
 def test_shift_reports_show_with_their_notes(client, db_cursor, people):
