@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 20:08 — Weekly view page for Michael (card A49, branch feat/weekly-view, not deployed)
+- **File(s) changed:** `weekly_view.py`, `main.py`, `dashboard/weekly.html`, `dashboard/weekly.js`, `dashboard/weekly.css`, `dashboard/weekly-link.js`, `dashboard/index.html`, `scripts/notice_reminders.py`, `docs/operating-model/05-guide-michael.md`, `docs/deployments/weekly-view.md`, `tests/test_weekly_view.py`, `tests/test_weekly_ui.js`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** New read-only page and GET /reports/weekly (Michael only, checked on the server): Monday to Sunday New York time, newest first, corrections, voids, changed entries, review items opened/resolved/waived, recipe and yield differences, unfinished batches, order closes, shift reports; larger items highlighted. Monday rule added to the 8 AM reminder script (link only, Michael only); its cron service does not exist yet. Owner guide corrected; release steps written. No migration.
+- **Why:** Michael's decisions of 2026-12-15 on board card A49
+
+---
+
 ## 2026-12-15 19:53 — Saved the useful parts of pull requests 127, 32, 29 and 91
 - **File(s) changed:** `docs/saved-from-closed-pull-requests-2026-12-15.md`, `docs/traceability/FACTORY_LEDGER_TRACEABILITY_RULEBOOK.md`
 - **What changed:** New document with the proxy trust section (127), two open screen findings (32) and the October 8 Dutch supplier cleanup with its script (91). Traceability rulebook raised from version 0.1 to 1.0 (29).

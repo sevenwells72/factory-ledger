@@ -1,0 +1,581 @@
+"""Michael's weekly view (card A49; Michael, 2026-12-15): one read-only page for one week.
+
+`GET /reports/weekly?week=YYYY-MM-DD` answers one plain list for Monday to Sunday,
+New York time, newest first: who, when, what, and the typed reason. `week` is any day
+of the wanted week; without it, the current week. The page is dashboard/weekly.html.
+
+What the list holds (every fact is already saved; nothing is written and no table is new):
+* corrections: every adjustment, Found entry, void, restore and changed entry, with or
+  without a receipt (entries of the old direct routes and of the GPTs have none);
+* Makes and Packs that differed: ingredients over 10% off the recipe, left out or swapped;
+  a coconut batch's yield difference; extra-kosher packed as regular;
+* coconut batches nobody finished after two business days;
+* review items closed or waived in the week, and the ones opened in it and not closed in it;
+* orders closed or cancelled;
+* shifts confirmed or reported as "something is missing".
+
+An entry belongs to the week it was RECORDED in, so a back-dated entry is never missed.
+
+Highlighted (Michael, 2026-12-15): corrections over 500 lb or over 10%, coconut yield
+differences over 3% and 25 lb, review items Luz closed with only a note, batches nobody
+finished, waived photos. Also everything whose own receipt already told the person "this is
+highlighted on the owner's weekly view": a reason of "unknown", a correction on a lot with no
+stock on the books, and an ingredient off the recipe, left out or swapped by a person (the
+automatic oat bran swap is listed without a highlight: nobody chose it). The marks are read
+from what each entry stored when it was recorded, so a rule changed later never rewrites them.
+
+Only Michael may open it; tapping his name is enough. The handler decides, so shared keys
+(which the route gate lets read everything) are refused too.
+
+The Monday email (`monday_notice`) is one rule of the daily reminder script
+(scripts/notice_reminders.py): a link to last week, to Michael only, no list inside.
+"""
+from datetime import date, datetime, time, timedelta
+from typing import Optional
+
+from fastapi import Depends, HTTPException, Request
+
+import batch_yield
+import exceptions_enforcement as review_items
+import formula_entry
+import oat_bran_substitution
+import permissions
+import reconciliation
+import shift_receipts
+import shift_summary
+import write_tickets
+
+ROUTES = frozenset({('GET', '/reports/weekly')})
+
+PHOTO_KINDS = frozenset({'RECEIVE_PHOTO_MISSING', 'BOL_PHOTO_MISSING', 'SHIPMENT_PROOF_MISSING'})
+# Closed on something FL can check (a count, a photo, a receipt, a decision on a held entry).
+# Every other way of closing rests on the note alone.
+CHECKED_CLOSES = frozenset({'counted', 'missing_movement', 'voided', 'photo_attached', 'identified',
+                            'approved', 'declined'})
+NOTE_ONLY_PERSON = 'Luz'
+
+RULES = {
+    'OVER_500_LB': ('over 500 lb', 'más de 500 lb'),
+    'OVER_10_PERCENT_OF_BOOK': ('over 10% of the lot', 'más del 10% del lote'),
+    'BOOK_BALANCE_NOT_POSITIVE': ('the lot had no stock on the books', 'el lote no tenía existencia registrada'),
+    'REASON_UNKNOWN': ('reason unknown', 'motivo desconocido'),
+    'RECIPE': ('differs from the recipe', 'distinto de la receta'),
+    'YIELD': ('yield difference over 3% and 25 lb', 'diferencia de rendimiento de más de 3% y 25 lb'),
+    'UNFINISHED': ('not finished after two business days', 'sin terminar después de dos días hábiles'),
+    'PHOTO_WAIVED': ('photo waived', 'foto dispensada'),
+    'NOTE_ONLY': ('closed by Luz with only a note', 'cerrado por Luz solo con una nota'),
+}
+ENTRY_TYPES = {'receive': ('Receive', 'Recepción'), 'make': ('Make', 'Producción'), 'pack': ('Pack', 'Empaque'),
+               'ship': ('Ship', 'Envío'), 'adjust': ('Adjustment', 'Ajuste')}
+CLOSE_WORDS = {
+    'counted': ('counted', 'contado'), 'missing_movement': ('missing entry recorded', 'entrada faltante registrada'),
+    'voided': ('entry voided', 'entrada anulada'), 'unverified': ('without a count', 'sin conteo'),
+    'identified': ('lot identified', 'lote identificado'), 'written_off': ('written off', 'dado de baja'),
+    'acknowledged': ('reviewed', 'revisado'), 'photo_attached': ('photo attached', 'foto adjunta'),
+    'waived': ('waived', 'dispensado'), 'released': ('released', 'liberado'), 'approved': ('approved', 'aprobado'),
+    'declined': ('rejected', 'rechazado'), 'resolved': ('resolved', 'resuelto')}
+CHANGED_FIELDS = {'product_id': ('product', 'producto'), 'lot_id': ('lot', 'lote'), 'quantity_lb': ('pounds', 'libras'),
+                  'notes': ('note', 'nota'), 'occurred_at': ('time', 'hora'), 'reason_code': ('reason', 'motivo'),
+                  'customer_name': ('customer', 'cliente'), 'bol_reference': ('BOL', 'BOL')}
+
+lb = shift_summary.fmt_lb
+
+
+# ---------------------------------------------------------------------------
+# The week
+# ---------------------------------------------------------------------------
+def monday_of(day):
+    return day - timedelta(days=day.weekday())
+
+
+def week_bounds(monday):
+    """The first instant of Monday and of the next Monday, New York time (7 x 24 h except at a clock change)."""
+    return tuple(datetime.combine(d, time(0), tzinfo=permissions.PLANT_TIMEZONE)
+                 for d in (monday, monday + timedelta(days=7)))
+
+
+def _fail(status, code, en, es):
+    raise HTTPException(status, {'error_code': code, 'message': en, 'message_es': es})
+
+
+def require_michael(identity):
+    """Michael by tapped name, own key, key session or PIN. Other names and shared keys: refused."""
+    if (identity.get('key_kind') == 'actor' and identity.get('id') is not None
+            and permissions.role_of(identity) in (permissions.OWNER, permissions.SELECTED_OWNER)):
+        return identity
+    _fail(403, 'OWNER_ONLY', 'Only Michael can open the weekly view.', 'Solo Michael puede abrir la vista semanal.')
+
+
+# ---------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------
+def _rows(cur, sql, args=()):
+    cur.execute(sql, args)
+    return [dict(row) for row in cur.fetchall()]
+
+
+class People:
+    """Actor id or stored operator name -> the name on the four buttons."""
+    def __init__(self, cur):
+        self.by_id = {}
+        for row in _rows(cur, 'SELECT id,name,role FROM actors'):
+            self.by_id[row['id']] = 'Michael' if row['role'] == permissions.OWNER else row['name']
+        self.by_name = {row['name']: self.by_id[row['id']] for row in _rows(cur, 'SELECT id,name FROM actors')}
+        cur.execute("SELECT to_regclass('public.person_choices') AS t")
+        if cur.fetchone()['t']:
+            for row in _rows(cur, 'SELECT actor_id,display_name FROM person_choices ORDER BY sort_order'):
+                self.by_id[row['actor_id']] = row['display_name']
+
+    def name(self, actor_id=None, operator=None):
+        """(English, Spanish)"""
+        known = self.by_id.get(actor_id) or self.by_name.get(operator)
+        if known:
+            return known, known
+        if not operator or operator in ('legacy-shared-key', 'dashboard'):
+            return 'Shared key, no name', 'Clave compartida, sin nombre'
+        return operator, operator
+
+
+def _row(key, at, kind, who, what, *, reason=None, reason_code=None, note=None, rules=(), details=(), receipt=None,
+         happened_at=None, voided=False, exception_kind=None):
+    """One line of the list. `what`, `who`, `reason` and each detail are (English, Spanish)."""
+    at = at.astimezone(permissions.PLANT_TIMEZONE)
+    note = ' '.join(str(note).split()) if note else None
+    if note and reason and note.lower() in (reason[0].lower(), reason[1].lower()):
+        note = None
+    return {'key': key, 'at': at.isoformat(),
+            'happened_at': happened_at.astimezone(permissions.PLANT_TIMEZONE).isoformat()
+            if happened_at and happened_at.astimezone(permissions.PLANT_TIMEZONE).date() != at.date() else None,
+            'kind': kind, 'exception_kind': exception_kind, 'who_en': who[0], 'who_es': who[1],
+            'what_en': what[0], 'what_es': what[1],
+            'details': [{'en': d[0], 'es': d[1]} for d in details],
+            'reason_en': reason[0] if reason else None, 'reason_es': reason[1] if reason else None,
+            'reason_code': reason_code, 'note': note,
+            'highlighted': bool(rules), 'why': [{'code': r, 'en': RULES[r][0], 'es': RULES[r][1]} for r in rules],
+            'receipt_number': receipt, 'voided': voided}
+
+
+def _subject(product, lot):
+    product = product or '?'
+    return (f'{product}, lot {lot}', f'{product}, lote {lot}') if lot else (product, product)
+
+
+def _reason(catalog, code):
+    """A fixed reason's two labels. Other text was typed by the person and is their note."""
+    if not code:
+        return None
+    row = catalog.reason(code)
+    if row['label_en'] == code:             # not one of the fixed reasons
+        return None
+    return row['label_en'], row['label_es'] or row['label_en']
+
+
+# ---------------------------------------------------------------------------
+# 1. Entries with a receipt
+# ---------------------------------------------------------------------------
+def _receipts(api, cur, catalog, people, start, end):
+    numbers = [r['receipt_number'] for r in _rows(cur, """
+        SELECT receipt_number FROM write_tickets
+        WHERE status='committed' AND receipt_number IS NOT NULL AND committed_at >= %s AND committed_at < %s
+          AND action IN ('adjust','found','make','pack') ORDER BY id""", (start, end))]
+    rows = []
+    for number, (receipt, ticket) in shift_receipts.load(api, cur, numbers, catalog).items():
+        action, response = ticket['action'], ticket['response'] or {}
+        day = receipt['happened_at'].astimezone(permissions.PLANT_TIMEZONE).date()
+        source = shift_summary.receipt_row(api, cur, catalog, number, day, receipt=receipt, ticket=ticket)
+        base = {'receipt': number, 'happened_at': receipt['happened_at'],
+                'voided': source['effective_status'] == 'voided'}
+        who = people.name(ticket['actor_id'], ticket['operator_id'])
+        subject = _subject((source['product'] or {}).get('name'), (source['lot'] or {}).get('lot_code'))
+        if action in ('adjust', 'found'):
+            rows.append(_correction(number, receipt['entered_at'], ticket, source, subject, who, base))
+            continue
+        details, rules, reasons, notes = [], [], [], []
+        for review in response.get('ingredient_review') or []:
+            bare = {**review, 'reason_code': None, 'note': None}
+            details.append((formula_entry.describe(bare, 'en'), formula_entry.describe(bare, 'es')))
+            if review.get('reason_code') != oat_bran_substitution.REASON:
+                rules.append('RECIPE')          # the automatic oat bran swap is nobody's choice: listed, not highlighted
+            if review.get('reason_code'):
+                reasons.append(tuple(formula_entry.reason_label(review['reason_code'], lang) for lang in ('en', 'es')))
+            notes.append(review.get('note'))
+        for item in response.get('batch_yield') or []:
+            done = item['kind'] == 'finished'
+            pct = f' ({item["difference_pct"]:+.1f}%)'.replace('-', '−') if item.get('difference_pct') is not None else ''
+            total = lb(item['total_difference_lb'], signed=True)
+            details.append((f'{"Batch finished" if done else "Packed more than booked"}: lot {item["lot_code"]}, '
+                            f'{total} lb of {lb(item["booked_lb"])} lb booked{pct}',
+                            f'{"Lote terminado" if done else "Empacado más de lo registrado"}: lote {item["lot_code"]}, '
+                            f'{total} lb de {lb(item["booked_lb"])} lb registradas{pct}'))
+            if item['highlighted']:
+                rules.append('YIELD')
+        if any(flag['code'] == 'KOSHER_DOWNGRADE' for flag in source['flags']):
+            details.append(('Extra-kosher batch packed as regular', 'Lote extra-kosher empacado como regular'))
+        if details:
+            reasons, notes = list(dict.fromkeys(reasons)), list(dict.fromkeys(n for n in notes if n))
+            rows.append(_row(f'receipt:{number}', receipt['entered_at'], action, who, subject, details=details,
+                             rules=list(dict.fromkeys(rules)), note='; '.join(notes),
+                             reason=tuple('; '.join(r[i] for r in reasons) for i in (0, 1)) if reasons else None, **base))
+    return rows
+
+
+def _correction(number, entered_at, ticket, source, subject, who, base):
+    detail, response, draft = source['detail'], ticket['response'] or {}, ticket['draft'] or {}
+    review = response.get('correction_review') or draft.get('correction_review') or {}
+    delta, move = float(detail['delta_lb']), detail.get('move')
+    what = tuple(f'{s}: {lb(delta, signed=True)} lb' for s in subject)
+    if move:
+        what = (f'{subject[0]}: {lb(delta)} lb moved here from lot {move["used_lot_code"]}',
+                f'{subject[1]}: {lb(delta)} lb traídas aquí del lote {move["used_lot_code"]}')
+    rules = [rule for rule in review.get('rules') or [] if rule in RULES]
+    if not review and review_items.is_large(delta):
+        rules = ['OVER_500_LB']             # an entry from before the review was stored
+    details = []
+    if review.get('pct_of_book') is not None:
+        share, book = review['pct_of_book'] * 100, lb(review['book_balance_before'])
+        details.append((f'{f"{share:.0f}%" if share >= 1 else "Under 1%"} of the {book} lb on the lot',
+                        f'{f"{share:.0f}%" if share >= 1 else "Menos del 1%"} de las {book} lb del lote'))
+    reason = detail['reason_code']
+    return _row(f'receipt:{number}', entered_at, ticket['action'], who, what, details=details, rules=rules,
+                reason=(reason['label_en'], reason['label_es'] or reason['label_en']) if reason else None,
+                reason_code=reason['code'] if reason else None, note=detail.get('note'), **base)
+
+
+# ---------------------------------------------------------------------------
+# 2. Adjustments without a receipt of their own (old direct route, GPTs, counts posted by a closed item)
+# ---------------------------------------------------------------------------
+def _other_adjustments(cur, catalog, people, start, end):
+    rows = []
+    yields = ('NOT EXISTS (SELECT 1 FROM batch_yield_differences y WHERE y.yield_transaction_id=t.id)'
+              if batch_yield.live(cur) else 'true')
+    for txn in _rows(cur, f"""
+        SELECT t.id, t.created_at, t.occurred_at, t.operator_id, t.entered_by_actor_id, t.reason_code, t.adjust_reason,
+               COALESCE(t.receipt_number, w.receipt_number) AS receipt_number, c.effective_status,
+               c.effective_record->>'notes' AS notes
+        FROM transactions t JOIN ledger_current_transactions c ON c.id=t.id
+        LEFT JOIN write_tickets w ON w.id=t.ticket_id
+        WHERE t.type='adjust' AND t.created_at >= %s AND t.created_at < %s
+          AND (w.id IS NULL OR w.action NOT IN ('adjust','found')) AND {yields}
+        ORDER BY t.id""", (start, end)):
+        lines = _rows(cur, """
+            SELECT l.quantity_lb, p.name AS product, x.lot_code,
+                   (SELECT COALESCE(sum(b.quantity_lb),0) FROM ledger_current_transaction_lines b
+                    JOIN ledger_current_transactions bt ON bt.id=b.transaction_id
+                    WHERE b.lot_id=l.lot_id AND b.transaction_id < l.transaction_id
+                      AND bt.effective_status='posted') AS book
+            FROM ledger_current_transaction_lines l JOIN products p ON p.id=l.product_id
+            LEFT JOIN lots x ON x.id=l.lot_id WHERE l.transaction_id=%s ORDER BY l.id""", (txn['id'],))
+        rules, texts = [], []
+        for line in lines:
+            delta, book = float(line['quantity_lb']), float(line['book'])
+            texts.append(tuple(f'{s}: {lb(delta, signed=True)} lb' for s in _subject(line['product'], line['lot_code'])))
+            if review_items.is_large(delta):
+                rules.append('OVER_500_LB')
+            if line['lot_code'] and book <= review_items.EPSILON:
+                rules.append('BOOK_BALANCE_NOT_POSITIVE')
+            elif line['lot_code'] and abs(delta) > review_items.LARGE_CORRECTION_PCT * book + review_items.EPSILON:
+                rules.append('OVER_10_PERCENT_OF_BOOK')
+        if txn['reason_code'] in review_items.UNKNOWN_REASONS:
+            rules.append('REASON_UNKNOWN')
+        # "Adjustment: -400 lb — the typed words": only the words after the dash are the person's.
+        typed = (txn['notes'] or '').partition(' — ')[2]
+        words = txn['adjust_reason'] if txn['adjust_reason'] != txn['reason_code'] else None
+        rows.append(_row(f'transaction:{txn["id"]}', txn['created_at'], 'adjust',
+                         people.name(txn['entered_by_actor_id'], txn['operator_id']),
+                         texts[0] if texts else ('Adjustment', 'Ajuste'), details=texts[1:],
+                         rules=list(dict.fromkeys(rules)), reason=_reason(catalog, txn['reason_code']),
+                         reason_code=txn['reason_code'],
+                         note='; '.join(dict.fromkeys(t for t in (words, typed) if t)),
+                         receipt=txn['receipt_number'], happened_at=txn['occurred_at'],
+                         voided=txn['effective_status'] == 'voided'))
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# 3. Voids, restores and changed entries
+# ---------------------------------------------------------------------------
+def _ledger_corrections(cur, catalog, people, start, end):
+    events = _rows(cur, """
+        SELECT c.id::text AS id, c.target_table, c.target_id, c.event_type, c.previous_values, c.replacement_values,
+               c.reason, c.operator_id, c.created_at, t.id AS transaction_id, t.type, t.receipt_number,
+               w.receipt_number AS own_receipt, w.actor_id, w.payload->>'reason' AS ticket_reason,
+               w.payload->>'note' AS ticket_note
+        FROM ledger_corrections c
+        LEFT JOIN transaction_lines tl ON c.target_table='transaction_lines' AND tl.id=c.target_id
+        LEFT JOIN transactions t ON t.id = CASE WHEN c.target_table='transactions' THEN c.target_id ELSE tl.transaction_id END
+        LEFT JOIN write_tickets w ON w.action='void' AND w.status='committed' AND w.result_ref->>'correction_id'=c.id::text
+        WHERE c.created_at >= %s AND c.created_at < %s ORDER BY c.created_at, c.id""", (start, end))
+    ids = [e['transaction_id'] for e in events if e['transaction_id']]
+    lines, yields = {}, set()
+    for line in _rows(cur, """SELECT l.transaction_id, l.quantity_lb, p.name AS product, x.lot_code
+                              FROM ledger_current_transaction_lines l JOIN products p ON p.id=l.product_id
+                              LEFT JOIN lots x ON x.id=l.lot_id WHERE l.transaction_id=ANY(%s) ORDER BY l.id""", (ids,)):
+        lines.setdefault(line['transaction_id'], []).append(line)
+    if batch_yield.live(cur):
+        yields = {r['id'] for r in _rows(cur, 'SELECT yield_transaction_id AS id FROM batch_yield_differences '
+                                              'WHERE yield_transaction_id=ANY(%s)', (ids,))}
+    rows, changes = [], {}
+    for event in events:
+        if event['event_type'] == 'amend':
+            same = (event['reason'], event['operator_id'], event['created_at'].replace(second=0, microsecond=0))
+            changes.setdefault(same, []).append(event)     # one decision often changes several lines
+            continue
+        if event['transaction_id'] in yields:
+            continue                                       # voided or restored together with its Pack, listed there
+        entry = ENTRY_TYPES.get(event['type'], (event['type'] or '?',) * 2)
+        mine = lines.get(event['transaction_id']) or []
+        # What the entry was about: the line that came in (the batch, the cases), otherwise the largest.
+        main_line = max((l for l in mine if l['quantity_lb'] > 0), key=lambda l: l['quantity_lb'],
+                        default=max(mine, key=lambda l: abs(l['quantity_lb']), default=None))
+        subject = _subject(main_line['product'], main_line['lot_code']) if main_line else ('', '')
+        amount = f', {lb(main_line["quantity_lb"], signed=True)} lb' if main_line else ''
+        number = f' {event["receipt_number"]}' if event['receipt_number'] else ''
+        raw = event['ticket_reason'] or event['reason']
+        reason = _reason(catalog, raw)
+        rows.append(_row(f'ledger:{event["id"]}', event['created_at'], event['event_type'],
+                         people.name(event['actor_id'], event['operator_id']),
+                         tuple(f'{entry[i]}{number}: {subject[i]}{amount}' for i in (0, 1)),
+                         rules=['OVER_500_LB'] if any(review_items.is_large(float(l['quantity_lb'])) for l in mine) else [],
+                         reason=reason, reason_code=raw if reason else None,
+                         note='; '.join(t for t in (None if reason else raw, event['ticket_note']) if t),
+                         receipt=event['own_receipt'] or event['receipt_number']))
+    for (reason, operator, _), group in changes.items():
+        details, big = [], False
+        for event in group:
+            text, pounds = _change(catalog, event)
+            details.append(text)
+            big = big or review_items.is_large(pounds)
+        count = len(group)
+        rows.append(_row(f'ledger:{group[0]["id"]}', group[-1]['created_at'], 'amend', people.name(operator=operator),
+                         ('1 saved entry changed', '1 entrada guardada cambiada') if count == 1 else
+                         (f'{count} saved lines changed', f'{count} líneas guardadas cambiadas'),
+                         details=details, rules=['OVER_500_LB'] if big else [], note=reason,
+                         receipt=group[0]['receipt_number']))
+    return rows
+
+
+def _short(text, limit=200):
+    text = ' '.join(str(text or '—').split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + '…'
+
+
+def _change(catalog, event):
+    """((English, Spanish), pounds that moved) for one changed entry: only the fields that really changed."""
+    before, after = event['previous_values'] or {}, event['replacement_values'] or {}
+    texts, pounds = ([], []), 0.0
+
+    def shown(field, value):
+        if value is None:
+            return '—'
+        if field == 'product_id':
+            return catalog.product(value)['name']
+        if field == 'lot_id':
+            return (catalog.lot(value) or {}).get('lot_code') or str(value)
+        return lb(value, signed=True) if field == 'quantity_lb' else str(value)
+    for field, value in after.items():
+        if field not in CHANGED_FIELDS or before.get(field) == value:
+            continue
+        for i in (0, 1):
+            texts[i].append(f'{CHANGED_FIELDS[field][i]}: ' + (
+                _short(value) if field == 'notes' else f'{shown(field, before.get(field))} → {shown(field, value)}'))
+        if field == 'quantity_lb':
+            pounds = max(pounds, abs(float(value or 0) - float(before.get(field) or 0)))
+        elif field in ('product_id', 'lot_id'):
+            pounds = max(pounds, abs(float(after.get('quantity_lb') or before.get('quantity_lb') or 0)))
+    entry = ENTRY_TYPES.get(event['type'], (event['type'] or '?',) * 2)
+    number = event['receipt_number'] or f'#{event["transaction_id"]}'
+    return tuple(f'{entry[i]} {number}: ' + ('; '.join(texts[i]) or ('other details', 'otros datos')[i])
+                 for i in (0, 1)), pounds
+
+
+# ---------------------------------------------------------------------------
+# 4. Review items: closed and waived in the week, and opened in it
+# ---------------------------------------------------------------------------
+def _review_items(cur, people, start, end):
+    rows = []
+    for item in _rows(cur, """
+        SELECT e.id, e.kind, e.status, e.opened_at, e.due_at, e.resolved_at, e.resolved_by_actor_id, e.resolution_kind,
+               e.resolution_note, e.resolution_receipt_number, e.detail, e.receipt_number AS source_receipt,
+               p.name AS product, l.lot_code, so.order_number, w.receipt_number AS ticket_receipt, w.actor_id,
+               w.operator_id
+        FROM exceptions e LEFT JOIN products p ON p.id=e.product_id LEFT JOIN lots l ON l.id=e.lot_id
+        LEFT JOIN shipments s ON s.id=e.shipment_id
+        LEFT JOIN sales_orders so ON so.id=COALESCE(e.sales_order_id, s.sales_order_id)
+        LEFT JOIN LATERAL (SELECT receipt_number, actor_id, operator_id FROM write_tickets
+                           WHERE id=e.ticket_id OR receipt_number=e.receipt_number
+                           ORDER BY (id=e.ticket_id) DESC NULLS LAST LIMIT 1) w ON true
+        WHERE (e.resolved_at >= %(start)s AND e.resolved_at < %(end)s)
+           OR (e.opened_at >= %(start)s AND e.opened_at < %(end)s AND (e.resolved_at IS NULL OR e.resolved_at >= %(end)s))
+        ORDER BY e.id""", {'start': start, 'end': end}):
+        closed = item['resolved_at'] is not None and start <= item['resolved_at'] < end
+        source = item['source_receipt'] or item['ticket_receipt']
+        parts = [_subject(item['product'], item['lot_code'])] if item['product'] else []
+        if not item['product'] and item['lot_code']:
+            parts.append((f'lot {item["lot_code"]}', f'lote {item["lot_code"]}'))
+        if item['order_number']:
+            parts.append((f'order {item["order_number"]}', f'pedido {item["order_number"]}'))
+        short = (item['detail'] or {}).get('short_lb')
+        if item['kind'] == 'SHORTAGE' and short is not None:
+            parts.append((f'{lb(short)} lb short', f'faltan {lb(short)} lb'))
+        what = tuple(', '.join(p[i] for p in parts) for i in (0, 1))
+        maker = people.name(item['actor_id'], item['operator_id']) if item['operator_id'] or item['actor_id'] else None
+        details = []
+        if source:
+            details.append((f'Entry {source}' + (f' by {maker[0]}' if maker else ''),
+                            f'Entrada {source}' + (f' de {maker[1]}' if maker else '')))
+        if not closed:
+            day = _day(item['due_at'])
+            state = (('Still open' + (f', due {day[0]}' if day else ''), 'Sigue abierto' + (f', vence el {day[1]}' if day else ''))
+                     if item['resolved_at'] is None else
+                     tuple(f'{w} {d}' for w, d in zip(('Closed later, on', 'Cerrado después, el'), _day(item['resolved_at']))))
+            rows.append(_row(f'opened:{item["id"]}', item['opened_at'], 'review_opened',
+                             maker or ('Factory Ledger', 'Factory Ledger'), what, details=details + [state],
+                             receipt=source, exception_kind=item['kind']))
+            continue
+        words = CLOSE_WORDS.get(item['resolution_kind'], (str(item['resolution_kind'] or '?').replace('_', ' '),) * 2)
+        details.append(tuple(f'{w} {d}' for w, d in zip(('Opened', 'Abierto el'), _day(item['opened_at']))))
+        rules = []
+        if item['status'] == 'waived' and item['kind'] in PHOTO_KINDS:
+            rules.append('PHOTO_WAIVED')
+        if (people.by_id.get(item['resolved_by_actor_id']) == NOTE_ONLY_PERSON
+                and item['resolution_kind'] not in CHECKED_CLOSES):
+            rules.append('NOTE_ONLY')
+        rows.append(_row(f'closed:{item["id"]}', item['resolved_at'],
+                         'review_waived' if item['status'] == 'waived' else 'review_closed',
+                         people.name(item['resolved_by_actor_id']) if item['resolved_by_actor_id']
+                         else ('Factory Ledger', 'Factory Ledger'),
+                         what, details=details, rules=rules, reason=words, reason_code=item['resolution_kind'],
+                         note=item['resolution_note'], receipt=item['resolution_receipt_number'] or source,
+                         exception_kind=item['kind']))
+    return rows
+
+
+def _day(value):
+    """'Dec 8' / '8 dic' for an instant or a date; None stays None."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        value = value.astimezone(permissions.PLANT_TIMEZONE).date()
+    return shift_summary.short_date(value, 'en'), shift_summary.short_date(value, 'es')
+
+
+# ---------------------------------------------------------------------------
+# 5. Coconut batches nobody finished
+# ---------------------------------------------------------------------------
+def _unfinished(cur, people, start, end, now):
+    """Batches past their two business days at the end of any day of the week, so one finished
+    late in the same week still shows. The day is the deadline: for a batch still open from an
+    earlier week, it lies before this week."""
+    last = min(end, now)
+    moments = [start]
+    while moments[-1] < last:
+        moments.append(min(last, datetime.combine(moments[-1].date() + timedelta(days=1), time(0),
+                                                  tzinfo=permissions.PLANT_TIMEZONE)))
+    found, still = {}, set()
+    for moment in moments[1:]:
+        batches = reconciliation._unfinished_batches(cur, moment)
+        still = {b['lot_id'] for b in batches}
+        found.update({b['lot_id']: b for b in batches})
+    rows = []
+    for lot_id, batch in found.items():
+        [maker] = _rows(cur, """SELECT t.operator_id, t.entered_by_actor_id, t.receipt_number FROM transactions t
+                                JOIN transaction_lines l ON l.transaction_id=t.id
+                                WHERE l.lot_id=%s AND t.type='make' AND l.quantity_lb>0 ORDER BY t.id LIMIT 1""", (lot_id,))
+        made = _day(batch['made_at'])
+        left = lb(batch['balance_lb'])
+        state = ((f'{left} lb still on the batch', f'quedan {left} lb en el lote') if lot_id in still else
+                 ('Finished after the deadline', 'Terminado después del plazo'))
+        rows.append(_row(f'unfinished:{lot_id}', batch['due_at'], 'unfinished',
+                         people.name(maker['entered_by_actor_id'], maker['operator_id']),
+                         _subject(batch['product_name'], batch['lot_code']),
+                         details=[(f'Made {made[0]}', f'Producido el {made[1]}'), state],
+                         rules=['UNFINISHED'], receipt=maker['receipt_number']))
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# 6. Orders closed or cancelled, shifts confirmed
+# ---------------------------------------------------------------------------
+def _orders(cur, people, start, end):
+    rows = []
+    for t in _rows(cur, """
+        SELECT w.receipt_number, w.action, w.actor_id, w.operator_id, w.committed_at, w.payload->>'reason' AS reason,
+               w.payload->>'note' AS note, so.order_number, c.name AS customer
+        FROM write_tickets w LEFT JOIN sales_orders so ON so.id=(w.payload->>'order_id')::integer
+        LEFT JOIN customers c ON c.id=so.customer_id
+        WHERE w.status='committed' AND w.action IN ('close_order','cancel_order')
+          AND w.committed_at >= %s AND w.committed_at < %s ORDER BY w.id""", (start, end)):
+        what = ', '.join(x for x in (t['order_number'], t['customer']) if x)
+        rows.append(_row(f'receipt:{t["receipt_number"]}', t['committed_at'], t['action'],
+                         people.name(t['actor_id'], t['operator_id']), (what, what),
+                         reason_code=t['reason'], note=t['note'], receipt=t['receipt_number']))
+    return rows
+
+
+def _shifts(cur, people, start, end):
+    rows = []
+    for s in _rows(cur, 'SELECT id,business_date,actor_id,outcome,notes,confirmed_at FROM shift_confirmations '
+                        'WHERE confirmed_at >= %s AND confirmed_at < %s ORDER BY id', (start, end)):
+        day = _day(s['business_date'])
+        missing = s['outcome'] == 'discrepancy'
+        rows.append(_row(f'shift:{s["id"]}', s['confirmed_at'], 'shift_missing' if missing else 'shift_confirmed',
+                         people.name(s['actor_id']), (f'Shift of {day[0]}', f'Turno del {day[1]}'), note=s['notes']))
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# The page and the Monday email
+# ---------------------------------------------------------------------------
+def build(api, cur, monday, now):
+    start, end = week_bounds(monday)
+    people, catalog = People(cur), shift_summary.Catalog(cur)
+    rows = _receipts(api, cur, catalog, people, start, end)
+    rows += _other_adjustments(cur, catalog, people, start, end)
+    rows += _ledger_corrections(cur, catalog, people, start, end)
+    rows += _review_items(cur, people, start, end)
+    rows += _unfinished(cur, people, start, end, now)
+    rows += _orders(cur, people, start, end)
+    rows += _shifts(cur, people, start, end)
+    rows.sort(key=lambda r: (datetime.fromisoformat(r['at']), r['key']), reverse=True)
+    cur.execute("""SELECT count(*) AS open, count(*) FILTER (WHERE due_at < %s) AS overdue
+                   FROM exceptions WHERE status IN ('open','escalated')""", (now,))
+    waiting = dict(cur.fetchone())
+    this_week = monday_of(now.astimezone(permissions.PLANT_TIMEZONE).date())
+    return {'week': {'start': monday.isoformat(), 'end': (monday + timedelta(days=6)).isoformat(),
+                     'previous': (monday - timedelta(days=7)).isoformat(),
+                     'next': (monday + timedelta(days=7)).isoformat() if monday < this_week else None,
+                     'current': monday == this_week},
+            'plant_timezone': 'America/New_York', 'generated_at': now.isoformat(),
+            'open_now': waiting, 'count': len(rows), 'highlighted': sum(r['highlighted'] for r in rows), 'rows': rows}
+
+
+def monday_notice(cur, today):
+    """Reminder rule (scripts/notice_reminders.py): Monday mornings, one short email to Michael
+    with a link to the week that ended yesterday. The list itself is never in the email."""
+    if today.weekday() != 0:
+        return []
+    week = today - timedelta(days=7)
+    first, last = _day(week), _day(today - timedelta(days=1))
+    return [{'to': ['Michael'], 'kind': 'weekly_view', 'source_key': 'weekly-view',
+             'subject': f'Factory Ledger: your week, {first[0]} to {last[0]}',
+             'subject_es': f'Factory Ledger: su semana, del {first[1]} al {last[1]}',
+             'body': 'Your weekly page is ready: corrections, differences and closed review items.',
+             'body_es': 'Su página semanal está lista: correcciones, diferencias y asuntos de revisión cerrados.',
+             'link': f'weekly.html?week={week.isoformat()}'}]
+
+
+def register_routes(app, api):
+    # Left out of the published API description on purpose: no GPT or connector may offer it.
+    @app.get('/reports/weekly', include_in_schema=False)
+    def weekly_view(request: Request, week: Optional[date] = None, _: bool = Depends(api.verify_api_key)):
+        require_michael(write_tickets.identity(api, request))
+        now = api.get_plant_now()
+        today = now.astimezone(permissions.PLANT_TIMEZONE).date()
+        monday = monday_of(week or today)
+        if monday > today:
+            _fail(422, 'WEEK_IN_FUTURE', 'This week has not started yet.', 'Esta semana aún no empieza.')
+        if monday.year < 2020:
+            _fail(422, 'WEEK_TOO_EARLY', 'Factory Ledger has no entries that old.',
+                  'Factory Ledger no tiene entradas tan antiguas.')
+        with api.get_transaction() as cur:
+            return build(api, cur, monday, now)

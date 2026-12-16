@@ -3,6 +3,7 @@
 **Primary tool: the dashboard.** You use these parts of it:
 - **Operations → Needs Attention**;
 - **Exceptions**, for approvals;
+- **Week**, the weekly list only you can open;
 - **History**;
 - **Traceability**;
 - **Shift Summary**.
@@ -12,7 +13,7 @@
 
 Your production account is **"Blubber", role owner**. It is the only account that has been used, and it was used from engineering sessions, not from the dashboard.
 
-> **Today, the Exceptions page is hidden in production** (personal sign-in is off). That is why your approvals for Oct 22–27 (58 approvals and 7 resolutions) were done through Claude sessions using your owner key. After switch-on, you do them yourself, on the page.
+> **Corrected Dec 15, 2026:** the Exceptions page is visible in production. Tap your name and do your approvals there yourself. It lists **open** items. Items already resolved or waived are on the **Week** page, in the week they were closed.
 
 ---
 
@@ -33,10 +34,11 @@ Your production account is **"Blubber", role owner**. It is the only account tha
 
 | Purpose | Where | What |
 |---|---|---|
+| **What changed and why** | **Week** (menu, shown only when your name is chosen) | One list for Monday to Sunday, New York time: corrections, found stock, voids, changed entries, review items opened, resolved and waived, differences from the recipe or the coconut yield, unfinished batches, closed and cancelled orders, shift reports with notes. Each line says who, when, what and the typed reason. Read the highlighted lines first. **Week before** goes back. The page changes nothing. |
 | **Employee activity and accountability** | **History**, filtered by week; each entry shows who entered it | After switch-on, every entry has a name. Look for entries by "legacy-shared-key": after the cutover there should be **none**. |
 | **Weekly operations report** | History (Production, Packing, Shipping) + Sales Orders → Shipped + **Export Matrix** | Volume made, packed and shipped |
 | **Production efficiency** | **Runs** page (if runs are planned there); Production Calendar; batch yields compared to the recipe | Yields and the #8 monk-fruit recipe question are listed in `UNVERIFIED-BALANCES.md` |
-| **Recurring problems** | Exceptions page, resolved and waived, by kind | Same product short again and again, same supplier with no lot code, many late entries by one person |
+| **Recurring problems** | **Week** page: resolved and waived review items, week by week (the Exceptions page lists only open items) | Same product short again and again, same supplier with no lot code, many late entries by one person |
 | **Traceability spot check** | **Traceability** → pick one finished lot → trace back to supplier lots | Should resolve without gaps. Note: Coconut Flake FOUND-011 is a **pooled** lot (159,250 lb from at least 10 supplier lots). A recall on any of those supplier lots covers the whole pool and lot 6013. |
 | **QuickBooks check** | With Luz | Shipped orders vs invoices |
 
@@ -50,7 +52,8 @@ Your production account is **"Blubber", role owner**. It is the only account tha
 - Assistant outage (an `ASSISTANT_OFFLINE` exception to you).
 
 **Gaps:**
-- **There is no push notification.** You must open the page; nothing is emailed or texted.
+- **There is no text message or phone notification.** Some things are emailed to your alert address: large corrections, production holds, the nightly check and your personal notices. Everything else waits on the Exceptions page until you open it.
+- **The Monday email** (8 AM New York time, a link to last week's page, no list) starts only after its scheduled job is created in Railway. Steps: [weekly-view.md](../deployments/weekly-view.md).
 - **Corrections made through the GPTs never reach you**, because the direct route skips the approval rule. That is a reason to make the GPTs read-only.
 - Over 500 lb **with** a photo posts without your approval and is only highlighted. Decide whether that is acceptable.
 
@@ -63,7 +66,7 @@ Your production account is **"Blubber", role owner**. It is the only account tha
 - Close an order as "shipped, not recorded".
 - Waive or write off an exception.
 
-Do them on the **Exceptions** and **Receipt** pages once they are visible. Until then, they need an engineering session.
+Do them on the **Exceptions** and **Receipt** pages.
 
 ## Decisions waiting for you now
 
