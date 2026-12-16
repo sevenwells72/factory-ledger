@@ -1,6 +1,6 @@
 # Wrong-lot corrections: both lots in one entry (migration 118)
 
-Michael's decisions of 2026-12-16. NOT DEPLOYED.
+Michael's decisions of 2026-12-16. LIVE since 2026-12-16, 6:05 PM ET (#336, main `c0152b0e`, 118 applied; changelog row 410).
 
 **Gap closed.** "Wrong lot used" on Adjust changed one lot at a time, and the recall search follows only Make, Pack and Ship. A recall on the lot that was really used did not show the batch or shipment.
 
