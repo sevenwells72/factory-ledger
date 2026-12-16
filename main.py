@@ -5590,10 +5590,12 @@ def update_supplier_lot(lot_code: str, req: SupplierLotUpdate, product_id: Optio
                 })
             lot = rows[0]
 
-            old_supplier_lot = lot['supplier_lot_code']
+            # Locked before the person check: the code it judges is the one replaced below.
+            cur.execute('SELECT supplier_lot_code FROM lots WHERE id = %s FOR UPDATE', (lot['id'],))
+            old_supplier_lot = cur.fetchone()['supplier_lot_code']
             new_supplier_lot = req.supplier_lot_code.strip()
             import supplier_lot_tickets
-            supplier_lot_tickets.require_identifier(cur, _actor_identity(request), lot['id'])
+            supplier_lot_tickets.require_identifier(cur, _actor_identity(request), lot['id'], new_code=new_supplier_lot)
             # Same evidence rule as the supplier-lot correction ticket: pooled opening stock never
             # takes one code, other opening-stock lots only a code their entry note documents.
             cur.execute("SELECT entry_source_notes FROM lots WHERE id = %s", (lot['id'],))

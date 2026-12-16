@@ -26,9 +26,11 @@ def supplier_code(value):
     return code
 
 
-def require_identifier(cur, actor, lot_id):
+def require_identifier(cur, actor, lot_id, *, new_code=None):
     """Identifying a lot that has no supplier lot yet is Arturo's or Michael's (2026-12-09).
-    Correcting the code of a lot that already has one stays open to everyone who could before."""
+    Correcting the code of a lot that already has one stays open to everyone who could before, but
+    only to another real code (`new_code`, the direct route; a ticket always checks it): blanking
+    one would make the lot unidentified."""
     if permissions.inventory_person(actor):
         return
     cur.execute('''SELECT identity_status, supplier_lot_code, EXISTS (SELECT 1 FROM exceptions e
@@ -41,6 +43,8 @@ def require_identifier(cur, actor, lot_id):
     if lot['flagged'] or lot['identity_status'] == 'unidentified' or not code or code in PLACEHOLDER_CODES:
         permissions.require_inventory_person(actor, 'identify a lot that has no supplier lot',
                                              'identificar un lote que no tiene lote de proveedor')
+    if new_code is not None:
+        supplier_code(new_code)
 
 
 def _norm(code):

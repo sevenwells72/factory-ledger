@@ -7,6 +7,7 @@ She may not: close inventory shortages, identify unidentified lots, post count c
 found stock, or move a received date more than 14 days back.
 Shortages, lots, counts and found stock stay with Arturo or Michael.
 """
+import inspect
 import re
 from datetime import timedelta
 from pathlib import Path
@@ -329,15 +330,22 @@ def everything(cur, shipped, picture):
     claim = cur.fetchone()['ticket_id']
     cur.execute('SELECT count(*) AS n FROM notices')
     notices = cur.fetchone()['n']
-    cur.execute('SELECT id,status,quantity_lb FROM sales_order_allocations ORDER BY id')
+    cur.execute('SELECT * FROM sales_order_allocations ORDER BY id')
+    reservations = [dict(r) for r in cur.fetchall()]        # read now: the helpers below reuse this cursor
     return (dict(line_now(cur, shipped)), order_row(cur, shipped['order_id'])['status'], claim, notices,
-            [tuple(r.values()) for r in cur.fetchall()], stock_facts(cur))
+            reservations, stock_facts(cur))
 
 
-def test_no_email_means_no_correction(client, db_cursor, shipped, monkeypatch):
+def test_no_email_means_no_correction(client, db_cursor, shipped, shipping, monkeypatch):
+    # 25 lb more ordered than shipped, and reserved: lowering the quantity again releases it.
+    assert record(client, correction(client, shipped, LUZ, shipped['lb'] + 25).json(), LUZ).status_code == 200
+    db_cursor.execute('''INSERT INTO sales_order_allocations(sales_order_id,sales_order_line_id,product_id,lot_id,quantity_lb,source)
+                         VALUES (%s,%s,%s,%s,25,'manual')''', (shipped['order_id'], shipped['line']['id'],
+                                                              shipped['line']['product_id'], shipping['lot_id']))
     picture = photo(client, LUZ)
-    draft = correction(client, shipped, LUZ, shipped['lb'] + 25, attachment_id=picture).json()
+    draft = correction(client, shipped, LUZ, shipped['lb'], attachment_id=picture).json()
     before = everything(db_cursor, shipped, picture)
+    assert [r['status'] for r in before[4]] == ['active']
     real = person_notices.notify
 
     def after_the_insert(*a, **k):
@@ -355,7 +363,8 @@ def test_no_email_means_no_correction(client, db_cursor, shipped, monkeypatch):
     ok = record(client, draft, LUZ)
     assert ok.status_code == 200, ok.text
     after = everything(db_cursor, shipped, picture)
-    assert float(after[0]['quantity_lb']) == shipped['lb'] + 25 and after[2] is not None and after[3] == before[3] + 1
+    assert [r['status'] for r in after[4]] == ['released']
+    assert float(after[0]['quantity_lb']) == shipped['lb'] and after[2] is not None and after[3] == before[3] + 1
     db_cursor.execute("DELETE FROM migration_markers WHERE name='109_person_notices'")
     error(correction(client, shipped, LUZ, shipped['lb'] + 25), 409, 'NOTICE_UNAVAILABLE')
 
@@ -496,7 +505,7 @@ def test_unidentified_lots_stay_with_arturo_or_michael(client, db_cursor, unname
 
 
 @pytest.mark.parametrize('code', ['UNKNOWN', 'n/a', 'Not available', 'TBD', ' ', None])
-def test_an_old_lot_with_a_placeholder_code_counts_as_unidentified(client, db_cursor, unnamed_lot, people, code):
+def test_an_old_lot_with_a_placeholder_code_counts_as_unidentified(client, db_cursor, unnamed_lot, people, actors, code):
     lot = unnamed_lot['lot_id']      # from before migration 064: no status and no open item, only the word
     db_cursor.execute('UPDATE lots SET supplier_lot_code=%s, identity_status=NULL WHERE id=%s RETURNING lot_code', (code, lot))
     lot_code = db_cursor.fetchone()['lot_code']
@@ -505,8 +514,30 @@ def test_an_old_lot_with_a_placeholder_code_counts_as_unidentified(client, db_cu
         error(post(client, f'/lots/{lot}/supplier-lot/prepare', {'supplier_lot_code': 'REAL-9', 'reason_code': 'data_entry_error'}, who),
               403, 'PERSON_NOT_ALLOWED')
         assert client.patch(f'/lots/{lot_code}/supplier-lot', json={'supplier_lot_code': 'REAL-9'}, headers=who).status_code == 403
+    error(client.patch(f'/lots/{lot_code}/supplier-lot', json={'supplier_lot_code': 'REAL-9'}, headers=headers(actors['office']['key'])),
+          403, 'PERSON_NOT_ALLOWED')
     ok = post(client, f'/lots/{lot}/supplier-lot/prepare', {'supplier_lot_code': 'REAL-9', 'reason_code': 'data_entry_error'}, ARTURO)
     assert ok.status_code == 200, ok.text
+
+
+@pytest.mark.parametrize('blank', ['', '  ', 'UNKNOWN', 'n/a'])
+def test_an_office_key_cannot_blank_a_real_supplier_code(client, db_cursor, unnamed_lot, people, actors, blank):
+    db_cursor.execute("UPDATE lots SET supplier_lot_code='REAL-1', identity_status='identified' WHERE id=%s RETURNING lot_code",
+                      (unnamed_lot['lot_id'],))
+    path = f"/lots/{db_cursor.fetchone()['lot_code']}/supplier-lot"
+    db_cursor.execute("UPDATE exceptions SET status='resolved', resolved_at=clock_timestamp() WHERE id=%s", (unnamed_lot['exception_id'],))
+    office = headers(actors['office']['key'])       # by name this direct route is Michael's alone
+    assert client.patch(path, json={'supplier_lot_code': 'REAL-2'}, headers=LUZ).status_code == 403
+    refused = client.patch(path, json={'supplier_lot_code': blank}, headers=office)
+    assert refused.status_code in (409, 422) and 'SUPPLIER_LOT_CODE_INVALID' in refused.text, refused.text
+    db_cursor.execute('SELECT supplier_lot_code FROM lots WHERE id=%s', (unnamed_lot['lot_id'],))
+    assert db_cursor.fetchone()['supplier_lot_code'] == 'REAL-1'
+    assert client.patch(path, json={'supplier_lot_code': 'REAL-2'}, headers=office).status_code == 200
+
+
+def test_the_direct_route_locks_the_lot_before_it_asks_who():
+    source = inspect.getsource(main.update_supplier_lot)
+    assert source.index('FOR UPDATE') < source.index('require_identifier') < source.index('UPDATE lots SET')
 
 
 def test_a_lot_that_loses_its_code_after_the_draft_is_refused_at_record(client, db_cursor, unnamed_lot, people):

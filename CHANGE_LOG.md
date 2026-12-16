@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 20:17 — Luz's office limits: Codex second review fixes (lot locked before the person check, reservations in the rollback test)
+- **File(s) changed:** `main.py`, `supplier_lot_tickets.py`, `tests/test_luz_office_limits.py`
+- **What changed:** The direct supplier-code route locks the lot before it asks who may change it, and an office key cannot replace a real supplier code with a blank or a word like UNKNOWN; the no-notice-no-correction test now covers a reservation that a lower quantity releases.
+- **Why:** Codex read-only review of the branch, round 2.
+
+---
+
 ## 2026-12-15 20:12 — Luz's office limits: Codex review fixes (stale draft refused, voided shipments, placeholder codes, lock order)
 - **File(s) changed:** `main.py`, `order_tickets.py`, `supplier_lot_tickets.py`, `write_tickets.py`, `tests/test_luz_office_limits.py`, `tests/test_named_actor_writes.py`, `tests/test_background_startup_ui.js`
 - **What changed:** A correction draft is refused when the line, order or shipped pounds moved after it was prepared; the line status after a correction reads posted shipments, not a voided one; a lot whose supplier code is only a word like UNKNOWN counts as unidentified; the order is locked before the photo, as Ship does; tests for each, and for no notice means no correction.
