@@ -1,5 +1,17 @@
 # Change Log
 
+## 2026-12-16 10:04 — No supplier lot number found: fixes from the first review (build queue 2)
+- **File(s) changed:** `assistant_receive.py`, `dashboard/receipt.js`, `dashboard/receipt.html`, `tests`
+- **What changed:** The receipt page lets Arturo or Michael enter a supplier number found later; the Assistant takes only the supplier's number as missing, not a lot FL could not find. Main taken in; change-log row renumbered to 389.
+- **Why:** Codex review round 1, two findings.
+
+---
+
+## 2026-12-16 09:59 — No supplier lot number found is accepted without a task (build queue 2)
+- **File(s) changed:** `lot_confirmation.py`, `shift_summary.py`, `reconciliation.py`, `assistant_receive.py`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `openapi-gpt-v3.yaml`, `gpt-configs/schemas/openapi-floor.yaml`, `docs/operating-model`, `tests`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** The Receive box is renamed and no longer opens the 7-day task. Open tasks stay. No database change, not deployed.
+- **Why:** Build queue item 2 (B09, option A), by assistant on Michael's instruction.
+
 ## 2026-12-16 10:05 — Order notices: second review fixed, main taken in (build queue 1)
 - **File(s) changed:** `order_notices.py`, `main.py`, `scripts/notice_reminders.py`, `tests/test_order_notices.py`
 - **What changed:** Cancel and close previews tell nobody; a tick renewed after it was taken off tells Luz. Main taken in; change-log row renumbered to 388; the reminder runs next to the purchase-request rule in the live 8 AM job.
