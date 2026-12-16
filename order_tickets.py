@@ -25,6 +25,8 @@ from psycopg2.extras import Json
 from pydantic import Field, confloat, root_validator, validator
 
 import permissions
+import person_notices
+import ship_proof
 import ticket_actions
 import write_tickets as wt
 import expected_receipt_tickets as er_tickets
@@ -113,8 +115,45 @@ class UpdateLineRequest(OrderRequest):
     unit_price: Optional[confloat(ge=0)] = None
 
 
+SHIPPED_REASON_MIN = 5
+
+
+class CorrectShippedRequest(OrderRequest):
+    """The ordered quantity of a line that already shipped (Michael, 2026-12-09): Luz or Michael,
+    with a photo of the paperwork and a typed reason; Michael gets an email. `quantity_lb` is the
+    new ORDERED pounds. What shipped, the stock and the price never change."""
+    quantity_lb: confloat(gt=0, allow_inf_nan=False)
+    reason: Optional[str] = Field(default=None, max_length=500)
+    attachment_ref: Optional[str] = Field(default=None, max_length=100)     # sent as attachment_id (wt.IdInput)
+
+    _reason = validator('reason', 'attachment_ref', allow_reuse=True)(_trim)
+
+    @root_validator(skip_on_failure=True)
+    def reason_and_photo(cls, values):
+        if len(' '.join((values.get('reason') or '').split())) < SHIPPED_REASON_MIN:
+            fail(422, 'CORRECTION_REASON_REQUIRED',
+                 f'Type why the quantity changes (at least {SHIPPED_REASON_MIN} characters). Nothing was recorded.',
+                 message_es=f'Escribe por qué cambia la cantidad (al menos {SHIPPED_REASON_MIN} caracteres). No se registró nada.')
+        if not values.get('attachment_ref'):
+            fail(422, 'CORRECTION_PHOTO_REQUIRED',
+                 'Attach a photo of the paperwork that shows the right quantity. Nothing was recorded.',
+                 message_es='Adjunta una foto del papel que muestra la cantidad correcta. No se registró nada.')
+        return values
+
+
 class CancelLineRequest(OrderRequest):
-    pass
+    # Why the line is cancelled, in the person's own words (Michael, 2026-12-15). Kept on the
+    # cancel ticket's receipt and shown on the order with who cancelled the line and when.
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+    _reason = validator('reason', allow_reuse=True)(_trim)
+
+    @root_validator(skip_on_failure=True)
+    def reason_required(cls, values):
+        if not values.get('reason'):
+            fail(422, 'CANCEL_REASON_REQUIRED', 'Type why this line is cancelled.',
+                 message_es='Escribe por qué se cancela esta línea.')
+        return values
 
 
 class HeaderRequest(OrderRequest):
@@ -235,7 +274,76 @@ def core_lines(payload_lines, products):
 # Permissions that depend on the payload (the matrix row itself is checked by
 # the ticket layer on the stored action, at prepare and again at commit).
 # ---------------------------------------------------------------------------
+def require_shipped_quantity_editor(cur, actor):
+    """Luz or Michael, by name, however they signed in (the matrix row alone would let Miriam in)."""
+    permissions.require('correct_shipped_quantity', actor)
+    if permissions.name_only(actor) or permissions.role_of(actor) == permissions.OWNER:
+        return
+    if person_notices.name_of(cur, actor.get('id')) not in permissions.SHIPPED_QUANTITY_EDITORS:
+        who = actor.get('name') or 'This person'
+        fail(403, 'PERSON_NOT_ALLOWED',
+             f'{who} cannot correct an ordered quantity after shipping. Luz or Michael can. Nothing was recorded.',
+             message_es=f'{who} no puede corregir la cantidad pedida después del envío. '
+                        'Luz o Michael pueden hacerlo. No se registró nada.',
+             action='correct_shipped_quantity', actor=actor.get('name'))
+
+
+def correction_photo(api, cur, payload, actor, *, ticket_id=None):
+    """The paperwork photo: this person's own upload, still readable, used for one correction."""
+    import attachments
+    row = attachments.verified(cur, payload['after_shipping']['attachment_ref'], actor, ticket_id=ticket_id,
+                               kinds=('correction_photo',) + ship_proof.PROOF_KINDS, claim=ticket_id is not None)
+    if row['shipment_id'] is not None:
+        fail(422, 'ATTACHMENT_WRONG_CONTEXT', 'This photo already belongs to a shipment. Upload the paperwork photo again.',
+             message_es='Esta foto ya pertenece a un envío. Sube otra vez la foto del papel.')
+    if not (row['content_type'] or '').startswith('image/'):
+        fail(422, 'CORRECTION_PHOTO_REQUIRED', 'Attach a photo of the paperwork, not a PDF.',
+             message_es='Adjunta una foto del papel, no un PDF.')
+    attachments.load(api, row)      # the bytes must still be there before it can count as evidence
+    return attachments.public(row)
+
+
+def _pounds(value):
+    return f'{float(value or 0):,.2f}'.rstrip('0').rstrip('.')
+
+
+def notify_shipped_correction(api, cur, ctx, payload, response, actor, ticket_id, receipt):
+    """Michael's email. It is a condition of the correction: without it nothing is recorded."""
+    order, facts = ctx['order'], ctx['after_shipping']
+    who = actor.get('name') or 'Someone'
+    old, new, shipped = (_pounds(v) for v in (facts['old_quantity_lb'], payload['quantity_lb'], facts['shipped_lb']))
+    number = order['order_number']
+    ids = person_notices.notify(
+        api, cur, to=['Michael'], kind='order_quantity_corrected', source_key=f'order_quantity_corrected:{ticket_id}',
+        subject=f'{who} corrected a quantity after shipping on {number}',
+        body=(f"{who} changed the ordered quantity of {facts['product']} on order {number} ({order['customer']}) "
+              f"from {old} lb to {new} lb. {shipped} lb shipped; the shipment and the stock did not change. The line amount follows the new quantity at the same price.\n"
+              f"Reason: {payload['after_shipping']['reason']}\nThe photo of the paperwork is on receipt {receipt}."),
+        subject_es=f'{who} corrigió una cantidad después del envío en {number}',
+        body_es=(f"{who} cambió la cantidad pedida de {facts['product']} en el pedido {number} ({order['customer']}) "
+                 f"de {old} lb a {new} lb. Se enviaron {shipped} lb; el envío y el inventario no cambiaron. El importe de la línea sigue la nueva cantidad al mismo precio.\n"
+                 f"Motivo: {payload['after_shipping']['reason']}\nLa foto del papel está en el recibo {receipt}."),
+        link=f'receipt.html?number={receipt}')
+    if not ids:
+        fail(503, 'NOTICE_NOT_RECORDED', 'FL could not queue the email to Michael, so nothing was recorded. Try again.',
+             message_es='FL no pudo preparar el correo para Michael, así que no se registró nada. Inténtalo otra vez.')
+
+
 def require_reason_permissions(api, cur, action, payload, actor, *, lock=False):
+    if payload.get('after_shipping'):
+        require_shipped_quantity_editor(cur, actor)
+        # Order first, then the photo: the order Ship takes them in, so the two never wait for each other.
+        try:
+            load_order(cur, payload['order_id'], lock=True)
+        except HTTPException as exc:
+            if exc.status_code == 404: return  # validate reports the missing order
+            raise
+        # Checked before the dry run or the post: a missing photo or an email that cannot be
+        # queued is a plain refusal, not a draft to review.
+        correction_photo(api, cur, payload, actor)
+        if not person_notices.active(cur) or not person_notices.emails_to(cur, 'Michael'):
+            fail(409, 'NOTICE_UNAVAILABLE', 'This correction emails Michael, and his email is not set up here. Nothing was recorded.',
+                 message_es='Esta corrección le envía un correo a Michael y su correo no está configurado aquí. No se registró nada.')
     if action == 'close_order' and payload['reason'] == 'shipped_not_recorded':
         permissions.require('close_order_shipped_not_recorded', actor)
         # The close note is optional for every reason (Michael, 2026-11-16).
@@ -322,12 +430,39 @@ def validate(api, cur, action, payload, *, lock=False):
         line = next((l for l in lines if l['id'] == payload['line_id']), None)
         if line is None:
             fail(404, 'LINE_NOT_FOUND', f"Line #{payload['line_id']} is not on order {order['order_number']}.")
+        ctx['line'] = line
+        if payload.get('after_shipping'):
+            shipped = api._shipped_line_correction_guard(cur, order, line)
+            if abs(float(line['quantity_lb']) - payload['quantity_lb']) <= api.BALANCE_EPSILON:
+                fail(409, 'QUANTITY_UNCHANGED', 'The order already has this quantity for the line.',
+                     message_es='El pedido ya tiene esa cantidad en la línea.')
+            cur.execute('SELECT name FROM products WHERE id=%s', (line['product_id'],))
+            ctx['after_shipping'] = {'product': cur.fetchone()['name'], 'shipped_lb': float(shipped),
+                                     'old_quantity_lb': float(line['quantity_lb'])}
+            ctx['state']['shipped_effective_lb'] = float(shipped)
+            return ctx
         if line['line_status'] in ('fulfilled', 'cancelled'):
             fail(409, 'LINE_NOT_EDITABLE', f"Line #{line['id']} is already {line['line_status']}.")
-        ctx['line'] = line
+        api._order_line_edit_guard(cur, order, line, action, payload.get('unit_price'))
     elif action == 'update_order_header':
         fields = payload['fields']
-        api.validate_bilingual(payload.get('notes'), payload.get('notes_es'), 'notes')
+        # A field left out is left alone; a field sent as null is cleared, except the customer,
+        # which every order must keep.
+        if 'customer_id' in fields and payload.get('customer_id') is None:
+            fail(422, 'CUSTOMER_REQUIRED',
+                 'An order must keep its customer, so the customer cannot be cleared. Choose a customer '
+                 'or leave the customer field as it is.',
+                 message_es='Un pedido debe tener su cliente, así que el cliente no se puede borrar. '
+                            'Elige un cliente o deja el campo de cliente como está.')
+        cur.execute('SELECT notes, notes_es FROM sales_orders WHERE id=%s', (order['id'],))
+        current_notes = cur.fetchone()
+        notes = payload.get('notes') if 'notes' in fields else current_notes['notes']
+        notes_es = payload.get('notes_es') if 'notes_es' in fields else current_notes['notes_es']
+        if (notes_es or '').strip() and not (notes or '').strip():
+            fail(422, 'NOTES_ENGLISH_REQUIRED',
+                 'The Spanish note needs the English note. Clear both notes, or keep an English note.',
+                 message_es='La nota en español necesita la nota en inglés. Borra las dos notas, '
+                            'o deja una nota en inglés.')
         customer_id = order['customer_id']
         if 'customer_id' in fields and payload.get('customer_id') is not None:
             customer_id = customer(cur, payload['customer_id'], lock=lock)['id']
@@ -403,12 +538,25 @@ def post(api, cur, action, payload, request, ctx, *, ticket_id, receipt, allow_d
                 'total_lb_added': total_lb, 'warnings': warnings or None,
                 'message': f"Added {len(line_results)} line(s) to {order['order_number']}"}
     if action == 'update_order_line':
+        if payload.get('after_shipping'):
+            facts = ctx['after_shipping']
+            response = api._update_order_line_core(cur, request, order_id, payload['line_id'],
+                                                   payload['quantity_lb'], None, after_shipping=True)
+            return {**response, 'after_shipping': {
+                **facts, 'new_quantity_lb': payload['quantity_lb'], 'reason': payload['after_shipping']['reason'],
+                'previous_order_status': order['status']}}
         return api._update_order_line_core(cur, request, order_id, payload['line_id'],
                                            payload.get('quantity_lb'), payload.get('unit_price'))
     if action == 'cancel_order_line':
         return api._cancel_order_line_core(cur, request, order_id, payload['line_id'])
     if action == 'update_order_header':
-        req = api.OrderHeaderUpdate(**{k: payload[k] for k in payload['fields']})
+        values = {k: payload[k] for k in payload['fields']}
+        # The core ignores None (the direct PATCH route's "not given") and clears on ''. Here a field
+        # is sent only when the person changed it, so an explicit null means "clear it".
+        for k in ('requested_ship_date', 'notes', 'notes_es'):
+            if k in values and values[k] is None:
+                values[k] = ''
+        req = api.OrderHeaderUpdate(**values)
         req.allow_duplicate_po = allow_duplicate_po
         return api._update_order_header_core(cur, request, order_id, req)
     if action == 'update_order_status':
@@ -473,6 +621,13 @@ def draft_from(action, payload, response, ctx):
         draft['summary'] = f"Add {n} line(s), {_lb(draft.get('total_lb_added'))}, to order {label}"
         draft['summary_es'] = f"Agregar {n} línea(s), {_lb(draft.get('total_lb_added'))}, al pedido {label}"
         draft['note'] = 'line ids are assigned at commit.'
+    elif action == 'update_order_line' and payload.get('after_shipping'):
+        facts = ctx['after_shipping']
+        old, new, shipped = (_pounds(v) for v in (facts['old_quantity_lb'], payload['quantity_lb'], facts['shipped_lb']))
+        draft['summary'] = (f"Correct the ordered quantity of {facts['product']} on {label}: {old} lb → {new} lb. "
+                            f"{shipped} lb shipped; the shipment and the stock do not change. The amount follows the new quantity at the same price.")
+        draft['summary_es'] = (f"Corregir la cantidad pedida de {facts['product']} en {label}: {old} lb → {new} lb. "
+                               f"Se enviaron {shipped} lb; el envío y el inventario no cambian. El importe sigue la nueva cantidad al mismo precio.")
     elif action == 'update_order_line':
         changes = []
         if payload.get('quantity_lb') is not None:
@@ -643,6 +798,33 @@ def possible_duplicate(cur, action, payload, key_field):
     return []
 
 
+def shipped_correction_warnings(payload, ctx):
+    """What the new quantity does to the order, said before recording. Nothing to acknowledge."""
+    shipped, new = ctx['after_shipping']['shipped_lb'], payload['quantity_lb']
+    refs = {'shipped_lb': shipped, 'new_quantity_lb': new}
+    warnings = [{'code': 'MICHAEL_EMAILED', 'requires_ack': False,
+                 'message': 'Michael gets an email about this correction.',
+                 'message_es': 'Michael recibe un correo sobre esta corrección.', 'refs': {}}]
+    if new - shipped > 0.00005:
+        left = _pounds(new - shipped)
+        is_open = ctx['order']['state'] == 'open'
+        warnings.append({'code': 'ORDERED_ABOVE_SHIPPED', 'requires_ack': False, 'refs': refs,
+            'message': f'{left} lb more than what shipped. '
+                       + ('The order goes back to Partly shipped and FL expects the rest to ship.' if is_open
+                          else 'The order stays closed, so FL does not expect the rest to ship.'),
+            'message_es': f'{left} lb más de lo que se envió. '
+                          + ('El pedido vuelve a Enviado en parte y FL espera que se envíe el resto.' if is_open
+                             else 'El pedido sigue cerrado, así que FL no espera que se envíe el resto.')})
+    elif shipped - new > 0.00005:
+        over = _pounds(shipped - new)
+        warnings.append({'code': 'ORDERED_BELOW_SHIPPED', 'requires_ack': False, 'refs': refs,
+            'message': f'{over} lb less than what shipped. The shipment does not change: if it is the shipment that is '
+                       'wrong, stop here and ask Michael.',
+            'message_es': f'{over} lb menos de lo que se envió. El envío no cambia: si lo que está mal es el envío, '
+                          'detente y pregúntale a Michael.'})
+    return warnings
+
+
 def warnings_for(cur, action, payload, ctx):
     if action in er_tickets.ACTIONS:
         return er_tickets.warnings_for(cur, action, payload, ctx)
@@ -657,6 +839,8 @@ def warnings_for(cur, action, payload, ctx):
         warnings += possible_duplicate(cur, action, payload, 'customer_id')
     elif action == 'add_order_lines':
         warnings += possible_duplicate(cur, action, payload, 'order_id')
+    elif action == 'update_order_line' and payload.get('after_shipping'):
+        warnings += shipped_correction_warnings(payload, ctx)
     elif action == 'update_order_header':
         if 'customer_po' in payload['fields'] and payload.get('customer_po') is None:
             warnings.append(no_po_warning())
@@ -692,6 +876,10 @@ def commit(api, cur, row, body, actor, request, entry_timing):
         if ctx['blockers']:
             fail(409, ctx['blockers'][0]['code'], ctx['blockers'][0]['message'], blockers=ctx['blockers'])
         state_changed = wt.canonical_hash(wt.json_value(api, ctx['state'])) != row['state_hash']
+        if payload.get('after_shipping') and state_changed:
+            # The person read "from X to Y, Z shipped" on the draft. If any of it moved, they read it again.
+            fail(409, 'ORDER_CHANGED', 'The order changed after this draft was prepared. Prepare it again and read it again.',
+                 message_es='El pedido cambió después de preparar este borrador. Prepáralo otra vez y vuelve a leerlo.')
         if ctx.get('replay'):
             original = ctx['replay']
             response = {**original['response'], 'replayed': True}
@@ -708,6 +896,9 @@ def commit(api, cur, row, body, actor, request, entry_timing):
                     or bool({'DUPLICATE_CUSTOMER_PO', 'DUPLICATE_REFERENCE'} & acknowledged))
         response = post(api, cur, action, payload, request, ctx, ticket_id=row['id'], receipt=receipt,
                         allow_duplicate_po=allow_po)
+        if payload.get('after_shipping'):
+            response['after_shipping']['paperwork_photo'] = correction_photo(api, cur, payload, actor, ticket_id=row['id'])
+            notify_shipped_correction(api, cur, ctx, payload, response, actor, row['id'], receipt)
         # The envelope middleware adds success=true on the wire; store it too so
         # the replayed and receipt-page copies equal the first HTTP answer.
         response.update(receipt_number=receipt, ticket_id=row['id'], replayed=False, state_changed=state_changed,
@@ -793,6 +984,13 @@ def register_routes(app, api):
             payload['fields'] = sorted(req.__fields_set__ - {'client_source'})
             if not payload['fields']:
                 fail(422, 'NO_FIELDS_TO_UPDATE', 'Give at least one header field to change.')
+        if action in wt.EXPECTED_RECEIPT_ACTIONS and 'oats_kind' not in payload.get('fields', ()) \
+                and payload.get('oats_kind') is None:
+            payload.pop('oats_kind', None)   # 111: unchanged payload/hash for orders without an oats mark
+        if isinstance(req, CorrectShippedRequest):
+            payload = {'quantity_lb': payload['quantity_lb'],
+                       'after_shipping': {'reason': ' '.join(payload['reason'].split()),
+                                          'attachment_ref': payload['attachment_ref']}}
         payload.update(ids)
         # Orders carry an order_date, not an event time: happened_at is the plant
         # DAY the entry is made (never back-dated), so two identical prepares on
@@ -929,6 +1127,12 @@ def register_routes(app, api):
     def prepare_update_order_line(req: UpdateLineRequest, request: Request, line_id: int,
                                   _: bool = Depends(api.verify_api_key),
                                   order_id: int = Depends(api.resolve_order_id)):
+        return prepare('update_order_line', req, request, order_id=order_id, line_id=line_id)
+
+    @app.post('/sales/orders/{order_id}/lines/{line_id}/correct-shipped/prepare')
+    def prepare_correct_shipped_quantity(req: CorrectShippedRequest, request: Request, line_id: int,
+                                         _: bool = Depends(api.verify_api_key),
+                                         order_id: int = Depends(api.resolve_order_id)):
         return prepare('update_order_line', req, request, order_id=order_id, line_id=line_id)
 
     @app.post('/sales/orders/{order_id}/lines/{line_id}/cancel/prepare')

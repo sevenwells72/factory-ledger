@@ -2,7 +2,7 @@
 from pathlib import Path
 import re
 
-SQL = (Path(__file__).resolve().parents[1] / 'migrations/100_merge_a1_bakery_suppliers.sql').read_text()
+SQL = (Path(__file__).resolve().parents[1] / 'migrations/114_merge_a1_bakery_suppliers.sql').read_text()
 
 
 def test_supplier_merge_keeps_original_ledger_and_lot_codes():
@@ -28,5 +28,5 @@ def test_supplier_merge_is_explicit_atomic_audited_and_guarded():
     assert code.count('DISABLE TRIGGER') == 1
     assert code.index('ALTER TABLE lots DISABLE TRIGGER a5_lot_supplier_immutable') < code.index('UPDATE lots SET') < code.index('ALTER TABLE lots ENABLE TRIGGER a5_lot_supplier_immutable')
     root = Path(__file__).resolve().parents[1]
-    assert '100_merge_a1_bakery_suppliers' not in (root / 'tests/schema/schema.sql').read_text()
-    assert '100_merge_a1_bakery_suppliers' not in (root / 'main.py').read_text()
+    assert '114_merge_a1_bakery_suppliers' not in (root / 'tests/schema/schema.sql').read_text()
+    assert '114_merge_a1_bakery_suppliers' not in (root / 'main.py').read_text()

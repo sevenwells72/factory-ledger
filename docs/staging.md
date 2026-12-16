@@ -41,14 +41,14 @@ new module. To regenerate the non-secret command:
 python scripts/staging_start_command.py
 ```
 
-Set the resulting command on **FastAPI-staging only**. Do not put it in the shared
-`railway.json` or update production settings. Regenerate this embedded command
+Set the resulting command on **FastAPI-staging only**. Do not put it in a shared
+config file or update production settings. Regenerate this embedded command
 when changing the guard. The service listens on `PORT=8000` and checks `/health`.
 
 Both web launch paths use a 75-second uvicorn keep-alive timeout: production's
 autodetected command is in `Procfile`; the staging command generator passes
 `timeout_keep_alive=75`. Keep start commands service-specific: a shared
-`railway.json` start command would also override the scheduled jobs. When applying
+start command would also override the scheduled jobs. When applying
 this change to FastAPI-staging, add `timeout_keep_alive=75` to the **current**
 embedded `uvicorn.Config` call, preserving its database guard and Railway proxy
 adapter. The hosted command includes that adapter ahead of this branch; do not
@@ -66,7 +66,11 @@ The checked-in `tests/schema/schema.sql` (including migrations 051–057) was
 loaded once into an empty staging database in one transaction with
 `ON_ERROR_STOP`, after creating `pg_trgm` in public. Anonymous/authenticated
 Data API table/sequence privileges and public function execution were revoked
-in staging. Do not reload this schema over an existing populated database.
+in staging. That hand step covered only the tables that existed then: tables
+added later were granted to those roles again by Supabase's default. Migration
+108 (`migrations/108_close_data_api_exposure.sql`, applied to staging
+2026-12-10) now does this for every table, view, sequence and function, and
+turns the default off. Do not reload this schema over an existing populated database.
 
 Run the seed using an environment with the repo's Python requirements installed:
 

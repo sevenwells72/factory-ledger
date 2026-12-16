@@ -63,7 +63,8 @@ def test_actual_record_and_replay_keep_tapped_name_after_legacy_deactivation(cli
 def test_michael_has_admin_void_adjust_and_kosher_without_owner_proof(client, people, db_cursor, payload):
     h = named('Michael')
     me = client.get('/auth/whoami', headers=h).json()
-    assert all(me['permissions'].values())
+    # Everything, putting a batch back on hold included (Michael, 2026-12-15).
+    assert all(me['permissions'].values()) and me['permissions']['rehold_lot'] is True
     assert client.get('/admin/product-bom', headers=h).status_code == 200
     assert client.get('/auth/browsers', headers=h).status_code == 200
     # Real prepare endpoints get past auth to domain validation, with no key.

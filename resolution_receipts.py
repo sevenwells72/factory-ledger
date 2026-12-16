@@ -7,6 +7,7 @@ from typing import Literal, Optional
 from fastapi import Depends, Request
 from pydantic import BaseModel, Field, field_validator
 from psycopg2.extras import Json
+import owner_press
 import permissions
 import exceptions_enforcement as exceptions
 
@@ -96,19 +97,27 @@ def correction_actor(cur, actor_id, operator_id):
     return {**dict(row), 'key_kind': 'actor'}
 
 
-def resolution_state(api, cur, exception_id, actor, body, *, lock=False):
+def resolution_state(api, cur, exception_id, actor, body, *, lock=False, client_source=None):
     if lock:
         exceptions.lock_resolution(cur, exception_id)
     row = exceptions._one(cur, exception_id)
-    exceptions.require_resolution(row, actor, body.resolution_kind)
+    exceptions.require_resolution(row, actor, body.resolution_kind, cur)
+    press = owner_press.check(cur, row['kind'], body.resolution_kind, body, client_source=client_source)
+    exceptions.waiver_reason(row, body.resolution_kind, body.note)
+    no_copy = exceptions.no_signed_copy_reason(row, body)
     state = {'status': row['status'], 'detail': row['detail'], 'resolution_kind': row['resolution_kind']}
     draft = {'exception_id': exception_id, 'kind': row['kind'], 'resolution_kind': body.resolution_kind,
              'source_receipt_number': row['receipt_number'], 'note': body.note}
+    if no_copy:
+        draft.update(reason_code=no_copy['reason_code'], reason=no_copy['reason'], reason_es=no_copy['reason_es'])
+    if press:
+        draft['owner_press'] = press
     if body.resolution_kind == 'counted':
         if body.counted_lb is None:
             exceptions.fail(422, 'COUNT_REQUIRED', 'A counted resolution needs counted_lb.')
         if row['lot_id'] is None:
             exceptions.fail(409, 'LOT_REQUIRED', 'This exception names no lot to count.')
+        exceptions.require_own_words(body.note)     # B10: the person's own words
         if lock:
             cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (row['lot_id'],))
         state['book_before_lb'] = float(api.lot_on_hand(cur, row['lot_id']))
@@ -149,12 +158,14 @@ def register_routes(app, api):
     def prepare_resolution(exception_id: int, body: ResolvePrepare, request: Request,
                            _: bool = Depends(api.verify_api_key)):
         actor = tickets.identity(api, request)
-        permissions.require('resolve_exception', actor)
+        exceptions.require_resolver(actor)   # row check in resolution_state (office: own NO_SIGNED_COPY only)
         with api.get_transaction() as cur:
             actor = current_actor(cur, actor)
-            draft, state = resolution_state(api, cur, exception_id, actor, body)
+            draft, state = resolution_state(api, cur, exception_id, actor, body, client_source=body.client_source)
+            # The press choice and the No signed copy reason are in the payload only when given; other payloads keep their shape.
+            skipped = {'client_source', 'attachment_id'} | {f for f in (*owner_press.FIELDS, 'reason_code') if getattr(body, f) is None}
             _, prepared = start(api, cur, actor, 'resolve_exception',
-                {'exception_id': exception_id, **body.model_dump(exclude={'client_source','attachment_id'})},
+                {'exception_id': exception_id, **body.model_dump(exclude=skipped)},
                 draft, state, body.client_source)
             return prepared
 
@@ -167,6 +178,8 @@ def register_routes(app, api):
             state = require_void(api, cur, actor, transaction_id)
             if state['effective_status'] == 'voided':
                 exceptions.fail(409, 'TRANSACTION_VOIDED', 'This transaction is already voided.')
+            import batch_yield
+            batch_yield.refuse_direct_correction(cur, transaction_id, 'void')   # it follows its pack (110)
             draft = {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note,
                      'source_receipt_number': state['receipt_number']}
             _, prepared = start(api, cur, actor, 'void', {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note},
@@ -183,7 +196,8 @@ def commit(api, cur, row, body, actor, request):
     if row['action'] == 'resolve_exception':
         data = {k:v for k,v in payload.items() if k not in ('exception_id','occurred_at')}
         resolution = exceptions.ResolveRequest(**data)
-        _, state = resolution_state(api, cur, payload['exception_id'], actor, resolution, lock=True)
+        _, state = resolution_state(api, cur, payload['exception_id'], actor, resolution, lock=True,
+                                    client_source=row['client_source'])
     else:
         cur.execute('SELECT id FROM transactions WHERE id=%s FOR UPDATE', (payload['transaction_id'],))
         state = dict(require_void(api, cur, actor, payload['transaction_id']))

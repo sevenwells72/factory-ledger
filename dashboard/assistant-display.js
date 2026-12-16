@@ -18,7 +18,7 @@
     count_unknown: ['Count correction — cause unknown', 'Corrección de conteo — causa desconocida'],
     unknown: ['Unknown', 'Desconocido'], unidentified: ['Lot identity needs to be checked', 'Hay que verificar la identidad del lote'],
     unidentified_lot: ['Lot identity needs to be checked', 'Hay que verificar la identidad del lote'],
-    photo_pending: ['Photo pending', 'Foto pendiente'], pending: ['Pending', 'Pendiente'], complete: ['Complete', 'Completo'],
+    photo_pending: ['Photo pending', 'Foto pendiente'], no_signed_copy: ['No signed copy', 'Sin copia firmada'], pending: ['Pending', 'Pendiente'], complete: ['Complete', 'Completo'],
     attached: ['Attached', 'Adjunta'], awaiting_approval: ['Waiting for owner approval', 'En espera de aprobación del dueño'],
     committed: ['Recorded', 'Registrado'], prepared: ['Draft', 'Borrador'], posted: ['Counts in stock', 'Cuenta en el inventario'],
     voided: ['Voided — no longer counts in stock', 'Anulado — ya no cuenta en el inventario'],
@@ -55,6 +55,14 @@
     const values = [receipt, receipt.response || {}, receipt.draft || {}, receipt.shipment || {}, ...(receipt.lots || []), ...(receipt.transactions || [])];
     const unique = key => [...new Set(values.map(value => scalar(value[key])).filter(Boolean))].join(', ');
     return [[choose(language, 'Supplier lot', 'Lote del proveedor'), unique('supplier_lot_code')], ['BOL', unique('bol_reference')]].filter(([, value]) => value);
+  }
+  // A looked-up shipment recorded with "No signed copy" (migration 107): say so, with the worker's own words.
+  function receiptProof(receipt = {}, language = 'en') {
+    const values = [receipt.shipment || {}, receipt, receipt.response || {}, receipt.draft || {}];
+    const first = key => values.map(value => scalar(value[key])).find(Boolean) || '';
+    if (first('proof_status') !== 'no_signed_copy') return [];
+    const said = first('no_signed_copy_note');
+    return [plainLabel('no_signed_copy', language) + (said ? ': ' + said : '')];
   }
   function formatTime(value, { language = 'en', now = new Date(), timeOnly = false } = {}) {
     if (!value) return '';
@@ -129,6 +137,8 @@
     add('Supplier lot', 'Lote del proveedor', draft.supplier_lot_code);
     add('BOL', 'BOL', draft.bol_reference);
     add('Photo status', 'Estado de foto', plainLabel(draft.photo || draft.proof_status, language));
+    // 107: the worker's own words for "No signed copy", shown before Record so nobody records words they did not say.
+    add('No signed copy: what happened', 'Sin copia firmada: qué pasó', draft.no_signed_copy_note);
     add('Reason', 'Motivo', plainLabel(draft.reason || (language === 'es' && draft.reason_es) || draft.reason_code, language));
     const note = (language === 'es' && (customer.notes_es || draft.notes_es || draft.note_es)) || customer.notes || draft.notes || draft.note;
     if (!(/order/.test(prepared.action || '') && /^(?:order_id, line ids and the order number|line ids) are assigned at commit\.?$/i.test(note || ''))) add('Note', 'Nota', plainMessage(note, language));
@@ -191,8 +201,17 @@
     const quantity = receipt.action === 'pack' && number(cases) !== null ? quantityLabel(cases, 'cases', language) : quantityLabel(lb, 'lb', language);
     return [verb, quantity, product].filter(Boolean).join(' ') || choose(language, 'Entry recorded', 'Entrada registrada');
   }
+  // 113: who pressed the owner's approval or release, as FL stored it. Text only, never HTML.
+  function pressNote(press, opts) {
+    if (!press) return '';
+    const label = choose(opts.language, press.label, press.label_es);
+    if (!press.recorded) return '. ' + choose(opts.language, 'How the button was pressed: ', 'Cómo se presionó el botón: ') + label;
+    const words = press.go_ahead_words;
+    return '. ' + label + ' (' + formatTime(press.pressed_at, opts) + ')' + (!words ? '' : press.words_are_summary ? '. ' + words
+      : choose(opts.language, '. Michael’s words: “', '. Palabras de Michael: “') + words + '”');
+  }
   function entryRow(receipt, opts) {
-    return [formatTime(receipt.entered_at || receipt.happened_at, { ...opts, timeOnly: true }), receiptSummary(receipt, opts.language), scalar(receipt.receipt_number), name(receipt.actor) || receipt.actor_name || receipt.operator_id || choose(opts.language, 'Unknown person', 'Persona desconocida')];
+    return [formatTime(receipt.entered_at || receipt.happened_at, { ...opts, timeOnly: true }), receiptSummary(receipt, opts.language) + pressNote(receipt.owner_press, opts), scalar(receipt.receipt_number), name(receipt.actor) || receipt.actor_name || receipt.operator_id || choose(opts.language, 'Unknown person', 'Persona desconocida')];
   }
   function orderRemaining(order, language) {
     const items = (order.items || []).filter(item => !item.is_service && !item.is_non_weight && item.line_type !== 'service' && number(item.remaining_lb) > 0);
@@ -206,7 +225,7 @@
   }
   function readSections(card = {}, { language = 'en', now = new Date() } = {}) {
     const data = card.result || {}, opts = { language, now }, sections = [];
-    const table = (sentence, columns = [], rows = [], notes = []) => sections.push({ sentence: plainMessage(sentence, language), columns, rows, notes: notes.filter(Boolean).map(note => plainMessage(note, language)) });
+    const table = (sentence, columns = [], rows = [], notes = []) => sections.push({ sentence: plainMessage(sentence, language), columns, rows, notes: notes.filter(Boolean).map(note => typeof note === 'object' ? scalar(note.verbatim) : plainMessage(note, language)) });
     if (card.tool === 'open_orders' || Array.isArray(data.orders)) {
       const orders = data.orders || card.rows || [], count = orders.length;
       let sentence = choose(language, `There ${count === 1 ? 'is' : 'are'} ${count} open ${count === 1 ? 'order' : 'orders'}`, `Hay ${count} ${count === 1 ? 'pedido abierto' : 'pedidos abiertos'}`);
@@ -280,14 +299,14 @@
       for (const section of data.sections) {
         const label = scalar(section['label_' + language] || section.label || plainLabel(section.key, language)), rows = section.rows || [];
         table(label + ': ' + (rows.length ? String(rows.length) : scalar(section['empty_' + language] || section.empty) || choose(language, 'none', 'ninguno')) + '.',
-          rows.length ? [choose(language, 'Details', 'Detalles')] : [], rows.map(row => [plainMessage(row['line_' + language] || row.line || receiptSummary(row, language), language)]));
+          rows.length ? [choose(language, 'Details', 'Detalles')] : [], rows.map(row => [plainMessage(row['line_' + language] || row.line || receiptSummary(row, language), language) + pressNote(row.owner_press, opts)]));
       }
     } else if (data.receipt_number) {
       const voided = data.effective_status === 'voided' || data.voided === true || data.status === 'voided';
       const lines = (data.transactions || []).flatMap(txn => txn.lines || []);
       table(receiptSummary(data, language) + '.', [choose(language, 'Product', 'Producto'), choose(language, 'Lot', 'Lote'), choose(language, 'Quantity', 'Cantidad'), choose(language, 'Unit', 'Unidad')],
         lines.map(line => [name(line.product_name || line.product), scalar(line.lot_code), fmt(line.quantity_lb), 'lb']),
-        [voided ? choose(language, 'VOIDED', 'ANULADO') : '', voided ? plainLabel('voided', language) : '', data.receipt_number, formatTime(data.happened_at, opts), name(data.actor) || data.operator_id, ...receiptEvidence(data, language).map(([label, value]) => `${label}: ${value}`)]);
+        [voided ? choose(language, 'VOIDED', 'ANULADO') : '', voided ? plainLabel('voided', language) : '', data.receipt_number, formatTime(data.happened_at, opts), name(data.actor) || data.operator_id, ...receiptEvidence(data, language).map(([label, value]) => `${label}: ${value}`), ...(data.owner_press ? [{ verbatim: pressNote(data.owner_press, opts).slice(2) }] : []), ...receiptProof(data, language).map(text => ({ verbatim: text }))]);   // the worker's words exactly as typed
     } else {
       const message = data['message_' + language] || data.message || data['summary_' + language] || data.summary || (card.language === language ? card.summary || card.message : '');
       table(typeof message === 'string' && message.trim() ? message : choose(language, 'FL returned this information.', 'FL devolvió esta información.'));
@@ -309,7 +328,7 @@
     const text = typeof value === 'string' ? value : scalar(value?.receipt_number || value?.source_receipt_number || value?.result?.receipt_number);
     return text.match(/\b(?:RCV|MK|PK|ADJ|FND|SHP)-\d{6}-\d{3,}\b/i)?.[0]?.toUpperCase() || null;
   }
-  const api = { receiveLotCodes, formatQuantity: fmt, receiptEvidence, unavailable, plainLabel, plainMessage, formatTime, errorMessage, inventoryUnit, quantityLabel, draftFields, lineFields, existingCustomerChoice, newCustomerChoice, receiptSummary, orderRemaining, readSections, dedupeCards, voidReceipt };
+  const api = { receiveLotCodes, formatQuantity: fmt, receiptEvidence, receiptProof, unavailable, plainLabel, plainMessage, formatTime, errorMessage, inventoryUnit, quantityLabel, draftFields, lineFields, existingCustomerChoice, newCustomerChoice, receiptSummary, orderRemaining, readSections, dedupeCards, voidReceipt };
   if (typeof module !== 'undefined') module.exports = api;
   root.FLAssistantDisplay = api;
 })(typeof window === 'undefined' ? globalThis : window);

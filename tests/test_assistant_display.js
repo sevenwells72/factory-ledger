@@ -393,3 +393,30 @@ for (const language of ['en', 'es']) test(`Round D open order remaining uses exa
 });
 
 test('receive pallet tag uses CNS codes from live response, lot rows and transaction lines, never supplier lots or other actions',()=>{const r={action:'receive',receipt_number:'RCV-261021-001',supplier_lot_code:'SUP-ONLY',response:{lot_code:'CNS-A'},lots:[{lot_code:'CNS-A'},{lot_code:'CNS-B'}],transactions:[{lines:[{lot_code:'CNS-B'}]}]};assert.deepEqual(display.receiveLotCodes(r),['CNS-A','CNS-B']);assert.deepEqual(ledger.receiveLotCodes(r),['CNS-A','CNS-B']);assert.deepEqual(display.receiveLotCodes({action:'make',lot_code:'MAKE-A'}),[]);assert.deepEqual(display.receiveLotCodes({receipt_number:'RCV-261021-001',lot_code:'CNS-A'}),['CNS-A']);ledger.lang='en';assert.ok(!ledger.receiveLotHtml({...r,lot_code:'<script>'}).includes('><script>'));});
+
+// PR 266 (migration 107), Codex re-check: the draft card shows the "No signed copy" choice in the person's
+// language and the exact words that will be recorded, before Record.
+for (const language of ['en', 'es']) test(`draft card shows No signed copy and the words to be recorded (${language})`, () => {
+  const fields = display.draftFields({ action: 'ship_order', draft: { bol_reference: 'BOL-7', photo: 'no_signed_copy', proof: 'no_signed_copy', no_signed_copy_note: 'Driver left before signing' } }, { language });
+  const byLabel = Object.fromEntries(fields);
+  assert.equal(byLabel[language === 'en' ? 'Photo status' : 'Estado de foto'], language === 'en' ? 'No signed copy' : 'Sin copia firmada');
+  assert.equal(byLabel[language === 'en' ? 'No signed copy: what happened' : 'Sin copia firmada: qué pasó'], 'Driver left before signing');
+  const plain = Object.fromEntries(display.draftFields({ action: 'ship_order', draft: { bol_reference: 'BOL-7', photo: 'attached' } }, { language }));
+  assert.equal('No signed copy: what happened' in plain || 'Sin copia firmada: qué pasó' in plain, false);
+});
+
+// PR 266 (migration 107), Codex third round: a looked-up receipt says "No signed copy" with the worker's words.
+for (const language of ['en', 'es']) test(`looked-up shipment receipt says No signed copy with the words (${language})`, () => {
+  const receipt = { receipt_number: 'SHP-261214-009', action: 'ship_order', happened_at: '2026-12-14T15:00:00Z', shipment: { proof_status: 'no_signed_copy', bol_reference: 'BOL-7' },
+    response: { proof_status: 'no_signed_copy', no_signed_copy_note: 'El chofer salió antes de firmar' }, transactions: [] };
+  const expected = (language === 'en' ? 'No signed copy' : 'Sin copia firmada') + ': El chofer salió antes de firmar';
+  assert.deepEqual(display.receiptProof(receipt, language), [expected]);
+  const text = JSON.stringify(display.readSections({ kind: 'read', tool: 'receipt', result: receipt }, { language }));
+  assert.ok(text.includes(expected), text);
+  // Codex fourth round: the words are shown exactly as typed ("unknown" was being turned into a status word).
+  const typed = { ...receipt, response: { proof_status: 'no_signed_copy', no_signed_copy_note: 'Driver left; reason unknown.' } };
+  const shown = JSON.stringify(display.readSections({ kind: 'read', tool: 'receipt', result: typed }, { language }));
+  assert.ok(shown.includes((language === 'en' ? 'No signed copy' : 'Sin copia firmada') + ': Driver left; reason unknown.'), shown);
+  assert.deepEqual(display.receiptProof({ shipment: { proof_status: 'complete' }, response: { proof_status: 'photo_pending' } }, language), []);
+  assert.deepEqual(display.receiptProof({ shipment: { proof_status: 'photo_pending' } }, language), []);
+});

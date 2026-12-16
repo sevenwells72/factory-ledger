@@ -115,6 +115,11 @@ def apply_preview(api, cur, product, draft, *, manual=(), overrides=None, overri
         for ingredient in (bran, oats):
             pid = ingredient['ingredient_id']
             stock = lots(api, cur, pid, (overrides or {}).get(pid), (override_codes or {}).get(str(pid)))
+            if not (overrides or {}).get(pid) and not (override_codes or {}).get(str(pid)):
+                # Kosher oats guard (101): the swapped-in oats a Sunshine/Setton batch
+                # will use are extra-kosher only; show that stock, not every oats lot.
+                import kosher_oats
+                stock = kosher_oats.pick(cur, product, pid, stock, stock_key='available', raise_on_empty=False)
             available = sum(float(l['available']) for l in stock)
             ingredient.update(available_lb=available, sufficient=available >= ingredient['needed_lb'],
                 lots=[{'lot_code': l['lot_code'], 'available_lb': float(l['available'])} for l in stock], lot_count=len(stock))

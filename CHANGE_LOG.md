@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 23:02 — Pull request 247 brought up to date with main; database change renumbered 100 to 114
+- **File(s) changed:** `migrations/114_merge_a1_bakery_suppliers.sql`, `dashboard/index.html`, `main.py`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Merged main 763194f5 into fix/trace-display-bol, resolved the conflicts without changing what the branch does, renumbered its database change from 100 to 114, regenerated the route record (only the three legacy ship bodies differ from main). Not applied, not merged, not deployed.
+- **Why:** Michael's overnight list, item 10
+
+---
+
 ## 2026-11-30 13:41 — Remove the automatic PR preview and preserve the no-production-change hold
 - **File(s) changed:** `docs/validation/trace-display-bol.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Record PR 247, its automatic Netlify preview deletion (204 then 404), unchanged production published deploy and the PR-title skip marker; clarify pending Claude review and future custom squash subject.
@@ -95,6 +102,1294 @@
 - **File(s) changed:** `main.py`, `ship_tickets.py`, `lot_confirmation.py`, `lot_trace.py`, `lot_trace_backward.py`, `dashboard/dashboard.js`, `dashboard/index.html`
 - **What changed:** Read linked supplier names for production detail, reject placeholder BOLs on ticket and legacy commits, and honor append-only supplier corrections in receipt readers.
 - **Why:** Owner requested accurate supplier labels, real BOL capture on new shipments, and a pending supplier merge without rewriting transaction history.
+
+---
+
+## 2026-12-15 22:31 — Record the release of pull request 304 (changelog row 377)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** One row added on top, no existing line moved or changed. Row 371 came in with pull request 304 and stays as written.
+- **Why:** Michael's yes of 2026-12-15 10:27 PM ET; by assistant on Michael's instruction
+
+---
+
+## 2026-12-15 21:18 — Pull request 304: main taken in again after the weekly view went live
+- **File(s) changed:** `dashboard/weekly.html`, `tests/fixtures/route_contract/routes.jsonl`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Weekly page loads ledger-ui.js version 31, the number of this branch; route list regenerated; both sides of the two logs kept in full. Full server and page tests run again.
+- **Why:** Pull request 305 landed while 304 was being tested on staging; by assistant on Michael's instruction
+
+---
+
+## 2026-12-15 21:07 — Pull request 304: main taken in after pull request 299 went live
+- **File(s) changed:** `permissions.py`, `exceptions_enforcement.py`, `resolution_receipts.py`, `dashboard/exceptions.js`, `dashboard/ledger-ui.js`, `dashboard/*.html`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Both changes kept in full where they touched the same lines; page versions stay at the higher number of the two. Full server tests and page tests run on the combined code.
+- **Why:** Michael's yes of 2026-12-15 8:57 PM ET to test 304 on staging together with 299.
+
+---
+
+## 2026-12-15 20:17 — Luz's office limits: Codex second review fixes (lot locked before the person check, reservations in the rollback test)
+- **File(s) changed:** `main.py`, `supplier_lot_tickets.py`, `tests/test_luz_office_limits.py`
+- **What changed:** The direct supplier-code route locks the lot before it asks who may change it, and an office key cannot replace a real supplier code with a blank or a word like UNKNOWN; the no-notice-no-correction test now covers a reservation that a lower quantity releases.
+- **Why:** Codex read-only review of the branch, round 2.
+
+---
+
+## 2026-12-15 20:12 — Luz's office limits: Codex review fixes (stale draft refused, voided shipments, placeholder codes, lock order)
+- **File(s) changed:** `main.py`, `order_tickets.py`, `supplier_lot_tickets.py`, `write_tickets.py`, `tests/test_luz_office_limits.py`, `tests/test_named_actor_writes.py`, `tests/test_background_startup_ui.js`
+- **What changed:** A correction draft is refused when the line, order or shipped pounds moved after it was prepared; the line status after a correction reads posted shipments, not a voided one; a lot whose supplier code is only a word like UNKNOWN counts as unidentified; the order is locked before the photo, as Ship does; tests for each, and for no notice means no correction.
+- **Why:** Codex read-only review of the branch, round 1.
+
+---
+
+## 2026-12-15 20:05 — Luz's office limits: no-signed-copy closes, quantity after shipping, inventory stays with Arturo or Michael (not deployed)
+- **File(s) changed:** `permissions.py`, `exceptions_enforcement.py`, `order_tickets.py`, `supplier_lot_tickets.py`, `attachments.py`, `resolution_receipts.py`, `write_tickets.py`, `main.py`, `dashboard/*.js`, `dashboard/*.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/06-access-reference.md`, `docs/security/simple-user-selection.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_luz_office_limits.py`, `tests/visual/run-luz-limits.mjs`, `tests/*`
+- **What changed:** Luz closes her own No signed copy items with a photo or a set reason and note; Luz or Michael corrects an ordered quantity after shipping with a paperwork photo, reason and email to Michael; shortages, unidentified lots, counts and found stock refused for Luz and Miriam; received dates more than 14 days back need Michael. No migration. Changelog row 371.
+- **Why:** Michael's decision of 2026-12-09, confirmed 2026-12-15 7:31 PM ET. Built as its own pull request; stops before staging and any merge.
+
+---
+
+## 2026-12-15 21:11 — Record the release of pull request 299, migration 113 and the production watch lists (changelog rows 372, 373 and 376)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `FOLLOWUPS.md`
+- **What changed:** Three rows added on top, no existing line moved or changed; FOLLOWUPS notes that the railway.json move is finished.
+- **Why:** Michael's yes of 2026-12-15 8:57 PM ET; by assistant on Michael's instruction
+
+---
+
+## 2026-12-15 21:08 — Record PR 305 release and the new notice sender (changelog rows 374 and 375)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Two rows added. Production: weekly view live as 7b7abf01; RECONCILIATION_EMAIL_FROM set on FastAPI and exceptions-sweep, TEST email to Michael accepted.
+- **Why:** By assistant on Michael's instruction, December 15, 2026, 8:58 PM ET
+
+---
+
+## 2026-12-15 20:59 — Weekly view: took in main with PR 299 (PR 305, not deployed)
+- **File(s) changed:** `dashboard/weekly.html`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Page loads ledger-ui.js version 30, the number PR 299 set; code map lists the weekly view.
+- **Why:** PR 299 landed first; by assistant on Michael's instruction
+
+---
+
+## 2026-12-15 20:59 — Weekly view: an overdue batch finished on Monday shows in that week too (PR 305, not deployed)
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** The unfinished-batch check now also looks at Monday 00:00; test added that fails without it.
+- **Why:** Last finding of the third Codex review; by assistant on Michael's instruction
+
+---
+
+## 2026-12-15 20:20 — Weekly view: fixes after the second Codex review (branch feat/weekly-view, not deployed)
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** Old direct Found entries show only their own note, also those that made a new product; an order close or cancel is matched to the ticket that made it, so a later direct change is not hidden; odd saved order numbers cannot break the page.
+- **Why:** Second Codex review
+
+---
+
+## 2026-12-15 20:14 — Weekly view: fixes after the first Codex review (branch feat/weekly-view, not deployed)
+- **File(s) changed:** `weekly_view.py`, `docs/deployments/weekly-view.md`, `tests/test_weekly_view.py`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`
+- **What changed:** Book balance taken as it stood at the entry; old direct Found entries listed as found stock with their note; oat bran swap listed also without an ingredient review; Make, Pack and Spanish Found notes shown; orders closed or cancelled by a status ticket or without a ticket listed once; unfinished batch names the Make that counts; undo steps corrected; the page added to two test lists.
+- **Why:** First Codex review and the first full test run
+
+---
+
+## 2026-12-15 20:08 — Weekly view page for Michael (card A49, branch feat/weekly-view, not deployed)
+- **File(s) changed:** `weekly_view.py`, `main.py`, `dashboard/weekly.html`, `dashboard/weekly.js`, `dashboard/weekly.css`, `dashboard/weekly-link.js`, `dashboard/index.html`, `scripts/notice_reminders.py`, `docs/operating-model/05-guide-michael.md`, `docs/deployments/weekly-view.md`, `tests/test_weekly_view.py`, `tests/test_weekly_ui.js`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** New read-only page and GET /reports/weekly (Michael only, checked on the server): Monday to Sunday New York time, newest first, corrections, voids, changed entries, review items opened/resolved/waived, recipe and yield differences, unfinished batches, order closes, shift reports; larger items highlighted. Monday rule added to the 8 AM reminder script (link only, Michael only); its cron service does not exist yet. Owner guide corrected; release steps written. No migration.
+- **Why:** Michael's decisions of 2026-12-15 on board card A49
+
+---
+
+## 2026-12-15 19:53 — Saved the useful parts of pull requests 127, 32, 29 and 91
+- **File(s) changed:** `docs/saved-from-closed-pull-requests-2026-12-15.md`, `docs/traceability/FACTORY_LEDGER_TRACEABILITY_RULEBOOK.md`
+- **What changed:** New document with the proxy trust section (127), two open screen findings (32) and the October 8 Dutch supplier cleanup with its script (91). Traceability rulebook raised from version 0.1 to 1.0 (29).
+- **Why:** Michael's yes 2026-12-15: keep the useful parts, then close the old pull requests
+
+---
+
+## 2026-12-15 19:51 — One record pull request for five old ones: 174, 201, 207, 244 and 252 (changelog rows 365 to 370)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `scripts/granola_count_1109.py`, `audits/results/granola-count-1109-execution.json`, `docs/deployments/pr173-production-rollout-plan-2026-11-02.md`
+- **What changed:** Added rows 365-370 with the original text of old rows 248, 276, 286, 320, 321 and 326; brought over the granola count script and journal and the pull request 173 rollout plan unchanged.
+- **Why:** Michael's yes 2026-12-15: keep the records, close the five old pull requests
+
+---
+
+## 2026-12-15 19:51 — Recorded late from pull request 252 (first written 2026-12-01 13:36, now row 370): Recorded kosher oats go-live: PR #250 deployed, migrations 101/102 applied, lot 26-11-25-QUAL-002 upgraded
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Regression row 326: release record for PR #250 (backup, merge, Railway deploy, migrations 101 and 102 in production, owner-key upgrade of lot 1815 with the Yoshon note, read-only production checks).
+- **Why:** Project rule: record every deploy right after it. Michael approved the go-live in the project thread 2026-12-01.
+
+---
+
+## 2026-12-15 19:51 — Recorded late from pull request 244 (first written 2026-11-26 00:33, now rows 368 and 369): Record PR 241 and 242 production deploys (changelog rows 320, 321)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Added changelog rows 320 (ship form, PR #241, cee2fc2) and 321 (duplicate-receipt warning details, PR #242, a915df9).
+- **Why:** Regression guard: record every production deploy.
+
+---
+
+## 2026-12-15 19:51 — Recorded late from pull request 207 (first written 2026-11-13 08:43, now row 367): Link Kookies & Kreme 10 LB to its 25 LB pack source in production (changelog row 286)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** After a verified backup, set product 178 (Kookies & Kreme – 10 LB, 10301) `parent_batch_product_id` NULL → 173 (Kookies & Kreme – 25 LB, 10304) with a guarded one-row SQL update; verified the Pack form's resolver returns 173 as a source and 178 as its packed product. Added row 286.
+- **Why:** Arturo could not record a K&K 10 LB pack on the dashboard; the Pack source list only offers batches and linked bulk items. Michael approved the link.
+
+---
+
+## 2026-12-15 19:51 — Recorded late from pull request 201 (first written 2026-11-10 13:48, now row 366): Record granola batch physical-count write-down (changelog row 276, script and journal)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `scripts/granola_count_1109.py`, `audits/results/granola-count-1109-execution.json`
+- **What changed:** Added changelog row 276 for the 2026-11-10 production write-downs to Arturo's 11/09/26 count (TX 2991-2995, ADJ-261110-001..005: products 114, 108, 116); added the one-off posting script and its execution journal with ticket tokens redacted
+- **Why:** Michael approved recording the executed adjustments on a branch; the script and journal otherwise existed only in a temporary session folder
+
+---
+
+## 2026-12-15 19:34 — Record pull request 300 merge (changelog row 364)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 364: order page save browser test merged as 173606f9; GitHub announced it and Railway skipped it.
+- **Why:** Michael's yes by tap, 2026-12-15 7:32 PM ET
+
+---
+
+## 2026-12-15 19:33 — A35 release: railway.json deleted; scripts folder added to the staging nightly jobs' watch lists
+- **File(s) changed:** `railway.json`, `FOLLOWUPS.md`, `CLAUDE.md`, `docs/ARCHITECTURE-MAP.md`, `docs/staging.md`, `docs/deployments/a1-write-tickets-part2.md`, `scripts/staging_start_command.py`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Deleted railway.json (its watch list is in each Railway service's own settings) and corrected the pages that named it. On Railway, /scripts/** was added to the Watch Paths of exceptions-sweep-staging and expire-tickets-staging only, 2026-12-15 about 7:35 PM ET; read back, no deploy started by it. Production services not changed.
+- **Why:** Michael's yes, 2026-12-15 7:31 PM ET; Railway stops reading railway.json on 2027-01-01
+
+---
+
+## 2026-12-15 18:57 — A35 owner-only buttons: fixes after the third Codex review (pull request 299)
+- **File(s) changed:** `migrations/113_owner_press_choice.sql`, `dashboard/assistant-display.js`, `dashboard/fl-assistant.html`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_owner_press_concurrency.py`, `tests/test_owner_press_ui.js`
+- **What changed:** Running migration 113 a second time takes its locks at once without waiting and stops with nothing changed when someone is using the table. The FL Assistant's list of today's entries, shift summary and receipt answer now show how the button was pressed, in English and Spanish.
+- **Why:** Third Codex review of pull request 299
+
+---
+
+## 2026-12-15 18:55 — A35 owner-only buttons: fixes after the second Codex review (pull request 299)
+- **File(s) changed:** `migrations/down/113_owner_press_choice_down.sql`, `tests/test_owner_press.py`, `tests/test_owner_press_concurrency.py`
+- **What changed:** The undo of migration 113 takes all its locks at once without waiting and stops with nothing changed when someone is saving, so it cannot deadlock with a shift confirmation or a decision. The failed-storage test now checks the state as the failed request left it and covers both kinds of error, before and after the insert.
+- **Why:** Second Codex review of pull request 299
+
+---
+
+## 2026-12-15 18:50 — A35 owner-only buttons: fixes after the first Codex review (pull request 299)
+- **File(s) changed:** `owner_press.py`, `write_tickets.py`, `shift_summary.py`, `migrations/113_owner_press_choice.sql`, `migrations/down/113_owner_press_choice_down.sql`, `dashboard/receipt.js`, `dashboard/shift-summary.js`, `dashboard/shift-summary.html`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_owner_press.py`, `tests/test_owner_press_concurrency.py`, `tests/test_owner_press_ui.js`
+- **What changed:** Switching migration 113 on or undoing it now waits for decisions in progress, so none can be saved without its choice and no stored choice can be lost. The undo can be run twice. Today's entries and the shift summary show how the button was pressed; a confirmed shift summary does not look changed by it. New race, failure and list tests.
+- **Why:** Codex review of pull request 299 asked for changes: two timing gaps, two lists without the choice, undo not repeatable
+
+---
+
+## 2026-12-15 18:44 — Owner-only buttons record who pressed them (migration 113); Michael's name is enough to put a batch back on hold (A35, not deployed)
+- **File(s) changed:** `owner_press.py`, `migrations/113_owner_press_choice.sql`, `migrations/down/113_owner_press_choice_down.sql`, `exceptions_enforcement.py`, `write_tickets.py`, `resolution_receipts.py`, `lot_holds.py`, `permissions.py`, `dashboard/exceptions.js`, `dashboard/exceptions.css`, `dashboard/ledger-ui.js`, `dashboard/receipt.js`, `dashboard/trace-report.js`, `dashboard/*.html (page version numbers)`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_owner_press.py`, `tests/test_owner_press_ui.js`, `tests/test_lot_rehold.py`, `tests/test_name_only_signin.py`, `tests/test_roles_a2.py`, `tests/test_d12_ui.js`, `tests/test_trace_report.js`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Approving a held extra-kosher entry, releasing a wrong-oats hold, putting a released batch back on hold and releasing it again need a choice: Michael himself, or an assistant on his instruction with his exact words. The server enforces it and stores choice, words and time; exceptions, receipts, hold lines, trace report and a new list show it. Exception 144 gets a label; older decisions read Not recorded. Michael's name button is enough for put back on hold (staff and shared keys still refused). Python 8,280 passed with the 7 failures main also has; JavaScript 857 of 857. Nothing applied on staging or production.
+- **Why:** Michael's decisions of 2026-12-15 (board card A35): an approval pressed by an assistant must be told apart from one pressed by Michael; no owner code, sign-in stays the four name buttons
+
+---
+
+## 2026-12-15 19:03 — Order page save test: accept only a plain local database address
+- **File(s) changed:** `tests/visual/run-order-page-save.mjs`
+- **What changed:** TEST_DATABASE_URL must be exactly postgresql://localhost-or-127.0.0.1[:port]/name; options, fragments and other hosts are refused before PostgreSQL is called.
+- **Why:** Third Codex review: a fragment could still name another host
+
+---
+
+## 2026-12-15 19:01 — Order page save test: wait for the database to exist before dropping it
+- **File(s) changed:** `tests/visual/run-order-page-save.mjs`
+- **What changed:** When the test is stopped while its own database is still being created, it now waits for that to finish and then drops it.
+- **Why:** Second Codex review: a database could be left behind
+
+---
+
+## 2026-12-15 18:55 — Order page save test: fixes after the Codex review
+- **File(s) changed:** `tests/visual/run-order-page-save.mjs`, `tests/visual/person_selection_fixture.py`
+- **What changed:** The test refuses a database address with options and passes no PG settings on, cleans up its own app and database when it is stopped or the app cannot start, uses an address only its own app holds (PERSON_BROWSER_PORT=0), and checks the reason of a refusal and the saved quantity and price on the receipt.
+- **Why:** Read-only Codex review of commit 8f0b7dad: two must fix, four should fix
+
+---
+
+## 2026-12-15 18:48 — Automatic browser test for saving on the order page (card A26, part 1)
+- **File(s) changed:** `tests/test_order_page_save_browser.js`, `tests/visual/run-order-page-save.mjs`, `tests/visual/person_selection_fixture.py`, `tests/visual/README.md`
+- **What changed:** New test in the JavaScript suite: a real browser saves on the order page against the real app on its own throwaway local database. It checks a save of cases and pounds with their price units, the receipts, values the page refuses, a change FL refuses, one saved and the next refused, no connection then Save again, and a recorded save whose answer is lost. The fixture server can keep its files in its own folder (PERSON_BROWSER_FIXTURE_DIR). No app code changed.
+- **Why:** Overnight work for Michael 2026-12-15, item 15: the order page save had no automatic browser test
+
+---
+
+## 2026-12-15 18:19 — FOLLOWUPS: finish the railway.json move inside the A35 release
+- **File(s) changed:** `FOLLOWUPS.md`
+- **What changed:** Added one entry at the top: delete railway.json in the A35 pull request, add /scripts/** to the four nightly-job services' Watch Paths only, and close A43 when the next record-only merge shows FastAPI SKIPPED.
+- **Why:** Michael's decisions of 2026-12-15, so the A35 session finds them.
+
+---
+
+## 2026-12-15 18:09 — Railway watch paths now also in each service's settings (changelog row 362)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Row 362 records the staging test and the watch list set on all six repo-connected Railway services; the architecture map says the list lives in both places and names the scripts/ blind spot.
+- **Why:** Railway stops reading railway.json on 2027-01-01.
+
+---
+
+## 2026-12-15 16:34 — Record PRs 287, 289, 290, 293 and migration 112 on production (changelog rows 357 to 361)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added rows 357-361 above row 356: #287 (724ef2ad), #289 (343874d7), #290 (4038ece9), #293 (9fa19b41) deployed, and migration 112 applied 4:33 PM ET, with backups, checks, staging proof and the TEST order SO-261215-003 (created, edited, cancelled).
+- **Why:** Regression guard: every production change gets a changelog row.
+
+---
+
+## 2026-12-15 16:26 — PR 293: main taken in after PRs 287, 289 and 290 went live
+- **File(s) changed:** `permissions.py`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/notices.html`, `dashboard/office.html`, `dashboard/receipt.html`, `dashboard/unmatched-deliveries.html`
+- **What changed:** Merged origin/main 4038ece. permissions.py keeps both rules: 290's order editors by name (PERSON_NOT_ALLOWED for Arturo) and 293's credential-only re-hold (OWNER_PROOF_REQUIRED for any picked name). The six page header lines are main's (update notice, office v9/v17) with ledger-ui v29, exceptions v13, guide v6, receipt v15.
+- **Why:** Main moved; releasing 293 next.
+
+---
+
+## 2026-12-15 15:27 — PR 293: re-hold never waits for a lock (no deadlock); later packed lots show the note (Codex 293-b)
+- **File(s) changed:** `lot_holds.py`, `tests/test_lot_rehold.py`, `tests/test_lot_rehold_concurrency.py`
+- **What changed:** rehold takes every lock with NOWAIT: the lots it holds, the released root hold, and key-share locks on the transactions, product and people its new rows point at. If any is busy (a Make, Pack, shipment or void being saved), it stops with REHOLD_BUSY (English and Spanish) and records nothing, so it can never deadlock. The hold history reads the note from the root hold, so a lot packed later from a re-held batch shows Michael's note. Race tests rewritten on committed connections: pack, void and shipment in progress give busy then succeed after; a void starting during a re-hold waits and goes ahead.
+- **Why:** Codex review 293-b must-fixes 1 and 2 (deadlock with void and with multi-product shipping) and note 6.
+
+---
+
+## 2026-12-15 15:20 — PR 293: re-hold test covers a voided pack and a lot mixed from two sources
+- **File(s) changed:** `tests/test_lot_rehold.py`
+- **What changed:** The chain test now adds a voided pack (its lot is not held) and a pack mixing batch stock with unrelated stock (the output is held, the unrelated source is not); the fixture helper takes several source lots and a status.
+- **Why:** Codex review 293-a note 6 (missing tests).
+
+---
+
+## 2026-12-15 15:15 — PR 293: Codex 293-a fixes (owner proof, pack race, list, report text) and main taken in
+- **File(s) changed:** `exceptions_enforcement.py`, `permissions.py`, `lot_holds.py`, `dashboard/exceptions.js`, `dashboard/trace-report.js`, `dashboard/receipt.js`, `dashboard/ledger-ui.js`, `dashboard/*.html`, `tests/test_lot_rehold.py`, `tests/test_lot_rehold_concurrency.py`, `tests/test_trace_report.js`, `tests/test_name_only_signin.py`, `tests/fixtures/route_contract/*`
+- **What changed:** Putting a batch back on hold, its preview, and releasing a re-hold now need Michael's own key, key session or PIN (new credential-only action; name buttons and approved browsers refused, current role and active state re-read). rehold locks every found lot like Make/Pack do and re-reads until stable, so a pack in progress is waited for and a later pack carries the hold; three committed-connection race tests. Released list asks by kind up to 1,000 and says when cut. Trace report and receipt show 'Put back on hold by the owner' with the note. Merged main 5e2c531: ledger-ui v29 on all six pages, exceptions v13, guide v6, receipt v15, trace-report v4; require_resolution keeps main's missing-photo waiver.
+- **Why:** Codex review 293-a must-fixes and notes; main moved (PRs 288, 291).
+
+---
+
+## 2026-12-15 08:28 — Put a released batch back on hold (owner only, migration 112)
+- **File(s) changed:** `112_lot_rehold.sql`, `112_lot_rehold_down.sql`, `lot_holds.py`, `exceptions_enforcement.py`, `permissions.py`, `shift_summary.py`, `exceptions.js`, `exceptions.html`, `exceptions-guide.js`, `ledger-ui.js`, `entry.html`, `office.html`, `receipt.html`, `test_lot_rehold.py`, `test_background_startup_ui.js`, `test_roles_a2.py`, `test_named_actor_writes.py`, `routes.jsonl`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`
+- **What changed:** Migration 112 adds hold reason OWNER_REHOLD and review kind LOT_REHOLD (one per hold). New owner-only action rehold_lot (owner key, key session or PIN; Michael by name tap alone is refused). GET /exceptions/{id}/hold-again previews the batch and every lot made or packed from it with on hand and shipped; POST with a required note (5+ characters) holds them all again and opens a LOT_REHOLD item that names what already shipped. Release through Resolve, Released, with a note, as for the wrong-oats hold. Nothing in the ledger changes; shipped stock is listed, not reversed. Exceptions page: owner-only Released holds group with Put back on hold (EN/ES). Down file refuses once any re-hold exists
+- **Why:** Michael 2026-12-15: after a held batch has been released, the owner can put it back on hold with a required note; owner only, enforced on the server
+
+---
+
+## 2026-12-15 16:19 — PR 290: main taken in after PRs 287 and 289 went live
+- **File(s) changed:** `dashboard/office-logic.js`, `dashboard/office.html`, `tests/test_office_ui.js`, `tests/test_update_notice.js`
+- **What changed:** Merged origin/main 343874d. office-logic.js keeps 290's cancel reason line and 287's header logic (only changed fields sent); office-logic v9, office.js v17 (main serves v8/v16); both PRs' version checks follow. index.html keeps the update notice and dashboard.js v92.
+- **Why:** Main moved; releasing 290 next.
+
+---
+
+## 2026-12-15 15:28 — PR 290: order detail sends the exact stored quantity; price-only previews use it (Codex 290-g)
+- **File(s) changed:** `main.py`, `dashboard/dashboard.js`, `tests/test_order_create_review.js`, `tests/test_order_page_edit.py`
+- **What changed:** get_sales_order adds quantity_exact (the stored ordered_quantity as text) on lines with a saved unit; orderLineAmount prices a price-only edit on it, so 1/3 of a 3 lb bag at $30.015 previews $10.01 as FL saves. Tests on both sides.
+- **Why:** Codex review 290-g finding 1 (a 28-digit stored quantity was shortened by the JSON number).
+
+---
+
+## 2026-12-15 15:21 — PR 290: price-only edits priced on the kept quantity; zero in any form accepted (Codex 290-f)
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`
+- **What changed:** orderLineAmount: when the pounds are unchanged, a pound, case, bag or box line is priced on the quantity FL kept (ordered_quantity), as _update_order_line_core does; 1.0001 bags of 0.5 lb at $100 now previews $100.01, not $100.02. beyondFourPlaces no longer refuses zero written with an exponent (0e-6). One new test.
+- **Why:** Codex review 290-f finding 1 and note 2.
+
+---
+
+## 2026-12-15 15:18 — PR 290: refuse pounds or prices finer than 4 decimals on the order page (Codex 290-e)
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`
+- **What changed:** New beyondFourPlaces check: editing a line or adding a product refuses pounds or a price with more than 4 decimal places before anything is sent. FL keeps both to 4 places and works the amount out from what it kept, so 1.000049 lb at $1,000 showed $1,000.05 but would save $1,000.00. One test covers edits, added lines, exponents and trailing zeros.
+- **Why:** Codex review 290-e finding 1.
+
+---
+
+## 2026-12-15 15:09 — Order page edits: amounts keep Python's 28-digit product rounding
+- **File(s) changed:** `dashboard.js`, `test_order_create_review.js`
+- **What changed:** The page rounds quantity x price to 28 significant digits (halves to even) before the half-up cents rule, as Python's Decimal does; a bag or case line of 1 lb at 3 lb per unit and 30.015 now shows 10.01 like FL
+- **Why:** Codex re-check 290-d: the page showed 10.00 where FL saves 10.01
+
+---
+
+## 2026-12-15 08:31 — Order page edits: case counts divided in decimal; a failed retry is never 'not saved'
+- **File(s) changed:** `dashboard.js`, `test_order_create_review.js`
+- **What changed:** Case, bag and box amounts divide pounds by the case weight in decimal (28 significant digits, halves to even, as Python's Decimal) before the half-up cents rule; after an unanswered commit, any failure of the one retry (expired sign-in included) is reported as may or may not be saved, and the page reloads the order
+- **Why:** Codex re-check 290-c: 6.6 lb in 2.2 lb cases at 1.005 previewed 3.01 against the server's 3.02; a 401 on the retry reported Not saved although the first commit may have saved
+
+---
+
+## 2026-12-15 08:20 — Order page edits: every server rounding branch, honest outcome when the name changes
+- **File(s) changed:** `dashboard.js`, `test_order_create_review.js`
+- **What changed:** Amounts: older lines that round to no case use pounds x price like get_sales_order; Python round on exact binary values (ties to even only at odd eighths); quantities read as the server reads them, with exponents, never truncated, invalid input gives no amount instead of an exception; large amounts converted without float loss. Saving: the name check runs before every request and after a draft returns; a name change before anything is sent says not saved, after a commit went out (or a retry FL refused as another person's ticket) says it may or may not be saved; a confirmed commit always counts; the partly shipped hint explains whole cases
+- **Why:** Codex re-check 290-b: rounding still differed in four cases and a retry racing a name change could be reported as not saved
+
+---
+
+## 2026-12-15 08:12 — Order page edits: same rules on the direct routes, exact cents, save stops on a name change
+- **File(s) changed:** `main.py`, `order_tickets.py`, `dashboard.js`, `test_order_page_edit.py`, `test_order_create_review.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Open-order, partly-shipped cancel and price-lock rules moved into main.py _order_line_edit_guard, called by both line cores (ticket and direct routes); a name sign-in on the direct line-cancel route is refused with CANCEL_REASON_REQUIRED; the cancelled-line lookup uses the indexed result_ref order id; the page computes amounts with exact decimal half-up cents (Python rounding for lines from before PR 263); a save stops before the next request if another name is chosen; the partly-shipped message explains whole cases; new tests for direct routes, a shipment between prepare and commit, whole-case reduction below shipped, rounding boundaries and the name-change race
+- **Why:** Codex review 290-a: direct routes bypassed the rules, live totals could differ from saved amounts, a save could continue under another name, and the cancel lookup scanned unindexed history
+
+---
+
+## 2026-12-15 07:56 — Order page: add a product, cancel a line with a reason, Arturo views only
+- **File(s) changed:** `dashboard.js`, `so-detail.css`, `index.html`, `office.js`, `office-logic.js`, `office.html`, `main.py`, `order_tickets.py`, `permissions.py`, `openapi.jsonl`, `test_order_page_edit.py`, `test_order_create_review.js`, `test_office_ui.js`, `test_order_tickets.py`, `run-order-page-edit.mjs`, `run-office.mjs`, `ARCHITECTURE-MAP.md`
+- **What changed:** Edit order on the order page adds Cancel line (reason required, only on lines with nothing shipped) and Add product (search, unit, quantity, price) with live amounts and order total by the PR 263 rule; the server requires a cancel reason (CANCEL_REASON_REQUIRED), refuses cancelling or repricing a partly shipped line (LINE_PARTLY_SHIPPED, LINE_PRICE_LOCKED_SHIPPED) and line changes on an order that is not open; order detail shows a cancelled line crossed out with who, when and why from its cancel ticket and leaves it out of totals; on the four-name screen only Luz, Miriam and Michael may change orders (PERSON_NOT_ALLOWED for Arturo), and the page shows View only from /auth/whoami grants; Office line cancel asks for the reason (office-logic v8, office v14; dashboard.js v92, so-detail.css v4); route contract snapshot updated for the reason field
+- **Why:** Michael 2026-12-15: one-click edit, add a product, cancel one line with a required reason; only the unshipped part changes; Luz, Miriam, Michael may edit, Arturo views only, enforced on the server
+
+---
+
+## 2026-12-15 16:15 — PR 289: main taken in after PR 287 went live
+- **File(s) changed:** `dashboard/office.html`, `tests/test_office_ui.js`
+- **What changed:** Merged origin/main 724ef2a (PR 287). office.html is main's line plus the update-notice script, with office.js v16 over PR 287's v14 (office-logic v8 from 287 kept); 287's version check in test_office_ui.js now expects v16.
+- **Why:** Main moved; release of 289 next.
+
+---
+
+## 2026-12-15 15:39 — PR 289: Receive page test harness has dispatchEvent; checks the carried-work event
+- **File(s) changed:** `tests/test_pilot_entry_ui.js`
+- **What changed:** The pilot entry test harness's stand-in document now has dispatchEvent and Event. Without them the Receive again change event threw inside the harness and skipped the rest of the page setup, so main's new 'Receive again loads the PO block' test failed after the merge. That test now also checks that exactly one change event fires.
+- **Why:** Full JS suite on 098f7ce: one failure from combining main's new test with this PR's handover event; real browsers always have dispatchEvent.
+
+---
+
+## 2026-12-15 15:16 — PR 289: main taken in; notice on the two new pages; office.js v16, entry.js v27
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `dashboard/notices.html`, `dashboard/unmatched-deliveries.html`, `tests/test_update_notice.js`
+- **What changed:** Merged origin/main 5e2c531. Pages rebuilt from main's with the one update-notice script line; office.js v16 and entry.js v27 (main serves v13/v26, open PRs 287/290 take office v14/v15). Main's new Notices and Unmatched deliveries pages get the notice too (they load dashboard-runtime.js). The page test now checks that every page loading dashboard-runtime.js has the notice.
+- **Why:** Main moved (PRs 288, 291); version numbers must not collide with main or the other open PRs.
+
+---
+
+## 2026-12-15 08:26 — Update notice: fields carried by Receive again keep the tab
+- **File(s) changed:** `entry.js`, `entry.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Receive fires a change event when it fills the form from Receive again, so the update notice's Reload refuses until it is saved; entry.js v25; browser test of the carried fields
+- **Why:** Codex review 289-g: Reload could clear the product, supplier, lot and BOL fields carried over by Receive again
+
+---
+
+## 2026-12-15 08:16 — Update notice: a note handed from the dashboard to Office keeps the tab
+- **File(s) changed:** `office.js`, `office.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Office fires a change event when it takes over a ready-to-ship note handed from the dashboard, so the update notice's Reload refuses until it is saved; office.js v13; browser test of the handover
+- **Why:** Codex review 289-e: Reload could replace a typed ready-to-ship note carried into Office before any interaction there
+
+---
+
+## 2026-12-15 08:08 — Update notice: any key press or click (outside navigation and the name screen) also keeps the tab
+- **File(s) changed:** `update-notice.js`, `test_update_notice.js`, `index.html`, `history.html`, `shift-summary.html`, `ARCHITECTURE-MAP.md`
+- **What changed:** Entering work now also counts key presses (except Tab, Shift, Escape and modifier keys) and clicks or taps anywhere except navigation (nav, links, tab bars) and the name screen; nothing is excluded from input/change/paste/drop except the notice itself, so the site search bar and report day pickers count too and their data-update-ignore marks are removed. The new-tab button reports when the browser blocks the tab and shows the address
+- **Why:** Codex review 289-d: an Assistant choice clicked, a recording started with Space, a click-only Entry product pick and an image pasted in the site search bar were not protected
+
+---
+
+## 2026-12-15 08:01 — Update notice: Reload only when nothing was entered; otherwise open the new version in a new tab
+- **File(s) changed:** `update-notice.js`, `test_update_notice.js`, `dashboard.js`, `entry.js`, `entry.html`, `fl-assistant.js`, `index.html`, `ARCHITECTURE-MAP.md`
+- **What changed:** Replaced the field-value comparison (and the page draw and holdsWork hooks) with one rule: Reload works only if no input, change, paste or drop happened on the page since it loaded (outside the site search bar, role=search and data-update-ignore controls) and no save is on its way; otherwise the notice keeps the tab and offers the new version in a new tab. The first re-read is checked against the running page's own title. dashboard.js, entry.js and their version numbers are back to main (dashboard.js v91, entry.js v22); fl-assistant.js keeps only the dictation input event
+- **Why:** Codex review 289-c: re-rendered order reviews, a note's pin, a failed Assistant photo and a streamed answer could still be lost under the value rule, and the first read skipped the title check
+
+---
+
+## 2026-12-15 07:52 — Update notice: unsaved = differs from what the page drew; saves in progress block Reload (Codex re-check of PR 289)
+- **File(s) changed:** `update-notice.js`, `dashboard.js`, `entry.js`, `index.html`, `entry.html`, `history.html`, `shift-summary.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Replaced event and response guessing with a value rule: any entry field still on the page (hidden or disabled included) whose value differs from the value it was drawn with blocks Reload, as does any POST/PUT/PATCH/DELETE (fetch or XMLHttpRequest) still waiting for its answer; pages mark loaded or saved forms with FLUpdateNotice.draw (Notes on open and close, Entry once recorded; dashboard.js v92, entry.js v23); report day pickers marked data-update-ignore; redirected answers and pages with another title are not updates; browser test checks every staff page loads with nothing unsaved
+- **Why:** Codex re-check of PR 289: settling every field after any successful write, disabled-means-recorded, reused-form baselines and scripted picker values could still lose work
+
+---
+
+## 2026-12-15 07:40 — Update notice: unsaved work = changed since saved (Codex review of PR 289)
+- **File(s) changed:** `update-notice.js`, `fl-assistant.js`, `fl-assistant.html`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`
+- **What changed:** Reload now refuses while any entered or page-changed field (including Assistant dictation, which now fires an input event) differs from its saved value (value when first entered, after the last successful write, or as drawn), so an erased note counts; disabled fields (recorded entries) and forms put away with Cancel/Discard/Close no longer block; the Assistant registers photos not yet sent; only same-folder ?v= assets count; the page check has a 20 s limit and ignores redirects, error pages and non-HTML answers; FLUpdateNotice.pending added; browser test covers dictation, erased note, draft vs save, cancel vs record-for-review, disabled form and held photos
+- **Why:** Codex review of PR 289 found three ways typed work could be lost or wrongly kept blocking Reload
+
+---
+
+## 2026-12-15 07:23 — Dashboard: Update available notice with Reload (English and Spanish), never reloads by itself
+- **File(s) changed:** `dashboard/update-notice.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/office.html`, `dashboard/process-flow.html`, `dashboard/receipt.html`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/shift-summary.html`, `dashboard/traceability.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_update_notice.js`
+- **What changed:** New dashboard/update-notice.js on all 13 staff pages: the tab re-reads its own page from the server (never the cache) on load, every 5 minutes while visible and on focus, and compares the versioned script and stylesheet links with the ones it runs. When the published page differs it shows a notice in English and Spanish with a Reload button. It never reloads by itself. Reload refuses, with a message, while a field the person typed into is still on the page and not empty (search, filter and receipt look-up boxes excluded), so a form or draft being filled in is never wiped. New tests: unit checks and a real browser over a local static copy of the dashboard.
+- **Why:** Michael 2026-12-15: tabs kept running the old screens after a release; staff had to be told to reload.
+
+---
+
+## 2026-12-15 07:27 — PR 287 Codex fixes: customer choice cleared on order switch, header snapshot read from the form controls
+- **File(s) changed:** `dashboard/office.js`, `dashboard/office-logic.js`, `tests/test_office_ui.js`, `tests/visual/run-office-header-clear.mjs`
+- **What changed:** Office Update order header: a new customer picked while one order was loaded is cleared when another order is picked; the comparison snapshot is read back from the populated controls (line endings and date format as the browser shows them) and both sides normalise CR/LF, so an untouched note is never sent. Two JS assertions and one real-browser step added (the browser step fails without the fix).
+- **Why:** Codex review of PR 287 head 719111dc: CHANGES REQUESTED, two must-fix findings.
+
+---
+
+## 2026-12-15 07:16 — Office Update order header: untouched fields left alone, cleared optional fields saved empty, cleared customer refused
+- **File(s) changed:** `order_tickets.py`, `dashboard/office-logic.js`, `dashboard/office.js`, `dashboard/office.html`, `dashboard/dashboard.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_order_tickets.py`, `tests/test_office_ui.js`, `tests/visual/run-office-header-clear.mjs`
+- **What changed:** The Office form now sends only the header fields that differ from the order it loaded, and refuses an unchanged form before any draft. The update_order_header ticket saves a field sent as null as empty (ship-by date, notes, Spanish notes; the PO already did). Clearing the customer is refused (CUSTOMER_REQUIRED) and so is clearing the English note while a Spanish note stays (NOTES_ENGLISH_REQUIRED), both with English and Spanish messages. The direct PATCH route keeps null as 'not given'. Office scripts raised to office-logic.js v=7 and office.js v=13. Order page comment corrected (its ship-by date refusal is unchanged). New tests: 3 Python, 2 JS, one real-browser script.
+- **Why:** Michael 2026-12-15: the Office form silently ignored a field the user blanked out.
+
+---
+
+## 2026-12-15 14:06 — Record PR 291 deploy and migration 111 applied to production (changelog rows 355 and 356)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Added rows 355 (PR 291 merged as 7ab03a5f, deployed to Railway a598329a and Netlify 6b218e1c) and 356 (migration 111 applied on production 2:01:15 PM ET; one TEST delivery RCV-261215-001 voided at once by VD-261215-001, stock unchanged; review item 194 closed with a TEST note; Resend refused Luz's notice email) to FACTORY_LEDGER_CHANGELOG.md. Record only, no code.
+- **Why:** Michael approved merging PR 291, applying migration 111 on production and one voided TEST delivery (tap, 1:40 PM ET); done by assistant on Michael's instruction.
+
+---
+
+## 2026-12-15 17:22 — PR 291: offer every closed order of the supplier and item for a late link (no cap)
+- **File(s) changed:** `receive_matching.py`, `tests/test_receive_po_matching.py`
+- **What changed:** Removed the 20-order cap on closed orders in Luz's late-link list; added a test with 25 closed orders.
+- **Why:** Codex review of 90c34e4 (P2): an older closed order the server accepts could not be picked.
+
+---
+
+## 2026-12-15 16:55 — PR 291: receiving photo item waivable by Michael, Luz or Arturo with typed reason; late link to closed orders
+- **File(s) changed:** `exceptions_enforcement.py`, `resolution_receipts.py`, `receive_matching.py`, `migrations/111_receive_po_matching.sql`, `dashboard/exceptions.js`, `dashboard/exceptions.html`, `dashboard/exceptions-guide.js`, `dashboard/unmatched-deliveries.js`, `dashboard/unmatched-deliveries.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_receive_po_matching.py`
+- **What changed:** RECEIVE_PHOTO_MISSING may be waived by Michael, Luz or Arturo (not Miriam, not shared keys), server-enforced, with a typed reason of at least 5 characters stored as the resolution note with who and when; shipping photo items unchanged. Luz/Michael may link an unmatched delivery to a closed order (same supplier and item); receive_order_links.order_was_closed keeps the order closed, also on undo. Screens: waive label and guide text, closed orders listed in the link picker.
+- **Why:** Owner decisions 2026-12-15 for PR 291.
+
+---
+
+## 2026-12-15 13:31 — Receive screen: Codex round 2 fixes (PO re-check under lock, BOL needed to close an ordinary photo item, Receive again loads orders)
+- **File(s) changed:** `receive_matching.py`, `write_tickets.py`, `dashboard/entry.js`, `dashboard/entry.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_receive_po_matching.py`, `tests/test_receive_po_matching_concurrency.py`, `tests/test_pilot_entry_ui.js`
+- **What changed:** Commit locks the matched order before re-checking the PO (new receive_matching.recheck_po_match), so an office edit in progress is waited for and a change or close saves the delivery unmatched; two-connection test. A RECEIVE_PHOTO_MISSING item on an ordinary delivery closes only with a BOL photo (label/pallet photos only for No paperwork). Receive form loads open orders immediately for a carried product/supplier (entry.js v26).
+- **Why:** Codex re-check of PR 291 at 4a98829: 1 partly fixed + 2 new P2 findings.
+
+---
+
+## 2026-12-15 13:13 — Receive screen: Codex round 1 fixes (rollback locks, undo reopens, None of these, PO re-check at commit)
+- **File(s) changed:** `migrations/111_receive_po_matching.sql`, `migrations/down/111_receive_po_matching_down.sql`, `receive_matching.py`, `write_tickets.py`, `main.py`, `tests/test_receive_po_matching.py`
+- **What changed:** Down migration locks all tables before its checks, keeps the locks through the teardown and reruns as a no-op (all DROPs inside the guarded block). New expected_receipts.auto_closed_at: undoing any late link reopens an order FL closed itself once it is short again; hand-closed orders stay closed. 'None of these' now wins over a typed PO. Commit re-checks a PO match and saves the delivery unmatched if it no longer holds.
+- **Why:** Codex review of PR 291 at cacb10d: 1 P1 and 4 P2 findings.
+
+---
+
+## 2026-12-15 13:43 — Record PR 288 deploy and migration 109 applied to production (changelog rows 353 and 354)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Added rows 353 (PR 288 merged as 44abb497, deployed to Railway f2b88721 and Netlify 6b21899b) and 354 (migration 109 applied on production 1:41:56 PM ET; one TEST notice to Michael only, shown unread with the badge, emailed once) to FACTORY_LEDGER_CHANGELOG.md. Record only, no code.
+- **Why:** Michael approved merging PR 288 and applying migration 109 on production (tap, 1:38 PM ET); done by assistant on Michael's instruction. Migration 111 and PR 291 still wait for his yes.
+
+---
+
+## 2026-12-15 18:28 — PR 288: notices badge refuses redirects so the key never goes elsewhere
+- **File(s) changed:** `dashboard/notices-badge.js`, `dashboard/index.html`, `tests/test_notices_ui.js`
+- **What changed:** The /notices/count fetch uses redirect:'error'; index.html loads notices-badge.js?v=4; test asserts it.
+- **Why:** Codex review of 01abb77 (P2): a cross-origin redirect could carry X-API-Key.
+
+---
+
+## 2026-12-15 18:25 — PR 288: notices badge sends the dashboard key with the chosen name
+- **File(s) changed:** `dashboard/notices-badge.js`, `dashboard/index.html`, `tests/test_notices_ui.js`
+- **What changed:** The unread-notices badge now sends X-API-Key (from FLDashboard.key) along with X-FL-Person, like every other dashboard read; index.html loads notices-badge.js?v=3; new UI test.
+- **Why:** The lot-history browser test (every real request must carry the dashboard key) failed on /notices/count once Playwright was available.
+
+---
+
+## 2026-12-15 12:55 — Notices: Michael's photo copy works with migration 101's alert kind; list and count from one snapshot
+- **File(s) changed:** `person_notices.py`, `tests/test_person_notices.py`, `tests/test_notices_ui.js`
+- **What changed:** refresh_alert_mirror now finds the large-correction alert under 101's kind name 'large_adjustment' and updates the 'large_correction' copy; /notices returns cards and unread count from one SQL statement. Tests for both, including either response order on the page.
+- **Why:** Codex re-check of c142d3b on PR 288 (two P2 findings).
+
+---
+
+## 2026-12-15 12:54 — Receive screen: PO-number matching, BOL photo or no-paperwork, late linking (PR 2, migration 111)
+- **File(s) changed:** `migrations/111_receive_po_matching.sql`, `migrations/down/111_receive_po_matching_down.sql`, `receive_matching.py`, `write_tickets.py`, `main.py`, `expected_receipt_tickets.py`, `order_tickets.py`, `exceptions_enforcement.py`, `permissions.py`, `shift_summary.py`, `dashboard/receive-matching.js`, `dashboard/unmatched-deliveries.html`, `dashboard/unmatched-deliveries.js`, `dashboard/entry.js`, `dashboard/entry.html`, `dashboard/office.js`, `dashboard/office-logic.js`, `dashboard/ledger-ui.js`, `dashboard/exceptions-guide.js`, `dashboard/index.html`, `dashboard/receipt-shell.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_receive_po_matching.py`, `tests/test_receive_matching_ui.js`, `tests/test_named_actor_writes.py`, `tests/fixtures/route_contract/*`
+- **What changed:** With migration 111: deliveries match an order by PO number (forgiving, same supplier and item) or by Arturo's pick, else are saved unmatched; the oldest-open-order auto match is off. Every delivery records BOL photo, No paperwork came (note) or photo missing (opens RECEIVE_PHOTO_MISSING for Arturo; Michael waives). Luz/Michael link unmatched deliveries later and can undo. Orders carry a Regular/Yoshon mark that only triggers a notice. Notices go through PR 1's person_notices.
+- **Why:** Owner's Dec 9-14 procurement/receiving decisions; build go-ahead 2026-12-15. Not merged, 111 not applied anywhere.
+
+---
+
+## 2026-12-15 12:44 — Notices: Michael's copy shows the correction photo; refresh and mark-read agree (Codex re-check 2 of PR 288)
+- **File(s) changed:** `person_notices.py`, `write_tickets.py`, `notices.js`, `notices.html`, `test_person_notices.py`, `test_notices_ui.js`
+- **What changed:** After a correction ticket links its photo, Michael's copy of the large-correction email is rebuilt so it says the photo is attached; the notices page applies reads to the current list by id, so a refresh answered during a read never brings back an unread card or counts a read twice.
+- **Why:** Codex re-check of 9777562 found two P2 issues.
+
+---
+
+## 2026-12-15 12:39 — Notices: lock during rollback, badge and mark-read ignore answers for a previous name (Codex re-check of PR 288)
+- **File(s) changed:** `109_person_notices_down.sql`, `notices-badge.js`, `notices.js`, `notices.html`, `index.html`, `test_notices_ui.js`, `test_person_notices.py`
+- **What changed:** Down migration takes an exclusive lock on notices before checking it is empty; the unread badge clears on a name change and drops late counts; a late mark-read for the previous person no longer changes the new person's count, and a double tap reads once.
+- **Why:** Codex re-check of f4e22ab found three P2 issues.
+
+---
+
+## 2026-12-15 12:34 — Notices: fix Michael's email with no env and stale list after switching names (Codex review of PR 288)
+- **File(s) changed:** `person_notices.py`, `notices.js`, `notices.html`, `test_person_notices.py`, `test_notices_ui.js`
+- **What changed:** deliver() and _recipients() read the service settings when no env is passed (as production calls them), so Michael's notice is sent and no longer blocks others; the notices page drops a slower answer for the previously chosen person and reloads at once on a name change.
+- **Why:** Codex independent review of 77ab6a2 found both (P1, P2).
+
+---
+
+## 2026-12-15 12:27 — Notices for each person: in-FL list and email (migration 109, PR 1 of the receiving plan)
+- **File(s) changed:** `person_notices.py`, `109_person_notices.sql`, `109_person_notices_down.sql`, `notice_reminders.py`, `exceptions_sweep.py`, `adjustment_alerts.py`, `main.py`, `permissions.py`, `notices.html`, `notices.js`, `notices.css`, `notices-badge.js`, `index.html`, `app-shell.css`, `receipt-shell.js`, `ARCHITECTURE-MAP.md`, `test_person_notices.py`, `test_notices_ui.js`, `test_named_actor_writes.py`, `routes.jsonl`, `openapi.jsonl`
+- **What changed:** New notices table and per-person list (Michael, Luz, Arturo) with immediate email through Resend using the one-copy outbox rules; Michael's existing owner emails also land in his list; dashboard 'My notices' page and unread badge; daily-reminder machinery (8 AM New York, Mon-Fri) with no rules yet. Asleep until migration 109 is applied.
+- **Why:** Owner decisions 2026-12-09/11/14: every notice emailed right away and kept in a list in FL; Luz and Michael by email, Arturo list only. Owner go-ahead to build 2026-12-15.
+
+---
+
+## 2026-12-15 08:29 — Record PR 275 deploy and migration 110 applied to production (changelog rows 351 and 352)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 351: PR 275 coconut batch yield merged and deployed (main d6344923, 8:15 AM ET, server and site checked by file checksums). Added row 352: migration 110 applied to production 8:27 AM ET after BACKUP OK 2026-12-15-pre-110-b; read-only checks before and after; live check by one Make draft that was never saved (ticket 937, 364.18 lb per batch).
+- **Why:** Regression guard: every deployment and every production migration gets a changelog row.
+
+---
+
+## 2026-12-15 08:14 — Coconut batch yield (PR 275): main merged in before the production merge (record PR 286)
+- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Merged origin/main 686fd2c (record PR 286, changelog row 350, migration 107 applied to production) into feat/coconut-batch-yield. Only CHANGE_LOG.md conflicted: main's new entry placed above the branch's, both sides checked as ordered subsequences (2032 + 1 = 2033 entries). No program, screen, test or migration file differs from 4f270ff, the head checked on staging, in the browser look and by Codex.
+- **Why:** Owner 2026-12-15 approved merging PR 275 into main; main had moved by a record-only commit, so the pull request conflicted in the change log.
+
+---
+
+## 2026-12-15 07:10 — Record migration 107 applied to production (changelog row 350)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 350: migration 107 (signed paper required before Shipped) applied to production 2026-12-15 7:09 AM ET after BACKUP OK; read-only checks before and after; live check by one Ship draft that was never saved (ticket 936).
+- **Why:** Regression guard: every production migration gets a changelog row. Last step of the December 9 plan.
+
+---
+
+## 2026-12-15 00:45 — Coconut batch yield (PR 275): fixes from the Codex review (restore guard, newest batch, exact limits, finished batches in Pack lists)
+- **File(s) changed:** `batch_yield.py`, `main.py`, `resolution.py`, `dashboard/entry.js`, `dashboard/entry.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_batch_yield.py`, `tests/test_pilot_entry_ui.js`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** batch_yield.refuse_second_finish replaced by refuse_unsafe_restore: locks the batch lots, refuses a restore when a LATER posted pack settled the same batch (earlier ones no longer block) or when the pack plus its yield difference would leave a batch below zero (BATCH_RESTORE_BELOW_ZERO); it now runs after the not-voided check. The batch left open is chosen over every named lot of the batch product, including lots with no Make (opening stock), matching the oldest-first split. The 10% limit and the 3%/25 lb highlight use the exact share; the 3-decimal figure is display only. GET /entry/lots takes pack_source: for a coconut batch product it also lists empty (finished) lots, so a later pack of found cases can name its own batch; dashboard Pack lists send it (entry.js?v=24). Docstring: unticked over-packs are still yield differences (owner decision (b)/(c) 2026-12-10). Seven new Python tests, one form test; route fixtures regenerated (only the new pack_source parameter). Full Python suite: same 13 failing names as unchanged main (time-of-day and fresh-database baseline); one Node subprocess test killed under load passes 3 of 3 alone. JS 800 of 800.
+- **Why:** Independent Codex review of head 73669f9 (owner 2026-12-15) requested changes: two restore blockers, newest-batch selection, rounded thresholds, finished batch not selectable on the Pack form.
+
+---
+
+## 2026-12-15 00:28 — Record PR #284, #269 and #266 production deployments (changelog rows 347 to 349)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added rows 347 (PR #284 receiving hint for oats, live), 348 (PR #269 Pack from a list of lots, live; GitHub did not announce the merge, server deployed by hand, site deployed by Michael) and 349 (PR #266 signed paper before Shipped, code live with the rule still off; migration 107 not applied).
+- **Why:** Regression guard: every deployment gets a changelog row. Migration 107 waits for Michael's approval and gets its own row when applied.
+
+---
+
+## 2026-12-15 00:30 — Coconut batch yield (PR 275): main merged in again (PR 266, migration 107)
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.js`, `dashboard/entry.html`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Merged origin/main 40eec3c (PR 266 signed-paper ship proof, migration 107) into feat/coconut-batch-yield. Conflicts: CHANGE_LOG.md both sides kept (main's new entries above the branch's, no entry moved within its side); dashboard/entry.js our Pack line with the finish box plus main's new No signed copy line; dashboard/entry.html main's line with entry.js?v=23 because both sides changed entry.js. Route contract fixture regenerated; differs from main only by finishes_batch. Migrations 107 and 110 touch different tables. Full Python suite: same 13 failing names as unchanged main on identical fresh databases, each rerun alone with the same result on both; JS 799 of 799.
+- **Why:** Owner 2026-12-15: catch PR 275 up with main once 266 merged, before the staging retest and the Codex review.
+
+---
+
+## 2026-12-14 21:43 — PR 266: Assistant receipt lookup shows the No signed copy words exactly as typed
+- **File(s) changed:** `dashboard/assistant-display.js`, `tests/test_assistant_display.js`
+- **What changed:** Codex fourth check (APPROVE, one note): readSections passed the worker's explanation through the status-word replacement, so 'reason unknown' became 'reason Unknown' / 'reason Desconocido'. Notes may now be marked verbatim and the explanation is shown unchanged. Test added.
+- **Why:** The worker's words must be shown exactly as recorded.
+
+---
+
+## 2026-12-14 21:35 — PR 266 third-round fixes: summary's open-items list and Assistant receipt lookup show No signed copy with the words
+- **File(s) changed:** `shift_summary.py`, `dashboard/assistant-display.js`, `tests/test_shift_summary.py`, `tests/test_assistant_display.js`
+- **What changed:** Codex re-check of 34c35201: (1) shift_summary.py had no names for the NO_SIGNED_COPY notice, so the Spanish open-items list and rollup showed English and left out the explanation; _KINDS now names it in both languages and exception_summary appends the worker's words (shortened past 120 characters) for that kind only. (2) Note: the Assistant's receipt lookup (assistant-display.js readSections, new receiptProof) now adds 'No signed copy: <words>' / 'Sin copia firmada: <words>' for such a shipment. Tests added.
+- **Why:** Every place that shows a shipment's proof must show the No signed copy choice in the person's language with the recorded words.
+
+---
+
+## 2026-12-14 21:23 — PR 266 re-check fixes: Assistant cards and shift summary show No signed copy and the worker's words
+- **File(s) changed:** `dashboard/assistant-display.js`, `dashboard/fl-assistant.js`, `dashboard/fl-assistant.html`, `shift_summary.py`, `tests/test_assistant_display.js`, `tests/test_fl_assistant_ui.js`, `tests/test_shift_summary.py`
+- **What changed:** Codex re-check of c19077dc found two more places that hid the No signed copy choice. (1) The Assistant's draft card (assistant-display.js draftFields, v=13) and receipt card (fl-assistant.js receiptProofFields) now show the status as No signed copy / Sin copia firmada and the worker's own words under 'No signed copy: what happened', so words the person did not say are seen before Record. (2) shift_summary.py listed such a shipment as 'photo pending'; the line now reads 'no signed copy: <words>' / 'sin copia firmada: <words>' and the detail carries no_signed_copy_note, only on those rows so earlier summaries are unchanged. Tests added for each.
+- **Why:** The explanation must be visible wherever a shipment's proof is shown, in both languages; the draft card is the safeguard against the Assistant recording words nobody said.
+
+---
+
+## 2026-12-14 18:47 — PR 266 review fixes: Luz closes her notice from the name button, No signed copy shown on draft and receipt, Assistant recovery
+- **File(s) changed:** `exceptions_enforcement.py`, `ship_proof.py`, `ship_tickets.py`, `assistant_tools.py`, `dashboard/ledger-ui.js`, `dashboard/fl-assistant.js`, `dashboard/fl-assistant.html`, `tests/test_ship_proof.py`, `tests/test_assistant_evidence_final2.py`, `tests/test_pilot_display.js`, `tests/test_fl_assistant_ui.js`
+- **What changed:** Codex review of fa120276 found three must-fix problems. (1) exceptions_enforcement.self_ack now also accepts the four-name sign-in (staff_selected role) for the person a NO_SIGNED_COPY notice is assigned to; ship_proof._notice_owner picks the person behind the Luz name button first, then an active office person named Luz, then the owner, never a floor person of that name. (2) The Assistant instructions say a shipment needs the signed-paper photo before the draft and that no_signed_copy_note carries only the person's own words; after a Record refused with SHIP_PROOF_REQUIRED or PROOF_AMBIGUOUS the page says to press Cancel and start again instead of pressing Record again (fl-assistant.js v=22). (3) The Ship draft's photo status is no_signed_copy for that choice, the receipt carries no_signed_copy_note, and ledger-ui.js labels both in English and Spanish. Tests added for each.
+- **Why:** Luz signs in by name button every day and could not close her own notice; the Assistant told people to retry a Record that could never succeed; the draft and receipt hid the No signed copy explanation and showed the status in English on the Spanish screen.
+
+---
+
+## 2026-12-14 18:15 — PR 266: screen versions raised after merging main
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`
+- **What changed:** entry.js?v=21, ledger-ui.js?v=27 on the four pages that load it, exceptions-guide.js?v=3, so browsers load the Ship form with the No signed copy choice and the new review item name
+- **Why:** Main had moved to entry.js v=20 and ledger-ui.js v=26; without new numbers open tabs keep the old files after the merge
+
+---
+
+## 2026-12-08 17:49 — Only Luz or the owner can close a No signed copy notice (PR 266 review)
+- **File(s) changed:** `exceptions_enforcement.py`, `tests/test_ship_proof.py`
+- **What changed:** Added NO_SIGNED_COPY to OWNER_KINDS so floor and other office logins see no actions and get 403 on resolve and resolve/prepare; Luz still closes her own notice through self_ack. Test now checks a floor key on both routes and that the owner still sees acknowledge.
+- **Why:** Independent review found any floor login could acknowledge Luz's notices because floor has resolve_exception.
+
+---
+
+## 2026-12-08 17:29 — B05 follow-up: Luz acknowledges her own No signed copy items
+- **File(s) changed:** `exceptions_enforcement.py`, `resolution_receipts.py`, `write_tickets.py`, `permissions.py`, `tests/test_ship_proof.py`
+- **What changed:** An office person may acknowledge a NO_SIGNED_COPY exception assigned to them (owner_actor_id) through /exceptions/{id}/resolve or the prepare/Record receipt flow; nothing else changes for office (other kinds, other people's items and other resolutions stay 403). Route gate defers office to the row check (exceptions_enforcement.self_ack / require_resolver).
+- **Why:** Owner 2026-12-08: Luz must be able to close her own review items; they must not land on the owner.
+
+---
+
+## 2026-12-08 17:02 — B05: signed paperwork photo (or No signed copy + note) required before Shipped
+- **File(s) changed:** `ship_proof.py`, `ship_tickets.py`, `main.py`, `attachments.py`, `exceptions_enforcement.py`, `migrations/107_ship_proof_required.sql`, `migrations/down/107_ship_proof_required_down.sql`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `dashboard/exceptions-guide.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_ship_proof.py`, `tests/test_pilot_entry_ui.js`
+- **What changed:** Migration 107 adds shipments proof_status 'no_signed_copy' with a required note and exception kind NO_SIGNED_COPY. With its marker a ship ticket records only with a photo of the signed BOL, pickup receipt or packing slip (proof complete at once) or with No signed copy plus a typed note (Luz's review list; owner if no Luz). The draft shows SHIP_PROOF_REQUIRED as a note so the photo can be added on the draft card; Record refuses without proof and keeps the draft. Direct ship commits (/ship, /sales/orders/{id}/ship, commitShipOrder) refuse; previews still work. Later photos never overwrite a recorded No signed copy. Ship form gets the No signed copy choice.
+- **Why:** Requirements card 06.2 (build list B05): signed-BOL photo required before Shipped; owner rule 2026-11-26 counts a signed pickup receipt or packing slip.
+
+---
+
+## 2026-12-14 19:26 — Coconut batch yield (PR 275): main merged in (PRs 273, 284, 269); a lot list with blank pounds counts as picking the batches
+- **File(s) changed:** `batch_yield.py`, `pack_lot_list.py`, `ticket_actions.py`, `docs/ARCHITECTURE-MAP.md`, `tests/test_batch_yield.py`, `tests/test_pilot_entry_ui.js`, `dashboard/entry.js`, `dashboard/entry.html`, `write_tickets.py`, `tests/fixtures/route_contract/openapi.jsonl`, `CHANGE_LOG.md`
+- **What changed:** Merged origin/main faa87cc into feat/coconut-batch-yield (conflicts: CHANGE_LOG.md both sides kept with no entry moved within its side; entry.js keeps PR 269's optional-pounds lot list and the finish box; entry.js?v=22; both imports; route fixture regenerated, differs from main only by finishes_batch). batch_yield.plan now treats source_lot_ids (PR 269) as named batches. For a coconut batch product with 'This finishes the batch' ticked, pack_lot_list splits a listed-lots Pack oldest batch first (new oldest_first: older batches give all their book stock, newest takes the rest, every lot at least 0.01 lb, exact total) instead of by book stock, and the PACK_LOT_SPLIT note says so; batch_yield picks the batch left open by the same newest rule as the split (received/made date, then id). Six Python tests and one form test added.
+- **Why:** Owner 2026-12-14: a Pack that lists batches with pounds blank should count as picking them. The book-stock split would spread a pack over every listed batch and then write off an invented leftover on the older batch (two 312 lb batches, 400 lb packed: 200/200, older batch finishes with 112 lb written off and is refused past 10%).
+
+---
+
+## 2026-12-14 18:31 — PR 269: test that a lot list too small for the held batch is refused
+- **File(s) changed:** `tests/test_lot_holds.py`
+- **What changed:** New test: 0.02 lb over three listed lots, one of them a held batch, is refused (PACK_TOTAL_TOO_SMALL); at 0.03 lb every lot takes 0.01 lb, the held batch is a real line and the packed lot is held
+- **Why:** Codex re-check of PR 269 (APPROVE) asked for this exact case as a regression test
+
+---
+
+## 2026-12-14 18:19 — PR 269 review fixes: lot-list split in whole hundredths, every lot at least 0.01 lb, exact total
+- **File(s) changed:** `pack_lot_list.py`, `tests/test_pack_lot_list.py`, `tests/test_lot_holds.py`, `tests/test_pilot_entry_ui.js`
+- **What changed:** Codex review of PR 269. pack_lot_list.spread now works in whole hundredths of a pound: shares always add up, every listed lot keeps at least 0.01 lb (taken off the biggest shares, never below 0.01), and a total under 0.01 lb per listed lot is refused with PACK_TOTAL_TOO_SMALL in English and Spanish. The total is cases x pounds per case exactly as the Pack preview works it out; a fraction finer than 0.01 lb stays on the biggest share. Tests: 0.31 lb over 20 lots, 0.11 over 7, the refusal, a 1.005 lb case recorded, a lot list naming a held batch still holds the packed lot; the screen test uses two different lots and runs in both languages
+- **Why:** Before: 0.02 lb over three lots left one lot a 0.00 line (no hold carried, no recall link); 0.31 lb over 20 lots gave one lot a negative share and Record failed; a 1.005 lb case weight could never be prepared (INPUT_PLAN_CHANGED)
+
+---
+
+## 2026-12-14 18:06 — PR 269: Entry screen version raised to 21 after merging main
+- **File(s) changed:** `dashboard/entry.html`
+- **What changed:** entry.js?v=20 to v=21 on the Entry page, so browsers load the Pack form with the lot list (main had moved to v=20 with pull request 271)
+- **Why:** Without a new version number, open tabs keep the old Pack form after the merge
+
+---
+
+## 2026-12-08 18:00 — Pack lot list never posts a 0.00 lb line (PR 269 review follow-up)
+- **File(s) changed:** `pack_lot_list.py`, `tests/test_pack_lot_list.py`
+- **What changed:** A listed lot with under 0.005 lb on the books counts as having nothing (equal share, flagged short); any listed lot whose share would round below 0.01 lb gets 0.01 lb, taken from the biggest share. Unit test added.
+- **Why:** Review follow-up: a lot with a crumb on the books got a 0.00 lb line.
+
+---
+
+## 2026-12-08 17:51 — Pack lot list links every listed lot, even one at 0 lb (PR 269 review)
+- **File(s) changed:** `pack_lot_list.py`, `tests/test_pack_lot_list.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** spread() now gives every listed lot a share: a lot with nothing on the books takes an equal share (total / lots listed) and goes short, so the A3b shortage flag fires at Record; the rest is split by book stock as before. Newest lot for any shortfall is by received/made date, then id. Draft note and lot_split now say the amounts are an estimate, not weighed. Tests updated plus a DB test that the empty lot is posted, traced and flagged SHORTAGE.
+- **Why:** Independent review: a listed lot showing 0 lb got no link to the packed lot, which broke recall traceability.
+
+---
+
+## 2026-12-08 17:19 — B07: pack from a list of baking dates or deliveries with no pounds per lot
+- **File(s) changed:** `pack_lot_list.py`, `ticket_actions.py`, `write_tickets.py`, `dashboard/entry.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_pack_lot_list.py`, `tests/test_pilot_entry_ui.js`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Pack tickets accept source_lot_ids (no pounds). FL works out the total from cases x case size and splits it over the listed lots by what each has on the books (rounding remainder to the biggest lot; if short, each gives all and the newest takes the shortfall; a lot with nothing on the books gives nothing and the draft says so). The split is frozen in the input plan at prepare, so the posting core is unchanged; the draft shows lot_split and a PACK_LOT_SPLIT note. Pack form: pounds per lot are optional; all blank sends the list, all typed keeps today's allocations, mixed is refused.
+- **Why:** Requirements cards 04.3 and 04.5 (build list B07): Arturo lists baking dates or deliveries without per-lot pounds; FL stops demanding made-up splits.
+
+---
+
+## 2026-12-14 18:25 — Receive Oats: one-line hint above Regular or Yoshon (bill of lading rule)
+- **File(s) changed:** `dashboard/ledger-ticket.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_pilot_ticket_ui.js`
+- **What changed:** The receiving draft for Oats shows one plain line directly above the Regular and Yoshon buttons: 'Bill of lading says Kosher or Yoshon: choose Yoshon. Says neither: choose Regular.' (Spanish: 'El BOL dice Kosher o Yoshon: elige Yoshon. No dice ninguno: elige Regular.'). Wording only: no rule, request or stored value changes. ledger-ticket.js?v=19 to v=20 on the four pages that load it. The existing two-language test now checks the line, its place and that it leaves with the buttons; the Found Oats test checks it is not shown there
+- **Why:** Michael, 2026-12-14: lot 26-12-10-QUAL-001 had to be upgraded by hand; his rule is that the bill of lading decides, and the person at the dock should see that rule where they choose
+
+---
+
+## 2026-12-14 18:03 — Record PR 271 and PR 273 production deploys (changelog rows 345 and 346)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added rows 345 (PR 271, stock corrections need a typed reason, live 3:08 PM, TEST correction ADJ-261214-002 voided) and 346 (PR 273, Make screen suggests the oldest lot that covers the amount, live 5:59 PM, draft-only live check)
+- **Why:** Regression Guard: every deploy gets a changelog row; steps 11 and 12 of the December 9 plan
+
+---
+
+## 2026-12-14 14:58 — PR 273 review fixes: oats-kind rule only for oats; dust judged before rounding; exact shortage assertion
+- **File(s) changed:** `ticket_actions.py`, `formula_entry.py`, `tests/test_kosher_oats_guard.py`, `tests/test_formula_entry.py`, `tests/test_make_entry_simplify.py`, `tests/test_yashan_season.py`
+- **What changed:** Codex review of f126b51. (1) choose_inputs: the same-kind restriction on 'covers the whole amount' now applies only to an ingredient the kosher oats rule governs (kosher_oats.preferred_tier is not None); any other ingredient takes the oldest lot that covers whatever tier its lots carry. (2) older_lot_warnings: a lot under 0.01 lb on the books is marked dust before the balance is rounded for display, so 0.009 lb (shown as 0.01) no longer gets a note. (3) test_no_automatic_second_lot_short_stock_posts_as_shortage asserts the exact shortage list again. New tests: sugar lot of another tier that covers, 0.009 lb and 0.01 lb boundaries, and three Make screen tests with migrations 105 and 106 on (in season and out of season)
+- **Why:** Independent review: the first fix wrongly held non-oats ingredients to one tier and created an avoidable shortage; the dust cutoff compared an already rounded number; one assertion had been loosened
+
+---
+
+## 2026-12-14 14:39 — Make lot suggestion keeps the oats kind the batch rule chose (PR 273 review fix)
+- **File(s) changed:** `ticket_actions.py`, `tests/test_kosher_oats_guard.py`, `write_tickets.py`
+- **What changed:** Merged main b881f52 into the branch (write_tickets.py: kept both the older-lot note line and main's hold warning lines). choose_inputs: 'oldest lot that covers the whole amount' now chooses only among lots of the same oats kind (regular or Yoshon) as the first lot with stock, so a regular batch is no longer moved onto a Yoshon lot just because no regular lot covers; two tests added and one stale test name corrected
+- **Why:** After PR 260 a regular batch lists regular oats first and then Yoshon; the covering rule from PR 273 crossed that line and its note called a newer regular lot 'older'
+
+---
+
+## 2026-12-08 19:34 — Make screen suggests the oldest lot that covers the whole amount
+- **File(s) changed:** `ticket_actions.py`, `formula_entry.py`, `write_tickets.py`, `tests/test_formula_entry.py`, `tests/test_make_entry_simplify.py`, `tests/test_weighed_make_output.py`, `tests/test_kosher_oats_guard.py`
+- **What changed:** choose_inputs(single_lot=True) now suggests the oldest lot whose book stock covers the whole ingredient amount; when none does it keeps the old rule (oldest with stock, rest is a shortage). New formula_entry.older_lot_warnings adds a non-blocking OLDER_LOT_LEFTOVER note (EN/ES) for each older allowed lot with a small leftover that FL passed over, only for ingredients FL suggested (draft.suggested_lot_pids), skipping dust under 0.01 lb. Tests updated for the new suggestion and new tests added (no-cover fallback, worker-chosen lots, dust, kosher-allowed and disallowed older lots).
+- **Why:** Michael approved 2026-12-08: stale small lots (e.g. brown sugar 1529, 34 lb) were suggested for whole batches and Arturo switched them by hand every time. Branch fix/make-suggest-covering-lot; not merged or deployed.
+
+---
+
+## 2026-12-14 14:41 — Coconut batch yield (PR 275): form test for the 'This finishes the batch' box
+- **File(s) changed:** `tests/test_pilot_entry_ui.js`
+- **What changed:** Added one test to the entry form test file: the Pack form's 'This finishes the batch' box is hidden and not sent for other products, is shown and ticked by default for a coconut batch product, is sent ticked or unticked, and starts ticked again when a new batch is chosen. No application code changed.
+- **Why:** Owner decision of 2026-12-10 (b) says the box is ticked by default; until now only the server side of the rule had tests. Added while re-running the tests of pull request 275 on main b881f52 after the Yoshon oats work merged.
+
+---
+
+## 2026-12-10 19:09 — Coconut batch yield: fixes from independent review (PR 275)
+- **File(s) changed:** `batch_yield.py`, `main.py`, `reconciliation.py`, `exceptions_enforcement.py`, `resolution_receipts.py`, `migrations/110_batch_yield.sql`, `migrations/down/110_batch_yield_down.sql`, `tests/test_batch_yield.py`
+- **What changed:** A pack naming several batch lots finishes the older ones and leaves the newest open; a lot already below zero is left to its shortage; restoring a pack that settled a batch is refused once another posted pack has settled it (BATCH_ALREADY_FINISHED); a yield difference can't be voided through the void ticket either; yield differences are not tagged as pre-make adjusts; the void receipt is written after the yield difference follows the pack; the unfinished-batch review lists only batches made after migration 110 and again lists a finished batch that gets stock back; batch_yield_differences gets the append-only trigger and REVOKE. 7 new tests (23 in the file).
+- **Why:** Independent review of PR 275 found double write-off and false review flags in these cases.
+
+---
+
+## 2026-12-10 18:57 — Coconut batch yield rule: Make books formula total x factor, Pack settles the batch (migration 110, not applied)
+- **File(s) changed:** `batch_yield.py`, `migrations/110_batch_yield.sql`, `migrations/down/110_batch_yield_down.sql`, `main.py`, `ticket_actions.py`, `write_tickets.py`, `formula_entry.py`, `reconciliation.py`, `resolution.py`, `shift_summary.py`, `dashboard/entry.js`, `dashboard/entry.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_batch_yield.py`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Owner decisions 2026-12-10 replacing card A06. Products with products.batch_yield_factor (the six coconut batches: sweetened 0.935, toasted 1.0) book a Make at batches x formula total (water included) x factor when no weighed output is typed (364.18 lb / 312 lb per batch); a typed weighed output still wins. Pack form gets 'This finishes the batch' (ticked by default, finishes_batch on /pack/prepare): on a named batch lot the leftover is posted as a yield_difference adjustment so the lot ends at zero; an over-pack (also a later pack on a finished batch) posts a positive yield difference instead of a SHORTAGE while the batch total stays within 10% of the booked output; past 10% a finish is refused on the draft and an over-pack still opens a SHORTAGE. FIFO packs (no lot named) and granola are unchanged. Links in batch_yield_differences; voiding the pack voids its yield difference, which cannot be voided alone. Daily reconciliation counts yield differences with the make, reads pans from the ticket for booked makes, and lists batches not finished 2 business days after their make. Weekly view (shift summary) flags each yield difference, highlighted over 3% and over 25 lb. Off until the 110 marker exists. Tests: 16 new; full suite on PG16 shows no new failures versus main (same environment-only transaction_timeout errors).
+- **Why:** Coconut packs ran over the 360/300 lb pan weight and opened a SHORTAGE almost every run (e.g. shortage 164); the owner chose to book the formula total and settle each batch at Pack, keeping the difference visible as a yield difference instead of losing it.
+## 2026-12-14 14:50 — PR 271 review fixes: test sets both 098 states itself; Counted note box asks for 5 typed characters up front
+- **File(s) changed:** `tests/test_exceptions_enforcement.py`, `dashboard/exceptions.js`, `dashboard/ledger-ui.js`, `dashboard/exceptions.html`, `tests/test_d12_ui.js`
+- **What changed:** Codex review of a79739c. (1) test_direct_adjust_route_needs_own_words_whatever_098_says now applies migration 096 and switches 098 on or off itself and asserts the state, so both cases are really tested in either suite mode (before, the 098-on case never switched 098 on, and failed under FL_TEST_STOCK_RULES=on). (2) On the Review page the Counted resolution's note box now reads 'Why is it off? In your own words (required)' with a 5-character minimum (ledger-ui.js ownWordsMin), so a too-short note is caught before the review step instead of after Confirm; exceptions.js raised to v=11. No server change
+- **Why:** Independent review found the test did not prove what its name says, and that staff would only learn of the 5-character minimum after confirming a counted shortage
+
+---
+
+## 2026-12-14 14:43 — PR 271 brought up to date: main merged in, screen file versions raised, Adjust form browser test updated
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/visual/run-adjust-destinations.mjs`
+- **What changed:** Merged main b881f52 into feat/typed-count-reason (only CHANGE_LOG.md overlapped; main's file kept byte for byte with this branch's four entries directly below the header). Raised entry.js to v=20 and ledger-ui.js to v=26 on every page that loads them, because this pull request changes both files. The real-browser Adjust form test now expects the note box required with every reason (5 characters or more), fills it before Prepare, and checks the typed words reach the ledger row and that a destination reason with no words is refused
+- **Why:** The browser test still expected the note to be optional for a destination reason and failed on this branch; open tabs must fetch the new screen files after the merge
+
+---
+
+## 2026-12-09 00:17 — Direct /adjust keeps the typed note while 098 is off (PR 271)
+- **File(s) changed:** `main.py`, `tests/test_exceptions_enforcement.py`
+- **What changed:** _adjust_commit_core now stores req.note on the ledger row when migration 098 is off (resolve_reason does not run then, so the checked note was dropped). Test asserts the stored notes text.
+- **Why:** Owner-approved corrections TX 3260-3262 on 2026-12-09 lost their explanation notes in production.
+
+---
+
+## 2026-12-08 18:38 — PR 271 re-review fixes: own words on the direct adjust route only while 098 is off; tests send a note
+- **File(s) changed:** `main.py`, `tests/test_exceptions_enforcement.py`, `tests/test_inventory_occurred_at.py`, `tests/test_named_actor_writes.py`, `tests/test_phase1_ledger_integrity.py`, `tests/test_roles_a2.py`, `tests/test_trace_emission.py`
+- **What changed:** Moved the own-words check in _adjust_commit_core under 'not stock_by_hand.live_at' so 098's own NOTE_REQUIRED refusals keep precedence when 098 is on; direct /adjust test payloads now carry a typed note
+- **Why:** Re-review of 3ec720c found 4 failing tests; the full suite showed more direct-route tests posting no note
+
+---
+
+## 2026-12-08 18:29 — Own-words rule also on the Floor GPT /adjust route and on counted shortages (PR 271 review)
+- **File(s) changed:** `main.py`, `exceptions_enforcement.py`, `resolution_receipts.py`, `openapi-gpt-v3.yaml`, `gpt-configs/schemas/openapi-floor.yaml`, `tests/test_exceptions_enforcement.py`, `tests/test_adjust_destinations.py`
+- **What changed:** require_own_words helper; direct /adjust commit (Floor GPT) checks the person's note whatever migration 098 says; counted shortage resolution (resolve and prepare) checks body.note before FL adds its prefix. Both GPT schemas' AdjustRequest gain a required note (min 5); operation counts unchanged (30). Tests for both paths; legacy direct-route email test sends a note.
+- **Why:** Independent review of #271: GPT route skipped the check while 098 is off and had no note field; FL's 'Shortage #n counted' prefix satisfied the minimum.
+
+---
+
+## 2026-12-08 18:19 — Count corrections need the reason in the person's own words (B10)
+- **File(s) changed:** `exceptions_enforcement.py`, `assistant_replies.py`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `docs/ARCHITECTURE-MAP.md`, `tests (7 files)`
+- **What changed:** resolve_reason refuses any adjustment without at least 5 typed characters saying why (REASON_WORDS_REQUIRED, a prepare refusal; legacy note prefill does not count; held tickets approve as prepared). The fixed reason list stays. Adjust form note box is always required and relabelled. Assistant reply text added. Tests send a note and new tests cover the rule.
+- **Why:** Requirements card 03.3 (build list B10): the count correction reason is required and typed in Arturo's own words; physical count used to need no words.
+
+---
+
+## 2026-12-14 14:33 — Record oats lot 26-12-10-QUAL-001 upgraded to Yoshon 2026-12-14 (changelog row 344)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 344: owner upgrade of Oats lot 26-12-10-QUAL-001 (43,750 lb) from Regular to Yoshon on production, with the bill of lading evidence (Semican CV263996, PO-QP-1001, LARGE KOSHER FLAKES OATS 50LBS), the reason recorded and the checks
+- **Why:** Michael's rule: a bill of lading that says Kosher or Yoshon means Yoshon oats; the lot was received before the Regular or Yoshon choice existed
+
+---
+
+## 2026-12-14 13:56 — Record steps 8, 9 and 10 of the Yoshon release: PR #260, PR #264, migration 106 (changelog rows 341 to 343)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added rows 341 (PR #260 deployed as main 5fd54d3: regular batches may use any oats), 342 (PR #264 deployed as main e3a5664: Yoshon season dates, asleep) and 343 (migration 106 applied 1:55 PM ET: season dates on, today in season, nothing changes for staff until Apr 20, 2027)
+- **Why:** Owner asked for the records to be batched so main moves as few times as possible; this closes the Yoshon release order
+
+---
+
+## 2026-12-14 13:25 — PR 264: restore append-only project change log
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Rebuilt the log from main's exact bytes, then prepended the existing branch-only entries in their original order and text, the Prompt F merge entry, and this fix entry.
+- **Why:** Prompt G review: entries already on main must keep their exact order and whitespace.
+
+---
+
+## 2026-12-14 13:17 — PR 264: merge main after PR 260 squash merge
+- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `docs/ARCHITECTURE-MAP.md`, `kosher_oats.py`, `main.py`, `ticket_actions.py`
+- **What changed:** Merged main 5fd54d397685 into feat/yashan-season with the original season patch preserved exactly, retained main regression history and GPT schema, and combined both project logs newest first with unchanged entry text and only the three existing August duplicates.
+- **Why:** Prompt F: bring PR 264 onto main for Claude Code review after PR 260 was squash-merged.
+
+---
+
+## 2026-12-14 11:57 — Merge updated any-oats branch into the season branch
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged final PR 260 into PR 264 by merge commit only, retaining every log entry except the specifically deduplicated Yoshon receiving entry. The season implementation and its lock regressions remain unchanged.
+- **Why:** Carry the owner-requested Lot history fix through the final PR in the oats stack without rebasing or independent changes.
+
+---
+
+## 2026-12-14 11:02 — Verify each season posting lock deletion is caught independently
+- **File(s) changed:** `tests/test_yashan_season_concurrency.py`
+- **What changed:** Scratch proof: removing validate lock fails ticket Make and Pack; removing only Make core lock fails legacy Make; removing only Pack core lock fails legacy Pack. Restored all application files byte-identically; all eight cases pass unmodified.
+- **Why:** Prompt D requires executable evidence that no later lock call can mask the missing call at each entry point.
+
+---
+
+## 2026-12-14 11:00 — Distinguish fixture DDL locks from Prepare posting locks
+- **File(s) changed:** `tests/test_yashan_season_concurrency.py`
+- **What changed:** Prepare asserts that real season reads occur without any call to the posting-lock helper, matching the reviewer probe. Do not misidentify the shared lock already taken by fixture CREATE INDEX as an application lock.
+- **Why:** Both new Prepare tests initially exposed fixture DDL locks, while the four actual posting-path tests already passed. The assertion now measures the intended behavior.
+
+---
+
+## 2026-12-14 10:59 — Prove season locks on real ticket and legacy Make and Pack postings
+- **File(s) changed:** `tests/test_yashan_season_concurrency.py`
+- **What changed:** Adapted Claude Code probe to four real posting paths. Record helper/read order and query pg_locks on every season read, verify posted transaction lines, enter legacy cores without validate, and check both Prepare paths stay unlocked. Pack fixture has controlled-oats add-ins so its season reads are exercised.
+- **Why:** Prompt D Task 2: deletion of any individual production lock call must be detected by its entry-point regression.
+
+---
+
+## 2026-12-14 10:59 — Merge updated any-oats branch for posting lock test follow-up
+- **File(s) changed:** `CHANGE_LOG.md`, `tests/test_background_startup_ui.js`, `/Users/cns/Documents/Codex/2026-12-13/read-the-file-users-cns-documents/work/prompt_d_suite.py`
+- **What changed:** Merged new PR 260 into PR 264, keeping all log entries. Extended the external verification runner to use immutable clones and dedicated local PostgreSQL servers and browser ports for independent full-suite runs.
+- **Why:** Prompt D Task 3 preserves stack order; isolated servers prevent known pool-test interference while branch suites run.
+
+---
+
+## 2026-12-14 07:54 — PR 264: regressions for season edit races, fresh warning review and repeated down
+- **File(s) changed:** `tests/test_yashan_season.py`, `tests/test_yashan_season_concurrency.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Added committed races in both date-edit/posting orders, an HTTP prepare-edit-commit refusal and acknowledged retry, plus down-down-up seed checks.
+- **Why:** Prove all three confirmed independent findings remain fixed.
+
+---
+
+## 2026-12-14 07:54 — PR 264: keep season dates stable during posting and require fresh hold review
+- **File(s) changed:** `yashan_season.py`, `ticket_actions.py`, `main.py`, `write_tickets.py`, `migrations/down/106_yashan_seasons_down.sql`, `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
+- **What changed:** Merged the corrected base; shared season locks cover ticket validation and both posting cores; a new hold warning rejects the old draft for re-prepare; nested down guard tolerates an absent table.
+- **Why:** Fix the three confirmed season review findings without changing season dates or owner policy.
+
+---
+
+## 2026-12-13 12:15 — PR #264: season 1 start date (Sep 25, 2026) recorded as decided by the owner on 2026-12-13, not assumed
+- **File(s) changed:** `106_yashan_seasons.sql`
+- **What changed:** Wording only in migrations/106_yashan_seasons.sql: the seeded note on season 1 now reads 'Owner 2026-12-13: this season starts Sep 25, 2026 (decided by the owner, not assumed) and ends Apr 20, 2027', and comment item 2 says the same. Dates, table, trigger, marker and the down file are unchanged. Season 2's note is unchanged.
+- **Why:** Owner decision 2026-12-13: September 25, 2026 is the start of the current Yoshon season; the end stays April 20, 2027, and April 20 itself is out of season. He asked for the wording to be fixed before the Codex review.
+
+---
+
+## 2026-12-11 09:06 — PR #264: merged the updated #260 (main with 253 live, dashboard ON HOLD fix)
+- **File(s) changed:** `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
+- **What changed:** Merged feat/any-oats-regular (e9d2935) into feat/yashan-season. Only the architecture map (all three entries kept) and the change log (every entry kept) overlapped; the code merged without overlap. This pull request changes no screen file, so no version numbers of its own.
+- **Why:** Owner instruction 2026-12-11: bring 258, 260 and 264 up to date with main.
+
+---
+
+## 2026-12-08 23:54 — Spell Yoshon in the season-date messages
+- **File(s) changed:** `yashan_season.py`
+- **What changed:** Season status and refusal messages now say Yoshon. Table/route/code names unchanged.
+- **Why:** Owner decided 2026-12-08: Yoshon spelling everywhere (B78).
+
+---
+
+## 2026-12-08 17:32 — Yashan season judged on the batch's own date (PR 264 review)
+- **File(s) changed:** `yashan_season.py`, `kosher_oats.py`, `ticket_actions.py`, `main.py`, `tests/test_yashan_season.py`
+- **What changed:** in_season now takes the entry's plant date: ticket make/pack drafts and commits run under yashan_season.entry_date(occurred_at); the legacy /make and /pack routes set it from occurred_at; the posting check (posted_violations) passes the transaction's business_date. Today is used only when no date is known (status route, formula suggestion list).
+- **Why:** Independent review of PR 264: a batch made Apr 15 (in season) but entered Apr 21 was judged out of season, so wrong oats were neither held nor emailed.
+
+---
+
+## 2026-12-08 16:47 — Yashan season dates: out of season Sunshine/Setton may use regular oats (B04/B25, migration 106)
+- **File(s) changed:** `yashan_season.py`, `migrations/106_yashan_seasons.sql`, `migrations/down/106_yashan_seasons_down.sql`, `kosher_oats.py`, `main.py`, `tests/test_yashan_season.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** New yashan_seasons table (never edited; changes replace rows) seeded with the owner's dates (season ends 2027-04-20, next starts 2027-09-25; current start assumed 2026-09-25). kosher_oats applies the Yashan rule only in season; out of season Sunshine/Setton batches may use regular oats with no refusal or hold, still Yashan first. GET /kosher/yashan-seasons (everyone) and PUT (Michael only) to read and change the dates.
+- **Why:** Cards 02.5-06/-08, build list B04/B25; owner gave the dates 2026-12-08.
+---
+
+## 2026-12-14 13:04 — PR 260: merge current main after PR 258 squash merge
+- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`, `kosher_oats.py`, `tests/test_lot_holds.py`
+- **What changed:** Merged main d4f419b into feat/any-oats-regular; preserved the exact branch-only patch, united unchanged changelog entries, retained one separated Migration 108 entry, and left August duplicates intact.
+- **Why:** Bring PR 260 up to date with main for independent review after PR 258 was squash-merged.
+
+---
+
+## 2026-12-14 12:47 — Record steps 5, 6 and 7 of the Yoshon release: migration 104, PR #258, migration 105 (changelog rows 338 to 340)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added rows 338 (migration 104 applied, live TEST Found FND-261214-001 held, emailed, rejected), 339 (PR #258 deployed as main b01133a, checks) and 340 (migration 105 applied, live TEST Make MK-261214-001 held, emailed, released XR-261214-002, voided VD-261214-001, every lot back to its starting stock)
+- **Why:** Owner asked for one record covering steps 5, 6 and 7 so main moves only once before Codex merges main into pull requests 260 and 264
+
+---
+
+## 2026-12-14 11:57 — Merge product Lot history hold fix into any-oats branch
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged final updated PR 258 into PR 260 by merge commit only. Preserved both parents log entries and kept the owner-specified Yoshon receiving entry once. No independent changes on 260.
+- **Why:** Carry the main update and Lot history marker through the existing oats stack in the requested order.
+
+---
+
+## 2026-12-14 11:56 — Verify live Lot history badges in the real local browser
+- **File(s) changed:** `tests/visual/lot_history_server.py`, `tests/visual/run-lot-history.mjs`
+- **What changed:** Real browser regression passed: 276 actual authenticated HTTP requests, held batch and carried finished-lot badges, unheld rows without badges, both themes at 1440/820/390 widths, complete traces and text/PDF outputs. All fixture writes rolled back locally.
+- **Why:** Confirm the owner-reported Lot history omission is fixed on the actual screen, beyond API and rendering-harness assertions.
+
+---
+
+## 2026-12-14 11:55 — Set up fresh local verification for Lot history stack updates
+- **File(s) changed:** `/Users/cns/Documents/Codex/2026-12-13/read-the-file-users-cns-documents/work/lot_history_suite.py`
+- **What changed:** Reuse dedicated UTF-8 local PostgreSQL clusters with fresh schema per final head, immutable own test clones, stable temporary Node, isolated browser ports, and exact baseline failure checking. Focused hold/history/email regressions: 55 passed; focused screen-marker tests: 10 passed.
+- **Why:** Owner requested full Python and JavaScript suites on 258, 260, 264 and the rebuilt staging head, without staging or production test data.
+
+---
+
+## 2026-12-14 11:55 — Correct local browser fixture carried-hold detail storage
+- **File(s) changed:** `tests/visual/lot_history_server.py`
+- **What changed:** Use the existing lot_holds.detail JSON field for carried_from_lot_id instead of a nonexistent column. The initial browser run failed during fixture setup; no application source or schema change was needed.
+- **Why:** Match migration 105 and the real carry helper so the browser regression exercises valid synthetic hold rows.
+
+---
+
+## 2026-12-14 11:54 — Test Lot history hold flags and screen badges across release and stock states
+- **File(s) changed:** `tests/test_lot_holds.py`, `tests/test_lot_hold_markers_ui.js`, `tests/visual/lot_history_server.py`, `tests/visual/run-lot-history.mjs`
+- **What changed:** Add real API regressions for held and depleted lots, release removal, a single bulk lookup and absent migration table. Execute the full Lot history script for batch/finished rows with held/free/released data and escaped codes. Extend real local browser workflow with root/carried holds, free lots, both themes and three screen widths.
+- **Why:** Prove the missing marker is fixed from database response through the actual product Lot history screen without writing anything on staging.
+
+---
+
+## 2026-12-14 11:53 — Show live wrong-oats hold badges on product Lot history
+- **File(s) changed:** `lot_trace.py`, `dashboard/lot-history.js`, `dashboard/lot-history.html`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Add one bulk marker-gated live hold lookup to product lot history and render the identical dashboard badge beside held lot codes, including zero stock. Unheld rows keep their shape. Bump lot-history.js to unused version 2 and update the architecture pointer; no posting or shipping behavior changes.
+- **Why:** Owner staging finding: product 145 Lot history listed held B26-1211-002 style lots without ON HOLD.
+
+---
+
+## 2026-12-14 11:52 — Merge main after PR 255 and deduplicate Yoshon receiving log entry
+- **File(s) changed:** `CHANGE_LOG.md`, `adjustment_alerts.py`, `kosher_tiers.py`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Merged main 7fded106 into PR 258; preserved the held-entry and wrong-oats email blocks and all log history. Removed only the owner-requested duplicate 2026-12-01 13:51 Yoshon receiving entry so its heading occurs once; main production row 337 remains intact.
+- **Why:** PR 255 is merged; the oats stack must retain its email alongside the new main email and remove the specified duplicate before the Lot history fix.
+
+---
+
+## 2026-12-14 11:46 — Record PR #255 production deploy (changelog row 337)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 337: pull request 255 (owner email for each held extra-kosher entry) squash-merged to main b489689 on 2026-12-14 11:42 AM ET after BACKUP OK (2026-12-14-pre-255); Railway FastAPI deployment 7077a7be SUCCESS, health healthy, 46 of 46 server files match main; migration 104 NOT applied, so the new code is asleep (markers and adjustment_alerts unchanged, checked read-only).
+- **Why:** Regression Guard step 4: record each deployment right after it goes live. Step 4 of the Yoshon release order; Michael approved the merge and this record on 2026-12-14.
+
+---
+
+## 2026-12-14 11:02 — Merge current main into kosher hold email branch
+- **File(s) changed:** `CHANGE_LOG.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Merged main de55371 into PR 255. Only CHANGE_LOG.md conflicted; kept every entry from both parents. FACTORY_LEDGER_CHANGELOG.md is the automatic main merge result, with brown-sugar row 336 unchanged. No application, migration, dashboard or test edits.
+- **Why:** Prompt D Task 3 requires PR 255 current with main without any independent branch change.
+
+---
+
+## 2026-12-14 10:58 — Merge receipt test follow-up into any-oats branch
+- **File(s) changed:** `CHANGE_LOG.md`, `tests/test_background_startup_ui.js`
+- **What changed:** Merged the new PR 258 head into PR 260, retaining every log entry from both parents. No independent application or test changes on 260.
+- **Why:** Prompt D Task 3 requires the any-oats branch to inherit the Spanish receipt regressions by merge only.
+
+---
+
+## 2026-12-14 10:56 — Use UTF-8 for synthetic Prompt D test cluster
+- **File(s) changed:** `local test infrastructure`
+- **What changed:** Discarded the initial incomplete run because SQL_ASCII prevented bilingual reference seeds. Restarted a new temporary UTF-8 cluster; all final branch suites rebuild from schema and must have zero skips.
+- **Why:** Ensure test counts represent executed database behavior, including Spanish text, rather than skipped fixtures.
+
+---
+
+## 2026-12-14 10:55 — Set up isolated fresh-schema verification for Prompt D
+- **File(s) changed:** `/Users/cns/Documents/Codex/2026-12-13/read-the-file-users-cns-documents/work/prompt_d_suite.py`
+- **What changed:** Use a dedicated synthetic local PostgreSQL cluster on port 55484, rebuild factory_ledger_test from tracked schema for every head, run Python then serial browser/JavaScript suites, and record exact accepted baseline failures and counts.
+- **Why:** Prompt D requires fresh full-suite evidence per branch without touching staging or production databases.
+
+---
+
+## 2026-12-14 10:55 — Proved Spanish release tests reject restored shipping permission
+- **File(s) changed:** `tests/test_background_startup_ui.js`
+- **What changed:** In a separate scratch clone, inserted se puede enviar into the Spanish released paragraph, observed regression failures, and restored the scratch receipt script byte-for-byte. Author checkout application files unchanged.
+- **Why:** Prompt D requires a mutation proof rather than a green assertion that could miss the original Spanish regression.
+
+---
+
+## 2026-12-14 10:54 — Pin Spanish hold release wording and fully released receipt cases
+- **File(s) changed:** `tests/test_background_startup_ui.js`
+- **What changed:** Require the exact Spanish released sentence, forbid shipping permission in each released paragraph, and cover false and absent on_hold without either-language remaining-hold notice.
+- **Why:** Prompt D Task 1: protect the Spanish wording and distinguish individual release history from a separate live hold.
+
+---
+
+## 2026-12-14 07:52 — PR 260: integrate corrected PR 258 and main row 336
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged the fixed hold branch into the any-oats branch, retaining its Regular-first any-oats behavior and both change histories.
+- **Why:** Refresh the stack after independent review fixes; no new any-oats policy change.
+
+---
+
+## 2026-12-14 07:51 — PR 258: use uppercase suffixes in committed race lot codes
+- **File(s) changed:** `tests/test_lot_holds_concurrency.py`
+- **What changed:** Corrected root and child fixture suffixes to satisfy the existing uppercase lot-code constraint.
+- **Why:** Allow the committed locking tests to reach the concurrency behavior they verify.
+
+---
+
+## 2026-12-14 07:51 — PR 258: correct regression fixture identities and DOM assertions
+- **File(s) changed:** `tests/test_lot_holds_concurrency.py`, `tests/test_background_startup_ui.js`
+- **What changed:** Use valid uppercase lot codes in the committed race fixture, refresh statistics snapshots while polling locks, and tolerate non-text DOM nodes.
+- **Why:** The first targeted run exposed test-fixture errors, not application failures.
+
+---
+
+## 2026-12-14 07:49 — PR 258: regression tests for concurrent packing and multiple hold roots
+- **File(s) changed:** `tests/test_lot_holds_concurrency.py`, `tests/test_lot_holds.py`, `tests/test_background_startup_ui.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Added committed two-connection tests in both lock orders and receipt tests for a released root with a second open hold, including bilingual rendering.
+- **Why:** Prove both independent Codex findings stay fixed.
+
+---
+
+## 2026-12-14 07:48 — PR 258: serialize hold release and carry; report release without promising shipment
+- **File(s) changed:** `lot_holds.py`, `dashboard/receipt.js`, `dashboard/receipt.html`, `tests/test_background_startup_ui.js`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Merged main including brown sugar row 336; root hold locks coordinate carry and release; receipt hold history includes current lot hold status and released wording makes no shipment promise; receipt asset version 14.
+- **Why:** Fix the two confirmed Codex findings without changing owner policy or production.
+
+---
+
+## 2026-12-13 12:14 — Recorded brown sugar count write-down of 2026-12-13 (changelog row 336)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added FACTORY_LEDGER_CHANGELOG.md row 336: production adjustments TX 3285 ADJ-261213-001 (lot 26-09-30-JACK-001, 34 to 0 lb) and TX 3286 ADJ-261213-002 (lot 26-11-16-JACK-001, 4,853 to 4,700 lb) on Sugar – Light Brown, reason count_unknown, notes quoting Arturo's Dec 11 9:16 AM count; also notes Michael's A05 decision to leave Make TX 3255 as dated. Docs only.
+- **Why:** Michael approved the two removals (item A07) and asked for a changelog record after they were posted and verified on 2026-12-13
+
+---
+
+## 2026-12-13 12:01 — PR #255: merged main (253, 276 and 277 live) to clear the change-log conflict
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged origin/main 91e7441 into feat/kosher-hold-email. The only overlap was CHANGE_LOG.md; every entry is kept, newest first. This pull request's own files (adjustment_alerts.py, kosher_tiers.py, migration 104 and its down file, tests/test_kosher_hold_alerts.py) are unchanged from the reviewed commit c087af5.
+- **Why:** Owner instruction 2026-12-13: update pull request 255's branch with main, branch only, and re-test it, ahead of release step 4.
+
+---
+
+## 2026-12-11 09:05 — PR #260: merged the updated #258 (main with 253 live, dashboard ON HOLD fix)
+- **File(s) changed:** `kosher_oats.py`, `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
+- **What changed:** Merged feat/wrong-oats-hold (cb77615: main 1905567, the dashboard ON HOLD fix and the raised screen versions) into feat/any-oats-regular. kosher_oats.pick keeps this pull request's logic (a regular batch may use any oats, so only the none-in-stock refusal for Sunshine/Setton remains) with main's Yoshon wording; the architecture map keeps this pull request's kosher_oats entry, main's Yoshon receiving entry and 258's lot_holds entry; every change-log entry kept. This pull request changes no screen file, so no version numbers of its own.
+- **Why:** Owner instruction 2026-12-11: bring 258, 260 and 264 up to date with main.
+
+---
+
+## 2026-12-11 09:05 — PR #258: merged main (253 live) and raised eleven screen file versions
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/office.html`, `dashboard/process-flow.html`, `dashboard/receipt.html`, `dashboard/sankey.html`, `dashboard/traceability.html`, `dashboard/ledger-ticket.js`, `dashboard/make-formula.js`, `docs/ARCHITECTURE-MAP.md`, `CHANGE_LOG.md`
+- **What changed:** Merged origin/main 1905567 (pull requests 253 and 276) into feat/wrong-oats-hold, keeping both sides in ledger-ticket.js (254/253 lines plus the ON HOLD block before onRecorded), make-formula.js lotText (YOSHON plus the hold text), the architecture map and the change log. Raised ?v= for every screen file this pull request changes against main: dashboard.js 91, entry.js 19, exceptions-guide.js 2, exceptions.js 10, history.js 6, ledger-ticket.js 19, ledger-ui.js 25, make-formula.js 10, receipt.js 13, shell.js 5, trace-report.js 3. Only the numbers changed in the pages.
+- **Why:** Owner instruction 2026-12-11: bring 258 up to date with main including the screen version numbers, so browsers load the new screens (Codex finding 1 on pull request 253 applies here too).
+
+---
+
+## 2026-12-11 09:05 — PR #258: ON HOLD marker on the dashboard on-hand lot rows and on Recent Entries (owner staging retest, test 6)
+- **File(s) changed:** `main.py`, `lot_holds.py`, `dashboard/dashboard.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_lot_holds.py`, `tests/test_lot_hold_markers_ui.js`
+- **What changed:** Display only. Four read answers now carry on_hold=True for a lot with an open hold: the lot rows of /dashboard/api/inventory/batches and /finished-goods, /dashboard/api/product/{id}/lots, and the lines of /ledger/recent (new helper lot_holds.flag_pairs; the lot id is used for the lookup and never returned, so rows without a hold keep their shape). dashboard.js draws an ON HOLD badge beside the lot code in Batch Inventory On-Hand, the finished goods lot rows and a product's lot list, and on Recent Entries both on the card (naming the lot) and on the held line. 2 Python tests and 4 screen tests added. Nothing about how entries are recorded, held, released or shipped changed.
+- **Why:** Owner staging retest of build d4fa794 on 2026-12-11: test 6 found the marker missing on the Batch Inventory On-Hand lot rows and on the Recent Entries tab. The finished goods lot rows and the product lot list had the same gap (a lot packed from a held batch is held too), so they are fixed with it.
+
+---
+
+## 2026-12-11 09:04 — Record migration 108 applied to production (changelog row 335)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Changelog row 335 now records that migration 108 (close the Supabase Data API on the public schema) was applied to PRODUCTION on 2026-12-11 at 7:57 AM New York time: backup BACKUP OK first, the check that it is safe ahead of migrations 104-107, before and after figures, the Storage upload test, the advisor result and the first live entries afterwards (ADJ-261211-001, ADJ-261211-002). The earlier entry below, which says staging only, describes the state on 2026-12-10.
+- **Why:** Michael approved the production apply and then the merge of pull request 277 on 2026-12-11, with its text corrected to record the apply. The Data API switch, the oauth tokens, actor keys and backup tables were left alone on his instruction.
+
+---
+
+## 2026-12-10 15:02 — Migration 108: close the Supabase Data API on the public schema (staging only, not merged)
+- **File(s) changed:** `migrations/108_close_data_api_exposure.sql`, `migrations/down/108_close_data_api_exposure_down.sql`, `tests/test_close_data_api_exposure_108.py`, `tests/test_named_actor_writes.py`, `docs/ARCHITECTURE-MAP.md`, `docs/staging.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** New migration 108 and its down file: row level security on (not forced, no policies) for every public table that lacked it, every view set to security_invoker, all privileges on public tables, views, sequences and Factory Ledger's own functions revoked from anon, authenticated and PUBLIC, Supabase's default grants to anon/authenticated switched off, a self-check, a built-in 5-second lock timeout and a marker. No table dropped, no data changed. 11 new tests; the named-actor RLS test's stand-in backend role now owns every protected table. Map, staging notes and changelog row 334 updated. Applied to the STAGING database only (fl-staging, 2026-12-10 15:00 ET); production was only read.
+- **Why:** Supabase security advisors showed 57 production tables (actors, oauth_tokens, customers, transactions, lots, backups) and 18 views open to the anon and authenticated Data API roles. Nothing in Factory Ledger uses the Data API. Michael asked for a staging-only fix and a pull request, with production left for his approval.
+
+---
+
+## 2026-12-10 14:55 — Record PR #253 production deploy and migration 103 (changelog row 334)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Added row 334: pull request 253 (Regular or Yoshon choice when receiving Oats) squash-merged to main dbf0c38 at 2:45 PM ET, Railway deployment a1919bcc SUCCESS, Netlify screens byte-identical to main, migration 103 applied all-or-nothing at 2:47:58 PM ET; read-only checks: marker present, Oats lots 21 Regular and 1 Yoshon, health healthy. Backup ~/Backups/fl/2026-12-10-pre-253 (BACKUP OK).
+- **Why:** Regression Guard step 4: record each deployment right after it goes live. Step 2 of the Yoshon release, approved by Michael 2026-12-10 2:37 PM ET.
+
+---
+
+## 2026-12-09 18:39 — PR #255 review fixes: held Found email amount, migration 104 keeps other alert kinds
+- **File(s) changed:** `adjustment_alerts.py`, `kosher_tiers.py`, `migrations/104_kosher_hold_alerts.sql`, `migrations/down/104_kosher_hold_alerts_down.sql`, `tests/test_kosher_hold_alerts.py`
+- **What changed:** New adjustment_alerts.held_amount(draft): a held extra-kosher Found uses its quantity, unit and FL's pound equivalent (Make keeps total_output_lb); kosher_tiers.hold queues those pounds and the email row is now 'Amount'. Migration 104 adds 'kosher_hold' to whatever kinds the adjustment_alerts kind check already allows instead of rebuilding a fixed list; its down migration removes only 'kosher_hold'. Five new tests (held Found email, amount wording, 104 after 105 + rerun + down, 105 after 104).
+- **Why:** Independent review of PR #255: a held Found of 250 lb emailed '0 lb', and 104 run after 105 (PR #258) silently removed the 'kosher_oats_hold' kind so wrong-oats emails would stop. Staging: 103, fixed 104 and 105's outbox step re-applied in order on fl-staging 2026-12-09, all kinds kept.
+
+---
+
+## 2026-12-09 18:29 — PR #253: Yoshon mismatch test fixed for migration 098 on
+- **File(s) changed:** `tests/test_yoshon_receiving.py`
+- **What changed:** With 098 on, the second delivery onto the same lot is refused at prepare with LOT_ALREADY_HAS_STOCK (HTTP 409, not a draft blocker); the test now expects that and checks the lot's tier, stock and postings did not change. Run with FL_TEST_STOCK_RULES=on and off on fresh databases: 15 of 15 pass.
+- **Why:** Codex finding 5 on 4e99f3e; the first version of the fix still assumed a draft blocker.
+
+---
+
+## 2026-12-09 18:23 — PR #253 Yoshon receiving: fixes for the Codex review of 4e99f3e
+- **File(s) changed:** `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `shift_summary.py`, `ticket_actions.py`, `dashboard/ledger-ticket.js`, `dashboard/entry.html`, `dashboard/receipt.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/shift-summary.html`, `tests/test_yoshon_receiving.py`, `tests/test_pilot_ticket_ui.js`
+- **What changed:** (1) Screen file versions raised (ledger-ticket.js v18, make-formula.js v9, shift-summary.js v15) and the Regular/Yoshon blocker tells a stale tab to reload. (2) Found Oats after migration 103 stay Regular and the Found draft says so in English and Spanish (oats_found_notice); Michael upgrades a lot himself. (3) Receipt detail lot and transaction lines and the shift-summary badge read Yoshon for extra-kosher ingredient lots; batches and finished products keep EXTRA-KOSHER (SS). (4) The receive draft and commit check an existing lot against the chosen kind in both directions, with the plain English/Spanish refusal. (5) The mismatch test accepts LOT_ALREADY_HAS_STOCK when migration 098 is on and checks nothing was posted. New tests for each.
+- **Why:** Codex review CHANGES REQUESTED on 4e99f3e (PR comment 7568221996); Found handling chosen by Michael 2026-12-09 (always Regular, said on screen).
+
+---
+
+## 2026-12-09 17:31 — Record PR #254 production deploy (changelog row 333)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 333: pull request 254 (held kosher Make says Saved, hides Record, shows the 7-day hold deadline) squash-merged to main c9b2221 on 2026-12-09 17:23 ET after BACKUP OK; Railway deployment 89934629 SUCCESS; live screen files match main; wording on a real held Make not checked, no TEST entry recorded
+- **Why:** Regression Guard step 4: record each deployment right after it goes live. Step 1 of the Yoshon release order; Michael approved writing and merging this record
+
+---
+
+## 2026-12-09 15:29 — PR #260: merged the updated PR #258 in; wording test accepts Yoshon
+- **File(s) changed:** `tests/test_kosher_oats_guard.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Merged feat/wrong-oats-hold (10bf6a1: hold shown on every list, Ship lot choice, release on receipts) into feat/any-oats-regular; only CHANGE_LOG.md and one architecture-map line conflicted. test_retired_reserved_rule_still_describes_old_overrides now accepts 'Yoshon' as well as 'extra-kosher' for the reserved lot.
+- **Why:** PR #253 renames the extra-kosher tier Yoshon in that message; with 253 merged first the old assertion fails although the message is right.
+
+---
+
+## 2026-12-09 15:24 — PR #258: Today's entries query-count test allows the one fixed lot-hold lookup
+- **File(s) changed:** `tests/test_assistant_today_entries.py`, `tests/test_lot_holds.py`
+- **What changed:** Today's entries now makes one fixed lookup of the lot-hold switch for the whole page (two with migration 105 on), never one per entry. The 601-entry test now expects three queries instead of two and its counting helper gained fetchone; a new test holds the count at four with holds switched on.
+- **Why:** The ON HOLD marker on Today's entries needs the holds for the page; the existing test guards against per-entry queries, which still holds.
+
+---
+
+## 2026-12-09 15:22 — PR #258: ON HOLD shown on every list, in the Ship lot choice, and release shown on receipts (owner staging test, second round)
+- **File(s) changed:** `lot_holds.py`, `write_tickets.py`, `ship_tickets.py`, `lot_trace.py`, `main.py`, `adjustment_alerts.py`, `dashboard/receipt.js`, `dashboard/entry.js`, `dashboard/shell.js`, `dashboard/history.js`, `dashboard/dashboard.js`, `dashboard/trace-report.js`, `tests/test_lot_holds.py`, `tests/test_lot_hold_markers_ui.js`, `tests/test_pilot_entry_ui.js`, `tests/test_background_startup_ui.js`, `tests/test_trace_report.js`
+- **What changed:** Three gaps from the owner's staging test of the wrong-oats hold. (1) ON HOLD marker added to Today's entries, dashboard search, the dashboard lot panel, Daily Entries, Ledger History and the Traceability report (new lot_holds.flag and lot_holds.history; the report lists every hold, open or released, with who released it, when and the note). (2) GET /ship/lots now returns held_lots; the Ship form says which lots are ON HOLD and shows them as not selectable instead of leaving them out silently. (3) GET /receipts/{number} returns lot_holds; a Make or Pack receipt says ON HOLD now, or Hold RELEASED with who, when and the typed note, and the warning saved at recording time is then labelled 'When this was recorded'; the release receipt shows the lots it freed and the note. New fields appear only when a lot is or was held, so every other answer keeps its shape; nothing changes before migration 105's marker. Migration 105 itself is unchanged. Also renamed this branch's hold-email helpers in adjustment_alerts.py (oats_hold_facts, _compose_oats_hold, _OATS_HOLD_ROWS, savepoint kosher_oats_hold_alert_sp) because PR #255 defines the same names.
+- **Why:** Owner staging acceptance test 2026-12-09 found the hold was invisible on six screens, the Ship lot choice dropped held lots without a word, and receipts kept saying ON HOLD after a release without showing the release note. Putting a released lot back on hold (gap 1) is a separate follow-up.
+
+---
+
+## 2026-12-09 15:06 — PR #253: merged main in; dropped the not-deployed changelog row 327
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Merged origin/main (8a0d833) into feat/yoshon-receiving, keeping every CHANGE_LOG.md entry in date order. FACTORY_LEDGER_CHANGELOG.md now equals main: the row 327 this branch added on 2026-12-01 (marked NOT DEPLOYED) is removed. No code, migration or test file changed; the diff against main for those files is identical to commit 59e1c42.
+- **Why:** Owner approved bringing #253 up to date before its first independent review (2026-12-09). Rows are added after a deploy, and main has since used rows 328 to 332, so the old row number would be out of order.
+
+---
+
+## 2026-12-09 14:51 — Merge main into fix/held-kosher-screen (pull request 254) to clear the change-log conflict
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Merged origin/main (8a0d833) into the branch of pull request 254. The only conflict was CHANGE_LOG.md; every entry is kept, in date order. The code change is identical to the reviewed commit 16b1c01. Not merged into main, nothing deployed.
+- **Why:** Owner approved preparing pull request 254 on its branch only (runbook step 1 preparation), 2026-12-09.
+
+---
+
+## 2026-12-08 23:53 — Spell Yoshon (not Yashan) in the wrong-oats hold wording
+- **File(s) changed:** `adjustment_alerts.py`, `lot_holds.py`, `ship_tickets.py`, `dashboard/exceptions-guide.js`, `dashboard/make-formula.js`
+- **What changed:** User-facing hold, ship-refusal, pack-warning, alert-email and Make picker text now says 'not Yoshon' / 'no es Yoshon'. Code names (KOSHER_OATS_NOT_YASHAN etc.) unchanged.
+- **Why:** Owner decided 2026-12-08: one spelling, Yoshon, everywhere (build list B78).
+
+---
+
+## 2026-12-08 20:09 — Wrong-oats hold shows on screens: ship refusal, receipts, lot pickers, Recorded screen, Pack warning
+- **File(s) changed:** `lot_holds.py`, `ship_tickets.py`, `write_tickets.py`, `resolution.py`, `ticket_actions.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/ledger-ui.js`, `tests/test_lot_holds.py`, `tests/test_pilot_ticket_ui.js`
+- **What changed:** Ship shortage refusal names held stock (lot, lb, until Michael releases); receipts show a held lot as ON HOLD instead of Active; /entry/lots flags on_hold and the lot pickers and Pack recent-batch buttons show ON HOLD; Make/Pack Recorded screen shows the server's ON HOLD message; Pack prepare adds PACKED_LOT_WILL_BE_HELD (tick required) when a source batch lot is held
+- **Why:** Owner staging test 2026-12-08 items 1-3 (must fix before production) plus the Pack pre-save warning
+
+---
+
+## 2026-12-08 17:12 — Record PR #246 production deploy (changelog row 329)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Added changelog row 329: PR #246 (weighed batch output on the Make screen) merged as 8c1b0a7 and deployed after a verified backup (/Users/cns/Backups/fl/2026-12-08); Railway, /health, OpenAPI and Netlify asset versions verified read-only.
+- **Why:** Owner approved the merge on 2026-12-08 after choosing backup first; CLAUDE.md requires a changelog row after every deploy.
+
+---
+
+## 2026-12-08 16:36 — Oats order by formula: regular batches draw regular oats first
+- **File(s) changed:** `kosher_oats.py`, `formula_entry.py`, `tests/test_kosher_oats_guard.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** kosher_oats.preferred_tier: a Yashan-required batch draws extra-kosher oats, any other batch draws regular oats first (oldest first) and extra-kosher only when regular runs out. pick() and the Make-screen candidate list follow it.
+- **Why:** Owner answer on PR 260 (2026-12-08): the oats order should be formula-specific.
+
+---
+
+## 2026-12-08 16:21 — Regular batches may use any oats (B03, card 02.5)
+- **File(s) changed:** `kosher_oats.py`, `tests/test_kosher_oats_guard.py`, `tests/test_lot_holds.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** kosher_oats.required_tier is None for batches that do not use kosher oats, so the KOSHER_OATS_RESERVED and KOSHER_OATS_ONLY_KOSHER_IN_STOCK refusals no longer fire; regular batches pick oldest-first across every oats lot. The codes stay only to describe overrides already on record. Sunshine/Setton/extra-kosher rules unchanged.
+- **Why:** Requirements card 02.5 (option B, owner 2026-12-03): Yashan is a fact about a delivery, not a reserved stock. Build list B03.
+
+---
+
+## 2026-12-08 16:04 — Wrong oats in a Sunshine/Setton batch: save, hold, notify (B02, migration 105)
+- **File(s) changed:** `lot_holds.py`, `migrations/105_lot_holds.sql`, `migrations/down/105_lot_holds_down.sql`, `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `ticket_actions.py`, `write_tickets.py`, `ship_tickets.py`, `exceptions_enforcement.py`, `adjustment_alerts.py`, `formula_entry.py`, `shift_summary.py`, `dashboard/exceptions.js`, `dashboard/exceptions-guide.js`, `dashboard/ledger-ui.js`, `dashboard/make-formula.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_lot_holds.py`
+- **What changed:** New lot_holds table and module (migration 105, off until its marker). A kosher-oats batch made with non-Yashan oats is saved instead of refused: the output lot is held, a KOSHER_OATS_HOLD owner exception opens, Michael is emailed (adjustment_alerts kind kosher_oats_hold), and holds carry to lots made or packed from it. Held lots are left out of ship/allocation picks, explicit picks get LOT_ON_HOLD, and a DB trigger refuses ship lines on them. Michael releases by resolving the exception as released with a note. Regular batches taking Yashan oats and the pack-source rule still refuse with Override.
+- **Why:** Requirements card 02.5 (owner decision 2026-12-03), build list item B02; reverses the refuse-unless-overridden behaviour of #250 for this case.
+
+---
+
+## 2026-12-08 13:11 — Changelog row 330: amount correction run and verified (49 lines, 12,970.94 -> 198,698.80)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Updated row 330 (not yet merged) to say the one-time amount correction ran on production on 2026-12-08 13:10 ET: 49 pound-entered order lines on 26 orders, amount total 12,970.94 -> 198,698.80, after guard PR #268, a fresh verified backup and the owner's 'run the correction'. Records the checks: second run changed nothing, all 49 lines equal pounds x price, quantities and prices unchanged, SO-261207-001 totals 2,876.25. Also merged main into the record branch keeping rows 332, 331, 330 in order.
+- **Why:** Owner asked for row 330 in PR #267 to be updated after the correction ran, with the final line count and totals; he approves that merge afterwards
+
+---
+
+## 2026-12-08 13:06 — Changelog row 332: database step done by Michael and verified (292 linked to batch 300)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Updated row 332: the direct database update (brand CNS and yields 12/30 on product 300; product 292 linked to batch 300) was run by Michael and verified read-only; the Pack picker now offers 292 under batch 300. Removed the not-done-yet wording.
+- **Why:** Michael ran the update himself after the session was not permitted to; the record must show the final verified state.
+
+---
+
+## 2026-12-08 12:57 — Record toasted coconut recipe corrections and Macaroon batch 300 (changelog row 332)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added regression changelog row 332: recipes on batch products 128 and 297 corrected in production to the floor formula (200 coconut, 100 Sugar 6X, 10 Light Brown sugar, 2 salt per 300 lb pan; glycol and corn starch lines removed); new batch product 300 Batch Coconut Toasted Sweetened Macaroon with the same formula; packaging links and verification on product 292. One database step (brand and yields on 300, link 292 to 300) is recorded as not done yet.
+- **Why:** Michael approved the catalog changes on 2026-12-08 and asked for a record pull request; the floor could not record Toasted Macaroon and the toasted recipes on file were wrong.
+
+---
+
+## 2026-12-08 12:24 — Amount correction script: accept only the approved 49-line list
+- **File(s) changed:** `fix_lb_priced_amounts_2026_12_08.sql`
+- **What changed:** scripts/fix_lb_priced_amounts_2026_12_08.sql now runs only when it finds exactly 49 lines with totals 12,970.94 -> 198,698.80 (was: any 50 to 60 lines). Any other result stops with the found count and totals and changes nothing; zero lines still means already run. Header comment updated with the reason. Not run on production.
+- **Why:** After PR #263 went live, SO-261207-001's coconut line was edited under the new code and corrected itself, so the list is 49 lines and the old guard (50-60) refuses. Owner approved the 49-line figures on 2026-12-08 and wants a stop if the preview differs
+
+---
+
+## 2026-12-08 12:18 — Record PR #263 and #259 production deploys (changelog rows 330, 331)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added FACTORY_LEDGER_CHANGELOG rows 330 and 331. Row 330: PR #263 (order pricing follows the entered unit) live as main fc45022, with backup, deploy and look-only production check; the one-time amount correction script was NOT run because production no longer matched the approved list (49 lines instead of 50 after two edits of SO-261207-001). Row 331: PR #259 (order detail cases beside pounds, price basis label, full names) live as main 7338a3c, dashboard.js v90 confirmed on the live site; also notes the #261 and #262 merges.
+- **Why:** Regression Guard step 4: record every deploy; Michael approved these releases on 2026-12-08 and asked for the record on a docs branch with its own PR
+
+---
+
+## 2026-12-08 11:48 — Order detail price label follows the entered unit
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_order_create_review.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** orderLinePriceBasis now reads 'per lb' for a line entered in pounds and 'per case' for a line entered in cases (older lines use the server's price_basis), matching the pricing rule in PR #263. Merged main (PR #257 squash) into the branch.
+- **Why:** Owner chose 2026-12-08 that the price follows how the quantity was entered; the label said 'per case' on pound-entered lines
+
+---
+
+## 2026-12-08 11:47 — Order pricing follows the entered unit: pounds per pound, cases per case
+- **File(s) changed:** `main.py`, `tests/test_order_create_review.py`, `docs/order-create-contract.md`, `scripts/fix_lb_priced_amounts_2026_12_08.sql`
+- **What changed:** _order_line_contract now multiplies the price by the entered quantity: pounds for a line entered in lb, the count for cases/bags/boxes/each. Before, a lb-entered line on a cased product was priced per case (cases x price), so orders typed with per-pound prices were saved 10x to 25x too low. A priced lb line no longer has to be whole cases; a priced cases line still does. Order detail price_basis reports per_lb for lb-entered lines. Added a guarded one-time SQL script that recalculates amount on the lines saved under the old rule (50 lines on 26 orders, 13,019.69 -> 199,917.55 at the time of writing); not run.
+- **Why:** Owner 2026-12-08: CNS orders entered in pounds carry per-pound prices (Inter-County Bakers SO-261207-001 was saved as 133.25 instead of 2,063.75); he chose 'price follows how the quantity was entered'
+
+---
+
+## 2026-12-08 11:39 — Record PR #257 production deploy (changelog row 328)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added FACTORY_LEDGER_CHANGELOG row 328: PR #257 (order detail Edit order saves on the order page) went live on 2026-12-08 as main dec2b39, Netlify only; backup, merge, verification and staging proof recorded. 326 and 327 are claimed by open PRs #252 and #253.
+- **Why:** Regression Guard step 4: record every deploy; Michael approved the release and this record on 2026-12-08
+
+---
+
+## 2026-12-08 11:24 — CLAUDE.md: staging proof only for posting/void logic, migrations and sign-in
+- **File(s) changed:** `CLAUDE.md`
+- **What changed:** Replaced the High-tier rule 'Prove it on staging before any production step' with: staging proof is required only for changes to posting/void calculation, migrations/startup DDL, and sign-in/keys/roles/PINs; every other change is tested on production right after the approved merge, with a real task or a TEST-marked entry that is voided on the spot.
+- **Why:** Owner decision 2026-12-08: staging tests for everything are a waste; a marked test record voided immediately is enough except where the code under test is the posting/void itself, a migration, or sign-in
+
+---
+
+## 2026-12-08 11:13 — Order detail save: review fixes for PR #257
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_order_create_review.js`
+- **What changed:** Cleared notes are sent as empty text (FL ignores null, so the clear was silently dropped and the receipt claimed notes were updated). Clearing the ship-by date is refused with a message because the order ticket cannot remove a date. An unanswered commit is retried once (FL replays the same ticket safely) and then reported as 'may or may not be saved' with the order reloaded from FL, never as 'Not saved'. Success message names the receipt(s). Edit order puts the cursor in the first quantity box. dashboard.js v88 -> v89.
+- **Why:** REQUEST CHANGES review of PR #257 on staging (2026-12-08): two messages told the person something untrue
+
+---
+
+## 2026-12-08 11:10 — Order detail: cases beside pounds, price basis label, full product names
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/so-detail.css`, `dashboard/index.html`, `tests/test_order_create_review.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Order detail lines: cased products show cases next to pounds (read view '375 lb · 15 cases'; edit view has a cases box and a pounds box that fill each other, pounds is what is saved); the price shows what it is per (per case / per lb / per unit, following FL's pricing rule); product names wrap instead of being cut off; the edit Cancel button is renamed Discard changes so it is not confused with Cancel order. dashboard.js v89 -> v90, so-detail.css v2 -> v3. Display and entry only; no backend change. Stacked on fix/order-detail-inline-save (PR #257).
+- **Why:** Michael asked for the order page to be less clumsy after walking the Inter-County Bakers order: quantities had to be worked out in pounds, the price had no unit, names were truncated
+
+---
+
+## 2026-12-08 10:55 — Order detail: edit and save on the order page
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_order_create_review.js`, `tests/test_office_ui.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** The order detail's Edit order now has one Save changes button that records changed line quantities/prices, ship-by date and notes in place through the existing order tickets (prepare then commit, under the selected person) and refreshes the order. Removed the old Save header / Save lines buttons, which discarded the typed changes and opened a blank Office form. Enter in a field saves. dashboard.js cache version 87 -> 88. No backend change.
+- **Why:** Michael: changing a quantity on an Intercounty Bakers order did not save from the order page; he wants to edit and save on the order page itself
+
+## 2026-12-03 18:37 — Owner email for each held extra-kosher entry (migration 104)
+- **File(s) changed:** `104_kosher_hold_alerts.sql`, `104_kosher_hold_alerts_down.sql`, `adjustment_alerts.py`, `kosher_tiers.py`, `test_kosher_hold_alerts.py`
+- **What changed:** Migration 104 lets the owner email outbox (adjustment_alerts) name a held write ticket (ticket_id, transaction_id nullable, kind kosher_hold, one subject per kind, one alert per ticket). kosher_tiers.hold queues one email per held entry via adjustment_alerts.queue_kosher_hold (savepoint, marker-gated, never undoes the hold); the email names the batch, pounds, person, receipt, approve-by deadline and links to Exceptions filtered to that receipt. Down migration refuses while hold emails exist. 8 new tests.
+- **Why:** Dec 3 2026: held Make MK-261203-002 waited for Michael's kosher approval and nothing told him; owner approved building the email.
+
+---
+
+## 2026-12-03 18:27 — Held kosher Make screen: say Saved, hide Record, show the 7-day hold deadline
+- **File(s) changed:** `ledger-ticket.js`, `formula_entry.py`, `test_pilot_ticket_ui.js`, `test_kosher_tiers.py`
+- **What changed:** When a Make is held for the owner's kosher approval (on Record, or when the same Make is opened again), the dashboard Make draft now shows 'Saved. Waiting for Michael's approval. Nothing more for you to do.' with the hold's real deadline, hides the Record bar, the 30-minute draft expiry, the red NOT recorded banner, blockers and the owner-queue link. formula_entry.attempt_recorded returns hold_expires_at for held Makes. Tests updated/added (EN+ES).
+- **Why:** Dec 3 2026: Arturo saw a dead Record button and a stale 4:45 PM expiry on held ticket 778 (MK-261203-002) and could not tell the entry was saved. Owner approved building the fix.
+
+---
+
+## 2026-12-01 13:51 — Yoshon receiving: Oats need a Regular/Yoshon choice; extra-kosher oats shown as Yoshon (PR, not deployed)
+- **File(s) changed:** `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `write_tickets.py`, `ledger-ticket.js`, `make-formula.js`, `shift-summary.js`, `103_yoshon_receiving.sql`, `103_yoshon_receiving_down.sql`, `test_yoshon_receiving.py`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Receiving Oats requires oats_kind regular/yoshon (no default); Yoshon creates the lot extra_kosher (migration 103 trigger change); receiving onto a lot of the other kind is refused; extra-kosher ingredient lots are labelled Yoshon across drafts, receipts, traces, shift summary, Make screen and oats messages; Regular/Yoshon buttons on the dashboard draft card; regression row 327.
+- **Why:** Owner decision 2026-12-01: Semican ships regular (10GFLOA50) and Yoshon (10KGFLOA50) oats; the receiver must say which, and staff call it Yoshon.
+---
+
+## 2026-12-01 13:08 — Kosher oats guard: Sunshine/Setton batches use only extra-kosher oats, overridable with a typed reason (PR, not deployed)
+- **File(s) changed:** `kosher_oats.py`, `main.py`, `ticket_actions.py`, `write_tickets.py`, `formula_entry.py`, `oat_bran_substitution.py`, `adjustment_alerts.py`, `exceptions_enforcement.py`, `shift_summary.py`, `ledger-ticket.js`, `make-formula.js`, `exceptions-guide.js`, `ledger-ui.js`, `101_kosher_oats_guard.sql`, `102_kosher_oats_catalog.sql`, `101_kosher_oats_guard_down.sql`, `102_kosher_oats_catalog_down.sql`, `test_kosher_oats_guard.py`, `test_batch_lot_balances_round_d.py`, `routes.jsonl`, `openapi.jsonl`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** New kosher_oats.py: batches that are extra_kosher or brand Sunshine/Setton use only extra-kosher lots of kosher-controlled ingredients (Oats), other batches never; suggestions, worker picks, legacy routes, oat-bran swap and pack source all checked; refusals are overridable with a typed reason by a named person, recorded in kosher_overrides, a lot event, an owner exception and an owner email. Owner-only POST /lots/{id}/kosher-upgrade. Migration 101 (schema, off until marker) and 102 (catalog: 295 brand Sunshine, Vanilla Crisp #16 EK batch, Setton 129/133 pack sources). Dashboard Override control and lot labels. Route contract fixtures regenerated; regression row 325.
+- **Why:** Michael's 2026-12-01 decisions: the Semican extra-kosher oats (lot 26-11-25-QUAL-002) may only go into Sunshine and Setton products, and FL had no ingredient-level kosher check. Nothing deployed, no migration applied, no lot upgraded.
+
+---
+
+## 2026-11-30 15:02 — Record TX 3187 void of 2026-11-30 (changelog row 323)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added FACTORY_LEDGER_CHANGELOG row 323: Arturo's Found-inventory entry TX 3187 FND-261130-002 (120 lb of Coconut Sweetened Flake CNS 10 LB, product 156, lot 1828 OCT 26 2026) was voided in production as VD-261130-001 with the owner key after a BACKUP OK and a check that nothing had consumed it; lot 1828 back to 0 lb. Also notes, as observed only, Arturo's own re-entry TX 3188 FND-261130-003 (300 lb of CNS 25 LB, product 157, on existing lot 1800). Docs only; no database write in this change.
+- **Why:** Michael approved the void on 2026-11-30 (wrong case size: the 12 cases are 25 lb cases) and asked for a record PR with a changelog row.
+
+---
+
+## 2026-11-26 19:59 — Make screen records the weighed batch output (sweetened coconut yield)
+- **File(s) changed:** `main.py`, `write_tickets.py`, `ticket_actions.py`, `formula_entry.py`, `reconciliation.py`, `assistant_tools.py`, `dashboard/entry.js`, `dashboard/make-formula.js`, `dashboard/ledger-ui.js`, `dashboard/ledger-forms.css`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_weighed_make_output.py`, `tests/test_weighed_make_browser.js`, `tests/visual/run-weighed-make.mjs`, `tests/visual/person_selection_fixture.py`, `tests/fixtures/route_contract/openapi.jsonl`, `docs/ARCHITECTURE-MAP.md`, `docs/production/formula-driven-entry.md`, `docs/production/yield-variance-recommendation-2026-11-02.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Optional weighed_output_lb on /make/prepare and a Weighed output field on the Make screen: the output lot gets the scale reading while ingredients stay recipe x pans; >5% off standard needs an acknowledgement, >25% is refused; blank keeps the old payload and posting; reconciliation checks weighed makes against their pans; legacy /make, GPT schema and the Assistant unchanged. Changelog row 322.
+- **Why:** Owner decision 2026-11-26: sweetened coconut runs weigh ~1% over 360 lb per pan, so packs ran over the batch lot and opened SHORTAGE exceptions almost every run.
 
 ---
 

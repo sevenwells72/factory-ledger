@@ -45,7 +45,8 @@
 
   // The immutable values come from FL; these helpers only localise their presentation.
   const localized = (value, field, lang) => value[`${field}_${lang === 'es' ? 'es' : 'en'}`] ?? value[field] ?? value[`${field}_en`] ?? '';
-  const tierText = (tier, lang) => tier === 'extra_kosher' ? 'Extra-kosher' :
+  // Extra-kosher ingredient lots (oats) read "Yoshon" (owner, 2026-12-01); FL sends that label.
+  const tierText = (tier, lang, label) => tier === 'extra_kosher' ? (label === 'Yoshon' ? 'Yoshon' : 'Extra-kosher') :
     tier === 'regular' ? 'Regular' : (tier || (lang === 'es' ? 'sin registrar' : 'not recorded'));
   const stampText = iso => iso ? `${String(iso).slice(0, 10)} ${clock(iso)}`.trim() : '';
   const hasKosherEvidence = row => ['kosher_tier', 'kosher_label', 'transaction_kosher_downgrade', 'kosher_attested_by_actor_id', 'kosher_attested_at']
@@ -59,17 +60,27 @@
     return prefix + `actor #${actorId}` + (at ? ` · ${at}` : (lang === 'es' ? ' · hora sin registrar' : ' · time not recorded'));
   }
 
+  // 113: who pressed the owner's approval or release, as FL stored it.
+  function pressHtml(row, lang) {
+    const press = row.owner_press;
+    if (!press) return '';
+    const es = lang === 'es', label = es ? press.label_es : press.label;
+    const words = !press.go_ahead_words ? '' : press.words_are_summary ? `. ${press.go_ahead_words}` : `${es ? '. Palabras de Michael: “' : '. Michael’s words: “'}${press.go_ahead_words}”`;
+    const text = press.recorded ? `${label} · ${stampText(press.pressed_at)}${words}` : (es ? 'Cómo se presionó el botón: ' : 'How the button was pressed: ') + label;
+    return `<div class="kosher-evidence" data-owner-press="${esc(press.pressed_by || 'not_recorded')}"><span>${esc(text)}</span></div>`;
+  }
+
   function kosherEvidenceHtml(row, lang) {
     let html = '';
     if (hasKosherEvidence(row)) {
-      const tier = (lang === 'es' ? 'Nivel kosher: ' : 'Kosher tier: ') + tierText(row.kosher_tier, lang);
+      const tier = (lang === 'es' ? 'Nivel kosher: ' : 'Kosher tier: ') + tierText(row.kosher_tier, lang, row.kosher_label);
       const label = (lang === 'es' ? 'Etiqueta: ' : 'Label: ') + (row.kosher_label || (lang === 'es' ? 'sin registrar' : 'not recorded'));
       const downgrade = (lang === 'es' ? 'Cambio a regular: ' : 'Downgrade: ') +
         (row.transaction_kosher_downgrade === true ? (lang === 'es' ? 'Sí' : 'Yes') : row.transaction_kosher_downgrade === false ? 'No' : (lang === 'es' ? 'sin registrar' : 'not recorded'));
       html += `<div class="kosher-evidence"><span>${esc(tier)} · ${esc(label)}</span><span>${esc(downgrade)}</span><span>${esc(attestationText(row, lang, row.held === true && row.posted === false))}</span></div>`;
     }
     const lots = row.detail && row.detail.kosher_lots || [];
-    if (lots.length) html += `<div class="kosher-lot-evidence">${lots.map(lot => `<span>${esc((lang === 'es' ? 'Lote #' : 'Lot #') + lot.lot_id)}: ${esc(tierText(lot.kosher_tier, lang))} · ${esc(attestationText(lot, lang, false))}</span>`).join('')}</div>`;
+    if (lots.length) html += `<div class="kosher-lot-evidence">${lots.map(lot => `<span>${esc((lang === 'es' ? 'Lote #' : 'Lot #') + lot.lot_id)}: ${esc(tierText(lot.kosher_tier, lang, lot.kosher_label))} · ${esc(attestationText(lot, lang, false))}</span>`).join('')}</div>`;
     return html;
   }
 
@@ -87,7 +98,7 @@
     if (row.late_entry) meta.push(lang === 'es' ? `tardía ${row.hours_late} h` : `late ${row.hours_late} h`);
     if (row.entered_on_later_day) meta.push(lang === 'es' ? 'registrado otro día' : 'entered on a later day');
     return `<div class="${cls}" data-receipt="${esc(row.receipt_number)}"><span class="receipt-number">${esc(row.receipt_number)}</span><span class="line">${esc(line)}</span>` +
-      `<div class="meta">${esc(meta.join(' · '))}</div>${kosherEvidenceHtml(row, lang)}${(row.flags || []).map(f => flagHtml(f, lang)).join('')}</div>`;
+      `<div class="meta">${esc(meta.join(' · '))}</div>${kosherEvidenceHtml(row, lang)}${pressHtml(row, lang)}${(row.flags || []).map(f => flagHtml(f, lang)).join('')}</div>`;
   }
 
   function expectationRowHtml(row, lang) {

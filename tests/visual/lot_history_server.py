@@ -27,6 +27,8 @@ from tests.test_trace_batch_input_tree import item, post, receive
 conn = psycopg2.connect(url)
 lock = threading.RLock()
 with conn.cursor(cursor_factory=RealDictCursor) as cur:
+    for migration in ('101_kosher_oats_guard', '105_lot_holds'):
+        cur.execute((ROOT/'migrations'/(migration+'.sql')).read_text())
     # Only this rolled-back connection sees the name-selection fixture.
     cur.execute('CREATE TEMP TABLE person_choices(actor_id integer,display_name text,sort_order integer)')
     cur.execute("INSERT INTO actors(name,role,key_hash,active) VALUES ('LH browser owner','owner',%s,true) RETURNING id",('b'*64,))
@@ -57,6 +59,15 @@ with conn.cursor(cursor_factory=RealDictCursor) as cur:
         label_inputs.append((pid, cur.fetchone()['id']))
     post(cur, 'make', '2026-11-06 14:00', [(label_batch,20),(label_inputs[0],-10),(label_inputs[1],-10)])
 
+    cur.execute("INSERT INTO lots(product_id,lot_code,entry_source) VALUES (%s,'LH-BROWSER-BULK-FREE','received') RETURNING id", (bulk[0],))
+    free_bulk = (bulk[0], cur.fetchone()['id'])
+    receive(cur, free_bulk, 5, 'Local test receipt')
+    cur.execute("""INSERT INTO lot_holds(lot_id,transaction_id,reason_code,held_by_actor_id)
+                   VALUES (%s,%s,'KOSHER_OATS_NOT_YASHAN',%s) RETURNING id""", (bulk[1], makes[0], actor))
+    root_hold = cur.fetchone()['id']
+    cur.execute("""INSERT INTO lot_holds(lot_id,transaction_id,reason_code,held_by_actor_id,root_hold_id,detail)
+                   VALUES (%s,%s,'KOSHER_OATS_NOT_YASHAN',%s,%s,jsonb_build_object('carried_from_lot_id',%s))""",
+                (finished[1], packed, actor, root_hold, bulk[1]))
 
 
 @contextmanager
@@ -111,7 +122,7 @@ async def observe_real_requests(request, call_next):
 
 @main.app.get('/__lot_history_test')
 def observations():
-    return {'label_batch':label_batch, 'oats':oats, 'finished':finished, 'makes':makes, 'packed':packed, 'shipped':shipped, 'requests':requests}
+    return {'label_batch':label_batch, 'oats':oats, 'bulk':bulk, 'finished':finished, 'makes':makes, 'packed':packed, 'shipped':shipped, 'requests':requests}
 
 
 try:

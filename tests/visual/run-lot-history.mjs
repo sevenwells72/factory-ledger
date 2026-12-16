@@ -64,6 +64,7 @@ try {
     await page.getByRole('heading',{name:'Lot history — Oats'}).waitFor();
     const rows=page.locator('#historyContent tbody tr');
     assert.equal(await rows.count(),2,'found and fully consumed received lots');
+    assert.equal(await page.locator('#historyContent [data-on-hold]').count(),0,'ordinary lots have no hold badge');
     assert((await rows.first().innerText()).includes('Found inventory'));
     const old=page.getByRole('link',{name:'LH-BROWSER-OATS',exact:true});
     assert((await old.locator('xpath=ancestor::tr').innerText()).includes('0 lb'));
@@ -78,6 +79,14 @@ try {
     assert(text.includes('Supplier <script>bad</script>'),'receipt values stay literal text');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     await page.screenshot({path:path.join(out,`forward-${width}-${theme}.png`),fullPage:true});
+    await page.goto(origin+`/dashboard/lot-history.html?product_id=${info.bulk[0]}`,{waitUntil:'domcontentloaded'});
+    await page.getByRole('heading',{name:'Lot history — LH browser bulk'}).waitFor();
+    assert.equal(await page.locator('#historyContent [data-on-hold]').count(),1);
+    const heldRow=page.getByRole('link',{name:'LH-BROWSER-BULK',exact:true}).locator('xpath=ancestor::tr');
+    assert.equal(await heldRow.locator('.badge.stock-critical[data-on-hold]').innerText(),'ON HOLD');
+    const freeRow=page.getByRole('link',{name:'LH-BROWSER-BULK-FREE',exact:true}).locator('xpath=ancestor::tr');
+    assert.equal(await freeRow.locator('[data-on-hold]').count(),0);
+    await page.screenshot({path:path.join(out,`held-history-${width}-${theme}.png`),fullPage:true});
     // Finished-product entry must open both directions.
     await page.goto(origin+'/dashboard/index.html?section=operations',{waitUntil:'domcontentloaded'});
     const finished=page.locator(`#finished-goods-panels .lot-history-action[href*="product_id=${info.finished[0]}"]`);
@@ -94,6 +103,8 @@ try {
     assert(!/HTTP 40[13]|failed|error|not defined/i.test(lotPanelText),lotPanelText);
     await page.locator('#lot-panel-close').tap();
     await finished.tap();
+    await page.getByRole('heading',{name:'Lot history — Granola SS Chocolate Chip 12x10 OZ Case'}).waitFor();
+    assert.equal(await page.locator('#historyContent .badge.stock-critical[data-on-hold]').innerText(),'ON HOLD');
     await page.getByRole('link',{name:'LH-BROWSER-FINISHED',exact:true}).tap();
     await page.locator('#traceDetail .audit-section').first().waitFor();
     const backward=await page.locator('#traceDetail').innerText();

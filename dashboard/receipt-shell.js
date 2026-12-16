@@ -20,7 +20,7 @@
     // Always first and always visible: every page's way back to the dashboard home.
     const home=document.createElement('a');home.href=page('index.html');home.textContent='Dashboard / Panel';home.dataset.flDashboard='';bar.append(home);
     bar.append(form);
-    for (const [name,text] of [['exceptions.html','Exceptions / Excepciones'],['entry.html','Record entry / Registrar'],['office.html','Office / Oficina'],['fl-assistant.html','FL Assistant / Asistente FL']]) {const a=document.createElement('a');a.dataset.flWriteUi='';a.href=page(name);a.textContent=text;bar.append(a);}
+    for (const [name,text] of [['notices.html','My notices / Mis avisos'],['unmatched-deliveries.html','Unmatched deliveries / Entregas sin pedido'],['exceptions.html','Exceptions / Excepciones'],['entry.html','Record entry / Registrar'],['office.html','Office / Oficina'],['fl-assistant.html','FL Assistant / Asistente FL']]) {const a=document.createElement('a');a.dataset.flWriteUi='';a.href=page(name);a.textContent=text;bar.append(a);}
     // Read-only views of the day work without personal sign-in, so this link always shows.
     const shift=document.createElement('a');shift.href=page('shift-summary.html');shift.textContent='Shift summary / Resumen del turno';bar.append(shift);
     host.append(bar);

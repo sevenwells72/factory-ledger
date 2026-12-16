@@ -184,7 +184,7 @@ def test_standalone_ids_only_and_open_order_acknowledgement(client,db_cursor,shi
 @pytest.mark.parametrize('bad',['unknown','other_actor','other_ticket'])
 def test_p113_adjust_found_and_held_approval(client,db_cursor,shipping,actors,action,bad):
     key=actors['floor']['key'];body={'reason_code':'physical_count'}
-    if action=='adjust':path='/adjust/prepare';body.update(lot_id=shipping['lot_id'],delta_lb=600)
+    if action=='adjust':path='/adjust/prepare';body.update(lot_id=shipping['lot_id'],delta_lb=600,note='Counted the pallets again')
     else:path='/inventory/found/prepare';body.update(product_id=shipping['products']['food'],quantity=600)
     r=client.post(path,json=body,headers=headers(key));assert r.status_code==200,r.text;p=r.json()
     held=commit(client,p,key);assert held.status_code==202,held.text
@@ -265,7 +265,7 @@ def test_p113_counted_resolution_requires_resolvers_real_context(client,db_curso
         a=upload(client,actors['owner']['key'] if bad=='other_actor' else key,'correction_photo');ref=a['attachment_ref']
         if bad=='other_actor':status=403;code='ATTACHMENT_WRONG_ACTOR'
         else:
-            p=client.post('/adjust/prepare',json={'lot_id':items['ingredient']['lot_id'],'delta_lb':-1,'reason_code':'physical_count'},headers=headers(key)).json()
+            p=client.post('/adjust/prepare',json={'lot_id':items['ingredient']['lot_id'],'delta_lb':-1,'reason_code':'physical_count','note':'Counted the shelf again'},headers=headers(key)).json()
             db_cursor.execute('UPDATE attachments SET ticket_id=%s WHERE id=%s',(p['ticket_id'],a['id']));code='ATTACHMENT_WRONG_CONTEXT'
     body={'resolution_kind':'counted','counted_lb':600,'note':'Counted pallet','attachment_ref':ref}
     error(client.post(f'/exceptions/{exc}/resolve',json=body,headers=headers(key)),status,code)
@@ -278,7 +278,7 @@ def test_p113_counted_resolution_requires_resolvers_real_context(client,db_curso
 def test_correction_upload_id_in_prepare_posts_with_verified_transaction_link(client,db_cursor,shipping,actors,action):
     key=actors['floor']['key'];a=upload(client,key,'correction_photo')
     b={'attachment_id':a['id'],'reason_code':'physical_count'}
-    if action=='adjust':path='/adjust/prepare';b.update(lot_id=shipping['lot_id'],delta_lb=600)
+    if action=='adjust':path='/adjust/prepare';b.update(lot_id=shipping['lot_id'],delta_lb=600,note='Counted the pallets again')
     else:path='/inventory/found/prepare';b.update(product_id=shipping['products']['food'],quantity=600)
     p=client.post(path,json=b,headers=headers(key));assert p.status_code==200,p.text
     r=commit(client,p.json(),key);assert r.status_code==200,r.text
