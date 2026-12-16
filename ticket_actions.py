@@ -56,13 +56,14 @@ def response_dict(response):
     return response
 
 
-def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=None, kosher_override=None):
+def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=None, kosher_override=None, single_lot_pids=()):
     # single_lot (Make screen): suggest ONE lot per ingredient for the whole amount —
     # the oldest whose book stock covers it, or, when none does, the oldest with
     # book stock. An older lot showing a small leftover is passed over (the Make
     # screen says so: formula_entry.older_lot_warnings). FL never spills into a
     # second lot on book balances alone; a real second lot is added by the worker
     # with its pounds. Any uncovered pounds stay on that lot and post as a shortage (R3).
+    # single_lot_pids: the same rule for these ingredients only (the coconut of a granola Make, card A03).
     # Fetch every candidate's identity and posted balance once. This preserves
     # the old per-product FIFO order, including zero/negative lots used by the
     # shortage policy, while avoiding two database trips for every lot.
@@ -104,7 +105,7 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=
                 rows = kosher_oats.pick(cur, batch, pid, rows, override=kosher_override, stock_key='on_hand_lb',
                                         ingredient_name=rows[0]['product_name'] if rows else None)
         remaining = needed
-        if single_lot and pid not in overrides:
+        if (single_lot or pid in single_lot_pids) and pid not in overrides:
             stocked = [r for r in rows if float(r['on_hand_lb']) > api.BALANCE_EPSILON]
             # Which kind of oats a batch draws (regular or Yoshon) is the kosher oats rule's
             # choice, already made by the order of `rows`. For an ingredient that rule governs,
@@ -220,7 +221,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
             input_plan = (choose_inputs(api, cur, automatic, overrides, single_lot=True, batch=p,
                                         kosher_override=kosher_override) + formula_state['plan']
                           if formula_state else choose_inputs(api, cur, automatic, overrides, batch=p,
-                                                              kosher_override=kosher_override))
+                                                              kosher_override=kosher_override,
+                                                              single_lot_pids={coconut['chosen']} if coconut else ()))
             if formula_state:
                 # Ingredients whose lot FL suggested (not the worker's lines or a chosen lot):
                 # only these get the "older lot passed over" note.

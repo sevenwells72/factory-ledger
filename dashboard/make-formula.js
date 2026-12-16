@@ -67,11 +67,14 @@
         total.className=!zero&&!over?'muted':'notice';total.dataset.over=String(over&&!zero);
         reasonArea.hidden=!zero;if(zero)edit.open=true;bags.forEach(b=>b.paint());}
       // The lots decide: the lit button follows the lots on the card, so picking a lot of the other coconut moves it.
-      function paintCoconut(){if(!ing.coconut)return;const lots=[...ing.candidates,...(ing.unstocked_lots||[])],by={};for(const b of bags){const c=lots.find(l=>String(l.lot_id)===b.lot.value);if(c?.product_id)by[c.product_id]=(by[c.product_id]||0)+pounds(b.lb).value;}
+      function coconutPounds(){const lots=[...ing.candidates,...(ing.unstocked_lots||[])],by={};for(const b of bags){const c=lots.find(l=>String(l.lot_id)===b.lot.value);if(c?.product_id)by[c.product_id]=(by[c.product_id]||0)+pounds(b.lb).value;}return by;}
+      // Same rule as the server (coconut_choice._from_line): the other coconut only when more of it was used.
+      function coconutUsed(){const by=coconutPounds(),other=ing.coconut.options.find(o=>o.product_id!==ing.product_id)?.product_id;return (by[other]||0)>(by[ing.product_id]||0)?other:ing.product_id;}
+      function paintCoconut(){if(!ing.coconut)return;const by=coconutPounds();
         const inUse=ing.coconut.options.filter(o=>by[o.product_id]>0),both=inUse.length>1,on=both?null:(inUse[0]?.product_id??ing.coconut.chosen_product_id);
         coconutButtons.forEach(b=>{const lit=on===null||b.dataset.coconut===String(on),only=on!==null&&lit;b.dataset.on=String(only);b.setAttribute('aria-checked',String(only));b.className=lit?'coconut-type selected':'coconut-type';});
         ui.setText(coconutNote,both?ui.t('Both coconuts are used in this batch.','Esta tanda usa los dos cocos.'):ing.coconut.from_last_make&&on===ing.coconut.chosen_product_id?ui.t('Same as the last granola Make. Tap the other one if you opened a different coconut.','Igual que en la última producción de granola. Toca el otro si abriste un coco diferente.'):ui.t('Tap the coconut you used. Either one is fine.','Toca el coco que usaste. Cualquiera de los dos está bien.'));}
-      const item={ing,bags,reason,note,box,edit,sum,refresh,invalid};cards.push(item);
+      const item={ing,bags,reason,note,box,edit,sum,refresh,invalid,coconutUsed};cards.push(item);
       function addBag(bag){
         const row=ui.el('fieldset',undefined,rows);row.className='formula-bag';
         const lb=ui.el('input');lb.name='bag_lb';lb.type='number';lb.step='any';lb.min='0';lb.inputMode='decimal';lb.value=bag?.quantity_lb!=null?String(bag.quantity_lb):'';
@@ -135,8 +138,8 @@
     function selections(){return cards.flatMap(c=>kept(c.bags)).filter(b=>b.evidence).map(b=>({lot_id:Number(b.lot.value),method:b.evidence.method,value:b.evidence.value}));}
     function pending(){return cards.flatMap(c=>kept(c.bags)).filter(b=>!b.evidence).length;}
     function invalidCount(){return cards.reduce((n,c)=>n+c.invalid(),0);}
-    function read({without}={}){const lines=[];let issue=null;
-      for(const {ing,bags,reason,note,invalid} of cards){if(ing.product_id===without)continue;const used=kept(bags);
+    function read(){const lines=[];let issue=null;
+      for(const {ing,bags,reason,note,invalid} of cards){const used=kept(bags);
         if(invalid())issue=issue||ui.t('Pounds cannot be negative ('+ing.product_name+'). Fix the amount; nothing was changed.','Las libras no pueden ser negativas ('+ing.product_name+'). Corrige la cantidad; no se cambió nada.');
         if(bags.length&&!used.length&&!invalid()&&ing.standard_lb>0&&!(ing.swap_role==='from'&&swapLb()>0))issue=issue||ui.t('Enter the pounds used for '+ing.product_name+', or tap "Not used (0 lb)".','Escribe las libras usadas de '+ing.product_name+', o toca "No se usó (0 lb)".');
         if(bags.some(b=>!b.lot.value&&pounds(b.lb).value>0))issue=issue||ui.t('Choose a lot for every pound entered ('+ing.product_name+').','Elige un lote para cada libra escrita ('+ing.product_name+').');
@@ -144,6 +147,6 @@
       return {lines,confirmations:selections(),issue};}
     check=ui.el('button',ui.t('Check lots and pounds → new draft','Verificar lotes y libras → nuevo borrador'),checkHost);check.type='button';check.dataset.formulaUpdate='';check.disabled=invalidCount()>0;
     check.onclick=()=>{if(check.disabled)return;const {lines,confirmations:next,issue}=read();if(issue){problem.hidden=false;ui.setText(problem,issue);return;}problem.hidden=true;update(lines,next);};
-    return {read,check,selections,pending,invalid:invalidCount,anchor:()=>lastEdited};
+    return {read,coconut:()=>cards.find(c=>c.ing.coconut)?.coconutUsed(),check,selections,pending,invalid:invalidCount,anchor:()=>lastEdited};
   };
 })(window);

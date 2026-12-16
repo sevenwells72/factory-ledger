@@ -168,6 +168,15 @@ def facts(state, requirements, standard_lb, *, on_screen):
     return result
 
 
+def review_row(fact):
+    """The listed, never highlighted, review row: which coconut stood in for the recipe's."""
+    return {'product_id': fact['product_id'], 'product_name': fact['product_name'], 'kind': 'coconut',
+            'standard_lb': fact['recipe_lb'], 'used_lb': fact['used_lb'], 'checked_lb': fact['used_lb'],
+            'difference_pct': None, 'reason_code': REASON, 'note': None,
+            'substituted_for': fact['recipe_product_id'], 'recipe_product_name': fact['recipe_product_name'],
+            'swap_lb': None, 'swapped_to': None, 'weekly_view': True}
+
+
 def other_text(row, lang='en'):
     if lang == 'es':
         return (f"{row['product_name']} {row['used_lb']:g} lb en lugar de {row['recipe_product_name']}"

@@ -459,7 +459,11 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
             # Spec D6 / 4.2 item 5: formula-entry review rows (> 10% off recipe, not used,
             # swapped) are highlighted here, beside the correction highlights.
             who = row['actor']['name'] or '?'
-            for review in response.get('ingredient_review') or []:
+            reviews = list(response.get('ingredient_review') or [])
+            choice = response.get('coconut_choice') or {}
+            if choice.get('differs') and not any(r['kind'] == 'coconut' for r in reviews):
+                reviews.append(coconut_choice.review_row(choice))     # an Assistant draft has no formula-entry review
+            for review in reviews:
                 code, severity = INGREDIENT_FLAGS[review['kind']]
                 shown = ('listed', 'listado') if review['kind'] == 'coconut' else ('highlighted', 'resaltado')
                 row['flags'].append(_flag(code, severity,

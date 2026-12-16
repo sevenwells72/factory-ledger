@@ -220,13 +220,38 @@ def test_coconut_batches_have_no_choice(client, db_cursor, actors, coco):
     assert 'COCONUT_CHOICE_NOT_ALLOWED' in response.text
 
 
-def test_the_twelve_granola_recipes_and_no_coconut_batch(db_cursor):
-    """Every recipe that names one of the two coconuts: granola switches, coconut batches do not."""
-    db_cursor.execute('''SELECT DISTINCT p.id,p.name,p.type FROM products p JOIN batch_formulas bf ON bf.product_id=p.id
-        JOIN products i ON i.id=bf.ingredient_product_id
-        WHERE i.odoo_code=ANY(%s) AND NOT COALESCE(bf.exclude_from_inventory,false) AND p.type='batch' ''', (list(coconut_choice.TYPES),))
-    for row in db_cursor.fetchall():
-        assert (coconut_choice.identities(db_cursor, row) is not None) == ('granola' in row['name'].lower()), row['name']
+def test_every_granola_recipe_has_the_choice_and_no_coconut_batch_does(db_cursor, coco):
+    """Both directions, the coconut batches, and the recipes the rule must leave alone."""
+    cur = db_cursor
+    made = {}
+    for name, kind, coconuts in (('Batch Classic Granola #9', 'batch', ['macaroon']), ('Batch SS Granola #14', 'batch', ['medium']),
+                                 ('Batch Coconut Sweetened Medium', 'batch', ['medium']), ('Batch Coconut Toasted Sweetened', 'batch', ['macaroon']),
+                                 ('Batch Granola Both Coconuts', 'batch', ['macaroon', 'medium']), ('Batch Granola No Coconut', 'batch', []),
+                                 ('Granola Case 10 LB', 'finished', ['macaroon'])):
+        pid = product(cur, name, kind, 100)
+        recipe_line(cur, pid, coco['oats'], 80)
+        for coconut in coconuts:
+            recipe_line(cur, pid, coco[coconut], 10)
+        cur.execute('SELECT id,name,type FROM products WHERE id=%s', (pid,))
+        pair = coconut_choice.identities(cur, dict(cur.fetchone()))
+        made[name] = pair and (pair[0]['id'], pair[1]['id'])
+    assert made == {'Batch Classic Granola #9': (coco['macaroon'], coco['medium']), 'Batch SS Granola #14': (coco['medium'], coco['macaroon']),
+                    'Batch Coconut Sweetened Medium': None, 'Batch Coconut Toasted Sweetened': None,
+                    'Batch Granola Both Coconuts': None, 'Batch Granola No Coconut': None, 'Granola Case 10 LB': None}
+
+
+def test_a_coconut_with_no_stock_names_the_lot_a_shortage_lands_on(client, db_cursor, actors, coco):
+    made_with(db_cursor, coco['batch'], (coco['macaroon'], coco['mac'], 5), days_ago=0.02)
+    for lot in (coco['med_old'], coco['med']):
+        made_with(db_cursor, coco['batch'], (coco['medium'], lot, float(main.lot_on_hand(db_cursor, lot['id']))), days_ago=0.03)
+    options = {o['product_id']: o for o in coconut_card(prepare(client, actors, body(coco)))['coconut']['options']}
+    assert options[coco['macaroon']]['short_lot_id'] is None
+    short = options[coco['medium']]['short_lot_id']
+    # The screen sends the worker's 42 lb on that lot; FL's own choice of 40 lb lands on the same one.
+    assert [b['lot_id'] for b in coconut_card(prepare(client, actors, body(coco, coconut_product_id=coco['medium'])))['bags']] == [short]
+    item = coconut_card(prepare(client, actors, body(coco, coconut_product_id=coco['medium'], ingredient_lines=[
+        line(coco['medium'], ({'id': short}, 42))])))
+    assert item['product_id'] == coco['medium'] and item['entered_lb'] == 42
 
 
 def test_a_hand_written_substitution_stays_as_written(client, db_cursor, actors, coco):
@@ -250,7 +275,12 @@ def test_the_assistant_draft_follows_the_same_start_and_says_which(client, db_cu
                     acknowledged_warnings=[w['code'] for w in prepared['warnings']]).json()
     assert [r['reason_code'] for r in rows(db_cursor, result['transaction_id'])] == ['coconut_choice']
     used = consumed(db_cursor, result['transaction_id'])
-    assert used[coco['med_old']['id']] + used[coco['med']['id']] == 40.0 and coco['mac']['id'] not in used
+    # The oldest Medium lot that covers all 40 lb, not 15 lb of the older one plus 25 lb; the other ingredients are unchanged.
+    assert used == {coco['oats_bag']['id']: 160.0, coco['med']['id']: 40.0}
+    # The daily summary names the coconut too, although an Assistant draft has no ingredient cards.
+    assert not result.get('ingredient_review')
+    [flag] = shift_flags(client, actors, result['receipt_number'])
+    assert flag['code'] == 'COCONUT_CHOICE' and flag['severity'] == 'info' and '40 lb in place of' in flag['message']
 
 
 def test_a_draft_made_before_this_rule_still_records(client, db_cursor, actors, coco, monkeypatch):

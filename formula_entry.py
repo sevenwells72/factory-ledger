@@ -262,11 +262,7 @@ def review(standard, actual, substitutions, reasons_by_pid, names, swap=None, co
         # Approved either way (Michael, 2026-12-16): listed on the weekly view, never a problem.
         fact = coconut_choice.facts(coconut, actual, standard[coconut['chosen']], on_screen=True)
         if fact['differs']:
-            rows.append({'product_id': fact['product_id'], 'product_name': fact['product_name'], 'kind': 'coconut',
-                         'standard_lb': fact['recipe_lb'], 'used_lb': fact['used_lb'], 'checked_lb': fact['used_lb'],
-                         'difference_pct': None, 'reason_code': coconut_choice.REASON, 'note': None,
-                         'substituted_for': fact['recipe_product_id'], 'recipe_product_name': fact['recipe_product_name'],
-                         'swap_lb': None, 'swapped_to': None, 'weekly_view': True})
+            rows.append(coconut_choice.review_row(fact))
     return rows
 
 
@@ -281,6 +277,15 @@ def supplier_lot(row):
     if code.upper() in ('N/A', 'NA', 'UNKNOWN'):
         return {'kind': 'no_lot', 'code': None}
     return {'kind': 'supplier', 'code': code}
+
+
+def _short_lot(api, cur, pid, needed):
+    """The lot a shortage would land on when a product has no stock; None when it has no lot at all."""
+    import ticket_actions as actions
+    try:
+        return actions.choose_inputs(api, cur, {pid: needed}, {}, single_lot=True)[0]['lot_id']
+    except HTTPException:
+        return None
 
 
 def draft_block(api, cur, product, batches, entry, requirements, input_plan, substitutions, auto_substitutions,
@@ -363,7 +368,9 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
             ingredients[-1]['coconut'] = {
                 'chosen_product_id': pid, 'recipe_product_id': coconut['recipe'], 'recipe_type': coconut['types'][coconut['recipe']],
                 'from_last_make': coconut['from_last'], 'last_receipt': coconut['last_receipt'],
-                'options': [{'product_id': i, 'type': coconut['types'][i], 'product_name': names.get(i)} for i in sorted(coconut['ids'])]}
+                'options': [{'product_id': i, 'type': coconut['types'][i], 'product_name': names.get(i),
+                             'short_lot_id': None if candidates.get(i) else _short_lot(api, cur, i, std)}
+                            for i in sorted(coconut['ids'])]}
     pan_lb = float(product.get('default_batch_lb') or 0)
     if batch_output_lb is not None:
         pan_lb = float(batch_output_lb)    # coconut batch yield rule (110): booked lb per batch
