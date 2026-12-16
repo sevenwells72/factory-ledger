@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 23:19 — Browser test pictures taken out of the branch feat/paired-move-recall-trace
+- **File(s) changed:** `work/lot-history-browser`
+- **What changed:** Removed 27 generated test pictures and reports (made-up data) that an earlier commit on this branch had picked up.
+- **Why:** They are test output, not part of the change
+
+---
+
 ## 2026-12-15 23:06 — Pull request 238: one test sample reason lengthened to main's five-character rule
 - **File(s) changed:** `tests/test_paired_move_recall_trace.py`
 - **What changed:** The sample note 'typo' became 'typed wrong', because main now requires at least five characters for a correction reason. Test only.
