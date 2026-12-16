@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-15 22:56 — Weekly view lists order changes, corrections after shipping and reopened orders
+- **File(s) changed:** `weekly_view.py`, `dashboard/weekly.js`, `dashboard/weekly.html`, `tests/test_weekly_view.py`, `tests/test_weekly_ui.js`, `docs/operating-model/05-guide-michael.md`
+- **What changed:** Three new kinds of lines on Michael's weekly view, read from saved order tickets: an ordered quantity corrected after shipping (old, new, shipped, typed reason), changes to an order already entered (lines, price, ship-by date, customer PO, customer, notes), and reopened orders. None is highlighted. Read-only; no database change.
+- **Why:** Second overnight list, item 7
+
+---
+
 ## 2026-12-15 22:31 — Record the release of pull request 304 (changelog row 377)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** One row added on top, no existing line moved or changed. Row 371 came in with pull request 304 and stays as written.

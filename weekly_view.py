@@ -11,7 +11,8 @@ What the list holds (every fact is already saved; nothing is written and no tabl
   a coconut batch's yield difference; extra-kosher packed as regular;
 * coconut batches nobody finished after two business days;
 * review items closed or waived in the week, and the ones opened in it and not closed in it;
-* orders closed or cancelled;
+* orders closed, cancelled or reopened, changes to an order after it was entered (lines, date,
+  customer PO, notes), and an ordered quantity corrected after shipping;
 * shifts confirmed or reported as "something is missing".
 
 An entry belongs to the week it was RECORDED in, so a back-dated entry is never missed.
@@ -30,6 +31,7 @@ Only Michael may open it; tapping his name is enough. The handler decides, so sh
 The Monday email (`monday_notice`) is one rule of the daily reminder script
 (scripts/notice_reminders.py): a link to last week, to Michael only, no list inside.
 """
+import re
 from datetime import date, datetime, time, timedelta
 from typing import Optional
 
@@ -511,7 +513,7 @@ def _unfinished(cur, people, start, end, now):
 
 
 # ---------------------------------------------------------------------------
-# 6. Orders closed or cancelled, shifts confirmed
+# 6. Orders closed, cancelled, changed or reopened; shifts confirmed
 # ---------------------------------------------------------------------------
 # An order leaves the open list through its own ticket, a status ticket, or (older screens) no ticket.
 ORDER_EXIT = """(w.status='committed' AND (w.action IN ('close_order','cancel_order')
@@ -544,6 +546,111 @@ def _orders(cur, people, start, end):
     return rows
 
 
+ORDER_CHANGES = ('update_order_line', 'add_order_lines', 'cancel_order_line', 'update_order_header', 'reopen_order')
+HEADER_FIELDS = {'customer_id': ('customer', 'cliente'), 'customer_po': ('customer PO', 'PO del cliente'),
+                 'requested_ship_date': ('ship-by date', 'fecha de envío'), 'notes': ('note', 'nota'),
+                 'notes_es': ('Spanish note', 'nota en español')}
+
+
+def _amount(value):
+    """Pounds as typed: 1,092.54, never rounded to a whole pound."""
+    return f'{float(value or 0):,.2f}'.rstrip('0').rstrip('.')
+
+
+def _line_text(line):
+    """'Pallets: 2 each' / 'Classic Granola: 800 lb' for one ordered line."""
+    if line.get('is_service') or not line.get('quantity_lb'):
+        unit = line.get('original_unit') or line.get('unit') or ''
+        return f'{line.get("product") or "?"}: {_amount(line.get("original_quantity") or line.get("quantity"))} {unit}'.strip()
+    return f'{line.get("product") or "?"}: {_amount(line["quantity_lb"])} lb'
+
+
+def _order_changes(cur, people, start, end):
+    """Orders changed after they were entered, and reopened ones. Every change goes through a ticket
+    (the direct routes have had none since November 10, 2026); what it replaced is on the ticket's draft."""
+    rows = []
+    for t in _rows(cur, """
+        SELECT w.receipt_number, w.actor_id, w.operator_id, w.committed_at AS at, w.action, w.payload, w.response, w.draft,
+               so.order_number, c.name AS customer, p.name AS product, sol.quantity_lb AS line_lb
+        FROM write_tickets w LEFT JOIN sales_orders so ON so.id::text=w.payload->>'order_id'
+        LEFT JOIN customers c ON c.id=so.customer_id
+        LEFT JOIN sales_order_lines sol ON sol.id::text=w.payload->>'line_id' LEFT JOIN products p ON p.id=sol.product_id
+        WHERE w.status='committed' AND w.action=ANY(%s) AND w.committed_at >= %s AND w.committed_at < %s
+        ORDER BY w.id""", (list(ORDER_CHANGES), start, end)):
+        action, payload, response, draft = t['action'], t['payload'] or {}, t['response'] or {}, t['draft'] or {}
+        if response.get('replayed'):
+            continue
+        what = ', '.join(x for x in (t['order_number'], t['customer']) if x)
+        kind, details, note = 'order_changed', [], payload.get('reason')
+        shipped = response.get('after_shipping')
+        if shipped:
+            kind, note = 'order_quantity_corrected', shipped.get('reason')
+            old, new, sent = (_amount(shipped[k]) for k in ('old_quantity_lb', 'new_quantity_lb', 'shipped_lb'))
+            details = [(f'{shipped["product"]}: {old} lb → {new} lb ordered', f'{shipped["product"]}: {old} lb → {new} lb pedidas'),
+                       (f'{sent} lb shipped; the shipment and the stock did not change',
+                        f'{sent} lb enviadas; el envío y el inventario no cambiaron')]
+        elif action == 'update_order_line':
+            product = t['product'] or '?'
+            if payload.get('quantity_lb') is not None:
+                old = _old_quantity(draft)
+                details.append((f'{product}: ' + (f'{old} lb → ' if old else 'now ') + f'{_amount(payload["quantity_lb"])} lb',
+                                f'{product}: ' + (f'{old} lb → ' if old else 'ahora ') + f'{_amount(payload["quantity_lb"])} lb'))
+            if payload.get('unit_price') is not None:
+                price = _price(payload['unit_price'])
+                details.append((f'{product}: price now {price}', f'{product}: precio ahora {price}'))
+        elif action == 'add_order_lines':
+            details = [(f'Added {text}', f'Agregado {text}') for text in map(_line_text, response.get('lines_added') or [])]
+        elif action == 'cancel_order_line':
+            text = f'{t["product"] or "?"}' + (f', {_amount(t["line_lb"])} lb' if t['line_lb'] else '')
+            details = [(f'Line cancelled: {text}', f'Línea cancelada: {text}')]
+        elif action == 'update_order_header':
+            before = draft.get('order') or {}
+            for field in payload.get('fields') or []:
+                names = HEADER_FIELDS.get(field, (field, field))
+                old = before.get('customer' if field == 'customer_id' else field)
+                new = response.get('customer_name') if field == 'customer_id' else payload.get(field)
+                if field in ('notes', 'notes_es'):
+                    details.append((f'{names[0]}: {_short(new)}', f'{names[1]}: {_short(new)}'))
+                elif field == 'requested_ship_date':
+                    (old_en, old_es), (new_en, new_es) = _ship_date(old), _ship_date(new)
+                    details.append((f'{names[0]}: {old_en} → {new_en}', f'{names[1]}: {old_es} → {new_es}'))
+                else:
+                    details.append(tuple(f'{name}: {old or "—"} → {new or "—"}' for name in names))
+        else:
+            kind, note = 'reopen_order', payload.get('note')
+        rows.append(_row(f'receipt:{t["receipt_number"]}', t['at'], kind, people.name(t['actor_id'], t['operator_id']),
+                         (what, what), details=details, note=note, receipt=t['receipt_number']))
+    # Reopened on the older direct route: no ticket, only the order itself says so.
+    for o in _rows(cur, """
+        SELECT so.id, so.order_number, so.state_changed_at AS at, so.state_changed_by, so.state_note, c.name AS customer
+        FROM sales_orders so LEFT JOIN customers c ON c.id=so.customer_id
+        WHERE so.state='open' AND so.state_changed_at >= %(start)s AND so.state_changed_at < %(end)s
+          AND COALESCE(so.state_changed_by,'') NOT LIKE 'migration-%%'
+          AND NOT EXISTS (SELECT 1 FROM write_tickets w WHERE w.status='committed' AND w.action='reopen_order'
+                          AND w.payload->>'order_id'=so.id::text AND w.committed_at >= so.state_changed_at
+                          AND w.committed_at < so.state_changed_at + interval '60 seconds')
+        ORDER BY so.id""", {'start': start, 'end': end}):
+        what = ', '.join(x for x in (o['order_number'], o['customer']) if x)
+        rows.append(_row(f'order:{o["id"]}', o['at'], 'reopen_order', people.name(operator=o['state_changed_by']),
+                         (what, what), note=o['state_note']))
+    return rows
+
+
+def _old_quantity(draft):
+    """The pounds before the change: only the sentence the person read on the draft holds them."""
+    found = re.search(r'quantity ([\d,.]+) lb → ', draft.get('summary') or '')
+    return found.group(1) if found else None
+
+
+def _price(value):
+    """$1.61, or $1.6125 when the price has more decimals."""
+    return f'${value:,.2f}' if abs(round(value, 2) - value) < 1e-9 else f'${value:,.4f}'.rstrip('0')
+
+
+def _ship_date(value):
+    return _day(date.fromisoformat(str(value)[:10])) if value else ('none', 'ninguna')
+
+
 def _shifts(cur, people, start, end):
     rows = []
     for s in _rows(cur, 'SELECT id,business_date,actor_id,outcome,notes,confirmed_at FROM shift_confirmations '
@@ -567,6 +674,7 @@ def build(api, cur, monday, now):
     rows += _review_items(cur, people, start, end)
     rows += _unfinished(cur, people, start, end, now)
     rows += _orders(cur, people, start, end)
+    rows += _order_changes(cur, people, start, end)
     rows += _shifts(cur, people, start, end)
     rows.sort(key=lambda r: (datetime.fromisoformat(r['at']), r['key']), reverse=True)
     cur.execute("""SELECT count(*) AS open, count(*) FILTER (WHERE due_at < %s) AS overdue

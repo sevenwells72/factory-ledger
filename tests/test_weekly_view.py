@@ -21,7 +21,9 @@ from tests.test_actor_attribution import actors, client  # noqa: F401
 from tests.test_batch_yield import coconut, make, pack, pack_body  # noqa: F401
 from tests.test_adjust_destinations import MIGRATION as ADJUST_MIGRATION
 from tests.test_exceptions_enforcement import adjust, found, set_balance
+from tests.test_luz_office_limits import correction, mailed, shipped  # noqa: F401
 from tests.test_person_notices import ENV, Mailbox, notices_on, rows as notice_rows  # noqa: F401
+from tests.test_ship_tickets import create_body, new_order, shipping, storage  # noqa: F401
 from tests.test_trusted_browsers import approved, as_person, migrated, owner_session, people  # noqa: F401
 from tests.test_write_tickets import commit, error, headers
 from tests.test_write_tickets_part2 import items, prepare  # noqa: F401
@@ -429,6 +431,90 @@ def test_orders_show_once_however_they_were_closed(client, db_cursor, people):
                    (f'order:{again}', 'cancel_order', 'Luz', 'Closed, reopened, then cancelled'),
                    ('receipt:ORD-WV-2', 'cancel_order', 'Luz', None), ('receipt:ORD-WV-3', 'close_order', 'Luz', None),
                    ('receipt:ORD-WV-5', 'close_order', 'Luz', None)]
+
+
+def order_ticket(client, path, body, who):
+    """An order ticket the way the Office and order pages send it: prepare, then Record."""
+    r = client.post(f'/sales/orders/{path}/prepare', json={'client_source': 'dashboard', **body}, headers=named(who))
+    assert r.status_code == 200, r.text
+    done = client.post(f'/tickets/{r.json()["ticket"]}/commit', headers=named(who), json={
+        'payload_hash': r.json()['payload_hash'], 'acknowledged_warnings': [w['code'] for w in r.json()['warnings'] if w.get('requires_ack')]})
+    assert done.status_code == 200, done.text
+    return done.json()
+
+
+def texts(line, lang='en'):
+    return [d[lang] for d in line['details']]
+
+
+def test_a_quantity_corrected_after_shipping_is_listed_with_old_new_shipped_and_reason(client, db_cursor, people, shipped):
+    draft = correction(client, shipped, named('Luz'), 75)
+    assert draft.status_code == 200, draft.text
+    assert not [r for r in weekly(client)['rows'] if r['kind'] == 'order_quantity_corrected']       # a draft is not a change
+    done = client.post('/tickets/' + draft.json()['ticket'] + '/commit', headers=named('Luz'),
+                       json={'payload_hash': draft.json()['payload_hash'], 'acknowledged_warnings': []})
+    assert done.status_code == 200, done.text
+    line = row(weekly(client), kind='order_quantity_corrected')
+    assert (line['who_en'], line['note'], line['receipt_number'], line['highlighted']) == (
+        'Luz', 'The customer PO says another quantity', done.json()['receipt_number'], False)
+    assert texts(line)[0].endswith(': 50 lb → 75 lb ordered') and texts(line, 'es')[0].endswith(': 50 lb → 75 lb pedidas')
+    assert texts(line)[1] == '50 lb shipped; the shipment and the stock did not change'
+    assert not [r for r in weekly(client)['rows'] if r['kind'] == 'order_changed']                  # listed once
+
+
+def test_changes_to_an_open_order_say_what_changed_from_what(client, db_cursor, actors, people, shipping):
+    oid = new_order(client, shipping, actors['owner']['key'])
+    db_cursor.execute('SELECT id,product_id FROM sales_order_lines WHERE sales_order_id=%s AND quantity_lb>0 ORDER BY id', (oid,))
+    line = db_cursor.fetchone()
+    db_cursor.execute('SELECT name FROM products WHERE id=%s', (line['product_id'],))
+    product = db_cursor.fetchone()['name']
+    assert not [r for r in weekly(client)['rows'] if r['kind'] == 'order_changed']                  # entering an order is not a change
+    receipts = [order_ticket(client, f'{oid}/lines/{line["id"]}/update', {'quantity_lb': 125, 'unit_price': 1.61}, 'Luz'),
+                order_ticket(client, f'{oid}/header', {'requested_ship_date': '2027-01-15', 'customer_po': 'WV-PO-2'}, 'Luz'),
+                order_ticket(client, f'{oid}/header', {'requested_ship_date': None, 'notes': 'Call before delivery'}, 'Miriam'),
+                order_ticket(client, f'{oid}/lines', {'lines': [{'product_id': line['product_id'], 'quantity_lb': 25}]}, 'Miriam'),
+                order_ticket(client, f'{oid}/lines/{line["id"]}/cancel', {'reason': 'Customer does not want it'}, 'Luz')]
+    doc = weekly(client)
+    edit, header, cleared, added, cancelled = (row(doc, receipt_number=r['receipt_number']) for r in receipts)
+    assert {r['kind'] for r in (edit, header, cleared, added, cancelled)} == {'order_changed'}
+    assert texts(edit) == [f'{product}: 50 lb → 125 lb', f'{product}: price now $1.61']
+    assert texts(edit, 'es')[1] == f'{product}: precio ahora $1.61'
+    assert any(t.startswith('ship-by date: ') and t.endswith(' → Jan 15') for t in texts(header))
+    assert any(t.startswith('fecha de envío: ') and t.endswith(' → 15 ene') for t in texts(header, 'es'))
+    assert any(t.startswith('customer PO: ') and t.endswith(' → WV-PO-2') for t in texts(header))
+    assert 'ship-by date: Jan 15 → none' in texts(cleared) and 'note: Call before delivery' in texts(cleared)
+    assert texts(added) == [f'Added {product}: 25 lb']
+    assert (texts(cancelled), cancelled['note']) == ([f'Line cancelled: {product}, 125 lb'], 'Customer does not want it')
+    assert [r['who_en'] for r in (edit, cleared, added, cancelled)] == ['Luz', 'Miriam', 'Miriam', 'Luz']
+    assert not any(r['highlighted'] for r in (edit, header, cleared, added, cancelled))
+
+
+def test_a_reopened_order_is_listed_once_by_ticket_or_by_the_older_direct_route(client, db_cursor, actors, people, shipping):
+    def order(po):
+        r = client.post('/sales/orders/prepare', json={**create_body(shipping), 'customer_po': po}, headers=headers(actors['owner']['key']))
+        assert r.status_code == 200, r.text
+        done = commit(client, r.json(), actors['owner']['key'], acknowledged_warnings=[w['code'] for w in r.json()['warnings'] if w.get('requires_ack')])
+        assert done.status_code == 200, done.text
+        return done.json()['order_id']
+    oid, other, moved = (order(f'WV-{n}') for n in range(3))
+    order_ticket(client, f'{oid}/cancel', {'reason': 'customer_cancelled'}, 'Michael')
+    done = order_ticket(client, f'{oid}/reopen', {'note': 'The rest ships Friday'}, 'Michael')
+    db_cursor.execute("UPDATE sales_orders SET state_changed_at=now(),state_changed_by='Luz',state_note='By mistake' WHERE id=%s", (other,))
+    db_cursor.execute("UPDATE sales_orders SET state_changed_at=now(),state_changed_by='migration-051' WHERE id=%s", (moved,))
+    lines = [r for r in weekly(client)['rows'] if r['kind'] == 'reopen_order']
+    assert sorted((r['key'], r['who_en'], r['note']) for r in lines) == [
+        (f'order:{other}', 'Luz', 'By mistake'), (f'receipt:{done["receipt_number"]}', 'Michael', 'The rest ships Friday')]
+
+
+def test_odd_saved_order_tickets_never_break_the_page(client, db_cursor, people):
+    for n, (action, payload) in enumerate([('update_order_line', {'order_id': 'SO-1', 'line_id': None, 'quantity_lb': 5}),
+                                           ('update_order_header', {'order_id': 10**9, 'fields': ['customer_po', 'new_field']}),
+                                           ('add_order_lines', {}), ('cancel_order_line', {}), ('reopen_order', {})]):
+        db_cursor.execute("""INSERT INTO write_tickets(ticket_hash,action,status,payload,payload_hash,state_hash,draft,key_kind,client_source,
+                                                       actor_id,operator_id,committed_at,expires_at,receipt_number)
+                             VALUES (%s,%s,'committed',%s,%s,%s,'{}','actor','dashboard',%s,'Luz',now(),now(),%s)""",
+                          (hashlib.sha256(f'odd{n}'.encode()).hexdigest(), action, psycopg2.extras.Json(payload), 'a' * 64, 'b' * 64, people['luz'], f'ORD-ODD-{n}'))
+    assert len([r for r in weekly(client)['rows'] if (r['receipt_number'] or '').startswith('ORD-ODD-')]) == 5
 
 
 def test_shift_reports_show_with_their_notes(client, db_cursor, people):
