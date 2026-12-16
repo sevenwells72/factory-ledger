@@ -117,8 +117,11 @@ Open **Ready orders check**. For each order, tap **Still in the ready area** or 
 | A delivery was never received | **Receive** it. Never add it to an old lot |
 | You found product with no paperwork | **Found**, as a new lot, with a photo |
 | There is less than FL says | **Adjust**, a negative change, and choose where it went: shipped but not recorded, sent to Sunshine as bulk, used but not recorded, damaged or thrown out, or count correction with cause unknown |
-| It was never on that lot | **Adjust**: *Wrong lot used* or *Data-entry error* |
+| The wrong lot was recorded on a Make, Pack or Ship | If you can, void the entry and enter it again with the right lot. Only when that is not possible: **Adjust**, *Wrong lot used*, and write the other lot in the note |
+| A typing mistake put stock on this lot | **Adjust**: *Data-entry error* |
 | You counted a lot | **Count**: pick the lot and type the pounds you counted. FL works out the difference |
+
+**Why void first?** After a void and a new entry, a recall search finds the batch or shipment under the right lot. An adjustment changes the pounds, but today the recall search does not follow it to the lot that was really used.
 
 **Type the reason in your own words.** FL does not write it for you. An adjustment is recorded right away, whatever its size. Over 500 lb, Michael gets an email. Found stock of an extra-kosher product waits for Michael's approval.
 

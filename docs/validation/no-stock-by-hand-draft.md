@@ -1,5 +1,7 @@
 # No-stock-by-hand: blocked draft review record
 
+> **Database change 098: Retired December 16, 2026. Do not apply without a new written decision from Michael. It blocks real counts and deliveries.**
+
 This is an unfinished, blocked draft of section A, not a release or an approval request. Nothing was merged, deployed or applied to staging/production. Migration 098 exists only as code and in rollback-only/local disposable test databases. The owner-approved cumulative cap is retained exactly: every allowance addition ever recorded on the lot since go-live, including the proposed entry, must total strictly less than the smaller of the lot's effective receipt pack weight and 100 lb. Voids do not erase lifetime usage; paired moves do not earn or consume give-back.
 
 ## Reproduced specification conflict
