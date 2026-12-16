@@ -34,11 +34,15 @@
         const drop=ui.el('button',ui.t('Remove','Quitar'),label);drop.type='button';const entry={input,label};
         drop.onclick=()=>{list.splice(list.indexOf(entry),1);label.remove();sync();invalidate();};list.push(entry);sync();return input;}
       add.onclick=()=>{row().focus?.();invalidate();};
-      let on=true;
+      let on=true,before=null;
+      const typed=()=>[first.value,...list.map(r=>r.input.value)].map(v=>v.trim().toLowerCase()).filter(Boolean).sort();
       return {set(codes){for(const code of codes||[])row(code);},
         show(value){on=value;box.hidden=!value;},
         count(){return on?list.filter(r=>r.input.value.trim()).length:0;},
-        apply(body){if(!on)return;const planned=plan([first.value,...list.map(r=>r.input.value)]);delete body.supplier_lot_code;Object.assign(body,planned);}};
+        // "Receive again" brings the old CNS lot. With a corrected list of numbers the delivery needs a new one.
+        carried(lot){before={lot,codes:typed()};},
+        apply(body){if(!on)return;const planned=plan([first.value,...list.map(r=>r.input.value)]);delete body.supplier_lot_code;Object.assign(body,planned);
+          const now=typed();if(before?.lot&&body.lot_code===before.lot&&(before.codes.length>1||now.length>1)&&now.join('|')!==before.codes.join('|'))delete body.lot_code;}};
     };
     // The two read-only lists above the Receive form.
     ui.deliveries=function(host){

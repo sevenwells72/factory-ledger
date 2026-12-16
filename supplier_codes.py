@@ -53,3 +53,26 @@ def refuse_bad(entries, fail):
             fail(422, 'DUPLICATE_SUPPLIER_LOT', f'Supplier lot {code} is listed twice.',
                  f'El lote del proveedor {code} está dos veces.')
         seen.add(key)
+
+
+def gather(single, entries):
+    """(single number, entries) to post: with a list, the lot has no number of its own, and
+    a single number sent beside the list joins it instead of naming the pooled lot."""
+    if not entries:
+        return single, entries
+    single = (single or '').strip()
+    if not missing(single) and single.casefold() not in {(e.get('supplier_lot_code') or '').strip().casefold() for e in entries}:
+        entries = [{'supplier_lot_code': single}] + list(entries)
+    return None, entries
+
+
+def same_numbers(cur, lot_id, entries):
+    """False when the lot already carries other supplier lots than this delivery: a lot's
+    numbers are added once, so another delivery or a corrected list needs a new lot."""
+    recorded = by_lot(cur, [lot_id]).get(lot_id)
+    cur.execute('SELECT supplier_lot_code FROM lots WHERE id=%s', (lot_id,))
+    own = cur.fetchone()['supplier_lot_code']
+    if recorded is None and (not entries or missing(own)):
+        return not entries or own is None      # an ordinary lot: the single-number check decides
+    have = {c.casefold() for c in recorded or [own]}
+    return have == {(e.get('supplier_lot_code') or '').strip().casefold() for e in entries or []}

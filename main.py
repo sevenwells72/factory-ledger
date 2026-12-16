@@ -6239,7 +6239,10 @@ def receive(req: ReceiveRequest, _: bool = Depends(verify_api_key), request: Req
     if not req.shipper_name.strip():
         lot_confirmation.fail(
             "SUPPLIER_REQUIRED", "Enter the supplier name.", "Ingresa el nombre del proveedor.")
-    req.supplier_lot_code = (req.supplier_lot_code or "").strip() or (None if req.supplier_lot_entries else "N/A")
+    req.supplier_lot_code = (req.supplier_lot_code or "").strip() or "N/A"
+    # A pooled delivery has no number of its own: one sent beside the list joins the list.
+    req.supplier_lot_code, req.supplier_lot_entries = supplier_lot_list.gather(
+        None if req.supplier_lot_entries and getattr(req, 'no_supplier_lot', None) else req.supplier_lot_code, req.supplier_lot_entries)
 
     try:
         with get_transaction() as cur:

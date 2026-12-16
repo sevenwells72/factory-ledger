@@ -265,7 +265,7 @@ def test_quantity_correction_blocks_saved_stale_scalar_and_keeps_commingled_entr
     assert replacement['supersedes_draft_id'] == original['id']
     draft = replacement['prepared']['draft']
     assert draft['total_lb'] == 60
-    assert draft['supplier_lot_code'] == 'N/A'
+    assert draft['supplier_lot_code'] is None       # several numbers: the lot has none of its own (B21)
     assert draft['lot_code'] != 'A001'
     assert [entry['supplier_lot_code'] for entry in draft['supplier_lot_entries']] == ['A001', 'A002']
     assert draft['identity_status'] == 'identified'

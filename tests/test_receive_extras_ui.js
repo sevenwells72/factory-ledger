@@ -58,3 +58,16 @@ test('the entry page loads it before entry.js, and every screen names all the nu
  assert.match(read('make-formula.js'),/'supplier lots '\+s\.codes\.join\(', '\)\+' \(pooled\)'/);assert.match(read('ledger-ui.js'),/supplier_lots:\['Supplier lots/);
  const window={};vm.runInNewContext(read('trace-report.js'),{window,globalThis:window,module:undefined,URLSearchParams});
 });
+
+test('Receive again with a corrected list asks FL for a new CNS lot; the same list keeps the old one',()=>{
+ const start=(codes)=>{const u=ui(async()=>({})),first={value:codes[0]},rows=u.supplierLotRows({fields:el('div'),first,invalidate(){}});rows.set(codes.slice(1));rows.carried('OLD-1');return {rows,first};};
+ const sent=({rows},lot='OLD-1')=>{const body={lot_code:lot};rows.apply(body);return body.lot_code;};
+ assert.equal(sent(start(['A','B'])),'OLD-1');let s=start(['A','B']);s.first.value='C';assert.equal(sent(s),undefined);assert.equal(sent(s,'TYPED-2'),'TYPED-2');
+ s=start(['A']);s.first.value='C';assert.equal(sent(s),'OLD-1','one number behaves as before');s=start(['A']);s.rows.set(['B']);assert.equal(sent(s),undefined);
+});
+test('Assistant cards name every supplier lot',()=>{
+ const display=require('../dashboard/assistant-display.js'),lots='A-100, B-200';
+ assert.deepEqual(display.receiptEvidence({response:{supplier_lots:lots,supplier_lot_code:null}},'en')[0],['Supplier lots',lots]);
+ assert.deepEqual(display.receiptEvidence({response:{supplier_lot_code:'S'}},'en')[0],['Supplier lot','S']);
+ assert.ok(JSON.stringify(display.draftFields({draft:{supplier_lots:lots}},{language:'es'})).includes('Lotes del proveedor'));
+});

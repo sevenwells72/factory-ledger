@@ -90,3 +90,40 @@ def test_find_works_before_111_and_leaves_out_voided_deliveries(client, db_curso
     voided = client.post(f"/void/{saved['transaction_id']}", json={'reason': 'TEST entry'}, headers=headers(actors['owner']['key']))
     assert voided.status_code == 200, voided.text
     assert find(client, 'zed4321', key) == []
+
+
+def test_a_corrected_list_never_joins_the_old_lot(client, db_cursor, delivery, actors):
+    key = actors['floor']['key']
+    _, saved = receive(client, several(delivery, 'A-100', 'B-200'), key)
+    again = {'lot_code': saved['lot_code'], 'bol_reference': 'TRUCK-2'}
+    for body in (several(delivery, 'A-100', 'C-300', **again), delivery | again | {'supplier_lot_code': 'A-100'},
+                 several(delivery, 'A-100', **again)):
+        assert 'LOT_IDENTITY_MISMATCH' in codes(prepare(client, body, key)['blockers'])
+    same = prepare(client, several(delivery, 'b-200', 'A-100', **again), key)
+    assert 'LOT_IDENTITY_MISMATCH' not in codes(same['blockers'])
+    # And a list never joins a lot that already has one number of its own.
+    single = delivery | {'supplier_lot_code': 'S-1', 'lot_code': saved['lot_code'] + '-S', 'bol_reference': 'TRUCK-3'}
+    _, one = receive(client, single, key)
+    mixed = prepare(client, several(delivery, 'S-1', 'S-2', lot_code=one['lot_code'], bol_reference='TRUCK-4'), key)
+    assert 'LOT_IDENTITY_MISMATCH' in codes(mixed['blockers'])
+
+
+def test_the_duplicate_warning_compares_every_number(client, delivery, actors):
+    key = actors['floor']['key']
+    receive(client, several(delivery, 'A-100', 'B-200'), key)
+    body = several(delivery, 'X-1', 'B-200', lot_code=delivery.get('lot_code', 'SSL') + '-D') | {'cases': delivery['cases'] + 1}
+    [warning] = [w for w in prepare(client, body, key)['warnings'] if w['code'] == 'POSSIBLE_DUPLICATE']
+    assert 'supplier lot A-100, B-200' in warning['message'] and 'supplier lot X-1, B-200' in warning['message']
+    other = several(delivery, 'X-1', 'X-2', lot_code=delivery.get('lot_code', 'SSL') + '-E') | {'cases': delivery['cases'] + 1}
+    assert 'POSSIBLE_DUPLICATE' not in codes(prepare(client, other, key)['warnings'])
+
+
+def test_a_single_number_beside_a_list_joins_the_list(client, db_cursor, delivery, actors):
+    body = several(delivery, 'B-200', 'C-300') | {'supplier_lot_code': 'A-100'}
+    prepared, saved = receive(client, body, actors['floor']['key'])
+    assert prepared['draft']['supplier_lots'] == 'A-100, B-200, C-300'
+    db_cursor.execute('SELECT supplier_lot_code FROM lots WHERE id=%s', (saved['lot_id'],))
+    assert db_cursor.fetchone()['supplier_lot_code'] is None
+    assert supplier_codes.by_lot(db_cursor, [saved['lot_id']]) == {saved['lot_id']: ['A-100', 'B-200', 'C-300']}
+    assert supplier_codes.gather('N/A', [{'supplier_lot_code': 'B'}]) == (None, [{'supplier_lot_code': 'B'}])
+    assert supplier_codes.gather('A', None) == ('A', None)
