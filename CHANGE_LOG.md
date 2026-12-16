@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-12-15 23:17 — Staff guides: what Edit order can change, and extra-kosher found stock
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/08-standard-operating-procedures.md`
+- **What changed:** Edit order changes quantity, price, ship-by date and notes; customer, PO number and an empty date go through Office. Extra-kosher found stock waits for Michael.
+- **Why:** Codex read-only review, round 2
+
+---
+
+## 2026-12-15 23:13 — Staff guides: eight corrections from the Codex fact check
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`
+- **What changed:** Removed the count-to-zero limit that is not switched on yet; said that the newest of several listed batches stays open, that quantity and price cannot be emptied, what Reload does after typing, that rejecting does not ask who pressed, that the test system has a red banner.
+- **Why:** Codex read-only review, round 1
+
+---
+
+## 2026-12-15 23:07 — Staff guides brought up to date with everything live on December 15
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`
+- **What changed:** Rewrote the guides for Arturo, Luz and Miriam, and Michael to match the live screens: name buttons, ChatGPT assistants read-only, purchase order match and photo on Receive, Regular or Yoshon, holds, several source lots and batch finish on Pack, signed paper on Ship, own-words reasons, order page editing, Luz's limits, notices, Week page, who pressed. Access page and procedures updated; the October 28 review marked as history.
+- **Why:** Michael's overnight list, item 9. Documents only.
+
+---
+
 ## 2026-12-15 22:31 — Record the release of pull request 304 (changelog row 377)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** One row added on top, no existing line moved or changed. Row 371 came in with pull request 304 and stays as written.
