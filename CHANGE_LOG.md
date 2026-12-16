@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 12:08 — Build queue released: pull requests 319 to 326, 328 and 329 live, database changes 116 and 117 applied (changelog rows 399 to 403)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Five rows record the three release groups and the two production database changes, with backups and checks.
+- **Why:** Michael's yes of 2026-12-16 to merge all ten and apply 116 and 117
+
+---
+
 ## 2026-12-16 11:23 — Ready orders check: last two review findings
 - **File(s) changed:** `dashboard/ready-check.js`, `tests`
 - **What changed:** Every list that comes back ends all lost taps; an old person's refusal leaves the new person's tap alone
