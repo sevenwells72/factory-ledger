@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 12:52 — Three small fixes live: pull request 331 (changelog row 405)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Row 405 records the merge, backup, reviews and live check; row 404 describes the fixes.
+- **Why:** Michael's yes of 2026-12-16 to build and merge the three fixes
+
+---
+
 ## 2026-12-16 12:34 — Three small fixes: supplier lots never refuse a delivery, no false Not Ready warning on shipped orders, Pack never stuck on Still looking (changelog row 404)
 - **File(s) changed:** `supplier_codes.py`, `write_tickets.py`, `lot_confirmation.py`, `main.py`, `dashboard/entry.js`, `dashboard/receive-extras.js`, `dashboard/so-list.js`, `dashboard/dashboard.js`, `dashboard/entry.html`, `dashboard/index.html`, `dashboard/runs.html`, `docs/operating-model/03-guide-arturo.md`, `tests`
 - **What changed:** See changelog row 404; a test for each fix.
