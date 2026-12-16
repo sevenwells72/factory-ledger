@@ -15,7 +15,7 @@ async function harness({formula=false,language='en',path='/make/prepare',draft={
   const host=new Element('main'),notice=new Element('div'),requests=[],failures=[],uploads=[],busy=[],attachments=[];let cancelled=0,edited=0;
   const labelled=new Set();
   const label=(node,value)=>{node.textContent=String(value??'');if(value?.en!==undefined){node.labels=[value.en,value.es];labelled.add(node);}else{delete node.labels;labelled.delete(node);}return node;};
-  const ui={...ledger,lang:language,t:(en,es)=>Object.assign(new String(ui.lang==='es'?es:en),{en,es}),setText:label,relabel(){for(const node of labelled)if(descendants(host).includes(node))node.textContent=node.labels[ui.lang==='es'?1:0];},el(tag,text,parent){const node=label(new Element(tag),text);parent?.append(node);return node;},makeDraftHtml:()=>'',draftHtml:()=>'',autoSubstitutionsHtml:()=>'',plantTime:(value,lang)=>value?'['+lang+' '+value+']':'',failure(error){failures.push(error.message);},notice(){},
+  const ui={...ledger,lang:language,t:(en,es)=>Object.assign(new String(ui.lang==='es'?es:en),{en,es}),setText:label,relabel(){for(const node of labelled)if(descendants(host).includes(node))node.textContent=node.labels[ui.lang==='es'?1:0];},el(tag,text,parent){const node=label(new Element(tag),text);parent?.append(node);return node;},makeDraftHtml:()=>'',draftHtml:()=>'',autoSubstitutionsHtml:()=>'',plantTime:(value,lang)=>value?'['+lang+' '+value+']':'',problem:message=>Error(String(message)),failure(error){failures.push(error.message);},notice(){},
     async upload(file,kind){uploads.push({file,kind});return {attachment_id:91,kind};},
     async request(url,body){requests.push({url,body:plain(body)});if(url.includes('/commit'))return plain(result);return {ticket:'ticket-1',payload_hash:'hash-1',draft:plain(draft),actor:{name:'Arturo'},can_commit:canCommit,...(onPrepare?onPrepare(body):{})};}};
   const root={FLLedger:ui,addEventListener(){},matchMedia:()=>({matches:true})};if(formula)vm.runInNewContext(fs.readFileSync('dashboard/make-formula.js','utf8'),{window:root});vm.runInNewContext(source,{window:root,document:{getElementById:()=>notice},FLReceipts:{link:receipt=>'receipt.html?number='+receipt,page:name=>name}});
@@ -302,4 +302,65 @@ for(const language of ['en','es'])test(`Pack draft: information is a note, only 
 test('Other entry types keep a box for every warning',async()=>{
   const h=await harness({path:'/ship/prepare',onPrepare:()=>({ticket:'ticket-1',payload_hash:'hash-1',draft:{},can_commit:true,warnings:packWarnings})});
   assert.equal(h.all(node=>node.dataset.warning!==undefined).length,5);assert.equal(h.all(node=>node.dataset.warningInfo!==undefined).length,0);
+});
+// Card A03: one tap on the other coconut re-drafts with it and keeps every other card.
+const coconutDraft=(chosen=14)=>{const lots={14:{lot_id:41,lot_code:'MED-41'},13:{lot_id:31,lot_code:'MAC-31'}};return {input_plan:[],formula_entry:{pans:2,pan_lb:100,output_lb:200,tolerance_pct:10,ingredients:[
+  {product_id:1,product_name:'Oats',standard_lb:160,bags:[{lot_id:11,lot_code:'OATS-A-001',quantity_lb:160,confirmed:false}],candidates:[{lot_id:11,lot_code:'OATS-A-001',product_id:1,available_lb:500}]},
+  {product_id:chosen,product_name:'Coconut',standard_lb:40,coconut:{chosen_product_id:chosen,recipe_product_id:13,recipe_type:'MACAROON',from_last_make:true,options:[{product_id:13,type:'MACAROON'},{product_id:14,type:'MEDIUM'}]},
+   bags:[{...lots[chosen],quantity_lb:40,confirmed:false}],candidates:[{...lots[14],product_id:14,coconut_type:'MEDIUM',available_lb:900},{...lots[13],product_id:13,coconut_type:'MACAROON',available_lb:1000}]}]}};};
+const coconutButton=(h,id)=>h.find(node=>node.dataset.coconut===String(id));
+test('A03: one tap switches the coconut, keeps the other taps, and Record needs no extra check',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]},onPrepare:body=>({draft:coconutDraft(body.coconut_product_id||14)})});
+  h.all(node=>node.dataset.lotConfirm!==undefined).forEach(node=>node.onclick());
+  coconutButton(h,13).onclick();await flush();
+  const body=h.requests[1].body;assert.equal(body.coconut_product_id,13);
+  assert.deepEqual(body.ingredient_lines,[{ingredient_product_id:1,bags:[{lot_id:11,quantity_lb:160}],reason_code:null,note:null}],'the tapped oats lot is sent, so a stock change cannot swap it');
+  assert.deepEqual(body.lot_confirmations,[{lot_id:11,method:'selected',value:'OATS-A-001'}],'the old coconut lot is not sent as confirmed');
+  assert.equal(h.requests.length,2);assert.equal(coconutButton(h,13).className,'coconut-type selected');
+  assert.equal(h.controller.entries().coconut,13,'Edit entry keeps it');
+});
+test('A03: with nothing tapped yet, a switch sends no lines and FL suggests every lot again',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
+  coconutButton(h,13).onclick();await flush();
+  assert.deepEqual(h.requests[1].body.ingredient_lines,[]);assert.equal(h.requests[1].body.lot_confirmations?.length||0,0);
+});
+test('A03: pounds the worker changed stay when the coconut is switched',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
+  const lb=h.all(node=>node.name==='bag_lb')[1];lb.value='42';lb.oninput();
+  coconutButton(h,13).onclick();await flush();
+  assert.deepEqual(h.requests[1].body.ingredient_lines,[{ingredient_product_id:1,bags:[{lot_id:11,quantity_lb:160}],reason_code:null,note:null},{ingredient_product_id:13,bags:[{lot_id:31,quantity_lb:42}],reason_code:null,note:null}]);
+});
+test('A03: changed pounds also stay when the other coconut has no stock: they go on the lot FL would mark short',async()=>{
+  const draft=coconutDraft(),card=draft.formula_entry.ingredients[1];card.candidates=card.candidates.filter(c=>c.product_id===14);card.coconut.options[0].short_lot_id=39;
+  const h=await harness({formula:true,draft,payload:{formula_entry:true,ingredient_lines:[]}});
+  const lb=h.all(node=>node.name==='bag_lb')[1];lb.value='42';lb.oninput();
+  coconutButton(h,13).onclick();await flush();
+  assert.deepEqual(h.requests[1].body.ingredient_lines[1],{ingredient_product_id:13,bags:[{lot_id:39,quantity_lb:42}],reason_code:null,note:null});
+});
+test('A03: "Not used" and its reason stay when the coconut is switched',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
+  h.all(node=>node.tag==='button'&&node.textContent==='Not used (0 lb)').at(-1).onclick();
+  const reason=h.all(node=>node.name==='ingredient_reason').at(-1);reason.value='out_of_stock';reason.onchange();
+  coconutButton(h,13).onclick();await flush();
+  assert.deepEqual(h.requests[1].body.ingredient_lines[1],{ingredient_product_id:13,bags:[],reason_code:'out_of_stock',note:null});
+});
+test('A03: a negative coconut amount is never dropped by a switch: nothing is sent and it stays on screen',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
+  const lb=h.all(node=>node.name==='bag_lb')[1];lb.value='-5';lb.oninput();
+  coconutButton(h,13).onclick();await flush();
+  assert.equal(h.requests.length,1);assert.equal(h.all(node=>node.name==='bag_lb')[1].value,'-5');assert.equal(coconutButton(h,13).disabled,false);
+});
+test('A03: a coconut picked from the lot list is the one "Edit entry" carries',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
+  h.all(node=>node.dataset.lotId==='31').at(-1).onclick();
+  assert.equal(h.requests.length,1);assert.equal(h.controller.entries().coconut,13);
+});
+test('A03: a switch FL could not check leaves the draft as it was',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
+  const request=h.ui.request;h.ui.request=async()=>{throw Error('offline');};
+  coconutButton(h,13).onclick();await flush();
+  assert.equal(coconutButton(h,13).disabled,false);assert.match(allText(h.find(node=>node.dataset.entryStatus==='bad')),/^NOT RECORDED/);
+  assert.equal(h.controller.entries().coconut,14);h.ui.request=request;
+  h.all(node=>node.dataset.lotConfirm!==undefined).forEach(node=>node.onclick());await h.button('Record').onclick();
+  assert.deepEqual(h.requests.at(-1).body.lot_confirmations.map(c=>c.lot_id),[11,41]);
 });

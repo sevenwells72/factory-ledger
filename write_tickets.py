@@ -228,6 +228,9 @@ class MakePrepareRequest(ActionPrepareRequest):
     # Omitted = pans x pan weight (default_batch_lb x yield_multiplier), as before.
     # Ingredient pounds stay recipe x pans; only the output lot's pounds change.
     weighed_output_lb: Optional[confloat(gt=0, le=1000000)] = None
+    # Card A03: the desiccated coconut this granola Make uses (Macaroon or Medium, products
+    # 11013/11014). Omitted = the one on the previous granola Make (coconut_choice.py).
+    coconut_product_id: Optional[PositiveId] = None
     # Kosher oats guard (migration 101): a typed reason that lets a refused oats pick through.
     kosher_override: Optional[kosher_oats.KosherOverride] = None
 
@@ -963,6 +966,8 @@ def register_routes(app, api):
             payload.pop('entry_attempt_id', None)
         if action == 'make' and payload.get('weighed_output_lb') is None:
             payload.pop('weighed_output_lb', None)  # unchanged payload/hash for unweighed makes
+        if action == 'make' and payload.get('coconut_product_id') is None:
+            payload.pop('coconut_product_id', None)  # unchanged payload/hash for makes that do not name one
         if action == 'pack' and payload.get('finishes_batch') is None:
             payload.pop('finishes_batch', None)      # unchanged payload/hash for other pack callers
         if action in ('make', 'pack'):

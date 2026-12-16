@@ -1,5 +1,33 @@
 # Change Log
 
+## 2026-12-16 09:08 — Granola coconut choice: test helper accepts the new setting
+- **File(s) changed:** `tests/test_batch_lot_balances_round_d.py`
+- **What changed:** The frozen copy of the old lot picker in this test accepts the new optional setting and checks it is not used there. Test only.
+- **Why:** The full run on the final code showed this one new failure.
+
+---
+
+## 2026-12-16 09:03 — Granola coconut choice: a tapped lot stays when the coconut is switched
+- **File(s) changed:** `dashboard/ledger-ticket.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_coconut_choice.py`
+- **What changed:** Switching the coconut now sends every lot the worker already tapped on the other ingredients, so a stock change in between cannot move the draft to another lot.
+- **Why:** Finding of the second independent review of card A03, by assistant on Michael's instruction. Not deployed.
+
+---
+
+## 2026-12-16 09:00 — Granola coconut choice: fixes after the first review
+- **File(s) changed:** `coconut_choice.py`, `formula_entry.py`, `ticket_actions.py`, `shift_summary.py`, `dashboard/make-formula.js`, `dashboard/ledger-ticket.js`, `tests/test_coconut_choice.py`, `tests/test_pilot_ticket_ui.js`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Switching the coconut keeps the worker's entered pounds, Not used and its reason, and refuses invalid pounds. Edit entry carries the coconut really on the card. Assistant drafts use the oldest coconut lot that covers the whole amount. The daily summary names the coconut for Assistant drafts. The recipe test makes its own recipes. The saved request format has the new coconut_product_id field.
+- **Why:** Findings of the first independent review of card A03, by assistant on Michael's instruction. Not deployed.
+
+---
+
+## 2026-12-16 08:53 — Granola Make: Macaroon or Medium Desiccated coconut, one tap to switch (card A03, branch only)
+- **File(s) changed:** `coconut_choice.py`, `ticket_actions.py`, `formula_entry.py`, `write_tickets.py`, `weekly_view.py`, `shift_summary.py`, `dashboard/make-formula.js`, `dashboard/ledger-ticket.js`, `dashboard/entry.js`, `dashboard/ledger-forms.css`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_coconut_choice.py`, `tests/test_coconut_choice_browser.js`, `tests/visual/run-coconut-choice.mjs`, `tests/test_formula_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_update_notice.js`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** A granola Make starts on the coconut of the previous granola Make, shows both coconuts on one card, switches with one tap, and deducts the coconut and lots really used. Not deployed.
+- **Why:** Michael's decisions of December 16 (card A03): the two desiccated coconuts replace each other pound for pound
+
+---
+
 ## 2026-12-16 08:29 — Record the releases of pull requests 313, 314, 309 and 312 (changelog rows 378 to 381)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Four rows added on top, no existing line moved or changed.

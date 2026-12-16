@@ -71,6 +71,12 @@ You get a receipt number (RCV-…, MK-…, PK-…, SHP-…, ADJ-…, FND-…). *
 - If a batch has the wrong oats, FL **saves it and puts it ON HOLD**. Record what really happened. The batch, and anything packed from it, cannot ship until Michael releases it.
 - **Extra-kosher batches** wait for Michael's approval. He gets an email right away.
 
+**Coconut in granola**
+- The coconut card has two big buttons: **MACAROON** and **MEDIUM** (desiccated). Either one is fine in any granola.
+- FL starts on the coconut from the last granola Make. If you opened the other one, tap it once, then tap the lot on the bag.
+- If one batch used both, open "Change lot or pounds", tap "Add another lot" and enter the pounds of each.
+- On the FL Assistant you cannot switch the coconut. Use the Make screen for that.
+
 **Coconut batches** (sweetened and toasted): if you do not type a weighed amount, FL books the set yield per batch: **364.18 lb** for Sweetened Fancy, Flake and Medium, and **312 lb** for Toasted Flake, Medium and Macaroon. If you weighed the batch, type the weight.
 
 ### Pack
@@ -131,6 +137,7 @@ Open the receipt → **Prepare void** → Record. Then enter it again correctly.
 - **El Floor GPT ya no registra nada.** Usa Registrar entrada o el Asistente FL.
 - **Recibir:** foto del BOL siempre. Número de PO del BOL, o elige el pedido, o "Ninguno". Avena: si el BOL dice Kosher o Yoshon, elige **Yoshon**; si no dice ninguno, **Regular**.
 - **Producir:** mira la etiqueta y toca cada lote. Si la avena no es la correcta para Sunshine o Setton, la tanda se guarda **EN ESPERA** hasta que Michael la libere.
+- **Coco en la granola:** FL empieza con el coco de la última producción. Si abriste el otro, toca **MACAROON** o **MEDIUM** y luego el lote.
 - **Empacar:** agrega todos los lotes usados y deja las libras en blanco; FL las reparte. En coco, deja marcado "termina la tanda" si ya no queda nada.
 - **Enviar:** foto del papel firmado, o "Sin copia firmada" con lo que pasó.
 - **Ajustar:** escribe la razón con tus palabras.
