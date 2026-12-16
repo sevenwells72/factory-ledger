@@ -14,7 +14,6 @@
   // The same tap sent again after a lost answer keeps its number, so it is one answer.
   function key(id,answer){const k=id+':'+answer;if(!keys.has(k))keys.set(k,window.crypto?.randomUUID?.()||'rc-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12));return keys.get(k);}
 
-  function forget(id){for(const answer of Object.keys(words))keys.delete(id+':'+answer);}   // an answer is in: older taps are over
   const plantToday=()=>new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
 
   function order(o){
@@ -28,8 +27,8 @@
     for(const answer of ['in_ready_area','shipped']){if(o.today?.answer===answer)continue;
       const b=ui.el('button',ui.t(words[answer][0],words[answer][1]),actions);b.type='button';b.dataset.answer=answer;if(!o.today)b.className='primary';
       b.onclick=async()=>{if(saving===person)return;const mine=saving=person;b.disabled=true;revision++;   // a list asked for before this tap is old
-        try{const r=await ui.request('/ready-check/'+o.id,{answer,client_request_id:key(o.id,answer)});if(mine!==person)return;forget(o.id);data=r;document.getElementById('notice').hidden=true;render();}
-        catch(error){if(error?.status>=400&&error.status<500)keys.delete(o.id+':'+answer);b.disabled=false;if(mine===person)ui.failure(error);}finally{if(saving===mine)saving=-1;}};}}
+        try{const r=await ui.request('/ready-check/'+o.id,{answer,client_request_id:key(o.id,answer)});if(mine!==person)return;keys.clear();data=r;document.getElementById('notice').hidden=true;render();}
+        catch(error){if(mine===person&&error?.status>=400&&error.status<500)keys.delete(o.id+':'+answer);b.disabled=false;if(mine===person)ui.failure(error);}finally{if(saving===mine)saving=-1;}};}}
 
   function history(){
     const days=new Map();for(const h of data.history){if(!days.has(h.day))days.set(h.day,[]);days.get(h.day).push(h);}

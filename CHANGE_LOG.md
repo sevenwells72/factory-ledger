@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 11:23 — Ready orders check: last two review findings
+- **File(s) changed:** `dashboard/ready-check.js`, `tests`
+- **What changed:** Every list that comes back ends all lost taps; an old person's refusal leaves the new person's tap alone
+- **Why:** Review findings on build queue 10, by assistant on Michael's instruction
+
+---
+
 ## 2026-12-16 11:20 — Ready orders check: refresh and change of person while saving
 - **File(s) changed:** `dashboard/ready-check.js`, `tests`
 - **What changed:** A refresh ends lost taps; another person chosen during a save gets their own list

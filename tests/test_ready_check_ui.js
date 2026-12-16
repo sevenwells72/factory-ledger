@@ -59,4 +59,12 @@ test('another person chosen while an answer is saved gets their own list',async(
  p.on['ledger-auth']();await tick();assert.equal(p.asked.length,2);assert.ok(p.button('shipped'));
  done(page([order({today:answer('shipped')})]));await waiting;assert.doesNotMatch(p.text(),/Today:/);assert.ok(p.button('shipped'));
 });
+test('saving one order ends lost taps on the others, and an old person’s refusal leaves the new person’s tap alone',async()=>{
+ let n=0;const two=[order(),order({id:8})],p=await run(page(two),()=>{if(++n===1)throw Error('lost');return page(two);});
+ const tap=(id,a)=>walk(p.nodes().find(x=>x.dataset.orderId===id)).find(x=>x.dataset.answer===a).onclick();
+ await tap(7,'shipped');await tap(8,'shipped');await tap(7,'shipped');assert.notEqual(p.sent[0][1].client_request_id,p.sent[2][1].client_request_id);
+ let refuse,m=0;const q=await run(page([order()]),()=>{if(++m===1)return new Promise((_,no)=>{refuse=no;});throw Error('lost');});
+ const old=q.button('shipped').onclick();q.on['ledger-auth']();await tick();await q.button('shipped').onclick();
+ refuse(Object.assign(Error('no'),{status:409}));await old;await q.button('shipped').onclick();assert.equal(q.sent[1][1].client_request_id,q.sent[2][1].client_request_id);
+});
 test('switched off says so',async()=>{const p=await run({available:false,message:'The Ready check is not switched on yet.',message_es:''},()=>{});assert.match(p.text(),/not switched on yet/);});
