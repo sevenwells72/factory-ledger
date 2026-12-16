@@ -584,7 +584,7 @@ test('A new baking date cancels an earlier FIFO tap, and an answer for a form th
   h.setStock(path=>/baked_on/.test(path)?new Promise(done=>{answer=done;}):Promise.resolve({lots:[lot],baking_date_applies:true}));
   await h.pick('source');await h.pick('target');h.field('cases').value='4';h.button('Use suggested FIFO (oldest first)').onclick();
   const input=h.find(node=>node.dataset.bakingDate!==undefined);input.value='2026-12-02';const waiting=input.onchange();
-  h.submit();assert.equal(h.tickets.length,0);assert.match(h.failures.at(-1),/Enter the baking date/);answer({lots:[],baked_on:'2026-12-02'});await waiting;h.submit();assert.equal(h.tickets.length,0);
+  h.submit();assert.equal(h.tickets.length,0);assert.match(h.failures.at(-1),/Still looking for that baking date/);answer({lots:[],baked_on:'2026-12-02'});await waiting;h.submit();assert.equal(h.tickets.length,0);
   input.value='2026-12-14';const late=input.onchange(),select=h.byId('entry-action');select.value='make';await select.onchange();await new Promise(setImmediate);await h.pick('product');h.field('batches').value='1';h.submit();assert.equal(h.tickets.length,1);
   answer({lots:[lot],baked_on:'2026-12-14'});await late;assert.equal(h.tickets[0].invalidated,undefined,'the Make draft stays');
 });
@@ -594,6 +594,16 @@ test('A pouch chosen while the baking date is still being looked up keeps its dr
   const input=h.find(node=>node.dataset.bakingDate!==undefined);input.value='2026-12-14';const late=input.onchange();
   h.setResolver(async()=>({outcome:'match',match:{id:9,label:'Classic 12x10 OZ Case',name:'Classic 12x10 OZ Case',type:'finished',case_size_lb:7.5}}));await h.pick('target');h.field('cases').value='4';h.submit();assert.equal(h.tickets.length,1);
   answer({lots:[lot],baked_on:'2026-12-14'});await late;assert.equal(h.tickets[0].invalidated,undefined);assert.equal('lot_allocations' in h.tickets[0].body,false);
+});
+test('A pouch with a baking date still being looked up makes no draft until the answer is there',async()=>{
+  const h=await harness('pack'),lot={id:21,lot_id:21,lot_code:'DEC 14 2026',available_lb:300};let answer,fail;
+  h.setStock(path=>/baked_on/.test(path)?new Promise((done,no)=>{answer=done;fail=no;}):Promise.resolve({lots:[lot],baking_date_applies:true}));await h.pick('source');
+  h.setResolver(async()=>({outcome:'match',match:{id:9,label:'Classic 12x10 OZ Case',name:'Classic 12x10 OZ Case',type:'finished',case_size_lb:7.5}}));await h.pick('target');h.field('cases').value='4';
+  const input=h.find(node=>node.dataset.bakingDate!==undefined);input.value='2026-12-14';let late=input.onchange();h.submit();
+  assert.equal(h.tickets.length,0);assert.match(h.failures.at(-1),/Still looking for that baking date/);
+  answer({lots:[lot],baked_on:'2026-12-14'});await late;h.submit();assert.equal(h.tickets.length,1);assert.deepEqual(JSON.parse(JSON.stringify(h.tickets[0].body.lot_allocations)),[{lot_id:21,quantity_lb:30}]);
+  late=input.onchange();fail(new Error('gone'));await late;h.submit();assert.equal(h.tickets.length,2,'a failed lookup never blocks a pouch');
+  late=input.onchange();input.value='';await input.onchange();h.submit();assert.equal(h.tickets.length,3,'clearing the date frees the form');
 });
 test('Pack of a bought bulk item keeps FIFO without a question',async()=>{
   const h=await harness('pack');h.setStock(async()=>({lots:[{id:21,lot_id:21,lot_code:'26-11-02-CREA-001',available_lb:300}]}));await h.pick('source');await h.pick('target');h.field('cases').value='4';

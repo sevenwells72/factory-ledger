@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 11:44 — Pack: a draft waits for the baking date answer, also for pouches
+- **File(s) changed:** `dashboard/entry.js`, `tests/test_pilot_entry_ui.js`
+- **What changed:** While Factory Ledger still looks up a typed baking date, Prepare says so instead of making a draft the late answer would cancel. A failed lookup or a cleared date frees the form.
+- **Why:** Finding of the extra Codex review of pull request 326
+
+---
+
 ## 2026-12-16 10:59 — Baking date: voided batches are not offered; a pouch keeps its draft
 - **File(s) changed:** `baking_date.py`, `dashboard/entry.js`, `tests`
 - **What changed:** Fixes from three reviews of build queue 8
