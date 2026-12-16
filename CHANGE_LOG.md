@@ -1,5 +1,31 @@
 # Change Log
 
+## 2026-12-16 11:23 — Ready orders check: last two review findings
+- **File(s) changed:** `dashboard/ready-check.js`, `tests`
+- **What changed:** Every list that comes back ends all lost taps; an old person's refusal leaves the new person's tap alone
+- **Why:** Review findings on build queue 10, by assistant on Michael's instruction
+
+---
+
+## 2026-12-16 11:20 — Ready orders check: refresh and change of person while saving
+- **File(s) changed:** `dashboard/ready-check.js`, `tests`
+- **What changed:** A refresh ends lost taps; another person chosen during a save gets their own list
+- **Why:** Review findings on build queue 10, by assistant on Michael's instruction
+
+---
+
+## 2026-12-16 11:16 — Ready orders check: fixes from review round 1
+- **File(s) changed:** `migrations/117_ready_order_checks.sql`, `ready_check.py`, `dashboard/ready-check.js`, `docs/ARCHITECTURE-MAP.md`, `tests`
+- **What changed:** Answers cannot be changed or deleted; the Ship link stays after the day; retry, refresh and next-day fixes on the page
+- **Why:** Review findings on build queue 10, by assistant on Michael's instruction
+
+---
+
+## 2026-12-16 11:11 — End-of-day check of the Ready orders (build queue 10)
+- **File(s) changed:** `migrations/117_ready_order_checks.sql`, `ready_check.py`, `main.py`, `permissions.py`, `dashboard/ready-check.html`, `dashboard/ready-check.js`, `tests`, `docs`
+- **What changed:** Arturo answers still in the ready area or Shipped for each Ready order; answers are kept
+- **Why:** Build queue 10, by assistant on Michael's instruction
+
 ## 2026-12-16 11:50 — Counts: another ingredient's lot in the same Make no longer disturbs a count
 - **File(s) changed:** `stock_counts.py`, `tests/test_stock_counts.py`
 - **What changed:** The check that a lot changed between draft and save now looks only at that lot's own lines.

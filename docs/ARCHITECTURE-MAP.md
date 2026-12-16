@@ -189,6 +189,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
   - Weekly view, Michael only, read-only (`weekly_view.py`, `GET /reports/weekly`, `dashboard/weekly.html`, `dashboard/weekly.js`; menu link `dashboard/weekly-link.js`): `weekly_view.py::def build`, `weekly_view.py::def require_michael`, `weekly_view.py::def monday_notice`. Tests: `tests/test_weekly_view.py`, `tests/test_weekly_ui.js`.
 - UI: `dashboard/notices.html`, `dashboard/notices.js`, unread count `dashboard/notices-badge.js` (index), link in `dashboard/receipt-shell.js`.
 - Tests: `tests/test_person_notices.py`, `tests/test_notices_ui.js`
+- End-of-day check of Ready orders (`ready_check.py`, migration `migrations/117_ready_order_checks.sql`, marker `117_ready_order_checks`; card B71): `GET /ready-check` lists open orders with the Ready tick and something left to ship; `POST /ready-check/{order_id}` records "in_ready_area" or "shipped" (Arturo or Michael). An answer is only a record: nothing ships, closes or moves. Registered at `main.py::ready_check.register_routes(app`. Page `dashboard/ready-check.html` / `dashboard/ready-check.js`. Tests: `tests/test_ready_check.py`, `tests/test_ready_check_ui.js`.
 - Risk: Medium (no ledger table is read or written). Off until the 109 marker exists.
 
 ### Database and migrations
