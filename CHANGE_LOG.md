@@ -1,11 +1,27 @@
 # Change Log
 
+## 2026-12-16 10:21 — Orders list: fixes from the second review (build queue 3)
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_orders_list_ui.js`, `tests/test_purchase_requests_ui.js`
+- **What changed:** "All orders" is never left selected after the search is emptied; a purchase requests test no longer pins the dashboard.js version.
+- **Why:** Codex review round 2, one finding.
+
+---
+
+## 2026-12-16 10:16 — Orders list: fixes from the first review (build queue 3)
+- **File(s) changed:** `main.py`, `dashboard/dashboard.js`, `tests/test_orders_list_search.py`
+- **What changed:** "Order 4471" finds the short number and also a customer PO that reads like it; a tab tapped while the typing has not settled keeps its choice.
+
 ## 2026-12-16 10:04 — No supplier lot number found: fixes from the first review (build queue 2)
 - **File(s) changed:** `assistant_receive.py`, `dashboard/receipt.js`, `dashboard/receipt.html`, `tests`
 - **What changed:** The receipt page lets Arturo or Michael enter a supplier number found later; the Assistant takes only the supplier's number as missing, not a lot FL could not find. Main taken in; change-log row renumbered to 389.
 - **Why:** Codex review round 1, two findings.
 
 ---
+
+## 2026-12-16 10:11 — Orders list that is easy to search (build queue 3)
+- **File(s) changed:** `main.py`, `dashboard/so-list.js`, `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_orders_list_search.py`, `tests/test_orders_list_ui.js`
+- **What changed:** Order names with a short number, one search over all orders, product and date filters, late orders highlighted, Reservations card hidden. No database change, not deployed.
+- **Why:** Build queue item 3 (B49, B50, B12), by assistant on Michael's instruction.
 
 ## 2026-12-16 09:59 — No supplier lot number found is accepted without a task (build queue 2)
 - **File(s) changed:** `lot_confirmation.py`, `shift_summary.py`, `reconciliation.py`, `assistant_receive.py`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `openapi-gpt-v3.yaml`, `gpt-configs/schemas/openapi-floor.yaml`, `docs/operating-model`, `tests`, `FACTORY_LEDGER_CHANGELOG.md`

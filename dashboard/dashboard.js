@@ -1991,7 +1991,7 @@
     else if (record.type === 'customer') {
       activateTab('orders', options);
       document.getElementById('orders-customer-search').value = record.name;
-      renderOrdersList();
+      ordersSearchChanged();
     }
   }
 
@@ -2419,6 +2419,7 @@
 
   function getFilteredOrders() {
     return state.ordersData.filter(order => {
+      if (state.ordersTab === 'all') return true;
       if (order.state !== (['closed', 'cancelled'].includes(state.ordersTab) ? state.ordersTab : 'open')) return false;
       // State and Fulfillment are separate: a fully shipped order stays
       // state 'open' until someone closes it, but it belongs on Shipped only.
@@ -2566,11 +2567,11 @@
     const container = document.getElementById('orders-table-container');
     container.setAttribute('aria-busy', 'true');
     if (!state.ordersLoaded) container.innerHTML = '<div class="loading-indicator">Loading sales orders…</div>';
-    const params = new URLSearchParams({ limit: '200', state: ['closed', 'cancelled'].includes(state.ordersTab) ? state.ordersTab : 'open' });
+    const params = new URLSearchParams({ limit: '200' });
+    if (state.ordersTab !== 'all') params.set('state', ['closed', 'cancelled'].includes(state.ordersTab) ? state.ordersTab : 'open');
     if (state.ordersTab === 'overdue') params.set('overdue_only', 'true');
-    const customer = document.getElementById('orders-customer-search').value.trim();
-    if (customer) params.set('customer', customer);
-    const scope = state.ordersTab + ':' + customer;
+    for (const [name, value] of Object.entries(ordersFilters())) if (value) params.set(name, value);
+    const scope = state.ordersTab + ':' + params;
     if (scope !== state.ordersScope) {
       state.ordersScope = scope;
       state.ordersLoaded = false;
@@ -2585,6 +2586,7 @@
       state.ordersCounts = counts;
       state.ordersLoaded = true;
       state.orderLinesCache = {};
+      rememberOrderProducts();
       updateOrdersTabs();
       updateShipByCalendarIndicators();
       renderOrdersList();
@@ -2600,7 +2602,48 @@
     }
   }
 
+  // One search box over customer, product, order number and customer PO, plus the filters (B50).
+  function ordersFilters() {
+    const value = id => document.getElementById(id).value.trim();
+    return { search: value('orders-customer-search'), product: value('orders-product-filter'), date_from: value('orders-date-from'), date_to: value('orders-date-to') };
+  }
+
+  // Typing in the search box looks through every order, shipped, closed and cancelled too;
+  // choosing a tab afterwards narrows it. An empty box goes back to the tab from before.
+  function ordersSearchChanged() {
+    const searching = Boolean(ordersFilters().search);
+    if (searching && !state.ordersSearching) { state.ordersTabBefore = state.ordersTab; state.ordersTab = 'all'; }
+    if (!searching && state.ordersSearching && state.ordersTab === 'all') state.ordersTab = state.ordersTabBefore || 'open';
+    state.ordersSearching = searching;
+    selectOrdersTab(state.ordersTab);
+  }
+
+  // A tab chosen before the typing settled keeps its choice and takes the typed search with it.
+  // "All orders" exists only while searching: with the search emptied it goes back to the tab from before.
+  function ordersTabClicked(tab) {
+    const searching = Boolean(ordersFilters().search);
+    if (searching && !state.ordersSearching) state.ordersTabBefore = state.ordersTab;
+    state.ordersSearching = searching;
+    selectOrdersTab(tab === 'all' && !searching ? state.ordersTabBefore || 'open' : tab);
+  }
+
+  function clearOrdersFilters() {
+    for (const id of ['orders-customer-search', 'orders-product-filter', 'orders-date-from', 'orders-date-to']) document.getElementById(id).value = '';
+    if (state.ordersTab === 'all') state.ordersTab = state.ordersTabBefore || 'open';
+    state.ordersSearching = false;
+  }
+
+  function rememberOrderProducts() {
+    state.orderProducts ||= new Set();
+    const before = state.orderProducts.size;
+    for (const order of state.ordersData) for (const line of order.pallet_lines || []) if (line.product && !line.is_non_weight) state.orderProducts.add(line.product);
+    if (state.orderProducts.size === before) return;
+    document.getElementById('orders-product-options').innerHTML = [...state.orderProducts].sort().map(name => `<option value="${escAttr(name)}"></option>`).join('');
+  }
+
   function updateOrdersTabs() {
+    document.getElementById('so-tab-all').hidden = !state.ordersSearching;
+    document.getElementById('orders-clear-filters').classList.toggle('hidden', !Object.values(ordersFilters()).some(Boolean));
     document.querySelectorAll('[data-orders-tab]').forEach(button => {
       const selected = button.dataset.ordersTab === state.ordersTab;
       button.setAttribute('aria-selected', String(selected));
@@ -2633,15 +2676,15 @@
     const orders = getFilteredOrders();
     document.getElementById('orders-table-tools').replaceChildren();
     const cap = state.ordersData.length >= 200;
-    const refined = document.getElementById('orders-customer-search').value.trim();
-    const summary = cap ? `Showing ${SOList.number(orders.length)} from the first 200 loaded orders. Refine by customer to find more; tab counts include all orders.` : refined ? `Showing ${SOList.number(orders.length)} matching orders. Tab counts include all customers.` : '';
+    const refined = Object.values(ordersFilters()).some(Boolean);
+    const summary = cap ? `Showing ${SOList.number(orders.length)} from the first 200 loaded orders. Search or filter to find more; tab counts include all orders.` : refined ? `Showing ${SOList.number(orders.length)} matching orders. Tab counts include all orders.` : '';
     document.getElementById('orders-refinement-summary').textContent = summary;
     if (!orders.length) {
       container.innerHTML = '<div class="orders-empty">No orders match this view.</div>';
       return;
     }
-    let html = '<div class="table-scroll"><table class="orders-table so-list-table"><thead><tr>';
-    html += '<th class="order-ready-col">Ready to ship</th><th>SO #</th><th>Customer</th><th>Ship by</th><th>Fulfillment</th><th>Health</th><th class="num">Left to ship</th><th class="num">Pallets</th></tr></thead><tbody>';
+    let html = `<div class="table-scroll"><table class="orders-table so-list-table${state.ordersTab === 'all' ? ' so-mixed' : ''}"><thead><tr>`;
+    html += '<th class="order-ready-col">Ready to ship</th><th>Order</th><th>Customer</th><th>Ship by</th><th>Fulfillment</th><th>Health</th><th class="num">Left to ship</th><th class="num">Pallets</th></tr></thead><tbody>';
     for (const order of orders) {
       html += SOList.row(order);
       html += `<tr id="order-lines-${order.order_id}" class="order-lines-row hidden" data-order-id="${order.order_id}"><td colspan="8"><div class="order-lines-content"></div></td></tr>`;
@@ -3641,6 +3684,8 @@
   function renderAllocationSection(order) {
     const payload = state.currentOrderAllocations || { allocations: [] };
     const allocations = payload.allocations || [];
+    // Nothing is set aside for an order before picking (B12): the card only shows while an old reservation is still active.
+    if (!allocations.some(allocation => (allocation.effective_status || allocation.status) === 'active')) return '';
     const lines = allocatableOrderLines(order);
     let html = '<section class="order-allocation-card">';
     html += '<div class="order-section-heading"><div><h3>Reservations</h3><p>Allocations reserve finished goods for this order. They do not move, ship, or adjust physical inventory.</p></div></div>';
@@ -4037,7 +4082,7 @@
     let html = '<article id="so-detail-content">';
     html += '<header class="order-detail-header so-case-summary"><div class="so-case-heading"><div>';
     html += `<h2 class="order-number">${escHtml(data.order_number || 'Sales order')}</h2>`;
-    if (data.customer) html += `<p class="order-customer">${escHtml(data.customer)}</p>`;
+    if (data.customer) html += `<p class="order-customer">${escHtml(SOList.orderName(data))}</p>`;
     html += '</div><div class="so-case-actions">';
     if (data.state !== 'cancelled') html += `<button type="button" data-fl-write-ui class="btn-secondary so-packing-slip-btn" title="Opens a printable PDF. Before shipping it lists the oldest lots first; after shipping, the lots actually shipped.">Packing slip</button>`;
     for (const action of (data.state === 'open' ? ['close', 'cancel'] : ['reopen'])) html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="${action}" data-order-id="${escAttr(data.order_id)}">${action[0].toUpperCase() + action.slice(1)}</button>`;
@@ -4144,10 +4189,11 @@
 
   function initOrders() {
     state.ordersTab = 'open';
+    let searchTimer;
     document.querySelectorAll('[data-orders-tab]').forEach(button => {
-      button.addEventListener('click', () => selectOrdersTab(button.dataset.ordersTab));
+      button.addEventListener('click', () => { clearTimeout(searchTimer); ordersTabClicked(button.dataset.ordersTab); });
       button.addEventListener('keydown', event => {
-        const tabs = [...document.querySelectorAll('[data-orders-tab]')];
+        const tabs = [...document.querySelectorAll('[data-orders-tab]:not([hidden])')];
         const index = tabs.indexOf(button);
         let next;
         if (event.key === 'ArrowRight') next = tabs[(index + 1) % tabs.length];
@@ -4157,10 +4203,19 @@
         if (next) { event.preventDefault(); next.focus(); next.click(); next.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
       });
     });
-    let searchTimer;
     document.getElementById('orders-customer-search').addEventListener('input', () => {
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(refreshOrders, 250);
+      searchTimer = setTimeout(ordersSearchChanged, 250);
+    });
+    document.getElementById('orders-product-filter').addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(ordersSearchChanged, 250);
+    });
+    for (const id of ['orders-date-from', 'orders-date-to']) document.getElementById(id).addEventListener('change', ordersSearchChanged);
+    document.getElementById('orders-clear-filters').addEventListener('click', () => {
+      clearOrdersFilters();
+      selectOrdersTab(state.ordersTab);
+      document.getElementById('orders-customer-search').focus();
     });
     document.getElementById('orders-export-btn').addEventListener('click', exportOrdersCsv);
     document.getElementById('orders-matrix-export-btn').addEventListener('click', exportOrdersMatrix);
@@ -6363,13 +6418,13 @@
     },
     ordersOverdue() {
       activateTab('orders');
-      document.getElementById('orders-customer-search').value = '';
+      clearOrdersFilters();
       selectOrdersTab('overdue');
       return 'section-orders';
     },
     dispatchBlocked() {
       activateTab('orders');
-      document.getElementById('orders-customer-search').value = '';
+      clearOrdersFilters();
       selectOrdersTab('open');
       return 'section-orders';
     },
