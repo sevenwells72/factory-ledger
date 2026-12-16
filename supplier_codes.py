@@ -73,13 +73,30 @@ def gather(single, entries, shipper_id=None, shipper_name=None):
     return None, entries
 
 
+def _who(code, supplier_id, supplier_name):
+    return ((code or '').strip().casefold(), supplier_id, ' '.join((supplier_name or '').split()).casefold())
+
+
+def _same_lot(a, b):
+    """The same number from the same supplier; by name where an older row has no supplier id."""
+    if a[0] != b[0]:
+        return False
+    if a[1] is not None and b[1] is not None:
+        return a[1] == b[1]
+    return not a[2] or not b[2] or a[2] == b[2]
+
+
 def same_numbers(cur, lot_id, entries):
     """False when the lot already carries other supplier lots than this delivery: a lot's
-    numbers are added once, so another delivery or a corrected list needs a new lot."""
-    recorded = by_lot(cur, [lot_id]).get(lot_id)
-    cur.execute('SELECT supplier_lot_code FROM lots WHERE id=%s', (lot_id,))
-    own = cur.fetchone()['supplier_lot_code']
-    if recorded is None and (not entries or missing(own)):
-        return not entries or own is None      # an ordinary lot: the single-number check decides
-    have = {c.casefold() for c in recorded or [own]}
-    return have == {(e.get('supplier_lot_code') or '').strip().casefold() for e in entries or []}
+    numbers are added once, so another delivery or a corrected list needs a new lot. The
+    same number from two suppliers is two supplier lots."""
+    cur.execute('SELECT supplier_lot_code, supplier_id, supplier_name FROM lot_supplier_codes WHERE lot_id=%s', (lot_id,))
+    recorded = [_who(*(r[k] for k in ('supplier_lot_code', 'supplier_id', 'supplier_name')))
+                for r in cur.fetchall() if not missing(r['supplier_lot_code'])]
+    cur.execute('SELECT supplier_lot_code, supplier_id FROM lots WHERE id=%s', (lot_id,))
+    own = cur.fetchone()
+    if not recorded and (not entries or missing(own['supplier_lot_code'])):
+        return not entries or own['supplier_lot_code'] is None      # an ordinary lot: the single-number check decides
+    have = recorded or [_who(own['supplier_lot_code'], own['supplier_id'], None)]
+    new = [_who(*(e.get(k) for k in ('supplier_lot_code', 'supplier_id', 'supplier_name'))) for e in entries or []]
+    return all(any(_same_lot(a, b) for b in new) for a in have) and all(any(_same_lot(a, b) for a in have) for b in new)

@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 10:57 — Several supplier lots: numbers are compared with their supplier, and Receive again keeps each supplier
+- **File(s) changed:** `supplier_codes.py`, `main.py`, `write_tickets.py`, `dashboard/receive-extras.js`, `dashboard/receipt.js`, `tests`
+- **What changed:** A lot refuses a corrected list on every receive route; the same number from two suppliers is two lots
+- **Why:** Review findings on build queue 7, by assistant on Michael's instruction
+
+---
+
 ## 2026-12-16 10:39 — Receive: several supplier lots, expected deliveries, find by paperwork number (build queue 7)
 - **File(s) changed:** `supplier_codes.py`, `receive_matching.py`, `write_tickets.py`, `formula_entry.py`, `shift_summary.py`, `main.py`, `dashboard/receive-extras.js`, `dashboard/entry.js`, `tests`, `docs`
 - **What changed:** Up to 20 supplier lot numbers on one delivery, named on every screen that shows the lot; list of expected deliveries and a search by BOL, delivery or PO number on the Receive screen

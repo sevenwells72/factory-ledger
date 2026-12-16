@@ -5,12 +5,14 @@
   'use strict';
   const SOON_DAYS=7,MAX_CODES=20,MIN_SEARCH=3;
   // Pure: what the typed supplier lots add to the receive body. One number stays the lot's own;
-  // several are listed one by one and the stock is pooled.
+  // several are listed one by one and the stock is pooled. A number brought back by "Receive again"
+  // may belong to another supplier than the delivery: it keeps that supplier.
   function plan(values){
-    const codes=[];
-    for(const value of values){const code=String(value||'').trim();if(code&&!codes.some(c=>c.toLowerCase()===code.toLowerCase()))codes.push(code);}
-    if(!codes.length)return {};
-    return codes.length===1?{supplier_lot_code:codes[0]}:{supplier_lot_entries:codes.map(code=>({supplier_lot_code:code}))};
+    const lots=[];
+    for(const value of values){const code=String((value?.code??value)||'').trim(),supplier=value?.supplier_id||null;
+      if(code&&!lots.some(l=>l.code.toLowerCase()===code.toLowerCase()&&l.supplier===supplier))lots.push({code,supplier});}
+    if(!lots.length)return {};
+    return lots.length===1&&!lots[0].supplier?{supplier_lot_code:lots[0].code}:{supplier_lot_entries:lots.map(l=>({supplier_lot_code:l.code,...(l.supplier?{supplier_id:l.supplier}:{})}))};
   }
   const addDays=(iso,days)=>new Date(Date.parse(iso+'T12:00:00Z')+days*86400000).toISOString().slice(0,10);
   // Late ones first, then the next seven days, then orders without a date. Later ones are only counted.
@@ -30,18 +32,20 @@
       const note=ui.el('p',ui.t('FL lists every number on this one delivery. Type each number once.','FL guarda todos los números en esta entrega. Escribe cada número una vez.'),box);note.className='muted';note.hidden=true;
       const list=[];
       const sync=()=>{note.hidden=!list.length;add.hidden=list.length>=MAX_CODES-1;};
-      function row(value=''){const label=ui.el('label',ui.t('Another supplier lot','Otro lote del proveedor'),rows),input=ui.el('input',undefined,label);input.name='more_supplier_lot';input.autocomplete='off';input.value=value;
-        const drop=ui.el('button',ui.t('Remove','Quitar'),label);drop.type='button';const entry={input,label};
+      function row(value=''){const label=ui.el('label',ui.t('Another supplier lot','Otro lote del proveedor'),rows),input=ui.el('input',undefined,label);input.name='more_supplier_lot';input.autocomplete='off';input.value=value?.code??value;
+        const supplier=value?.supplier_id?{supplier_id:value.supplier_id}:null;if(supplier)ui.el('small',ui.t('From '+value.supplier_name,'De '+value.supplier_name),label);
+        const drop=ui.el('button',ui.t('Remove','Quitar'),label);drop.type='button';const entry={input,label,supplier};
         drop.onclick=()=>{list.splice(list.indexOf(entry),1);label.remove();sync();invalidate();};list.push(entry);sync();return input;}
       add.onclick=()=>{row().focus?.();invalidate();};
       let on=true,before=null;
-      const typed=()=>[first.value,...list.map(r=>r.input.value)].map(v=>v.trim().toLowerCase()).filter(Boolean).sort();
+      const lots=()=>[first.value,...list.map(r=>r.supplier?{code:r.input.value,...r.supplier}:r.input.value)];
+      const typed=()=>lots().map(v=>[String(v.code??v).trim().toLowerCase(),v.supplier_id||'']).filter(v=>v[0]).map(v=>v.join('#')).sort();
       return {set(codes){for(const code of codes||[])row(code);},
         show(value){on=value;box.hidden=!value;},
         count(){return on?list.filter(r=>r.input.value.trim()).length:0;},
         // "Receive again" brings the old CNS lot. With a corrected list of numbers the delivery needs a new one.
         carried(lot){before={lot,codes:typed()};},
-        apply(body){if(!on)return;const planned=plan([first.value,...list.map(r=>r.input.value)]);delete body.supplier_lot_code;Object.assign(body,planned);
+        apply(body){if(!on)return;const planned=plan(lots());delete body.supplier_lot_code;Object.assign(body,planned);
           const now=typed();if(before?.lot&&body.lot_code===before.lot&&(before.codes.length>1||now.length>1)&&now.join('|')!==before.codes.join('|'))delete body.lot_code;}};
     };
     // The two read-only lists above the Receive form.

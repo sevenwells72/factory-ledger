@@ -150,3 +150,18 @@ def test_the_same_number_from_another_supplier_is_kept_beside_the_shippers():
     named = {'supplier_lot_code': 'A-100', 'supplier_name': 'Other Mill'}
     assert supplier_codes.gather('A-100', [named], shipper_name='First Mill') == (None, [{'supplier_lot_code': 'A-100'}, named])
     assert supplier_codes.gather('A-100', [named], shipper_name='other  mill') == (None, [named])
+
+
+def test_the_same_numbers_from_other_suppliers_are_another_list(client, db_cursor, delivery, actors):
+    key, other = actors['floor']['key'], []
+    for name in ('Second Mill SSL', 'Third Mill SSL'):
+        db_cursor.execute('INSERT INTO suppliers(name) VALUES (%s) RETURNING id', (name,))
+        other.append(db_cursor.fetchone()['id'])
+
+    def both(supplier_id, **extra):
+        return several(delivery, **extra) | {'supplier_lot_entries': [{'supplier_lot_code': 'X-1'},
+                                                                     {'supplier_lot_code': 'X-1', 'supplier_id': supplier_id}]}
+    _, saved = receive(client, both(other[0]), key)
+    again = {'lot_code': saved['lot_code'], 'bol_reference': 'TRUCK-2'}
+    assert 'LOT_IDENTITY_MISMATCH' in codes(prepare(client, both(other[1], **again), key)['blockers'])
+    assert 'LOT_IDENTITY_MISMATCH' not in codes(prepare(client, both(other[0], **again), key)['blockers'])

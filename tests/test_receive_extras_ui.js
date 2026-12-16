@@ -12,6 +12,9 @@ test('one number stays the lot\'s own, several are listed, repeats and blanks fa
  assert.deepEqual(plan(['',' ']),{});assert.deepEqual(plan([' A1 ','a1','']),{supplier_lot_code:'A1'});
  assert.deepEqual(plan(['A1','B2','a1']),{supplier_lot_entries:[{supplier_lot_code:'A1'},{supplier_lot_code:'B2'}]});
  assert.deepEqual(plan(['','B2']),{supplier_lot_code:'B2'});
+ // Two suppliers on one delivery: each number keeps its own supplier, also when the numbers are the same.
+ assert.deepEqual(plan(['X',{code:'X',supplier_id:2}]),{supplier_lot_entries:[{supplier_lot_code:'X'},{supplier_lot_code:'X',supplier_id:2}]});
+ assert.deepEqual(plan(['',{code:'Y',supplier_id:2}]),{supplier_lot_entries:[{supplier_lot_code:'Y',supplier_id:2}]});
 });
 
 test('rows can be added, removed and hidden; the body carries what is left',()=>{
@@ -54,7 +57,7 @@ test('a failed load or search says so, in Spanish too',async()=>{
 test('the entry page loads it before entry.js, and every screen names all the numbers',()=>{
  const html=read('entry.html');assert.ok(html.indexOf('receive-extras.js?v=')>0&&html.indexOf('receive-extras.js?v=')<html.indexOf('entry.js?v='));
  assert.doesNotMatch(read('receive-extras.js'),/innerHTML/);
- assert.match(read('entry.js'),/supplierLots\?\.apply\(body\)/);assert.match(read('receipt.js'),/more_supplier_lots:codes\.slice\(1\)/);
+ assert.match(read('entry.js'),/supplierLots\?\.apply\(body\)/);assert.match(read('receipt.js'),/more_supplier_lots:\[\.\.\.codes\.slice\(1\),\.\.\.others\]/);
  assert.match(read('make-formula.js'),/'supplier lots '\+s\.codes\.join\(', '\)\+' \(pooled\)'/);assert.match(read('ledger-ui.js'),/supplier_lots:\['Supplier lots/);
  const window={};vm.runInNewContext(read('trace-report.js'),{window,globalThis:window,module:undefined,URLSearchParams});
 });
