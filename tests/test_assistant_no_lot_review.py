@@ -121,6 +121,9 @@ def test_assistant_missing_lot_copy_overrides_dashboard_select_copy(spanish):
     ('No se encontró el lote del proveedor SUP-123 en el sistema', None),
     ('No se encontró el número de lote del proveedor SUP-123', None),
     ('No se encontró el número de lote del proveedor en FL', None),
+    ('No se encontró el número de lote del proveedor: SUP-123 en FL', None),
+    ('No se encontró el número de lote del proveedor SUP-ABC en FL', None),
+    ('No se encontró el número de lote del proveedor en la bolsa', True),
 ])
 def test_a_lot_fl_could_not_find_is_not_a_bag_without_a_number(text, expected):
     import assistant_receive
