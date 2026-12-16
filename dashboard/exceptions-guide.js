@@ -11,11 +11,11 @@
   const OPTIONS={
     counted:{
       use:['You can weigh or count what is left of this lot right now.','Puedes pesar o contar ahora lo que queda de este lote.'],
-      example:['The system shows canola lot 26-09-17-CBSF-001 at −14 lb. You weigh the drum: 10 lb left. Enter 10.','El sistema muestra el lote de canola 26-09-17-CBSF-001 en −14 lb. Pesas el tambo: quedan 10 lb. Escribe 10.'],
+      example:['A received ingredient lot is short by less than one bag: count it at zero, within its cumulative allowance (less than one receipt pack and at most 100 lb). A larger shortage needs a paired wrong-lot move from the lot really used; Receive it first if needed, then close as missing_movement with the move receipt. Or void and re-enter the wrong entry (voided), or close unverified with a note, keeping its book balance.','Un ingrediente recibido tiene faltante menor de una bolsa: cuéntalo en cero dentro de su límite acumulado (menos de un envase recibido y máximo 100 lb). Un faltante mayor necesita un movimiento pareado desde el lote que se usó; Recíbelo primero si hace falta, luego cierra como missing_movement con su recibo. O anula y vuelve a registrar la entrada equivocada (voided), o cierra unverified con nota, conservando su saldo.'],
       effect:['Sets this lot to the pounds you enter (a physical-count correction with its own receipt) and closes the exception. A change over 500 lb is recorded right away and the owner gets an email; a photo is optional.','Pone este lote en las libras que escribas (una corrección por conteo físico con su propio recibo) y cierra la excepción. Un cambio de más de 500 lb se registra de inmediato y el dueño recibe un correo; la foto es opcional.']},
     missing_movement:{
       use:['Stock for this same lot was entered late, after the shortage.','Se registró tarde, después del faltante, inventario de este mismo lote.'],
-      example:['The canola delivery was entered today as RCV-261105-002 on the same lot. Enter that receipt number.','La entrega de canola se registró hoy como RCV-261105-002 en el mismo lote. Escribe ese número de recibo.'],
+      example:['A previously unreceived delivery can be received into its empty placeholder lot. If another lot was really used, record a paired wrong-lot move and name that receipt. Never receive another delivery into a lot that already had one.','Una entrega no recibida puede entrar en su lote provisional vacío. Si se usó otro lote, registra el movimiento pareado e indica ese recibo. Nunca recibas otra entrega en un lote que ya tuvo una.'],
       effect:['Changes no stock. Uses that receipt\'s pounds on this lot to explain the shortage. If it covers only part, the exception stays open for the rest.','No cambia el inventario. Usa las libras de ese recibo en este lote para explicar el faltante. Si cubre solo una parte, la excepción sigue abierta por el resto.']},
     voided:{
       use:['The entry that caused the shortage was wrong and is already voided.','La entrada que causó el faltante estaba mal y ya está anulada.'],
@@ -49,12 +49,26 @@
       use:['The photo or proof will never exist and you accept that.','La foto o prueba nunca existirá y lo aceptas.'],
       example:['The customer picked up and no BOL was signed.','El cliente recogió y no se firmó ningún BOL.'],
       effect:['Changes no stock. Closes the exception as waived.','No cambia el inventario. Cierra la excepción como eximida.']},
+    released:{
+      use:['You checked the batch and it may ship.','Revisaste la tanda y se puede enviar.'],
+      example:['Setton confirmed in writing that this run may use the regular oats.','Setton confirmó por escrito que esta tanda puede usar la avena regular.'],
+      effect:['Changes no stock. Takes the hold off this lot and every lot packed from it, so it can ship. Closes the exception.','No cambia el inventario. Quita la retención de este lote y de todo lo empacado de él, así se puede enviar. Cierra la excepción.']},
     acknowledged:{
       use:['You have read it and no fix is needed.','Lo leíste y no hace falta corregir nada.'],
       example:['A late entry was for a real delivery that came on Friday.','Un registro tardío era de una entrega real que llegó el viernes.'],
       effect:['Changes no stock. Closes the exception as reviewed.','No cambia el inventario. Cierra la excepción como revisada.']},
   };
-  function option(kind,lang){const o=OPTIONS[kind];return o?{use:pick(o.use,lang),example:pick(o.example,lang),effect:pick(o.effect,lang)}:null;}
+  // The same choice means something else on some items.
+  const FOR_KIND={NO_SIGNED_COPY:{
+    photo_attached:{
+      use:['You have the signed paper now (BOL, pickup receipt or packing slip).','Ya tienes el papel firmado (BOL, recibo de recogida o nota de empaque).'],
+      example:['The driver emailed a picture of the signed BOL the next day.','El chofer envió por correo una foto del BOL firmado al día siguiente.'],
+      effect:['Adds the photo to the shipment and closes this item. The note written at shipping stays. Stock does not change.','Agrega la foto al envío y cierra este elemento. La nota escrita al enviar se queda. El inventario no cambia.']},
+    acknowledged:{
+      use:['The signed paper will not come, and you found out why.','El papel firmado no va a llegar, y averiguaste por qué.'],
+      example:['You called the customer and they confirmed they got everything.','Llamaste al cliente y confirmó que recibió todo.'],
+      effect:['Closes this item with the reason you choose and your note. The shipment stays marked No signed copy. Stock does not change.','Cierra este elemento con el motivo que elijas y tu nota. El envío sigue marcado Sin copia firmada. El inventario no cambia.']}}};
+  function option(kind,lang,itemKind){const o=FOR_KIND[itemKind]?.[kind]||OPTIONS[kind];return o?{use:pick(o.use,lang),example:pick(o.example,lang),effect:pick(o.effect,lang)}:null;}
 
   // Short helper lines under fields (always visible, so they work on phones).
   const FIELDS={
@@ -63,6 +77,9 @@
     note:['What happened and how you know.','Qué pasó y cómo lo sabes.'],
     note_unverified:['Required. What happened, how you know, and who checked.','Obligatoria. Qué pasó, cómo lo sabes y quién revisó.'],
     photo:['Add one when it helps: the scale, the empty pallet. It is optional, also for a change over 500 lb.','Agrega una cuando ayude: la báscula, la tarima vacía. Es opcional, también si el cambio es de más de 500 lb.'],
+    photo_signed:['A clear photo of the signed BOL, pickup receipt or packing slip.','Una foto clara del BOL, recibo de recogida o nota de empaque firmados.'],
+    note_no_copy:['What you found out and who told you (at least 5 characters).','Qué averiguaste y quién te lo dijo (al menos 5 caracteres).'],
+    no_copy_reason:['Pick the one that fits best.','Elige el que mejor corresponda.'],
     photo_bol:['A clear photo of the signed BOL.','Una foto clara del BOL firmado.'],
     receipt_number:['The receipt # of the late receive or make, e.g. RCV-261105-002. Find it in Today\'s entries.','El # de recibo de la recepción o producción tardía, p. ej. RCV-261105-002. Búscalo en Entradas de hoy.'],
     supplier_lot_code:['Printed on the supplier\'s bag, box, label or BOL. Often after "LOT" or "L".','Impreso en la bolsa, caja, etiqueta o BOL del proveedor. Suele ir después de "LOT" o "L".'],
@@ -123,9 +140,14 @@
       KOSHER_ATTESTATION:['An extra-kosher entry waits for the owner\'s approval. Stock has not changed yet.','Una entrada extra-kosher espera la aprobación del dueño. El inventario aún no cambia.'],
       LATE_ENTRY:['This entry was recorded well after it happened. The owner reviews it.','Esta entrada se registró mucho después de que pasó. El dueño la revisa.'],
       BOL_PHOTO_MISSING:['A shipment has no photo of its signed BOL yet.','Un envío aún no tiene foto de su BOL firmado.'],
+      RECEIVE_PHOTO_MISSING:['A delivery was saved without its BOL photo (or, with no paperwork, a photo of the pallet or label). Attach the photo to close it. Michael, Luz or Arturo may waive it instead, with a typed reason.','Una entrega se guardó sin su foto del BOL (o, sin papeles, una foto de la tarima o la etiqueta). Adjunta la foto para cerrarlo. Michael, Luz o Arturo pueden dispensarlo, escribiendo el motivo.'],
       SHIPMENT_PROOF_MISSING:['A shipment has no proof photo yet.','Un envío aún no tiene foto de prueba.'],
       PRE_MAKE_ADJUST:['Stock was added to a lot shortly before a make used it. The owner checks it was real.','Se agregó inventario a un lote poco antes de que una producción lo usara. El dueño revisa que fuera real.'],
+      KOSHER_OVERRIDE:['A batch was made or packed with a kosher override (oats or pack source). It counted in stock; the owner reviews the typed reason.','Una tanda se produjo o empacó con una excepción kosher (avena o tanda de origen). Ya cuenta en inventario; el dueño revisa el motivo escrito.'],
+      KOSHER_OATS_HOLD:['A Sunshine or Setton batch was made with oats that are not Yoshon. It was saved and counts in stock, but it is on hold and cannot ship until the owner releases it.','Una tanda Sunshine o Setton se hizo con avena que no es Yoshon. Se guardó y cuenta en inventario, pero está retenida y no se puede enviar hasta que el dueño la libere.'],
+      LOT_REHOLD:['The owner put a released batch back on hold, with a note. The batch and every lot made or packed from it cannot ship until the owner releases it again. What already shipped is listed for follow-up with the customer.','El dueño volvió a retener una tanda que se había liberado, con una nota. La tanda y todos los lotes hechos o empacados con ella no se pueden enviar hasta que el dueño la libere otra vez. Lo ya enviado aparece en la lista para hablar con el cliente.'],
       ASSISTANT_OFFLINE:['The Assistant was offline. The owner reviews what happened meanwhile.','El Asistente estuvo sin conexión. El dueño revisa lo que pasó mientras tanto.'],
+      NO_SIGNED_COPY:['An order was marked Shipped with no signed paper. Read what happened, follow up, then add the photo of the signed paper, or close it with a reason and a note.','Un pedido se marcó Enviado sin papel firmado. Lee qué pasó, haz seguimiento y luego agrega la foto del papel firmado, o ciérralo con un motivo y una nota.'],
     }[item?.kind];
     const message=es?d.message_es||d.message:d.message;
     return [generic?pick(generic,lang):(es?'Algo en los registros necesita revisión.':'Something in the records needs a check.'),message].filter(Boolean).join(' ');
@@ -145,9 +167,10 @@
       written_off:()=>es?`cerrar la excepción #${id} como eximida. ${lotName} se queda sin código del proveedor.`:`close exception #${id} as waived. ${lotName} stays without a supplier lot code.`,
       approved:()=>es?`registrar la entrada retenida tal como se preparó y cerrar la excepción #${id}.`:`post the held entry as prepared and close exception #${id}.`,
       declined:()=>es?`rechazar la entrada retenida (no se registra nada) y cerrar la excepción #${id}.`:`reject the held entry (nothing posts) and close exception #${id}.`,
-      photo_attached:()=>es?`adjuntar la foto del BOL al envío y cerrar la excepción #${id}.`:`attach the BOL photo to the shipment and close exception #${id}.`,
+      photo_attached:()=>item?.kind==='NO_SIGNED_COPY'?(es?`adjuntar la foto del papel firmado al envío y cerrar la excepción #${id}.`:`attach the photo of the signed paper to the shipment and close exception #${id}.`):item?.kind==='RECEIVE_PHOTO_MISSING'?(es?`adjuntar la foto a la entrega y cerrar la excepción #${id}.`:`attach the photo to the delivery and close exception #${id}.`):es?`adjuntar la foto del BOL al envío y cerrar la excepción #${id}.`:`attach the BOL photo to the shipment and close exception #${id}.`,
       waived:()=>es?`cerrar la excepción #${id} como eximida, sin foto.`:`close exception #${id} as waived, without the photo.`,
-      acknowledged:()=>es?`cerrar la excepción #${id} como revisada. El inventario no cambia.`:`close exception #${id} as reviewed. Stock does not change.`,
+      released:()=>es?`liberar ${lotName} (y todo lo empacado de él) para que se pueda enviar, y cerrar la excepción #${id}. El inventario no cambia.`:`release ${lotName} (and everything packed from it) so it can ship, and close exception #${id}. Stock does not change.`,
+      acknowledged:()=>item?.kind==='NO_SIGNED_COPY'?(es?`cerrar la excepción #${id} sin foto: ${values.reason||'?'}. El envío sigue marcado Sin copia firmada.`:`close exception #${id} without a photo: ${values.reason||'?'}. The shipment stays marked No signed copy.`):es?`cerrar la excepción #${id} como revisada. El inventario no cambia.`:`close exception #${id} as reviewed. Stock does not change.`,
     };
     return head+(lines[kind]?lines[kind]():(es?`cerrar la excepción #${id}.`:`close exception #${id}.`));
   }

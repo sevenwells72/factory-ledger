@@ -14,6 +14,7 @@ from psycopg2.extras import RealDictCursor
 import pytest
 
 import main
+from tests.named_key import KEY as NAMED_OWNER_KEY
 import shift_summary
 import write_tickets as wt
 from scripts.exceptions_sweep import sweep
@@ -32,7 +33,7 @@ KEYS = [s[0] for s in shift_summary.SECTIONS]
 
 
 def summary(client, key=None, **params):
-    r = client.get('/reports/shift-summary', params=params, headers=headers(key))
+    r = client.get('/reports/shift-summary', params=params, headers=headers(key or main.API_KEY))
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -128,6 +129,7 @@ def test_received_row_fields_lines_and_language_copies(client, db_cursor, actors
     assert lot['line_en'].endswith(f'lot {payload["lot_code"]} 0 → 50 lb') and ' lote ' in lot['line_es']
 
 
+@pytest.mark.usefixtures("legacy_shared_key_compat")
 def test_unidentified_receive_flag_and_open_exception_rollup(client, db_cursor, actors):
     key = actors['floor']['key']
     result, payload, p = receive(client, db_cursor, key, supplier_lot_code='N/A', no_supplier_lot=True)
@@ -206,6 +208,36 @@ def test_packed_row_counts_cases(client, db_cursor, items, actors):
                              'cases': 2, 'lb': 10, 'ownership': 'cns', 'invoice_status': None}
     assert row['line_en'].endswith(f'2 cases (10 lb) from lot {items["batch"]["lot_code"]}') and 'cajas' in row['line_es']
     assert row['flags'] == []
+
+
+def test_shipped_row_says_no_signed_copy_with_the_workers_words(client, db_cursor, actors):
+    # PR 266 (migration 107), Codex re-check: a "No signed copy" shipment was listed as "photo pending".
+    db_cursor.execute((Path(__file__).resolve().parents[1] / 'migrations/107_ship_proof_required.sql').read_text())
+    key = actors['office']['key']
+    data = seed_shipping(db_cursor)
+    r = commit(client, ship_prepared(client, data, key, 'ship_order', no_signed_copy_note='  Driver left   before signing '), key)
+    assert r.status_code == 200, r.text
+    [row] = section(summary(client, key), 'shipped')['rows']
+    assert row['detail']['proof_status'] == 'no_signed_copy' and row['detail']['no_signed_copy_note'] == 'Driver left before signing'
+    assert row['line_en'].endswith('BOL BOL-A6  no signed copy: Driver left before signing')
+    assert row['line_es'].endswith('BOL BOL-A6  sin copia firmada: Driver left before signing')
+    assert 'pending' not in row['line_en'] and 'pendiente' not in row['line_es']
+    assert [f['code'] for f in row['flags']] == []          # nothing is still to come; Luz's notice is on the Review list
+
+
+def test_open_items_list_names_the_no_signed_copy_notice_in_both_languages():
+    # PR 266, Codex third round: the Spanish list said "NO SIGNED COPY envío 5" / "1 no signed copy" and left out the words.
+    exc = {'kind': 'NO_SIGNED_COPY', 'status': 'open', 'shipment_id': 5, 'receipt_number': 'SHP-261214-009', 'due_at': None,
+           'detail': {'note': '  El chofer salió   antes de firmar '}}
+    en, es = shift_summary.exception_summary(exc, None)
+    assert en == 'NO SIGNED COPY shipment 5 (from SHP-261214-009): El chofer salió antes de firmar'
+    assert es == 'SIN COPIA FIRMADA envío 5 (de SHP-261214-009): El chofer salió antes de firmar'
+    long = shift_summary.exception_summary({**exc, 'detail': {'note': 'x' * 300}}, None)[1]
+    assert long.endswith(': ' + 'x' * 117 + '…')
+    assert shift_summary._KINDS['NO_SIGNED_COPY'][:4] == ('shipment with no signed copy', 'shipments with no signed copy',
+                                                         'envío sin copia firmada', 'envíos sin copia firmada')
+    # Other kinds are untouched: no words are added.
+    assert shift_summary.exception_summary({**exc, 'kind': 'BOL_PHOTO_MISSING'}, None)[0] == 'BOL PHOTO MISSING shipment 5 (from SHP-261214-009)'
 
 
 def test_shipped_row_bol_and_photo_status(client, db_cursor, actors):
@@ -287,6 +319,8 @@ def hours_ago(hours):
 
 
 def test_late_entries_section_flag_and_hours(client, db_cursor, items, actors):
+    from tests.stock_rule_helpers import manufactured_count
+    manufactured_count(db_cursor, items)
     key = actors['floor']['key']
     late, p = posted(client, 'make', body('make', items) | {'occurred_at': hours_ago(49)}, key)
     recent, _ = posted(client, 'adjust', adjust(items, 1), key)
@@ -371,6 +405,7 @@ def test_rejected_ticket_with_a_receipt_number_is_not_a_receipt(client, db_curso
     assert [r['status'] for r in listed['receipts']] == ['rejected']
 
 
+@pytest.mark.usefixtures("legacy_shared_key_compat")
 def test_legacy_key_receipts_and_all_actors_view(client, db_cursor, actors):
     result, payload, p = receive(client, db_cursor, main.API_KEY)
     floor, _, _ = receive(client, db_cursor, actors['floor']['key'])
@@ -519,6 +554,7 @@ def test_confirm_yesterday_is_late_and_future_is_refused(client, db_cursor, acto
 # ---------------------------------------------------------------------------
 # Permissions
 # ---------------------------------------------------------------------------
+@pytest.mark.usefixtures("legacy_shared_key_compat")
 def test_permissions_matrix(client, db_cursor, actors):
     floor, owner, office = (actors[r]['key'] for r in ('floor', 'owner', 'office'))
     error(confirm(client, main.API_KEY, summary(client, main.API_KEY)), 403, 'ACTOR_REQUIRED')
@@ -711,6 +747,8 @@ def test_planned_run_is_entered_once_a_matching_make_or_pack_receipt_exists(clie
 
 def test_adjust_and_found_balances_are_the_commit_time_balances(client, db_cursor, items, actors):
     """Item 4: before/after come from the commit, not from the prepare-time draft."""
+    from tests.stock_rule_helpers import manufactured_count
+    manufactured_count(db_cursor, items)
     key = actors['floor']['key']
     p = prepare(client, 'adjust', adjust(items, 1), key)
     assert p['draft']['current_quantity_lb'] == 100
@@ -730,6 +768,7 @@ def test_adjust_and_found_balances_are_the_commit_time_balances(client, db_curso
     assert (row['detail']['lot_on_hand_before'], row['detail']['lot_on_hand_after']) == (0, 7)
 
 
+@pytest.mark.usefixtures("pre_098_contract")
 def test_large_correction_keeps_its_approval_or_photo_reference_after_resolution(client, db_cursor, items, actors):
     """Item 4: the hold's exception is resolved by the approval/photo that posts the receipt — the reference must survive."""
     key, owner = actors['floor']['key'], actors['owner']['key']
@@ -801,6 +840,8 @@ def test_voided_make_and_pack_keep_their_original_quantities(client, db_cursor, 
 
 def test_dst_edges_elapsed_hours_and_ordering_use_instants(client, db_cursor, items, actors):
     """Item 6: hours_late across spring-forward is real elapsed time; fall-back receipts order by instant."""
+    from tests.stock_rule_helpers import manufactured_count
+    manufactured_count(db_cursor, items)
     owner = actors['owner']['key']
     # Spring forward (2026-03-08, 02:00 EST → 03:00 EDT): entered 03:00 EDT is ONE real hour after 01:00 EST.
     spring, p = posted(client, 'adjust', adjust(items, 1) | {'occurred_at': '2026-03-08T01:00:00-05:00', 'backfill': True}, owner)

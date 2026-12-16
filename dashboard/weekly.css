@@ -1,0 +1,12 @@
+/* Michael's weekly view (card A49): one read-only list. */
+.ledger-page .week-bar {display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px}
+.ledger-page .week-bar strong {background:var(--surface);border-radius:10px;padding:8px 12px}
+.ledger-page .week-row {border:1px solid var(--border);border-left:5px solid var(--border);border-radius:10px;background:var(--surface);padding:10px 12px;margin:8px 0;overflow-wrap:anywhere}
+.ledger-page .week-row.highlighted {border-left-color:var(--fl-amber-line);background:var(--fl-amber-bg)}
+.ledger-page .week-row h2 {font-size:16px;margin:2px 0}
+.ledger-page .week-row p {margin:2px 0;max-width:80ch}
+.ledger-page .week-when {display:flex;flex-wrap:wrap;gap:4px 12px;font-size:14px}
+.ledger-page .week-detail {font-size:14px}
+.ledger-page .week-why {font-weight:700}
+@media(max-width:520px){.ledger-page .week-bar strong{order:-1;flex-basis:100%}}
+@media print{.ledger-page .week-bar button,.receipt-tools{display:none}.ledger-page .week-row{break-inside:avoid}}

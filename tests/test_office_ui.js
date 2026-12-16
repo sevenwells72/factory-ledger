@@ -33,7 +33,7 @@ test('missing receipt is neutral and ticket outcomes remain fail closed',()=>{
 });
 
 const vm=require('node:vm'),source=fs.readFileSync('dashboard/dashboard.js','utf8');
-for(const [name,args] of [['saveOrderHeader',[{}]],['saveOrderLines',[{}]],['erSetStatus',[4,'cancelled',{}]],['openErModal',[{id:4}]],['saveEr',[]],['erApprove',[]],['soApprove',[]]])test('flag-on legacy '+name+' opens the office ticket screen without a direct write',async()=>{
+for(const [name,args] of [['erSetStatus',[4,'cancelled',{}]],['openErModal',[{id:4}]],['saveEr',[]],['erApprove',[]],['soApprove',[]]])test('flag-on legacy '+name+' opens the office ticket screen without a direct write',async()=>{
  const start=source.indexOf('  async function '+name+'('),code=source.slice(start,source.indexOf('\n  }',start)+4),visited=[];
  const context=vm.createContext({FLDashboard:{ready:Promise.resolve(true),writesEnabled:true},FLReceipts:{page:(page,params)=>({page,params})},location:{assign:value=>visited.push(value)},state:{currentOrderDetail:{order_id:3},erEditing:{id:4},erIntake:{documentId:5},soIntake:{documentId:6}},fetchSalesAPI:()=>{throw Error('Direct route called');}});
  vm.runInContext(code,context);await context[name](...args);assert.equal(visited.length,1);assert.equal(visited[0].page,'office.html');
@@ -91,4 +91,71 @@ test('order list and detail offer Cancel as duplicate only on open, unshipped or
  const source=fs.readFileSync('dashboard/dashboard.js','utf8');
  assert.match(source,/open && summary\.fulfillment === 'unshipped'\) html \+= `<button[^`]*data-action="cancel_duplicate"/);
  assert.match(source,/data\.state === 'open' && data\.fulfillment === 'unshipped'\) html \+= `<button[^`]*so-detail-exit-action[^`]*data-action="cancel_duplicate"/);
+});
+test('cancel order line sends the typed reason, trimmed; the form asks for it (required, English and Spanish)',()=>{
+  assert.deepEqual(office.build('cancel_order_line',{order_id:10,line_id:2,reason:'  Customer brings own pallets \n'}),
+    {path:'/sales/orders/10/lines/2/cancel/prepare',prefix:'ORD',body:{client_source:'dashboard',reason:'Customer brings own pallets'}});
+  const source=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.js'),'utf8');
+  assert.match(source,/if\(action==='cancel_order_line'\)field\('reason','Why is this line cancelled\? \(required\)','¿Por qué se cancela esta línea\? \(requerido\)','textarea',true\);/);
+  const html=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.html'),'utf8');
+  assert.match(html,/office-logic\.js\?v=10"/);assert.match(html,/office\.js\?v=18"/);
+});
+
+test('update order header sends only what the person changed; a cleared field goes as null', () => {
+  const loaded = { order_id: 10, customer_po: '000123', requested_ship_date: '2026-12-20', notes: 'Call first', notes_es: 'Llamar antes' };
+  const form = { order_id: 10, customer_po: '000123', no_po: false, requested_ship_date: '2026-12-20', notes: 'Call first', notes_es: 'Llamar antes', loaded };
+  // Untouched fields are left out entirely.
+  assert.deepEqual(office.build('update_order_header', { ...form, requested_ship_date: '2026-12-24' }).body,
+    { client_source: 'dashboard', requested_ship_date: '2026-12-24' });
+  // A cleared optional field is sent as null (FL saves it as empty); the rest stay out.
+  assert.deepEqual(office.build('update_order_header', { ...form, requested_ship_date: '' }).body,
+    { client_source: 'dashboard', requested_ship_date: null });
+  assert.deepEqual(office.build('update_order_header', { ...form, notes: '', notes_es: '' }).body,
+    { client_source: 'dashboard', notes: null, notes_es: null });
+  assert.deepEqual(office.build('update_order_header', { ...form, notes_es: '   ' }).body,
+    { client_source: 'dashboard', notes_es: null });
+  // No PO, or a blanked PO box, clears the PO.
+  assert.deepEqual(office.build('update_order_header', { ...form, no_po: true, customer_po: '' }).body,
+    { client_source: 'dashboard', customer_po: null });
+  assert.deepEqual(office.build('update_order_header', { ...form, customer_po: '' }).body,
+    { client_source: 'dashboard', customer_po: null });
+  // A new customer is sent only when one is chosen.
+  assert.deepEqual(office.build('update_order_header', { ...form, customer_id: 3 }).body,
+    { client_source: 'dashboard', customer_id: 3 });
+  // Nothing changed: nothing is sent, and the person is told why.
+  assert.throws(() => office.build('update_order_header', form), /Nothing was changed/);
+  assert.throws(() => office.build('update_order_header', { ...form, notes: ' Call first ' }), /Nothing was changed/);
+  // Line endings the browser normalises are not a change (Codex review of PR 287).
+  const crlf = { ...form, notes: 'Line 1\nLine 2', loaded: { ...loaded, notes: 'Line 1\r\nLine 2' } };
+  assert.throws(() => office.build('update_order_header', crlf), /Nothing was changed/);
+  // A loaded order with No PO ticked and an empty box stays No PO.
+  const noPo = { ...form, customer_po: '', no_po: true, loaded: { ...loaded, customer_po: '', no_po: true } };
+  assert.throws(() => office.build('update_order_header', noPo), /Nothing was changed/);
+});
+
+test('office form loads the header it compares against and refuses before the order is loaded', () => {
+  const source = fs.readFileSync('dashboard/office.js', 'utf8');
+  // The snapshot is read back from the populated controls, and a customer picked for one order is cleared on the next.
+  assert.match(source, /headerLoaded=\{order_id:selected\.id,no_po:controls\.no_po\.checked\};for\(const name of \['customer_po','requested_ship_date','notes','notes_es'\]\)headerLoaded\[name\]=controls\[name\]\.value;/);
+  assert.match(source, /headerLoaded=null;\n\s*\/\/ A new customer chosen for one order never carries over to the next order picked\.\n\s*if\(action==='update_order_header'&&choices\.customer\)\{choices\.customer\.input\.value='';choices\.customer\.clear\(\);\}\n\s*if\(!selected\)return;/);
+  assert.match(source, /action==='update_order_header'\)\{if\(!headerLoaded\|\|headerLoaded\.order_id!==v\.order_id\)throw/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=10"/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=18"/);
+});
+
+test('correct a quantity after shipping: only shipped physical lines, and the photo and reason go with it', () => {
+  const lines = [
+    { line_id: 1, line_status: 'fulfilled', quantity_lb: 100, readiness: { shipped_effective_lb: 100 } },
+    { line_id: 2, line_status: 'pending', quantity_lb: 50, shipped_lb: 0 },
+    { line_id: 3, line_status: 'cancelled', quantity_lb: 50, shipped_lb: 50 },
+    { line_id: 4, line_status: 'fulfilled', quantity_lb: 3, shipped_lb: 3, is_service: true },
+    { line_id: 5, line_status: 'partial', quantity_lb: 60, shipped_lb: 20 },
+    // A voided shipment counts by what is still shipped, not by the stored total.
+    { line_id: 6, line_status: 'pending', quantity_lb: 60, shipped_lb: 60, readiness: { shipped_effective_lb: 0 } },
+  ];
+  assert.deepEqual(office.shippedLines(lines).map(l => l.line_id), [1, 5]);
+  assert.deepEqual(office.shippedLines(null), []);
+  assert.deepEqual(office.build('correct_shipped_quantity', { order_id: 10, line_id: 5, quantity_lb: 75, attachment_id: 9, reason: '  PO says 75 lb ' }),
+    { path: '/sales/orders/10/lines/5/correct-shipped/prepare', prefix: 'ORD', body: { client_source: 'dashboard', quantity_lb: 75, attachment_id: 9, reason: 'PO says 75 lb' } });
+  assert.equal(office.actions.filter(a => a[0] === 'correct_shipped_quantity').length, 1);
 });

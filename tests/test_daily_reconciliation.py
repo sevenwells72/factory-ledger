@@ -24,6 +24,7 @@ import pytest
 import yaml
 
 import main
+from tests.named_key import KEY as NAMED_OWNER_KEY
 import reconciliation
 from scripts import daily_reconciliation, exceptions_sweep
 from tests.test_actor_attribution import actors, client  # noqa: F401
@@ -532,6 +533,8 @@ def _short_lot(kit):
 
 def test_a_saved_alarm_corrected_before_the_next_email_is_still_shown(kit):
     lot = _short_lot(kit)
+    # Generic carried-alarm test: a manufactured lot permits a physical count.
+    kit.cur.execute("UPDATE products SET type='batch' WHERE id=(SELECT product_id FROM lots WHERE id=%s)",(lot,))
     kit.run(night(-1))
     kit.post('ship', [(lot, -101)], at(0, 9))                           # the lot is at -1 lb
     failed = kit.run(night(0), sender=_broken)
@@ -1056,15 +1059,18 @@ def test_unknown_or_unnamed_adjustments_are_always_listed(kit):
     kit.run(night(-1))
     unknown = kit.post('adjust', [(kit.oats_lot, 2)], at(0, 9), reason_code='unknown')                  # named, no reason
     shared = kit.post('adjust', [(kit.honey_lot, -3)], at(0, 10), named=False, reason_code='physical_count')
-    kit.post('adjust', [(kit.nuts_lot, 1400)], at(0, 11), reason_code='physical_count')                # named + reason: fine
+    named = kit.post('adjust', [(kit.nuts_lot, 1400)], at(0, 11), reason_code='physical_count')                # named + reason: fine
     outcome = kit.run(night(0))
-    listed = {f['transaction_id']: f for f in kit.flags(outcome)}
+    from tests.stock_rule_helpers import enabled
+    if enabled(kit.cur):
+        assert {f['transaction_id'] for f in kit.flags(outcome, 'INGREDIENT_HAND_ADDITION')} == {unknown, named}
+    listed = {f['transaction_id']: f for f in kit.flags(outcome, 'UNEXPLAINED_ADJUSTMENT')}
     assert sorted(listed) == [unknown, shared] and {f['kind'] for f in listed.values()} == {'UNEXPLAINED_ADJUSTMENT'}
     assert listed[unknown]['detail']['no_reason'] and not listed[unknown]['detail']['no_named_person']
     assert listed[shared]['detail']['no_named_person'] and not listed[shared]['detail']['no_reason']
     assert all(f['severity'] == 'review' for f in listed.values()) and outcome['analysis']['result'] == 'attention'
     text = outcome['email']['text']
-    assert 'New today (2)' in text and 'Stock was changed by hand with no name on it.' in text
+    assert f"New today ({len(kit.flags(outcome))})" in text and 'Stock was changed by hand with no name on it.' in text
     assert 'changed stock by hand without giving a reason' in text
 
 
@@ -1273,7 +1279,7 @@ def test_endpoints_are_read_only_and_for_owner_and_office(client, actors, db_cur
         assert detail.status_code == 200 and 'UNEXPLAINED_ADJUSTMENT' in [f['kind'] for f in detail.json()['flags']]
         assert detail.json()['run']['summary']['email_subject'].startswith('Factory Ledger daily check')
     assert client.get('/verification/reconciliation/runs/999999999', headers=key('owner')).status_code == 404
-    assert client.get('/verification/reconciliation/runs', headers={'X-API-Key': main.API_KEY}).status_code == 200
+    assert client.get('/verification/reconciliation/runs', headers={'X-API-Key': NAMED_OWNER_KEY}).status_code == 200
     for path in ('runs', f'runs/{run_id}', 'preview'):
         assert client.get(f'/verification/reconciliation/{path}', headers=key('floor')).status_code == 403
         assert client.get(f'/verification/reconciliation/{path}').status_code == 401

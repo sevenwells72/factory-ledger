@@ -14,6 +14,7 @@ from pypdf import PdfReader
 import yaml
 
 import main
+from tests.named_key import KEY as NAMED_OWNER_KEY
 from tests.test_sales_order_line_fields import client  # noqa: F401
 from tests.test_named_actor_writes import named_actors  # noqa: F401
 from tests.test_order_create_contract import catalog, seed, payload, post, counts, ROOT, UP, DOWN  # noqa: F401
@@ -22,6 +23,7 @@ from tests.test_sales_order_extract import _insert_document, _approve_payload, _
 pytestmark = pytest.mark.db
 
 
+@pytest.mark.usefixtures("legacy_shared_key_compat")
 @pytest.mark.parametrize('path', ['manual', 'receipt', 'intake'])
 def test_rebased_creation_audits_each_target_exactly_once(client, db_cursor, catalog, named_actors, path):
     client.headers['X-API-Key'] = named_actors['Miriam']['key']
@@ -41,6 +43,9 @@ def test_rebased_creation_audits_each_target_exactly_once(client, db_cursor, cat
         del body['customer_id']
         body['customer_name'] = new_customer
         route, status = '/sales/orders', 200
+    # Earlier committed concurrency fixtures may have unrelated named audit rows.
+    db_cursor.execute('SELECT COALESCE(MAX(id),0) AS id FROM actor_write_audit')
+    audit_start = db_cursor.fetchone()['id']
     response = client.post(route, json=body)
     assert response.status_code == status, response.text
     result = response.json()
@@ -49,7 +54,7 @@ def test_rebased_creation_audits_each_target_exactly_once(client, db_cursor, cat
     if path != 'intake':
         db_cursor.execute('SELECT id FROM customers WHERE name=%s', (new_customer,))
         expected.add(('customers', db_cursor.fetchone()['id']))
-    db_cursor.execute('SELECT * FROM actor_write_audit ORDER BY id')
+    db_cursor.execute('SELECT * FROM actor_write_audit WHERE id>%s ORDER BY id', (audit_start,))
     audit = db_cursor.fetchall()
     assert len(audit) == len(expected) == {'manual': 4, 'receipt': 5, 'intake': 3}[path]
     assert {(r['target_table'], r['target_id']) for r in audit} == expected
@@ -300,6 +305,7 @@ def test_shipping_one_physical_line_does_not_finish_other_pending_lines(client, 
     assert response.json()['order_status'] == 'shipped'
 
 
+@pytest.mark.usefixtures("legacy_shared_key_compat")
 @pytest.mark.parametrize('fail_audit', [False, True])
 def test_line_edit_audits_named_actor_atomically(client, db_cursor, catalog, named_actors, monkeypatch, fail_audit):
     created = post(client, payload(catalog))
@@ -403,21 +409,37 @@ def test_gpt_schema_shapes_keep_validation_and_warning(client, db_cursor, catalo
 def test_new_path_keeps_no_unit_warning_and_product_case_weight_lookup(client, catalog):
     result = post(client, payload(catalog, lines=[{'product_id': catalog[1][0], 'quantity': 100, 'unit_price': 30}]))
     assert any('No unit specified' in w and 'Did you mean cases?' in w for w in result['warnings'])
-    assert result['total'] == 120
+    assert result['total'] == 3000   # no unit means pounds, and pounds are priced per pound
     cases = post(client, payload(catalog, customer_po=None, external_order_reference='CASES'))
     assert cases['lines'][0]['quantity_lb'] == 50
 
 
-@pytest.mark.parametrize('pounds,price,status', [(110, 30, 422), (110, 0, 422), (100, 30, 200), (110, None, 200)])
-def test_new_cased_product_in_lb_needs_whole_cases_when_priced(client, db_cursor, catalog, pounds, price, status):
-    before = counts(db_cursor)
+@pytest.mark.parametrize('pounds,price,amount', [(110, 1.69, 185.9), (100, 1.69, 169.0), (110, 0, 0.0), (110, None, None)])
+def test_cased_product_entered_in_lb_is_priced_per_pound(client, db_cursor, catalog, pounds, price, amount):
+    """Owner rule 2026-12-08: pounds entered means the price is per pound, whole cases or not."""
     body = payload(catalog, lines=[{'product_id': catalog[1][0], 'quantity': pounds, 'unit': 'lb', 'unit_price': price}])
-    response = client.post('/sales/orders', json=body)
-    assert response.status_code == status, response.text
-    if status == 422:
-        assert response.json()['detail']['error_code'] == 'WHOLE_CASE_QUANTITY_REQUIRED'
-        assert 'cases or whole-case pounds' in response.json()['detail']['message']
-        assert counts(db_cursor) == before
+    result = post(client, body)
+    db_cursor.execute('SELECT amount, ordered_unit, quantity_lb FROM sales_order_lines WHERE id=%s', (result['lines'][0]['line_id'],))
+    row = db_cursor.fetchone()
+    assert row['ordered_unit'] == 'lb' and float(row['quantity_lb']) == pounds
+    assert (None if row['amount'] is None else float(row['amount'])) == amount
+    detail = client.get(f"/sales/orders/{result['order_id']}").json()
+    assert detail['lines'][0]['price_basis'] == 'per_lb'
+    assert detail['lines'][0]['line_value'] == amount
+
+
+def test_cased_product_entered_in_cases_is_priced_per_case_and_edits_keep_each_basis(client, db_cursor, catalog):
+    result = post(client, payload(catalog, lines=[
+        {'product_id': catalog[1][0], 'quantity': 4, 'unit': 'cases', 'unit_price': 42.25},
+        {'product_id': catalog[1][0], 'quantity': 100, 'unit': 'lb', 'unit_price': 1.69}]))
+    order = result['order_id']
+    detail = client.get(f'/sales/orders/{order}').json()
+    assert [(l['price_basis'], l['line_value']) for l in detail['lines']] == [('per_case', 169.0), ('per_lb', 169.0)]
+    cases_line, lb_line = (l['line_id'] for l in detail['lines'])
+    assert client.patch(f'/sales/orders/{order}/lines/{cases_line}/update', params={'quantity_lb': 150}).status_code == 200
+    assert client.patch(f'/sales/orders/{order}/lines/{lb_line}/update', params={'quantity_lb': 150}).status_code == 200
+    detail = client.get(f'/sales/orders/{order}').json()
+    assert [l['line_value'] for l in detail['lines']] == [253.5, 253.5]
 
 
 def test_migration_down_removes_trim_checks_and_marker_and_up_restores_them(db_cursor):
@@ -488,7 +510,7 @@ def test_concurrent_new_customer_name_reference_returns_same_receipt(committed_c
         lock(cur, name, reference)
     monkeypatch.setattr(main, '_lock_order_customer_reference', rendezvous)
     with TestClient(main.app) as http, ThreadPoolExecutor(max_workers=2) as executor:
-        futures = [executor.submit(http.post, '/sales/orders', json=body, headers={'X-API-Key': main.API_KEY}) for _ in range(2)]
+        futures = [executor.submit(http.post, '/sales/orders', json=body, headers={'X-API-Key': NAMED_OWNER_KEY}) for _ in range(2)]
         responses = [f.result(timeout=20) for f in futures]
     assert [r.status_code for r in responses] == [200, 200], [r.text for r in responses]
     assert responses[0].json() == responses[1].json()
@@ -502,7 +524,7 @@ def test_concurrent_new_customer_name_reference_returns_same_receipt(committed_c
 def test_header_po_edit_races_create_with_same_po(committed_catalog, monkeypatch):
     catalog, _ = committed_catalog
     with TestClient(main.app) as http:
-        http.headers['X-API-Key'] = main.API_KEY
+        http.headers['X-API-Key'] = NAMED_OWNER_KEY
         original = post(http, payload(catalog, customer_po=None, external_order_reference='ORIGINAL'))
         gate = Barrier(2)
         lock = main._lock_customer_po

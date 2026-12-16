@@ -39,6 +39,7 @@ except ImportError:  # pragma: no cover
 from psycopg2.extras import RealDictCursor
 
 import main
+from tests.named_key import KEY as NAMED_OWNER_KEY
 
 
 LONG_NAME = "x" * 150      # > varchar(100) performed_by/adjusted_by columns
@@ -83,7 +84,16 @@ def client(_db_connection, monkeypatch):
 
     monkeypatch.setattr(main, "get_db_connection", _fake_get_conn)
     with TestClient(main.app) as c:
-        c.headers["X-API-Key"] = main.API_KEY
+        c.headers["X-API-Key"] = NAMED_OWNER_KEY
+        original_post = c.post
+        def valid_fixture_post(path, *args, **kwargs):
+            payload = kwargs.get('json') or {}
+            if path.startswith('/receive') and payload.get('shipper_name'):
+                with _db_connection.cursor() as cur:
+                    cur.execute("INSERT INTO suppliers(name) SELECT %s WHERE NOT EXISTS (SELECT 1 FROM suppliers WHERE name=%s)", (payload['shipper_name'],payload['shipper_name']))
+                kwargs['json'] = dict(payload, bol_reference=payload.get('bol_reference') or 'FIXTURE-BOL')
+            return original_post(path, *args, **kwargs)
+        c.post = valid_fixture_post
         yield c
     _db_connection.rollback()
 
@@ -117,7 +127,10 @@ def test_found_inventory_primary_write_survives_audit_failure(client, _db_connec
     resp = client.post("/inventory/found", json={
         "product_id": product_id,
         "quantity": 25,
-        "reason_code": LONG_REASON,  # overflows inventory_adjustments.reason_code varchar(50)
+        "reason_code": "physical_count",
+        # Overflows inventory_adjustments.suspected_supplier varchar(200). A signed-in person's
+        # name replaces performed_by (PR #234), so an over-long performed_by no longer fails.
+        "suspected_supplier": "s" * 250,
     })
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -143,7 +156,7 @@ def test_found_inventory_audit_row_written_on_success(client, _db_connection):
     resp = client.post("/inventory/found", json={
         "product_id": product_id,
         "quantity": 10,
-        "reason_code": "found_count",
+        "reason_code": "physical_count",
     })
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -228,14 +241,21 @@ def test_reassign_survives_audit_failure(client, _db_connection):
 
     resp = client.post(f"/lots/{lot_id}/reassign", json={
         "to_product_id": to_id,
-        "reason_code": "data_entry_error",
-        "performed_by": LONG_NAME,  # overflows lot_reassignments.reassigned_by varchar(100)
+        # Overflows lot_reassignments.reason_code varchar(50). A signed-in person's
+        # name replaces performed_by, so an over-long performed_by no longer fails.
+        "reason_code": LONG_REASON,
     })
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["success"] is True
     assert body["reassignment_id"] is None
     assert "audit_warning" in body
+    # The record of who changed the lot is not best-effort: it survives the failed history insert.
+    assert _count(
+        _db_connection,
+        "SELECT COUNT(*) AS n FROM actor_write_audit WHERE target_table = 'lots' AND target_id = %s",
+        (lot_id,),
+    ) == 1
     with _cur(_db_connection) as cur:
         cur.execute("SELECT product_id FROM lots WHERE id = %s", (lot_id,))
         assert cur.fetchone()["product_id"] == to_id
@@ -309,7 +329,7 @@ def raw_client(monkeypatch):
 
     monkeypatch.setattr(main, "get_db_connection", _fake_get_conn)
     with TestClient(main.app) as c:
-        c.headers["X-API-Key"] = main.API_KEY
+        c.headers["X-API-Key"] = NAMED_OWNER_KEY
         yield c, conn
     conn.rollback()
     conn.close()
@@ -502,7 +522,7 @@ def test_found_seq_survives_manual_nonnumeric_code(client, _db_connection):
     resp = client.post("/inventory/found", json={
         "product_id": pid,
         "quantity": 5,
-        "reason_code": "found_count",
+        "reason_code": "physical_count",
     })
     assert resp.status_code == 200, resp.text
     assert resp.json()["lot_code"] == f"{date_part}-FOUND-008"
@@ -532,7 +552,7 @@ def test_found_with_new_product_writes_adjustment_row(client, _db_connection):
         "product_name": f"AuditSP FNP {uuid4().hex[:10]}",
         "product_type": "ingredient",
         "quantity": 12,
-        "reason_code": "found_count",
+        "reason_code": "physical_count",
     })
     assert resp.status_code == 200, resp.text
     body = resp.json()

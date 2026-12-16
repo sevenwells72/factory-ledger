@@ -56,7 +56,7 @@ def set_balance(cur, items_, which, balance):
 
 def adjust(items_, delta, reason='physical_count', **extra):
     return {'occurred_at': main.get_plant_now().isoformat(), 'lot_id': items_['ingredient']['lot_id'],
-            'delta_lb': delta, 'reason_code': reason, **extra}
+            'delta_lb': delta, 'reason_code': reason, 'note': 'Counted the shelf again', **extra}
 
 
 def found(items_, qty, reason='physical_count', **extra):
@@ -88,6 +88,7 @@ def post_short_make(client_, db_cursor, items_, key, on_hand=4.0):
 # ── A. reason codes (R2, §5.1) ────────────────────────────────────────────
 
 @pytest.mark.parametrize('action', ['adjust', 'found'])
+@pytest.mark.usefixtures("pre_098_contract")
 def test_reason_code_must_be_on_the_fixed_list(client, db_cursor, items, action):
     make = adjust if action == 'adjust' else found
     path = '/adjust/prepare' if action == 'adjust' else '/inventory/found/prepare'
@@ -111,7 +112,7 @@ def ticket_count(cur):
 
 
 def test_unknown_needs_a_note_and_the_note_is_kept(client, db_cursor, items):
-    error(client.post('/adjust/prepare', json=adjust(items, -3, 'unknown'), headers=headers()), 422, 'NOTE_REQUIRED')
+    error(client.post('/adjust/prepare', json=adjust(items, -3, 'unknown', note=None), headers=headers()), 422, 'NOTE_REQUIRED')
     error(client.post('/adjust/prepare', json=adjust(items, -3, 'unknown', note='   '), headers=headers()), 422, 'NOTE_REQUIRED')
     error(client.post('/inventory/found/prepare', json=found(items, 3, 'unknown'), headers=headers()), 422, 'NOTE_REQUIRED')
     prepared = prepare(client, 'adjust', adjust(items, -3, 'Unknown', note='bag split on the floor'))
@@ -130,11 +131,65 @@ def test_unknown_needs_a_note_and_the_note_is_kept(client, db_cursor, items):
     assert commit(client, prepared).status_code == 200
 
 
+@pytest.mark.parametrize('note', [None, '', '   ', 'ok'])
+def test_every_count_correction_needs_the_reason_in_own_words(client, db_cursor, items, note):
+    # Card 03.3 (B10): physical_count used to need no words at all.
+    for delta in (-3, 3):
+        response = client.post('/adjust/prepare', json=adjust(items, delta, 'physical_count', note=note), headers=headers())
+        error(response, 422, 'REASON_WORDS_REQUIRED')
+        assert response.json()['detail']['min_length'] == 5 and response.json()['detail']['message_es']
+    prepared = prepare(client, 'adjust', adjust(items, -3, 'physical_count', note='Recounted: 3 lb less on the shelf'))
+    assert prepared['draft']['note'] == 'Recounted: 3 lb less on the shelf' and prepared['draft']['reason']['note_required'] is True
+    assert commit(client, prepared).status_code == 200
+
+
+@pytest.mark.parametrize('stock_rules', [False, True])
+def test_direct_adjust_route_needs_own_words_whatever_098_says(client, db_cursor, items, stock_rules):
+    # Review of #271: the Floor GPT's /adjust skipped the check while 098 was off.
+    # Both states are set here, whatever mode the suite runs in: 096 (the removal reasons,
+    # live on production) always, then 098 on or off.
+    root = Path(__file__).resolve().parents[1]
+    db_cursor.execute((root / 'migrations/096_adjust_destinations.sql').read_text())
+    if stock_rules:
+        db_cursor.execute((root / 'migrations/098_no_stock_by_hand.sql').read_text())
+    else:
+        db_cursor.execute("DELETE FROM migration_markers WHERE name='098_no_stock_by_hand'")
+    db_cursor.execute("SELECT count(*) AS n FROM migration_markers WHERE name='098_no_stock_by_hand'")
+    assert db_cursor.fetchone()['n'] == (1 if stock_rules else 0)
+    db_cursor.execute('SELECT lot_code FROM lots WHERE id=%s', (items['ingredient']['lot_id'],))
+    data = {'mode': 'commit', 'product_name': items['ingredient']['name'], 'lot_code': db_cursor.fetchone()['lot_code'],
+            'adjustment_lb': -2, 'reason': 'damaged_thrown_out', 'reason_es': 'daño'}
+    before = main.lot_on_hand(db_cursor, items['ingredient']['lot_id'])
+    for note in (None, 'x', '    '):
+        error(client.post('/adjust', json=data | {'note': note}, headers=headers()), 422, 'REASON_WORDS_REQUIRED')
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == before
+    posted = client.post('/adjust', json=data | {'note': 'Bag torn on the shelf'}, headers=headers())
+    assert posted.status_code == 200, posted.text
+    # The typed note is kept on the ledger row whatever 098 says (it was dropped while 098 was off).
+    db_cursor.execute('SELECT notes FROM transactions WHERE id=%s', (posted.json()['transaction_id'],))
+    assert db_cursor.fetchone()['notes'] == 'Adjustment: -2 lb — Bag torn on the shelf'
+
+
+def test_counted_shortage_needs_own_words_not_the_fl_prefix(client, db_cursor, items, actors):
+    # Review of #271: FL's "Shortage #n counted" prefix used to satisfy the 5-character minimum.
+    exc, _ = open_shortage(client, db_cursor, items, actors)
+    key = actors['floor']['key']
+    for route in ('resolve', 'resolve/prepare'):
+        error(client.post(f'/exceptions/{exc}/{route}', json={'resolution_kind': 'counted', 'counted_lb': 0, 'note': 'x'},
+                          headers=headers(key)), 422, 'REASON_WORDS_REQUIRED')
+    done = client.post(f'/exceptions/{exc}/resolve', json={'resolution_kind': 'counted', 'counted_lb': 0,
+                                                           'note': 'Shelf is empty, counted twice'}, headers=headers(key))
+    assert done.status_code == 200, done.text
+
+
 def test_legacy_codes_translate_with_note_prefill(client, db_cursor, items):
-    prepared = prepare(client, 'adjust', adjust(items, -3, 'hydration_yield'))
+    # B10: a count correction needs the person's own words; the legacy prefill does not count.
+    error(client.post('/adjust/prepare', json=adjust(items, -3, 'hydration_yield', note=None), headers=headers()), 422,
+          'REASON_WORDS_REQUIRED')
+    prepared = prepare(client, 'adjust', adjust(items, -3, 'hydration_yield', note='Dough was wetter today'))
     assert prepared['draft']['reason_code'] == 'unrecorded_usage'
     assert prepared['draft']['reason']['legacy_code'] == 'hydration_yield'
-    assert prepared['draft']['note'] == 'hydration/yield'
+    assert prepared['draft']['note'] == 'Dough was wetter today'
     prepared = prepare(client, 'found', found(items, 3, 'found_back_stock'))
     assert prepared['draft']['reason_code'] == 'missing_receipt'
     response = commit(client, prepared)
@@ -146,11 +201,13 @@ def test_legacy_codes_translate_with_note_prefill(client, db_cursor, items):
 
 
 @pytest.mark.parametrize('delta,reason', [(5, 'damage_disposal'), (5, 'unrecorded_usage'), (-5, 'missing_receipt')])
+@pytest.mark.usefixtures("pre_098_contract")
 def test_adjust_sign_is_enforced(client, items, delta, reason):
     error(client.post('/adjust/prepare', json=adjust(items, delta, reason), headers=headers()), 422, 'REASON_SIGN_MISMATCH')
     assert prepare(client, 'adjust', adjust(items, -delta, reason))['draft']['reason_code'] == reason
 
 
+@pytest.mark.usefixtures("pre_098_contract")
 def test_reason_code_written_at_insert_and_exposed_by_the_view(client, db_cursor, items, actors):
     key = actors['floor']['key']
     ticket_txn = commit(client, prepare(client, 'adjust', adjust(items, -3, 'damage_disposal'), key), key).json()['transaction_id']
@@ -162,7 +219,7 @@ def test_reason_code_written_at_insert_and_exposed_by_the_view(client, db_cursor
         ('damage_disposal', actors['floor']['id'], 'posted'), ('physical_count', actors['floor']['id'], 'posted')]
     # Direct (legacy) routes are unchanged for callers but no longer leave the column NULL (P1.8).
     legacy = {'product_name': items['ingredient']['name'], 'lot_code': items['ingredient']['lot_code'],
-              'adjustment_lb': -1, 'reason_es': 'x', 'mode': 'commit'}
+              'adjustment_lb': -1, 'reason_es': 'x', 'mode': 'commit', 'note': 'Counted the shelf again'}
     for text, expected in [('spoilage', 'damage_disposal'), ('Physical count 2026-10-08 Arturo', 'physical_count'),
                            ('Damage Disposal', 'damage_disposal'), ('swept the floor', 'unknown')]:
         response = client.post('/adjust', json=legacy | {'reason': text}, headers=headers())
@@ -192,6 +249,8 @@ def test_reason_code_written_at_insert_and_exposed_by_the_view(client, db_cursor
     (-5, 1, ['BOOK_BALANCE_NOT_POSITIVE']),            # negative too
 ])
 def test_adjust_highlight_rules_on_book_balance(client, db_cursor, items, balance, delta, rules):
+    from tests.stock_rule_helpers import manufactured_count
+    manufactured_count(db_cursor, items)
     set_balance(db_cursor, items, 'ingredient', balance)
     reason = 'physical_count'
     prepared = prepare(client, 'adjust', adjust(items, delta, reason))
@@ -232,9 +291,11 @@ def test_count_based_product_applies_the_percent_rule_only(client, db_cursor, it
 
 
 def test_large_correction_with_photo_posts_highlighted(client, db_cursor, items, actors):
+    from tests.stock_rule_helpers import manufactured_count
+    manufactured_count(db_cursor, items)
     key = actors['floor']['key']
     seed_photo(db_cursor, actors['floor']['id'], 'photos/2026-10-08/bag-count.jpg')
-    prepared = prepare(client, 'adjust', adjust(items, 600, 'missing_receipt', attachment_ref='photos/2026-10-08/bag-count.jpg'), key)
+    prepared = prepare(client, 'adjust', adjust(items, 600, 'physical_count', attachment_ref='photos/2026-10-08/bag-count.jpg'), key)
     assert prepared['can_commit'] and prepared['draft']['correction_review']['photo_required']
     response = commit(client, prepared, key)
     assert response.status_code == 200, response.text
@@ -246,8 +307,10 @@ def test_large_correction_with_photo_posts_highlighted(client, db_cursor, items,
 
 
 def test_large_correction_without_photo_is_held_then_released_by_a_late_photo(client, db_cursor, items, actors):
+    from tests.stock_rule_helpers import manufactured_count
+    manufactured_count(db_cursor, items)
     key = actors['floor']['key']
-    prepared = prepare(client, 'adjust', adjust(items, 600, 'missing_receipt'), key)
+    prepared = prepare(client, 'adjust', adjust(items, 600, 'physical_count'), key)
     assert prepared['can_commit']        # the hold happens at commit, where the balance is locked
     held = commit(client, prepared, key, acknowledged_warnings=[])
     assert held.status_code == 202, held.text
@@ -297,12 +360,18 @@ def test_found_over_500_is_held_too(client, db_cursor, items, actors):
 
 def hold(client_, db_cursor, items_, actors_, delta=600):
     key = actors_['floor']['key']
-    prepared = prepare(client_, 'adjust', adjust(items_, delta, 'missing_receipt'), key)
+    from tests.stock_rule_helpers import enabled
+    reason = 'missing_receipt'
+    if enabled(db_cursor):
+        db_cursor.execute("UPDATE products SET type='batch' WHERE id=%s", (items_['ingredient']['id'],))
+        reason = 'physical_count'
+    prepared = prepare(client_, 'adjust', adjust(items_, delta, reason), key)
     held = commit(client_, prepared, key)
     assert held.status_code == 202, held.text
     return prepared, held.json()['exception_id']
 
 
+@pytest.mark.usefixtures("legacy_shared_key_compat")
 def test_owner_approval_is_the_commit_posts_once_as_the_preparer(client, db_cursor, items, actors):
     prepared, exception_id = hold(client, db_cursor, items, actors)
     error(client.post(f'/exceptions/{exception_id}/approve', json={}, headers=headers(actors['floor']['key'])), 403, 'ROLE_NOT_ALLOWED')
@@ -318,7 +387,7 @@ def test_owner_approval_is_the_commit_posts_once_as_the_preparer(client, db_curs
     assert receipt['entry_timing']['entered_by']['id'] == actors['floor']['id']
     db_cursor.execute('SELECT operator_id, entered_by_actor_id, reason_code FROM transactions WHERE id=%s', (receipt['transaction_id'],))
     assert dict(db_cursor.fetchone()) == {'operator_id': actors['floor']['name'], 'entered_by_actor_id': actors['floor']['id'],
-                                          'reason_code': 'missing_receipt'}
+                                          'reason_code': prepared['draft']['reason_code']}
     assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == 700.0
     row = ticket_row(db_cursor, prepared)
     assert row['status'] == 'committed' and row['response'] == receipt
@@ -413,6 +482,7 @@ class Race:
             yield conn
 
 
+@pytest.mark.usefixtures("pre_098_isolated_contract")
 def test_concurrent_approvals_post_once(isolated_database, monkeypatch):
     keys, items_, ids = race_actors(isolated_database)
     race = Race(isolated_database)
@@ -556,6 +626,7 @@ def test_everything_else_still_blocks_a_short_make(client, db_cursor, items, act
     assert db_cursor.fetchone()['n'] == 0
 
 
+@pytest.mark.usefixtures("pre_098_contract")
 def test_never_add_stock_to_cover_an_open_shortage(client, db_cursor, items, actors):
     key = actors['floor']['key']
     _, result = post_short_make(client, db_cursor, items, key)
@@ -605,6 +676,7 @@ def test_a5_identification_deadline_is_the_same_clock():
 
 # ── D/E. permissions and routes ───────────────────────────────────────────
 
+@pytest.mark.usefixtures("legacy_shared_key_compat")
 def test_exceptions_routes_are_named_actor_only(client, db_cursor, items, actors):
     _, result = post_short_make(client, db_cursor, items, actors['floor']['key'])
     exception_id = result['shortages'][0]['exception_id']
@@ -618,7 +690,7 @@ def test_exceptions_routes_are_named_actor_only(client, db_cursor, items, actors
     assert response.status_code == 403 and response.json()['detail'] == 'API key not authorized for this endpoint'
     assert client.get('/exceptions', headers={'X-API-Key': 'not-a-key'}).status_code == 403
     assert client.get('/exceptions', headers=headers(actors['retired']['key'])).status_code == 403
-    body_ = {'resolution_kind': 'counted', 'counted_lb': 4, 'note': 'x'}
+    body_ = {'resolution_kind': 'counted', 'counted_lb': 4, 'note': 'Counted the shelf'}
     error(client.post(f'/exceptions/{exception_id}/resolve', json=body_, headers=headers(actors['office']['key'])), 403, 'ROLE_NOT_ALLOWED')
     error(client.post(f'/exceptions/{exception_id}/resolve', json=body_, headers=headers()), 403, 'ROLE_NOT_ALLOWED')
     assert client.post(f'/exceptions/{exception_id}/resolve', json=body_, headers=headers(main.DASHBOARD_API_KEY)).status_code == 403
@@ -720,6 +792,8 @@ def test_permission_rows_are_the_a2_ones(client):
 
 # ── migration 069 ─────────────────────────────────────────────────────────
 
+@pytest.mark.usefixtures("pre_098_contract")
+@pytest.mark.usefixtures("pre_098_isolated_contract")
 def test_migration_069_rerunnable_down_and_up(isolated_database):
     up = (ROOT / 'migrations/069_exceptions_enforcement.sql').read_text()
     down = (ROOT / 'migrations/down/069_exceptions_enforcement_down.sql').read_text()
@@ -811,6 +885,7 @@ def test_blank_notes_are_refused(client, db_cursor, items, actors, route, body_)
     assert exceptions_for(db_cursor, id=exception_id)[0]['status'] == 'open'
 
 
+@pytest.mark.usefixtures("pre_098_contract")
 def test_counted_resolution_posts_the_counted_correction_atomically(client, db_cursor, items, actors):
     key = actors['floor']['key']
     exception_id, _ = open_shortage(client, db_cursor, items, actors)
@@ -835,6 +910,8 @@ def test_counted_resolution_posts_the_counted_correction_atomically(client, db_c
 
 
 def test_counted_resolution_over_500_lb_needs_a_photo(client, db_cursor, items, actors):
+    from tests.stock_rule_helpers import manufactured_count
+    manufactured_count(db_cursor, items)
     key = actors['floor']['key']
     exception_id, _ = open_shortage(client, db_cursor, items, actors)
     lot_id = items['ingredient']['lot_id']
@@ -876,6 +953,7 @@ def receive_onto(client_, db_cursor, items_, key, cases, case_size_lb, supplier_
     return posted.json()
 
 
+@pytest.mark.usefixtures("pre_098_contract")
 def test_missing_movement_needs_the_matching_receipt(client, db_cursor, items, actors):
     key = actors['floor']['key']
     exception_id, result = open_shortage(client, db_cursor, items, actors)
@@ -987,6 +1065,8 @@ def test_approving_a_hold_without_a_named_preparer_is_a_409_not_a_crash(client, 
     assert posted_count(db_cursor, prepared) == 0 and ticket_row(db_cursor, prepared)['status'] == 'awaiting_approval'
 
 
+@pytest.mark.usefixtures("legacy_shared_key_compat")
+@pytest.mark.usefixtures("pre_098_contract")
 def test_shared_key_gets_photo_required_not_a_hold(client, db_cursor, items):
     prepared = prepare(client, 'adjust', adjust(items, 600, 'missing_receipt'))      # master key
     response = commit(client, prepared)
@@ -1000,6 +1080,7 @@ def test_shared_key_gets_photo_required_not_a_hold(client, db_cursor, items):
     assert posted_count(db_cursor, prepared) == 0
 
 
+@pytest.mark.usefixtures("pre_098_isolated_contract")
 def test_approve_locks_the_ticket_before_the_exception(isolated_database, monkeypatch):
     """The photo-release commit locks the ticket first and then touches the exception.
     A session holding the ticket row must be able to update the exception while an
@@ -1041,6 +1122,7 @@ def test_approve_locks_the_ticket_before_the_exception(isolated_database, monkey
             assert posted_count(cur, prepared) == 1
 
 
+@pytest.mark.usefixtures("pre_098_isolated_contract")
 def test_concurrent_approve_and_photo_commit_post_once_without_deadlock(isolated_database, monkeypatch):
     keys, items_, ids = race_actors(isolated_database)
     race = Race(isolated_database)
@@ -1072,6 +1154,7 @@ def test_concurrent_approve_and_photo_commit_post_once_without_deadlock(isolated
 
 
 @pytest.mark.parametrize('action', ['adjust', 'found'])
+@pytest.mark.usefixtures("pre_098_contract")
 def test_small_unknown_corrections_are_highlighted(client, items, actors, action):
     key = actors['floor']['key']
     small = adjust(items, 5, 'unknown', note='no idea where it came from') if action == 'adjust' else \
@@ -1082,6 +1165,7 @@ def test_small_unknown_corrections_are_highlighted(client, items, actors, action
     assert prepare(client, action, plain, key)['draft']['correction_review']['highlighted'] is False
 
 
+@pytest.mark.usefixtures("pre_098_contract")
 def test_positive_adjust_shortly_before_a_make_is_tagged_pre_make_adjust(client, db_cursor, items, actors):
     key, owner = actors['floor']['key'], actors['owner']['key']
     lot = items['ingredient']
@@ -1169,6 +1253,7 @@ def claims_by_receipt(cur, ticket_id):
     return float(row['used']), row['n']
 
 
+@pytest.mark.usefixtures("pre_098_contract")
 def test_one_receipt_cannot_close_more_shortage_than_it_delivered(client, db_cursor, items, actors):
     key = actors['floor']['key']
     first_id, _ = open_shortage(client, db_cursor, items, actors)                        # short 6 (lot −6)
@@ -1202,6 +1287,7 @@ def test_one_receipt_cannot_close_more_shortage_than_it_delivered(client, db_cur
     assert prepare(client, 'adjust', adjust(items, 1, 'missing_receipt'), key)['can_commit']
 
 
+@pytest.mark.usefixtures("pre_098_isolated_contract")
 def test_concurrent_resolutions_cannot_spend_the_same_receipt_twice(isolated_database, monkeypatch):
     keys, items_, ids = race_actors(isolated_database)
     with psycopg2.connect(isolated_database) as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:

@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from psycopg2.extras import RealDictCursor
 
 import main
+from tests.named_key import KEY as NAMED_OWNER_KEY
 
 
 class _ConnProxy:
@@ -45,7 +46,7 @@ def phase1_client(_db_connection, monkeypatch):
 
     monkeypatch.setattr(main, "get_db_connection", _fake_get_conn)
     with TestClient(main.app) as client:
-        client.headers["X-API-Key"] = main.API_KEY
+        client.headers["X-API-Key"] = NAMED_OWNER_KEY
         yield client
     _db_connection.rollback()
 
@@ -151,7 +152,7 @@ def test_floor_adjust_route_then_append_only_void(_db_connection, phase1_client)
     with _db_connection.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
             """INSERT INTO products (name, type, active)
-               VALUES ('PHASE1-FLOOR-SMOKE', 'ingredient', true)
+               VALUES ('PHASE1-FLOOR-SMOKE', 'batch', true)
                RETURNING id"""
         )
         product_id = cur.fetchone()["id"]
@@ -168,7 +169,8 @@ def test_floor_adjust_route_then_append_only_void(_db_connection, phase1_client)
             "product_name": "PHASE1-FLOOR-SMOKE",
             "lot_code": "PHASE1-FLOOR-SMOKE-LOT",
             "adjustment_lb": 0.01,
-            "reason": "PHASE1 FLOOR 2.0 COMPATIBILITY SMOKE TEST",
+            "reason": "physical_count",
+            "note": "Counted the shelf again",
         },
     )
     assert written.status_code == 200, written.text

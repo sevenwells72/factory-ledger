@@ -24,6 +24,7 @@ except Exception:  # pragma: no cover
     pytest.skip("fastapi/httpx not installed", allow_module_level=True)
 
 import main
+from tests.named_key import KEY as NAMED_OWNER_KEY
 
 
 class _ConnProxy:
@@ -61,7 +62,7 @@ def client(_db_connection, monkeypatch):
 
     monkeypatch.setattr(main, "get_db_connection", _fake_get_conn)
     with TestClient(main.app) as c:
-        c.headers["X-API-Key"] = main.API_KEY
+        c.headers["X-API-Key"] = NAMED_OWNER_KEY
         yield c
     _db_connection.rollback()
 
@@ -298,6 +299,8 @@ def test_over_receipt_closes_and_remaining_floors_at_zero(client, cur):
 
 @pytest.mark.db
 def test_receipt_with_unknown_supplier_or_no_open_record_posts_unlinked(client, cur):
+    # Explicit pre-098 supplier acceptance contract; this module owns its rollback.
+    cur.execute("DELETE FROM migration_markers WHERE name='098_no_stock_by_hand'")
     pname = "FR2 Salt Unlinked"
     pid = _seed_product(cur, pname)
     _seed_supplier(cur, "Known Salt Co")
@@ -540,6 +543,7 @@ def test_dashboard_key_can_use_expected_receipts_and_suppliers(client, cur, monk
     assert r.status_code == 403
 
 
+@pytest.mark.usefixtures("legacy_shared_key_compat")
 @pytest.mark.db
 def test_created_by_is_caller_source_tag_never_a_fake_user_id(client, cur):
     pid = _seed_product(cur, "FR2 CreatedBy Prod")
@@ -560,6 +564,8 @@ def test_created_by_is_caller_source_tag_never_a_fake_user_id(client, cur):
 
 @pytest.mark.db
 def test_inactive_supplier_is_excluded_from_resolution_and_auto_match(client, cur):
+    # Explicit pre-098 supplier acceptance contract; this module owns its rollback.
+    cur.execute("DELETE FROM migration_markers WHERE name='098_no_stock_by_hand'")
     """Deactivated suppliers: rejected by createExpectedReceipt (422 SUPPLIER_INACTIVE),
     absent from candidates and GET /suppliers, and never auto-matched by receiving —
     even for an open record created while the supplier was still active."""

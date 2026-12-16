@@ -1,5 +1,24 @@
 # Followups
 
+## For the owner-only buttons release (board card A35): finish the railway.json move (Michael, 2026-12-15)
+
+Railway stops reading `railway.json` on 2027-01-01. State on 2026-12-15:
+
+- **`railway.json` deleted** in the A35 pull request (#299). Its watch list is in the own
+  Railway settings (Watch Paths) of all six repo-connected services (changelog row 362).
+- **`/scripts/**` added to the Watch Paths of exceptions-sweep-staging and
+  expire-tickets-staging** on 2026-12-15 about 7:33 PM ET; read back, no deploy started. While
+  `railway.json` is still on main it overrides the settings, so this starts to count with the
+  merge of #299.
+- **Still to do: the same for exceptions-sweep and expire-tickets (production).** It needs
+  Michael's yes for that step; read each service back afterwards and confirm no service
+  started a deploy. Not FastAPI, not FastAPI-staging.
+- **Proof that closes board card A43:** after the A35 release, the next record-only merge
+  to main must show the live server (FastAPI) as SKIPPED in Railway's deployment list.
+  Record it in the changelog.
+- **DONE 2026-12-15:** #299 is live, the two production services have `/scripts/**` (changelog row
+  376), and the record-only merge #306 (main `d8aa9a1b`) shows FastAPI as SKIPPED. Nothing left here.
+
 ## Architecture-map validator misses new root modules (2026-11-01; found in modularization PR1)
 
 - `scripts/check_architecture_map.py` counts a root module as covered when any

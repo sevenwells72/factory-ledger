@@ -19,8 +19,10 @@ Luz's account: **"Luz", role office**. It is active but **has never been used**.
 |---|---|
 | Create and change customers, sales orders and lines; close, cancel and reopen orders | Make, Pack, Adjust, Found |
 | Expected receipts (create, edit, cancel; approve from a supplier document) | Void any entry |
-| Receive ingredients (if the office logs a delivery) | Resolve or approve exceptions |
+| Receive ingredients (if the office logs a delivery) | Resolve shortages or unidentified lots; approve exceptions |
 | All shipment types, including standalone | Kosher attestation, large-correction approval |
+| Close her own "No signed copy" items: add the photo later, or pick a reason and type a note | Give a supplier code to a lot that has none (an unidentified lot) |
+| Correct an ordered quantity after shipping (Luz only): paperwork photo, reason, email to Michael | Change a received date to more than 14 days back (Michael only) |
 | Fix a supplier lot code; rename a lot | |
 
 So when the office makes an **inventory** mistake, such as a wrong receive, Luz cannot void it herself. **Send the receipt number to Michael.** Mistakes on orders and expected receipts she fixes herself on the Office screen.

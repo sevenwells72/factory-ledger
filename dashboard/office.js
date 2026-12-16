@@ -10,6 +10,8 @@
   if(action==='mark_order_ready'){
     try{const saved=JSON.parse(sessionStorage.getItem('fl-order-ready-draft')||'null');if(saved&&String(saved.order_id)===initial.get('order')&&typeof saved.ready==='boolean')readyIntent=saved;}catch(_){}
     sessionStorage.removeItem('fl-order-ready-draft');
+    // A note handed over from the dashboard is unsaved work: tell the page (and the update notice).
+    if(readyIntent)document.dispatchEvent(new Event('change'));
   }
   const reasonText={
     shipped_recorded:['Shipped, recorded','Enviado, registrado'],shipped_not_recorded:['Shipped, not recorded (legacy)','Enviado, no registrado (histórico)'],short_closed:['Short closed','Cierre parcial'],
@@ -79,7 +81,7 @@
     selector.value=action;selector.onchange=()=>{action=selector.value;render();};
     if(action==='cancel_duplicate'){duplicatePanel(content,{background},flag=>{for(const start of starts.children)start.disabled=flag;selector.disabled=flag;document.getElementById('language').disabled=flag;document.getElementById('sign-out').disabled=flag;});return;}
     const form=ui.el('form',undefined,content);form.id='office-form';form.className='panel';
-    const fields=ui.el('div',undefined,form);fields.className='fields';let controls={},choices={},rows=[],orderGeneration=0,documentLoaded=null,expectedLoaded=null,readyLoaded=null,customerHost,customerController=null,customerGeneration=0,customerOpen=false,customerClose=null;
+    const fields=ui.el('div',undefined,form);fields.className='fields';let controls={},choices={},rows=[],orderGeneration=0,documentLoaded=null,expectedLoaded=null,readyLoaded=null,headerLoaded=null,paperwork=null,customerHost,customerController=null,customerGeneration=0,customerOpen=false,customerClose=null;
     const initialRead={background};
     function field(name,en,es,type='text',required=false,parent=fields,registry=controls){
       const label=ui.el('label',ui.t(en,es),parent),el=ui.el(type==='textarea'?'textarea':'input',undefined,label);el.name=name;if(type!=='textarea')el.type=type;el.required=required;if(type==='number')el.step='any';if(type==='checkbox')label.className='check';registry[name]=el;return el;
@@ -134,10 +136,13 @@
       const remove=ui.el('button',ui.t('Remove line','Quitar línea'),row);remove.type='button';remove.onclick=()=>{rows=rows.filter(r=>r!==item);row.remove();invalidate();};
     }
     let lineHost;
-    const orderAction=['add_order_lines','update_order_line','cancel_order_line','update_order_header','update_order_status','mark_order_ready','close_order','cancel_order','reopen_order'].includes(action);
+    const orderAction=['add_order_lines','update_order_line','cancel_order_line','correct_shipped_quantity','update_order_header','update_order_status','mark_order_ready','close_order','cancel_order','reopen_order'].includes(action);
     if(orderAction){
       choices.order=picker(fields,'order','Sales order','Pedido de venta','order',async (selected,requestOptions={})=>{
-        const generation=++orderGeneration;readyLoaded=null;if(!selected)return;
+        const generation=++orderGeneration;readyLoaded=null;headerLoaded=null;
+        // A new customer chosen for one order never carries over to the next order picked.
+        if(action==='update_order_header'&&choices.customer){choices.customer.input.value='';choices.customer.clear();}
+        if(!selected)return;
         try{const [order,options]=await Promise.all([ui.request('/sales/orders/'+selected.id,undefined,requestOptions),ui.request('/sales/orders/'+selected.id+'/office-options',undefined,requestOptions)]);
           if(generation!==orderGeneration||!form.isConnected)return;
           if(action==='mark_order_ready'){
@@ -150,10 +155,13 @@
             }
             controls.ready.checked=Boolean(mark.ready);controls.note.value=mark.note||'';readyLoaded=selected.id;readyIntent=null;
           }
-          if(controls.line_id){controls.line_id.replaceChildren();ui.el('option',ui.t('Choose line','Elige línea'),controls.line_id).value='';for(const line of order.lines||[])ui.el('option','#'+line.line_id+' · '+line.product+' · '+line.quantity_lb+' lb · '+line.line_status,controls.line_id).value=line.line_id;}
+          if(controls.line_id){controls.line_id.replaceChildren();ui.el('option',ui.t('Choose line','Elige línea'),controls.line_id).value='';if(action==='correct_shipped_quantity')shippedLineChoices(order.lines);else for(const line of order.lines||[])ui.el('option','#'+line.line_id+' · '+line.product+' · '+line.quantity_lb+' lb · '+line.line_status,controls.line_id).value=line.line_id;}
           if(controls.status&&action==='update_order_status'){controls.status.replaceChildren();for(const status of options.statuses||[])ui.el('option',ui.t(...(reasonText[status]||[status,status])),controls.status).value=status;}
           if(action==='close_order'){controls.reason.replaceChildren();for(const reason of options.close_reasons||[])ui.el('option',ui.t(...reasonText[reason]),controls.reason).value=reason;if(!options.close_reasons?.length)ui.notice(ui.t('FL offers no close reason for this order.','FL no ofrece un motivo de cierre para este pedido.'),'neutral');}
-          if(action==='update_order_header'){for(const name of ['customer_po','requested_ship_date','notes','notes_es'])controls[name].value=order[name]||'';controls.no_po.checked=!order.customer_po;controls.customer_po.disabled=!order.customer_po;}
+          if(action==='update_order_header'){for(const name of ['customer_po','requested_ship_date','notes','notes_es'])controls[name].value=order[name]||'';controls.no_po.checked=!order.customer_po;controls.customer_po.disabled=!order.customer_po;
+            // What the form was loaded with: only fields that differ from it are sent.
+            // Read back from the controls themselves, so the comparison sees what the browser shows (line endings, date format).
+            headerLoaded={order_id:selected.id,no_po:controls.no_po.checked};for(const name of ['customer_po','requested_ship_date','notes','notes_es'])headerLoaded[name]=controls[name].value;}
         }catch(error){ui.failure(error);}
       });
     }
@@ -168,6 +176,18 @@
     if(['update_order_line','cancel_order_line'].includes(action)){
       select('line_id','Order line','Línea del pedido',[]).required=true;
       if(action==='update_order_line'){field('quantity_lb','New total ordered lb (optional)','Nuevas lb totales (opcional)','number');field('unit_price','New price per unit (optional)','Nuevo precio por unidad (opcional)','number');}
+      if(action==='cancel_order_line')field('reason','Why is this line cancelled? (required)','¿Por qué se cancela esta línea? (requerido)','textarea',true);
+    }
+    // Correct a quantity after shipping (Michael, 2026-12-09): the ordered pounds only, with the paperwork photo and a reason.
+    function shippedLineChoices(lines){const open=logic.shippedLines(lines),lb=value=>Number(value||0).toLocaleString('en-US',{maximumFractionDigits:2});
+      for(const line of open)ui.el('option',ui.t('#'+line.line_id+' · '+line.product+' · ordered '+lb(line.quantity_lb)+' lb · shipped '+lb(logic.shippedPounds(line))+' lb','#'+line.line_id+' · '+line.product+' · pedidas '+lb(line.quantity_lb)+' lb · enviadas '+lb(logic.shippedPounds(line))+' lb'),controls.line_id).value=line.line_id;
+      if(!open.length)ui.notice(ui.t('Nothing on this order has shipped, so there is nothing to correct here. Use "Update order line" instead.','Nada de este pedido se ha enviado, así que aquí no hay nada que corregir. Usa "Modificar línea".'),'neutral');}
+    if(action==='correct_shipped_quantity'){
+      const about=ui.el('p',ui.t('Changes only how much was ordered. The shipment, the stock and the price stay as they are. Michael gets an email.','Cambia solo cuánto se pidió. El envío, el inventario y el precio quedan igual. Michael recibe un correo.'),fields);about.className='wide neutral';
+      select('line_id','Shipped line','Línea enviada',[]).required=true;
+      const pounds=field('quantity_lb','Right total ordered (lb)','Total correcto pedido (lb)','number',true);pounds.min='0.0001';
+      const why=field('reason','Why does it change? (required)','¿Por qué cambia? (requerido)','textarea',true);why.minLength=5;why.maxLength=500;
+      const photo=field('paperwork_photo','Photo of the paperwork (required)','Foto del papel (requerida)','file',true);photo.accept='image/jpeg,image/png,image/webp';
     }
     if(action==='mark_order_ready'){field('ready','Ready to ship','Listo para enviar','checkbox');field('note','Ready to ship note','Nota de listo para enviar','textarea');}
     if(action==='update_order_status')select('status','New status — FL choices','Estado nuevo — opciones FL',[]).required=true;
@@ -183,14 +203,16 @@
     if(['create_expected_receipt','approve_er'].includes(action)){
       choices.supplier=picker(fields,'supplier','Supplier','Proveedor','supplier');
       field('reference_number','PO / delivery reference','PO / referencia de entrega');field('expected_date','Expected date','Fecha esperada','date');
+      // Migration 111: an oats order is marked Regular or Yoshon; a different choice at the dock tells Luz and Michael.
+      select('oats_kind','Oats order: Regular or Yoshon (leave as Choose if not oats)','Pedido de avena: Regular o Yoshon (deja Elige si no es avena)',[['regular','Regular oats','Avena regular'],['yoshon','Yoshon oats','Avena Yoshon']]);
     }
     if(action==='create_expected_receipt'){choices.product=picker(fields,'product','Product','Producto','product');expectedQuantity();field('notes','Notes','Notas','textarea');}
     if(['update_expected_receipt','cancel_expected_receipt'].includes(action)){
       const input=field('expected_receipt_id','Expected delivery #','Entrega esperada #','number',true);input.step='1';
       const button=ui.el('button',ui.t('Load expected delivery','Cargar entrega esperada'),fields);button.type='button';const view=ui.el('div',undefined,fields);view.className='wide';
       input.oninput=()=>{expectedLoaded=null;view.replaceChildren();};
-      button.onclick=async({background=false}={})=>{expectedLoaded=null;const id=input.value;try{const result=await ui.request('/expected-receipts/'+encodeURIComponent(id),undefined,{background});if(input.value!==id||!form.isConnected)return;expectedLoaded=Number(id);const record=result.expected_receipt||result;view.innerHTML=ui.draftHtml(record);for(const key of ['expected_qty','expected_date','reference_number','notes'])if(controls[key])controls[key].value=record[key]??'';}catch(error){ui.failure(error);}};
-      if(action==='update_expected_receipt'){field('expected_qty','Expected lb','lb esperadas','number',true);field('expected_date','Expected date (blank clears)','Fecha esperada (vacío borra)','date');field('reference_number','Reference (blank clears)','Referencia (vacío borra)');field('notes','Notes (blank clears)','Notas (vacío borra)','textarea');select('status','Delivery state','Estado de entrega',[['','Keep open','Mantener abierta'],['closed','Close delivery','Cerrar entrega']]);}
+      button.onclick=async({background=false}={})=>{expectedLoaded=null;const id=input.value;try{const result=await ui.request('/expected-receipts/'+encodeURIComponent(id),undefined,{background});if(input.value!==id||!form.isConnected)return;expectedLoaded=Number(id);const record=result.expected_receipt||result;view.innerHTML=ui.draftHtml(record);for(const key of ['expected_qty','expected_date','reference_number','notes','oats_kind'])if(controls[key])controls[key].value=record[key]??'';}catch(error){ui.failure(error);}};
+      if(action==='update_expected_receipt'){field('expected_qty','Expected lb','lb esperadas','number',true);field('expected_date','Expected date (blank clears)','Fecha esperada (vacío borra)','date');field('reference_number','Reference (blank clears)','Referencia (vacío borra)');field('notes','Notes (blank clears)','Notas (vacío borra)','textarea');select('status','Delivery state','Estado de entrega',[['','Keep open','Mantener abierta'],['closed','Close delivery','Cerrar entrega']]);select('oats_kind','Oats order: Regular or Yoshon (Choose keeps it)','Pedido de avena: Regular o Yoshon (Elige lo mantiene)',[['regular','Regular oats','Avena regular'],['yoshon','Yoshon oats','Avena Yoshon']]);}
       if(initial.get('expected')){input.value=initial.get('expected');initial.delete('expected');button.onclick(initialRead);}
     }
     if(['create_order','add_order_lines','approve_so','approve_er'].includes(action)){
@@ -268,6 +290,7 @@
         for(const [name,needed] of Object.entries(required))if(needed&&choices[name]&&!choices[name].value)missingChoice(choices[name],name);
         for(const name of ['customer','supplier','product','order'])if(choices[name]?.value)v[name+'_id']=choices[name].id();
         if(choices.related?.value)v.related_so_id=choices.related.id();
+        if(action==='update_order_header'){if(!headerLoaded||headerLoaded.order_id!==v.order_id)throw ui.problem(ui.t('Choose and load the sales order first.','Elige y carga el pedido primero.'));v.loaded=headerLoaded;}
         if(action==='mark_order_ready'&&readyLoaded!==v.order_id)throw ui.problem(ui.t('Choose and load the sales order first.','Elige y carga el pedido primero.'));
         if(controls.document_id&&documentLoaded!==Number(v.document_id))throw ui.problem(ui.t('Load and review the extracted document first.','Carga y revisa el documento primero.'));
         if(controls.expected_receipt_id&&expectedLoaded!==Number(v.expected_receipt_id))throw ui.problem(ui.t('Load the expected delivery first.','Carga la entrega esperada primero.'));
@@ -289,6 +312,12 @@
           }
         }
         if(version!==revision)return;
+        if(action==='correct_shipped_quantity'){
+          const file=controls.paperwork_photo.files?.[0];if(!file)throw ui.problem(ui.t('Attach a photo of the paperwork.','Adjunta una foto del papel.'));
+          // The same photo is sent once, also when the draft is prepared again after an edit.
+          if(paperwork?.file!==file)paperwork={file,id:(await ui.upload(file,'correction_photo')).attachment_id};
+          if(version!==revision)return;v.attachment_id=paperwork.id;
+        }
         const request=logic.build(action,v);form.hidden=true;for(const conversion of conversions)ui.el('p',conversion,draft).className='neutral';
         controller=ui.ticketCard(draft,request.path,request.body,{receiptPrefix:request.prefix,allowPhoto:false,onBusy:busy,
           onEdit:()=>{invalidate();form.hidden=false;},onCancel:()=>render(),

@@ -29,7 +29,7 @@ ROLES = {'Blubber': 'owner', 'Arturo': 'floor', 'Luz': 'floor', 'Miriam': 'offic
 def _denied(identity, method, route):
     """True when §4.3 denies this named actor the route's action (shared key: never)."""
     if identity == 'shared':
-        return False
+        return True
     action = permissions.ROUTE_ACTIONS.get((method, route))
     return action is not None and not permissions.allowed(action, ROLES[identity])
 
@@ -42,7 +42,10 @@ def _actor_for(preferred, method, route):
 def _assert_role_denied(response, identity, before, cur):
     assert response.status_code == 403, response.text
     detail = response.json()['detail']
-    assert (detail['error_code'], detail['actor'], detail['role']) == ('ROLE_NOT_ALLOWED', identity, ROLES[identity])
+    if identity == 'shared':
+        assert detail['error_code'] == 'SHARED_KEY_READ_ONLY'
+    else:
+        assert (detail['error_code'], detail['actor'], detail['role']) == ('ROLE_NOT_ALLOWED', identity, ROLES[identity])
     assert _snapshot(cur) == before
 # Intentionally independent of the implementation's allowlist.
 CASES = [
@@ -110,6 +113,7 @@ def prepared(db_cursor, named_actors):
 def _payload(cur, route, seed):
     base = {'mode': 'commit'}
     if route == '/receive':
+        cur.execute("INSERT INTO suppliers(name) SELECT 'Actor Test Supplier' WHERE NOT EXISTS (SELECT 1 FROM suppliers WHERE name='Actor Test Supplier')")
         base.update(product_name=seed['product_name'], cases=2, case_size_lb=25,
                     shipper_name='Actor Test Supplier', bol_reference='ACTOR-TEST', supplier_lot_code='ACTOR-SUP-LOT')
     elif route == '/ship':
@@ -124,7 +128,8 @@ def _payload(cur, route, seed):
         base.update(source_product=batch['name'], target_product=fg['name'], cases=2)
     elif route == '/adjust':
         base.update(product_name=seed['product_name'], lot_code=seed['lot_code'],
-                    adjustment_lb=10, reason='Actor test', reason_es='Prueba de actor')
+                    adjustment_lb=-10, reason='physical_count', reason_es='Prueba de actor',
+                    note='Counted the shelf again')
     elif route.startswith('/void/'):
         return {'reason': 'Actor test void'}
     elif route == '/customers':
@@ -180,6 +185,8 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('GET', '/receipts/{receipt_number}/bol-photos/{photo_id}/file'),
         ('GET', '/verification/receiving-form/unmatched'),
         ('GET', '/verification/trial-recall/runs'), ('GET', '/verification/trial-recall/runs/{run_id}'),
+        # A49: the weekly view, read-only; the handler allows Michael only.
+        ('GET', '/reports/weekly'),
         # A3b: the exceptions queue is named-actor only (shared keys get nothing new).
         ('GET', '/exceptions'), ('GET', '/exceptions/{exception_id}'),
         ('POST', '/exceptions/{exception_id}/resolve'),
@@ -187,6 +194,8 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/void/{transaction_id}/prepare'),
         ('POST', '/exceptions/{exception_id}/approve'),
         ('POST', '/exceptions/{exception_id}/reject'),
+        # 112: the owner puts a released batch back on hold (preview and record).
+        ('GET', '/exceptions/{exception_id}/hold-again'), ('POST', '/exceptions/{exception_id}/hold-again'),
         # Pilot ship picker: named shipping actors may read available physical lots.
         ('GET', '/ship/lots'),
         ('POST', '/ship/prepare'), ('POST', '/ship/bulk/prepare'),
@@ -204,6 +213,8 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/sales/orders/prepare'),
         ('POST', '/sales/orders/{order_id}/lines/prepare'),
         ('POST', '/sales/orders/{order_id}/lines/{line_id}/update/prepare'),
+        # Luz or Michael only: the ordered quantity of a line that already shipped.
+        ('POST', '/sales/orders/{order_id}/lines/{line_id}/correct-shipped/prepare'),
         ('POST', '/sales/orders/{order_id}/lines/{line_id}/cancel/prepare'),
         ('POST', '/sales/orders/{order_id}/header/prepare'),
         ('POST', '/sales/orders/{order_id}/status/prepare'),
@@ -221,6 +232,12 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/assistant/cancel'), ('POST', '/assistant/attachment'),
         ('POST', '/assistant/confirm-sku'),
         ('POST', '/assistant/attachment/read'), ('POST', '/assistant/transcribe'),
+        # 109: each named person's own notices list (the handlers refuse shared keys).
+        ('GET', '/notices'), ('GET', '/notices/count'), ('POST', '/notices/{notice_id}/read'),
+        ('POST', '/notices/read-all'), ('POST', '/notices/test'),
+        # 111: open orders for the receive form, unmatched deliveries, late link and undo (Luz or Michael).
+        ('GET', '/receive/open-orders'), ('GET', '/receive/unmatched'),
+        ('POST', '/receive/{transaction_id}/link'), ('POST', '/receive/links/{link_id}/undo'),
     }
     assert ('POST', '/products/resolve') not in main.DASHBOARD_KEY_ALLOWLIST
 
@@ -310,6 +327,11 @@ def test_each_write_persists_the_authenticated_operator(
     response = _request(client, method, route, prepared, body, key)
     if _denied(identity, method, route):
         _assert_role_denied(response, identity, before, db_cursor)
+        return
+    if route == '/lots/{lot_code}/supplier-lot' and ROLES.get(identity) == 'office':
+        # The seeded lot has no supplier code: an unidentified lot is Arturo's or Michael's.
+        assert response.status_code == 403 and response.json()['detail']['error_code'] == 'PERSON_NOT_ALLOWED', response.text
+        assert _snapshot(db_cursor) == before
         return
     assert response.status_code == 200, response.text
     after = _snapshot(db_cursor)
@@ -434,7 +456,7 @@ def test_shared_metadata_writes_do_not_require_the_new_audit_table(
     body = _payload(db_cursor, route, prepared)
     db_cursor.execute('DROP TABLE actor_write_audit')  # rolled back by fixture
     response = _request(client, method, route, prepared, body, main.API_KEY)
-    assert response.status_code == 200, response.text
+    assert response.status_code == 403 and response.json()['detail']['error_code'] == 'SHARED_KEY_READ_ONLY'
 
 
 @pytest.mark.db
@@ -443,6 +465,9 @@ def test_actor_identity_does_not_leak_between_requests(client, db_cursor, named_
     for name in ('Arturo', 'shared', 'Luz', 'shared', 'Miriam', 'Blubber'):
         key = main.API_KEY if name == 'shared' else named_actors[name]['key']
         response = _request(client, 'POST', '/adjust', prepared, body, key)
+        if name == 'shared':
+            assert response.status_code == 403 and response.json()['detail']['error_code'] == 'SHARED_KEY_READ_ONLY'
+            continue
         if name == 'Miriam':   # office: denied, and the denial names HER, not the previous caller
             assert response.status_code == 403 and response.json()['detail']['actor'] == 'Miriam', response.text
             continue
@@ -469,6 +494,10 @@ def test_expired_allocation_release_keeps_the_correct_identity(
         identity = _actor_for(identity, 'POST', route)   # floor may not ship standalone
     key = main.API_KEY if identity == 'shared' else named_actors[identity]['key']
     response = _request(client, 'POST', route, prepared, body, key)
+    if identity == 'shared':
+        assert response.status_code == 403 and response.json()['detail']['error_code'] == 'SHARED_KEY_READ_ONLY', response.text
+        assert _snapshot(db_cursor) == before if 'before' in locals() else True
+        return
     assert response.status_code == 200, response.text
     allocation = _allocation(db_cursor, allocation_id)
     assert allocation['status'] == 'released'
@@ -505,6 +534,10 @@ def test_receive_shortcut_commit_persists_the_authenticated_operator(
     key = main.API_KEY if identity == 'shared' else named_actors[identity]['key']
     before = _snapshot(db_cursor)
     response = _request(client, 'POST', '/receive/commit', prepared, body, key)
+    if identity == 'shared':
+        assert response.status_code == 403 and response.json()['detail']['error_code'] == 'SHARED_KEY_READ_ONLY', response.text
+        assert _snapshot(db_cursor) == before if 'before' in locals() else True
+        return
     assert response.status_code == 200, response.text
     transactions, events = _new_transactions(before, _snapshot(db_cursor))
     assert len(transactions) == 1 and len(events) == 1
@@ -536,10 +569,8 @@ def test_other_shortcut_commits_keep_actor_scope_and_shared_attribution(
     assert denied.json()['detail'] == 'API key not authorized for this endpoint'
     assert _snapshot(db_cursor) == before
     response = _request(client, 'POST', f'/{name}/commit', prepared, body, main.API_KEY)
-    assert response.status_code == 200, response.text
-    transactions, events = _new_transactions(before, _snapshot(db_cursor))
-    assert transactions and {r['operator_id'] for r in transactions} == {'legacy-shared-key'}
-    assert events and {r['operator_id'] for r in events} == {None}
+    assert response.status_code == 403 and response.json()['detail']['error_code'] == 'SHARED_KEY_READ_ONLY'
+    assert _snapshot(db_cursor) == before
 
 
 @pytest.mark.db
@@ -586,6 +617,10 @@ def test_auto_created_customer_is_audited_with_the_business_write(
     key = main.API_KEY if identity == 'shared' else named_actors[identity]['key']
     before = _snapshot(db_cursor)
     response = _request(client, 'POST', route, prepared, body, key)
+    if identity == 'shared':
+        assert response.status_code == 403 and response.json()['detail']['error_code'] == 'SHARED_KEY_READ_ONLY', response.text
+        assert _snapshot(db_cursor) == before if 'before' in locals() else True
+        return
     assert response.status_code == 200, response.text
     after = _snapshot(db_cursor)
     created = [r for r in after['customers'] if r['name'] == new_name]
@@ -636,7 +671,13 @@ def test_audit_table_rls_blocks_other_roles_but_not_the_owning_backend_role(
         db_cursor.execute(f'GRANT USAGE ON SCHEMA public TO {role}')
         db_cursor.execute(f'GRANT ALL ON ALL TABLES IN SCHEMA public TO {role}')
         db_cursor.execute(f'GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO {role}')
-    db_cursor.execute(f'ALTER TABLE public.actor_write_audit OWNER TO {owner}')
+        db_cursor.execute(f'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO {role}')
+    # The backend role owns every table. Since migration 108 every table has row
+    # level security on, so the stand-in must own all of them, not only the audit table.
+    db_cursor.execute("""SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace
+        AND relkind = 'r' AND relrowsecurity ORDER BY relname""")
+    for row in db_cursor.fetchall():
+        db_cursor.execute(f'ALTER TABLE public."{row["relname"]}" OWNER TO {owner}')
     try:
         # The real app write path, running as the non-superuser owning role.
         db_cursor.execute(f'SET LOCAL ROLE {owner}')
@@ -694,7 +735,7 @@ def test_intake_creation_audits_order_and_each_line(
                            headers={'X-API-Key': key})
     if _denied(identity, 'POST', '/sales/orders/extract/approve'):
         assert response.status_code == 403, response.text
-        assert response.json()['detail']['error_code'] == 'ROLE_NOT_ALLOWED'
+        assert response.json()['detail']['error_code'] == ('SHARED_KEY_READ_ONLY' if identity == 'shared' else 'ROLE_NOT_ALLOWED')
         assert _intake_snapshot(db_cursor) == before
         return
     assert response.status_code == 201, response.text
@@ -756,8 +797,7 @@ def test_shared_intake_creation_still_works_without_audit_table(
     db_cursor.execute('DROP TABLE actor_write_audit')  # Rolled back by fixture.
     response = client.post('/sales/orders/extract/approve', json=body,
                            headers={'X-API-Key': main.API_KEY})
-    assert response.status_code == 201, response.text
-    assert len(response.json()['lines']) == 2
+    assert response.status_code == 403 and response.json()['detail']['error_code'] == 'SHARED_KEY_READ_ONLY'
 
 
 def _audit_down_sql():

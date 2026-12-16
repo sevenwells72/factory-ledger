@@ -1,8 +1,8 @@
 (() => {
-  const ui=FLLedger,G=FLExceptionsGuide;ui.bind();let rows=[],closedUnverified=[],selected,helpOpen=false;
+  const ui=FLLedger,G=FLExceptionsGuide;ui.bind();let rows=[],closedUnverified=[],released=[],ownerPressed=[],releasedCut=false,canRehold=false,selected,helpOpen=false;
   const content=document.getElementById('content'),resolution=document.getElementById('resolution');
   // Render only the actor-specific allowed_actions returned by FL.
-  const labels={counted:['Counted adjustment','Ajuste contado'],missing_movement:['Link missing movement receipt','Vincular recibo de movimiento faltante'],voided:['Posting was voided','Registro anulado'],unverified:['Resolve without count','Resolver sin conteo'],identified:['Identify supplier lot','Identificar lote de proveedor'],written_off:['Owner write-off','Baja por propietario'],approved:['Owner approve','Aprobar como propietario'],declined:['Owner reject','Rechazar como propietario'],photo_attached:['Attach BOL photo','Adjuntar foto BOL'],waived:['Owner waive','Eximir como propietario'],acknowledged:['Acknowledge','Reconocer'],resolved:['Resolve','Resolver']};
+  const labels={counted:['Counted adjustment','Ajuste contado'],missing_movement:['Link missing movement receipt','Vincular recibo de movimiento faltante'],voided:['Posting was voided','Registro anulado'],unverified:['Resolve without count','Resolver sin conteo'],identified:['Identify supplier lot','Identificar lote de proveedor'],written_off:['Owner write-off','Baja por propietario'],approved:['Owner approve','Aprobar como propietario'],declined:['Owner reject','Rechazar como propietario'],photo_attached:['Attach BOL photo','Adjuntar foto BOL'],waived:['Owner waive','Eximir como propietario'],acknowledged:['Acknowledge','Reconocer'],released:['Release hold','Liberar retención'],resolved:['Resolve','Resolver']};
   const both=(fn,...args)=>ui.t(fn(...args,'en'),fn(...args,'es'));
   // Hover shows the title; on touch screens a "?" next to the control shows the same text.
   function tipped(host,tag,label,name){const wrap=ui.el('span',undefined,host);wrap.className='tip-wrap';const control=ui.el(tag,label,wrap);if(tag==='button')control.type='button';
@@ -23,7 +23,7 @@
       ui.el('h3',ui.exceptionLabel(item.kind,ui.lang),desc);
       if(number){const a=ui.el('a',number,desc);a.href=FLReceipts.link(number);a.className='record-id';}
       ui.el('p',[item.product?.name,item.lot?.lot_code].filter(Boolean).join(' · '),desc);
-      const note=ui.lang==='es'?item.detail?.message_es:item.detail?.message;if(note)ui.el('p',note,desc);
+      const note=ui.lang==='es'?item.detail?.message_es:item.detail?.message;if(note)ui.el('p',note,desc);pressLine(desc,item.hold_press,true);
       const explanation=ui.el('p',both(G.explain,item),desc);explanation.className='neutral exception-explain';explanation.hidden=true;explanation.id='explain-'+item.id;
       ui.el('div',ui.t('Owner: ','Responsable: ')+(item.owner?.name||ui.t('Unassigned','Sin asignar')),row);
       ui.el('div',(item.overdue?ui.t('Overdue · ','Vencido · '):'')+(item.due_at?new Date(item.due_at).toLocaleString(ui.lang==='es'?'es-US':'en-US',{timeZone:'America/New_York'}):ui.t('No deadline','Sin fecha límite')),row);
@@ -31,6 +31,8 @@
       const explain=tipped(actions,'button',ui.t('Explain','Explicar'),'explain');explain.dataset.explain=item.id;explain.setAttribute('aria-controls',explanation.id);explain.setAttribute('aria-expanded','false');
       explain.onclick=()=>{explanation.hidden=!explanation.hidden;explain.setAttribute('aria-expanded',String(!explanation.hidden));};
       if(ui.resolutionChoices(item).length){const button=tipped(actions,'button',ui.t('Resolve','Resolver'),'resolve');button.dataset.resolve=item.id;button.onclick=()=>open(item.id);}
+      // Shortages and unidentified lots stay with Arturo or Michael (Michael, 2026-12-09); FL refuses anyone else.
+      else if(Array.isArray(item.allowed_actions)&&['SHORTAGE','NEGATIVE_BALANCE','UNIDENTIFIED_LOT'].includes(item.kind))ui.el('p',ui.t('Arturo or Michael closes this one.','Arturo o Michael cierra este.'),actions).className='muted inventory-people';
     }}
     if(recent.length){const section=ui.el('section',undefined,content);section.className='panel';ui.el('h2',ui.t('Needs follow-up','Necesita seguimiento')+' · '+recent.length,section);renderRows(recent,section);}
     if(opening.length){const group=ui.el('details',undefined,content);group.className='panel opening-stock';ui.el('summary',ui.t('Opening-stock items','Elementos del inventario inicial')+' · '+opening.length,group);renderRows(opening,group);}
@@ -43,11 +45,72 @@
         ui.el('div',item.resolved_at?new Date(item.resolved_at).toLocaleString(ui.lang==='es'?'es-US':'en-US',{timeZone:'America/New_York'}):'',row);
         const cell=ui.el('div',undefined,row);if(item.resolution_receipt_number){const a=ui.el('a',item.resolution_receipt_number,cell);a.href=FLReceipts.link(item.resolution_receipt_number);}
       }}
+    renderReleased();renderOwnerPressed();
   }
+  // Migration 112 (owner only): a released batch can be put back on hold with a note. The server
+  // decides who may (Michael, his name button included); the page only hides the list from others.
+  const HOLD_KINDS=['KOSHER_OATS_HOLD','LOT_REHOLD'];
+  function renderReleased(){if(!canRehold||!released.length)return;
+    const group=ui.el('details',undefined,content);group.className='panel released-holds';ui.el('summary',ui.t('Released holds','Retenciones liberadas')+' · '+released.length,group);
+    ui.el('p',ui.t('Batches the owner released to ship. Only the owner can put one back on hold.','Tandas que el dueño liberó para enviar. Solo el dueño puede volver a retener una.'),group).className='muted';
+    if(releasedCut)ui.el('p',ui.t('Only the latest 1,000 released holds are shown.','Solo se muestran las últimas 1.000 retenciones liberadas.'),group).className='muted';
+    for(const item of released){const row=ui.el('article',undefined,group);row.className='exception-row';row.dataset.exceptionId=item.id;const desc=ui.el('div',undefined,row);
+      ui.el('h3',ui.exceptionLabel(item.kind,ui.lang)+' #'+item.id,desc);ui.el('p',[item.product?.name,item.lot?.lot_code].filter(Boolean).join(' · '),desc);
+      if(item.resolution_note)ui.el('p',ui.t('Released: ','Liberada: ')+item.resolution_note,desc);pressLine(desc,item.hold_press,true);pressLine(desc,item.owner_press);
+      const actions=ui.el('div',undefined,row);actions.className='row-actions';const button=ui.el('button',ui.t('Put back on hold','Volver a retener'),actions);button.type='button';button.dataset.holdAgain=item.id;button.onclick=()=>openHoldAgain(item.id);}}
+  // 113: how Michael's approvals and releases were pressed. Read only, for everyone who sees exceptions.
+  function pressLine(host,press,heldAgain=false){if(!press)return;const p=ui.el('p',ui.t(ui.pressText(press,'en',heldAgain),ui.pressText(press,'es',heldAgain)),host);p.className='press-line';p.dataset.ownerPress=press.pressed_by||'not_recorded';}
+  function renderOwnerPressed(){if(!ownerPressed.length)return;
+    const group=ui.el('details',undefined,content);group.className='panel owner-pressed';ui.el('summary',ui.t('Kosher approvals and releases','Aprobaciones y liberaciones kosher')+' · '+ownerPressed.length,group);
+    for(const item of ownerPressed){const row=ui.el('article',undefined,group);row.className='exception-row';row.dataset.pressedFor=item.id;const desc=ui.el('div',undefined,row);
+      ui.el('h3',(item.resolution_kind==='approved'?ui.t('Extra-kosher entry approved','Entrada extra kosher aprobada'):item.kind==='LOT_REHOLD'?ui.t('Batch put back on hold, then released','Tanda vuelta a retener y luego liberada'):ui.t('Wrong-oats hold released','Retención por avena equivocada liberada'))+' #'+item.id,desc);
+      const number=item.receipt_number||item.ticket_receipt_number;if(number){const a=ui.el('a',number,desc);a.href=FLReceipts.link(number);a.className='record-id';}
+      ui.el('p',[item.product?.name,item.lot?.lot_code||item.detail?.lot_code].filter(Boolean).join(' · '),desc);
+      if(item.resolution_note)ui.el('p',ui.t('Note: ','Nota: ')+item.resolution_note,desc);pressLine(desc,item.hold_press,true);pressLine(desc,item.owner_press);
+      const cell=ui.el('div',undefined,row);if(item.resolution_receipt_number){const a=ui.el('a',item.resolution_receipt_number,cell);a.href=FLReceipts.link(item.resolution_receipt_number);}}}
+  // 113: who is pressing an owner-only button. Nothing is preselected; the words box opens only for the assistant.
+  function pressField(host){const set=ui.el('fieldset',undefined,host);set.className='wide press-choice';ui.el('legend',ui.t('Who is pressing this button? (required)','¿Quién presiona este botón? (obligatorio)'),set);
+    const options=ui.el('div',undefined,set);options.className='press-options';
+    const radios=[['michael','I am pressing this myself','Yo mismo presiono este botón'],['assistant','An assistant is pressing this on my instruction','Un asistente presiona este botón por mi instrucción']].map(([value,en,es])=>{const l=ui.el('label',undefined,options),r=ui.el('input',undefined,l);r.type='radio';r.name='pressed_by';r.value=value;r.required=true;ui.el('span',ui.t(en,es),l);return r;});
+    const tip=ui.el('p',ui.t('Assistants: always choose the second option, never the first. Press only if Michael gave a go-ahead in chat for this specific batch or hold. Paste his exact words.','Asistentes: elijan siempre la segunda opción, nunca la primera. Presionen solo si Michael dio su autorización en el chat para esta tanda o retención específica. Peguen sus palabras exactas.'),set);tip.className='press-warning';
+    const box=ui.el('label',ui.t("Michael's exact go-ahead words (required)",'Palabras exactas de la autorización de Michael (obligatorio)'),set),words=ui.el('textarea',undefined,box);words.name='go_ahead_words';words.maxLength=2000;
+    const sync=()=>{const on=radios[1].checked;box.hidden=!on;words.required=on;words.disabled=!on;};radios.forEach(r=>{r.onchange=sync;});sync();
+    return ()=>{const chosen=radios.find(r=>r.checked)?.value,typed=words.value.trim();
+      if(!chosen)throw ui.problem(ui.t('Choose who is pressing this button.','Elige quién presiona este botón.'));
+      if(chosen==='assistant'&&!typed)throw ui.problem(ui.t("Paste Michael's exact go-ahead words.",'Pega las palabras exactas de la autorización de Michael.'));
+      return {pressed_by:chosen,...(chosen==='assistant'?{go_ahead_words:typed}:{})};};}
+  async function openHoldAgain(id){selected=null;resolution.replaceChildren();let plan;
+    try{plan=await ui.request('/exceptions/'+id+'/hold-again');}catch(error){ui.failure(error);return;}
+    const panel=ui.el('section',undefined,resolution);panel.className='panel hold-again';panel.dataset.holdAgainFor=id;
+    ui.el('h2',ui.t('Put back on hold','Volver a retener'),panel);ui.el('p',ui.t(plan.message,plan.message_es),panel);
+    const table=ui.el('table',undefined,panel),head=ui.el('tr',undefined,ui.el('thead',undefined,table));
+    for(const [en,es] of [['Lot','Lote'],['Product','Producto'],['On hand (lb)','En existencia (lb)'],['Shipped (lb)','Enviado (lb)']])ui.el('th',ui.t(en,es),head);
+    const tbody=ui.el('tbody',undefined,table);
+    for(const lot of plan.lots){const tr=ui.el('tr',undefined,tbody);ui.el('td',lot.lot_code+(lot.batch?String(ui.t(' (batch)',' (tanda)')):''),tr);ui.el('td',lot.product_name||'',tr);ui.el('td',String(lot.on_hand_lb),tr);ui.el('td',String(lot.shipped_lb),tr);}
+    if(plan.shipments.length){ui.el('h3',ui.t('Already shipped: not changed. Follow up with the customer.','Ya enviado: no cambia. Habla con el cliente.'),panel);const list=ui.el('ul',undefined,panel);list.className='hold-again-shipments';
+      for(const s of plan.shipments)ui.el('li',[s.lot_code,s.quantity_lb+' lb',s.customer_name,(s.order_numbers||[]).join(', ')||s.order_reference].filter(Boolean).join(' · '),list);}
+    else ui.el('p',ui.t('Nothing from this batch has shipped.','Nada de esta tanda se ha enviado.'),panel);
+    const label=ui.el('label',ui.t('Why does it go back on hold? (required)','¿Por qué vuelve a quedar retenida? (obligatorio)'),panel),note=ui.el('textarea',undefined,label);note.name='note';note.required=true;note.maxLength=2000;
+    const press=plan.press_choice_required?pressField(panel):null;
+    const actions=ui.el('div',undefined,panel);actions.className='row-actions';
+    const confirm=ui.el('button',ui.t('Put back on hold','Volver a retener'),actions);confirm.type='button';confirm.className='primary';confirm.dataset.confirmHoldAgain=id;
+    const cancel=ui.el('button',ui.t('Cancel','Cancelar'),actions);cancel.type='button';cancel.onclick=()=>resolution.replaceChildren();
+    confirm.onclick=async()=>{const text=note.value.split(/\s+/).filter(Boolean).join(' ');
+      if(text.length<5){ui.notice(ui.t('Type why the batch goes back on hold (at least 5 characters).','Escribe por qué la tanda vuelve a quedar retenida (al menos 5 caracteres).'));note.focus();return;}
+      let choice={};try{if(press)choice=press();}catch(error){ui.failure(error);return;}
+      confirm.disabled=true;
+      try{const result=await ui.request('/exceptions/'+id+'/hold-again',{note:text,...choice});resolution.replaceChildren();ui.notice(ui.t(result.message,result.message_es),'good');await load();}
+      catch(error){ui.failure(error);confirm.disabled=false;}};
+    resolution.scrollIntoView({block:'start'});}
   const byReceipt=list=>{const number=new URLSearchParams(location.search).get('receipt');return number?list.filter(r=>(r.receipt_number||r.ticket_receipt_number)===number):list;};
   async function load({background=false}={}){try{const result=await ui.request('/exceptions?status=open&limit=1000',undefined,{background});rows=byReceipt(result.exceptions||[]);
     // Read-only list of shortages closed without a count; a failure here never hides the open queue.
     try{const closed=await ui.request('/exceptions?status=resolved&resolution_kind=unverified&limit=50',undefined,{background:true});closedUnverified=byReceipt((closed.exceptions||[]).filter(r=>r.resolution_kind==='unverified'));}catch{closedUnverified=[];}
+    try{const who=await ui.request('/auth/whoami',undefined,{background:true});canRehold=Boolean(who.permissions?.rehold_lot);
+      const list=canRehold?await ui.request('/exceptions?status=resolved&resolution_kind=released&kind='+HOLD_KINDS.join(',')+'&limit=1000',undefined,{background:true}):{exceptions:[]};releasedCut=(list.exceptions||[]).length>=1000;
+      released=byReceipt((list.exceptions||[]).filter(r=>HOLD_KINDS.includes(r.kind)&&r.resolution_kind==='released'));}catch{canRehold=false;released=[];}
+    // A failure here never hides the open queue.
+    try{const list=await ui.request('/exceptions?status=resolved&kind=KOSHER_ATTESTATION,KOSHER_OATS_HOLD,LOT_REHOLD&limit=1000',undefined,{background:true});ownerPressed=byReceipt((list.exceptions||[]).filter(r=>r.owner_press));}catch{ownerPressed=[];}
     render();if(result.count>=1000)ui.notice(ui.t('First 1,000 items shown.','Se muestran los primeros 1.000 elementos.'),'notice');}catch(error){ui.failure(error);}}
   async function open(id){try{selected=await ui.request('/exceptions/'+id);renderForm();resolution.scrollIntoView({block:'start'});}catch(error){ui.failure(error);}}
   function renderForm(){resolution.replaceChildren();const item=selected;if(!item)return;
@@ -57,34 +120,41 @@
     const form=ui.el('form',undefined,panel);form.className='fields';
     const choices=ui.resolutionChoices(item);
     if(!choices.length){const p=ui.el('p',ui.t('You cannot resolve this one. The owner decides it.','No puedes resolver esta. La decide el propietario.'),panel);p.className='neutral';form.remove();return;}
-    const label=ui.el('label',ui.t('Resolution','Resolución'),form),kind=ui.el('select',undefined,label);label.title=G.field('resolution',ui.lang);choices.forEach(k=>{const o=ui.el('option',labels[k]?ui.t(...labels[k]):k,kind);o.value=k;});
+    const label=ui.el('label',ui.t('Resolution','Resolución'),form),kind=ui.el('select',undefined,label);label.title=G.field('resolution',ui.lang);const receivePhoto=item.kind==='RECEIVE_PHOTO_MISSING',noCopy=item.kind==='NO_SIGNED_COPY';choices.forEach(k=>{const own=receivePhoto&&k==='waived'?['Waive (type why)','Eximir (escribe por qué)']:noCopy&&k==='photo_attached'?['Add the photo of the signed paper','Agregar la foto del papel firmado']:noCopy&&k==='acknowledged'?['Close without a photo (reason and note)','Cerrar sin foto (motivo y nota)']:labels[k];const o=ui.el('option',own?ui.t(...own):k,kind);o.value=k;});
     ui.el('small',both(G.field,'resolution'),label).className='field-help';
     const guide=ui.el('div',undefined,form);guide.className='wide option-guide';guide.setAttribute('aria-live','polite');
     const fields=ui.el('div',undefined,form);fields.className='wide fields';
     function field(name,en,es,type='text',help=name){const l=ui.el('label',ui.t(en,es),fields),i=ui.el(type==='textarea'?'textarea':'input',undefined,l);i.name=name;if(type!=='textarea')i.type=type;
       const text=both(G.field,help);l.title=String(text);const small=ui.el('small',text,l);small.className='field-help';return i;}
-    let note,count,receipt,photo,code,reason;
-    function renderGuide(){guide.replaceChildren();const help=['en','es'].map(lang=>G.option(kind.value,lang));if(!help[0])return;
+    let note,count,receipt,photo,code,reason,press;
+    function renderGuide(){guide.replaceChildren();const help=['en','es'].map(lang=>G.option(kind.value,lang,item.kind));if(!help[0])return;
       for(const [key,en,es] of [['use','Use when: ','Úsalo cuando: '],['example','Example: ','Ejemplo: '],['effect','This will: ','Esto hará: ']]){const p=ui.el('p',undefined,guide);p.dataset.guide=key;ui.el('strong',ui.t(en,es),p);ui.el('span',ui.t(help[0][key],help[1][key]),p);}}
-    function update(){fields.replaceChildren();renderGuide();const required=ui.noteRequired(kind.value);note=required?field('note','Note (required)','Nota (obligatoria)','textarea',kind.value==='unverified'?'note_unverified':'note'):field('note','Note (optional)','Nota (opcional)','textarea');note.required=required;count=receipt=photo=code=reason=null;
+    function update(){fields.replaceChildren();renderGuide();const required=ui.noteRequired(kind.value);const words=ui.ownWordsMin(kind.value);note=words?field('note','Why is it off? In your own words (required)','¿Por qué no cuadra? Con tus propias palabras (obligatoria)','textarea','note'):required?field('note','Note (required)','Nota (obligatoria)','textarea',kind.value==='unverified'?'note_unverified':'note'):field('note','Note (optional)','Nota (opcional)','textarea');note.required=required;if(words)note.minLength=words;if(receivePhoto&&kind.value==='waived')note.minLength=5;count=receipt=photo=code=reason=press=null;
+      if(item.press_choice_required&&['approved','released'].includes(kind.value))press=pressField(fields);
+      if(noCopy){fields.replaceChildren();
+        if(kind.value==='acknowledged'){const l=ui.el('label',ui.t('Why is there no signed copy? (required)','¿Por qué no hay copia firmada? (obligatorio)'),fields);reason=ui.el('select',undefined,l);reason.name='reason_code';reason.required=true;ui.el('option',ui.t('Choose','Elige'),reason).value='';for(const [v,en,es] of ui.noSignedCopyReasons)ui.el('option',ui.t(en,es),reason).value=v;ui.el('small',both(G.field,'no_copy_reason'),l).className='field-help';
+          note=field('note','What did you find out? (required)','¿Qué averiguaste? (obligatorio)','textarea','note_no_copy');note.required=true;note.minLength=5;note.maxLength=2000;}
+        else note=field('note','Note (required)','Nota (obligatoria)','textarea');note.required=true;}
       if(kind.value==='counted'){count=field('counted_lb','Physically counted lb','Libras contadas físicamente','number');count.step='any';count.min='0';count.required=true;}
       if(kind.value==='missing_movement'){receipt=field('receipt_number','Evidence Receipt #','Recibo de evidencia #');receipt.required=true;}
       if(kind.value==='identified'){code=field('supplier_lot_code','Supplier lot code','Código de lote del proveedor');code.required=true;const l=ui.el('label',ui.t('Reason','Motivo'),fields);reason=ui.el('select',undefined,l);[['data_entry_error','Data-entry error / Error de captura'],['wrong_lot','Wrong lot used / Lote equivocado']].forEach(([v,t])=>{const o=ui.el('option',t,reason);o.value=v;});const text=both(G.field,'reason');l.title=String(text);ui.el('small',text,l).className='field-help';}
-      if(['counted','photo_attached'].includes(kind.value)){photo=field('photo','Photo','Foto','file',kind.value==='photo_attached'?'photo_bol':'photo');photo.accept='image/jpeg,image/png,image/webp';if(kind.value==='photo_attached')photo.required=true;}
+      if(['counted','photo_attached'].includes(kind.value)){photo=field('photo','Photo','Foto','file',kind.value==='photo_attached'?(noCopy?'photo_signed':'photo_bol'):'photo');photo.accept='image/jpeg,image/png,image/webp';if(kind.value==='photo_attached')photo.required=true;}
       preview.replaceChildren();
     }
     const button=tipped(form,'button',ui.t('Review resolution','Revisar resolución'),'review');button.type='submit';button.className='primary';const preview=ui.el('div',undefined,panel);kind.onchange=update;update();form.oninput=()=>preview.replaceChildren();
     const confirm=values=>{const p=ui.el('p',undefined,preview);p.className='notice confirm-line';p.dataset.confirm=kind.value;ui.el('strong',both(G.confirmLine,item,kind.value,values),p);};
     form.onsubmit=async event=>{event.preventDefault();button.disabled=true;preview.replaceChildren();try{
       if(kind.value==='identified'){confirm({supplier_lot_code:code.value.trim()});const host=ui.el('div',undefined,preview);ui.ticketCard(host,'/lots/'+item.lot.id+'/supplier-lot/prepare',{supplier_lot_code:code.value,reason_code:reason.value,...(note.value.trim()?{note:note.value}:{}),client_source:'dashboard'},{onRecorded:result=>{form.remove();const ids=result.resolved_exception_ids||[];const p=ui.el('p',ids.length?ui.t('Resolved exception ','Excepción resuelta ')+ids.map(id=>'#'+id).join(', '):ui.t('No open exception was closed by this correction.','Esta corrección no cerró ninguna excepción abierta.'),preview);p.className='neutral';p.dataset.resolved=ids.join(',');load();}});return;}
-      const extra={};if(count)extra.counted_lb=Number(count.value);if(receipt)extra.receipt_number=receipt.value;
+      const extra={};if(count)extra.counted_lb=Number(count.value);if(receipt)extra.receipt_number=receipt.value;if(noCopy&&reason)extra.reason_code=reason.value;
       if(photo?.files[0])extra.attachment_id=(await ui.upload(photo.files[0],kind.value==='photo_attached'?'bol':'correction_photo')).attachment_id;
+      if(press)Object.assign(extra,press());
       const {action,body}=ui.decisionRequest(kind.value,note.value,extra);
       // Use FL's compatible explicit decision routes; its response identifies the XR action receipt.
       // Show the latest FL snapshot and exact submitted evidence before the decision.
       const current=await ui.request('/exceptions/'+item.id);if(!ui.resolutionChoices(current).includes(kind.value)){selected=current;renderForm();await load();return;}
-      confirm({counted_lb:extra.counted_lb,receipt_number:extra.receipt_number});
+      confirm({counted_lb:extra.counted_lb,receipt_number:extra.receipt_number,reason:noCopy&&reason?reason.selectedOptions?.[0]?.textContent:undefined});
       ui.el('h3',ui.t('Review — no decision recorded yet','Revisa — aún no se ha registrado la decisión'),preview);const data=ui.el('div',undefined,preview);data.innerHTML=ui.draftHtml(current.detail)+ui.draftHtml(body.resolution_kind&&labels[body.resolution_kind]?{...body,resolution_kind:String(ui.t(...labels[body.resolution_kind]))}:body);
+      if(extra.pressed_by){const p=ui.el('p',extra.pressed_by==='assistant'?ui.t('Will be recorded as: pressed by assistant on Michael’s instruction. Michael’s words: “'+extra.go_ahead_words+'”','Se registrará como: presionado por un asistente por instrucción de Michael. Palabras de Michael: “'+extra.go_ahead_words+'”'):ui.t('Will be recorded as: pressed by Michael himself.','Se registrará como: presionado por Michael mismo.'),preview);p.className='notice';p.dataset.pressPreview=extra.pressed_by;}
       const record=tipped(preview,'button',ui.t('Confirm resolution','Confirmar resolución'),'confirm');record.className='primary';const chosen=kind.value;record.onclick=async()=>{record.disabled=true;
         try{const result=await ui.request('/exceptions/'+item.id+'/'+action,body),outcome=ui.decisionOutcome(action,result);
           if(outcome.tone==='good'){showOutcome(outcome,result.resolution_kind||chosen);selected=null;resolution.replaceChildren();}
@@ -101,5 +171,5 @@
     if(outcome.status==='declined')ui.el('p',ui.t('Rejected; no stock was posted.','Rechazada; no se registró movimiento de inventario.'),box);
     if(kind==='unverified'&&outcome.status==='resolved'){const p=ui.el('p',undefined,box);unverifiedBadge(p);p.append(' ');ui.el('span',ui.t('Closed without a count. No stock was changed.','Cerrada sin conteo. No se cambió el inventario.'),p);}
   }
-  window.addEventListener('ledger-auth',load);window.addEventListener('ledger-language',()=>{render();renderForm();});window.addEventListener('ledger-signout',()=>{rows=[];closedUnverified=[];selected=null;content.replaceChildren();resolution.replaceChildren();});ui.ready.then(()=>{if(ui.session.actor)load({background:true});}).catch(()=>{});
+  window.addEventListener('ledger-auth',load);window.addEventListener('ledger-language',()=>{render();renderForm();});window.addEventListener('ledger-signout',()=>{rows=[];closedUnverified=[];ownerPressed=[];selected=null;content.replaceChildren();resolution.replaceChildren();});ui.ready.then(()=>{if(ui.session.actor)load({background:true});}).catch(()=>{});
 })();

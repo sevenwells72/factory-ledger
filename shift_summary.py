@@ -47,6 +47,7 @@ import permissions
 import write_tickets as wt
 import formula_entry
 import kosher_tiers
+import owner_press
 import shift_receipts
 
 ROUTES = frozenset({('GET', '/reports/shift-summary'), ('POST', '/reports/shift-summary/confirm')})
@@ -119,6 +120,14 @@ _KINDS = {
                            'atestaciones kosher pendientes', 'KOSHER ATTESTATION', 'ATESTACIÓN KOSHER'),
     'PRE_MAKE_ADJUST': ('pre-make adjust', 'pre-make adjusts', 'ajuste previo a producción',
                         'ajustes previos a producción', 'PRE-MAKE ADJUST', 'AJUSTE PREVIO'),
+    'KOSHER_OVERRIDE': ('kosher override', 'kosher overrides', 'excepción kosher', 'excepciones kosher',
+                        'KOSHER OVERRIDE', 'EXCEPCIÓN KOSHER'),
+    'NO_SIGNED_COPY': ('shipment with no signed copy', 'shipments with no signed copy', 'envío sin copia firmada',
+                       'envíos sin copia firmada', 'NO SIGNED COPY', 'SIN COPIA FIRMADA'),
+    'KOSHER_OATS_HOLD': ('batch on hold (wrong oats)', 'batches on hold (wrong oats)', 'tanda retenida (avena equivocada)',
+                         'tandas retenidas (avena equivocada)', 'ON HOLD: WRONG OATS', 'RETENIDO: AVENA EQUIVOCADA'),
+    'LOT_REHOLD': ('batch back on hold (owner)', 'batches back on hold (owner)', 'tanda retenida de nuevo (dueño)',
+                   'tandas retenidas de nuevo (dueño)', 'BACK ON HOLD', 'RETENIDA DE NUEVO'),
 }
 
 
@@ -467,6 +476,25 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
             src_code = row['detail']['source_lot']['lot_code'] if row['detail']['source_lot'] else '?'
             row.update(pair(f'{number}  {row["product"]["name"]}  {fmt_cases(cases)} cases ({fmt_lb(lb)} lb) from lot {src_code}',
                             f'{number}  {row["product"]["name"]}  {fmt_cases(cases)} cajas ({fmt_lb(lb)} lb) del lote {src_code}', 'line'))
+            # Coconut batch yield rule (110): the batch's settled yield difference; over 3% and
+            # over 25 lb of the booked output it is highlighted on the weekly view.
+            for item in response.get('batch_yield') or []:
+                done = item['kind'] == 'finished'
+                head_en = 'BATCH FINISHED' if done else 'PACKED MORE THAN BOOKED'
+                head_es = 'LOTE TERMINADO' if done else 'EMPACADO MÁS DE LO REGISTRADO'
+                pct = item.get('difference_pct')
+                pct_text = f' ({pct:+.1f}% of {fmt_lb(item["booked_lb"])} lb booked)' if pct is not None else ''
+                tail_en = ' — highlighted on the weekly view' if item['highlighted'] else ''
+                tail_es = ' — resaltado en la vista semanal' if item['highlighted'] else ''
+                row['flags'].append(_flag('BATCH_YIELD_DIFFERENCE', 'warn' if item['highlighted'] else 'info',
+                    f'{head_en}: lot {item["lot_code"]} yield difference {fmt_lb(item["difference_lb"], signed=True)} lb, '
+                    f'batch total {fmt_lb(item["total_difference_lb"], signed=True)} lb{pct_text}{tail_en}',
+                    f'{head_es}: lote {item["lot_code"]} diferencia de rendimiento {fmt_lb(item["difference_lb"], signed=True)} lb, '
+                    f'total {fmt_lb(item["total_difference_lb"], signed=True)} lb{pct_text.replace(" of ", " de ").replace(" booked", " registradas")}{tail_es}',
+                    {'lot_id': item['lot_id'], 'kind': item['kind'], 'booked_lb': item['booked_lb'],
+                     'difference_lb': item['difference_lb'], 'total_difference_lb': item['total_difference_lb'],
+                     'difference_pct': pct, 'highlighted': item['highlighted'],
+                     'yield_transaction_id': item.get('yield_transaction_id')}))
     elif action in wt.SHIP_ACTIONS:
         shipment = receipt['shipment'] or {}
         lines = []
@@ -499,6 +527,13 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
         who = f'{order["so_number"]} {order["customer_name"]}' if order else (draft.get('customer') or '')
         photo_en = 'photo ✓' if shipment.get('proof_status') == 'complete' else 'photo pending'
         photo_es = 'foto ✓' if shipment.get('proof_status') == 'complete' else 'foto pendiente'
+        if shipment.get('proof_status') == 'no_signed_copy':
+            # 107: its own answer, not a photo still to come. The worker's words are kept whole in the detail
+            # (only on these rows, so earlier days' summaries stay byte for byte the same) and shortened on the line.
+            said = ' '.join(str(shipment.get('no_signed_copy_note') or response.get('no_signed_copy_note') or '').split())
+            row['detail']['no_signed_copy_note'] = said or None
+            short = f': {said[:117] + "…" if len(said) > 120 else said}' if said else ''
+            photo_en, photo_es = 'no signed copy' + short, 'sin copia firmada' + short
         row.update(pair(f'{number}  {who}  {row["quantity"]["display_en"]}  BOL {row["detail"]["bol_reference"] or "?"}  {photo_en}',
                         f'{number}  {who}  {row["quantity"]["display_es"]}  BOL {row["detail"]["bol_reference"] or "?"}  {photo_es}', 'line'))
         if shipment.get('proof_status') == 'photo_pending':
@@ -513,7 +548,8 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
                                       'enviado en un día de planta distinto al registro (confirmado)', {'shipment_id': shipment.get('id')}))
     elif action in ('adjust', 'found'):
         lines = _lines(receipt) or (txn0.get('lines') or [])
-        delta = sum(float(l['quantity_lb']) for l in lines)
+        move = response.get('move')
+        delta = float(move['lb']) if move else sum(float(l['quantity_lb']) for l in lines)
         lot_id = response.get('lot_id') or payload.get('lot_id') or (lines[0]['lot_id'] if lines else None)
         product_id = payload.get('product_id') or (lines[0]['product_id'] if lines else None) or catalog.lot(lot_id)['product_id']
         row['product'], row['lot'] = product_full(product_id), lot_full(lot_id)
@@ -539,6 +575,10 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
         label_es = reason['label_es'] if reason else '?'
         row.update(pair(f'{number}  {row["product"]["name"]} lot {row["lot"]["lot_code"] if row["lot"] else "?"}  {fmt_lb(delta, signed=True)} lb  reason: {label_en}',
                         f'{number}  {row["product"]["name"]} lote {row["lot"]["lot_code"] if row["lot"] else "?"}  {fmt_lb(delta, signed=True)} lb  razón: {label_es}', 'line'))
+        if move:
+            row['detail']['move'] = move
+            row.update(pair(f"{number}  Wrong-lot move: {fmt_lb(delta)} lb from lot {move['used_lot_code']} to lot {row['lot']['lot_code']}; product total unchanged",
+                            f"{number}  Movimiento entre lotes: {fmt_lb(delta)} lb del lote {move['used_lot_code']} al lote {row['lot']['lot_code']}; total del producto sin cambio", 'line'))
         # OVER_500_LB: before migration 096 it always came with photo_required; after it the
         # correction posts unheld and an owner email is owed, and it is flagged here all the same.
         if review.get('photo_required') or {'OVER_10_PERCENT_OF_BOOK', 'OVER_500_LB'} & set(review.get('rules') or []):
@@ -600,10 +640,13 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
             if value is not None:
                 evidence['kosher_attested_at'] = iso(datetime.fromisoformat(value) if isinstance(value, str) else value, api)
     if row['kosher_tier'] == kosher_tiers.EXTRA and action in ('receive', 'make', 'pack', 'found'):
-        row['flags'].append(_flag('EXTRA_KOSHER', 'info', 'EXTRA-KOSHER (SS)',
-                                  'EXTRA-KOSHER (SS)', {'kosher_tier': row['kosher_tier']}))
-        row['line_en'] += '  EXTRA-KOSHER (SS)'
-        row['line_es'] += '  EXTRA-KOSHER (SS)'
+        # Extra-kosher ingredient lots (oats) read "Yoshon" (owner, 2026-12-01), from the
+        # receipt's own stored label; batches and finished products keep EXTRA-KOSHER (SS).
+        badge = (kosher_tiers.YOSHON if action in ('receive', 'found') and row.get('kosher_label') == kosher_tiers.YOSHON
+                 else 'EXTRA-KOSHER (SS)')
+        row['flags'].append(_flag('EXTRA_KOSHER', 'info', badge, badge, {'kosher_tier': row['kosher_tier']}))
+        row['line_en'] += '  ' + badge
+        row['line_es'] += '  ' + badge
     if action == 'pack' and row['transaction_kosher_downgrade']:
         row['flags'].append(_flag('KOSHER_DOWNGRADE', 'warn',
                                   'KOSHER DOWNGRADE — extra-kosher source packed as Regular',
@@ -767,11 +810,13 @@ def direct_make_substitutions(api, cur, day, actor):
 # ---------------------------------------------------------------------------
 def not_entered_yet(cur, catalog, day):
     rows = []
+    import receive_matching   # 111: a delivery linked later by Luz or Michael counts as entered
     cur.execute('''SELECT er.id,er.reference_number,er.product_id,er.expected_qty,er.expected_date,er.status,
                           s.id AS supplier_id,s.name AS supplier_name
                    FROM expected_receipts er LEFT JOIN suppliers s ON s.id=er.supplier_id
                    WHERE er.status='open' AND er.expected_date IS NOT NULL AND er.expected_date<=%s
-                     AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.expected_receipt_id=er.id AND t.receipt_number IS NOT NULL)
+                     AND NOT EXISTS (SELECT 1 FROM transactions t WHERE ''' + receive_matching.received_filter(cur) + '''
+                                     AND t.receipt_number IS NOT NULL)
                    ORDER BY er.expected_date,er.id''', (day,))
     for er in cur.fetchall():
         p = catalog.product(er['product_id'])
@@ -931,7 +976,10 @@ def exception_summary(exc, catalog):
     due_es = f' — resolver antes del {short_date(due, "es")}' if due else ''
     esc_en = ' — ESCALATED' if exc['status'] == 'escalated' else ''
     esc_es = ' — ESCALADA' if exc['status'] == 'escalated' else ''
-    return f'{head_en}{subject_en}{src_en}{due_en}{esc_en}', f'{head_es}{subject_es}{src_es}{due_es}{esc_es}'
+    said = ' '.join(str(detail.get('note') or '').split()) if kind == 'NO_SIGNED_COPY' else ''
+    # 107: the worker's own words, as typed (not translated), shortened on this one line.
+    words = f': {said[:117] + "…" if len(said) > 120 else said}' if said else ''
+    return f'{head_en}{subject_en}{src_en}{words}{due_en}{esc_en}', f'{head_es}{subject_es}{src_es}{words}{due_es}{esc_es}'
 
 
 def open_exceptions(api, cur, catalog, actor_id):
@@ -1015,6 +1063,13 @@ def build(api, cur, *, day, actor, caller, lang='en'):
     other_numbers = [n for n in numbers if action_of.get(n) not in ACTION_SECTION]
     receipt_rows = [receipt_row(api, cur, catalog, number, day, receipt=loaded[number][0], ticket=loaded[number][1]) for number in ledger_numbers]
     other_rows = [other_receipt_row(api, cur, catalog, number, receipt=loaded[number][0]) for number in other_numbers]
+    # 113: who pressed the owner's approval or release. Shown only: HASH_FIELDS leaves it out,
+    # so labelling an older approval never makes a confirmed summary look changed.
+    presses = owner_press.for_tickets(cur, [ticket for _, ticket in loaded.values()])
+    for row in receipt_rows + other_rows:
+        press = presses.get(loaded[row['receipt_number']][1]['id'])
+        if press:
+            row['owner_press'] = dict(press, pressed_at=iso(press['pressed_at'], api)) if press['recorded'] else press
     direct_makes = direct_make_substitutions(api, cur, day, actor)
     sections = []
     by_key = {}

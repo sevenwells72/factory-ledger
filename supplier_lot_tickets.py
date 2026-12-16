@@ -6,6 +6,12 @@ from psycopg2.extras import Json
 
 import exceptions_enforcement as a3b
 import lot_confirmation as a5
+import permissions
+
+
+# Words that stand for "no supplier lot", compared as letters and digits only.
+PLACEHOLDER_CODES = frozenset({'NA', 'UNKNOWN', 'UNIDENTIFIED', 'NONE', 'NULL', 'TBD',
+                               'PENDING', 'NOTAVAILABLE', 'NOTAPPLICABLE'})
 
 
 def supplier_code(value):
@@ -15,10 +21,30 @@ def supplier_code(value):
     code = value.strip()
     sentinel = re.sub(r'[^A-Z0-9]', '', code.upper())
     if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 ._/#()+-]{0,199}', code)
-            or sentinel in {'NA', 'UNKNOWN', 'UNIDENTIFIED', 'NONE', 'NULL', 'TBD',
-                            'PENDING', 'NOTAVAILABLE', 'NOTAPPLICABLE'}):
+            or sentinel in PLACEHOLDER_CODES):
         a5.fail('SUPPLIER_LOT_CODE_INVALID', 'Enter a real supplier lot code (1–200 characters), not a placeholder.')
     return code
+
+
+def require_identifier(cur, actor, lot_id, *, new_code=None):
+    """Identifying a lot that has no supplier lot yet is Arturo's or Michael's (2026-12-09).
+    Correcting the code of a lot that already has one stays open to everyone who could before, but
+    only to another real code (`new_code`, the direct route; a ticket always checks it): blanking
+    one would make the lot unidentified."""
+    if permissions.inventory_person(actor):
+        return
+    cur.execute('''SELECT identity_status, supplier_lot_code, EXISTS (SELECT 1 FROM exceptions e
+                          WHERE e.lot_id=lots.id AND e.kind='UNIDENTIFIED_LOT' AND e.status IN ('open','escalated')) AS flagged
+                   FROM lots WHERE id=%s''', (lot_id,))
+    lot = cur.fetchone()
+    if not lot:
+        return                      # the caller reports the missing lot
+    code = re.sub(r'[^A-Z0-9]', '', (lot['supplier_lot_code'] or '').upper())
+    if lot['flagged'] or lot['identity_status'] == 'unidentified' or not code or code in PLACEHOLDER_CODES:
+        permissions.require_inventory_person(actor, 'identify a lot that has no supplier lot',
+                                             'identificar un lote que no tiene lote de proveedor')
+    if new_code is not None:
+        supplier_code(new_code)
 
 
 def _norm(code):
