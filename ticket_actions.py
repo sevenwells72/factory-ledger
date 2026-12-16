@@ -335,7 +335,7 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         if pair_id is not None and lock:
             cur.execute('SELECT id FROM lots WHERE id=ANY(%s) ORDER BY id FOR UPDATE', ([payload['lot_id'], pair_id],))
         if lock:
-            wrong_lot.lock_lots(cur, payload['lot_id'], payload.get('other_lot_id'))
+            wrong_lot.lock_lots(cur, payload['lot_id'], payload.get('other_lot_id'), entry_id=payload.get('wrong_entry_id'))
         current = lot(api, cur, payload['lot_id'], payload.get('product_id'), lock)
         if closing:
             # Again under the lot lock: no shortage opened meanwhile, no negative count.

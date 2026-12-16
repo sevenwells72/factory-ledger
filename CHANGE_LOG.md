@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 14:55 — Wrong-lot corrections: fixes after the second Codex review
+- **File(s) changed:** `wrong_lot.py`, `lot_trace.py`, `main.py`, `ticket_actions.py`, `dashboard/trace-report.js`, `traceability.html`, `tests`
+- **What changed:** Backward recalls follow corrections inside a possible batch; the recall graph goes on to the suppliers of the lot really used; a shipment corrected in parts is one row with all its pounds; the corrected entry is locked before the lots, as a void does; the review item is worked out afresh after every void and restore.
+- **Why:** Codex round 2 on pull request 336.
+
+---
+
 ## 2026-12-16 14:48 — Wrong-lot corrections: fixes after the first Codex review
 - **File(s) changed:** `wrong_lot.py`, `main.py`, `migrations/down/118`, `dashboard/trace-report.js`, `traceability.html`, `ledger-ticket.js`, `receipt.js`, `tests`
 - **What changed:** Older lookups list everything downstream to the customer; chained and partial corrections are followed and added up; an entry voided since it was picked saves and goes on the review list, and closes when restored; the second-half note also appears on the receipt; corrected pounds are marked as part of the recorded amount; an unknown other lot says what it does to total stock; undo locks in the posting order.

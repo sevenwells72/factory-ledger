@@ -468,12 +468,10 @@ def test_two_drafts_at_once_still_get_the_warning(client, db_cursor, actors, ing
     draft = prepare(client, 'adjust', late, key)
     assert 'WRONG_LOT_ALREADY_BOTH_SIDES' not in codes(draft)
     _, first = record(client, ingredient.body(), key)
-    done = commit(client, draft, key)
-    if done.status_code == 409:         # the pounds on the lot changed: FL asks for a fresh draft, which warns
-        assert done.json()['detail']['error_code'] in ('TICKET_STALE', 'STALE_TICKET'), done.text
-        assert 'WRONG_LOT_ALREADY_BOTH_SIDES' in codes(prepare(client, 'adjust', late, key))
-    done = wrong_lot.second_half(db_cursor, ingredient.product, ingredient.u[1], -300, saved=True)
-    done = {'warnings': [done]}
+    # The draft made earlier still records; its answer names the first receipt and says to void.
+    late_commit = commit(client, draft, key)
+    assert late_commit.status_code == 200, late_commit.text
+    done = late_commit.json()
     [warning] = done['warnings']
     assert warning['code'] == 'WRONG_LOT_ALREADY_BOTH_SIDES' and first['receipt_number'] in warning['message']
     assert 'void it' in warning['message'] and 'anúlala' in warning['message_es']
@@ -592,3 +590,75 @@ def test_an_old_correction_entered_as_two_can_be_linked_without_stock(client, db
                       (back, taken, ingredient.product, ingredient.r[1], ingredient.u[1], ingredient.entry))
     assert ingredient.stock() == stock
     assert report(client, ingredient, ingredient.uc)['wrong_lot_corrections'][0]['link'] == 'corrected'
+
+
+# ── Codex round 2 ──
+
+def event(cur, txn, kind):
+    main._append_transaction_correction(cur, txn, kind, 'test', None, 'test')
+
+
+def open_reviews(cur, txn):
+    return [r['detail']['review'] for r in reviews(cur, txn) if r['status'] == 'open']
+
+
+def test_review_item_is_right_whatever_was_voided_first(client, db_cursor, actors, ingredient):
+    _, done = record(client, ingredient.body(), actors['floor']['key'])
+    txn, batch = done['transaction_id'], ingredient.entry
+    assert open_reviews(db_cursor, txn) == []
+    # Correction voided, then its batch voided, then the correction restored: somebody has to look.
+    event(db_cursor, txn, 'void'), event(db_cursor, batch, 'void')
+    assert open_reviews(db_cursor, txn) == []
+    event(db_cursor, txn, 'restore')
+    assert open_reviews(db_cursor, txn) == [['ENTRY_VOIDED']]
+    # Voided again, and the batch restored meanwhile: the correction comes back with nothing to ask.
+    event(db_cursor, txn, 'void'), event(db_cursor, batch, 'restore'), event(db_cursor, txn, 'restore')
+    assert open_reviews(db_cursor, txn) == []
+    assert report(client, ingredient, ingredient.uc)['wrong_lot_corrections'][0]['link'] == 'corrected'
+
+
+def test_an_answered_review_item_stays_closed(client, db_cursor, actors, ingredient):
+    _, done = record(client, ingredient.body(entry=False), actors['floor']['key'])
+    txn = done['transaction_id']
+    [row] = reviews(db_cursor, txn)
+    body = {'resolution_kind': 'acknowledged', 'note': 'Nobody remembers which batch it was'}
+    assert client.post(f'/exceptions/{row["id"]}/resolve', json=body, headers=named('Arturo')).status_code == 200
+    event(db_cursor, txn, 'void'), event(db_cursor, txn, 'restore')
+    assert open_reviews(db_cursor, txn) == []
+
+
+def test_backward_follows_corrections_inside_a_possible_batch(client, db_cursor, actors, ingredient):
+    """Batch X was corrected to Y, entry not known; Y was made from R, which was really U."""
+    key = actors['floor']['key']
+    db_cursor.execute("INSERT INTO lots(product_id,lot_code,entry_source) VALUES (%s,%s,'production_output') RETURNING id",
+                      (ingredient.out[0], 'X' + ingredient.uc[1:]))
+    x = (ingredient.out[0], db_cursor.fetchone()['id'])
+    post(db_cursor, 'make', '2026-12-02 16:00', [(x, 500)])
+    record(client, ingredient.body(), key)
+    record(client, {'lot_id': x[1], 'delta_lb': 50, 'reason_code': 'wrong_lot', 'note': WHY, 'other_lot_id': ingredient.out[1]}, key)
+    back = report(client, ingredient, 'X' + ingredient.uc[1:], 'backward', x[0])
+    [possible] = back['possible_lots']
+    assert possible['lot_id'] == ingredient.out[1]
+    assert possible['origin']['transactions'][0]['inputs'][0]['other_lots'][0]['lot_id'] == ingredient.u[1]
+    assert len(back['wrong_lot_corrections']) == 2
+    old = client.get('/trace/batch/X' + ingredient.uc[1:], params={'product_id': x[0]}, headers=READ).json()
+    assert old['possible_lots'][0]['input_tree']['transactions'][0]['inputs'][0]['other_lots'][0]['lot_id'] == ingredient.u[1]
+    assert len(old['wrong_lot_corrections']) == 2
+
+
+def test_a_shipment_corrected_in_two_parts_is_one_row(client, db_cursor, actors, on):
+    world = World(db_cursor, 'finished')
+    for lb in (100, 50):
+        record(client, world.body(lb=lb), actors['floor']['key'])
+    [sh] = report(client, world, world.uc)['customer_shipments']
+    assert (sh['quantity_lb'], sh['corrected'], len(sh['wrong_lot'])) == (150, True, 2)
+    doc = client.get('/trace/batch/' + world.uc, params={'product_id': world.product}, headers=READ).json()
+    assert [s['quantity_lb'] for s in doc['affected_shipments']] == [150]
+
+
+def test_the_corrected_entry_is_locked_before_the_lots():
+    """A void takes the entry first and then its lots; the same order here means the two cannot deadlock."""
+    asked = []
+    wrong_lot.lock_lots(type('Cursor', (), {'execute': lambda self, sql, params: asked.append(sql)})(), 5, 3, entry_id=9)
+    assert 'FROM transactions' in asked[0] and 'FOR KEY SHARE' in asked[0]
+    assert 'FROM lots' in asked[1] and 'ORDER BY id FOR UPDATE' in asked[1]

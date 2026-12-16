@@ -26,3 +26,16 @@ test('corrected pounds are never a second amount, and one graph node gathers the
  assert.match(read('traceability.html'),/FLTraceReport\.inputsByLot\(origin\)/);
  assert.match(read('trace-report.js'),/qty\(sh\.quantity_lb,n\.unit\) \+ partOf\(sh\)/);assert.match(read('trace-report.js'),/part of the amount recorded on lot/);
 });
+test('the backward graph goes on from the lot really used to its own ingredients and supplier',()=>{
+ const vm=require('node:vm');const html=read('traceability.html');const cut=(from,to)=>html.slice(html.indexOf(from),html.indexOf(to));
+ const sandbox={graphNodes:[],graphLinks:[],FLTraceReport:report,FLDesign:{date:String},fmtQty:(q,u)=>q+' '+(u||'lb'),mismatchText:()=>'',Map,Set};
+ vm.createContext(sandbox);vm.runInContext(cut('function applyMadeOrigin(','async function traceBackwardTree(')+cut('function addNode(','// ═══════════════════════════════════════════════════════\n// STATUS'),sandbox);
+ const got=(id,name)=>({kind:'received',transaction_id:id,supplier_name:name,quantity_lb:1000});
+ const made={kind:'made',transactions:[{transaction_id:5,inputs:[{lot_id:9,lot_code:'C',product_name:'Oats',quantity:300,origin:got(1,'Right Supplier')}]}]};
+ const origin={kind:'made',transactions:[{transaction_id:7,inputs:[{lot_id:2,lot_code:'R',product_name:'Batch',quantity:300,wrong_lot:[note('corrected')],
+  origin:got(2,'Wrong Supplier'),other_lots:[{lot_id:3,lot_code:'U',product_name:'Batch',link:'corrected',corrected_lb:300,origin:made}]}]}]};
+ sandbox.addNode({id:'start',layer:0});sandbox.addTreeInputs('start',origin,-1,{confirmed:0,gaps:0,mismatches:[]});
+ const labels=sandbox.graphNodes.map(n=>n.label);for(const name of ['R','U','C','Right Supplier','Wrong Supplier'])assert.equal(labels.filter(l=>l===name).length,1,name);
+ assert.ok(sandbox.graphLinks.some(l=>l.source==='ing-9'&&l.target==='batch-3'));assert.ok(sandbox.graphLinks.some(l=>l.source==='batch-3'&&l.target==='start'));
+ assert.match(sandbox.graphNodes.find(n=>n.label==='R').detail,/CORRECTED/);
+});

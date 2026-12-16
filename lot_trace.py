@@ -207,7 +207,10 @@ def forward(cur, lot_id, api, corrections=None):
             entry,note=c['entry'],[wrong_lot.note_for(c,current)]
             if entry['type']=='ship':
                 shipped=recorded_shipments.get((c['recorded_lot']['lot_id'],entry['transaction_id']))
-                if shipped:
+                again=next((s for s in by_id[current]['shipments'] if s.get('corrected') and s['transaction_id']==entry['transaction_id']),None)
+                if again:       # corrected in parts: one row, all its pounds and notes
+                    again['quantity_lb']=round(again['quantity_lb']+c['quantity_lb'],4);again['wrong_lot']+=note
+                elif shipped:
                     by_id[current]['shipments'].append(dict(shipped,quantity_lb=c['quantity_lb'],corrected=True,wrong_lot=note))
                 continue
             for o in entry['outputs']:
@@ -244,6 +247,9 @@ def report(cur, lot, direction, api):
         possible=[row for row in (wrong_lot.lot_row(cur,i) for i in wrong_lot.possible_lots(items,lot['id'])) if row]
         if possible:
             result['possible_lots']=[dict(row,link='possible',origin=other_origin(cur,row)) for row in possible]
+            for row in result['possible_lots']:
+                wrong_lot.annotate_tree(cur,row['origin'],items,other_origin)
+                shown|={c['transaction_id'] for c in wrong_lot.in_tree(items,row['origin'])}
         result['origin']=origin
         result['input_tree']=origin if origin['kind']=='made' else None
         result['output_lb']=origin.get('output_lb',0)

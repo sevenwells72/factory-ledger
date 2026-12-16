@@ -829,6 +829,7 @@ function addTreeInputs(parentId, origin, layer, stats) {
         label: other.lot_code, sublabel: other.product_name, detail: `${word}, recorded as lot ${input.lot_code}`,
         lotCode: other.lot_code, productId: other.product_id, quantity: 0, layer });
       addLink(otherId, parentId, other.corrected_lb || 0, 'legacy');
+      expandOther(otherId, other, layer - 1, stats);
     }
     const seen = graphNodes.some(n => n.id === node.id);
     const nodeId = addNode(node);
@@ -840,6 +841,7 @@ function addTreeInputs(parentId, origin, layer, stats) {
       existing.detail += ` | Also used by ${parentId}: ${fmtQty(quantity, input.unit)}; Txn #${txns.join(', #')}`;
       continue; // origins expand once; audit report lists every transaction/path
     }
+    graphNodes.find(n => n.id === nodeId).expanded = true;
     if (made) {
       addTreeInputs(nodeId, lotOrigin, layer - 1, stats);
       addAlsoReceived(nodeId, input.lot_id, lotOrigin, layer - 1, stats, input);
@@ -847,11 +849,21 @@ function addTreeInputs(parentId, origin, layer, stats) {
   }
 }
 
+// 118: where a really used (or possible) lot itself came from. Every lot is expanded once.
+function expandOther(nodeId, other, layer, stats) {
+  const node = graphNodes.find(n => n.id === nodeId), origin = other.origin || { kind: 'unknown' };
+  if (!node || node.expanded) return;
+  node.expanded = true;
+  if (origin.kind === 'made') addTreeInputs(nodeId, origin, layer, stats);
+  else addOriginNode(nodeId, other, origin, layer, stats);
+}
+
 function addCustomerNodes(lotNodeId, shipments, lotId, layer) {
   const customers = {};
   for (const sh of shipments || []) {
     const name = sh.customer_name || 'Unknown customer';
-    const c = customers[name] || (customers[name] = { name, totalQty: 0, orders: [], txnIds: [], date: '' });
+    const c = customers[name] || (customers[name] = { name, totalQty: 0, orders: [], txnIds: [], date: '', notes: '' });
+    c.notes += FLTraceReport.marks(sh);
     c.totalQty += sh.quantity_lb;
     const order = sh.order_number || sh.order_reference;
     if (order && !c.orders.includes(order)) c.orders.push(order);
@@ -862,7 +874,7 @@ function addCustomerNodes(lotNodeId, shipments, lotId, layer) {
     const custId = addNode({
       id: 'cust-' + c.name + '-' + lotNodeId, type: 'customer', label: c.name,
       sublabel: c.orders.join(', '),
-      detail: `${fmtQty(c.totalQty)} | ${FLDesign.date(c.date)} | Txn #${c.txnIds.join(', #')}`,
+      detail: `${fmtQty(c.totalQty)} | ${FLDesign.date(c.date)} | Txn #${c.txnIds.join(', #')}${c.notes}`,
       quantity: c.totalQty, layer, txnIds: c.txnIds
     });
     addLink(lotNodeId, custId, c.totalQty, 'confirmed');
@@ -887,9 +899,16 @@ async function traceBackwardTree(batchData) {
     quantity: batchData.input_tree.output_lb ?? batchData.output_lb, layer: 0
   };
   applyMadeOrigin(start, batchData.input_tree, stats);
-  const startId = addNode(start);
+  const startId = addNode({ ...start, expanded: true });
   addTreeInputs(startId, batchData.input_tree, -1, stats);
   addAlsoReceived(startId, batchData.lot_id, batchData.input_tree, -1, stats, batchData.forward_trace?.lots.find(n=>n.lot_id===batchData.lot_id));
+  for (const other of batchData.possible_lots || []) {
+    const otherId = addNode({ id: (other.origin?.kind === 'made' ? 'batch-' : 'ing-') + other.lot_id, type: 'batch', label: other.lot_code,
+      sublabel: other.product_name, detail: `POSSIBLE: may be the lot recorded as ${batchData.batch_lot_code}`,
+      lotCode: other.lot_code, productId: other.product_id, quantity: 0, layer: 0 });
+    addLink(otherId, startId, 0, 'legacy');
+    expandOther(otherId, other, -1, stats);
+  }
   addCustomerNodes(startId, batchData.customer_shipments, batchData.lot_id, 1);
 
   currentTrace = {
@@ -918,7 +937,7 @@ function renderCompleteForward(forward, append=false) {
       sublabel:n.product_name,detail:`${n.possible ? 'POSSIBLE | ' : ''}Remaining: ${fmtQty(n.on_hand,n.unit)}`,lotCode:n.lot_code,productId:n.product_id,layer});
     if (!append || n.lot_id!==forward.start_lot_id) {
       for (const sh of n.shipments) {
-        const sid=`ship-${n.lot_id}-${sh.transaction_id}`;
+        const sid=`ship-${n.lot_id}-${sh.transaction_id}${sh.corrected ? '-corrected' : ''}`;
         addNode({id:sid,type:'customer',label:sh.customer_name||'Customer not named',
           sublabel:sh.sales_orders.map(o=>o.order_number).join(', ')||sh.order_reference||'',
           detail:`Txn #${sh.transaction_id} · ${fmtQty(sh.quantity_lb,n.unit)}${FLTraceReport.marks(sh)}`,quantity:sh.quantity_lb,layer:layer+1});

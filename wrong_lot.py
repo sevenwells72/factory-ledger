@@ -134,7 +134,11 @@ def require_fields(cur, reason_code, other_lot_id, entry_id, *, on=None):
                  message_es='El otro lote y la entrada equivocada son del motivo "Lote equivocado".')
 
 
-def lock_lots(cur, *lot_ids):
+def lock_lots(cur, *lot_ids, entry_id=None):
+    """The corrected entry first, then the lots by id: the order a void takes them in, so the two never
+    wait for each other."""
+    if entry_id is not None:
+        cur.execute('SELECT id FROM transactions WHERE id=%s FOR KEY SHARE', (entry_id,))
     ids = sorted({i for i in lot_ids if i is not None})
     if len(ids) > 1:
         cur.execute('SELECT id FROM lots WHERE id=ANY(%s) ORDER BY id FOR UPDATE', (ids,))
@@ -365,8 +369,8 @@ def after_correction_event(cur, transaction_id, event_type, actor_id):
 
     Both sides and the recall link follow the entry's status by themselves (they are its
     posted lines). Here only the review list is kept in step: voiding the correction closes
-    its item, restoring it opens it again, and voiding the batch or shipment it corrected
-    asks somebody to look."""
+    its item, restoring it opens it again, and whether the batch or shipment it corrects
+    counts is looked up afresh every time, whatever was voided or restored first."""
     if event_type not in ('void', 'restore') or not available(cur):
         return
     cur.execute('''SELECT transaction_id FROM wrong_lot_corrections
@@ -377,45 +381,46 @@ def after_correction_event(cur, transaction_id, event_type, actor_id):
                               resolution_kind='voided', resolution_note='The correction was voided.'
                        WHERE kind=%s AND transaction_id=%s AND status IN ('open','escalated')''',
                     (actor_id, KIND, mine['transaction_id']))
-    elif mine:
-        cur.execute('''INSERT INTO exceptions(kind,status,severity,product_id,lot_id,transaction_id,receipt_number,ticket_id,detail,
-                                              owner_actor_id,opened_at)
-                       SELECT kind,'open',severity,product_id,lot_id,transaction_id,receipt_number,ticket_id,detail,owner_actor_id,
-                              clock_timestamp()
-                       FROM (SELECT * FROM exceptions WHERE kind=%s AND transaction_id=%s ORDER BY id DESC LIMIT 1) last
-                       WHERE last.resolution_kind='voided'
-                       ON CONFLICT DO NOTHING''', (KIND, mine['transaction_id']))
-    cur.execute('''SELECT c.transaction_id, c.product_id, c.recorded_lot_id, c.used_lot_id, c.quantity_lb,
-                          a.lot_code AS recorded, b.lot_code AS used, raw.ticket_id, raw.receipt_number
+    cur.execute('''SELECT c.transaction_id, c.product_id, c.recorded_lot_id, c.used_lot_id, c.quantity_lb, c.entry_transaction_id,
+                          a.lot_code AS recorded, b.lot_code AS used, raw.ticket_id, raw.receipt_number,
+                          e.id IS NOT NULL AS entry_voided
                    FROM wrong_lot_corrections c
                    JOIN ledger_current_transactions t ON t.id=c.transaction_id AND t.effective_status='posted'
                    JOIN transactions raw ON raw.id=t.id
+                   LEFT JOIN ledger_current_transactions e ON e.id=c.entry_transaction_id AND e.effective_status<>'posted'
                    LEFT JOIN lots a ON a.id=c.recorded_lot_id LEFT JOIN lots b ON b.id=c.used_lot_id
-                   WHERE c.entry_transaction_id=%s ORDER BY c.transaction_id''', (transaction_id,))
+                   WHERE c.entry_transaction_id=%s OR c.transaction_id=%s ORDER BY c.transaction_id''',
+                (transaction_id, mine['transaction_id'] if mine else None))
     for row in cur.fetchall():
-        cur.execute("SELECT id, detail FROM exceptions WHERE kind=%s AND transaction_id=%s AND status IN ('open','escalated')",
-                    (KIND, row['transaction_id']))
-        item = cur.fetchone()
-        detail = (item or {}).get('detail') or {}
-        if event_type == 'restore':
-            # The batch or shipment counts again: the question goes away, any other one stays.
-            left = [r for r in detail.get('review') or [] if r != ENTRY_VOIDED]
-            if item and not left:
-                cur.execute('''UPDATE exceptions SET status='resolved', resolved_at=clock_timestamp(), resolved_by_actor_id=%s,
-                                      resolution_kind='acknowledged', resolution_note='The batch or shipment was restored.'
-                               WHERE id=%s''', (actor_id, item['id']))
-            elif item and left != detail.get('review'):
-                texts = reason_texts(dict(detail, review=left))
-                cur.execute('UPDATE exceptions SET detail=%s WHERE id=%s', (Json(dict(
-                    detail, review=left, message=' '.join(t[1] for t in texts), message_es=' '.join(t[2] for t in texts))), item['id']))
-            continue
-        info = {'recorded_lot_id': row['recorded_lot_id'], 'recorded_lot_code': row['recorded'],
-                'used_lot_id': row['used_lot_id'], 'used_lot_code': row['used'], 'lb': float(row['quantity_lb']),
-                'entry': detail.get('entry'), 'status': detail.get('status'),
-                'review': [r for r in detail.get('review') or [] if r != ENTRY_VOIDED] + [ENTRY_VOIDED],
-                'voided_entry_transaction_id': transaction_id}
-        _open_review(cur, info, product={'id': row['product_id']}, transaction_id=row['transaction_id'],
-                     ticket_id=row['ticket_id'], receipt_number=row['receipt_number'])
+        _review_again(cur, row, actor_id, restored=bool(mine))
+
+
+def _review_again(cur, row, actor_id, restored):
+    """Bring the review item of one posted correction in line with what is true now."""
+    cur.execute('''SELECT id, detail, resolution_kind, status IN ('open','escalated') AS is_open
+                   FROM exceptions WHERE kind=%s AND transaction_id=%s ORDER BY id DESC LIMIT 1''', (KIND, row['transaction_id']))
+    item = cur.fetchone()
+    detail = dict(item['detail'] or {}) if item else {}
+    before = detail.get('review') or []
+    # What a person already closed stays closed; an item closed only by the void comes back.
+    standing = bool(item) and (item['is_open'] or (restored and item['resolution_kind'] == 'voided'))
+    review = [r for r in before if r != ENTRY_VOIDED] if standing else []
+    answered = restored and bool(item) and not standing and ENTRY_VOIDED in before
+    if row['entry_voided'] and not answered:
+        review.append(ENTRY_VOIDED)
+    if not review:
+        if item and item['is_open']:
+            cur.execute('''UPDATE exceptions SET status='resolved', resolved_at=clock_timestamp(), resolved_by_actor_id=%s,
+                                  resolution_kind='acknowledged', resolution_note='The batch or shipment was restored.'
+                           WHERE id=%s''', (actor_id, item['id']))
+        return
+    info = {'recorded_lot_id': row['recorded_lot_id'], 'recorded_lot_code': row['recorded'],
+            'used_lot_id': row['used_lot_id'], 'used_lot_code': row['used'], 'lb': float(row['quantity_lb']),
+            'entry': detail.get('entry'), 'status': detail.get('status'), 'review': review}
+    if row['entry_voided']:
+        info['voided_entry_transaction_id'] = row['entry_transaction_id']
+    _open_review(cur, info, product={'id': row['product_id']}, transaction_id=row['transaction_id'],
+                 ticket_id=row['ticket_id'], receipt_number=row['receipt_number'])
 
 
 # ---------------------------------------------------------------------------
@@ -610,7 +615,7 @@ def in_tree(items, origin):
     return [c for c in items if c['transaction_id'] in found]
 
 
-def lookup(cur, api, own_lot_ids, inputs=(), summary=None):
+def lookup(cur, api, own_lot_ids, inputs=(), summary=None, trees=()):
     """For the older lookups (/trace/...): {} when nothing applies, else
 
       wrong_lot_corrections  every correction of these lots, or of an input lot in that very
@@ -620,7 +625,7 @@ def lookup(cur, api, own_lot_ids, inputs=(), summary=None):
       affected_batches, affected_shipments
                              everything downstream of these lots through recorded and corrected
                              entries, to the customer; link = linked, corrected or possible
-    `inputs`: [(lot_id, transaction_id)] the lots a batch used. Recorded figures are not changed."""
+    `inputs`: [(lot_id, transaction_id)] the lots a batch used; `trees`: backward trees already annotated. Recorded figures are not changed."""
     items = corrections(cur, api)
     if not items:
         return {}
@@ -651,6 +656,8 @@ def lookup(cur, api, own_lot_ids, inputs=(), summary=None):
                     'quantity_lb': sh['quantity_lb'], 'link': link})
     for lot_id, transaction_id in inputs:
         found.update({n['transaction_id']: by_id[n['transaction_id']] for n in input_notes(items, lot_id, transaction_id)})
+    for tree in trees:
+        found.update({c['transaction_id']: c for c in in_tree(items, tree)})
     if not found:
         return {}
     known = set(own) | {lot_id for lot_id, _ in inputs}
@@ -660,10 +667,13 @@ def lookup(cur, api, own_lot_ids, inputs=(), summary=None):
                for note in input_notes(items, lot_id, transaction_id) if note['link'] == 'corrected']
     for lot_id in starts:
         linked += [other for other in possible_lots(items, lot_id) if other not in known and other not in linked]
-    result = {'wrong_lot_corrections': [found[key] for key in sorted(found)]}
     rows = [row for row in (lot_row(cur, other) for other in linked) if row]
-    if rows and summary:
-        result['possible_lots'] = [dict(summary(cur, row), link='possible') for row in rows]
+    possible = [dict(summary(cur, row), link='possible') for row in rows] if summary else []
+    for row in possible:        # a possible batch was itself made from lots that may have been corrected
+        found.update({c['transaction_id']: c for c in in_tree(items, row.get('input_tree'))})
+    result = {'wrong_lot_corrections': [found[key] for key in sorted(found)]}
+    if possible:
+        result['possible_lots'] = possible
     if batches or shipments:
         result['affected_batches'], result['affected_shipments'] = list(batches.values()), list(shipments.values())
     return result

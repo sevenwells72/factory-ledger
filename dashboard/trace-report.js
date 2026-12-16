@@ -14,7 +14,7 @@
     : n.link === 'possible' ? ` · POSSIBLE (${n.receipt_number || '#' + n.transaction_id}): may really be lot ${other(n)}`
     : ` · OTHER LOT NOT KNOWN (${n.receipt_number || '#' + n.transaction_id}): ${number(n.quantity_lb)} lb`).join('');
   // The corrected pounds are part of what was recorded on the other lot: never a second amount.
-  const partOf = x => x.corrected ? ` (part of the amount recorded on lot ${other(x.wrong_lot?.[0] || {})}, do not add)` : '';
+  const partOf = x => x.corrected ? ` (part of the amount recorded on lot ${[...new Set((x.wrong_lot || []).map(other))].join(' and ')}, do not add)` : '';
   // One node per consumed lot: pounds, entries and wrong-lot notes of every make or pack that used it.
   const inputsByLot = origin => {
     const lots = new Map();
