@@ -184,9 +184,9 @@ Cada entrega tiene su propio Recibir antes de usarla. Nunca agregues una entrega
 
 ## Purchase orders / Pedidos de compra
 
-Open **Purchase orders** for finished orders. Check each product separately. On Receive, use the PO number and the actual mark on the paperwork. One product arriving does not close the other products.
+Open **Purchase orders** for finished orders. Check each product separately. On Receive, use the PO number and the actual mark on the paperwork. Receiving Regular leaves Yoshon open and vice versa. A different mark saves without closing the other line and alerts the office.
 
-Abre **Pedidos de compra** para ver compras terminadas. Revisa cada producto por separado. En Recibir, usa el número de pedido y la marca real del documento. Recibir un producto no cierra los demás.
+Abre **Pedidos de compra** para ver compras terminadas. Revisa cada producto por separado. En Recibir, usa el número de pedido y la marca real del documento. Recibir avena Regular deja abierta la línea Yoshon y viceversa. Si la marca no coincide, se guarda la entrega sin cerrar la otra línea y se avisa a la oficina.
 
 ## Several products on one truck / Varios productos en un camión
 

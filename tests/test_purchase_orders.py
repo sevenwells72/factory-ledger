@@ -74,3 +74,38 @@ def test_finish_once_receive_one_only(client, db_cursor, delivery, actors, po):
     db_cursor.execute(DOWN)
     db_cursor.execute(UP)
     assert client.get(PATH,headers=owner).json()['orders'][0]['states'] == ['closed','open']
+
+
+@pytest.mark.parametrize('first,pick', [('regular',False),('yoshon',False),('regular',True)])
+def test_oats_match_only_their_own_row(client, db_cursor, actors, po, oats, first, pick):
+    from tests.test_receive_po_matching import notices, er_txn
+    form = po['form']
+    item = form['items'][1]
+    form['items'] = [item, dict(item, oats='regular', quantity='25',unit='lb'),
+                     dict(item, oats='regular', quantity='400')]
+    if pick:
+        form['number'] = ''
+    r = client.post(PATH,json=dict(po,finish=True),headers=headers(actors['office']['key']))
+    assert r.status_code == 200, r.text
+    y, reg = r.json()['expected']
+    key = actors['floor']['key']
+    lines = client.get(PATH,headers=headers(key)).json()['orders'][0]['form']['items']
+    assert [i['oats'] for i in lines] == ['yoshon','regular']
+    assert float(lines[1]['quantity']) == 50 and lines[1]['unit']=='lb'
+    by = dict(order_id=y) if pick else dict(po_number=form['number'])
+    data = dict(oats,supplier_id=form['supplier'])
+    _,saved = receive(client,data,key,oats_kind=first,**by)
+    assert er_txn(db_cursor,saved['transaction_id']) == (reg if first=='regular' else y)
+    def states():
+        return client.get(PATH,headers=headers(key)).json()['orders'][0]['states']
+    expected = ['open','closed'] if first=='regular' else ['closed','open']
+    assert states() == expected
+    assert not notices(db_cursor,'order_oats_mismatch')
+    p, extra = receive(client, data, key, oats_kind=first, lot_code='LAKE-202',bol_reference='LK-410',**by)
+    assert 'ORDER_OATS_DIFFERENT' in {w['code'] for w in p['warnings']}
+    assert er_txn(db_cursor,extra['transaction_id']) is None
+    assert states()==expected
+    assert {r['recipient_name'] for r in notices(db_cursor,'order_oats_mismatch')} == {'Luz','Michael'}
+    receive(client,data,key,oats_kind='regular' if first=='yoshon' else 'yoshon',
+            lot_code='LAKE-203',bol_reference='LK-411',**by)
+    assert states()==['closed','closed']

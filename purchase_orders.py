@@ -110,25 +110,42 @@ def finish_lines(api, cur, actor, form):
     if form.number.strip() and api._dedupe_existing_receipts(cur, sid, form.number.strip()):
         fail('That supplier already has this PO. Check expected deliveries first.',
              'Ese proveedor ya tiene este pedido. Revisa las entregas previstas primero.', 409)
-    seen = set()
+    grouped = {}
     ids = []
     for pos, item in enumerate(form.items, 1):
         cur.execute("""SELECT name,type,uom,case_size_lb,pack_format,bags_per_case,kosher_controlled
                        FROM products WHERE id=%s AND active IS DISTINCT FROM false AND NOT coalesce(is_service,false) FOR SHARE""",
                     (item.product,))
         product = cur.fetchone()
-        if not product or item.product in seen:
-            fail(f'Line {pos}: choose an active product once. Combine repeated lines.',
-                 f'Línea {pos}: elige un producto activo una sola vez. Combina líneas repetidas.')
-        seen.add(item.product)
+        if not product:
+            fail(f'Line {pos}: choose an active product.', f'Línea {pos}: elige un producto activo.')
         item.name = product['name']
         controlled = product['type'] == 'ingredient' and product['kosher_controlled']
         if (controlled and item.oats not in ('regular','yoshon')) or (not controlled and item.oats):
             fail(f'Line {pos}: mark controlled oats Regular or Yoshon. Clear the mark on other products.',
                  f'Línea {pos}: marca la avena controlada Regular o Yoshon. Quita la marca en otros productos.')
-        er = api._create_expected_receipt_core(cur, item.product, sid, pounds(cur, item, product, pos), expected,
+        weight = pounds(cur, item, product, pos)
+        key = (item.product, item.oats)
+        if key in grouped:
+            if not controlled:
+                fail(f'Line {pos}: combine repeated lines for this product.',
+                     f'Línea {pos}: combina las líneas repetidas de este producto.')
+            prior, total = grouped[key]
+            weight += total
+            if weight >= 10**10:
+                fail('Check the combined quantity.', 'Revisa la cantidad total.')
+            if prior.unit == item.unit:
+                prior.quantity = str(Decimal(prior.quantity) + Decimal(item.quantity))
+            else:
+                prior.quantity, prior.unit = format(weight, 'f'), 'lb'
+            item = prior
+        grouped[key] = (item, weight)
+
+    form.items = [item for item, _ in grouped.values()]
+    for item, weight in grouped.values():
+        er = api._create_expected_receipt_core(cur, item.product, sid, weight, expected,
                                                form.number, form.note, actor['name'])
-        if controlled:
+        if item.oats:
             cur.execute('UPDATE expected_receipts SET oats_kind=%s WHERE id=%s', (item.oats, er['id']))
         ids.append(er['id'])
     return ids
