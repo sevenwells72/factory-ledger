@@ -8,9 +8,9 @@ The one list of everything left to finish. The 81 requirements come from the Dec
 
 | Status | Count |
 |---|---|
-| LIVE | 37 |
+| LIVE | 38 |
 | BUILT, WAITING | 9 |
-| PARTLY BUILT | 12 |
+| PARTLY BUILT | 11 |
 | NOT STARTED | 21 |
 | REPLACED | 2 |
 | **All** | **81** |
@@ -46,7 +46,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B21 | Several supplier lot numbers on one CNS lot from the Receive screen ("add another supplier lot" rows; show the... | LIVE | pull request 325 |  |  |
 | B22 | Draft state for purchase orders and sales orders, with a "needs details" list | BUILT, WAITING | pull request 351 (database change 121) |  | B47 customer emails stay switched off until Michael decides |
 | B23 | Batch (lot) hold: hold state with reason, who released it and when; stock checks leave held lots out for "needs... | LIVE | pull requests 258 and 338 |  |  |
-| B24 | "Needs Yashan oats" mark on customers, and an explicit product flag instead of guessing from brand | PARTLY BUILT |  | Small items | Holds work for Sunshine and Setton Farms. An explicit mark on the customer record is to confirm |
+| B24 | "Needs Yashan oats" mark on customers, and an explicit product flag instead of guessing from brand | PARTLY BUILT |  | Small items | Works today by customer name and product setting. Explicit marks on customer and product are not built (decided on card 02.5, 2026-12-03) |
 | B25 | Yashan season setting (owner sets start and end each year); outside it, oats orders and receipts are Yashan... | LIVE | pull request 264 |  |  |
 | B26 | Ingredient staging record: what Arturo set out (ingredient, lot, lb, date, who), a staged list that carries... | NOT STARTED |  | Staging | FOUNDATION for B40, B41, B43, B55, B56, B57 |
 | B27 | Sales order status rework: Draft, Open, Ready, Ready short, Shipped, Cancelled, replacing the three overlapping... | PARTLY BUILT |  | Pallets | Order close, reopen and line cancel are live. The single status set with 'Ready, short' is not built |
@@ -58,7 +58,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B33 | Shortage requests: "Report shortage" on Arturo's floor screen, saved under the signed-in person; orderer per... | LIVE | pull request 311 and the 8 AM job |  |  |
 | B34 | Printable purchase order made from an FL order | BUILT, WAITING | pull request 353 (database change 122) |  |  |
 | B35 | QuickBooks connection: bring QuickBooks POs into FL (and later items, prices, invoicing notices) | NOT STARTED |  | Order intake | Blocked outside the code: Intuit production keys need the compliance form |
-| B36 | Expected deliveries on Arturo's floor screen | PARTLY BUILT | pull request 325 | Small items | Expected deliveries are live. Low-stock levels per item are not built |
+| B36 | Expected deliveries on Arturo's floor screen | PARTLY BUILT | pull request 325 | Small items | Expected deliveries are live. Low-stock amounts per item need Arturo's proposal and Michael's approval |
 | B37 | Unmatched delivery: BOL photo required (photo type defaults to BOL), and Luz notified with the details and photo | LIVE | pull request 291 |  |  |
 | B38 | Look up a delivery by BOL / paperwork number (tracing fallback when a lot number was missed) | LIVE | pull request 325 |  |  |
 | B39 | Luz pre-enters the container from advance paperwork (supplier lots, bag counts); Arturo only confirms arrival | NOT STARTED |  | Staging | Needs B16 (pull request 353) to be live first |
@@ -96,10 +96,10 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B71 | End-of-day list of Ready orders for Arturo: "still in the ready area" or "Shipped", with a record of the check | LIVE | pull request 329 |  |  |
 | B72 | Notice to Luz on every Shipped with what really shipped, to invoice in QuickBooks | LIVE | pull request 319 |  |  |
 | B73 | Text-message channel, only if Michael chooses texts over email for notices | NOT STARTED |  | Order intake | Only if Michael chooses texts over email |
-| B74 | Yashan oats short in a Sunshine/Setton batch | PARTLY BUILT |  | Small items | To confirm against the live Make rules |
+| B74 | Yashan oats short in a Sunshine/Setton batch | PARTLY BUILT |  | Small items | Today the shortage stays on the Yoshon lot. OWNER DECISION on Codex's proposal of 2026-12-17 |
 | B75 | Make screen: say why it suggests regular oats | LIVE | pull request 312 |  |  |
 | B76 | Hold release: refuse a short note at Review, on screen | LIVE | pull request 312 |  |  |
-| B77 | Release receipt shows the typed note | PARTLY BUILT | pull request 312 | Small items | To confirm that the receipt prints the typed note |
+| B77 | Release receipt shows the typed note | LIVE | pull request 312 |  | Confirmed by Codex on 2026-12-17 |
 | B78 | One spelling for kosher oats: Yoshon or Yashan | LIVE | pull request 256 work, live on screens |  |  |
 | B79 | Receipt wording after saving | LIVE | pull request 312 |  |  |
 | B80 | Undo a hold release | LIVE | pull request 293 |  |  |
@@ -120,7 +120,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 
 - **Pallets** (10): B11, B13, B27, B28, B29, B54, B65, B66, B67, B69
 - **Staging** (8): B26, B39, B40, B41, B43, B55, B56, B57
-- **Small items** (8): B01, B15, B24, B36, B59, B60, B74, B77
+- **Small items** (7): B01, B15, B24, B36, B59, B60, B74
 - **Packing** (2): B63, B64
 - **Order intake** (5): B31, B35, B44, B46, B73
 
