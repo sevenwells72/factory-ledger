@@ -274,6 +274,33 @@ try {
     hold.release(); hold.release = null; hold.path = '/dashboard/api/notes'; await settled(page);
     page.off('request', seen);
 
+    // An orders answer that starts and then freezes ends as a failed refresh; the next
+    // automatic reload runs and clears it. Only the 15-second body limit is shortened.
+    await page.evaluate(() => {
+      const realFetch = window.fetch, realTimeout = window.setTimeout;
+      window.__undo = () => { window.fetch = realFetch; window.setTimeout = realTimeout; };
+      window.setTimeout = (fn, ms, ...rest) => realTimeout(fn, ms === 15000 && String(fn).includes('stopped partway') ? 300 : ms, ...rest);
+      window.fetch = async (url, options) => {
+        const answer = await realFetch(url, options);
+        if (new URL(url, location.href).pathname !== '/sales/orders/counts') return answer;
+        return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"open":')); } }), { status: 200, headers: { 'content-type': 'application/json' } });
+      };
+    });
+    const noteShown = shown => page.waitForFunction(on => document.querySelector('[data-attention="ordersOverdue"] [data-att-stale]').hidden !== on, shown, { timeout: 5000 });
+    const reloadItself = () => page.evaluate(() => { document.activeElement?.blur(); document.dispatchEvent(new Event('visibilitychange')); });
+    await reloadItself(); await noteShown(true);
+    await page.evaluate(() => { window.__thaw = window.fetch; window.__undo(); });
+    await reloadItself(); await noteShown(false);
+    // The same freeze during a Refresh: "Updated" stays put.
+    const beforeFreeze = await page.locator('#last-refreshed').textContent();
+    await page.waitForTimeout(1100);
+    await page.evaluate(() => { const f = window.__thaw, t = window.setTimeout; window.fetch = f; window.setTimeout = (fn, ms, ...rest) => t(fn, ms === 15000 && String(fn).includes('stopped partway') ? 300 : ms, ...rest); window.__undo2 = () => { window.setTimeout = t; window.__undo(); }; });
+    await pressRefresh(); await noteShown(true); await settled(page);
+    assert.equal(await page.locator('#last-refreshed').textContent(), beforeFreeze, '"Updated" moved although the orders answer froze');
+    await page.evaluate(() => window.__undo2());
+    await refresh(page);
+    assert.equal(await count(page, 'refreshFailures'), '0');
+
     // The reload nobody asked for (every two minutes) also marks the count.
     await page.evaluate(() => document.querySelector('.tab[data-tab="orders"]').click());
     down.add('/sales/orders');

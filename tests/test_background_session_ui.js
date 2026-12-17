@@ -55,7 +55,7 @@ function harness({ enabled = true } = {}) {
   const backgroundDeclaration = dashboard.match(/^  const BACKGROUND_READ = .*;$/m);
   assert.ok(backgroundDeclaration, 'the dashboard must declare its automatic-read options');
   vm.runInContext(backgroundDeclaration[0] + '\n' +
-    ['fetchSalesAPI', 'refreshRecentEntries', 'startRecentEntriesPolling', 'stopRecentEntriesPolling', 'openRecentEntries'].map(name => fn(dashboard, name)).join('\n'), context);
+    ['bodyInTime', 'fetchSalesAPI', 'refreshRecentEntries', 'startRecentEntriesPolling', 'stopRecentEntriesPolling', 'openRecentEntries'].map(name => fn(dashboard, name)).join('\n'), context);
   return { context, calls, intervals, data, get, setNow: value => { now = value; }, expiry: () => expiresAt, lastSeen: () => lastSeen };
 }
 

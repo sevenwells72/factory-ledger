@@ -2448,18 +2448,27 @@
   state.allocationInventoryPromise = null;
   state.allocationCountdownTimer = null;
 
-  async function fetchSalesAPI(path, options = {}) {
+  // FL.fetchWithTimeout stops counting when the answer starts. This limits reading the
+  // rest of it, so an answer that freezes halfway ends as a failed load.
+  function bodyInTime(body, ms) {
+    if (!ms) return body;
+    let timer;
+    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The answer stopped partway')), ms); });
+    return Promise.race([body, late]).finally(() => clearTimeout(timer));
+  }
+
+  async function fetchSalesAPI(path, { bodyTimeoutMs, ...options } = {}) {
     const headers = { 'X-API-Key': await FLDashboard.key(), ...(options.headers || {}) };
     const res = await FL.fetchWithTimeout(SALES_API_BASE + path, { ...options, headers });
     if (!res.ok) {
-      const body = await res.text();
+      const body = await bodyInTime(res.text(), bodyTimeoutMs);
       const error = new Error(res.status >= 500 ? "Couldn’t reach the ledger. Please try again." : res.status === 403 ? (['GET','HEAD'].includes((options.method||'GET').toUpperCase())?FLDashboard.accessMessage():"You don’t have permission to make this change.") : res.status === 404 ? "This record could not be found. Refresh and try again." : "This change could not be saved. Check the details and try again.");
       error.status = res.status;
       try { error.payload = JSON.parse(body); } catch (_) { error.payload = null; }
       error.detail = error.payload?.detail || error.payload;
       throw error;
     }
-    return res.json();
+    return bodyInTime(res.json(), bodyTimeoutMs);
   }
 
   function apiErrorDetail(error) {
@@ -2692,7 +2701,7 @@
       container.innerHTML = '<div class="loading-indicator">Loading sales orders…</div>';
     }
     try {
-      const [data, counts] = await Promise.all([fetchSalesAPI('/sales/orders?' + params, { headers }), fetchSalesAPI('/sales/orders/counts', { headers })]);
+      const [data, counts] = await Promise.all([fetchSalesAPI('/sales/orders?' + params, { headers, bodyTimeoutMs: 15000 }), fetchSalesAPI('/sales/orders/counts', { headers, bodyTimeoutMs: 15000 })]);
       if (!latest()) return;
       // A reload nobody asked for is dropped when the list came into use, or a tick was saved, while it loaded.
       if (quiet && (ordersListInUse() || writes !== (state.orderReadyWriteCount || 0))) { finishLoad('orders-error'); return; }

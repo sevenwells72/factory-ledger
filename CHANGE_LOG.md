@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 14:34 — A frozen orders answer ends as a failed refresh
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/visual/run-attention-counts.mjs`, `tests/test_background_session_ui.js`
+- **What changed:** Reading the two Sales Orders answers on the dashboard now stops after 15 seconds if the answer freezes partway. The load counts as failed, the out-of-date note shows, and the automatic reload can run again. Other requests are unchanged. Browser test added.
+- **Why:** Codex limited look on pull request 360: the new reload guard could otherwise wait for good
+
+---
+
 ## 2026-12-17 14:28 — Shorter Spanish out-of-date note on the Needs Attention counts
 - **File(s) changed:** `dashboard/dashboard.js`, `tests/visual/run-attention-counts.mjs`
 - **What changed:** The Spanish note now reads 'Puede no estar al día, dato: [time]'. Display text only. The browser test refuses a note of 40 characters or more (checked with a time from the same day).
