@@ -782,8 +782,9 @@ def register_routes(app, api):
                 said = state.get('unnumbered_paper')
                 shipment = [args.get('order_id'), args.get('customer_id')]
                 if not said or said['shipment'] not in (None, shipment):
-                    state['unnumbered_paper_asked'] = True
+                    state['unnumbered_paper_asked'] = shipment
                     return 422, {'missing_fields':['no_paper_number']}, {'kind':'missing_facts','fields':['no_paper_number']}
+                said['shipment'] = shipment          # another order or customer has its own paper
                 if not prepared_args.get('paper_type'):
                     return 422, {'missing_fields':['paper_type']}, {'kind':'missing_facts','fields':['paper_type']}
             if name == 'prepare_make' and args.get('product_id') in state.get('make_products', []):
@@ -836,9 +837,6 @@ def register_routes(app, api):
                 return status, result, {'kind': 'refusal', 'status': status, 'result': catalog.safe_result(result)}
             state.pop('packing_context', None)
             state.pop('packing_case_weight_lb', None)
-            if name.startswith('prepare_ship_') and args.get('no_paper_number'):
-                # Kept for changes to this draft; another order or customer has its own paper.
-                state['unnumbered_paper']['shipment'] = [args.get('order_id'), args.get('customer_id')]
             runtime.progress(request, 'draft', language=state.get('language', 'en'))
             card = store_draft(result, args, body.session_id, actor['id'], prepare_attachments, state.get('language', 'en'))
             if name == 'prepare_receive':
@@ -1229,12 +1227,14 @@ def register_routes(app, api):
                     new_receive_total = float(qty.group(1))
                     state.setdefault('receive_facts', {})['quantity_lb'] = new_receive_total
                     break
-            asked = state.pop('unnumbered_paper_asked', False)
-            if unnumbered_paper(body.text, asked):
-                state['unnumbered_paper'] = {'left': 6, 'shipment': None}
-            elif state.get('unnumbered_paper'):            # remembered for the next few messages only
-                state['unnumbered_paper']['left'] -= 1
-                if state['unnumbered_paper']['left'] <= 0:
+            # What the worker said about the paper's number holds for one shipment, for a few messages.
+            asked, said = state.pop('unnumbered_paper_asked', None), state.get('unnumbered_paper')
+            answer = unnumbered_paper(body.text, bool(asked))
+            if answer:
+                state['unnumbered_paper'] = {'left': 6, 'shipment': asked}
+            elif said:
+                said['left'] -= 1
+                if answer is False or said['shipment'] is None or said['left'] <= 0:
                     state.pop('unnumbered_paper')
             # Names/bytes stay outside model context; A6 stores every photo.
             linked_attachments(api, sid, actor['id'], body.attachment_ids)

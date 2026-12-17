@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 23:37 — Assistant: no number is tied to one shipment and can be corrected (pull request 348)
+- **File(s) changed:** `assistant_intents.py`, `fl_assistant.py`, `tests/test_fl_assistant.py`
+- **What changed:** What the worker says about the paper's number counts for one order or customer only and is dropped when a number is given. More short answers are understood. Not seeing a number in a photo is no longer taken as no number.
+- **Why:** Codex recheck of the previous fix
+
+---
+
 ## 2026-12-16 23:32 — Assistant: a paper without a number never blocks shipping (pull request 348)
 - **File(s) changed:** `assistant_intents.py`, `assistant_replies.py`, `fl_assistant.py`, `tests/test_fl_assistant.py`
 - **What changed:** The Assistant understands more ways to say the paper has no number, remembers it for the same shipment, and accepts a short answer such as none to its own question. The question now says what to answer.

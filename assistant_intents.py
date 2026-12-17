@@ -25,22 +25,31 @@ def customer_only(text):
     return not re.search(r'\b(?:orders?|pedidos?|orden(?:es)?|cases?|cajas?|bags?|bolsas?|lb|lbs|pounds?|libras?)\b', plain_words(text))
 
 
-_PAPER = r'(?:(?:bol|b\.o\.l\.|bill of lading|document|paper|printed|reference|receipt|slip|de bol|impreso|de documento)\s+)?'
+_PAPER = r'(?:(?:bol|b\.o\.l\.|bill of lading|document|paper|printed|reference|receipt|slip)\s+)?'
 NO_PAPER_NUMBER = re.compile(
     r"\b(?:no\s+" + _PAPER + r"(?:number|numero)|unnumbered|not numbered|without\s+(?:a\s+|any\s+)?" + _PAPER + r"number"
-    r"|(?:does not|doesn'?t|did not|didn'?t|do not see|don'?t see)\s+(?:have\s+|show\s+|say\s+)?(?:a|any)\s+" + _PAPER + r"number"
-    r"|sin\s+(?:ningun\s+)?numero|no\s+(?:le\s+)?(?:tiene|hay|lleva|trae|veo|aparece)\s+(?:ningun\s+|el\s+|un\s+)?numero)\b")
+    r"|(?:does not|doesn't|did not|didn't)\s+(?:have|show|say)\s+(?:a\s+|any\s+)?" + _PAPER + r"number"
+    r"|(?:is not|isn't)\s+(?:a|any)\s+" + _PAPER + r"number"
+    r"|sin\s+(?:ningun\s+)?numero|no\s+(?:le\s+)?(?:tiene|hay|lleva|trae|aparece)\s+(?:ningun\s+|el\s+|un\s+)?numero)\b")
+# Short answers count only right after FL asked which number is printed on the paper.
 NO_NUMBER_ANSWER = re.compile(
-    r"(?:no|nope|none|nothing|(?:it |there )?(?:has|have|is) (?:none|nothing)|there isn'?t(?: one| any)?"
-    r"|(?:no,? )?(?:it )?(?:does not|doesn'?t)(?: have(?: one| any)?)?|ninguno|nada|no,? (?:no )?(?:tiene|hay|trae|lleva)(?: ninguno)?)")
+    r"(?:no,? )?(?:no|nope|none|nothing|blank|it's blank|(?:it |there |there's |it's )(?:has |have |is )?(?:none|nothing)"
+    r"|there (?:is not|isn't)(?: one| any)?|(?:it )?(?:does not|doesn't)(?: have)?(?: one| any)?"
+    r"|(?:i )?(?:do not|don't) see (?:one|any|a number|any number)"
+    r"|ninguno|nada|en blanco|(?:no )?(?:tiene|hay|trae|lleva)(?: ninguno| uno| nada)|no (?:tiene|hay|trae|lleva)"
+    r"|no veo (?:ninguno|uno|numero|ningun numero))")
+PAPER_HAS_NUMBER = re.compile(
+    r"(?:\b(?:number|numero|bol|no\.)|#)\s*(?:is|was|es|era|:)?\s*#?[a-z-]*\d|^[a-z-]*\d[\w-]*$"
+    r"|\b(?:has|have|got|tiene|trae|lleva|hay|found|encontre)\s+(?:a\s+|the\s+|un\s+|el\s+)?" + _PAPER + r"(?:number|numero)\b")
 
 
 def unnumbered_paper(text, asked=False):
-    """Did the worker say the shipping paper has no number? `asked`: FL just asked for that number."""
-    text = re.sub(r'\s+', ' ', plain_words(text).replace('\u2019', "'")).strip()
-    if NO_PAPER_NUMBER.search(text):
+    """True: the worker says the shipping paper has no number. False: it has one. None: not mentioned.
+    `asked`: FL's last message asked for that number."""
+    text = re.sub(r'\s+', ' ', plain_words(text).replace('’', "'")).strip(' .!?')
+    if NO_PAPER_NUMBER.search(text) or (asked and NO_NUMBER_ANSWER.fullmatch(text)):
         return True
-    return bool(asked and NO_NUMBER_ANSWER.fullmatch(text.strip(' .!?')))
+    return False if PAPER_HAS_NUMBER.search(text) else None
 
 
 ORDER_END = {
