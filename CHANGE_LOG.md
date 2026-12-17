@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-17 18:35 — Master tracker: Michael's decisions on B59, B60 and the five deferred order intake items
+- **File(s) changed:** `docs/process/MASTER-TRACKER.md`
+- **What changed:** B59: email when a count correction is over 10 percent of the lot, not under 25 lb. B60: replaced, the late mark stays on every late entry. B31, B35, B44, B46 and B73 are deferred until the rest is live, not dropped. Documents only.
+- **Why:** Michael decided these on 2026-12-17. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
+
+---
+
+## 2026-12-17 18:31 — Master tracker: line-by-line statuses for all 81 requirements
+- **File(s) changed:** `docs/process/MASTER-TRACKER.md`
+- **What changed:** Replaced Claude's first-pass statuses with Codex's line-by-line check against main and pull requests 351 to 361, plus Michael's decisions of 2026-12-17 (B74, B36) and earlier decisions that replaced B06 and B81. Totals: 32 live, 6 built and waiting, 22 partly built, 15 not started, 6 replaced. Documents only.
+- **Why:** Completion mode needs one accurate list; the first pass counted several partly built requirements as live. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
+
+---
+
 ## 2026-12-17 18:16 — Pallet entry for an order: per pallet the product, label date and count, compared with the order (B28)
 - **File(s) changed:** `pallet_entry.py`, `migrations/125_order_pallets.sql`, `migrations/down/125_order_pallets_down.sql`, `dashboard/pallets.html`, `dashboard/pallets.js`, `dashboard/ready-check.js`, `dashboard/dashboard.js`, `main.py`, `permissions.py`, `tests/test_pallet_entry.py`, `tests/test_pallet_entry_ui.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`
 - **What changed:** New page Pallets for an open order: Arturo or Michael enter each pallet (product, date on the label or No date on label, count); FL compares it with what the order still has to ship and shows matches, short or over; a wrong line is removed with a reason; going out short is confirmed. Three add-only tables (database change 125). Only a record: no stock, order status, Ready tick or print changes. Pallet lines from before a shipment that stands no longer count
