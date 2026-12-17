@@ -89,8 +89,8 @@ test('duplicate confirm is blocked by shipped/closed orders, a missing original,
 });
 test('order list and detail offer Cancel as duplicate only on open, unshipped orders',()=>{
  const source=fs.readFileSync('dashboard/dashboard.js','utf8');
- assert.match(source,/open && summary\.fulfillment === 'unshipped'\) html \+= `<button[^`]*data-action="cancel_duplicate"/);
- assert.match(source,/data\.state === 'open' && data\.fulfillment === 'unshipped'\) html \+= `<button[^`]*so-detail-exit-action[^`]*data-action="cancel_duplicate"/);
+ assert.match(source,/open && summary\.fulfillment === 'unshipped' && orderExitGrant\('cancel'\)\) html \+= `<button[^`]*data-action="cancel_duplicate"/);
+ assert.match(source,/data\.state === 'open' && data\.fulfillment === 'unshipped' && orderExitGrant\('cancel'\)\) html \+= `<button[^`]*so-detail-exit-action[^`]*data-action="cancel_duplicate"/);
 });
 test('cancel order line sends the typed reason, trimmed; the form asks for it (required, English and Spanish)',()=>{
   assert.deepEqual(office.build('cancel_order_line',{order_id:10,line_id:2,reason:'  Customer brings own pallets \n'}),
@@ -98,7 +98,7 @@ test('cancel order line sends the typed reason, trimmed; the form asks for it (r
   const source=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.js'),'utf8');
   assert.match(source,/if\(action==='cancel_order_line'\)field\('reason','Why is this line cancelled\? \(required\)','¿Por qué se cancela esta línea\? \(requerido\)','textarea',true\);/);
   const html=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.html'),'utf8');
-  assert.match(html,/office-logic\.js\?v=10"/);assert.match(html,/office\.js\?v=18"/);
+  assert.match(html,/office-logic\.js\?v=11"/);assert.match(html,/office\.js\?v=19"/);
 });
 
 test('update order header sends only what the person changed; a cleared field goes as null', () => {
@@ -139,8 +139,8 @@ test('office form loads the header it compares against and refuses before the or
   assert.match(source, /headerLoaded=\{order_id:selected\.id,no_po:controls\.no_po\.checked\};for\(const name of \['customer_po','requested_ship_date','notes','notes_es'\]\)headerLoaded\[name\]=controls\[name\]\.value;/);
   assert.match(source, /headerLoaded=null;\n\s*\/\/ A new customer chosen for one order never carries over to the next order picked\.\n\s*if\(action==='update_order_header'&&choices\.customer\)\{choices\.customer\.input\.value='';choices\.customer\.clear\(\);\}\n\s*if\(!selected\)return;/);
   assert.match(source, /action==='update_order_header'\)\{if\(!headerLoaded\|\|headerLoaded\.order_id!==v\.order_id\)throw/);
-  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=10"/);
-  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=18"/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=11"/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=19"/);
 });
 
 test('correct a quantity after shipping: only shipped physical lines, and the photo and reason go with it', () => {

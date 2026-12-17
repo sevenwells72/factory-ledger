@@ -19,6 +19,7 @@ from tests.test_fl_assistant import enabled, reason_catalog, customer_ticket_sch
 from tests.test_write_tickets import payload, headers  # noqa: F401
 from tests.test_write_tickets_part2 import items  # noqa: F401
 from tests.test_assistant_orders_round_d import orders  # noqa: F401
+from tests.test_trusted_browsers import migrated, people  # noqa: F401
 
 pytestmark = pytest.mark.db
 
@@ -126,6 +127,14 @@ def test_receive_queue_does_not_drop_first_item_missing_required_facts(client, c
     assert db_cursor.fetchone()['state']['receive_context']['args']['cases'] == 5
 
 
+@pytest.fixture
+def office_chat(client, actors):
+    h = headers(actors['office']['key'])
+    r = client.post('/assistant/session', headers=h)
+    assert r.status_code == 200, r.text
+    return r.json()['session_id'], h
+
+
 @pytest.mark.parametrize('text,action,spanish', [
     ('Change order SO-261015-001 to 3 cases', 'update_order_line', False),
     ('Cambia el pedido SO-261015-001 a 3 cajas', 'update_order_line', True),
@@ -134,9 +143,9 @@ def test_receive_queue_does_not_drop_first_item_missing_required_facts(client, c
     ('Grain Supply is sending 20 cases of Oats next Tuesday', 'create_expected_receipt', False),
     ('Grain Supply enviará 20 cajas de avena', 'create_expected_receipt', True),
 ])
-def test_office_actions_are_fast_without_provider(client, chat, monkeypatch, text, action, spanish):
+def test_office_actions_are_fast_without_provider(client, office_chat, monkeypatch, text, action, spanish):
     requests = model(monkeypatch)
-    result = card(turn(client, chat, text), 'handoff')
+    result = card(turn(client, office_chat, text), 'handoff')
     assert not requests
     assert 'action=' + action in result['actions'][0]['href']
     assert ('Oficina' if spanish else 'Office') in result['message']
@@ -317,3 +326,20 @@ def test_ordinary_refusal_families_explain_actual_reason_in_spanish(code, reason
 def test_legacy_plain_text_refusal_keeps_concrete_reason_in_spanish(reason, expected):
     result = assistant_replies.decorate({'kind': 'refusal', 'status': 409, 'result': {'detail': reason}}, 'es')
     assert expected in result['message']
+
+
+@pytest.mark.parametrize('text,expected', [
+    ('Cancel order SO-261015-001', 'Luz, Miriam or Michael can'),
+    ('Cancela el pedido SO-261015-001', 'Luz, Miriam o Michael pueden hacerlo'),
+    ('Close order SO-261015-001', 'Luz, Miriam or Michael can'),
+    ('Cierra el pedido SO-261015-001', 'Luz, Miriam o Michael pueden hacerlo'),
+    ('Reopen order SO-261015-001', 'Only Michael can'),
+])
+@pytest.mark.parametrize('by_name', [False, True])
+def test_arturo_is_told_who_ends_an_order_and_gets_no_button(client, db_cursor, monkeypatch, chat, people, by_name, text, expected):
+    if by_name:
+        h = {'X-FL-Person': 'Arturo'}
+        chat = client.post('/assistant/session', headers=h).json()['session_id'], h
+    requests = model(monkeypatch)
+    result = card(turn(client, chat, text), 'handoff')
+    assert not requests and result['actions'] == [] and expected in result['message']
