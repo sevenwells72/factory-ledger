@@ -73,6 +73,8 @@ for (const lang of ['en', 'es']) {
       assert.match(message, who);
       // The four-name screen refuses by person; the words are the same.
       assert.equal(ui.errorMessage({ status: 403, detail: { error_code: 'PERSON_NOT_ALLOWED' } }, 'preview', lang, action, 'shipped_recorded'), message);
+      if (action !== 'cancel') for (const error_code of ['PERSON_NOT_ALLOWED', 'ROLE_NOT_ALLOWED'])
+        assert.match(ui.errorMessage({ status: 403, detail: { error_code } }, 'preview', lang, action, 'shipped_not_recorded'), /Only the owner can|Solo el dueño puede/);
       const verb = lang === 'en' ? action : { close: 'cerrar', cancel: 'cancelar', reopen: 'reabrir' }[action];
       assert.ok(message.includes(verb));
     }
