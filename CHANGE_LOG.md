@@ -14,13 +14,6 @@
 
 ---
 
-## 2026-12-16 21:26 — Record pull request 343 live on production (changelog row 417)
-- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
-- **What changed:** Row 417: pull request 343 merged as cbb23510, backup, checks, staging on the same commit.
-- **Why:** Release record, Michael's yes of 2026-12-16
-
----
-
 ## 2026-12-16 21:24 — Check bilingual guidance and preserve failure contracts
 - **File(s) changed:** `main.py`, `write_tickets.py`, `exceptions_enforcement.py`, `tests/test_pilot_entry_ui.js`, `tests/test_purchase_requests_ui.js`, `tests/test_refusal_wording.py`
 - **What changed:** Clarified time, document and trace errors and added message, status, code and dashboard assertions.
@@ -32,6 +25,27 @@
 - **File(s) changed:** `attachments.py`, `customer_tickets.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/ledger-ui.js`, `dashboard/notices.js`, `dashboard/purchase-requests.js`, `dashboard/receipt.js`, `dashboard/unmatched-deliveries.js`, `device_pins.py`, `exceptions_enforcement.py`, `fl_assistant.py`, `formula_entry.py`, `lot_confirmation.py`, `pack_lot_list.py`, `person_notices.py`, `purchase_requests.py`, `receive_matching.py`, `resolution_receipts.py`, `shift_summary.py`, `ship_tickets.py`, `stock_counts.py`, `supplier_lot_tickets.py`, `ticket_actions.py`, `write_tickets.py`
 - **What changed:** Changed employee-facing English and Spanish wording at 195 sites, including drafts, lots, photos, shipping, review and count screens. Left order maintenance and parsed phrases alone.
 - **Why:** A26 part 2. Explain the problem and next action without changing criteria or status codes.
+
+---
+
+## 2026-12-16 21:53 — Codex run on the home Mac (folder ~/dev/fl-codex): built pull request 345 and updated pull request 227
+- **File(s) changed:** `docs/refusal-inventory.md`, `receiving_form.py`, `trial_recall.py`
+- **What changed:** Evening of 2026-12-16, on Michael's home Mac: pull request 345 (clearer refusal messages, card A26) and pull request 227 (practice recalls, card A52) were worked on by Codex in ~/dev/fl-codex. This entry only records the run; the code is on the two branches.
+- **Why:** Michael asked for one log line for that run, because it was made on another Mac
+
+---
+
+## 2026-12-16 21:53 — Save the useful ideas of ten old pull requests before closing them
+- **File(s) changed:** `FOLLOWUPS.md`
+- **What changed:** New first section with one short idea each from pull requests 256, 178, 175, 172, 143, 141, 126, 125, 114 and 113. Documents only.
+- **Why:** Michael closed these ten on 2026-12-16 and wants the ideas kept
+
+---
+
+## 2026-12-16 21:26 — Record pull request 343 live on production (changelog row 417)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Row 417: pull request 343 merged as cbb23510, backup, checks, staging on the same commit.
+- **Why:** Release record, Michael's yes of 2026-12-16
 
 ---
 

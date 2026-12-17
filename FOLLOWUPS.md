@@ -1,5 +1,42 @@
 # Followups
 
+## Useful ideas from ten old pull requests, closed 2026-12-16 (Michael)
+
+These ten were closed without a merge. Their branches are still on GitHub, so the work can be
+read again. Check each idea against today's main before building it: main has moved a lot since.
+
+- **[256](https://github.com/sevenwells72/factory-ledger/pull/256), requirements audit:** eight
+  audits compared Factory Ledger with Michael's 23 requirement decisions of December 3, with one
+  ordered build list (`docs/audits/build-list.md` on the branch). Many items have been built since,
+  so compare the list with the board before using it.
+- **[178](https://github.com/sevenwells72/factory-ledger/pull/178), visual test instructions:** say
+  in `tests/visual/README.md` that the setup and the checks must run in the work folder under
+  review, so two sessions do not test each other's files.
+- **[175](https://github.com/sevenwells72/factory-ledger/pull/175), blank lot rows:** the Pack draft
+  should notice an empty lot code before sending and say which lot is missing. Every "not filled in
+  right" answer from the server should name the field in plain English and Spanish.
+- **[172](https://github.com/sevenwells72/factory-ledger/pull/172), packing slip file:** move the
+  packing slip PDF out of `main.py` into its own file, with tests that pin the printed text first.
+  Start fresh from main instead of reviving the branch.
+- **[143](https://github.com/sevenwells72/factory-ledger/pull/143), charge or product:** whether an
+  order line is a charge (such as freight) should come from a setting a person chose on the item,
+  never from words in its name. A saved answer should stop the question from coming back.
+- **[141](https://github.com/sevenwells72/factory-ledger/pull/141), busy database:** when every
+  database connection is in use, every screen should get "busy, try again" instead of a general
+  error. The branch has a test that tries every route with all connections held.
+- **[126](https://github.com/sevenwells72/factory-ledger/pull/126), paper forms:** two printable
+  English and Spanish sheets, one for Sunshine bins and one for count-day entries that could not be
+  typed in live. Useful as a paper fallback when Factory Ledger is down.
+- **[125](https://github.com/sevenwells72/factory-ledger/pull/125), shared key retirement:** a list
+  of every route that can write to the business records and who calls it, with a two-step plan to
+  close the old shared-key entrances. Redo the list from today's main before acting on it.
+- **[114](https://github.com/sevenwells72/factory-ledger/pull/114), read-only ChatGPT connection:**
+  let ChatGPT look things up in Factory Ledger with each person's own Google sign-in and with no way
+  to write. A locked staging service for it was set up; check whether it still runs.
+- **[113](https://github.com/sevenwells72/factory-ledger/pull/113), staff guides:** short English
+  and Spanish guides and one-page quick cards for Arturo and the office, plus a daily check list for
+  Michael. The card layout is reusable; the text needs today's screens.
+
 ## For the owner-only buttons release (board card A35): finish the railway.json move (Michael, 2026-12-15)
 
 Railway stops reading `railway.json` on 2027-01-01. State on 2026-12-15:
