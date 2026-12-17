@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-17 07:54 — Integrate the updated purchase gate into receiving
+- **File(s) changed:** `permissions.py`
+- **What changed:** Merged the purchase branch guard while retaining the separate delivery checks.
+- **Why:** Keep the second branch based on the finished first branch.
+
+---
+
+## 2026-12-17 07:51 — Register purchasing under the expected receipt permission
+- **File(s) changed:** `permissions.py`
+- **What changed:** Added the shared write gate in addition to the named office checks in the handler.
+- **Why:** The full role coverage test requires every new route to be accounted for.
+
+---
+
 ## 2026-12-17 07:54 — Refresh the extra product route contract
 - **File(s) changed:** `tests/fixtures/route_contract/routes.jsonl`, `tests/fixtures/route_contract/openapi.jsonl`
 - **What changed:** Snapshot the new optional delivery line position.
