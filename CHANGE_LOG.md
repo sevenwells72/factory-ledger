@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 23:49 — Test follows the new approved-document wording (pull request 350)
+- **File(s) changed:** `tests/test_office_prepare_review.py`
+- **What changed:** The Spanish check expects the new sentence
+- **Why:** Two tests failed in the full run of the combined version
+
+---
+
 ## 2026-12-16 23:44 — Assistant: no number in any photo is not proof either (pull request 348)
 - **File(s) changed:** `assistant_intents.py`, `tests/test_fl_assistant.py`
 - **What changed:** Covers the attached photo and my photo as well
