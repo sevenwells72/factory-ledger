@@ -43,7 +43,7 @@ NUMBER_GIVEN = re.compile(
     r"(?<!no )(?<!order )(?<!without a )\b(?:number|numero|bol)\s*(?:is|was|es|era|:)?\s*(?:the |el )?#?[a-z-]*\d"
     r"|^(?:[a-z ]+,? )?(?:it's|it is|es)\s+(?:the |el )?#?[a-z-]*\d[\w-]*$|^#?[a-z-]*\d[\w-]*$")
 # A number that cannot be read in a photo may still be on the paper.
-ONLY_THE_PHOTO = re.compile(r"\b(?:no|not|\w+n't|sin)\b[^.,;]*\b(?:visible|(?:in|on|en)\s+(?:the|this|la|esta)\s+(?:photo|picture|image|foto|imagen))\b")
+ONLY_THE_PHOTO = re.compile(r"\b(?:no|not|\w+n't|sin)\b[^.,;]*\b(?:visible|(?:in|on|en)\s+(?:\w+\s+){0,2}(?:photo|picture|image|foto|imagen))\b")
 PAPER_HAS_NUMBER = re.compile(
     r"\b(?:has|have|got|tiene|trae|lleva|hay|found|encontre)\s+(?:a\s+|the\s+|un\s+|el\s+)?" + _PAPER + r"(?:number|numero)\b")
 

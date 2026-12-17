@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 23:44 — Assistant: no number in any photo is not proof either (pull request 348)
+- **File(s) changed:** `assistant_intents.py`, `tests/test_fl_assistant.py`
+- **What changed:** Covers the attached photo and my photo as well
+- **Why:** Codex recheck
+
+---
+
 ## 2026-12-16 23:42 — Closing as shipped, not recorded names Michael for every refusal (pull request 350)
 - **File(s) changed:** `dashboard/so-list-actions.js`, `tests/test_so_list_actions_ui.js`
 - **What changed:** The refusal for that one reason says only the owner can, also on the four-name screen
