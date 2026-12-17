@@ -56,6 +56,7 @@ import supplier_codes as supplier_lot_list
 import purchase_requests
 import stock_check
 import ready_check
+import supplier_joins
 import weekly_view
 import ship_proof
 import reconciliation
@@ -3199,7 +3200,7 @@ ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_check.ROUTES
 # 116: counts. The handlers let only Arturo and Michael see and review the differences.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_counts.ROUTES
 # 117: the end-of-day check of Ready orders. The handlers let only Arturo and Michael in.
-ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ready_check.ROUTES
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ready_check.ROUTES | supplier_joins.ROUTES
 
 
 # Simple user selection (migration 091): what a person tapped on an
@@ -3218,7 +3219,7 @@ SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_ti
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
                        | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES
-                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES | ready_check.ROUTES)
+                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES)
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
 # PERSON_SELECT_ENABLED flag says: GETs on its allowlist plus the SELECT-only
 # resolver. Turning selection off must never reopen anonymous business writes;
@@ -5384,9 +5385,10 @@ def get_lots_by_supplier_lot(supplier_lot_code: str, _: bool = Depends(verify_ap
     try:
         with get_transaction() as cur:
             # Search lots table (direct supplier_lot_code on lot)
-            cur.execute(f"""
+            supplier_joins.query(cur, f"""
                 SELECT l.id, l.lot_uuid, l.lot_code, l.supplier_lot_code, l.lot_type,
                        l.product_id, p.name AS product_name, p.odoo_code,
+                       (SELECT name FROM suppliers WHERE id=fl_supplier_id(l.supplier_id)) AS supplier_name,
                        COALESCE(SUM(tl.quantity_lb), 0) AS quantity_on_hand
                 FROM lots l
                 JOIN products p ON p.id = l.product_id
@@ -5397,12 +5399,12 @@ def get_lots_by_supplier_lot(supplier_lot_code: str, _: bool = Depends(verify_ap
             direct_matches = cur.fetchall()
 
             # Search lot_supplier_codes table (commingled entries)
-            cur.execute(f"""
+            supplier_joins.query(cur, f"""
                 SELECT DISTINCT l.id, l.lot_uuid, l.lot_code, l.supplier_lot_code, l.lot_type,
                        l.product_id, p.name AS product_name, p.odoo_code,
                        COALESCE(oh.on_hand, 0) AS quantity_on_hand,
                        lsc.supplier_lot_code AS commingled_supplier_lot,
-                       lsc.supplier_name, lsc.quantity_lb AS supplier_qty_lb, lsc.notes
+                       COALESCE((SELECT name FROM suppliers WHERE id=fl_supplier_id(lsc.supplier_id)), lsc.supplier_name) AS supplier_name, lsc.quantity_lb AS supplier_qty_lb, lsc.notes
                 FROM lot_supplier_codes lsc
                 JOIN lots l ON l.id = lsc.lot_id
                 JOIN products p ON p.id = l.product_id
@@ -5428,6 +5430,7 @@ def get_lots_by_supplier_lot(supplier_lot_code: str, _: bool = Depends(verify_ap
                     "product_name": lot['product_name'],
                     "odoo_code": lot['odoo_code'],
                     "quantity_on_hand": float(lot['quantity_on_hand']),
+                    "supplier_name": lot["supplier_name"],
                     "match_source": "lots.supplier_lot_code"
                 })
             for row in commingled_matches:
@@ -5516,11 +5519,14 @@ def get_lot_by_code(lot_code: str, product_id: Optional[int] = Query(None), _: b
         elif db and db > 0 and lot.get('product_type') == 'batch':
             result['batch_count'] = round(oh / db, 1)
         with get_transaction() as cur:
-            cur.execute("""
-                SELECT supplier_lot_code, supplier_name, quantity_lb, notes
-                FROM lot_supplier_codes WHERE lot_id = %s ORDER BY id
+            supplier_joins.query(cur, """
+                SELECT e.supplier_lot_code, coalesce(s.name,e.supplier_name) AS supplier_name,e.quantity_lb,e.notes
+                FROM lot_supplier_codes e LEFT JOIN suppliers s ON s.id=fl_supplier_id(e.supplier_id) WHERE e.lot_id = %s ORDER BY e.id
             """, (lot['id'],))
             result['supplier_lot_entries'] = [dict(r) for r in cur.fetchall()]
+            result['supplier_id'] = supplier_joins.current(cur, lot.get('supplier_id'))
+            cur.execute('SELECT name FROM suppliers WHERE id=%s', (result['supplier_id'],))
+            result['supplier_name'] = (cur.fetchone() or {}).get('name')
         return result
     except HTTPException:
         raise
@@ -5555,11 +5561,14 @@ def get_lot(lot_id: int, _: bool = Depends(verify_api_key)):
         elif db and db > 0 and lot.get('product_type') == 'batch':
             result['batch_count'] = round(oh / db, 1)
         with get_transaction() as cur:
-            cur.execute("""
-                SELECT supplier_lot_code, supplier_name, quantity_lb, notes
-                FROM lot_supplier_codes WHERE lot_id = %s ORDER BY id
+            supplier_joins.query(cur, """
+                SELECT e.supplier_lot_code, coalesce(s.name,e.supplier_name) AS supplier_name,e.quantity_lb,e.notes
+                FROM lot_supplier_codes e LEFT JOIN suppliers s ON s.id=fl_supplier_id(e.supplier_id) WHERE e.lot_id = %s ORDER BY e.id
             """, (lot_id,))
             result['supplier_lot_entries'] = [dict(r) for r in cur.fetchall()]
+            result['supplier_id'] = supplier_joins.current(cur, lot.get('supplier_id'))
+            cur.execute('SELECT name FROM suppliers WHERE id=%s', (result['supplier_id'],))
+            result['supplier_name'] = (cur.fetchone() or {}).get('name')
         return result
     except HTTPException:
         raise
@@ -5939,7 +5948,7 @@ def find_or_create_lot(cur, product_id: int, lot_code: str, entry_source: str,
     if supplier_id is not None and not is_new:
         cur.execute('SELECT supplier_id FROM lots WHERE id=%s FOR UPDATE', (lot_id,))
         prior_supplier = cur.fetchone()['supplier_id']
-        if prior_supplier is not None and prior_supplier != supplier_id:
+        if prior_supplier is not None and supplier_joins.current(cur, prior_supplier) != supplier_id:
             raise HTTPException(422, {'error_code': 'LOT_SUPPLIER_MISMATCH',
                 'message': 'This lot belongs to a different supplier; receive into a new lot.'})
 
@@ -6342,9 +6351,9 @@ def resolve_supplier(cur, supplier_name: Optional[str]) -> Optional[dict]:
     row (id, name, active) or None. Never creates anything."""
     if not supplier_name or not supplier_name.strip():
         return None
-    cur.execute(
-        """SELECT id, name, active FROM suppliers
-           WHERE supplier_name_norm(name) = supplier_name_norm(%s)
+    supplier_joins.query(cur,
+        """SELECT id, name, active FROM suppliers WHERE id IN (SELECT fl_supplier_id(id) FROM suppliers
+           WHERE supplier_name_norm(name) = supplier_name_norm(%s))
            LIMIT 1""",
         (supplier_name,),
     )
@@ -6355,13 +6364,13 @@ def resolve_supplier(cur, supplier_name: Optional[str]) -> Optional[dict]:
 def supplier_candidates(cur, supplier_name: str, limit: int = 5) -> list:
     """Up to `limit` closest ACTIVE supplier names (trigram similarity on the
     normalised form, substring hits first). Used for the 422 payload."""
-    cur.execute(
+    supplier_joins.query(cur,
         """SELECT id, name,
                   similarity(supplier_name_norm(name), supplier_name_norm(%s)) AS sim,
                   (supplier_name_norm(name) LIKE '%%' || supplier_name_norm(%s) || '%%'
                    OR supplier_name_norm(%s) LIKE '%%' || supplier_name_norm(name) || '%%') AS substr_hit
            FROM suppliers
-           WHERE active
+           WHERE active AND id=fl_supplier_id(id)
            ORDER BY substr_hit DESC, sim DESC, name
            LIMIT %s""",
         (supplier_name, supplier_name, supplier_name, limit * 4),
@@ -6445,7 +6454,7 @@ EXPECTED_RECEIPT_RECEIVED_SQL = """
 """
 
 EXPECTED_RECEIPT_SELECT_SQL = """
-    SELECT er.id, er.product_id, er.supplier_id, er.expected_qty, er.expected_date,
+    SELECT er.id, er.product_id, fl_supplier_id(er.supplier_id) AS supplier_id, er.expected_qty, er.expected_date,
            er.reference_number, er.notes, er.status, er.created_at, er.created_by,
            er.updated_at, er.source_document_id,
            p.name AS product_name, p.odoo_code,
@@ -6455,7 +6464,7 @@ EXPECTED_RECEIPT_SELECT_SQL = """
            rcv.last_received_at
     FROM expected_receipts er
     JOIN products p ON p.id = er.product_id
-    JOIN suppliers s ON s.id = er.supplier_id
+    JOIN suppliers s ON s.id=fl_supplier_id(er.supplier_id)
     LEFT JOIN LATERAL (
         SELECT SUM(tl.quantity_lb) AS received_qty,
                COUNT(DISTINCT t.id) AS receipt_count,
@@ -6507,8 +6516,8 @@ def expected_receipt_select_sql(cur) -> str:
     """EXPECTED_RECEIPT_SELECT_SQL; after 111 the received pounds also count live late
     links (receive_order_links) and the order's Regular/Yoshon mark is read."""
     if not receive_matching.active(cur):
-        return EXPECTED_RECEIPT_SELECT_SQL
-    sql = EXPECTED_RECEIPT_SELECT_SQL.replace("WHERE t.expected_receipt_id = er.id", "WHERE " + receive_matching.received_filter(cur))
+        return supplier_joins.project(cur, EXPECTED_RECEIPT_SELECT_SQL)
+    sql = supplier_joins.project(cur, EXPECTED_RECEIPT_SELECT_SQL).replace("WHERE t.expected_receipt_id = er.id", "WHERE " + receive_matching.received_filter(cur))
     return sql.replace("er.source_document_id,", "er.source_document_id, er.oats_kind,", 1)
 
 
@@ -6521,10 +6530,10 @@ def fetch_expected_receipt(cur, expected_receipt_id: int) -> Optional[dict]:
 def find_open_expected_receipt(cur, product_id: int, supplier_id: int, lock: bool = False) -> Optional[dict]:
     """FIFO auto-match: the open expected receipt for (product, supplier) with
     the oldest expected_date (NULL dates last, then lowest id)."""
-    cur.execute(
+    supplier_joins.query(cur,
         f"""SELECT id, expected_qty, expected_date, reference_number
             FROM expected_receipts
-            WHERE status = 'open' AND product_id = %s AND supplier_id = %s
+            WHERE status = 'open' AND product_id = %s AND fl_supplier_id(supplier_id) = %s
             ORDER BY expected_date ASC NULLS LAST, id ASC
             LIMIT 1{' FOR UPDATE' if lock else ''}""",
         (product_id, supplier_id),
@@ -6596,21 +6605,21 @@ def list_suppliers(
     """Curated supplier list (backfilled from ledger shipper names by migration 041)."""
     with get_transaction() as cur:
         if q and q.strip():
-            cur.execute(
+            supplier_joins.query(cur,
                 """SELECT id, name, active, created_at,
                           similarity(supplier_name_norm(name), supplier_name_norm(%s)) AS sim
                    FROM suppliers
-                   WHERE (%s OR active)
-                     AND (supplier_name_norm(name) LIKE '%%' || supplier_name_norm(%s) || '%%'
-                          OR similarity(supplier_name_norm(name), supplier_name_norm(%s)) > 0.2)
+                   WHERE (%s OR active) AND id IN (SELECT fl_supplier_id(id) FROM suppliers
+                     WHERE (supplier_name_norm(name) LIKE '%%' || supplier_name_norm(%s) || '%%'
+                          OR similarity(supplier_name_norm(name), supplier_name_norm(%s)) > 0.2))
                    ORDER BY sim DESC, name
                    LIMIT 50""",
                 (q, include_inactive, q, q),
             )
         else:
-            cur.execute(
+            supplier_joins.query(cur,
                 """SELECT id, name, active, created_at, NULL::real AS sim
-                   FROM suppliers WHERE (%s OR active) ORDER BY name""",
+                   FROM suppliers WHERE id=fl_supplier_id(id) AND (%s OR active) ORDER BY name""",
                 (include_inactive,),
             )
         rows = cur.fetchall()
@@ -6750,7 +6759,7 @@ def list_expected_receipts(
         where.append("er.product_id = %s")
         params.append(product_id)
     if supplier_id is not None:
-        where.append("er.supplier_id = %s")
+        where.append("s.id = %s")
         params.append(supplier_id)
     today = get_plant_now().date()
     if overdue_only:
@@ -7012,12 +7021,12 @@ def _normalize_unit(unit: Optional[str]) -> Optional[str]:
 
 
 def find_supplier_alias(cur, supplier_id: int, vendor_description: str) -> Optional[dict]:
-    cur.execute(
+    supplier_joins.query(cur,
         """SELECT spa.id, spa.product_id, spa.lb_per_unit, spa.unit,
                   p.name AS product_name, p.odoo_code
            FROM supplier_product_aliases spa
            JOIN products p ON p.id = spa.product_id
-           WHERE spa.supplier_id = %s
+           WHERE fl_supplier_id(spa.supplier_id) = %s
              AND lower(regexp_replace(btrim(spa.vendor_description), '\\s+', ' ', 'g')) = %s
            LIMIT 1""",
         (supplier_id, _normalize_vendor_description(vendor_description)),
@@ -7029,6 +7038,13 @@ def find_supplier_alias(cur, supplier_id: int, vendor_description: str) -> Optio
 def upsert_supplier_alias(cur, supplier_id: int, vendor_description: str, product_id: int,
                           lb_per_unit, unit, created_by) -> None:
     """Latest approved correction wins (owner ruling, 2026-09-08)."""
+    if supplier_joins.enabled(cur):
+        alias = find_supplier_alias(cur, supplier_id, vendor_description)
+        if alias:
+            cur.execute("""UPDATE supplier_product_aliases SET product_id=%s, lb_per_unit=%s, unit=%s,
+                created_by=%s, updated_at=clock_timestamp() WHERE id=%s""",
+                (product_id, lb_per_unit, unit, created_by, alias['id']))
+            return
     cur.execute(
         """INSERT INTO supplier_product_aliases
                (supplier_id, vendor_description, product_id, lb_per_unit, unit, created_by)
@@ -7116,10 +7132,10 @@ def _dedupe_existing_receipts(cur, supplier_id: int, reference_number: Optional[
     ref = _normalize_vendor_description(reference_number)
     if not ref:
         return []
-    cur.execute(
+    supplier_joins.query(cur,
         """SELECT id, status, expected_qty, created_at
            FROM expected_receipts
-           WHERE supplier_id = %s
+           WHERE fl_supplier_id(supplier_id) = %s
              AND lower(regexp_replace(btrim(reference_number), '\\s+', ' ', 'g')) = %s
            ORDER BY id""",
         (supplier_id, ref),
@@ -7969,7 +7985,7 @@ def _approve_extracted_receipts_core(cur, req, request):
                     "message": f"Purchase document {req.document_id} has status '{doc['status']}' — approval requires a successful extraction"},
         )
 
-    cur.execute("SELECT id, name, active FROM suppliers WHERE id = %s", (req.supplier_id,))
+    supplier_joins.query(cur, "SELECT id, name, active FROM suppliers WHERE id = %s AND id=fl_supplier_id(id)", (req.supplier_id,))
     supplier = cur.fetchone()
     if not supplier:
         raise HTTPException(status_code=404, detail={"error_code": "SUPPLIER_NOT_FOUND", "message": f"Supplier id {req.supplier_id} not found"})
@@ -10920,13 +10936,13 @@ def _trace_stamp(prefix, value):
 
 def _trace_lot_receipts(cur, lot_id):
     """Posted receipts onto one lot, newest first, each with its shipper kind."""
-    cur.execute("""
+    supplier_joins.query(cur, """
         SELECT t.id, t.timestamp, t.shipper_name, s.name AS supplier_name,
                t.bol_reference, tx.receipt_number, SUM(tl.quantity_lb) AS quantity
         FROM ledger_current_transactions t
         JOIN ledger_current_transaction_lines tl ON tl.transaction_id = t.id
         JOIN transactions tx ON tx.id = t.id
-        LEFT JOIN suppliers s ON s.id = tx.supplier_id
+        LEFT JOIN suppliers s ON s.id=fl_supplier_id((t.effective_record->>'supplier_id')::integer)
         WHERE t.type = 'receive' AND t.effective_status = 'posted'
           AND tl.lot_id = %s AND tl.quantity_lb > 0
         GROUP BY t.id, t.timestamp, t.shipper_name, s.name, t.bol_reference, tx.receipt_number
@@ -11664,7 +11680,17 @@ def trace_supplier_lot(supplier_lot_code: str, product_id: Optional[int] = Query
                     })
                 lot_shipped_total = sum(s['quantity_lb'] for s in customer_shipments)
 
+                # A pooled internal lot can have more than one source for the searched code.
+                supplier_joins.query(cur, """
+                    SELECT s.name FROM lots l JOIN suppliers s ON s.id=fl_supplier_id(l.supplier_id)
+                    WHERE l.id=%s AND lower(l.supplier_lot_code)=lower(%s)
+                    UNION
+                    SELECT coalesce(s.name,e.supplier_name) FROM lot_supplier_codes e
+                    LEFT JOIN suppliers s ON s.id=fl_supplier_id(e.supplier_id)
+                    WHERE e.lot_id=%s AND lower(e.supplier_lot_code)=lower(%s)
+                    ORDER BY 1""", (lot_id,supplier_lot_code,lot_id,supplier_lot_code))
                 results.append({
+                    "supplier_names": [r['name'] for r in cur.fetchall() if r['name']],
                     "lot_id": lot['lot_id'],
                     "lot_code": lot['lot_code'],
                     "product_name": lot['product_name'],
@@ -18550,19 +18576,20 @@ def dashboard_api_production_trace(
         ids = [row['id'] for row in transactions]
         lines = []
         if ids:
-            cur.execute("""
+            supplier_joins.query(cur, """
                 SELECT tl.transaction_id, tl.product_id, tl.lot_id,
                        p.name AS product_name, p.type AS product_type, p.uom,
-                       l.lot_code, l.supplier_lot_code,
+                       l.lot_code, l.supplier_lot_code, s.name AS supplier_name,
                        SUM(tl.quantity_lb) AS quantity
                 FROM ledger_current_transaction_lines tl
                 JOIN ledger_current_transactions t ON t.id = tl.transaction_id
                 JOIN products p ON p.id = tl.product_id
                 JOIN lots l ON l.id = tl.lot_id
+                LEFT JOIN suppliers s ON s.id=fl_supplier_id(l.supplier_id)
                 WHERE t.effective_status = 'posted' AND t.type = %s
                   AND tl.transaction_id = ANY(%s) AND tl.quantity_lb < 0
                 GROUP BY tl.transaction_id, tl.product_id, tl.lot_id,
-                         p.name, p.type, p.uom, l.lot_code, l.supplier_lot_code
+                         p.name, p.type, p.uom, l.lot_code, l.supplier_lot_code, s.name
                 ORDER BY tl.transaction_id, p.name, tl.lot_id
             """, (kind, ids))
             lines = cur.fetchall()
@@ -18576,7 +18603,7 @@ def dashboard_api_production_trace(
         quantity = abs(row['quantity'])
         item = {key: row[key] for key in (
             'product_id', 'product_name', 'product_type', 'lot_id',
-            'lot_code', 'supplier_lot_code')}
+            'lot_code', 'supplier_lot_code', 'supplier_name')}
         item.update(quantity=float(quantity), unit=unit)
         if several.get(row['lot_id']):
             item['supplier_lots'] = several[row['lot_id']]
@@ -19284,6 +19311,15 @@ def dashboard_api_lot_detail(lot_code: str, product_id: Optional[int] = Query(de
                                  "product_name": r['product_name'], "entry_source": r['entry_source']} for r in rows]
                 })
             lot = rows[0]
+            # Keep every distinct supplier on a pooled lot.
+            supplier_joins.query(cur, """
+                SELECT s.name FROM lots l JOIN suppliers s ON s.id=fl_supplier_id(l.supplier_id) WHERE l.id=%s
+                UNION
+                SELECT coalesce(s.name,e.supplier_name) FROM lot_supplier_codes e
+                LEFT JOIN suppliers s ON s.id=fl_supplier_id(e.supplier_id) WHERE e.lot_id=%s
+                ORDER BY 1""", (lot['id'], lot['id']))
+            supplier_names = [row['name'] for row in cur.fetchall() if row['name']]
+
 
             # First transaction to get original quantity
             cur.execute("""
@@ -19366,6 +19402,7 @@ def dashboard_api_lot_detail(lot_code: str, product_id: Optional[int] = Query(de
             "lot_code": lot['lot_code'],
             "product_name": lot['product_name'],
             "entry_source": lot['entry_source'],
+            "supplier_names": supplier_names,
             "original_quantity_lbs": original_qty,
             "original_cases": original_cases,
             "on_hand_lbs": on_hand_lbs,
@@ -22437,3 +22474,4 @@ stock_check.register_routes(app, sys.modules[__name__])
 # Counts: /stock-counts list, batches since the count before, matching count, review (migration 116).
 stock_counts.register_routes(app, sys.modules[__name__])
 ready_check.register_routes(app, sys.modules[__name__])
+supplier_joins.register_routes(app, sys.modules[__name__])

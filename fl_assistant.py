@@ -3,6 +3,7 @@
 No network hop to another FL deployment, process-local ticket store, model prose
 renderer, hosted MCP, browser OpenAI key, or model-accessible commit tool.
 """
+import supplier_joins
 import asyncio
 import json
 import logging
@@ -462,14 +463,14 @@ def register_routes(app, api):
         if status != 200:
             return []
         with api.get_transaction() as cur:
-            cur.execute("""SELECT raw.supplier_id,count(*) AS uses,max(raw.timestamp) AS latest
+            supplier_joins.query(cur, """SELECT fl_supplier_id(raw.supplier_id) AS supplier_id,count(*) AS uses,max(raw.timestamp) AS latest
                 FROM ledger_current_transactions t JOIN transactions raw ON raw.id=t.id
                 JOIN ledger_current_transaction_lines l ON l.transaction_id=t.id
                 WHERE t.effective_status='posted' AND t.type='receive'
                   AND l.product_id=%s AND raw.supplier_id IS NOT NULL
-                GROUP BY raw.supplier_id""", (product_id,))
+                GROUP BY fl_supplier_id(raw.supplier_id)""", (product_id,))
             history = {r['supplier_id']: (int(r['uses']), str(r['latest'])) for r in cur.fetchall()}
-            cur.execute('SELECT DISTINCT supplier_id FROM supplier_product_aliases WHERE product_id=%s', (product_id,))
+            supplier_joins.query(cur, 'SELECT DISTINCT fl_supplier_id(supplier_id) AS supplier_id FROM supplier_product_aliases WHERE product_id=%s', (product_id,))
             related = {r['supplier_id'] for r in cur.fetchall()}
         def display_key(name):
             name = re.sub(r'[^a-z0-9]+', ' ', name.lower().replace('&', ' and ')).strip()

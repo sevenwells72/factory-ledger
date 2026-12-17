@@ -25,6 +25,7 @@ So a voided delivery, an undone late link or a cancelled order put the request b
 Off until migration 114's marker exists: the routes answer "not switched on yet" and the old
 /supply-requests queue keeps working as before (supplies.py).
 """
+import supplier_joins
 import re
 from datetime import datetime, time as day_time
 from typing import Literal, Optional
@@ -100,7 +101,7 @@ def _select(cur):
     Otherwise, among the item's orders placed at or after the request (cancelled ones never
     count), the one with the earliest such delivery wins, else the earliest order."""
     delivered = receive_matching.received_filter(cur, t='t', er='x.id')
-    return f'''
+    return supplier_joins.project(cur, f'''
       SELECT sr.id, sr.product_id, sr.item_text, sr.qty, sr.note, sr.requested_by, sr.status AS row_status,
              sr.created_at, sr.done_at, sr.requested_by_actor_id, sr.order_id AS linked_order_id,
              sr.linked_at, sr.link_note, sr.cancelled_at, sr.cancel_reason,
@@ -125,13 +126,13 @@ def _select(cur):
                    AND e2.product_id = sr.product_id AND e2.created_at >= sr.created_at
                ) x
           JOIN expected_receipts er ON er.id = x.id AND er.status <> 'cancelled'
-          LEFT JOIN suppliers s ON s.id = er.supplier_id
+          LEFT JOIN suppliers s ON s.id=fl_supplier_id(er.supplier_id)
           LEFT JOIN LATERAL (
               SELECT t.id, t.receipt_number, t.occurred_at, t.created_at FROM transactions t
               JOIN ledger_current_transactions ct ON ct.id = t.id AND ct.effective_status = 'posted'
               WHERE t.type = 'receive' AND {delivered} AND t.created_at >= sr.created_at
               ORDER BY t.created_at, t.id LIMIT 1) dd ON true
-          ORDER BY (dd.id IS NULL), dd.created_at, er.created_at, er.id LIMIT 1) o ON sr.status = 'open' '''
+          ORDER BY (dd.id IS NULL), dd.created_at, er.created_at, er.id LIMIT 1) o ON sr.status = 'open' ''')
 
 
 def status_of(row):
@@ -215,9 +216,9 @@ def link_choices(cur, product_id):
     """Orders Luz or Michael may link a request to: this item's open orders, and its orders closed
     in the last 90 days (a delivery may have closed one before anyone linked it). Never cancelled."""
     open_ = on_the_way(cur, product_id)
-    cur.execute('''SELECT er.id, er.reference_number, er.expected_qty, er.expected_date, er.created_at,
+    supplier_joins.query(cur, '''SELECT er.id, er.reference_number, er.expected_qty, er.expected_date, er.created_at,
                           s.name AS supplier_name
-                   FROM expected_receipts er LEFT JOIN suppliers s ON s.id = er.supplier_id
+                   FROM expected_receipts er LEFT JOIN suppliers s ON s.id=fl_supplier_id(er.supplier_id)
                    WHERE er.status = 'closed' AND er.product_id = %s
                      AND COALESCE(er.updated_at, er.created_at) >= now() - interval '90 days'
                    ORDER BY COALESCE(er.updated_at, er.created_at) DESC, er.id DESC''', (product_id,))
@@ -230,13 +231,13 @@ def link_choices(cur, product_id):
 def on_the_way(cur, product_id):
     """Open orders for this item, any supplier, with what is still expected."""
     delivered = receive_matching.received_filter(cur)
-    cur.execute(f'''SELECT er.id, er.reference_number, er.expected_qty, er.expected_date, er.created_at,
+    supplier_joins.query(cur, f'''SELECT er.id, er.reference_number, er.expected_qty, er.expected_date, er.created_at,
                            s.name AS supplier_name,
                            COALESCE((SELECT SUM(tl.quantity_lb) FROM transactions t
                                      JOIN ledger_current_transactions ct ON ct.id=t.id AND ct.effective_status='posted'
                                      JOIN ledger_current_transaction_lines tl ON tl.transaction_id=t.id
                                      WHERE {delivered}),0) AS received_qty
-                    FROM expected_receipts er LEFT JOIN suppliers s ON s.id = er.supplier_id
+                    FROM expected_receipts er LEFT JOIN suppliers s ON s.id=fl_supplier_id(er.supplier_id)
                     WHERE er.status = 'open' AND er.product_id = %s
                     ORDER BY er.expected_date NULLS LAST, er.id''', (product_id,))
     out = []

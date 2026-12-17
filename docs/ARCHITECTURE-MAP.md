@@ -241,3 +241,6 @@ These hold evidence and history, not code. Exclude them from routine searches an
 - `FACTORY_LEDGER_CHANGELOG.md` (about 450 KB; search it, don't read it whole)
 
 Example: `git grep -n 'supplier_lot' -- ':!docs' ':!audits' ':!archive' ':!*.md'`
+
+### Supplier joins (A51)
+- `supplier_joins.py` and `dashboard/supplier-joins.html`, `dashboard/supplier-joins.js`: active owner, preview then reason and press choice. `migrations/120_supplier_joins.sql` overlays supplier identity on current reads only. Undo on the page before using `migrations/down/120_supplier_joins_down.sql`. The event log survives rollback. Never repoint ledger foreign keys or historical receipt evidence.

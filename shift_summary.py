@@ -35,6 +35,7 @@ Boundaries kept deliberately (named here so the review can check them):
     never called adjustments and never enter `summary_hash` (§1.3).
   * `INVOICE_PENDING` waits for A8; A12 kosher evidence and holds follow §8.
 """
+import supplier_joins
 import json
 from datetime import date, datetime, time, timedelta
 from typing import Literal, Optional
@@ -841,9 +842,9 @@ def direct_make_substitutions(api, cur, day, actor):
 def not_entered_yet(cur, catalog, day):
     rows = []
     import receive_matching   # 111: a delivery linked later by Luz or Michael counts as entered
-    cur.execute('''SELECT er.id,er.reference_number,er.product_id,er.expected_qty,er.expected_date,er.status,
+    supplier_joins.query(cur, '''SELECT er.id,er.reference_number,er.product_id,er.expected_qty,er.expected_date,er.status,
                           s.id AS supplier_id,s.name AS supplier_name
-                   FROM expected_receipts er LEFT JOIN suppliers s ON s.id=er.supplier_id
+                   FROM expected_receipts er LEFT JOIN suppliers s ON s.id=fl_supplier_id(er.supplier_id)
                    WHERE er.status='open' AND er.expected_date IS NOT NULL AND er.expected_date<=%s
                      AND NOT EXISTS (SELECT 1 FROM transactions t WHERE ''' + receive_matching.received_filter(cur) + '''
                                      AND t.receipt_number IS NOT NULL)

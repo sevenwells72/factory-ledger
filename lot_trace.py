@@ -4,6 +4,7 @@ Lot IDs are identities. Transactions are edges: identical repeated makes must
 remain separate. Forward exposure is conservative (all stock sharing a lot),
 not an assertion of physically verified ingredient allocation.
 """
+import supplier_joins
 from collections import deque
 
 import wrong_lot
@@ -11,9 +12,9 @@ import wrong_lot
 
 def supplier_entries(cur, lot_id):
     """Recorded lot-level source metadata, never an allocation to a receipt."""
-    cur.execute("""SELECT e.supplier_lot_code, COALESCE(s.name, e.supplier_name) AS supplier_name,
+    supplier_joins.query(cur, """SELECT e.supplier_lot_code, COALESCE(s.name, e.supplier_name) AS supplier_name,
                           e.quantity_lb, e.notes
-                   FROM lot_supplier_codes e LEFT JOIN suppliers s ON s.id=e.supplier_id
+                   FROM lot_supplier_codes e LEFT JOIN suppliers s ON s.id=fl_supplier_id(e.supplier_id)
                    WHERE e.lot_id=%s ORDER BY e.id""", (lot_id,))
     return [dict(r, quantity_lb=float(r['quantity_lb']) if r['quantity_lb'] is not None else None)
             for r in cur.fetchall()]
@@ -120,12 +121,12 @@ def forward(cur, lot_id, api, corrections=None):
         if notes:
             n['wrong_lot']=notes
         by_id[n['lot_id']]=n
-    cur.execute("""
+    supplier_joins.query(cur, """
         SELECT i.lot_id,t.id,t.timestamp,t.shipper_name,s.name AS supplier_name,
                t.bol_reference,tx.receipt_number,SUM(i.quantity_lb) AS quantity
         FROM ledger_current_transactions t
         JOIN ledger_current_transaction_lines i ON i.transaction_id=t.id
-        JOIN transactions tx ON tx.id=t.id LEFT JOIN suppliers s ON s.id=tx.supplier_id
+        JOIN transactions tx ON tx.id=t.id LEFT JOIN suppliers s ON s.id=fl_supplier_id((t.effective_record->>'supplier_id')::integer)
         WHERE t.effective_status='posted' AND t.type='receive'
           AND i.lot_id=ANY(%s) AND i.quantity_lb>0
         GROUP BY i.lot_id,t.id,t.timestamp,t.shipper_name,s.name,t.bol_reference,tx.receipt_number
@@ -135,10 +136,10 @@ def forward(cur, lot_id, api, corrections=None):
         r['shipper_kind']=api._trace_shipper_kind(r['supplier_name'] or r['shipper_name'])
         n=by_id[r['lot_id']]
         n['receipts'].append(dict(api._trace_receipt_origin(r,n),quantity_lb=float(r['quantity'])))
-    cur.execute("""
+    supplier_joins.query(cur, """
         SELECT e.lot_id,e.supplier_lot_code,COALESCE(s.name,e.supplier_name) AS supplier_name,
                e.quantity_lb,e.notes FROM lot_supplier_codes e
-        LEFT JOIN suppliers s ON s.id=e.supplier_id WHERE e.lot_id=ANY(%s) ORDER BY e.id
+        LEFT JOIN suppliers s ON s.id=fl_supplier_id(e.supplier_id) WHERE e.lot_id=ANY(%s) ORDER BY e.id
     """, (ordered,))
     for r in cur.fetchall():
         n=by_id[r.pop('lot_id')]

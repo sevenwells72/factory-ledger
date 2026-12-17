@@ -26,6 +26,7 @@ deliveries matched at the dock plus live late links (`received_filter`).
 
 Off until migration 111's marker exists: receiving keeps today's behaviour.
 """
+import supplier_joins
 import logging
 import re
 from datetime import datetime, time as day_time
@@ -120,8 +121,8 @@ def po_matches(cur, po, supplier_id, product_id):
     key = norm_po(po)
     if not key or supplier_id is None:
         return []
-    cur.execute(f'''SELECT id FROM expected_receipts
-                    WHERE status='open' AND supplier_id=%s AND product_id=%s
+    supplier_joins.query(cur, f'''SELECT id FROM expected_receipts
+                    WHERE status='open' AND fl_supplier_id(supplier_id)=%s AND product_id=%s
                       AND {NORM_SQL.format(col='reference_number')} = %s
                     ORDER BY id''', (supplier_id, product_id, key))
     return [r['id'] for r in cur.fetchall()]
@@ -151,7 +152,7 @@ def choose(cur, payload, product_id, supplier_id):
         _fail(422, 'ORDER_CHOICE_AMBIGUOUS', 'Pick an order OR "None of these", not both. Nothing was recorded.',
               'Elige un pedido O "Ninguno de estos", no ambos. No se registró nada.')
     if payload.get('order_id') is not None:
-        cur.execute('SELECT id,status,product_id,supplier_id FROM expected_receipts WHERE id=%s', (payload['order_id'],))
+        supplier_joins.query(cur, 'SELECT id,status,product_id,fl_supplier_id(supplier_id) AS supplier_id FROM expected_receipts WHERE id=%s', (payload['order_id'],))
         row = cur.fetchone()
         if not row or row['status'] != 'open' or row['supplier_id'] != supplier_id:
             _fail(422, 'ORDER_NOT_OPEN_FOR_SUPPLIER',
@@ -390,7 +391,7 @@ def link(api, cur, transaction_id, er_id, me, note=None):
         _fail(409, 'EXPECTED_RECEIPT_NOT_OPEN', 'Link only to an open or closed order, not a cancelled one.',
               'Vincula solo a un pedido abierto o cerrado, no a uno cancelado.')
     was_closed = order['status'] == 'closed'
-    if order['supplier_id'] != match['supplier_id']:
+    if supplier_joins.current(cur, order['supplier_id']) != supplier_joins.current(cur, match['supplier_id']):
         _fail(422, 'ORDER_OTHER_SUPPLIER', "That order is another supplier's; it cannot take this delivery.",
               'Ese pedido es de otro proveedor; no puede recibir esta entrega.')
     if order['product_id'] != match['product_id']:
@@ -464,14 +465,14 @@ def link_choices(cur, supplier_id, product_id):
 
 
 def _orders(cur, extra, params, status_sql, order_sql):
-    cur.execute(f'''SELECT er.id,er.product_id,p.name AS product_name,er.reference_number,er.expected_qty,
+    supplier_joins.query(cur, f'''SELECT er.id,er.product_id,p.name AS product_name,er.reference_number,er.expected_qty,
                            er.expected_date,er.oats_kind,er.status,
                            COALESCE((SELECT SUM(tl.quantity_lb) FROM transactions t
                                      JOIN ledger_current_transactions ct ON ct.id=t.id AND ct.effective_status='posted'
                                      JOIN ledger_current_transaction_lines tl ON tl.transaction_id=t.id
                                      WHERE {received_filter(cur)}),0) AS received_qty
                     FROM expected_receipts er JOIN products p ON p.id=er.product_id
-                    WHERE {status_sql} AND er.supplier_id=%s{extra}
+                    WHERE {status_sql} AND fl_supplier_id(er.supplier_id)=%s{extra}
                     {order_sql}''', params)
     return [_order(r) for r in cur.fetchall()]
 
@@ -487,7 +488,7 @@ def _order(r):
 
 def unmatched(cur, limit=200):
     """Posted deliveries with no order: not matched at the dock and no live late link."""
-    cur.execute('''SELECT m.*, t.receipt_number, t.bol_reference, t.occurred_at, ct.effective_status,
+    supplier_joins.query(cur, '''SELECT m.*, fl_supplier_id(m.supplier_id) AS current_id, t.receipt_number, t.bol_reference, t.occurred_at, ct.effective_status,
                           p.name AS product_name, s.name AS supplier_name,
                           (SELECT SUM(tl.quantity_lb) FROM ledger_current_transaction_lines tl
                             WHERE tl.transaction_id=t.id) AS quantity_lb,
@@ -497,7 +498,7 @@ def unmatched(cur, limit=200):
                    JOIN transactions t ON t.id=m.transaction_id
                    JOIN ledger_current_transactions ct ON ct.id=t.id AND ct.effective_status='posted'
                    JOIN products p ON p.id=m.product_id
-                   LEFT JOIN suppliers s ON s.id=m.supplier_id
+                   LEFT JOIN suppliers s ON s.id=fl_supplier_id(m.supplier_id)
                    WHERE m.expected_receipt_id IS NULL
                      AND NOT EXISTS (SELECT 1 FROM receive_order_links l
                                      WHERE l.transaction_id=m.transaction_id AND l.undone_at IS NULL)
@@ -507,13 +508,13 @@ def unmatched(cur, limit=200):
     for r in rows:
         out.append({'transaction_id': r['transaction_id'], 'receipt_number': r['receipt_number'],
                     'product_id': r['product_id'], 'product_name': r['product_name'],
-                    'supplier_id': r['supplier_id'], 'supplier_name': r['supplier_name'],
+                    'supplier_id': r['current_id'], 'supplier_name': r['supplier_name'],
                     'po_number': r['po_number'], 'match_how': r['match_how'], 'paperwork': r['paperwork'],
                     'no_paperwork_note': r['no_paperwork_note'], 'oats_kind': r['oats_kind'],
                     'bol_reference': r['bol_reference'], 'lot_code': r['lot_code'],
                     'quantity_lb': float(r['quantity_lb'] or 0),
                     'occurred_at': r['occurred_at'].isoformat() if r['occurred_at'] else None,
-                    'orders': link_choices(cur, r['supplier_id'], r['product_id']) if r['supplier_id'] else []})
+                    'orders': link_choices(cur, r['current_id'], r['product_id']) if r['supplier_id'] else []})
     return out
 
 
@@ -537,11 +538,11 @@ def by_paperwork(cur, number):
     links = ('''LEFT JOIN receive_matches m ON m.transaction_id=t.id
                 LEFT JOIN receive_order_links rol ON rol.transaction_id=t.id AND rol.undone_at IS NULL''' if on else '')
     order = 'COALESCE(rol.expected_receipt_id, t.expected_receipt_id)' if on else 't.expected_receipt_id'
-    cur.execute(f'''SELECT DISTINCT ON (t.id) t.id, t.receipt_number, t.bol_reference, t.business_date, t.shipper_name,
+    supplier_joins.query(cur, f'''SELECT DISTINCT ON (t.id) t.id, t.receipt_number, t.bol_reference, t.business_date, t.shipper_name,
                            s.name AS supplier_name, {po} AS po_number, er.reference_number
                     FROM transactions t
                     JOIN ledger_current_transactions ct ON ct.id=t.id AND ct.effective_status='posted'
-                    LEFT JOIN suppliers s ON s.id=t.supplier_id
+                    LEFT JOIN suppliers s ON s.id=fl_supplier_id(t.supplier_id)
                     {links}
                     LEFT JOIN expected_receipts er ON er.id={order}
                     WHERE t.type='receive'
@@ -578,13 +579,13 @@ def by_paperwork(cur, number):
 
 
 def recent_links(cur, limit=50):
-    cur.execute('''SELECT l.*, t.receipt_number, p.name AS product_name, s.name AS supplier_name,
+    supplier_joins.query(cur, '''SELECT l.*, t.receipt_number, p.name AS product_name, s.name AS supplier_name,
                           er.reference_number, a.name AS linked_by, b.name AS undone_by
                    FROM receive_order_links l
                    JOIN receive_matches m ON m.transaction_id=l.transaction_id
                    JOIN transactions t ON t.id=l.transaction_id
                    JOIN products p ON p.id=m.product_id
-                   LEFT JOIN suppliers s ON s.id=m.supplier_id
+                   LEFT JOIN suppliers s ON s.id=fl_supplier_id(m.supplier_id)
                    JOIN expected_receipts er ON er.id=l.expected_receipt_id
                    LEFT JOIN actors a ON a.id=l.linked_by_actor_id
                    LEFT JOIN actors b ON b.id=l.undone_by_actor_id

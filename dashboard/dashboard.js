@@ -1165,6 +1165,7 @@
       for (const lot of group.lots) {
         const parts = [lot.lot_code];
         // No-break spaces keep "Supplier 260901" and "80 lb" whole; lines wrap at the dots.
+        if (lot.supplier_name) parts.push('Supplier: ' + lot.supplier_name);
         if (lot.supplier_lot_code) parts.push('Supplier\u00a0' + lot.supplier_lot_code);
         else if (lot.supplier_lots?.length) parts.push('Supplier lots ' + lot.supplier_lots.join(', ') + ' (pooled)');
         if (group.lots.length > 1) parts.push(traceQuantity(lot).replace(' ', '\u00a0'));
@@ -1890,6 +1891,7 @@
     let html = '<dl class="lot-info-grid">';
     html += `<dt>Lot Code</dt><dd>${escHtml(data.lot_code)}</dd>`;
     html += `<dt>Product</dt><dd>${escHtml(data.product_name)}</dd>`;
+    if (data.supplier_names?.length) html += `<dt>Suppliers</dt><dd>${data.supplier_names.map(escHtml).join(' · ')}</dd>`;
     html += `<dt>Source</dt><dd>${escHtml(operationalLabel(data.entry_source))}</dd>`;
     html += `<dt>Original Qty</dt><dd>${fmtQtyCases(data.original_quantity_lbs, data.original_cases)}</dd>`;
     html += `<dt>On Hand</dt><dd>${fmtQtyCases(data.on_hand_lbs, data.on_hand_cases)}</dd>`;
