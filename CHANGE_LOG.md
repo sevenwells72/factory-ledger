@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-17 09:42 — Explain that the other oats line stays open
+- **File(s) changed:** `receive_matching.py`
+- **What changed:** Tell the dock which line remains open in both languages.
+- **Why:** Avoid implying that the PO is missing when only the mark differs.
+
+---
+
+## 2026-12-17 09:42 — Separate Regular and Yoshon on the same purchase
+- **File(s) changed:** `purchase_orders.py`, `receive_matching.py`, `write_tickets.py`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/03-guide-arturo.md`, `tests/test_purchase_orders.py`
+- **What changed:** Combine like oats by mark, route PO and selected receipts to their own open row, preserve the other row and alert the office on a mismatch. Cover both delivery orders, printed line data and an unnumbered purchase.
+- **Why:** A delivery must settle only the oats actually received.
+
+---
+
 ## 2026-12-17 08:00 — Integrate rehearsal 62ce7f5 into po-lines
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.

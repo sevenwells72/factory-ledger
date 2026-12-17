@@ -463,6 +463,11 @@ def validate_receive(api, cur, payload, *, lock=False):
         # changed the PO or opened a second order with it since the draft, save the delivery
         # unmatched (Luz is told and links it) rather than guess.
         er_id = receive_matching.recheck_po_match(cur, payload, er_id, shipper['id'], product['id'])
+    if matching and lock and er_id and payload.get('oats_kind') and payload.get('order_match') == 'picked':
+        cur.execute('SELECT id FROM expected_receipts WHERE id=%s FOR UPDATE', (er_id,))
+        ids, _ = receive_matching.purchase_oats(cur, [er_id], payload['oats_kind'], picked=True)
+        if ids != [er_id]:
+            er_id = None
     expected = None
     if er_id is not None:
         supplier_joins.query(cur, 'SELECT id, status, product_id, fl_supplier_id(supplier_id) AS supplier_id FROM expected_receipts WHERE id=%s' +
