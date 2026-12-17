@@ -53,6 +53,10 @@ jobs:
           # Same steps as scripts/setup_test_db.sh, using the server's own psql
           # so the client always matches the dump's Postgres version.
           run_sql() { docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d factory_ledger_test -v ON_ERROR_STOP=1 -q "$@"; }
+          # Some browser tests connect as the machine's own user and write under
+          # the Mac's /private/tmp, so give the runner both.
+          docker exec "${{ job.services.postgres.id }}" psql -U postgres -q -c "CREATE ROLE runner SUPERUSER LOGIN"
+          sudo mkdir -p /private/tmp /private/var/folders && sudo chmod -R 1777 /private
           run_sql -c "CREATE EXTENSION IF NOT EXISTS pg_trgm"
           run_sql < tests/schema/schema.sql
           awk '/CREATE TABLE IF NOT EXISTS correction_reasons/,/^-- 3\. transactions\.reason_code/' \
@@ -95,6 +99,10 @@ jobs:
           # Same steps as scripts/setup_test_db.sh, using the server's own psql
           # so the client always matches the dump's Postgres version.
           run_sql() { docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d factory_ledger_test -v ON_ERROR_STOP=1 -q "$@"; }
+          # Some browser tests connect as the machine's own user and write under
+          # the Mac's /private/tmp, so give the runner both.
+          docker exec "${{ job.services.postgres.id }}" psql -U postgres -q -c "CREATE ROLE runner SUPERUSER LOGIN"
+          sudo mkdir -p /private/tmp /private/var/folders && sudo chmod -R 1777 /private
           run_sql -c "CREATE EXTENSION IF NOT EXISTS pg_trgm"
           run_sql < tests/schema/schema.sql
           awk '/CREATE TABLE IF NOT EXISTS correction_reasons/,/^-- 3\. transactions\.reason_code/' \
