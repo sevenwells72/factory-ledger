@@ -10624,12 +10624,17 @@ def _append_transaction_correction(
         receipt_actor = actor_identity or resolution_receipts.correction_actor(cur, entered_by_actor_id, operator_id)
         resolution_receipts.require_void(sys.modules[__name__], cur, receipt_actor, transaction_id)
 
-    split = None
+    split = ship_context = None
     if transaction["type"] == "ship" and event_type in ('void','restore'):
         split = ship_balances.check_void(cur, transaction_id, lock=True)
         if split and event_type == 'restore':
             ship_balances.stop('SPLIT_RESTORE', 'This shipment changed two orders. Review both orders before recording another shipment.',
                                'Este envío cambió dos pedidos. Revisa ambos antes de registrar otro envío.')
+        import order_shipment_sync
+        ship_context = order_shipment_sync.context(sys.modules[__name__], cur, transaction_id, lock=True, split=bool(split))
+        if split and not ship_context:
+            ship_balances.changed()
+
     restore_product_ids = []
     prepared_restore = None
     if event_type == "restore" and transaction["type"] == "ship":
@@ -10695,7 +10700,7 @@ def _append_transaction_correction(
             )
             result["allocations_restored"] = allocations_restored
             if split:
-                ship_balances.undo(sys.modules[__name__],cur,split,operator_id,reason)
+                ship_balances.undo(sys.modules[__name__],cur,split,operator_id,reason,ship_context,result)
         else:
             cur.execute(
                 "SELECT DISTINCT product_id FROM ledger_current_transaction_lines "
@@ -10721,6 +10726,9 @@ def _append_transaction_correction(
         if unknown_line_ids:
             result["allocation_reactivation_unknown"] = True
             result["allocation_reactivation_unknown_line_ids"] = unknown_line_ids
+
+    if ship_context and not split:
+        order_shipment_sync.apply(sys.modules[__name__], cur, ship_context, result)
 
     # Trace emission (§3.4, §10): append the audit marker AFTER every
     # allocation side-write above. Marker only — correction_id set, no lot
@@ -17510,6 +17518,9 @@ def _ship_order_prior_receipt(cur, order_id, request_hash):
                       AND EXISTS (SELECT 1 FROM shipment_lines sl
                                     JOIN ledger_current_transactions t ON t.id = sl.transaction_id
                                    WHERE sl.shipment_id = r.shipment_id AND t.effective_status = 'posted')
+                      AND NOT EXISTS (SELECT 1 FROM shipment_lines sl
+                                        JOIN ledger_current_transactions t ON t.id = sl.transaction_id
+                                       WHERE sl.shipment_id = r.shipment_id AND t.effective_status = 'voided')
                     ORDER BY r.created_at DESC LIMIT 1""",
                 (order_id, request_hash, SHIP_ORDER_RETRY_WINDOW_MINUTES))
     return cur.fetchone()

@@ -70,7 +70,11 @@
         const request=ui.voidRequest(txn.id,note.value);
         ticket=ui.ticketCard(resolution,request.path,request.body,{receiptPrefix:'VD',allowPhoto:false,
           onBusy(value){busy=value;document.getElementById('sign-out').disabled=value;render();},
-          onRecorded(){load();}});
+          onRecorded(result){
+            const left=result.shipment_remaining;
+            if(left)ui.el('p',ui.t(left.message,left.message_es),resolution).setAttribute('role','status');
+            load();
+          }});
         resolution.scrollIntoView({block:'start',behavior:'smooth'});
       };
     }

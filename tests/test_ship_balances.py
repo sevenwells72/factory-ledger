@@ -182,6 +182,9 @@ def test_two_physical_ship_entries_can_be_voided_separately(client,db_cursor,rea
         assert p.status_code==200,p.text
         result=commit(client,p.json(),k)
         assert result.status_code==200,result.text
+        assert bool(result.json().get('shipment_remaining')) == (i == 0)
+        cur.execute("SELECT count(*) AS n FROM notices WHERE kind='shipment_void' AND recipient_name='Luz'")
+        assert cur.fetchone()['n'] == i+1
         assert get(cur,ready)['status']==('partial_ship' if not i else 'confirmed')
         assert get(cur,child)['state']=='cancelled'
     assert main.lot_on_hand(cur,lot)==80

@@ -105,9 +105,11 @@ class Plant:
         self.lots[lot] = code
         return lot
 
-    def post(self, type_, lines, on, *, named=True, hour=10, **columns):
-        """One posted entry. `lines` = [(lot id, quantity), ...]; extra keywords are transaction columns."""
-        when = datetime(on.year, on.month, on.day, hour, tzinfo=ET)
+    def post(self, type_, lines, on, *, named=True, hour=10, typed_in=None, **columns):
+        """One posted entry. `lines` = [(lot id, quantity), ...]; extra keywords are transaction columns.
+        `typed_in` = the day it was entered, when that is not its own day."""
+        entered = typed_in or on
+        when = datetime(entered.year, entered.month, entered.day, hour, tzinfo=ET)
         self.count += 1
         columns.setdefault('receipt_number', f'{type_[:3].upper()}-{self.tag}-{self.count:03d}')
         names = ''.join(f', {name}' for name in columns)

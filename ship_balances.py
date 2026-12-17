@@ -143,7 +143,7 @@ def require_reopen(cur, oid):
 def check_void(cur, txn, lock=False):
     if not installed(cur):
         return None
-    cur.execute("""SELECT b.*,sl.sales_order_line_id AS line_id,sl.quantity_lb AS shipped
+    cur.execute("""SELECT b.*
                    FROM shipment_balances b JOIN shipment_lines sl USING(shipment_id)
                    WHERE sl.transaction_id=%s""" + (' FOR UPDATE OF b' if lock else ''),(txn,))
     row = cur.fetchone()
@@ -161,7 +161,7 @@ def check_void(cur, txn, lock=False):
     return row
 
 
-def undo(api,cur,row,actor,reason):
+def undo(api,cur,row,actor,reason,context,result):
     # A shipment can have several voidable stock entries. On the first void
     # withdraw the child and return all outstanding demand to the original.
     oid,cid = row['original_id'],row['balance_id']
@@ -170,21 +170,8 @@ def undo(api,cur,row,actor,reason):
                                 note=reason,related_so_id=oid,changed_by=actor)
         api._apply_state_change(cur,{'id':oid,'status_before_exit':row['before_order']['status']},
                                 state='open',reason=None,note=reason,related_so_id=None,changed_by=actor)
-    cur.execute("""UPDATE sales_order_lines SET quantity_shipped_lb=quantity_shipped_lb-%s,
-        line_status=CASE WHEN quantity_shipped_lb=%s THEN 'pending' ELSE 'partial' END
-        WHERE id=%s AND sales_order_id=%s AND quantity_shipped_lb>=%s""",
-        (row['shipped'],row['shipped'],row['line_id'],oid,row['shipped']))
-    if cur.rowcount!=1:
-        changed()
-    cur.execute("""SELECT 1 FROM shipment_lines l JOIN ledger_current_transactions t ON t.id=l.transaction_id
-                   WHERE l.shipment_id=%s AND t.effective_status='posted'""",(row['shipment_id'],))
-    more = bool(cur.fetchone())
-    if not more:
-        cur.execute("""UPDATE sales_order_lines l SET line_status='pending',quantity_shipped_lb=0
-                       FROM products p WHERE l.product_id=p.id AND l.sales_order_id=%s
-                       AND p.is_service AND l.line_status='fulfilled'""",(oid,))
-    cur.execute('UPDATE sales_orders SET status=%s WHERE id=%s',
-                ('partial_ship' if more else row['before_order']['status'],oid))
+    import order_shipment_sync
+    order_shipment_sync.apply(api, cur, context, result, empty_status=row['before_order']['status'])
     cur.execute("""UPDATE shipment_balances SET undone_at=coalesce(undone_at,clock_timestamp()),
         undone_by=coalesce(undone_by,%s),undo_reason=coalesce(undo_reason,%s),
         original_snapshot=%s,balance_snapshot=%s WHERE shipment_id=%s""",
