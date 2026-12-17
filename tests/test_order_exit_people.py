@@ -182,6 +182,10 @@ def test_dropping_the_rest_needs_a_reason_and_shows_it(client, db_cursor, partly
     assert line['dropped_rest'] == {'by': name, 'reason': 'Customer took two cases', 'dropped_lb': 25,
                                     'receipt_number': receipt['receipt_number'], 'at': line['dropped_rest']['at']}
     assert line['dropped_rest']['at']
+    week = client.get('/reports/weekly', headers=by_name('Michael')).json()
+    change = next(r for r in week['rows'] if r['receipt_number']==receipt['receipt_number'])
+    assert change['highlighted'] and change['why'][0]['code']=='DROPPED_REST'
+    assert change['note']=='Customer took two cases'
 
 
 def test_other_quantity_changes_ask_for_nothing_and_keep_no_reason(client, db_cursor, partly):

@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-16 22:14 — Cover partially shipped orders and shared sign-in
+- **File(s) changed:** `weekly_view.py`, `tests/test_order_exit_people.py`, `tests/test_session_shift_fix_ui.js`, `tests/test_shift_summary_ui.js`, `dashboard/shift-summary.js`, `docs/operating-model/05-guide-michael.md`
+- **What changed:** Added a distinct reason when the remainder of a partly shipped line is dropped. Kept the summary paused for shared sign-in and older browsers.
+- **Why:** Highlight proven changes after shipping even when the separate A53 path was used.
+
+---
+
+## 2026-12-16 22:13 — Highlight corrections after shipping and pause shift sign-off
+- **File(s) changed:** `weekly_view.py`, `dashboard/shift-summary.html`, `dashboard/shift-summary.js`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/05-guide-michael.md`, `tests/test_weekly_view.py`, `tests/test_weekly_ui.js`, `tests/test_shift_summary_ui.js`
+- **What changed:** Marked every committed after-shipping quantity correction with a bilingual reason. Kept historical shift notes and disabled the footer and submission while retaining the older code and tests.
+- **Why:** A59 asks for highlighted corrections and a shift report without confirmation prompts.
+
+---
+
 ## 2026-12-16 21:53 — Codex run on the home Mac (folder ~/dev/fl-codex): built pull request 345 and updated pull request 227
 - **File(s) changed:** `docs/refusal-inventory.md`, `receiving_form.py`, `trial_recall.py`
 - **What changed:** Evening of 2026-12-16, on Michael's home Mac: pull request 345 (clearer refusal messages, card A26) and pull request 227 (practice recalls, card A52) were worked on by Codex in ~/dev/fl-codex. This entry only records the run; the code is on the two branches.

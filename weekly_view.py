@@ -17,7 +17,7 @@ What the list holds (every fact is already saved; nothing is written and no tabl
 
 An entry belongs to the week it was RECORDED in, so a back-dated entry is never missed.
 
-Highlighted (Michael, 2026-12-15): corrections over 500 lb or over 10%, coconut yield
+Highlighted (including every ordered quantity corrected after shipping, A59): corrections over 500 lb or over 10%, coconut yield
 differences over 3% and 25 lb, review items Luz closed with only a note, batches nobody
 finished, waived photos. Also everything whose own receipt already told the person "this is
 highlighted on the owner's weekly view": a reason of "unknown", a correction on a lot with no
@@ -61,6 +61,8 @@ CHECKED_CLOSES = frozenset({'counted', 'missing_movement', 'voided', 'photo_atta
 NOTE_ONLY_PERSON = 'Luz'
 
 RULES = {
+    'DROPPED_REST': ('Order reduced to the quantity already shipped', 'Pedido reducido a la cantidad ya enviada'),
+    'AFTER_SHIPPING': ('Ordered quantity corrected after shipping', 'Cantidad pedida corregida después del envío'),
     'OVER_500_LB': ('over 500 lb', 'más de 500 lb'),
     'OVER_10_PERCENT_OF_BOOK': ('over 10% of the lot', 'más del 10% del lote'),
     'BOOK_BALANCE_NOT_POSITIVE': ('the lot had no stock on the books', 'el lote no tenía existencia registrada'),
@@ -596,8 +598,16 @@ def _order_changes(cur, people, start, end):
             logger.exception('WEEKLY_VIEW order ticket not understood receipt=%s', t['receipt_number'])
             what = ', '.join(x for x in (t['order_number'], t['customer']) if x)
             kind, details, note = 'reopen_order' if t['action'] == 'reopen_order' else 'order_changed', [], None
+        # The recorded response is evidence even when an older ticket lacks the full detail shape.
+        saved = t['response'] if isinstance(t['response'], dict) else {}
+        rules = []
+        if saved.get('after_shipping'):
+            rules.append('AFTER_SHIPPING')
+        elif saved.get('dropped_rest'):
+            rules.append('DROPPED_REST')
+            note = saved['dropped_rest'].get('reason') or note
         rows.append(_row(f'receipt:{t["receipt_number"]}', t['at'], kind, people.name(t['actor_id'], t['operator_id']),
-                         (what, what), details=details, note=note, receipt=t['receipt_number']))
+                         (what, what), details=details, note=note, receipt=t['receipt_number'], rules=rules))
     # Reopened on the older direct route: no ticket, only the order itself says so, and only until
     # its next close or cancel (the order keeps its latest change, not a history).
     for o in _rows(cur, """
