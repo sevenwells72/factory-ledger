@@ -177,6 +177,10 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
     kosher_override = kosher_oats.override_of(payload.get('kosher_override')) if action in ('make', 'pack') else None
     if action == 'make':
         p = product(api, cur, payload['product_id'], lock)
+        customer = None
+        if payload.get('make_customer_id') is not None:
+            customer = kosher_oats.make_customer(cur, payload['make_customer_id'], lock)
+            p = dict(p, customer_needs_yoshon=customer['needs_yoshon'])
         products.append(p)
         overrides = {}
         for entry in payload.get('ingredient_lots') or []:
@@ -245,6 +249,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                          'original_requirements': {i['ingredient_id']: i['needed_lb'] for i in draft['original_ingredients']}}
         if coconut:
             specification['coconut_choice'] = coconut_choice.specification(coconut)   # frozen: see coconut_choice.apply
+        if customer:
+            draft['make_customer'] = specification['make_customer'] = customer
         if draft.get('batch_output_lb') is not None:
             # Coconut batch yield rule (110): only those makes carry the key; reconciliation
             # reads its pans from the ticket because output / pan weight is no longer the pans.

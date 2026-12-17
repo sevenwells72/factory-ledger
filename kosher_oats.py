@@ -1,8 +1,8 @@
 """Kosher oats guard (owner decisions 2026-12-01, migration 101).
 
 Which batches use which oats
-  * A batch "uses kosher oats" when it is extra_kosher OR its brand is Sunshine or
-    Setton (`uses_kosher_oats`). Those batches may use ONLY extra-kosher lots of a
+  * From migration 126, a mark on either the product or the customer calls for
+    Yoshon oats. Before 126 the extra_kosher tier and brand decide. Those batches may use ONLY extra-kosher lots of a
     kosher-controlled ingredient (products.kosher_controlled; only Oats, 11032).
   * Every other batch may use ANY oats (card 02.5, owner 2026-12-03: Yashan is a
     fact about a delivery, not a reserved stock). Its suggestions take regular
@@ -109,16 +109,87 @@ def split(cur, violations):
 
 
 def uses_kosher_oats(product):
+    # False is an explicit decision too. Only a pre-126 row has no mark.
+    if product.get('needs_yoshon') is not None:
+        return product['needs_yoshon'] or product.get('customer_needs_yoshon', False)
     return a12.tier(product) == a12.EXTRA or (product.get('brand') or '').strip() in BRANDS
 
 
 def _full(cur, product):
     """Some callers resolve products without brand/tier; read them when missing."""
-    if product is None or ('brand' in product and 'kosher_tier' in product) or product.get('id') is None:
+    if product is None or 'needs_yoshon' in product or product.get('id') is None:
         return product
-    cur.execute('SELECT brand,kosher_tier FROM products WHERE id=%s', (product['id'],))
+    cur.execute('''SELECT brand,kosher_tier,(to_jsonb(p)->>'needs_yoshon')::boolean AS needs_yoshon
+                   FROM products p WHERE id=%s''', (product['id'],))
     row = cur.fetchone() or {}
-    return dict(product, brand=row.get('brand'), kosher_tier=row.get('kosher_tier'))
+    if row.get('needs_yoshon') is None and 'brand' in product and 'kosher_tier' in product:
+        return product
+    return dict(product, **row)
+
+
+def make_customer(cur, customer_id, lock):
+    # The customer is an actual selected customers.id. products.customer_id is
+    # an unrelated legacy UUID. Never infer a customer from a product name.
+    cur.execute('''SELECT id,name,active,(to_jsonb(c)->>'needs_yoshon')::boolean AS needs_yoshon
+                   FROM customers c WHERE id=%s''' + (' FOR SHARE' if lock else ''), (customer_id,))
+    customer = cur.fetchone()
+    if not customer or customer['active'] is False:
+        _fail(422, 'CUSTOMER_NOT_FOUND', 'Choose an active customer.', 'Elige un cliente activo.')
+    if customer['needs_yoshon'] is None:
+        _fail(409, 'YOSHON_MARKS_UNAVAILABLE', 'Customer checks are not available yet.',
+              'La verificación por cliente aún no está disponible.')
+    return dict(customer)
+
+
+def regular_output_ids(cur):
+    """Positive evidence of regular oats in an in-season Make, including packed descendants.
+
+    A stock Make may have no customer until Ship. Do not infer anything from a
+    missing recipe or a finished lot's tier. A released oats hold clears its own
+    Make only. UNION stops at an already visited lot even for reworked stock.
+    """
+    cur.execute("SELECT 1 FROM migration_markers WHERE name='126_yoshon_marks'")
+    if not cur.fetchone() or not yashan_season.in_season(cur):
+        return []
+    import wrong_lot
+    import wrong_lot_holds
+    corrections = """
+            UNION ALL
+            SELECT c.entry_transaction_id, u.lot_id, u.quantity_lb
+              FROM wrong_lot_corrections c
+              JOIN ledger_current_transactions ct ON ct.id IN (c.transaction_id, c.second_transaction_id)
+                   AND ct.effective_status='posted'
+              JOIN ledger_current_transaction_lines u ON u.transaction_id=ct.id
+             WHERE c.entry_transaction_id IS NOT NULL
+    """ if wrong_lot.active(cur) else ""
+    # Include both sides of a linked correction. A full correction replaces the
+    # wrong input, a partial one leaves both lots in the recorded batch.
+    cur.execute(f"""WITH RECURSIVE lines AS MATERIALIZED (
+            SELECT eff.id, {wrong_lot_holds._DAY} AS made_on, i.lot_id, i.quantity_lb
+              FROM ledger_current_transactions eff JOIN transactions raw ON raw.id=eff.id
+              JOIN ledger_current_transaction_lines i ON i.transaction_id=eff.id
+             WHERE eff.effective_status='posted' AND eff.type IN ('make','pack') AND i.lot_id IS NOT NULL
+        ), inputs AS (
+            SELECT id, lot_id, quantity_lb FROM lines WHERE quantity_lb<0
+            {corrections}
+        ), movements AS (
+            SELECT o.id, o.made_on, i.lot_id AS input, o.lot_id AS output
+              FROM lines o JOIN inputs i ON i.id=o.id
+             WHERE o.quantity_lb>0
+             GROUP BY o.id, o.made_on, i.lot_id, o.lot_id HAVING SUM(i.quantity_lb)<0
+        ), regular(lot_id) AS (
+            SELECT m.output FROM movements m
+              JOIN lots l ON l.id=m.input
+              JOIN products p ON p.id=l.product_id AND p.kosher_controlled
+             WHERE l.kosher_tier='regular'
+               AND EXISTS (SELECT 1 FROM yashan_seasons s WHERE s.replaced_at IS NULL
+                           AND s.starts_on<=m.made_on AND (s.ends_on IS NULL OR m.made_on<s.ends_on))
+               AND NOT EXISTS (SELECT 1 FROM lot_holds h WHERE h.transaction_id=m.id AND h.lot_id=m.output
+                               AND h.reason_code='KOSHER_OATS_NOT_YASHAN' AND h.released_at IS NOT NULL)
+            UNION
+            SELECT m.output FROM movements m JOIN regular r ON r.lot_id=m.input
+        ) SELECT lot_id FROM regular""")
+    return [r['lot_id'] for r in cur.fetchall()]
 
 
 def override_of(value):
@@ -173,7 +244,10 @@ def preferred_tier(cur, batch, ingredient_id):
     'regular' for any other batch; None when the ingredient is not controlled."""
     if not active(cur) or not _controlled(cur, [ingredient_id]):
         return None
-    return a12.EXTRA if uses_kosher_oats(_full(cur, batch)) else REGULAR
+    product = _full(cur, batch)
+    if product.get('customer_needs_yoshon') and not yashan_season.in_season(cur):
+        product = dict(product, customer_needs_yoshon=False)
+    return a12.EXTRA if uses_kosher_oats(product) else REGULAR
 
 
 def _label(batch):
@@ -274,7 +348,11 @@ def pack_source_violation(cur, source, target):
     if not active(cur):
         return None
     source, target = _full(cur, source), _full(cur, target)
-    if (target.get('brand') or '').strip() not in BRANDS or uses_kosher_oats(source):
+    # Keep the original pack-source restriction outside the oats season.
+    marked = (target.get('brand') or '').strip() in BRANDS
+    if target.get('needs_yoshon') is not None and yashan_season.in_season(cur):
+        marked = uses_kosher_oats(target)
+    if not marked or uses_kosher_oats(source):
         return None
     return {'rule': PACK_SOURCE, 'source_product_id': source['id'], 'source_name': source['name'],
             'target_product_id': target['id'], 'target_name': target['name'], 'target_brand': target.get('brand')}
@@ -283,6 +361,9 @@ def pack_source_violation(cur, source, target):
 def describe(violation, lang='en'):
     rule = violation['rule']
     if rule == PACK_SOURCE:
+        if not violation.get('target_brand'):
+            return (f"{violation['target_name']} requiere una tanda con avena Yoshon." if lang == 'es' else
+                    f"{violation['target_name']} requires a batch made with Yoshon oats.")
         if lang == 'es':
             return (f"{violation['target_name']} es de {violation['target_brand']} y debe empacarse de una tanda con avena "
                     f"Yoshon; {violation['source_name']} usa avena regular.")

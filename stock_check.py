@@ -36,6 +36,7 @@ from fastapi import Depends
 
 import batch_yield
 import kosher_oats
+import yashan_season
 import kosher_tiers as a12
 import lot_holds
 import coconut_choice
@@ -64,13 +65,17 @@ def _stock(cur, products):
                    JOIN lots l ON l.id=tl.lot_id
                    GROUP BY l.id HAVING ABS(SUM(tl.quantity_lb)) > 0.0001''')
     rows, held_ids = cur.fetchall(), set(held_lot_ids(cur))
+    regular_outputs = set(kosher_oats.regular_output_ids(cur))
     usable, held = defaultdict(lambda: defaultdict(float)), defaultdict(float)
     for row in rows:
         lb = float(row['lb'])
         if row['lot_id'] in held_ids and lb > 0:
             held[row['product_id']] += lb
             continue
-        usable[row['product_id']][(row['kosher_tier'] or ANY) if products[row['product_id']].get('kosher_controlled') else ANY] += lb
+        kind = (row['kosher_tier'] or ANY) if products[row['product_id']].get('kosher_controlled') else ANY
+        if row['lot_id'] in regular_outputs:
+            kind = 'regular_output'
+        usable[row['product_id']][kind] += lb
     return usable, held
 
 
@@ -150,17 +155,19 @@ class _Needs:
         """(the only oats kind this batch may use, the kind it uses first)"""
         if batch is None or not self.products[pid].get('kosher_controlled'):
             return None, None
-        key = (batch['id'], pid)
+        key = (batch['id'], pid, batch.get('customer_needs_yoshon', False))
         if key not in self.rules:
             self.rules[key] = (kosher_oats.required_tier(self.cur, batch, pid),
                                kosher_oats.preferred_tier(self.cur, batch, pid))
         return self.rules[key]
 
-    def draw(self, pid, lb, batch=None):
+    def draw(self, pid, lb, batch=None, *, yoshon=False):
         """Take up to lb from stock; returns what is missing."""
         kinds = self.stock.setdefault(pid, {})
         only, first = self.rule(batch, pid)
         for kind in sorted(kinds, key=lambda k: (k != first, k)):
+            if yoshon and kind == 'regular_output':
+                continue
             if only and kind != only:
                 continue
             use = min(kinds[kind], lb)
@@ -174,10 +181,10 @@ class _Needs:
 
     @staticmethod
     def total(missing):
-        """{ingredient: needed, short, kind} over every separate use."""
+        """Separate shortages that a regular delivery can cover from Yoshon-only shortages."""
         found = {}
         for (_, item), entry in missing.items():
-            sums = found.setdefault(item, {'needed': 0.0, 'short': 0.0, 'kind': None})
+            sums = found.setdefault((item, entry['kind']), {'needed': 0.0, 'short': 0.0, 'kind': None})
             sums['needed'] += entry['needed']
             sums['short'] += entry['short']
             sums['kind'] = sums['kind'] or entry['kind']
@@ -199,25 +206,32 @@ class _Needs:
             wanted[other] = swap
         return {item: lb for item, lb in wanted.items() if lb > 0}
 
-    def make(self, pid, lb, missing, path=()):
+    def make(self, pid, lb, missing, path=(), *, yoshon=False):
         """Cover lb of batch `pid`: stock, then what is left of batches already asked for above,
         then whole batches. Adds each use of an ingredient to `missing` (see total); returns
         the number of batches, or None when FL cannot tell."""
-        lb = self.draw(pid, lb)
+        yoshon = yoshon or (bool(self.products[pid].get('needs_yoshon')) and yashan_season.in_season(self.cur))
+        lb = self.draw(pid, lb, yoshon=yoshon)
         unknown = False
-        if lb > EPSILON and self.left[pid] > EPSILON:
-            use = min(self.left[pid], lb)
-            self.left[pid] -= use
+        # Leftovers from a planned regular batch cannot cover a Yoshon order.
+        # Ordinary orders can still use either kind. Keep the shortage with its batch.
+        for key in ([(pid, True)] if yoshon else [(pid, False), (pid, True)]):
+            if lb <= EPSILON or self.left[key] <= EPSILON:
+                continue
+            use = min(self.left[key], lb)
+            self.left[key] -= use
             lb -= use
             if not path:
-                self.used_left = use
-            unknown = pid in self.left_unknown
-            missing.update(self.left_short.get(pid, {}))      # the same shortage, not a second one
+                self.used_left += use
+            unknown |= key in self.left_unknown
+            missing.update(self.left_short.get(key, {}))
         if lb <= EPSILON:
             return None if unknown else 0
         product, formula = self.products[pid], self.formulas.get(pid)
         if not formula or pid in path or self.output(product) <= 0:
             return None
+        if yoshon:
+            product = dict(product, customer_needs_yoshon=True)
         batches = math.ceil(lb / self.output(product) - 1e-9)
         known, mine = True, {}
         wanted, inner = defaultdict(float), defaultdict(float)
@@ -227,20 +241,22 @@ class _Needs:
                 batch = self.products[item]['type'] == 'batch' and self.formulas.get(item)
                 (inner if batch else wanted)[item] += line['quantity_lb'] * batches
         for item, need in inner.items():          # first: a batch inside this one draws from the same stock
-            known = self.make(item, need, mine, path + (pid,)) is not None and known
+            known = self.make(item, need, mine, path + (pid,), yoshon=yoshon) is not None and known
         for item, need in self.swaps(product, wanted).items():
             self.add(mine, item, need, self.draw(item, need, batch=product), self.rule(product, item)[0])
         missing.update(mine)
         left = batches * self.output(product) - lb
         if left > EPSILON:
-            self.left[pid] += left
-            self.left_short[pid] = {use: e for use, e in mine.items() if e['short'] > EPSILON}
-            (self.left_unknown.discard if known else self.left_unknown.add)(pid)
+            key = (pid, yoshon)
+            self.left[key] += left
+            self.left_short[key] = {use: e for use, e in mine.items() if e['short'] > EPSILON}
+            (self.left_unknown.discard if known else self.left_unknown.add)(key)
         return batches if known and not unknown else None
 
 
 def to_make(api, cur):
     cur.execute('''SELECT so.id, so.order_number, so.requested_ship_date, so.state, c.name AS customer,
+                          (to_jsonb(c)->>'needs_yoshon')::boolean AS needs_yoshon,
                           COALESCE(f.ready,false) AS ready
                    FROM sales_orders so JOIN customers c ON c.id=so.customer_id
                    LEFT JOIN sales_order_flags f ON f.so_number=so.order_number
@@ -259,6 +275,7 @@ def to_make(api, cur):
         formulas[row['batch']].append(dict(row, quantity_lb=float(row['quantity_lb'])))
 
     owed, short = defaultdict(float), {}
+    marked_lb = defaultdict(float)
     position = {order_id: n for n, order_id in enumerate(orders)}
     for line_id, line in sorted(lines.items(), key=lambda kv: (position[kv[1]['sales_order_id']], kv[0])):
         if line['is_service']:
@@ -269,6 +286,8 @@ def to_make(api, cur):
             continue
         item = short.setdefault(pid, {'short_lb': 0.0, 'first_date': None, 'planned_lb': 0.0, 'orders': []})
         item['short_lb'] += numbers['shortage_lb']
+        if order['needs_yoshon'] or products[pid].get('needs_yoshon'):
+            marked_lb[pid] += numbers['shortage_lb']
         item['planned_lb'] += min(numbers['shortage_lb'], numbers['covered_lb'])
         wanted = order['requested_ship_date']
         item['first_date'] = min((d for d in (item['first_date'], wanted) if d), default=None)
@@ -296,7 +315,14 @@ def to_make(api, cur):
             how = 'make' if formulas.get(source) or products[source]['type'] == 'batch' else 'repack'
             free_before = needs.free(source) if source != pid else None
             if how == 'make':
-                batches = needs.make(source, item['short_lb'], missing)
+                # Plan the marked share first, counting any spare pounds only once.
+                marked = marked_lb[pid]
+                if marked and not yashan_season.in_season(cur):
+                    marked = 0
+                counts = [needs.make(source, lbs, missing, yoshon=required)
+                          for lbs, required in ((marked, True), (item['short_lb'] - marked, False))
+                          if lbs > EPSILON]
+                batches = None if None in counts else sum(counts)
                 status = ('unknown' if batches is None else
                           'short' if any(m['short'] > EPSILON for m in missing.values()) else 'enough')
             else:
@@ -304,7 +330,7 @@ def to_make(api, cur):
                 needs.add(missing, source, item['short_lb'], lacking, None)
                 status = 'short' if lacking > EPSILON else 'enough'
         lacking = {i: n for i, n in needs.total(missing).items() if n['short'] > EPSILON}
-        buy.update(lacking)
+        buy.update(pid for pid, kind in lacking)
         items.append({
             'product_id': pid, 'product': product['name'], 'sku': product['odoo_code'],
             'short_lb': round(item['short_lb'], 2),
@@ -317,7 +343,7 @@ def to_make(api, cur):
                 'product_id': source, 'product': products[source]['name'], 'free_lb': round(free_before, 2)},
             'missing': [{'product_id': i, 'product': products[i]['name'], 'needed_lb': round(n['needed'], 2),
                          'short_lb': round(n['short'], 2), 'kind': n['kind']}
-                        for i, n in sorted(lacking.items(), key=lambda kv: -kv[1]['short'])]})
+                        for (i, _), n in sorted(lacking.items(), key=lambda kv: -kv[1]['short'])]})
     deliveries = _deliveries(cur, buy)
     for item in items:
         item['next_delivery'] = _next(deliveries, item['product_id']) if item['how'] == 'buy' else None

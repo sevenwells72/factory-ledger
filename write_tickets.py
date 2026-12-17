@@ -221,6 +221,7 @@ class IngredientLine(IdInput):
 
 
 class MakePrepareRequest(ActionPrepareRequest):
+    make_customer_id: Optional[PositiveId] = None
     substitutions: List[a5.Substitution] = Field(default_factory=list)
     reason_code: Optional[str] = None
     note: Optional[str] = None
@@ -1028,6 +1029,8 @@ def register_routes(app, api):
                     payload.pop(field, None)     # 118: unchanged payload/hash for every other adjustment
         if action == 'adjust' and payload.get('sales_order_id') is None:
             payload.pop('sales_order_id', None)          # same: only a named order is part of the payload
+        if action == 'make' and payload.get('make_customer_id') is None:
+            payload.pop('make_customer_id', None)  # keep existing ticket hashes
         if action == 'make' and not payload.get('formula_entry'):
             payload.pop('formula_entry', None)     # unchanged payload/hash for other make callers
             payload.pop('ingredient_lines', None)

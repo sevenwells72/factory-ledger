@@ -600,7 +600,7 @@ def test_readiness_cte_explains_for_a_page_of_orders(db_cursor):
     order_id, _ = _seed_order(db_cursor, customer_id, token)
     _add_line(db_cursor, order_id, product_id, 10)
     db_cursor.execute("EXPLAIN (FORMAT TEXT) " + main.SALES_ORDER_READINESS_SQL,
-                      ([order_id], [], main.BALANCE_EPSILON))
+                      ([order_id], [], [], main.BALANCE_EPSILON))
     plan = "\n".join(row["QUERY PLAN"] for row in db_cursor.fetchall())
     assert "sales_order_allocations" in plan
     assert "sales_order_shipments" in plan

@@ -228,7 +228,7 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
                     stock_shortage(p, float(allocation['actual_ship_lb']), qty, order=True, api=api, cur=cur)
             else:
                 lots=api.available_lots_for_product(cur,p['id'],lock=lock,persist_expired=False)
-                lots=kosher_tiers.sale_lots(cur,p['id'],lots)
+                lots=kosher_tiers.sale_lots(cur,p['id'],lots,customer_id=customer['id'])
                 if row.get('lot_id') is not None: lots=[l for l in lots if l['lot_id']==row['lot_id']]
                 allocation=api._takeable_deduction_plan(lots,qty)
                 if allocation['short_lb']>api.BALANCE_EPSILON:
@@ -508,7 +508,7 @@ def register_routes(app,api):
                 if not row or row['product_id']!=product_id:
                     wt.fail(404,'LINE_NOT_FOUND','This product does not match the shipment line. Check the order and choose the matching product.',
                             message_es='El producto no coincide con la línea del envío. Revisa el pedido y elige el producto correspondiente.')
-            lots=kosher_tiers.sale_lots(cur,product_id,api.available_lots_for_product(cur,product_id,line_id))
+            lots=kosher_tiers.sale_lots(cur,product_id,api.available_lots_for_product(cur,product_id,line_id),line_id=line_id)
             choices=[]
             for lot in lots:
                 own=min(float(lot['reserved_this_line_lot'] or 0),
