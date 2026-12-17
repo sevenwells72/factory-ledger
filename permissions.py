@@ -291,7 +291,8 @@ def require(action, identity):
              f'Choosing a name does not prove who you are. The owner must sign in with his own key or PIN to {en}.',
              message_es=f'Elegir un nombre no prueba quién eres. El dueño debe iniciar sesión con su propia clave o PIN para {es}.',
              action=action, role=role, actor=identity.get('name'), key_kind=identity.get('key_kind'))
-    if (action in ORDER_EXIT_ACTIONS or action == 'reopen_order') and role in (FLOOR, OFFICE, SELECTED_STAFF):
+    # A status change is one way to end an order, so its refusal says who can as well.
+    if (action in ORDER_EXIT_ACTIONS or action in ('reopen_order', 'update_order_status')) and role in (FLOOR, OFFICE, SELECTED_STAFF):
         message, message_es = order_exit_refusal(action, who)   # his own key or PIN: the same plain answer
         fail(403, 'ROLE_NOT_ALLOWED', message, message_es=message_es,
              action=action, role=role, actor=identity.get('name'), key_kind=identity.get('key_kind'))

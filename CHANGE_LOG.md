@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 21:10 — Arturo's status refusal says who can; an old dropped-rest note never comes back after a direct change (card A53)
+- **File(s) changed:** `permissions.py`, `main.py`, `tests/test_order_exit_people.py`
+- **What changed:** The refusal for changing an order's status names Luz, Miriam or Michael for a floor key too. The order page no longer shows a dropped-rest note recorded before a later change through the old direct route. Tests for both. Not reviewed by Codex: its three rounds were used.
+- **Why:** Codex review round 3 of pull request 343
+
+---
+
 ## 2026-12-16 20:59 — Dropped-rest note: only a change that ends at exactly what shipped shows it, compared as the database keeps pounds (card A53)
 - **File(s) changed:** `main.py`, `tests/test_order_exit_people.py`, `tests/test_order_create_review.py`, `tests/fixtures/route_contract/openapi.jsonl`
 - **What changed:** The order page compares the recorded quantities at four decimals and ignores a correction after shipping that ended at another quantity. Two older tests drop the rest with a reason; the API snapshot lists the new optional reason field.

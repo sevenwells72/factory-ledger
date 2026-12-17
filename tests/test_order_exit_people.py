@@ -67,7 +67,10 @@ def test_the_direct_routes_and_his_own_key_are_refused_too(client, db_cursor, ca
                                ('post', '/reopen', {'mode': 'commit'}), ('patch', '/status', {'status': 'cancelled'})]:
         for who in (ARTURO, floor):
             assert getattr(client, method)(f'/sales/orders/{oid}{path}', json=body, headers=who).status_code == 403, (path, who)
-    for path, body in (('/cancel/prepare', {'reason': 'customer_cancelled'}), ('/close/prepare', {'reason': 'short_closed'})):
+    r = client.patch(f'/sales/orders/{oid}/status', json={'status': 'cancelled'}, headers=floor)
+    assert WHO in r.json()['detail']['message'] and WHO_ES in r.json()['detail']['message_es']
+    for path, body in (('/cancel/prepare', {'reason': 'customer_cancelled'}), ('/close/prepare', {'reason': 'short_closed'}),
+                       ('/status/prepare', {'status': 'cancelled'}), ('/status/prepare', {'status': 'invoiced'})):
         r = client.post(f'/sales/orders/{oid}{path}', json=body, headers=floor)
         error(r, 403, 'ROLE_NOT_ALLOWED')
         assert WHO in r.json()['detail']['message'] and WHO_ES in r.json()['detail']['message_es']
@@ -271,6 +274,22 @@ def test_raising_the_line_again_takes_the_note_away(client, db_cursor, partly):
     assert shown(client, partly['oid'], partly['line'], luz)['dropped_rest']['reason'] == 'Enough'
     r = post(client, partly['path'], {'quantity_lb': 75}, luz)
     assert r.status_code == 200 and r.json()['can_commit'], r.text
+    commit_as(client, r.json(), luz)
+    assert 'dropped_rest' not in shown(client, partly['oid'], partly['line'], luz)
+
+
+def test_a_direct_change_after_the_drop_never_brings_the_old_note_back(client, db_cursor, partly, actors):
+    luz = by_name('Luz')
+    commit_as(client, post(client, partly['path'], {'quantity_lb': 50, 'reason': 'Enough'}, luz).json(), luz)
+    assert shown(client, partly['oid'], partly['line'], luz)['dropped_rest']['reason'] == 'Enough'
+    url = f"/sales/orders/{partly['oid']}/lines/{partly['line']}/update?quantity_lb="
+    assert client.patch(url + '75', headers=luz).status_code == 200
+    assert 'dropped_rest' not in shown(client, partly['oid'], partly['line'], luz)
+    db_cursor.execute('SELECT transaction_id FROM sales_order_shipments WHERE sales_order_line_id=%s', (partly['line'],))
+    void = client.post(f"/void/{db_cursor.fetchone()['transaction_id']}", headers=headers(actors['owner']['key']), json={'reason': 'Wrong lot on the truck'})
+    assert void.status_code == 200, void.text
+    r = post(client, partly['path'], {'quantity_lb': 50}, luz)     # nothing is shipped now: an ordinary change
+    assert r.status_code == 200 and r.json()['can_commit'] and 'dropped_rest' not in r.json()['draft'], r.text
     commit_as(client, r.json(), luz)
     assert 'dropped_rest' not in shown(client, partly['oid'], partly['line'], luz)
 

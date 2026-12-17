@@ -16104,6 +16104,10 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 """SELECT (wt.payload->>'line_id')::bigint AS line_id, (wt.payload->>'quantity_lb')::numeric AS new_lb,
                           wt.response->'dropped_rest' AS dropped,
                           wt.response->'after_shipping' AS corrected,
+                          EXISTS (SELECT 1 FROM actor_write_audit aw
+                                   WHERE aw.target_table = 'sales_order_lines' AND aw.target_id = (wt.payload->>'line_id')::bigint
+                                     AND aw.method = 'PATCH' AND aw.route = '/sales/orders/{order_id}/lines/{line_id}/update'
+                                     AND aw.created_at > wt.committed_at) AS changed_directly,
                           wt.committed_at, wt.receipt_number,
                           COALESCE(NULLIF(wt.operator_id, 'legacy-shared-key'), a.name) AS actor_name
                      FROM write_tickets wt
@@ -16119,7 +16123,8 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 # Luz's or Michael's correction after shipping can also lower a line to what shipped;
                 # one that ends at another quantity is not a drop. All compared as the column keeps them.
                 facts, line, new_lb = d['dropped'] or d['corrected'], int(d['line_id']), to_decimal(d['new_lb'])
-                if facts and new_lb == to_decimal(facts['shipped_lb']) < to_decimal(facts['old_quantity_lb']):
+                # The direct route keeps no quantity, only that it changed the line: an older note is then not shown.
+                if facts and not d['changed_directly'] and new_lb == to_decimal(facts['shipped_lb']) < to_decimal(facts['old_quantity_lb']):
                     drops[line] = {**d, 'dropped': facts}
                 elif line in drops and new_lb != to_decimal(drops[line]['dropped']['shipped_lb']):
                     del drops[line]      # another quantity since: nothing is dropped any more
