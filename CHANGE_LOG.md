@@ -1,5 +1,47 @@
 # Change Log
 
+## 2026-12-17 12:43 — Check all three stock returns
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Assert starting pounds after each complete correction sequence.
+- **Why:** Verify the inventory effect as well as the order.
+
+---
+
+## 2026-12-17 12:41 — Record the reviewed API contract for shipment-void
+- **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Regenerated the local API regression fixtures.
+- **Why:** Keep the request shapes and route tests in sync.
+
+---
+
+## 2026-12-17 12:41 — Scope line edits to the correction being reviewed
+- **File(s) changed:** `order_shipment_sync.py`, `tests/test_order_shipment_sync.py`
+- **What changed:** Require owner review on the changed line and preserve whole-order gates. Keep unrelated products independently correctable.
+- **Why:** Avoid blocking the rest of the shipment for one corrected quantity.
+
+---
+
+## 2026-12-17 12:41 — Cover a corrected overage on another product
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Verify an office reduction on one product cannot block another product at the dock.
+- **Why:** Separate line-level decisions from whole-order edits.
+
+---
+
+## 2026-12-17 12:41 — Limit correction writes to linked products and reviewed direct voids
+- **File(s) changed:** `main.py`, `write_tickets.py`, `order_shipment_sync.py`
+- **What changed:** Use the same signed ticket and confirmation on both paths, recalculate only linked lines and shipment charges and report unrelated discrepancies.
+- **Why:** Prevent unrelated historical rows from being changed or blocking stock corrections.
+
+---
+
+## 2026-12-17 12:40 — Reproduce direct shipment correction and unrelated line failures
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Exercise prior-day name selection, reopened orders, overages, cancelled lines, missing stock links and other charges.
+- **Why:** Cover the independent review before correcting the code.
+
+---
+
 ## 2026-12-17 12:21 — Record the shipment correction API fields
 - **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`
 - **What changed:** Refresh the schemas for the review operation and owner reason.

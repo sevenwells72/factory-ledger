@@ -65,7 +65,7 @@ def changes(cur, order, after):
 def context(api, cur, txn, *, lock=False, split=False, actor=None, event='void',
             preview=False, approved=None):
     # Some older shipments have only the line-to-transaction link.
-    cur.execute("""SELECT DISTINCT l.sales_order_id, sl.shipment_id, t.created_at, p.name
+    cur.execute("""SELECT DISTINCT l.sales_order_id, l.id AS line_id, sl.shipment_id, t.created_at, p.name
         FROM transactions t
         JOIN (SELECT sales_order_line_id FROM sales_order_shipments WHERE transaction_id=%s
               UNION SELECT sales_order_line_id FROM shipment_lines WHERE transaction_id=%s) x ON true
@@ -83,11 +83,13 @@ def context(api, cur, txn, *, lock=False, split=False, actor=None, event='void',
     order = cur.fetchone()
     if lock:
         api._lock_sales_order_lines(cur, oid)
-    ctx = {**row, 'order_number': order['order_number'], 'txn': txn}
+    ctx = {**row, 'order_number': order['order_number'], 'txn': txn, 'targets':sorted(r['line_id'] for r in rows)}
     if split:
         return ctx   # The separate two-order guard has already checked both snapshots.
     events = changes(cur, order, row['created_at'])
-    lines, status = plan(cur, order, txn, event == 'restore')
+    lines, status = plan(cur, order, ctx, txn, event == 'restore')
+    affected = {l['id'] for l in lines if l['affected']}
+    events = [e for e in events if not e['fields'].get('line_id') or e['fields']['line_id'] in affected]
     excess = any(l['over'] for l in lines)
     if events or excess or (event == 'restore' and (preview or approved)):
         if not michael(cur,actor):
@@ -208,31 +210,33 @@ def others(cur, ctx):
                     message_es=f"Solo se afecta {ctx['name']}. Sigue registrado en este envío — {names}.")
 
 
-def services(cur, oid, txn, restore):
+def services(cur, oid, sid, txn, restore):
     """Charges have no ledger lines. Count each receipt once while any of its stock stands."""
     cur.execute("SELECT to_regclass('ship_order_commit_receipts') AS receipts")
     legacy = cur.fetchone()['receipts']
     join = ' LEFT JOIN ship_order_commit_receipts r ON r.shipment_id=s.id' if legacy else ''
     source = 'coalesce(w.response,r.response_json)' if legacy else 'w.response'
-    cur.execute(f"""SELECT DISTINCT ON (s.id) {source} AS receipt,
+    cur.execute(f"""SELECT DISTINCT ON (s.id) s.id, {source} AS receipt,
         EXISTS (SELECT 1 FROM shipment_lines sl JOIN ledger_current_transactions t ON t.id=sl.transaction_id
                 WHERE sl.shipment_id=s.id AND CASE WHEN t.id=%s THEN %s ELSE t.effective_status='posted' END) AS standing
         FROM shipments s LEFT JOIN write_tickets w ON w.id=s.ticket_id {join}
         WHERE s.sales_order_id=%s AND EXISTS (SELECT 1 FROM shipment_lines WHERE shipment_id=s.id)
         ORDER BY s.id""", (txn,restore,oid))
-    totals, active = {}, set()
+    totals, active, attached = {}, set(), set()
     for r in cur.fetchall():
         for item in (r['receipt'] or {}).get('lines_shipped', []):
             if item.get('is_service'):
                 lid = int(item['line_id'])
+                if r['id']==sid:
+                    attached.add(lid)
                 totals.setdefault(lid, Decimal(0))
                 if r['standing']:
                     active.add(lid)  # Per-unit charges legitimately have zero pounds.
                     totals[lid] += Decimal(str(item['shipped_lb']))
-    return totals, active
+    return {k:totals[k] for k in attached}, active
 
 
-def plan(cur, order, txn=None, restore=False, empty_status='confirmed'):
+def plan(cur, order, ctx, txn=None, restore=False, empty_status='confirmed'):
     """Preview one change or read the actual standing entries after the correction."""
     oid = order['id']
     cur.execute("""SELECT l.id, l.quantity_lb, l.ordered_quantity, l.unit_price, p.name, p.is_service, l.quantity_shipped_lb, l.line_status,
@@ -243,8 +247,8 @@ def plan(cur, order, txn=None, restore=False, empty_status='confirmed'):
            JOIN ledger_current_transaction_lines tl ON tl.transaction_id=t.id AND tl.product_id=l.product_id) AS pounds
         FROM sales_order_lines l JOIN products p ON p.id=l.product_id WHERE l.sales_order_id=%s ORDER BY l.id""", (txn, restore, oid))
     lines = cur.fetchall()
-    any_stock = any(l['pounds'] for l in lines)
-    charges, active = services(cur, oid, txn, restore) if any(l['is_service'] for l in lines) else ({}, set())
+    any_stock = False
+    charges, active = services(cur, oid, ctx['shipment_id'], txn, restore) if any(l['is_service'] for l in lines) else ({}, set())
     pending = False
     for line in lines:
         qty = line['pounds']
@@ -255,13 +259,18 @@ def plan(cur, order, txn=None, restore=False, empty_status='confirmed'):
                 status = 'fulfilled' if line['id'] in active else 'pending'
             else:
                 qty, status = line['quantity_shipped_lb'], line['line_status']
+        affected = line['id'] in (charges if line['is_service'] else ctx['targets'])
+        if not affected:
+            qty, status = line['quantity_shipped_lb'], line['line_status']
+        if not line['is_service'] and qty:
+            any_stock = True
         if line['line_status']=='cancelled':
             status='cancelled'
         elif line['is_service']:
             pending |= status!='fulfilled' and (line['ordered_quantity'] is not None or qty<line['quantity_lb'])
         else:
             pending |= qty<line['quantity_lb']
-        line.update(next_qty=qty,next_status=status,over=not line['is_service'] and qty>line['quantity_lb'])
+        line.update(next_qty=qty,next_status=status,affected=affected,over=affected and not line['is_service'] and qty>line['quantity_lb'])
     status = ('partial_ship' if pending else 'shipped') if any_stock else empty_status
     if order['state']!='open' or order['status'] in ('invoiced','cancelled','new'):
         status = order['status']
@@ -271,8 +280,10 @@ def plan(cur, order, txn=None, restore=False, empty_status='confirmed'):
 def apply(api, cur, ctx, result, *, empty_status='confirmed'):
     oid = ctx['sales_order_id']
     cur.execute('SELECT * FROM sales_orders WHERE id=%s', (oid,))
-    lines, status = plan(cur, cur.fetchone(), empty_status=empty_status)
+    lines, status = plan(cur, cur.fetchone(), ctx, empty_status=empty_status)
     for line in lines:
+        if not line['affected']:
+            continue
         qty, state = line['next_qty'], line['next_status']
         if (qty,state) != (line['quantity_shipped_lb'], line['line_status']):
             cur.execute('UPDATE sales_order_lines SET quantity_shipped_lb=%s,line_status=%s WHERE id=%s',
@@ -283,8 +294,12 @@ def apply(api, cur, ctx, result, *, empty_status='confirmed'):
         if remaining:
             result['shipment_remaining'] = remaining
         number = ctx['order_number']
+        differences = ', '.join(f"{l['name']} ({l['quantity_shipped_lb']} lb)" for l in lines
+                                if not l['affected'] and not l['is_service'] and l['quantity_shipped_lb']!=l['pounds'])
+        note = f" Stock entries differ or are missing. Left unchanged — {differences}." if differences else ''
+        note_es = f" Faltan entradas o no coinciden. Sin cambios — {differences}." if differences else ''
         person_notices.notify(api, cur, to=['Luz'], kind='shipment_void', email=True,
             source_key=f"shipment_void:{result['correction_id']}", link=order_notices.order_link(oid),
             subject=f"Shipment entry voided for {number}", subject_es=f"Se anuló una entrada de envío de {number}",
-            body=f"{ctx['name']} — entry #{ctx['txn']} voided. Check the remaining quantities. " + (remaining or {}).get('message',''),
-            body_es=f"{ctx['name']} — entrada #{ctx['txn']} anulada. Revisa las cantidades pendientes. " + (remaining or {}).get('message_es',''))
+            body=f"{ctx['name']} — entry #{ctx['txn']} voided. Check the remaining quantities. " + (remaining or {}).get('message','') + note,
+            body_es=f"{ctx['name']} — entrada #{ctx['txn']} anulada. Revisa las cantidades pendientes. " + (remaining or {}).get('message_es','') + note_es)
