@@ -1,5 +1,89 @@
 # Change Log
 
+## 2026-12-17 13:41 — Integrate approved screen and void commits on a separate branch
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/counts.html`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/notices.html`, `dashboard/office.html`, `dashboard/process-flow.html`, `dashboard/purchase-requests.html`, `dashboard/ready-check.html`, `dashboard/receipt.html`, `dashboard/receipt.js`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/save-feedback.js`, `dashboard/shift-summary.html`, `dashboard/supplier-joins.html`, `dashboard/to-make.html`, `dashboard/traceability.html`, `dashboard/unmatched-deliveries.html`, `dashboard/weekly.html`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `number_input.py`, `resolution.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_background_startup_ui.js`, `tests/test_screen_input.js`, `tests/test_screen_input.py`, `tests/test_update_notice.js`, `tests/visual/run-back-to-dashboard.mjs`
+- **What changed:** Retain the shared feedback script and raise ticket and receipt asset versions above both parents.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 12:45 — Require deliberate ship and trace choices and check visible numbers on save
+- **File(s) changed:** `resolution.py`, `main.py`, `dashboard/traceability.html`, `dashboard/save-feedback.js`
+- **What changed:** Filter orders by state, include exact internal lots in the lookup, continue on lookup failure and revalidate visible fields at review.
+- **Why:** Prevent silent selections and allow corrected entries and navigation.
+
+---
+
+## 2026-12-17 12:44 — Match the primary review button
+- **File(s) changed:** `tests/test_screen_input.js`
+- **What changed:** Exercise the same primary class used by Ship.
+- **Why:** Reproduce hidden line refusal.
+
+---
+
+## 2026-12-17 12:44 — Reproduce ship and trace ambiguity and stale comma marks
+- **File(s) changed:** `tests/test_screen_input.py`, `tests/test_screen_input.js`
+- **What changed:** Cover explicit order states, older lots and phone interactions in Chrome.
+- **Why:** Test the screen review findings before changing the implementation.
+
+---
+
+## 2026-12-17 11:03 — Include pounds per unit and Office order feedback
+- **File(s) changed:** `number_input.py`, `tests/test_screen_input.py`, `dashboard/save-feedback.js`
+- **What changed:** Guard pounds per unit on the server. Surface changed order and allocation feedback, including updates to an existing warning.
+- **Why:** Cover older Office screens and numeric aliases.
+
+---
+
+## 2026-12-17 10:56 — Keep receipt warnings local to the receipt page
+- **File(s) changed:** `dashboard/receipt.js`, `dashboard/save-feedback.js`, `tests/test_screen_input.js`, `tests/test_background_startup_ui.js`
+- **What changed:** Make receipt rendering independent of the alert script and check the full ship picker label in the startup test.
+- **Why:** Support independently loaded receipt pages and current labels.
+
+---
+
+## 2026-12-17 10:49 — Integrate release recall fix e236cea into floor-screen-fixes
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
+## 2026-12-17 10:49 — Exercise Ship with dashboard read access
+- **File(s) changed:** `tests/test_screen_input.py`
+- **What changed:** Authenticate the read-only order search like the screen.
+- **Why:** Use the same access check as the real lookup.
+
+---
+
+## 2026-12-17 10:48 — Refresh the recall lookup registration snapshot
+- **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Registered the additional read-only supplier lookup and updated subsequent route positions.
+- **Why:** Catch a missing or shadowed search route.
+
+---
+
+## 2026-12-17 10:48 — Exercise refused numbers, warnings, order searches and lot searches
+- **File(s) changed:** `dashboard/save-feedback.js`, `dashboard/receipt.js`, `tests/test_screen_input.js`, `tests/visual/run-back-to-dashboard.mjs`, `tests/test_screen_input.py`
+- **What changed:** Check the server, the live mobile alert, typing and pasting, and both receipt outcomes.
+- **Why:** Prevent silent changes to amounts and entry outcomes.
+
+---
+
+## 2026-12-17 10:47 — Keep the shared number check on the cached JSON request
+- **File(s) changed:** `main.py`, `number_input.py`
+- **What changed:** Use the FastAPI route request to avoid reading a body twice across middleware and authorize the read-only dashboard lot lookup.
+- **Why:** The local browser showed a blocked lookup and a stalled request.
+
+---
+
+## 2026-12-17 10:46 — Keep refusals visible and distinguish purchase references and supplier marks
+- **File(s) changed:** `dashboard/save-feedback.js`, `dashboard/receipt.js`, `dashboard/entry.js`, `resolution.py`, `main.py`, `number_input.py`, `dashboard/receipt.html`, `dashboard/runs.html`, `dashboard/weekly.html`, `dashboard/index.html`, `dashboard/unmatched-deliveries.html`, `dashboard/process-flow.html`, `dashboard/counts.html`, `dashboard/fl-assistant.html`, `dashboard/purchase-requests.html`, `dashboard/traceability.html`, `dashboard/exceptions.html`, `dashboard/shift-summary.html`, `dashboard/lot-history.html`, `dashboard/sankey.html`, `dashboard/history.html`, `dashboard/notices.html`, `dashboard/to-make.html`, `dashboard/ready-check.html`, `dashboard/office.html`, `dashboard/supplier-joins.html`, `dashboard/entry.html`, `tests/test_update_notice.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Guard comma entry before Chrome parses it, validate numeric strings on the server, show a shared live alert, filter obsolete proof warnings on recorded receipts, add ship order context and find supplier codes outside recent entries.
+- **Why:** Prevent mistaken amounts and false refusals on recorded shipments.
+
+---
+
 ## 2026-12-17 12:43 — Check all three stock returns
 - **File(s) changed:** `tests/test_order_shipment_sync.py`
 - **What changed:** Assert starting pounds after each complete correction sequence.
