@@ -36,6 +36,26 @@ The old Office GPT can still answer questions, but it **can no longer record any
 
 ---
 
+## Save an unfinished customer order / Guardar un pedido incompleto
+
+In **Office → New order**, choose **Save as draft** even if you have only a few words. You can attach one PDF or photo and add a short source note such as “phone order”. These are private. A draft has no order number and holds no stock.
+
+Open **Needs details** to see what is missing, who saved each draft and when. Choose **Open draft**. Select the customer and products from the lists, enter the quantities and units and fill in **Ship by** with the date wanted. Save again to stop here. To create the order, use **Prepare draft**, review the details and duplicate warnings and press **Record**. If the draft changed elsewhere, reopen the list and check for an existing order before trying again. To abandon it, choose **Discard draft**, type why and confirm.
+
+The office lead gets a notice and email the weekday morning after one full working day. The owner also gets them after two. Saving again does not reset the clock.
+
+En **Oficina → Pedido nuevo**, usa **Guardar como borrador** aunque falten datos. Puedes adjuntar un PDF o una foto y una nota breve de origen, por ejemplo “pedido por teléfono”. Son privados. Un borrador no tiene número de pedido ni reserva existencias.
+
+En **Faltan datos**, revisa qué falta, quién guardó el borrador y cuándo. Pulsa **Abrir borrador**. Elige cliente y productos de las listas, escribe cantidades y unidades y pon la fecha deseada en **Enviar antes de**. Guarda otra vez para seguir después. Para crear el pedido, pulsa **Preparar borrador**, revisa los datos y los avisos de duplicados y pulsa **Registrar**. Si alguien lo cambió, vuelve a la lista y comprueba si ya existe el pedido. Para descartarlo, pulsa **Descartar borrador**, escribe el motivo y confirma.
+
+La encargada de oficina recibe un aviso y un correo la mañana hábil siguiente a un día hábil completo. El dueño también los recibe después de dos días hábiles. Guardar otra vez no reinicia el plazo.
+
+## Confirmation email / Correo de confirmación
+
+Open the order and choose **Confirmation email**. Check the English message and address. If no address is saved, type one for this email only. Check **Original request** to see the private file and source note. Only the customer message goes out. Press **Send confirmation** once. Check the history before requesting another copy. If the result is uncertain, ask the owner to check delivery. Replies go to the office lead. Sending stays off until enabled by the owner.
+
+Abre el pedido y pulsa **Correo de confirmación**. Revisa el mensaje en inglés y la dirección. Si no hay dirección guardada, escribe una solo para este correo. En **Solicitud original** puedes ver el archivo y la nota privados. Solo se envía el mensaje al cliente. Pulsa **Enviar confirmación** una vez. Revisa el historial antes de pedir otra copia. Si hay duda, pide al dueño que compruebe el envío. Las respuestas llegan a la encargada de oficina. El dueño debe activar el envío.
+
 ## Luz: what comes to you
 
 You get a notice in **My notices**, and also by email from `notices@cnscoinc.com`, when (Miriam gets no notices):

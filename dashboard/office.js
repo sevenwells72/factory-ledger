@@ -65,7 +65,7 @@
     related:['Choose the related order: tap a search result, or type its full code.','Elige el pedido relacionado: toca un resultado o escribe su código completo.'],
     customer:['Choose the customer: tap a search result.','Elige el cliente: toca un resultado.'],supplier:['Choose the supplier: tap a search result.','Elige el proveedor: toca un resultado.'],product:['Choose the product: tap a search result.','Elige el producto: toca un resultado.']};
   function missingChoice(choice,name){const message=ui.t(...missingText[name]);choice.flag(message);throw ui.problem(message);}
-  function render({background=false}={}){
+  function render({background=false,selected=null}={}){
     invalidate();content.replaceChildren();
     if(!FLDashboard.writesEnabled)return;
     const available=logic.permitted(grants,true);
@@ -281,6 +281,14 @@
     const prepare=ui.el('button',action==='create_customer'?ui.t('Prepare customer','Preparar cliente'):ui.t('Prepare draft','Preparar borrador'),form);prepare.type='submit';prepare.className='primary';
     form.addEventListener('input',invalidate);
     const busy=flag=>{for(const start of starts.children)start.disabled=flag;selector.disabled=flag;document.getElementById('language').disabled=flag;document.getElementById('sign-out').disabled=flag;prepare.disabled=flag||customerOpen;};
+    let bindDraft;
+    if(action==='create_order' && grants.update_order_header===true && window.FLOrderDrafts){
+      bindDraft=window.FLOrderDrafts.mount({starts,form,fields,controls,customer:choices.customer,rows:()=>rows,
+        resetLines(count){rows=[];lineHost.replaceChildren();for(let i=0;i<count;i++)addLine();},
+        show:record=>render({selected:record}),fresh:()=>render(),busy,editingCustomer:()=>customerOpen,
+        selected,openList:initial.get('drafts')==='1'});
+      initial.delete('drafts');
+    }
     form.onsubmit=async e=>{
       e.preventDefault();if(customerOpen){ui.notice(ui.t('Finish or cancel the new customer first.','Termina o cancela el cliente nuevo primero.'));return;}invalidate();const version=revision;busy(true);
       try{
@@ -321,7 +329,12 @@
           if(paperwork?.file!==file)paperwork={file,id:(await ui.upload(file,'correction_photo')).attachment_id};
           if(version!==revision)return;v.attachment_id=paperwork.id;
         }
-        const request=logic.build(action,v);form.hidden=true;for(const conversion of conversions)ui.el('p',conversion,draft).className='neutral';
+        const request=logic.build(action,v);
+        if(bindDraft){
+          await bindDraft(request.body);
+          if(version!==revision||!form.isConnected)return;
+        }
+        form.hidden=true;for(const conversion of conversions)ui.el('p',conversion,draft).className='neutral';
         controller=ui.ticketCard(draft,request.path,request.body,{receiptPrefix:request.prefix,allowPhoto:false,onBusy:busy,
           onEdit:()=>{invalidate();form.hidden=false;},onCancel:()=>render(),
           onPrepared:result=>{if(action==='create_customer')offerExistingCustomer(result);},

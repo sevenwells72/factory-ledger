@@ -24,6 +24,7 @@ from fastapi import Depends, HTTPException, Request
 from psycopg2.extras import Json
 from pydantic import Field, confloat, root_validator, validator
 
+import order_drafts
 import order_notices
 import permissions
 import person_notices
@@ -95,6 +96,7 @@ class OrderLine(wt.IdInput):
 
 
 class CreateOrderRequest(OrderRequest):
+    saved_draft: Optional[order_drafts.Reference] = None
     customer_id: PositiveId
     customer_po: Optional[str] = None
     external_order_reference: Optional[str] = None
@@ -605,7 +607,9 @@ def draft_from(action, payload, response, ctx):
     if action == 'create_order':
         cust = ctx['customer']
         draft.pop('order_id', None)
-        draft['order_number_provisional'] = draft.pop('order_number', None)
+        provisional = draft.pop('order_number', None)
+        if not payload.get('saved_draft'):
+            draft['order_number_provisional'] = provisional
         for line in draft.get('lines') or []:
             line.pop('line_id', None)
         po = payload.get('customer_po')
@@ -936,6 +940,8 @@ def commit(api, cur, row, body, actor, request, entry_timing):
         unresolved = row['draft'].get('blockers', [])
         if unresolved:
             fail(409, 'DRAFT_BLOCKED', 'Prepare again after resolving the draft blockers.', blockers=unresolved)
+        if action == 'create_order' and payload.get('saved_draft'):
+            order_drafts.check_conversion(cur, actor, payload, lock=True)
         ctx = validate(api, cur, action, payload, lock=True)
         if ctx['blockers']:
             fail(409, ctx['blockers'][0]['code'], ctx['blockers'][0]['message'], blockers=ctx['blockers'])
@@ -973,6 +979,8 @@ def commit(api, cur, row, body, actor, request, entry_timing):
         response['entry_timing'] = {**permissions.timing(entered_at, entered_at), 'entered_at': entered_at,
                                     'entered_by': actor, 'late_entry_exception_id': None}
         if action == 'create_order':
+            if payload.get('saved_draft'):
+                order_drafts.finish(cur, actor, payload['saved_draft'], response['order_id'])
             response['notes'] = payload.get('notes')
             response['notes_es'] = payload.get('notes_es')
         if action=='close_order' and payload['reason']=='shipped_not_recorded':
@@ -1065,6 +1073,11 @@ def register_routes(app, api):
         entry_timing = permissions.timing(now, now)
         with api.get_transaction() as cur:
             require_reason_permissions(api, cur, action, payload, actor)
+            if isinstance(req, CreateOrderRequest):
+                if req.saved_draft is None:
+                    payload.pop('saved_draft', None)  # Preserve old payload hashes.
+                else:
+                    order_drafts.check_conversion(cur, actor, payload)
             blockers, draft, state, warnings = [], {}, {}, []
             # Dry run: the live core builds the draft, then everything it wrote is undone.
             cur.execute('SAVEPOINT order_draft')
