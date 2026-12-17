@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 23:44 — Assistant: no number in any photo is not proof either (pull request 348)
+- **File(s) changed:** `assistant_intents.py`, `tests/test_fl_assistant.py`
+- **What changed:** Covers the attached photo and my photo as well
+- **Why:** Codex recheck
+
+---
+
 ## 2026-12-16 23:42 — Assistant: a given number wins over no number; a photo is no proof (pull request 348)
 - **File(s) changed:** `assistant_intents.py`, `tests/test_fl_assistant.py`
 - **What changed:** Tiene uno no longer counts as no number, a number in the message cancels an earlier no number, and not seeing a number in the photo is not proof
