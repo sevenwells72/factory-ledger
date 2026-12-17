@@ -52,6 +52,9 @@
       // When each refresh last loaded everything its count needs, keyed like
       // `failures`. Printed beside a count whose own refresh has failed since.
       asOf: Object.create(null),
+      // Loads whose count is old because of a failure. Outlives `failures` when
+      // the next good load was narrowed and could not refresh the count.
+      stale: new Set(),
     },
   };
 
@@ -392,15 +395,18 @@
   }
 
   async function refreshTodayTile({ headers } = {}) {
+    const latest = beginLoad('today-tile');
     const container = document.getElementById('today-tile');
     const dateLabel = document.getElementById('today-tile-date');
     container.innerHTML = '<div class="today-tile-state loading-indicator">Loading today’s production…</div>';
     dateLabel.textContent = 'Loading plant date…';
     try {
       const data = await fetchSalesAPI('/production/today-tile', { headers });
+      if (!latest()) return;
       markRefreshed('today-tile');
       renderTodayTile(data);
     } catch (e) {
+      if (!latest()) return;
       setRefreshFailed('today-tile', true);
       dateLabel.textContent = 'Plant date unavailable';
       container.innerHTML = `<div class="today-tile-state today-tile-error">${e.accessUnavailable?'':'<strong>Today’s production could not be loaded.</strong>'}<span>${escHtml(e.message)}</span><button type="button" class="btn-sm today-tile-retry">Retry</button></div>`;
@@ -618,7 +624,7 @@
     if (!REFRESH_ERROR_IDS.has(key)) return;
     const failures = state.attention.failures;
     const had = failures.has(key);
-    if (failed) failures.add(key);
+    if (failed) { failures.add(key); state.attention.stale.add(key); }
     else failures.delete(key);
     if (had !== failures.has(key)) renderAttentionStrip();
   }
@@ -626,8 +632,19 @@
   // Call once the fresh data is in `state`. `complete` is false when the load
   // was narrowed by the tab's own filter and so cannot refresh the count.
   function markRefreshed(key, complete = true) {
-    if (complete) state.attention.asOf[key] = new Date();
+    if (complete) {
+      state.attention.asOf[key] = new Date();
+      state.attention.stale.delete(key);
+    }
     setRefreshFailed(key, false);
+  }
+
+  // Two loads of the same data can overlap. Only the newest may draw, clear a
+  // failure or record one; the returned check says whether this is still it.
+  function beginLoad(key) {
+    const loads = state.loads ||= Object.create(null);
+    const mine = loads[key] = (loads[key] || 0) + 1;
+    return () => loads[key] === mine;
   }
 
   // ── Stall reporting (IMP-005) ──
@@ -921,6 +938,7 @@
   }
 
   async function refreshProductionCalendar({ headers } = {}) {
+    const latest = beginLoad('production-error');
     hideError('production-error');
     const container = document.getElementById('production-calendar');
     const detail = document.getElementById('production-calendar-detail');
@@ -931,9 +949,11 @@
     try {
       const params = getCalendarParams();
       const data = await fetchAPI('/production?' + params, { headers });
+      if (!latest()) return;
       renderProductionCalendar(data, container);
       markRefreshed('production-error');
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('production-error', 'Failed to load production calendar', e, refreshProductionCalendar);
     }
@@ -1362,14 +1382,17 @@
 
   // ── Finished Goods Inventory ──
   async function refreshFinishedGoods({ headers } = {}) {
+    const latest = beginLoad('finished-goods-error');
     hideError('finished-goods-error');
     const container = document.getElementById('finished-goods-panels');
     container.innerHTML = '<div class="loading-indicator">Loading finished goods...</div>';
     try {
       const data = await fetchAPI(FLArchive.withArchivedQuery('/inventory/finished-goods', FLArchive.showArchived('finished-goods')), { headers });
+      if (!latest()) return;
       renderFinishedGoodsPanels(data, container);
       markRefreshed('finished-goods-error');
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('finished-goods-error', 'Failed to load finished goods', e, refreshFinishedGoods);
     }
@@ -1450,14 +1473,17 @@
 
   // ── Batch Inventory ──
   async function refreshBatchInventory({ headers } = {}) {
+    const latest = beginLoad('batches-error');
     hideError('batches-error');
     const container = document.getElementById('batch-inventory');
     container.innerHTML = '<div class="loading-indicator">Loading batch inventory...</div>';
     try {
       const data = await fetchAPI(FLArchive.withArchivedQuery('/inventory/batches', FLArchive.showArchived('batches')), { headers });
+      if (!latest()) return;
       renderBatchInventory(data, container);
       markRefreshed('batches-error');
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('batches-error', 'Failed to load batch inventory', e, refreshBatchInventory);
     }
@@ -1570,14 +1596,17 @@
 
   // ── Ingredients ──
   async function refreshIngredients({ headers } = {}) {
+    const latest = beginLoad('ingredients-error');
     hideError('ingredients-error');
     const container = document.getElementById('ingredients-panels');
     container.innerHTML = '<div class="loading-indicator">Loading ingredients...</div>';
     try {
       const data = await fetchAPI(FLArchive.withArchivedQuery('/inventory/ingredients', FLArchive.showArchived('ingredients')), { headers });
+      if (!latest()) return;
       renderIngredients(data, container);
       markRefreshed('ingredients-error');
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('ingredients-error', 'Failed to load ingredients', e, refreshIngredients);
     }
@@ -1669,14 +1698,17 @@
 
   // ── Activity: Shipments ──
   async function refreshShipments({ headers } = {}) {
+    const latest = beginLoad('shipments-error');
     hideError('shipments-error');
     const container = document.getElementById('shipments-table');
     container.innerHTML = '<div class="loading-indicator">Loading shipments...</div>';
     try {
       const data = await fetchAPI('/activity/shipments?limit=100', { headers });
+      if (!latest()) return;
       renderShipments(data, container);
       markRefreshed('shipments-error');
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('shipments-error', 'Failed to load shipments', e, refreshShipments);
     }
@@ -1728,14 +1760,17 @@
 
   // ── Activity: Receipts ──
   async function refreshReceipts({ headers } = {}) {
+    const latest = beginLoad('receipts-error');
     hideError('receipts-error');
     const container = document.getElementById('receipts-table');
     container.innerHTML = '<div class="loading-indicator">Loading receipts...</div>';
     try {
       const data = await fetchAPI('/activity/receipts?limit=100', { headers });
+      if (!latest()) return;
       renderReceipts(data, container);
       markRefreshed('receipts-error');
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('receipts-error', 'Failed to load receipts', e, refreshReceipts);
     }
@@ -1792,6 +1827,7 @@
   }
 
   async function refreshDailyEntries({ headers } = {}) {
+    const latest = beginLoad('daily-entries-error');
     hideError('daily-entries-error');
     const container = document.getElementById('daily-entries-table');
     container.innerHTML = '<div class="loading-indicator">Loading entries...</div>';
@@ -1799,9 +1835,11 @@
     const mode = document.getElementById('daily-entries-mode').value;
     try {
       const data = await fetchAPI('/activity/daily-entries?date=' + encodeURIComponent(day) + '&date_mode=' + encodeURIComponent(mode), { headers });
+      if (!latest()) return;
       renderDailyEntries(data, container);
       markRefreshed('daily-entries-error');
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('daily-entries-error', 'Failed to load daily entries', e, refreshDailyEntries);
     }
@@ -2076,6 +2114,7 @@
   state.editingNoteId = null;
 
   async function refreshNotes({ headers } = {}) {
+    const latest = beginLoad('notes-error');
     hideError('notes-error');
     const container = document.getElementById('notes-list');
     container.innerHTML = '<div class="loading-indicator">Loading notes...</div>';
@@ -2089,12 +2128,14 @@
       // The list needs the dashboard key (or the signed-in session, which
       // fetch-timeout.js swaps in), the same as the Notes writes.
       const data = await fetchAPI(url, { headers: { 'X-API-Key': await FLDashboard.key(), ...(headers || {}) } });
+      if (!latest()) return;
       state.notesData = data.notes || [];
       state.notesScope = scope;
       state.notesLoaded = true;
       markRefreshed('notes-error', scope === 'all' || scope === 'todo');
       renderNotes(container);
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('notes-error', 'Failed to load notes', e, refreshNotes);
     }
@@ -4398,21 +4439,21 @@
 
   async function refreshExpectedReceipts({ headers } = {}) {
     hideError('er-error');
-    const generation = state.erGeneration = (state.erGeneration || 0) + 1;
+    const latest = beginLoad('er-error');
     const container = document.getElementById('er-table-container');
     const status = document.getElementById('er-status-filter').value;
     if (!state.erLoaded || status !== state.erScope) container.innerHTML = '<div class="loading-indicator">Loading expected receipts...</div>';
     try {
       const params = new URLSearchParams({ status, limit: '500' });
       const data = await fetchSalesAPI('/expected-receipts?' + params.toString(), { headers });
-      if (generation !== state.erGeneration) return;
+      if (!latest()) return;
       state.erData = data.expected_receipts || [];
       state.erScope = status;
       state.erLoaded = true;
       markRefreshed('er-error', status === 'open' || status === 'all');
       renderExpectedReceipts();
     } catch (e) {
-      if (generation !== state.erGeneration) return;
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('er-error', 'Failed to load expected receipts', e, refreshExpectedReceipts);
     }
@@ -5917,6 +5958,7 @@
   }
 
   async function refreshSuppliesInventory({ headers } = {}) {
+    const latest = beginLoad('supplies-inventory-error');
     hideError('supplies-inventory-error');
     const container = document.getElementById('supplies-inventory-table');
     if (!state.supplies.inventoryLoaded) {
@@ -5927,6 +5969,7 @@
         fetchSalesAPI('/supplies/inventory', { headers }),
         fetchSalesAPI('/expected-receipts?status=open&limit=500', { headers }),
       ]);
+      if (!latest()) return;
       if (inventoryResult.status === 'rejected') throw inventoryResult.reason;
       const data = inventoryResult.value;
       state.supplies.inventory = (data.items || [])
@@ -5947,7 +5990,10 @@
       populateSupplyProductSelector();
       updateSupplyLowStockBadges();
       renderSuppliesInventory();
+      // Incoming deliveries missing: the stock is current, the page is not complete.
+      return expectedReceiptsResult.status === 'fulfilled';
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       if (e.accessUnavailable || (window.FL && window.FL.isStall(e))) showLoadError('supplies-inventory-error', '', e, refreshSuppliesInventory);
       else {
@@ -6143,6 +6189,7 @@
   }
 
   async function refreshSupplyRequests({ headers } = {}) {
+    const latest = beginLoad('supply-requests-error');
     hideError('supply-requests-error');
     const container = document.getElementById('supply-requests-list');
     if (!state.supplies.requestsLoaded) {
@@ -6150,6 +6197,7 @@
     }
     try {
       const data = await fetchSalesAPI('/supply-requests?status=all&limit=500', { headers });
+      if (!latest()) return;
       // Migration 114: the list moved to Purchase requests, which only Arturo, Luz and Michael see.
       state.supplies.movedTo = typeof data.moved_to === 'string' ? data.moved_to : '';
       state.supplies.requests = (data.supply_requests || []).sort((a, b) =>
@@ -6159,6 +6207,7 @@
       markRefreshed('supply-requests-error');
       renderSupplyRequests();
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       if (e.accessUnavailable || (window.FL && window.FL.isStall(e))) showLoadError('supply-requests-error', '', e, refreshSupplyRequests);
       else {
@@ -6582,8 +6631,8 @@
       const stateEl = chip.querySelector('[data-att-state]');
       const label = chip.querySelector('.att-label').textContent.trim();
 
-      const failed = value !== null && state.attention.failures.has(metric.refresh);
-      const staleNote = renderStaleNote(chip, failed ? state.attention.asOf[metric.refresh] : null);
+      const old = value !== null && state.attention.stale.has(metric.refresh);
+      const staleNote = renderStaleNote(chip, old ? state.attention.asOf[metric.refresh] : null);
 
       if (value === null) {
         chip.dataset.state = 'unknown';

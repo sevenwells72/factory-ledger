@@ -43,9 +43,12 @@ async function open(width) {
   const context = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, timezoneId: 'America/New_York', locale: 'en-US', reducedMotion: 'reduce' });
   await installApiStub(context, tokens, {});
   const down = new Set();
-  const old = { dispatch: false };
+  const old = { dispatch: false }, half = new Set(), hold = { on: false, release: null };
+  let halfSeen = false;
   await context.route(`**://${API_HOST}/**`, async route => {
     const url = new URL(route.request().url()), q = url.searchParams, p = url.pathname;
+    if (p === '/dashboard/api/notes' && hold.on) { await new Promise(done => { hold.release = done; }); return route.fallback(); }
+    if (half.has('supplies') && p === '/expected-receipts' && (halfSeen = !halfSeen) === false) return route.fulfill({ status: 500, json: { error: 'down' } });
     if (down.has(p)) return route.fulfill({ status: 500, json: { error: 'down' } });
     if (p === '/sales/orders/fulfillment-check') return route.fulfill({ json: { summary: {}, orders: orders.map(o => ({ order_id: o.order_id, dispatch_ready: o.dispatch_ready })) } });
     if (p === '/sales/orders/counts') return route.fulfill({ json: { open: orders.filter(o => o.state === 'open').length, ready_to_ship: 2, overdue: 0, shipped: 0, closed: 1, cancelled: 0 } });
@@ -67,7 +70,7 @@ async function open(width) {
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(server.origin + '/index.html');
   await settled(page);
-  return { page, down, old, errors, close: () => context.close() };
+  return { page, down, old, half, hold, errors, close: () => context.close() };
 }
 const settled = page => page.waitForFunction(() => {
   const b = document.getElementById('refresh-btn');
@@ -83,7 +86,7 @@ const noSideways = async (page, what) => assert.ok(await page.evaluate(() => doc
 
 try {
   for (const width of [390, 1440]) {
-    const { page, down, old, errors, close } = await open(width);
+    const { page, down, old, half, hold, errors, close } = await open(width);
 
     // 1. Dispatch review opens exactly the counted orders.
     assert.equal(await count(page, 'dispatchBlocked'), String(COUNTED));
@@ -190,6 +193,47 @@ try {
     await page.locator('.attention-strip').scrollIntoViewIfNeeded();
     await shot(page, 'old-counts', width);
     down.clear(); await refresh(page);
+
+    // A good but narrowed load (Closed receipts, another kind of note) cannot refresh the
+    // count, so the note stays until a load that covers it.
+    for (const [key, tab, narrow, widen, source] of [
+      ['erOverdue', 'expected', '[aria-label="Expected receipt status"] [data-value="closed"]', '[aria-label="Expected receipt status"] [data-value="open"]', '/expected-receipts'],
+      ['todosDue', 'notes', '.notes-filter-btn[data-cat="reminder"]', '.notes-filter-btn[data-cat="all"]', '/dashboard/api/notes'],
+    ]) {
+      const note = chip(page, key).locator('[data-att-stale]'), before = await count(page, key);
+      down.add(source); await refresh(page); down.delete(source);
+      await page.evaluate(t => document.querySelector(`.tab[data-tab="${t}"]`).click(), tab);
+      const answered = page.waitForResponse(r => new URL(r.url()).pathname === source && r.ok());
+      await page.locator(narrow).click(); await answered;
+      await page.waitForFunction(() => document.querySelector('[data-attention="refreshFailures"] [data-att-count]').textContent === '0');
+      assert.equal(await note.getAttribute('hidden'), null, `${key}: a narrowed load cleared the note`);
+      assert.equal(await count(page, key), before);
+      await page.locator(widen).click();
+      await page.waitForFunction(k => document.querySelector(`[data-attention="${k}"] [data-att-stale]`).hidden, key);
+    }
+
+    // Supplies loaded without its incoming deliveries: not a complete refresh.
+    await home(page); await refresh(page);
+    const complete = await page.locator('#last-refreshed').textContent();
+    await page.waitForTimeout(1100);
+    half.add('supplies'); await refresh(page);
+    assert.equal(await page.locator('#last-refreshed').textContent(), complete, '"Updated" moved although incoming deliveries did not load');
+    half.clear(); await refresh(page);
+    assert.notEqual(await page.locator('#last-refreshed').textContent(), complete);
+
+    // Two overlapping loads: the newer one failed, so the older answer arriving last is ignored.
+    await page.evaluate(() => document.querySelector('.tab[data-tab="notes"]').click());
+    hold.on = true;
+    await page.locator('.notes-filter-btn[data-cat="todo"]').click();
+    while (!hold.release) await page.waitForTimeout(20);
+    hold.on = false; down.add('/dashboard/api/notes');
+    await page.locator('.notes-filter-btn[data-cat="all"]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-attention="todosDue"] [data-att-stale]').hidden);
+    down.clear(); hold.release(); hold.release = null;
+    await page.waitForTimeout(400);
+    assert.equal(await chip(page, 'todosDue').locator('[data-att-stale]').getAttribute('hidden'), null, 'an older answer cleared a newer failure');
+    assert.equal(await count(page, 'refreshFailures'), '1');
+    await home(page); await refresh(page);
 
     // The reload nobody asked for (every two minutes) also marks the count.
     await page.evaluate(() => document.querySelector('.tab[data-tab="orders"]').click());

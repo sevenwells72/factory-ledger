@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 13:46 — Old-count notes: three gaps found by Codex closed
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/visual/run-attention-counts.mjs`, `tests/test_batch_a_ui.js`, `tests/test_notes_dashboard_key.js`
+- **What changed:** A good but narrowed load (Closed receipts, another kind of note) no longer clears the out-of-date note; an older overlapping answer can no longer clear or set a failure on any dashboard load; 'Updated' stays put when Supplies loads without its incoming deliveries. Browser test covers all three.
+- **Why:** Codex read-only review, round 1
+
+---
+
 ## 2026-12-17 13:41 — Needs Attention counts open exactly what they count, and old numbers say so
 - **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/dashboard.css`, `dashboard/app-shell.css`, `dashboard/shell-layout.css`, `dashboard/so-list.css`, `dashboard/lot-history.html`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/process-flow.html`, `dashboard/traceability.html`, `main.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_attention_counts_browser.js`, `tests/visual/run-attention-counts.mjs`, `tests/test_sales_order_readiness.py`, `tests/test_background_session_ui.js`, `tests/test_batch_a_ui.js`, `tests/test_notes_dashboard_key.js`, `tests/test_stock_check_ui.js`, `tests/visual/README.md`, `tests/visual/lib/screens.mjs`, `tests/visual/lib/stub.mjs`
 - **What changed:** Dispatch review opens a labelled list of exactly the counted orders (new read-only filter dispatch_review on GET /sales/orders, same order set as the fulfillment check, no 200 limit) with a button back to all open orders. Overdue receipts resets status to Open, clears the search text, ticks Overdue only. Each count shows 'May be out of date, as of [time]' in English and Spanish while its own refresh is failed, at phone width and at zero too. A failed sales-order load counts in Refresh failures; 'Updated' moves only when every load succeeded; hiding an error message no longer clears a failure. Low stock empties the Supplies search box; hidden wording is 'low-stock ingredient or supply items'. New browser and API tests. No database change, not merged, not deployed.
