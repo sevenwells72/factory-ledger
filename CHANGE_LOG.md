@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 07:48 — Assistant: a photo without a readable number never means the paper has none (pull request 348)
+- **File(s) changed:** `assistant_intents.py`, `tests/test_fl_assistant.py`
+- **What changed:** Once a photo is mentioned in any wording, only a plain statement about the paper itself counts as no number
+- **Why:** Codex review of December 17
+
+---
+
 ## 2026-12-16 23:44 — Assistant: no number in any photo is not proof either (pull request 348)
 - **File(s) changed:** `assistant_intents.py`, `tests/test_fl_assistant.py`
 - **What changed:** Covers the attached photo and my photo as well
