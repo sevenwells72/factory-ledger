@@ -593,6 +593,37 @@ def test_a_restored_batch_is_held_by_the_not_sure_correction_that_passed_it_over
     assert f'SET-{oats.tag}' in db_cursor.fetchone()['body']
 
 
+def test_a_restore_notice_that_could_not_be_recorded_is_recorded_later(client, db_cursor, oats, actors, monkeypatch):
+    void(client, actors['owner']['key'], _make_of(db_cursor, oats.setton))
+    _, done = record(client, oats.body(used=oats.reg), 'restore-notice')
+    with monkeypatch.context() as m:
+        m.setattr(person_notices, 'notify', lambda *a, **k: [])
+        restore(db_cursor, _make_of(db_cursor, oats.setton))
+    assert not check(db_cursor, done['transaction_id'])['told'] and kicks == [1]
+    void(client, actors['owner']['key'], done['transaction_id'])         # the hold stays, so the notice is still owed
+    assert wrong_lot_holds.retry(one(db_cursor))['failed'] == 0
+    db_cursor.execute("SELECT count(*) AS n FROM notices WHERE source_key LIKE 'wrong_lot_hold%%'")
+    assert db_cursor.fetchone()['n'] == 2 and check(db_cursor, done['transaction_id'])['told']
+
+
+def test_a_restore_is_refused_while_one_of_its_lots_is_in_use(client, db_cursor, oats, actors, monkeypatch):
+    void(client, actors['owner']['key'], oats.old_make)
+    seen = []
+
+    class Busy:
+        def __getattr__(self, name):
+            return getattr(db_cursor, name)
+
+        def execute(self, query, args=None):
+            if 'FOR UPDATE NOWAIT' in query:
+                seen.append(set(args[0]))
+                raise psycopg2.errors.LockNotAvailable()
+            return db_cursor.execute(query, args)
+    with pytest.raises(main.HTTPException) as refused:
+        wrong_lot_holds.after_restore(main, Busy(), oats.sun_make, None)
+    assert refused.value.status_code == 409 and {oats.sun[1], oats.packed[1], oats.r[1]} <= seen[0]
+
+
 def test_restoring_without_119_holds_nothing(client, db_cursor, before_119, actors):
     void(client, actors['owner']['key'], before_119.cns_make)
     restore(db_cursor, before_119.cns_make)
@@ -622,6 +653,11 @@ def test_the_summary_reads_the_state_of_the_email_that_took_the_place(client, db
     assert state() == 'pending'
     db_cursor.execute("UPDATE notices SET email_status='sent', sent_at=now() WHERE source_key=%s", (f'wrong_lot_hold:{done["transaction_id"]}',))
     assert state() == 'sent'
+    # An earlier failure email that went out does not hide the hold's own email.
+    db_cursor.execute("UPDATE notices SET email_status='pending', sent_at=NULL WHERE source_key=%s", (f'wrong_lot_hold:{done["transaction_id"]}',))
+    wrong_lot_holds._tell(main, db_cursor, done, {k: 'x' for k in ('subject', 'subject_es', 'body', 'body_es')}, kind='wrong_lot_hold_failed')
+    db_cursor.execute("UPDATE notices SET email_status='sent', sent_at=now() WHERE kind='wrong_lot_hold_failed'")
+    assert state() == 'pending'
 
 
 # ── The database change ──

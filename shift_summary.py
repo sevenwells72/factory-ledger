@@ -320,13 +320,12 @@ def owner_email_state(cur, catalog, transaction_id):
     if not alert:       # 119: the email about the hold took its place
         cur.execute("SELECT to_regclass('public.wrong_lot_hold_checks') IS NOT NULL AS present")
         if cur.fetchone()['present']:
-            cur.execute('''SELECT email_status AS status FROM notices WHERE source_key=ANY(%s) AND email_status<>'none'
-                           ORDER BY email_status='sent' DESC, id LIMIT 1''',
-                        ([f'wrong_lot_hold:{transaction_id}', f'wrong_lot_hold_failed:{transaction_id}'],))
+            # The email that says how it stands now: a failure email that went out never hides one still owed.
+            cur.execute('''SELECT CASE WHEN NOT k.told THEN 'pending' ELSE n.email_status END AS status FROM wrong_lot_hold_checks k
+                           LEFT JOIN notices n ON n.source_key=CASE WHEN k.outcome='failed' OR (k.outcome='none' AND k.failed_at IS NOT NULL)
+                               THEN 'wrong_lot_hold_failed:' ELSE 'wrong_lot_hold:' END || k.transaction_id
+                           WHERE k.transaction_id=%s LIMIT 1''', (transaction_id,))
             alert = cur.fetchone()
-            if not alert:
-                cur.execute("SELECT 'pending' AS status FROM wrong_lot_hold_checks WHERE transaction_id=%s AND NOT told", (transaction_id,))
-                alert = cur.fetchone()
     return {'sent': 'sent', 'pending': 'pending'}.get(alert['status'] if alert else None, 'manual_check')
 
 

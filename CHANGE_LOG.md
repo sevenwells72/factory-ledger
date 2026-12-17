@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 19:09 — Hold after a wrong-lot correction: four fixes from the second Codex review
+- **File(s) changed:** `wrong_lot_holds.py`, `shift_summary.py`, `tests/test_wrong_lot_holds.py`
+- **What changed:** Undoing a void locks and rereads the lots it touches, the note before saving also has short limits, a notice owed after undoing a void or after voiding the correction is tried again, a sent failure email no longer hides one still owed
+- **Why:** Codex round 2
+
+---
+
 ## 2026-12-16 19:04 — Hold after a wrong-lot correction: eight fixes from the first Codex review
 - **File(s) changed:** `wrong_lot_holds.py`, `person_notices.py`, `exceptions_enforcement.py`, `shift_summary.py`, `main.py`, `migrations/119_wrong_lot_holds.sql`, `migrations/down/119_wrong_lot_holds_down.sql`, `dashboard/exceptions.js`, `docs/deployments/wrong-lot-holds.md`, `docs/ARCHITECTURE-MAP.md`, `tests/test_wrong_lot_holds.py`, `tests/test_wrong_lot_hold_ui.js`, `tests/test_wrong_lot_hold_browser.js`, `tests/visual/run-wrong-lot-hold.mjs`
 - **What changed:** Short limits on lock waits, holds follow a restored Make or Pack, amended production dates decide the season, a missing notice counts as a failure, one email also when the notice was late, the email lists every shipment, released batches say so, the summary reads the state of the email that took the place

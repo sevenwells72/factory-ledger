@@ -35,6 +35,7 @@ import threading
 import time
 
 import psycopg2.errors
+from fastapi import HTTPException
 from psycopg2.extras import Json
 
 import kosher_oats
@@ -422,15 +423,10 @@ def _subject(facts, plan, es=0):
 def draft_warning(cur, info, product_id, entry_id):
     """What will be put on hold, said before saving. A note only; never raises."""
     try:
-        cur.execute('SAVEPOINT wrong_lot_hold_draft_sp')
-        try:
-            plan = survey(cur, {'product_id': product_id, 'recorded_lot_id': info['recorded_lot_id'],
-                                'used_lot_id': info['used_lot_id'], 'entry_id': entry_id})
-            cur.execute('RELEASE SAVEPOINT wrong_lot_hold_draft_sp')
-        except Exception:
-            cur.execute('ROLLBACK TO SAVEPOINT wrong_lot_hold_draft_sp')
-            cur.execute('RELEASE SAVEPOINT wrong_lot_hold_draft_sp')
-            raise
+        done, plan = _guarded(cur, 'wrong_lot_hold_draft_sp', lambda: survey(cur, {
+            'product_id': product_id, 'recorded_lot_id': info['recorded_lot_id'], 'used_lot_id': info['used_lot_id'], 'entry_id': entry_id}))
+        if not done:
+            raise plan
     except Exception:
         logger.exception('WRONG_LOT_HOLD draft note failed (the correction is not affected)')
         return None
@@ -704,12 +700,16 @@ def _failure_notice(facts):
                     'Mientras tanto, no dejes enviar producto Sunshine, Setton Farms o extra-kosher hecho con estos lotes.')}
 
 
+# A voided correction needs no hold any more, but a hold it did place is still there and Michael must hear of it.
 _PENDING = '''
-    SELECT c.transaction_id, k.outcome, k.told, k.detail FROM wrong_lot_corrections c
-    JOIN ledger_current_transactions t ON t.id=c.transaction_id AND t.effective_status='posted'
+    SELECT c.transaction_id, k.outcome, k.told, k.detail, COALESCE(w.receipt_number, raw.receipt_number) AS receipt_number
+    FROM wrong_lot_corrections c JOIN transactions raw ON raw.id=c.transaction_id
+    JOIN ledger_current_transactions t ON t.id=c.transaction_id
+    LEFT JOIN write_tickets w ON w.id=raw.ticket_id
     LEFT JOIN wrong_lot_hold_checks k ON k.transaction_id=c.transaction_id
     WHERE c.created_at >= (SELECT applied_at FROM migration_markers WHERE name=%s)
-      AND (k.transaction_id IS NULL OR k.outcome='failed' OR NOT k.told)'''
+      AND (k.transaction_id IS NULL OR k.outcome='failed' OR NOT k.told)
+      AND (t.effective_status='posted' OR k.outcome IN ('held','reported'))'''
 
 
 def retry(transaction, api=None):
@@ -747,8 +747,9 @@ def _again(api, cur, transaction_id):
     row = cur.fetchone()
     if not row:
         return None
-    if row['outcome'] in (HELD, REPORTED):          # the holds are there; only the notice is missing
-        if not _tell(api, cur, _facts(cur, transaction_id), row['detail']['notice']):
+    if row['outcome'] in (HELD, REPORTED):          # the holds are there; only a notice is missing
+        owed = [('', row['detail'].get('notice')), *((r['about'], r['notice']) for r in row['detail'].get('restored', []))]
+        if not all([_tell(api, cur, row, notice, about=about) for about, notice in owed if notice]):
             logger.error('WRONG_LOT_HOLD notice still not recorded transaction_id=%s; it stays pending', transaction_id)
             return FAILED
         cur.execute('UPDATE wrong_lot_hold_checks SET told=true WHERE transaction_id=%s', (transaction_id,))
@@ -806,7 +807,20 @@ def after_restore(api, cur, transaction_id, actor_id):
     outputs = _known_outputs(cur, transaction_id)
     if not outputs:
         return
-    steps = _steps(cur)
+    # Lock what came of it and what it came from, and read again until nothing new appears: a Pack from one of
+    # these lots either is seen here, or waits for this and then sees the hold.
+    locked = set()
+    while True:
+        steps = _steps(cur)
+        wanted = {i for out in outputs for i in _spread(steps, out['lot_id'])}
+        wanted = (wanted | {s for s, targets in steps.items() if wanted & set(targets)}) - locked
+        if not wanted:
+            break
+        try:
+            cur.execute('SELECT id FROM lots WHERE id=ANY(%s) ORDER BY id FOR UPDATE NOWAIT', (sorted(wanted),))
+        except psycopg2.errors.LockNotAvailable:
+            raise HTTPException(409, 'One of these lots is being used right now. Nothing was changed; try again in a moment.')
+        locked |= wanted
     for out in outputs:
         lots = _spread(steps, out['lot_id'])
         sources = [s for s, targets in steps.items() if out['lot_id'] in targets]
@@ -834,11 +848,16 @@ def after_restore(api, cur, transaction_id, actor_id):
         plan['batches'] = [b for b in plan['batches'] if b['lot_id'] in mine and b['hold']]
         if plan['batches']:
             _place(cur, facts, plan)
-            told = _tell(api, cur, facts, {'subject': _subject(facts, plan), 'subject_es': _subject(facts, plan, 1),
-                                           'body': _email(facts, plan), 'body_es': _email(facts, plan, 1)},
-                         about=f'_restored:{transaction_id}')
+            notice = {'subject': _subject(facts, plan), 'subject_es': _subject(facts, plan, 1),
+                      'body': _email(facts, plan), 'body_es': _email(facts, plan, 1)}
+            about = f'_restored:{transaction_id}'
+            told = _tell(api, cur, facts, notice, about=about)
+            cur.execute('''UPDATE wrong_lot_hold_checks SET outcome='held', told=told AND %s,
+                               detail=jsonb_set(detail, '{restored}', COALESCE(detail->'restored','[]'::jsonb) || %s)
+                           WHERE transaction_id=%s''', (told, Json([{'about': about, 'notice': notice}]), correction))
             if not told:
-                logger.error('WRONG_LOT_HOLD restored transaction_id=%s is held and on the review list, but its notice was not recorded', transaction_id)
+                logger.error('WRONG_LOT_HOLD restored transaction_id=%s is held; its notice is tried again', transaction_id)
+                kick(api)
 
 
 def mark_released(cur, holds):
