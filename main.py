@@ -187,7 +187,9 @@ class DecimalSafeJSONResponse(JSONResponse):
             cls=DecimalSafeEncoder,
         ).encode("utf-8")
 
+from number_input import NumericInputRoute
 app = FastAPI(title="Factory Ledger System", version="3.1.1", default_response_class=DecimalSafeJSONResponse)
+app.router.route_class = NumericInputRoute
 from fastapi.middleware.cors import CORSMiddleware
 
 app.add_middleware(
@@ -3015,6 +3017,7 @@ DASHBOARD_KEY_ALLOWLIST = frozenset({
     ("GET", "/bom/batches/{batch_id}/formula"),
     ("GET", "/reason-codes"),
     # History / traceability (read-only; traceability.html, process-flow.html)
+    ("GET", "/trace/lot-options"),
     ("GET", "/dashboard/api/inventory/{product_id}/lot-history"),
     ("GET", "/dashboard/api/lot-report/{lot_code}"),
     ("GET", "/transactions/history"),
@@ -11591,6 +11594,24 @@ def trace_ingredient(lot_code: str, product_id: Optional[int] = Query(None), _: 
     except Exception as e:
         logger.error(f"Trace ingredient failed: {e}")
         return JSONResponse(status_code=500, content={"error": str(e)})
+
+
+@app.get("/trace/lot-options")
+def supplier_lot_options(query: str = Query(..., min_length=1, max_length=256), _: bool = Depends(verify_api_key)):
+    """Look up supplier marks across the catalog, including additional codes on one receipt."""
+    with get_transaction() as cur:
+        cur.execute("""WITH codes AS (
+            SELECT id AS lot_id,lot_code AS supplier_lot_code,true AS internal FROM lots
+             WHERE lower(trim(lot_code))=lower(%s)
+            UNION SELECT id,supplier_lot_code,false FROM lots WHERE supplier_lot_code IS NOT NULL
+            UNION SELECT lot_id,supplier_lot_code,false FROM lot_supplier_codes WHERE supplier_lot_code IS NOT NULL
+        ) SELECT l.id AS lot_id,l.lot_code,l.product_id,p.name AS product_name,
+                 c.internal,c.supplier_lot_code,lower(trim(c.supplier_lot_code))=lower(%s) AS exact
+            FROM codes c JOIN lots l ON l.id=c.lot_id JOIN products p ON p.id=l.product_id
+           WHERE %s<>'' AND strpos(lower(c.supplier_lot_code),lower(%s))>0
+           ORDER BY exact DESC,c.internal DESC,l.id DESC,c.supplier_lot_code LIMIT 51""",(query.strip(),)*4)
+        options = cur.fetchall()
+        return {'lots':options[:50],'more':len(options)>50}
 
 
 @app.get("/trace/supplier-lot/{supplier_lot_code}")
