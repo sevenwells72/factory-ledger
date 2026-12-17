@@ -401,3 +401,64 @@ test('a refusal that comes back as an error of the draft itself has the button; 
 for(const path of ['/adjust/prepare','/inventory/found/prepare','/pack/prepare'])test(`${path} never offers the delivery button`,async()=>{
   const h=await harness({path,canCommit:false,onPrepare:()=>({blockers:[refusal('LOT_CODE_TAKEN')]})});assert.equal(h.button('Receive as a new lot'),undefined);
 });
+
+function shortYoshon(){
+  const draft=formulaDraft(true),ing=draft.formula_entry.ingredients[0];
+  Object.assign(ing.candidates[0],{kosher_tier:'extra_kosher',book_lb:100});
+  Object.assign(ing.candidates[1],{kosher_tier:'regular',kosher_hold:true,kosher_allowed:false});
+  return draft;
+}
+test('B74 keeps the full amount on Yoshon until a regular lot and actual lb are confirmed',async()=>{
+  const h=await harness({formula:true,draft:shortYoshon(),payload:{formula_entry:true}});
+  const lot=h.find(n=>n.name==='regular_oats_lot'),lb=h.find(n=>n.name==='regular_oats_lb');
+  const apply=h.button('Confirm regular oats'),check=h.button('Check lots and pounds → new draft');
+  assert.equal(lot.value,'');assert.equal(lb.value,'');assert.equal(h.button('Record').disabled,false);
+  assert.deepEqual(plain(h.controller.entries().lines[0].bags),[{lot_id:11,quantity_lb:160}]);
+  lot.value='12';lot.onchange();assert.equal(h.button('Record').disabled,true);
+  for(const bad of ['','0','-1','12.345','161','bad']){
+    lb.value=bad;lb.oninput();assert.equal(apply.disabled,true);check.onclick();assert.equal(h.requests.length,1);
+  }
+  lb.value='27.25';lb.oninput();assert.equal(apply.disabled,false);apply.onclick();
+  assert.equal(h.button('Record').disabled,true);
+  check.onclick();await flush();
+  assert.deepEqual(h.requests[1].body.ingredient_lines[0].bags,[{lot_id:11,quantity_lb:132.75},{lot_id:12,quantity_lb:27.25}]);
+  assert.deepEqual(h.requests[1].body.lot_confirmations.map(c=>c.lot_id),[11,12]);
+});
+test('B74 Spanish all-regular choice removes the empty Yoshon line',async()=>{
+  const h=await harness({formula:true,language:'es',draft:shortYoshon(),payload:{formula_entry:true}});
+  const lot=h.find(n=>n.name==='regular_oats_lot'),lb=h.find(n=>n.name==='regular_oats_lb');
+  lot.value='12';lot.onchange();lb.value='160';lb.oninput();h.button('Confirmar avena regular').onclick();
+  assert.deepEqual(plain(h.controller.entries().lines[0].bags),[{lot_id:12,quantity_lb:160}]);
+});
+test('B74 no split prompt out of season or with enough Yoshon',async()=>{
+  for(const change of [i=>i.candidates[0].book_lb=200,i=>i.candidates[1].kosher_hold=false]){
+    const draft=shortYoshon();change(draft.formula_entry.ingredients[0]);
+    const h=await harness({formula:true,draft,payload:{formula_entry:true}});
+    assert.equal(h.find(n=>n.dataset.yoshonShort!==undefined),undefined);
+  }
+});
+test('B74 switching a short lot or removing Yoshon cannot assign extra pounds to regular oats',async()=>{
+  const h=await harness({formula:true,draft:shortYoshon(),payload:{formula_entry:true}});
+  choice(h,12).onclick();
+  const lb=h.find(n=>n.name==='regular_oats_lb');
+  assert.equal(lb.value,'');
+  assert.ok(h.controller.entries().issue);
+  lb.value='27.25';lb.oninput();h.button('Confirm regular oats').onclick();
+  h.button('Remove this lot').onclick();
+  assert.deepEqual(plain(h.controller.entries().lines[0].bags),[{lot_id:12,quantity_lb:27.25}]);
+});
+test('B74 changing the original lot with a second row requires actual regular pounds',async()=>{
+  const h=await harness({formula:true,draft:shortYoshon(),payload:{formula_entry:true}});
+  h.button('Add another lot').onclick();choice(h,12).onclick();
+  const lb=h.find(n=>n.name==='bag_lb');
+  assert.equal(lb.value,'');assert.ok(h.controller.entries().issue);
+  lb.value='39';lb.oninput();
+  assert.deepEqual(plain(h.controller.entries().lines[0].bags),[{lot_id:12,quantity_lb:39}]);
+});
+test('B74 an empty row does not inherit Yoshon pounds before a regular lot is chosen',async()=>{
+  const h=await harness({formula:true,draft:shortYoshon(),payload:{formula_entry:true}});
+  h.button('Add another lot').onclick();h.button('Remove this lot').onclick();choice(h,12).onclick();
+  assert.equal(h.find(n=>n.name==='bag_lb').value,'');
+  assert.ok(h.controller.entries().issue);
+  assert.deepEqual(plain(h.controller.entries().lines[0].bags),[]);
+});
