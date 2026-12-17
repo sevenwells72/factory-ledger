@@ -459,7 +459,7 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
         photos.setdefault(photo['transaction_id'], []).append({'id': photo['id'], 'kind': photo['kind']})
     index = receiving_form.receipt_index(receipts)
     matcher = receiving_form.ProductMatcher(cur)
-    matches = {row['row_number']: receiving_form.match_row(row, index, matcher) for row in rows}
+    matches = receiving_form.match_rows(rows, index, matcher)
     packaging = [dict(_row_facts(r, sheet), status=receiving_form.PACKAGING) for r in rows
                  if matches[r['row_number']]['status'] == receiving_form.PACKAGING]
     rows = [r for r in rows if matches[r['row_number']]['status'] != receiving_form.PACKAGING]
@@ -583,10 +583,15 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
 
         walk(origin, lot)
         # Check the origins of both finished lots for a corrected shipment.
-        alternatives = set(wrong_lot.possible_lots(corrections, lot['lot_id']))
-        for correction in wrong_lot.touching(corrections, lot['lot_id']):
-            if (correction.get('entry') or {}).get('type') == 'ship':
+        alternatives = {lot['lot_id']}
+        corrected_shipments = {c['entry']['transaction_id'] for c in wrong_lot.touching(corrections, lot['lot_id'])
+                               if (c.get('entry') or {}).get('type') == 'ship'}
+        for correction in corrections:
+            # Every correction of those shipments: one can be corrected again, from the second lot to a third.
+            if (correction.get('entry') or {}).get('transaction_id') in corrected_shipments:
                 alternatives.update(wrong_lot.lot_ids(correction))
+        for known in sorted(alternatives):
+            alternatives.update(wrong_lot.possible_lots(corrections, known))
         for other_id in sorted(alternatives - {lot['lot_id']}):
             other = wrong_lot.lot_row(cur, other_id)
             tree = other_origin(cur, other)
@@ -955,7 +960,8 @@ def compare_receipt(row, receipt, bol_lines, bol_readable):
     elif not recorded:
         lot_status = DISAGREE
     else:
-        on_bol, in_fl = {_code(p) for p in printed}, {_code(code) for code in recorded}
+        # Leading zeros count here: 000123 and 123 can be two lots of one supplier.
+        on_bol, in_fl = ({re.sub(r'[^A-Z0-9]', '', code.upper()) for code in codes} for codes in (printed, recorded))
         single = (receipt.get('receipts_into_lot') or 1) <= 1
         if fitting and on_bol - in_fl:
             # A lot printed on this product's own BOL line and missing from FL: a supplier recall could not find it.

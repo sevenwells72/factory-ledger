@@ -55,6 +55,9 @@ permission beyond the two read-only ones is refused. No photo is ever copied or 
      the product's full name counts only when no other purchased product in the whole catalog has every word of
      it; the link says `product: only_purchased_product`.
      Show the two lot values as a warning. Other disagreements can still fail the test.
+   - Nothing is dropped in silence: two products on one Form row that fit one FL receipt line are reported, and
+     two Form rows with different BOL numbers never share one receipt line (the row with the receipt's own BOL
+     number keeps it, the other is listed as not matched). The same BOL sent twice is one delivery.
    - List rows as **packaging, not tested** only if every product has an exact packaging-only catalog
      name, a clear packaging name on the short list, or a short box code (the size and letter code staff type
      for a box) that belongs to exactly one box in the catalog and to no other kind of product. A code counts

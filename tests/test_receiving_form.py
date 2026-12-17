@@ -882,3 +882,22 @@ def test_a_product_the_plant_makes_is_never_a_delivery_even_by_its_exact_name():
     by_lot = shelf_match(form_row(day(1), '26-11-12-ZORA-001', ['Rye Cracker Crumbs 5 LB-5lbs-12'], bol='FICT-45'), made)
     assert by_lot['status'] == 'unmatched' and len(by_lot['reasons']) == 1
     assert 'which the plant makes' in by_lot['reasons'][0]
+
+
+def test_two_deliveries_never_share_one_fl_receipt_line():
+    def rows(*bols):
+        return receiving_form.parse_rows([HEADER] + [
+            form_row(day(1), '26-11-12-ZORA-001', ['Peas-50lbs-10'], bol=bol, hour=9 + n) for n, bol in enumerate(bols)])
+
+    def outcomes(fl_bol, *bols):
+        index = receiving_form.receipt_index([dict(line(8, 17, '26-11-12-ZORA-001', 4, day(1), 'Peas', 500.0),
+                                                   bol_reference=fl_bol)])
+        found = receiving_form.match_rows(rows(*bols), index, Shelf())
+        return [found[n]['status'] for n in sorted(found)], found
+    # FL holds the first delivery only: the second is listed, not hidden behind the first.
+    statuses, found = outcomes('FICT-44', 'FICT-44', 'FICT-45')
+    assert statuses == ['matched', 'unmatched']
+    assert 'Form row 2' in found[3]['reasons'][0] and 'both deliveries' in found[3]['reasons'][0]
+    assert outcomes(None, 'FICT-44', 'FICT-45')[0] == ['unmatched', 'unmatched']     # nobody can tell which one it is
+    assert outcomes('FICT-44', 'FICT-44', 'BOL: fict 44')[0] == ['matched', 'matched']    # one delivery, sent twice
+    assert outcomes('FICT-44', 'FICT-44', '')[0] == ['matched', 'matched']

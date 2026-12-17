@@ -1356,3 +1356,36 @@ def test_a_corrected_shipment_whose_real_lot_was_never_made_is_not_a_full_recall
     report, email = drill(plant, read)
     assert report['full_recall_possible'] == 'no'
     assert 'has no make or pack entry' in email['text'] and plant.lots[found] in email['text']
+
+
+@pytest.mark.db
+def test_a_possible_lot_behind_the_corrected_lot_is_checked_too(plant, pre_098_contract):
+    for number in ('091', '096', '109', '118'):
+        plant.cur.execute(next((ROOT / 'migrations').glob(number + '_*.sql')).read_text())
+    chain, read = clean(plant)
+    used, found = plant.lot(chain['cases']), plant.lot(chain['cases'])
+    plant.post('make', [(chain['sugar_lot'], -10), (chain['batch_lot'], 10)], day(2))
+    plant.post('pack', [(chain['batch_lot'], -10), (used, 10)], day(2))
+    plant.post('adjust', [(found, 40)], day(3), reason_code='unknown')               # no make or pack behind it
+
+    def correct(recorded, really, entry):
+        fix = plant.post('adjust', [(recorded, 10), (really, -10)], day(5), reason_code='wrong_lot')
+        plant.cur.execute("""INSERT INTO wrong_lot_corrections(transaction_id, product_id, recorded_lot_id,
+                             used_lot_id, quantity_lb, entry_transaction_id) VALUES (%s,%s,%s,%s,10,%s)""",
+                          (fix, chain['cases'], recorded, really, entry))
+    correct(chain['case_lot'], used, chain['ship'])
+    assert drill(plant, read)[0]['full_recall_possible'] == 'yes'
+    correct(used, found, None)
+    report, email = drill(plant, read)
+    assert report['full_recall_possible'] == 'no' and plant.lots[found] in email['text']
+
+
+def test_a_supplier_lot_with_leading_zeros_is_another_lot():
+    row = {'lot_text': 'L1', 'bol_number': '', 'carrier': '', 'product_entries': [
+        {'text': 'Peas-50lbs-10', 'name': 'Peas', 'cases': 10, 'case_size': 50, 'case_unit': 'lb', 'total_lb': 500}]}
+    receipt = {'form_product': 'Peas-50lbs-10', 'product_id': 4, 'product_name': 'Peas', 'quantity': 500.0, 'unit': 'lb',
+               'lot_code': 'L1', 'supplier_lot_code': '123', 'receipt_number': 'X'}
+    for printed, status in (('000123', 'disagree'), ('1-23', 'agree')):
+        line = {'description': 'Peas', 'lot_numbers': [printed], 'fits': [{'product_id': 4, 'basis': 'same_name'}]}
+        fields = trial_recall.compare_receipt(row, receipt, [line], True)
+        assert next(f for f in fields if f['field'] == 'Supplier lot')['status'] == status

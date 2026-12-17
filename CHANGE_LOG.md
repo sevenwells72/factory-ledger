@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 22:29 — Practice recall: fixes after Codex's third review (pull request 227)
+- **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `docs/deployments/trial-recall.md`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`
+- **What changed:** Two sheet rows with different bill of lading numbers no longer share one receipt, so a delivery missing in Factory Ledger is listed; every lot joined to a corrected shipment, however many corrections away, is checked for its origin; supplier lot numbers that differ only in leading zeros are shown as different.
+- **Why:** Codex read-only review, round 3
+
+---
+
 ## 2026-12-16 22:22 — Practice recall: fixes after Codex's second review (pull request 227)
 - **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`
 - **What changed:** Two Form products that fit one receipt line are now reported instead of one being dropped; a product the plant makes is never accepted as a delivery, even by its exact name; the lot a corrected shipment really took makes the recall answer NO when it has no make or pack entry.

@@ -632,6 +632,46 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
     return result(links, reasons + unresolved)
 
 
+def _delivery_number(text):
+    """A BOL number for telling two deliveries apart: "BOL: fict 44" and "FICT-44" are the same one."""
+    text = re.sub(r'^\s*(?:bol|b/l|bill of lading)(?![a-z])', '', _bol_key(text), flags=re.I)
+    return re.sub(r'[^A-Z0-9]', '', text)
+
+
+def match_rows(rows, index, matcher):
+    """match_row for every row, then across rows: {row_number: outcome}.
+
+    Two rows with different BOL numbers are two deliveries. When both reach one FL receipt line, FL may
+    hold only one of them: the row with the receipt's own BOL number keeps the link, the others lose it
+    and are listed. When no row has that number, none is linked. The same BOL sent twice is one delivery.
+    """
+    outcomes = {row['row_number']: match_row(row, index, matcher) for row in rows}
+    fl_bol = {(line['transaction_id'], line['lot_id']): _delivery_number(line.get('bol_reference'))
+              for lines in index.values() for line in lines}
+    claims = {}
+    for row in rows:
+        bol = _delivery_number(row.get('bol_number'))
+        for link in outcomes[row['row_number']]['links'] if bol else ():
+            claims.setdefault((link['transaction_id'], link['lot_id']), {}).setdefault(bol, []).append(row)
+    for key, by_bol in claims.items():
+        if len(by_bol) < 2:
+            continue
+        for bol, claimants in by_bol.items():
+            if bol == fl_bol.get(key):
+                continue
+            for row in claimants:
+                outcome = outcomes[row['row_number']]
+                link, = [x for x in outcome['links'] if (x['transaction_id'], x['lot_id']) == key]
+                others = sorted({r['row_number'] for other, found in by_bol.items() if other != bol for r in found})
+                outcome['links'].remove(link)
+                outcome['reasons'].append(
+                    f'FL receipt {_receipt_name(link)} ({link["product_name"]}) also fits Form row '
+                    f'{", ".join(map(str, others))}, which has a different BOL number. Not linked: check that FL '
+                    f'holds both deliveries.')
+                outcome['status'] = 'partly_matched' if outcome['links'] else 'unmatched'
+    return outcomes
+
+
 def lot_warning(row, receipt):
     return (f'Warning: Form row {row["row_number"]} lot {row["lot_text"] or "(blank)"} differs from '
             f'FL lot {receipt["lot_code"]}. Linked by unique BOL, date and product.')
@@ -686,8 +726,9 @@ def sync(cur, sheet, *, env=None, sheet_id=SHEET_ID, tab=TAB, dry_run=False):
     rows_new = links_new = 0
     unmatched, unconfirmed, linked_rows, current_links = [], [], 0, []
     packaging, lot_warnings = [], []
+    outcomes = match_rows(rows, index, matcher)
     for row in rows:
-        outcome = match_row(row, index, matcher)
+        outcome = outcomes[row['row_number']]
         if outcome['status'] == PACKAGING:
             packaging.append(dict(describe_row(row, sheet_id, sheet.get('gid')), status=PACKAGING))
         for link in outcome['links']:
