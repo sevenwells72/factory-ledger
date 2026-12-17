@@ -179,6 +179,6 @@
     }
     // Make: what the worker entered on the draft, so "Edit entry" + Prepare keeps it (entry.js).
     function entries(){return formulaApi?{...formulaApi.read(),confirmations:formulaApi.selections(),coconut:formulaApi.coconut()}:null;}
-    prepare();return {invalidate,entries};
+    prepare();return {invalidate,entries,refresh:()=>prepare()};
   };
 })(window);

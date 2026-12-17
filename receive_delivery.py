@@ -23,12 +23,16 @@ def installed(cur):
     return bool(cur.fetchone())
 
 
+def active(cur):
+    cur.execute("SELECT 1 FROM migration_markers WHERE name='123_receive_delivery'")
+    return bool(cur.fetchone()) and installed(cur)
+
+
 def commit(api, cur, request, delivery, actor, commit_one):
     import write_tickets as wt
     if actor['id'] is None:
         wt.fail(403, 'ACTOR_REQUIRED', 'Choose your name first.', message_es='Elige tu nombre primero.')
-    cur.execute("SELECT 1 FROM migration_markers WHERE name='123_receive_delivery'")
-    if not cur.fetchone():
+    if not active(cur):
         wt.fail(409, 'DELIVERY_OFF', 'Use the single product form.', message_es='Usa el formulario de un producto.')
     key = str(delivery.id)
     fingerprint = wt.canonical_hash(delivery.model_dump(mode='json'))

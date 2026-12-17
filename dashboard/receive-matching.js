@@ -28,7 +28,7 @@
     return ui.t(ref+' · '+order.product_name+' · '+open+' lb still expected'+oats,ref+' · '+order.product_name+' · faltan '+open+' lb'+oats);
   }
   function attach(ui){
-    ui.receiveMatching=function({fields,invalidate,supplier,product}){
+    ui.receiveMatching=function({fields,invalidate,supplier,product,deliveryAvailable=()=>{}}){
       const box=ui.el('div',undefined,fields);box.className='wide fields receive-matching';box.hidden=true;box.dataset.receiveMatching='';
       const hint=ui.el('p',ui.t('A photo of the BOL is required on every delivery.','Se requiere una foto del BOL en cada entrega.'),box);hint.className='wide muted';
       const poLabel=ui.el('label',ui.t('PO number on the BOL (if it shows one)','Número de PO en el BOL (si lo muestra)'),box);const po=ui.el('input',undefined,poLabel);po.name='po_number';po.maxLength=100;po.autocomplete='off';
@@ -43,9 +43,10 @@
         for(const order of orders){const option=ui.el('option',orderLabel(order,ui),pick);option.value=String(order.id);}
         const none=ui.el('option',ui.t('None of these','Ninguno de estos'),pick);none.value='none';
         ui.setText(pickStatus,orders.length?'':ui.t('This supplier has no open order for this item. Type the PO number if the BOL shows one.','Este proveedor no tiene pedido abierto para este artículo. Escribe el número de PO si el BOL lo muestra.'));}
-      async function reload(){const mine=++generation;const s=supplier(),p=product();pick.replaceChildren();if(!s?.id)return;
+      async function reload(){const mine=++generation;const s=supplier(),p=product();pick.replaceChildren();deliveryAvailable(false);if(!s?.id)return;
         try{const params=new URLSearchParams({supplier_id:String(s.id)});if(p?.id)params.set('product_id',String(p.id));
           const result=await ui.request('/receive/open-orders?'+params,undefined,{background:true,read:true});if(mine!==generation)return;
+          deliveryAvailable(result.delivery_available===true);
           on=result.available===true;box.hidden=!on;if(on)fill(result.orders||[]);}
         catch(error){if(mine===generation&&on)ui.setText(pickStatus,ui.t('Could not load the open orders. You can still type the PO number.','No se pudieron cargar los pedidos abiertos. Aún puedes escribir el número de PO.'));}}
       return {reload,get pickedReference(){return available.find(o=>String(o.id)===pick.value)?.reference_number;},get on(){return on;},apply(body,attachment){

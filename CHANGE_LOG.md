@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-12-17 12:50 — Wait for change 123 and recheck one delivery product
+- **File(s) changed:** `receive_delivery.py`, `receive_matching.py`, `dashboard/entry.js`, `dashboard/receive-matching.js`, `dashboard/ledger-ticket.js`, `dashboard/receive-delivery.js`
+- **What changed:** Pass server availability through the supplier lookup and refresh only the refused ticket with its existing inputs.
+- **Why:** Protect single-product receiving and keep all other reviewed cards.
+
+---
+
+## 2026-12-17 12:50 — Model the empty product input
+- **File(s) changed:** `tests/test_receive_delivery.js`
+- **What changed:** Give the card input the default browser value.
+- **Why:** Exercise the refresh handler.
+
+---
+
+## 2026-12-17 12:50 — Reproduce early truck control and missing product refresh
+- **File(s) changed:** `tests/test_receive_delivery.py`, `tests/test_receive_delivery.js`
+- **What changed:** Test the migration flag and a refused second card.
+- **Why:** Keep the truck usable during rollout and correction.
+
+---
+
 ## 2026-12-17 10:57 — Separate product receipt links from delivery times on narrow phones
 - **File(s) changed:** `dashboard/receipt.html`, `dashboard/receipt.js`
 - **What changed:** Carried the approved phone display fix from the combined rehearsal.

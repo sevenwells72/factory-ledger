@@ -59,22 +59,29 @@
       });
       invalidate();
     }
-    button(fields,t('Add product to delivery','Agregar producto a la entrega'),add).className='wide';
+    const more=button(fields,t('Add product to delivery','Agregar producto a la entrega'),add);
+    more.className='wide';more.hidden=true;
     return {
+      available(on){more.hidden=on!==true;},
       get multiple(){return lines.length>0;},
       review({first,form,draft,photo,clearFirst,selector,again}) {
         const all = [first,...lines.map(line=>line.read(first))];
-        const slots = [], controls = ui.el('div',undefined,draft);
+        const slots = [], retries=[], controls = ui.el('div',undefined,draft);
         let saving=false, ended=false, request;
         const edit=()=>{ if(!saving && !ended){invalidate();form.hidden=false;form.scrollIntoView({block:'start'});} };
         form.hidden=true;
         all.forEach((body,i)=>{
           ui.el('h2',t('Product ','Producto ')+(i+1)+' / '+all.length,controls);
           if(i)body.delivery_position=i;
-          ui.ticketCard(controls,'/receive/prepare',body,{
+          const card=ui.ticketCard(controls,'/receive/prepare',body,{
             onEdit:edit,onCancel:edit,onNewLot:i?lines[i-1].clearLot:clearFirst,
             allowPhoto:false, deliveryLine:get=>{slots[i]=get;}
           });
+          const retry=button(controls,t('Refresh this product','Actualizar este producto'),()=>{
+            if(saving||ended||request)return;
+            slots[i]=null;retry.hidden=true;card.refresh();
+          });
+          retry.hidden=true;retries.push(retry);
         });
         const save=button(draft,t('Record whole delivery','Registrar toda la entrega'),async()=>{
           if(saving || ended)return;
@@ -103,7 +110,14 @@
           } catch(e) {
             if(ended)return;
             ui.failure(e);
-            if(!e.transport){request=null;controls.inert=false;}
+            if(!e.transport){
+              request=null;controls.inert=false;
+              const index=e.result?.detail?.line-1;
+              const retry=retries[index];
+              if(retry){
+                slots[index]=null;retry.hidden=false;retry.focus();retry.scrollIntoView({block:'center'});
+              }
+            }
             else ui.setText(save,t('Check or retry this same delivery','Verificar o reintentar esta misma entrega'));
           } finally {saving=save.disabled=selector.disabled=false;}
         });
