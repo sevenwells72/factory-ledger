@@ -1697,7 +1697,7 @@ def test_old_production_without_ingredients_is_old_also_in_a_lot_with_new_produc
 @pytest.mark.parametrize('shipped,answer', [(2, 'no'), (1, 'no'), (-1, 'yes')])
 def test_a_shipment_after_a_new_delivery_into_an_older_lot_is_tested(plant, shipped, answer):
     case_lot, _ = plant.receive(plant.product('Sugar Brown'), 400, day(-10))                # sold on as it came
-    plant.post('receive', [(case_lot, 10)], day(1), hour=8, shipper_name='Found inventory')
+    plant.post('receive', [(case_lot, 10)], day(4), shipper_name='Found inventory')
     assert trial_recall._new_deliveries(plant.cur, [case_lot], CUTOFF) == {}              # found stock is no delivery
     plant.post('receive', [(case_lot, 50)], day(1), bol_reference='880417', supplier_id=plant.supplier,
                shipper_name=plant.supplier_name)                         # Nov 12

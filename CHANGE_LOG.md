@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 07:57 — Practice recall test: found stock on another day (pull request 227)
+- **File(s) changed:** `tests/test_trial_recall.py`
+- **What changed:** The test's found stock no longer competes with the delivery for the same Form row
+- **Why:** The new test had a wrong set-up
+
+---
+
 ## 2026-12-17 07:54 — Practice recall: production counts by its own day; shipments after a new delivery into an older lot are tested (pull request 227)
 - **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`
 - **What changed:** An entry without ingredients from before 2026-11-20 causes no NO in any lot; a shipment without a customer counts once a delivery since 2026-11-11 had gone into its lot
