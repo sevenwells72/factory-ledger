@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-17 11:19 — Integrate legacy coverage from B into screen-void-check
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
+## 2026-12-17 11:19 — Retain historical void and order edit coverage
+- **File(s) changed:** `tests/test_sales_order_state_model.py`, `tests/test_order_exit_people.py`
+- **What changed:** Assert synchronized amounts or a protected edit before seeding legacy divergence. Keep the original backfill, list, fulfillment and note checks.
+- **Why:** A current void can no longer generate stale historical data.
+
+---
+
 ## 2026-12-17 11:04 — Integrate shipment voids with screen feedback
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/ledger-ticket.js`, `dashboard/office.html`, `dashboard/receipt.html`, `dashboard/receipt.js`, `main.py`, `order_shipment_sync.py`, `resolution_receipts.py`, `tests/test_order_shipment_sync.py`, `tests/test_sales_order_readiness.py`
 - **What changed:** Kept both receipt changes, shared feedback and the updated ticket script on all four pages.
