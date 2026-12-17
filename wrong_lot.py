@@ -130,11 +130,11 @@ def require_fields(cur, reason_code, other_lot_id, entry_id, *, on=None):
     if other_lot_id is None and entry_id is None:
         return
     if not (active(cur) if on is None else on):
-        a3b.fail(409, 'WRONG_LOT_UNAVAILABLE', 'Naming the other lot is not switched on yet. Nothing was recorded.',
-                 message_es='Indicar el otro lote aún no está activado. No se registró nada.')
+        a3b.fail(409, 'WRONG_LOT_UNAVAILABLE', 'FL cannot record the other lot here. Nothing was recorded. Keep both label codes and ask the office for help.',
+                 message_es='Aquí no se puede indicar el otro lote. No se registró nada. Guarda ambos códigos y pide ayuda a la oficina.')
     if reason_code != REASON:
-        a3b.fail(422, 'WRONG_LOT_ONLY', 'The other lot and the wrong entry belong to the reason "Wrong lot used".',
-                 message_es='El otro lote y la entrada equivocada son del motivo "Lote equivocado".')
+        a3b.fail(422, 'WRONG_LOT_ONLY', 'The reason does not match the lot details. Check the reason and use “Wrong lot used” only for a lot correction.',
+                 message_es='El motivo no corresponde a los datos del lote. Revisa el motivo y usa «Lote equivocado» solo para corregir un lote.')
 
 
 def lock_lots(cur, *lot_ids, entry_id=None):

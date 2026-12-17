@@ -546,12 +546,12 @@ def register_routes(app, api):
         me = _me(api, request)
         with api.get_transaction() as cur:
             if _unavailable(api, cur):
-                _fail(503, 'NOTICES_UNAVAILABLE', 'Notices are not switched on yet.', 'Los avisos aún no están activados.')
+                _fail(503, 'NOTICES_UNAVAILABLE', 'Notices are unavailable. Contact the office directly for urgent updates.', 'Los avisos no están disponibles. Para asuntos urgentes comunícate con la oficina.')
             cur.execute('''UPDATE notices SET read_at=COALESCE(read_at, clock_timestamp())
                            WHERE id=%s AND recipient_actor_id=%s RETURNING *''', (notice_id, me['id']))
             row = cur.fetchone()
             if not row:
-                _fail(404, 'NOTICE_NOT_FOUND', 'That notice is not in your list.', 'Ese aviso no está en tu lista.')
+                _fail(404, 'NOTICE_NOT_FOUND', 'This notice is outside your list. Refresh your notices and check the selected name.', 'Este aviso no está en tu lista. Actualiza los avisos y revisa el nombre elegido.')
             return {'notice': _serialize(row)}
 
     @app.post('/notices/read-all')
@@ -559,7 +559,7 @@ def register_routes(app, api):
         me = _me(api, request)
         with api.get_transaction() as cur:
             if _unavailable(api, cur):
-                _fail(503, 'NOTICES_UNAVAILABLE', 'Notices are not switched on yet.', 'Los avisos aún no están activados.')
+                _fail(503, 'NOTICES_UNAVAILABLE', 'Notices are unavailable. Contact the office directly for urgent updates.', 'Los avisos no están disponibles. Para asuntos urgentes comunícate con la oficina.')
             cur.execute('''UPDATE notices SET read_at=clock_timestamp()
                            WHERE recipient_actor_id=%s AND read_at IS NULL''', (me['id'],))
             return {'marked_read': cur.rowcount}
@@ -572,7 +572,7 @@ def register_routes(app, api):
             _fail(403, 'OWNER_REQUIRED', 'Only Michael sends test notices.', 'Solo Michael envía avisos de prueba.')
         with api.get_transaction() as cur:
             if _unavailable(api, cur):
-                _fail(503, 'NOTICES_UNAVAILABLE', 'Notices are not switched on yet.', 'Los avisos aún no están activados.')
+                _fail(503, 'NOTICES_UNAVAILABLE', 'Notices are unavailable. Contact the office directly for urgent updates.', 'Los avisos no están disponibles. Para asuntos urgentes comunícate con la oficina.')
             stamp = datetime.now(permissions.PLANT_TIMEZONE).strftime('%b %-d, %Y %-I:%M %p ET')
             ids = notify(api, cur, to=[req.person], kind='test', source_key=f'test:{uuid.uuid4().hex}',
                          subject='Test notice from Factory Ledger',

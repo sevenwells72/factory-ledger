@@ -41,7 +41,7 @@
     const undo=ui.el('button',ui.t('Undo link','Deshacer vínculo'),actions);undo.type='button';undo.dataset.undoLink='';
     undo.onclick=()=>{if(note.value.trim().length<5)return ui.notice(ui.t('Type why the link was wrong (at least 5 characters).','Escribe por qué el vínculo estaba mal (al menos 5 caracteres).'));send('/receive/links/'+l.link_id+'/undo',{note:note.value.trim()});};}
   function render(){content.replaceChildren();if(!data)return;
-    if(!data.available){ui.el('p',ui.t('PO number matching is not switched on yet.','La búsqueda por número de PO aún no está activada.'),content);return;}
+    if(!data.available){ui.el('p',ui.t('PO matching is unavailable. Keep the paperwork and ask the office to check the delivery.','No se pueden vincular pedidos ahora. Conserva los documentos y pide a la oficina que revise la entrega.'),content);return;}
     const refresh=ui.el('button',ui.t('Refresh','Actualizar'),content);refresh.type='button';refresh.onclick=load;
     if(!data.can_link)ui.el('p',ui.t('Only Luz or Michael link deliveries to orders.','Solo Luz o Michael vinculan entregas a pedidos.'),content).className='notice-meta';
     ui.el('h2',ui.t('Waiting for an order ('+data.deliveries.length+')','Esperando pedido ('+data.deliveries.length+')'),content);

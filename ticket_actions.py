@@ -30,7 +30,8 @@ def product(api, cur, product_id, lock=False):
     cur.execute('SELECT * FROM products WHERE id=%s' + (' FOR SHARE' if lock else ''), (product_id,))
     row = cur.fetchone()
     if not row:
-        fail('PRODUCT_NOT_FOUND', 'Product is missing; resolve an active product.')
+        fail('PRODUCT_NOT_FOUND', 'FL cannot find this product. Search again and choose an active product.',
+             message_es='FL no encuentra este producto. Busca de nuevo y elige un producto activo.')
     if row['active'] is False:
         fail('PRODUCT_NOT_FOUND', f'{row["name"]} is inactive; resolve an active product.')
     return row
@@ -42,7 +43,8 @@ def lot(api, cur, lot_id, product_id=None, lock=False):
                 (' FOR UPDATE OF l' if lock else ''), (lot_id,))
     row = cur.fetchone()
     if not row:
-        fail('LOT_NOT_FOUND', 'Lot is missing; resolve an existing lot.')
+        fail('LOT_NOT_FOUND', 'FL cannot find that lot. Check the label and select the matching lot.',
+             message_es='FL no encuentra ese lote. Revisa la etiqueta y elige el lote que coincida.')
     label = f'{row["product_name"]} lot {row["lot_code"]}'
     if product_id is not None and row['product_id'] != product_id:
         expected = product(api, cur, product_id)
@@ -93,7 +95,8 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=
         if pid in overrides:
             row = by_id.get(overrides[pid])
             if not row:
-                fail('LOT_NOT_FOUND', 'Lot is missing; resolve an existing lot.')
+                fail('LOT_NOT_FOUND', 'FL cannot find that lot. Check the label and select the matching lot.',
+                     message_es='FL no encuentra ese lote. Revisa la etiqueta y elige el lote que coincida.')
             label = f'{row["product_name"]} lot {row["lot_code"]}'
             if row['product_id'] != pid:
                 expected = product(api, cur, pid)
@@ -179,7 +182,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         for entry in payload.get('ingredient_lots') or []:
             pid = entry['ingredient_product_id']
             if pid in overrides:
-                fail('DUPLICATE_LOT_SELECTION', 'Select one override lot per ingredient.')
+                fail('DUPLICATE_LOT_SELECTION', 'An ingredient has more than one replacement lot. Choose one lot for that ingredient.',
+                     message_es='Un ingrediente tiene más de un lote de reemplazo. Elige un solo lote para ese ingrediente.')
             overrides[pid] = entry['lot_id']
         override_codes = {str(pid): lot(api, cur, lid, pid)['lot_code'] for pid, lid in overrides.items()}
         req = api.MakeRequest(**common, product_name=p['name'], batches=payload['batches'],
@@ -189,7 +193,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         draft = api._make_preview_core(cur, req, product=p, auto_substitute=False,
                                        weighed_output_lb=weighed_output_lb)
         if draft['total_output_lb'] <= 0:
-            fail('INVALID_OUTPUT', f'{p["name"]} requires a positive configured batch weight.')
+            fail('INVALID_OUTPUT', f'{p["name"]} has no valid batch weight. Ask the office to check the pounds per batch.',
+                 message_es=f'Falta un peso válido por tanda para {p["name"]}. Pide a la oficina que revise las libras por tanda.')
         if draft.get('sku_confirmation_required') and not req.confirmed_sku:
             fail('SKU_CONFIRMATION_REQUIRED', f'Confirm {p["name"]} as the output SKU and prepare again.')
         # A5 hook: explicitly substitute recipe inputs before selecting lots.
@@ -217,7 +222,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                 draft['preview_message'] += ' ' + draft['coconut_choice']['draft_en']
                 draft['preview_message_es'] = (draft.get('preview_message_es', '') + ' ' + draft['coconut_choice']['draft_es']).strip()
         if set(overrides) - set(requirements):
-            fail('UNUSED_LOT_SELECTION', 'An ingredient override is not part of this batch.')
+            fail('UNUSED_LOT_SELECTION', 'A selected ingredient is missing from this recipe. Check the batch and remove the extra selection.',
+                 message_es='Un ingrediente seleccionado no figura en la receta. Revisa la tanda y quita la selección adicional.')
         if input_plan is None:
             automatic = {pid: qty for pid, qty in requirements.items() if not formula_state or pid not in formula_state['line_pids']}
             # Make screen only: one suggested lot per ingredient; every other caller is unchanged.
@@ -269,7 +275,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         source = product(api, cur, payload['source_product_id'], lock)
         target = product(api, cur, payload['target_product_id'], lock)
         if source['id'] == target['id']:
-            fail('INVALID_PACK', 'Source and target products must differ.')
+            fail('INVALID_PACK', 'The source and packed product are the same. Check the batch and choose the product you packed.',
+                 message_es='El origen y el producto empacado son iguales. Revisa la tanda y elige el producto que empacaste.')
         products.extend([source, target])
         allocations = payload.get('lot_allocations')
         lot_split = None
@@ -283,7 +290,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         if input_plan is not None:
             allocations = [item for item in input_plan if item['product_id'] == source['id']]
         if allocations and len({a['lot_id'] for a in allocations}) != len(allocations):
-            fail('DUPLICATE_LOT_SELECTION', 'Each source lot may appear only once.')
+            fail('DUPLICATE_LOT_SELECTION', 'A source lot is listed twice. Combine its pounds on one line.',
+                 message_es='Hay un lote de origen repetido. Suma sus libras en una sola línea.')
         legacy_allocations = [{'lot_code': lot(api, cur, a['lot_id'], source['id'])['lot_code'],
                               'quantity_lb': a['quantity_lb']} for a in allocations or []]
         req = api.PackRequest(**common, source_product=source['name'], target_product=target['name'],
@@ -447,7 +455,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         options = {'reason_code': reason['code'], 'held_reason': held_reason}
         specification = {'product_id': p['id'], 'quantity_lb': req.quantity}
     else:
-        fail('TICKET_ACTION_UNAVAILABLE', 'Unsupported action.')
+        fail('TICKET_ACTION_UNAVAILABLE', 'FL cannot prepare this action. Check the entry type and reopen its form.',
+             message_es='FL no puede preparar esta acción. Revisa el tipo de entrada y abre de nuevo el formulario.')
 
     # Product/formula changes that alter the promised quantities need a fresh draft.
     # Balance-only changes are allowed if all exact pinned inputs remain sufficient.
@@ -467,7 +476,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         totals[item['product_id']] = totals.get(item['product_id'], 0) + item['quantity_lb']
         states.append(current)
     if any(abs(totals.get(pid, 0) - qty) > api.BALANCE_EPSILON for pid, qty in requirements.items()):
-        fail('INPUT_PLAN_CHANGED', 'The pinned input quantities do not match current requirements.')
+        fail('INPUT_PLAN_CHANGED', 'The ingredient amounts no longer match the recipe. Prepare a new draft and check each amount.',
+             message_es='Las cantidades de ingredientes ya no coinciden con la receta. Prepara otro borrador y revisa cada cantidad.')
     # A3b hook (R3): the shortfall is measured against the balances just read —
     # at commit under FOR UPDATE — and posted + flagged instead of blocking.
     if action in ('make', 'pack'):
@@ -498,7 +508,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         if existing:
             a12.output_matches(cur, existing['id'], output_product)
             if action in ('make', 'found') and a12.tier(output_product)==a12.EXTRA:
-                fail('KOSHER_NEW_BATCH_LOT_REQUIRED', 'Every extra-kosher make or found entry needs a new lot and its own attestation.')
+                fail('KOSHER_NEW_BATCH_LOT_REQUIRED', 'This extra-kosher entry needs its own lot. Choose a new lot and confirm its kosher status.',
+                     message_es='Esta entrada extra kosher necesita su propio lote. Elige un lote nuevo y confirma su condición kosher.')
             states.append(lot(api, cur, existing['id'], output_product['id'], lock))
             if action == 'found' and stock_by_hand.live_at(cur):
                 if reason['code'] == 'missing_receipt':

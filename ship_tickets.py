@@ -43,9 +43,11 @@ class ShipBase(wt.IdInput):
     def aliases(cls,values):
         values=dict(values)
         if 'happened_at' in values:
-            if 'occurred_at' in values: wt.fail(422,'AMBIGUOUS_EVENT_TIME','Supply one event time.')
+            if 'occurred_at' in values: wt.fail(422,'AMBIGUOUS_EVENT_TIME','Two times were entered for one shipment. Enter only the time it left.',
+                                                message_es='Hay dos horas para un envío. Escribe solo la hora en que salió.')
             values['occurred_at']=values.pop('happened_at')
-        if 'customer_name' in values: wt.fail(422,'IDS_REQUIRED','Use customer_id from /resolve.')
+        if 'customer_name' in values: wt.fail(422,'IDS_REQUIRED','FL needs a customer from the list. Search by name and choose the customer.',
+                                              message_es='FL necesita un cliente de la lista. Busca por nombre y elige el cliente.')
         return values
 
     @validator('bol_reference')
@@ -99,7 +101,8 @@ def same_day(api,payload,actor):
     entered=api.get_plant_now().astimezone(api.PLANT_TIMEZONE).date()
     if happened==entered: return []
     if permissions.role_of(actor) not in ('owner','floor',permissions.SELECTED_OWNER,permissions.SELECTED_STAFF):
-        wt.fail(422,'SHIP_NOT_SAME_DAY','Only owner or floor may acknowledge a shipment outside the same America/New_York plant day.')
+        wt.fail(422,'SHIP_NOT_SAME_DAY','The shipment date differs from today in New York. Check the date or ask the floor lead or owner to confirm it.',
+                message_es='La fecha del envío no es la de hoy en Nueva York. Revísala o pide al encargado de planta o al dueño que la confirme.')
     return [{'code':'SHIP_NOT_SAME_DAY','requires_ack':True,
              'message':'This shipment is outside the same plant day; acknowledge before recording.',
              'message_es':'Este envío es de otro día de planta; confirme antes de registrarlo.',
@@ -144,15 +147,19 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
         lines=[]
         for requested in payload['lines']:
             row=next((r for r in original if r['id']==requested['line_id']),None)
-            if not row: wt.fail(404,'LINE_NOT_FOUND','Line does not belong to this order.')
+            if not row: wt.fail(404,'LINE_NOT_FOUND','That line belongs to another order. Reopen Ship and choose a line from this order.',
+                                message_es='Esa línea es de otro pedido. Abre Enviar de nuevo y elige una línea de este pedido.')
             if row['line_status']=='cancelled': wt.fail(409,'LINE_CANCELLED','Cancelled lines cannot ship.')
             p=ticket_actions.product(api,cur,row['product_id'],False)
             if p['is_service'] and requested.get('lot_allocations') is not None:
-                wt.fail(422,'UNUSED_LOT_SELECTION','Service charges do not consume lots.')
+                wt.fail(422,'UNUSED_LOT_SELECTION','A service charge has no stock lots. Remove the lot selection from the charge.',
+                        message_es='Un cargo por servicio no tiene lotes de inventario. Quita la selección de lote del cargo.')
             remaining=float(row['quantity_lb'])-float(row['quantity_shipped_lb'])
-            if row['line_status']=='fulfilled': wt.fail(409,'LINE_ALREADY_FULFILLED','Line is already fulfilled.')
+            if row['line_status']=='fulfilled': wt.fail(409,'LINE_ALREADY_FULFILLED','This line has already shipped in full. Check its receipt and choose a line with stock left to ship.',
+                                                        message_es='Esta línea ya se envió completa. Revisa el recibo y elige una línea con saldo pendiente.')
             if not p['is_service'] and (requested['quantity_lb']<=0 or requested['quantity_lb']>remaining):
-                wt.fail(422,'QTY_EXCEEDS_REMAINING','Quantity must be positive and within the remaining order quantity.')
+                wt.fail(422,'QTY_EXCEEDS_REMAINING','The amount is zero, negative or above the balance. Enter more than zero and no more than the amount left to ship.',
+                        message_es='La cantidad es cero, negativa o supera el saldo. Escribe una cantidad mayor que cero que no supere lo pendiente de envío.')
             lines.append(dict(requested,product_id=p['id'],product=p,remaining_lb=remaining))
         customer=order_tickets.customer(cur,order['customer_id'],lock=False)
     else:
@@ -170,8 +177,10 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
             else:
                 lines.append(dict(row,product=p))
         original=[]
-        if any(r['product']['is_service'] for r in lines): wt.fail(422,'SERVICE_STANDALONE_UNSUPPORTED','Service charges ship against an order.')
-    if not lines: wt.fail(409,'ORDER_ALREADY_FULFILLED','No remaining lines to ship.')
+        if any(r['product']['is_service'] for r in lines): wt.fail(422,'SERVICE_STANDALONE_UNSUPPORTED','A service charge needs an order. Choose the sales order for this shipment.',
+                                                                   message_es='Un cargo por servicio requiere un pedido. Elige el pedido de venta para este envío.')
+    if not lines: wt.fail(409,'ORDER_ALREADY_FULFILLED','This order has nothing left to ship. Check the shipment receipts before continuing.',
+                          message_es='No queda nada por enviar en este pedido. Revisa los recibos de envío antes de continuar.')
     if lock: api._lock_allocation_products(cur,[r['product_id'] for r in lines if not r['product']['is_service']])
     plan=[]; states={}; display=[]; requirements=[]
     totals={}
@@ -222,7 +231,8 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
         opened=api.check_open_orders_for_ship(cur,customer['id'],customer['name'])
         if opened:
             if lock and permissions.role_of(actor) not in ('office','owner','legacy_ledger',permissions.SELECTED_OWNER,permissions.SELECTED_STAFF):
-                wt.fail(403,'ROLE_NOT_ALLOWED','Only office/owner may acknowledge open sales orders.')
+                wt.fail(403,'ROLE_NOT_ALLOWED','The customer has open orders. Ask the office or owner to review them before shipping separately.',
+                        message_es='El cliente tiene pedidos abiertos. Pide a la oficina o al dueño que los revise antes de enviar por separado.')
             warnings.append({'code':'OPEN_SALES_ORDER_EXISTS','requires_ack':True,'message':'Customer has open orders; confirm this standalone shipment is intentional.','refs':opened})
     draft={'order_id':order['id'] if order else None,'order':order['order_number'] if order else None,
            'customer_id':customer['id'],'customer':customer['name'],'lines':display,'total_lb':sum(r['quantity_lb'] for r in display if not r['is_service']),
@@ -266,7 +276,8 @@ def _sign(order_id,receipt,expires):
     if not key and os.environ.get('ENVIRONMENT','').strip().lower()!='production':
         key=os.environ.get('API_KEY')
     if key and not key.strip(): key=None
-    if not key: wt.fail(503,'SIGNING_NOT_CONFIGURED','Packing slip signing is unavailable.')
+    if not key: wt.fail(503,'SIGNING_NOT_CONFIGURED','FL cannot create a packing slip link. Ask the office to check access to the slip.',
+                        message_es='FL no puede crear el enlace de la nota de empaque. Pide a la oficina que revise el acceso a la nota.')
     return hmac.new(key.encode(),f'{order_id}:{receipt}:{expires}'.encode(),hashlib.sha256).hexdigest()
 
 PACKING_LINK_SECONDS=600
@@ -288,9 +299,11 @@ def shipment_packing_link(order_id,shipment_id):
 
 def verify_packing_link(api,request,receipt,expires,sig):
     try: order_id=int(request.path_params['order_id'])
-    except (ValueError,KeyError): wt.fail(401,'PACKING_SLIP_SIGNATURE_INVALID','Invalid packing slip link.')
+    except (ValueError,KeyError): wt.fail(401,'PACKING_SLIP_SIGNATURE_INVALID','This packing slip link is invalid or expired. Open the order and request a fresh slip.',
+                                          message_es='El enlace de la nota de empaque no es válido o venció. Abre el pedido y solicita otra nota.')
     if expires is None or not int(time.time())<=expires<=int(time.time())+PACKING_LINK_SECONDS or not hmac.compare_digest(sig or '',_sign(order_id,receipt,expires)):
-        wt.fail(401,'PACKING_SLIP_SIGNATURE_INVALID','Packing slip link is invalid or expired.')
+        wt.fail(401,'PACKING_SLIP_SIGNATURE_INVALID','This packing slip link is invalid or expired. Open the order and request a fresh slip.',
+                message_es='El enlace de la nota de empaque no es válido o venció. Abre el pedido y solicita otra nota.')
     shipment=_SHIPMENT_RECEIPT.fullmatch(receipt or '')
     with api.get_transaction() as cur:
         if shipment:
@@ -298,21 +311,25 @@ def verify_packing_link(api,request,receipt,expires,sig):
         else:
             cur.execute('''SELECT s.id FROM shipments s JOIN write_tickets t ON t.id=s.ticket_id
                            WHERE s.sales_order_id=%s AND t.receipt_number=%s AND t.status='committed' ''',(order_id,receipt))
-        if not cur.fetchone(): wt.fail(401,'PACKING_SLIP_SIGNATURE_INVALID','Receipt does not identify this order shipment.')
+        if not cur.fetchone(): wt.fail(401,'PACKING_SLIP_SIGNATURE_INVALID','This receipt does not match the shipment. Check the order number and open the slip from that order.',
+                                       message_es='El recibo no coincide con el envío. Revisa el número del pedido y abre la nota desde ese pedido.')
     return True
 
 def commit(api,cur,row,body,actor,request,entry_timing):
     if actor['id'] is not None and not permissions.name_only(actor):
         cur.execute('SELECT active FROM actors WHERE id=%s FOR SHARE',(actor['id'],))
-        if not cur.fetchone()['active']: wt.fail(403,'ACTOR_INACTIVE','Preparing actor is inactive.')
+        if not cur.fetchone()['active']: wt.fail(403,'ACTOR_INACTIVE','The person who prepared this draft is no longer active. Ask the owner to check access.',
+                                                 message_es='La persona que preparó este borrador ya no está activa. Pide al dueño que revise el acceso.')
     payload=a5.merge_confirmations(row['payload'],[r.dict() for r in body.lot_confirmations])
-    if body.attachment_ref: wt.fail(422,'UNUSED_ATTACHMENT','Use attachment_ids for shipment evidence.')
+    if body.attachment_ref: wt.fail(422,'UNUSED_ATTACHMENT','The shipment photo is in the wrong place. Attach it on the Ship form.',
+                                    message_es='La foto del envío está en el lugar equivocado. Adjúntala en el formulario de envío.')
     payload['attachment_ids']=sorted(set(payload.get('attachment_ids',[])+body.attachment_ids))
     cur.execute('SAVEPOINT ticket_post')
     try:
         ctx=validate(api,cur,row['action'],payload,actor,lock=True,ticket_id=row['id'])
         missing={w['code'] for w in ctx['warnings'] if w.get('requires_ack')}-set(body.acknowledged_warnings)
-        if missing: wt.fail(409,'WARNING_NOT_ACKNOWLEDGED','Acknowledge current shipment warnings.',missing=sorted(missing))
+        if missing: wt.fail(409,'WARNING_NOT_ACKNOWLEDGED','Shipment warnings are still unchecked. Read and confirm each warning on the draft.',
+                            message_es='Falta confirmar avisos del envío. Lee y confirma cada aviso del borrador.',missing=sorted(missing))
         receipt=wt.allocate_receipt(cur,row['action'],ctx['occurred'].astimezone(api.PLANT_TIMEZONE).date())
         if row['action']=='ship_order':
             req=api.ShipOrderRequest(mode='commit',ship_all=False,lines=[api.ShipOrderLineRequest(**r) for r in payload['lines']])
@@ -331,7 +348,8 @@ def commit(api,cur,row,body,actor,request,entry_timing):
                     cur.execute('DELETE FROM shipments WHERE id=%s',(posted['shipment_id'],))
                     result['quantity_shipped']+=posted['quantity_shipped'];result['lots_used']+=posted['lots_used']
         sid=result['shipment_id']
-        if not sid: wt.fail(409,'SHIPMENT_REQUIRED','Shipping must record a shipment.')
+        if not sid: wt.fail(409,'SHIPMENT_REQUIRED','FL could not confirm the shipment. Check for a receipt and ask the office before trying again.',
+                            message_es='FL no pudo confirmar el envío. Busca un recibo y consulta a la oficina antes de intentarlo otra vez.')
         due=datetime.combine(ctx['occurred'].astimezone(api.PLANT_TIMEZONE).date(),day_time(23,59),api.PLANT_TIMEZONE)
         cur.execute("""UPDATE shipments SET bol_reference=%s,proof_status='photo_pending',proof_due_at=%s,ticket_id=%s,entered_by_actor_id=%s,client_source=%s WHERE id=%s""",
                     (payload['bol_reference'],due,row['id'],actor['id'],row['client_source'],sid))
@@ -438,7 +456,8 @@ def register_routes(app,api):
                 cur.execute('SELECT product_id FROM sales_order_lines WHERE id=%s',(line_id,))
                 row=cur.fetchone()
                 if not row or row['product_id']!=product_id:
-                    wt.fail(404,'LINE_NOT_FOUND','The order line does not match this product.')
+                    wt.fail(404,'LINE_NOT_FOUND','This product does not match the shipment line. Check the order and choose the matching product.',
+                            message_es='El producto no coincide con la línea del envío. Revisa el pedido y elige el producto correspondiente.')
             lots=kosher_tiers.sale_lots(cur,product_id,api.available_lots_for_product(cur,product_id,line_id))
             choices=[]
             for lot in lots:
@@ -470,7 +489,8 @@ def register_routes(app,api):
                 payload['order_id']=order_id
                 if req.ship_all:
                     payload['lines']=[{'line_id':r['id'],'quantity_lb':max(0,float(r['quantity_lb'])-float(r['quantity_shipped_lb']))} for r in order_tickets.order_lines(cur,order_id) if r['line_status'] not in ('fulfilled','cancelled')]
-                if len({r['line_id'] for r in payload['lines']})!=len(payload['lines']): wt.fail(422,'DUPLICATE_LINE','Supply each order line once.')
+                if len({r['line_id'] for r in payload['lines']})!=len(payload['lines']): wt.fail(422,'DUPLICATE_LINE','A shipment line appears twice. Combine its quantities on one line.',
+                                                                                                 message_es='Se repite una línea del envío. Suma las cantidades en una sola línea.')
             elif action=='ship_standalone': payload['lines']=[{k:payload.pop(k) for k in ('product_id','lot_id','quantity_lb','lot_allocations')}]
             ctx=validate(api,cur,action,payload,actor)
             late=permissions.late_entry_warning(actor,timing)
