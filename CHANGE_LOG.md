@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 18:16 — Pallet entry for an order: per pallet the product, label date and count, compared with the order (B28)
+- **File(s) changed:** `pallet_entry.py`, `migrations/125_order_pallets.sql`, `migrations/down/125_order_pallets_down.sql`, `dashboard/pallets.html`, `dashboard/pallets.js`, `dashboard/ready-check.js`, `dashboard/dashboard.js`, `main.py`, `permissions.py`, `tests/test_pallet_entry.py`, `tests/test_pallet_entry_ui.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`
+- **What changed:** New page Pallets for an open order: Arturo or Michael enter each pallet (product, date on the label or No date on label, count); FL compares it with what the order still has to ship and shows matches, short or over; a wrong line is removed with a reason; going out short is confirmed. Three add-only tables (database change 125). Only a record: no stock, order status, Ready tick or print changes. Pallet lines from before a shipment that stands no longer count
+- **Why:** Requirement B28, the foundation of the Pallets lane (completion mode, 2026-12-17)
+
+---
+
 ## 2026-12-17 17:42 — Record the December 17 release (pull request 352), the staging deploy setting and the December 17 production entries (changelog rows 418 to 420)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/trial-recall.md`
 - **What changed:** Row 418: release of 345, 227, 347, 348, 349, 350 with database changes 097 and 120, settings and switches; row 419: automatic staging deploys from main on again, with the undo; row 420: wrong-lot links to shipment transaction 2649 and six coconut batch closings ADJ-261217-001 to 006; the practice recall note now says live
