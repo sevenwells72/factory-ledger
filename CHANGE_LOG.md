@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-12-17 13:47 — Replay an unanswered draft save before sending newer edits
+- **File(s) changed:** `dashboard/order-drafts.js`, `dashboard/office.html`, `dashboard/order-confirmation.html`
+- **What changed:** Keep the pending body in the open form and resume from its returned version on Save or Finish. Avoid a second write when unchanged.
+- **Why:** Keep the first save identifiable after a network failure without losing later edits.
+
+---
+
+## 2026-12-17 13:47 — Provide the local test form a stable draft ID
+- **File(s) changed:** `tests/test_order_drafts.js`
+- **What changed:** Use a synthetic draft identifier in the offline browser document.
+- **Why:** The blank test document has no secure-origin UUID generator.
+
+---
+
+## 2026-12-17 13:47 — Reproduce lost draft replies followed by edits
+- **File(s) changed:** `tests/test_order_drafts.js`
+- **What changed:** Exercise a retry, repeated lost replies and finishing from the same on-screen form in local Chrome.
+- **Why:** Protect unstored typing and avoid creating an unrelated order.
+
+---
+
 ## 2026-12-17 13:02 — Register uncertain delivery checks in the owner permission matrix
 - **File(s) changed:** `permissions.py`
 - **What changed:** Apply the existing owner-only decision rule before the named owner check.
