@@ -1358,6 +1358,7 @@ def test_assistant_no_number_said_for_one_shipment_is_not_used_for_another(clien
                        description='Now the other order')
     assert other['kind'] == 'missing_facts'
     # Said before anything was prepared, then a different message: asked once, never assumed.
+    chat = shipping_chat(client, actors)
     model(monkeypatch, ('today_entries', {}))
     turn(client, chat, 'The paper has no number')
     card = ship_draft(client, chat, data, db_cursor, monkeypatch, 'ship_standalone', bol='', paper=paper,
