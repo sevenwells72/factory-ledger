@@ -341,3 +341,23 @@ def test_migration_reruns_and_the_way_back_refuses_with_entries(client, db_curso
     db_cursor.execute('ROLLBACK TO SAVEPOINT back')
     db_cursor.execute("SELECT relrowsecurity FROM pg_class WHERE relname = ANY(%s)", (list(TABLES),))
     assert [r['relrowsecurity'] for r in db_cursor.fetchall()] == [True, True, True]
+
+
+def test_pallet_lines_from_before_a_shipment_that_stands_no_longer_count(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key)                      # 4 cases
+    assert add(client, order, 2).json()['status'] == 'short'
+    assert confirm(client, order).status_code == 201
+    ship(client, order, shipping, key, 50)                                    # those two cases left
+    seen = look(client, order)
+    assert product(seen, order['food']) | {'name': ''} == {'product_id': order['food'], 'name': '', 'unit': 'cases',
+                                                          'ordered': 2, 'on_pallets': 0, 'difference': -2}
+    assert seen['status'] == 'none' and seen['pallets'] == [] and seen['short_confirmed'] is None
+    assert [(e['pallet_number'], e['quantity']) for e in seen['shipped']] == [(1, 2)] and seen['next_pallet_number'] == 1
+    # The rest goes on a new pallet and is compared with what is still to ship.
+    assert add(client, order, 2).json()['status'] == 'matches'
+    # A voided shipment did not leave: its pallet lines count again.
+    db_cursor.execute('SELECT transaction_id FROM sales_order_shipments WHERE sales_order_line_id=%s', (order['line']['id'],))
+    void = client.post(f"/void/{db_cursor.fetchone()['transaction_id']}", json={'reason': 'TEST wrong truck'}, headers=headers(key))
+    assert void.status_code == 200, void.text
+    after = look(client, order)
+    assert after['shipped'] == [] and product(after, order['food'])['on_pallets'] == 4 and after['status'] == 'matches'

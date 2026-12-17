@@ -11,6 +11,8 @@ the entry, or confirms that the order is going out short.
   service charge, minus posted shipments. Cases where the product has a case size, pounds otherwise.
 * Entries are only added. A wrong one is taken out with a reason and stays on record.
 * An entry that puts a product over the order is still saved: the comparison shows it.
+* Pallet lines entered before the order's latest shipment that still stands left with it: they
+  stay on record and no longer count. If that shipment is voided, they count again.
 * "Going out short" is kept with the comparison of that moment. Any later change to the pallets
   or to the order makes it old, and the page asks again.
 * Arturo enters; Michael may too (the same two as the Ready check). The backup floor person is
@@ -51,6 +53,13 @@ ENTRIES_SQL = '''SELECT e.id, e.pallet_number, e.product_id, p.name AS product, 
     WHERE e.sales_order_id=%s ORDER BY e.pallet_number, e.id'''
 
 
+# When the order's latest shipment that still stands was recorded (posted shipments only).
+LAST_SHIPMENT_SQL = '''SELECT MAX(t.created_at) AS at FROM sales_order_lines l
+    JOIN sales_order_shipments x ON x.sales_order_line_id=l.id
+    JOIN ledger_current_transactions ct ON ct.id=x.transaction_id AND ct.effective_status='posted' AND ct.type='ship'
+    JOIN transactions t ON t.id=ct.id WHERE l.sales_order_id=%s'''
+
+
 def active(cur):
     cur.execute('SELECT 1 FROM migration_markers WHERE name=%s', (MARKER,))
     return cur.fetchone() is not None
@@ -89,9 +98,17 @@ def compare(cur, order_id):
         products[r['product_id']] = {'product_id': r['product_id'], 'name': r['name'], 'unit': unit, 'on_pallets': Decimal(0),
                                      'ordered': left / Decimal(r['case_size_lb']) if unit == 'cases' else left}
     cur.execute(ENTRIES_SQL, (order_id,))
-    current, removed = [], []
-    for e in cur.fetchall():
-        (removed if e['removal_id'] else current).append(e)
+    entries = cur.fetchall()
+    cur.execute(LAST_SHIPMENT_SQL, (order_id,))
+    last_shipment = cur.fetchone()['at']
+    current, removed, left = [], [], []
+    for e in entries:
+        if e['removal_id']:
+            removed.append(e)
+        elif last_shipment and e['entered_at'] <= last_shipment:
+            left.append(e)                          # on the truck: the shipment after it still stands
+        else:
+            current.append(e)
     for e in current:
         # A product taken off the order after it was put on a pallet still shows, as over.
         p = products.setdefault(e['product_id'], {'product_id': e['product_id'], 'name': e['product'], 'unit': e['unit'],
@@ -116,7 +133,7 @@ def compare(cur, order_id):
     snapshot = [{'product_id': p['product_id'], 'unit': p['unit'], 'ordered': _num(p['ordered']),
                  'on_pallets': _num(p['on_pallets']), 'difference': _num(p['difference'])}
                 for p in sorted(rows, key=lambda p: p['product_id'])]
-    return rows, current, removed, status, snapshot
+    return rows, current, removed, status, snapshot, left
 
 
 def _entry(e):
@@ -145,7 +162,7 @@ def view(cur, order_id, me):
     if not o:
         fail(404, 'ORDER_NOT_FOUND', 'FL cannot find this order. Go back to the orders list and open it again.',
              'FL no encuentra este pedido. Vuelve a la lista de pedidos y ábrelo otra vez.')
-    rows, current, removed, status, snapshot = compare(cur, order_id)
+    rows, current, removed, status, snapshot, left = compare(cur, order_id)
     pallets = {}
     for e in current:
         pallets.setdefault(e['pallet_number'], []).append(_entry(e))
@@ -158,6 +175,7 @@ def view(cur, order_id, me):
             'pallets': [{'pallet_number': n, 'lines': lines} for n, lines in sorted(pallets.items())],
             'removed': [{**_entry(e), 'reason': e['reason'], 'removed_by': e['removed_by'], 'removed_at': e['removed_at'].isoformat()}
                         for e in removed],
+            'shipped': [_entry(e) for e in left],
             'status': status, 'short_confirmed': _confirmed(cur, order_id, status, snapshot),
             'next_pallet_number': min(max([e['pallet_number'] for e in current], default=0) + 1, 99)}
 
@@ -288,7 +306,7 @@ def register_routes(app, api):
             if note and len(note) > 500:
                 fail(422, 'NOTE_TOO_LONG', 'The note is too long (500 characters at most). Nothing was recorded. Shorten it and confirm again.',
                      'La nota es demasiado larga (500 caracteres como máximo). No se registró nada. Acórtala y confirma otra vez.')
-            _, _, _, status, snapshot = compare(cur, order_id)
+            _, _, _, status, snapshot, _ = compare(cur, order_id)
             if status == 'none':
                 fail(409, 'NO_PALLETS_ENTERED', 'No pallet is entered for this order yet. Nothing was recorded. Enter the pallets first.',
                      'Aún no hay tarimas registradas para este pedido. No se registró nada. Registra primero las tarimas.')

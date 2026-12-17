@@ -117,6 +117,12 @@
       return send(path,{pallet_number:number,product_id:p.product_id,label_date:draft.noDate?null:draft.date,no_label_date:draft.noDate,quantity},holder,()=>{
         draft=null;ui.notice(ui.t('Saved: pallet '+number+' · '+p.name+' · '+amount(quantity,p.unit),'Guardado: tarima '+number+' · '+p.name+' · '+amount(quantity,p.unit,true)),'good');});};}
 
+  function shipped(){
+    if(!(data.shipped||[]).length)return;
+    const box=ui.el('details',undefined,content);box.className='panel';box.dataset.shipped='';ui.el('summary',ui.t('Left with a shipment: '+data.shipped.length,'Salieron con un envío: '+data.shipped.length),box);
+    ui.el('p',ui.t('These pallet lines were entered before the last shipment of this order. They no longer count.','Estas líneas de tarima se registraron antes del último envío de este pedido. Ya no cuentan.'),box);
+    const ul=ui.el('ul',undefined,box);
+    for(const e of data.shipped)ui.el('li',ui.t('Pallet '+e.pallet_number+' · '+entryText(e),'Tarima '+e.pallet_number+' · '+entryText(e,true)),ul);}
   function removed(){
     if(!data.removed.length)return;
     const box=ui.el('details',undefined,content);box.className='panel';box.dataset.removed='';ui.el('summary',ui.t('Removed lines: '+data.removed.length,'Líneas quitadas: '+data.removed.length),box);
@@ -135,7 +141,7 @@
     const home=ui.el('a',ui.t('Back to the dashboard','Volver al panel'),bar);home.href='index.html';home.className='nav-button';home.dataset.flDashboard='';
     if(o.state!=='open'){const p=ui.el('p',ui.t('This order is closed or cancelled. Pallets can only be looked at.','Este pedido está cerrado o cancelado. Las tarimas solo se pueden ver.'),content);p.className='notice';p.dataset.readOnly='';}
     else if(!data.can_write){const p=ui.el('p',ui.t('Arturo or Michael enter the pallets. You can look.','Arturo o Michael registran las tarimas. Tú puedes ver.'),content);p.className='notice';p.dataset.readOnly='';}
-    comparison();goingShort();pallets();form();removed();}
+    comparison();goingShort();pallets();form();shipped();removed();}
   async function load(){if(!orderId||saving===person)return;const mine=++revision;
     try{const r=await ui.request(path);if(mine!==revision)return;data=r;hide();render();}
     catch(error){if(mine===revision){data=null;render();ui.failure(error);}}}
