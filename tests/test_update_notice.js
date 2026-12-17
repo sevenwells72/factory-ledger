@@ -10,7 +10,7 @@ const http = require('node:http');
 const notice = require('../dashboard/update-notice.js');
 
 const root = path.resolve(__dirname, '..');
-const PAGES = ['entry', 'exceptions', 'fl-assistant', 'history', 'index', 'lot-history', 'notices', 'office', 'process-flow',
+const PAGES = ['entry', 'exceptions', 'fl-assistant', 'history', 'index', 'lot-history', 'notices', 'office', 'order-confirmation', 'process-flow',
   'receipt', 'runs', 'sankey', 'shift-summary', 'traceability', 'unmatched-deliveries', 'weekly', 'supplier-joins', 'purchase-requests', 'to-make', 'counts', 'ready-check'];
 
 test('only versioned scripts and stylesheets in the page folder count', () => {
@@ -233,7 +233,7 @@ test('dictation and the Office and Receive handovers tell the page it holds work
   assert.ok(fs.readFileSync(path.join(root, 'dashboard/fl-assistant.html'), 'utf8').includes('fl-assistant.js?v=25'));
   const office = fs.readFileSync(path.join(root, 'dashboard/office.js'), 'utf8');
   assert.match(office, /sessionStorage\.removeItem\('fl-order-ready-draft'\);\s*\/\/[^\n]*\n\s*if\(readyIntent\)document\.dispatchEvent\(new Event\('change'\)\);/);
-  assert.ok(fs.readFileSync(path.join(root, 'dashboard/office.html'), 'utf8').includes('office.js?v=20'));
+  assert.ok(fs.readFileSync(path.join(root, 'dashboard/office.html'), 'utf8').includes('office.js?v=21'));
   const entry = fs.readFileSync(path.join(root, 'dashboard/entry.js'), 'utf8');
   assert.match(entry, /syncReceiveLotControl\(\);\s*\/\/[^\n]*\n\s*document\.dispatchEvent\(new Event\('change'\)\);/);
   assert.ok(fs.readFileSync(path.join(root, 'dashboard/entry.html'), 'utf8').includes('entry.js?v=44'));

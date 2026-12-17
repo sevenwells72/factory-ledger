@@ -1,5 +1,138 @@
 # Change Log
 
+## 2026-12-17 09:57 — Rehearse integration of pull request 351
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/dashboard.js`, `dashboard/office.html`, `dashboard/office.js`, `dashboard/order-confirmation.html`, `dashboard/order-confirmation.js`, `dashboard/order-drafts.js`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/04-guide-luz.md`, `docs/order-drafts.md`, `main.py`, `migrations/121_order_drafts.sql`, `migrations/down/121_order_drafts_down.sql`, `order_confirmation.py`, `order_drafts.py`, `order_tickets.py`, `permissions.py`, `scripts/notice_reminders.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_office_ui.js`, `tests/test_order_drafts.py`, `tests/test_update_notice.js`, `tests/test_weekly_view.py`, `tests/visual/order-drafts.mjs`, `tests/visual/run-order-page-save.mjs`
+- **What changed:** Keep the bilingual refusal and draft lock, both route sets and the photo permission. Load the drafts module before office scripts, update cache versions, keep strict database guards and strip mail settings. Refresh the route fixtures.
+- **Why:** Test the post-release changes in review order.
+
+---
+
+## 2026-12-16 23:41 — Exercise rollback and attempts to reuse a draft
+- **File(s) changed:** `tests/test_order_drafts.py`
+- **What changed:** Test empty rollback, broken attachments, discard between review and record, duplicate saves and absent mail requirements.
+- **Why:** Confirm that invalid or stale requests fail safely.
+
+---
+
+## 2026-12-16 23:41 — Explain order drafts and confirmation in the office guide
+- **File(s) changed:** `docs/operating-model/04-guide-luz.md`
+- **What changed:** Add English and Spanish instructions for saving, finishing, discarding and manually sending.
+- **Why:** Help both office users review the original request and avoid duplicate orders and messages.
+
+---
+
+## 2026-12-16 23:41 — Document customer order draft setup and safe rollback
+- **File(s) changed:** `docs/order-drafts.md`
+- **What changed:** Describe prerequisites, mail controls, private evidence, reminder timing and uncertain delivery handling.
+- **Why:** Give reviewers an explicit checklist before enabling the feature.
+
+---
+
+## 2026-12-16 23:40 — Recheck draft quantities and suppress provisional numbers
+- **File(s) changed:** `order_drafts.py`, `order_tickets.py`, `order_confirmation.py`, `tests/test_order_drafts.py`
+- **What changed:** Validate catalog pouch conversions on both passes and show plain quantities in the customer preview.
+- **Why:** Prevent stale unit conversions and keep draft work unnumbered.
+
+---
+
+## 2026-12-16 23:39 — Run draft checks inside the isolated order browser suite
+- **File(s) changed:** `tests/visual/run-order-page-save.mjs`, `tests/visual/person_selection_fixture.py`, `tests/test_office_ui.js`
+- **What changed:** Use an approved test database name, remove mail settings in the fixture and pin the Office version.
+- **Why:** Use the real app for an end-to-end check while keeping email disabled.
+
+---
+
+## 2026-12-16 23:39 — Exercise the order draft flow on a phone viewport
+- **File(s) changed:** `tests/visual/order-drafts.mjs`
+- **What changed:** Check unresolved names, reopening, reviewed conversion, both languages and the off switch.
+- **Why:** Check the real UI and local API without sending customer mail.
+
+---
+
+## 2026-12-16 23:38 — Check version notices on the confirmation page
+- **File(s) changed:** `tests/test_update_notice.js`
+- **What changed:** Add the new page to the published staff-page checks.
+- **Why:** Check update notices during entry.
+
+---
+
+## 2026-12-16 23:37 — Connect Office and order details to draft and email screens
+- **File(s) changed:** `dashboard/office.html`, `dashboard/office.js`, `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_update_notice.js`
+- **What changed:** Offer draft controls and confirmation to order editors and preserve the normal prepare and record flow.
+- **Why:** Keep the existing order and warning screens in place.
+
+---
+
+## 2026-12-16 23:37 — Show the finished customer email before sending
+- **File(s) changed:** `dashboard/order-confirmation.js`, `dashboard/order-confirmation.html`
+- **What changed:** Display the private source separately, allow a missing address, show send history and require a repeat choice.
+- **Why:** Avoid unreviewed or repeated customer email.
+
+---
+
+## 2026-12-16 23:36 — Add bilingual draft saving and the Needs details list
+- **File(s) changed:** `dashboard/order-drafts.js`
+- **What changed:** Capture unresolved names, empty fields, evidence, reopening, reasoned discard and review on the Office form.
+- **Why:** Let office staff save unfinished customer requests without recording an order.
+
+---
+
+## 2026-12-16 23:35 — Compare production demand independently of refresh time
+- **File(s) changed:** `tests/test_order_drafts.py`
+- **What changed:** Check To make items and database counts across draft saves.
+- **Why:** The view stamps every read with the current time.
+
+---
+
+## 2026-12-16 23:35 — Start the local app before draft test migrations
+- **File(s) changed:** `tests/test_order_drafts.py`
+- **What changed:** Initialize the client before schema locks and enable the four test choices.
+- **Why:** Prevent a test startup lock.
+
+---
+
+## 2026-12-16 23:35 — Check isolated drafts, conversion and fake mail
+- **File(s) changed:** `tests/test_order_drafts.py`
+- **What changed:** Cover empty drafts, staff access, stock isolation, repeated conversion, duplicate warnings, evidence, reminders, delivery audit and uncertain sends.
+- **Why:** Exercise the new workflow on local fixtures only.
+
+---
+
+## 2026-12-16 23:33 — Record draft and confirmation API contracts
+- **File(s) changed:** `tests/fixtures/route_contract/routes.jsonl`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Regenerate the named endpoints and optional order draft reference.
+- **Why:** Pin the expected routes and schemas for review.
+
+---
+
+## 2026-12-16 23:33 — Connect drafts to reviewed tickets and staff reminders
+- **File(s) changed:** `main.py`, `permissions.py`, `order_tickets.py`, `scripts/notice_reminders.py`, `tests/test_weekly_view.py`, `tests/test_named_actor_writes.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Authorize named office routes, enforce one conversion in the existing order transaction and register a weekday notice rule.
+- **Why:** Keep real orders on their normal review and duplicate paths.
+
+---
+
+## 2026-12-16 23:32 — Review and explicitly send a customer order confirmation
+- **File(s) changed:** `order_confirmation.py`
+- **What changed:** Add a disabled-by-default preview and send flow, a private content allowlist, office replies, durable attempt history and replay protection.
+- **Why:** Prevent accidental mail, duplicate sends and exposure of internal order information.
+
+---
+
+## 2026-12-16 23:32 — Save and revisit incomplete customer orders
+- **File(s) changed:** `order_drafts.py`
+- **What changed:** Add private original files, draft revisions, discard reasons, conversion checks and weekday reminders.
+- **Why:** Keep incomplete work separate until an authorized person records a reviewed order.
+
+---
+
+## 2026-12-16 23:31 — Separate incomplete customer orders and confirmation records
+- **File(s) changed:** `migrations/121_order_drafts.sql`, `migrations/down/121_order_drafts_down.sql`
+- **What changed:** Add migration 121 and data-preserving rollback with private tables and no inventory changes.
+- **Why:** Keep draft work outside orders and preserve the sender and exact mail contents.
+
+---
+
 ## 2026-12-17 09:57 — Rehearse integration of pull request 356
 - **File(s) changed:** `CHANGE_LOG.md`, `tests/test_browser_database_prefix.js`, `tests/test_order_create_review.py`, `tests/test_sales_order_state_model.py`, `tests/test_ship_order_idempotency.py`, `tests/test_ship_order_service_line.py`, `tests/test_trusted_browsers.py`, `tests/test_write_tickets.py`, `tests/visual/archive_fixture.py`, `tests/visual/assistant_round_b_page_bridge.py`, `tests/visual/assistant_round_c_page_bridge.py`, `tests/visual/browser-database.mjs`, `tests/visual/d12_fixture.py`, `tests/visual/lot_history_server.py`, `tests/visual/person_selection_fixture.py`, `tests/visual/pilot_ux_page_bridge.py`, `tests/visual/run-adjust-destinations.mjs`, `tests/visual/run-archive-screenshots.mjs`, `tests/visual/run-assistant-round-b.mjs`, `tests/visual/run-back-to-dashboard.mjs`, `tests/visual/run-coconut-choice.mjs`, `tests/visual/run-d12-auth.mjs`, `tests/visual/run-fl-assistant-round-b-page.mjs`, `tests/visual/run-fl-assistant-round-c.mjs`, `tests/visual/run-lot-history.mjs`, `tests/visual/run-luz-limits.mjs`, `tests/visual/run-make-simplify.mjs`, `tests/visual/run-no-stock-by-hand.mjs`, `tests/visual/run-order-page-save.mjs`, `tests/visual/run-pilot-photo-language.mjs`, `tests/visual/run-pilot-ux-review.mjs`, `tests/visual/run-pilot-ux-round.mjs`, `tests/visual/run-weighed-make.mjs`, `tests/visual/run-wrong-lot-hold.mjs`, `tests/visual/run-wrong-lot.mjs`
 - **What changed:** Keep the corrected migration and retry tests and enforce the local browser database prefix.
