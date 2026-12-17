@@ -949,8 +949,8 @@ def release_all(cur, exception_id, hold_ids, release_one):
     with its own receipt, note and record of who pressed."""
     plan = release_all_plan(cur, exception_id, lock=True)
     if not plan['hold_ids'] and not plan['left_out']:
-        _refuse(409, 'CORRECTION_HOLDS_RELEASED', 'This correction has no open holds. Check the lot history for other holds before shipping.',
-                'Esta corrección no tiene retenciones pendientes. Revisa si hay otras retenciones en el historial del lote antes de enviar.')
+        _refuse(409, 'CORRECTION_HOLDS_RELEASED', 'This correction has no open holds. Nothing was changed. Check the lot history for other holds before shipping.',
+                'Esta corrección no tiene retenciones pendientes. No se cambió nada. Revisa si hay otras retenciones en el historial del lote antes de enviar.')
     if sorted(set(hold_ids)) != plan['hold_ids'] or not plan['hold_ids']:
         _refuse(409, 'RELEASE_LIST_CHANGED', 'The list of held batches changed after you opened it. Nothing was released. '
                                              'Open it again and look at the new list.',

@@ -48,8 +48,8 @@ def fail(status, code, en, es, **extra):
 
 
 def _off():
-    fail(409, 'COUNT_UNAVAILABLE', 'Counts are unavailable. Keep the count sheet and ask the office when to enter it.',
-         'Los conteos no están disponibles. Guarda la hoja de conteo y pregunta a la oficina cuándo registrarla.')
+    fail(409, 'COUNT_UNAVAILABLE', 'Counts are unavailable. Nothing was recorded. Keep the count sheet and ask the office when to enter it.',
+         'Los conteos no están disponibles. No se registró nada. Guarda la hoja de conteo y pregunta a la oficina cuándo registrarla.')
 
 
 # ---------------------------------------------------------------------------

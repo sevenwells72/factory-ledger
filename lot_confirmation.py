@@ -459,8 +459,8 @@ def real_supplier(cur, supplier_id, *, lock=False):
         (list(SENTINEL_SUPPLIERS),supplier_id))
     supplier = cur.fetchone()
     if not supplier or supplier['active'] is False or supplier['pseudo']:
-        fail('SUPPLIER_REQUIRED', 'FL needs an active supplier. Search the supplier list and choose who delivered the product.',
-             message_es='FL necesita un proveedor activo. Busca en la lista y elige quién entregó el producto.')
+        fail('SUPPLIER_REQUIRED', 'FL needs an active supplier. Choose who delivered the product. If nobody delivered it, record it as found stock.',
+             message_es='FL necesita un proveedor activo. Elige quién entregó el producto. Si nadie lo entregó, regístralo como inventario encontrado.')
     # Nullable until the separate post-cleanup 066 backfill. The receive core
     # uses the resolved name's existing label convention when this is NULL;
     # provenance always comes from the selected ID, even for colliding labels.

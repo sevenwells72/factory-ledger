@@ -75,7 +75,7 @@ def test_unacknowledged_warning_has_a_fully_spanish_failure_message(client, db_c
 
     error(response, 409, 'WARNING_NOT_ACKNOWLEDGED')
     detail = response.json()['detail']
-    assert detail['message_es'] == 'Confirme las advertencias del borrador antes de registrar.'
+    assert detail['message_es'] == 'Falta confirmar avisos. Lee y confirma cada uno antes de registrar.'
     assert detail['missing'] == ['DUPLICATE_CUSTOMER_PO']
     assert ticket_row(db_cursor, draft)['status'] == 'prepared'
     assert commit(client, draft, key, acknowledged_warnings=detail['missing']).status_code == 200

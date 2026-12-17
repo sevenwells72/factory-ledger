@@ -506,8 +506,8 @@ def _nowait(cur, sql, args):
         cur.fetchall()
     except psycopg2.errors.LockNotAvailable:
         _rehold_fail(409, 'REHOLD_BUSY',
-                     'FL is saving another entry for this batch. Wait for it to finish and refresh the batch details.',
-                     'FL está guardando otra entrada de esta tanda. Espera a que termine y actualiza los datos de la tanda.')
+                     'FL is saving another entry for this batch. Nothing was changed. Wait a minute, refresh the page and try again.',
+                     'FL está guardando otra entrada de esta tanda. No se cambió nada. Espera un minuto, actualiza la página e inténtalo de nuevo.')
 
 
 def rehold(api, cur, exception_id, actor_id, note):

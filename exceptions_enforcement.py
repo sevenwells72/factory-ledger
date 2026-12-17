@@ -1363,7 +1363,7 @@ def require_resolution(row, actor, kind, cur=None):
              approve=f"/exceptions/{row['id']}/approve", reject=f"/exceptions/{row['id']}/reject")
     if row['status'] not in ('open', 'escalated'):
         fail(409, 'EXCEPTION_CLOSED', f'Review item #{row["id"]} is already {row["status"]}. Refresh the list and check its history.',
-             message_es=f'El caso n.º {row["id"]} ya tiene estado {row["status"]}. Actualiza la lista y revisa su historial.',
+             message_es=f'El caso n.º {row["id"]} ya está cerrado. Actualiza la lista y revisa su historial.',
              status=row['status'], resolution_kind=row['resolution_kind'],
              resolved_at=row['resolved_at'].isoformat() if row['resolved_at'] else None)
     choices = RESOLUTION_KINDS.get(row['kind'], DEFAULT_RESOLUTIONS)
