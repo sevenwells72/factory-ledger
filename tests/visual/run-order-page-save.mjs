@@ -4,6 +4,7 @@
 //   node tests/visual/run-order-page-save.mjs
 // Needs local PostgreSQL, .venv-test and Playwright (PLAYWRIGHT_CHANNEL=chrome uses the installed
 // Chrome). No hosted database, no other origin: every other address is aborted.
+import { checkOrderDrafts } from './order-drafts.mjs';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -22,6 +23,8 @@ const server = /^postgres(?:ql)?:\/\/((?:[\w.-]+(?::[\w.-]*)?@)?(?:localhost|127
 assert.ok(server, 'TEST_DATABASE_URL must be a plain local address: postgresql://localhost:5432/name');
 // PGHOST, PGHOSTADDR, PGSERVICE and the like can also send a connection elsewhere: none is passed on.
 const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('PG')));
+delete clean.RESEND_API_KEY;
+delete clean.ORDER_CONFIRMATION_EMAIL_ENABLED;
 const dbName = `factory_ledger_test_ui_save_${process.pid}_${Date.now()}`;
 const dbUrl = name => `postgresql://${server}/${name}`;
 const psql = async (name, ...args) => (await run('psql', [dbUrl(name), '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', ...args], { env: clean, maxBuffer: 16 * 1024 * 1024 })).stdout.trim();
@@ -323,6 +326,8 @@ try {
     assert.deepEqual(luzOffice.filter(a => ends.includes(a)), ['close_order', 'cancel_order', 'cancel_duplicate']);
   });
 
+  await psql(dbName, '-f', path.join(root, 'migrations/109_person_notices.sql'), '-f', path.join(root, 'migrations/121_order_drafts.sql'));
+  await checkOrderDrafts(page, base);
   assert.deepEqual(errors, []);
   for (const name of parts) console.log('  ok: ' + name);
   console.log(`PASS: order page save, ${parts.length} of 9 parts`);
