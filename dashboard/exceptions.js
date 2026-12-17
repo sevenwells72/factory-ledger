@@ -52,7 +52,7 @@
   const HOLD_KINDS=['KOSHER_OATS_HOLD','LOT_REHOLD','WRONG_LOT_HOLD'];
   // Migration 119: a hold from a wrong-lot correction. Certain or only possible, what is still here, and every shipment.
   function heldBatch(host,b,open){const possible=b.certainty==='possible',box=ui.el('div',undefined,host);box.className='held-batch';box.dataset.holdCertainty=b.certainty;
-    const tag=ui.el('span',b.held===false?ui.t('POSSIBLE, nothing left here to hold','POSIBLE, ya no queda nada aquí que retener'):possible?ui.t('ON HOLD: only POSSIBLE','RETENIDO: solo POSIBLE'):ui.t('ON HOLD: CERTAIN','RETENIDO: SEGURO'),box);tag.className='badge stock-critical';
+    ui.el('strong',b.released?ui.t('RELEASED','LIBERADO'):b.held===false?ui.t('POSSIBLE, nothing left here to hold','POSIBLE, ya no queda nada aquí que retener'):possible?ui.t('ON HOLD: only POSSIBLE','RETENIDO: solo POSIBLE'):ui.t('ON HOLD: CERTAIN','RETENIDO: SEGURO'),box);
     ui.el('span',ui.t(' '+b.product_name+' lot '+b.lot_code+(b.made_on?', made '+b.made_on:''),' '+b.product_name+' lote '+b.lot_code+(b.made_on?', hecho el '+b.made_on:'')),box);
     const lb=n=>ui.formatNumber(Number(n))+' lb',here=(b.lots||[]).filter(x=>Number(x.on_hand_lb)>0.005),more=ui.el('details',undefined,box);more.open=open;
     ui.el('summary',ui.t('Still here: '+lb(b.on_hand_lb)+' · Shipped: '+lb(b.shipped_lb),'Aún aquí: '+lb(b.on_hand_lb)+' · Enviado: '+lb(b.shipped_lb)),more);

@@ -14,7 +14,9 @@
 --   3. wrong_lot_hold_checks: one row per correction saying what the hold check
 --      found, so a check that failed or never ran is found and tried again, and
 --      an email that could not be recorded is recorded later.
---   4. The marker. Until it exists no correction places a hold.
+--   4. A notice may have 100,000 characters instead of 8,000, so the one email
+--      about a correction can list every shipment.
+--   5. The marker. Until it exists no correction places a hold.
 --
 -- Nothing is held when this runs: only corrections recorded after the marker are
 -- checked. No ledger row (transactions, transaction_lines) is read or written.
@@ -86,5 +88,15 @@ DO $$ BEGIN
     END IF;
 END $$;
 
--- 4. Marker -----------------------------------------------------------------------
+-- 4. One email that lists every shipment ------------------------------------------
+-- A notice may be longer than 8,000 characters (checked without rewriting the table).
+DO $$ DECLARE c record; BEGIN
+    FOR c IN SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
+             WHERE conrelid='notices'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%char_length(body%<= 8000%' LOOP
+        EXECUTE format('ALTER TABLE notices DROP CONSTRAINT %I', c.conname);
+        EXECUTE format('ALTER TABLE notices ADD CONSTRAINT %I %s', c.conname, replace(c.def, '8000', '100000'));
+    END LOOP;
+END $$;
+
+-- 5. Marker -----------------------------------------------------------------------
 INSERT INTO migration_markers(name) VALUES ('119_wrong_lot_holds') ON CONFLICT (name) DO NOTHING;

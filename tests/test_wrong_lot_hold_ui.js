@@ -69,10 +69,10 @@ test('the release form repeats it, asks who is pressing and releases only this h
 });
 
 test('a certain hold says CERTAIN, and the review item lists held and shipped-out batches', async () => {
-  const held = { ...batch, certainty: 'certain' }, gone = { ...batch, lot_code: 'B-GONE', held: false };
-  const h = await list([{ ...item, kind: 'WRONG_LOT_REVIEW', detail: { review: ['PACKED_LOT_HELD'], message: 'm', message_es: 'm', holds: { held: [held], shipped_out: [gone] } } }]);
+  const held = { ...batch, certainty: 'certain' }, gone = { ...batch, lot_code: 'B-GONE', held: false }, free = { ...batch, lot_code: 'B-FREE', released: true };
+  const h = await list([{ ...item, kind: 'WRONG_LOT_REVIEW', detail: { review: ['PACKED_LOT_HELD'], message: 'm', message_es: 'm', holds: { held: [held, free], shipped_out: [gone] } } }]);
   const all = words(descendants(h.get('content')));
-  for (const text of ['Holds from this correction: 1', 'Retenciones de esta corrección: 1', 'ON HOLD: CERTAIN', 'RETENIDO: SEGURO', 'POSSIBLE, nothing left here to hold', 'POSIBLE, ya no queda nada aquí que retener']) assert.ok(all.includes(text), text);
+  for (const text of ['Holds from this correction: 2', 'Retenciones de esta corrección: 2', 'ON HOLD: CERTAIN', 'RETENIDO: SEGURO', 'RELEASED', 'LIBERADO', 'POSSIBLE, nothing left here to hold', 'POSIBLE, ya no queda nada aquí que retener']) assert.ok(all.includes(text), text);
 });
 
 test('the list badge helper shows both languages, escapes, and says nothing for other holds', () => {

@@ -55,7 +55,8 @@ EPSILON = 0.005
 BUSY_SECONDS = 2.0          # how long a busy lot is tried again inside the correction
 BUSY_PAUSE = 0.2
 RETRY_DELAYS = (5, 60, 300, 900)
-BODY_LIMIT = 7900
+BODY_LIMIT = 95000         # 119 lets a notice be this long, so the one email lists every shipment
+LOCK_WAIT, WORK_TIME = '300ms', '10s'      # the correction is not committed yet: never wait long for anything
 NOTICE_KIND = 'wrong_lot_hold'
 
 _worker = {'lock': threading.Lock(), 'thread': None, 'again': False}
@@ -72,10 +73,16 @@ lb = wrong_lot.lb
 # ---------------------------------------------------------------------------
 # 1. Which batches a correction concerns (read only)
 # ---------------------------------------------------------------------------
+# The day an entry happened, with a date that was amended later.
+_DAY = """COALESCE(CASE WHEN eff.effective_record->>'business_date' IS DISTINCT FROM raw.business_date::text
+                           THEN (eff.effective_record->>'business_date')::date
+                      WHEN (eff.effective_record->>'occurred_at')::timestamptz IS DISTINCT FROM raw.occurred_at
+                           THEN ((eff.effective_record->>'occurred_at')::timestamptz AT TIME ZONE 'America/New_York')::date END,
+                 raw.business_date, (raw.timestamp AT TIME ZONE 'America/New_York')::date)"""
 _OUTPUTS = """
     SELECT DISTINCT o.lot_id, l.lot_code, p.id AS product_id, p.name AS product_name, p.brand, p.kosher_tier, raw.id AS entry_id,
-           raw.receipt_number, COALESCE(raw.business_date, (raw.timestamp AT TIME ZONE 'America/New_York')::date) AS made_on
-    FROM transactions raw
+           raw.receipt_number, """ + _DAY + """ AS made_on
+    FROM transactions raw JOIN ledger_current_transactions eff ON eff.id=raw.id
     JOIN ledger_current_transaction_lines o ON o.transaction_id=raw.id AND o.quantity_lb>0
     JOIN lots l ON l.id=o.lot_id JOIN products p ON p.id=o.product_id
     WHERE raw.type IN ('make','pack') AND {where}
@@ -203,8 +210,8 @@ def _shipments(cur, lot_ids):
             WHERE c.recorded_lot_id IS NOT NULL AND u.lot_id=ANY(%(lots)s)
             GROUP BY u.lot_id, u.product_id, t.id
         )
-        SELECT s.*, raw.customer_name, raw.order_reference, l.lot_code,
-               to_char(COALESCE(raw.business_date, (raw.timestamp AT TIME ZONE 'America/New_York')::date), 'YYYY-MM-DD') AS shipped_on,
+        SELECT s.*, eff.effective_record->>'customer_name' AS customer_name, eff.effective_record->>'order_reference' AS order_reference,
+               l.lot_code, to_char(""" + _DAY + """, 'YYYY-MM-DD') AS shipped_on,
                ARRAY(SELECT so.order_number FROM sales_order_shipments x JOIN sales_order_lines sol ON sol.id=x.sales_order_line_id
                      JOIN sales_orders so ON so.id=sol.sales_order_id
                      WHERE x.transaction_id=s.transaction_id AND sol.product_id=s.product_id
@@ -213,7 +220,7 @@ def _shipments(cur, lot_ids):
                      JOIN sales_orders so ON so.id=sol.sales_order_id
                      WHERE x.transaction_id=s.transaction_id AND x.product_id=s.product_id
                      ORDER BY 1) AS order_numbers
-        FROM shipped s JOIN transactions raw ON raw.id=s.transaction_id JOIN lots l ON l.id=s.lot_id
+        FROM shipped s JOIN transactions raw ON raw.id=s.transaction_id JOIN ledger_current_transactions eff ON eff.id=raw.id JOIN lots l ON l.id=s.lot_id
         ORDER BY shipped_on, s.transaction_id, s.lot_id""", {'lots': sorted(lot_ids)})
     found = {}
     for row in cur.fetchall():
@@ -557,7 +564,7 @@ def settle(api, cur, transaction_id, late=False):
         wrong_lot.review_holds(cur, facts, {'held': held, 'shipped_out': gone}, add=review)
     told = outcome == NONE or _tell(api, cur, facts, detail['notice'])
     _keep(cur, transaction_id, outcome, detail, told)
-    return {'outcome': outcome, 'told': told, 'emailed': outcome != NONE and told, 'held': held, 'shipped_out': gone,
+    return {'outcome': outcome, 'told': told, 'held': held, 'shipped_out': gone,
             'certainty': plan['certainty'] if plan else None}
 
 
@@ -569,10 +576,10 @@ def _keep(cur, transaction_id, outcome, detail, told):
                 (transaction_id, outcome, Json(detail), told, outcome))
 
 
-def _tell(api, cur, facts, notice, kind=NOTICE_KIND):
+def _tell(api, cur, facts, notice, kind=NOTICE_KIND, about=''):
     """Record Michael's notice (emailed right after). True only when it is really on record."""
-    key = f'{kind}:{facts["transaction_id"]}'
-    person_notices.notify(api, cur, to=['Michael'], kind=kind, source_key=key, subject=notice['subject'], body=notice['body'],
+    key = f'{kind}{about}:{facts["transaction_id"]}'
+    person_notices.notify(api, cur, to=['Michael'], kind=kind, source_key=key, body_limit=BODY_LIMIT, subject=notice['subject'], body=notice['body'],
                           subject_es=notice['subject_es'], body_es=notice['body_es'],
                           link=f'receipt.html?number={facts["receipt_number"]}' if facts['receipt_number'] else 'exceptions.html')
     cur.execute('SELECT 1 FROM notices WHERE source_key=%s', (key,))
@@ -583,10 +590,16 @@ def _tell(api, cur, facts, notice, kind=NOTICE_KIND):
 # 4. Around it: the correction is never affected, and a failure is never silent
 # ---------------------------------------------------------------------------
 def _guarded(cur, name, work):
-    """Run `work` in a savepoint. (True, its result), or (False, the error) with everything it wrote undone."""
+    """Run `work` in a savepoint, with short limits on waiting for any lock and on any one query.
+    (True, its result), or (False, the error) with everything it wrote undone."""
+    cur.execute("SELECT current_setting('lock_timeout') AS lock_wait, current_setting('statement_timeout') AS work_time")
+    before = cur.fetchone()
     cur.execute(f'SAVEPOINT {name}')
     try:
+        cur.execute("SELECT set_config('lock_timeout',%s,true), set_config('statement_timeout',%s,true)", (LOCK_WAIT, WORK_TIME))
         result = work()
+        cur.execute("SELECT set_config('lock_timeout',%s,true), set_config('statement_timeout',%s,true)",
+                    (before['lock_wait'], before['work_time']))
         cur.execute(f'RELEASE SAVEPOINT {name}')
         return True, result
     except Exception as exc:
@@ -619,7 +632,9 @@ def after_correction(api, cur, transaction_id):
             kick(api)
         if result['outcome'] == NONE:
             return {'told': False, 'holds': None, 'warning': None}
-        return {'told': result['emailed'], 'warning': _saved_note(result), 'holds': {
+        # A notice that could not be recorded now is on record as owed and goes out within seconds, so the
+        # other emails of this correction stay away either way: one email.
+        return {'told': True, 'warning': _saved_note(result), 'holds': {
             'outcome': result['outcome'], 'certainty': result['certainty'],
             'held': [{k: b[k] for k in ('lot_id', 'lot_code', 'product_name', 'certainty')} for b in result['held']]}}
     logger.error('WRONG_LOT_HOLD_FAILED transaction_id=%s (correction preserved, will be tried again)', transaction_id, exc_info=result)
@@ -733,16 +748,18 @@ def _again(api, cur, transaction_id):
     if not row:
         return None
     if row['outcome'] in (HELD, REPORTED):          # the holds are there; only the notice is missing
-        if _tell(api, cur, _facts(cur, transaction_id), row['detail']['notice']):
-            cur.execute('UPDATE wrong_lot_hold_checks SET told=true WHERE transaction_id=%s', (transaction_id,))
+        if not _tell(api, cur, _facts(cur, transaction_id), row['detail']['notice']):
+            logger.error('WRONG_LOT_HOLD notice still not recorded transaction_id=%s; it stays pending', transaction_id)
+            return FAILED
+        cur.execute('UPDATE wrong_lot_hold_checks SET told=true WHERE transaction_id=%s', (transaction_id,))
         return row['outcome']
     done, result = _attempt(api, cur, transaction_id, late=True)
     if done:
         ok, problem = _guarded(cur, 'wrong_lot_hold_note_sp', lambda: wrong_lot.hold_saved_later(cur, transaction_id))
         if not ok:
             logger.error('WRONG_LOT_HOLD review item not updated transaction_id=%s', transaction_id, exc_info=problem)
-        logger.info('WRONG_LOT_HOLD saved later transaction_id=%s outcome=%s', transaction_id, result['outcome'])
-        return result['outcome']
+        logger.info('WRONG_LOT_HOLD saved later transaction_id=%s outcome=%s told=%s', transaction_id, result['outcome'], result['told'])
+        return result['outcome'] if result['told'] else FAILED
     logger.error('WRONG_LOT_HOLD_FAILED again transaction_id=%s; it stays pending', transaction_id, exc_info=result)
     if row['outcome'] is None or not row['told']:
         report_failure(api, cur, transaction_id)
@@ -778,7 +795,63 @@ def _run(api, delays, sleep):
 
 
 # ---------------------------------------------------------------------------
-# 5. For the receipt of the correction, and for putting a batch back on hold
+# 5. A voided Make or Pack that is brought back
+# ---------------------------------------------------------------------------
+def after_restore(api, cur, transaction_id, actor_id):
+    """The void of a Make or Pack is undone, so its stock is here again: what is on hold because of the lots it used
+    goes on hold with it, and a "Not sure" correction that passed it over because nothing was left now holds it.
+    Not guarded: a restore that cannot be held is refused, since nothing else would stop that stock."""
+    if not active(cur):
+        return
+    outputs = _known_outputs(cur, transaction_id)
+    if not outputs:
+        return
+    steps = _steps(cur)
+    for out in outputs:
+        lots = _spread(steps, out['lot_id'])
+        sources = [s for s, targets in steps.items() if out['lot_id'] in targets]
+        roots = sorted({h['root_id'] for rows in lot_holds.open_holds(cur, sources).values() for h in rows})
+        if roots:
+            lot_holds._lock_roots(cur, roots)
+            cur.execute('SELECT id, lot_id, reason_code FROM lot_holds WHERE id=ANY(%s) AND released_at IS NULL ORDER BY id', (roots,))
+            for root in cur.fetchall():
+                for lot_id in lots:
+                    if lot_id != root['lot_id']:
+                        lot_holds._insert(cur, lot_id, transaction_id, actor_id, {'restored_transaction_id': transaction_id},
+                                          root_hold_id=root['id'], reason=root['reason_code'])
+    cur.execute('''SELECT c.transaction_id FROM wrong_lot_corrections c JOIN wrong_lot_hold_checks k ON k.transaction_id=c.transaction_id
+                   JOIN ledger_current_transactions t ON t.id=c.transaction_id AND t.effective_status='posted'
+                   WHERE c.entry_transaction_id IS NULL AND k.outcome<>'failed' ORDER BY 1''')
+    for correction in [r['transaction_id'] for r in cur.fetchall()]:
+        facts = _facts(cur, correction)
+        plan = survey(cur, facts)
+        if not plan:
+            continue
+        cur.execute("SELECT lot_id FROM lot_holds WHERE reason_code=%s AND root_hold_id IS NULL AND detail->>'correction_transaction_id'=%s",
+                    (REASON, str(correction)))
+        done = {r['lot_id'] for r in cur.fetchall()}
+        mine = {o['lot_id'] for o in outputs} - done
+        plan['batches'] = [b for b in plan['batches'] if b['lot_id'] in mine and b['hold']]
+        if plan['batches']:
+            _place(cur, facts, plan)
+            told = _tell(api, cur, facts, {'subject': _subject(facts, plan), 'subject_es': _subject(facts, plan, 1),
+                                           'body': _email(facts, plan), 'body_es': _email(facts, plan, 1)},
+                         about=f'_restored:{transaction_id}')
+            if not told:
+                logger.error('WRONG_LOT_HOLD restored transaction_id=%s is held and on the review list, but its notice was not recorded', transaction_id)
+
+
+def mark_released(cur, holds):
+    """The batches a review item lists, with released=True on each one this correction no longer holds."""
+    ids = {i for b in holds.get('held') or [] for i in [b.get('hold_id'), *(b.get('carried_from_hold_ids') or [])] if i}
+    cur.execute('SELECT id FROM lot_holds WHERE id=ANY(%s) AND released_at IS NULL', (sorted(ids),))
+    still = {r['id'] for r in cur.fetchall()}
+    return dict(holds, held=[b if {b.get('hold_id'), *(b.get('carried_from_hold_ids') or [])} & still else dict(b, released=True)
+                             for b in holds.get('held') or []])
+
+
+# ---------------------------------------------------------------------------
+# 6. For the receipt of the correction, and for putting a batch back on hold
 # ---------------------------------------------------------------------------
 def certain_links(api, cur):
     """The corrections a hold follows: both lots and the entry known. False before 119 (a hold then follows

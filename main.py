@@ -10714,6 +10714,8 @@ def _append_transaction_correction(
         result = resolution_receipts.record_void(sys.modules[__name__], cur, transaction_id, result,
                                                  receipt_actor, reason, ticket=receipt_ticket)
     wrong_lot.after_correction_event(cur, transaction_id, event_type, entered_by_actor_id)     # 118: the review list follows
+    if event_type == 'restore' and transaction['type'] in ('make', 'pack'):
+        wrong_lot_holds.after_restore(sys.modules[__name__], cur, transaction_id, entered_by_actor_id)    # 119
     return result
 
 

@@ -23,13 +23,14 @@ The season is judged by the day the batch was made.
 - A packed lot that joins an existing hold is freed by the one release of that hold. Every other held batch has its own review item and its own release.
 - Each correction places its own holds. Two "Not sure" corrections on one batch need two releases.
 - A known batch is held even when nothing is left of it. A "possible" batch with nothing left is only listed.
-- A known batch that was voided is held too, because its stock comes back if the void is undone.
+- A known batch that was voided is held too, because its stock comes back if the void is undone. When the void of any other Make or Pack is undone, what it made goes on hold if it used something on hold, or if a "Not sure" correction had passed it over; Michael gets a notice for the second case.
+- A production date that was corrected later counts, not the first one.
 
 **Release.** Only Michael, on the review list, with a note and the choice of who is pressing. Voiding the correction or recording a later one releases nothing. Putting a released batch back on hold also covers lots linked to it by a correction whose lots and entry are all known; never "possible" ones.
 
-**Telling Michael.** One notice, emailed, for each correction that holds something or has shipments to look at. It takes the place of the "two kinds of lot" and "over 500 lb" emails for that correction, and says both things. Shipments are listed with customer, order, date, lot and pounds. Nothing is sent to a customer.
+**Telling Michael.** One notice, emailed, for each correction that holds something or has shipments to look at. It takes the place of the "two kinds of lot" and "over 500 lb" emails for that correction, and says both things. Change 119 allows a notice of 100,000 characters, so the email lists every shipment. Shipments are listed with customer, order, date, lot and pounds. Nothing is sent to a customer.
 
-**When the hold fails.** The correction stands. Michael gets an email and a review item saying nothing is on hold. It is tried again after 5 seconds, 1, 5 and 15 minutes, and every night by `scripts/exceptions_sweep.py`. When it saves, Michael gets one more email. `wrong_lot_hold_checks` has one row per checked correction, so a correction with no row at all is found and checked too. The nightly run ends as failed while any is left.
+**When the hold fails.** The hold step waits at most about 2 seconds for anything busy. The correction stands. Michael gets an email and a review item saying nothing is on hold. It is tried again after 5 seconds, 1, 5 and 15 minutes, and every night by `scripts/exceptions_sweep.py`. When it saves, Michael gets one more email. `wrong_lot_hold_checks` has one row per checked correction, so a correction with no row at all is found and checked too. The nightly run ends as failed while any is left.
 
 ## Release order
 
@@ -42,4 +43,4 @@ Only corrections recorded after step 3 are checked. The December 8 entries are n
 ## Undo
 
 - **Switch off without losing anything:** `DELETE FROM migration_markers WHERE name='119_wrong_lot_holds';` New corrections place no hold. Holds already placed stay, still stop shipping and can still be released.
-- **Full undo:** `migrations/down/119_wrong_lot_holds_down.sql`. It refuses once any hold, review item or finding exists.
+- **Full undo:** `migrations/down/119_wrong_lot_holds_down.sql`. It refuses once any hold, review item or finding exists. The longer limit for notices stays; it refuses nothing.

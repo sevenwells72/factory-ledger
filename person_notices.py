@@ -123,7 +123,7 @@ def name_of(cur, actor_id):
 # ---------------------------------------------------------------------------
 # 2. Recording a notice (caller's transaction). Never raises.
 # ---------------------------------------------------------------------------
-def notify(api, cur, *, to, kind, source_key, subject, body, subject_es=None, body_es=None, link=None, email=True):
+def notify(api, cur, *, to, kind, source_key, subject, body, subject_es=None, body_es=None, link=None, email=True, body_limit=8000):
     """Record one notice for each named person. Returns the new notice ids.
 
     `to`: names from PEOPLE. `source_key` identifies what the notice is about: the
@@ -151,8 +151,8 @@ def notify(api, cur, *, to, kind, source_key, subject, body, subject_es=None, bo
                                                    subject_es,body_es,link,email_status)
                                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                                ON CONFLICT (recipient_actor_id,source_key) DO NOTHING RETURNING id''',
-                            (actor_id, name, kind, source_key[:200], subject[:300], body[:8000],
-                             subject_es[:300] if subject_es else None, body_es[:8000] if body_es else None,
+                            (actor_id, name, kind, source_key[:200], subject[:300], body[:body_limit],
+                             subject_es[:300] if subject_es else None, body_es[:body_limit] if body_es else None,
                              link, status))
                 row = cur.fetchone()
                 if row:

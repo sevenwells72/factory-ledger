@@ -28,4 +28,5 @@ BEGIN
     ALTER TABLE lot_holds ADD CONSTRAINT lot_holds_reason_code_check
         CHECK (reason_code IN ('KOSHER_OATS_NOT_YASHAN', 'OWNER_REHOLD'));
     -- The exceptions kind constraint keeps naming WRONG_LOT_HOLD: a wider check rejects nothing.
+    -- The same for the longer notices.
 END $$;

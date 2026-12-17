@@ -1204,6 +1204,9 @@ def _view(cur, row, actor=None, *, unverified=None, presses=None, press_on=None)
     item['unverified'] = item.get('resolution_kind') == UNVERIFIED
     item['overdue'] = bool(item['due_at'] and item['status'] in ('open', 'escalated')
                            and item['due_at'] < datetime.now(PLANT_TIMEZONE))
+    if item['kind'] == 'WRONG_LOT_REVIEW' and (item['detail'] or {}).get('holds'):
+        import wrong_lot_holds
+        item['detail'] = dict(item['detail'], holds=wrong_lot_holds.mark_released(cur, item['detail']['holds']))
     _nest(item, 'product_id', 'product_name', 'product')
     _nest(item, 'lot_id', 'lot_code', 'lot', 'lot_code')
     _nest(item, 'owner_actor_id', 'owner_name', 'owner')

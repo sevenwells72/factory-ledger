@@ -1,5 +1,6 @@
 """The hold after a wrong-lot correction (migration 119, wrong_lot_holds.py).
 LOCAL test database only. Owner decisions of 2026-12-16."""
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -12,6 +13,7 @@ import adjustment_alerts
 import lot_holds
 import main
 import person_notices
+import shift_summary
 import wrong_lot_holds
 from tests.test_actor_attribution import actors, client  # noqa: F401
 from tests.test_trace_batch_input_tree import post
@@ -426,11 +428,21 @@ def test_the_email_stays_inside_its_limit_and_says_what_was_left_out(db_cursor, 
     facts = {'receipt_number': 'AJ-1', 'transaction_id': 1, 'recorded_lot_code': 'R', 'used_lot_code': None, 'actor_name': None,
              'product_name': 'Oats', 'lb': 900, 'entry_label': None, 'entry_label_es': None, 'labels': dict.fromkeys(
                  ('recorded', 'used', 'recorded_es', 'used_es'))}
-    for count in (3, 20, 400):
-        for es in (0, 1):
-            text = wrong_lot_holds._email(facts, {'certainty': 'possible', 'basis': 'oats', 'batches': [batch] * count}, es)
-            assert len(text) <= 8000 and ('500 lb' in text) and text.count('POSS' if not es else 'POSIBLE') > 1
-    assert 'has every one' in wrong_lot_holds._email(facts, {'certainty': 'possible', 'basis': 'oats', 'batches': [batch] * 400})
+    plan = lambda count: {'certainty': 'possible', 'basis': 'oats', 'batches': [batch] * count}
+    for es in (0, 1):
+        full = wrong_lot_holds._email(facts, plan(60), es)
+        assert full.count('SO-1') == 540 and 8000 < len(full) <= 95000      # every shipment of every batch
+        huge = wrong_lot_holds._email(facts, plan(3000), es)
+        assert len(huge) <= 95000 and '500 lb' in huge and ('has every one', 'las tiene todas')[es] in huge
+
+
+def test_a_long_notice_is_kept_whole(db_cursor, oats):
+    db_cursor.execute("SELECT count(*) AS n FROM pg_constraint WHERE conrelid='notices'::regclass AND pg_get_constraintdef(oid) LIKE '%%100000%%'")
+    assert db_cursor.fetchone()['n'] == 2
+    text = {'subject': 'S', 'subject_es': 'S', 'body': 'x' * 50000, 'body_es': 'y' * 50000}
+    assert wrong_lot_holds._tell(main, db_cursor, {'transaction_id': 1, 'receipt_number': None}, text)
+    db_cursor.execute("SELECT length(body) AS b, length(body_es) AS e FROM notices WHERE source_key='wrong_lot_hold:1'")
+    assert dict(db_cursor.fetchone()) == {'b': 50000, 'e': 50000}
 
 
 # ── A hold that fails ──
@@ -495,13 +507,15 @@ def test_when_even_the_failure_cannot_be_written_it_is_found_and_retried(client,
 
 
 def test_a_notice_that_could_not_be_recorded_is_recorded_later(client, db_cursor, oats, monkeypatch):
+    """Over 500 lb and two kinds of lot: still one email in the end, and a nightly run that cannot record it fails."""
     with monkeypatch.context() as m:
         m.setattr(person_notices, 'notify', lambda *a, **k: [])
-        _, done = record(client, oats.body(used=oats.reg, entry=oats.sun_make), 'no-notice')
+        _, done = record(client, oats.body(used=oats.reg, entry=oats.sun_make, lb=600), 'no-notice')
+        assert wrong_lot_holds.retry(one(db_cursor)) == {'tried': 1, 'held': 0, 'failed': 1}
     txn = done['transaction_id']
-    assert oats.sun[1] in held(db_cursor) and not check(db_cursor, txn)['told'] and kicks == [1]
+    assert oats.sun[1] in held(db_cursor) and not check(db_cursor, txn)['told'] and kicks == [1] and emails(db_cursor, txn) == []
     before = held(db_cursor)
-    wrong_lot_holds.retry(one(db_cursor))
+    assert wrong_lot_holds.retry(one(db_cursor))['failed'] == 0
     assert [e['kind'] for e in emails(db_cursor, txn)] == ['wrong_lot_hold'] and check(db_cursor, txn)['told'] and held(db_cursor) == before
 
 
@@ -524,6 +538,90 @@ def test_a_broken_draft_note_does_not_stop_the_draft(client, db_cursor, oats, mo
     monkeypatch.setattr(wrong_lot_holds, 'survey', broken)
     prepared = prepare(client, 'adjust', oats.body(used=oats.reg), KEY[0])
     assert prepared['can_commit'] and 'WRONG_LOT_HOLD' not in codes(prepared)
+
+
+def test_a_real_lock_wait_is_cut_short_and_the_limits_are_put_back(client, db_cursor, oats, monkeypatch):
+    """Another session holds something the hold step needs, as an archive of the product would."""
+    cur = db_cursor
+    cur.execute("SELECT current_setting('lock_timeout') AS l, current_setting('statement_timeout') AS s")
+    before = dict(cur.fetchone())
+    with psycopg2.connect(main.DATABASE_URL) as other, other.cursor() as theirs:
+        theirs.execute('SELECT pg_advisory_lock(119119)')
+        real = wrong_lot_holds._place
+
+        def waits(cur, *a):
+            cur.execute('SELECT pg_advisory_xact_lock(119119)')
+            return real(cur, *a)
+        monkeypatch.setattr(wrong_lot_holds, '_place', waits)
+        started = time.monotonic()
+        _, done = record(client, oats.body(used=oats.reg, entry=oats.sun_make), 'real-lock')
+        assert time.monotonic() - started < 3
+        assert check(cur, done['transaction_id'])['outcome'] == 'failed' and held(cur) == {}
+        theirs.execute('SELECT pg_advisory_unlock(119119)')
+    cur.execute("SELECT current_setting('lock_timeout') AS l, current_setting('statement_timeout') AS s")
+    assert dict(cur.fetchone()) == before
+    assert wrong_lot_holds.retry(one(cur))['held'] == 1
+
+
+# ── Voids that are undone, amended dates ──
+
+def restore(cur, txn):
+    main._append_transaction_correction(cur, txn, 'restore', 'voided by mistake', None, 'test')
+
+
+def test_a_restored_pack_goes_on_hold_with_its_batch(client, db_cursor, oats, actors):
+    repack, _ = oats.make(oats.finished, 'RPK', '2026-12-08 14:00', oats.packed, lb=20, kind='pack')
+    void(client, actors['owner']['key'], oats.ship)
+    void(client, actors['owner']['key'], oats.pack)
+    record(client, oats.body(used=oats.reg, entry=oats.sun_make), 'pack-was-void')
+    assert set(held(db_cursor)) == {oats.sun[1]}
+    restore(db_cursor, oats.pack)
+    assert set(held(db_cursor)) == {oats.sun[1], oats.packed[1], repack[1]}
+    assert release(client, items(db_cursor)[0]['id']).status_code == 200 and held(db_cursor) == {}
+
+
+def test_a_restored_batch_is_held_by_the_not_sure_correction_that_passed_it_over(client, db_cursor, oats, actors):
+    void(client, actors['owner']['key'], _make_of(db_cursor, oats.setton))
+    _, done = record(client, oats.body(used=oats.reg), 'batch-was-void')
+    assert oats.setton[1] not in held(db_cursor)
+    sun = next(i for i in items(db_cursor) if i['lot_id'] == oats.sun[1])
+    assert release(client, sun['id']).status_code == 200
+    restore(db_cursor, _make_of(db_cursor, oats.setton))
+    now = held(db_cursor)
+    assert now[oats.setton[1]] == [('possible', False)] and oats.sun[1] not in now       # what Michael released stays released
+    db_cursor.execute("SELECT body FROM notices WHERE source_key LIKE 'wrong_lot_hold_restored:%%'")
+    assert f'SET-{oats.tag}' in db_cursor.fetchone()['body']
+
+
+def test_restoring_without_119_holds_nothing(client, db_cursor, before_119, actors):
+    void(client, actors['owner']['key'], before_119.cns_make)
+    restore(db_cursor, before_119.cns_make)
+    assert held(db_cursor) == {}
+
+
+@pytest.mark.parametrize('moved, day, expected', [('old_make', '2026-10-05', True), ('sun_make', '2026-08-05', False)])
+def test_an_amended_production_date_decides_the_season(client, db_cursor, oats, moved, day, expected):
+    main._append_transaction_correction(db_cursor, getattr(oats, moved), 'amend', 'wrong date', {'business_date': day}, 'test')
+    record(client, oats.body(used=oats.reg, entry=getattr(oats, moved)), 'amended')
+    assert bool(held(db_cursor)) is expected
+
+
+def test_the_review_item_says_which_batches_were_released(client, db_cursor, oats):
+    _, done = record(client, oats.body(used=oats.reg), 'released-shown')
+    review, = reviews(db_cursor, done['transaction_id'])
+    sun = next(i for i in items(db_cursor) if i['lot_id'] == oats.sun[1])
+    assert release(client, sun['id']).status_code == 200
+    shown = client.get(f'/exceptions/{review["id"]}', headers=named('Michael')).json()['detail']['holds']['held']
+    assert {b['lot_id']: b.get('released', False) for b in shown} == {oats.sun[1]: True, oats.setton[1]: False, oats.kosher[1]: False}
+
+
+def test_the_summary_reads_the_state_of_the_email_that_took_the_place(client, db_cursor, oats):
+    from types import SimpleNamespace
+    _, done = record(client, oats.body(used=oats.reg, entry=oats.sun_make, lb=600), 'summary')
+    state = lambda: shift_summary.owner_email_state(db_cursor, SimpleNamespace(), done['transaction_id'])
+    assert state() == 'pending'
+    db_cursor.execute("UPDATE notices SET email_status='sent', sent_at=now() WHERE source_key=%s", (f'wrong_lot_hold:{done["transaction_id"]}',))
+    assert state() == 'sent'
 
 
 # ── The database change ──
