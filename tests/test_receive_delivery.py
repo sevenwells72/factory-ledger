@@ -124,3 +124,10 @@ def test_three_lines_one_purchase_two_oats_marks(client,actors,db_cursor,deliver
     assert not notices(db_cursor,'order_oats_mismatch')
     assert post(client,actors,body)['replayed']
     assert client.get('/purchase-orders',headers=headers(key)).json()['orders'][0]['states']==['closed']*3
+
+def test_server_controls_add_product(client,actors,truck,db_cursor,delivery):
+    for migration,active in [(UP,True),(DOWN,False)]:
+        db_cursor.execute(migration)
+        result=client.get('/receive/open-orders',params={'supplier_id':delivery['supplier_id']},
+                          headers=headers(actors['floor']['key']))
+        assert result.json()['delivery_available'] is active

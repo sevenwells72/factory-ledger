@@ -1,5 +1,47 @@
 # Change Log
 
+## 2026-12-17 12:56 — Integrate review fixes from 354 into the rehearsal
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/receive-delivery.js`, `dashboard/receive-matching.js`, `receive_delivery.py`, `receive_matching.py`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`
+- **What changed:** Keep the earlier resolutions and combine the corrected workflow and regression tests.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 12:52 — Integrate corrected purchase orders into truck receiving
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/purchase-orders.js`, `purchase_orders.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_purchase_orders.py`
+- **What changed:** Rebuilt the route fixtures from both updates and retained both project logs.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 12:52 — Record the reviewed API contract for truck-receipt
+- **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Regenerated the local API regression fixtures.
+- **Why:** Keep the request shapes and route tests in sync.
+
+---
+
+## 2026-12-17 12:50 — Wait for change 123 and recheck one delivery product
+- **File(s) changed:** `receive_delivery.py`, `receive_matching.py`, `dashboard/entry.js`, `dashboard/receive-matching.js`, `dashboard/ledger-ticket.js`, `dashboard/receive-delivery.js`
+- **What changed:** Pass server availability through the supplier lookup and refresh only the refused ticket with its existing inputs.
+- **Why:** Protect single-product receiving and keep all other reviewed cards.
+
+---
+
+## 2026-12-17 12:50 — Model the empty product input
+- **File(s) changed:** `tests/test_receive_delivery.js`
+- **What changed:** Give the card input the default browser value.
+- **Why:** Exercise the refresh handler.
+
+---
+
+## 2026-12-17 12:50 — Reproduce early truck control and missing product refresh
+- **File(s) changed:** `tests/test_receive_delivery.py`, `tests/test_receive_delivery.js`
+- **What changed:** Test the migration flag and a refused second card.
+- **Why:** Keep the truck usable during rollout and correction.
+
+---
+
 ## 2026-12-17 12:56 — Integrate review fixes from 353 into the rehearsal
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/purchase-orders.js`, `purchase_orders.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_purchase_orders.py`
 - **What changed:** Keep the earlier resolutions and combine the corrected workflow and regression tests.

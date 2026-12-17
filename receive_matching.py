@@ -679,9 +679,12 @@ def register_routes(app, api):
                             product_id: Optional[int] = Query(None, gt=0), _: bool = Depends(api.verify_api_key)):
         _me(api, request)
         with api.get_transaction() as cur:
+            import receive_delivery
+            delivery_available=receive_delivery.active(cur)
             if not active(cur):
-                return dict(_off(), orders=[])
-            return {'available': True, 'orders': open_orders(cur, supplier_id, product_id)}
+                return dict(_off(), orders=[],delivery_available=delivery_available)
+            return {'available': True, 'orders': open_orders(cur, supplier_id, product_id),
+                    'delivery_available':delivery_available}
 
     # Left out of the published API description: the Receive screen is its only reader.
     @app.get('/receive/by-paperwork', include_in_schema=False)
