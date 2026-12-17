@@ -95,12 +95,18 @@ def test_void_with_balance(client,db_cursor,ready,actors,shipping,change):
         db_cursor.execute("UPDATE sales_order_lines SET unit_price=12 WHERE sales_order_id=%s",(child,))
     if change=='shipped':
         record(client,actors,prepare(client,db_cursor,actors,shipping,child))
-    if change!='none':
+    if change=='shipped':
         result=commit(client,ticket,k) if change=='after_review' else review()
         assert result.status_code==409,result.text
         assert result.json()['detail']['message_es']
         assert main.lot_on_hand(db_cursor,shipping['lot_id'])==(1950 if change=='shipped' else 1975)
         assert get(db_cursor,ready)['state']=='closed'
+        return
+    if change=='after_review':
+        result=commit(client,ticket,k)
+        assert result.status_code==200,result.text
+        assert get(db_cursor,child)['state']=='cancelled' and get(db_cursor,ready)['state']=='open'
+        assert main.lot_on_hand(db_cursor,shipping['lot_id'])==2000
         return
     p=review()
     assert p.status_code==200,p.text
@@ -208,7 +214,7 @@ def test_staff_split_uses_shared_reconciliation_only_when_safe(client,db_cursor,
     draft=client.post(path,json={'reason':'Test correction'},headers=headers(key))
     assert draft.status_code==200,draft.text
     if changed:
-        db_cursor.execute("UPDATE sales_order_lines SET unit_price=27 WHERE sales_order_id=%s",(child,))
+        db_cursor.execute("UPDATE sales_order_lines SET quantity_lb=27 WHERE sales_order_id=%s",(child,))
     result=commit(client,draft.json(),key)
     if changed:
         assert result.status_code==409 and result.json()['detail']['error_code']=='BALANCE_CHANGED'
@@ -227,3 +233,76 @@ def test_staff_split_uses_shared_reconciliation_only_when_safe(client,db_cursor,
         assert restore.status_code==409 and restore.json()['detail']['error_code']=='SPLIT_RESTORE'
         receipt=client.get('/receipts/'+shipment['receipt_number'],headers=owner).json()
         assert 'restore' not in receipt['transactions'][0]['allowed_actions']
+
+@pytest.mark.parametrize('change',['note','column','cancel','shipped_then_void','owner'])
+def test_recover_short_shipment(client,db_cursor,ready,actors,shipping,change):
+    from tests.test_order_shipment_sync import preview,approve,review_text
+    cur=db_cursor
+    k=actors['owner']['key']
+    def ship(oid):
+        r=record(client,actors,prepare(client,cur,actors,shipping,oid))
+        cur.execute('SELECT transaction_id FROM shipment_lines WHERE shipment_id=%s',(r['shipment_id'],))
+        return r,cur.fetchone()['transaction_id']
+    first,txn=ship(ready)
+    child=first['balance_order']['id']
+    if change=='note':
+        cur.execute("UPDATE sales_orders SET notes='blue',requested_ship_date='2028-03-16' WHERE id=%s",(child,))
+    if change=='column':
+        cur.execute('ALTER TABLE sales_orders ADD COLUMN future_colour text')
+    if change=='cancel':
+        ticket=client.post(f'/sales/orders/{child}/cancel/prepare',json={'reason':'customer_cancelled','note':'Test only'},
+                           headers=headers(k))
+        assert commit(client,ticket.json(),k).status_code==200
+    if change=='shipped_then_void':
+        second,later=ship(child)
+        denied=preview(client,txn,k)
+        assert denied.status_code==409 and str(later) in denied.json()['detail']['message_es']
+        assert approve(client,preview(client,later,k).json(),k).status_code==200
+    if change=='owner':
+        cur.execute("UPDATE sales_order_lines SET quantity_lb=19 WHERE sales_order_id=%s",(child,))
+        assert preview(client,txn,actors['floor']['key']).status_code==409
+    p=preview(client,txn,k)
+    assert p.status_code==200,p.text
+    if change=='owner':
+        assert '19' in review_text(p.json())
+        assert commit(client,p.json(),k).status_code!=200
+    r=approve(client,p.json(),k)
+    assert r.status_code==200,r.text
+    assert get(cur,child)['state']=='cancelled' and get(cur,ready)['state']=='open'
+    if change=='cancel':
+        assert get(cur,child)['state_reason']=='customer_cancelled'
+    assert main.lot_on_hand(cur,shipping['lot_id'])==2000
+
+
+def test_no_penny_balance(client,db_cursor,ready,actors,shipping):
+    p=prepare(client,db_cursor,actors,shipping,ready,49.99)
+    assert not any(w['code']=='SHIP_SHORT_SPLIT' for w in p['warnings'])
+    assert 'balance_order' not in record(client,actors,p)
+
+
+def test_legacy_amount(client,db_cursor,ready,actors,shipping):
+    db_cursor.execute("UPDATE sales_order_lines SET ordered_quantity=NULL,ordered_unit=NULL,ordered_case_weight_lb=NULL WHERE sales_order_id=%s AND product_id=%s",(ready,shipping['products']['food']))
+    child=record(client,actors,prepare(client,db_cursor,actors,shipping,ready))['balance_order']['id']
+    db_cursor.execute('SELECT amount FROM sales_order_lines WHERE sales_order_id=%s',(child,))
+    assert db_cursor.fetchone()['amount'] is None
+
+
+def test_retained_details_in_preview_and_notice(client,db_cursor,ready,actors,shipping):
+    c=db_cursor
+    c.execute("INSERT INTO purchase_documents(storage_path,mime_type,file_sha256,byte_size) VALUES('file-test','application/pdf',repeat('a',64),42) RETURNING id")
+    doc=c.fetchone()['id']
+    c.execute("UPDATE sales_orders SET external_order_reference='EXT-76',source_document_id=%s WHERE id=%s",(doc,ready))
+    c.execute("""INSERT INTO production_runs(product_id,planned_qty_lb,planned_date)
+                 VALUES (%s,35,'2027-03-20') RETURNING id""",(shipping['products']['food'],))
+    run=c.fetchone()['id']
+    c.execute("""INSERT INTO run_coverage(run_id,sales_order_line_id,qty_lb) SELECT %s,id,35 FROM sales_order_lines
+                  WHERE sales_order_id=%s AND product_id=%s""",(run,ready,shipping['products']['food']))
+    c.execute('SELECT name FROM products WHERE id=%s',(shipping['products']['pallet'],))
+    service=c.fetchone()['name']
+    p=prepare(client,c,actors,shipping,ready)
+    w=next(w for w in p['warnings'] if w['code']=='SHIP_SHORT_SPLIT')
+    record(client,actors,p)
+    c.execute("SELECT body,body_es FROM notices WHERE kind='ship_balance'")
+    n=c.fetchone()
+    for text in [w['message'],w['message_es'],n['body'],n['body_es']]:
+        assert all(v in text for v in ['EXT-76',f'#{doc}',f'#{run}',service]),text

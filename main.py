@@ -10640,7 +10640,7 @@ def _append_transaction_correction(
                                'Este envío cambió dos pedidos. Revisa ambos antes de registrar otro envío.')
         import order_shipment_sync
         ship_context = order_shipment_sync.context(
-            sys.modules[__name__], cur, transaction_id, lock=True, split=bool(split), actor=actor_identity, event=event_type,
+            sys.modules[__name__], cur, transaction_id, lock=True, split=split, actor=actor_identity, event=event_type,
             approved=(receipt_ticket or {}).get('payload', {}).get('order_review'))
         if split and not ship_context:
             ship_balances.changed()

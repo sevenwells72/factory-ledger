@@ -1,5 +1,33 @@
 # Change Log
 
+## 2026-12-17 12:56 — Integrate review fixes from 355 into the rehearsal
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/dashboard.js`, `main.py`, `order_shipment_sync.py`, `resolution_receipts.py`, `ship_balances.py`, `tests/test_ship_balances.py`
+- **What changed:** Keep the earlier resolutions and combine the corrected workflow and regression tests.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 12:48 — Recover short shipments through shared owner review
+- **File(s) changed:** `ship_balances.py`, `dashboard/dashboard.js`, `main.py`, `resolution_receipts.py`, `tests/test_ship_balances.py`, `order_shipment_sync.py`
+- **What changed:** Check standing shipments and demand, show retained details, omit penny balances and keep unknown old prices empty.
+- **Why:** Protect both linked orders without treating administrative edits as shipments.
+
+---
+
+## 2026-12-17 12:46 — Exercise split recovery and details left on the original order
+- **File(s) changed:** `tests/test_ship_balances.py`
+- **What changed:** Add independent checks of cancellation, subsequent shipping, review, tolerance, units and notices.
+- **Why:** Reproduce the short shipment review cases.
+
+---
+
+## 2026-12-17 12:46 — Integrate reviewed shipment voids from 358
+- **File(s) changed:** `CHANGE_LOG.md`, `main.py`, `order_shipment_sync.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_order_shipment_sync.py`, `write_tickets.py`
+- **What changed:** Retain the split safeguards and update the shared owner review.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
 ## 2026-12-17 12:56 — Integrate review fixes from 354 into the rehearsal
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/receive-delivery.js`, `dashboard/receive-matching.js`, `receive_delivery.py`, `receive_matching.py`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`
 - **What changed:** Keep the earlier resolutions and combine the corrected workflow and regression tests.
