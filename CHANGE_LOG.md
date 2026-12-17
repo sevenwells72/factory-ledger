@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 22:27 — Retain the blank price warning on the order page
+- **File(s) changed:** `dashboard/dashboard.js`
+- **What changed:** Keep the established wording and the instruction to enter or restore the agreed price.
+- **Why:** Preserve the phrase checked by the browser flow.
+
+---
+
 ## 2026-12-16 22:24 — Keep the no-change prompt consistent on both order forms
 - **File(s) changed:** `dashboard/dashboard.js`, `dashboard/office-logic.js`, `main.py`, `order_tickets.py`
 - **What changed:** Retain the familiar opening, add the next step on both forms and align the translation fields.

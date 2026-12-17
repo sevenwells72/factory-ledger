@@ -3460,7 +3460,7 @@
       if (nextQty != null && nextQty !== Number(original.quantity_lb || 0)) body.quantity_lb = nextQty;
       const originalPrice = original.case_price == null ? null : Number(original.case_price);
       if (nextPrice !== originalPrice && !priceInput.disabled) {
-        if (nextPrice == null) return { error: 'The price is blank. Enter the agreed price or restore the previous price. / Falta el precio. Escribe el precio acordado o recupera el anterior.' };
+        if (nextPrice == null) return { error: 'The price cannot be blank. Enter the agreed price or restore the previous price. / Falta el precio. Escribe el precio acordado o recupera el anterior.' };
         body.unit_price = nextPrice;
       }
       if (body.quantity_lb != null && dropsOrderLineRest(row, original, body.quantity_lb)) {
