@@ -1721,14 +1721,15 @@ def test_old_production_without_ingredients_is_old_also_in_a_lot_with_new_produc
 
 @pytest.mark.db
 @pytest.mark.real_dates
-@pytest.mark.parametrize('shipped,answer', [(2, 'no'), (1, 'no'), (-1, 'yes')])
-def test_a_shipment_after_a_new_delivery_into_an_older_lot_is_tested(plant, shipped, answer):
+@pytest.mark.parametrize('shipped,typed_in,answer', [
+    (2, 2, 'no'), (1, 1, 'no'), (-1, -1, 'yes'), (-1, 3, 'yes'), (2, -1, 'no')])
+def test_a_shipment_after_a_new_delivery_into_an_older_lot_is_tested(plant, shipped, typed_in, answer):
     case_lot, _ = plant.receive(plant.product('Sugar Brown'), 400, day(-10))                # sold on as it came
     plant.post('receive', [(case_lot, 10)], day(4), shipper_name='Found inventory')
     assert trial_recall._new_deliveries(plant.cur, [case_lot], CUTOFF) == {}              # found stock is no delivery
     plant.post('receive', [(case_lot, 50)], day(1), bol_reference='880417', supplier_id=plant.supplier,
                shipper_name=plant.supplier_name)                         # Nov 12
-    plant.ship(case_lot, 20, day(shipped), None)                         # no customer named
+    plant.ship(case_lot, 20, day(shipped), None, typed_in=day(typed_in))  # no customer named
     analysis, _ = drill(plant, sheet(plant.form_row(day(1), case_lot, ['Sugar brown-50lbs-1'])))
     assert analysis['forward']['traces'], analysis['forward']
     assert analysis['full_recall_possible'] == answer, analysis['reasons']

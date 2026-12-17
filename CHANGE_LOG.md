@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-17 10:49 — Integrate release recall fix e236cea into floor-screen-fixes
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
+## 2026-12-17 10:41 — Practice recall: a shipment counts by the day it left, not the day it was typed in (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `tests/trial_recall_kit.py`
+- **What changed:** The check whether a shipment from an older lot came before a new delivery into that lot now uses the shipment's business date; two late-entry test cases added
+- **Why:** Third Codex check of December 17: a late-typed old shipment gave a wrong NO
+
+---
+
 ## 2026-12-17 10:49 — Exercise Ship with dashboard read access
 - **File(s) changed:** `tests/test_screen_input.py`
 - **What changed:** Authenticate the read-only order search like the screen.
