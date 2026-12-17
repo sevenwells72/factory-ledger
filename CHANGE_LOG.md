@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-17 13:05 — Integrate review fixes from 351 into the rehearsal
+- **File(s) changed:** `CHANGE_LOG.md`, `permissions.py`
+- **What changed:** Keep the earlier resolutions and combine the corrected workflow and regression tests.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 13:02 — Register uncertain delivery checks in the owner permission matrix
+- **File(s) changed:** `permissions.py`
+- **What changed:** Apply the existing owner-only decision rule before the named owner check.
+- **Why:** Account for the new route uncovered by the combined authorization test.
+
+---
+
 ## 2026-12-17 12:56 — Integrate review fixes from 355 into the rehearsal
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/dashboard.js`, `main.py`, `order_shipment_sync.py`, `resolution_receipts.py`, `ship_balances.py`, `tests/test_ship_balances.py`
 - **What changed:** Keep the earlier resolutions and combine the corrected workflow and regression tests.
