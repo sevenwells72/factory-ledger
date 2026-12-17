@@ -4,6 +4,7 @@ import binascii
 import json
 import math
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from typing import Literal
 from uuid import UUID
 
@@ -19,7 +20,8 @@ ROUTES = frozenset({
     ('GET', '/order-drafts'), ('POST', '/order-drafts'),
     ('GET', '/order-drafts/{draft_id}'), ('GET', '/order-drafts/{draft_id}/original'),
     ('POST', '/order-drafts/{draft_id}/discard'),
-    ('GET', '/order-confirmations/{order_id}'), ('POST', '/order-confirmations/{order_id}/send')
+    ('GET', '/order-confirmations/{order_id}'), ('POST', '/order-confirmations/{order_id}/send'),
+    ('POST', '/order-confirmations/{order_id}/check')
 })
 
 
@@ -162,7 +164,14 @@ def save(cur, actor, req):
             original_name=coalesce(%s,original_name),version=version+1,saved_at=clock_timestamp()
             WHERE id=%s AND version=%s AND finished_at IS NULL""", (*params, req.version))
     if cur.rowcount != 1:
-        stale()
+        # A lost response may replay only the exact preceding write by its author.
+        cur.execute("""SELECT 1 FROM customer_order_drafts WHERE id=%s AND version=%s
+                       AND finished_at IS NULL AND saved_by=%s AND form=%s::jsonb
+                       AND (%s::bytea IS NULL OR (original=%s AND original_type=%s AND original_name=%s))
+                       FOR SHARE""",(str(req.id),req.version+1,actor['id'],Json(data),content,content,
+                                     file and file.mime,file and file.name))
+        if not cur.fetchone():
+            stale()
     return read(cur, req.id)
 
 
@@ -199,6 +208,57 @@ def check_conversion(cur, actor, payload, *, lock=False):
             unit, quantity = 'cases', float(result['draft']['quantity'])
         if line['unit'] != unit or line['quantity'] != quantity:
             stale()
+
+
+def review_warnings(cur,actor,payload):
+    if not enabled(cur):
+        return []
+    try:
+        authorize(cur,actor)
+    except HTTPException as exc:
+        if exc.status_code==403:
+            return []
+        raise
+    ref=payload.get('saved_draft')
+    cid=payload['customer_id']
+    cur.execute("""SELECT left(id::text,8) AS ref,saved_name,saved_at FROM customer_order_drafts
+                   WHERE finished_at IS NULL AND form->'customer'->>'id'=%s AND id IS DISTINCT FROM %s::uuid
+                   ORDER BY saved_at DESC""",(str(cid),ref['id'] if ref else None))
+    open_rows=', '.join(f"#{r['ref']} · {r['saved_name']} · {r['saved_at']:%Y-%m-%d}" for r in cur.fetchall())
+    warnings=[]
+    if open_rows:
+        warnings.append(dict(code='OPEN_CUSTOMER_DRAFTS',requires_ack=False,
+            message='Check Needs details for this customer before creating another order — '+open_rows,
+            message_es='Revisa Faltan datos para este cliente antes de crear otro pedido — '+open_rows))
+    if not ref:
+        return warnings
+    # The form saves again just before review. Use the first save so this
+    # refresh cannot hide orders placed while the draft was unfinished.
+    cur.execute("""SELECT order_number FROM sales_orders WHERE customer_id=%s AND created_at>=
+                   (SELECT created_at FROM customer_order_drafts WHERE id=%s) ORDER BY created_at DESC""",
+                (cid,ref['id']))
+    newer=', '.join(r['order_number'] for r in cur.fetchall())
+    if newer:
+        warnings.append(dict(code='ORDERS_SINCE_DRAFT',requires_ack=False,
+            message='Check orders created since this draft was started — '+newer,
+            message_es='Revisa los pedidos creados desde que se inició este borrador — '+newer))
+    saved=read(cur,ref['id'])
+    differences=[]
+    for pos,(old,new) in enumerate(zip(saved['form']['lines'],payload['lines']),1):
+        before=old['unit_price'].strip()
+        after=new.get('unit_price')
+        try:
+            if (Decimal(before) if before else None)==(Decimal(str(after)) if after is not None else None):
+                continue
+        except InvalidOperation:
+            pass
+        differences.append(f"#{pos} · {before or '—'} → {after if after is not None else '—'}")
+    if differences:
+        detail=', '.join(differences)
+        warnings.append(dict(code='DRAFT_PRICE_CHANGED',requires_ack=True,
+            message='Review the unit price change from draft to order — '+detail,
+            message_es='Revisa el cambio de precio unitario del borrador al pedido — '+detail))
+    return warnings
 
 
 def finish(cur, actor, ref, order_id):

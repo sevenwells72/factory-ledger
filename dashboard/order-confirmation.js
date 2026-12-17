@@ -42,6 +42,24 @@
         ui.el('summary', ui.t('Send history', 'Historial de envíos'), history);
         for (const row of data.history) {
           const p = ui.el('p', ui.t(...states[row.status]), history);
+          if(row.delivery_check){
+            const check=row.delivery_check;
+            p.textContent=check.arrived?ui.t('It arrived','Llegó'):ui.t('Checked, it did not arrive','Verificado, no llegó');
+            p.append(' · '+check.name+' · '+ui.plantTime(check.at,ui.lang));
+          }else if(data.can_check && ['unknown','sending'].includes(row.status)){
+            for(const arrived of [false,true]){
+              const label=arrived?ui.t('It arrived','Llegó'):ui.t('Checked, it did not arrive','Verificado, no llegó');
+              const button=ui.el('button',label,history);button.type='button';
+              button.onclick=async()=>{
+                if(version!==epoch||!confirm(label+' · '+row.address+'?'))return;
+                button.disabled=true;
+                try{
+                  await ui.request(path+'/check',{attempt:row.id,arrived});
+                  if(version===epoch)await open();
+                }catch(e){if(version===epoch){button.disabled=false;ui.failure(e);}}
+              };
+            }
+          }
           p.append(' · ' + row.actor_name + ' · ' + row.address + ' · ' + ui.plantTime(row.sent_at || row.requested_at, ui.lang));
         }
       }

@@ -244,7 +244,8 @@ def test_duplicate_save_bad_upload_and_no_handoff_to_another_person(client, db_c
     bad = dict(name='sample.pdf', mime='application/pdf', data=b64encode(b'not a pdf').decode())
     write(client, '/order-drafts', dict(body, original=bad), status=422)
     saved = write(client, '/order-drafts', body)
-    write(client, '/order-drafts', body, status=409)
+    assert write(client, '/order-drafts', body)==saved
+    write(client, '/order-drafts', body, SECOND, status=409)
     assert len(get(client, '/order-drafts')['drafts']) == 1
     prepared = prepare(client, catalog, saved)
     write(client, '/order-drafts/' + saved['id'] + '/discard', dict(version=1, reason='Wrong request'), OWNER)
@@ -265,3 +266,85 @@ def test_no_customer_mail_for_missing_date_or_missing_reply(ordered, client, db_
     assert not view['ready'] and not view['text']
     write(client, ordered + '/send', dict(address='sample@example.invalid', preview=view['preview']), status=409)
     assert not box
+
+def test_old_ticket_after_rollout_and_replay(client,db_cursor,catalog):
+    db_cursor.execute(DOWN)
+    p=write(client,'/sales/orders/prepare',create_body(catalog))
+    db_cursor.execute(UP)
+    first=commit(client,p)
+    assert commit(client,p)['order_id']==first['order_id']
+
+
+def test_identical_retry_then_continue(client,catalog):
+    req=dict(id=str(uuid4()),version=0,form=form(catalog))
+    for v in (0,1):
+        req.update(version=v)
+        req['form']['source_note']='Revision '+str(v)
+        saved=write(client,'/order-drafts',req)
+        assert saved['version']==v+1 and write(client,'/order-drafts',req)==saved
+        write(client,'/order-drafts',req,SECOND,409)
+        write(client,'/order-drafts',dict(req,form={}),status=409)
+
+
+@pytest.mark.parametrize('arrived',[True,False])
+@pytest.mark.parametrize('state',['sending','unknown'])
+def test_owner_resolves_uncertain_once(ordered,client,db_cursor,box,monkeypatch,arrived,state):
+    monkeypatch.setenv('ORDER_CONFIRMATION_EMAIL_ENABLED','1')
+    def lost(*args):
+        box.append(args)
+        raise TimeoutError()
+    monkeypatch.setattr(mail,'deliver',lost)
+    body=dict(preview=get(client,ordered)['preview'],address='customer@example.invalid')
+    assert write(client,ordered+'/send',body)['delivery']=='unknown'
+    db_cursor.execute("UPDATE order_confirmation_mail SET status=%s",(state,))
+    old=get(client,ordered,OWNER)
+    check=dict(attempt=old['history'][0]['id'],arrived=arrived)
+    for person in (OFFICE,SECOND,FLOOR):
+        write(client,ordered+'/check',check,person,403)
+    write(client,ordered+'/check',check,OWNER)
+    write(client,ordered+'/check',dict(check,arrived=not arrived),OWNER,409)
+    view=get(client,ordered,OWNER)
+    assert not view['uncertain'] and view['already_sent']==arrived
+    audit=view['history'][0]['delivery_check']
+    assert audit['name']=='Michael' and audit['at'] and audit['arrived']==arrived
+    write(client,ordered+'/send',dict(body,preview=old['preview']),OWNER,409)
+    if arrived:
+        write(client,ordered+'/send',dict(body,preview=view['preview']),OWNER,409)
+    assert len(box)==1
+
+
+def test_open_drafts_in_order_review(client,catalog):
+    saved=save(client,form(catalog))
+    p=write(client,'/sales/orders/prepare',create_body(catalog),SECOND)
+    w=next(w for w in p['warnings'] if w['code']=='OPEN_CUSTOMER_DRAFTS')
+    assert 'Luz' in w['message'] and saved['id'][:8] in w['message_es']
+
+
+def test_since_first_save_and_price_difference(client,catalog,db_cursor):
+    data=form(catalog)
+    data['lines'][0]['unit_price']='26'
+    saved=save(client,data)
+    p=write(client,'/sales/orders/prepare',create_body(catalog,customer_po='OTHER-336'),SECOND)
+    live=commit(client,p,SECOND)
+    fresh=write(client,'/order-drafts',dict(id=saved['id'],version=1,form=data))
+    p=prepare(client,catalog,fresh)
+    warnings={w['code']:w for w in p['warnings']}
+    assert live['order_number'] in warnings['ORDERS_SINCE_DRAFT']['message']
+    assert 'OPEN_CUSTOMER_DRAFTS' not in warnings
+
+
+def test_price_difference_requires_review(client,catalog):
+    data=form(catalog)
+    data['lines'][0]['unit_price']='26'
+    p=prepare(client,catalog,save(client,data))
+    w=next(w for w in p['warnings'] if w['code']=='DRAFT_PRICE_CHANGED')
+    assert w['requires_ack'] and '26' in w['message'] and '30' in w['message_es']
+    write(client,'/tickets/'+p['ticket']+'/commit',dict(payload_hash=p['payload_hash']),status=409)
+
+
+def test_order_page_gated_by_marker(ordered,client,db_cursor):
+    url='/sales/orders/'+ordered.split('/')[-1]
+    assert get(client,url)['confirmation_available']
+    db_cursor.execute(DOWN)
+    assert not get(client,url)['confirmation_available']
+    assert 'data.confirmation_available' in Path('dashboard/dashboard.js').read_text()

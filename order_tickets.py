@@ -1122,6 +1122,8 @@ def register_routes(app, api):
                 blockers = [wt.blocker(exc)]
             finally:
                 cur.execute('ROLLBACK TO SAVEPOINT order_draft')
+            if action=='create_order' and not blockers:
+                warnings+=order_drafts.review_warnings(cur,actor,payload)
             if action == 'update_order_line' and not payload.get('after_shipping') and not draft.get('dropped_rest'):
                 payload.pop('reason', None)     # nothing is dropped: an ordinary change keeps no reason
             draft['entry_timing'] = entry_timing
