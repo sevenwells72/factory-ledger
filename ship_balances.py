@@ -1,5 +1,7 @@
 """Reviewed, short first shipments. Never edit the original ordered quantities."""
+import json
 from decimal import Decimal
+from stock_check import EPSILON
 from fastapi import HTTPException
 from psycopg2.extras import Json
 import order_notices
@@ -25,15 +27,60 @@ def changed():
          'El pedido cambió. Revisa de nuevo el envío y las cantidades pendientes.')
 
 
-def snapshot(cur, oid):
-    # Compare exact database values including dates, service lines, Ready and allocations.
-    cur.execute("""SELECT jsonb_build_array(to_jsonb(s),
-        (SELECT jsonb_agg(l ORDER BY id) FROM sales_order_lines l WHERE l.sales_order_id=s.id),
-        (SELECT jsonb_agg(f) FROM sales_order_flags f WHERE f.so_number=s.order_number),
-        (SELECT jsonb_agg(a ORDER BY id) FROM sales_order_allocations a WHERE a.sales_order_id=s.id),
-        (SELECT jsonb_agg(sh.id ORDER BY sh.id) FROM shipments sh WHERE sh.sales_order_id=s.id)
-        )::text AS value FROM sales_orders s WHERE s.id=%s""", (oid,))
-    return cur.fetchone()['value']
+def snapshot(cur,oid):
+    cur.execute('SELECT state,state_reason,order_number FROM sales_orders WHERE id=%s',(oid,))
+    row=dict(cur.fetchone())
+    cur.execute("""SELECT id,product_id,quantity_lb,quantity_shipped_lb,line_status='cancelled' AS cancelled
+                   FROM sales_order_lines WHERE sales_order_id=%s ORDER BY id""",(oid,))
+    row['lines']=[dict(r) for r in cur.fetchall()]
+    cur.execute("""SELECT DISTINCT x.transaction_id,s.shipment_id FROM (
+           SELECT transaction_id,sales_order_line_id FROM shipment_lines UNION
+           SELECT transaction_id,sales_order_line_id FROM sales_order_shipments) x
+           JOIN sales_order_lines l ON l.id=x.sales_order_line_id
+           JOIN ledger_current_transactions t ON t.id=x.transaction_id
+           LEFT JOIN shipment_lines s ON s.transaction_id=t.id
+           WHERE l.sales_order_id=%s AND t.effective_status='posted' ORDER BY 1,2""",(oid,))
+    row['standing']=[dict(r) for r in cur.fetchall()]
+    return json.dumps(row,default=str)
+
+
+def comparable(value):
+    data=json.loads(value,parse_float=Decimal)
+    if isinstance(data,list):  # Original 124 stored whole rows.
+        order,lines,_,_,ships=data
+        return (order['state'],order['state_reason'],
+                [(l['id'],l['product_id'],Decimal(l['quantity_lb']),Decimal(l['quantity_shipped_lb']),
+                  l['line_status']=='cancelled') for l in lines or []],sorted(ships or []))
+    return (data['state'],data['state_reason'],
+            [(l['id'],l['product_id'],Decimal(l['quantity_lb']),Decimal(l['quantity_shipped_lb']),
+              l['cancelled']) for l in data['lines']],
+            sorted({x['shipment_id'] for x in data['standing'] if x['shipment_id']}))
+
+
+def retained(cur,oid,requested):
+    cur.execute("SELECT external_order_reference,source_document_id,order_number FROM sales_orders WHERE id=%s",(oid,))
+    order=cur.fetchone()
+    cur.execute("""SELECT DISTINCT run_id FROM run_coverage c JOIN sales_order_lines l ON l.id=c.sales_order_line_id
+                   WHERE l.sales_order_id=%s ORDER BY run_id""",(oid,))
+    runs=[r['run_id'] for r in cur.fetchall()]
+    cur.execute("SELECT id FROM production_schedule WHERE %s=ANY(linked_order_numbers) ORDER BY id",(order['order_number'],))
+    schedule=[r['id'] for r in cur.fetchall()]
+    cur.execute("""SELECT l.id,p.name FROM sales_order_lines l JOIN products p ON p.id=l.product_id
+                   WHERE p.is_service AND l.sales_order_id=%s AND l.line_status NOT IN ('fulfilled','cancelled')
+                   ORDER BY l.id""",(oid,))
+    sent={r['line_id'] for r in requested}
+    services=[r['name'] for r in cur.fetchall() if r['id'] not in sent]
+    def labels(i):
+        parts=[]
+        for title,values in [(('Outside reference','Referencia externa'),[order['external_order_reference']]),
+                (('Source document','Documento original'),[order['source_document_id']]),
+                (('Production run','Producción'),runs),(('Production schedule','Plan de producción'),schedule),
+                (('Unshipped service','Servicio pendiente'),services)]:
+            for v in values:
+                if v:
+                    parts.append(title[i]+' '+('#' if isinstance(v,int) else '')+str(v))
+        return ((' Stays on the original order — ',' Queda en el pedido original — ')[i]+' · '.join(parts)+'.') if parts else ''
+    return [labels(0),labels(1)]
 
 
 def review(cur, order, original, requested):
@@ -56,13 +103,15 @@ def review(cur, order, original, requested):
     for row in cur.fetchall():
         shipped = amounts.get(row['id'], Decimal(0))
         left = row['quantity_lb'] - shipped
+        if shipped and 0 < left <= Decimal(str(EPSILON)):
+            left = Decimal(0)
         lines.append(dict(id=row['id'], product=row['name'], product_id=row['product_id'],
                           ordered=str(row['quantity_lb']), shipped=str(shipped), left=str(left),
                           unit=row['ordered_unit'], count=str(row['ordered_quantity']),
                           weight=str(row['ordered_case_weight_lb']), price=str(row['unit_price'])))
     if not any(Decimal(l['left'])>0 for l in lines):
         return None
-    return dict(lines=lines, po=order['customer_po'], wanted=str(order['requested_ship_date']),
+    return dict(lines=lines, retained=retained(cur,order['id'],requested), po=order['customer_po'], wanted=str(order['requested_ship_date']),
                 customer=order['customer_id'], status=order['status'])
 
 
@@ -74,8 +123,8 @@ def quantities(plan, field):
 def warning(plan):
     sent, left = quantities(plan,'shipped'), quantities(plan,'left')
     return dict(code='SHIP_SHORT_SPLIT', requires_ack=True,
-                message=f'Shipping {sent}. Close this order and open another for {left}?',
-                message_es=f'Sale {sent}. ¿Cerrar este pedido y abrir otro por {left}?')
+                message=f'Shipping {sent}. Close this order and open another for {left}?'+plan['retained'][0],
+                message_es=f'Sale {sent}. ¿Cerrar este pedido y abrir otro por {left}?'+plan['retained'][1])
 
 
 def finish(api, cur, request, actor, order, result, plan, receipt):
@@ -95,6 +144,8 @@ def finish(api, cur, request, actor, order, result, plan, receipt):
         cur.execute('SELECT quantity_lb-quantity_shipped_lb AS remaining FROM sales_order_lines WHERE id=%s',
                     (item['id'],))
         left = cur.fetchone()['remaining']
+        if Decimal(item['shipped']) and 0 < left <= Decimal(str(EPSILON)):
+            continue
         if left != Decimal(item['left']) or left < 0:
             changed()
         if not left:
@@ -102,7 +153,7 @@ def finish(api, cur, request, actor, order, result, plan, receipt):
         cur.execute("""INSERT INTO sales_order_lines(sales_order_id,product_id,quantity_lb,
                         unit_price,notes,notes_es,ordered_quantity,ordered_unit,ordered_case_weight_lb,amount)
                     SELECT %s,product_id,balance,unit_price,notes,notes_es,qty,ordered_unit,ordered_case_weight_lb,
-                           round(coalesce(qty,balance)*unit_price,2)
+                           round(qty*unit_price,2)
                     FROM (SELECT l.*,quantity_lb-quantity_shipped_lb AS balance,
                        ordered_quantity*(quantity_lb-quantity_shipped_lb)/quantity_lb AS qty
                        FROM sales_order_lines l WHERE id=%s) sub RETURNING id""", (cid,item['id']))
@@ -120,15 +171,15 @@ def finish(api, cur, request, actor, order, result, plan, receipt):
     pair = order['order_number']+' → '+child['order_number']
     person_notices.notify(api,cur,to=['Luz'],kind='ship_balance',source_key='ship_balance:'+receipt,
         subject='Short shipment · '+pair, subject_es='Envío parcial · '+pair,
-        body=f'{pair}. Shipped {sent}. Left on the new order: {left}. Open it to review or cancel with a reason.',
-        body_es=f'{pair}. Enviado: {sent}. Pendiente en el nuevo pedido: {left}. Ábrelo para revisar o cancelar con motivo.',
+        body=f'{pair}. Shipped {sent}. Left on the new order: {left}. Open it to review or cancel with a reason.'+plan['retained'][0],
+        body_es=f'{pair}. Enviado: {sent}. Pendiente en el nuevo pedido: {left}. Ábrelo para revisar o cancelar con motivo.'+plan['retained'][1],
         link=order_notices.order_link(cid))
 
 
 def links(cur, oid):
     if not installed(cur):
         return []
-    cur.execute("""SELECT s.id,s.order_number,b.original_id=%s AS is_balance,b.undone_at IS NOT NULL AS undone
+    cur.execute("""SELECT s.id,s.order_number,s.external_order_reference,b.original_id=%s AS is_balance,b.undone_at IS NOT NULL AS undone
         FROM shipment_balances b JOIN sales_orders s ON s.id=CASE WHEN b.original_id=%s THEN b.balance_id ELSE b.original_id END
         WHERE %s IN (b.original_id,b.balance_id) ORDER BY b.created_at""",(oid,oid,oid))
     return [dict(r,href=order_notices.order_link(r['id'])) for r in cur.fetchall()]
@@ -161,11 +212,20 @@ def check_void(cur, txn, lock=False):
         for oid in (row['original_id'],row['balance_id']):
             cur.execute('SELECT id FROM sales_orders WHERE id=%s FOR UPDATE',(oid,))
             cur.execute('SELECT id FROM sales_order_lines WHERE sales_order_id=%s ORDER BY id FOR UPDATE',(oid,))
-    if (snapshot(cur,row['original_id']) != row['original_snapshot']
-            or snapshot(cur,row['balance_id']) != row['balance_snapshot']):
-        stop('BALANCE_CHANGED',
-             'The original or balance order changed or shipped. Nothing voided. Ask the owner to review both orders and their receipts.',
-             'El pedido original o el del saldo cambió o se envió. No se anuló nada. Pide al dueño revisar ambos pedidos y sus recibos.')
+    orig=snapshot(cur,row['original_id'])
+    child=snapshot(cur,row['balance_id'])
+    target=json.loads(child)
+    if target['standing']:
+        standing=', '.join(f"#{r['shipment_id']} (#{r['transaction_id']})" for r in target['standing'])
+        number=target['order_number']
+        stop('BALANCE_SHIPPED',
+             f'Void the remaining shipment entries on {number} first — {standing}. Then review this void again.',
+             f'Anula primero las entradas de envío de {number} — {standing}. Después revisa esta anulación.')
+    row['child_state']=target['state']
+    row['reopen']=not row['undone_at'] and json.loads(orig)['state_reason']=='short_closed'
+    if (comparable(orig)!=comparable(row['original_snapshot']) or
+            comparable(child)!=comparable(row['balance_snapshot'])):
+        row['review']={'original':json.loads(orig),'balance':target,'reopen':row['reopen']}
     return row
 
 
@@ -174,9 +234,12 @@ def undo(api,cur,row,actor,reason,context,result):
     # withdraw the child and return all outstanding demand to the original.
     oid,cid = row['original_id'],row['balance_id']
     if not row['undone_at']:
-        api._apply_state_change(cur,{'id':cid,'status':'confirmed'},state='cancelled',reason='superseded',
+        if row['child_state']=='open':
+            api._release_order_reservations(cur,cid,'order_cancelled',actor)
+            api._apply_state_change(cur,{'id':cid,'status':'confirmed'},state='cancelled',reason='superseded',
                                 note=reason,related_so_id=oid,changed_by=actor)
-        api._apply_state_change(cur,{'id':oid,'status_before_exit':row['before_order']['status']},
+        if row['reopen']:
+            api._apply_state_change(cur,{'id':oid,'status_before_exit':row['before_order']['status']},
                                 state='open',reason=None,note=reason,related_so_id=None,changed_by=actor)
     import order_shipment_sync
     order_shipment_sync.apply(api, cur, context, result, empty_status=row['before_order']['status'])

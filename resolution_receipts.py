@@ -200,7 +200,7 @@ def register_routes(app, api):
             if split and restore:
                 ship_balances.stop('SPLIT_RESTORE','This shipment changed two orders. Review both orders before recording another shipment.',
                                    'Este envío cambió dos pedidos. Revisa ambos antes de registrar otro envío.')
-            ctx = sync.context(api, cur, transaction_id, actor=actor, split=bool(split), preview=True, event=body.event_type)
+            ctx = sync.context(api, cur, transaction_id, actor=actor, split=split, preview=True, event=body.event_type)
             checked = (ctx or {}).get('review_hash')
             if restore and not checked:
                 exceptions.fail(403,'OWNER_SHIPMENT_ONLY','Michael can restore an order shipment here.',
@@ -211,8 +211,8 @@ def register_routes(app, api):
             draft = {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note,
                      'source_receipt_number': state['receipt_number']}
             if split and not split['undone_at']:
-                draft['balance_effect'] = ('This will cancel the untouched balance and reopen the original order. / '
-                                           'Se cancelará el saldo intacto y se reabrirá el pedido original.')
+                draft['balance_effect'] = ('Withdraw the open balance and return outstanding work to the original short-closed order. Other closures and cancellations stay in place. / '
+                                           'Se retirará el saldo abierto y el trabajo pendiente volverá al pedido original cerrado por faltante. Se respetarán otros cierres y cancelaciones.')
             payload = {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note}
             warnings = [remaining] if remaining else []
             if checked:
