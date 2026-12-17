@@ -1,5 +1,61 @@
 # Change Log
 
+## 2026-12-17 11:06 — Integrate the prior rehearsal history without rewriting it
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/index.html`
+- **What changed:** Kept the new screen and shipment code, restored the dashboard version, and retained the earlier log and review history.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 10:02 — Separate receipt links from delivery times
+- **File(s) changed:** `dashboard/receipt.js`, `dashboard/receipt.html`
+- **What changed:** Put each product receipt on its own line beneath the recorded time.
+- **Why:** The phone walkthrough showed the time and link running together.
+
+---
+
+## 2026-12-17 10:01 — Keep purchase marks readable on phones
+- **File(s) changed:** `dashboard/purchase-orders.js`, `dashboard/purchase-orders.html`
+- **What changed:** Use one compact block per product on narrow screens and retain the original paper table for printing.
+- **Why:** At 390 pixels the table split both mark names and several headings across lines.
+
+---
+
+## 2026-12-17 09:58 — Rehearse integration of pull request 355
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/dashboard.js`, `dashboard/index.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `main.py`, `migrations/124_ship_balances.sql`, `migrations/down/124_ship_balances_down.sql`, `resolution_receipts.py`, `ship_balances.py`, `ship_tickets.py`, `tests/test_ship_balances.py`
+- **What changed:** Keep the purchase link, confirmation email and balance links together in dashboard script version 109. Retain the four bilingual workflows in both guides as applicable.
+- **Why:** Test the post-release changes in review order.
+
+---
+
+## 2026-12-17 09:58 — Rehearse integration of pull request 354
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/receipt.html`, `dashboard/receipt.js`, `dashboard/receive-delivery.js`, `dashboard/receive-matching.js`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `migrations/123_receive_delivery.sql`, `migrations/down/123_receive_delivery_down.sql`, `receive_delivery.py`, `receive_matching.py`, `receiving_form.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_receive_delivery.py`, `tests/test_update_notice.js`, `tests/visual/run-no-stock-by-hand.mjs`, `trial_recall.py`, `write_tickets.py`
+- **What changed:** Keep shared delivery actions and the test database guard. Regenerate the routes in their combined registration order.
+- **Why:** Test the post-release changes in review order.
+
+---
+
+## 2026-12-17 09:58 — Rehearse integration of pull request 353
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/index.html`, `dashboard/purchase-orders.html`, `dashboard/purchase-orders.js`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `main.py`, `migrations/122_purchase_orders.sql`, `migrations/down/122_purchase_orders_down.sql`, `permissions.py`, `purchase_orders.py`, `receive_matching.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_purchase_orders.py`, `tests/test_update_notice.js`, `write_tickets.py`
+- **What changed:** Register purchases alongside order drafts with independent permissions, refresh numbered routes and retain both pages in the update checks.
+- **Why:** Test the post-release changes in review order.
+
+---
+
+## 2026-12-17 09:57 — Rehearse integration of pull request 351
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/dashboard.js`, `dashboard/office.html`, `dashboard/office.js`, `dashboard/order-confirmation.html`, `dashboard/order-confirmation.js`, `dashboard/order-drafts.js`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/04-guide-luz.md`, `docs/order-drafts.md`, `main.py`, `migrations/121_order_drafts.sql`, `migrations/down/121_order_drafts_down.sql`, `order_confirmation.py`, `order_drafts.py`, `order_tickets.py`, `permissions.py`, `scripts/notice_reminders.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_office_ui.js`, `tests/test_order_drafts.py`, `tests/test_update_notice.js`, `tests/test_weekly_view.py`, `tests/visual/order-drafts.mjs`, `tests/visual/run-order-page-save.mjs`
+- **What changed:** Keep the bilingual refusal and draft lock, both route sets and the photo permission. Load the drafts module before office scripts, update cache versions, keep strict database guards and strip mail settings. Refresh the route fixtures.
+- **Why:** Test the post-release changes in review order.
+
+---
+
+## 2026-12-17 09:57 — Rehearse integration of pull request 356
+- **File(s) changed:** `CHANGE_LOG.md`, `tests/test_browser_database_prefix.js`, `tests/test_order_create_review.py`, `tests/test_sales_order_state_model.py`, `tests/test_ship_order_idempotency.py`, `tests/test_ship_order_service_line.py`, `tests/test_trusted_browsers.py`, `tests/test_write_tickets.py`, `tests/visual/archive_fixture.py`, `tests/visual/assistant_round_b_page_bridge.py`, `tests/visual/assistant_round_c_page_bridge.py`, `tests/visual/browser-database.mjs`, `tests/visual/d12_fixture.py`, `tests/visual/lot_history_server.py`, `tests/visual/person_selection_fixture.py`, `tests/visual/pilot_ux_page_bridge.py`, `tests/visual/run-adjust-destinations.mjs`, `tests/visual/run-archive-screenshots.mjs`, `tests/visual/run-assistant-round-b.mjs`, `tests/visual/run-back-to-dashboard.mjs`, `tests/visual/run-coconut-choice.mjs`, `tests/visual/run-d12-auth.mjs`, `tests/visual/run-fl-assistant-round-b-page.mjs`, `tests/visual/run-fl-assistant-round-c.mjs`, `tests/visual/run-lot-history.mjs`, `tests/visual/run-luz-limits.mjs`, `tests/visual/run-make-simplify.mjs`, `tests/visual/run-no-stock-by-hand.mjs`, `tests/visual/run-order-page-save.mjs`, `tests/visual/run-pilot-photo-language.mjs`, `tests/visual/run-pilot-ux-review.mjs`, `tests/visual/run-pilot-ux-round.mjs`, `tests/visual/run-weighed-make.mjs`, `tests/visual/run-wrong-lot-hold.mjs`, `tests/visual/run-wrong-lot.mjs`
+- **What changed:** Keep the corrected migration and retry tests and enforce the local browser database prefix.
+- **Why:** Test the post-release changes in review order.
+
+---
+
 ## 2026-12-17 11:06 — Integrate split shipments #355 with the shared void code
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/dashboard.js`, `dashboard/index.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `main.py`, `migrations/124_ship_balances.sql`, `migrations/down/124_ship_balances_down.sql`, `resolution_receipts.py`, `ship_balances.py`, `ship_tickets.py`, `tests/test_ship_balances.py`
 - **What changed:** Retained both sets of staff guide instructions and the two-order safety check.
