@@ -1,5 +1,117 @@
 # Change Log
 
+## 2026-12-17 12:43 — Check all three stock returns
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Assert starting pounds after each complete correction sequence.
+- **Why:** Verify the inventory effect as well as the order.
+
+---
+
+## 2026-12-17 12:41 — Record the reviewed API contract for shipment-void
+- **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Regenerated the local API regression fixtures.
+- **Why:** Keep the request shapes and route tests in sync.
+
+---
+
+## 2026-12-17 12:41 — Scope line edits to the correction being reviewed
+- **File(s) changed:** `order_shipment_sync.py`, `tests/test_order_shipment_sync.py`
+- **What changed:** Require owner review on the changed line and preserve whole-order gates. Keep unrelated products independently correctable.
+- **Why:** Avoid blocking the rest of the shipment for one corrected quantity.
+
+---
+
+## 2026-12-17 12:41 — Cover a corrected overage on another product
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Verify an office reduction on one product cannot block another product at the dock.
+- **Why:** Separate line-level decisions from whole-order edits.
+
+---
+
+## 2026-12-17 12:41 — Limit correction writes to linked products and reviewed direct voids
+- **File(s) changed:** `main.py`, `write_tickets.py`, `order_shipment_sync.py`
+- **What changed:** Use the same signed ticket and confirmation on both paths, recalculate only linked lines and shipment charges and report unrelated discrepancies.
+- **Why:** Prevent unrelated historical rows from being changed or blocking stock corrections.
+
+---
+
+## 2026-12-17 12:40 — Reproduce direct shipment correction and unrelated line failures
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Exercise prior-day name selection, reopened orders, overages, cancelled lines, missing stock links and other charges.
+- **Why:** Cover the independent review before correcting the code.
+
+---
+
+## 2026-12-17 12:21 — Record the shipment correction API fields
+- **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Refresh the schemas for the review operation and owner reason.
+- **Why:** Keep the API regression fixtures aligned with the request bodies.
+
+---
+
+## 2026-12-17 12:21 — Check a stale owner review and repeated Ready markings
+- **File(s) changed:** `order_shipment_sync.py`, `tests/test_order_shipment_sync.py`
+- **What changed:** Show translated exit reasons and current header details. Exercise Ready on, off and on again, then prove an intervening change invalidates a reviewed action.
+- **Why:** A decision must only apply to the exact order Michael saw.
+
+---
+
+## 2026-12-17 12:19 — Exercise changed orders and all three shipment entries
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Test each void, office edits, late photos, Ready flags, preserved order exits, excess pounds, confirmation and replay using the fake notice sender.
+- **Why:** Prove each correction stays independent.
+
+---
+
+## 2026-12-17 12:18 — Show reviewed shipment changes on receipts in both languages
+- **File(s) changed:** `dashboard/receipt.js`, `dashboard/ledger-ticket.js`, `dashboard/receipt.html`, `write_tickets.py`
+- **What changed:** Add the named restore control, a projected order review, mandatory owner explanation and explicit confirmation. Identify restored receipts in history.
+- **Why:** Require an informed choice before changing stock.
+
+---
+
+## 2026-12-17 12:17 — Review changed shipment orders under the owner lock
+- **File(s) changed:** `order_shipment_sync.py`, `main.py`, `resolution_receipts.py`, `write_tickets.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Project standing pounds, explain recorded edits, bind owner approval to the reviewed state, preserve deliberate exits and queue a single email with each void notice.
+- **Why:** An edited order needs a safe owner correction path and a durable decision.
+
+---
+
+## 2026-12-17 11:19 — Retain historical void and order edit coverage
+- **File(s) changed:** `tests/test_sales_order_state_model.py`, `tests/test_order_exit_people.py`
+- **What changed:** Assert synchronized amounts or a protected edit before seeding legacy divergence. Keep the original backfill, list, fulfillment and note checks.
+- **Why:** A current void can no longer generate stale historical data.
+
+---
+
+## 2026-12-17 10:59 — Verify concurrent corrections and show standing products as information
+- **File(s) changed:** `tests/test_order_shipment_sync.py`, `dashboard/ledger-ticket.js`, `dashboard/receipt.html`, `dashboard/office.html`, `dashboard/entry.html`, `dashboard/exceptions.html`
+- **What changed:** Race two committed connections on void and restore. Do not ask for an extra acknowledgement of unchanged products.
+- **Why:** A second operator must not apply a correction twice.
+
+---
+
+## 2026-12-17 10:57 — Track per-unit charges and historical shipment links
+- **File(s) changed:** `order_shipment_sync.py`, `tests/test_order_shipment_sync.py`
+- **What changed:** Use receipt membership for zero-pound charges and support several linked lines on one historical stock entry. Validate real state changes.
+- **Why:** Unit charges have a count but no weight.
+
+---
+
+## 2026-12-17 10:55 — Exercise void and restore through shipment tickets
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Check replay, charges, exact standing pounds, changed orders, notices and actual re-shipment.
+- **Why:** Protect independent shipment lines.
+
+---
+
+## 2026-12-17 10:55 — Reconcile orders on ship void and restore
+- **File(s) changed:** `order_shipment_sync.py`, `main.py`, `resolution_receipts.py`, `dashboard/receipt.js`, `dashboard/receipt.html`, `tests/test_sales_order_readiness.py`
+- **What changed:** Use the posted ledger and charge receipts under order locks. Warn about standing products and later edits, notify the office and exclude voided entries from ship retries.
+- **Why:** Restore safe re-shipment without changing the stock or allocation paths.
+
+---
+
 ## 2026-12-17 10:41 — Practice recall: a shipment counts by the day it left, not the day it was typed in (pull request 227)
 - **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `tests/trial_recall_kit.py`
 - **What changed:** The check whether a shipment from an older lot came before a new delivery into that lot now uses the shipment's business date; two late-entry test cases added

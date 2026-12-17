@@ -10532,6 +10532,9 @@ def adjust(req: AdjustRequest, _: bool = Depends(verify_api_key), request: Reque
 
 class VoidRequest(BaseModel):
     reason: str
+    review_ticket: Optional[str] = None
+    payload_hash: Optional[str] = None
+    confirm: bool = False
 
 
 class LedgerCorrectionRequest(BaseModel):
@@ -10617,6 +10620,13 @@ def _append_transaction_correction(
         import resolution_receipts
         receipt_actor = actor_identity or resolution_receipts.correction_actor(cur, entered_by_actor_id, operator_id)
         resolution_receipts.require_void(sys.modules[__name__], cur, receipt_actor, transaction_id)
+
+    ship_context = None
+    if transaction['type'] == 'ship' and event_type in ('void', 'restore'):
+        import order_shipment_sync
+        ship_context = order_shipment_sync.context(
+            sys.modules[__name__], cur, transaction_id, lock=True, actor=actor_identity, event=event_type,
+            approved=(receipt_ticket or {}).get('payload', {}).get('order_review'))
 
     restore_product_ids = []
     prepared_restore = None
@@ -10708,6 +10718,9 @@ def _append_transaction_correction(
             result["allocation_reactivation_unknown"] = True
             result["allocation_reactivation_unknown_line_ids"] = unknown_line_ids
 
+    if ship_context:
+        order_shipment_sync.apply(sys.modules[__name__], cur, ship_context, result)
+
     # Trace emission (§3.4, §10): append the audit marker AFTER every
     # allocation side-write above. Marker only — correction_id set, no lot
     # rows; the original operational event is never touched (visibility is
@@ -10795,6 +10808,13 @@ def void_transaction(transaction_id: int, req: VoidRequest, _: bool = Depends(ve
     reversal_lines are retained for backward compatibility but are always
     null/empty now that voiding no longer posts reversals.
     """
+    if req.review_ticket is not None:
+        # Use the same locked, expiring, person-bound approval as the receipt.
+        import write_tickets
+        body = write_tickets.CommitRequest(payload_hash=req.payload_hash or '',
+            acknowledged_warnings=['SHIP_OWNER_CONFIRM'] if req.confirm else [],
+            correction_reason=req.reason)
+        return app.state.commit_reviewed_void(req.review_ticket, body, request, transaction_id)
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -17492,6 +17512,9 @@ def _ship_order_prior_receipt(cur, order_id, request_hash):
                       AND EXISTS (SELECT 1 FROM shipment_lines sl
                                     JOIN ledger_current_transactions t ON t.id = sl.transaction_id
                                    WHERE sl.shipment_id = r.shipment_id AND t.effective_status = 'posted')
+                      AND NOT EXISTS (SELECT 1 FROM shipment_lines sl
+                                        JOIN ledger_current_transactions t ON t.id = sl.transaction_id
+                                       WHERE sl.shipment_id = r.shipment_id AND t.effective_status = 'voided')
                     ORDER BY r.created_at DESC LIMIT 1""",
                 (order_id, request_hash, SHIP_ORDER_RETRY_WINDOW_MINUTES))
     return cur.fetchone()
