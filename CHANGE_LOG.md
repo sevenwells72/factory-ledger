@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 07:48 — Practice recall: an older finished lot with new production can be picked (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`
+- **What changed:** The backward test picks any shipped finished lot with production on or after 2026-11-20
+- **Why:** Codex review of December 17
+
+---
+
 ## 2026-12-17 07:48 — Assistant: a photo without a readable number never means the paper has none (pull request 348)
 - **File(s) changed:** `assistant_intents.py`, `tests/test_fl_assistant.py`
 - **What changed:** Once a photo is mentioned in any wording, only a plain statement about the paper itself counts as no number
