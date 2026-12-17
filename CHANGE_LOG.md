@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 23:49 — Test follows the new approved-document wording (pull request 350)
+- **File(s) changed:** `tests/test_office_prepare_review.py`
+- **What changed:** The Spanish check expects the new sentence
+- **Why:** Two tests failed in the full run of the combined version
+
+---
+
 ## 2026-12-16 23:42 — Closing as shipped, not recorded names Michael for every refusal (pull request 350)
 - **File(s) changed:** `dashboard/so-list-actions.js`, `tests/test_so_list_actions_ui.js`
 - **What changed:** The refusal for that one reason says only the owner can, also on the four-name screen

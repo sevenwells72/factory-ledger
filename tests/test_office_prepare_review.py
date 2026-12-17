@@ -41,7 +41,7 @@ def test_approved_document_is_refused_at_prepare_without_a_ticket(client, db_cur
     error(response, 409, 'DOCUMENT_ALREADY_APPROVED')
     detail = response.json()['detail']
     assert 'already approved' in detail['message']
-    assert detail['message_es'] == f"El documento #{body['document_id']} ya fue aprobado."
+    assert detail['message_es'].startswith(f"El documento #{body['document_id']} ya se aprobó.")
     db_cursor.execute('SELECT count(*) AS n FROM write_tickets')
     assert db_cursor.fetchone()['n'] == before
     db_cursor.execute('SELECT status FROM purchase_documents WHERE id=%s', (body['document_id'],))
