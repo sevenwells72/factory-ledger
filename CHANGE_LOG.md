@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 10:57 — Separate product receipt links from delivery times on narrow phones
+- **File(s) changed:** `dashboard/receipt.html`, `dashboard/receipt.js`
+- **What changed:** Carried the approved phone display fix from the combined rehearsal.
+- **Why:** Keep labels and receipt links readable on small screens.
+
+---
+
 ## 2026-12-17 10:57 — Integrate purchase order phone rows into truck-receipt
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
