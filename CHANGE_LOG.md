@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-17 13:46 — Verify one shared receiving photo during every product review
+- **File(s) changed:** `dashboard/receive-delivery.js`, `dashboard/entry.html`, `receive_delivery.py`
+- **What changed:** Review each product against the actual attachment and reject removal or substitution before committing it once.
+- **Why:** Keep valid missing-photo warnings while eliminating false warnings for the other products.
+
+---
+
+## 2026-12-17 13:46 — Reproduce false missing-photo warnings on truck cards
+- **File(s) changed:** `tests/test_receive_delivery.py`, `tests/test_receive_delivery.js`
+- **What changed:** Exercise attached, absent and incorrect evidence, changed evidence and card refresh.
+- **Why:** Check that one uploaded photo supports every review and stays attached once.
+
+---
+
 ## 2026-12-17 12:52 — Integrate corrected purchase orders into truck receiving
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/purchase-orders.js`, `purchase_orders.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_purchase_orders.py`
 - **What changed:** Rebuilt the route fixtures from both updates and retained both project logs.

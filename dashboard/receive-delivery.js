@@ -73,6 +73,8 @@
         all.forEach((body,i)=>{
           ui.el('h2',t('Product ','Producto ')+(i+1)+' / '+all.length,controls);
           if(i)body.delivery_position=i;
+          // Let the server verify the same upload on every card, including refreshes.
+          if(photo)body.attachment_ids=[photo.attachment_id];
           const card=ui.ticketCard(controls,'/receive/prepare',body,{
             onEdit:edit,onCancel:edit,onNewLot:i?lines[i-1].clearLot:clearFirst,
             allowPhoto:false, deliveryLine:get=>{slots[i]=get;}
