@@ -181,3 +181,9 @@ Every delivery gets its own Receive before you use it. Never add a delivery to a
 If FL says a delivery does not match the FL lot you typed, tap **Receive as a new lot**. FL keeps everything you typed and the photo. Check the draft, then tap **Record**.
 
 Cada entrega tiene su propio Recibir antes de usarla. Nunca agregues una entrega a un lote viejo. Si FL dice que falta inventario pero tienes producto, pregunta: ¿se recibió esta entrega? Si no, Recíbela. Sin documentos, usa Encontrado como lote nuevo. Usa Ajustar solo al contar las mismas bolsas que FL ya tiene. Si falta menos de una bolsa, cierra en Excepciones como Contado en cero. Si falta una bolsa o más, se usó otro lote: dile a FL cuál.
+
+## Purchase orders / Pedidos de compra
+
+Open **Purchase orders** for finished orders. Check each product separately. On Receive, use the PO number and the actual mark on the paperwork. One product arriving does not close the other products.
+
+Abre **Pedidos de compra** para ver compras terminadas. Revisa cada producto por separado. En Recibir, usa el número de pedido y la marca real del documento. Recibir un producto no cierra los demás.

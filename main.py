@@ -57,6 +57,7 @@ import purchase_requests
 import stock_check
 import ready_check
 import supplier_joins
+import purchase_orders
 import weekly_view
 import ship_proof
 import reconciliation
@@ -3208,7 +3209,7 @@ ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_check.ROUTES
 # 116: counts. The handlers let only Arturo and Michael see and review the differences.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_counts.ROUTES
 # 117: the end-of-day check of Ready orders. The handlers let only Arturo and Michael in.
-ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ready_check.ROUTES | supplier_joins.ROUTES
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ready_check.ROUTES | supplier_joins.ROUTES | purchase_orders.ROUTES
 
 
 # Simple user selection (migration 091): what a person tapped on an
@@ -3227,7 +3228,7 @@ SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_ti
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
                        | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES
-                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES)
+                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES | purchase_orders.ROUTES)
 # A person tapped on an approved browser may open the BOL photo linked to a receipt.
 SELECTION_ALLOWLIST = SELECTION_ALLOWLIST | receiving_form.PHOTO_ROUTES
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
@@ -22505,3 +22506,4 @@ stock_check.register_routes(app, sys.modules[__name__])
 stock_counts.register_routes(app, sys.modules[__name__])
 ready_check.register_routes(app, sys.modules[__name__])
 supplier_joins.register_routes(app, sys.modules[__name__])
+purchase_orders.register_routes(app, sys.modules[__name__])

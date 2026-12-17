@@ -1,5 +1,47 @@
 # Change Log
 
+## 2026-12-17 07:44 — Match purchasing to existing product and permission rules
+- **File(s) changed:** `purchase_orders.py`
+- **What changed:** Accepted legacy active products, validated bag units against the catalog and checked the expected delivery permission.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:44 — Test purchase access, retries, rollback and separate receiving
+- **File(s) changed:** `tests/test_purchase_orders.py`
+- **What changed:** Covered blank and unresolved drafts, missing fields, repeat finishes, oats and independent line status.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:44 — Add bilingual purchase drafts and a price-free print view
+- **File(s) changed:** `dashboard/purchase-orders.html`, `dashboard/purchase-orders.js`
+- **What changed:** Added explicit supplier and product choices, line editing, draft queue and a printable finished page.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:43 — Refresh the purchase order route contract
+- **File(s) changed:** `tests/fixtures/route_contract/routes.jsonl`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Snapshot the new named purchase endpoints.
+- **Why:** Keep the route regression guard current.
+
+---
+
+## 2026-12-17 07:43 — Connect named purchasing actions and document receiving by line
+- **File(s) changed:** `main.py`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`, `dashboard/index.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`
+- **What changed:** Added dashboard entry, explicit actor routes, tests and instructions for receiving and office staff.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:42 — Keep purchase drafts separate and finish product lines together
+- **File(s) changed:** `migrations/122_purchase_orders.sql`, `migrations/down/122_purchase_orders_down.sql`, `purchase_orders.py`
+- **What changed:** Added migration 122 with rollback, named access, unit and oats checks, and atomic conversion to ordinary expected receipts.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
 ## 2026-12-16 23:49 — Test follows the new approved-document wording (pull request 350)
 - **File(s) changed:** `tests/test_office_prepare_review.py`
 - **What changed:** The Spanish check expects the new sentence
