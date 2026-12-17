@@ -1,6 +1,6 @@
 # Automatic hold after a wrong-lot correction (migration 119)
 
-Michael's decisions of 2026-12-16. **NOT DEPLOYED.** Built on `feat/wrong-lot-holds`; changelog row 411.
+Michael's decisions of 2026-12-16. LIVE since 2026-12-16, 7:30 PM ET (#338, main `00e302f1`, 119 applied; changelog row 412).
 
 **Gap closed.** A wrong-lot correction could say that a Sunshine, Setton Farms or extra-kosher batch used oats that are not marked Yoshon, and nothing stopped that batch from shipping.
 
