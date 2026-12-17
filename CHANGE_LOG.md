@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 10:41 — Practice recall: a shipment counts by the day it left, not the day it was typed in (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `tests/trial_recall_kit.py`
+- **What changed:** The check whether a shipment from an older lot came before a new delivery into that lot now uses the shipment's business date; two late-entry test cases added
+- **Why:** Third Codex check of December 17: a late-typed old shipment gave a wrong NO
+
+---
+
 ## 2026-12-17 07:57 — Practice recall test: found stock on another day (pull request 227)
 - **File(s) changed:** `tests/test_trial_recall.py`
 - **What changed:** The test's found stock no longer competes with the delivery for the same Form row
