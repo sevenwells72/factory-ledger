@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 17:21 — Isolate the weighed Make browser fixture from parallel test runs
+- **File(s) changed:** `tests/visual/run-weighed-make.mjs`, `tests/test_weighed_make_browser.js`
+- **What changed:** Give each weighed Make run its own fixture directory, remove it on exit and verify another run’s fixture stays unchanged.
+- **Why:** A parallel test could replace the coconut product list before the weighed Make test read it on GitHub.
+
+---
+
 ## 2026-12-16 21:53 — Codex run on the home Mac (folder ~/dev/fl-codex): built pull request 345 and updated pull request 227
 - **File(s) changed:** `docs/refusal-inventory.md`, `receiving_form.py`, `trial_recall.py`
 - **What changed:** Evening of 2026-12-16, on Michael's home Mac: pull request 345 (clearer refusal messages, card A26) and pull request 227 (practice recalls, card A52) were worked on by Codex in ~/dev/fl-codex. This entry only records the run; the code is on the two branches.
