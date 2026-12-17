@@ -591,7 +591,8 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
             other = wrong_lot.lot_row(cur, other_id)
             tree = other_origin(cur, other)
             wrong_lot.annotate_tree(cur, tree, corrections, other_origin)
-            made_lots[other_id] = dict(other, also_received=tree.get('also_received') or [])
+            made_lots[other_id] = dict(other, also_received=tree.get('also_received') or [],
+                                       origin_kind=tree.get('kind'))
             walk(tree, other)
         dated, receipt_dates = {}, {}
         if ingredients or made_lots:
@@ -1270,6 +1271,14 @@ def analyse(data):
                                      + ', so what went into this lot is not known.',
                           'refs': {'lot_id': step['lot_id'], 'transaction_id': step['transaction_id']}})
         for made in backward['made_lots']:
+            if not made['before_cutoff'] and made.get('origin_kind', 'made') != 'made':
+                # The lot a corrected shipment really took, or possibly took, was never made in the books.
+                flags.append({'kind': 'LOT_ATTRIBUTION_UNRESOLVED', 'blocks': True,
+                              'title': FLAGS['LOT_ATTRIBUTION_UNRESOLVED'][1],
+                              'message': f'{made["product_name"]} lot {made["lot_code"]} (the other lot of a '
+                                         f'wrong-lot correction) has no make or pack entry, so its ingredients '
+                                         f'are not known.',
+                              'refs': {'lot_id': made['lot_id']}})
             if not made['before_cutoff'] and made['also_received']:
                 flags.append({'kind': 'LOT_ATTRIBUTION_UNRESOLVED', 'blocks': True,
                               'title': FLAGS['LOT_ATTRIBUTION_UNRESOLVED'][1],

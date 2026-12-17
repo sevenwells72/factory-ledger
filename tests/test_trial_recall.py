@@ -1340,3 +1340,19 @@ def test_a_correction_whose_other_lot_is_unknown_never_looks_complete(plant, pre
     flags = [f for f in report['backward']['chain']['flags'] if f['kind'] == 'LOT_ATTRIBUTION_UNRESOLVED']
     assert [f['refs']['transaction_id'] for f in flags] == [fix] and flags[0]['blocks']
     assert 'The other lot is not known' in email['text']
+
+
+@pytest.mark.db
+def test_a_corrected_shipment_whose_real_lot_was_never_made_is_not_a_full_recall(plant, pre_098_contract):
+    for number in ('091', '096', '109', '118'):
+        plant.cur.execute(next((ROOT / 'migrations').glob(number + '_*.sql')).read_text())
+    chain, read = clean(plant)
+    found = plant.lot(chain['cases'])
+    plant.post('adjust', [(found, 40)], day(3), reason_code='unknown')       # no make or pack behind it
+    fix = plant.post('adjust', [(chain['case_lot'], 10), (found, -10)], day(5), reason_code='wrong_lot')
+    plant.cur.execute("""INSERT INTO wrong_lot_corrections(transaction_id, product_id, recorded_lot_id,
+                         used_lot_id, quantity_lb, entry_transaction_id) VALUES (%s,%s,%s,%s,10,%s)""",
+                      (fix, chain['cases'], chain['case_lot'], found, chain['ship']))
+    report, email = drill(plant, read)
+    assert report['full_recall_possible'] == 'no'
+    assert 'has no make or pack entry' in email['text'] and plant.lots[found] in email['text']

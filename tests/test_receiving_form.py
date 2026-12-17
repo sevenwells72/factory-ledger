@@ -865,3 +865,20 @@ def test_the_form_photo_is_offered_only_when_fl_has_no_delivery_photo(client, li
                    SELECT id, %s, 'fake-82', 'test/82', repeat('a', 64), 'image/jpeg', 512, %s
                    FROM transactions WHERE receipt_number = %s""", (kind, linked['plant'].actor, linked['receipt']))
     assert len(client.get(path, headers=key).json()['photos']) == shown
+
+
+def test_two_form_products_on_one_fl_receipt_line_are_never_silently_one():
+    outcome = shelf_match(form_row(day(1), '26-11-12-ZORA-001', ['Peas-50lbs-10', 'Peas-25lbs-20']),
+                          line(8, 17, '26-11-12-ZORA-001', 4, day(1), 'Peas', 500.0))
+    assert outcome['status'] == 'partly_matched' and len(outcome['links']) == 1
+    assert 'Peas-25lbs-20' in outcome['reasons'][0] and 'whole delivery' in outcome['reasons'][0]
+
+
+def test_a_product_the_plant_makes_is_never_a_delivery_even_by_its_exact_name():
+    made = dict(line(8, 17, '26-11-12-ZORA-001', 2, day(1), 'Rye Cracker Crumbs – 5 LB'), bol_reference='FICT-44',
+                product_type='finished')
+    by_bol = shelf_match(form_row(day(1), '', ['Rye Cracker Crumbs 5 LB-5lbs-12'], bol='FICT-44', name='Sky'), made)
+    assert by_bol['links'] == [] and by_bol['reasons']
+    by_lot = shelf_match(form_row(day(1), '26-11-12-ZORA-001', ['Rye Cracker Crumbs 5 LB-5lbs-12'], bol='FICT-45'), made)
+    assert by_lot['status'] == 'unmatched' and len(by_lot['reasons']) == 1
+    assert 'which the plant makes' in by_lot['reasons'][0]

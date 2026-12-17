@@ -354,6 +354,8 @@ def _box_code(text):
     return numbers, letters
 
 
+MADE_HERE = ('batch', 'finished')   # what the plant makes; only a purchased product can be a delivery
+
 _PACKAGING_NAMES = frozenset({
     'empty cartons', 'empty boxes', 'empty bags', 'packing tape', 'cardboard boxes', 'plastic bags', 'shipping labels',
     'packing boxes', 'stretch wrap', 'shrink wrap', 'corrugated boxes', 'pallet wrap', 'cajas vacías',
@@ -394,17 +396,19 @@ class ProductMatcher:
         the wording ambiguous: "Rye Crumb" is the purchased "Rye Cracker Crumbs - 40 LB", not the
         finished "Rye Cracker Crumbs - 5 LB". The whole catalog is looked at, not only the resolver's first few
         candidates, and two purchased products that fit are never chosen between.
-          same_name       stays: the Form wrote exactly the received product's name
+          same_name       stays: the Form wrote exactly the received (purchased) product's name
           resolver_match  stays (a learned alias), unless the words fit another purchased product too
           anything else   only_purchased_product when exactly this purchased product has every word
         """
+        purchased = {p['id']: p['name'] for p in self.products() if p['type'] not in MADE_HERE}
+        if product_id not in purchased:
+            return None
         if basis == 'same_name':
             return basis
         words = _singular_key(form_name)
-        purchased = {p['id']: p['name'] for p in self.products() if p['type'] not in ('batch', 'finished')}
         fits = {id_ for id_, name in purchased.items() if words <= _singular_key(name)} \
             if any(re.search(r'[a-z]{3}', word) for word in words) else set()
-        if product_id not in purchased or fits - {product_id}:
+        if fits - {product_id}:
             return None
         if fits:
             return 'resolver_match' if basis == 'resolver_match' else ONLY_PURCHASED
@@ -515,10 +519,16 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
             # receipt fits by date and product. Such a line needs a confident product fit below.
             candidates = getattr(index, 'short', {}).get(lot_key(lot), [])
             short_lines.update((line['transaction_id'], line['lot_id']) for line in candidates)
+        made_here = [line for line in candidates if line.get('product_type') in MADE_HERE]
         for line in candidates:
+            if line in made_here:
+                continue
             days = (line['business_date'] - row['submitted_date']).days
             (near if abs(days) <= tolerance else far).append((line, days))
-        if len(near) == found_near:
+        unresolved.extend(f'Lot {line["lot_code"]} on FL receipt {_receipt_name(line)} is {line["product_name"]}, '
+                          f'which the plant makes. Only a purchased product can be a delivery. Not linked.'
+                          for line in made_here)
+        if len(near) == found_near and not (made_here and len(far) == found_far):
             # This lot code led to no receipt near the Form date. Kept, with its reason, even when
             # another lot on the same row matches: a partly recorded delivery must not look complete.
             if len(far) > found_far:
@@ -557,12 +567,16 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
             if basis:
                 fits.setdefault(position, []).append((line, days, basis))
                 fitted_lines.add((line['transaction_id'], line['lot_id']))
-    reasons, links, linked = [], [], set()
+    reasons, links, linked = [], [], {}
 
     def link(entry, line, days, basis):
-        if (line['transaction_id'], line['lot_id']) in linked:
+        key = (line['transaction_id'], line['lot_id'])
+        if key in linked:
+            # Two products typed on the Form, one FL receipt line: part of the delivery may be missing in FL.
+            reasons.append(f'"{linked[key]}" and "{entry["text"]}" on the Form both fit the one FL receipt '
+                           f'{_receipt_name(line)} ({line["product_name"]}). Check that FL holds the whole delivery.')
             return
-        linked.add((line['transaction_id'], line['lot_id']))
+        linked[key] = entry['text']
         links.append({
             'transaction_id': line['transaction_id'], 'receipt_number': line['receipt_number'],
             'lot_id': line['lot_id'], 'lot_code': line['lot_code'], 'product_id': line['product_id'],

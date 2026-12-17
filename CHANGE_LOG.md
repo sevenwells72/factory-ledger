@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 22:22 — Practice recall: fixes after Codex's second review (pull request 227)
+- **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`
+- **What changed:** Two Form products that fit one receipt line are now reported instead of one being dropped; a product the plant makes is never accepted as a delivery, even by its exact name; the lot a corrected shipment really took makes the recall answer NO when it has no make or pack entry.
+- **Why:** Codex read-only review, round 2
+
+---
+
 ## 2026-12-16 22:16 — Practice recall: fixes after Codex's first review (pull request 227)
 - **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `migrations/down/097_trial_recall_down.sql`, `docs/deployments/trial-recall.md`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`, `tests/trial_recall_kit.py`, `tests/test_receipt_bol_photo_ui.js`
 - **What changed:** A wrong-lot correction whose other lot is unknown now makes the recall answer NO; the product check for a delivery found by its BOL number looks at every purchased product in the catalog; a note beside the last sheet column no longer stops the nightly read; the undo of database change 097 locks its tables before checking they are empty; real delivery details in the tests were replaced by made-up ones.
