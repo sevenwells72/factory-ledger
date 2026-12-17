@@ -25,7 +25,9 @@ Groups 3 and 4 were already tested combined on the rehearsal branch, with databa
 
 | Job | Who | State |
 |---|---|---|
-| Automatic tests on GitHub: make the first run green, then require it before merge | Claude Code | Workflow written (this pull request) |
+| Automatic tests on GitHub | Claude (cloud) | Running on every pull request since 2026-12-17. Python: 8,827 pass, 7 fail. The 7 are the tests pull request 356 repairs. JavaScript and browser: 1,020 of 1,021 pass |
+| Browser test "Make screen: weighed batch output" passes on one run and fails on the next: find out why | whichever is free | Free |
+| After 356 is live and the tests are green: require the "tests" check before any merge into main | Claude Code | Waits for 356 |
 | Confirm the *to confirm* rows in the tracker, read-only | Codex | Free |
 | Turn on Codex automatic review; install the Claude GitHub app | Michael, once | Asked |
 
