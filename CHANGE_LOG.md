@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-17 11:20 — Integrate final #355 coverage
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Include the shared historical void fixtures with the split-order tests and retain all project change entries.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 11:19 — Integrate current and historical void cases into ship-balance
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
 ## 2026-12-17 11:19 — Integrate combined urgent regression checks into queue-seven
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
