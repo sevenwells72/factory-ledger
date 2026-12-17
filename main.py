@@ -14372,8 +14372,8 @@ def _require_open_state(state, order_number, order_id, action: str):
             status_code=409,
             detail={
                 "error_code": "ORDER_NOT_OPEN",
-                "message": f"Order {order_number} is {state}. Ask the owner to check whether to reopen it before continuing.",
-                "message_es": f"El pedido {order_number} está en estado {state}. Esta acción requiere un pedido abierto. Pide al dueño que lo revise y lo reabra si corresponde.",
+                "message": f"Order {order_number} is {order_notices.status_words(state)[0]}. Ask the owner to check whether to reopen it before continuing.",
+                "message_es": f"El pedido {order_number} está {order_notices.status_words(state)[1]}. Esta acción requiere un pedido abierto. Pide al dueño que lo revise y lo reabra si corresponde.",
                 "input": str(order_id),
                 "suggestions": [],
                 "order_id": order_id,
@@ -15775,8 +15775,8 @@ def _close_sales_order_core(cur, request, order_id: int, req):
     if order["state"] != "open":
         _so_state_error(
             "ORDER_NOT_OPEN",
-            f"Order {order['order_number']} is already {order['state']}. Refresh the list and choose an open order to close.",
-            message_es=f"El pedido {order['order_number']} ya está en estado {order['state']}. Actualiza la lista y elige un pedido abierto para cerrar.",
+            f"Order {order['order_number']} is already {order_notices.status_words(order['state'])[0]}. Refresh the list and choose an open order to close.",
+            message_es=f"El pedido {order['order_number']} ya está {order_notices.status_words(order['state'])[1]}. Actualiza la lista y elige un pedido abierto para cerrar.",
             status_code=409, order_id=order_id,
             state=order["state"], state_reason=order["state_reason"],
         )
@@ -15859,8 +15859,8 @@ def _cancel_sales_order_core(cur, request, order_id: int, req):
     if order["state"] != "open":
         _so_state_error(
             "ORDER_NOT_OPEN",
-            f"Order {order['order_number']} is already {order['state']}. Refresh the list and choose an open order to cancel.",
-            message_es=f"El pedido {order['order_number']} ya está en estado {order['state']}. Actualiza la lista y elige un pedido abierto para cancelar.",
+            f"Order {order['order_number']} is already {order_notices.status_words(order['state'])[0]}. Refresh the list and choose an open order to cancel.",
+            message_es=f"El pedido {order['order_number']} ya está {order_notices.status_words(order['state'])[1]}. Actualiza la lista y elige un pedido abierto para cancelar.",
             status_code=409, order_id=order_id,
             state=order["state"], state_reason=order["state_reason"],
         )
@@ -15951,8 +15951,8 @@ def _reopen_sales_order_core(cur, request, order_id: int, req):
     if order["state"] not in ("closed", "cancelled"):
         _so_state_error(
             "ORDER_NOT_CLOSED",
-            f"Order {order['order_number']} is {order['state']}. Only closed or cancelled orders can reopen. Refresh the list and check the order number.",
-            message_es=f"El pedido {order['order_number']} está en estado {order['state']}. Solo se reabren pedidos cerrados o cancelados. Actualiza la lista y verifica el número.",
+            f"Order {order['order_number']} is {order_notices.status_words(order['state'])[0]}. Only closed or cancelled orders can reopen. Refresh the list and check the order number.",
+            message_es=f"El pedido {order['order_number']} está {order_notices.status_words(order['state'])[1]}. Solo se reabren pedidos cerrados o cancelados. Actualiza la lista y verifica el número.",
             status_code=409, order_id=order_id, state=order["state"],
         )
 
@@ -16713,7 +16713,7 @@ def _update_order_status_core(cur, request, order_id: int, req: "OrderStatusUpda
     if req.status not in allowed:
         if not allowed:
             raise HTTPException(400,
-                f"Order {order['order_number']} has final status {current}. Check its history and ask the owner to review any mistake. / El pedido {order['order_number']} tiene estado final {current}. Revisa el historial y pide al dueño que revise cualquier error."
+                f"Order {order['order_number']} is {order_notices.status_words(current)[0]} and its status can no longer change. Check its history and ask the owner to review any mistake. / El pedido {order['order_number']} está {order_notices.status_words(current)[1]} y su estado ya no puede cambiar. Revisa el historial y pide al dueño que revise cualquier error."
             )
         raise HTTPException(400,
             f"Invalid status transition: '{current}' → '{req.status}'. "
@@ -16843,8 +16843,8 @@ def _update_order_header_core(cur, request, order_id: int, req: "OrderHeaderUpda
             status_code=400,
             detail={
                 "error_code": "ORDER_HEADER_LOCKED",
-                "message": f"Order {order['order_number']} has status {order['status']}. Only new or confirmed orders allow header changes. Check the order status with the office.",
-                "message_es": f"El estado del pedido {order['order_number']} es {order['status']}. Solo los pedidos nuevos o confirmados permiten cambiar el encabezado. Revisa el estado con la oficina.",
+                "message": f"Order {order['order_number']} is {order_notices.status_words(order['status'])[0]}. Only new or confirmed orders allow header changes. Check the order status with the office.",
+                "message_es": f"El pedido {order['order_number']} está {order_notices.status_words(order['status'])[1]}. Solo los pedidos nuevos o confirmados permiten cambiar el encabezado. Revisa el estado con la oficina.",
                 "input": str(order_id),
                 "suggestions": [],
             }
@@ -16982,8 +16982,8 @@ def add_order_lines(order_id: int = Depends(resolve_order_id), req: AddOrderLine
                         status_code=400,
                         detail={
                             "error_code": "ORDER_LINES_LOCKED",
-                            "message": f"This order has status {row['status']} and cannot take new lines. Check the order number and status with the office.",
-                            "message_es": f"El pedido tiene estado {row['status']} y no admite líneas nuevas. Verifica el número y el estado con la oficina.",
+                            "message": f"This order is {order_notices.status_words(row['status'])[0]} and cannot take new lines. Check the order number and status with the office.",
+                            "message_es": f"El pedido está {order_notices.status_words(row['status'])[1]} y no admite líneas nuevas. Verifica el número y el estado con la oficina.",
                             "input": str(order_id),
                             "suggestions": [],
                         }
@@ -17268,8 +17268,8 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
         if quantity_lb + BALANCE_EPSILON < shipped_effective and not after_shipping:
             _allocation_error(
                 "QTY_BELOW_SHIPPED_EFFECTIVE",
-                f"Line #{line_id} already shipped {shipped_effective:.2f} lb. Enter at least that amount or use the correction after shipping if the order was wrong.",
-                message_es=f"Ya se enviaron {shipped_effective:.2f} lb de la línea #{line_id}. Escribe al menos esa cantidad o usa la corrección después del envío si el pedido estaba mal.",
+                f"Line #{line_id} already shipped {shipped_effective:.2f} lb. Enter at least that amount or, if the order was wrong, ask Luz or Michael to use the correction after shipping.",
+                message_es=f"Ya se enviaron {shipped_effective:.2f} lb de la línea #{line_id}. Escribe al menos esa cantidad o, si el pedido estaba mal, pide a Luz o a Michael que usen la corrección después del envío.",
                 status_code=422,
                 line_id=line_id,
                 requested_lb=quantity_lb,

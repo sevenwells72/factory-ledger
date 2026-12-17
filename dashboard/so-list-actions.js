@@ -54,7 +54,12 @@
   function errorMessage(error, context, lang = 'en', action = 'close', reason = 'shipped_not_recorded') {
     const detail = detailOf(error);
     const t = (en, es) => pick(en, es, lang);
+    // Who may end or reopen a whole order (card A53, the same people permissions.py allows).
+    const whoCan = action === 'reopen'
+      ? t('You cannot reopen this order. Only Michael can. Nothing was changed.', 'No puedes reabrir este pedido. Solo Michael puede hacerlo. No se cambió nada.')
+      : t(`You cannot ${action} this order. Luz, Miriam or Michael can. Nothing was changed.`, `No puedes ${action === 'close' ? 'cerrar' : 'cancelar'} este pedido. Luz, Miriam o Michael pueden hacerlo. No se cambió nada.`);
     const specific = {
+      PERSON_NOT_ALLOWED: whoCan,
       ORDER_NOT_OPEN: t('This order is already closed or cancelled. Refresh the list to see its current state.', 'Este pedido ya está cerrado o cancelado. Actualiza la lista para ver su estado actual.'),
       ORDER_NOT_CLOSED: t('This order is already open. Refresh the list to see its current state.', 'Este pedido ya está abierto. Actualiza la lista para ver su estado actual.'),
       ORDER_ALREADY_SHIPPED: t('This order cannot be cancelled because some pounds already shipped. If no more will ship, close it short.', 'Este pedido no se puede cancelar porque ya se enviaron algunas libras. Si no se enviará más, ciérralo incompleto.'),
@@ -68,7 +73,7 @@
         ? action === 'reopen'
           ? t('Only the owner can reopen an order closed as “Shipped, not recorded”. Ask the owner to review this order.', 'Solo el dueño puede reabrir un pedido cerrado como “Enviado, no registrado”. Pídele que revise este pedido.')
           : t('Only the owner can close an order as “Shipped, not recorded”. Ask the owner to check the shipping papers.', 'Solo el dueño puede cerrar un pedido como “Enviado, no registrado”. Pídele que revise los documentos de envío.')
-        : t(`Your role does not allow you to ${action} this order. Ask the owner for help.`, `Tu rol no permite ${action === 'close' ? 'cerrar' : action === 'reopen' ? 'reabrir' : 'cancelar'} este pedido. Pide ayuda al propietario.`),
+        : whoCan,
       NOTE_REQUIRED: noteMessage(action, reason, lang),
       STATE_NOTE_REQUIRED: noteMessage('cancel', 'other', lang),
       RELATED_SO_REQUIRED: t('Enter the related sales order number.', 'Ingresa el número del pedido relacionado.'),

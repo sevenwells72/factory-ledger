@@ -41,3 +41,16 @@ def test_order_lookup_suggests_checking_the_number():
     assert detail["error_code"] == "ORDER_NOT_FOUND"
     assert "#81" in detail["message"] and "Refresh" in detail["message"]
     assert "#81" in detail["message_es"] and "Actualiza" in detail["message_es"]
+
+
+def test_messages_use_everyday_status_words_in_both_languages():
+    from order_notices import status_words
+    assert status_words('partial_ship') == ('partly shipped', 'enviado en parte')
+    assert status_words('in_production') == ('in production', 'en producción')
+    assert status_words('cancelled', line=True) == ('cancelled', 'cancelada')
+    for status in main.VALID_TRANSITIONS:                      # every order status has its own words
+        assert all('_' not in words for words in status_words(status))
+        assert status == 'ready' or status_words(status)[1] != status
+    with pytest.raises(HTTPException) as raised:
+        main._require_open_state('cancelled', 'SO-DEMO', 410, 'edit')
+    assert 'is cancelled' in raised.value.detail['message'] and 'está cancelado' in raised.value.detail['message_es']

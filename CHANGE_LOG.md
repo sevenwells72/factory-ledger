@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 23:33 — Order messages: plain status words and the right people (pull request 350)
+- **File(s) changed:** `main.py`, `order_tickets.py`, `order_notices.py`, `dashboard/dashboard.js`, `dashboard/so-list-actions.js`, `dashboard/index.html`, `dashboard/office.html`, `tests/test_order_messages.py`, `tests/test_so_list_actions_ui.js`, `tests/test_update_notice.js`, `tests/visual/run-so-exit-actions.mjs`
+- **What changed:** Order messages say partly shipped or in production instead of the internal code, in Spanish too. A refusal to close, cancel, reopen or change an order names who can: Luz, Miriam or Michael, and only Michael to reopen. New version marks so open screens load the new words.
+- **Why:** Independent review: raw codes inside sentences, and two messages sent people to the wrong person after pull request 343
+
+---
+
 ## 2026-12-16 22:27 — Retain the blank price warning on the order page
 - **File(s) changed:** `dashboard/dashboard.js`
 - **What changed:** Keep the established wording and the instruction to enter or restore the agreed price.

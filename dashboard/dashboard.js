@@ -3109,7 +3109,7 @@
     if (messages[detail.error_code]) return messages[detail.error_code];
     // FL's own words for the newer refusals (person not allowed, reason missing, shipped part).
     if (typeof detail.message === 'string' && detail.message.trim()) return detail.message + (detail.message_es ? ' / ' + detail.message_es : '');
-    return (error?.status === 403 ? 'You do not have permission to change this order. Ask the office for access.' : 'The save was not confirmed. Refresh the order and check what was saved before trying again. / No se confirmó el cambio. Actualiza el pedido y revisa qué se guardó antes de intentarlo otra vez.');
+    return (error?.status === 403 ? 'You cannot change this order. Luz, Miriam or Michael can. / No puedes cambiar este pedido. Luz, Miriam o Michael pueden hacerlo.' : 'The save was not confirmed. Refresh the order and check what was saved before trying again. / No se confirmó el cambio. Actualiza el pedido y revisa qué se guardó antes de intentarlo otra vez.');
   }
 
   function setOrderDetailMessage(container, message, kind) {

@@ -68,7 +68,11 @@ for (const lang of ['en', 'es']) {
     for (const action of ['close', 'cancel', 'reopen']) {
       const message = ui.errorMessage({ status: 403, detail: { error_code: 'ROLE_NOT_ALLOWED' } }, 'preview', lang, action, 'shipped_recorded');
       assert.doesNotMatch(message, /Shipped, not recorded|Enviado, no registrado/);
-      assert.match(message, lang === 'es' ? /Tu rol no permite/ : /Your role does not allow/);
+      const who = action === 'reopen' ? (lang === 'es' ? /Solo Michael puede/ : /Only Michael can/)
+        : (lang === 'es' ? /Luz, Miriam o Michael pueden/ : /Luz, Miriam or Michael can/);
+      assert.match(message, who);
+      // The four-name screen refuses by person; the words are the same.
+      assert.equal(ui.errorMessage({ status: 403, detail: { error_code: 'PERSON_NOT_ALLOWED' } }, 'preview', lang, action, 'shipped_recorded'), message);
       const verb = lang === 'en' ? action : { close: 'cerrar', cancel: 'cancelar', reopen: 'reabrir' }[action];
       assert.ok(message.includes(verb));
     }
