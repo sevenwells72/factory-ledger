@@ -24,7 +24,11 @@ def enabled(cur):
 
 def project(cur, sql):
     """Only explicit current-identity reads opt in. A pre-120 database uses the raw expression."""
-    return sql if enabled(cur) else sql.replace('fl_supplier_id(', '(')
+    return projection(sql, enabled(cur))
+
+
+def projection(sql, active):
+    return sql if active else sql.replace('fl_supplier_id(', '(')
 
 
 def query(cur, sql, params=None):

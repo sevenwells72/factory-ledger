@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-16 22:08 — Start the test client before migration locks
+- **File(s) changed:** `tests/test_supplier_joins.py`
+- **What changed:** Initialized the local client before applying transactional supplier schema changes.
+- **Why:** Avoid a startup lock wait when running only the join tests on a fresh schema.
+
+---
+
+## 2026-12-16 22:07 — Restore fixed trace query count and register owner permissions
+- **File(s) changed:** `permissions.py`, `lot_trace.py`, `supplier_joins.py`, `tests/test_update_notice.js`
+- **What changed:** Folded lookup availability into the existing lot read, registered both owner actions and added the new staff page to the notice contract.
+- **Why:** Address full-suite regressions without relaxing the tests.
+
+---
+
 ## 2026-12-16 21:58 — List all suppliers on the lot detail panel
 - **File(s) changed:** `main.py`, `dashboard/dashboard.js`, `docs/supplier-joins.md`
 - **What changed:** Added distinct current suppliers to lot details and documented verification, undo and the retained journal.

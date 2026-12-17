@@ -20,7 +20,7 @@ OWNER = {'X-FL-Person': 'Michael'}
 
 
 @pytest.fixture
-def pair(db_cursor, on, delivery, monkeypatch):
+def pair(client, db_cursor, on, delivery, monkeypatch):
     monkeypatch.setenv('PERSON_SELECT_ENABLED', '1')
     db_cursor.execute("INSERT INTO migration_markers(name) VALUES ('113_owner_press_choice') ON CONFLICT DO NOTHING")
     db_cursor.execute(UP)
