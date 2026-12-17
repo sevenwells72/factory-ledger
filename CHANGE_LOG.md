@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 22:11 — Preserve supplier and office log entries
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Integrated the documentation in 760dbf6 after reviewing both sets of log entries.
+- **Why:** Preserve all of the interim office work.
+
+---
+
 ## 2026-12-16 22:09 — Isolate local browser fixtures for review
 - **File(s) changed:** `../ui-join`, `.venv-test`
 - **What changed:** Prepared local-only browser test copies targeting factory_ledger_test names and the queue interpreter. Original runners attempted nonstandard database names.
@@ -60,6 +67,20 @@
 - **File(s) changed:** `dashboard/supplier-joins.html`, `dashboard/supplier-joins.js`, `dashboard/index.html`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** Added bilingual owner navigation, two empty choices, impact counts and separate confirm and undo actions.
 - **Why:** Require deliberate review before every join.
+
+---
+
+## 2026-12-16 21:53 — Save the useful ideas of ten old pull requests before closing them
+- **File(s) changed:** `FOLLOWUPS.md`
+- **What changed:** New first section with one short idea each from pull requests 256, 178, 175, 172, 143, 141, 126, 125, 114 and 113. Documents only.
+- **Why:** Michael closed these ten on 2026-12-16 and wants the ideas kept
+
+---
+
+## 2026-12-16 21:53 — Codex run on the home Mac (folder ~/dev/fl-codex): built pull request 345 and updated pull request 227
+- **File(s) changed:** `docs/refusal-inventory.md`, `receiving_form.py`, `trial_recall.py`
+- **What changed:** Evening of 2026-12-16, on Michael's home Mac: pull request 345 (clearer refusal messages, card A26) and pull request 227 (practice recalls, card A52) were worked on by Codex in ~/dev/fl-codex. This entry only records the run; the code is on the two branches.
+- **Why:** Michael asked for one log line for that run, because it was made on another Mac
 
 ---
 
