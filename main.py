@@ -16116,12 +16116,13 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
             )
             drops = {}
             for d in cur.fetchall():
-                # Luz's or Michael's correction after shipping can also lower a line to what shipped.
-                facts = d['dropped'] or d['corrected']
-                if facts and facts['old_quantity_lb'] > facts['shipped_lb']:
-                    drops[int(d['line_id'])] = {**d, 'dropped': facts}
-                elif (kept := drops.get(int(d['line_id']))) and abs(float(d['new_lb']) - kept['dropped']['shipped_lb']) > 0.00005:
-                    del drops[int(d['line_id'])]      # another quantity since: nothing is dropped any more
+                # Luz's or Michael's correction after shipping can also lower a line to what shipped;
+                # one that ends at another quantity is not a drop. All compared as the column keeps them.
+                facts, line, new_lb = d['dropped'] or d['corrected'], int(d['line_id']), to_decimal(d['new_lb'])
+                if facts and new_lb == to_decimal(facts['shipped_lb']) < to_decimal(facts['old_quantity_lb']):
+                    drops[line] = {**d, 'dropped': facts}
+                elif line in drops and new_lb != to_decimal(drops[line]['dropped']['shipped_lb']):
+                    del drops[line]      # another quantity since: nothing is dropped any more
             lines = []
             total_ordered = 0
             total_shipped = 0
@@ -16230,7 +16231,7 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                         "at": c['committed_at'].isoformat() if c['committed_at'] else None,
                     } if c else None
                 d = drops.get(int(r['id']))
-                if counted and d and abs(qty - d['dropped']['shipped_lb']) < 0.00005:
+                if counted and d and to_decimal(qty) == to_decimal(d['dropped']['shipped_lb']):
                     line_data["dropped_rest"] = {
                         "by": d['actor_name'], "reason": d['dropped']['reason'], "receipt_number": d['receipt_number'],
                         "at": d['committed_at'].isoformat() if d['committed_at'] else None,

@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 20:59 — Dropped-rest note: only a change that ends at exactly what shipped shows it, compared as the database keeps pounds (card A53)
+- **File(s) changed:** `main.py`, `tests/test_order_exit_people.py`, `tests/test_order_create_review.py`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** The order page compares the recorded quantities at four decimals and ignores a correction after shipping that ended at another quantity. Two older tests drop the rest with a reason; the API snapshot lists the new optional reason field.
+- **Why:** Codex review round 2 of pull request 343 and the full test run
+
+---
+
 ## 2026-12-16 20:55 — Dropped-rest reason: five-decimal quantities cannot slip past it, and saving the same quantity again keeps it (card A53)
 - **File(s) changed:** `main.py`, `tests/test_order_exit_people.py`
 - **What changed:** The quantity is rounded as the database keeps it before it is compared with what shipped; the order page keeps the recorded reason while the quantity is unchanged. Two new tests.

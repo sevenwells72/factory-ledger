@@ -9,6 +9,7 @@ from tests.test_write_tickets import headers, commit, error
 from tests.test_order_tickets import catalog, create_order, create_body, prepare, prepare_raw, line_rows, order_row  # noqa: F401
 from tests.test_ship_tickets import storage, shipping, ship_body, new_order  # noqa: F401
 from tests.test_trusted_browsers import migrated, people  # noqa: F401
+from tests.test_luz_office_limits import correction, mailed  # noqa: F401
 from tests.test_order_page_edit import by_name, post, commit_as, ship_part, three_case_order, code_of
 
 pytestmark = pytest.mark.db
@@ -228,11 +229,28 @@ def test_saving_the_same_quantity_again_keeps_the_reason(client, db_cursor, part
     luz, miriam = by_name('Luz'), by_name('Miriam')
     commit_as(client, post(client, partly['path'], {'quantity_lb': 50, 'reason': 'Enough'}, luz).json(), luz)
     first = shown(client, partly['oid'], partly['line'], luz)['dropped_rest']
-    r = post(client, partly['path'], {'quantity_lb': 50}, miriam)
-    assert r.status_code == 200 and r.json()['can_commit'], r.text
-    commit_as(client, r.json(), miriam)
-    assert shown(client, partly['oid'], partly['line'], luz)['dropped_rest'] == first
+    for same in (50, 49.99995, 50.00004):      # all are kept as 50
+        r = post(client, partly['path'], {'quantity_lb': same}, miriam)
+        assert r.status_code == 200 and r.json()['can_commit'], r.text
+        commit_as(client, r.json(), miriam)
+        assert shown(client, partly['oid'], partly['line'], luz)['dropped_rest'] == first, same
     assert (first['by'], first['reason']) == ('Luz', 'Enough')
+
+
+def test_a_correction_after_shipping_shows_only_when_it_ends_at_what_shipped(client, db_cursor, partly, mailed):
+    luz, michael = by_name('Luz'), by_name('Michael')
+    where = {'order_id': partly['oid'], 'line': {'id': partly['line']}}
+    note = lambda: shown(client, partly['oid'], partly['line'], luz).get('dropped_rest')
+    def correct(pounds, who, reason):
+        r = correction(client, where, who, pounds, reason=reason)
+        assert r.status_code == 200 and r.json()['can_commit'], r.text
+        commit_as(client, r.json(), who)
+    correct(25, luz, 'The paper says 25 lb')
+    assert note() is None
+    correct(50, michael, 'The paper says 50 lb after all')      # raised to what shipped: nothing dropped
+    assert note() is None
+    correct(75, luz, 'The paper says 75 lb'); correct(50, michael, 'The customer keeps what shipped')
+    assert (note()['by'], note()['reason'], note()['dropped_lb']) == ('Michael', 'The customer keeps what shipped', 25)
 
 
 def test_pounds_that_round_to_what_shipped_ask_for_the_reason_too(client, db_cursor, shipping, actors, people):
