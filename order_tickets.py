@@ -115,6 +115,11 @@ class AddLinesRequest(OrderRequest):
 class UpdateLineRequest(OrderRequest):
     quantity_lb: Optional[confloat(gt=0)] = None
     unit_price: Optional[confloat(ge=0)] = None
+    # Why the rest of the line is dropped (Michael, 2026-12-16): required when quantity_lb is exactly
+    # what already shipped (main._update_order_line_core), kept on the receipt and shown on the order.
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+    _reason = validator('reason', allow_reuse=True)(_trim)
 
 
 SHIPPED_REASON_MIN = 5
@@ -548,7 +553,8 @@ def post(api, cur, action, payload, request, ctx, *, ticket_id, receipt, allow_d
                 **facts, 'new_quantity_lb': payload['quantity_lb'], 'reason': payload['after_shipping']['reason'],
                 'previous_order_status': order['status']}}
         return api._update_order_line_core(cur, request, order_id, payload['line_id'],
-                                           payload.get('quantity_lb'), payload.get('unit_price'))
+                                           payload.get('quantity_lb'), payload.get('unit_price'),
+                                           reason=payload.get('reason'))
     if action == 'cancel_order_line':
         return api._cancel_order_line_core(cur, request, order_id, payload['line_id'])
     if action == 'update_order_header':
@@ -638,6 +644,10 @@ def draft_from(action, payload, response, ctx):
             changes.append(f"unit price → {payload['unit_price']}")
         draft['summary'] = f"Update line #{payload['line_id']} on {label}: " + ', '.join(changes)
         draft['summary_es'] = f"Modificar línea #{payload['line_id']} de {label}: " + ', '.join(changes)
+        if draft.get('dropped_rest'):
+            left = _pounds(draft['dropped_rest']['dropped_lb'])
+            draft['summary'] += f". {left} lb will not ship"
+            draft['summary_es'] += f". {left} lb no se enviarán"
     elif action == 'cancel_order_line':
         draft['summary'] = f"Cancel line #{payload['line_id']} on {label}"
         draft['summary_es'] = f"Cancelar línea #{payload['line_id']} de {label}"
@@ -1076,9 +1086,14 @@ def register_routes(app, api):
                     fail(409, 'DOCUMENT_ALREADY_APPROVED',
                          f"Document #{payload['document_id']} was already approved.",
                          message_es=f"El documento #{payload['document_id']} ya fue aprobado.")
+                # Like a line cancel without a reason: a plain refusal, not a draft to review.
+                if isinstance(exc.detail, dict) and exc.detail.get('error_code') == 'DROP_REASON_REQUIRED':
+                    raise
                 blockers = [wt.blocker(exc)]
             finally:
                 cur.execute('ROLLBACK TO SAVEPOINT order_draft')
+            if action == 'update_order_line' and not payload.get('after_shipping') and not draft.get('dropped_rest'):
+                payload.pop('reason', None)     # nothing is dropped: an ordinary change keeps no reason
             draft['entry_timing'] = entry_timing
             return wt.issue_ticket(api, cur, actor=actor, action=action, payload=payload, draft=draft,
                                    state=state, warnings=warnings, blockers=blockers,
@@ -1113,9 +1128,12 @@ def register_routes(app, api):
                     grants['reopen_order'] = False
             else:
                 grants['reopen_order'] = False
+            # 'cancelled' and 'invoiced' end the order, so they follow those two permissions.
+            ends = {'cancelled': 'cancel_order', 'invoiced': 'close_order'}
             return {'permissions': grants, 'close_reasons': reasons,
                     'reopen_note_required': reopen_note_required,
-                    'statuses': api.MANUAL_TRANSITIONS.get(order['status'], [])
+                    'statuses': [s for s in api.MANUAL_TRANSITIONS.get(order['status'], [])
+                                 if s not in ends or grants.get(ends[s])]
                                 if grants.get('update_order_status') else []}
 
     @app.get('/sales/orders/{order_id}/duplicate-check')

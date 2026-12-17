@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../dashboard/dashboard.js'), 'utf8');
 
-const RENDER = ['decimalOf', 'decimalDivide', 'halfUpCents', 'pyRound', 'orderLineQuantities', 'orderLinePriceBasis', 'orderLineCaseSize', 'orderCasesText', 'orderLineAmount', 'orderMoney',
+const RENDER = ['orderExitGrant', 'orderLineDroppedText', 'dropsOrderLineRest', 'decimalOf', 'decimalDivide', 'halfUpCents', 'pyRound', 'orderLineQuantities', 'orderLinePriceBasis', 'orderLineCaseSize', 'orderCasesText', 'orderLineAmount', 'orderMoney',
   'orderTotal', 'orderLineShipped', 'orderLineCancelledText', 'renderOrderDetail'];
 
 function functionSource(name, async = false) {
@@ -119,7 +119,7 @@ function editContext(order, extra = {}) {
     },
   });
   for (const name of ['recordOrderTicket', 'saveOrderEdits']) vm.runInContext(functionSource(name, true), context);
-  for (const name of ['beyondFourPlaces', 'orderEditErrorMessage', 'collectOrderHeaderChanges', 'collectOrderLineChanges', 'collectOrderLineCancels', 'collectOrderNewLines']) vm.runInContext(functionSource(name), context);
+  for (const name of ['beyondFourPlaces', 'orderEditErrorMessage', 'collectOrderHeaderChanges', 'orderLineShipped', 'orderLineQuantities', 'dropsOrderLineRest', 'orderLineDropRow', 'syncOrderLineDrops', 'collectOrderLineChanges', 'collectOrderLineCancels', 'collectOrderNewLines']) vm.runInContext(functionSource(name), context);
   return { context, requests, messages, refreshed };
 }
 function editContainer(rows, fields = {}, newLines = []) {
@@ -497,4 +497,42 @@ test('price-only edit uses the kept quantity; zero written as 0e-6 is not refuse
   assert.equal(edit.context.beyondFourPlaces('0e-6'), false);
   assert.equal(edit.context.beyondFourPlaces('0.000000'), false);
   assert.equal(edit.context.beyondFourPlaces('0.00001'), true);
+});
+
+// Card A53 (Michael, 2026-12-16).
+test('Close, Cancel and Reopen are offered only to a person FL lets use them', () => {
+  const open = { order_id: 1, state: 'open', fulfillment: 'unshipped', lines: [] };
+  const actions = html => [...html.matchAll(/data-action="(\w+)"/g)].map(m => m[1]);
+  const shown = (order, grants) => {
+    const context = renderContext({ grant: action => grants.includes(action) });
+    const container = { innerHTML: '' };
+    context.renderOrderDetail(order, container, false);
+    vm.runInContext(functionSource('renderOrderLinesContent'), context);
+    context.state.ordersData = [order];
+    return [actions(container.innerHTML), actions(context.renderOrderLinesContent(order))];
+  };
+  assert.deepEqual(shown(open, ['create_order', 'mark_order_ready', 'ship_order']), [[], []], 'Arturo');
+  const luz = ['close', 'cancel', 'cancel_duplicate'];
+  assert.deepEqual(shown(open, ['cancel_order', 'close_order']), [luz, luz], 'Luz and Miriam');
+  assert.deepEqual(shown({ ...open, state: 'closed' }, ['cancel_order', 'close_order']), [[], []]);
+  assert.deepEqual(shown({ ...open, state: 'closed' }, ['cancel_order', 'close_order', 'reopen_order']), [['reopen'], ['reopen']], 'Michael');
+});
+
+test('lowering a line to exactly what shipped is the only change that asks why', () => {
+  const context = renderContext();
+  const line = { line_id: 5, unit: 'lb', quantity_lb: 100, shipped_effective_lb: 40 }, row = { dataset: {} };
+  const drops = (pounds, l = line, r = row) => context.dropsOrderLineRest(r, l, pounds);
+  assert.equal(drops(40), true);
+  for (const other of [39, 40.0001, 41, 100, 120, NaN]) assert.equal(drops(other), false, String(other));
+  assert.equal(drops(40, { ...line, quantity_lb: 40 }), false, 'nothing left to drop');
+  assert.equal(drops(0.0001, { ...line, shipped_effective_lb: 0 }), false, 'nothing shipped');
+  assert.equal(drops(60, line, { dataset: { shippedLb: '60' } }), true, 'what FL said has shipped meanwhile');
+});
+
+test('the dropped rest is shown on the line with who, when and why', () => {
+  const context = renderContext();
+  const container = { innerHTML: '' };
+  context.renderOrderDetail({ order_id: 1, state: 'open', lines: [{ line_id: 31, product: 'Granola', quantity_lb: 50, shipped_effective_lb: 50, unit: 'lb', case_price: 2, amount: 100, line_status: 'partial',
+    dropped_rest: { by: 'Luz', at: '2026-12-16T20:00:00Z', reason: 'Customer took two cases', dropped_lb: 25, receipt_number: 'ORD-261216-009' } }] }, container, false);
+  assert.match(rowHtml(container.innerHTML, 31), /Rest not shipped: 25 lb dropped by Luz · at 2026-12-16T20:00:00Z · Reason: Customer took two cases/);
 });

@@ -1,5 +1,33 @@
 # Change Log
 
+## 2026-12-16 21:10 — Arturo's status refusal says who can; an old dropped-rest note never comes back after a direct change (card A53)
+- **File(s) changed:** `permissions.py`, `main.py`, `tests/test_order_exit_people.py`
+- **What changed:** The refusal for changing an order's status names Luz, Miriam or Michael for a floor key too. The order page no longer shows a dropped-rest note recorded before a later change through the old direct route. Tests for both. Not reviewed by Codex: its three rounds were used.
+- **Why:** Codex review round 3 of pull request 343
+
+---
+
+## 2026-12-16 20:59 — Dropped-rest note: only a change that ends at exactly what shipped shows it, compared as the database keeps pounds (card A53)
+- **File(s) changed:** `main.py`, `tests/test_order_exit_people.py`, `tests/test_order_create_review.py`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** The order page compares the recorded quantities at four decimals and ignores a correction after shipping that ended at another quantity. Two older tests drop the rest with a reason; the API snapshot lists the new optional reason field.
+- **Why:** Codex review round 2 of pull request 343 and the full test run
+
+---
+
+## 2026-12-16 20:55 — Dropped-rest reason: five-decimal quantities cannot slip past it, and saving the same quantity again keeps it (card A53)
+- **File(s) changed:** `main.py`, `tests/test_order_exit_people.py`
+- **What changed:** The quantity is rounded as the database keeps it before it is compared with what shipped; the order page keeps the recorded reason while the quantity is unchanged. Two new tests.
+- **Why:** Codex review round 1 of pull request 343
+
+---
+
+## 2026-12-16 20:47 — Only Luz, Miriam and Michael cancel or close a whole order; dropping the rest of a line needs a reason (card A53)
+- **File(s) changed:** `permissions.py`, `main.py`, `order_tickets.py`, `fl_assistant.py`, `assistant_intents.py`, `dashboard/dashboard.js`, `dashboard/office.js`, `dashboard/office-logic.js`, `dashboard/so-detail.css`, `dashboard/index.html`, `dashboard/office.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_order_exit_people.py`, `tests/test_order_page_edit.py`, `tests/test_assistant_final_behavior.py`, `tests/test_order_create_review.js`, `tests/test_office_ui.js`, `tests/test_update_notice.js`, `tests/test_order_page_save_browser.js`, `tests/visual/run-order-page-save.mjs`
+- **What changed:** Arturo is refused for cancel, close and reopen of a whole order on every server path and in the Assistant, and does not see the buttons. Lowering an order line to exactly what shipped asks for a reason, kept and shown with who and when. The reason rows on the order page stay hidden until needed. Guides updated. No database change.
+- **Why:** Michael's decisions of 2026-12-16 (card A53)
+
+---
+
 ## 2026-12-16 20:30 — Record the Yoshon upgrade of oats lot 26-11-11-QUAL-001
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Changelog row 415: production data change, lot 1736 Regular to Yoshon, evidence and checks

@@ -2730,9 +2730,9 @@
     const open = summary.state === 'open';
     let html = `<div class="so-row-actions"><button type="button" class="btn-sm so-open-detail" data-order-id="${order.order_id}">Open order details</button>`;
     if (summary.source_document_id) html += `<button type="button" class="btn-sm so-source-document" data-doc-id="${summary.source_document_id}">View customer PO</button>`;
-    for (const action of (open ? ['close', 'cancel'] : ['reopen'])) html += `<button type="button" class="btn-sm so-exit-action" data-action="${action}" data-order-id="${order.order_id}">${action[0].toUpperCase() + action.slice(1)} order</button>`;
+    for (const action of (open ? ['close', 'cancel'] : ['reopen']).filter(orderExitGrant)) html += `<button type="button" class="btn-sm so-exit-action" data-action="${action}" data-order-id="${order.order_id}">${action[0].toUpperCase() + action.slice(1)} order</button>`;
     // Only orders the cancel rules accept today: open and nothing shipped.
-    if (open && summary.fulfillment === 'unshipped') html += `<button type="button" class="btn-sm so-exit-action" data-action="cancel_duplicate" data-order-id="${order.order_id}">Cancel as duplicate</button>`;
+    if (open && summary.fulfillment === 'unshipped' && orderExitGrant('cancel')) html += `<button type="button" class="btn-sm so-exit-action" data-action="cancel_duplicate" data-order-id="${order.order_id}">Cancel as duplicate</button>`;
     html += '</div>';
     if (open) html += `<div class="order-ready-drawer"><label for="ready-note-${order.order_id}">Ready to ship note</label><div class="order-ready-note-row"><input id="ready-note-${order.order_id}" type="text" class="order-ready-note-input" data-order-id="${order.order_id}" value="${escAttr(summary.note || '')}" placeholder="Optional note for the floor"><button type="button" class="btn-sm order-ready-note-save" data-order-id="${order.order_id}">Save note</button></div></div>`;
     const lines = order.lines || [];
@@ -2877,6 +2877,7 @@
             data = await fetchSalesAPI('/sales/orders/' + orderId);
             state.orderLinesCache[orderId] = data;
           }
+          await currentOrderGrants();
           contentCell.innerHTML = renderOrderLinesContent(data);
           bindOrderReadyNoteControls(contentCell);
           bindOrderRowActions(contentCell);
@@ -3056,15 +3057,39 @@
     state.orderPersonEpoch = (state.orderPersonEpoch || 0) + 1;
     const container = document.getElementById('order-detail-container');
     const detail = document.getElementById('order-detail-view');
+    await refreshExpandedOrders();
     if (!state.currentOrderDetail || !container || !detail || detail.classList.contains('hidden')) return;
     if (state.orderEditSaving) return;
-    await loadOrderGrants();
+    await currentOrderGrants();
     state.orderDetailEditMode = false;
     renderOrderDetail(state.currentOrderDetail, container, false);
   });
 
+  // Orders expanded in the list offer Close, Cancel and Reopen: draw them again for the new person.
+  async function refreshExpandedOrders() {
+    const rows = [...document.querySelectorAll('#orders-table-container .order-lines-row[data-loaded="true"]')];
+    if (!rows.length) return;
+    rows.forEach(row => row.querySelectorAll('.so-exit-action').forEach(button => button.remove()));
+    await currentOrderGrants();
+    for (const row of rows) {
+      const data = state.orderLinesCache[row.dataset.orderId];
+      const cell = row.querySelector('.order-lines-content');
+      if (!data || !cell || !row.isConnected) continue;
+      const note = cell.querySelector('.order-ready-note-input')?.value;
+      cell.innerHTML = renderOrderLinesContent(data);
+      if (note != null && cell.querySelector('.order-ready-note-input')) cell.querySelector('.order-ready-note-input').value = note;
+      bindOrderReadyNoteControls(cell);
+      bindOrderRowActions(cell);
+    }
+  }
+
   function orderGrant(action) {
     return Boolean(state.orderGrants && state.orderGrants[action] === true);
+  }
+
+  // Close, cancel and reopen a whole order (Michael, 2026-12-16): only for a person FL lets do it.
+  function orderExitGrant(action) {
+    return orderGrant(action + '_order');
   }
 
   function canEditOrderHeader(order) {
@@ -3250,6 +3275,34 @@
     return ['Cancelled' + (c.by ? ' by ' + c.by : ''), c.at ? SOList.stamp(c.at) : '', c.reason ? 'Reason: ' + c.reason : ''].filter(Boolean).join(' · ');
   }
 
+  // A line lowered to exactly what shipped: who dropped the rest, when and why.
+  function orderLineDroppedText(line) {
+    const d = line.dropped_rest;
+    return [`Rest not shipped: ${SOList.number(d.dropped_lb)} lb dropped${d.by ? ' by ' + d.by : ''}`, d.at ? SOList.stamp(d.at) : '', 'Reason: ' + d.reason].filter(Boolean).join(' · ');
+  }
+
+  // True when these pounds are exactly what already shipped on a line that still had more to ship:
+  // saving them drops the rest, so FL asks why. Pounds are compared as FL keeps them (4 decimals).
+  function dropsOrderLineRest(row, line, pounds) {
+    if (line.unit === 'each' || !Number.isFinite(pounds)) return false;
+    const four = value => Math.round(Number(value) * 10000);
+    const shipped = four(row.dataset.shippedLb || orderLineShipped(line));
+    return shipped > 0 && four(pounds) === shipped && four(pounds) < four(line.quantity_lb || 0);
+  }
+
+  function orderLineDropRow(container, lineId) {
+    return container.querySelector(`tr.order-line-drop-row[data-line-id="${CSS.escape(lineId)}"]`);
+  }
+
+  function syncOrderLineDrops(container, order) {
+    for (const row of container.querySelectorAll('tr.order-line-edit-row')) {
+      const line = (order.lines || []).find(item => String(item.line_id) === String(row.dataset.lineId));
+      const input = row.querySelector('.order-line-qty-input');
+      const reasonRow = orderLineDropRow(container, row.dataset.lineId);
+      if (line && input && reasonRow) reasonRow.classList.toggle('hidden', input.value === '' || !dropsOrderLineRest(row, line, Number(input.value)));
+    }
+  }
+
   // Cases and pounds boxes on one line stay in step; pounds is what FL saves.
   function syncOrderLineQuantity(row, source) {
     const cases = row.querySelector('.order-line-cases-input');
@@ -3410,6 +3463,11 @@
         if (nextPrice == null) return { error: 'Price cannot be blank for a line edit.' };
         body.unit_price = nextPrice;
       }
+      if (body.quantity_lb != null && dropsOrderLineRest(row, original, body.quantity_lb)) {
+        const reason = (orderLineDropRow(container, lineId)?.querySelector('.order-line-drop-reason')?.value || '').trim();
+        if (!reason) return { error: `Type why the rest of ${original.product || 'this line'} will not ship, or put the quantity back.` };
+        body.reason = reason;
+      }
       if (Object.keys(body).length) changes.push({ lineId, body });
     }
     return { changes };
@@ -3524,6 +3582,12 @@
         try { await refreshOrderDetail(order.order_id); } catch (_) {}
         setOrderDetailMessage(document.getElementById('order-detail-container'), message, 'error');
       } else {
+        // More shipped since this page loaded: FL asks for the reason, so show the box for it.
+        const asked = apiErrorDetail(e);
+        if (asked?.error_code === 'DROP_REASON_REQUIRED') {
+          const row = container.querySelector(`tr.order-line-edit-row[data-line-id="${CSS.escape(lines[0].lineId)}"]`);
+          if (row) { row.dataset.shippedLb = asked.shipped_lb; syncOrderLineDrops(container, order); }
+        }
         setOrderDetailMessage(container, 'Not saved. ' + reason, 'error');
       }
     } finally {
@@ -3668,6 +3732,7 @@
       // Enter in a quantity, price or date field saves; Enter in the notes box stays a new line.
       container.querySelectorAll('.order-line-cases-input, .order-line-qty-input').forEach(input => input.addEventListener('input', () => {
         syncOrderLineQuantity(input.closest('tr'), input);
+        syncOrderLineDrops(container, order);
       }));
       container.querySelectorAll('input.order-edit-input').forEach(input => input.addEventListener('keydown', event => {
         if (event.key === 'Enter') { event.preventDefault(); saveOrderEdits(container); }
@@ -4136,8 +4201,8 @@
     html += '</div><div class="so-case-actions">';
     if (data.state === 'open' && data.fulfillment !== 'shipped') html += '<button type="button" data-fl-write-ui class="btn-secondary so-pick-sheet-btn" title="Opens a sheet to print and tape to the pallet: products and quantities left to ship, no prices.">Pick sheet</button>';
     if (data.state !== 'cancelled') html += `<button type="button" data-fl-write-ui class="btn-secondary so-packing-slip-btn" title="Opens a printable PDF. Before shipping it lists the oldest lots first; after shipping, the lots actually shipped.">Packing slip</button>`;
-    for (const action of (data.state === 'open' ? ['close', 'cancel'] : ['reopen'])) html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="${action}" data-order-id="${escAttr(data.order_id)}">${action[0].toUpperCase() + action.slice(1)}</button>`;
-    if (data.state === 'open' && data.fulfillment === 'unshipped') html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="cancel_duplicate" data-order-id="${escAttr(data.order_id)}">Cancel as duplicate</button>`;
+    for (const action of (data.state === 'open' ? ['close', 'cancel'] : ['reopen']).filter(orderExitGrant)) html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="${action}" data-order-id="${escAttr(data.order_id)}">${action[0].toUpperCase() + action.slice(1)}</button>`;
+    if (data.state === 'open' && data.fulfillment === 'unshipped' && orderExitGrant('cancel')) html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="cancel_duplicate" data-order-id="${escAttr(data.order_id)}">Cancel as duplicate</button>`;
     html += '</div></div><div class="so-case-facts">';
     html += `<span class="so-ordered-total">${SOList.number(ordered)} lb ordered</span>`;
     const valueTotal = orderTotal(lines);
@@ -4186,8 +4251,9 @@
         html += `<tr class="${lineEditable ? 'order-line-edit-row ' : ''}${cancelled ? 'so-line-cancelled' : ''}" data-line-id="${escAttr(line.line_id)}"${lineEditable && caseSize ? ` data-case-size-lb="${escAttr(caseSize)}"` : ''}>`;
         let productCell = `<div class="order-product-cell">${SOList.trigger('line-product-' + line.line_id, escHtml(product), 'The product or service ordered on this line.', productContent, 'so-line-product')}${q.service ? '' : `<button type="button" class="btn-sm order-inventory-toggle" data-line-id="${escAttr(line.line_id)}" aria-expanded="false" aria-controls="order-inventory-${escAttr(line.line_id)}">Inventory</button>`}</div>`;
         if (cancelled) productCell += `<p class="order-line-cancelled-note">${escHtml(orderLineCancelledText(line))}</p>`;
+        if (line.dropped_rest) productCell += `<p class="order-line-cancelled-note order-line-dropped-note">${escHtml(orderLineDroppedText(line))}</p>`;
         if (cancellable) productCell += `<button type="button" class="btn-sm order-line-cancel-btn" data-line-id="${escAttr(line.line_id)}">Cancel line</button>`;
-        else if (lineEditable && shippedLb) productCell += `<p class="order-edit-hint order-line-shipped-hint">${SOList.number(shippedLb)} lb already shipped: only the rest can change. The price stays; to stop the rest, lower the quantity to what shipped (on a line sold by the case: the whole cases that cover it).</p>`;
+        else if (lineEditable && shippedLb) productCell += `<p class="order-edit-hint order-line-shipped-hint">${SOList.number(shippedLb)} lb already shipped: only the rest can change. The price stays; to stop the rest, lower the quantity to what shipped and type why (on a line sold by the case: the whole cases that cover it).</p>`;
         html += `<td data-label="Product">${productCell}</td>`;
         if (lineEditable) {
           const min = shippedLb ? shippedLb : 0.0001;
@@ -4203,6 +4269,7 @@
         html += `<td class="num" data-label="Shipped effective ${unit}">${q.shipped == null ? 'Not tracked' : SOList.number(q.shipped) + suffix}</td><td class="num" data-label="Remaining ${unit}">${q.remaining == null ? 'Not tracked' : SOList.number(q.remaining) + suffix}</td>`;
         html += `<td class="num" data-label="Allocated lb">${q.service ? '' : SOList.number(q.allocated)}</td><td class="num" data-label="Unallocated lb">${q.service ? '' : SOList.number(q.unallocated)}</td><td data-label="Health">${health}</td><td data-label="Line status">${status}</td></tr>`;
         if (cancellable) html += `<tr class="order-line-cancel-row hidden" data-line-id="${escAttr(line.line_id)}"><td colspan="${columns}"><label class="order-edit-field order-line-cancel-field">Why is this line cancelled? (required) <input type="text" class="order-edit-input order-line-cancel-reason" maxlength="500" aria-label="Why is ${escAttr(product)} cancelled? (required)"></label> <button type="button" class="btn-sm order-line-keep-btn" data-line-id="${escAttr(line.line_id)}">Keep line</button></td></tr>`;
+        if (lineEditable && !q.service) html += `<tr class="order-line-drop-row hidden" data-line-id="${escAttr(line.line_id)}"><td colspan="${columns}"><label class="order-edit-field order-line-cancel-field">This is what already shipped, so the rest is dropped. Why? (required) <input type="text" class="order-edit-input order-line-drop-reason" maxlength="500" aria-label="Why will the rest of ${escAttr(product)} not ship? (required)"></label></td></tr>`;
         html += `<tr id="order-inventory-${escAttr(line.line_id)}" class="order-inventory-row hidden"><td colspan="${columns}"></td></tr>`;
       }
       html += '</tbody></table></div>';
