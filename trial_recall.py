@@ -664,7 +664,8 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
         if ingredients or made_lots:
             dated = stock_dates(cur, {*ingredients, *made_lots})
         receipt_ids = sorted({r['transaction_id'] for item in ingredients.values() for r in item['receipts']}
-                             | {r['transaction_id'] for made in made_lots.values() for r in made['also_received'] if r.get('transaction_id')})
+                             | {r['transaction_id'] for made in made_lots.values() for r in made['also_received'] if r.get('transaction_id')}
+                             | {step['transaction_id'] for step in unexplained})
         if receipt_ids:
             cur.execute("""SELECT t.id, tx.business_date FROM ledger_current_transactions t
                            JOIN transactions tx ON tx.id = t.id
@@ -719,7 +720,7 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
             # Production in an older batch counts only when that entry itself is not older.
             'unexplained_steps': [step for step in unexplained if step['lot_id'] == lot['lot_id']
                                   or not made_lots.get(step['lot_id'], {}).get('before_cutoff', True)
-                                  or str(step['date'] or '9999')[:10] >= cutoff.isoformat()],
+                                  or not _before(receipt_dates.get(step['transaction_id']), cutoff)],
             'made_lots': list(made_lots.values()), 'ingredients': list(ingredients.values()),
             'own': own_summary, 'other_shipments': list(others.values()),
             'chain': chain_facts(cur, chain, cutoff)}
@@ -1012,9 +1013,9 @@ def compare_receipt(row, receipt, bol_lines, bol_readable):
     # Supplier lot numbers
     printed = sorted({lot for line in (fitting or bol_lines) for lot in line.get('lot_numbers', []) if lot.strip()})
     # FL's own lot, written on the paper by hand when the pallets were labelled, is not a supplier lot.
-    own_lot = re.sub(r'[^A-Z0-9]', '', (receipt['lot_code'] or '').upper())
-    printed = [code for code in printed
-               if not (own_lot and re.sub(r'[^A-Z0-9]', '', code.upper()) in (own_lot, re.sub(r'\d{3}$', '', own_lot)))]
+    own_lot = {key for key in (receiving_form.lot_key(receipt['lot_code']),
+                               receiving_form.short_lot_key(receipt['lot_code'])) if key}
+    printed = [code for code in printed if receiving_form.lot_key(code) not in own_lot]
     recorded = [] if _blank_supplier_lot(receipt['supplier_lot_code']) else [receipt['supplier_lot_code']]
     recorded = sorted(set(recorded) | set(receipt.get('supplier_lots') or []))
     if not bol_readable or not printed:

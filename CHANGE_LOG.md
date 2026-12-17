@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 23:31 — Practice recall: last two fixes after Codex's fifth review (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`
+- **What changed:** Old production typed in later is judged by the day it was made. Only a lot code with a real sequence part is shortened when our own lot is written on a supplier paper, so a printed supplier number is never dropped by mistake. Two new tests.
+- **Why:** Codex's second and last round on the older-lot rule
+
+---
+
 ## 2026-12-16 23:27 — Practice recall: fixes after Codex's fourth review (older lots, pull request 227)
 - **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`
 - **What changed:** Every older ingredient is followed forward, so new product made from it is always checked. New production with no output lot is a NO even when the ingredient is older; the same gap dated before November 11 is not. A new delivery into an older batch is a NO. A new delivery no longer brings back the old history of its lot. Our own lot written by hand on a supplier paper is not read as a supplier lot. Five new tests.

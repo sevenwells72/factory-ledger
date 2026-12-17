@@ -1517,3 +1517,30 @@ def test_our_own_lot_written_on_the_bol_is_not_a_supplier_lot(plant):
     assert field(own)['status'] == trial_recall.NOT_COMPARABLE and field(own)['bol'] == 'none printed'
     assert field(own, 'SUP-1')['status'] == trial_recall.AGREE
     assert field(own, 'SUP-2')['status'] == trial_recall.DISAGREE
+    # A lot code made of digits alone has no sequence part, so a shorter printed number is the supplier's.
+    plant.cur.execute("UPDATE lots SET lot_code='000123999', supplier_lot_code='123' WHERE id=%s", (chain['sugar_lot'],))
+    plant.lots[chain['sugar_lot']] = '000123999'
+    read = sheet(plant.form_row(chain['on'], chain['sugar_lot'], ['Sugar brown-50lbs-225']))
+    assert field('000123')['status'] == trial_recall.DISAGREE
+
+
+@pytest.mark.db
+def test_old_production_typed_in_later_is_still_old(plant):
+    batch_lot = plant.lot(plant.product('Batch Granola', 'batch'), supplier_lot=None)
+    case_lot = plant.lot(plant.product('Granola 25 LB', 'finished'), supplier_lot=None)
+    make = plant.post('make', [(batch_lot, 400)], day(-1))                # no ingredients recorded
+    # Typed in after the cutoff: the day it was made decides, not the day it was typed.
+    plant.post('pack', [(case_lot, 400), (batch_lot, -400)], day(1))
+    plant.ship(case_lot, 100, day(2), plant.name('Market'))
+    original = trial_recall.BackwardTrace._trace_lot_origin
+
+    def typed_late(self, *args):
+        origin = original(self, *args)
+        for step in origin.get('transactions', []):
+            if step['transaction_id'] == make:
+                step['produced_date'] = day(1).isoformat()
+        return origin
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(trial_recall.BackwardTrace, '_trace_lot_origin', typed_late)
+        analysis, _ = drill(plant, sheet())
+    assert analysis['backward']['flags'] == [] and analysis['full_recall_possible'] == 'yes'
