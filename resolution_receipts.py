@@ -185,12 +185,17 @@ def register_routes(app, api):
             if state['effective_status'] == 'voided':
                 exceptions.fail(409, 'TRANSACTION_VOIDED', 'This entry has already been voided. Check the receipt history before making another correction.',
                                 message_es='Esta entrada ya se anuló. Revisa el historial del recibo antes de hacer otra corrección.')
+            import ship_balances
+            split = ship_balances.check_void(cur, transaction_id)
             import batch_yield
             batch_yield.refuse_direct_correction(cur, transaction_id, 'void')   # it follows its pack (110)
             import order_shipment_sync as sync
-            remaining = sync.others(cur, sync.context(api, cur, transaction_id))
+            remaining = sync.others(cur, sync.context(api, cur, transaction_id, split=bool(split)))
             draft = {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note,
                      'source_receipt_number': state['receipt_number']}
+            if split and not split['undone_at']:
+                draft['balance_effect'] = ('This will cancel the untouched balance and reopen the original order. / '
+                                           'Se cancelará el saldo intacto y se reabrirá el pedido original.')
             _, prepared = start(api, cur, actor, 'void', {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note},
                                 draft, dict(state), body.client_source, [remaining] if remaining else [])
             return prepared

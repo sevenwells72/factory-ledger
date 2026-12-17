@@ -1,5 +1,54 @@
 # Change Log
 
+## 2026-12-17 11:06 — Integrate split shipments #355 with the shared void code
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/dashboard.js`, `dashboard/index.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `main.py`, `migrations/124_ship_balances.sql`, `migrations/down/124_ship_balances_down.sql`, `resolution_receipts.py`, `ship_balances.py`, `ship_tickets.py`, `tests/test_ship_balances.py`
+- **What changed:** Retained both sets of staff guide instructions and the two-order safety check.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 11:04 — Integrate the shared shipment correction into #355
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/ledger-ticket.js`, `dashboard/office.html`, `dashboard/receipt.html`, `dashboard/receipt.js`, `main.py`, `order_shipment_sync.py`, `resolution_receipts.py`, `ship_balances.py`, `tests/test_order_shipment_sync.py`, `tests/test_sales_order_readiness.py`, `tests/test_ship_balances.py`, `tests/test_trial_recall.py`, `tests/trial_recall_kit.py`, `trial_recall.py`
+- **What changed:** Keep both-order safety checks. Reconcile from standing shipment entries before refreshing the split snapshots and test each product notice.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 08:02 — Integrate rehearsal 62ce7f5 into ship-balance
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
+## 2026-12-17 08:02 — Check missing products and multi-entry shipment reversals
+- **File(s) changed:** `ship_balances.py`, `resolution_receipts.py`, `tests/test_ship_balances.py`
+- **What changed:** Added independent void tests and explained what voiding an untouched balance does. Preserved existing partial and fulfilled activity.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:59 — Test short shipment confirmation and protected voids
+- **File(s) changed:** `tests/test_ship_balances.py`
+- **What changed:** Checked retries, price and quantity, notice delivery, references, changed balances and older partial shipments.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:58 — Confirm short shipments and show both orders
+- **File(s) changed:** `ship_tickets.py`, `main.py`, `resolution_receipts.py`, `dashboard/dashboard.js`, `dashboard/index.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`
+- **What changed:** Connected the same reviewed ticket to shipping, notices, order links and safe void checks. Added bilingual guidance.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:57 — Plan, link and safely reverse confirmed short shipments
+- **File(s) changed:** `migrations/124_ship_balances.sql`, `migrations/down/124_ship_balances_down.sql`, `ship_balances.py`
+- **What changed:** Added migration 124 and undo, exact balance calculation, linked order history and checks against later changes.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
 ## 2026-12-17 11:05 — Integrate whole delivery #354
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/exceptions.html`, `dashboard/ledger-ticket.js`, `dashboard/office.html`, `dashboard/receipt.html`, `dashboard/receipt.js`, `dashboard/receive-delivery.js`, `dashboard/receive-matching.js`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `migrations/123_receive_delivery.sql`, `migrations/down/123_receive_delivery_down.sql`, `receive_delivery.py`, `receive_matching.py`, `receiving_form.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_receive_delivery.py`, `tests/test_update_notice.js`, `tests/visual/run-no-stock-by-hand.mjs`, `trial_recall.py`, `write_tickets.py`
 - **What changed:** Kept the three-product receipt and matching scripts, both phone fixes, the new picker and alerts. Bumped combined script versions and included the release recall fix.

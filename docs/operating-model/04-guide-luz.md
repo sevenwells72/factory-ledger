@@ -148,3 +148,9 @@ En **Pedidos de compra → Nueva compra**, pulsa **Guardar borrador** aunque fal
 Open a receipt to see the whole delivery. Review unmatched items and link each to its own expected product. One paperwork photo covers all the lines. Check the product before correcting or voiding.
 
 Abre un recibo para ver la entrega completa. Revisa los productos sin vincular y vincula cada uno con su propia entrega prevista. La misma foto cubre todas las líneas. Comprueba el producto antes de corregir o anular.
+
+## Remaining orders / Pedidos del saldo
+
+A short first shipment closes the original and creates an open order for the remaining goods. Open the notice to compare both. Use the new order for the next shipment or cancel it with a reason. No need to enter it again. Existing partial shipments continue as before. A void can cancel an untouched balance and put the remaining demand back on the original.
+
+Un primer envío parcial cierra el pedido original y abre otro con los productos pendientes. Abre el aviso para comparar ambos. Usa el pedido nuevo para el próximo envío o cancélalo con motivo. No vuelvas a crearlo. Los pedidos ya enviados en parte siguen igual. Una anulación puede cancelar un saldo intacto y devolver lo pendiente al original.
