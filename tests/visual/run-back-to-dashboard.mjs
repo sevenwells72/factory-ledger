@@ -179,7 +179,22 @@ try {
   assert.ok(await alert.evaluate(el=>el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight));
   assert.equal(await weight.inputValue(),'12.5');
   await page.keyboard.press('Escape');
-  await page.getByRole('button',{name:/Add product to delivery|Agregar producto a la entrega/}).click();
+  const more=page.getByRole('button',{name:/Add product to delivery|Agregar producto a la entrega/});
+  const selectSupplier=async()=>{
+    const lookup=page.waitForResponse(r=>r.url().includes('/receive/open-orders?'));
+    const box=page.locator('[data-picker=supplier]');
+    await box.locator('input').fill('Person Browser Supplier');
+    await box.locator('button').first().click();
+    await box.locator('.picker-options button').first().click();
+    return (await lookup).json();
+  };
+  assert.equal((await selectSupplier()).delivery_available,false);
+  assert.equal(await more.isVisible(),false);
+  for(const file of ['109_person_notices','111_receive_po_matching','123_receive_delivery']){
+    sh('psql',['-h','127.0.0.1','-d',db,'-v','ON_ERROR_STOP=1','-q','-1','-f','migrations/'+file+'.sql']);
+  }
+  assert.equal((await selectSupplier()).delivery_available,true);
+  await more.click();
   const nextWeight=page.getByLabel(/lb per container|lb por envase/).last();
   await nextWeight.click();await page.keyboard.type('12,5');
   await alert.waitFor();

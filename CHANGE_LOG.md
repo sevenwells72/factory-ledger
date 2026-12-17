@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 13:05 — Verify the delivery rollout on the combined phone test
+- **File(s) changed:** `tests/visual/run-back-to-dashboard.mjs`
+- **What changed:** Choose a local sample supplier and test the button both before and after 123, then retain both comma checks.
+- **Why:** The old phone scenario expected the feature on an unmigrated database.
+
+---
+
 ## 2026-12-17 13:05 — Integrate review fixes from 351 into the rehearsal
 - **File(s) changed:** `CHANGE_LOG.md`, `permissions.py`
 - **What changed:** Keep the earlier resolutions and combine the corrected workflow and regression tests.
