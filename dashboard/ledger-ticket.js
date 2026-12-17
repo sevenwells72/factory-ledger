@@ -5,7 +5,7 @@
   const STALE=['TICKET_EXPIRED','TICKET_STALE','TICKET_NOT_COMMITTABLE','INPUT_PLAN_CHANGED','LOT_IDENTITY_CHANGED','LOT_CODE_TAKEN','DRAFT_BLOCKED'];
   // Every recorded screen ends with a way home, placed after the page's own "Another …" button.
   ui.dashboardLink=function(host){if(!host||host.querySelector?.('[data-fl-dashboard]'))return null;const a=ui.el('a',ui.t('Back to dashboard','Volver al panel'),host);a.className='nav-button';a.dataset.flDashboard='';a.href=root.FLReceipts?root.FLReceipts.page('index.html'):'index.html';return a;};
-  ui.ticketCard=function(host,path,payload,{onRecorded=()=>{},onPrepared=()=>{},onFailure=()=>{},onBusy=()=>{},onEdit=null,onCancel=null,onNewLot=()=>{},onAttachment=()=>{},initialAttachment=null,initialPhoto=null,photoKind='correction_photo',receiptPrefix=null,allowPhoto=true,initialConfirmations=[]}={}){
+  ui.ticketCard=function(host,path,payload,{onRecorded=()=>{},onPrepared=()=>{},onFailure=()=>{},onBusy=()=>{},onEdit=null,onCancel=null,onNewLot=()=>{},onAttachment=()=>{},initialAttachment=null,initialPhoto=null,photoKind='correction_photo',receiptPrefix=null,deliveryLine=null,allowPhoto=true,initialConfirmations=[]}={}){
     allowPhoto=allowPhoto&&!['/make/prepare','/pack/prepare'].includes(path);
     if(!allowPhoto)initialAttachment=null;
     if(path==='/receive/prepare')photoKind=['bol','lot_tag'].includes(initialAttachment?.kind)?initialAttachment.kind:['bol','lot_tag'].includes(photoKind)?photoKind:'lot_tag';
@@ -153,7 +153,14 @@
       }
       card.append(actions);if(formulaApi){pendingNote=ui.el('p','');pendingNote.className='muted';pendingNote.dataset.pendingLots='';actions.append(pendingNote);updateHint=ui.el('p',ui.t('You changed a lot or pounds. Check them first, then Record.','Cambiaste un lote o libras. Verifícalos primero y luego Registra.'));updateHint.className='muted';updateHint.dataset.updateHint='';actions.append(updateHint);}
       record=ui.el('button',ui.t('Record','Registrar'),actions);record.type='button';record.className='primary';syncRecord();syncUpdate();syncHeld();
-      record.onclick=async()=>{if(busy||finished||locked||uploading||record.disabled)return;busy=true;onBusy(true);record.disabled=true;const body={payload_hash:prepared.payload_hash,acknowledged_warnings:ack.filter(([input])=>input.checked).map(([,code])=>code)};
+      if(deliveryLine){
+        record.hidden=true;
+        deliveryLine(()=>busy||finished||locked||record.disabled||!record.isConnected||!prepared?.can_commit?null:{
+          ticket:prepared.ticket,payload_hash:prepared.payload_hash,
+          acknowledged_warnings:ack.filter(([input])=>input.checked).map(([,code])=>code)
+        });
+      }
+      record.onclick=async()=>{if(deliveryLine||busy||finished||locked||uploading||record.disabled)return;busy=true;onBusy(true);record.disabled=true;const body={payload_hash:prepared.payload_hash,acknowledged_warnings:ack.filter(([input])=>input.checked).map(([,code])=>code)};
         if(formulaApi){body.lot_confirmations=formulaApi.selections();if(make)status('draft','Recording… do not close this page.','Registrando… no cierres esta página.');}
         if(attachment){if(path==='/receive/prepare'||photoKind==='bol')body.attachment_ids=[attachment.attachment_id];else body.attachment_id=attachment.attachment_id;}
         try{const result=await ui.request('/tickets/'+encodeURIComponent(prepared.ticket)+'/commit',body);if(finished)return;

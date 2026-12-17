@@ -119,6 +119,36 @@ try {
   assert.equal(await page.locator('[name=case_size_lb]').inputValue(),'');
   assert.equal(await page.locator('[name=entry_photo]').inputValue(),'');
   await page.screenshot({path:out+'/receipt-receive-again-390.png',fullPage:true});
+  // A fresh mixed delivery. Exercise real person selection, cards and receipt.
+  for(const migration of ['109_person_notices','111_receive_po_matching','123_receive_delivery'])
+    sh('psql',['-h','127.0.0.1','-d',db,'-v','ON_ERROR_STOP=1','-q','-1','-f','migrations/'+migration+'.sql']);
+  sh('psql',['-h','127.0.0.1','-d',db,'-v','ON_ERROR_STOP=1','-q','-c',
+    "INSERT INTO products(name,odoo_code,type,uom,active) VALUES ('Sample cocoa','MX-82','ingredient','lb',true)"]);
+  await page.goto(origin+'/dashboard/entry.html?action=receive');
+  await choose('product','PS-01'); await choose('supplier','PBST');
+  await page.locator('[name=cases]').fill('3');
+  await page.locator('[name=case_size_lb]').fill('11');
+  await page.locator('[name=bol_reference]').fill('MX-270');
+  await page.locator('[name=no_supplier_lot]').check();
+  await page.locator('[name=photo_wont_upload]').check();
+  await page.getByRole('button',{name:'Add product to delivery'}).click();
+  await choose('delivery_product','MX-82');
+  await page.getByLabel('Cases / containers',{exact:true}).fill('2');
+  await page.getByLabel('lb per container',{exact:true}).fill('15');
+  await page.getByLabel('Supplier lot',{exact:true}).last().fill('ZZ-32');
+  await page.getByRole('button',{name:'Prepare draft',exact:true}).click();
+  await page.locator('#resolution .record-bar').nth(1).waitFor({state:'attached'});
+  for(const box of await page.locator('#resolution [data-warning]').all())await box.check();
+  const saving=page.waitForResponse(r=>new URL(r.url()).pathname==='/receive/delivery');
+  await page.getByRole('button',{name:'Record whole delivery'}).click();
+  const response=await saving;
+  assert.equal(response.status(),200);
+  const group=await response.json();
+  assert.deepEqual(group.items.map(item=>Number(item.total_lb)),[33,30]);
+  assert.notEqual(group.items[0].lot_code,group.items[1].lot_code);
+  await page.getByText('Open whole receipt').click();
+  await page.getByText('Whole delivery',{exact:false}).first().waitFor();
+  await page.getByText(group.items[1].receipt_number,{exact:true}).first().waitFor();
   assert.deepEqual(errors,[]);
   console.log('PASS: Receive, Adjust, Found and voided receipt screens; paired move has two legs; receiving again preserves lot, supplier identity and BOL with blank quantity/photos.');
 } catch(error){await page?.screenshot({path:out+'/failure.png',fullPage:true}).catch(()=>{});console.error('Page errors:',errors);throw error;}

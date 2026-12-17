@@ -187,3 +187,9 @@ Cada entrega tiene su propio Recibir antes de usarla. Nunca agregues una entrega
 Open **Purchase orders** for finished orders. Check each product separately. On Receive, use the PO number and the actual mark on the paperwork. One product arriving does not close the other products.
 
 Abre **Pedidos de compra** para ver compras terminadas. Revisa cada producto por separado. En Recibir, usa el número de pedido y la marca real del documento. Recibir un producto no cierra los demás.
+
+## Several products on one truck / Varios productos en un camión
+
+On Receive, enter the first product and shared supplier, paper number, photo and PO. Choose **Add product to delivery** for each other item. Give each product its own cases, pounds per case and supplier lots. Choose the actual oats mark when asked. Review all cards, then **Record whole delivery** once. Fix a problem with Edit entry. Open the product link on the receipt before voiding only that item.
+
+En Recibir, anota el primer producto y los datos comunes de proveedor, documento, foto y pedido. Usa **Agregar producto a la entrega** para cada artículo adicional. Escribe envases, libras por envase y lotes de proveedor por producto. Elige la marca real de avena. Revisa todas las tarjetas y pulsa **Registrar toda la entrega** una vez. Corrige con Editar entrada. Abre el enlace del producto en el recibo antes de anular solo ese artículo.

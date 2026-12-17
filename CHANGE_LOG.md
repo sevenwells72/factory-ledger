@@ -1,5 +1,61 @@
 # Change Log
 
+## 2026-12-17 07:54 — Refresh the extra product route contract
+- **File(s) changed:** `tests/fixtures/route_contract/routes.jsonl`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Snapshot the new optional delivery line position.
+- **Why:** Keep the route regression guard current.
+
+---
+
+## 2026-12-17 07:54 — Keep truck lot codes distinct in simultaneous previews
+- **File(s) changed:** `write_tickets.py`, `dashboard/receive-delivery.js`, `tests/visual/run-no-stock-by-hand.mjs`
+- **What changed:** Used the existing numbering sequence for additional products. Added a two-product phone test with a missing photo and a shared receipt.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:52 — Exercise receiving isolation and explain multi-product receipts
+- **File(s) changed:** `tests/test_receive_delivery.py`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`
+- **What changed:** Covered a failed second ticket, one shared photo, independent voids, retries and grouped practice matching. Updated both guides.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:51 — Review and record a truck together on Receive
+- **File(s) changed:** `dashboard/receive-delivery.js`, `dashboard/entry.js`, `dashboard/receive-matching.js`, `dashboard/ledger-ticket.js`, `dashboard/receipt.js`, `dashboard/receipt.html`, `dashboard/entry.html`, `tests/test_update_notice.js`
+- **What changed:** Reused ticket cards for per-product messages and actions, kept shared fields once and linked each product from the complete receipt.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:49 — Recognize one grouped delivery during practice recalls
+- **File(s) changed:** `receiving_form.py`, `trial_recall.py`
+- **What changed:** Combined only explicitly linked lines when checking unique paperwork and reused the original image for each trace.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:49 — Refresh the grouped receipt route contract
+- **File(s) changed:** `tests/fixtures/route_contract/routes.jsonl`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Snapshot the new named delivery endpoint.
+- **Why:** Keep the route regression guard current.
+
+---
+
+## 2026-12-17 07:49 — Reuse the complete ticket checks for grouped deliveries
+- **File(s) changed:** `write_tickets.py`, `receive_matching.py`, `tests/test_named_actor_writes.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Share evidence and missing photo reminders while preserving separate stock, lots, matches and corrections.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:48 — Group independently traceable receiving entries
+- **File(s) changed:** `migrations/123_receive_delivery.sql`, `migrations/down/123_receive_delivery_down.sql`, `receive_delivery.py`
+- **What changed:** Added migration 123, undo, atomic ticket grouping, replay checks and grouped receipt reads.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
 ## 2026-12-17 07:44 — Match purchasing to existing product and permission rules
 - **File(s) changed:** `purchase_orders.py`
 - **What changed:** Accepted legacy active products, validated bag units against the catalog and checked the expected delivery permission.

@@ -5,6 +5,17 @@
   function render(){if(!receipt)return;content.replaceChildren();const card=ui.el('section',undefined,content);card.className='panel';const tag=ui.el('div',undefined,card);tag.innerHTML=ui.receiveLotHtml(receipt);ui.el('h2',receipt.receipt_number,card);const state=ui.receiptState(receipt);
     const headline={recorded:ui.t('Recorded','Registrado'),voided:ui.t('VOIDED — recorded, then voided. It no longer counts in stock.','ANULADO — se registró y luego se anuló. Ya no cuenta en el inventario.'),partly_voided:ui.t('PARTLY VOIDED — some entries on this receipt were voided.','ANULADO EN PARTE — algunas entradas de este recibo se anularon.')}[state.state]||ui.t('NOT recorded — ','NO registrado — ')+receipt.status;
     const status=ui.el('p',headline,card);status.className=state.tone;status.dataset.state=state.state;
+    if(receipt.delivery){
+      const group=ui.el('section',undefined,card);
+      ui.el('h3',ui.t('Whole delivery','Entrega completa')+' · '+receipt.delivery.receipt_number,group);
+      ui.el('p',ui.t('Open one product to review or void just that entry.','Abre un producto para revisar o anular solo esa entrada.'),group);
+      for(const item of receipt.delivery.items){
+        const text=ui.el('p',ui.t(item.receipt_text,item.receipt_text_es),group);
+        text.style.whiteSpace='pre-line';
+        const link=ui.el('a',item.receipt_number,text);link.href=FLReceipts.link(item.receipt_number);
+        if(item.effective_status==='voided')ui.el('strong',ui.t(' · VOIDED',' · ANULADO'),text);
+      }
+    }
     // A shortage closed on a note alone (owner decision 2026-11-05) never reads as verified.
     if(receipt.action==='resolve_exception'&&receipt.draft?.resolution_kind==='unverified'){const p=ui.el('p',undefined,card);p.className='notice';p.dataset.unverified='';const b=ui.el('span',ui.t('Unverified','Sin verificar'),p);b.className='badge-unverified';p.append(' ');ui.el('span',ui.t('Closed without a count. No stock was changed.','Cerrada sin conteo. No se cambió el inventario.'),p);}
     if(stockRules&&receipt.action==='receive'&&state.state==='voided'){

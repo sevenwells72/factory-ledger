@@ -231,7 +231,7 @@ def _due(occurred_at, api):
 
 
 def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, product, supplier_id, payload,
-                  er_id, how, photos, actor_id, occurred_at, lot_code=None):
+                  er_id, how, photos, actor_id, occurred_at, lot_code=None, shared=False):
     """Record the match and paperwork; open the photo-missing item; tell Luz (and Michael).
     Runs in the posting transaction. Notices never undo the save (person_notices.notify)."""
     note = clean(payload.get('no_paperwork_note'))
@@ -254,7 +254,7 @@ def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, produc
     result = {'order_match': {'how': how, 'po_number': po, 'matched': er_id is not None, 'expected_receipt_id': er_id},
               'paperwork': paperwork, 'no_paperwork_note': note, 'photo_missing_exception_id': None}
     receipt_link = f'receipt.html?number={receipt_number}' if receipt_number else 'unmatched-deliveries.html'
-    if missing:
+    if missing and not shared:
         owner = actor_id if person_notices.name_of(cur, actor_id) else (
             person_notices.recipient_actor(cur, 'Arturo') or actor_id)
         due = _due(occurred_at, api)
@@ -279,7 +279,7 @@ def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, produc
                               body_es=(f'Se guardó una entrega sin su foto: {que}. La foto debe adjuntarse antes de '
                                        'las 23:59 de hoy; queda en la lista de revisión hasta que se adjunte.'),
                               link='exceptions.html')
-    if note:
+    if note and not shared:
         person_notices.notify(api, cur, to=['Luz'], kind='no_paperwork', source_key=f'no_paperwork:{transaction_id}',
                               subject=f'No paperwork came with a delivery: {what}',
                               body=f'No paperwork came with this delivery: {what}. What happened: {note}',

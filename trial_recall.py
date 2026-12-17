@@ -511,10 +511,13 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
     # FL attachments can duplicate the Form. Keep the two sources separate.
     cur.execute('''SELECT transaction_id, id, kind FROM attachments
                    WHERE transaction_id = ANY(%s) AND kind IN ('bol','lot_tag','truck_photo')
-                     AND content_type LIKE 'image/%%' ORDER BY id''', (sorted({tx for tx, _ in lines}),))
+                     AND content_type LIKE 'image/%%' ORDER BY id''', (sorted({line.get('photo_owner', tx) for (tx, _), line in lines.items()}),))
     photos = {}
     for photo in _dicts(cur):
         photos.setdefault(photo['transaction_id'], []).append({'id': photo['id'], 'kind': photo['kind']})
+    for line in receipts:
+        if line.get('photo_owner') in photos:
+            photos[line['transaction_id']] = photos[line['photo_owner']]
     index = receiving_form.receipt_index(receipts)
     matcher = receiving_form.ProductMatcher(cur)
     matches = receiving_form.match_rows(rows, index, matcher)

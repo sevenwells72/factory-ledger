@@ -38,8 +38,8 @@
       const noteLabel=ui.el('label',ui.t('What happened? Then attach a photo of the pallet or label (Luz is told)','¿Qué pasó? Luego adjunta una foto de la tarima o la etiqueta (se avisa a Luz)'),box);noteLabel.className='wide';noteLabel.hidden=true;const note=ui.el('textarea',undefined,noteLabel);note.name='no_paperwork_note';note.maxLength=1000;
       const wontLabel=ui.el('label',ui.t('The photo will not upload: save without it (a "photo missing" item opens for you, due 23:59 today; Luz is told)','La foto no sube: guardar sin ella (se abre un pendiente de "falta foto" para ti, para las 23:59 de hoy; se avisa a Luz)'),box);wontLabel.className='check wide';const wont=ui.el('input',undefined,wontLabel);wont.type='checkbox';wont.name='photo_wont_upload';
       np.onchange=()=>{noteLabel.hidden=!np.checked;if(!np.checked)note.value='';invalidate();};
-      let on=false,generation=0;
-      function fill(orders){pick.replaceChildren();const first=ui.el('option',ui.t('Choose an order (optional)','Elige un pedido (opcional)'),pick);first.value='';
+      let on=false,generation=0,available=[];
+      function fill(orders){available=orders;pick.replaceChildren();const first=ui.el('option',ui.t('Choose an order (optional)','Elige un pedido (opcional)'),pick);first.value='';
         for(const order of orders){const option=ui.el('option',orderLabel(order,ui),pick);option.value=String(order.id);}
         const none=ui.el('option',ui.t('None of these','Ninguno de estos'),pick);none.value='none';
         ui.setText(pickStatus,orders.length?'':ui.t('This supplier has no open order for this item. Type the PO number if the BOL shows one.','Este proveedor no tiene pedido abierto para este artículo. Escribe el número de PO si el BOL lo muestra.'));}
@@ -48,7 +48,7 @@
           const result=await ui.request('/receive/open-orders?'+params,undefined,{background:true,read:true});if(mine!==generation)return;
           on=result.available===true;box.hidden=!on;if(on)fill(result.orders||[]);}
         catch(error){if(mine===generation&&on)ui.setText(pickStatus,ui.t('Could not load the open orders. You can still type the PO number.','No se pudieron cargar los pedidos abiertos. Aún puedes escribir el número de PO.'));}}
-      return {reload,get on(){return on;},apply(body,attachment){
+      return {reload,get pickedReference(){return available.find(o=>String(o.id)===pick.value)?.reference_number;},get on(){return on;},apply(body,attachment){
         try{Object.assign(body,plan({on,po:po.value,pick:pick.value,noPaperwork:np.checked,note:note.value,photoWontUpload:wont.checked,attachment}));}
         catch(refusal){if(refusal&&refusal.en)throw ui.problem(ui.t(refusal.en,refusal.es));throw refusal;}}};
     };
