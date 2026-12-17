@@ -16337,6 +16337,7 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 ) else None
             }
             order.update(readiness_by_order[order_id])
+            order['confirmation_available']=order_drafts.enabled(cur)
             return order
     except HTTPException:
         raise

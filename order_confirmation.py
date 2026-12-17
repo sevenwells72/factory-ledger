@@ -10,8 +10,14 @@ from fastapi import Depends, Request
 from psycopg2.extras import Json
 from pydantic import Field, StrictBool
 
+import permissions
 import reconciliation
 from order_drafts import Strict, authorize, fail
+
+
+class Check(Strict):
+    attempt: int = Field(gt=0)
+    arrived: StrictBool
 
 
 class Send(Strict):
@@ -75,7 +81,8 @@ def review(cur, order_id, actor, *, lock=False):
     lines = cur.fetchall()
     cur.execute("SELECT email FROM notice_people WHERE display_name='Luz'")
     reply = ((cur.fetchone() or {}).get('email') or '').strip()
-    cur.execute("""SELECT id,actor_name,requested_at,sent_at,status,envelope->>'to' AS address
+    cur.execute("""SELECT id,actor_name,requested_at,sent_at,status,envelope->>'to' AS address,
+                          envelope->'delivery_check' AS delivery_check
                    FROM order_confirmation_mail WHERE sales_order_id=%s ORDER BY id DESC""", (order_id,))
     history = [dict(row) for row in cur.fetchall()]
     cur.execute("""SELECT id::text AS id,original_type,original_name,form->>'source_note' AS source_note
@@ -87,12 +94,13 @@ def review(cur, order_id, actor, *, lock=False):
     sender = os.environ.get('RECONCILIATION_EMAIL_FROM', '').strip()
     # Changing the order, recorded address, sender, viewer or attempt invalidates the old screen.
     snapshot = [order_id, order['customer_id'], order['state'], actor['id'], subject, text, sender,
-                reply, address, history[0]['id'] if history else None]
+                reply, address, [(h['id'],h['status'],h['delivery_check']) for h in history]]
     return dict(order=order['order_number'], preview=hashlib.sha256(json.dumps(snapshot).encode()).hexdigest(),
                 address=address, sender=sender, reply_to=reply, subject=subject, text=text,
                 enabled=configured(reply), ready=ready, source=source, history=history, viewer=name,
-                uncertain=any(h['status'] in ('sending', 'unknown') for h in history),
-                already_sent=any(h['status'] == 'sent' for h in history))
+                can_check=name=='Michael' and permissions.role_of(actor)==permissions.OWNER,
+                uncertain=any(h['status'] in ('sending', 'unknown') and not h['delivery_check'] for h in history),
+                already_sent=any(h['status']=='sent' or (h['delivery_check'] or {}).get('arrived') for h in history))
 
 
 def deliver(envelope, attempt):
@@ -141,7 +149,7 @@ def send(api, actor, order_id, req):
     with api.get_transaction() as cur:
         cur.execute("""UPDATE order_confirmation_mail SET status=%s,provider_id=%s,
                        sent_at=CASE WHEN %s='sent' THEN clock_timestamp() END
-                       WHERE id=%s AND status='sending'""", (state, provider_id, state, attempt))
+                       WHERE id=%s AND status='sending' AND NOT (envelope ? 'delivery_check')""", (state, provider_id, state, attempt))
     return {'delivery': state}
 
 
@@ -150,6 +158,26 @@ def register_routes(app, api):
     def preview(order_id: int, request: Request, _: bool = Depends(api.verify_api_key)):
         with api.get_transaction() as cur:
             return review(cur, order_id, api._actor_identity(request))
+
+    @app.post('/order-confirmations/{order_id}/check')
+    def check_delivery(order_id:int,req:Check,request:Request,_:bool=Depends(api.verify_api_key)):
+        actor=api._actor_identity(request)
+        with api.get_transaction() as cur:
+            name=authorize(cur,actor)
+            if name!='Michael' or permissions.role_of(actor)!=permissions.OWNER:
+                fail(403,'MAIL_OWNER','Ask Michael to check delivery.','Pide a Michael que verifique la entrega.')
+            # Preserve the original envelope and provider outcome. A decision
+            # belongs to one attempt and can never initiate another send.
+            cur.execute("SELECT id FROM sales_orders WHERE id=%s FOR UPDATE",(order_id,))
+            cur.execute("""UPDATE order_confirmation_mail SET envelope=envelope || jsonb_build_object(
+                         'delivery_check',jsonb_build_object('actor_id',%s::int,'name',%s::text,
+                             'at',clock_timestamp(),'arrived',%s::boolean))
+                         WHERE sales_order_id=%s AND id=%s AND status IN ('sending','unknown')
+                         AND NOT (envelope ? 'delivery_check')""",(actor['id'],name,req.arrived,order_id,req.attempt))
+            if cur.rowcount!=1:
+                fail(409,'MAIL_RECHECK','Refresh send history before checking this attempt.',
+                     'Actualiza el historial antes de verificar este intento.')
+            return {'checked':True}
 
     @app.post('/order-confirmations/{order_id}/send')
     def confirm_mail(order_id: int, req: Send, request: Request, _: bool = Depends(api.verify_api_key)):

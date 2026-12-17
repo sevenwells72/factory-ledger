@@ -4201,7 +4201,7 @@
     html += `<h2 class="order-number">${escHtml(data.order_number || 'Sales order')}</h2>`;
     if (data.customer) html += `<p class="order-customer">${escHtml(SOList.orderName(data))}</p>`;
     html += '</div><div class="so-case-actions">';
-    if (orderGrant('update_order_header')) {
+    if (data.confirmation_available && orderGrant('update_order_header')) {
       html += '<a data-fl-write-ui class="btn-secondary" href="order-confirmation.html?order=' + encodeURIComponent(data.order_id) + '">Confirmation email / Correo de confirmación</a>';
     }
     if (data.state === 'open' && data.fulfillment !== 'shipped') html += '<button type="button" data-fl-write-ui class="btn-secondary so-pick-sheet-btn" title="Opens a sheet to print and tape to the pallet: products and quantities left to ship, no prices.">Pick sheet</button>';

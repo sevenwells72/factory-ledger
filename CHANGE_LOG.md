@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-12-17 12:54 — Record the reviewed API contract for drafts
+- **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Regenerated the local API regression fixtures.
+- **Why:** Keep the request shapes and route tests in sync.
+
+---
+
+## 2026-12-17 12:54 — Recover order drafts and let the owner document uncertain delivery
+- **File(s) changed:** `order_drafts.py`, `order_tickets.py`, `main.py`, `dashboard/dashboard.js`, `tests/test_order_drafts.py`, `tests/test_named_actor_writes.py`, `order_confirmation.py`, `dashboard/order-confirmation.js`
+- **What changed:** Accept identical same-author retries, show other drafts and orders, compare prices, gate the email link and record manual delivery decisions.
+- **Why:** Prevent duplicate orders and accidental emails without automatic retries.
+
+---
+
+## 2026-12-17 12:53 — Test draft retries, email decisions and order review on the release
+- **File(s) changed:** `tests/test_order_drafts.py`
+- **What changed:** Exercise older tickets, shared draft conversion, saved prices, manual email checks and rollout.
+- **Why:** Catch both review gaps and regressions in the merged code.
+
+---
+
 ## 2026-12-17 12:52 — Integrate latest rehearsal recall correction into 351
 - **File(s) changed:** `CHANGE_LOG.md`, `tests/test_trial_recall.py`, `tests/trial_recall_kit.py`, `trial_recall.py`
 - **What changed:** Retain the latest release code alongside the drafts.

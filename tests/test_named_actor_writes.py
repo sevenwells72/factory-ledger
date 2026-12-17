@@ -171,6 +171,7 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('GET', '/order-drafts/{draft_id}'), ('GET', '/order-drafts/{draft_id}/original'),
         ('POST', '/order-drafts/{draft_id}/discard'),
         ('GET', '/order-confirmations/{order_id}'), ('POST', '/order-confirmations/{order_id}/send'),
+        ('POST', '/order-confirmations/{order_id}/check'),
         # Dashboard packing-slip button: named staff only (not the served dashboard key).
         ('GET', '/sales/orders/{order_id}/packing-slip'),
         ('POST', '/receive/prepare'), ('POST', '/tickets/{ticket}/commit'),
