@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-17 07:41 — Release branch: practice recall reads a joined supplier as the kept one
+- **File(s) changed:** `receiving_form.py`, `supplier_joins.py`, `tests/test_trial_recall.py`
+- **What changed:** load_receipts reads suppliers through supplier_joins.query; enabled() accepts plain rows; one new test; merge of the November 20 product rule
+- **Why:** Pull requests 227 and 347 meet here
+
+---
+
+## 2026-12-17 07:40 — Practice recall: products CNS made before November 20 are old (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`, `pytest.ini`
+- **What changed:** Products first made before 2026-11-20 get the one summary line and cause no NO, also when corrected later; deliveries stay tested from 2026-11-11; orders closed as shipped, not recorded before November 20 concern older product; the backward test picks lots made from November 20 on
+- **Why:** Michael's instruction of December 17
+
+---
+
 ## 2026-12-16 23:49 — Test follows the new approved-document wording (pull request 350)
 - **File(s) changed:** `tests/test_office_prepare_review.py`
 - **What changed:** The Spanish check expects the new sentence
