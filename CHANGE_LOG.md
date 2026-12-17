@@ -1,5 +1,40 @@
 # Change Log
 
+## 2026-12-17 11:04 — Integrate shipment voids with screen feedback
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/ledger-ticket.js`, `dashboard/office.html`, `dashboard/receipt.html`, `dashboard/receipt.js`, `main.py`, `order_shipment_sync.py`, `resolution_receipts.py`, `tests/test_order_shipment_sync.py`, `tests/test_sales_order_readiness.py`
+- **What changed:** Kept both receipt changes, shared feedback and the updated ticket script on all four pages.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 10:59 — Verify concurrent corrections and show standing products as information
+- **File(s) changed:** `tests/test_order_shipment_sync.py`, `dashboard/ledger-ticket.js`, `dashboard/receipt.html`, `dashboard/office.html`, `dashboard/entry.html`, `dashboard/exceptions.html`
+- **What changed:** Race two committed connections on void and restore. Do not ask for an extra acknowledgement of unchanged products.
+- **Why:** A second operator must not apply a correction twice.
+
+---
+
+## 2026-12-17 10:57 — Track per-unit charges and historical shipment links
+- **File(s) changed:** `order_shipment_sync.py`, `tests/test_order_shipment_sync.py`
+- **What changed:** Use receipt membership for zero-pound charges and support several linked lines on one historical stock entry. Validate real state changes.
+- **Why:** Unit charges have a count but no weight.
+
+---
+
+## 2026-12-17 10:55 — Exercise void and restore through shipment tickets
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Check replay, charges, exact standing pounds, changed orders, notices and actual re-shipment.
+- **Why:** Protect independent shipment lines.
+
+---
+
+## 2026-12-17 10:55 — Reconcile orders on ship void and restore
+- **File(s) changed:** `order_shipment_sync.py`, `main.py`, `resolution_receipts.py`, `dashboard/receipt.js`, `dashboard/receipt.html`, `tests/test_sales_order_readiness.py`
+- **What changed:** Use the posted ledger and charge receipts under order locks. Warn about standing products and later edits, notify the office and exclude voided entries from ship retries.
+- **Why:** Restore safe re-shipment without changing the stock or allocation paths.
+
+---
+
 ## 2026-12-17 11:03 — Include pounds per unit and Office order feedback
 - **File(s) changed:** `number_input.py`, `tests/test_screen_input.py`, `dashboard/save-feedback.js`
 - **What changed:** Guard pounds per unit on the server. Surface changed order and allocation feedback, including updates to an existing warning.

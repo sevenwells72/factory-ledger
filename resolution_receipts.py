@@ -12,12 +12,12 @@ import permissions
 import exceptions_enforcement as exceptions
 
 
-def start(api, cur, actor, action, payload, draft=None, state=None, client_source='api'):
+def start(api, cur, actor, action, payload, draft=None, state=None, client_source='api', warnings=None):
     import write_tickets as wt
     now = api.get_plant_now()
     payload = wt.json_value(api, {**payload, 'occurred_at': now.isoformat()})
     issued = wt.issue_ticket(api, cur, actor=actor, action=action, payload=payload,
-        draft=draft or {}, state=state or {}, warnings=[], blockers=[], client_source=client_source, event_time=now)
+        draft=draft or {}, state=state or {}, warnings=warnings or [], blockers=[], client_source=client_source, event_time=now)
     cur.execute('SELECT * FROM write_tickets WHERE id=%s', (issued['ticket_id'],))
     return cur.fetchone(), issued
 
@@ -187,10 +187,12 @@ def register_routes(app, api):
                                 message_es='Esta entrada ya se anuló. Revisa el historial del recibo antes de hacer otra corrección.')
             import batch_yield
             batch_yield.refuse_direct_correction(cur, transaction_id, 'void')   # it follows its pack (110)
+            import order_shipment_sync as sync
+            remaining = sync.others(cur, sync.context(api, cur, transaction_id))
             draft = {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note,
                      'source_receipt_number': state['receipt_number']}
             _, prepared = start(api, cur, actor, 'void', {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note},
-                                draft, dict(state), body.client_source)
+                                draft, dict(state), body.client_source, [remaining] if remaining else [])
             return prepared
 
 
