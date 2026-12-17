@@ -11,8 +11,8 @@ The one list of everything left to finish. The 81 requirements come from the Dec
 | LIVE | 32 |
 | BUILT, WAITING | 6 |
 | PARTLY BUILT | 22 |
-| NOT STARTED | 15 |
-| REPLACED | 6 |
+| NOT STARTED | 14 |
+| REPLACED | 7 |
 | **All** | **81** |
 
 Status words: LIVE = on the live system. BUILT, WAITING = finished, not yet released. PARTLY BUILT = some of it is live or built; the note says what is missing. NOT STARTED = nothing built. REPLACED = a later decision by Michael took its place.
@@ -53,11 +53,11 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B28 | Enter and compare pallets | NOT STARTED | Pallets and shipping papers | `main.py` derives pallet lines from orders. No actual pallet dates, counts or short confirmation. | B27 |
 | B29 | Print two bills of lading and log versions | NOT STARTED | Pallets and shipping papers | `main.py` generates packing slips only. No CNS bill or print log. | B28, document fields |
 | B30 | Enter actual counts | LIVE |  | `stock_counts.py` keeps expected, counted, difference, person and time. | None |
-| B31 | Dictate purchase drafts | PARTLY BUILT | Order intake | PR #353 `purchase_orders.py` accepts unclear text. ChatGPT and Claude dictation do not feed it. | B16, B22 |
+| B31 | Dictate purchase drafts | PARTLY BUILT | Order intake | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). PR #353 `purchase_orders.py` accepts unclear text. ChatGPT and Claude dictation do not feed it. | B16, B22 |
 | B32 | Finish purchase drafts | BUILT, WAITING in pull request 353 |  | `purchase_orders.py` lists drafts and lets the office review and finish them. | B22, B18 |
 | B33 | Report shortages and notify buyers | REPLACED |  | CHANGE_LOG.md, Dec 15 migration 114 tells both Luz and Michael and uses weekday reminders instead of one assigned buyer. | B16, B18, B20 |
 | B34 | Print a purchase order | BUILT, WAITING in pull request 353 |  | `test_purchase_orders.py` covers the printable purchase data. | B16 |
-| B35 | Import QuickBooks purchases | NOT STARTED | Order intake | `extraction.py` handles uploads. No QuickBooks connection found. | B16, owner and Intuit |
+| B35 | Import QuickBooks purchases | NOT STARTED | Order intake | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). `extraction.py` handles uploads. No QuickBooks connection found. | B16, owner and Intuit |
 | B36 | Expected deliveries and low stock | PARTLY BUILT | Small gaps | Expected deliveries are live. Decided by Michael 2026-12-17: Arturo proposes a low-stock amount per item and Michael approves the list. WAITING ON ARTURO. | B16, accurate counts |
 | B37 | Unmatched delivery photo for Luz | PARTLY BUILT | Small gaps | `receive_matching.py` alerts Luz with a list link. It allows missing photos and omits the photo from the notice. | B17, B18, B19 |
 | B38 | Find deliveries by paperwork | LIVE |  | `receive-extras.js` searches bill, delivery and PO numbers. | B19 helps |
@@ -66,9 +66,9 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B41 | Handle unlisted or excess bags | NOT STARTED | Staging area | `supplier_codes.py` records receipts only. No staging entry, notice or overuse warning. | B26, B18, B39, owner rule |
 | B42 | Take oats type from the order | REPLACED |  | CHANGE_LOG.md, Dec 14 dock rule and Dec 15 migration 111 keep Arturo’s choice. A mismatch only alerts the office. | B16, B17, B25 |
 | B43 | Use only staged Yoshon lots | PARTLY BUILT | Staging area | `kosher_oats.py` checks oat type and season but has no staged quantities. | B26, B25 |
-| B44 | Save dictated sales orders as drafts | PARTLY BUILT | Order intake | `fl_assistant.py` prepares a real order. PR #351 `order_drafts.py` has no dictation handoff. | B22 |
+| B44 | Save dictated sales orders as drafts | PARTLY BUILT | Order intake | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). `fl_assistant.py` prepares a real order. PR #351 `order_drafts.py` has no dictation handoff. | B22 |
 | B45 | Remind Luz then Michael | BUILT, WAITING in pull request 351 |  | `order_drafts.py` counts one and two full working days. | B22, B18, B20 |
-| B46 | Take orders by email or phone | PARTLY BUILT | Order intake | PR #351 `order_drafts.py` keeps a note and file. Forwarding, automatic reading and unclear-field flags are missing. | B22, inbound email |
+| B46 | Take orders by email or phone | PARTLY BUILT | Order intake | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). PR #351 `order_drafts.py` keeps a note and file. Forwarding, automatic reading and unclear-field flags are missing. | B22, inbound email |
 | B47 | Send customer emails | PARTLY BUILT | Small gaps | PR #351 `order_confirmation.py` sends reviewed confirmations. Pickup email is missing. | B18 |
 | B48 | Warn about similar orders | LIVE |  | `test_similar_order_warning.py` covers matching products within three days. | None |
 | B49 | Show short order names and PO | LIVE |  | `so-list.js` shows customer, wanted date, short number and PO. | None |
@@ -81,8 +81,8 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B56 | Confirm a detected substitute | PARTLY BUILT | Staging area | `oat_bran_substitution.py` handles a specific swap. No comparison with staged items or general confirmation. | B26 |
 | B57 | Count staging weekly and backdate runs | NOT STARTED | Staging area | `stock_counts.py` counts individual lots. No staged list or past-day staging entry. | B26, B30 |
 | B58 | Review count differences | LIVE |  | `stock_counts.py` links batches since the prior count and flags three misses in a row. | B30 |
-| B59 | Email for differences over 10% | PARTLY BUILT | Small gaps | `stock_counts.py` keeps the 500 lb email. No percentage rule. | Owner defines baseline |
-| B60 | Exempt late unplanned runs | NOT STARTED | Small gaps | `exceptions_enforcement.py` retains the late-entry notice without this exception. | Owner exception rule |
+| B59 | Email for differences over 10% | PARTLY BUILT | Small gaps | Decided by Michael 2026-12-17: also email him when a count correction is more than 10 percent of that lot's amount before the correction, but not when the difference is under 25 lb. The 500 lb email stays. Ready to build. | Owner defines baseline |
+| B60 | Exempt late unplanned runs | REPLACED |  | Michael's decision of 2026-12-17: keep the late mark and notice on every late entry, including unplanned runs. | Owner exception rule |
 | B61 | Use baking date for batch codes | LIVE |  | `baking_date.py` generates dated codes and warns about mismatches. | None |
 | B62 | Pack bulk cases by baking date | LIVE |  | `test_baking_date.py` covers finding the batch and retaining its code. | B61 |
 | B63 | Trace pouches by printed date | PARTLY BUILT | Packing | `pack_lot_list.py` links source lots. Packing-day grouping, best-by search and undated flag are missing. | B07, Arturo’s print details |
@@ -95,7 +95,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B70 | Record which paper was signed | PARTLY BUILT | Pallets and shipping papers | Choice of paper type (bill of lading, pickup receipt, packing slip) and its number went live on 2026-12-17 (pull request 348). Re-check what is still missing. | B19, B18, B29 |
 | B71 | Check Ready orders at day end | LIVE |  | `ready_check.py` records still there or shipped for Arturo. | B27 |
 | B72 | Tell Luz what shipped | LIVE |  | `order_notices.py` sends actual shipped lines for invoicing. | B18, B35 later |
-| B73 | Text notices | NOT STARTED | Order intake | `person_notices.py` provides email and inbox only. | B15, B18, Michael chooses texts |
+| B73 | Text notices | NOT STARTED | Order intake | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). `person_notices.py` provides email and inbox only. | B15, B18, Michael chooses texts |
 | B74 | Split a partial Yoshon shortage | NOT STARTED | Small gaps | Decided by Michael 2026-12-17: the shortage stays on the Yoshon oats unless Arturo confirms how much regular oats he really used; then the batch goes on hold and Michael is alerted. Ready to build. | B02 |
 | B75 | Explain a regular oats suggestion | LIVE |  | `make-formula.js` says when no Yoshon is in stock. | B02 |
 | B76 | Reject short release notes at Review | LIVE |  | `exceptions.js` rejects fewer than five characters and shows the error. | B02 |
@@ -119,9 +119,9 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 
 - **Pallets and shipping papers** (10): B11, B13, B27, B28, B29, B54, B65, B66, B69, B70
 - **Staging area** (8): B26, B39, B40, B41, B43, B55, B56, B57
-- **Small gaps** (12): B08, B15, B16, B23, B24, B25, B36, B37, B47, B59, B60, B74
+- **Small gaps** (11): B08, B15, B16, B23, B24, B25, B36, B37, B47, B59, B74
 - **Packing** (2): B63, B64
-- **Order intake** (5): B31, B35, B44, B46, B73
+- **Order intake (deferred)** (5): B31, B35, B44, B46, B73
 
 B28 (pallet entry) unlocks B11, B13, B54, B65, B69, and B29 after it. B26 (staging record) unlocks B40, B41, B43, B55, B56, B57. The two do not depend on each other. Small gaps can run beside both.
 
