@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 11:19 — Retain historical void and order edit coverage
+- **File(s) changed:** `tests/test_sales_order_state_model.py`, `tests/test_order_exit_people.py`
+- **What changed:** Assert synchronized amounts or a protected edit before seeding legacy divergence. Keep the original backfill, list, fulfillment and note checks.
+- **Why:** A current void can no longer generate stale historical data.
+
+---
+
 ## 2026-12-17 10:59 — Verify concurrent corrections and show standing products as information
 - **File(s) changed:** `tests/test_order_shipment_sync.py`, `dashboard/ledger-ticket.js`, `dashboard/receipt.html`, `dashboard/office.html`, `dashboard/entry.html`, `dashboard/exceptions.html`
 - **What changed:** Race two committed connections on void and restore. Do not ask for an extra acknowledgement of unchanged products.
