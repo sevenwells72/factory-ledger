@@ -3,6 +3,7 @@
 No network hop to another FL deployment, process-local ticket store, model prose
 renderer, hosted MCP, browser OpenAI key, or model-accessible commit tool.
 """
+import supplier_joins
 import asyncio
 import json
 import logging
@@ -29,7 +30,7 @@ import resolution
 import stock_counts
 import assistant_replies as replies
 import assistant_service
-from assistant_intents import office_handoff, order_end_request, is_receive_continuation, customer_creation, customer_only
+from assistant_intents import office_handoff, order_end_request, is_receive_continuation, customer_creation, customer_only, unnumbered_paper
 from assistant_voice import normalize_voice_text, normalize_order_code
 from assistant_receive import merge_receive_lot_facts, normalize_receive_arguments, package_facts, split_receive_items
 
@@ -173,7 +174,7 @@ class AttachmentRead(Body):
 async def openai(path, *, body=None, file=None):
     key = os.getenv('OPENAI_API_KEY', '').strip()
     if not key:
-        fail(503, 'ASSISTANT_NOT_CONFIGURED', 'OpenAI is unavailable.')
+        fail(503, 'ASSISTANT_NOT_CONFIGURED', 'The Assistant could not connect. Try again or use the entry form. / El Asistente no pudo conectarse. Intenta otra vez o usa el formulario de entrada.')
     try:
         async with httpx.AsyncClient(timeout=60, follow_redirects=False) as client:
             kwargs = {'json': body} if file is None else {
@@ -191,10 +192,10 @@ async def openai(path, *, body=None, file=None):
                 raise HTTPException(503, {'error_code': assistant_service.CODE,
                     'message': assistant_service.MESSAGE, 'message_es': assistant_service.MESSAGE_ES})
             logger.warning('OpenAI request failed: status=%s', response.status_code)
-            fail(502, 'OPENAI_UNAVAILABLE', 'OpenAI request failed.')
+            fail(502, 'OPENAI_UNAVAILABLE', 'The Assistant could not connect. Try again or use the entry form. / El Asistente no pudo conectarse. Intenta otra vez o usa el formulario de entrada.')
         return response.json()
     except (httpx.HTTPError, ValueError):
-        fail(502, 'OPENAI_UNAVAILABLE', 'OpenAI connection failed.')
+        fail(502, 'OPENAI_UNAVAILABLE', 'The Assistant could not connect. Try again or use the entry form. / El Asistente no pudo conectarse. Intenta otra vez o usa el formulario de entrada.')
 
 
 async def relay(app, request, method, path, *, body=None, params=None, file=None, form=None, binary=False):
@@ -245,7 +246,7 @@ async def relay(app, request, method, path, *, body=None, params=None, file=None
     try:
         result = json.loads(raw)
     except ValueError:
-        fail(502, 'FL_RESPONSE_INVALID', 'FL returned no usable response.')
+        fail(502, 'FL_RESPONSE_INVALID', 'FL did not confirm the result. Check for a receipt before trying again. / FL no confirmó el resultado. Busca un recibo antes de volver a intentarlo.')
     return status, result
 
 
@@ -255,7 +256,7 @@ def session_row(api, session_id, actor_id, *, lock=False):
                     (' FOR UPDATE' if lock else ''), (str(session_id), actor_id))
         row = cur.fetchone()
     if not row:
-        fail(404, 'SESSION_NOT_FOUND', 'Chat not found for this person / Chat no encontrado para esta persona.')
+        fail(404, 'SESSION_NOT_FOUND', 'This chat is unavailable under your name. Check your name and open your own chat. / Este chat no está disponible con tu nombre. Revisa tu nombre y abre tu propio chat.')
     return row
 
 
@@ -267,7 +268,7 @@ def draft_row(api, draft_id, actor_id, *, lock=False, cur=None):
                 (' FOR UPDATE' if lock else ''), (str(draft_id), actor_id))
     row = cur.fetchone()
     if not row:
-        fail(404, 'DRAFT_NOT_FOUND', 'Draft not found for this person / Borrador no encontrado.')
+        fail(404, 'DRAFT_NOT_FOUND', 'This draft is unavailable under your name. Check your name and open your latest draft. / Este borrador no está disponible con tu nombre. Revisa tu nombre y abre tu último borrador.')
     return row
 
 
@@ -286,7 +287,7 @@ def linked_attachments(api, session_id, actor_id, attachment_ids, *, cur=None):
             (aid, str(session_id), actor_id, actor_id, actor_id))
         row = cur.fetchone()
         if not row:
-            fail(404, 'ATTACHMENT_NOT_FOUND', 'Attachment unavailable / Adjunto no disponible.')
+            fail(404, 'ATTACHMENT_NOT_FOUND', 'The attachment is unavailable. Check the file and upload it again. / El adjunto no está disponible. Revisa el archivo y vuelve a subirlo.')
         found.append(dict(row))
     return found
 
@@ -378,7 +379,7 @@ def receipt_ok(status, result):
 def register_routes(app, api):
     def authenticate(request: Request, _: bool = Depends(api.verify_api_key)):
         if os.getenv('ASSISTANT_ENABLED') != '1':
-            fail(503, 'ASSISTANT_DISABLED', 'FL Assistant is not enabled / FL Assistant no está habilitado.')
+            fail(503, 'ASSISTANT_DISABLED', 'The Assistant is off. Use the entry form or ask the office for help. / El Asistente está desactivado. Usa el formulario de entrada o pide ayuda a la oficina.')
         actor = api.request_actor(request)
         if not actor:
             fail(403, 'PERSONAL_IDENTITY_REQUIRED', 'Sign in with your personal key / Usa tu clave personal.')
@@ -462,14 +463,14 @@ def register_routes(app, api):
         if status != 200:
             return []
         with api.get_transaction() as cur:
-            cur.execute("""SELECT raw.supplier_id,count(*) AS uses,max(raw.timestamp) AS latest
+            supplier_joins.query(cur, """SELECT fl_supplier_id(raw.supplier_id) AS supplier_id,count(*) AS uses,max(raw.timestamp) AS latest
                 FROM ledger_current_transactions t JOIN transactions raw ON raw.id=t.id
                 JOIN ledger_current_transaction_lines l ON l.transaction_id=t.id
                 WHERE t.effective_status='posted' AND t.type='receive'
                   AND l.product_id=%s AND raw.supplier_id IS NOT NULL
-                GROUP BY raw.supplier_id""", (product_id,))
+                GROUP BY fl_supplier_id(raw.supplier_id)""", (product_id,))
             history = {r['supplier_id']: (int(r['uses']), str(r['latest'])) for r in cur.fetchall()}
-            cur.execute('SELECT DISTINCT supplier_id FROM supplier_product_aliases WHERE product_id=%s', (product_id,))
+            supplier_joins.query(cur, 'SELECT DISTINCT fl_supplier_id(supplier_id) AS supplier_id FROM supplier_product_aliases WHERE product_id=%s', (product_id,))
             related = {r['supplier_id'] for r in cur.fetchall()}
         def display_key(name):
             name = re.sub(r'[^a-z0-9]+', ' ', name.lower().replace('&', ' and ')).strip()
@@ -776,6 +777,17 @@ def register_routes(app, api):
                             {'target_product_id': args['target_product_id']})
             path, _ = catalog.PREPARES[name]
             prepared_args = {**args, 'client_source': 'fl_assistant'}
+            if name.startswith('prepare_ship_') and prepared_args.get('no_paper_number'):
+                # A model may never infer an unnumbered paper from an omitted or unknown number.
+                # The worker may have said it a few messages ago, or answer FL's own question with "none".
+                said = state.get('unnumbered_paper')
+                shipment = [args.get('order_id'), args.get('customer_id')]
+                if not said or said['shipment'] not in (None, shipment):
+                    state['unnumbered_paper_asked'] = shipment
+                    return 422, {'missing_fields':['no_paper_number']}, {'kind':'missing_facts','fields':['no_paper_number']}
+                said['shipment'] = shipment          # another order or customer has its own paper
+                if not prepared_args.get('paper_type'):
+                    return 422, {'missing_fields':['paper_type']}, {'kind':'missing_facts','fields':['paper_type']}
             if name == 'prepare_make' and args.get('product_id') in state.get('make_products', []):
                 # Only a human's product wording resolved with make context, or
                 # an actual selected FL candidate, establishes output identity.
@@ -1026,7 +1038,7 @@ def register_routes(app, api):
         elif name == 'shift_summary' and any(getattr(r, 'path', '') == '/reports/shift-summary' for r in app.routes):
             path, params = '/reports/shift-summary', {'date': api.get_plant_now().date().isoformat(), 'actor': 'me'}
         else:
-            fail(502, 'TOOL_NOT_ALLOWED', 'No permitted FL tool completed / Ninguna herramienta FL completó.')
+            fail(502, 'TOOL_NOT_ALLOWED', 'The Assistant could not complete this request. Check for a receipt before using the form. / El Asistente no pudo completar la solicitud. Busca un recibo antes de usar el formulario.')
         status, result = await relay(app, request, 'GET', path, params=params)
         if name == 'lot_lookup':
             if status == 404:
@@ -1216,6 +1228,15 @@ def register_routes(app, api):
                     new_receive_total = float(qty.group(1))
                     state.setdefault('receive_facts', {})['quantity_lb'] = new_receive_total
                     break
+            # What the worker said about the paper's number holds for one shipment, for a few messages.
+            asked, said = state.pop('unnumbered_paper_asked', None), state.get('unnumbered_paper')
+            answer = unnumbered_paper(body.text, bool(asked))
+            if answer:
+                state['unnumbered_paper'] = {'left': 6, 'shipment': asked}
+            elif said:
+                said['left'] -= 1
+                if answer is False or said['shipment'] is None or said['left'] <= 0:
+                    state.pop('unnumbered_paper')
             # Names/bytes stay outside model context; A6 stores every photo.
             linked_attachments(api, sid, actor['id'], body.attachment_ids)
             history = state.setdefault('history', [])
@@ -1291,7 +1312,7 @@ def register_routes(app, api):
                 if body.next_page:
                     args = {**pending['args'], 'offset': pending['result'].get('next_offset', 0)}
                     if not pending['result'].get('has_more'):
-                        fail(422, 'NO_MORE_CHOICES', 'No more choices / No hay más opciones.')
+                        fail(422, 'NO_MORE_CHOICES', 'There are no more choices. Check the spelling or search with a shorter name. / No hay más opciones. Revisa la ortografía o busca con un nombre más corto.')
                     status, result, card = await execute_tool(request, body, actor, state, 'resolve', args)
                     cards = [card] if card else [{'kind': 'read', 'tool': 'resolve', 'result': result}]
                     return save_turn(state, cards, body, actor, digest, lease)
@@ -1407,7 +1428,7 @@ def register_routes(app, api):
                     if validation_retries:
                         cards.append({'kind': 'misunderstood'})
                         break
-                    fail(502, 'TOOL_REQUIRED', 'No FL tool completed.')
+                    fail(502, 'TOOL_REQUIRED', 'The Assistant could not complete this request. Check for a receipt before using the form. / El Asistente no pudo completar la solicitud. Busca un recibo antes de usar el formulario.')
                 call = calls[0]
                 # Keep the failed call/output pair for the one model repair attempt.
                 # Model prose is never rendered or retained.
@@ -1467,7 +1488,7 @@ def register_routes(app, api):
             if not cards and validation_retries:
                 cards.append({'kind': 'misunderstood'})
             if not cards:
-                fail(502, 'TOOL_LIMIT', 'Please give more precise details.')
+                fail(502, 'TOOL_LIMIT', 'The Assistant reached its limit for this request. Ask for one task at a time. / El Asistente llegó al límite de esta solicitud. Pide una tarea a la vez.')
             # Bounded transcript, trim only at user-message boundaries to keep call/output pairs.
             while len(json.dumps(history)) > 90000 and sum(x.get('role') == 'user' for x in history) > 1:
                 next_user = next(i for i, x in enumerate(history[1:], 1) if x.get('role') == 'user')
@@ -1560,7 +1581,7 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             row = draft_row(api, body.draft_id, actor['id'], lock=True, cur=cur)
             if row['status'] == 'committed':
-                fail(409, 'ALREADY_RECORDED', 'This draft already has an FL receipt / Este borrador ya tiene recibo FL.')
+                fail(409, 'ALREADY_RECORDED', 'This draft already has a receipt. Open the receipt to check what was recorded. / Este borrador ya tiene recibo. Ábrelo para revisar lo registrado.')
             if row['record_started_at']:
                 fail(409, 'RECORD_OUTCOME_PENDING', 'Record was attempted. Retry the same ticket to verify the receipt / Reintenta Registrar para verificar el recibo.')
             cur.execute("UPDATE assistant_drafts SET status='cancelled' WHERE id=%s", (str(body.draft_id),))
@@ -1600,7 +1621,7 @@ def register_routes(app, api):
                   AND a.uploaded_by_actor_id=%s''',
                 (body.attachment_id, actor['id'], actor['id'], actor['id']))
             if not cur.fetchone():
-                fail(404, 'ATTACHMENT_NOT_FOUND', 'Attachment unavailable / Adjunto no disponible.')
+                fail(404, 'ATTACHMENT_NOT_FOUND', 'The attachment is unavailable. Check the file and upload it again. / El adjunto no está disponible. Revisa el archivo y vuelve a subirlo.')
         status, result = await relay(app, request, 'GET',
                                     '/attachments/' + str(body.attachment_id) + '/file', binary=True)
         if status != 200:
@@ -1617,7 +1638,7 @@ def register_routes(app, api):
         extensions = {'audio/webm': 'webm', 'video/webm': 'webm', 'audio/mp4': 'mp4',
                       'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/ogg': 'ogg'}
         if mime not in extensions or not data or len(data) > MAX_AUDIO:
-            fail(422, 'AUDIO_INVALID', 'Audio must be at most 20 MB / Audio de hasta 20 MB.')
+            fail(422, 'AUDIO_INVALID', 'The audio file is too large. Record a shorter message of up to 20 MB or type it. / El audio es demasiado grande. Graba un mensaje más corto de hasta 20 MB o escríbelo.')
         try:
             result = await openai('audio/transcriptions', file=('dictation.' + extensions[mime], data, mime))
         except HTTPException as exc:

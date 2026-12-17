@@ -7,6 +7,7 @@ delivery: plain English and Spanish, both values where there are two, and the ma
 sends the same delivery again without the FL lot code; it never records anything.
 (Owner, 2026-12-16.)
 """
+import supplier_joins
 import re
 
 from fastapi import HTTPException
@@ -86,8 +87,8 @@ def explain(api, cur, exc, payload, *, supplier_name=None):
         return out('LOT_CODE_ALMOST_THE_SAME',
                    f'FL already has lot {twin["lot_code"]} of {name}. The lot code {code} is almost the same, so FL cannot use it.',
                    f'FL ya tiene el lote {twin["lot_code"]} de {name}. El código de lote {code} es casi igual, así que FL no puede usarlo.')
-    cur.execute('''SELECT l.*, s.name AS supplier_name, m.lot_code AS merged_into
-                   FROM lots l LEFT JOIN suppliers s ON s.id=l.supplier_id LEFT JOIN lots m ON m.id=l.merged_into_lot_id
+    supplier_joins.query(cur, '''SELECT l.*, s.name AS supplier_name, m.lot_code AS merged_into
+                   FROM lots l LEFT JOIN suppliers s ON s.id=fl_supplier_id(l.supplier_id) LEFT JOIN lots m ON m.id=l.merged_into_lot_id
                    WHERE l.product_id=%s AND l.lot_code=%s''', (product['id'], code))
     lot = cur.fetchone()
     if not lot:

@@ -56,9 +56,12 @@ import supplier_codes as supplier_lot_list
 import purchase_requests
 import stock_check
 import ready_check
+import supplier_joins
 import weekly_view
 import ship_proof
 import reconciliation
+import receiving_form
+import trial_recall
 import exceptions_enforcement
 import stock_by_hand
 import stock_counts
@@ -3186,6 +3189,12 @@ ACTOR_WRITE_ALLOWLIST = frozenset({
 # office keys. The handlers enforce the role; the dashboard and read-only keys
 # are refused here because the routes are on neither of their allowlists.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | reconciliation.ROUTES
+# Trial recall and BOL photo links (migration 097): read-only GETs. The two BOL
+# photo routes are for any signed-in named person (the handler refuses a key
+# with no person behind it); the lists are for the owner and the office (the
+# handlers enforce the role). The dashboard and read-only keys are refused
+# because the routes are on neither of their allowlists.
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | receiving_form.ROUTES | trial_recall.ROUTES
 # Notices (migration 109): each named person's own list. Never the dashboard or read-only keys.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | person_notices.ROUTES
 # 111: open orders for the receive form, the unmatched-deliveries list, late link and undo (named people only).
@@ -3199,7 +3208,7 @@ ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_check.ROUTES
 # 116: counts. The handlers let only Arturo and Michael see and review the differences.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_counts.ROUTES
 # 117: the end-of-day check of Ready orders. The handlers let only Arturo and Michael in.
-ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ready_check.ROUTES
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ready_check.ROUTES | supplier_joins.ROUTES
 
 
 # Simple user selection (migration 091): what a person tapped on an
@@ -3218,7 +3227,9 @@ SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_ti
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
                        | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES
-                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES | ready_check.ROUTES)
+                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES)
+# A person tapped on an approved browser may open the BOL photo linked to a receipt.
+SELECTION_ALLOWLIST = SELECTION_ALLOWLIST | receiving_form.PHOTO_ROUTES
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
 # PERSON_SELECT_ENABLED flag says: GETs on its allowlist plus the SELECT-only
 # resolver. Turning selection off must never reopen anonymous business writes;
@@ -3853,7 +3864,7 @@ def validate_inventory_occurred_at(
             status_code=400,
             detail={
                 "error_code": "OCCURRED_AT_IN_FUTURE",
-                "message": "occurred_at cannot be more than 5 minutes in the future.",
+                "message": 'The entry is more than five minutes in the future. Check the date and New York time.', "message_es": 'La entrada tiene más de cinco minutos de adelanto. Revisa la fecha y la hora de Nueva York.',
             },
         )
     if request_actor(request) is not None:
@@ -3864,8 +3875,7 @@ def validate_inventory_occurred_at(
             detail={
                 "error_code": "OCCURRED_AT_BACKFILL_REQUIRED",
                 "message": (
-                    "occurred_at is more than 14 days old. "
-                    "Set backfill=true to record an intentional historical entry."
+                    'This entry is over 14 days old. Check the date. For a historical entry, ask the owner to use backfill.'), "message_es": ('Esta entrada tiene más de 14 días. Revisa la fecha. Para una entrada histórica, pide al dueño que use el registro histórico.'
                 ),
             },
         )
@@ -5384,9 +5394,10 @@ def get_lots_by_supplier_lot(supplier_lot_code: str, _: bool = Depends(verify_ap
     try:
         with get_transaction() as cur:
             # Search lots table (direct supplier_lot_code on lot)
-            cur.execute(f"""
+            supplier_joins.query(cur, f"""
                 SELECT l.id, l.lot_uuid, l.lot_code, l.supplier_lot_code, l.lot_type,
                        l.product_id, p.name AS product_name, p.odoo_code,
+                       (SELECT name FROM suppliers WHERE id=fl_supplier_id(l.supplier_id)) AS supplier_name,
                        COALESCE(SUM(tl.quantity_lb), 0) AS quantity_on_hand
                 FROM lots l
                 JOIN products p ON p.id = l.product_id
@@ -5397,12 +5408,12 @@ def get_lots_by_supplier_lot(supplier_lot_code: str, _: bool = Depends(verify_ap
             direct_matches = cur.fetchall()
 
             # Search lot_supplier_codes table (commingled entries)
-            cur.execute(f"""
+            supplier_joins.query(cur, f"""
                 SELECT DISTINCT l.id, l.lot_uuid, l.lot_code, l.supplier_lot_code, l.lot_type,
                        l.product_id, p.name AS product_name, p.odoo_code,
                        COALESCE(oh.on_hand, 0) AS quantity_on_hand,
                        lsc.supplier_lot_code AS commingled_supplier_lot,
-                       lsc.supplier_name, lsc.quantity_lb AS supplier_qty_lb, lsc.notes
+                       COALESCE((SELECT name FROM suppliers WHERE id=fl_supplier_id(lsc.supplier_id)), lsc.supplier_name) AS supplier_name, lsc.quantity_lb AS supplier_qty_lb, lsc.notes
                 FROM lot_supplier_codes lsc
                 JOIN lots l ON l.id = lsc.lot_id
                 JOIN products p ON p.id = l.product_id
@@ -5428,6 +5439,7 @@ def get_lots_by_supplier_lot(supplier_lot_code: str, _: bool = Depends(verify_ap
                     "product_name": lot['product_name'],
                     "odoo_code": lot['odoo_code'],
                     "quantity_on_hand": float(lot['quantity_on_hand']),
+                    "supplier_name": lot["supplier_name"],
                     "match_source": "lots.supplier_lot_code"
                 })
             for row in commingled_matches:
@@ -5516,11 +5528,14 @@ def get_lot_by_code(lot_code: str, product_id: Optional[int] = Query(None), _: b
         elif db and db > 0 and lot.get('product_type') == 'batch':
             result['batch_count'] = round(oh / db, 1)
         with get_transaction() as cur:
-            cur.execute("""
-                SELECT supplier_lot_code, supplier_name, quantity_lb, notes
-                FROM lot_supplier_codes WHERE lot_id = %s ORDER BY id
+            supplier_joins.query(cur, """
+                SELECT e.supplier_lot_code, coalesce(s.name,e.supplier_name) AS supplier_name,e.quantity_lb,e.notes
+                FROM lot_supplier_codes e LEFT JOIN suppliers s ON s.id=fl_supplier_id(e.supplier_id) WHERE e.lot_id = %s ORDER BY e.id
             """, (lot['id'],))
             result['supplier_lot_entries'] = [dict(r) for r in cur.fetchall()]
+            result['supplier_id'] = supplier_joins.current(cur, lot.get('supplier_id'))
+            cur.execute('SELECT name FROM suppliers WHERE id=%s', (result['supplier_id'],))
+            result['supplier_name'] = (cur.fetchone() or {}).get('name')
         return result
     except HTTPException:
         raise
@@ -5555,11 +5570,14 @@ def get_lot(lot_id: int, _: bool = Depends(verify_api_key)):
         elif db and db > 0 and lot.get('product_type') == 'batch':
             result['batch_count'] = round(oh / db, 1)
         with get_transaction() as cur:
-            cur.execute("""
-                SELECT supplier_lot_code, supplier_name, quantity_lb, notes
-                FROM lot_supplier_codes WHERE lot_id = %s ORDER BY id
+            supplier_joins.query(cur, """
+                SELECT e.supplier_lot_code, coalesce(s.name,e.supplier_name) AS supplier_name,e.quantity_lb,e.notes
+                FROM lot_supplier_codes e LEFT JOIN suppliers s ON s.id=fl_supplier_id(e.supplier_id) WHERE e.lot_id = %s ORDER BY e.id
             """, (lot_id,))
             result['supplier_lot_entries'] = [dict(r) for r in cur.fetchall()]
+            result['supplier_id'] = supplier_joins.current(cur, lot.get('supplier_id'))
+            cur.execute('SELECT name FROM suppliers WHERE id=%s', (result['supplier_id'],))
+            result['supplier_name'] = (cur.fetchone() or {}).get('name')
         return result
     except HTTPException:
         raise
@@ -5939,7 +5957,7 @@ def find_or_create_lot(cur, product_id: int, lot_code: str, entry_source: str,
     if supplier_id is not None and not is_new:
         cur.execute('SELECT supplier_id FROM lots WHERE id=%s FOR UPDATE', (lot_id,))
         prior_supplier = cur.fetchone()['supplier_id']
-        if prior_supplier is not None and prior_supplier != supplier_id:
+        if prior_supplier is not None and supplier_joins.current(cur, prior_supplier) != supplier_id:
             raise HTTPException(422, {'error_code': 'LOT_SUPPLIER_MISMATCH',
                 'message': 'This lot belongs to a different supplier; receive into a new lot.'})
 
@@ -6342,9 +6360,9 @@ def resolve_supplier(cur, supplier_name: Optional[str]) -> Optional[dict]:
     row (id, name, active) or None. Never creates anything."""
     if not supplier_name or not supplier_name.strip():
         return None
-    cur.execute(
-        """SELECT id, name, active FROM suppliers
-           WHERE supplier_name_norm(name) = supplier_name_norm(%s)
+    supplier_joins.query(cur,
+        """SELECT id, name, active FROM suppliers WHERE id IN (SELECT fl_supplier_id(id) FROM suppliers
+           WHERE supplier_name_norm(name) = supplier_name_norm(%s))
            LIMIT 1""",
         (supplier_name,),
     )
@@ -6355,13 +6373,13 @@ def resolve_supplier(cur, supplier_name: Optional[str]) -> Optional[dict]:
 def supplier_candidates(cur, supplier_name: str, limit: int = 5) -> list:
     """Up to `limit` closest ACTIVE supplier names (trigram similarity on the
     normalised form, substring hits first). Used for the 422 payload."""
-    cur.execute(
+    supplier_joins.query(cur,
         """SELECT id, name,
                   similarity(supplier_name_norm(name), supplier_name_norm(%s)) AS sim,
                   (supplier_name_norm(name) LIKE '%%' || supplier_name_norm(%s) || '%%'
                    OR supplier_name_norm(%s) LIKE '%%' || supplier_name_norm(name) || '%%') AS substr_hit
            FROM suppliers
-           WHERE active
+           WHERE active AND id=fl_supplier_id(id)
            ORDER BY substr_hit DESC, sim DESC, name
            LIMIT %s""",
         (supplier_name, supplier_name, supplier_name, limit * 4),
@@ -6445,7 +6463,7 @@ EXPECTED_RECEIPT_RECEIVED_SQL = """
 """
 
 EXPECTED_RECEIPT_SELECT_SQL = """
-    SELECT er.id, er.product_id, er.supplier_id, er.expected_qty, er.expected_date,
+    SELECT er.id, er.product_id, fl_supplier_id(er.supplier_id) AS supplier_id, er.expected_qty, er.expected_date,
            er.reference_number, er.notes, er.status, er.created_at, er.created_by,
            er.updated_at, er.source_document_id,
            p.name AS product_name, p.odoo_code,
@@ -6455,7 +6473,7 @@ EXPECTED_RECEIPT_SELECT_SQL = """
            rcv.last_received_at
     FROM expected_receipts er
     JOIN products p ON p.id = er.product_id
-    JOIN suppliers s ON s.id = er.supplier_id
+    JOIN suppliers s ON s.id=fl_supplier_id(er.supplier_id)
     LEFT JOIN LATERAL (
         SELECT SUM(tl.quantity_lb) AS received_qty,
                COUNT(DISTINCT t.id) AS receipt_count,
@@ -6507,8 +6525,8 @@ def expected_receipt_select_sql(cur) -> str:
     """EXPECTED_RECEIPT_SELECT_SQL; after 111 the received pounds also count live late
     links (receive_order_links) and the order's Regular/Yoshon mark is read."""
     if not receive_matching.active(cur):
-        return EXPECTED_RECEIPT_SELECT_SQL
-    sql = EXPECTED_RECEIPT_SELECT_SQL.replace("WHERE t.expected_receipt_id = er.id", "WHERE " + receive_matching.received_filter(cur))
+        return supplier_joins.project(cur, EXPECTED_RECEIPT_SELECT_SQL)
+    sql = supplier_joins.project(cur, EXPECTED_RECEIPT_SELECT_SQL).replace("WHERE t.expected_receipt_id = er.id", "WHERE " + receive_matching.received_filter(cur))
     return sql.replace("er.source_document_id,", "er.source_document_id, er.oats_kind,", 1)
 
 
@@ -6521,10 +6539,10 @@ def fetch_expected_receipt(cur, expected_receipt_id: int) -> Optional[dict]:
 def find_open_expected_receipt(cur, product_id: int, supplier_id: int, lock: bool = False) -> Optional[dict]:
     """FIFO auto-match: the open expected receipt for (product, supplier) with
     the oldest expected_date (NULL dates last, then lowest id)."""
-    cur.execute(
+    supplier_joins.query(cur,
         f"""SELECT id, expected_qty, expected_date, reference_number
             FROM expected_receipts
-            WHERE status = 'open' AND product_id = %s AND supplier_id = %s
+            WHERE status = 'open' AND product_id = %s AND fl_supplier_id(supplier_id) = %s
             ORDER BY expected_date ASC NULLS LAST, id ASC
             LIMIT 1{' FOR UPDATE' if lock else ''}""",
         (product_id, supplier_id),
@@ -6596,21 +6614,21 @@ def list_suppliers(
     """Curated supplier list (backfilled from ledger shipper names by migration 041)."""
     with get_transaction() as cur:
         if q and q.strip():
-            cur.execute(
+            supplier_joins.query(cur,
                 """SELECT id, name, active, created_at,
                           similarity(supplier_name_norm(name), supplier_name_norm(%s)) AS sim
                    FROM suppliers
-                   WHERE (%s OR active)
-                     AND (supplier_name_norm(name) LIKE '%%' || supplier_name_norm(%s) || '%%'
-                          OR similarity(supplier_name_norm(name), supplier_name_norm(%s)) > 0.2)
+                   WHERE (%s OR active) AND id IN (SELECT fl_supplier_id(id) FROM suppliers
+                     WHERE (supplier_name_norm(name) LIKE '%%' || supplier_name_norm(%s) || '%%'
+                          OR similarity(supplier_name_norm(name), supplier_name_norm(%s)) > 0.2))
                    ORDER BY sim DESC, name
                    LIMIT 50""",
                 (q, include_inactive, q, q),
             )
         else:
-            cur.execute(
+            supplier_joins.query(cur,
                 """SELECT id, name, active, created_at, NULL::real AS sim
-                   FROM suppliers WHERE (%s OR active) ORDER BY name""",
+                   FROM suppliers WHERE id=fl_supplier_id(id) AND (%s OR active) ORDER BY name""",
                 (include_inactive,),
             )
         rows = cur.fetchall()
@@ -6668,11 +6686,11 @@ def _create_expected_receipt_core(cur, product_id: int, supplier_id: int, expect
     # Audit fix 11: NaN slips past `<= 0` (all NaN comparisons are False) —
     # require a finite positive number, so the manual endpoint is covered too.
     if expected_qty is None or not math.isfinite(float(expected_qty)) or expected_qty <= 0:
-        raise HTTPException(status_code=422, detail={"error_code": "INVALID_QUANTITY", "message": "expected_qty must be a finite number > 0 (lb)"})
+        raise HTTPException(status_code=422, detail={"error_code": "INVALID_QUANTITY", "message": 'The expected weight is missing or invalid. Enter more than zero pounds.', "message_es": 'Falta el peso previsto o no es válido. Escribe una cantidad de libras mayor que cero.'})
     if source_document_id is not None:
         cur.execute("SELECT id FROM purchase_documents WHERE id = %s", (source_document_id,))
         if not cur.fetchone():
-            raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f"Purchase document {source_document_id} not found"})
+            raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f'FL cannot find purchase document {source_document_id}. Check the document number and reopen it.', "message_es": f'FL no encuentra el documento de compra {source_document_id}. Revisa el número y vuelve a abrirlo.'})
     cur.execute(
         """INSERT INTO expected_receipts
                (product_id, supplier_id, expected_qty, expected_date, reference_number, notes, created_by, source_document_id)
@@ -6695,16 +6713,16 @@ def create_expected_receipt(req: ExpectedReceiptCreate, request: Request, _: boo
     existing supplier — otherwise 422 with up to 5 candidate names. Never
     auto-creates suppliers. No inventory effect."""
     if req.expected_qty is None or req.expected_qty <= 0:
-        raise HTTPException(status_code=422, detail={"error_code": "INVALID_QUANTITY", "message": "expected_qty must be > 0 (lb)"})
+        raise HTTPException(status_code=422, detail={"error_code": "INVALID_QUANTITY", "message": 'The expected weight is missing or invalid. Enter more than zero pounds.', "message_es": 'Falta el peso previsto o no es válido. Escribe una cantidad de libras mayor que cero.'})
     if not req.product_id and not (req.product_name and req.product_name.strip()):
-        raise HTTPException(status_code=422, detail={"error_code": "PRODUCT_REQUIRED", "message": "product_id or product_name is required"})
+        raise HTTPException(status_code=422, detail={"error_code": "PRODUCT_REQUIRED", "message": 'The expected delivery has no product. Search by name and choose the item.', "message_es": 'Falta el producto de la entrega prevista. Busca por nombre y elige el artículo.'})
 
     with get_transaction() as cur:
         if req.product_id:
             cur.execute("SELECT id, name FROM products WHERE id = %s", (req.product_id,))
             prod = cur.fetchone()
             if not prod:
-                raise HTTPException(status_code=404, detail={"error_code": "PRODUCT_NOT_FOUND", "message": f"Product id {req.product_id} not found"})
+                raise HTTPException(status_code=404, detail={"error_code": "PRODUCT_NOT_FOUND", "message": f'FL cannot find product {req.product_id}. Check the product list and choose the correct item.', "message_es": f'FL no encuentra el producto {req.product_id}. Revisa la lista y elige el artículo correcto.'})
             product_id = prod["id"]
         else:
             product_id, _name = resolve_product_id(cur, req.product_name.strip())
@@ -6750,7 +6768,7 @@ def list_expected_receipts(
         where.append("er.product_id = %s")
         params.append(product_id)
     if supplier_id is not None:
-        where.append("er.supplier_id = %s")
+        where.append("s.id = %s")
         params.append(supplier_id)
     today = get_plant_now().date()
     if overdue_only:
@@ -6780,7 +6798,7 @@ def get_expected_receipt(expected_receipt_id: int, _: bool = Depends(verify_api_
     with get_transaction() as cur:
         record = fetch_expected_receipt(cur, expected_receipt_id)
         if not record:
-            raise HTTPException(status_code=404, detail={"error_code": "EXPECTED_RECEIPT_NOT_FOUND", "message": f"Expected receipt {expected_receipt_id} not found"})
+            raise HTTPException(status_code=404, detail={"error_code": "EXPECTED_RECEIPT_NOT_FOUND", "message": f'FL cannot find expected delivery {expected_receipt_id}. Refresh the delivery list and check the number.', "message_es": f'FL no encuentra la entrega prevista {expected_receipt_id}. Actualiza la lista de entregas y revisa el número.'})
         cur.execute(
             """SELECT t.id AS transaction_id, t.timestamp, t.bol_reference, t.shipper_name,
                       ct.effective_status,
@@ -7012,12 +7030,12 @@ def _normalize_unit(unit: Optional[str]) -> Optional[str]:
 
 
 def find_supplier_alias(cur, supplier_id: int, vendor_description: str) -> Optional[dict]:
-    cur.execute(
+    supplier_joins.query(cur,
         """SELECT spa.id, spa.product_id, spa.lb_per_unit, spa.unit,
                   p.name AS product_name, p.odoo_code
            FROM supplier_product_aliases spa
            JOIN products p ON p.id = spa.product_id
-           WHERE spa.supplier_id = %s
+           WHERE fl_supplier_id(spa.supplier_id) = %s
              AND lower(regexp_replace(btrim(spa.vendor_description), '\\s+', ' ', 'g')) = %s
            LIMIT 1""",
         (supplier_id, _normalize_vendor_description(vendor_description)),
@@ -7029,6 +7047,13 @@ def find_supplier_alias(cur, supplier_id: int, vendor_description: str) -> Optio
 def upsert_supplier_alias(cur, supplier_id: int, vendor_description: str, product_id: int,
                           lb_per_unit, unit, created_by) -> None:
     """Latest approved correction wins (owner ruling, 2026-09-08)."""
+    if supplier_joins.enabled(cur):
+        alias = find_supplier_alias(cur, supplier_id, vendor_description)
+        if alias:
+            cur.execute("""UPDATE supplier_product_aliases SET product_id=%s, lb_per_unit=%s, unit=%s,
+                created_by=%s, updated_at=clock_timestamp() WHERE id=%s""",
+                (product_id, lb_per_unit, unit, created_by, alias['id']))
+            return
     cur.execute(
         """INSERT INTO supplier_product_aliases
                (supplier_id, vendor_description, product_id, lb_per_unit, unit, created_by)
@@ -7116,10 +7141,10 @@ def _dedupe_existing_receipts(cur, supplier_id: int, reference_number: Optional[
     ref = _normalize_vendor_description(reference_number)
     if not ref:
         return []
-    cur.execute(
+    supplier_joins.query(cur,
         """SELECT id, status, expected_qty, created_at
            FROM expected_receipts
-           WHERE supplier_id = %s
+           WHERE fl_supplier_id(supplier_id) = %s
              AND lower(regexp_replace(btrim(reference_number), '\\s+', ' ', 'g')) = %s
            ORDER BY id""",
         (supplier_id, ref),
@@ -7629,13 +7654,13 @@ def _validate_pdf_page_count(content: bytes) -> int:
         raise HTTPException(
             status_code=422,
             detail={"error_code": "PDF_UNREADABLE",
-                    "message": f"The PDF could not be parsed: {str(exc)[:150]}"},
+                    "message": 'FL could not read this PDF. Open the original and upload a readable copy.', "message_es": 'FL no pudo leer el PDF. Abre el original y sube una copia que se pueda leer.'},
         )
     if page_count > extraction.MAX_PDF_PAGES:
         raise HTTPException(
             status_code=413,
             detail={"error_code": "PDF_TOO_MANY_PAGES",
-                    "message": f"PDF has {page_count} pages; limit is {extraction.MAX_PDF_PAGES}"},
+                    "message": f'The PDF has {page_count} pages. Split it into files of up to {extraction.MAX_PDF_PAGES} pages.', "message_es": f'El PDF tiene {page_count} páginas. Divídelo en archivos de hasta {extraction.MAX_PDF_PAGES} páginas.'},
         )
     return page_count
 
@@ -7724,12 +7749,12 @@ def _upload_intake_document(request: Request, response: Response,
     # Audit fix 9: bounded read — never hold more than limit+1 bytes.
     content = file.file.read(extraction.MAX_FILE_BYTES + 1)
     if not content:
-        raise HTTPException(status_code=422, detail={"error_code": "EMPTY_FILE", "message": "The uploaded file is empty"})
+        raise HTTPException(status_code=422, detail={"error_code": "EMPTY_FILE", "message": 'The uploaded file is empty. Open the original and choose a file with content.', "message_es": 'El archivo está vacío. Abre el original y elige un archivo con contenido.'})
     if len(content) > extraction.MAX_FILE_BYTES:
         raise HTTPException(
             status_code=413,
             detail={"error_code": "FILE_TOO_LARGE",
-                    "message": f"File exceeds the {extraction.MAX_FILE_BYTES // (1024 * 1024)} MB limit"},
+                    "message": f'The file is too large. Choose a file of up to {extraction.MAX_FILE_BYTES // (1024 * 1024)} MB.', "message_es": f'El archivo es demasiado grande. Elige uno de hasta {extraction.MAX_FILE_BYTES // (1024 * 1024)} MB.'},
         )
     # Audit fix 9: the client's Content-Type is advisory only — the stored
     # mime comes from the magic bytes, and unknown magic is rejected.
@@ -7739,7 +7764,7 @@ def _upload_intake_document(request: Request, response: Response,
         raise HTTPException(
             status_code=415,
             detail={"error_code": "UNSUPPORTED_FILE_TYPE",
-                    "message": f"File content is not PNG, JPEG, or PDF (client said '{claimed}')."},
+                    "message": f'FL could not verify the file type ({claimed}). Upload an original PNG, JPEG or PDF.', "message_es": f'FL no pudo verificar el tipo de archivo ({claimed}). Sube un PNG, JPEG o PDF original.'},
         )
     if mime == "application/pdf":
         _validate_pdf_page_count(content)  # audit fix 9: ≤ 20 pages, pre-storage
@@ -7891,9 +7916,9 @@ def run_purchase_document_extraction(document_id: int, request: Request, _: bool
             )
             already_seen = cur.fetchone() is not None
     if not doc:
-        raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f"Purchase document {document_id} not found"})
+        raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f'FL cannot find purchase document {document_id}. Refresh the document list and check its number.', "message_es": f'FL no encuentra el documento de compra {document_id}. Actualiza la lista y revisa el número.'})
     if doc["status"] == "approved":
-        raise HTTPException(status_code=409, detail={"error_code": "DOCUMENT_ALREADY_APPROVED", "message": f"Purchase document {document_id} is already approved"})
+        raise HTTPException(status_code=409, detail={"error_code": "DOCUMENT_ALREADY_APPROVED", "message": f'Document {document_id} is already approved. Check the expected deliveries before uploading it again.', "message_es": f'Ya se aprobó el documento {document_id}. Revisa las entregas previstas antes de volver a subirlo.'})
     if doc["status"] == "upload_failed":
         # Audit fix 12: there is no object behind this row — extraction can't
         # succeed; the fix is a fresh upload.
@@ -7922,7 +7947,7 @@ def match_expected_receipt_extraction(req: ExpectedReceiptMatchRequest, _: bool 
 
 def _approve_extracted_receipts_core(cur, req, request):
     if not req.lines:
-        raise HTTPException(status_code=422, detail={"error_code": "NO_LINES", "message": "At least one line is required"})
+        raise HTTPException(status_code=422, detail={"error_code": "NO_LINES", "message": 'There are no items to approve. Check the document and add a product line.', "message_es": 'No hay artículos para aprobar. Revisa el documento y agrega una línea de producto.'})
     # Audit fix 11: NaN/±inf pass pydantic's float type and `<= 0` alike —
     # every weight must be a finite number > 0 before anything is written.
     for idx, line in enumerate(req.lines, start=1):
@@ -7933,7 +7958,7 @@ def _approve_extracted_receipts_core(cur, req, request):
                 raise HTTPException(
                     status_code=422,
                     detail={"error_code": "INVALID_QUANTITY",
-                            "message": f"Line {idx}: {field_name} must be a finite number > 0"},
+                            "message": f'Line {idx} has an invalid amount ({field_name}). Enter a number greater than zero.', "message_es": f'La línea {idx} tiene una cantidad no válida ({field_name}). Escribe un número mayor que cero.'},
                 )
     # Audit-2 fix 3: the alias-consistency rule is a SERVER invariant, not a
     # client courtesy — a conversion may be learned only when it explains the
@@ -7956,9 +7981,9 @@ def _approve_extracted_receipts_core(cur, req, request):
     cur.execute("SELECT id, status, storage_path FROM purchase_documents WHERE id = %s FOR UPDATE", (req.document_id,))
     doc = cur.fetchone()
     if not doc:
-        raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f"Purchase document {req.document_id} not found"})
+        raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f'FL cannot find purchase document {req.document_id}. Refresh the document list and check its number.', "message_es": f'FL no encuentra el documento de compra {req.document_id}. Actualiza la lista y revisa el número.'})
     if doc["status"] == "approved":
-        raise HTTPException(status_code=409, detail={"error_code": "DOCUMENT_ALREADY_APPROVED", "message": f"Purchase document {req.document_id} was already approved"})
+        raise HTTPException(status_code=409, detail={"error_code": "DOCUMENT_ALREADY_APPROVED", "message": f'Document {req.document_id} is already approved. Check the expected deliveries before uploading it again.', "message_es": f'Ya se aprobó el documento {req.document_id}. Revisa las entregas previstas antes de volver a subirlo.'})
     if doc["status"] != "extracted":
         # Audit fix 12: only a successfully extracted document is
         # reviewable — 'uploaded'/'upload_failed'/'extraction_failed'
@@ -7966,15 +7991,15 @@ def _approve_extracted_receipts_core(cur, req, request):
         raise HTTPException(
             status_code=409,
             detail={"error_code": "DOCUMENT_NOT_EXTRACTED",
-                    "message": f"Purchase document {req.document_id} has status '{doc['status']}' — approval requires a successful extraction"},
+                    "message": f'FL has not finished reading document {req.document_id} (status {doc["status"]}). Check the file and retry extraction before approval.', "message_es": f'FL aún no pudo leer el documento {req.document_id} (estado {doc["status"]}). Revisa el archivo y vuelve a extraer los datos antes de aprobar.'},
         )
 
-    cur.execute("SELECT id, name, active FROM suppliers WHERE id = %s", (req.supplier_id,))
+    supplier_joins.query(cur, "SELECT id, name, active FROM suppliers WHERE id = %s AND id=fl_supplier_id(id)", (req.supplier_id,))
     supplier = cur.fetchone()
     if not supplier:
-        raise HTTPException(status_code=404, detail={"error_code": "SUPPLIER_NOT_FOUND", "message": f"Supplier id {req.supplier_id} not found"})
+        raise HTTPException(status_code=404, detail={"error_code": "SUPPLIER_NOT_FOUND", "message": f'FL cannot find supplier {req.supplier_id}. Check the paperwork and choose the supplier from the list.', "message_es": f'FL no encuentra al proveedor {req.supplier_id}. Revisa los documentos y elige el proveedor de la lista.'})
     if not supplier["active"]:
-        raise HTTPException(status_code=422, detail={"error_code": "SUPPLIER_INACTIVE", "message": f"Supplier '{supplier['name']}' is inactive."})
+        raise HTTPException(status_code=422, detail={"error_code": "SUPPLIER_INACTIVE", "message": f'Supplier {supplier["name"]} is inactive. Check the supplier against the paperwork. If it is the right one, ask the office to check its record before approving.', "message_es": f'El proveedor {supplier["name"]} está inactivo. Compáralo con los documentos. Si es el correcto, pide a la oficina que revise su ficha antes de aprobar.'})
 
     # Audit fix 10: serialize on the (supplier, normalized reference) pair
     # BEFORE the duplicate check — the per-document FOR UPDATE above can't
@@ -7993,7 +8018,7 @@ def _approve_extracted_receipts_core(cur, req, request):
     for line in req.lines:
         cur.execute("SELECT id FROM products WHERE id = %s", (line.product_id,))
         if not cur.fetchone():
-            raise HTTPException(status_code=404, detail={"error_code": "PRODUCT_NOT_FOUND", "message": f"Product id {line.product_id} not found"})
+            raise HTTPException(status_code=404, detail={"error_code": "PRODUCT_NOT_FOUND", "message": f'FL cannot find product {line.product_id}. Check the document and select the correct product.', "message_es": f'FL no encuentra el producto {line.product_id}. Revisa el documento y elige el producto correcto.'})
         note = (f"PO {req.reference_number}: " if req.reference_number else "PO: ") + line.vendor_description
         if line.quantity is not None:
             note += f" — {line.quantity:g} {line.unit or 'unit(s)'}"
@@ -8039,7 +8064,7 @@ def office_document(document_id: int, request: Request, _: bool = Depends(verify
                     (document_id,))
         doc = cur.fetchone()
         if not doc:
-            raise HTTPException(404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": "Document not found."})
+            raise HTTPException(404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": 'FL cannot find the document. Refresh the list and check the document number.', "message_es": 'FL no encuentra el documento. Actualiza la lista y revisa el número.'})
         return dict(doc)
 
 
@@ -8051,7 +8076,7 @@ def purchase_document_signed_url(document_id: int, request: Request, _: bool = D
         cur.execute("SELECT * FROM purchase_documents WHERE id = %s", (document_id,))
         doc = cur.fetchone()
     if not doc:
-        raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f"Purchase document {document_id} not found"})
+        raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f'FL cannot find purchase document {document_id}. Refresh the document list and check its number.', "message_es": f'FL no encuentra el documento de compra {document_id}. Actualiza la lista y revisa el número.'})
     signed = storage_signed_purchase_document_url(doc["storage_path"], expires_in=600)
     return {"document_id": document_id, "url": signed, "expires_in": 600,
             "document": _serialize_purchase_document(dict(doc))}
@@ -10920,13 +10945,13 @@ def _trace_stamp(prefix, value):
 
 def _trace_lot_receipts(cur, lot_id):
     """Posted receipts onto one lot, newest first, each with its shipper kind."""
-    cur.execute("""
+    supplier_joins.query(cur, """
         SELECT t.id, t.timestamp, t.shipper_name, s.name AS supplier_name,
                t.bol_reference, tx.receipt_number, SUM(tl.quantity_lb) AS quantity
         FROM ledger_current_transactions t
         JOIN ledger_current_transaction_lines tl ON tl.transaction_id = t.id
         JOIN transactions tx ON tx.id = t.id
-        LEFT JOIN suppliers s ON s.id = tx.supplier_id
+        LEFT JOIN suppliers s ON s.id=fl_supplier_id((t.effective_record->>'supplier_id')::integer)
         WHERE t.type = 'receive' AND t.effective_status = 'posted'
           AND tl.lot_id = %s AND tl.quantity_lb > 0
         GROUP BY t.id, t.timestamp, t.shipper_name, s.name, t.bol_reference, tx.receipt_number
@@ -11162,7 +11187,7 @@ def trace_batch(lot_code: str, product_id: Optional[int] = Query(None), _: bool 
             cur.execute("""
                 SELECT t.id as transaction_id, t.timestamp as shipped_at,
                        ABS(tl.quantity_lb) as quantity_lb,
-                       t.customer_name, t.order_reference,
+                       t.customer_name, t.order_reference, t.bol_reference,
                        so.id as sales_order_id,
                        so.order_number,
                        s.id as shipment_id
@@ -11186,6 +11211,7 @@ def trace_batch(lot_code: str, product_id: Optional[int] = Query(None), _: bool 
                 sh_date, sh_time = format_timestamp(sh['shipped_at'])
                 customer_shipments.append({
                     "transaction_id": sh['transaction_id'],
+                    "bol_reference": sh['bol_reference'],
                     "shipped_at": sh['shipped_at'].isoformat() if sh['shipped_at'] else None,
                     "shipped_date": sh_date,
                     "shipped_time": sh_time,
@@ -11318,7 +11344,7 @@ def _trace_ingredient_backward(cur, lot_row, corrections=True):
     cur.execute("""
         SELECT t.id as transaction_id, t.timestamp as shipped_at,
                ABS(tl.quantity_lb) as quantity_lb,
-               t.customer_name, t.order_reference,
+               t.customer_name, t.order_reference, t.bol_reference,
                so.id as sales_order_id,
                so.order_number,
                s.id as shipment_id
@@ -11342,6 +11368,7 @@ def _trace_ingredient_backward(cur, lot_row, corrections=True):
         sh_date, sh_time = format_timestamp(sh['shipped_at'])
         shipments_out.append({
             "transaction_id": sh['transaction_id'],
+            "bol_reference": sh['bol_reference'],
             "shipped_at": sh['shipped_at'].isoformat() if sh['shipped_at'] else None,
             "shipped_date": sh_date,
             "shipped_time": sh_time,
@@ -11466,7 +11493,7 @@ def trace_ingredient(lot_code: str, product_id: Optional[int] = Query(None), _: 
             cur.execute("""
                 SELECT t.id as transaction_id, t.timestamp as shipped_at,
                        ABS(tl.quantity_lb) as quantity_lb,
-                       t.customer_name, t.order_reference,
+                       t.customer_name, t.order_reference, t.bol_reference,
                        so.id as sales_order_id,
                        so.order_number,
                        s.id as shipment_id
@@ -11490,6 +11517,7 @@ def trace_ingredient(lot_code: str, product_id: Optional[int] = Query(None), _: 
                 sh_date, sh_time = format_timestamp(sh['shipped_at'])
                 direct_shipments.append({
                     "transaction_id": sh['transaction_id'],
+                    "bol_reference": sh['bol_reference'],
                     "shipped_at": sh['shipped_at'].isoformat() if sh['shipped_at'] else None,
                     "shipped_date": sh_date,
                     "shipped_time": sh_time,
@@ -11636,7 +11664,7 @@ def trace_supplier_lot(supplier_lot_code: str, product_id: Optional[int] = Query
                 cur.execute("""
                     SELECT t.id as transaction_id, t.timestamp as shipped_at,
                            ABS(tl.quantity_lb) as quantity_lb,
-                           t.customer_name, t.order_reference,
+                           t.customer_name, t.order_reference, t.bol_reference,
                            so.order_number
                     FROM ledger_current_transaction_lines tl
                     JOIN ledger_current_transactions t ON t.id = tl.transaction_id
@@ -11655,6 +11683,7 @@ def trace_supplier_lot(supplier_lot_code: str, product_id: Optional[int] = Query
                     sh_date, sh_time = format_timestamp(sh['shipped_at'])
                     customer_shipments.append({
                         "transaction_id": sh['transaction_id'],
+                        "bol_reference": sh['bol_reference'],
                         "shipped_at": sh['shipped_at'].isoformat() if sh['shipped_at'] else None,
                         "shipped_date": sh_date,
                         "shipped_time": sh_time,
@@ -11664,7 +11693,17 @@ def trace_supplier_lot(supplier_lot_code: str, product_id: Optional[int] = Query
                     })
                 lot_shipped_total = sum(s['quantity_lb'] for s in customer_shipments)
 
+                # A pooled internal lot can have more than one source for the searched code.
+                supplier_joins.query(cur, """
+                    SELECT s.name FROM lots l JOIN suppliers s ON s.id=fl_supplier_id(l.supplier_id)
+                    WHERE l.id=%s AND lower(l.supplier_lot_code)=lower(%s)
+                    UNION
+                    SELECT coalesce(s.name,e.supplier_name) FROM lot_supplier_codes e
+                    LEFT JOIN suppliers s ON s.id=fl_supplier_id(e.supplier_id)
+                    WHERE e.lot_id=%s AND lower(e.supplier_lot_code)=lower(%s)
+                    ORDER BY 1""", (lot_id,supplier_lot_code,lot_id,supplier_lot_code))
                 results.append({
+                    "supplier_names": [r['name'] for r in cur.fetchall() if r['name']],
                     "lot_id": lot['lot_id'],
                     "lot_code": lot['lot_code'],
                     "product_name": lot['product_name'],
@@ -14372,11 +14411,8 @@ def _require_open_state(state, order_number, order_id, action: str):
             status_code=409,
             detail={
                 "error_code": "ORDER_NOT_OPEN",
-                "message": (
-                    f"Order {order_number} is '{state}' — {action} requires an "
-                    f"open order. Reopen it first: "
-                    f"POST /sales/orders/{order_id}/reopen"
-                ),
+                "message": f"Order {order_number} is {order_notices.status_words(state)[0]}. Ask the owner to check whether to reopen it before continuing.",
+                "message_es": f"El pedido {order_number} está {order_notices.status_words(state)[1]}. Esta acción requiere un pedido abierto. Pide al dueño que lo revise y lo reabra si corresponde.",
                 "input": str(order_id),
                 "suggestions": [],
                 "order_id": order_id,
@@ -15477,7 +15513,8 @@ def _load_so_for_state_change(cur, order_id: int, related_so_id=None) -> dict:
     )
     row = cur.fetchone()
     if not row:
-        _so_state_error("ORDER_NOT_FOUND", f"Order #{order_id} not found",
+        _so_state_error("ORDER_NOT_FOUND", f"Order #{order_id} was not found. Refresh the list and check the order number.",
+                        message_es=f"No se encontró el pedido #{order_id}. Actualiza la lista y revisa el número de pedido.",
                         status_code=404, order_id=order_id)
     if partner is not None and partner > order_id:
         _lock_partner()
@@ -15518,13 +15555,15 @@ def _require_order_reopen_policy(cur, actor, order: dict, note=None):
     if order["state"] == "closed" and order["state_reason"] == "shipped_not_recorded":
         permissions.require("reopen_order_shipped_not_recorded", actor)
         if not (note or "").strip():
-            _so_state_error("NOTE_REQUIRED", "A note is required to reopen an order closed as shipped_not_recorded.",
+            _so_state_error("NOTE_REQUIRED", "This order was closed as shipped without a recorded shipment. Add a note explaining why it should reopen.",
+                            message_es="El pedido se cerró como enviado sin un envío registrado. Escribe por qué se debe reabrir.",
                             status_code=422, order_id=order["id"])
         cutoff = ship_tickets.legacy_close_cutoff()
         if (cutoff is not None
                 and order["created_at"].astimezone(PLANT_TIMEZONE).date() >= cutoff):
             _so_state_error("LEGACY_CLOSE_CUTOFF",
-                            "Orders created on or after the cutover date cannot be reopened from shipped_not_recorded, including by the owner.",
+                            "This order is too recent to reopen from “Shipped, not recorded”. Check its shipment history with the owner.",
+                            message_es="Este pedido es demasiado reciente para reabrirlo desde “Enviado, no registrado”. Revisa el historial de envíos con el dueño.",
                             status_code=403, order_id=order["id"])
     elif restored_status in ("shipped", "invoiced"):
         blockers = ship_tickets.shipment_gate(sys.modules[__name__], cur, order, "shipped_recorded")
@@ -15559,8 +15598,8 @@ def _validate_state_reason(reason: str, note, related_so_id, cur, order_id: int)
         # relationship nothing renders and nothing means.
         _so_state_error(
             "RELATED_SO_NOT_APPLICABLE",
-            f"related_so_id is only meaningful for reason "
-            f"{' or '.join(SO_RELATED_REQUIRED_REASONS)}, not '{reason}'",
+            "The selected reason does not use a related order. Remove that order or choose Duplicate or Superseded if it applies.",
+            message_es="El motivo elegido no usa un pedido relacionado. Quita ese pedido o elige Duplicado o Reemplazado si corresponde.",
             status_code=400, order_id=order_id,
         )
 
@@ -15570,7 +15609,8 @@ def _validate_state_reason(reason: str, note, related_so_id, cur, order_id: int)
     if int(related_so_id) == int(order_id):
         _so_state_error(
             "RELATED_SO_INVALID",
-            "related_so_id cannot be the order itself",
+            "The related order is this same order. Choose a different order.",
+            message_es="El pedido relacionado es el mismo. Elige otro pedido.",
             status_code=400, order_id=order_id,
         )
     # A duplicate must point at the order that stays, so an already-cancelled
@@ -15584,7 +15624,8 @@ def _validate_state_reason(reason: str, note, related_so_id, cur, order_id: int)
     if not related:
         _so_state_error(
             "RELATED_SO_NOT_FOUND",
-            f"related_so_id #{related_so_id} does not exist",
+            f"Related order #{related_so_id} was not found. Check the order number and select it again.",
+            message_es=f"No se encontró el pedido relacionado #{related_so_id}. Revisa el número y vuelve a elegirlo.",
             status_code=400, order_id=order_id,
         )
     if reason == "duplicate" and related["state"] == "cancelled":
@@ -15683,8 +15724,8 @@ def _state_changed_by(request: Request, changed_by, order_id: int) -> Optional[s
     if len(supplied) > SO_CHANGED_BY_MAX:
         _so_state_error(
             "CHANGED_BY_TOO_LONG",
-            f"changed_by must be {SO_CHANGED_BY_MAX} characters or fewer "
-            f"(got {len(supplied)}); it is stored verbatim and is never truncated",
+            f"The name has {len(supplied)} characters. Shorten it to {SO_CHANGED_BY_MAX} characters or fewer.",
+            message_es=f"El nombre tiene {len(supplied)} caracteres. Acórtalo a un máximo de {SO_CHANGED_BY_MAX} caracteres.",
             status_code=400, order_id=order_id,
         )
     name = actor_name(request)
@@ -15773,8 +15814,8 @@ def _close_sales_order_core(cur, request, order_id: int, req):
     if order["state"] != "open":
         _so_state_error(
             "ORDER_NOT_OPEN",
-            f"Order {order['order_number']} is already "
-            f"'{order['state']}' — only an open order can be closed.",
+            f"Order {order['order_number']} is already {order_notices.status_words(order['state'])[0]}. Refresh the list and choose an open order to close.",
+            message_es=f"El pedido {order['order_number']} ya está {order_notices.status_words(order['state'])[1]}. Actualiza la lista y elige un pedido abierto para cerrar.",
             status_code=409, order_id=order_id,
             state=order["state"], state_reason=order["state_reason"],
         )
@@ -15857,8 +15898,8 @@ def _cancel_sales_order_core(cur, request, order_id: int, req):
     if order["state"] != "open":
         _so_state_error(
             "ORDER_NOT_OPEN",
-            f"Order {order['order_number']} is already "
-            f"'{order['state']}' — only an open order can be cancelled.",
+            f"Order {order['order_number']} is already {order_notices.status_words(order['state'])[0]}. Refresh the list and choose an open order to cancel.",
+            message_es=f"El pedido {order['order_number']} ya está {order_notices.status_words(order['state'])[1]}. Actualiza la lista y elige un pedido abierto para cancelar.",
             status_code=409, order_id=order_id,
             state=order["state"], state_reason=order["state_reason"],
         )
@@ -15949,8 +15990,8 @@ def _reopen_sales_order_core(cur, request, order_id: int, req):
     if order["state"] not in ("closed", "cancelled"):
         _so_state_error(
             "ORDER_NOT_CLOSED",
-            f"Order {order['order_number']} is '{order['state']}' — "
-            f"only a closed or cancelled order can be reopened.",
+            f"Order {order['order_number']} is {order_notices.status_words(order['state'])[0]}. Only closed or cancelled orders can reopen. Refresh the list and check the order number.",
+            message_es=f"El pedido {order['order_number']} está {order_notices.status_words(order['state'])[1]}. Solo se reabren pedidos cerrados o cancelados. Actualiza la lista y verifica el número.",
             status_code=409, order_id=order_id, state=order["state"],
         )
 
@@ -16249,7 +16290,7 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
 
             cur.execute(
                 """SELECT sos.id, header.shipment_id, sol.id AS line_id, p.name AS product,
-                          sos.quantity_lb, sos.shipped_at, t.id AS transaction_id
+                          sos.quantity_lb, sos.shipped_at, t.bol_reference, t.id AS transaction_id
                    FROM sales_order_shipments sos
                    JOIN sales_order_lines sol ON sol.id = sos.sales_order_line_id
                    JOIN products p ON p.id = sol.product_id
@@ -16271,6 +16312,7 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 shipments.append({
                     "shipment_id": r['shipment_id'],
                     "legacy_shipment_row_id": r['id'],
+                    "bol_reference": r['bol_reference'],
                     "line_id": r['line_id'],
                     "product": r['product'],
                     "quantity_lb": float(r['quantity_lb']),
@@ -16711,8 +16753,7 @@ def _update_order_status_core(cur, request, order_id: int, req: "OrderStatusUpda
     if req.status not in allowed:
         if not allowed:
             raise HTTPException(400,
-                f"Order {order['order_number']} is '{current}' — this is a terminal status. "
-                f"No further status changes are allowed."
+                f"Order {order['order_number']} is {order_notices.status_words(current)[0]} and its status can no longer change. Check its history and ask the owner to review any mistake. / El pedido {order['order_number']} está {order_notices.status_words(current)[1]} y su estado ya no puede cambiar. Revisa el historial y pide al dueño que revise cualquier error."
             )
         raise HTTPException(400,
             f"Invalid status transition: '{current}' → '{req.status}'. "
@@ -16830,7 +16871,8 @@ def _update_order_header_core(cur, request, order_id: int, req: "OrderHeaderUpda
             status_code=404,
             detail={
                 "error_code": "ORDER_NOT_FOUND",
-                "message": f"Order #{order_id} not found",
+                "message": f"Order #{order_id} was not found. Refresh the list and check the order number.",
+                "message_es": f"No se encontró el pedido #{order_id}. Actualiza la lista y revisa el número de pedido.",
                 "input": order_id,
                 "suggestions": [],
             }
@@ -16841,7 +16883,8 @@ def _update_order_header_core(cur, request, order_id: int, req: "OrderHeaderUpda
             status_code=400,
             detail={
                 "error_code": "ORDER_HEADER_LOCKED",
-                "message": f"Order {order['order_number']} is '{order['status']}' — header edits only allowed when status is 'new' or 'confirmed'.",
+                "message": f"Order {order['order_number']} is {order_notices.status_words(order['status'])[0]}. Only new or confirmed orders allow header changes. Check the order status with the office.",
+                "message_es": f"El pedido {order['order_number']} está {order_notices.status_words(order['status'])[1]}. Solo los pedidos nuevos o confirmados permiten cambiar el encabezado. Revisa el estado con la oficina.",
                 "input": str(order_id),
                 "suggestions": [],
             }
@@ -16865,7 +16908,8 @@ def _update_order_header_core(cur, request, order_id: int, req: "OrderHeaderUpda
                 status_code=404,
                 detail={
                     "error_code": "CUSTOMER_NOT_FOUND",
-                    "message": f"Customer ID {req.customer_id} not found",
+                    "message": f"Customer #{req.customer_id} was not found. Search the customer list and select an active record.",
+                    "message_es": f"No se encontró el cliente #{req.customer_id}. Busca en la lista y elige un cliente activo.",
                     "input": str(req.customer_id),
                     "suggestions": [],
                 }
@@ -16892,7 +16936,8 @@ def _update_order_header_core(cur, request, order_id: int, req: "OrderHeaderUpda
             status_code=400,
             detail={
                 "error_code": "NO_FIELDS_TO_UPDATE",
-                "message": "No fields to update",
+                "message": "No order details changed. Edit a field before saving or leave the form.",
+                "message_es": "No cambió ningún dato del pedido. Edita un campo antes de guardar o sal del formulario.",
                 "input": "",
                 "suggestions": [],
             }
@@ -16977,7 +17022,8 @@ def add_order_lines(order_id: int = Depends(resolve_order_id), req: AddOrderLine
                         status_code=400,
                         detail={
                             "error_code": "ORDER_LINES_LOCKED",
-                            "message": f"Cannot add lines to {row['status']} order",
+                            "message": f"This order is {order_notices.status_words(row['status'])[0]} and cannot take new lines. Check the order number and status with the office.",
+                            "message_es": f"El pedido está {order_notices.status_words(row['status'])[1]} y no admite líneas nuevas. Verifica el número y el estado con la oficina.",
                             "input": str(order_id),
                             "suggestions": [],
                         }
@@ -17082,8 +17128,8 @@ def _order_line_edit_guard(cur, order, line, action: str, unit_price=None):
                                    or Decimal(str(unit_price)) != Decimal(str(line['unit_price']))):
         raise HTTPException(409, {
             'error_code': 'LINE_PRICE_LOCKED_SHIPPED', 'shipped_lb': shipped,
-            'message': f"{text} lb of this line already shipped at its price, so the price cannot change.",
-            'message_es': f"Ya se enviaron {text} lb de esta línea a su precio, así que el precio no puede cambiar."})
+            'message': f"The price is locked because {text} lb already shipped. Ask the office to review the agreed price.",
+            'message_es': f"El precio está bloqueado porque ya se enviaron {text} lb. Pide a la oficina que revise el precio acordado."})
 
 
 def _shipped_line_correction_guard(cur, order, line) -> float:
@@ -17093,13 +17139,13 @@ def _shipped_line_correction_guard(cur, order, line) -> float:
     if order['state'] not in ('open', 'closed'):
         raise HTTPException(409, {
             'error_code': 'ORDER_NOT_CORRECTABLE',
-            'message': f"Order {order['order_number']} is {order['state']}, so its quantities cannot be corrected.",
-            'message_es': f"El pedido {order['order_number']} está cancelado, así que sus cantidades no se pueden corregir."})
+            'message': f"Order {order['order_number']} is {order['state']}. Check the order number and choose an open or closed order to correct.",
+            'message_es': f"El pedido {order['order_number']} está cancelado. Verifica el número y elige un pedido abierto o cerrado para corregir."})
     if line['line_status'] == 'cancelled' or line.get('ordered_unit') == 'each':
         raise HTTPException(409, {
             'error_code': 'LINE_NOT_CORRECTABLE',
-            'message': 'Only a product line that shipped can be corrected here, not a cancelled line or a service.',
-            'message_es': 'Aquí solo se corrige una línea de producto que ya se envió, no una línea cancelada ni un servicio.'})
+            'message': "This line is cancelled or is a service. Choose a product line with a recorded shipment.",
+            'message_es': "Esta línea está cancelada o es un servicio. Elige una línea de producto con un envío registrado."})
     shipped = _line_shipped_effective(cur, line['id'], int(line['product_id']))
     if shipped <= BALANCE_EPSILON:
         raise HTTPException(409, {
@@ -17154,7 +17200,7 @@ def _cancel_order_line_core(cur, request, order_id: int, line_id: int):
     )
     row = cur.fetchone()
     if not row:
-        raise HTTPException(404, "Line not found or already fulfilled")
+        raise HTTPException(404, "The line is missing or already fulfilled. Refresh the order and check the remaining lines. / La línea no aparece o ya se completó. Actualiza el pedido y revisa las líneas pendientes.")
     _lock_allocation_product(cur, int(row['product_id']))
     # released_by comes from caller_source_tag, the same source the
     # manual release endpoint uses — never the shared-key operator
@@ -17230,7 +17276,8 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
             status_code=404,
             detail={
                 "error_code": "LINE_NOT_FOUND",
-                "message": "Line not found or already fulfilled/cancelled",
+                "message": "The line is missing, fulfilled or cancelled. Refresh the order and select an editable line.",
+                "message_es": "La línea no aparece, se completó o se canceló. Actualiza el pedido y elige una línea que puedas editar.",
                 "input": str(line_id),
                 "suggestions": [],
             }
@@ -17245,11 +17292,12 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
     dropped_rest = None
     if quantity_lb is not None:
         if existing['ordered_unit'] == 'each':
-            raise HTTPException(422, 'Service counts cannot be edited as quantity_lb')
+            raise HTTPException(422, "Service quantities cannot be entered in pounds. Check the service count with the office. / Los servicios no se cuentan en libras. Confirma la cantidad de servicios con la oficina.")
         if quantity_lb <= 0:
             _allocation_error(
                 "INVALID_LINE_QUANTITY",
-                "quantity_lb must be greater than zero",
+                "The line quantity must be positive. Enter more than zero pounds.",
+                message_es="La cantidad de la línea debe ser positiva. Escribe más de cero libras.",
                 status_code=422,
                 line_id=line_id,
                 quantity_lb=quantity_lb,
@@ -17260,7 +17308,8 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
         if quantity_lb + BALANCE_EPSILON < shipped_effective and not after_shipping:
             _allocation_error(
                 "QTY_BELOW_SHIPPED_EFFECTIVE",
-                f"Line #{line_id} cannot be reduced below {shipped_effective:.2f} lb already shipped",
+                f"Line #{line_id} already shipped {shipped_effective:.2f} lb. Enter at least that amount or, if the order was wrong, ask Luz or Michael to use the correction after shipping.",
+                message_es=f"Ya se enviaron {shipped_effective:.2f} lb de la línea #{line_id}. Escribe al menos esa cantidad o, si el pedido estaba mal, pide a Luz o a Michael que usen la corrección después del envío.",
                 status_code=422,
                 line_id=line_id,
                 requested_lb=quantity_lb,
@@ -17289,7 +17338,8 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
             status_code=400,
             detail={
                 "error_code": "NO_FIELDS_TO_UPDATE",
-                "message": "Nothing to update",
+                "message": "No line change was supplied. Enter a new quantity or price before saving.",
+                "message_es": "No hay cambios en la línea. Escribe otra cantidad o precio antes de guardar.",
                 "input": "",
                 "suggestions": [],
             }
@@ -17754,7 +17804,7 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
             if not order:
                 raise HTTPException(404, f"Order #{order_id} not found")
             if order['status'] == 'cancelled':
-                raise HTTPException(400, f"Order {order['order_number']} is cancelled — cannot generate packing slip")
+                raise HTTPException(400, f"Order {order['order_number']} is cancelled. Check the order number and open the active order to print its packing slip. / El pedido {order['order_number']} está cancelado. Verifica el número y abre el pedido activo para imprimir la lista de empaque.")
 
             # ── Fetch order lines ──
             cur.execute("""
@@ -18524,13 +18574,13 @@ def dashboard_api_production_trace(
     """
     if lot_id is not None:
         if product_id is not None or start_date is not None or end_date is not None or kind != "make":
-            raise HTTPException(400, "Use lot_id alone for a batch trace")
+            raise HTTPException(400, 'The lot search cannot use product or date filters. Select the batch lot alone. / La búsqueda por lote no admite filtros de producto o fecha. Elige solo el lote de producción.')
         output_filter, params = "out.lot_id = %s", [lot_id]
     else:
         if product_id is None or start_date is None or end_date is None:
-            raise HTTPException(400, "product_id, start_date and end_date are required")
+            raise HTTPException(400, 'The trace needs a product and a date range. Choose a product and both dates. / El rastreo necesita un producto y un intervalo de fechas. Elige el producto y ambas fechas.')
         if end_date < start_date or (end_date - start_date).days > 30:
-            raise HTTPException(400, "Date range must be ordered and at most 31 days")
+            raise HTTPException(400, 'The dates are reversed or cover over 31 days. Put the earlier date first and choose up to 31 days. / Las fechas están invertidas o superan 31 días. Pon la fecha anterior primero y elige hasta 31 días.')
         output_filter = """out.product_id = %s AND
             DATE((t.timestamp AT TIME ZONE 'UTC') AT TIME ZONE 'America/New_York') BETWEEN %s AND %s"""
         params = [product_id, start_date, end_date]
@@ -18550,19 +18600,20 @@ def dashboard_api_production_trace(
         ids = [row['id'] for row in transactions]
         lines = []
         if ids:
-            cur.execute("""
+            supplier_joins.query(cur, """
                 SELECT tl.transaction_id, tl.product_id, tl.lot_id,
                        p.name AS product_name, p.type AS product_type, p.uom,
-                       l.lot_code, l.supplier_lot_code,
+                       l.lot_code, l.supplier_lot_code, s.name AS supplier_name,
                        SUM(tl.quantity_lb) AS quantity
                 FROM ledger_current_transaction_lines tl
                 JOIN ledger_current_transactions t ON t.id = tl.transaction_id
                 JOIN products p ON p.id = tl.product_id
                 JOIN lots l ON l.id = tl.lot_id
+                LEFT JOIN suppliers s ON s.id=fl_supplier_id(l.supplier_id)
                 WHERE t.effective_status = 'posted' AND t.type = %s
                   AND tl.transaction_id = ANY(%s) AND tl.quantity_lb < 0
                 GROUP BY tl.transaction_id, tl.product_id, tl.lot_id,
-                         p.name, p.type, p.uom, l.lot_code, l.supplier_lot_code
+                         p.name, p.type, p.uom, l.lot_code, l.supplier_lot_code, s.name
                 ORDER BY tl.transaction_id, p.name, tl.lot_id
             """, (kind, ids))
             lines = cur.fetchall()
@@ -18576,7 +18627,7 @@ def dashboard_api_production_trace(
         quantity = abs(row['quantity'])
         item = {key: row[key] for key in (
             'product_id', 'product_name', 'product_type', 'lot_id',
-            'lot_code', 'supplier_lot_code')}
+            'lot_code', 'supplier_lot_code', 'supplier_name')}
         item.update(quantity=float(quantity), unit=unit)
         if several.get(row['lot_id']):
             item['supplier_lots'] = several[row['lot_id']]
@@ -19010,7 +19061,7 @@ def dashboard_api_shipments(limit: int = Query(default=100, ge=1, le=500)):
                        END AS created_at,
                        t.created_at_source,
                        t.entry_backfilled,
-                       t.customer_name, t.order_reference, t.notes,
+                       t.customer_name, t.order_reference, t.bol_reference, t.notes,
                        json_agg(json_build_object(
                            'product_name', p.name,
                            'product_id', p.id,
@@ -19064,6 +19115,7 @@ def dashboard_api_shipments(limit: int = Query(default=100, ge=1, le=500)):
                 "entry_backfilled": bool(s['entry_backfilled']),
                 "customer_name": s['customer_name'],
                 "order_reference": s['order_reference'],
+                "bol_reference": s['bol_reference'],
                 "total_lbs": total_lbs,
                 "total_units": total_units if total_units > 0 else None,
                 "lines": enriched_lines,
@@ -19275,15 +19327,24 @@ def dashboard_api_lot_detail(lot_code: str, product_id: Optional[int] = Query(de
             cur.execute(query, params)
             rows = cur.fetchall()
             if not rows:
-                raise HTTPException(404, f"Lot '{lot_code}' not found")
+                raise HTTPException(404, f'FL cannot find lot {lot_code}. Check the code on the label and search again. / FL no encuentra el lote {lot_code}. Revisa el código de la etiqueta y busca de nuevo.')
             if len(rows) > 1:
                 return JSONResponse(status_code=409, content={
                     "error": "ambiguous_lot_code",
-                    "message": f"Lot code '{lot_code}' matches multiple products",
+                    "message": f'Several products have lot code {lot_code}. Choose the product that matches the label.', "message_es": f'Varios productos tienen el lote {lot_code}. Elige el producto que coincide con la etiqueta.',
                     "matches": [{"lot_id": r['id'], "product_id": r['product_id'],
                                  "product_name": r['product_name'], "entry_source": r['entry_source']} for r in rows]
                 })
             lot = rows[0]
+            # Keep every distinct supplier on a pooled lot.
+            supplier_joins.query(cur, """
+                SELECT s.name FROM lots l JOIN suppliers s ON s.id=fl_supplier_id(l.supplier_id) WHERE l.id=%s
+                UNION
+                SELECT coalesce(s.name,e.supplier_name) FROM lot_supplier_codes e
+                LEFT JOIN suppliers s ON s.id=fl_supplier_id(e.supplier_id) WHERE e.lot_id=%s
+                ORDER BY 1""", (lot['id'], lot['id']))
+            supplier_names = [row['name'] for row in cur.fetchall() if row['name']]
+
 
             # First transaction to get original quantity
             cur.execute("""
@@ -19366,6 +19427,7 @@ def dashboard_api_lot_detail(lot_code: str, product_id: Optional[int] = Query(de
             "lot_code": lot['lot_code'],
             "product_name": lot['product_name'],
             "entry_source": lot['entry_source'],
+            "supplier_names": supplier_names,
             "original_quantity_lbs": original_qty,
             "original_cases": original_cases,
             "on_hand_lbs": on_hand_lbs,
@@ -19599,6 +19661,11 @@ product_archive.register_routes(app, sys.modules[__name__])
 # Daily inventory reconciliation: read-only results of the nightly check
 # (reconciliation.py, migration 094). Not in either GPT schema.
 reconciliation.register_routes(app, sys.modules[__name__])
+
+# Trial recall (trial_recall.py) and the receiving Form / BOL photo links
+# (receiving_form.py), migration 097: read-only GETs. Not in either GPT schema.
+receiving_form.register_routes(app, sys.modules[__name__])
+trial_recall.register_routes(app, sys.modules[__name__])
 
 
 class BomLineCreate(BaseModel):
@@ -22437,3 +22504,4 @@ stock_check.register_routes(app, sys.modules[__name__])
 # Counts: /stock-counts list, batches since the count before, matching count, review (migration 116).
 stock_counts.register_routes(app, sys.modules[__name__])
 ready_check.register_routes(app, sys.modules[__name__])
+supplier_joins.register_routes(app, sys.modules[__name__])

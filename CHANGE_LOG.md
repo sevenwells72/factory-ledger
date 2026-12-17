@@ -1,5 +1,558 @@
 # Change Log
 
+## 2026-12-17 10:41 — Practice recall: a shipment counts by the day it left, not the day it was typed in (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `tests/trial_recall_kit.py`
+- **What changed:** The check whether a shipment from an older lot came before a new delivery into that lot now uses the shipment's business date; two late-entry test cases added
+- **Why:** Third Codex check of December 17: a late-typed old shipment gave a wrong NO
+
+---
+
+## 2026-12-17 07:57 — Practice recall test: found stock on another day (pull request 227)
+- **File(s) changed:** `tests/test_trial_recall.py`
+- **What changed:** The test's found stock no longer competes with the delivery for the same Form row
+- **Why:** The new test had a wrong set-up
+
+---
+
+## 2026-12-17 07:54 — Practice recall: production counts by its own day; shipments after a new delivery into an older lot are tested (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`
+- **What changed:** An entry without ingredients from before 2026-11-20 causes no NO in any lot; a shipment without a customer counts once a delivery since 2026-11-11 had gone into its lot
+- **Why:** Second Codex review of December 17
+
+---
+
+## 2026-12-17 07:48 — Practice recall: an older finished lot with new production can be picked (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`
+- **What changed:** The backward test picks any shipped finished lot with production on or after 2026-11-20
+- **Why:** Codex review of December 17
+
+---
+
+## 2026-12-17 07:48 — Assistant: a photo without a readable number never means the paper has none (pull request 348)
+- **File(s) changed:** `assistant_intents.py`, `tests/test_fl_assistant.py`
+- **What changed:** Once a photo is mentioned in any wording, only a plain statement about the paper itself counts as no number
+- **Why:** Codex review of December 17
+
+---
+
+## 2026-12-17 07:41 — Release branch: practice recall reads a joined supplier as the kept one
+- **File(s) changed:** `receiving_form.py`, `supplier_joins.py`, `tests/test_trial_recall.py`
+- **What changed:** load_receipts reads suppliers through supplier_joins.query; enabled() accepts plain rows; one new test; merge of the November 20 product rule
+- **Why:** Pull requests 227 and 347 meet here
+
+---
+
+## 2026-12-17 07:40 — Practice recall: products CNS made before November 20 are old (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`, `pytest.ini`
+- **What changed:** Products first made before 2026-11-20 get the one summary line and cause no NO, also when corrected later; deliveries stay tested from 2026-11-11; orders closed as shipped, not recorded before November 20 concern older product; the backward test picks lots made from November 20 on
+- **Why:** Michael's instruction of December 17
+
+---
+
+## 2026-12-16 23:49 — Test follows the new approved-document wording (pull request 350)
+- **File(s) changed:** `tests/test_office_prepare_review.py`
+- **What changed:** The Spanish check expects the new sentence
+- **Why:** Two tests failed in the full run of the combined version
+
+---
+
+## 2026-12-16 23:44 — Assistant: no number in any photo is not proof either (pull request 348)
+- **File(s) changed:** `assistant_intents.py`, `tests/test_fl_assistant.py`
+- **What changed:** Covers the attached photo and my photo as well
+- **Why:** Codex recheck
+
+---
+
+## 2026-12-16 23:42 — Closing as shipped, not recorded names Michael for every refusal (pull request 350)
+- **File(s) changed:** `dashboard/so-list-actions.js`, `tests/test_so_list_actions_ui.js`
+- **What changed:** The refusal for that one reason says only the owner can, also on the four-name screen
+- **Why:** Codex recheck
+
+---
+
+## 2026-12-16 23:33 — Order messages: plain status words and the right people (pull request 350)
+- **File(s) changed:** `main.py`, `order_tickets.py`, `order_notices.py`, `dashboard/dashboard.js`, `dashboard/so-list-actions.js`, `dashboard/index.html`, `dashboard/office.html`, `tests/test_order_messages.py`, `tests/test_so_list_actions_ui.js`, `tests/test_update_notice.js`, `tests/visual/run-so-exit-actions.mjs`
+- **What changed:** Order messages say partly shipped or in production instead of the internal code, in Spanish too. A refusal to close, cancel, reopen or change an order names who can: Luz, Miriam or Michael, and only Michael to reopen. New version marks so open screens load the new words.
+- **Why:** Independent review: raw codes inside sentences, and two messages sent people to the wrong person after pull request 343
+
+---
+
+## 2026-12-16 22:27 — Retain the blank price warning on the order page
+- **File(s) changed:** `dashboard/dashboard.js`
+- **What changed:** Keep the established wording and the instruction to enter or restore the agreed price.
+- **Why:** Preserve the phrase checked by the browser flow.
+
+---
+
+## 2026-12-16 22:24 — Keep the no-change prompt consistent on both order forms
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/office-logic.js`, `main.py`, `order_tickets.py`
+- **What changed:** Retain the familiar opening, add the next step on both forms and align the translation fields.
+- **Why:** Cover the second copy found while running Office tests.
+
+---
+
+## 2026-12-16 22:23 — Clarify order refusals in English and Spanish
+- **File(s) changed:** `assistant_replies.py`, `dashboard/dashboard.js`, `dashboard/office-logic.js`, `dashboard/office.js`, `dashboard/so-list-actions.js`, `main.py`, `order_tickets.py`, `ship_tickets.py`, `tests/test_so_list_actions_ui.js`, `tests/test_order_messages.py`
+- **What changed:** Give employees the reason and next step on order changes. Check both languages and the original refusal codes.
+- **Why:** Complete the deferred A26 order review while retaining A53 prompts.
+
+---
+
+## 2026-12-16 22:14 — Cover partially shipped orders and shared sign-in
+- **File(s) changed:** `weekly_view.py`, `tests/test_order_exit_people.py`, `tests/test_session_shift_fix_ui.js`, `tests/test_shift_summary_ui.js`, `dashboard/shift-summary.js`, `docs/operating-model/05-guide-michael.md`
+- **What changed:** Added a distinct reason when the remainder of a partly shipped line is dropped. Kept the summary paused for shared sign-in and older browsers.
+- **Why:** Highlight proven changes after shipping even when the separate A53 path was used.
+
+---
+
+## 2026-12-16 22:13 — Highlight corrections after shipping and pause shift sign-off
+- **File(s) changed:** `weekly_view.py`, `dashboard/shift-summary.html`, `dashboard/shift-summary.js`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/05-guide-michael.md`, `tests/test_weekly_view.py`, `tests/test_weekly_ui.js`, `tests/test_shift_summary_ui.js`
+- **What changed:** Marked every committed after-shipping quantity correction with a bilingual reason. Kept historical shift notes and disabled the footer and submission while retaining the older code and tests.
+- **Why:** A59 asks for highlighted corrections and a shift report without confirmation prompts.
+
+---
+
+## 2026-12-16 23:42 — Assistant: a given number wins over no number; a photo is no proof (pull request 348)
+- **File(s) changed:** `assistant_intents.py`, `tests/test_fl_assistant.py`
+- **What changed:** Tiene uno no longer counts as no number, a number in the message cancels an earlier no number, and not seeing a number in the photo is not proof
+- **Why:** Codex recheck
+
+---
+
+## 2026-12-16 23:37 — Assistant: no number is tied to one shipment and can be corrected (pull request 348)
+- **File(s) changed:** `assistant_intents.py`, `fl_assistant.py`, `tests/test_fl_assistant.py`
+- **What changed:** What the worker says about the paper's number counts for one order or customer only and is dropped when a number is given. More short answers are understood. Not seeing a number in a photo is no longer taken as no number.
+- **Why:** Codex recheck of the previous fix
+
+---
+
+## 2026-12-16 23:32 — Assistant: a paper without a number never blocks shipping (pull request 348)
+- **File(s) changed:** `assistant_intents.py`, `assistant_replies.py`, `fl_assistant.py`, `tests/test_fl_assistant.py`
+- **What changed:** The Assistant understands more ways to say the paper has no number, remembers it for the same shipment, and accepts a short answer such as none to its own question. The question now says what to answer.
+- **Why:** Independent review: the worker could be asked the same question again and again
+
+---
+
+## 2026-12-16 22:18 — Track the shipping screen asset versions
+- **File(s) changed:** `tests/test_update_notice.js`
+- **What changed:** Advanced the expected Ship and Assistant script versions in the update notice test.
+- **Why:** Ensure browsers pick up the new controls after publication.
+
+---
+
+## 2026-12-16 22:10 — Verify paper references through the receipt and recall
+- **File(s) changed:** `dashboard/assistant-display.js`, `dashboard/fl-assistant.js`, `dashboard/receipt.js`, `tests/test_ship_proof.py`, `tests/test_assistant_display.js`
+- **What changed:** Localized typed Assistant evidence, retained legacy text and checked receipt lookup and forward recall after posting.
+- **Why:** Use the final allocated receipt everywhere a real shipment is displayed.
+
+---
+
+## 2026-12-16 22:09 — Refresh shipping paper schemas
+- **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Regenerated the three ship draft request schemas.
+- **Why:** Keep the API snapshot current.
+
+---
+
+## 2026-12-16 22:05 — Choose the paper again after cancelling in the UI test
+- **File(s) changed:** `tests/test_pilot_entry_ui.js`
+- **What changed:** Made the simulated new standalone shipment pick its own paper after form reset.
+- **Why:** Ensure the photo reset test exercises a valid new shipment.
+
+---
+
+## 2026-12-16 22:04 — Cover paper choices and shipment replay
+- **File(s) changed:** `tests/test_ship_proof.py`, `tests/test_fl_assistant.py`, `tests/test_pilot_entry_ui.js`
+- **What changed:** Tested all three paper types and shipment paths, placeholders, signature requirements and bilingual Assistant requests.
+- **Why:** Prove that a missing number never bypasses proof or generates a second reference.
+
+---
+
+## 2026-12-16 22:04 — Add bilingual paper choices to shipping and guides
+- **File(s) changed:** `dashboard/entry.js`, `dashboard/entry.html`, `dashboard/ledger-ui.js`, `dashboard/receipt.html`, `dashboard/assistant-display.js`, `dashboard/fl-assistant.js`, `dashboard/fl-assistant.html`, `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/trace-report.js`, `dashboard/lot-history.html`, `dashboard/traceability.html`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/ARCHITECTURE-MAP.md`, `tests/test_pilot_entry_ui.js`
+- **What changed:** Separated paper number from signature proof and labeled new references in drafts, receipts, shipments and trace reports.
+- **Why:** Explain which number comes from Factory Ledger in both languages.
+
+---
+
+## 2026-12-16 22:02 — Record shipping paper and internal fallback references
+- **File(s) changed:** `ship_tickets.py`, `assistant_tools.py`, `assistant_replies.py`, `fl_assistant.py`, `main.py`, `lot_trace.py`
+- **What changed:** Added three paper types, guarded numberless choices and server-generated order or receipt references to drafts, posting, Assistant and recall reads.
+- **Why:** Use current text fields without changing proof or inventory rules.
+
+---
+
+## 2026-12-16 22:11 — Preserve supplier and office log entries
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Integrated the documentation in 760dbf6 after reviewing both sets of log entries.
+- **Why:** Preserve all of the interim office work.
+
+---
+
+## 2026-12-16 22:09 — Isolate local browser fixtures for review
+- **File(s) changed:** `../ui-join`, `.venv-test`
+- **What changed:** Prepared local-only browser test copies targeting factory_ledger_test names and the queue interpreter. Original runners attempted nonstandard database names.
+- **Why:** Keep browser data isolated from other databases on this machine.
+
+---
+
+## 2026-12-16 22:08 — Start the test client before migration locks
+- **File(s) changed:** `tests/test_supplier_joins.py`
+- **What changed:** Initialized the local client before applying transactional supplier schema changes.
+- **Why:** Avoid a startup lock wait when running only the join tests on a fresh schema.
+
+---
+
+## 2026-12-16 22:07 — Restore fixed trace query count and register owner permissions
+- **File(s) changed:** `permissions.py`, `lot_trace.py`, `supplier_joins.py`, `tests/test_update_notice.js`
+- **What changed:** Folded lookup availability into the existing lot read, registered both owner actions and added the new staff page to the notice contract.
+- **Why:** Address full-suite regressions without relaxing the tests.
+
+---
+
+## 2026-12-16 21:58 — List all suppliers on the lot detail panel
+- **File(s) changed:** `main.py`, `dashboard/dashboard.js`, `docs/supplier-joins.md`
+- **What changed:** Added distinct current suppliers to lot details and documented verification, undo and the retained journal.
+- **Why:** Make alternate spellings visible without implying one supplier for pooled stock.
+
+---
+
+## 2026-12-16 21:57 — Check the supplier join page with simulated choices
+- **File(s) changed:** `tests/test_supplier_joins_ui.js`
+- **What changed:** Tested blank choices, review, assistant authorization and sign-out. Exercised a narrow screen against a local mock.
+- **Why:** Catch accidental confirmation and stale sign-in display.
+
+---
+
+## 2026-12-16 21:56 — Show the linked names for each supplier lot search
+- **File(s) changed:** `main.py`, `supplier_joins.py`, `tests/test_supplier_joins.py`
+- **What changed:** Show matching supplier names without assigning a single source to pooled inventory. Serialize row-locking readers and test actual receiving and alias conflicts.
+- **Why:** Trace through original and alternate lot numbers without changing stock.
+
+---
+
+## 2026-12-16 21:55 — Exercise join safeguards and historical evidence
+- **File(s) changed:** `supplier_joins.py`, `tests/test_supplier_joins.py`, `node_modules`
+- **What changed:** Rechecked owner permissions and added synthetic database coverage for preview, old IDs, counts, conflicts, links, rollback and evidence. Installed local UI test tooling.
+- **Why:** Keep the owner choice as strict as existing approval actions.
+
+---
+
+## 2026-12-16 21:53 — Pin owner route contracts
+- **File(s) changed:** `tests/fixtures/route_contract/routes.jsonl`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Regenerated dashboard route snapshots for the three guarded supplier routes.
+- **Why:** Detect accidental API changes.
+
+---
+
+## 2026-12-16 21:53 — Add the supplier preview and undo page
+- **File(s) changed:** `dashboard/supplier-joins.html`, `dashboard/supplier-joins.js`, `dashboard/index.html`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Added bilingual owner navigation, two empty choices, impact counts and separate confirm and undo actions.
+- **Why:** Require deliberate review before every join.
+
+---
+
+## 2026-12-16 21:52 — Finish current supplier queries and trace labels
+- **File(s) changed:** `supplier_codes.py`, `lot_confirmation.py`, `expected_receipt_tickets.py`, `lot_trace.py`, `lot_trace_backward.py`, `stock_check.py`, `resolution.py`, `fl_assistant.py`, `write_tickets.py`, `purchase_requests.py`, `receive_new_lot.py`, `shift_summary.py`, `dashboard/dashboard.js`, `dashboard/index.html`
+- **What changed:** Completed projection imports and lot label integration after finding a helper without imports.
+- **Why:** Keep pre-migration queries working.
+
+---
+
+## 2026-12-16 21:51 — Resolve current supplier names across receiving and recall
+- **File(s) changed:** `main.py`, `receive_matching.py`, `supplier_codes.py`, `lot_confirmation.py`, `expected_receipt_tickets.py`, `lot_trace.py`, `lot_trace_backward.py`, `stock_check.py`, `resolution.py`, `fl_assistant.py`, `write_tickets.py`, `purchase_requests.py`, `receive_new_lot.py`, `shift_summary.py`, `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_named_actor_writes.py`
+- **What changed:** Added explicit supplier projections for active workflows and linked lot names while preserving historical receipt queries.
+- **Why:** Match orders across spellings and reject obsolete choices.
+
+---
+
+## 2026-12-16 21:50 — Add reversible owner supplier joins
+- **File(s) changed:** `migrations/120_supplier_joins.sql`, `migrations/down/120_supplier_joins_down.sql`, `supplier_joins.py`
+- **What changed:** Added append-only join events, guarded previews, owner confirmation and undo with a supplier-reference check.
+- **Why:** A51 needs reversible supplier identity without rewriting any ledger record.
+
+---
+
+## 2026-12-16 23:31 — Practice recall: last two fixes after Codex's fifth review (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`
+- **What changed:** Old production typed in later is judged by the day it was made. Only a lot code with a real sequence part is shortened when our own lot is written on a supplier paper, so a printed supplier number is never dropped by mistake. Two new tests.
+- **Why:** Codex's second and last round on the older-lot rule
+
+---
+
+## 2026-12-16 23:27 — Practice recall: fixes after Codex's fourth review (older lots, pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`
+- **What changed:** Every older ingredient is followed forward, so new product made from it is always checked. New production with no output lot is a NO even when the ingredient is older; the same gap dated before November 11 is not. A new delivery into an older batch is a NO. A new delivery no longer brings back the old history of its lot. Our own lot written by hand on a supplier paper is not read as a supplier lot. Five new tests.
+- **Why:** Codex found five ways the older-lot rule could give a wrong answer; a production dry run showed the sixth
+
+---
+
+## 2026-12-16 23:21 — Practice recall: lots from before November 11 get one line and never cause a NO
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`
+- **What changed:** A lot is judged by the day its first stock came in or was made, not its last correction. Older ingredient, batch and finished lots are counted in one line per test and raise no flags. New product made from an older lot, and new deliveries into one, are still tested in full. Three new tests.
+- **Why:** Michael approved this on 2026-12-16: corrected old stock turned every practice recall into a NO
+
+---
+
+## 2026-12-16 22:29 — Practice recall: fixes after Codex's third review (pull request 227)
+- **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `docs/deployments/trial-recall.md`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`
+- **What changed:** Two sheet rows with different bill of lading numbers no longer share one receipt, so a delivery missing in Factory Ledger is listed; every lot joined to a corrected shipment, however many corrections away, is checked for its origin; supplier lot numbers that differ only in leading zeros are shown as different.
+- **Why:** Codex read-only review, round 3
+
+---
+
+## 2026-12-16 22:22 — Practice recall: fixes after Codex's second review (pull request 227)
+- **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`
+- **What changed:** Two Form products that fit one receipt line are now reported instead of one being dropped; a product the plant makes is never accepted as a delivery, even by its exact name; the lot a corrected shipment really took makes the recall answer NO when it has no make or pack entry.
+- **Why:** Codex read-only review, round 2
+
+---
+
+## 2026-12-16 22:16 — Practice recall: fixes after Codex's first review (pull request 227)
+- **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `migrations/down/097_trial_recall_down.sql`, `docs/deployments/trial-recall.md`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`, `tests/trial_recall_kit.py`, `tests/test_receipt_bol_photo_ui.js`
+- **What changed:** A wrong-lot correction whose other lot is unknown now makes the recall answer NO; the product check for a delivery found by its BOL number looks at every purchased product in the catalog; a note beside the last sheet column no longer stops the nightly read; the undo of database change 097 locks its tables before checking they are empty; real delivery details in the tests were replaced by made-up ones.
+- **Why:** Codex read-only review, round 1
+
+---
+
+## 2026-12-16 22:08 — Practice recall: review fixes, and prepared to follow pull request 345 (pull request 227, card A52)
+- **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `dashboard/receipt.js`, `dashboard/receipt.html`, `docs/deployments/trial-recall.md`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`, `tests/test_receipt_bol_photo_ui.js`
+- **What changed:** A delivery found by its BOL number accepts a vague product name when exactly one purchased product has all its words; boxes typed by their code alone are listed as packaging under strict conditions; the receipt shows the form's photo only when Factory Ledger has no delivery photo of its own; pounds moved by a wrong-lot correction are no longer reported as removed and never shipped. Merged pull request 345's branch in, so 345 must merge first; receipt.js is now v=30. Not merged, not deployed to production.
+- **Why:** Michael's December 16 decisions, job 3, and the independent review
+
+---
+
+## 2026-12-16 21:30 — Preserve A53 history after PR 343 landed
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Integrated main 18c2238 and resolved only the project log by retaining both sets of entries. Accepted upstream order behavior and guide files unchanged.
+- **Why:** Remove the concurrent log conflict before review.
+
+---
+
+## 2026-12-16 21:13 — Verify the refreshed recall branch
+- **File(s) changed:** `tests/test_receiving_form.py`, `tests/test_trial_recall.py`, `.venv-test`
+- **What changed:** Verified 349 focused Python tests and 4 receipt UI tests, then removed the temporary environment link. The venv stays outside Git.
+- **Why:** Keep the review branch clean and all rollout switches off.
+
+---
+
+## 2026-12-16 21:12 — Publish drill warnings and document evidence limits
+- **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `tests/test_receiving_form.py`, `docs/ARCHITECTURE-MAP.md`, `docs/deployments/trial-recall.md`
+- **What changed:** Expose packaging and warnings in the report, preserve dated sheet rows and cover slash dates. Document photo overlap and correction handling.
+- **Why:** Make the rules and unverified evidence visible for review.
+
+---
+
+## 2026-12-16 21:11 — Test recall evidence and ambiguity
+- **File(s) changed:** `tests/test_receiving_form.py`, `tests/test_trial_recall.py`
+- **What changed:** Added five lot variants, duplicate, void, date, product and packaging checks plus pooled supplier codes, photo overlap, corrections and holds.
+- **Why:** Exercise the new drill against invented local records.
+
+---
+
+## 2026-12-16 21:10 — Complete the practice recall evidence update
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `tests/test_receiving_form.py`
+- **What changed:** Applied the preceding entry after fixing a local script syntax error. No evidence files were opened.
+- **Why:** Verify both recall directions with local fixtures.
+
+---
+
+## 2026-12-16 21:09 — Carry corrections and delivery evidence through practice recalls
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `tests/test_receiving_form.py`
+- **What changed:** Follow alternative input lots, keep hold history and pooled numbers, distinguish FL attachments from independent evidence and display lot warnings. Use distinct missing-delivery references in fixtures.
+- **Why:** Reflect recent receipt and trace features without changing stock.
+
+---
+
+## 2026-12-16 21:08 — Guard receiving sheet matches by delivery
+- **File(s) changed:** `receiving_form.py`
+- **What changed:** Require a unique posted BOL, nearby date and product fit for a lot warning. Separate confirmed packaging rows.
+- **Why:** Avoid invented matches and keep missing ingredients visible.
+
+---
+
+## 2026-12-16 21:06 — Refresh trial recall on December 16 main
+- **File(s) changed:** `main.py`, `dashboard/receipt.html`, `tests/fixtures/route_contract/routes.jsonl`, `CHANGE_LOG.md`
+- **What changed:** Combined both route lists and log histories and kept current receipt scripts with the form photo viewer.
+- **Why:** Bring PR 227 up to date without changing the switches.
+
+---
+
+## 2026-12-15 23:02 — Pull request 227 brought up to date with main
+- **File(s) changed:** `exceptions_sweep.py`, `main.py`, `dashboard/receipt.js`, `dashboard/receipt.html`, `docs/ARCHITECTURE-MAP.md`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Merged main 763194f5 into feat/trial-recall and resolved the conflicts without changing what the branch does; the route record gains only its five read routes. Database change stays 097 (free on main). Not merged, not deployed.
+- **Why:** Michael's overnight list, item 10
+
+---
+
+## 2026-11-19 14:37 — Trial recall: rebased onto main 89a3157 (after PR 225); standing recall rule doc commit added
+- **File(s) changed:** `scripts/exceptions_sweep.py`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`, `docs/deployments/trial-recall.md`
+- **What changed:** Rebased feat/trial-recall (10 commits) from 7083e40 onto main 89a3157. Conflicts, both sides kept: scripts/exceptions_sweep.py (the nightly job now calls send_adjustment_alerts() from PR 225 and then the branch's exit-code list with the Form sync and trial recall); FACTORY_LEDGER_CHANGELOG.md (row order 307, 306, 305; row 306 text from the branch in every commit); CHANGE_LOG.md (branch entries above main's). Every file's change against main is line-for-line the same as before the rebase. Cherry-picked dc77c65 from docs/recall-rule-90717 (Standing recall rules section in docs/deployments/trial-recall.md). Tests on the result: full Python suite on a private scratch database built from tests/schema/schema.sql (now with 096): 7,811 passed, 7 failed (the same 7 that fail on main), 1 skipped (pillow-heif not installed); full JavaScript suite 748 of 748; architecture map 0 problems; key-literal guard 0 findings. Old head 748499e kept as local branch backup/trial-recall-pre-rebase-748499e.
+- **Why:** Owner asked for the rebase after PR 225 and its record merged; PR 227 was conflicting with main.
+
+---
+
+## 2026-11-19 14:08 — Trial recall doc: standing recall rule for sunflower supplier lot 90717
+- **File(s) changed:** `docs/deployments/trial-recall.md`
+- **What changed:** Added a 'Standing recall rules (applied by hand)' section with the rule for sunflower supplier lot 90717: also pull sunflower product made Sep 4 to Oct 21 2026 (17 makes, batch and finished lots listed), and a warning that the July lot L01SK20260513 was returned to the supplier on Sep 8 so the seven October makes recorded against it are not reliable
+- **Why:** Michael approved the recall rule on 2026-11-19; dashboard lot notes (#22-24) do not appear on FL's trace screens, so the rule also goes in the recall procedure document
+
+---
+
+## 2026-11-18 15:18 — Trial recall: fix from the final Codex pass (weights are part of the same-page check)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Final Codex pass (covering the gross-weight rule and the comma and short-lot fixes) found one medium point: two photos of one BOL that differ only in a weight were treated as the same page and the second was dropped. The same-page check now includes the net, gross and unmarked weights and the weight unit, so both readings are kept and shown. One new test; 118 pass in the two new files; full Python suite alone on a rebuilt scratch database on this code: 7,741 passed, 7 failed (the same 7 that fail on untouched origin/main).
+- **Why:** Codex cross-review pass 11 of PR 227 (2026-11-18), the final pass the owner asked for.
+
+---
+
+## 2026-11-18 15:12 — Trial recall: a BOL's gross weight is never compared with FL's net quantity (gross only is UNVERIFIED)
+- **File(s) changed:** `extraction.py`, `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Owner rule 2026-11-18, after reading the Nov 13 honey's TForce delivery receipt (3130 lb for the skid; FL and the Form 3,000 lb net). The BOL reader (extraction.extract_bol) now records a package count and three kinds of weight per line, by what the document itself says: net_weight (marked net), gross_weight (marked gross, or a carrier freight bill / delivery receipt's weight column), other_weight (no marking). trial_recall.compare_receipt holds the BOL only to a printed net weight or a package count; a gross or unmarked weight is shown and never compared with FL. Gross only: quantity UNVERIFIED with reason 'BOL shows gross weight only'. Quantity FAILs only when a printed net weight or a package count disagrees, or when the Form and FL disagree with each other. Four new tests including the Nov 13 honey; 117 pass in the two new files; full Python suite alone on a rebuilt scratch database: 7,739 passed, 8 failed = the 7 that fail on untouched origin/main plus tests/test_archived_products_dashboard.py::test_render_finished_goods_panels_js, whose node helper process was killed (exit -9) during that run and which passes when rerun alone (5 of 5).
+- **Why:** Owner instruction 2026-11-18: carrier delivery receipts print gross weight; comparing it with FL's net quantity would FAIL every such receipt.
+
+---
+
+## 2026-11-18 14:46 — Trial recall: product names with a thousands comma; first read-only check against production (4 of 5 live Form rows link)
+- **File(s) changed:** `receiving_form.py`, `tests/test_receiving_form.py`, `docs/deployments/trial-recall.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Owner-approved read-only check 2026-11-18: the live Form's five rows since 2026-11-11 were matched against production receipts inside one READ ONLY transaction on port 5432 (only SELECTs, rolled back, nothing written). First run linked 3 of 5; the Form's 'Chocolate Chips 4000' did not fit FL's 'Chocolate Chips – 4,000 CT' because the comma split the number. Fix in receiving_form: a thousands comma is part of the number, and a Form name whose every word is in the FL product's name is a confident fit ('words_in_name') when the resolver names no other product. Second run: 4 of 5 link (row 151 by exact lot code; 153, 154, 155 by the lot code without its sequence number); all linked quantities agree. Row 152 (honey 3,000 lb, 2026-11-13) stays unmatched on purpose: Form lot 261113DUTC, FL lot 26-11-13-DUTG-001, a one-letter difference in the supplier part. One new test; 114 pass in the two new files; full Python suite alone on a rebuilt scratch database: 7,737 passed, 7 failed (the same 7 as untouched origin/main).
+- **Why:** Owner approval 2026-11-18 ('Yes, read-only') to see how the live Form rows match; 'match generously' on product wording.
+
+---
+
+## 2026-11-18 14:31 — Trial recall: fixes from Codex pass on the matching change (unresolved lot codes listed; backward evidence keeps the match basis)
+- **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Two medium review findings fixed. (1) A Form row listing more than one lot: a lot code that leads to no FL receipt near the Form date is now kept with its reason even when another lot on the row matches, so the row is partly matched and stays on the owner list. (2) Backward test: a Form row tied to a receipt by lot and date only (product wording not confirmed) now leaves that receipt's evidence UNVERIFIED instead of passing. Two new tests; 113 pass in the two new files; full Python suite alone on a freshly built scratch database on this code: 7,736 passed, 7 failed (the same 7 that fail on untouched origin/main).
+- **Why:** Codex cross-review pass 10 of PR 227 (2026-11-18), run after the short-lot matching change.
+
+---
+
+## 2026-11-18 14:21 — Trial recall: Form lots written without the sequence number match the FL lot when only one receipt fits
+- **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Owner decision 2026-11-18 after the first read of the live Form (its rows give lots as 261113DUTC, 261116JACK, 261118STAR). receiving_form.match_row: when no FL lot has the Form's exact lot code, FL lots whose code is the Form's plus a trailing sequence number (26-11-13-DUTC-001) are considered; the link is made only when exactly one such receipt fits by date (within 1 day) and a confident product match, and records lot 'lot code without its sequence number'. An exact code always wins; -001 and -002 that both fit are listed, not chosen between; a short lot together with unconfirmed product wording is not linked; only the sequence is forgiven (the part before it must contain a letter, so a date-only code is never shortened). The recall's Internal lot row notes it. Three new tests; 111 pass in the two new files (run eight times).
+- **Why:** Owner answer 2026-11-18: 'Yes, if only one fits'. Without it four of the five live Form rows since Nov 11 could not match FL-style lot codes.
+
+---
+
+## 2026-11-18 14:16 — Trial recall: final Codex pass fixes; migration 097 applied to STAGING; Google read-only sign-in created
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Codex pass 9 (final, as the owner asked): two findings fixed. A shipment in a chain that names no customer and has no order naming one is a new blocking flag SHIPMENT_CUSTOMER_UNKNOWN (Full recall NO). BOL package counts are compared by kind (cases, bags, pails, drums, totes), never added across kinds, and pieces/each are not packages. Three new tests; 108 pass in the two new files; full Python suite alone on a fresh scratch database on this code: 7,731 passed, 7 failed (the same 7 that fail on untouched origin/main). STAGING (owner-approved 2026-11-18, production not touched): migration 097_trial_recall applied to the staging Supabase project jygmyvxnxdjiiilhxseq on port 5432 in one transaction and verified (four tables, append-only triggers, RLS on with zero policies, marker, second apply clean, insert allowed and update/delete blocked for the app role). Dry runs on staging in READ ONLY transactions: matching against real staging receipts and the drill with stand-ins for Google and the model; then, after the owner completed the Google Cloud steps and pressed Allow, both commands' --dry-run against staging with the REAL receiving Form (5 rows on or after 2026-11-11 read, photos reachable in Drive, nothing matched because staging holds none of those receipts). Two failed-run note rows were left on staging's new tables by running the two commands for real without Google credentials (expected behaviour, staging only). Google sign-in: scripts/google_oauth_setup.py run once; read-only Drive + Sheets confirmed; values saved only in ~/.config/factory-ledger/google_oauth.env on Michael's Mac; no Railway variable set.
+- **Why:** Owner instructions 2026-11-18: apply the answers, one final Codex pass, staging step, then step E of the Google setup; do not touch production or Railway.
+
+---
+
+## 2026-11-18 14:06 — Trial recall: owner's answers applied (wording never fails, HEIC converted, Full recall rule)
+- **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `extraction.py`, `requirements.txt`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Michael's answers of 2026-11-18 applied. (1) Product wording: matched generously. When the Form wording is not a confident fit but lot and date leave exactly one FL receipt line and one Form product, they are linked with product 'not_confirmed' (listed in the owner route as product_wording_unconfirmed); in the recall that line is UNVERIFIED; no product comparison can FAIL any more (including a product on the BOL that FL has no receipt for). (2) HEIC/HEIF photos are converted to JPEG in memory (extraction.heic_to_jpeg, new pinned library pillow-heif==1.8.1 in requirements.txt, imported lazily) and read; conversion failure is UNVERIFIED. (3) Full recall possible is NO only for flags that stop an affected customer or shipment being identified (unresolved lot attribution incl. unknown-reason stock into product and lots below zero, made product removed with no destination, order closed shipped-not-recorded, ingredient lot with no receipt, broken lot link). Missing supplier lot and missing Form row fail the receiving section only; missing BOL and shared-login entries are warnings; unreadable evidence no longer makes it NO; nothing traced is NOT TESTED. Date tolerance (1 day) and start date (2026-11-11) confirmed unchanged; Anthropic key reuse on the cron service confirmed (doc). Tests: 105 pass in the two new files (real HEIC conversion run with the library in a private folder), 636 in the affected set.
+- **Why:** Owner decisions 2026-11-18 on the PR's open questions.
+
+---
+
+## 2026-11-18 13:55 — Trial recall: fixes from Codex cross-review round 8 (branch feat/trial-recall)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Three medium review findings fixed. (1) Reference numbers: a part of a hyphenated number is no longer read as a number of its own (BOL-2026-001 is not 2026); only the whole reference, with or without a leading word label, is compared. (2) Supplier lots: when an internal lot took more than one delivery, FL's lot-level supplier codes are not held against one delivery's BOL; a lot printed on the product's own BOL line and missing from FL is still a disagreement, and so is an extra FL code when the lot had a single delivery. (3) Backward test: other affected shipments are told apart by shipment and lot, so a truck carrying the picked lot and another affected lot lists the other lot. Three new tests; 100 pass in the two new files. Full Python suite on the rebased code (before these three fixes): 7,721 passed, 7 failed, the same 7 that fail on untouched origin/main with a fresh database.
+- **Why:** Codex cross-review round 8 of PR 227 (2026-11-18): three medium findings, all confirmed.
+
+---
+
+## 2026-11-18 13:51 — Trial recall: rebased on main, renumbered to changelog row 306 and migration 097, Codex round 7 fixes
+- **File(s) changed:** `migrations/097_trial_recall.sql`, `migrations/down/097_trial_recall_down.sql`, `receiving_form.py`, `trial_recall.py`, `main.py`, `scripts/receiving_form_sync.py`, `scripts/trial_recall_drill.py`, `scripts/exceptions_sweep.py`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`, `tests/trial_recall_kit.py`, `tests/test_named_actor_writes.py`, `tests/test_receipt_bol_photo_ui.js`, `docs/deployments/trial-recall.md`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `CHANGE_LOG.md`
+- **What changed:** Branch feat/trial-recall squashed to one commit and rebased onto origin/main 7083e40 (which added the Chocolate Chips rename as migration 095 and changelog rows 303-304). Per the owner's numbering: this PR's changelog row is now 306 (was 303) and its migration is 097_trial_recall (was 095_trial_recall; marker, file names and every reference updated; earlier CHANGE_LOG entries of this branch that say 095 or row 303 mean this same migration and row). CHANGE_LOG.md conflict resolved by keeping every entry from both sides, newest first. Codex round 7: the BOL's quantity for a product is used only when every one of its lines adds up in one unit (otherwise not confirmed), and reference numbers are compared as whole numbers on both sides so 'PO 4412' equals '4412'. Three new tests.
+- **Why:** Owner instruction 2026-11-18 (rows 303-305 taken, use 306; rebase before the final push); Codex cross-review round 7 (two medium findings, both confirmed).
+
+---
+
+## 2026-11-18 13:48 — Trial recall: fix from Codex cross-review round 6 (branch feat/trial-recall)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** BOL photos of one Form row: only a photo whose whole reading equals an earlier photo's (same BOL number and lines) is treated as the same page and counted once. A single line repeated on two different pages is kept and shown, and the row is UNVERIFIED because the photos cannot say whether it is one delivery or two. One new test; 96 pass in the two new files.
+- **Why:** Codex cross-review round 6 of PR 227 (2026-11-18): one medium finding, confirmed.
+
+---
+
+## 2026-11-18 13:46 — Trial recall: fixes from Codex cross-review round 5 (branch feat/trial-recall)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Three medium review findings fixed in the Sheet/BOL/FL comparison. (1) New comparison row 'Other products on the BOL': a product the BOL shows that no matched receipt covers is looked up in FL (posted receipts of that product within a day of the Form date); none is a disagreement (FAIL), a line FL's product list does not recognise is UNVERIFIED. (2) Reference numbers are compared as whole numbers ('4412' matches 'PO 4412', never '944120'). (3) The supplier is checked on every matched receipt; one agreeing receipt no longer hides another. Three new tests; 95 pass in the two new files.
+- **Why:** Codex cross-review round 5 of PR 227 (2026-11-18): three medium findings, all confirmed.
+
+---
+
+## 2026-11-18 13:43 — Trial recall: fixes from Codex cross-review round 4 (branch feat/trial-recall)
+- **File(s) changed:** `trial_recall.py`, `google_evidence.py`, `tests/test_trial_recall.py`, `tests/test_receiving_form.py`, `docs/deployments/trial-recall.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Two review findings fixed. (1) Backward test: a make or pack entry in the chain that records no ingredient lots (or whose trail leads back to itself) is a new blocking flag PRODUCTION_INPUTS_MISSING, so a chain with nothing to check can no longer pass. (2) google_evidence: a Drive download that times out or drops part-way is raised as GoogleError UNAVAILABLE, so the photo is UNVERIFIED instead of the whole drill failing. Three new tests; 92 pass in the two new files.
+- **Why:** Codex cross-review round 4 of PR 227 (2026-11-18): one high and one medium finding, both confirmed.
+
+---
+
+## 2026-11-18 13:40 — Trial recall: fixes from Codex cross-review round 3 (branch feat/trial-recall)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Three medium review findings fixed. (1) A quantity counts as confirmed only when FL's own quantity was compared as well as the BOL's; Form and BOL agreeing with each other is UNVERIFIED. (2) Supplier lots on the product's own BOL line must equal FL's list; a lot printed on the BOL and missing from FL is a disagreement. (3) Backward-test flags now cover every lot the tested ingredient lots went into, not only the picked finished lot's chain; email lists over 40 rows are cut and saved whole with the run. Three new tests; 89 pass in the two new files.
+- **Why:** Codex cross-review round 3 of PR 227 (2026-11-18): three medium findings, all confirmed.
+
+---
+
+## 2026-11-18 13:38 — Trial recall: fixes from Codex cross-review round 2 (branch feat/trial-recall)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Three more review findings fixed, all ways a test could pass without full evidence. (1) An ingredient lot with no dated entry is no longer treated as 'before cutoff' and skipped: it is tested and flagged as unresolved; 'before cutoff' now needs a known date and every stock-in entry before it. (2) Each receipt into an ingredient lot is checked on its own (its own Form row and photo); found or unnamed receipts into the lot are flagged; an older receipt into a lot topped up after the cutoff is shown 'before cutoff - not tested'. (3) Forward test: every photo on the Form row must be readable (up to 6 read; more is UNVERIFIED); a page photographed twice is counted once. Four new tests; 86 pass in the two new files.
+- **Why:** Codex cross-review round 2 of PR 227 (2026-11-18): two high and one medium finding, all confirmed.
+
+---
+
+## 2026-11-18 13:34 — Trial recall: fixes from Codex cross-review round 1 (branch feat/trial-recall)
+- **File(s) changed:** `trial_recall.py`, `receiving_form.py`, `migrations/095_trial_recall.sql`, `tests/test_trial_recall.py`, `tests/test_receiving_form.py`, `tests/trial_recall_kit.py`, `docs/deployments/trial-recall.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Three review findings fixed. (1) Backward test: stock received or found straight into an INTERMEDIATE batch lot is now flagged (LOT_ATTRIBUTION_UNRESOLVED) at every level, not only on the picked finished lot; a batch first made before the cutoff is shown as not tested and left out of the flags. (2) A receipt now shows only the BOL links the latest completed nightly read stands behind (sync run summary.link_ids), so a Form row edited back to an earlier wording, a row removed from the sheet, or a receipt voided later no longer leaves a stale photo; both photo routes use the same rule. (3) Backward test opens each BOL photo's contents (first piece only, nothing kept) instead of checking its details, so a file Drive lists but will not serve is UNVERIFIED. Four new tests; 82 pass in the two new files; migration 095 only gained a comment (still not applied anywhere).
+- **Why:** Codex cross-review of PR 227 (2026-11-18): one high and two medium findings, all confirmed.
+
+---
+
+## 2026-11-18 13:30 — Trial recall and BOL photo links (branch feat/trial-recall, switched off, migration 095 not applied)
+- **File(s) changed:** `google_evidence.py`, `receiving_form.py`, `trial_recall.py`, `extraction.py`, `main.py`, `scripts/receiving_form_sync.py`, `scripts/trial_recall_drill.py`, `scripts/google_oauth_setup.py`, `scripts/exceptions_sweep.py`, `migrations/095_trial_recall.sql`, `migrations/down/095_trial_recall_down.sql`, `dashboard/receipt.js`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`, `tests/test_receipt_bol_photo_ui.js`, `tests/trial_recall_kit.py`, `tests/test_named_actor_writes.py`, `tests/fixtures/route_contract/routes.jsonl`, `docs/deployments/trial-recall.md`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** New read-only Google client (google_evidence.py: Sheets + Drive, GETs only, refuses a sign-in wider than drive.readonly + spreadsheets.readonly). New receiving_form.py: nightly read of the receiving Form tab, each row saved as seen, matched to its FL receipt by date (within 1 day) + internal lot + product; clear matches stored in receipt_bol_links, the rest listed as 'Receiving form row with no matching FL receipt' (GET /verification/receiving-form/unmatched); receipt page gets a 'BOL photo' button that streams the Drive photo through GET /receipts/{receipt_number}/bol-photos[/{photo_id}/file] for a named person, nothing stored. New trial_recall.py + scripts/trial_recall_drill.py: Mon/Wed/Fri drill (forward test from a random Form row with a BOL photo read by the new extraction.extract_bol, three-way Sheet/BOL/FL comparison, forward trace; backward test from a random shipped finished lot to every ingredient lot, its Form row and photo, and on to every other customer), cutoff 2026-11-11, ten flags, five-section owner email via the reconciliation's Resend setup, every run saved in trial_recall_runs (GET /verification/trial-recall/runs[/{id}]). exceptions_sweep.py starts both commands behind RECEIVING_FORM_SYNC_ENABLED / TRIAL_RECALL_ENABLED (off). Migration 095 (four append-only tables, no FK to a ledger table) and its down file written, not applied anywhere. scripts/google_oauth_setup.py for the one-time Google sign-in. main.py: imports, allowlists, register_routes. Route contract snapshot regenerated (five new GET routes only, order unchanged). Architecture map and regression changelog row 303 added. Tests: new 78 Python + 4 JS; full Python suite 7,682 passed, 7 failed (the same 7 fail on untouched origin/main fa91d30 with a fresh database); JS 732 of 732.
+- **Why:** Owner request 2026-11-18: independent evidence (receiving Form and BOL photo) checked against FL, a routine recall drill, and the BOL photo reachable from the receipt. Strictly read-only on the ledger; ships switched off; not merged, not deployed.
+
+---
+
+## 2026-12-16 22:05 — Two refusal messages corrected after Codex's review (pull request 345)
+- **File(s) changed:** `stock_counts.py`, `main.py`
+- **What changed:** The message for a count with nothing to review no longer says the count matches when its correction was voided; the inactive-supplier message no longer invites choosing a different supplier.
+- **Why:** Codex read-only review, round 1
+
+---
+
+## 2026-12-16 22:01 — Review fixes for the clearer refusal messages (pull request 345, card A26)
+- **File(s) changed:** `lot_holds.py`, `wrong_lot_holds.py`, `stock_counts.py`, `lot_confirmation.py`, `exceptions_enforcement.py`, `dashboard/ledger-ui.js`, `tests/test_update_notice.js`, `tests/test_office_prepare_review.py`
+- **What changed:** Put back 'nothing was changed / recorded' in three messages and the found-stock advice in the supplier message; the closed-exception message no longer prints an English status word in Spanish; a screen error with no reason now tells the person to look for a receipt before trying again; raised the version marks of the changed dashboard files; two tests follow the new texts. Wording only: no rule or code changed.
+- **Why:** Independent review of Codex's pull request 345 (Michael, December 16)
+
+---
+
+## 2026-12-16 21:32 — Preserve A53 history after PR 343 landed
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Integrated main 18c2238 and resolved only the project log by retaining both sets of entries. Accepted upstream order behavior and guide files unchanged.
+- **Why:** Remove the concurrent log conflict before review.
+
+---
+
+## 2026-12-16 21:28 — Document refusal sources and separate the order review
+- **File(s) changed:** `docs/refusal-inventory.md`, `coconut_choice.py`, `wrong_lot.py`, `wrong_lot_holds.py`, `lot_holds.py`, `ready_check.py`
+- **What changed:** Catalogued refusal sources and screen fallbacks, separated order maintenance and clarified batch, hold and Ready check wording.
+- **Why:** Provide the A26 review list while reserving the order decisions for A53.
+
+---
+
+## 2026-12-16 21:24 — Check bilingual guidance and preserve failure contracts
+- **File(s) changed:** `main.py`, `write_tickets.py`, `exceptions_enforcement.py`, `tests/test_pilot_entry_ui.js`, `tests/test_purchase_requests_ui.js`, `tests/test_refusal_wording.py`
+- **What changed:** Clarified time, document and trace errors and added message, status, code and dashboard assertions.
+- **Why:** Test the wording visible on a refused action and keep the existing behavior.
+
+---
+
+## 2026-12-16 21:21 — Explain refusals to floor and office staff in both languages
+- **File(s) changed:** `attachments.py`, `customer_tickets.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/ledger-ui.js`, `dashboard/notices.js`, `dashboard/purchase-requests.js`, `dashboard/receipt.js`, `dashboard/unmatched-deliveries.js`, `device_pins.py`, `exceptions_enforcement.py`, `fl_assistant.py`, `formula_entry.py`, `lot_confirmation.py`, `pack_lot_list.py`, `person_notices.py`, `purchase_requests.py`, `receive_matching.py`, `resolution_receipts.py`, `shift_summary.py`, `ship_tickets.py`, `stock_counts.py`, `supplier_lot_tickets.py`, `ticket_actions.py`, `write_tickets.py`
+- **What changed:** Changed employee-facing English and Spanish wording at 195 sites, including drafts, lots, photos, shipping, review and count screens. Left order maintenance and parsed phrases alone.
+- **Why:** A26 part 2. Explain the problem and next action without changing criteria or status codes.
+
+---
+
 ## 2026-12-16 21:53 — Codex run on the home Mac (folder ~/dev/fl-codex): built pull request 345 and updated pull request 227
 - **File(s) changed:** `docs/refusal-inventory.md`, `receiving_form.py`, `trial_recall.py`
 - **What changed:** Evening of 2026-12-16, on Michael's home Mac: pull request 345 (clearer refusal messages, card A26) and pull request 227 (practice recalls, card A52) were worked on by Codex in ~/dev/fl-codex. This entry only records the run; the code is on the two branches.

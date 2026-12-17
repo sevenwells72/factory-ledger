@@ -48,8 +48,8 @@ def fail(status, code, en, es, **extra):
 
 
 def _off():
-    fail(409, 'COUNT_UNAVAILABLE', 'Counts are not switched on yet. Nothing was recorded.',
-         'Los conteos aún no están activados. No se registró nada.')
+    fail(409, 'COUNT_UNAVAILABLE', 'Counts are unavailable. Nothing was recorded. Keep the count sheet and ask the office when to enter it.',
+         'Los conteos no están disponibles. No se registró nada. Guarda la hoja de conteo y pregunta a la oficina cuándo registrarla.')
 
 
 # ---------------------------------------------------------------------------
@@ -143,7 +143,7 @@ def match(api, cur, me, body):
                  'Este conteo ya se envió para otro lote. Recarga la página.')
         return fetch(cur, saved['id']), True
     if not lot or lot['status'] == 'merged':
-        fail(409, 'LOT_NOT_FOUND', 'This lot is missing or merged.', 'Este lote no existe o fue fusionado.')
+        fail(409, 'LOT_NOT_FOUND', 'This lot is missing or merged. Check the label and select the current lot.', 'Este lote no aparece o se fusionó. Revisa la etiqueta y elige el lote actual.')
     now = api.get_plant_now()
     at = api.validate_inventory_occurred_at(body.occurred_at)[0] or now       # not in the future, at most 14 days back
     permissions.require_backdating(me, at, now)
@@ -213,7 +213,7 @@ def fetch(cur, count_id):
     cur.execute(_SELECT + 'WHERE c.id=%s', (count_id,))
     row = cur.fetchone()
     if not row:
-        fail(404, 'COUNT_NOT_FOUND', 'This count does not exist.', 'Este conteo no existe.')
+        fail(404, 'COUNT_NOT_FOUND', 'FL cannot find this count. Refresh Counts and check the lot number.', 'FL no encuentra este conteo. Actualiza Conteos y revisa el número de lote.')
     return _view(row, _streaks(cur, [row['product_id']]))
 
 
@@ -232,7 +232,7 @@ def batches(cur, count_id, limit=200):
     cur.execute(_SELECT + 'WHERE c.id=%s', (count_id,))
     row = cur.fetchone()
     if not row:
-        fail(404, 'COUNT_NOT_FOUND', 'This count does not exist.', 'Este conteo no existe.')
+        fail(404, 'COUNT_NOT_FOUND', 'FL cannot find this count. Refresh Counts and check the lot number.', 'FL no encuentra este conteo. Actualiza Conteos y revisa el número de lote.')
     # Corrections by count from before migration 116 also mark a count.
     cur.execute('''SELECT max(at) AS at FROM (
             SELECT c.counted_at AS at, c.lot_id, c.id AS count_id FROM stock_counts c LEFT JOIN ledger_current_transactions ct ON ct.id=c.transaction_id
@@ -275,9 +275,9 @@ def review(cur, me, count_id, note):
                    LEFT JOIN ledger_current_transactions ct ON ct.id=c.transaction_id WHERE c.id=%s FOR UPDATE OF c''', (count_id,))
     row = cur.fetchone()
     if not row:
-        fail(404, 'COUNT_NOT_FOUND', 'This count does not exist.', 'Este conteo no existe.')
+        fail(404, 'COUNT_NOT_FOUND', 'FL cannot find this count. Refresh Counts and check the lot number.', 'FL no encuentra este conteo. Actualiza Conteos y revisa el número de lote.')
     if row['transaction_id'] is None or row['effective_status'] != 'posted':
-        fail(409, 'NOTHING_TO_REVIEW', 'This count has no difference to review.', 'Este conteo no tiene diferencia que revisar.')
+        fail(409, 'NOTHING_TO_REVIEW', 'This count has no difference to review, or its correction was voided. Refresh Counts to see where it stands.', 'Este conteo no tiene diferencia que revisar, o su corrección se anuló. Actualiza Conteos para ver cómo está.')
     if row['reviewed_at'] is not None:
         return fetch(cur, count_id), True           # a second tap changes nothing
     cur.execute('UPDATE stock_counts SET reviewed_at=clock_timestamp(), reviewed_by_actor_id=%s, review_note=%s WHERE id=%s',

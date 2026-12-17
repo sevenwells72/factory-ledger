@@ -11,7 +11,7 @@
     const toggle=ui.el('button',show==='all'?ui.t('Show unread only','Mostrar solo no leídos'):ui.t('Show all','Mostrar todos'),bar);toggle.type='button';toggle.onclick=()=>{show=show==='all'?'unread':'all';load();};
     if(unread){const all=ui.el('button',ui.t('Mark all as read','Marcar todos como leídos'),bar);all.type='button';all.onclick=readAll;}
     ui.el('span',ui.t(unread+' unread',unread+' sin leer'),bar).className='notice-meta';
-    if(!available){ui.el('p',ui.t('Notices are not switched on yet.','Los avisos aún no están activados.'),content);return;}
+    if(!available){ui.el('p',ui.t('Notices are unavailable. Contact the office directly for urgent updates.','Los avisos no están disponibles. Para asuntos urgentes comunícate con la oficina.'),content);return;}
     if(!items.length){ui.el('p',show==='unread'?ui.t('No unread notices.','No hay avisos sin leer.'):ui.t('No notices yet.','Todavía no hay avisos.'),content);return;}
     for(const item of items){const card=ui.el('article',undefined,content);card.className='notice-item '+(item.read?'read':'unread');card.dataset.noticeId=item.id;
       ui.el('h2',words(item.subject,item.subject_es),card);

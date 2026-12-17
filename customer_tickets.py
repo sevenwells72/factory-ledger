@@ -108,19 +108,23 @@ def post(api, cur, payload, request, *, ticket_id):
 
 def commit(api, cur, row, body, actor, request, entry_timing):
     if body.lot_confirmations:
-        wt.fail(422, 'UNUSED_LOT_CONFIRMATION', 'Creating a customer does not use ingredient lots.')
+        wt.fail(422, 'UNUSED_LOT_CONFIRMATION', 'A customer record cannot include lot confirmations. Remove them and check the customer details.',
+                message_es='Una ficha de cliente no admite confirmaciones de lotes. Quítalas y revisa los datos del cliente.')
     if body.attachment_ref:
-        wt.fail(422, 'UNUSED_ATTACHMENT', 'Creating a customer does not use photo evidence.')
+        wt.fail(422, 'UNUSED_ATTACHMENT', 'A customer record cannot include a photo. Remove the attachment and review the customer details.',
+                message_es='Una ficha de cliente no admite fotos. Quita el archivo y revisa los datos del cliente.')
     cur.execute('SAVEPOINT ticket_post')
     try:
         if actor['id'] is not None and not permissions.name_only(actor):
             cur.execute('SELECT active FROM actors WHERE id=%s FOR SHARE', (actor['id'],))
             current = cur.fetchone()
             if not (current and current['active']):
-                wt.fail(403, 'ACTOR_INACTIVE', 'The preparing actor is no longer active.')
+                wt.fail(403, 'ACTOR_INACTIVE', 'The person who prepared this draft is no longer active. Ask the owner to check access.',
+                        message_es='La persona que preparó este borrador ya no está activa. Pide al dueño que revise el acceso.')
         unresolved = row['draft'].get('blockers', [])
         if unresolved:
-            wt.fail(409, 'DRAFT_BLOCKED', 'Prepare again after resolving the draft blockers.', blockers=unresolved)
+            wt.fail(409, 'DRAFT_BLOCKED', 'The draft still has problems. Fix the items listed below and prepare it again.',
+                    message_es='El borrador aún tiene problemas. Corrige los puntos que aparecen abajo y vuelve a prepararlo.', blockers=unresolved)
         response = post(api, cur, row['payload'], request, ticket_id=row['id'])
         day = datetime.fromisoformat(row['payload']['occurred_at']).astimezone(api.PLANT_TIMEZONE).date()
         receipt = wt.allocate_receipt(cur, 'create_customer', day)

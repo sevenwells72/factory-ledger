@@ -8,6 +8,7 @@ Supplier lot numbers never refuse a delivery (owner, 2026-12-16): a repeated num
 once, and a delivery on a lot that is already there adds the numbers the lot did not have.
 """
 
+import supplier_joins
 PLACEHOLDERS = ('', 'N/A', 'NA', 'UNKNOWN')
 
 
@@ -96,12 +97,12 @@ def join(cur, lot_id, code, entries, supplier_id=None, supplier_name=None):
     to the list unless they are on it already (pounds or a note are always kept). A word such as
     MULTIPLE is no supplier lot: it stays where it is and never enters the list. Two single
     numbers are not handled here: the older single-number check decides. The caller holds the lot."""
-    cur.execute('SELECT supplier_lot_code, supplier_id, supplier_name FROM lot_supplier_codes WHERE lot_id=%s', (lot_id,))
+    supplier_joins.query(cur, 'SELECT supplier_lot_code, fl_supplier_id(supplier_id) AS supplier_id, supplier_name FROM lot_supplier_codes WHERE lot_id=%s', (lot_id,))
     recorded = [dict(r) for r in cur.fetchall()]
     if not recorded and not entries:
         return code, None, False
-    cur.execute('''SELECT l.supplier_lot_code, l.supplier_id, s.name AS supplier_name
-                   FROM lots l LEFT JOIN suppliers s ON s.id=l.supplier_id WHERE l.id=%s''', (lot_id,))
+    supplier_joins.query(cur, '''SELECT l.supplier_lot_code, fl_supplier_id(l.supplier_id) AS supplier_id, s.name AS supplier_name
+                   FROM lots l LEFT JOIN suppliers s ON s.id=fl_supplier_id(l.supplier_id) WHERE l.id=%s''', (lot_id,))
     own = dict(cur.fetchone())
     new = list(entries or [])
     if not new and not missing(code):

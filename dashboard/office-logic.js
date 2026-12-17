@@ -23,7 +23,7 @@
   ];
   const permission=action=>({approve_so:'create_order',approve_er:'create_expected_receipt',cancel_duplicate:'cancel_order'}[action]||action);
   const permitted=(grants,on)=>on===true?actions.filter(([a])=>grants?.[permission(a)]===true):[];
-  const id=value=>{if(!Number.isSafeInteger(Number(value))||Number(value)<=0)throw Error('Choose a record / Elige un registro');return Number(value);};
+  const id=value=>{if(!Number.isSafeInteger(Number(value))||Number(value)<=0)throw Error('No record is selected. Choose a record from the list. / No hay un registro seleccionado. Busca y elige un resultado de la lista.');return Number(value);};
   function build(action,v){
     const body={client_source:'dashboard'},copy=names=>names.forEach(k=>{if(v[k]!==undefined&&v[k]!=='')body[k]=v[k];});
     let path,prefix='ORD',order;
@@ -43,7 +43,7 @@
       const before=loaded&&{...loaded,customer_po:loaded.no_po?null:loaded.customer_po};
       for(const [k,value] of Object.entries(next))if(!before||value!==(text(before[k])||null))body[k]=value;
       if(v.customer_id)body.customer_id=id(v.customer_id);
-      if(loaded&&Object.keys(body).length===1)throw Error('Nothing was changed, so there is nothing to save. / No se cambió nada, así que no hay nada que guardar.');
+      if(loaded&&Object.keys(body).length===1)throw Error('Nothing was changed. Edit a field before saving or leave the form. / El pedido sigue igual. Cambia un campo para guardar o sal del formulario.');
     }
     if(action==='update_order_status'){path=order+'/status/prepare';body.status=v.status;}
     if(action==='mark_order_ready'){path=order+'/ready/prepare';body.ready=Boolean(v.ready);body.note=v.note||null;}
@@ -57,13 +57,13 @@
     }
     if(action==='approve_so'){path='/sales/orders/extract/approve/prepare';body.document_id=id(v.document_id);body.customer_id=id(v.customer_id);body.customer_po=v.customer_po;body.lines=v.lines;copy(['order_date','requested_ship_date','notes']);}
     if(action==='approve_er'){prefix='ER';path='/expected-receipts/extract/approve/prepare';body.document_id=id(v.document_id);body.supplier_id=id(v.supplier_id);body.lines=v.lines;copy(['reference_number','expected_date','oats_kind']);}
-    if(!path)throw Error('Unsupported action');
+    if(!path)throw Error('This action is unavailable. Refresh Office and choose the action again. / Esta acción no está disponible. Actualiza Oficina y vuelve a elegir la acción.');
     return {path,body,prefix};
   }
   function resolvedLine(result,product,quantity,unit,extras={}){
     const d=result?.draft;
-    if(result?.outcome!=='match'||!d||d.product_id!==product||!Number.isFinite(d.quantity)||!['lb','cases','bags','boxes','each'].includes(d.unit))throw Error(result?.ask||result?.note||'Resolve the unit / Resuelve la unidad');
-    if(unit!=='pouches'&&(d.quantity!==quantity||d.unit!==unit))throw Error('FL returned a different quantity / FL devolvió otra cantidad');
+    if(result?.outcome!=='match'||!d||d.product_id!==product||!Number.isFinite(d.quantity)||!['lb','cases','bags','boxes','each'].includes(d.unit))throw Error(result?.ask||result?.note||'The unit is unclear. Select the unit printed on the order. / La unidad no está clara. Elige la unidad que aparece en el pedido.');
+    if(unit!=='pouches'&&(d.quantity!==quantity||d.unit!==unit))throw Error('The quantity or unit differs from your entry. Check both against the order and enter them again. / La cantidad o la unidad no coincide con lo escrito. Revisa ambas en el pedido y vuelve a ingresarlas.');
     return {...d,...extras};
   }
   function customerChoice(value){

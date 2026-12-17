@@ -3,6 +3,7 @@
 All writes use the same main.py cores as manual entry and document approval.
 The shared A1 lifecycle owns identities, expiry, hashes, replay and transaction.
 """
+import supplier_joins
 from datetime import date
 from typing import List, Literal, Optional
 
@@ -64,7 +65,7 @@ class IntakeRequest(ExpectedRequest):
 def validate(api, cur, action, payload, *, lock=False):
     ctx = {'blockers': [], 'state': {}}
     if action == 'create_expected_receipt':
-        cur.execute('SELECT id, name, active FROM suppliers WHERE id=%s' + (' FOR SHARE' if lock else ''),
+        supplier_joins.query(cur, 'SELECT id, name, active FROM suppliers WHERE id=%s AND id=fl_supplier_id(id)' + (' FOR SHARE' if lock else ''),
                     (payload['supplier_id'],))
         supplier = cur.fetchone()
         if not supplier:

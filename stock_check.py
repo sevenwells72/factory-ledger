@@ -28,6 +28,7 @@ from the ledger each time they are read.
     - What an open order of the ingredient itself still needs is not free to use.
     - An item that is bought, not made, shows the next expected delivery.
 """
+import supplier_joins
 import math
 from collections import defaultdict
 
@@ -79,13 +80,13 @@ def _deliveries(cur, product_ids):
     if not product_ids:
         return {}
     delivered = receive_matching.received_filter(cur)
-    cur.execute(f'''SELECT * FROM (
+    supplier_joins.query(cur, f'''SELECT * FROM (
                       SELECT er.*, s.name AS supplier,
                              er.expected_qty - COALESCE((SELECT SUM(tl.quantity_lb) FROM transactions t
                                  JOIN ledger_current_transactions ct ON ct.id=t.id AND ct.effective_status='posted'
                                  JOIN ledger_current_transaction_lines tl ON tl.transaction_id=t.id
                                  WHERE {delivered}),0) AS expected_lb
-                      FROM expected_receipts er LEFT JOIN suppliers s ON s.id=er.supplier_id
+                      FROM expected_receipts er LEFT JOIN suppliers s ON s.id=fl_supplier_id(er.supplier_id)
                       WHERE er.status='open' AND er.product_id=ANY(%s)) open_orders
                     WHERE expected_lb > %s ORDER BY expected_date NULLS LAST, id''', (sorted(product_ids), EPSILON))
     found = {}

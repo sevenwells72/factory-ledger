@@ -310,3 +310,51 @@ def test_down_refuses_once_used(client, db_cursor, shipping, actors, proof_on):
     with pytest.raises(psycopg2.errors.RaiseException):
         db_cursor.execute(DOWN.read_text())
     db_cursor.execute('ROLLBACK TO SAVEPOINT down')
+
+
+@pytest.mark.parametrize('action', ACTIONS)
+@pytest.mark.parametrize('paper,label', [('bol','Bill of lading'), ('pickup_receipt','Pickup receipt'), ('packing_slip','Packing slip')])
+def test_numberless_paper_uses_our_real_number_and_requires_proof(client, db_cursor, shipping, actors, proof_on, action, paper, label):
+    key = actors['office']['key']
+    p = prepared(client, shipping, key, action, paper_type=paper, bol_reference='', no_paper_number=True)
+    assert 'Factory Ledger' in p['draft']['bol_reference']
+    error(commit(client, p, key), 422, 'SHIP_PROOF_REQUIRED')
+    photo = upload(client, key)
+    result = commit(client, p, key, attachment_ids=[photo['id']])
+    assert result.status_code == 200, result.text
+    saved = result.json()
+    ref = 'order #'+p['draft']['order'] if action=='ship_order' else 'receipt #'+saved['receipt_number']
+    wanted = label+' · Factory Ledger '+ref
+    assert saved['bol_reference'] == wanted
+    assert saved['paper_type'] == paper
+    detail = client.get('/receipts/'+saved['receipt_number'],headers=headers(key)).json()
+    assert detail['shipment']['bol_reference'] == wanted
+    assert detail['response']['paper_type'] == paper
+    import lot_trace
+    graph = lot_trace.forward(db_cursor, shipping['lot_id'], main)
+    assert {s['bol_reference'] for lot in graph['lots'] for s in lot['shipments']} == {wanted}
+    db_cursor.execute('SELECT bol_reference FROM shipments WHERE id=%s',(saved['shipment_id'],))
+    assert db_cursor.fetchone()['bol_reference'] == wanted
+    db_cursor.execute('SELECT DISTINCT bol_reference FROM transactions WHERE ticket_id=%s',(p['ticket_id'],))
+    assert [r['bol_reference'] for r in db_cursor.fetchall()] == [wanted]
+    assert commit(client, p, key, attachment_ids=[photo['id']]).json()['bol_reference'] == wanted
+
+
+@pytest.mark.parametrize('number', ['NO BOL','N/A','-','  n.a. ', '---','NO BOL today','sin número'])
+def test_placeholders_refused_in_both_languages(client, shipping, actors, number):
+    key = actors['office']['key']
+    r = client.post('/ship/prepare', json={'paper_type':'pickup_receipt','bol_reference':number,
+        'customer_id':shipping['customer'],'order_reference':'Sample-32','product_id':shipping['products']['food'],
+        'lot_id':shipping['lot_id'],'quantity_lb':50},headers=headers(key))
+    error(r,422,'PAPER_NUMBER_INVALID')
+    assert 'número' in r.json()['detail']['message_es']
+
+
+def test_numbered_packing_slip_with_no_signed_copy(client, shipping, actors, proof_on):
+    key = actors['office']['key']
+    p = prepared(client, shipping, key, paper_type='packing_slip',bol_reference='PS-702',
+                 no_signed_copy_note='Sample carrier left with both copies')
+    r = commit(client,p,key)
+    assert r.status_code==200,r.text
+    assert r.json()['bol_reference']=='Packing slip · PS-702'
+    assert r.json()['proof_status']=='no_signed_copy'

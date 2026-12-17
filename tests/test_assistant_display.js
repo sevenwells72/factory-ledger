@@ -420,3 +420,11 @@ for (const language of ['en', 'es']) test(`looked-up shipment receipt says No si
   assert.deepEqual(display.receiptProof({ shipment: { proof_status: 'complete' }, response: { proof_status: 'photo_pending' } }, language), []);
   assert.deepEqual(display.receiptProof({ shipment: { proof_status: 'photo_pending' } }, language), []);
 });
+
+test('new shipping paper labels translate on the draft and recorded receipt only',()=>{
+  const paper={paper_type:'pickup_receipt',no_paper_number:true,bol_reference:'Pickup receipt · Factory Ledger receipt #SHP-8'};
+  assert.deepEqual(display.receiptEvidence(paper,'es'),[['Documento de envío','Recibo de recogida · Recibo de Factory Ledger #SHP-8']]);
+  assert.deepEqual(display.receiptEvidence({response:paper},'en'),[['Shipping paper',paper.bol_reference]]);
+  assert.deepEqual(display.receiptEvidence({bol_reference:'OLD-8'},'es'),[['BOL','OLD-8']]);
+  assert.match(Object.fromEntries(display.draftFields({action:'ship_order',draft:paper},{language:'es'}))['Documento de envío'],/Recibo de recogida/);
+});

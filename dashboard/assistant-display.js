@@ -51,11 +51,21 @@
     const codes=values.map(value=>value.lot_code).filter(value=>typeof value==='string'&&value.trim()).map(value=>value.trim());
     return [...new Set(codes)];
   }
+  function shippingPaper(data, language) {
+    const value=data.bol_reference||'';
+    if(language!=='es'||!data.paper_type)return value;
+    const prefix={bol:'Conocimiento de embarque',pickup_receipt:'Recibo de recogida',packing_slip:'Lista de empaque'}[data.paper_type];
+    const shown=value.replace(/^[^·]+ · /,prefix+' · ');
+    return data.no_paper_number ? shown.replace('Factory Ledger order #','Pedido de Factory Ledger #')
+      .replace('Factory Ledger receipt #','Recibo de Factory Ledger #')
+      .replace('Factory Ledger receipt number at recording','Número de recibo de Factory Ledger al registrar') : shown;
+  }
   function receiptEvidence(receipt = {}, language = 'en') {
     const values = [receipt, receipt.response || {}, receipt.draft || {}, receipt.shipment || {}, ...(receipt.lots || []), ...(receipt.transactions || [])];
     const unique = key => [...new Set(values.map(value => scalar(value[key])).filter(Boolean))].join(', ');
     const several = unique('supplier_lots');
-    return [several ? [choose(language, 'Supplier lots', 'Lotes del proveedor'), several] : [choose(language, 'Supplier lot', 'Lote del proveedor'), unique('supplier_lot_code')], ['BOL', unique('bol_reference')]].filter(([, value]) => value);
+    const paper = values.find(v=>v.paper_type&&v.bol_reference);
+    return [several ? [choose(language, 'Supplier lots', 'Lotes del proveedor'), several] : [choose(language, 'Supplier lot', 'Lote del proveedor'), unique('supplier_lot_code')], paper ? [choose(language,'Shipping paper','Documento de envío'),shippingPaper(paper,language)] : ['BOL', unique('bol_reference')]].filter(([, value]) => value);
   }
   // A looked-up shipment recorded with "No signed copy" (migration 107): say so, with the worker's own words.
   function receiptProof(receipt = {}, language = 'en') {
@@ -137,7 +147,8 @@
     add('Lot', 'Lote', draft.lot_code || draft.output_lot_code);
     add('Supplier lot', 'Lote del proveedor', draft.supplier_lot_code);
     add('Supplier lots', 'Lotes del proveedor', draft.supplier_lots);
-    add('BOL', 'BOL', draft.bol_reference);
+    if(draft.paper_type)add('Shipping paper','Documento de envío',shippingPaper(draft,language));
+    else add('BOL', 'BOL', draft.bol_reference);
     add('Photo status', 'Estado de foto', plainLabel(draft.photo || draft.proof_status, language));
     // 107: the worker's own words for "No signed copy", shown before Record so nobody records words they did not say.
     add('No signed copy: what happened', 'Sin copia firmada: qué pasó', draft.no_signed_copy_note);
