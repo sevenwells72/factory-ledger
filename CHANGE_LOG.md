@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-16 21:53 — Codex run on the home Mac (folder ~/dev/fl-codex): built pull request 345 and updated pull request 227
+- **File(s) changed:** `docs/refusal-inventory.md`, `receiving_form.py`, `trial_recall.py`
+- **What changed:** Evening of 2026-12-16, on Michael's home Mac: pull request 345 (clearer refusal messages, card A26) and pull request 227 (practice recalls, card A52) were worked on by Codex in ~/dev/fl-codex. This entry only records the run; the code is on the two branches.
+- **Why:** Michael asked for one log line for that run, because it was made on another Mac
+
+---
+
+## 2026-12-16 21:53 — Save the useful ideas of ten old pull requests before closing them
+- **File(s) changed:** `FOLLOWUPS.md`
+- **What changed:** New first section with one short idea each from pull requests 256, 178, 175, 172, 143, 141, 126, 125, 114 and 113. Documents only.
+- **Why:** Michael closed these ten on 2026-12-16 and wants the ideas kept
+
+---
+
 ## 2026-12-16 21:26 — Record pull request 343 live on production (changelog row 417)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Row 417: pull request 343 merged as cbb23510, backup, checks, staging on the same commit.
