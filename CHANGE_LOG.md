@@ -1,5 +1,47 @@
 # Change Log
 
+## 2026-12-17 09:58 — Rehearse integration of pull request 355
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/dashboard.js`, `dashboard/index.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `main.py`, `migrations/124_ship_balances.sql`, `migrations/down/124_ship_balances_down.sql`, `resolution_receipts.py`, `ship_balances.py`, `ship_tickets.py`, `tests/test_ship_balances.py`
+- **What changed:** Keep the purchase link, confirmation email and balance links together in dashboard script version 109. Retain the four bilingual workflows in both guides as applicable.
+- **Why:** Test the post-release changes in review order.
+
+---
+
+## 2026-12-17 08:02 — Integrate rehearsal 62ce7f5 into ship-balance
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
+## 2026-12-17 08:02 — Check missing products and multi-entry shipment reversals
+- **File(s) changed:** `ship_balances.py`, `resolution_receipts.py`, `tests/test_ship_balances.py`
+- **What changed:** Added independent void tests and explained what voiding an untouched balance does. Preserved existing partial and fulfilled activity.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:59 — Test short shipment confirmation and protected voids
+- **File(s) changed:** `tests/test_ship_balances.py`
+- **What changed:** Checked retries, price and quantity, notice delivery, references, changed balances and older partial shipments.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:58 — Confirm short shipments and show both orders
+- **File(s) changed:** `ship_tickets.py`, `main.py`, `resolution_receipts.py`, `dashboard/dashboard.js`, `dashboard/index.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`
+- **What changed:** Connected the same reviewed ticket to shipping, notices, order links and safe void checks. Added bilingual guidance.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:57 — Plan, link and safely reverse confirmed short shipments
+- **File(s) changed:** `migrations/124_ship_balances.sql`, `migrations/down/124_ship_balances_down.sql`, `ship_balances.py`
+- **What changed:** Added migration 124 and undo, exact balance calculation, linked order history and checks against later changes.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
 ## 2026-12-17 09:58 — Rehearse integration of pull request 354
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/receipt.html`, `dashboard/receipt.js`, `dashboard/receive-delivery.js`, `dashboard/receive-matching.js`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `migrations/123_receive_delivery.sql`, `migrations/down/123_receive_delivery_down.sql`, `receive_delivery.py`, `receive_matching.py`, `receiving_form.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_receive_delivery.py`, `tests/test_update_notice.js`, `tests/visual/run-no-stock-by-hand.mjs`, `trial_recall.py`, `write_tickets.py`
 - **What changed:** Keep shared delivery actions and the test database guard. Regenerate the routes in their combined registration order.

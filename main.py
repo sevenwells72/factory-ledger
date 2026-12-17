@@ -38,6 +38,7 @@ import extraction
 import write_tickets
 import attachments
 import ship_tickets
+import ship_balances
 import kosher_tiers
 import shift_summary
 import lot_confirmation
@@ -8869,6 +8870,11 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
 
     if all_fully_shipped:
         _require_order_close_policy(cur, request, order_row, "shipped_recorded")
+    if (not all_fully_shipped and ticket_id is None and order_row['status'] != 'partial_ship'
+            and ship_balances.enabled(cur)):
+        ship_balances.stop('SHORT_REVIEW_REQUIRED',
+            'Open Ship and review the remaining products before recording a short shipment.',
+            'Abre Enviar y revisa los productos pendientes antes de registrar un envío parcial.')
     new_order_status = 'shipped' if all_fully_shipped else 'partial_ship'
     cur.execute("UPDATE sales_orders SET status = %s WHERE id = %s", (new_order_status, order_id))
     logger.info(f"Ship order {order_row['order_number']}: {'fully' if all_fully_shipped else 'partially'} shipped")
@@ -10620,6 +10626,12 @@ def _append_transaction_correction(
         receipt_actor = actor_identity or resolution_receipts.correction_actor(cur, entered_by_actor_id, operator_id)
         resolution_receipts.require_void(sys.modules[__name__], cur, receipt_actor, transaction_id)
 
+    split = None
+    if transaction["type"] == "ship" and event_type in ('void','restore'):
+        split = ship_balances.check_void(cur, transaction_id, lock=True)
+        if split and event_type == 'restore':
+            ship_balances.stop('SPLIT_RESTORE', 'This shipment changed two orders. Review both orders before recording another shipment.',
+                               'Este envío cambió dos pedidos. Revisa ambos antes de registrar otro envío.')
     restore_product_ids = []
     prepared_restore = None
     if event_type == "restore" and transaction["type"] == "ship":
@@ -10684,6 +10696,8 @@ def _append_transaction_correction(
                 cur, transaction_id, correction_id, allocations_restored
             )
             result["allocations_restored"] = allocations_restored
+            if split:
+                ship_balances.undo(sys.modules[__name__],cur,split,operator_id,reason)
         else:
             cur.execute(
                 "SELECT DISTINCT product_id FROM ledger_current_transaction_lines "
@@ -15989,6 +16003,7 @@ def _reopen_sales_order_core(cur, request, order_id: int, req):
     the caller's cursor — shared by the direct route and the matching order
     ticket. The reason-specific owner/note/cutover policy is checked here too."""
     order = _load_so_for_state_change(cur, order_id)
+    ship_balances.require_reopen(cur,order_id)
     if order["state"] not in ("closed", "cancelled"):
         _so_state_error(
             "ORDER_NOT_CLOSED",
@@ -16325,6 +16340,9 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
 
             order["lines"] = lines
             order["shipments"] = shipments
+            balance_links = ship_balances.links(cur,order_id)
+            if balance_links:
+                order['balance_links'] = balance_links
             order["totals"] = {
                 "total_ordered_lb": total_ordered,
                 "total_shipped_lb": total_shipped,

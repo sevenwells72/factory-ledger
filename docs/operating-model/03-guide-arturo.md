@@ -193,3 +193,9 @@ Abre **Pedidos de compra** para ver compras terminadas. Revisa cada producto por
 On Receive, enter the first product and shared supplier, paper number, photo and PO. Choose **Add product to delivery** for each other item. Give each product its own cases, pounds per case and supplier lots. Choose the actual oats mark when asked. Review all cards, then **Record whole delivery** once. Fix a problem with Edit entry. Open the product link on the receipt before voiding only that item.
 
 En Recibir, anota el primer producto y los datos comunes de proveedor, documento, foto y pedido. Usa **Agregar producto a la entrega** para cada artículo adicional. Escribe envases, libras por envase y lotes de proveedor por producto. Elige la marca real de avena. Revisa todas las tarjetas y pulsa **Registrar toda la entrega** una vez. Corrige con Editar entrada. Abre el enlace del producto en el recibo antes de anular solo ese artículo.
+
+## Shipping short / Envío parcial
+
+Enter only the pounds that leave. Check the list of products leaving and staying, then confirm before Record. The original order closes. The remaining products have their own open order. Check both order links before voiding. If someone changed or shipped the balance, stop and ask the owner to review both orders.
+
+Escribe solo las libras que salen. Revisa lo que sale y lo que queda y confirma antes de Registrar. Se cierra el pedido original. Lo pendiente pasa a otro pedido abierto. Revisa ambos enlaces antes de anular. Si alguien cambió o envió el saldo, pide al dueño revisar ambos pedidos.
