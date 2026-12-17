@@ -1,0 +1,126 @@
+from datetime import date
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+import receiving_form
+from tests.test_receive_po_matching import (actors, client, delivery, headers, migrated, oats, on, order,
+                                            people, prepare, upload, storage, photo_items)
+from tests.test_receiving_form import day, match, form_row, line
+from tests.test_write_tickets import commit
+from tests.test_several_supplier_lots import several, listed
+
+pytestmark = pytest.mark.db
+UP = Path('migrations/123_receive_delivery.sql').read_text()
+DOWN = Path('migrations/down/123_receive_delivery_down.sql').read_text()
+
+
+@pytest.fixture
+def truck(client, actors, oats, delivery, db_cursor):
+    db_cursor.execute(UP)
+    key = actors['floor']['key']
+    po = 'QP-741'
+    common = dict(supplier_id=delivery['supplier_id'],bol_reference='TR-503',po_number=po)
+    goods = [several(delivery,'AX-34','AX-35') | common,
+             oats | common | dict(oats_kind='regular',cases=3)]
+    items = []
+    for data in goods:
+        order(db_cursor, data, po, qty=data['cases']*25)
+        p = prepare(client,data,key)
+        assert p['can_commit'],p['blockers']
+        items.append(dict(ticket=p['ticket'],payload_hash=p['payload_hash'],
+                          acknowledged_warnings=[w['code'] for w in p['warnings'] if w['requires_ack']]))
+    return dict(id=str(uuid4()),items=items)
+
+
+def post(client, actors, truck, status=200, role='floor'):
+    r = client.post('/receive/delivery',json=truck,headers=headers(actors[role]['key']))
+    assert r.status_code == status, r.text
+    return r.json()
+
+
+def test_one_receipt_shared_photo_independent_lots_and_void(client,actors,truck,db_cursor):
+    key = actors['floor']['key']
+    truck['attachment_ids'] = [upload(client,key)['id']]
+    result = post(client,actors,truck)
+    first, second = result['items']
+    assert first['lot_id'] != second['lot_id']
+    assert listed(db_cursor,first['lot_id']) == ['AX-34','AX-35']
+    assert [float(r['total_lb']) for r in result['items']] == [50,75]
+    assert len({r['order_match']['expected_receipt_id'] for r in result['items']}) == 2
+    assert all(r['order_match']['matched'] for r in result['items'])
+    again = post(client,actors,truck)
+    assert again['replayed'] and again['receipt_number'] == first['receipt_number']
+    rows = receiving_form.load_receipts(db_cursor,date(2026,1,1))
+    group = [r for r in rows if r['bol_reference']=='TR-503']
+    assert len(group)==2 and all(not r['repeated_bol'] and r['photo_owner']==first['transaction_id'] for r in group)
+    def detail(item):
+        return client.get('/receipts/'+item['receipt_number'],headers=headers(key)).json()
+    for item in result['items']:
+        receipt = detail(item)
+        assert receipt['delivery']['receipt_number'] == first['receipt_number']
+        assert len(receipt['delivery']['items']) == 2 and len(receipt['attachments'])==1
+        assert not photo_items(db_cursor,item['transaction_id'])
+    owner = actors['owner']['key']
+    p = client.post(f"/void/{first['transaction_id']}/prepare",json={'reason':'Test wrong item'},headers=headers(owner))
+    assert p.status_code==200,p.text
+    r = commit(client,p.json(),owner,acknowledged_warnings=[w['code'] for w in p.json()['warnings']])
+    assert r.status_code==200,r.text
+    assert [i['effective_status'] for i in detail(second)['delivery']['items']] == ['voided','posted']
+    db_cursor.execute(DOWN)
+    assert len(detail(second)['delivery']['items']) == 2
+
+
+def test_failed_second_line_rolls_back_stock_and_can_retry(client, actors, truck, db_cursor):
+    post(client,actors,truck,409,'office')
+    bad = dict(truck,items=[truck['items'][0],dict(truck['items'][1],payload_hash='0'*64)])
+    assert post(client,actors,bad,409)['detail']['line'] == 2
+    db_cursor.execute("SELECT id FROM transactions WHERE bol_reference='TR-503'")
+    assert not db_cursor.fetchall()
+    result = post(client,actors,truck)
+    assert len(result['items']) == 2
+    assert sum(len(photo_items(db_cursor,item['transaction_id'])) for item in result['items']) == 1
+    post(client,actors,dict(truck,id=str(uuid4())),409)
+    post(client,actors,dict(truck,items=list(reversed(truck['items']))),409)
+
+
+@pytest.mark.parametrize('typed', ['','ZORA-001'])
+def test_practice_recall_never_combines_separate_trucks(typed):
+    a = dict(line(8,17,'ZORA-001',29,day(1)),bol_reference='QP-440',delivery_id='one')
+    b = dict(line(9,18,'ZORA-002',30,day(1),name='Flour'),bol_reference='QP-440',delivery_id='one')
+    row = form_row(day(1), typed, ['Sugar-50lbs-100','Flour-50lbs-100'], bol='QP-440',name='Sky')
+    assert len(match(row,a,b)['links']) == 2
+    if not typed:
+        assert not match(row,a,dict(b,delivery_id='two'))['links']
+
+
+@pytest.mark.parametrize('marks', [('regular','yoshon'),('yoshon','regular')])
+def test_three_lines_one_purchase_two_oats_marks(client,actors,db_cursor,delivery,oats,marks):
+    from tests.test_receive_po_matching import notices
+    db_cursor.execute(Path('migrations/122_purchase_orders.sql').read_text())
+    db_cursor.execute(UP)
+    supplier = delivery['supplier_id']
+    grain = dict(product=oats['product_id'],quantity='50',unit='lb')
+    form = dict(supplier=supplier,buyer='River Vale',number='VL-204',items=[
+        dict(grain,oats='regular'),dict(grain,oats='yoshon'),dict(grain,product=delivery['product_id'])])
+    response = client.post('/purchase-orders',headers=headers(actors['office']['key']),
+                           json=dict(id=str(uuid4()),revision=0,form=form,finish=True))
+    assert response.status_code==200,response.text
+    reg,yo,other = response.json()['expected']
+    by_mark = dict(regular=reg,yoshon=yo)
+    items = []
+    key = actors['floor']['key']
+    for i,product in enumerate([dict(oats,oats_kind=m) for m in marks]+[delivery]):
+        data = dict(product,supplier_id=supplier,po_number='VL-204',bol_reference='BL-108',
+                    lot_code=f'RV-{i+10}',supplier_lot_code=f'GRAIN-{i+20}',delivery_position=i)
+        p = prepare(client,data,key)
+        assert p['can_commit'],p['blockers']
+        items.append(dict(ticket=p['ticket'],payload_hash=p['payload_hash'],
+                          acknowledged_warnings=[w['code'] for w in p['warnings'] if w['requires_ack']]))
+    body = dict(id=str(uuid4()),items=items)
+    result = post(client,actors,body)
+    assert [r['order_match']['expected_receipt_id'] for r in result['items']] == [
+        by_mark[marks[0]],by_mark[marks[1]],other]
+    assert not notices(db_cursor,'order_oats_mismatch')
+    assert post(client,actors,body)['replayed']
+    assert client.get('/purchase-orders',headers=headers(key)).json()['orders'][0]['states']==['closed']*3
