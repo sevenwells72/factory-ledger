@@ -1,5 +1,33 @@
 # Change Log
 
+## 2026-12-16 19:15 — Hold after a wrong-lot correction: two fixes after the last Codex review
+- **File(s) changed:** `wrong_lot_holds.py`, `shift_summary.py`, `tests/test_wrong_lot_holds.py`
+- **What changed:** A check and an undone void take turns, so neither misses what the other did; the summary says emailed only when every email about the correction was sent
+- **Why:** Codex round 3; these two changes were not reviewed by Codex
+
+---
+
+## 2026-12-16 19:09 — Hold after a wrong-lot correction: four fixes from the second Codex review
+- **File(s) changed:** `wrong_lot_holds.py`, `shift_summary.py`, `tests/test_wrong_lot_holds.py`
+- **What changed:** Undoing a void locks and rereads the lots it touches, the note before saving also has short limits, a notice owed after undoing a void or after voiding the correction is tried again, a sent failure email no longer hides one still owed
+- **Why:** Codex round 2
+
+---
+
+## 2026-12-16 19:04 — Hold after a wrong-lot correction: eight fixes from the first Codex review
+- **File(s) changed:** `wrong_lot_holds.py`, `person_notices.py`, `exceptions_enforcement.py`, `shift_summary.py`, `main.py`, `migrations/119_wrong_lot_holds.sql`, `migrations/down/119_wrong_lot_holds_down.sql`, `dashboard/exceptions.js`, `docs/deployments/wrong-lot-holds.md`, `docs/ARCHITECTURE-MAP.md`, `tests/test_wrong_lot_holds.py`, `tests/test_wrong_lot_hold_ui.js`, `tests/test_wrong_lot_hold_browser.js`, `tests/visual/run-wrong-lot-hold.mjs`
+- **What changed:** Short limits on lock waits, holds follow a restored Make or Pack, amended production dates decide the season, a missing notice counts as a failure, one email also when the notice was late, the email lists every shipment, released batches say so, the summary reads the state of the email that took the place
+- **Why:** Codex round 1
+
+---
+
+## 2026-12-16 18:53 — Automatic hold after a wrong-lot correction (migration 119, not deployed)
+- **File(s) changed:** `wrong_lot_holds.py`, `wrong_lot.py`, `lot_holds.py`, `kosher_oats.py`, `owner_press.py`, `exceptions_enforcement.py`, `shift_summary.py`, `ticket_actions.py`, `main.py`, `scripts/exceptions_sweep.py`, `migrations/119_wrong_lot_holds.sql`, `migrations/down/119_wrong_lot_holds_down.sql`, `dashboard/exceptions.js`, `dashboard/exceptions-guide.js`, `dashboard/receipt.js`, `dashboard/design-controls.js`, `dashboard/dashboard.js`, `dashboard/entry.js`, `dashboard/history.js`, `dashboard/lot-history.js`, `dashboard/shell.js`, `dashboard/trace-report.js`, `dashboard/ledger-ui.js`, `tests/test_wrong_lot_holds.py`, `tests/test_wrong_lot_hold_ui.js`, `docs/deployments/wrong-lot-holds.md`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** After a wrong-lot correction saves, Sunshine, Setton Farms and extra-kosher batches that used or may have used oats not marked Yoshon go on hold, marked certain or only possible, with one email to Michael, a retry when the hold fails, and the reason shown on screen in English and Spanish
+- **Why:** Michael's decisions of December 16, 2026
+
+---
+
 ## 2026-12-16 18:13 — Record the wrong-lot release (changelog row 410)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/wrong-lot-corrections.md`
 - **What changed:** Row 410: pull request 336 and database change 118 live on production, with the checks; deployment doc marked live.

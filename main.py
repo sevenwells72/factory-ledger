@@ -63,6 +63,7 @@ import exceptions_enforcement
 import stock_by_hand
 import stock_counts
 import wrong_lot
+import wrong_lot_holds
 import adjustment_alerts
 import resolution
 import permissions
@@ -10047,9 +10048,19 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
                       after_lb=lot_on_hand(cur, lot['lot_id']), change_lb=req.adjustment_lb, reason_code=reason_code,
                       reason=note or req.note or req.reason, actor_id=_entered_by_actor_id(request),
                       counted=counted, lot_code=lot['lot_code'])
+    # 119: the hold after a wrong-lot correction. In its own savepoint, after everything the correction writes;
+    # it can never stop or undo it, and it writes no stock line.
+    hold_after = None
+    if wrong_info and wrong_info.get('holds_on'):
+        hold_after = wrong_lot_holds.after_correction(sys.modules[__name__], cur, txn_id)
+        if hold_after['holds']:
+            wrong_info['holds'] = hold_after['holds']
+        if wrong_info['status'] and not hold_after['told']:
+            wrong_lot.notify_status(sys.modules[__name__], cur, wrong_info, product, txn_id, receipt_number)
     # Migration 096: over 500 lb is never held; it posts and the owner is emailed.
     # Savepoint-guarded and never raises, so the email can never undo this post.
-    adjustment_alerts.queue_if_large(sys.modules[__name__], cur, txn_id, 'adjust', result, req.adjustment_lb)
+    if not (hold_after and hold_after['told']):     # 119: one email per correction; the hold's says it is over 500 lb
+        adjustment_alerts.queue_if_large(sys.modules[__name__], cur, txn_id, 'adjust', result, req.adjustment_lb)
 
     # Trace emission (§4): signed adjust, fail-hard.
     if trace_emit_enabled():
@@ -10087,6 +10098,8 @@ def _adjust_commit_core(cur, req, request, occurred_at, created_at_source, *, pr
                                f"taken from lot {used_lot['lot_code']}")
     if second_half:
         response['warnings'] = [second_half]
+    if hold_after and hold_after['warning']:
+        response['warnings'] = [*response.get('warnings', []), hold_after['warning']]
     if req.reason_es:
         response["reason_es"] = req.reason_es
     return response
@@ -10701,6 +10714,8 @@ def _append_transaction_correction(
         result = resolution_receipts.record_void(sys.modules[__name__], cur, transaction_id, result,
                                                  receipt_actor, reason, ticket=receipt_ticket)
     wrong_lot.after_correction_event(cur, transaction_id, event_type, entered_by_actor_id)     # 118: the review list follows
+    if event_type == 'restore' and transaction['type'] in ('make', 'pack'):
+        wrong_lot_holds.after_restore(sys.modules[__name__], cur, transaction_id, entered_by_actor_id)    # 119
     return result
 
 
@@ -19245,7 +19260,7 @@ def dashboard_api_lot_detail(lot_code: str, product_id: Optional[int] = Query(de
                 ORDER BY t.timestamp ASC
             """, (lot['id'],))
             timeline_rows = cur.fetchall()
-            lot_on_hold = bool(lot_holds.open_holds(cur, [lot['id']]))   # 105
+            lot_on_hold, = lot_holds.flag(cur, [{'lot_id': lot['id']}])   # 105; 119 adds why, and whether only possible
 
         product_case_size = float(lot['product_case_size_lb']) if lot['product_case_size_lb'] else None
 
@@ -19297,8 +19312,7 @@ def dashboard_api_lot_detail(lot_code: str, product_id: Optional[int] = Query(de
             "case_size_lb": product_case_size,
             "timeline": timeline
         }
-        if lot_on_hold:
-            detail["on_hold"] = True   # 105: the lot panel shows ON HOLD; other lots keep their shape
+        detail.update({k: v for k, v in lot_on_hold.items() if k != 'lot_id'})   # 105: the lot panel shows ON HOLD; other lots keep their shape
         return detail
     except HTTPException:
         raise

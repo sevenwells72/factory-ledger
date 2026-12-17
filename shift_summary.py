@@ -130,6 +130,9 @@ _KINDS = {
                          'tandas retenidas (avena equivocada)', 'ON HOLD: WRONG OATS', 'RETENIDO: AVENA EQUIVOCADA'),
     'LOT_REHOLD': ('batch back on hold (owner)', 'batches back on hold (owner)', 'tanda retenida de nuevo (dueño)',
                    'tandas retenidas de nuevo (dueño)', 'BACK ON HOLD', 'RETENIDA DE NUEVO'),
+    'WRONG_LOT_HOLD': ('batch on hold after a lot correction', 'batches on hold after a lot correction',
+                       'tanda retenida por corrección de lote', 'tandas retenidas por corrección de lote',
+                       'ON HOLD: LOT CORRECTION', 'RETENIDA: CORRECCIÓN DE LOTE'),
     'WRONG_LOT_REVIEW': ('wrong-lot correction to review', 'wrong-lot corrections to review', 'corrección de lote por revisar',
                          'correcciones de lote por revisar', 'WRONG-LOT REVIEW', 'REVISAR LOTE'),
 }
@@ -314,6 +317,18 @@ def owner_email_state(cur, catalog, transaction_id):
         return 'manual_check'
     cur.execute('SELECT status FROM adjustment_alerts WHERE transaction_id = %s', (transaction_id,))
     alert = cur.fetchone()
+    if not alert:       # 119: the email about the hold took its place
+        cur.execute("SELECT to_regclass('public.wrong_lot_hold_checks') IS NOT NULL AS present")
+        if cur.fetchone()['present']:
+            # The email that says how it stands now: a failure email that went out never hides one still owed.
+            cur.execute('''SELECT CASE WHEN NOT k.told OR bool_or(n.email_status='pending') THEN 'pending'
+                                       WHEN bool_and(n.email_status='sent') THEN 'sent' END AS status
+                           FROM wrong_lot_hold_checks k LEFT JOIN notices n ON n.source_key=CASE
+                               WHEN k.outcome='failed' OR (k.outcome='none' AND k.failed_at IS NOT NULL)
+                               THEN 'wrong_lot_hold_failed:' ELSE 'wrong_lot_hold:' END || k.transaction_id
+                               OR n.source_key LIKE 'wrong_lot_hold_restored:%%:' || k.transaction_id
+                           WHERE k.transaction_id=%s GROUP BY k.transaction_id, k.told''', (transaction_id,))
+            alert = cur.fetchone()
     return {'sent': 'sent', 'pending': 'pending'}.get(alert['status'] if alert else None, 'manual_check')
 
 

@@ -23,6 +23,9 @@
   };
   F.recordURL = record => {const u=new URL('/',location.href);u.searchParams.set('searchRecord',JSON.stringify(record));return u.pathname+u.search;};
   F.setRecord = record => {const u=new URL(location.href);if(record){u.searchParams.set('searchRecord',JSON.stringify(record));u.searchParams.delete('query');}else u.searchParams.delete('searchRecord');history.replaceState({},'',u);};
+  // 119: why a lot is on hold and whether that is certain or only possible, in both languages. '' for every other hold.
+  const holdText = v => String(v ?? '').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+  F.holdWhy = row => row?.hold_why ? `<small data-hold-why${row.hold_possible ? ' data-hold-possible' : ''}><span lang="en">${holdText(row.hold_why)}</span> / <span lang="es">${holdText(row.hold_why_es)}</span></small>` : '';
   F.traceURL = (lot,product) => '/traceability.html?v=4&'+new URLSearchParams({lot,direction:'forward',...(product?{product_id:product}:{})});
   F.historyURL = (day,mode='event') => '/?'+new URLSearchParams({section:'activity',day,mode});
   F.filterCards = (input,selector) => {const q=input.value.trim().toLowerCase();document.querySelectorAll(selector).forEach(card=>card.hidden=!card.textContent.toLowerCase().includes(q));};
