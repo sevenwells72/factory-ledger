@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-16 22:14 — Cover partially shipped orders and shared sign-in
+- **File(s) changed:** `weekly_view.py`, `tests/test_order_exit_people.py`, `tests/test_session_shift_fix_ui.js`, `tests/test_shift_summary_ui.js`, `dashboard/shift-summary.js`, `docs/operating-model/05-guide-michael.md`
+- **What changed:** Added a distinct reason when the remainder of a partly shipped line is dropped. Kept the summary paused for shared sign-in and older browsers.
+- **Why:** Highlight proven changes after shipping even when the separate A53 path was used.
+
+---
+
+## 2026-12-16 22:13 — Highlight corrections after shipping and pause shift sign-off
+- **File(s) changed:** `weekly_view.py`, `dashboard/shift-summary.html`, `dashboard/shift-summary.js`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/05-guide-michael.md`, `tests/test_weekly_view.py`, `tests/test_weekly_ui.js`, `tests/test_shift_summary_ui.js`
+- **What changed:** Marked every committed after-shipping quantity correction with a bilingual reason. Kept historical shift notes and disabled the footer and submission while retaining the older code and tests.
+- **Why:** A59 asks for highlighted corrections and a shift report without confirmation prompts.
+
+---
+
 ## 2026-12-16 23:42 — Assistant: a given number wins over no number; a photo is no proof (pull request 348)
 - **File(s) changed:** `assistant_intents.py`, `tests/test_fl_assistant.py`
 - **What changed:** Tiene uno no longer counts as no number, a number in the message cancels an earlier no number, and not seeing a number in the photo is not proof

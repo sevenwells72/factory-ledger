@@ -72,7 +72,7 @@ test('an expired signed-in read clears shared token custody', async () => {
   assert.equal(h.data.has('fl-key-session-token'), false);
 });
 
-test('Shift Summary restores shared sign-in and confirms using its session without asking for a key', async () => {
+test('Shift Summary restores shared sign-in for review without asking for confirmation', async () => {
   const h = harness(); h.run('shift-summary.js'); await settle();
   assert.equal(h.calls.filter(c => c.pathname === '/reports/shift-summary').length, 1);
   assert.equal(h.calls.find(c => c.pathname === '/reports/shift-summary').init.headers['X-API-Key'], TOKEN);
@@ -83,7 +83,8 @@ test('Shift Summary restores shared sign-in and confirms using its session witho
   h.get('refresh').fire('click'); await settle();
   assert.equal(h.calls.at(-1).init.headers['X-FL-Background'], undefined);
   h.get('confirm-match').fire('click'); await settle();
-  assert.equal(h.calls.find(c => c.pathname.endsWith('/confirm')).init.headers['X-API-Key'], TOKEN);
+  assert.equal(h.get('confirm-bar').hidden,true);
+  assert.equal(h.calls.some(c=>c.pathname.endsWith('/confirm')),false);
   assert.equal(h.calls.filter(c => c.pathname === '/auth/session').length, 0);
 });
 
