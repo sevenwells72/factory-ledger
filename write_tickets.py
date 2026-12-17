@@ -96,7 +96,8 @@ class IdInput(BaseModel):
     def attachment_alias(cls, values):
         if isinstance(values, dict) and values.get('attachment_id') is not None:
             if values.get('attachment_ref'):
-                fail(422, 'AMBIGUOUS_ATTACHMENT', 'Supply attachment_id or attachment_ref.')
+                fail(422, 'AMBIGUOUS_ATTACHMENT', 'The attachment was specified twice. Choose the file once.',
+                     message_es='Se indicó el adjunto dos veces. Elige el archivo una sola vez.')
             values['attachment_ref'] = str(values.pop('attachment_id'))
         return values
 
@@ -104,7 +105,8 @@ class IdInput(BaseModel):
     def ids_only(cls, values):
         if isinstance(values, dict) and any(k in values for k in
                 ('product_name', 'shipper_name', 'supplier_name', 'source_product', 'target_product')):
-            fail(422, 'IDS_REQUIRED', 'Use product_id and supplier_id from the resolution endpoints.')
+            fail(422, 'IDS_REQUIRED', 'FL needs a selection from the list. Choose the matching item or supplier from the list.',
+                 message_es='FL necesita una selección de la lista. Elige el artículo o proveedor correspondiente en la lista.')
         return values
 
     class Config:
@@ -150,10 +152,12 @@ class ReceivePrepareRequest(IdInput):
         values = dict(values)
         if 'happened_at' in values:
             if 'occurred_at' in values:
-                fail(422, 'AMBIGUOUS_EVENT_TIME', 'Supply only happened_at or occurred_at.')
+                fail(422, 'AMBIGUOUS_EVENT_TIME', 'Two times were entered for one event. Enter only the time it happened.',
+                     message_es='Hay dos horas para la misma operación. Escribe solo la hora en que ocurrió.')
             values['occurred_at'] = values.pop('happened_at')
         if 'product_id' not in values:
-            fail(422, 'IDS_REQUIRED', 'Use product_id from the resolution endpoints.')
+            fail(422, 'IDS_REQUIRED', 'FL needs a product from the list. Search by name and select it.',
+                 message_es='FL necesita un producto de la lista. Búscalo por nombre y selecciónalo.')
         return values
 
 
@@ -167,7 +171,8 @@ class ActionPrepareRequest(IdInput):
         values = dict(values)
         if 'happened_at' in values:
             if 'occurred_at' in values:
-                fail(422, 'AMBIGUOUS_EVENT_TIME', 'Supply only happened_at or occurred_at.')
+                fail(422, 'AMBIGUOUS_EVENT_TIME', 'Two times were entered for one event. Enter only the time it happened.',
+                     message_es='Hay dos horas para la misma operación. Escribe solo la hora en que ocurrió.')
             values['occurred_at'] = values.pop('happened_at')
         return values
 
@@ -296,7 +301,8 @@ class AdjustPrepareRequest(ActionPrepareRequest):
             return values
         if 'reason' in values:
             if 'reason_code' in values:
-                fail(422, 'AMBIGUOUS_REASON', 'Supply reason or reason_code, not both.')
+                fail(422, 'AMBIGUOUS_REASON', 'Two reasons were entered. Choose one reason from the list.',
+                     message_es='Hay dos motivos. Elige uno de la lista.')
             values['reason_code'] = values.pop('reason')
         if values.get('delta_lb') == 0:
             fail(422, 'INVALID_QUANTITY', 'Adjustment must be nonzero.')
@@ -326,7 +332,8 @@ class CommitRequest(BaseModel):
     def attachment_alias(cls, values):
         if values.get('attachment_id') is not None:
             if values.get('attachment_ref'):
-                fail(422, 'AMBIGUOUS_ATTACHMENT', 'Supply attachment_id or attachment_ref.')
+                fail(422, 'AMBIGUOUS_ATTACHMENT', 'The attachment was specified twice. Choose the file once.',
+                     message_es='Se indicó el adjunto dos veces. Elige el archivo una sola vez.')
             values['attachment_ref'] = str(values['attachment_id'])
         return values
 
@@ -402,7 +409,8 @@ def validate_receive(api, cur, payload, *, lock=False):
                 (payload['product_id'],))
     product = cur.fetchone()
     if not product or product['active'] is False:
-        fail(422, 'PRODUCT_NOT_FOUND', 'Product is missing or inactive; resolve an active product.')
+        fail(422, 'PRODUCT_NOT_FOUND', 'FL cannot find an active product for this entry. Choose an active product from the list.',
+             message_es='FL no encuentra un producto activo para esta entrada. Elige uno activo de la lista.')
     import kosher_tiers
     kosher_tiers.refuse_receive(product)
     receive_new_lot.check_code(payload.get('lot_code'))
@@ -462,7 +470,8 @@ def validate_receive(api, cur, payload, *, lock=False):
         if (not expected or expected['status'] != 'open' or
                 expected['product_id'] != product['id'] or
                 expected['supplier_id'] != payload.get('supplier_id')):
-            fail(409, 'EXPECTED_RECEIPT_NOT_OPEN', 'The prepared expected receipt is no longer open or no longer matches.')
+            fail(409, 'EXPECTED_RECEIPT_NOT_OPEN', 'The expected delivery changed or is no longer open. Check the delivery list and prepare a new draft.',
+                 message_es='La entrega prevista cambió o ya no está abierta. Revisa la lista de entregas y prepara otro borrador.')
         match = api.fetch_expected_receipt(cur, er_id)
         draft['expected_receipt_match'] = {k: match[k] for k in
             ('id', 'expected_qty', 'remaining', 'expected_date', 'reference_number')}
@@ -553,7 +562,8 @@ def receipt_detail(api, cur, number, actor=None):
     cur.execute('SELECT * FROM write_tickets WHERE receipt_number=%s', (number,))
     ticket = cur.fetchone()
     if not ticket:
-        fail(404, 'RECEIPT_NOT_FOUND', 'No recorded receipt has this number.')
+        fail(404, 'RECEIPT_NOT_FOUND', 'FL found no receipt with that number. Check the number or look in Today’s entries.',
+             message_es='FL no encontró ese recibo. Revisa el número o busca en las entradas de hoy.')
     cur.execute('''SELECT t.id, t.type, t.effective_status FROM ledger_current_transactions t
                    JOIN transactions raw ON raw.id=t.id WHERE raw.ticket_id=%s ORDER BY t.id''',
                 (ticket['id'],))
@@ -766,7 +776,8 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
             cur.execute('SELECT pg_advisory_xact_lock(%s)', (action_lock,))
         if preparer_inactive:
             # Same locked actors row as the role check in the route.
-            fail(403, 'ACTOR_INACTIVE', 'The preparing actor is no longer active.')
+            fail(403, 'ACTOR_INACTIVE', 'The person who prepared this draft is no longer active. Ask the owner to check access.',
+                 message_es='La persona que preparó este borrador ya no está activa. Pide al dueño que revise el acceso.')
         if row['action'] == 'receive':
             draft, state, req, product, occurred_at, source, er_id = validate_receive(
                 api, cur, row['payload'], lock=True)
@@ -785,7 +796,8 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
                          message_es='Esta entrada ahora requiere una advertencia de retención. No se registró nada; prepara de nuevo y revísala.')
         unresolved = [b for b in row['draft'].get('blockers', []) if b['code'] != 'LOT_NOT_CONFIRMED']
         if unresolved:
-            fail(409, 'DRAFT_BLOCKED', 'Prepare again after resolving the draft blockers.',
+            fail(409, 'DRAFT_BLOCKED', 'The draft still has problems. Fix the items listed below and prepare it again.',
+                 message_es='El borrador aún tiene problemas. Corrige los puntos que aparecen abajo y vuelve a prepararlo.',
                  blockers=unresolved)
         # A draft promising a new lot cannot silently add to a lot
         # created after prepare. This runs under the receive lock.
@@ -1149,7 +1161,8 @@ def register_routes(app, api):
             cur.execute('SELECT * FROM write_tickets WHERE ticket_hash=%s FOR UPDATE', (token_hash(ticket),))
             row = cur.fetchone()
             if not row:
-                fail(404, 'TICKET_NOT_FOUND', 'Ticket not found.')
+                fail(404, 'TICKET_NOT_FOUND', 'FL cannot find this draft. Check Today’s entries for a receipt before preparing another.',
+                     message_es='FL no encuentra este borrador. Busca un recibo en las entradas de hoy antes de preparar otro.')
             if row['actor_id'] is not None:
                 # Same person AND same assurance: a selected name cannot commit a
                 # credential-prepared draft (or the reverse).
@@ -1159,9 +1172,11 @@ def register_routes(app, api):
                 matches = (actor['id'] is None and row['operator_id'] == actor['name'] and
                            row['key_kind'] == actor['key_kind'])
             if not matches:
-                fail(403, 'TICKET_WRONG_USER', 'Only the preparing identity can commit this ticket.')
+                fail(403, 'TICKET_WRONG_USER', 'Someone else prepared this draft. Ask that person to review and record it under their own name.',
+                     message_es='Otra persona preparó este borrador. Pídele que lo revise y lo registre con su propio nombre.')
             if body.payload_hash != row['payload_hash'] or canonical_hash(row['payload']) != row['payload_hash']:
-                fail(409, 'TICKET_PAYLOAD_MISMATCH', 'The payload hash does not match the prepared draft.')
+                fail(409, 'TICKET_PAYLOAD_MISMATCH', 'This confirmation does not match the saved draft. Reopen the current draft and check the details.',
+                     message_es='Esta confirmación no coincide con el borrador guardado. Abre el borrador actual y revisa los datos.')
             if row['status'] == 'committed':
                 return {**row['response'], 'replayed': True}
             # A2 hook: enforce again at commit on the stored action, with the
@@ -1187,7 +1202,8 @@ def register_routes(app, api):
             # A3b: a held correction (awaiting_approval) is committable again — with a
             # photo it posts, without one it stays held; it never expires.
             if row['status'] not in ('prepared', a3b.HELD):
-                fail(409, 'TICKET_NOT_COMMITTABLE', 'Prepare a new ticket.', status=row['status'])
+                fail(409, 'TICKET_NOT_COMMITTABLE', 'This draft can no longer be recorded. Check for a receipt before preparing another.',
+                     message_es='Este borrador ya no se puede registrar. Busca un recibo antes de preparar otro.', status=row['status'])
             if row['action'] == 'make' and row['payload'].get('entry_attempt_id'):
                 # Same lock as the make post (execute_commit), so two drafts of one Make
                 # cannot both pass this check.
@@ -1214,8 +1230,8 @@ def register_routes(app, api):
             missing = sorted({w['code'] for w in row['warnings'] if w.get('requires_ack')} -
                              set(body.acknowledged_warnings))
             if missing:
-                fail(409, 'WARNING_NOT_ACKNOWLEDGED', 'Acknowledge the draft warnings.',
-                     message_es='Confirme las advertencias del borrador antes de registrar.', missing=missing)
+                fail(409, 'WARNING_NOT_ACKNOWLEDGED', 'Some warnings are unchecked. Read and confirm each one before recording.',
+                     message_es='Falta confirmar avisos. Lee y confirma cada uno antes de registrar.', missing=missing)
             if row['action'] in ('resolve_exception', 'void'):
                 import resolution_receipts
                 return resolution_receipts.commit(api, cur, row, body, actor, request)
@@ -1223,7 +1239,8 @@ def register_routes(app, api):
                 import ship_tickets
                 return ship_tickets.commit(api, cur, row, body, actor, request, entry_timing)
             if body.attachment_ids and row['action'] != 'receive':
-                fail(422, 'UNUSED_ATTACHMENT', 'Use attachment_id for a correction, attachment_ids for shipments or receive photos.')
+                fail(422, 'UNUSED_ATTACHMENT', 'The photo was attached in the wrong place. Return to the form and attach it there.',
+                     message_es='La foto se adjuntó en el lugar equivocado. Vuelve al formulario y adjúntala allí.')
             # A7 hook: order tickets post through their own module (metadata
             # writes, no ledger lines); every lifecycle check above is shared.
             if row['action'] == 'create_customer':
@@ -1233,12 +1250,15 @@ def register_routes(app, api):
                 import order_tickets
                 return order_tickets.commit(api, cur, row, body, actor, request, entry_timing)
             if row['action'] not in PREFIXES:
-                fail(409, 'TICKET_ACTION_UNAVAILABLE', 'Unsupported ticket action.')
+                fail(409, 'TICKET_ACTION_UNAVAILABLE', 'FL cannot record this action from this draft. Return to the form and check the entry type.',
+                     message_es='FL no puede registrar esta acción desde este borrador. Vuelve al formulario y revisa el tipo de entrada.')
             # A5 hook: late evidence never mutates the signed draft payload.
             if body.lot_confirmations and row['action'] not in ('make', 'pack'):
-                fail(422, 'UNUSED_LOT_CONFIRMATION', 'This action does not consume ingredient lots.')
+                fail(422, 'UNUSED_LOT_CONFIRMATION', 'This entry does not use ingredients. Remove the lot confirmations and prepare it again.',
+                     message_es='Esta entrada no usa ingredientes. Quita las confirmaciones de lotes y vuelve a prepararla.')
             if body.attachment_ref and row['action'] not in ('adjust', 'found'):
-                fail(422, 'UNUSED_ATTACHMENT', 'Only corrections (adjust, found) take photo evidence.')
+                fail(422, 'UNUSED_ATTACHMENT', 'This entry cannot take a correction photo. Remove the attachment and check the entry type.',
+                     message_es='Esta entrada no admite una foto de corrección. Quita el archivo y revisa el tipo de entrada.')
             effective_payload = a5.merge_confirmations(row['payload'], [e.dict() for e in body.lot_confirmations])
             if row['action'] == 'make':
                 formula.check_selections(cur, effective_payload, actor)
@@ -1273,7 +1293,8 @@ def register_routes(app, api):
             cur.execute('SELECT receipt_number FROM transactions WHERE id=%s', (transaction_id,))
             row = cur.fetchone()
             if not row or row['receipt_number'] is None:
-                fail(404, 'RECEIPT_NOT_FOUND', 'No ticket receipt is recorded for this transaction.')
+                fail(404, 'RECEIPT_NOT_FOUND', 'There is no draft receipt for this entry. Check its number in History before recording anything else.',
+                     message_es='No hay recibo de borrador para esta entrada. Revisa su número en el historial antes de registrar algo más.')
             return receipt_detail(api, cur, row['receipt_number'], identity(api, request))
 
     @app.get('/receipts/{receipt_number}')

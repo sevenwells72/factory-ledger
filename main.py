@@ -3853,7 +3853,7 @@ def validate_inventory_occurred_at(
             status_code=400,
             detail={
                 "error_code": "OCCURRED_AT_IN_FUTURE",
-                "message": "occurred_at cannot be more than 5 minutes in the future.",
+                "message": 'The entry is more than five minutes in the future. Check the date and New York time.', "message_es": 'La entrada tiene más de cinco minutos de adelanto. Revisa la fecha y la hora de Nueva York.',
             },
         )
     if request_actor(request) is not None:
@@ -3864,8 +3864,7 @@ def validate_inventory_occurred_at(
             detail={
                 "error_code": "OCCURRED_AT_BACKFILL_REQUIRED",
                 "message": (
-                    "occurred_at is more than 14 days old. "
-                    "Set backfill=true to record an intentional historical entry."
+                    'This entry is over 14 days old. Check the date. For a historical entry, ask the owner to use backfill.'), "message_es": ('Esta entrada tiene más de 14 días. Revisa la fecha. Para una entrada histórica, pide al dueño que use el registro histórico.'
                 ),
             },
         )
@@ -6668,11 +6667,11 @@ def _create_expected_receipt_core(cur, product_id: int, supplier_id: int, expect
     # Audit fix 11: NaN slips past `<= 0` (all NaN comparisons are False) —
     # require a finite positive number, so the manual endpoint is covered too.
     if expected_qty is None or not math.isfinite(float(expected_qty)) or expected_qty <= 0:
-        raise HTTPException(status_code=422, detail={"error_code": "INVALID_QUANTITY", "message": "expected_qty must be a finite number > 0 (lb)"})
+        raise HTTPException(status_code=422, detail={"error_code": "INVALID_QUANTITY", "message": 'The expected weight is missing or invalid. Enter more than zero pounds.', "message_es": 'Falta el peso previsto o no es válido. Escribe una cantidad de libras mayor que cero.'})
     if source_document_id is not None:
         cur.execute("SELECT id FROM purchase_documents WHERE id = %s", (source_document_id,))
         if not cur.fetchone():
-            raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f"Purchase document {source_document_id} not found"})
+            raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f'FL cannot find purchase document {source_document_id}. Check the document number and reopen it.', "message_es": f'FL no encuentra el documento de compra {source_document_id}. Revisa el número y vuelve a abrirlo.'})
     cur.execute(
         """INSERT INTO expected_receipts
                (product_id, supplier_id, expected_qty, expected_date, reference_number, notes, created_by, source_document_id)
@@ -6695,16 +6694,16 @@ def create_expected_receipt(req: ExpectedReceiptCreate, request: Request, _: boo
     existing supplier — otherwise 422 with up to 5 candidate names. Never
     auto-creates suppliers. No inventory effect."""
     if req.expected_qty is None or req.expected_qty <= 0:
-        raise HTTPException(status_code=422, detail={"error_code": "INVALID_QUANTITY", "message": "expected_qty must be > 0 (lb)"})
+        raise HTTPException(status_code=422, detail={"error_code": "INVALID_QUANTITY", "message": 'The expected weight is missing or invalid. Enter more than zero pounds.', "message_es": 'Falta el peso previsto o no es válido. Escribe una cantidad de libras mayor que cero.'})
     if not req.product_id and not (req.product_name and req.product_name.strip()):
-        raise HTTPException(status_code=422, detail={"error_code": "PRODUCT_REQUIRED", "message": "product_id or product_name is required"})
+        raise HTTPException(status_code=422, detail={"error_code": "PRODUCT_REQUIRED", "message": 'The expected delivery has no product. Search by name and choose the item.', "message_es": 'Falta el producto de la entrega prevista. Busca por nombre y elige el artículo.'})
 
     with get_transaction() as cur:
         if req.product_id:
             cur.execute("SELECT id, name FROM products WHERE id = %s", (req.product_id,))
             prod = cur.fetchone()
             if not prod:
-                raise HTTPException(status_code=404, detail={"error_code": "PRODUCT_NOT_FOUND", "message": f"Product id {req.product_id} not found"})
+                raise HTTPException(status_code=404, detail={"error_code": "PRODUCT_NOT_FOUND", "message": f'FL cannot find product {req.product_id}. Check the product list and choose the correct item.', "message_es": f'FL no encuentra el producto {req.product_id}. Revisa la lista y elige el artículo correcto.'})
             product_id = prod["id"]
         else:
             product_id, _name = resolve_product_id(cur, req.product_name.strip())
@@ -6780,7 +6779,7 @@ def get_expected_receipt(expected_receipt_id: int, _: bool = Depends(verify_api_
     with get_transaction() as cur:
         record = fetch_expected_receipt(cur, expected_receipt_id)
         if not record:
-            raise HTTPException(status_code=404, detail={"error_code": "EXPECTED_RECEIPT_NOT_FOUND", "message": f"Expected receipt {expected_receipt_id} not found"})
+            raise HTTPException(status_code=404, detail={"error_code": "EXPECTED_RECEIPT_NOT_FOUND", "message": f'FL cannot find expected delivery {expected_receipt_id}. Refresh the delivery list and check the number.', "message_es": f'FL no encuentra la entrega prevista {expected_receipt_id}. Actualiza la lista de entregas y revisa el número.'})
         cur.execute(
             """SELECT t.id AS transaction_id, t.timestamp, t.bol_reference, t.shipper_name,
                       ct.effective_status,
@@ -7629,13 +7628,13 @@ def _validate_pdf_page_count(content: bytes) -> int:
         raise HTTPException(
             status_code=422,
             detail={"error_code": "PDF_UNREADABLE",
-                    "message": f"The PDF could not be parsed: {str(exc)[:150]}"},
+                    "message": 'FL could not read this PDF. Open the original and upload a readable copy.', "message_es": 'FL no pudo leer el PDF. Abre el original y sube una copia que se pueda leer.'},
         )
     if page_count > extraction.MAX_PDF_PAGES:
         raise HTTPException(
             status_code=413,
             detail={"error_code": "PDF_TOO_MANY_PAGES",
-                    "message": f"PDF has {page_count} pages; limit is {extraction.MAX_PDF_PAGES}"},
+                    "message": f'The PDF has {page_count} pages. Split it into files of up to {extraction.MAX_PDF_PAGES} pages.', "message_es": f'El PDF tiene {page_count} páginas. Divídelo en archivos de hasta {extraction.MAX_PDF_PAGES} páginas.'},
         )
     return page_count
 
@@ -7724,12 +7723,12 @@ def _upload_intake_document(request: Request, response: Response,
     # Audit fix 9: bounded read — never hold more than limit+1 bytes.
     content = file.file.read(extraction.MAX_FILE_BYTES + 1)
     if not content:
-        raise HTTPException(status_code=422, detail={"error_code": "EMPTY_FILE", "message": "The uploaded file is empty"})
+        raise HTTPException(status_code=422, detail={"error_code": "EMPTY_FILE", "message": 'The uploaded file is empty. Open the original and choose a file with content.', "message_es": 'El archivo está vacío. Abre el original y elige un archivo con contenido.'})
     if len(content) > extraction.MAX_FILE_BYTES:
         raise HTTPException(
             status_code=413,
             detail={"error_code": "FILE_TOO_LARGE",
-                    "message": f"File exceeds the {extraction.MAX_FILE_BYTES // (1024 * 1024)} MB limit"},
+                    "message": f'The file is too large. Choose a file of up to {extraction.MAX_FILE_BYTES // (1024 * 1024)} MB.', "message_es": f'El archivo es demasiado grande. Elige uno de hasta {extraction.MAX_FILE_BYTES // (1024 * 1024)} MB.'},
         )
     # Audit fix 9: the client's Content-Type is advisory only — the stored
     # mime comes from the magic bytes, and unknown magic is rejected.
@@ -7739,7 +7738,7 @@ def _upload_intake_document(request: Request, response: Response,
         raise HTTPException(
             status_code=415,
             detail={"error_code": "UNSUPPORTED_FILE_TYPE",
-                    "message": f"File content is not PNG, JPEG, or PDF (client said '{claimed}')."},
+                    "message": f'FL could not verify the file type ({claimed}). Upload an original PNG, JPEG or PDF.', "message_es": f'FL no pudo verificar el tipo de archivo ({claimed}). Sube un PNG, JPEG o PDF original.'},
         )
     if mime == "application/pdf":
         _validate_pdf_page_count(content)  # audit fix 9: ≤ 20 pages, pre-storage
@@ -7891,9 +7890,9 @@ def run_purchase_document_extraction(document_id: int, request: Request, _: bool
             )
             already_seen = cur.fetchone() is not None
     if not doc:
-        raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f"Purchase document {document_id} not found"})
+        raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f'FL cannot find purchase document {document_id}. Refresh the document list and check its number.', "message_es": f'FL no encuentra el documento de compra {document_id}. Actualiza la lista y revisa el número.'})
     if doc["status"] == "approved":
-        raise HTTPException(status_code=409, detail={"error_code": "DOCUMENT_ALREADY_APPROVED", "message": f"Purchase document {document_id} is already approved"})
+        raise HTTPException(status_code=409, detail={"error_code": "DOCUMENT_ALREADY_APPROVED", "message": f'Document {document_id} is already approved. Check the expected deliveries before uploading it again.', "message_es": f'Ya se aprobó el documento {document_id}. Revisa las entregas previstas antes de volver a subirlo.'})
     if doc["status"] == "upload_failed":
         # Audit fix 12: there is no object behind this row — extraction can't
         # succeed; the fix is a fresh upload.
@@ -7922,7 +7921,7 @@ def match_expected_receipt_extraction(req: ExpectedReceiptMatchRequest, _: bool 
 
 def _approve_extracted_receipts_core(cur, req, request):
     if not req.lines:
-        raise HTTPException(status_code=422, detail={"error_code": "NO_LINES", "message": "At least one line is required"})
+        raise HTTPException(status_code=422, detail={"error_code": "NO_LINES", "message": 'There are no items to approve. Check the document and add a product line.', "message_es": 'No hay artículos para aprobar. Revisa el documento y agrega una línea de producto.'})
     # Audit fix 11: NaN/±inf pass pydantic's float type and `<= 0` alike —
     # every weight must be a finite number > 0 before anything is written.
     for idx, line in enumerate(req.lines, start=1):
@@ -7933,7 +7932,7 @@ def _approve_extracted_receipts_core(cur, req, request):
                 raise HTTPException(
                     status_code=422,
                     detail={"error_code": "INVALID_QUANTITY",
-                            "message": f"Line {idx}: {field_name} must be a finite number > 0"},
+                            "message": f'Line {idx} has an invalid amount ({field_name}). Enter a number greater than zero.', "message_es": f'La línea {idx} tiene una cantidad no válida ({field_name}). Escribe un número mayor que cero.'},
                 )
     # Audit-2 fix 3: the alias-consistency rule is a SERVER invariant, not a
     # client courtesy — a conversion may be learned only when it explains the
@@ -7956,9 +7955,9 @@ def _approve_extracted_receipts_core(cur, req, request):
     cur.execute("SELECT id, status, storage_path FROM purchase_documents WHERE id = %s FOR UPDATE", (req.document_id,))
     doc = cur.fetchone()
     if not doc:
-        raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f"Purchase document {req.document_id} not found"})
+        raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f'FL cannot find purchase document {req.document_id}. Refresh the document list and check its number.', "message_es": f'FL no encuentra el documento de compra {req.document_id}. Actualiza la lista y revisa el número.'})
     if doc["status"] == "approved":
-        raise HTTPException(status_code=409, detail={"error_code": "DOCUMENT_ALREADY_APPROVED", "message": f"Purchase document {req.document_id} was already approved"})
+        raise HTTPException(status_code=409, detail={"error_code": "DOCUMENT_ALREADY_APPROVED", "message": f'Document {req.document_id} is already approved. Check the expected deliveries before uploading it again.', "message_es": f'Ya se aprobó el documento {req.document_id}. Revisa las entregas previstas antes de volver a subirlo.'})
     if doc["status"] != "extracted":
         # Audit fix 12: only a successfully extracted document is
         # reviewable — 'uploaded'/'upload_failed'/'extraction_failed'
@@ -7966,15 +7965,15 @@ def _approve_extracted_receipts_core(cur, req, request):
         raise HTTPException(
             status_code=409,
             detail={"error_code": "DOCUMENT_NOT_EXTRACTED",
-                    "message": f"Purchase document {req.document_id} has status '{doc['status']}' — approval requires a successful extraction"},
+                    "message": f'FL has not finished reading document {req.document_id} (status {doc["status"]}). Check the file and retry extraction before approval.', "message_es": f'FL aún no pudo leer el documento {req.document_id} (estado {doc["status"]}). Revisa el archivo y vuelve a extraer los datos antes de aprobar.'},
         )
 
     cur.execute("SELECT id, name, active FROM suppliers WHERE id = %s", (req.supplier_id,))
     supplier = cur.fetchone()
     if not supplier:
-        raise HTTPException(status_code=404, detail={"error_code": "SUPPLIER_NOT_FOUND", "message": f"Supplier id {req.supplier_id} not found"})
+        raise HTTPException(status_code=404, detail={"error_code": "SUPPLIER_NOT_FOUND", "message": f'FL cannot find supplier {req.supplier_id}. Check the paperwork and choose the supplier from the list.', "message_es": f'FL no encuentra al proveedor {req.supplier_id}. Revisa los documentos y elige el proveedor de la lista.'})
     if not supplier["active"]:
-        raise HTTPException(status_code=422, detail={"error_code": "SUPPLIER_INACTIVE", "message": f"Supplier '{supplier['name']}' is inactive."})
+        raise HTTPException(status_code=422, detail={"error_code": "SUPPLIER_INACTIVE", "message": f'Supplier {supplier["name"]} is inactive. Check the supplier against the paperwork. If it is the right one, ask the office to check its record before approving.', "message_es": f'El proveedor {supplier["name"]} está inactivo. Compáralo con los documentos. Si es el correcto, pide a la oficina que revise su ficha antes de aprobar.'})
 
     # Audit fix 10: serialize on the (supplier, normalized reference) pair
     # BEFORE the duplicate check — the per-document FOR UPDATE above can't
@@ -7993,7 +7992,7 @@ def _approve_extracted_receipts_core(cur, req, request):
     for line in req.lines:
         cur.execute("SELECT id FROM products WHERE id = %s", (line.product_id,))
         if not cur.fetchone():
-            raise HTTPException(status_code=404, detail={"error_code": "PRODUCT_NOT_FOUND", "message": f"Product id {line.product_id} not found"})
+            raise HTTPException(status_code=404, detail={"error_code": "PRODUCT_NOT_FOUND", "message": f'FL cannot find product {line.product_id}. Check the document and select the correct product.', "message_es": f'FL no encuentra el producto {line.product_id}. Revisa el documento y elige el producto correcto.'})
         note = (f"PO {req.reference_number}: " if req.reference_number else "PO: ") + line.vendor_description
         if line.quantity is not None:
             note += f" — {line.quantity:g} {line.unit or 'unit(s)'}"
@@ -8039,7 +8038,7 @@ def office_document(document_id: int, request: Request, _: bool = Depends(verify
                     (document_id,))
         doc = cur.fetchone()
         if not doc:
-            raise HTTPException(404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": "Document not found."})
+            raise HTTPException(404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": 'FL cannot find the document. Refresh the list and check the document number.', "message_es": 'FL no encuentra el documento. Actualiza la lista y revisa el número.'})
         return dict(doc)
 
 
@@ -8051,7 +8050,7 @@ def purchase_document_signed_url(document_id: int, request: Request, _: bool = D
         cur.execute("SELECT * FROM purchase_documents WHERE id = %s", (document_id,))
         doc = cur.fetchone()
     if not doc:
-        raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f"Purchase document {document_id} not found"})
+        raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f'FL cannot find purchase document {document_id}. Refresh the document list and check its number.', "message_es": f'FL no encuentra el documento de compra {document_id}. Actualiza la lista y revisa el número.'})
     signed = storage_signed_purchase_document_url(doc["storage_path"], expires_in=600)
     return {"document_id": document_id, "url": signed, "expires_in": 600,
             "document": _serialize_purchase_document(dict(doc))}
@@ -18524,13 +18523,13 @@ def dashboard_api_production_trace(
     """
     if lot_id is not None:
         if product_id is not None or start_date is not None or end_date is not None or kind != "make":
-            raise HTTPException(400, "Use lot_id alone for a batch trace")
+            raise HTTPException(400, 'The lot search cannot use product or date filters. Select the batch lot alone. / La búsqueda por lote no admite filtros de producto o fecha. Elige solo el lote de producción.')
         output_filter, params = "out.lot_id = %s", [lot_id]
     else:
         if product_id is None or start_date is None or end_date is None:
-            raise HTTPException(400, "product_id, start_date and end_date are required")
+            raise HTTPException(400, 'The trace needs a product and a date range. Choose a product and both dates. / El rastreo necesita un producto y un intervalo de fechas. Elige el producto y ambas fechas.')
         if end_date < start_date or (end_date - start_date).days > 30:
-            raise HTTPException(400, "Date range must be ordered and at most 31 days")
+            raise HTTPException(400, 'The dates are reversed or cover over 31 days. Put the earlier date first and choose up to 31 days. / Las fechas están invertidas o superan 31 días. Pon la fecha anterior primero y elige hasta 31 días.')
         output_filter = """out.product_id = %s AND
             DATE((t.timestamp AT TIME ZONE 'UTC') AT TIME ZONE 'America/New_York') BETWEEN %s AND %s"""
         params = [product_id, start_date, end_date]
@@ -19275,11 +19274,11 @@ def dashboard_api_lot_detail(lot_code: str, product_id: Optional[int] = Query(de
             cur.execute(query, params)
             rows = cur.fetchall()
             if not rows:
-                raise HTTPException(404, f"Lot '{lot_code}' not found")
+                raise HTTPException(404, f'FL cannot find lot {lot_code}. Check the code on the label and search again. / FL no encuentra el lote {lot_code}. Revisa el código de la etiqueta y busca de nuevo.')
             if len(rows) > 1:
                 return JSONResponse(status_code=409, content={
                     "error": "ambiguous_lot_code",
-                    "message": f"Lot code '{lot_code}' matches multiple products",
+                    "message": f'Several products have lot code {lot_code}. Choose the product that matches the label.', "message_es": f'Varios productos tienen el lote {lot_code}. Elige el producto que coincide con la etiqueta.',
                     "matches": [{"lot_id": r['id'], "product_id": r['product_id'],
                                  "product_name": r['product_name'], "entry_source": r['entry_source']} for r in rows]
                 })

@@ -1,5 +1,47 @@
 # Change Log
 
+## 2026-12-16 22:05 — Two refusal messages corrected after Codex's review (pull request 345)
+- **File(s) changed:** `stock_counts.py`, `main.py`
+- **What changed:** The message for a count with nothing to review no longer says the count matches when its correction was voided; the inactive-supplier message no longer invites choosing a different supplier.
+- **Why:** Codex read-only review, round 1
+
+---
+
+## 2026-12-16 22:01 — Review fixes for the clearer refusal messages (pull request 345, card A26)
+- **File(s) changed:** `lot_holds.py`, `wrong_lot_holds.py`, `stock_counts.py`, `lot_confirmation.py`, `exceptions_enforcement.py`, `dashboard/ledger-ui.js`, `tests/test_update_notice.js`, `tests/test_office_prepare_review.py`
+- **What changed:** Put back 'nothing was changed / recorded' in three messages and the found-stock advice in the supplier message; the closed-exception message no longer prints an English status word in Spanish; a screen error with no reason now tells the person to look for a receipt before trying again; raised the version marks of the changed dashboard files; two tests follow the new texts. Wording only: no rule or code changed.
+- **Why:** Independent review of Codex's pull request 345 (Michael, December 16)
+
+---
+
+## 2026-12-16 21:32 — Preserve A53 history after PR 343 landed
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Integrated main 18c2238 and resolved only the project log by retaining both sets of entries. Accepted upstream order behavior and guide files unchanged.
+- **Why:** Remove the concurrent log conflict before review.
+
+---
+
+## 2026-12-16 21:28 — Document refusal sources and separate the order review
+- **File(s) changed:** `docs/refusal-inventory.md`, `coconut_choice.py`, `wrong_lot.py`, `wrong_lot_holds.py`, `lot_holds.py`, `ready_check.py`
+- **What changed:** Catalogued refusal sources and screen fallbacks, separated order maintenance and clarified batch, hold and Ready check wording.
+- **Why:** Provide the A26 review list while reserving the order decisions for A53.
+
+---
+
+## 2026-12-16 21:24 — Check bilingual guidance and preserve failure contracts
+- **File(s) changed:** `main.py`, `write_tickets.py`, `exceptions_enforcement.py`, `tests/test_pilot_entry_ui.js`, `tests/test_purchase_requests_ui.js`, `tests/test_refusal_wording.py`
+- **What changed:** Clarified time, document and trace errors and added message, status, code and dashboard assertions.
+- **Why:** Test the wording visible on a refused action and keep the existing behavior.
+
+---
+
+## 2026-12-16 21:21 — Explain refusals to floor and office staff in both languages
+- **File(s) changed:** `attachments.py`, `customer_tickets.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/ledger-ui.js`, `dashboard/notices.js`, `dashboard/purchase-requests.js`, `dashboard/receipt.js`, `dashboard/unmatched-deliveries.js`, `device_pins.py`, `exceptions_enforcement.py`, `fl_assistant.py`, `formula_entry.py`, `lot_confirmation.py`, `pack_lot_list.py`, `person_notices.py`, `purchase_requests.py`, `receive_matching.py`, `resolution_receipts.py`, `shift_summary.py`, `ship_tickets.py`, `stock_counts.py`, `supplier_lot_tickets.py`, `ticket_actions.py`, `write_tickets.py`
+- **What changed:** Changed employee-facing English and Spanish wording at 195 sites, including drafts, lots, photos, shipping, review and count screens. Left order maintenance and parsed phrases alone.
+- **Why:** A26 part 2. Explain the problem and next action without changing criteria or status codes.
+
+---
+
 ## 2026-12-16 21:53 — Codex run on the home Mac (folder ~/dev/fl-codex): built pull request 345 and updated pull request 227
 - **File(s) changed:** `docs/refusal-inventory.md`, `receiving_form.py`, `trial_recall.py`
 - **What changed:** Evening of 2026-12-16, on Michael's home Mac: pull request 345 (clearer refusal messages, card A26) and pull request 227 (practice recalls, card A52) were worked on by Codex in ~/dev/fl-codex. This entry only records the run; the code is on the two branches.

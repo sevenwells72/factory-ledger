@@ -191,7 +191,7 @@
           const result=filled.map(({select,input})=>({lot_id:Number(select.value),quantity_lb:Number(input.value)}));
           if(!result.length||result.some(row=>!row.lot_id||!Number.isFinite(row.quantity_lb)||row.quantity_lb<=0))throw ui.problem(ui.t('Enter positive lb for each shipped lot.','Escribe lb positivas para cada lote enviado.'));
           if(new Set(result.map(row=>row.lot_id)).size!==result.length)throw ui.problem(ui.t('Choose each shipped lot once.','Elige cada lote enviado una sola vez.'));
-          if(result.some(row=>row.quantity_lb>Number(lots.find(lot=>Number(lot.lot_id)===row.lot_id)?.available_lb??0)+0.000001))throw ui.problem(ui.t('A shipped lot exceeds its available lb.','Un lote enviado supera sus lb disponibles.'));
+          if(result.some(row=>row.quantity_lb>Number(lots.find(lot=>Number(lot.lot_id)===row.lot_id)?.available_lb??0)+0.000001))throw ui.problem(ui.t('One lot has fewer pounds available than you entered. Check the lot label and the pounds shipped from it.','Un lote tiene menos libras disponibles de las que indicaste. Revisa la etiqueta y las libras enviadas de ese lote.'));
           const sum=result.reduce((acc,row)=>acc+row.quantity_lb,0);if(!Number.isFinite(total)||Math.abs(sum-total)>0.000001)throw ui.problem(ui.t('The shipped lot quantities must add up to the lb being shipped: lots add up to '+ui.formatNumber(sum)+' lb, shipping '+(Number.isFinite(total)?ui.formatNumber(total):'—')+' lb.','Las cantidades de los lotes deben sumar las lb del envío: los lotes suman '+ui.formatNumber(sum)+' lb, se envían '+(Number.isFinite(total)?ui.formatNumber(total):'—')+' lb.'));
           return result;
         }};shipmentLotSelectors.push(selector);return selector;

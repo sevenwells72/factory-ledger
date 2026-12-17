@@ -27,7 +27,8 @@ ROUTES = frozenset({('POST','/attachments'), ('GET','/attachments/{attachment_id
 
 def named(actor):
     if actor['id'] is None or permissions.role_of(actor) not in permissions.PEOPLE:
-        wt.fail(403, 'ROLE_NOT_ALLOWED', 'Evidence requires a named actor.')
+        wt.fail(403, 'ROLE_NOT_ALLOWED', 'This file needs a named uploader. Sign in under your own name and attach it again.',
+                message_es='El archivo necesita el nombre de quien lo sube. Inicia sesión con tu nombre y vuelve a adjuntarlo.')
 
 def validate_configuration():
     if os.environ.get('ENVIRONMENT','').strip().lower()=='production':
@@ -41,10 +42,12 @@ def _volume():
     if not value:
         return None
     if os.environ.get('ENVIRONMENT','').strip().lower()=='production':
-        wt.fail(503,'STORAGE_NOT_CONFIGURED','Local evidence storage is forbidden in production.')
+        wt.fail(503,'STORAGE_NOT_CONFIGURED','FL cannot use private file storage. Keep the original and ask the owner to check storage.',
+                message_es='FL no puede usar el almacenamiento privado. Guarda el original y pide al dueño que revise el almacenamiento.')
     root = Path(value)
     if not root.is_absolute() or root.is_symlink():
-        wt.fail(503, 'STORAGE_NOT_CONFIGURED', 'Evidence volume must be an absolute private directory.')
+        wt.fail(503, 'STORAGE_NOT_CONFIGURED', 'FL cannot use private file storage. Keep the original and ask the owner to check storage.',
+                message_es='FL no puede usar el almacenamiento privado. Guarda el original y pide al dueño que revise el almacenamiento.')
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     root.chmod(0o700)
     return root
@@ -58,12 +61,15 @@ def _bucket(api):
                            json={'id':'evidence','name':'evidence','public':False,
                                  'file_size_limit':MAX_BYTES}, timeout=30)
             if r.status_code not in (200,201,409):
-                wt.fail(502, 'STORAGE_FAILED', 'Private evidence bucket could not be created.')
+                wt.fail(502, 'STORAGE_FAILED', 'FL cannot use private file storage. Keep the original and ask the owner to check storage.',
+                        message_es='FL no puede usar el almacenamiento privado. Guarda el original y pide al dueño que revise el almacenamiento.')
             r = httpx.get(url+'/storage/v1/bucket/evidence', headers=headers, timeout=30)
         if r.status_code != 200 or r.json().get('public') is not False:
-            wt.fail(503, 'STORAGE_NOT_PRIVATE', 'Evidence bucket must be private.')
+            wt.fail(503, 'STORAGE_NOT_PRIVATE', 'FL cannot use private file storage. Keep the original and ask the owner to check storage.',
+                    message_es='FL no puede usar el almacenamiento privado. Guarda el original y pide al dueño que revise el almacenamiento.')
     except (httpx.HTTPError, ValueError):
-        wt.fail(502, 'STORAGE_FAILED', 'Private evidence storage is unavailable.')
+        wt.fail(502, 'STORAGE_FAILED', 'FL cannot use private file storage. Keep the original and ask the owner to check storage.',
+                message_es='FL no puede usar el almacenamiento privado. Guarda el original y pide al dueño que revise el almacenamiento.')
     return url, headers
 
 def store(api, path, content, content_type):
@@ -78,9 +84,11 @@ def store(api, path, content, content_type):
         r = httpx.post(url+'/storage/v1/object/evidence/'+path,
                        headers={**headers,'Content-Type':content_type,'x-upsert':'false'}, content=content, timeout=30)
         if r.status_code not in (200,201):
-            wt.fail(502, 'STORAGE_FAILED', 'Evidence upload failed.')
+            wt.fail(502, 'STORAGE_FAILED', 'FL could not save the attachment. Keep the original and try uploading it again.',
+                    message_es='FL no pudo guardar el archivo. Conserva el original y vuelve a subirlo.')
     except httpx.HTTPError:
-        wt.fail(502, 'STORAGE_FAILED', 'Evidence upload failed.')
+        wt.fail(502, 'STORAGE_FAILED', 'FL could not save the attachment. Keep the original and try uploading it again.',
+                message_es='FL no pudo guardar el archivo. Conserva el original y vuelve a subirlo.')
 
 def load(api, row):
     root = _volume()
@@ -88,18 +96,22 @@ def load(api, row):
         try:
             content = (root/row['storage_path']).read_bytes()
         except OSError:
-            wt.fail(502, 'STORAGE_FAILED', 'Evidence file is unavailable.')
+            wt.fail(502, 'STORAGE_FAILED', 'FL cannot open the attachment. Try again from the receipt. If it still fails, tell the office.',
+                    message_es='FL no puede abrir el archivo. Inténtalo de nuevo desde el recibo. Si vuelve a fallar, avisa a la oficina.')
     else:
         url, headers = _bucket(api)
         try:
             r = httpx.get(url+'/storage/v1/object/evidence/'+row['storage_path'], headers=headers, timeout=30)
             if r.status_code != 200:
-                wt.fail(502, 'STORAGE_FAILED', 'Evidence download failed.')
+                wt.fail(502, 'STORAGE_FAILED', 'FL cannot open the attachment. Try again from the receipt. If it still fails, tell the office.',
+                        message_es='FL no puede abrir el archivo. Inténtalo de nuevo desde el recibo. Si vuelve a fallar, avisa a la oficina.')
             content = r.content
         except httpx.HTTPError:
-            wt.fail(502, 'STORAGE_FAILED', 'Evidence download failed.')
+            wt.fail(502, 'STORAGE_FAILED', 'FL cannot open the attachment. Try again from the receipt. If it still fails, tell the office.',
+                    message_es='FL no puede abrir el archivo. Inténtalo de nuevo desde el recibo. Si vuelve a fallar, avisa a la oficina.')
     if len(content) != row['bytes'] or hashlib.sha256(content).hexdigest() != row['sha256']:
-        wt.fail(502, 'ATTACHMENT_CORRUPT', 'Evidence integrity check failed.')
+        wt.fail(502, 'ATTACHMENT_CORRUPT', 'The saved file failed verification. Keep the original and ask the office to check the attachment.',
+                message_es='El archivo guardado no pasó la verificación. Conserva el original y pide a la oficina que revise el adjunto.')
     return content
 
 def validate_file(content, content_type, kind):
@@ -108,26 +120,33 @@ def validate_file(content, content_type, kind):
                   'image/webp':content.startswith(b'RIFF') and content[8:12] == b'WEBP',
                   'application/pdf':content.startswith(b'%PDF-')}
     if not content or len(content)>MAX_BYTES:
-        wt.fail(413,'ATTACHMENT_SIZE_LIMIT','Evidence must be nonempty and at most 15 MiB.')
+        wt.fail(413,'ATTACHMENT_SIZE_LIMIT','The file is empty or over 15 MiB. Choose a file with content up to 15 MiB.',
+                message_es='El archivo está vacío o supera los 15 MiB. Elige un archivo con contenido de hasta 15 MiB.')
     if not signatures.get(content_type):
-        wt.fail(422,'ATTACHMENT_TYPE_INVALID','Upload a JPEG, PNG, WebP or PDF with matching content type.')
+        wt.fail(422,'ATTACHMENT_TYPE_INVALID','FL could not verify the file format. Choose an original JPEG, PNG, WebP or PDF file.',
+                message_es='FL no pudo verificar el formato. Elige un archivo original JPEG, PNG, WebP o PDF.')
     if kind in ('correction_photo','truck_photo','lot_tag') and not content_type.startswith('image/'):
-        wt.fail(422,'ATTACHMENT_TYPE_INVALID','This evidence kind requires a photo.')
+        wt.fail(422,'ATTACHMENT_TYPE_INVALID','This entry requires a photo. Attach a JPEG, PNG or WebP image.',
+                message_es='Esta entrada requiere una foto. Adjunta una imagen JPEG, PNG o WebP.')
 
 def verified(cur, ref, actor, *, ticket_id=None, exception_id=None, kinds=None, claim=False):
     """P1.13: existence AND uploader AND context. Unbound own uploads are claimed atomically."""
     cur.execute('SELECT * FROM attachments WHERE attachment_ref=%s OR id::text=%s FOR UPDATE', (str(ref),str(ref)))
     row = cur.fetchone()
     if not row:
-        wt.fail(422,'ATTACHMENT_NOT_FOUND','Upload evidence first; a reference alone is not evidence.')
+        wt.fail(422,'ATTACHMENT_NOT_FOUND','FL cannot find the uploaded file. Select the original and upload it again.',
+                message_es='FL no encuentra el archivo. Elige el original y vuelve a subirlo.')
     if actor['id'] is None or row['uploaded_by_actor_id'] != actor['id']:
-        wt.fail(403,'ATTACHMENT_WRONG_ACTOR','Evidence must belong to the authenticated actor.')
+        wt.fail(403,'ATTACHMENT_WRONG_ACTOR','Another person uploaded this file. Attach the original from your own account.',
+                message_es='Otra persona subió este archivo. Adjunta el original desde tu cuenta.')
     if ((row['ticket_id'] is not None and row['ticket_id'] != ticket_id)
             or (row['exception_id'] is not None and row['exception_id'] != exception_id)
             or (row['shipment_id'] is not None and ticket_id is None)):
-        wt.fail(422,'ATTACHMENT_WRONG_CONTEXT','Evidence belongs to another ticket or exception.')
+        wt.fail(422,'ATTACHMENT_WRONG_CONTEXT','This file belongs to another entry. Upload the file for the entry you are reviewing.',
+                message_es='Este archivo pertenece a otra entrada. Sube el archivo de la entrada que estás revisando.')
     if kinds and row['kind'] not in kinds:
-        wt.fail(422,'ATTACHMENT_KIND_INVALID','Upload the required evidence kind.')
+        wt.fail(422,'ATTACHMENT_KIND_INVALID','The attachment is the wrong type for this entry. Check what the form requests and attach that file.',
+                message_es='El tipo de archivo no corresponde a esta entrada. Revisa qué pide el formulario y adjunta ese archivo.')
     if claim:
         cur.execute('UPDATE attachments SET ticket_id=COALESCE(ticket_id,%s),exception_id=COALESCE(exception_id,%s) WHERE id=%s',
                     (ticket_id,exception_id,row['id']))
@@ -140,7 +159,8 @@ def public(row):
 def read_allowed(actor, row):
     named(actor)
     if row['uploaded_by_actor_id'] != actor['id'] and permissions.role_of(actor) not in ('office','owner',permissions.SELECTED_OWNER,permissions.SELECTED_STAFF):
-        wt.fail(403,'ATTACHMENT_WRONG_ACTOR','You may only read your own evidence.')
+        wt.fail(403,'ATTACHMENT_WRONG_ACTOR','Your account cannot open this file. Ask the person who uploaded it to review it.',
+                message_es='Tu cuenta no puede abrir este archivo. Pide a quien lo subió que lo revise.')
 
 class AttachRequest(BaseModel):
     attachment_id: int = Field(gt=0)
@@ -152,12 +172,15 @@ def attach_shipment(api, cur, shipment_id, ref, actor):
     cur.execute('SELECT * FROM shipments WHERE id=%s FOR UPDATE', (shipment_id,))
     shipment = cur.fetchone()
     if not shipment:
-        wt.fail(404,'SHIPMENT_NOT_FOUND','Shipment not found.')
+        wt.fail(404,'SHIPMENT_NOT_FOUND','FL cannot find this shipment. Check the shipment number on the receipt.',
+                message_es='FL no encuentra el envío. Revisa el número de envío en el recibo.')
     if shipment['entered_by_actor_id'] != actor['id'] and permissions.role_of(actor) not in ('office','owner',permissions.SELECTED_OWNER,permissions.SELECTED_STAFF):
-        wt.fail(403,'ROLE_NOT_ALLOWED','Only the shipping actor or office/owner may attach shipment evidence.')
+        wt.fail(403,'ROLE_NOT_ALLOWED','You cannot attach files to this shipment. Ask the person who shipped it, the office or the owner to add the file.',
+                message_es='No puedes adjuntar archivos a este envío. Pide a quien hizo el envío, a la oficina o al dueño que agregue el archivo.')
     row = verified(cur,ref,actor,ticket_id=shipment['ticket_id'],kinds=('bol','truck_photo','signed_packing_slip'),claim=True)
     if row['shipment_id'] not in (None,shipment_id):
-        wt.fail(422,'ATTACHMENT_WRONG_CONTEXT','Evidence belongs to another shipment.')
+        wt.fail(422,'ATTACHMENT_WRONG_CONTEXT','This file belongs to a different shipment. Check the shipment number and upload its signed paper.',
+                message_es='Este archivo pertenece a otro envío. Revisa el número de envío y sube el documento firmado correspondiente.')
     # Verify bytes still exist before a photo can satisfy proof.
     load(api,row)
     cur.execute('UPDATE attachments SET shipment_id=%s WHERE id=%s',(shipment_id,row['id']))
@@ -207,15 +230,18 @@ def register_routes(app, api):
         try:
             info=json.loads(extracted)
         except ValueError:
-            wt.fail(422,'EXTRACTED_INVALID','Extracted information must be a JSON object.')
+            wt.fail(422,'EXTRACTED_INVALID','FL cannot read the details attached to this file. Select the original file again. If this repeats, tell the office.',
+                    message_es='FL no puede leer los datos del archivo. Elige el original de nuevo. Si se repite, avisa a la oficina.')
         if not isinstance(info,dict) or len(extracted)>10000:
-            wt.fail(422,'EXTRACTED_INVALID','Extracted information must be a small JSON object.')
+            wt.fail(422,'EXTRACTED_INVALID','FL cannot read the details attached to this file. Select the original file again. If this repeats, tell the office.',
+                    message_es='FL no puede leer los datos del archivo. Elige el original de nuevo. Si se repite, avisa a la oficina.')
         with api.get_transaction() as cur:
             if ticket_id is not None:
                 cur.execute('SELECT actor_id,status FROM write_tickets WHERE id=%s FOR SHARE',(ticket_id,))
                 ticket=cur.fetchone()
                 if not ticket or ticket['actor_id']!=actor['id'] or ticket['status'] not in ('prepared','awaiting_approval','committed'):
-                    wt.fail(403,'ATTACHMENT_WRONG_CONTEXT','Upload only to your own ticket.')
+                    wt.fail(403,'ATTACHMENT_WRONG_CONTEXT','This entry cannot accept files from your account. Check your name and reopen your own entry.',
+                            message_es='Esta entrada no acepta archivos de tu cuenta. Revisa tu nombre y vuelve a abrir tu propia entrada.')
             ref='att_'+uuid4().hex; path=uuid4().hex
             store(api,path,content,file.content_type)
             cur.execute('''INSERT INTO attachments(attachment_ref,kind,storage_path,sha256,content_type,bytes,uploaded_by_actor_id,ticket_id,extracted)
@@ -226,7 +252,8 @@ def register_routes(app, api):
 
     def get(cur,attachment_id,actor):
         cur.execute('SELECT * FROM attachments WHERE id=%s',(attachment_id,)); row=cur.fetchone()
-        if not row: wt.fail(404,'ATTACHMENT_NOT_FOUND','Attachment not found.')
+        if not row: wt.fail(404,'ATTACHMENT_NOT_FOUND','FL cannot find the attachment. Check the receipt number and reopen the file from that receipt.',
+                            message_es='FL no encuentra el adjunto. Revisa el número de recibo y abre el archivo desde ese recibo.')
         read_allowed(actor,row); return row
 
     @app.get('/attachments/{attachment_id}')

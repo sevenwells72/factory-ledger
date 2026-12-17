@@ -337,9 +337,9 @@ def attach_missing_photo(api, cur, row, ref, actor):
     kinds = PHOTO_KINDS if detail.get('no_paperwork') else ('bol',)
     photo = attachments.verified(cur, ref, actor, ticket_id=row['ticket_id'], kinds=kinds, claim=True)
     if not (photo['content_type'] or '').startswith('image/'):
-        _fail(422, 'ATTACHMENT_KIND_INVALID', 'A photo is required.', 'Se requiere una foto.')
+        _fail(422, 'ATTACHMENT_KIND_INVALID', 'This entry requires a photo. Upload a picture of the requested document or label.', 'Esta entrada requiere una foto. Sube una imagen del documento o la etiqueta que se pide.')
     if photo.get('shipment_id') is not None or (photo.get('transaction_id') not in (None, row['transaction_id'])):
-        _fail(422, 'ATTACHMENT_WRONG_CONTEXT', 'That photo belongs to another entry.', 'Esa foto pertenece a otra entrada.')
+        _fail(422, 'ATTACHMENT_WRONG_CONTEXT', 'This photo belongs to another entry. Upload the photo for this delivery.', 'Esta foto pertenece a otra entrada. Sube la foto de esta entrega.')
     attachments.load(api, photo)
     cur.execute('UPDATE attachments SET transaction_id=%s WHERE id=%s', (row['transaction_id'], photo['id']))
     return dict(attachments.public(photo), transaction_id=row['transaction_id'])
@@ -367,16 +367,16 @@ def link(api, cur, transaction_id, er_id, me, note=None):
     cur.execute('SELECT * FROM receive_matches WHERE transaction_id=%s FOR UPDATE', (transaction_id,))
     match = cur.fetchone()
     if not match:
-        _fail(404, 'DELIVERY_NOT_FOUND', 'No delivery recorded under PO matching has that number.',
-              'No hay una entrega registrada con búsqueda por PO con ese número.')
+        _fail(404, 'DELIVERY_NOT_FOUND', 'No delivery in PO matching has that number. Check the number on the delivery receipt.',
+              'Ninguna entrega del sistema de vinculación tiene ese número. Revisa el número en el recibo de entrega.')
     cur.execute('''SELECT ct.effective_status FROM ledger_current_transactions ct WHERE ct.id=%s''', (transaction_id,))
     status = cur.fetchone()
     if not status or status['effective_status'] != 'posted':
-        _fail(409, 'DELIVERY_VOIDED', 'This delivery was voided; it cannot be linked.',
-              'Esta entrega fue anulada; no se puede vincular.')
+        _fail(409, 'DELIVERY_VOIDED', 'This delivery was voided. Check its receipt and choose the current delivery.',
+              'Esta entrega se anuló. Revisa el recibo y elige la entrega vigente.')
     if match['expected_receipt_id'] is not None:
-        _fail(409, 'DELIVERY_ALREADY_MATCHED', 'This delivery was matched to its order at the dock.',
-              'Esta entrega ya se vinculó a su pedido en el muelle.')
+        _fail(409, 'DELIVERY_ALREADY_MATCHED', 'This delivery was matched at receiving. Check the order on the delivery receipt.',
+              'Esta entrega ya se vinculó al recibirla. Revisa el pedido en el recibo de entrega.')
     cur.execute('SELECT id FROM receive_order_links WHERE transaction_id=%s AND undone_at IS NULL FOR UPDATE',
                 (transaction_id,))
     if cur.fetchone():
@@ -391,10 +391,10 @@ def link(api, cur, transaction_id, er_id, me, note=None):
               'Vincula solo a un pedido abierto o cerrado, no a uno cancelado.')
     was_closed = order['status'] == 'closed'
     if order['supplier_id'] != match['supplier_id']:
-        _fail(422, 'ORDER_OTHER_SUPPLIER', "That order is another supplier's; it cannot take this delivery.",
-              'Ese pedido es de otro proveedor; no puede recibir esta entrega.')
+        _fail(422, 'ORDER_OTHER_SUPPLIER', 'The order is for another supplier. Choose an order from the supplier on this delivery.',
+              'El pedido es de otro proveedor. Elige un pedido del proveedor de esta entrega.')
     if order['product_id'] != match['product_id']:
-        _fail(422, 'ORDER_PRODUCT_MISMATCH', 'That order is for another item.', 'Ese pedido es de otro artículo.')
+        _fail(422, 'ORDER_PRODUCT_MISMATCH', 'The order is for another item. Choose an order for the product received.', 'El pedido es de otro artículo. Elige un pedido del producto recibido.')
     cur.execute('''INSERT INTO receive_order_links(transaction_id,expected_receipt_id,linked_by_actor_id,link_note,
                                                     order_was_closed)
                    VALUES (%s,%s,%s,%s,%s) RETURNING id,linked_at''',
@@ -418,9 +418,9 @@ def undo(api, cur, link_id, me, note):
     cur.execute('SELECT * FROM receive_order_links WHERE id=%s FOR UPDATE', (link_id,))
     row = cur.fetchone()
     if not row:
-        _fail(404, 'LINK_NOT_FOUND', 'Link not found.', 'Vínculo no encontrado.')
+        _fail(404, 'LINK_NOT_FOUND', 'FL cannot find this link. Refresh the delivery list and check the order number.', 'FL no encuentra el vínculo. Actualiza la lista de entregas y revisa el número de pedido.')
     if row['undone_at'] is not None:
-        _fail(409, 'LINK_ALREADY_UNDONE', 'This link was already undone.', 'Este vínculo ya se deshizo.')
+        _fail(409, 'LINK_ALREADY_UNDONE', 'This link was already removed. Refresh the delivery list to see the current order.', 'Ya se quitó el vínculo. Actualiza la lista de entregas para ver el pedido actual.')
     cur.execute('SELECT id,status,expected_qty,auto_closed_at FROM expected_receipts WHERE id=%s FOR UPDATE',
                 (row['expected_receipt_id'],))
     order = cur.fetchone()
@@ -655,8 +655,8 @@ def register_routes(app, api):
         me = _me(api, request)
         with api.get_transaction() as cur:
             if not active(cur):
-                _fail(409, 'RECEIVE_MATCHING_UNAVAILABLE', 'PO number matching is not switched on yet.',
-                      'La búsqueda por número de PO aún no está activada.')
+                _fail(409, 'RECEIVE_MATCHING_UNAVAILABLE', 'PO matching is unavailable. Keep the paperwork and ask the office to check the delivery.',
+                      'No se pueden vincular pedidos ahora. Conserva los documentos y pide a la oficina que revise la entrega.')
             if not _may_link(cur, me):
                 _fail(403, 'LUZ_OR_MICHAEL_ONLY', 'Only Luz or Michael link deliveries to orders.',
                       'Solo Luz o Michael vinculan entregas a pedidos.')
