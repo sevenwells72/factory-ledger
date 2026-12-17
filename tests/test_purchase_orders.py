@@ -109,3 +109,66 @@ def test_oats_match_only_their_own_row(client, db_cursor, actors, po, oats, firs
     receive(client,data,key,oats_kind='regular' if first=='yoshon' else 'yoshon',
             lot_code='LAKE-203',bol_reference='LK-411',**by)
     assert states()==['closed','closed']
+
+@pytest.mark.parametrize('case',['quantity','number','received','privacy'])
+def test_current_purchase(client,db_cursor,actors,po,delivery,case):
+    h=headers(actors['office']['key'])
+    floor=headers(actors['floor']['key'])
+    po.update(finish=True)
+    ids=client.post(PATH,json=po,headers=h).json()['expected']
+    if case=='privacy':
+        assert 'note' not in client.get(PATH,headers=floor).json()['orders'][0]['form']
+        assert client.get(PATH,headers=h).json()['orders'][0]['form']['note']=='Test order'
+        db_cursor.execute("SELECT notes FROM expected_receipts WHERE id=ANY(%s)",(ids,))
+        assert not any(r['notes'] for r in db_cursor.fetchall())
+        return
+    db_cursor.execute("UPDATE expected_receipts SET expected_qty=40 WHERE id=ANY(%s)",(ids,))
+    db_cursor.execute("UPDATE expected_receipts SET status='cancelled' WHERE id=%s",(ids[1],))
+    if case=='quantity':
+        row=client.get(PATH,headers=h).json()['orders'][0]
+        assert row['states']==['open','cancelled']
+        assert [(l['quantity'],l['unit']) for l in row['form']['items']]==[('40','lb'),('640','oz')]
+        return
+    if case=='received':
+        receive(client,delivery,actors['floor']['key'],po_number=po['form']['number'])
+    new=dict(po,id=str(uuid4()))
+    assert client.post(PATH,json=new,headers=h).status_code==409
+    db_cursor.execute("UPDATE expected_receipts SET status='cancelled' WHERE id=ANY(%s)",(ids,))
+    assert client.post(PATH,json=new,headers=h).status_code==(409 if case=='received' else 200)
+
+
+def test_discard_keeps_draft(client,db_cursor,actors,po):
+    h=headers(actors['office']['key'])
+    assert client.post(PATH,json=po,headers=h).status_code==200
+    request=dict(po,revision=1,discard_reason='   ')
+    assert client.post(PATH,json=request,headers=h).status_code==422
+    request.update(discard_reason='Duplicate request',form={})
+    assert client.post(PATH,json=request,headers=h).status_code==200
+    assert not client.get(PATH,headers=h).json()['orders']
+    db_cursor.execute("SELECT form FROM purchase_orders WHERE id=%s",(po['id'],))
+    form=db_cursor.fetchone()['form']
+    assert form['discard_reason']=='Duplicate request' and form['number']=='QP-9401'
+    assert client.post(PATH,json=dict(po,revision=2,finish=True),headers=h).status_code==409
+
+
+def test_purchase_limits(client,db_cursor,actors,po):
+    h=headers(actors['office']['key'])
+    for field in ('buyer','note','channel','number','name'):
+        assert client.post(PATH,json=dict(po,form={field:'x'*3001}),headers=h).status_code==422
+    assert client.post(PATH,json=dict(po,form={'items':[{'quantity':'2'*101}]}),headers=h).status_code==422
+
+
+def test_purchase_page_limit(client,db_cursor,actors,po):
+    h=headers(actors['office']['key'])
+    db_cursor.execute("""INSERT INTO purchase_orders(id,revision,form,saved_by)
+        SELECT gen_random_uuid(),1,'{"items":[]}'::jsonb,%s FROM generate_series(1,102)""",(actors['office']['id'],))
+    a=client.get(PATH,headers=h).json()
+    b=client.get(PATH+'?offset=100',headers=h).json()
+    assert len(a['orders'])==100 and len(b['orders'])==2
+    assert len({o['id'] for o in a['orders']+b['orders']})==102
+
+
+def test_print_includes_status():
+    js=Path('dashboard/purchase-orders.js').read_text()
+    assert "row.lastChild.className = 'noprint'" not in js
+    assert "[record.states[i]],tr).className = 'noprint'" not in js

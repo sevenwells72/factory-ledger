@@ -62,12 +62,11 @@
       const table = el('table',undefined,paper), row = el('tr',undefined,el('thead',undefined,table));
       for (const name of [t('Product','Producto'),t('Quantity','Cantidad'),t('Unit','Unidad'),t('Oats','Avena'),t('Status','Estado')])
         el('th',name,row);
-      row.lastChild.className = 'noprint';
       const body = el('tbody',undefined,table);
       f.items.forEach((item,i) => {
         const tr = el('tr',undefined,body);
         for (const text of [item.name,item.quantity,units()[item.unit],marks[item.oats] || '—']) el('td',text,tr);
-        el('td',({open:t('Open','Pendiente'),closed:t('Closed','Cerrado'),cancelled:t('Cancelled','Cancelado')})[record.states[i]],tr).className = 'noprint';
+        el('td',({open:t('Open','Pendiente'),closed:t('Closed','Cerrado'),cancelled:t('Cancelled','Cancelado')})[record.states[i]],tr);
         Array.from(tr.cells).forEach((cell,index)=>{cell.dataset.label=row.cells[index].textContent;});
       });
       if (f.note) el('p',f.note,paper).className = 'noprint';
@@ -96,22 +95,29 @@
     }
     draw();
     button(form,t('Add product','Agregar producto'),()=>{f.items.push({}); draw();});
-    async function save(finish) {
+    async function save(finish,discard_reason) {
       if (form.disabled || (finish && !confirm(t('Finish and create expected deliveries?','¿Finalizar y crear entregas previstas?')))) return;
       form.disabled = true;
       try {
-        await ui.request(path,{id:record.id,revision:record.revision,form:f,finish});
+        await ui.request(path,{id:record.id,revision:record.revision,form:discard_reason?{}:f,finish,discard_reason});
         if (active === record) await load();
       } catch(e) { if (active === record) {form.disabled = false; ui.failure(e);} }
     }
+    if(record.revision)button(form,t('Discard draft','Descartar borrador'),()=>{
+      const why=prompt(t('Why discard this draft?','¿Por qué descartas este borrador?'));
+      if(why===null)return;
+      if(!why.trim())return ui.notice(t('Enter a reason.','Escribe un motivo.'));
+      save(false,why);
+    });
     button(form,t('Save draft','Guardar borrador'),()=>save(false));
     button(form,t('Finish purchase','Finalizar compra'),()=>save(true)).className = 'primary';
   }
-  async function load() {
+  async function load(offset=0) {
+    if(!Number.isInteger(offset))offset=0;
     clear(); const current = epoch;
     if (!ui.session.token || !FLDashboard.writesEnabled) return;
     try {
-      const data = await ui.request(path);
+      const data = await ui.request(offset?path+'?offset='+offset:path);
       if (current !== epoch) return;
       if (data.edit) button(root,t('New purchase','Nueva compra'),()=>show({id:crypto.randomUUID(),revision:0,form:{items:[{}]}})).className = 'primary';
       for (const done of data.edit ? [false,true] : [true]) {
@@ -121,6 +127,8 @@
         for (const o of list) button(root,[o.form.number,o.form.name || t('No supplier','Sin proveedor'),
           o.form.expected || ui.plantTime(o.saved_at,ui.lang)].filter(Boolean).join(' · '),()=>show(o));
       }
+      if(offset)button(root,t('Newer purchases','Compras más recientes'),()=>load(offset-100));
+      if(data.orders.length===100)button(root,t('Older purchases','Compras anteriores'),()=>load(offset+100));
     } catch(e) { if (current === epoch) ui.failure(e); }
   }
   window.addEventListener('ledger-auth',load);

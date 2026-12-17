@@ -7,6 +7,7 @@ from fastapi import Depends, HTTPException, Request
 from psycopg2.extras import Json
 from pydantic import BaseModel, Field
 
+import receive_matching
 import permissions
 import resolution
 import supplier_joins
@@ -15,22 +16,24 @@ ROUTES = {('GET', '/purchase-orders'), ('POST', '/purchase-orders')}
 
 
 class Item(BaseModel):
+    model_config = {'str_max_length': 256}
     product: int | None = None
     name: str = ''
-    quantity: str = ''
+    quantity: str = Field('',max_length=60)
     unit: str = ''
     oats: str = ''
 
 
 class Form(BaseModel):
+    model_config = {'str_max_length': 256}
     supplier: int | None = None
     name: str = ''
-    number: str = ''
+    number: str = Field('',max_length=100)
     expected: str = ''
     buyer: str = ''
     channel: str = ''
-    note: str = ''
-    items: list[Item] = Field(default_factory=list)
+    note: str = Field('',max_length=2000)
+    items: list[Item] = Field(default_factory=list,max_length=100)
 
 
 class Save(BaseModel):
@@ -38,6 +41,7 @@ class Save(BaseModel):
     revision: int = Field(ge=0)
     form: Form
     finish: bool = False
+    discard_reason: str | None = Field(None,max_length=1000)
 
 
 def fail(en, es, status=422):
@@ -92,6 +96,20 @@ def pounds(cur, item, product, pos):
     return amount
 
 
+def in_use(api,cur,sid,number):
+    prior=api._dedupe_existing_receipts(cur,sid,number)
+    if not prior:
+        return False
+    ids=[r['id'] for r in prior]
+    cur.execute("SELECT status FROM expected_receipts WHERE id=ANY(%s) ORDER BY id FOR UPDATE",(ids,))
+    if any(r['status']!='cancelled' for r in cur.fetchall()):
+        return True
+    cur.execute(f"""SELECT 1 FROM expected_receipts er JOIN transactions t
+                    ON {receive_matching.received_filter(cur)}
+                    WHERE er.id=ANY(%s) LIMIT 1""",(ids,))
+    return bool(cur.fetchone())
+
+
 def finish_lines(api, cur, actor, form):
     if not form.buyer.strip() or not form.items or not form.supplier:
         fail('Choose a supplier, add a product and say who ordered.',
@@ -107,7 +125,7 @@ def finish_lines(api, cur, actor, form):
     except ValueError:
         fail('Check the expected date.', 'Revisa la fecha prevista.')
     api._lock_supplier_reference(cur, sid, form.number.strip() or None)
-    if form.number.strip() and api._dedupe_existing_receipts(cur, sid, form.number.strip()):
+    if form.number.strip() and in_use(api,cur,sid,form.number.strip()):
         fail('That supplier already has this PO. Check expected deliveries first.',
              'Ese proveedor ya tiene este pedido. Revisa las entregas previstas primero.', 409)
     grouped = {}
@@ -144,7 +162,7 @@ def finish_lines(api, cur, actor, form):
     form.items = [item for item, _ in grouped.values()]
     for item, weight in grouped.values():
         er = api._create_expected_receipt_core(cur, item.product, sid, weight, expected,
-                                               form.number, form.note, actor['name'])
+                                               form.number, None, actor['name'])
         if item.oats:
             cur.execute('UPDATE expected_receipts SET oats_kind=%s WHERE id=%s', (item.oats, er['id']))
         ids.append(er['id'])
@@ -155,32 +173,74 @@ def save_order(api, cur, actor, req):
     access(cur, actor, True)
     key = str(req.id)
     cur.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,122))', (key,))
-    cur.execute('SELECT revision,finished_at FROM purchase_orders WHERE id=%s FOR UPDATE', (key,))
+    cur.execute('SELECT revision,finished_at,form FROM purchase_orders WHERE id=%s FOR UPDATE', (key,))
     old = cur.fetchone()
-    if (old and old['finished_at']) or (old['revision'] if old else 0) != req.revision:
+    if (old and (old['finished_at'] or 'discard_reason' in old['form'])) or (old['revision'] if old else 0) != req.revision:
         fail('Already saved or changed. Reopen the purchase list before trying again.',
              'Ya se guardó o cambió. Vuelve a abrir la lista de compras antes de intentar otra vez.', 409)
+    if req.discard_reason is not None:
+        if not old or req.finish or not req.discard_reason.strip():
+            fail('Open a saved draft and type a reason to discard it.',
+                 'Abre un borrador guardado y escribe el motivo para descartarlo.')
+        cur.execute("""UPDATE purchase_orders SET form=form || jsonb_build_object('discard_reason',%s::text),
+                     saved_by=%s,saved_at=clock_timestamp(),revision=revision+1 WHERE id=%s""",
+                    (req.discard_reason.strip(),actor['id'],key))
+        return dict(id=key,revision=req.revision+1,discarded=True)
     ids = finish_lines(api, cur, actor, req.form) if req.finish else []
+    stored=req.form.model_dump()
+    if ids:
+        cur.execute("SELECT id,expected_qty FROM expected_receipts WHERE id=ANY(%s)",(ids,))
+        weights={r['id']:str(r['expected_qty']) for r in cur.fetchall()}
+        for item,er in zip(stored['items'],ids):
+            item['original_weight']=weights[er]
     cur.execute("""INSERT INTO purchase_orders(id,revision,form,saved_by,finished_at)
         VALUES (%s,%s,%s,%s,CASE WHEN %s THEN clock_timestamp() END)
         ON CONFLICT (id) DO UPDATE SET form=excluded.form, revision=excluded.revision,
         saved_by=excluded.saved_by,saved_at=clock_timestamp(),finished_at=excluded.finished_at""",
-                (key, req.revision + 1, Json(req.form.model_dump()), actor['id'], req.finish))
+                (key, req.revision + 1, Json(stored), actor['id'], req.finish))
     for index, er in enumerate(ids):
         cur.execute('INSERT INTO purchase_order_items VALUES (%s,%s,%s)', (key, index, er))
     return dict(id=key, revision=req.revision+1, expected=ids)
 
 
+def current_rows(cur,orders,edit):
+    by_id={o['id']:o for o in orders}
+    for row in orders:
+        if not edit:
+            row['form'].pop('note',None)
+        row['states']=[]
+    cur.execute("""SELECT i.purchase_id::text,i.position,e.status,e.expected_qty,p.type,p.uom,p.case_size_lb,
+                   p.pack_format,p.bags_per_case FROM purchase_order_items i
+                   JOIN expected_receipts e ON e.id=i.expected_id JOIN products p ON p.id=e.product_id
+                   WHERE i.purchase_id=ANY(%s::uuid[]) ORDER BY i.purchase_id,i.position""",(list(by_id),))
+    for r in cur.fetchall():
+        row=by_id[r['purchase_id']]
+        row['states'].append(r['status'])
+        item=row['form']['items'][r['position']]
+        saved=item.pop('original_weight',None)
+        try:
+            # Older purchases predate the stored conversion.
+            original=Decimal(saved) if saved else pounds(cur,Item(**item),r,r['position']+1)
+        except HTTPException:
+            original=None
+        if original:
+            count=Decimal(item['quantity'])*r['expected_qty']/original
+            if item['unit'] in ('oz','lb') or count==int(count):
+                item['quantity']=format(count.normalize(),'f')
+                continue
+        item.update(quantity=format(r['expected_qty'].normalize(),'f'),unit='lb')
+    return orders
+
+
 def register_routes(app, api):
     @app.get('/purchase-orders')
-    def purchases(request: Request, _: bool = Depends(api.verify_api_key)):
+    def purchases(request: Request, offset: int = 0, _: bool = Depends(api.verify_api_key)):
         with api.get_transaction() as cur:
             edit = access(cur, api._actor_identity(request))
-            cur.execute("""SELECT p.id::text,p.form,p.revision,p.saved_at,p.finished_at,
-                ARRAY(SELECT e.status FROM purchase_order_items i JOIN expected_receipts e ON e.id=i.expected_id
-                      WHERE i.purchase_id=p.id ORDER BY i.position) AS states
-                FROM purchase_orders p WHERE %s OR p.finished_at IS NOT NULL ORDER BY p.saved_at DESC""", (edit,))
-            return dict(edit=edit, orders=cur.fetchall())
+            cur.execute("""SELECT p.id::text,p.form,p.revision,p.saved_at,p.finished_at
+                FROM purchase_orders p WHERE (%s OR p.finished_at IS NOT NULL) AND NOT (p.form ? 'discard_reason')
+                ORDER BY p.saved_at DESC,p.id LIMIT 100 OFFSET %s""", (edit,max(offset,0)))
+            return dict(edit=edit, orders=current_rows(cur,cur.fetchall(),edit))
 
     @app.post('/purchase-orders')
     def purchase_save(req: Save, request: Request, _: bool = Depends(api.verify_api_key)):
