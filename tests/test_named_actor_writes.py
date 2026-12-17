@@ -252,6 +252,9 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/stock-counts/{count_id}/review'),
         # 117: the end-of-day check of Ready orders (the handlers let only Arturo and Michael in).
         ('GET', '/ready-check'), ('POST', '/ready-check/{order_id}'),
+        # 125: pallet entry for an order (any named person looks; the handlers let only Arturo and Michael enter).
+        ('GET', '/sales/orders/{order_id}/pallets'), ('POST', '/sales/orders/{order_id}/pallets'),
+        ('POST', '/sales/orders/{order_id}/pallets/{entry_id}/remove'), ('POST', '/sales/orders/{order_id}/pallets/confirm-short'),
     }
     assert ('POST', '/products/resolve') not in main.DASHBOARD_KEY_ALLOWLIST
 

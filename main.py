@@ -56,6 +56,7 @@ import supplier_codes as supplier_lot_list
 import purchase_requests
 import stock_check
 import ready_check
+import pallet_entry
 import supplier_joins
 import weekly_view
 import ship_proof
@@ -3209,6 +3210,8 @@ ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_check.ROUTES
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_counts.ROUTES
 # 117: the end-of-day check of Ready orders. The handlers let only Arturo and Michael in.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ready_check.ROUTES | supplier_joins.ROUTES
+# 125: pallet entry for an order (card B28). Any named person may look; the handlers let only Arturo and Michael enter.
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | pallet_entry.ROUTES
 
 
 # Simple user selection (migration 091): what a person tapped on an
@@ -3227,7 +3230,8 @@ SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_ti
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
                        | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES
-                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES)
+                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES
+                       | pallet_entry.ROUTES)
 # A person tapped on an approved browser may open the BOL photo linked to a receipt.
 SELECTION_ALLOWLIST = SELECTION_ALLOWLIST | receiving_form.PHOTO_ROUTES
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
@@ -22505,3 +22509,5 @@ stock_check.register_routes(app, sys.modules[__name__])
 stock_counts.register_routes(app, sys.modules[__name__])
 ready_check.register_routes(app, sys.modules[__name__])
 supplier_joins.register_routes(app, sys.modules[__name__])
+# Pallet entry for an order: /sales/orders/{id}/pallets list, add, remove, confirm going out short (migration 125; card B28).
+pallet_entry.register_routes(app, sys.modules[__name__])

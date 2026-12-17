@@ -1,0 +1,348 @@
+"""Pallet entry for an order (migration 125; card B28).
+
+Workers build the pallets and write a label on each (product, date). Arturo then enters into FL,
+for each pallet: the product, the date read from the label and how many cases. FL compares what
+is on the pallets with what the order still has to ship and shows every difference. Arturo fixes
+the entry, or confirms that the order is going out short.
+
+* A pallet entry is only a record. It never ships or closes the order, never sets the Ready tick,
+  never moves stock and prints nothing. Only the Ship entry records what left.
+* "Ordered" is what the order still has to ship: its lines that are not cancelled and not a
+  service charge, minus posted shipments. Cases where the product has a case size, pounds otherwise.
+* Entries are only added. A wrong one is taken out with a reason and stays on record.
+* An entry that puts a product over the order is still saved: the comparison shows it.
+* "Going out short" is kept with the comparison of that moment. Any later change to the pallets
+  or to the order makes it old, and the page asks again.
+* Arturo enters; Michael may too (the same two as the Ready check). The backup floor person is
+  not a named person in FL yet. Every signed-in person may look.
+
+Off until migration 125's marker exists.
+"""
+import json
+from datetime import date
+from decimal import Decimal
+from typing import Optional
+
+from fastapi import Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+import purchase_requests
+import ready_check
+
+MARKER = '125_order_pallets'
+CHECKERS = ready_check.CHECKERS
+MAX_QUANTITY = Decimal('99999')
+EPS = Decimal('0.0001')
+
+ROUTES = frozenset({('GET', '/sales/orders/{order_id}/pallets'), ('POST', '/sales/orders/{order_id}/pallets'),
+                    ('POST', '/sales/orders/{order_id}/pallets/{entry_id}/remove'),
+                    ('POST', '/sales/orders/{order_id}/pallets/confirm-short')})
+
+# Pounds each product of the order still has to ship (lines that count; posted shipments only).
+ORDERED_SQL = f'''SELECT p.id AS product_id, p.name, p.case_size_lb,
+        SUM(GREATEST(l.quantity_lb - {ready_check.SHIPPED_SQL}, 0)) AS left_lb
+    FROM sales_order_lines l JOIN products p ON p.id=l.product_id
+    WHERE l.sales_order_id=%s AND l.line_status <> 'cancelled' AND NOT COALESCE(p.is_service,false)
+    GROUP BY p.id, p.name, p.case_size_lb ORDER BY p.name, p.id'''
+ENTRIES_SQL = '''SELECT e.id, e.pallet_number, e.product_id, p.name AS product, p.case_size_lb, e.label_date, e.no_label_date,
+        e.quantity, e.unit, e.entered_at, a.name AS entered_by, r.id AS removal_id, r.reason, r.removed_at, ra.name AS removed_by
+    FROM order_pallet_entries e JOIN products p ON p.id=e.product_id JOIN actors a ON a.id=e.entered_by_actor_id
+    LEFT JOIN order_pallet_removals r ON r.entry_id=e.id LEFT JOIN actors ra ON ra.id=r.removed_by_actor_id
+    WHERE e.sales_order_id=%s ORDER BY e.pallet_number, e.id'''
+
+
+def active(cur):
+    cur.execute('SELECT 1 FROM migration_markers WHERE name=%s', (MARKER,))
+    return cur.fetchone() is not None
+
+
+def fail(status, code, en, es):
+    raise HTTPException(status, {'error_code': code, 'message': en, 'message_es': es})
+
+
+def require_checker(cur, me):
+    if purchase_requests.who(cur, me) not in CHECKERS:
+        fail(403, 'PALLETS_ARTURO_MICHAEL_ONLY', 'Only Arturo or Michael enter pallets. Nothing was recorded.',
+             'Solo Arturo o Michael registran tarimas. No se registró nada.')
+
+
+def _unit(case_size_lb):
+    return 'cases' if case_size_lb and case_size_lb > 0 else 'lb'
+
+
+def _num(value):
+    """A number as plain text, the same for 2, 2.0 and 2.0000 (the stored comparison is compared as text)."""
+    d = Decimal(value).quantize(EPS)
+    return format(d.normalize(), 'f') if d else '0'
+
+
+def _who_when(name, at):
+    return {'by': name, 'at': at.isoformat()}
+
+
+def compare(cur, order_id):
+    """What the order still has to ship against what is on its pallets, product by product."""
+    cur.execute(ORDERED_SQL, (order_id,))
+    products = {}
+    for r in cur.fetchall():
+        unit, left = _unit(r['case_size_lb']), Decimal(r['left_lb'] or 0)
+        products[r['product_id']] = {'product_id': r['product_id'], 'name': r['name'], 'unit': unit, 'on_pallets': Decimal(0),
+                                     'ordered': left / Decimal(r['case_size_lb']) if unit == 'cases' else left}
+    cur.execute(ENTRIES_SQL, (order_id,))
+    current, removed = [], []
+    for e in cur.fetchall():
+        (removed if e['removal_id'] else current).append(e)
+    for e in current:
+        # A product taken off the order after it was put on a pallet still shows, as over.
+        p = products.setdefault(e['product_id'], {'product_id': e['product_id'], 'name': e['product'], 'unit': e['unit'],
+                                                  'on_pallets': Decimal(0), 'ordered': Decimal(0)})
+        quantity = Decimal(e['quantity'])
+        # Entered in pounds before the product got a case size: count it in cases now.
+        if e['unit'] == 'lb' and p['unit'] == 'cases' and e['case_size_lb']:
+            quantity = quantity / Decimal(e['case_size_lb'])
+        p['on_pallets'] += quantity
+    # Shipped in full and not on a pallet: nothing left to compare.
+    rows = [p for p in products.values() if p['ordered'] > EPS or p['on_pallets'] > EPS]
+    for p in rows:
+        p['difference'] = p['on_pallets'] - p['ordered']
+    if not current:
+        status = 'none'
+    elif any(p['difference'] > EPS for p in rows):
+        status = 'over'
+    elif any(p['difference'] < -EPS for p in rows):
+        status = 'short'
+    else:
+        status = 'matches'
+    snapshot = [{'product_id': p['product_id'], 'unit': p['unit'], 'ordered': _num(p['ordered']),
+                 'on_pallets': _num(p['on_pallets']), 'difference': _num(p['difference'])}
+                for p in sorted(rows, key=lambda p: p['product_id'])]
+    return rows, current, removed, status, snapshot
+
+
+def _entry(e):
+    return {'id': e['id'], 'pallet_number': e['pallet_number'], 'product_id': e['product_id'], 'product': e['product'],
+            'label_date': e['label_date'].isoformat() if e['label_date'] else None, 'no_label_date': e['no_label_date'],
+            'quantity': float(e['quantity']), 'unit': e['unit'], 'entered_by': e['entered_by'], 'entered_at': e['entered_at'].isoformat()}
+
+
+def _confirmed(cur, order_id, status, snapshot):
+    """The last "going out short", only while the comparison is still the one that was confirmed."""
+    if status != 'short':
+        return None
+    cur.execute('''SELECT k.differences, k.note, k.confirmed_at, a.name FROM order_pallet_confirmations k
+                   JOIN actors a ON a.id=k.confirmed_by_actor_id WHERE k.sales_order_id=%s ORDER BY k.id DESC LIMIT 1''', (order_id,))
+    last = cur.fetchone()
+    if not last:
+        return None
+    was = last['differences'] if not isinstance(last['differences'], str) else json.loads(last['differences'])
+    return {**_who_when(last['name'], last['confirmed_at']), 'note': last['note']} if was == snapshot else None
+
+
+def view(cur, order_id, me):
+    cur.execute('''SELECT so.id, so.order_number, c.name AS customer, so.customer_po, so.requested_ship_date, so.state
+                   FROM sales_orders so JOIN customers c ON c.id=so.customer_id WHERE so.id=%s''', (order_id,))
+    o = cur.fetchone()
+    if not o:
+        fail(404, 'ORDER_NOT_FOUND', 'FL cannot find this order. Go back to the orders list and open it again.',
+             'FL no encuentra este pedido. Vuelve a la lista de pedidos y ábrelo otra vez.')
+    rows, current, removed, status, snapshot = compare(cur, order_id)
+    pallets = {}
+    for e in current:
+        pallets.setdefault(e['pallet_number'], []).append(_entry(e))
+    return {'available': True,
+            'order': {'id': o['id'], 'order_number': o['order_number'], 'customer': o['customer'], 'customer_po': o['customer_po'],
+                      'ship_date': o['requested_ship_date'].isoformat() if o['requested_ship_date'] else None, 'state': o['state']},
+            'can_write': o['state'] == 'open' and purchase_requests.who(cur, me) in CHECKERS,
+            'products': [{'product_id': p['product_id'], 'name': p['name'], 'unit': p['unit'], 'ordered': float(_num(p['ordered'])),
+                          'on_pallets': float(_num(p['on_pallets'])), 'difference': float(_num(p['difference']))} for p in rows],
+            'pallets': [{'pallet_number': n, 'lines': lines} for n, lines in sorted(pallets.items())],
+            'removed': [{**_entry(e), 'reason': e['reason'], 'removed_by': e['removed_by'], 'removed_at': e['removed_at'].isoformat()}
+                        for e in removed],
+            'status': status, 'short_confirmed': _confirmed(cur, order_id, status, snapshot),
+            'next_pallet_number': min(max([e['pallet_number'] for e in current], default=0) + 1, 99)}
+
+
+class Entry(BaseModel):
+    pallet_number: int
+    product_id: int
+    label_date: Optional[date] = None
+    no_label_date: bool = False
+    quantity: Decimal
+    client_request_id: str = Field(..., min_length=8, max_length=100)
+
+
+class Removal(BaseModel):
+    reason: str = Field(..., max_length=2000)
+    client_request_id: str = Field(..., min_length=8, max_length=100)
+
+
+class ShortConfirmation(BaseModel):
+    note: Optional[str] = Field(default=None, max_length=2000)
+    client_request_id: str = Field(..., min_length=8, max_length=100)
+
+
+def _used():
+    fail(409, 'REQUEST_ID_USED', 'This entry was already sent for something else. Nothing was recorded. Refresh the page and enter it again.',
+         'Este registro ya se envió para otra cosa. No se registró nada. Actualiza la página y regístralo otra vez.')
+
+
+def _start(api, request, cur, order_id):
+    """Who is writing, the switch, and the order row held so one change at a time reaches an order."""
+    me = purchase_requests._me(api, request)
+    require_checker(cur, me)
+    if not active(cur):
+        fail(409, 'PALLETS_UNAVAILABLE', 'Pallet entry is not switched on yet. Nothing was recorded. Keep your pallet notes and contact the office.',
+             'El registro de tarimas aún no está activado. No se registró nada. Guarda tus notas de las tarimas y avisa a la oficina.')
+    cur.execute('SELECT id, state FROM sales_orders WHERE id=%s FOR UPDATE', (order_id,))
+    order = cur.fetchone()
+    if not order:
+        fail(404, 'ORDER_NOT_FOUND', 'FL cannot find this order. Nothing was recorded. Go back to the orders list and open it again.',
+             'FL no encuentra este pedido. No se registró nada. Vuelve a la lista de pedidos y ábrelo otra vez.')
+    return me, order
+
+
+def _open(order):
+    if order['state'] != 'open':
+        fail(409, 'ORDER_NOT_OPEN', 'This order is closed or cancelled. Nothing was recorded. Tell the office if it should still ship.',
+             'Este pedido está cerrado o cancelado. No se registró nada. Avisa a la oficina si todavía debe salir.')
+
+
+def register_routes(app, api):
+    # Left out of the published API description on purpose: no GPT or connector may offer them.
+    @app.get('/sales/orders/{order_id}/pallets', include_in_schema=False)
+    def order_pallets(order_id: int, request: Request, _: bool = Depends(api.verify_api_key)):
+        me = purchase_requests._me(api, request)
+        with api.get_transaction() as cur:
+            if not active(cur):
+                return {'available': False, 'message': 'Pallet entry is not switched on yet.',
+                        'message_es': 'El registro de tarimas aún no está activado.'}
+            return view(cur, order_id, me)
+
+    @app.post('/sales/orders/{order_id}/pallets', status_code=201, include_in_schema=False)
+    def order_pallet_add(order_id: int, req: Entry, request: Request, _: bool = Depends(api.verify_api_key)):
+        with api.get_transaction() as cur:
+            me, order = _start(api, request, cur, order_id)
+            # The same Save sent twice is one entry.
+            cur.execute('''SELECT sales_order_id, pallet_number, product_id, label_date, no_label_date, quantity, entered_by_actor_id
+                           FROM order_pallet_entries WHERE client_request_id=%s''', (req.client_request_id,))
+            before = cur.fetchone()
+            if before:
+                if tuple(before.values()) != (order_id, req.pallet_number, req.product_id, req.label_date, req.no_label_date,
+                                              req.quantity, me['id']):
+                    _used()
+                return {'replayed': True, **view(cur, order_id, me)}
+            _open(order)
+            if not 1 <= req.pallet_number <= 99:
+                fail(422, 'PALLET_NUMBER_INVALID', 'The pallet number must be from 1 to 99. Nothing was recorded. Correct the number and save again.',
+                     'El número de tarima debe ser de 1 a 99. No se registró nada. Corrige el número y guarda otra vez.')
+            if (req.label_date is not None) == req.no_label_date:
+                fail(422, 'LABEL_DATE_REQUIRED', 'Enter the date written on the pallet label, or choose "No date on label". Nothing was recorded.',
+                     'Escribe la fecha de la etiqueta de la tarima, o elige "Sin fecha en la etiqueta". No se registró nada.')
+            today = api.get_plant_now().date()
+            if req.label_date:
+                try:
+                    oldest = today.replace(year=today.year - 2)
+                except ValueError:                      # February 29
+                    oldest = today.replace(year=today.year - 2, day=28)
+                if req.label_date > today:
+                    fail(422, 'LABEL_DATE_IN_FUTURE', 'The label date is after today. Nothing was recorded. Read the label again and correct the date.',
+                         'La fecha de la etiqueta es posterior a hoy. No se registró nada. Lee la etiqueta otra vez y corrige la fecha.')
+                if req.label_date < oldest:
+                    fail(422, 'LABEL_DATE_TOO_OLD', 'The label date is more than 2 years ago. Nothing was recorded. Read the label again and correct the date.',
+                         'La fecha de la etiqueta es de hace más de 2 años. No se registró nada. Lee la etiqueta otra vez y corrige la fecha.')
+            rows = {p['product_id']: p for p in compare(cur, order_id)[0]}
+            product = rows.get(req.product_id)
+            if not product or product['ordered'] <= EPS:
+                fail(409, 'PRODUCT_NOT_ON_ORDER', 'This product is not waiting to ship on this order. Nothing was recorded. Check the label and the order; tell the office if the order is wrong.',
+                     'Este producto no está por salir en este pedido. No se registró nada. Revisa la etiqueta y el pedido; avisa a la oficina si el pedido está mal.')
+            if not req.quantity.is_finite() or req.quantity <= 0 or req.quantity > MAX_QUANTITY or req.quantity != req.quantity.quantize(EPS):
+                fail(422, 'QUANTITY_INVALID', 'Enter how many are on the pallet, more than zero. Nothing was recorded.',
+                     'Escribe cuántos hay en la tarima, más de cero. No se registró nada.')
+            if product['unit'] == 'cases' and req.quantity != req.quantity.to_integral_value():
+                fail(422, 'WHOLE_CASES_ONLY', 'Enter whole cases, with no decimals. Nothing was recorded. Count the cases and save again.',
+                     'Escribe cajas completas, sin decimales. No se registró nada. Cuenta las cajas y guarda otra vez.')
+            cur.execute('''INSERT INTO order_pallet_entries(sales_order_id, pallet_number, product_id, label_date, no_label_date, quantity, unit,
+                                                            entered_by_actor_id, client_request_id)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (client_request_id) DO NOTHING RETURNING id''',
+                        (order_id, req.pallet_number, req.product_id, req.label_date, req.no_label_date, req.quantity, product['unit'],
+                         me['id'], req.client_request_id))
+            saved = cur.fetchone()
+            if not saved:
+                _used()
+            api._record_actor_write(cur, request, 'order_pallet_entries', saved['id'])
+            return {'replayed': False, **view(cur, order_id, me)}
+
+    @app.post('/sales/orders/{order_id}/pallets/confirm-short', status_code=201, include_in_schema=False)
+    def order_pallet_confirm_short(order_id: int, req: ShortConfirmation, request: Request, _: bool = Depends(api.verify_api_key)):
+        note = (req.note or '').strip() or None
+        with api.get_transaction() as cur:
+            me, order = _start(api, request, cur, order_id)
+            cur.execute('SELECT sales_order_id, note, confirmed_by_actor_id FROM order_pallet_confirmations WHERE client_request_id=%s',
+                        (req.client_request_id,))
+            before = cur.fetchone()
+            if before:
+                if tuple(before.values()) != (order_id, note, me['id']):
+                    _used()
+                return {'replayed': True, **view(cur, order_id, me)}
+            _open(order)
+            if note and len(note) > 500:
+                fail(422, 'NOTE_TOO_LONG', 'The note is too long (500 characters at most). Nothing was recorded. Shorten it and confirm again.',
+                     'La nota es demasiado larga (500 caracteres como máximo). No se registró nada. Acórtala y confirma otra vez.')
+            _, _, _, status, snapshot = compare(cur, order_id)
+            if status == 'none':
+                fail(409, 'NO_PALLETS_ENTERED', 'No pallet is entered for this order yet. Nothing was recorded. Enter the pallets first.',
+                     'Aún no hay tarimas registradas para este pedido. No se registró nada. Registra primero las tarimas.')
+            if status == 'matches':
+                fail(409, 'PALLETS_MATCH_ORDER', 'The pallets match the order: it is not going out short. Nothing was recorded.',
+                     'Las tarimas coinciden con el pedido: no sale incompleto. No se registró nada.')
+            if status == 'over':
+                fail(409, 'PALLETS_OVER_ORDER', 'The pallets hold more than the order asks for. Nothing was recorded. Fix the entry first: remove the wrong line and enter it again.',
+                     'Las tarimas tienen más de lo que pide el pedido. No se registró nada. Corrige primero el registro: quita la línea equivocada y regístrala otra vez.')
+            if _confirmed(cur, order_id, status, snapshot):
+                fail(409, 'SHORT_ALREADY_CONFIRMED', 'Going out short is already confirmed for these pallets. Nothing new was recorded. Refresh the page.',
+                     'La salida incompleta ya está confirmada para estas tarimas. No se registró nada nuevo. Actualiza la página.')
+            cur.execute('''INSERT INTO order_pallet_confirmations(sales_order_id, confirmed_by_actor_id, note, differences, client_request_id)
+                           VALUES (%s,%s,%s,%s::jsonb,%s) ON CONFLICT (client_request_id) DO NOTHING RETURNING id''',
+                        (order_id, me['id'], note, json.dumps(snapshot), req.client_request_id))
+            saved = cur.fetchone()
+            if not saved:
+                _used()
+            api._record_actor_write(cur, request, 'order_pallet_confirmations', saved['id'])
+            return {'replayed': False, **view(cur, order_id, me)}
+
+    @app.post('/sales/orders/{order_id}/pallets/{entry_id}/remove', status_code=201, include_in_schema=False)
+    def order_pallet_remove(order_id: int, entry_id: int, req: Removal, request: Request, _: bool = Depends(api.verify_api_key)):
+        reason = req.reason.strip()
+        with api.get_transaction() as cur:
+            me, order = _start(api, request, cur, order_id)
+            cur.execute('SELECT entry_id, reason, removed_by_actor_id FROM order_pallet_removals WHERE client_request_id=%s',
+                        (req.client_request_id,))
+            before = cur.fetchone()
+            if before:
+                if tuple(before.values()) != (entry_id, reason, me['id']):
+                    _used()
+                return {'replayed': True, **view(cur, order_id, me)}
+            _open(order)
+            if not 3 <= len(reason) <= 500:
+                fail(422, 'REMOVE_REASON_REQUIRED', 'Say in a few words why this line is removed (3 to 500 characters). Nothing was changed.',
+                     'Di en pocas palabras por qué se quita esta línea (de 3 a 500 caracteres). No se cambió nada.')
+            cur.execute('''SELECT e.sales_order_id, r.id AS removal_id FROM order_pallet_entries e
+                           LEFT JOIN order_pallet_removals r ON r.entry_id=e.id WHERE e.id=%s''', (entry_id,))
+            entry = cur.fetchone()
+            if not entry:
+                fail(404, 'PALLET_ENTRY_NOT_FOUND', 'FL cannot find this pallet line. Nothing was changed. Refresh the page.',
+                     'FL no encuentra esta línea de tarima. No se cambió nada. Actualiza la página.')
+            if entry['sales_order_id'] != order_id:
+                fail(409, 'PALLET_ENTRY_OTHER_ORDER', 'This pallet line belongs to another order. Nothing was changed. Open that order to remove it.',
+                     'Esta línea de tarima es de otro pedido. No se cambió nada. Abre ese pedido para quitarla.')
+            if entry['removal_id']:
+                fail(409, 'PALLET_ENTRY_ALREADY_REMOVED', 'This pallet line was already removed. Nothing was changed. Refresh the page.',
+                     'Esta línea de tarima ya se quitó. No se cambió nada. Actualiza la página.')
+            cur.execute('''INSERT INTO order_pallet_removals(entry_id, reason, removed_by_actor_id, client_request_id)
+                           VALUES (%s,%s,%s,%s) ON CONFLICT (client_request_id) DO NOTHING RETURNING id''',
+                        (entry_id, reason, me['id'], req.client_request_id))
+            saved = cur.fetchone()
+            if not saved:
+                _used()
+            api._record_actor_write(cur, request, 'order_pallet_removals', saved['id'])
+            return {'replayed': False, **view(cur, order_id, me)}

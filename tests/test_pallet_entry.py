@@ -1,0 +1,343 @@
+"""Pallet entry for an order (migration 125, pallet_entry.py; B28), LOCAL test database only."""
+from datetime import timedelta
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+
+import main
+from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
+from tests.test_order_tickets import create_order, line_rows
+from tests.test_ready_check import named, ship
+from tests.test_ship_tickets import shipping, storage  # noqa: F401
+from tests.test_trusted_browsers import migrated, people  # noqa: F401
+from tests.test_write_tickets import headers  # noqa: F401
+
+pytestmark = pytest.mark.db
+ROOT = Path(__file__).resolve().parents[1]
+UP = ROOT / 'migrations/125_order_pallets.sql'
+DOWN = ROOT / 'migrations/down/125_order_pallets_down.sql'
+TABLES = ('order_pallet_entries', 'order_pallet_removals', 'order_pallet_confirmations')
+
+
+@pytest.fixture
+def on(db_cursor, people):
+    db_cursor.execute(UP.read_text())
+
+
+@pytest.fixture
+def key(actors):
+    return actors['owner']['key']
+
+
+def make_order(client, db_cursor, shipping, key, cases=4, bulk_lb=None):
+    """Granola by the 25 lb case, a pallet charge (a service line) and, when asked, coconut by the pound."""
+    p = shipping['products']
+    lines = [{'product_id': p['food'], 'quantity': cases, 'unit': 'cases', 'unit_price': 30, 'amount': 30 * cases},
+             {'product_id': p['pallet'], 'quantity': 3, 'unit': 'each', 'unit_price': 12.5, 'amount': 37.5}]
+    if bulk_lb:
+        lines.append({'product_id': p['bulk'], 'quantity': bulk_lb, 'unit': 'lb', 'unit_price': 2, 'amount': 2 * bulk_lb})
+    oid = create_order(client, shipping, key, lines=lines)['order_id']
+    rows = line_rows(db_cursor, oid)
+    return {'id': oid, 'food': p['food'], 'bulk': p['bulk'], 'pallet': p['pallet'],
+            'line': next(l for l in rows if l['product_id'] == p['food']), 'lines': rows}
+
+
+@pytest.fixture
+def order(client, db_cursor, shipping, key):
+    return make_order(client, db_cursor, shipping, key)
+
+
+def look(client, order, who='Arturo'):
+    r = client.get(f"/sales/orders/{order['id']}/pallets", headers=named(who))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def add(client, order, quantity=1, who='Arturo', request_id=None, **over):
+    body = {'pallet_number': 1, 'product_id': order['food'], 'label_date': main.get_plant_now().date().isoformat(),
+            'quantity': quantity, 'client_request_id': request_id or uuid4().hex, **over}
+    return client.post(f"/sales/orders/{order['id']}/pallets", headers=named(who), json=body)
+
+
+def remove(client, order, entry_id, reason='Wrong count on the label', who='Arturo', request_id=None):
+    return client.post(f"/sales/orders/{order['id']}/pallets/{entry_id}/remove", headers=named(who),
+                       json={'reason': reason, 'client_request_id': request_id or uuid4().hex})
+
+
+def confirm(client, order, note=None, who='Arturo', request_id=None):
+    return client.post(f"/sales/orders/{order['id']}/pallets/confirm-short", headers=named(who),
+                       json={'note': note, 'client_request_id': request_id or uuid4().hex})
+
+
+def code(response):
+    return response.json()['detail']['error_code']
+
+
+def product(view, product_id):
+    return next(p for p in view['products'] if p['product_id'] == product_id)
+
+
+def test_off_without_the_migration(client, people, order):
+    assert look(client, order) == {'available': False, 'message': 'Pallet entry is not switched on yet.',
+                                   'message_es': 'El registro de tarimas aún no está activado.'}
+    for refused in (add(client, order), remove(client, order, 1), confirm(client, order)):
+        assert refused.status_code == 409 and code(refused) == 'PALLETS_UNAVAILABLE'
+        assert refused.json()['detail']['message_es']
+
+
+def test_an_entry_is_kept_with_name_and_time_and_compared_with_the_order(client, db_cursor, on, order):
+    start = look(client, order)
+    assert (start['status'], start['pallets'], start['next_pallet_number'], start['can_write']) == ('none', [], 1, True)
+    assert start['order']['id'] == order['id'] and start['order']['state'] == 'open'
+    # The service line (pallet charge) is not compared.
+    assert [(p['product_id'], p['unit'], p['ordered'], p['on_pallets'], p['difference']) for p in start['products']] == [
+        (order['food'], 'cases', 4, 0, -4)]
+    saved = add(client, order, 3)
+    assert saved.status_code == 201, saved.text
+    now = saved.json()
+    assert now['replayed'] is False and now['status'] == 'short' and now['short_confirmed'] is None and now['next_pallet_number'] == 2
+    [pallet] = now['pallets']
+    [line] = pallet['lines']
+    assert (pallet['pallet_number'], line['product_id'], line['quantity'], line['unit'], line['no_label_date']) == (1, order['food'], 3, 'cases', False)
+    assert line['label_date'] == main.get_plant_now().date().isoformat()
+    assert product(now, order['food'])['difference'] == -1
+    db_cursor.execute('SELECT e.id, a.name FROM order_pallet_entries e JOIN actors a ON a.id=e.entered_by_actor_id')
+    [row] = db_cursor.fetchall()
+    assert line['entered_by'] == row['name'] and line['id'] == row['id']
+    db_cursor.execute("SELECT count(*) n FROM actor_write_audit WHERE target_table='order_pallet_entries' AND target_id=%s", (row['id'],))
+    assert db_cursor.fetchone()['n'] == 1
+    assert add(client, order, 1, pallet_number=2).json()['status'] == 'matches'
+
+
+def test_anyone_signed_in_may_look_and_only_arturo_and_michael_enter(client, on, order):
+    first = add(client, order, 1).json()['pallets'][0]['lines'][0]['id']
+    for who in ('Luz', 'Miriam'):
+        seen = look(client, order, who)
+        assert seen['can_write'] is False and seen['status'] == 'short' and len(seen['pallets']) == 1
+        for refused in (add(client, order, who=who), remove(client, order, first, who=who), confirm(client, order, who=who)):
+            assert refused.status_code == 403 and code(refused) == 'PALLETS_ARTURO_MICHAEL_ONLY'
+    assert look(client, order, 'Michael')['can_write'] is True
+    assert add(client, order, 1, who='Michael').status_code == 201
+    assert client.get(f"/sales/orders/{order['id']}/pallets", headers={'X-API-Key': 'not-a-key'}).status_code in (401, 403)
+    assert client.get('/sales/orders/999999999/pallets', headers=named('Arturo')).status_code == 404
+    assert add(client, {**order, 'id': 999999999}).status_code == 404
+
+
+def test_the_same_save_twice_is_one_entry_and_a_reused_number_is_refused(client, db_cursor, on, order):
+    request_id = uuid4().hex
+    assert add(client, order, 2, request_id=request_id).json()['replayed'] is False
+    again = add(client, order, 2, request_id=request_id)
+    assert again.status_code == 201 and again.json()['replayed'] is True
+    for other in (add(client, order, 3, request_id=request_id), add(client, order, 2, request_id=request_id, pallet_number=2),
+                  add(client, order, 2, request_id=request_id, who='Michael')):
+        assert other.status_code == 409 and code(other) == 'REQUEST_ID_USED'
+    db_cursor.execute('SELECT count(*) n FROM order_pallet_entries')
+    assert db_cursor.fetchone()['n'] == 1
+
+
+def test_whole_cases_and_pounds_with_decimals(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key, bulk_lb=100)
+    half = add(client, order, 1.5)
+    assert half.status_code == 422 and code(half) == 'WHOLE_CASES_ONLY'
+    for bad in (0, -1, 100000):
+        refused = add(client, order, bad)
+        assert refused.status_code == 422 and code(refused) == 'QUANTITY_INVALID'
+    for number in (0, 100):
+        refused = add(client, order, pallet_number=number)
+        assert refused.status_code == 422 and code(refused) == 'PALLET_NUMBER_INVALID'
+    pounds = add(client, order, 60.5, product_id=order['bulk'])
+    assert pounds.status_code == 201, pounds.text
+    found = product(pounds.json(), order['bulk'])
+    assert (found['unit'], found['ordered'], found['on_pallets'], found['difference']) == ('lb', 100, 60.5, -39.5)
+    assert look(client, order)['status'] == 'short'
+
+
+def test_the_label_date_or_no_date_on_label(client, db_cursor, on, order):
+    today = main.get_plant_now().date()
+    future = add(client, order, label_date=(today + timedelta(days=1)).isoformat())
+    assert future.status_code == 422 and code(future) == 'LABEL_DATE_IN_FUTURE'
+    old = add(client, order, label_date=(today - timedelta(days=800)).isoformat())
+    assert old.status_code == 422 and code(old) == 'LABEL_DATE_TOO_OLD'
+    for body in ({'label_date': None}, {'no_label_date': True}):          # neither, and both
+        refused = add(client, order, **body)
+        assert refused.status_code == 422 and code(refused) == 'LABEL_DATE_REQUIRED'
+    assert add(client, order, label_date=(today - timedelta(days=700)).isoformat()).status_code == 201
+    none = add(client, order, label_date=None, no_label_date=True)
+    assert none.status_code == 201, none.text
+    lines = none.json()['pallets'][0]['lines']
+    assert [(l['label_date'], l['no_label_date']) for l in lines] == [((today - timedelta(days=700)).isoformat(), False), (None, True)]
+    db_cursor.execute('SAVEPOINT rule')
+    with pytest.raises(Exception, match='order_pallet_entries_date_or_none'):
+        db_cursor.execute('''INSERT INTO order_pallet_entries(sales_order_id,pallet_number,product_id,quantity,unit,entered_by_actor_id,client_request_id)
+                             SELECT sales_order_id,1,product_id,1,'cases',entered_by_actor_id,'neither-date-nor-none' FROM order_pallet_entries LIMIT 1''')
+    db_cursor.execute('ROLLBACK TO SAVEPOINT rule')
+
+
+def test_a_product_that_is_not_waiting_on_this_order_is_refused(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key, bulk_lb=100)
+    for other in (order['pallet'], 999999999):                              # the service charge; no such product
+        refused = add(client, order, product_id=other)
+        assert refused.status_code == 409 and code(refused) == 'PRODUCT_NOT_ON_ORDER'
+    db_cursor.execute("UPDATE sales_order_lines SET line_status='cancelled' WHERE sales_order_id=%s AND product_id=%s", (order['id'], order['bulk']))
+    cancelled = add(client, order, 10, product_id=order['bulk'])
+    assert cancelled.status_code == 409 and code(cancelled) == 'PRODUCT_NOT_ON_ORDER'
+    assert [p['product_id'] for p in look(client, order)['products']] == [order['food']]
+
+
+def test_over_the_order_is_saved_and_shown(client, on, order):
+    over = add(client, order, 5)
+    assert over.status_code == 201, over.text
+    assert over.json()['status'] == 'over' and product(over.json(), order['food'])['difference'] == 1
+    refused = confirm(client, order)
+    assert refused.status_code == 409 and code(refused) == 'PALLETS_OVER_ORDER'
+
+
+def test_a_wrong_line_is_removed_with_a_reason_and_stays_on_record(client, db_cursor, on, order, shipping, key):
+    entry = add(client, order, 5).json()['pallets'][0]['lines'][0]['id']
+    short = remove(client, order, entry, reason='  x ')
+    assert short.status_code == 422 and code(short) == 'REMOVE_REASON_REQUIRED'
+    request_id = uuid4().hex
+    gone = remove(client, order, entry, reason=' Counted 5, the pallet holds 4 ', request_id=request_id)
+    assert gone.status_code == 201, gone.text
+    now = gone.json()
+    assert (now['status'], now['pallets'], now['next_pallet_number']) == ('none', [], 1)
+    [was] = now['removed']
+    assert (was['id'], was['reason'], was['quantity']) == (entry, 'Counted 5, the pallet holds 4', 5) and was['removed_by'] and was['removed_at']
+    assert remove(client, order, entry, reason='Counted 5, the pallet holds 4', request_id=request_id).json()['replayed'] is True
+    assert code(remove(client, order, entry, reason='Another reason', request_id=request_id)) == 'REQUEST_ID_USED'
+    twice = remove(client, order, entry)
+    assert twice.status_code == 409 and code(twice) == 'PALLET_ENTRY_ALREADY_REMOVED'
+    assert remove(client, order, 999999999).status_code == 404
+    other = make_order(client, db_cursor, shipping, key, cases=6)
+    theirs = add(client, other, 1).json()['pallets'][0]['lines'][0]['id']
+    wrong = remove(client, order, theirs)
+    assert wrong.status_code == 409 and code(wrong) == 'PALLET_ENTRY_OTHER_ORDER'
+    assert len(look(client, other)['pallets']) == 1
+    db_cursor.execute("SELECT count(*) n FROM actor_write_audit WHERE target_table='order_pallet_removals'")
+    assert db_cursor.fetchone()['n'] == 1
+    assert add(client, order, 4).json()['status'] == 'matches'
+
+
+def test_only_what_is_still_to_ship_is_compared(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key, bulk_lb=100)
+    assert sorted((p['unit'], p['ordered']) for p in look(client, order)['products']) == [('cases', 4), ('lb', 100)]
+    ship(client, order, shipping, key, 25)                                   # one case really left
+    db_cursor.execute("UPDATE sales_order_lines SET line_status='cancelled' WHERE sales_order_id=%s AND product_id=%s", (order['id'], order['bulk']))
+    seen = look(client, order)
+    assert [(p['product_id'], p['ordered']) for p in seen['products']] == [(order['food'], 3)]
+    assert add(client, order, 3).json()['status'] == 'matches'
+    # A voided shipment did not leave: the case is to ship again.
+    db_cursor.execute('SELECT transaction_id FROM sales_order_shipments WHERE sales_order_line_id=%s', (order['line']['id'],))
+    void = client.post(f"/void/{db_cursor.fetchone()['transaction_id']}", json={'reason': 'TEST wrong truck'}, headers=headers(key))
+    assert void.status_code == 200, void.text
+    after = look(client, order)
+    assert product(after, order['food'])['ordered'] == 4 and after['status'] == 'short'
+
+
+def test_going_out_short_is_confirmed_only_when_short(client, db_cursor, on, order):
+    nothing = confirm(client, order)
+    assert nothing.status_code == 409 and code(nothing) == 'NO_PALLETS_ENTERED'
+    add(client, order, 3)
+    request_id = uuid4().hex
+    done = confirm(client, order, note='  Customer agreed to 3 cases ', request_id=request_id)
+    assert done.status_code == 201, done.text
+    said = done.json()['short_confirmed']
+    assert said['note'] == 'Customer agreed to 3 cases' and said['by'] and said['at'] and done.json()['status'] == 'short'
+    assert confirm(client, order, note='Customer agreed to 3 cases', request_id=request_id).json()['replayed'] is True
+    assert code(confirm(client, order, note='Something else', request_id=request_id)) == 'REQUEST_ID_USED'
+    twice = confirm(client, order)
+    assert twice.status_code == 409 and code(twice) == 'SHORT_ALREADY_CONFIRMED'
+    db_cursor.execute('SELECT differences FROM order_pallet_confirmations')
+    [row] = db_cursor.fetchall()
+    assert row['differences'] == [{'product_id': order['food'], 'unit': 'cases', 'ordered': '4', 'on_pallets': '3', 'difference': '-1'}]
+    db_cursor.execute("SELECT count(*) n FROM actor_write_audit WHERE target_table='order_pallet_confirmations'")
+    assert db_cursor.fetchone()['n'] == 1
+    add(client, order, 1, pallet_number=2)
+    matches = confirm(client, order)
+    assert matches.status_code == 409 and code(matches) == 'PALLETS_MATCH_ORDER'
+
+
+def test_a_confirmation_is_old_after_the_pallets_or_the_order_change(client, db_cursor, on, order):
+    first = add(client, order, 2).json()['pallets'][0]['lines'][0]['id']
+    assert confirm(client, order).json()['short_confirmed']
+    more = add(client, order, 1, pallet_number=2).json()
+    assert more['status'] == 'short' and more['short_confirmed'] is None      # still short, by another amount
+    assert confirm(client, order).json()['short_confirmed']
+    # The office changes the order: the confirmation was for the old quantity.
+    db_cursor.execute('UPDATE sales_order_lines SET quantity_lb=quantity_lb+25 WHERE id=%s', (order['line']['id'],))
+    assert look(client, order)['short_confirmed'] is None
+    db_cursor.execute('UPDATE sales_order_lines SET quantity_lb=quantity_lb-25 WHERE id=%s', (order['line']['id'],))
+    assert look(client, order)['short_confirmed']                             # back to exactly what was confirmed
+    assert remove(client, order, first).json()['short_confirmed'] is None
+
+
+def test_nothing_else_changes(client, db_cursor, on, order, key):
+    r = client.post(f"/sales-orders/{look(client, order)['order']['order_number']}/ready", headers={'X-API-Key': key}, json={'ready': False})
+    assert r.status_code == 200, r.text
+
+    def state():
+        found = {}
+        for table in ('transactions', 'transaction_lines', 'lots', 'sales_order_shipments', 'shipments', 'sales_order_lines', 'write_tickets'):
+            db_cursor.execute(f'SELECT count(*) n FROM {table}')
+            found[table] = db_cursor.fetchone()['n']
+        db_cursor.execute('SELECT state, status, updated_at FROM sales_orders WHERE id=%s', (order['id'],))
+        found['order'] = dict(db_cursor.fetchone())
+        db_cursor.execute('SELECT id, quantity_lb, quantity_shipped_lb, line_status FROM sales_order_lines WHERE sales_order_id=%s ORDER BY id', (order['id'],))
+        found['lines'] = [dict(l) for l in db_cursor.fetchall()]
+        db_cursor.execute('SELECT f.ready, f.ready_at, f.note, f.updated_at FROM sales_order_flags f JOIN sales_orders so ON so.order_number=f.so_number WHERE so.id=%s', (order['id'],))
+        found['ready'] = [dict(f) for f in db_cursor.fetchall()]
+        db_cursor.execute('SELECT COALESCE(SUM(quantity_lb),0) lb FROM transaction_lines')
+        found['stock'] = db_cursor.fetchone()['lb']
+        return found
+
+    before = state()
+    entry = add(client, order, 5).json()['pallets'][0]['lines'][0]['id']
+    assert remove(client, order, entry).status_code == 201
+    assert add(client, order, 3).status_code == 201
+    assert confirm(client, order).status_code == 201
+    assert state() == before
+
+
+def test_a_closed_order_takes_no_more_entries(client, db_cursor, on, order):
+    entry = add(client, order, 3).json()['pallets'][0]['lines'][0]['id']
+    db_cursor.execute("UPDATE sales_orders SET state='closed', state_reason='short_closed' WHERE id=%s", (order['id'],))
+    for refused in (add(client, order), remove(client, order, entry), confirm(client, order)):
+        assert refused.status_code == 409 and code(refused) == 'ORDER_NOT_OPEN'
+    seen = look(client, order)
+    assert seen['can_write'] is False and len(seen['pallets']) == 1
+
+
+@pytest.mark.parametrize('table', TABLES)
+@pytest.mark.parametrize('change', ['UPDATE {} SET client_request_id=client_request_id', 'DELETE FROM {}'])
+def test_rows_cannot_be_changed_or_deleted(client, db_cursor, on, order, table, change):
+    entry = add(client, order, 5).json()['pallets'][0]['lines'][0]['id']
+    assert remove(client, order, entry).status_code == 201
+    add(client, order, 3)
+    assert confirm(client, order).status_code == 201
+    db_cursor.execute(f'SELECT count(*) n FROM {table}')
+    assert db_cursor.fetchone()['n'] >= 1
+    db_cursor.execute('SAVEPOINT keep')
+    with pytest.raises(Exception, match='append-only|append only'):
+        db_cursor.execute(change.format(table))
+    db_cursor.execute('ROLLBACK TO SAVEPOINT keep')
+
+
+def test_migration_reruns_and_the_way_back_refuses_with_entries(client, db_cursor, on, order):
+    db_cursor.execute(UP.read_text())
+    db_cursor.execute("SELECT pg_get_constraintdef(oid) d FROM pg_constraint WHERE conname='actor_write_audit_target_table_check'")
+    definition = db_cursor.fetchone()['d']
+    assert all(definition.count(f"'{t}'") == 1 for t in TABLES)
+    db_cursor.execute(DOWN.read_text())
+    db_cursor.execute(DOWN.read_text())
+    assert look(client, order)['available'] is False
+    db_cursor.execute("SELECT count(*) n FROM pg_tables WHERE tablename = ANY(%s)", (list(TABLES),))
+    assert db_cursor.fetchone()['n'] == 0
+    db_cursor.execute(UP.read_text())
+    assert add(client, order).status_code == 201
+    db_cursor.execute('SAVEPOINT back')
+    with pytest.raises(Exception, match='keep it'):
+        db_cursor.execute(DOWN.read_text())
+    db_cursor.execute('ROLLBACK TO SAVEPOINT back')
+    db_cursor.execute("SELECT relrowsecurity FROM pg_class WHERE relname = ANY(%s)", (list(TABLES),))
+    assert [r['relrowsecurity'] for r in db_cursor.fetchall()] == [True, True, True]

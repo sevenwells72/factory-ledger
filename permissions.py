@@ -411,6 +411,9 @@ UNGATED_ROUTES = frozenset({
     ('POST', '/purchase-requests/{request_id}/unlink'),  # 114: same
     ('POST', '/purchase-requests/{request_id}/cancel'),  # 114: Luz or Michael; Arturo his own while not ordered
     ('POST', '/ready-check/{order_id}'),             # 117: Arturo or Michael only, checked in the handler; a record, no stock
+    ('POST', '/sales/orders/{order_id}/pallets'),                    # 125: Arturo or Michael only, checked in the handler; a record, no stock
+    ('POST', '/sales/orders/{order_id}/pallets/{entry_id}/remove'),  # 125: same
+    ('POST', '/sales/orders/{order_id}/pallets/confirm-short'),      # 125: same
 })
 
 
