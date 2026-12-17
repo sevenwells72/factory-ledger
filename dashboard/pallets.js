@@ -1,0 +1,148 @@
+/* Pallets of an order (migration 125; card B28). Arturo enters each pallet from its label: product, the date
+   on the label (or "No date on label") and the count. FL compares the pallets with what the order still has
+   to ship. A wrong line is removed with a reason; an order going out short is confirmed. Only a record:
+   nothing ships, no stock moves, the Ready tick does not change. FL decides who may enter and checks every
+   rule; the page only shows what FL returns. */
+(() => {
+  const ui=FLLedger;ui.bind();let data=null,revision=0,person=0,saving=-1;   // saving: the person whose entry is on its way
+  let draft=null,removing=null,short={note:'',key:null};
+  const content=document.getElementById('content');
+  const orderId=(()=>{try{return Number(new URLSearchParams(window.location.search).get('order'))||null;}catch(e){return null;}})();
+  const path='/sales/orders/'+orderId+'/pallets';
+  const newKey=()=>window.crypto?.randomUUID?.()||'pl-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12);
+  const num=value=>ui.formatNumber?ui.formatNumber(Number(value)):String(Number(value));
+  const day=value=>new Date(value+'T12:00:00Z').toLocaleDateString(ui.lang==='es'?'es-US':'en-US',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'});
+  const when=value=>new Date(value).toLocaleString(ui.lang==='es'?'es-US':'en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  const plantToday=()=>new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+  const units={cases:['cases','cajas'],lb:['lb','lb']},single={cases:['case','caja'],lb:['lb','lb']};
+  const amount=(value,unit,es)=>num(value)+' '+(Number(value)===1?single:units)[unit][es?1:0];
+  function line(parent,en,es){const p=ui.el('p',ui.t(en,es),parent);p.className='notice-meta';return p;}
+  function field(parent,en,es,tag){const label=ui.el('label',ui.t(en,es),parent);return ui.el(tag||'input',undefined,label);}
+  function button(parent,en,es,primary){const b=ui.el('button',ui.t(en,es),parent);b.type='button';if(primary)b.className='primary';return b;}
+  function blank(){const waiting=(data?.products||[]).filter(p=>p.ordered>0);
+    return {pallet:String(data?.next_pallet_number||1),product:waiting.length===1?String(waiting[0].product_id):'',date:'',noDate:false,quantity:'',key:null};}
+
+  // One entry at a time. The same Save sent again after a lost answer keeps its number, so it is one entry;
+  // a refusal, or any change to what was typed, gets a new number.
+  async function send(to,body,holder,done){
+    if(saving===person)return;const mine=saving=person;revision++;   // a page asked for before this Save is old
+    if(!holder.key)holder.key=newKey();
+    try{const r=await ui.request(to,{...body,client_request_id:holder.key});if(mine!==person)return;holder.key=null;data=r;done(r);render();}
+    catch(error){if(mine!==person)return;if(error?.status>=400&&error.status<500)holder.key=null;ui.failure(error);}
+    finally{if(saving===mine)saving=-1;}}
+  const hide=()=>{document.getElementById('notice').hidden=true;};
+
+  function difference(p,es){
+    if(Math.abs(p.difference)<0.00005)return es?'coincide':'matches';
+    return p.difference<0?(es?'faltan '+amount(-p.difference,p.unit,true):'short by '+amount(-p.difference,p.unit)):(es?'sobran '+amount(p.difference,p.unit,true):'over by '+amount(p.difference,p.unit));}
+  function comparison(){
+    const words={none:['No pallet is entered yet.','Aún no hay tarimas registradas.'],matches:['The pallets match the order.','Las tarimas coinciden con el pedido.'],
+      short:['Short: the pallets hold less than the order.','Incompleto: las tarimas tienen menos que el pedido.'],
+      over:['Over: the pallets hold more than the order. Fix the entry.','De más: las tarimas tienen más que el pedido. Corrige el registro.']}[data.status];
+    const box=ui.el('section',undefined,content);box.className='notice-item';
+    const head=ui.el('h2',ui.t(words[0],words[1]),box);head.dataset.status=data.status;
+    const table=ui.el('table',undefined,box);table.dataset.comparison='';const top=ui.el('tr',undefined,ui.el('thead',undefined,table));
+    for(const [en,es] of [['Product','Producto'],['Ordered','Pedido'],['On pallets','En tarimas'],['Difference','Diferencia']])ui.el('th',ui.t(en,es),top);
+    const body=ui.el('tbody',undefined,table);
+    for(const p of data.products){const row=ui.el('tr',undefined,body);row.dataset.productId=p.product_id;
+      ui.el('td',p.name,row);ui.el('td',ui.t(amount(p.ordered,p.unit),amount(p.ordered,p.unit,true)),row);ui.el('td',ui.t(amount(p.on_pallets,p.unit),amount(p.on_pallets,p.unit,true)),row);
+      const cell=ui.el('td',ui.t(difference(p),difference(p,true)),row);cell.dataset.difference=p.difference<0?'short':p.difference>0?'over':'matches';}
+    if(!data.products.length)line(box,'Nothing is left to ship on this order.','No queda nada por enviar en este pedido.');}
+
+  function goingShort(){
+    if(data.status!=='short')return;
+    const box=ui.el('section',undefined,content);box.className='notice-item '+(data.short_confirmed?'read':'unread');box.dataset.short='';
+    const c=data.short_confirmed;
+    if(c){const p=ui.el('p',ui.t('Going out short: confirmed by '+c.by+' · '+when(c.at),'Sale incompleto: confirmado por '+c.by+' · '+when(c.at)),box);p.dataset.confirmed='';if(c.note)line(box,c.note,c.note);return;}
+    ui.el('h2',ui.t('Is this order going out short?','¿Este pedido sale incompleto?'),box);
+    line(box,'If a pallet is missing or a count is wrong, fix the entry below. If the order really leaves like this, confirm it.','Si falta una tarima o una cantidad está mal, corrige el registro abajo. Si el pedido de verdad sale así, confírmalo.');
+    if(!data.can_write)return;
+    const note=field(box,'Note (optional)','Nota (opcional)');note.maxLength=500;note.value=short.note;note.dataset.shortNote='';note.oninput=()=>{short.note=note.value;short.key=null;};
+    const actions=ui.el('div',undefined,box);actions.className='notice-actions';
+    const b=button(actions,'Confirm: going out short','Confirmar: sale incompleto',true);b.dataset.confirmShort='';
+    b.onclick=()=>send(path+'/confirm-short',{note:short.note.trim()||null},short,()=>{short={note:'',key:null};hide();});}
+
+  function entryText(e,es){return e.product+' · '+amount(e.quantity,e.unit,es)+' · '+(e.no_label_date?(es?'Sin fecha en la etiqueta':'No date on label'):(es?'etiqueta ':'label ')+day(e.label_date))+' · '+e.entered_by+' · '+when(e.entered_at);}
+  function pallets(){
+    ui.el('h2',ui.t('Pallets','Tarimas'),content);
+    if(!data.pallets.length)line(content,'None yet.','Ninguna todavía.');
+    for(const pallet of data.pallets){const card=ui.el('article',undefined,content);card.className='notice-item';card.dataset.palletCard=pallet.pallet_number;
+      ui.el('h2',ui.t('Pallet '+pallet.pallet_number,'Tarima '+pallet.pallet_number),card);
+      for(const e of pallet.lines){const row=ui.el('div',undefined,card);row.dataset.entryId=e.id;ui.el('p',ui.t(entryText(e),entryText(e,true)),row);
+        if(!data.can_write)continue;
+        const bar=()=>{const actions=ui.el('div',undefined,row);actions.className='notice-actions';return actions;};
+        if(removing?.id!==e.id){const b=button(bar(),'Remove','Quitar');b.dataset.remove='';b.onclick=()=>{removing={id:e.id,reason:'',key:null};render();};continue;}
+        const reason=field(row,'Why is this line removed?','¿Por qué se quita esta línea?');reason.maxLength=500;reason.value=removing.reason;reason.dataset.removeReason='';
+        reason.oninput=()=>{removing.reason=reason.value;removing.key=null;};
+        const actions=bar();const sure=button(actions,'Remove this line','Quitar esta línea',true);sure.dataset.removeConfirm='';
+        sure.onclick=()=>{const why=removing.reason.trim();
+          if(why.length<3){ui.notice(ui.t('Write in a few words why this line is removed. Nothing was changed.','Escribe en pocas palabras por qué se quita esta línea. No se cambió nada.'));return;}
+          const holder=removing;return send(path+'/'+e.id+'/remove',{reason:why},holder,()=>{removing=null;hide();});};
+        const keep=button(actions,'Keep it','Dejarla');keep.dataset.removeCancel='';keep.onclick=()=>{removing=null;render();};}}}
+
+  function form(){
+    if(!data.can_write)return;
+    const waiting=data.products.filter(p=>p.ordered>0);if(!waiting.length)return;
+    if(!draft)draft=blank();
+    const box=ui.el('section',undefined,content);box.className='panel';box.dataset.addForm='';
+    ui.el('h2',ui.t('Add to a pallet','Agregar a una tarima'),box);
+    const touch=()=>{draft.key=null;};
+    const pallet=field(box,'Pallet number','Número de tarima');pallet.type='number';pallet.inputMode='numeric';pallet.min='1';pallet.max='99';pallet.step='1';pallet.value=draft.pallet;pallet.dataset.pallet='';
+    pallet.oninput=()=>{draft.pallet=pallet.value;touch();};
+    const select=field(box,'Product','Producto','select');select.dataset.product='';
+    const first=ui.el('option',ui.t('Choose the product','Elige el producto'),select);first.value='';
+    for(const p of waiting){const o=ui.el('option',p.name,select);o.value=String(p.product_id);}
+    select.value=draft.product;
+    const date=field(box,'Date on the pallet label','Fecha en la etiqueta de la tarima');date.type='date';date.max=plantToday();date.value=draft.date;date.disabled=draft.noDate;date.dataset.labelDate='';
+    date.oninput=()=>{draft.date=date.value;touch();};
+    const none=ui.el('label',undefined,box);none.className='check';const tick=ui.el('input',undefined,none);tick.type='checkbox';tick.checked=draft.noDate;tick.dataset.noDate='';
+    ui.el('span',ui.t('No date on label','Sin fecha en la etiqueta'),none);
+    tick.onchange=()=>{draft.noDate=tick.checked;if(draft.noDate)draft.date='';touch();render();};
+    const chosen=()=>waiting.find(p=>String(p.product_id)===draft.product);
+    const unit=chosen()?.unit;
+    const count=field(box,unit==='lb'?'Pounds on the pallet':unit==='cases'?'Cases on the pallet':'How many on the pallet',unit==='lb'?'Libras en la tarima':unit==='cases'?'Cajas en la tarima':'Cuántos hay en la tarima');
+    count.type='number';count.inputMode=unit==='lb'?'decimal':'numeric';count.min='0';count.step=unit==='lb'?'any':'1';count.value=draft.quantity;count.dataset.quantity='';
+    count.oninput=()=>{draft.quantity=count.value;touch();};
+    select.onchange=()=>{draft.product=select.value;touch();render();};   // the count's label follows the product
+    const actions=ui.el('div',undefined,box);actions.className='notice-actions';const save=button(actions,'Save','Guardar',true);save.dataset.save='';
+    save.onclick=()=>{
+      const p=chosen(),number=Number(draft.pallet),quantity=Number(draft.quantity);
+      const stop=(en,es)=>ui.notice(ui.t(en+' Nothing was recorded.',es+' No se registró nada.'));
+      if(!Number.isInteger(number)||number<1||number>99)return stop('Enter the pallet number, from 1 to 99.','Escribe el número de tarima, de 1 a 99.');
+      if(!p)return stop('Choose the product.','Elige el producto.');
+      if(!draft.noDate&&!draft.date)return stop('Enter the date written on the pallet label, or choose "No date on label".','Escribe la fecha de la etiqueta de la tarima, o elige "Sin fecha en la etiqueta".');
+      if(!(quantity>0))return stop('Enter how many are on the pallet.','Escribe cuántos hay en la tarima.');
+      if(p.unit==='cases'&&!Number.isInteger(quantity))return stop('Enter whole cases, with no decimals.','Escribe cajas completas, sin decimales.');
+      const holder=draft;
+      return send(path,{pallet_number:number,product_id:p.product_id,label_date:draft.noDate?null:draft.date,no_label_date:draft.noDate,quantity},holder,()=>{
+        draft=null;ui.notice(ui.t('Saved: pallet '+number+' · '+p.name+' · '+amount(quantity,p.unit),'Guardado: tarima '+number+' · '+p.name+' · '+amount(quantity,p.unit,true)),'good');});};}
+
+  function removed(){
+    if(!data.removed.length)return;
+    const box=ui.el('details',undefined,content);box.className='panel';box.dataset.removed='';ui.el('summary',ui.t('Removed lines: '+data.removed.length,'Líneas quitadas: '+data.removed.length),box);
+    const ul=ui.el('ul',undefined,box);
+    for(const e of data.removed)ui.el('li',ui.t('Pallet '+e.pallet_number+' · '+entryText(e)+' — removed by '+e.removed_by+' · '+when(e.removed_at)+': '+e.reason,
+      'Tarima '+e.pallet_number+' · '+entryText(e,true)+' — quitada por '+e.removed_by+' · '+when(e.removed_at)+': '+e.reason),ul);}
+
+  function render(){content.replaceChildren();
+    if(!orderId){ui.el('p',ui.t('Open this page from an order: the order page and the Ready orders check have a "Pallets" link.','Abre esta página desde un pedido: la página del pedido y la revisión de pedidos listos tienen un enlace "Tarimas".'),content);return;}
+    if(!data)return;
+    if(!data.available){ui.el('p',ui.t(data.message,data.message_es),content);return;}
+    const o=data.order;
+    const title=ui.el('h2',o.customer+(o.ship_date?' · '+day(o.ship_date):''),content);title.dataset.order=o.id;
+    line(content,o.order_number+(o.customer_po?' · PO '+o.customer_po:''),o.order_number+(o.customer_po?' · PO '+o.customer_po:''));
+    const bar=ui.el('div',undefined,content);bar.className='notice-actions';const refresh=button(bar,'Refresh','Actualizar');refresh.onclick=load;
+    const home=ui.el('a',ui.t('Back to the dashboard','Volver al panel'),bar);home.href='index.html';home.className='nav-button';home.dataset.flDashboard='';
+    if(o.state!=='open'){const p=ui.el('p',ui.t('This order is closed or cancelled. Pallets can only be looked at.','Este pedido está cerrado o cancelado. Las tarimas solo se pueden ver.'),content);p.className='notice';p.dataset.readOnly='';}
+    else if(!data.can_write){const p=ui.el('p',ui.t('Arturo or Michael enter the pallets. You can look.','Arturo o Michael registran las tarimas. Tú puedes ver.'),content);p.className='notice';p.dataset.readOnly='';}
+    comparison();goingShort();pallets();form();removed();}
+  async function load(){if(!orderId||saving===person)return;const mine=++revision;
+    try{const r=await ui.request(path);if(mine!==revision)return;data=r;hide();render();}
+    catch(error){if(mine===revision){data=null;render();ui.failure(error);}}}
+  function forget(){draft=null;removing=null;short={note:'',key:null};}
+  function switched(){revision++;person++;data=null;forget();render();load();}
+  window.addEventListener('ledger-language',render);window.addEventListener('ledger-auth',switched);
+  window.addEventListener('ledger-signout',()=>{revision++;person++;data=null;forget();render();});
+  if(window.FLPersonSelect&&typeof window.FLPersonSelect.on==='function')window.FLPersonSelect.on(switched);
+  render();ui.ready.then(on=>{if(on)load();}).catch(()=>{});
+})();
