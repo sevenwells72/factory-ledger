@@ -42,8 +42,14 @@ NO_NUMBER_ANSWER = re.compile(
 NUMBER_GIVEN = re.compile(
     r"(?<!no )(?<!order )(?<!without a )\b(?:number|numero|bol)\s*(?:is|was|es|era|:)?\s*(?:the |el )?#?[a-z-]*\d"
     r"|^(?:[a-z ]+,? )?(?:it's|it is|es)\s+(?:the |el )?#?[a-z-]*\d[\w-]*$|^#?[a-z-]*\d[\w-]*$")
-# A number that cannot be read in a photo may still be on the paper.
-ONLY_THE_PHOTO = re.compile(r"\b(?:no|not|\w+n't|sin)\b[^.,;]*\b(?:visible|(?:in|on|en)\s+(?:\w+\s+){0,2}(?:photo|picture|image|foto|imagen))\b")
+# A number that cannot be read in a photo may still be on the paper. So once a photo is mentioned, in any
+# wording or order, only "the photo is attached" beside a plain statement about the paper itself counts.
+PHOTO = re.compile(r"\b(?:photos?|pictures?|pics?|images?|scans?|camera|visible|fotos?|fotografia|imagen|imagenes|camara)\b")
+PHOTO_ATTACHED = re.compile(
+    r"(?:^|[,.;]\s*)(?:(?:the |my )?(?:photo|picture) is attached|i(?:'ve| have)? attached (?:the|a|my) (?:photo|picture)"
+    r"|here(?:'s| is) (?:the|a|my) (?:photo|picture)|(?:la )?foto (?:esta |va )?adjunta|adjunto (?:la |una )?foto"
+    r"|aqui (?:esta|va) la foto)(?=$|[,.;])")
+THE_PAPER = re.compile(r"\b(?:paper|document|slip|receipt|bol|bill of lading|papel|documento|recibo|nota)\b")
 PAPER_HAS_NUMBER = re.compile(
     r"\b(?:has|have|got|tiene|trae|lleva|hay|found|encontre)\s+(?:a\s+|the\s+|un\s+|el\s+)?" + _PAPER + r"(?:number|numero)\b")
 
@@ -54,8 +60,10 @@ def unnumbered_paper(text, asked=False):
     text = re.sub(r'\s+', ' ', plain_words(text).replace('’', "'")).strip(' .!?')
     if NUMBER_GIVEN.search(text):
         return False
-    if ONLY_THE_PHOTO.search(text):
-        return None
+    if PHOTO.search(text):
+        text, asked = PHOTO_ATTACHED.sub(' ', text), False
+        if PHOTO.search(text) or not THE_PAPER.search(text):
+            return None
     if NO_PAPER_NUMBER.search(text) or (asked and NO_NUMBER_ANSWER.fullmatch(text)):
         return True
     return False if PAPER_HAS_NUMBER.search(text) else None

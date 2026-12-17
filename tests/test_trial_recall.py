@@ -32,6 +32,14 @@ def plant(db_cursor):
     return Plant(db_cursor)
 
 
+@pytest.fixture(autouse=True)
+def one_cutoff(request, monkeypatch):
+    """The rules around the cutoff are pinned with one date for everything. The tests marked
+    `real_dates` use the two real ones: deliveries from November 11, products from November 20."""
+    if not request.node.get_closest_marker('real_dates'):
+        monkeypatch.setattr(trial_recall, 'MADE_CUTOFF', CUTOFF)
+
+
 def good_bol(plant, **changes):
     """What the extraction model reads from a BOL that agrees with the Form row and FL."""
     bol = {'readable': True, 'supplier_name': plant.supplier_name, 'manufacturer_name': 'Domino Foods',
@@ -288,7 +296,7 @@ def test_an_older_ingredient_is_shown_before_cutoff_not_tested(plant):
     # The old lot is not tested, so its missing supplier lot is not counted against the drill.
     assert backward['result'] == 'pass' and 'MISSING_SUPPLIER_LOT' not in kinds(backward)
     assert sugar_lot not in {lot['lot_id'] for lot in backward['chain']['lots']}
-    assert 'Not tested: 1 older lot(s) that FL already had before 2026-11-11 (1 ingredient, 0 product)' in email['text']
+    assert 'Not tested: 1 older lot(s), in FL before 2026-11-11 or made by CNS before 2026-11-11 (1 ingredient, 0 product)' in email['text']
 
 
 @pytest.mark.db
@@ -476,7 +484,7 @@ def test_a_batch_first_made_before_the_cutoff_is_shown_and_not_tested(plant):
     assert backward['lot']['lot_id'] == case_lot and backward['result'] == 'pass', backward['flags']
     assert backward['made_lots'][0]['before_cutoff'] is True and backward['made_not_tested_count'] == 1
     assert {lot['lot_id'] for lot in backward['chain']['lots']} == {case_lot}             # only the tested lot is flagged on
-    assert 'Not tested: 2 older lot(s) that FL already had before 2026-11-11 (1 ingredient, 1 product)' in email['text']
+    assert 'Not tested: 2 older lot(s), in FL before 2026-11-11 or made by CNS before 2026-11-11 (1 ingredient, 1 product)' in email['text']
 
 
 @pytest.mark.db
@@ -1415,7 +1423,7 @@ def test_an_older_lot_corrected_later_is_one_line_and_never_a_no(plant):
     assert analysis['full_recall_possible'] == 'yes' and backward['flags'] == []
     assert {lot['lot_id'] for lot in backward['chain']['old_lots']} == {coconut_lot, old_batch}
     assert {lot['lot_id'] for lot in backward['chain']['lots']} == {case_lot, new_batch}
-    assert email['text'].count('older lot(s) that FL already had') == 1
+    assert email['text'].count('older lot(s), in FL before') == 1
     assert plant.lots[old_batch] not in email['text'] and plant.lots[coconut_lot] not in email['text']
 
 
@@ -1571,3 +1579,171 @@ def test_a_joined_supplier_reads_as_the_kept_one(plant):
     plant.cur.execute("""INSERT INTO supplier_join_events (keep_id, duplicate_id, undo_of, before_values, actor_id, actor_name, pressed_by, reason)
                          VALUES (%s, %s, %s, '{}', %s, 'Michael', 'michael', 'Undo')""", (keep, plant.supplier, join, plant.actor))
     assert supplier(kept)['status'] == 'disagree'
+
+
+# ───────────────────────── products made before November 20 are old (owner, 2026-12-17) ─────────────────────────
+
+NOV_20 = 9                                                               # day(9) = 2026-11-20
+
+
+def made_either_side(plant):
+    """One delivery of Nov 12; product made from it on Nov 19 (with every kind of gap) and on Nov 20 (clean)."""
+    sugar_lot, _ = plant.receive(plant.product('Sugar Brown'), 5000, day(1))
+    batch, cases = plant.product('Batch Granola', 'batch'), plant.product('Granola 25 LB', 'finished')
+    made = {}
+    for name, on in (('old', day(NOV_20 - 1)), ('new', day(NOV_20))):
+        batch_lot, case_lot = plant.lot(batch, supplier_lot=None), plant.lot(cases, supplier_lot=None)
+        plant.post('make', [(batch_lot, 400), (sugar_lot, -400)], on)
+        plant.post('pack', [(case_lot, 300), (batch_lot, -300)], on, hour=13)
+        plant.ship(case_lot, 100, day(NOV_20 + 1), plant.name('Market'))
+        made[name] = (batch_lot, case_lot)
+    old_batch, old_case = made['old']
+    plant.post('adjust', [(old_batch, 50)], day(12), reason_code='unknown')           # corrected after Nov 20
+    plant.post('adjust', [(old_batch, -900)], day(13), reason_code='physical_count')  # and below zero
+    plant.ship(old_case, 20, day(14), None)                                           # no customer named
+    return sugar_lot, batch, cases, made, sheet(plant.form_row(day(1), sugar_lot, ['Sugar brown-50lbs-100']))
+
+
+def close_not_recorded(plant, product, on):
+    plant.cur.execute('INSERT INTO customers (name) VALUES (%s) RETURNING id', (plant.name(f'Shop {on}'),))
+    customer = plant.cur.fetchone()['id']
+    plant.cur.execute("""INSERT INTO sales_orders (customer_id, order_number, status, state, state_reason, state_changed_at)
+                         VALUES (%s, %s, 'confirmed', 'closed', 'shipped_not_recorded', %s) RETURNING id""",
+                      (customer, f'{plant.tag}-{on}', datetime(on.year, on.month, on.day, 17, tzinfo=timezone.utc)))
+    order = plant.cur.fetchone()['id']
+    plant.cur.execute('INSERT INTO sales_order_lines (sales_order_id, product_id, quantity_lb) VALUES (%s, %s, 100)',
+                      (order, product))
+    return f'{plant.tag}-{on}'
+
+
+@pytest.mark.db
+@pytest.mark.real_dates
+def test_product_made_before_november_20_is_one_line_and_never_a_no(plant):
+    sugar_lot, _, cases, made, read = made_either_side(plant)
+    close_not_recorded(plant, cases, day(NOV_20 - 1))                    # what went out then was made before Nov 20
+    bol = good_bol(plant, lines=[{'description': plant.name('Sugar Brown'), 'quantity': 100, 'unit': 'BAGS',
+                                  'lot_numbers': ['SUP-1']}])
+    analysis, email = drill(plant, read, bol=bol)
+    assert analysis['full_recall_possible'] == 'yes', analysis['reasons']
+    for test in (analysis['forward'], analysis['backward']):
+        assert {lot['lot_id'] for lot in test['chain']['old_lots']} == set(made['old'])
+        assert {lot['lot_id'] for lot in test['chain']['lots']} == {sugar_lot, *made['new']}   # the delivery is tested
+    assert analysis['backward']['pool_size'] == 1 and analysis['backward']['lot']['lot_id'] == made['new'][1]
+    assert analysis['backward']['ingredients'][0]['before_cutoff'] is False
+    assert (analysis['cutoff'], analysis['made_cutoff']) == ('2026-11-11', '2026-11-20')
+    assert 'Tested: deliveries from 2026-11-11 on, and products made from 2026-11-20 on.' in email['text']
+    assert 'in FL before 2026-11-11 or made by CNS before 2026-11-20 (0 ingredient, 2 product)' in email['text']
+
+
+@pytest.mark.db
+@pytest.mark.real_dates
+@pytest.mark.parametrize('gap,kind', [
+    ('unknown addition', 'UNKNOWN_ADJUSTMENT_INTO_PRODUCT'), ('below zero', 'NEGATIVE_BALANCE'),
+    ('removed, never shipped', 'MADE_REMOVED_BY_ADJUSTMENT'), ('no customer', 'SHIPMENT_CUSTOMER_UNKNOWN'),
+    ('no output lot', 'TRACE_GAP'), ('no ingredients', 'PRODUCTION_INPUTS_MISSING'),
+    ('order closed, not recorded', 'ORDER_SHIPPED_NOT_RECORDED'),
+    ('made again into an older lot', 'NEGATIVE_BALANCE'),
+])
+def test_a_gap_in_anything_made_from_november_20_on_is_still_a_no(plant, gap, kind):
+    sugar_lot, batch, cases, made, read = made_either_side(plant)
+    batch_lot, case_lot = made['new']
+    if gap == 'unknown addition':
+        plant.post('adjust', [(batch_lot, 10)], day(12), reason_code='unknown')
+    elif gap == 'below zero':
+        plant.post('adjust', [(batch_lot, -500)], day(12), reason_code='physical_count')
+    elif gap == 'removed, never shipped':
+        other = plant.lot(batch, supplier_lot=None)
+        plant.post('make', [(other, 60), (sugar_lot, -60)], day(NOV_20))
+        plant.post('adjust', [(other, -60)], day(12), reason_code='physical_count')
+    elif gap == 'no customer':
+        plant.ship(case_lot, 20, day(12), None)
+    elif gap == 'no output lot':
+        plant.post('make', [(sugar_lot, -50)], day(NOV_20))
+    elif gap == 'no ingredients':
+        plant.post('make', [(batch_lot, 50)], day(NOV_20), hour=9)
+    elif gap == 'order closed, not recorded':
+        close_not_recorded(plant, cases, day(NOV_20))
+    else:
+        plant.post('make', [(made['old'][0], 5), (sugar_lot, -5)], day(NOV_20))
+    analysis, _ = drill(plant, read)
+    assert kind in kinds(analysis['backward']) and analysis['full_recall_possible'] == 'no'
+
+
+@pytest.mark.db
+@pytest.mark.real_dates
+def test_production_with_a_gap_before_november_20_is_old_but_deliveries_and_found_stock_are_not(plant):
+    sugar_lot, batch, _, made, read = made_either_side(plant)
+    plant.post('make', [(sugar_lot, -50)], day(NOV_20 - 1))              # old production with no output lot
+    assert drill(plant, read)[0]['full_recall_possible'] == 'yes'
+    # Stock found on Nov 12 and never made in the books is not a product CNS made before Nov 20.
+    found = plant.lot(batch, supplier_lot=None)
+    plant.post('adjust', [(found, 30)], day(1), reason_code='unknown')
+    plant.post('pack', [(made['new'][1], 30), (found, -30)], day(NOV_20), hour=14)
+    analysis, _ = drill(plant, read)
+    assert 'UNKNOWN_ADJUSTMENT_INTO_PRODUCT' in kinds(analysis['backward']) and analysis['full_recall_possible'] == 'no'
+
+
+@pytest.mark.db
+@pytest.mark.real_dates
+def test_a_delivery_into_a_batch_made_before_november_20_is_still_a_no(plant):
+    sugar_lot, _, _, made, read = made_either_side(plant)
+    plant.post('pack', [(made['new'][1], 20), (made['old'][0], -20)], day(NOV_20), hour=15)
+    assert drill(plant, read)[0]['full_recall_possible'] == 'yes'
+    plant.post('receive', [(made['old'][0], 60)], day(2), supplier_id=plant.supplier, shipper_name=plant.supplier_name)
+    analysis, _ = drill(plant, read)
+    assert 'LOT_ATTRIBUTION_UNRESOLVED' in kinds(analysis['backward']) and analysis['full_recall_possible'] == 'no'
+
+
+@pytest.mark.db
+@pytest.mark.real_dates
+def test_new_production_into_an_older_finished_lot_can_be_picked(plant):
+    sugar_lot, _ = plant.receive(plant.product('Sugar Brown'), 5000, day(1))
+    case_lot = plant.lot(plant.product('Granola 25 LB', 'finished'), supplier_lot=None)
+    plant.post('pack', [(case_lot, 400), (sugar_lot, -400)], day(NOV_20 - 1))
+    pack = plant.post('pack', [(case_lot, 50)], day(NOV_20))             # no ingredients recorded
+    plant.ship(case_lot, 100, day(NOV_20 + 1), plant.name('Market'))
+    backward = (analysis := drill(plant, sheet(plant.form_row(day(1), sugar_lot, ['Sugar brown-50lbs-100'])))[0])['backward']
+    assert backward['lot']['lot_id'] == case_lot and analysis['full_recall_possible'] == 'no'
+    assert [f['refs']['transaction_id'] for f in backward['flags'] if f['kind'] == 'PRODUCTION_INPUTS_MISSING'] == [pack]
+
+
+@pytest.mark.db
+@pytest.mark.real_dates
+def test_old_production_without_ingredients_is_old_also_in_a_lot_with_new_production(plant):
+    sugar_lot, _ = plant.receive(plant.product('Sugar Brown'), 5000, day(1))
+    case_lot = plant.lot(plant.product('Granola 25 LB', 'finished'), supplier_lot=None)
+    plant.post('pack', [(case_lot, 50)], day(NOV_20 - 1))                # no ingredients recorded, and old
+    plant.post('pack', [(case_lot, 400), (sugar_lot, -400)], day(NOV_20))
+    plant.ship(case_lot, 100, day(NOV_20 + 1), plant.name('Market'))
+    analysis, _ = drill(plant, sheet(plant.form_row(day(1), sugar_lot, ['Sugar brown-50lbs-100'])))
+    assert analysis['backward']['lot']['lot_id'] == case_lot and analysis['full_recall_possible'] == 'yes', analysis['reasons']
+
+
+@pytest.mark.db
+@pytest.mark.real_dates
+@pytest.mark.parametrize('shipped,answer', [(2, 'no'), (1, 'no'), (-1, 'yes')])
+def test_a_shipment_after_a_new_delivery_into_an_older_lot_is_tested(plant, shipped, answer):
+    case_lot, _ = plant.receive(plant.product('Sugar Brown'), 400, day(-10))                # sold on as it came
+    plant.post('receive', [(case_lot, 10)], day(4), shipper_name='Found inventory')
+    assert trial_recall._new_deliveries(plant.cur, [case_lot], CUTOFF) == {}              # found stock is no delivery
+    plant.post('receive', [(case_lot, 50)], day(1), bol_reference='880417', supplier_id=plant.supplier,
+               shipper_name=plant.supplier_name)                         # Nov 12
+    plant.ship(case_lot, 20, day(shipped), None)                         # no customer named
+    analysis, _ = drill(plant, sheet(plant.form_row(day(1), case_lot, ['Sugar brown-50lbs-1'])))
+    assert analysis['forward']['traces'], analysis['forward']
+    assert analysis['full_recall_possible'] == answer, analysis['reasons']
+    assert ('SHIPMENT_CUSTOMER_UNKNOWN' in kinds(analysis['forward'])) == (answer == 'no')
+
+
+@pytest.mark.db
+@pytest.mark.real_dates
+def test_only_old_product_is_no_eligible_lot(plant):
+    _, read = clean(plant)                                               # made and packed on Nov 13
+    analysis, _ = drill(plant, read)
+    assert analysis['backward']['result'] == 'no_eligible_lot'
+    assert analysis['backward']['reason'] == 'No shipped finished lot was made on or after 2026-11-20.'
+
+
+def test_the_product_date_and_a_later_start_date():
+    assert trial_recall.MADE_CUTOFF in (CUTOFF, trial_recall.date(2026, 11, 20))
+    assert trial_recall.made_since(trial_recall.date(2026, 12, 1)) == trial_recall.date(2026, 12, 1)
