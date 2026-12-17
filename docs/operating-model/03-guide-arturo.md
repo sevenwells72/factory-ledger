@@ -94,7 +94,7 @@ You get a receipt number (RCV-…, MK-…, PK-…, SHP-…, ADJ-…, FND-…). *
 
 ### Ship
 
-1. Choose the sales order, the quantities, the lots and the BOL number.
+1. Choose the sales order, quantities and lots. Choose **Bill of lading**, **Pickup receipt** or **Packing slip**. Type the number printed on the paper. If there is none, tick **No number on the paper**. Factory Ledger uses our order number or, without an order, our receipt number. Leave placeholders such as “N/A” out.
 2. **A photo of the signed paper is required**: the signed bill of lading, pickup receipt or packing slip. A photo of the truck alone does not count.
 3. No signed paper? Tick **No signed copy** and type what happened. It goes on Luz's list. Attach the photo **or** tick the box, never both.
 4. A lot that is **ON HOLD** cannot ship. Ask Michael.
@@ -147,7 +147,7 @@ Open the receipt → **Prepare void** → Record. Then enter it again correctly.
    - **Unidentified lot:** enter the supplier code.
    - **Photo missing:** add the photo, or type why there is none.
    - **How this works** and **Explain** on the page tell you more.
-3. **Shift Summary → today → Confirm**, or **Confirm with notes**, or **Something is missing**. Michael reads this.
+3. **Shift Summary → today** shows the day’s receipts. Review them and tell the owner about any missing entries. No sign-off is needed.
 
 ## If it does not work
 
@@ -166,9 +166,9 @@ Open the receipt → **Prepare void** → Record. Then enter it again correctly.
 - **Coco en la granola:** FL empieza con el coco de la última producción. Si abriste el otro, toca **MACAROON** o **MEDIUM** y luego el lote.
 - **Empacar:** agrega todos los lotes usados y deja las libras en blanco; FL las reparte. En coco, deja marcado "termina la tanda" si ya no queda nada.
 - **Hoja de surtido:** en la página del pedido, botón **Pick sheet**. Imprime una por tarima, escribe "Tarima 1 de 3" y pégala.
-- **Enviar:** foto del papel firmado, o "Sin copia firmada" con lo que pasó.
+- **Enviar:** Elige **Conocimiento de embarque (BOL)**, **Recibo de recogida** o **Lista de empaque**. Escribe el número impreso. Si no hay, marca **El documento no tiene número**. Factory Ledger usa nuestro número de pedido o, sin pedido, nuestro número de recibo. Adjunta una foto del papel firmado, o "Sin copia firmada" con lo que pasó.
 - **Ajustar:** escribe la razón con tus palabras.
-- **Al final del día:** revisa las entradas de hoy, tus excepciones y confirma el turno.
+- **Al final del día:** revisa las entradas de hoy, tus excepciones y el resumen del turno. Avisa al dueño si falta algo. No necesitas confirmar el turno.
 - **Por hacer:** en el menú, lo que falta por producto, la primera fecha y si alcanzan los ingredientes.
 - **Sin número de recibo, no quedó registrado.**
 

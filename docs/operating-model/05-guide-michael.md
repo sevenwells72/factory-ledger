@@ -13,7 +13,7 @@ On older receipts and in some lists your account is shown as **"Blubber"**. That
 |---|---|---|
 | **Your notices** | **My notices** (number in the menu) | Large corrections, holds and orders whose oats do not match. These also reach you by email |
 | **Items waiting for you** | **Exceptions** | See "What only you can do" below |
-| **Yesterday's sign-off** | **Shift Summary** → yesterday | Did Arturo confirm? Read every note, and the coconut yield differences |
+| **Yesterday’s shift** | **Shift Summary** → yesterday | Review receipts, earlier notes and coconut yield differences. No sign-off is expected. |
 | **Orders at risk** | **Sales Orders** → Overdue, Ready to ship | |
 | **Nightly check** | The reconciliation email | Lots below zero, makes that do not match the recipe, coconut batches left unfinished |
 
@@ -21,7 +21,7 @@ On older receipts and in some lists your account is shown as **"Blubber"**. That
 
 | What | Where |
 |---|---|
-| **What changed and why** | **Week** (menu; only you can open it). Monday to Sunday, New York time: corrections, found stock, voids, changed entries, review items opened, resolved and waived, differences from the recipe or the coconut yield, unfinished batches, changes to orders already entered, quantities corrected after shipping, closed, cancelled and reopened orders, shift reports with notes. Each line says who, when, what and the typed reason. Read the highlighted lines first. **Week before** goes back. The page changes nothing |
+| **What changed and why** | **Week** (menu; only you can open it). Monday to Sunday, New York time: corrections, found stock, voids, changed entries, review items opened, resolved and waived, differences from the recipe or the coconut yield, unfinished batches, changes to orders already entered, quantities corrected after shipping, closed, cancelled and reopened orders, shift reports with notes. Each line says who, when, what and the typed reason. Read the highlighted lines first. Every ordered quantity corrected after shipping is highlighted, even for a small change. Dropping the rest of a partly shipped line has its own highlight. **Week before** goes back. The page changes nothing |
 | **The same problem again** | **Week**, week by week: the same product short, the same supplier with no lot code, late entries by the same person. The Exceptions page shows mainly open items |
 | **Traceability spot check** | **Traceability** → one finished lot → back to the supplier lots. Coconut Flake FOUND-011 is a **pooled** lot from at least 10 supplier lots; a recall of any of them covers the whole pool |
 | **QuickBooks** | With Luz: shipped orders against invoices |

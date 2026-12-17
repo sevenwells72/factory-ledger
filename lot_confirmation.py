@@ -3,6 +3,7 @@
 No stock-shortage policy lives here. Client evidence is always checked against
 server-selected lot IDs; it cannot replace the frozen input plan.
 """
+import supplier_joins
 from datetime import datetime
 from typing import Literal
 
@@ -50,8 +51,8 @@ def verify(api, cur, lot, evidence):
                  f'Esos cuatro caracteres coinciden con varios lotes de {lot["product_name"]}. Escriba el código completo de la etiqueta o escanéelo.')
     elif method in ('full_code', 'scan', 'pallet'):
         if value != code:
-            fail('LOT_CONFIRMATION_MISMATCH', f'The entered code does not match {label}.',
-                 f'El código no coincide con el lote {lot["lot_code"]} de {lot["product_name"]}. Revise la etiqueta.')
+            fail('LOT_CONFIRMATION_MISMATCH', f'The code does not match {label}. Check the label and scan or type the full code again.',
+                 f'El código no coincide con el lote {lot["lot_code"]} de {lot["product_name"]}. Revisa la etiqueta y vuelve a escanear o escribir el código completo.')
     elif method == 'selected':
         # The list sends the code it showed; a lot renamed since then must be chosen again.
         if value != code:
@@ -63,7 +64,8 @@ def verify(api, cur, lot, evidence):
             FROM lot_moves WHERE lot_id=%s ORDER BY moved_at DESC,id DESC LIMIT 1''', (lot['id'],))
         move = cur.fetchone()
         if not move or move['to_location'] != 'production' or not move['recent'] or move['lot_code'] != lot['lot_code']:
-            fail('PALLET_MOVE_REQUIRED', f'{label} needs a confirmed move to production within the last 24 hours.')
+            fail('PALLET_MOVE_REQUIRED', f'FL has no confirmed move of {label} to production in the last 24 hours. Check the pallet and confirm the label code.',
+                 message_es=f'FL no tiene un traslado confirmado de {label} a producción en las últimas 24 horas. Revisa la tarima y confirma el código de la etiqueta.')
         return dict(evidence, move_id=move['id'])
     return dict(evidence)
 
@@ -75,9 +77,11 @@ def validate_plan(api, cur, plan, states, confirmations, *, commit=False, allow_
     evidence = {}
     for entry in confirmations or []:
         if entry['lot_id'] in evidence:
-            fail('DUPLICATE_LOT_CONFIRMATION', 'Supply one confirmation per lot.')
+            fail('DUPLICATE_LOT_CONFIRMATION', 'A lot was confirmed twice. Keep one confirmation for each lot.',
+                 message_es='Un lote se confirmó dos veces. Deja una sola confirmación por lote.')
         if entry['lot_id'] not in selected:
-            fail('UNUSED_LOT_CONFIRMATION', 'Confirm only the lots in this draft input plan.')
+            fail('UNUSED_LOT_CONFIRMATION', 'A confirmed lot is missing from this draft. Check the labels against the current lot list.',
+                 message_es='Un lote confirmado no está en este borrador. Compara las etiquetas con la lista actual de lotes.')
         evidence[entry['lot_id']] = entry
     lots = {lot['id']: lot for lot in states}
     result, blockers = [], []
@@ -117,7 +121,8 @@ def merge_confirmations(payload, additions):
     seen = set()
     for entry in additions:
         if entry['lot_id'] in seen:
-            fail('DUPLICATE_LOT_CONFIRMATION', 'Supply one confirmation per lot.')
+            fail('DUPLICATE_LOT_CONFIRMATION', 'A lot was confirmed twice. Keep one confirmation for each lot.',
+                 message_es='Un lote se confirmó dos veces. Deja una sola confirmación por lote.')
         seen.add(entry['lot_id'])
         entries[entry['lot_id']] = entry
     return dict(payload, lot_confirmations=list(entries.values()))
@@ -208,7 +213,8 @@ def validate_move(api, cur, payload, lock):
     current = actions.lot(api, cur, payload['lot_id'], lock=lock)
     actions.product(api, cur, current['product_id'], lock)
     if payload['method'] == 'pallet':
-        fail('LOT_CONFIRMATION_MISMATCH', 'A pallet move must record the typed or scanned lot code.')
+        fail('LOT_CONFIRMATION_MISMATCH', 'This move needs the lot code. Scan it or type it from the pallet label.',
+             message_es='Este traslado necesita el código del lote. Escanéalo o escríbelo tal como aparece en la etiqueta de la tarima.')
     evidence = verify(api, cur, current, {'lot_id': current['id'], 'method': payload['method'], 'value': payload['value']})
     spec = {'lot_id': current['id'], 'lot_code': current['lot_code'], 'to_location': payload['to_location']}
     if payload.get('specification', spec) != spec:
@@ -248,18 +254,22 @@ def prepare_substitutions(api, cur, payload, draft, overrides, lock):
     import ticket_actions as actions
     excluded = payload.get('excluded_ingredients') or []
     if len(set(excluded)) != len(excluded):
-        fail('DUPLICATE_EXCLUSION', 'Exclude each ingredient only once.')
+        fail('DUPLICATE_EXCLUSION', 'An ingredient was removed twice. List it only once.',
+             message_es='Se quitó el mismo ingrediente dos veces. Inclúyelo una sola vez.')
     if excluded and not (payload.get('reason_code') or '').strip():
-        fail('SUBSTITUTION_REASON_REQUIRED', 'Manually excluded ingredients need a reason_code.')
+        fail('SUBSTITUTION_REASON_REQUIRED', 'A removed ingredient has no reason. Choose why you left it out.',
+             message_es='Falta el motivo de un ingrediente que quitaste. Elige por qué no lo usaste.')
     originals = {i['ingredient_id']: dict(i) for i in draft['ingredients']}
     all_ids = set(originals) | {i['ingredient_id'] for i in draft.get('excluded_ingredients', [])}
     if set(excluded) - all_ids:
-        fail('INVALID_EXCLUSION', 'An excluded ingredient is not in this batch formula.')
+        fail('INVALID_EXCLUSION', 'The ingredient you removed is outside this recipe. Check the batch and the ingredient list.',
+             message_es='El ingrediente que quitaste no figura en la receta. Revisa la tanda y la lista de ingredientes.')
     changes, seen = [], set()
     for sub in payload.get('substitutions') or []:
         original, replacement = sub['ingredient_product_id'], sub['substitute_product_id']
         if not (sub.get('reason_code') or '').strip():
-            fail('SUBSTITUTION_REASON_REQUIRED', 'Every substitution needs a reason_code.')
+            fail('SUBSTITUTION_REASON_REQUIRED', 'A substitution has no reason. Choose a reason for each swap.',
+                 message_es='Falta el motivo de una sustitución. Elige un motivo para cada cambio.')
         if original in seen or original not in originals or original == replacement or replacement == payload['product_id'] or replacement in (all_ids - set(originals)):
             fail('INVALID_SUBSTITUTION', 'Substitute each included formula ingredient once with a different product.')
         if original in overrides:
@@ -267,7 +277,8 @@ def prepare_substitutions(api, cur, payload, draft, overrides, lock):
         seen.add(original)
         product = actions.product(api, cur, replacement, lock)
         if product.get('is_service') or product['type'] not in ('ingredient', 'batch'):
-            fail('INVALID_SUBSTITUTION', 'The substitute must be an active ingredient or batch product.')
+            fail('INVALID_SUBSTITUTION', 'This replacement is unavailable. Choose an active ingredient or batch from the list.',
+                 message_es='Este sustituto no está disponible. Elige un ingrediente o una tanda activa de la lista.')
         current = actions.lot(api, cur, sub['lot_id'], replacement, lock)
         if replacement in overrides and overrides[replacement] != sub['lot_id']:
             fail('INVALID_SUBSTITUTION', 'Select the same lot for repeated uses of a substitute ingredient.')
@@ -441,14 +452,16 @@ def record_identity(cur, payload, response, ticket_id, receipt_number):
 def real_supplier(cur, supplier_id, *, lock=False):
     from resolution import SENTINEL_SUPPLIERS
     if supplier_id is None:
-        fail('SUPPLIER_REQUIRED', 'Choose a real supplier through /resolve kind=supplier.')
-    cur.execute('''SELECT id,name,active,short_code,
+        fail('SUPPLIER_REQUIRED', 'FL needs an active supplier. Search the supplier list and choose who delivered the product.',
+             message_es='FL necesita un proveedor activo. Busca en la lista y elige quién entregó el producto.')
+    supplier_joins.query(cur, '''SELECT id,name,active,short_code,
         btrim(supplier_name_norm(name)) = ANY(%s::text[]) AS pseudo
-        FROM suppliers WHERE id=%s''' + (' FOR SHARE' if lock else ''),
+        FROM suppliers WHERE id=%s AND id=fl_supplier_id(id)''' + (' FOR SHARE' if lock else ''),
         (list(SENTINEL_SUPPLIERS),supplier_id))
     supplier = cur.fetchone()
     if not supplier or supplier['active'] is False or supplier['pseudo']:
-        fail('SUPPLIER_REQUIRED', 'Choose an active real supplier through /resolve kind=supplier; use found inventory for stock without a vendor.')
+        fail('SUPPLIER_REQUIRED', 'FL needs an active supplier. Choose who delivered the product. If nobody delivered it, record it as found stock.',
+             message_es='FL necesita un proveedor activo. Elige quién entregó el producto. Si nadie lo entregó, regístralo como inventario encontrado.')
     # Nullable until the separate post-cleanup 066 backfill. The receive core
     # uses the resolved name's existing label convention when this is NULL;
     # provenance always comes from the selected ID, even for colliding labels.

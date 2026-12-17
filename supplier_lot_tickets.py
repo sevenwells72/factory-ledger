@@ -85,7 +85,8 @@ def validate(api, cur, payload, lock=False):
     cur.execute('SELECT product_id FROM lots WHERE id=%s', (payload['lot_id'],))
     head = cur.fetchone()
     if not head:
-        actions.fail('LOT_NOT_FOUND', 'Lot is missing; resolve an existing lot.')
+        actions.fail('LOT_NOT_FOUND', 'FL cannot find that lot. Check the label and select the matching lot.',
+                     message_es='FL no encuentra ese lote. Revisa la etiqueta y elige el lote que coincida.')
     product = actions.product(api, cur, head['product_id'], lock)
     cur.execute('''SELECT id,product_id,lot_code,status,supplier_id,supplier_lot_code,
                           lot_type,identity_status,identify_by FROM lots WHERE id=%s''' +
@@ -96,10 +97,12 @@ def validate(api, cur, payload, lock=False):
     if lot['status'] == 'merged':
         actions.fail('LOT_MERGED', 'This lot was merged; correct the surviving lot.')
     if not a5.supplier_lot_identity_applies(cur, lot['product_id']):
-        a5.fail('SUPPLIER_LOT_NOT_APPLICABLE', 'Supplier-lot identity applies to purchased ingredients.')
+        a5.fail('SUPPLIER_LOT_NOT_APPLICABLE', 'Only purchased ingredients have supplier lot corrections. Check the product and choose the ingredient received.',
+                message_es='Solo se corrigen lotes de proveedor de ingredientes comprados. Revisa el producto y elige el ingrediente recibido.')
     cur.execute('SELECT id FROM lot_supplier_codes WHERE lot_id=%s ORDER BY id', (lot['id'],))
     if lot['lot_type'] == 'commingled' or cur.fetchall():
-        a5.fail('COMMINGLED_LOT_REQUIRES_REVIEW', 'This lot has component supplier codes; one code cannot identify all components.')
+        a5.fail('COMMINGLED_LOT_REQUIRES_REVIEW', 'This lot contains several supplier lots. Keep all numbers and ask the owner to review the labels.',
+                message_es='Este lote contiene varios lotes de proveedor. Conserva todos los números y pide al dueño que revise las etiquetas.')
     cur.execute('SELECT entry_source_notes FROM lots WHERE id=%s', (lot['id'],))
     opening_stock_identity(cur.fetchone()['entry_source_notes'], code)
     # Pin what the operator saw, including an event version to detect A→B→A.

@@ -225,9 +225,10 @@ function element(id) {
     setAttribute(name, value) { this[name] = value; }, focus() {}, classList: { toggle() {} } };
 }
 
-function mount() {
+function mount({paused=true}={}) {
   global.FLDashboard = { ...dashboardRuntime };
   const els = Object.fromEntries(IDS.map(id => [id, element(id)]));
+  els['confirm-bar'].inert = paused;
   els['confirm-bar'].offsetHeight = 225;
   for (const id of ['sign-out', 'summary-panel', 'status-banner', 'confirm-bar', 'confirm-reason', 'notes-form', 'notice']) els[id].hidden = true;   // as in the HTML
   const style = {};
@@ -264,7 +265,7 @@ const dayBefore = iso => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(
 const forActor = (name, id, date, hash) => ({ ...doc, date, summary_hash: hash, title: `SHIFT SUMMARY — ${date} — ${name}`, title_en: `SHIFT SUMMARY — ${date} — ${name}`, actor: { id, name, role: 'floor' } });
 
 test('a response for a previous sign-in never renders under the next person', async () => {
-  const { els, calls, settle, finish } = mount();
+  const { els, calls, settle, finish } = mount({paused:false});
   const today = plantToday();
   const docA = forActor('Arturo', 7, today, 'a'.repeat(64)), docB = forActor('Beatriz', 8, today, 'b'.repeat(64));
   // A signs in; before FL answers, A signs out and B signs in.
@@ -301,7 +302,7 @@ test('a response for a previous sign-in never renders under the next person', as
 });
 
 test('notes are bound to the person and the day they were opened for; text is sent verbatim', async () => {
-  const { els, calls, settle, finish } = mount();
+  const { els, calls, settle, finish } = mount({paused:false});
   const today = plantToday(), yesterday = dayBefore(today);
   const docToday = forActor('Arturo', 7, today, 'c'.repeat(64)), docYesterday = forActor('Arturo', 7, yesterday, 'd'.repeat(64));
   els['actor-key'].value = 'key-A'; els['sign-in-form'].fire('submit'); await settle();
@@ -343,7 +344,7 @@ test('notes are bound to the person and the day they were opened for; text is se
 test('a failed date change leaves nothing to confirm until the selected day loads', async () => {
   // Fix round 2 (Codex comment 6150241244): load today → pick yesterday → GET fails. The old
   // document must not stay confirmable under a picker that says another day.
-  const { els, calls, settle, finish } = mount();
+  const { els, calls, settle, finish } = mount({paused:false});
   const today = plantToday(), yesterday = dayBefore(today);
   const docToday = forActor('Arturo', 7, today, 'f'.repeat(64)), docYesterday = forActor('Arturo', 7, yesterday, '0'.repeat(64));
   els['actor-key'].value = 'key-A'; els['sign-in-form'].fire('submit'); await settle();
@@ -388,7 +389,7 @@ test('a failed date change leaves nothing to confirm until the selected day load
 });
 
 test('the measured footer height drives the page padding so nothing hides under the bar', async () => {
-  const { els, calls, style, settle, finish } = mount();
+  const { els, calls, style, settle, finish } = mount({paused:false});
   const today = plantToday();
   assert.equal(style['--footer-h'], '0px', 'hidden bar reserves nothing');
   els['actor-key'].value = 'key-A'; els['sign-in-form'].fire('submit'); await settle();
@@ -418,7 +419,7 @@ test('other_receipts block renders only when FL lists any, with its own label', 
 
 
 for (const action of ['make', 'found']) test(`page refresh replaces the held ${action} after a stale confirmation with the same approved receipt`, async () => {
-  const { els, calls, settle, finish } = mount();
+  const { els, calls, settle, finish } = mount({paused:false});
   const today = plantToday(), receipt = action === 'make' ? 'MK-261007-024' : 'FND-261007-024';
   const held = kosherSummary(action, kosherHold(action, receipt), true, today, '1'.repeat(64));
   const approved = kosherSummary(action, kosherReceipt(action, receipt), false, today, '2'.repeat(64));
@@ -438,5 +439,24 @@ for (const action of ['make', 'found']) test(`page refresh replaces the held ${a
   els['confirm-match'].fire('click'); await settle();
   assert.deepEqual(calls[3].body, { date: today, outcome: 'match', notes: '', summary_hash: approved.summary_hash, receipts_seen: 1, lang: 'en' });
   calls[3].resolve({ message: 'Shift confirmed.' }); await settle(); calls[4].resolve(approved); await settle();
+  await finish();
+});
+
+test('the published page keeps receipts and history visible without asking for confirmation', async () => {
+  const html = require('node:fs').readFileSync(path.resolve(__dirname,'../dashboard/shift-summary.html'),'utf8');
+  assert.match(html,/<footer id="confirm-bar"[^>]*hidden inert/);
+  assert.doesNotMatch(html,/lets you confirm|te deja confirmar/);
+  const {els,calls,style,settle,finish}=mount();
+  const today=plantToday(),day=forActor('Sample',7,today,'e'.repeat(64));
+  day.confirmation={status:'match',can_confirm:true,latest:{actor:{name:'Sample'},confirmed_at:today+'T11:30:00-05:00',notes:'Earlier note'}};
+  els['actor-key'].value='sample';els['sign-in-form'].fire('submit');await settle();
+  calls[0].resolve({actor:day.actor});await settle();calls[1].resolve(day);await settle();
+  assert.equal(els.title.textContent,day.title);assert.match(els['status-banner'].textContent,/Earlier note/);
+  assert.equal(els['confirm-bar'].hidden,true);assert.equal(style['--footer-h'],'0px');
+  for(const id of ['confirm-match','confirm-notes','confirm-missing']){
+    assert.equal(els[id].hidden,true);assert.equal(els[id].disabled,true);els[id].fire('click');
+  }
+  els['notes-form'].fire('submit');await settle();
+  assert.equal(els['notes-form'].hidden,true);assert.equal(calls.length,2);
   await finish();
 });

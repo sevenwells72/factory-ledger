@@ -157,7 +157,7 @@
           }
           if(controls.line_id){orderLines=order.lines||[];controls.line_id.replaceChildren();ui.el('option',ui.t('Choose line','Elige línea'),controls.line_id).value='';if(action==='correct_shipped_quantity')shippedLineChoices(order.lines);else for(const line of order.lines||[])ui.el('option','#'+line.line_id+' · '+line.product+' · '+line.quantity_lb+' lb · '+line.line_status,controls.line_id).value=line.line_id;askWhyDropped?.();}
           if(controls.status&&action==='update_order_status'){controls.status.replaceChildren();for(const status of options.statuses||[])ui.el('option',ui.t(...(reasonText[status]||[status,status])),controls.status).value=status;}
-          if(action==='close_order'){controls.reason.replaceChildren();for(const reason of options.close_reasons||[])ui.el('option',ui.t(...reasonText[reason]),controls.reason).value=reason;if(!options.close_reasons?.length)ui.notice(ui.t('FL offers no close reason for this order.','FL no ofrece un motivo de cierre para este pedido.'),'neutral');}
+          if(action==='close_order'){controls.reason.replaceChildren();for(const reason of options.close_reasons||[])ui.el('option',ui.t(...reasonText[reason]),controls.reason).value=reason;if(!options.close_reasons?.length)ui.notice(ui.t('No closing reason is available. Reload the order and check its status and your permissions.','No hay un motivo de cierre disponible. Vuelve a cargar el pedido y revisa su estado y tus permisos.'),'neutral');}
           if(action==='update_order_header'){for(const name of ['customer_po','requested_ship_date','notes','notes_es'])controls[name].value=order[name]||'';controls.no_po.checked=!order.customer_po;controls.customer_po.disabled=!order.customer_po;
             // What the form was loaded with: only fields that differ from it are sent.
             // Read back from the controls themselves, so the comparison sees what the browser shows (line endings, date format).
@@ -298,7 +298,7 @@
         if(controls.document_id&&documentLoaded!==Number(v.document_id))throw ui.problem(ui.t('Load and review the extracted document first.','Carga y revisa el documento primero.'));
         if(controls.expected_receipt_id&&expectedLoaded!==Number(v.expected_receipt_id))throw ui.problem(ui.t('Load the expected delivery first.','Carga la entrega esperada primero.'));
         if(lineHost){
-          if(!rows.length)throw ui.problem(ui.t('Add at least one line.','Agrega al menos una línea.'));
+          if(!rows.length)throw ui.problem(ui.t('The order has no lines to save. Add a product and its quantity.','No hay líneas para guardar. Agrega un producto y su cantidad.'));
           v.lines=[];
           for(const item of rows){
             if(!item.product.value)missingChoice(item.product,'product');
@@ -316,7 +316,7 @@
         }
         if(version!==revision)return;
         if(action==='correct_shipped_quantity'){
-          const file=controls.paperwork_photo.files?.[0];if(!file)throw ui.problem(ui.t('Attach a photo of the paperwork.','Adjunta una foto del papel.'));
+          const file=controls.paperwork_photo.files?.[0];if(!file)throw ui.problem(ui.t('The correction needs proof. Attach a photo showing the correct quantity.','La corrección requiere un comprobante. Adjunta una foto que muestre la cantidad correcta.'));
           // The same photo is sent once, also when the draft is prepared again after an edit.
           if(paperwork?.file!==file)paperwork={file,id:(await ui.upload(file,'correction_photo')).attachment_id};
           if(version!==revision)return;v.attachment_id=paperwork.id;
@@ -434,14 +434,14 @@
       try{
         const request=logic.build('cancel_duplicate',{order_id:check.order.order_id,related_so_id:original.order_id,note:note.value.trim()});
         const prepared=await ui.request(request.path,request.body);
-        if(!prepared?.ticket||!prepared.payload_hash)throw ui.problem(ui.t('FL did not return a draft.','FL no devolvió un borrador.'));
+        if(!prepared?.ticket||!prepared.payload_hash)throw ui.problem(ui.t('No draft came back. Reload the order and prepare the change again.','No llegó el borrador. Vuelve a cargar el pedido y prepara el cambio otra vez.'));
         // FL's own refusals (shipped, not open, original cancelled…) stop here, before any commit.
         const stops=[...(prepared.blockers||[]),...(prepared.warnings||[]).filter(w=>w.requires_ack)];
         if(stops.length||prepared.can_commit===false){
           outcome.replaceChildren();ui.el('p',ui.t('NOT cancelled — '+ui.errorText({blockers:stops},'en'),'NO cancelado — '+ui.errorText({blockers:stops},'es')),outcome).className='bad';return;}
         // What the cancel would release must be what the screen showed; otherwise show the new facts and ask again.
         const release=prepared.draft?.reservations_released;
-        if(!Array.isArray(release))throw ui.problem(ui.t('FL did not say which reservations the cancel releases. Nothing was cancelled.','FL no indicó qué reservas libera la cancelación. No se canceló nada.'));
+        if(!Array.isArray(release))throw ui.problem(ui.t('The preview is missing the stock reservations to release. Nothing was cancelled. Reload the order and preview again.','Faltan las reservas de inventario que se liberarían. No se canceló nada. Vuelve a cargar el pedido y revisa otra vez la vista previa.'));
         if(release.length!==Number(shown.count||0)||Math.abs(lbTotal(release)-Number(shown.quantity_lb||0))>0.0001){
           check={...check,reservations:{count:release.length,quantity_lb:lbTotal(release)}};outcome.replaceChildren();
           ui.el('p',ui.t('NOT cancelled yet — stock reservations on '+duplicateCode+' changed since this screen loaded: cancelling now releases '+release.length+' reservation(s), '+lb(lbTotal(release))+'. Review, then press Confirm again.','AÚN NO cancelado — las reservas de '+duplicateCode+' cambiaron desde que se cargó esta pantalla: cancelar ahora libera '+release.length+' reserva(s), '+lb(lbTotal(release))+'. Revisa y presiona Confirmar otra vez.'),outcome).className='bad';return;}

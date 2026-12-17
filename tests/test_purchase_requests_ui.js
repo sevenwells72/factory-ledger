@@ -81,6 +81,6 @@ test('a link to an order cancelled since still shows Undo link; closed orders ar
 
 test('before FL switches it on the page says so and shows nothing else',async()=>{
  const page=await run({available:false,requests:[]});
- assert.ok(page.nodes().some(n=>/not switched on yet/.test(n.textContent)));
+ assert.ok(page.nodes().some(n=>/Purchase requests are unavailable.*contact the office/.test(n.textContent)));
  assert.equal(page.nodes().some(n=>n.tag==='button'),false);
 });

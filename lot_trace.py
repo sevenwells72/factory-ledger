@@ -4,6 +4,7 @@ Lot IDs are identities. Transactions are edges: identical repeated makes must
 remain separate. Forward exposure is conservative (all stock sharing a lot),
 not an assertion of physically verified ingredient allocation.
 """
+import supplier_joins
 from collections import deque
 
 import wrong_lot
@@ -11,9 +12,9 @@ import wrong_lot
 
 def supplier_entries(cur, lot_id):
     """Recorded lot-level source metadata, never an allocation to a receipt."""
-    cur.execute("""SELECT e.supplier_lot_code, COALESCE(s.name, e.supplier_name) AS supplier_name,
+    supplier_joins.query(cur, """SELECT e.supplier_lot_code, COALESCE(s.name, e.supplier_name) AS supplier_name,
                           e.quantity_lb, e.notes
-                   FROM lot_supplier_codes e LEFT JOIN suppliers s ON s.id=e.supplier_id
+                   FROM lot_supplier_codes e LEFT JOIN suppliers s ON s.id=fl_supplier_id(e.supplier_id)
                    WHERE e.lot_id=%s ORDER BY e.id""", (lot_id,))
     return [dict(r, quantity_lb=float(r['quantity_lb']) if r['quantity_lb'] is not None else None)
             for r in cur.fetchall()]
@@ -101,15 +102,18 @@ def forward(cur, lot_id, api, corrections=None):
             WHERE t.effective_status='posted' AND i.lot_id=ANY(%s)
             GROUP BY i.lot_id
         )
-        SELECT l.id AS lot_id,l.lot_code,l.product_id,l.entry_source,l.entry_source_notes,
+        SELECT to_regclass('current_supplier_joins') IS NOT NULL AS joined_suppliers,
+               l.id AS lot_id,l.lot_code,l.product_id,l.entry_source,l.entry_source_notes,
                l.lot_type,l.supplier_lot_code,p.name AS product_name,p.type AS product_type,
                p.uom,p.case_size_lb,COALESCE(b.on_hand,0) AS on_hand
         FROM lots l JOIN products p ON p.id=l.product_id
         LEFT JOIN balances b ON b.lot_id=l.id WHERE l.id=ANY(%s)
     """, (ordered,ordered))
     by_id={}
+    joined_suppliers=False
     for r in cur.fetchall():
         n=dict(r)
+        joined_suppliers=n.pop("joined_suppliers")
         n['unit']='lb' if n['product_type'] in ('batch','finished') else api.ledger_quantity_unit(n['uom'])
         n.pop('uom');n['on_hand']=float(n['on_hand'])
         n['case_size_lb']=float(n['case_size_lb']) if n['case_size_lb'] else None
@@ -120,37 +124,41 @@ def forward(cur, lot_id, api, corrections=None):
         if notes:
             n['wrong_lot']=notes
         by_id[n['lot_id']]=n
-    cur.execute("""
+    # Read migration availability with the lot metadata so the trace stays set-based.
+    def supplier_rows(sql):
+        cur.execute(supplier_joins.projection(sql, joined_suppliers), (ordered,))
+
+    supplier_rows("""
         SELECT i.lot_id,t.id,t.timestamp,t.shipper_name,s.name AS supplier_name,
                t.bol_reference,tx.receipt_number,SUM(i.quantity_lb) AS quantity
         FROM ledger_current_transactions t
         JOIN ledger_current_transaction_lines i ON i.transaction_id=t.id
-        JOIN transactions tx ON tx.id=t.id LEFT JOIN suppliers s ON s.id=tx.supplier_id
+        JOIN transactions tx ON tx.id=t.id LEFT JOIN suppliers s ON s.id=fl_supplier_id((t.effective_record->>'supplier_id')::integer)
         WHERE t.effective_status='posted' AND t.type='receive'
           AND i.lot_id=ANY(%s) AND i.quantity_lb>0
         GROUP BY i.lot_id,t.id,t.timestamp,t.shipper_name,s.name,t.bol_reference,tx.receipt_number
         ORDER BY t.timestamp DESC,t.id DESC
-    """, (ordered,))
+    """)
     for r in cur.fetchall():
         r['shipper_kind']=api._trace_shipper_kind(r['supplier_name'] or r['shipper_name'])
         n=by_id[r['lot_id']]
         n['receipts'].append(dict(api._trace_receipt_origin(r,n),quantity_lb=float(r['quantity'])))
-    cur.execute("""
+    supplier_rows("""
         SELECT e.lot_id,e.supplier_lot_code,COALESCE(s.name,e.supplier_name) AS supplier_name,
                e.quantity_lb,e.notes FROM lot_supplier_codes e
-        LEFT JOIN suppliers s ON s.id=e.supplier_id WHERE e.lot_id=ANY(%s) ORDER BY e.id
-    """, (ordered,))
+        LEFT JOIN suppliers s ON s.id=fl_supplier_id(e.supplier_id) WHERE e.lot_id=ANY(%s) ORDER BY e.id
+    """)
     for r in cur.fetchall():
         n=by_id[r.pop('lot_id')]
         n['supplier_lot_entries'].append(dict(r,quantity_lb=float(r['quantity_lb']) if r['quantity_lb'] is not None else None))
     cur.execute("""
         WITH shipped AS MATERIALIZED (
             SELECT i.lot_id,t.id AS transaction_id,t.timestamp AS shipped_at,
-                   t.customer_name,t.order_reference,i.product_id,-SUM(i.quantity_lb) AS quantity_lb
+                   t.customer_name,t.order_reference,t.bol_reference,i.product_id,-SUM(i.quantity_lb) AS quantity_lb
             FROM ledger_current_transactions t
             JOIN ledger_current_transaction_lines i ON i.transaction_id=t.id
             WHERE t.effective_status='posted' AND t.type='ship' AND i.quantity_lb<0 AND i.lot_id=ANY(%s)
-            GROUP BY i.lot_id,t.id,t.timestamp,t.customer_name,t.order_reference,i.product_id
+            GROUP BY i.lot_id,t.id,t.timestamp,t.customer_name,t.order_reference,t.bol_reference,i.product_id
         ), order_refs AS (
             SELECT sos.transaction_id,sol.product_id,so.id AS sales_order_id,so.order_number
             FROM sales_order_shipments sos JOIN sales_order_lines sol ON sol.id=sos.sales_order_line_id
