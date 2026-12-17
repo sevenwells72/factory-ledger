@@ -7,6 +7,13 @@
 
 ---
 
+## 2026-12-17 15:51 — Completion mode: automatic tests on GitHub, master tracker, work queue and approval rules
+- **File(s) changed:** `.github/workflows/tests.yml`, `docs/process/COMPLETION-MODE.md`, `docs/process/MASTER-TRACKER.md`, `docs/process/WORK-QUEUE.md`, `docs/process/PARKED-IDEAS.md`, `CLAUDE.md`, `AGENTS.md`
+- **What changed:** Added a GitHub workflow that runs the full Python suite against a throwaway Postgres 17 and the JavaScript tests on every pull request. Added the completion-mode rules Michael approved on 2026-12-17, one master tracker for the 81 requirements, a shared work queue for Claude Code and Codex, and a parked-ideas list. CLAUDE.md and AGENTS.md point to them. No application code, screen or database change.
+- **Why:** Michael approved eight process changes on 2026-12-17 to finish the existing requirements faster: scope freeze, one tracker, grouped release approvals, a midday release slot, automatic tests, one change-log entry per release, no stacked branches, fewer approval stops. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
+
+---
+
 ## 2026-12-17 10:41 — Practice recall: a shipment counts by the day it left, not the day it was typed in (pull request 227)
 - **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `tests/trial_recall_kit.py`
 - **What changed:** The check whether a shipment from an older lot came before a new delivery into that lot now uses the shipment's business date; two late-entry test cases added
