@@ -27,8 +27,10 @@
   async function send(to,body,holder,done){
     if(saving===person)return;const mine=saving=person;revision++;   // a page asked for before this Save is old
     if(!holder.key)holder.key=newKey();
+    // Nothing can be typed while the answer is on its way: the answer redraws the page and would wipe it.
+    for(const control of content.querySelectorAll('input,select,textarea,button'))control.disabled=true;
     try{const r=await ui.request(to,{...body,client_request_id:holder.key});if(mine!==person)return;holder.key=null;data=r;done(r);render();}
-    catch(error){if(mine!==person)return;if(error?.status>=400&&error.status<500)holder.key=null;ui.failure(error);}
+    catch(error){if(mine!==person)return;if(error?.status>=400&&error.status<500)holder.key=null;render();ui.failure(error);}
     finally{if(saving===mine)saving=-1;}}
   const hide=()=>{document.getElementById('notice').hidden=true;};
 
@@ -60,7 +62,7 @@
     const note=field(box,'Note (optional)','Nota (opcional)');note.maxLength=500;note.value=short.note;note.dataset.shortNote='';note.oninput=()=>{short.note=note.value;short.key=null;};
     const actions=ui.el('div',undefined,box);actions.className='notice-actions';
     const b=button(actions,'Confirm: going out short','Confirmar: sale incompleto',true);b.dataset.confirmShort='';
-    b.onclick=()=>send(path+'/confirm-short',{note:short.note.trim()||null},short,()=>{short={note:'',key:null};hide();});}
+    b.onclick=()=>send(path+'/confirm-short',{note:short.note.trim()||null,version:data.version},short,()=>{short={note:'',key:null};hide();});}
 
   function entryText(e,es){return e.product+' · '+amount(e.quantity,e.unit,es)+' · '+(e.no_label_date?(es?'Sin fecha en la etiqueta':'No date on label'):(es?'etiqueta ':'label ')+day(e.label_date))+' · '+e.entered_by+' · '+when(e.entered_at);}
   function pallets(){

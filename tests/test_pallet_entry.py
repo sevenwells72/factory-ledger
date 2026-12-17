@@ -65,9 +65,11 @@ def remove(client, order, entry_id, reason='Wrong count on the label', who='Artu
                        json={'reason': reason, 'client_request_id': request_id or uuid4().hex})
 
 
-def confirm(client, order, note=None, who='Arturo', request_id=None):
+def confirm(client, order, note=None, who='Arturo', request_id=None, version=None):
+    """Confirms what the page shows now, unless a test passes the version of an older page."""
     return client.post(f"/sales/orders/{order['id']}/pallets/confirm-short", headers=named(who),
-                       json={'note': note, 'client_request_id': request_id or uuid4().hex})
+                       json={'note': note, 'version': version or look(client, order).get('version', 'none'),
+                             'client_request_id': request_id or uuid4().hex})
 
 
 def code(response):
@@ -169,8 +171,8 @@ def test_the_label_date_or_no_date_on_label(client, db_cursor, on, order):
     assert [(l['label_date'], l['no_label_date']) for l in lines] == [((today - timedelta(days=700)).isoformat(), False), (None, True)]
     db_cursor.execute('SAVEPOINT rule')
     with pytest.raises(Exception, match='order_pallet_entries_date_or_none'):
-        db_cursor.execute('''INSERT INTO order_pallet_entries(sales_order_id,pallet_number,product_id,quantity,unit,entered_by_actor_id,client_request_id)
-                             SELECT sales_order_id,1,product_id,1,'cases',entered_by_actor_id,'neither-date-nor-none' FROM order_pallet_entries LIMIT 1''')
+        db_cursor.execute('''INSERT INTO order_pallet_entries(sales_order_id,pallet_number,product_id,quantity,unit,case_size_lb,entered_by_actor_id,client_request_id)
+                             SELECT sales_order_id,1,product_id,1,'cases',25,entered_by_actor_id,'neither-date-nor-none' FROM order_pallet_entries LIMIT 1''')
     db_cursor.execute('ROLLBACK TO SAVEPOINT rule')
 
 
@@ -250,7 +252,8 @@ def test_going_out_short_is_confirmed_only_when_short(client, db_cursor, on, ord
     assert twice.status_code == 409 and code(twice) == 'SHORT_ALREADY_CONFIRMED'
     db_cursor.execute('SELECT differences FROM order_pallet_confirmations')
     [row] = db_cursor.fetchall()
-    assert row['differences'] == [{'product_id': order['food'], 'unit': 'cases', 'ordered': '4', 'on_pallets': '3', 'difference': '-1'}]
+    assert row['differences']['products'] == [{'product_id': order['food'], 'unit': 'cases', 'ordered': '4', 'on_pallets': '3', 'difference': '-1'}]
+    assert len(row['differences']['entries']) == 1
     db_cursor.execute("SELECT count(*) n FROM actor_write_audit WHERE target_table='order_pallet_confirmations'")
     assert db_cursor.fetchone()['n'] == 1
     add(client, order, 1, pallet_number=2)
@@ -361,3 +364,36 @@ def test_pallet_lines_from_before_a_shipment_that_stands_no_longer_count(client,
     assert void.status_code == 200, void.text
     after = look(client, order)
     assert after['shipped'] == [] and product(after, order['food'])['on_pallets'] == 4 and after['status'] == 'matches'
+
+
+def test_a_confirmation_must_carry_the_comparison_the_person_saw(client, db_cursor, on, order):
+    first = add(client, order, 2, request_id='three-of-four-a').json()        # pallet 1: 2 cases
+    add(client, order, 1, pallet_number=2)                                    # Arturo's page shows 3 of 4
+    seen = look(client, order)['version']
+    entry = first['pallets'][0]['lines'][0]['id']
+    assert remove(client, order, entry, who='Michael').status_code == 201     # Michael takes 2 cases out: 1 of 4
+    late = confirm(client, order, version=seen)                               # Arturo's unchanged page
+    assert late.status_code == 409 and code(late) == 'PALLETS_CHANGED'
+    db_cursor.execute('SELECT count(*) AS n FROM order_pallet_confirmations')
+    assert db_cursor.fetchone()['n'] == 0
+    assert confirm(client, order).status_code == 201                          # after looking again
+
+
+def test_a_confirmation_does_not_pass_to_other_pallet_lines_with_the_same_totals(client, on, order):
+    first = add(client, order, 2).json()
+    assert confirm(client, order).json()['short_confirmed']
+    assert remove(client, order, first['pallets'][0]['lines'][0]['id']).status_code == 201
+    again = add(client, order, 2, pallet_number=2, label_date=None, no_label_date=True).json()
+    assert again['status'] == 'short' and again['short_confirmed'] is None    # same numbers, other pallet: ask again
+
+
+def test_an_entered_case_keeps_its_weight_when_the_product_changes(client, db_cursor, on, order):
+    assert add(client, order, 4).json()['status'] == 'matches'                # four 25 lb cases against 100 lb
+    db_cursor.execute('SELECT case_size_lb FROM order_pallet_entries')
+    assert db_cursor.fetchone()['case_size_lb'] == 25
+    db_cursor.execute('UPDATE products SET case_size_lb=0 WHERE id=%s', (order['food'],))
+    now = look(client, order)
+    assert product(now, order['food']) | {'name': ''} == {'product_id': order['food'], 'name': '', 'unit': 'lb', 'ordered': 100,
+                                                          'on_pallets': 100, 'difference': 0} and now['status'] == 'matches'
+    db_cursor.execute('UPDATE products SET case_size_lb=50 WHERE id=%s', (order['food'],))
+    assert product(look(client, order), order['food'])['on_pallets'] == 2     # 100 lb is two 50 lb cases

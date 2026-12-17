@@ -31,11 +31,15 @@ CREATE TABLE IF NOT EXISTS order_pallet_entries (
     no_label_date         boolean NOT NULL DEFAULT false,
     quantity              numeric(12,4) NOT NULL CHECK (quantity > 0),
     unit                  text NOT NULL CHECK (unit IN ('cases', 'lb')),
+    -- Pounds in one case when the line was entered: a later change to the product's case size
+    -- never changes what an entered case weighs.
+    case_size_lb          numeric(12,4),
     entered_at            timestamptz NOT NULL DEFAULT clock_timestamp(),
     entered_by_actor_id   integer NOT NULL REFERENCES actors(id),
     client_request_id     text NOT NULL UNIQUE CHECK (char_length(client_request_id) BETWEEN 8 AND 100),
     -- The date read from the label, or the explicit "No date on label": exactly one.
-    CONSTRAINT order_pallet_entries_date_or_none CHECK ((label_date IS NOT NULL) <> no_label_date)
+    CONSTRAINT order_pallet_entries_date_or_none CHECK ((label_date IS NOT NULL) <> no_label_date),
+    CONSTRAINT order_pallet_entries_case_weight CHECK ((unit = 'cases') = (case_size_lb IS NOT NULL) AND (case_size_lb IS NULL OR case_size_lb > 0))
 );
 CREATE INDEX IF NOT EXISTS order_pallet_entries_order_idx ON order_pallet_entries(sales_order_id, pallet_number, id);
 

@@ -1,7 +1,7 @@
 const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const vm=require('node:vm');
 // Pallets of an order page (migration 125; card B28).
 const read=file=>fs.readFileSync(path.join(__dirname,'../dashboard',file),'utf8');
-function el(tag,text,parent){const n={tag,textContent:String(text??''),children:[],dataset:{},hidden:false,append(c){n.children.push(c);},replaceChildren(){n.children=[];}};if(parent)parent.children.push(n);return n;}
+function el(tag,text,parent){const n={tag,textContent:String(text??''),children:[],dataset:{},hidden:false,append(c){n.children.push(c);},replaceChildren(){n.children=[];},querySelectorAll(){return walk(n).slice(1).filter(x=>['input','select','textarea','button'].includes(x.tag));}};if(parent)parent.children.push(n);return n;}
 function walk(node,out=[]){out.push(node);node.children.forEach(c=>walk(c,out));return out;}
 const tick=async()=>{for(let i=0;i<4;i++)await new Promise(r=>setImmediate(r));};
 const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
@@ -10,7 +10,7 @@ const coconut=(on=0)=>({product_id:12,name:'Coconut',unit:'lb',ordered:100,on_pa
 const entry=(over={})=>({id:5,pallet_number:1,product_id:11,product:'Granola 25 LB',label_date:'2026-12-15',no_label_date:false,quantity:3,unit:'cases',entered_by:'Arturo',entered_at:'2026-12-17T21:05:00Z',...over});
 function page(over={}){const lines=over.lines||[];const pallets=[...new Set(lines.map(l=>l.pallet_number))].map(n=>({pallet_number:n,lines:lines.filter(l=>l.pallet_number===n)}));
  return {available:true,order:{id:7,order_number:'SO-261210-001',customer:'Setton',customer_po:'4471',ship_date:'2026-12-18',state:'open'},can_write:true,
-  products:[granola()],pallets,removed:[],status:'none',short_confirmed:null,next_pallet_number:lines.length?Math.max(...lines.map(l=>l.pallet_number))+1:1,...over,lines:undefined};}
+  products:[granola()],pallets,removed:[],status:'none',version:'v-seen',short_confirmed:null,next_pallet_number:lines.length?Math.max(...lines.map(l=>l.pallet_number))+1:1,...over,lines:undefined};}
 async function run(first,post,search='?order=7'){
  const content=el('div'),notice=el('div'),sent=[],notes=[],good=[],on={},asked=[];let next=0;const answers=Array.isArray(first)?first:[first];
  const ui={bind(){},el,t:en=>en,lang:'en',ready:Promise.resolve(true),formatNumber:n=>String(n),failure(e){notes.push(e.message);},notice(m,kind){(kind==='good'?good:notes).push(String(m));},
@@ -76,7 +76,7 @@ test('short: confirm going out short with an optional note; confirmed shows who 
  const short=page({products:[granola(3)],lines:[entry()],status:'short'});
  const p=await run(short,()=>({...short,short_confirmed:{by:'Arturo',at:'2026-12-17T21:20:00Z',note:'Customer agreed'}}));
  assert.match(p.text(),/Short: the pallets hold less than the order/);const note=p.find('shortNote');note.value=' Customer agreed ';note.oninput();
- await p.find('confirmShort').onclick();assert.deepEqual(p.sent,[['/sales/orders/7/pallets/confirm-short',{note:'Customer agreed',client_request_id:'request-number-1'}]]);
+ await p.find('confirmShort').onclick();assert.deepEqual(p.sent,[['/sales/orders/7/pallets/confirm-short',{note:'Customer agreed',version:'v-seen',client_request_id:'request-number-1'}]]);
  assert.match(p.text(),/Going out short: confirmed by Arturo · Dec 17, 4:20/);assert.match(p.text(),/Customer agreed/);assert.equal(p.find('confirmShort'),undefined);
  const q=await run(short,()=>short);await q.find('confirmShort').onclick();assert.equal(q.sent[0][1].note,null);
  for(const status of ['none','matches','over'])assert.equal((await run(page({status,lines:[entry()]}),()=>{})).find('confirmShort'),undefined,status);
@@ -102,4 +102,10 @@ test('Refresh waits while an entry is being saved, so the saved entry shows',asy
 test('switched off, or opened without an order, says so',async()=>{
  const off=await run({available:false,message:'Pallet entry is not switched on yet.',message_es:''},()=>{});assert.match(off.text(),/not switched on yet/);
  const lost=await run(page(),()=>{},'');assert.match(lost.text(),/Open this page from an order/);assert.equal(lost.asked.length,0);
+});
+test('nothing can be typed while a Save is on its way, and a refusal gives the form back',async()=>{
+ let done,fail;const p=await run(page(),()=>new Promise((r,x)=>{done=r;fail=x;}));p.fill({labelDate:'2026-12-15',quantity:'3'});const waiting=p.save();await tick();
+ assert.equal(p.find('quantity').disabled,true);assert.equal(p.find('save').disabled,true);
+ fail(Object.assign(new Error('refused'),{status:422}));await waiting;
+ assert.notEqual(p.find('quantity').disabled,true);assert.equal(p.find('quantity').value,'3');
 });

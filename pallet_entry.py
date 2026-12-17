@@ -20,6 +20,7 @@ the entry, or confirms that the order is going out short.
 
 Off until migration 125's marker exists.
 """
+import hashlib
 import json
 from datetime import date
 from decimal import Decimal
@@ -52,7 +53,8 @@ def _name(alias):
             f"ORDER BY pc.sort_order LIMIT 1), {alias}.name)")
 
 
-ENTRIES_SQL = f'''SELECT e.id, e.pallet_number, e.product_id, p.name AS product, p.case_size_lb, e.label_date, e.no_label_date,
+ENTRIES_SQL = f'''SELECT e.id, e.pallet_number, e.product_id, p.name AS product, p.case_size_lb, e.case_size_lb AS entry_case_size_lb,
+        e.label_date, e.no_label_date,
         e.quantity, e.unit, e.entered_at, {_name('a')} AS entered_by, r.id AS removal_id, r.reason, r.removed_at, {_name('ra')} AS removed_by
     FROM order_pallet_entries e JOIN products p ON p.id=e.product_id JOIN actors a ON a.id=e.entered_by_actor_id
     LEFT JOIN order_pallet_removals r ON r.entry_id=e.id LEFT JOIN actors ra ON ra.id=r.removed_by_actor_id
@@ -100,9 +102,8 @@ def compare(cur, order_id):
     cur.execute(ORDERED_SQL, (order_id,))
     products = {}
     for r in cur.fetchall():
-        unit, left = _unit(r['case_size_lb']), Decimal(r['left_lb'] or 0)
-        products[r['product_id']] = {'product_id': r['product_id'], 'name': r['name'], 'unit': unit, 'on_pallets': Decimal(0),
-                                     'ordered': left / Decimal(r['case_size_lb']) if unit == 'cases' else left}
+        products[r['product_id']] = {'product_id': r['product_id'], 'name': r['name'], 'unit': _unit(r['case_size_lb']),
+                                     'case': r['case_size_lb'], 'left_lb': Decimal(r['left_lb'] or 0), 'pallet_lb': Decimal(0)}
     cur.execute(ENTRIES_SQL, (order_id,))
     entries = cur.fetchall()
     cur.execute(LAST_SHIPMENT_SQL, (order_id,))
@@ -117,13 +118,14 @@ def compare(cur, order_id):
             current.append(e)
     for e in current:
         # A product taken off the order after it was put on a pallet still shows, as over.
-        p = products.setdefault(e['product_id'], {'product_id': e['product_id'], 'name': e['product'], 'unit': e['unit'],
-                                                  'on_pallets': Decimal(0), 'ordered': Decimal(0)})
-        quantity = Decimal(e['quantity'])
-        # Entered in pounds before the product got a case size: count it in cases now.
-        if e['unit'] == 'lb' and p['unit'] == 'cases' and e['case_size_lb']:
-            quantity = quantity / Decimal(e['case_size_lb'])
-        p['on_pallets'] += quantity
+        p = products.setdefault(e['product_id'], {'product_id': e['product_id'], 'name': e['product'], 'unit': _unit(e['case_size_lb']),
+                                                  'case': e['case_size_lb'], 'left_lb': Decimal(0), 'pallet_lb': Decimal(0)})
+        # Everything is compared in pounds: an entered case weighs what it weighed when it was entered,
+        # whatever the product's case size is today.
+        p['pallet_lb'] += Decimal(e['quantity']) * (Decimal(e['entry_case_size_lb']) if e['unit'] == 'cases' else 1)
+    for p in products.values():
+        per = Decimal(p['case']) if p['unit'] == 'cases' else Decimal(1)
+        p['ordered'], p['on_pallets'] = p['left_lb'] / per, p['pallet_lb'] / per
     # Shipped in full and not on a pallet: nothing left to compare.
     rows = [p for p in products.values() if p['ordered'] > EPS or p['on_pallets'] > EPS]
     for p in rows:
@@ -136,10 +138,17 @@ def compare(cur, order_id):
         status = 'short'
     else:
         status = 'matches'
-    snapshot = [{'product_id': p['product_id'], 'unit': p['unit'], 'ordered': _num(p['ordered']),
-                 'on_pallets': _num(p['on_pallets']), 'difference': _num(p['difference'])}
-                for p in sorted(rows, key=lambda p: p['product_id'])]
+    # What a confirmation is tied to: the numbers and the very pallet lines behind them.
+    snapshot = {'products': [{'product_id': p['product_id'], 'unit': p['unit'], 'ordered': _num(p['ordered']),
+                              'on_pallets': _num(p['on_pallets']), 'difference': _num(p['difference'])}
+                             for p in sorted(rows, key=lambda p: p['product_id'])],
+                'entries': sorted(e['id'] for e in current)}
     return rows, current, removed, status, snapshot, left
+
+
+def _version(snapshot):
+    """A short mark of the comparison a page shows; a confirmation must carry the one it saw."""
+    return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()[:20]
 
 
 def _entry(e):
@@ -182,7 +191,7 @@ def view(cur, order_id, me):
             'removed': [{**_entry(e), 'reason': e['reason'], 'removed_by': e['removed_by'], 'removed_at': e['removed_at'].isoformat()}
                         for e in removed],
             'shipped': [_entry(e) for e in left],
-            'status': status, 'short_confirmed': _confirmed(cur, order_id, status, snapshot),
+            'status': status, 'version': _version(snapshot), 'short_confirmed': _confirmed(cur, order_id, status, snapshot),
             'next_pallet_number': min(max([e['pallet_number'] for e in current], default=0) + 1, 99)}
 
 
@@ -202,6 +211,7 @@ class Removal(BaseModel):
 
 class ShortConfirmation(BaseModel):
     note: Optional[str] = Field(default=None, max_length=2000)
+    version: str = Field(..., min_length=1, max_length=64)      # the comparison the person saw
     client_request_id: str = Field(..., min_length=8, max_length=100)
 
 
@@ -286,10 +296,10 @@ def register_routes(app, api):
                 fail(422, 'WHOLE_CASES_ONLY', 'Enter whole cases, with no decimals. Nothing was recorded. Count the cases and save again.',
                      'Escribe cajas completas, sin decimales. No se registró nada. Cuenta las cajas y guarda otra vez.')
             cur.execute('''INSERT INTO order_pallet_entries(sales_order_id, pallet_number, product_id, label_date, no_label_date, quantity, unit,
-                                                            entered_by_actor_id, client_request_id)
-                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (client_request_id) DO NOTHING RETURNING id''',
+                                                            case_size_lb, entered_by_actor_id, client_request_id)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (client_request_id) DO NOTHING RETURNING id''',
                         (order_id, req.pallet_number, req.product_id, req.label_date, req.no_label_date, req.quantity, product['unit'],
-                         me['id'], req.client_request_id))
+                         product['case'] if product['unit'] == 'cases' else None, me['id'], req.client_request_id))
             saved = cur.fetchone()
             if not saved:
                 _used()
@@ -313,6 +323,9 @@ def register_routes(app, api):
                 fail(422, 'NOTE_TOO_LONG', 'The note is too long (500 characters at most). Nothing was recorded. Shorten it and confirm again.',
                      'La nota es demasiado larga (500 caracteres como máximo). No se registró nada. Acórtala y confirma otra vez.')
             _, _, _, status, snapshot, _ = compare(cur, order_id)
+            if req.version != _version(snapshot):
+                fail(409, 'PALLETS_CHANGED', 'The pallets or the order changed since this page was opened. Nothing was recorded. Refresh the page, look at the comparison again, and confirm only if it is still right.',
+                     'Las tarimas o el pedido cambiaron desde que se abrió esta página. No se registró nada. Actualiza la página, revisa otra vez la comparación y confirma solo si sigue siendo correcta.')
             if status == 'none':
                 fail(409, 'NO_PALLETS_ENTERED', 'No pallet is entered for this order yet. Nothing was recorded. Enter the pallets first.',
                      'Aún no hay tarimas registradas para este pedido. No se registró nada. Registra primero las tarimas.')
