@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 10:57 — Keep Regular and Yoshon on readable phone rows and retain the printed layout
+- **File(s) changed:** `dashboard/purchase-orders.html`, `dashboard/purchase-orders.js`
+- **What changed:** Carried the approved phone display fix from the combined rehearsal.
+- **Why:** Keep labels and receipt links readable on small screens.
+
+---
+
 ## 2026-12-17 09:42 — Explain that the other oats line stays open
 - **File(s) changed:** `receive_matching.py`
 - **What changed:** Tell the dock which line remains open in both languages.
