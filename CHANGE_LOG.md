@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 21:26 — Record pull request 343 live on production (changelog row 417)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Row 417: pull request 343 merged as cbb23510, backup, checks, staging on the same commit.
+- **Why:** Release record, Michael's yes of 2026-12-16
+
+---
+
 ## 2026-12-16 21:10 — Arturo's status refusal says who can; an old dropped-rest note never comes back after a direct change (card A53)
 - **File(s) changed:** `permissions.py`, `main.py`, `tests/test_order_exit_people.py`
 - **What changed:** The refusal for changing an order's status names Luz, Miriam or Michael for a floor key too. The order page no longer shows a dropped-rest note recorded before a later change through the old direct route. Tests for both. Not reviewed by Codex: its three rounds were used.
