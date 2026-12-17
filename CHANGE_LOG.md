@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-17 11:19 — Integrate current and historical void cases into ship-balance
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
+## 2026-12-17 11:19 — Retain historical void and order edit coverage
+- **File(s) changed:** `tests/test_sales_order_state_model.py`, `tests/test_order_exit_people.py`
+- **What changed:** Assert synchronized amounts or a protected edit before seeding legacy divergence. Keep the original backfill, list, fulfillment and note checks.
+- **Why:** A current void can no longer generate stale historical data.
+
+---
+
 ## 2026-12-17 11:04 — Integrate the shared shipment correction into #355
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/ledger-ticket.js`, `dashboard/office.html`, `dashboard/receipt.html`, `dashboard/receipt.js`, `main.py`, `order_shipment_sync.py`, `resolution_receipts.py`, `ship_balances.py`, `tests/test_order_shipment_sync.py`, `tests/test_sales_order_readiness.py`, `tests/test_ship_balances.py`, `tests/test_trial_recall.py`, `tests/trial_recall_kit.py`, `trial_recall.py`
 - **What changed:** Keep both-order safety checks. Reconcile from standing shipment entries before refreshing the split snapshots and test each product notice.
