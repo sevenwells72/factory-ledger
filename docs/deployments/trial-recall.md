@@ -110,7 +110,8 @@ lots with production on or after it. **Older lots (owner, 2026-12-16):** an ingr
 lot FL already had before its date is only counted, in one line per test, and never causes a NO. A lot is judged by
 when its **first** stock came in or was made, never by a later correction. Whatever was made from an older lot on or
 after 2026-11-20 is still tested in full (an older ingredient is always followed forward), and so are a new
-delivery into an older lot and new production that records no output lot. If nothing is eligible the test
+delivery into an older lot and new production that records no output lot. A shipment from an older
+lot is tested when a new delivery had gone into that lot by then. If nothing is eligible the test
 says **"No eligible lot"**; that is not a failure.
 
 **Test 1, forward.** A random eligible Form row on or after the cutoff. This includes unmatched rows

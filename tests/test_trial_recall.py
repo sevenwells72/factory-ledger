@@ -1709,6 +1709,34 @@ def test_new_production_into_an_older_finished_lot_can_be_picked(plant):
 
 @pytest.mark.db
 @pytest.mark.real_dates
+def test_old_production_without_ingredients_is_old_also_in_a_lot_with_new_production(plant):
+    sugar_lot, _ = plant.receive(plant.product('Sugar Brown'), 5000, day(1))
+    case_lot = plant.lot(plant.product('Granola 25 LB', 'finished'), supplier_lot=None)
+    plant.post('pack', [(case_lot, 50)], day(NOV_20 - 1))                # no ingredients recorded, and old
+    plant.post('pack', [(case_lot, 400), (sugar_lot, -400)], day(NOV_20))
+    plant.ship(case_lot, 100, day(NOV_20 + 1), plant.name('Market'))
+    analysis, _ = drill(plant, sheet(plant.form_row(day(1), sugar_lot, ['Sugar brown-50lbs-100'])))
+    assert analysis['backward']['lot']['lot_id'] == case_lot and analysis['full_recall_possible'] == 'yes', analysis['reasons']
+
+
+@pytest.mark.db
+@pytest.mark.real_dates
+@pytest.mark.parametrize('shipped,answer', [(2, 'no'), (1, 'no'), (-1, 'yes')])
+def test_a_shipment_after_a_new_delivery_into_an_older_lot_is_tested(plant, shipped, answer):
+    case_lot, _ = plant.receive(plant.product('Sugar Brown'), 400, day(-10))                # sold on as it came
+    plant.post('receive', [(case_lot, 10)], day(1), hour=8, shipper_name='Found inventory')
+    assert trial_recall._new_deliveries(plant.cur, [case_lot], CUTOFF) == {}              # found stock is no delivery
+    plant.post('receive', [(case_lot, 50)], day(1), bol_reference='880417', supplier_id=plant.supplier,
+               shipper_name=plant.supplier_name)                         # Nov 12
+    plant.ship(case_lot, 20, day(shipped), None)                         # no customer named
+    analysis, _ = drill(plant, sheet(plant.form_row(day(1), case_lot, ['Sugar brown-50lbs-1'])))
+    assert analysis['forward']['traces'], analysis['forward']
+    assert analysis['full_recall_possible'] == answer, analysis['reasons']
+    assert ('SHIPMENT_CUSTOMER_UNKNOWN' in kinds(analysis['forward'])) == (answer == 'no')
+
+
+@pytest.mark.db
+@pytest.mark.real_dates
 def test_only_old_product_is_no_eligible_lot(plant):
     _, read = clean(plant)                                               # made and packed on Nov 13
     analysis, _ = drill(plant, read)
