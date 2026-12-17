@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 22:18 — Track the shipping screen asset versions
+- **File(s) changed:** `tests/test_update_notice.js`
+- **What changed:** Advanced the expected Ship and Assistant script versions in the update notice test.
+- **Why:** Ensure browsers pick up the new controls after publication.
+
+---
+
 ## 2026-12-16 22:10 — Verify paper references through the receipt and recall
 - **File(s) changed:** `dashboard/assistant-display.js`, `dashboard/fl-assistant.js`, `dashboard/receipt.js`, `tests/test_ship_proof.py`, `tests/test_assistant_display.js`
 - **What changed:** Localized typed Assistant evidence, retained legacy text and checked receipt lookup and forward recall after posting.
