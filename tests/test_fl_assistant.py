@@ -1324,6 +1324,11 @@ def test_assistant_unnumbered_shipping_paper(client, actors, db_cursor, monkeypa
     ('No hay número en mi foto', True, None), ('No number on the receipt, the photo is attached', False, True),
     ('No number, order number SO-261216-004', False, True), ('No number 50 cases', False, True),
     ('Correction: the paper number is 4410', False, False), ('Sí tiene número', False, False),
+    ("The photo doesn't show a number", True, None), ('La foto no tiene número', True, None),
+    ('The picture has no BOL number', False, None), ('In the photo, the receipt has no number', True, None),
+    ('En la imagen el recibo no tiene número', True, None), ('Here is the photo, there is no number', True, None),
+    ('Here is the photo. The paper has no number', False, True), ('El papel no tiene número, adjunto la foto', False, True),
+    ('The photo is blurry, no number', True, None), ('No number visible', True, None),
 ])
 def test_worker_words_for_a_paper_without_a_number(text, asked, expected):
     from assistant_intents import unnumbered_paper
