@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 19:45 — Release-all button: fixes after Codex round 1
+- **File(s) changed:** `wrong_lot_holds.py`, `test_wrong_lot_holds.py`
+- **What changed:** Negative balances no longer reduce the pounds that can ship; a correction without a receipt shows its number; the all-or-nothing test checks the state right after the failed request
+- **Why:** Codex review of pull request 340
+
+---
+
 ## 2026-12-16 19:40 — Button that releases all holds one wrong-lot correction placed (not deployed)
 - **File(s) changed:** `wrong_lot_holds.py`, `exceptions_enforcement.py`, `permissions.py`, `owner_press.py`, `exceptions.js`, `exceptions-guide.js`, `exceptions.html`, `test_wrong_lot_holds.py`, `test_wrong_lot_hold_ui.js`, `run-wrong-lot-hold.mjs`
 - **What changed:** Owner-only list and release of every hold one correction placed, with one note and the choice of who is pressing; tests, release notes, changelog row 413

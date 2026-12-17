@@ -802,12 +802,31 @@ def test_release_all_is_all_or_nothing(client, db_cursor, oats, monkeypatch):
         if len(calls) == 2:
             raise main.HTTPException(409, {'error_code': 'STOPPED', 'message': 'stopped'})
         return real(*args)
-    plan = plan_all(client, item).json()
+
+    def recorded():
+        db_cursor.execute('''SELECT (SELECT json_agg(e ORDER BY id) FROM exceptions e)::text AS items,
+                                    (SELECT count(*) FROM write_tickets) AS tickets, (SELECT count(*) FROM owner_decision_presses) AS presses,
+                                    (SELECT json_agg(h ORDER BY id) FROM lot_holds h)::text AS holds''')
+        return dict(db_cursor.fetchone())
+    plan, was = plan_all(client, item).json(), recorded()
     monkeypatch.setattr(lot_holds, 'release', second_fails)
-    db_cursor.execute('SAVEPOINT press')
+    # No rollback here: the request itself must undo the first batch when the second one fails.
     error(release_all(client, item, plan['hold_ids']), 409, 'STOPPED')
-    db_cursor.execute('ROLLBACK TO SAVEPOINT press')
-    assert len(calls) == 2 and held(db_cursor) == before
+    assert len(calls) == 2 and held(db_cursor) == before and recorded() == was
+
+
+def test_release_all_counts_no_negative_stock_and_names_a_correction_without_a_receipt(client, db_cursor, oats):
+    _, done = record(client, oats.body(used=oats.reg), 'negative')
+    txn = done['transaction_id']
+    post(db_cursor, 'adjust', '2026-12-10 14:00', [(oats.setton, -600)])          # 500 lb made, so -100 lb
+    item = items(db_cursor, txn)[0]['id']
+    plan = plan_all(client, item).json()
+    setton = next(b for b in plan['batches'] if b['lot_id'] == oats.setton[1])
+    assert setton['lots'][0]['on_hand_lb'] == -100 and plan['on_hand_lb'] == plan['can_ship_lb'] == 300 + 150 + 500
+    db_cursor.execute('SET LOCAL session_replication_role=replica')                # entries cannot be edited; only this test may
+    db_cursor.execute('UPDATE transactions SET receipt_number=NULL WHERE id=%s', (txn,))
+    db_cursor.execute('SET LOCAL session_replication_role=origin')
+    assert plan_all(client, item).json()['correction_receipt'] == f'#{txn}'
 
 
 

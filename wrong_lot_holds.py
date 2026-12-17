@@ -937,10 +937,10 @@ def release_all_plan(cur, exception_id, lock=False):
             'certainty': b['detail'].get('certainty'), 'lots': lots})
     covered = {x['lot_id']: x for b in listed for x in b['lots']}.values()      # a lot of several batches counts once
     cur.execute('SELECT receipt_number FROM transactions WHERE id=%s', (tx,))
-    return {'correction_receipt': cur.fetchone()['receipt_number'], 'batches': listed, 'left_out': left_out,
+    pounds = lambda lots: round(sum(max(x['on_hand_lb'], 0) for x in lots), 4)     # a negative balance is not stock to ship
+    return {'correction_receipt': cur.fetchone()['receipt_number'] or f'#{tx}', 'batches': listed, 'left_out': left_out,
             'hold_ids': sorted(going),
-            'on_hand_lb': round(sum(x['on_hand_lb'] for x in covered), 4),
-            'can_ship_lb': round(sum(x['on_hand_lb'] for x in covered if not x['stays_on_hold']), 4)}
+            'on_hand_lb': pounds(covered), 'can_ship_lb': pounds(x for x in covered if not x['stays_on_hold'])}
 
 
 def release_all(cur, exception_id, hold_ids, release_one):
