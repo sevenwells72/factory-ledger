@@ -407,9 +407,11 @@ def shipment_gate(api,cur,order,close_reason):
     if close_reason=='shipped_not_recorded':
         cutoff=legacy_close_cutoff()
         if cutoff is not None and order['created_at'].astimezone(api.PLANT_TIMEZONE).date()>=cutoff:
-            wt.fail(403,'LEGACY_CLOSE_CUTOFF','Orders created on or after the cutover date require a recorded shipment, including for the owner.')
+            wt.fail(403,'LEGACY_CLOSE_CUTOFF',"This order is too recent for the old closing option. Check the shipping papers and record any missing shipment before closing as shipped.",
+                    message_es="Este pedido es demasiado reciente para la opción de cierre anterior. Revisa los documentos y registra el envío que falte antes de cerrar como enviado.")
         return []
-    return [{'code':'SHIPMENT_REQUIRED','message':'Record a shipment before closing this order as shipped.'}]
+    return [{'code':'SHIPMENT_REQUIRED','message':"No shipment is recorded. Check the shipping papers and record the shipment before closing as shipped.",
+        "message_es": "No hay un envío registrado. Verifica los documentos y registra el envío antes de cerrar como enviado."}]
 
 def open_missing_photos(cur):
     # Header lock serializes the sweeper with late uploads. Unique index survives

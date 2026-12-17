@@ -57,17 +57,17 @@
     const specific = {
       ORDER_NOT_OPEN: t('This order is already closed or cancelled. Refresh the list to see its current state.', 'Este pedido ya está cerrado o cancelado. Actualiza la lista para ver su estado actual.'),
       ORDER_NOT_CLOSED: t('This order is already open. Refresh the list to see its current state.', 'Este pedido ya está abierto. Actualiza la lista para ver su estado actual.'),
-      ORDER_ALREADY_SHIPPED: t('Some pounds have already shipped, so this order cannot be cancelled.', 'Ya se enviaron algunas libras, así que este pedido no puede cancelarse.'),
+      ORDER_ALREADY_SHIPPED: t('This order cannot be cancelled because some pounds already shipped. If no more will ship, close it short.', 'Este pedido no se puede cancelar porque ya se enviaron algunas libras. Si no se enviará más, ciérralo incompleto.'),
       SHIPMENT_REQUIRED: action === 'reopen'
-        ? t('This order has no recorded shipment, so it cannot be reopened with its saved shipped or invoiced status. Record the shipment first.', 'Este pedido no tiene un envío registrado, así que no puede reabrirse con su estado guardado de enviado o facturado. Registra el envío primero.')
+        ? t('No shipment is recorded for the saved shipped or invoiced status. Ask the owner to check the shipment history before reopening.', 'No hay un envío registrado para el estado guardado de enviado o facturado. Pide al dueño que revise el historial antes de reabrir.')
         : t('This order has no recorded shipment, so it cannot be closed as shipped. Record the shipment first.', 'Este pedido no tiene un envío registrado, así que no puede cerrarse como enviado. Registra el envío primero.'),
       LEGACY_CLOSE_CUTOFF: action === 'reopen'
-        ? t('This order was created on or after the cutover date and cannot be reopened from “Shipped, not recorded”.', 'Este pedido se creó en la fecha de corte o después y no puede reabrirse desde “Enviado, no registrado”.')
-        : t('This order was created on or after the cutover date. It cannot be closed as “Shipped, not recorded”; record the shipment first.', 'Este pedido se creó en la fecha de corte o después. No puede cerrarse como “Enviado, no registrado”; registra el envío primero.'),
+        ? t('This order is too recent to reopen from “Shipped, not recorded”. Ask the owner to review the shipment records.', 'Este pedido es demasiado reciente para reabrirlo desde “Enviado, no registrado”. Pide al dueño que revise los envíos.')
+        : t('This order is too recent for “Shipped, not recorded”. Check the shipment history and record any missing shipment before closing.', 'Este pedido es demasiado reciente para “Enviado, no registrado”. Revisa el historial y registra el envío que falte antes de cerrar.'),
       ROLE_NOT_ALLOWED: reason === 'shipped_not_recorded' || detail.action?.endsWith('_shipped_not_recorded')
         ? action === 'reopen'
-          ? t('Only the owner can reopen an order closed as “Shipped, not recorded”.', 'Solo el propietario puede reabrir un pedido cerrado como “Enviado, no registrado”.')
-          : t('Only the owner can close an order as “Shipped, not recorded”.', 'Solo el propietario puede cerrar un pedido como “Enviado, no registrado”.')
+          ? t('Only the owner can reopen an order closed as “Shipped, not recorded”. Ask the owner to review this order.', 'Solo el dueño puede reabrir un pedido cerrado como “Enviado, no registrado”. Pídele que revise este pedido.')
+          : t('Only the owner can close an order as “Shipped, not recorded”. Ask the owner to check the shipping papers.', 'Solo el dueño puede cerrar un pedido como “Enviado, no registrado”. Pídele que revise los documentos de envío.')
         : t(`Your role does not allow you to ${action} this order. Ask the owner for help.`, `Tu rol no permite ${action === 'close' ? 'cerrar' : action === 'reopen' ? 'reabrir' : 'cancelar'} este pedido. Pide ayuda al propietario.`),
       NOTE_REQUIRED: noteMessage(action, reason, lang),
       STATE_NOTE_REQUIRED: noteMessage('cancel', 'other', lang),
@@ -81,11 +81,11 @@
     if (error && error.status === 404) return context === 'related'
       ? specific.RELATED_SO_NOT_FOUND
       : t('This sales order could not be found. Refresh the list and try again.', 'No se encontró este pedido. Actualiza la lista e inténtalo otra vez.');
-    if (error && (error.status === 401 || error.status === 403)) return t('Your connection does not allow this change. Check your access and try again.', 'Tu conexión no permite este cambio. Revisa tu acceso e inténtalo otra vez.');
+    if (error && (error.status === 401 || error.status === 403)) return t('Your sign-in does not allow this change. Check the name on screen and ask the owner for help.', 'Tu sesión no permite este cambio. Revisa el nombre en pantalla y pide ayuda al dueño.');
     if (error && error.status === 503) return t('Sales orders are temporarily unavailable. Wait a moment, then try again.', 'Los pedidos no están disponibles temporalmente. Espera un momento e inténtalo otra vez.');
     if (error && error.status === 409) return t('This order changed while you were working. Refresh the list and try again.', 'Este pedido cambió mientras trabajabas. Actualiza la lista e inténtalo otra vez.');
     if (error && (error.status === 400 || error.status === 422)) return t('Some details could not be accepted. Check the reason, note, and related SO, then preview again.', 'No se aceptaron algunos datos. Revisa el motivo, la nota y el SO relacionado, y vuelve a previsualizar.');
-    if (error && error.status >= 500) return t('The change could not be confirmed. Refresh the list before trying again.', 'No se pudo confirmar el cambio. Actualiza la lista antes de intentarlo otra vez.');
+    if (error && error.status >= 500) return t('The result is unknown. Refresh the list and check the order status before trying again.', 'Se desconoce el resultado. Actualiza la lista y revisa el estado del pedido antes de volver a intentarlo.');
     return context === 'related'
       ? t('The related sales order could not be checked. Check your connection and try again.', 'No se pudo verificar el pedido relacionado. Revisa tu conexión e inténtalo otra vez.')
       : t('The request could not be confirmed. Check your connection and refresh the list before trying again.', 'No se pudo confirmar la solicitud. Revisa tu conexión y actualiza la lista antes de intentarlo otra vez.');

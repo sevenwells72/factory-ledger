@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-16 22:24 — Keep the no-change prompt consistent on both order forms
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/office-logic.js`, `main.py`, `order_tickets.py`
+- **What changed:** Retain the familiar opening, add the next step on both forms and align the translation fields.
+- **Why:** Cover the second copy found while running Office tests.
+
+---
+
+## 2026-12-16 22:23 — Clarify order refusals in English and Spanish
+- **File(s) changed:** `assistant_replies.py`, `dashboard/dashboard.js`, `dashboard/office-logic.js`, `dashboard/office.js`, `dashboard/so-list-actions.js`, `main.py`, `order_tickets.py`, `ship_tickets.py`, `tests/test_so_list_actions_ui.js`, `tests/test_order_messages.py`
+- **What changed:** Give employees the reason and next step on order changes. Check both languages and the original refusal codes.
+- **Why:** Complete the deferred A26 order review while retaining A53 prompts.
+
+---
+
 ## 2026-12-16 21:53 — Codex run on the home Mac (folder ~/dev/fl-codex): built pull request 345 and updated pull request 227
 - **File(s) changed:** `docs/refusal-inventory.md`, `receiving_form.py`, `trial_recall.py`
 - **What changed:** Evening of 2026-12-16, on Michael's home Mac: pull request 345 (clearer refusal messages, card A26) and pull request 227 (practice recalls, card A52) were worked on by Codex in ~/dev/fl-codex. This entry only records the run; the code is on the two branches.

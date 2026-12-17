@@ -14372,11 +14372,8 @@ def _require_open_state(state, order_number, order_id, action: str):
             status_code=409,
             detail={
                 "error_code": "ORDER_NOT_OPEN",
-                "message": (
-                    f"Order {order_number} is '{state}' — {action} requires an "
-                    f"open order. Reopen it first: "
-                    f"POST /sales/orders/{order_id}/reopen"
-                ),
+                "message": f"Order {order_number} is {state}. Ask the owner to check whether to reopen it before continuing.",
+                "message_es": f"El pedido {order_number} está en estado {state}. Esta acción requiere un pedido abierto. Pide al dueño que lo revise y lo reabra si corresponde.",
                 "input": str(order_id),
                 "suggestions": [],
                 "order_id": order_id,
@@ -15477,7 +15474,8 @@ def _load_so_for_state_change(cur, order_id: int, related_so_id=None) -> dict:
     )
     row = cur.fetchone()
     if not row:
-        _so_state_error("ORDER_NOT_FOUND", f"Order #{order_id} not found",
+        _so_state_error("ORDER_NOT_FOUND", f"Order #{order_id} was not found. Refresh the list and check the order number.",
+                        message_es=f"No se encontró el pedido #{order_id}. Actualiza la lista y revisa el número de pedido.",
                         status_code=404, order_id=order_id)
     if partner is not None and partner > order_id:
         _lock_partner()
@@ -15518,13 +15516,15 @@ def _require_order_reopen_policy(cur, actor, order: dict, note=None):
     if order["state"] == "closed" and order["state_reason"] == "shipped_not_recorded":
         permissions.require("reopen_order_shipped_not_recorded", actor)
         if not (note or "").strip():
-            _so_state_error("NOTE_REQUIRED", "A note is required to reopen an order closed as shipped_not_recorded.",
+            _so_state_error("NOTE_REQUIRED", "This order was closed as shipped without a recorded shipment. Add a note explaining why it should reopen.",
+                            message_es="El pedido se cerró como enviado sin un envío registrado. Escribe por qué se debe reabrir.",
                             status_code=422, order_id=order["id"])
         cutoff = ship_tickets.legacy_close_cutoff()
         if (cutoff is not None
                 and order["created_at"].astimezone(PLANT_TIMEZONE).date() >= cutoff):
             _so_state_error("LEGACY_CLOSE_CUTOFF",
-                            "Orders created on or after the cutover date cannot be reopened from shipped_not_recorded, including by the owner.",
+                            "This order is too recent to reopen from “Shipped, not recorded”. Check its shipment history with the owner.",
+                            message_es="Este pedido es demasiado reciente para reabrirlo desde “Enviado, no registrado”. Revisa el historial de envíos con el dueño.",
                             status_code=403, order_id=order["id"])
     elif restored_status in ("shipped", "invoiced"):
         blockers = ship_tickets.shipment_gate(sys.modules[__name__], cur, order, "shipped_recorded")
@@ -15559,8 +15559,8 @@ def _validate_state_reason(reason: str, note, related_so_id, cur, order_id: int)
         # relationship nothing renders and nothing means.
         _so_state_error(
             "RELATED_SO_NOT_APPLICABLE",
-            f"related_so_id is only meaningful for reason "
-            f"{' or '.join(SO_RELATED_REQUIRED_REASONS)}, not '{reason}'",
+            "The selected reason does not use a related order. Remove that order or choose Duplicate or Superseded if it applies.",
+            message_es="El motivo elegido no usa un pedido relacionado. Quita ese pedido o elige Duplicado o Reemplazado si corresponde.",
             status_code=400, order_id=order_id,
         )
 
@@ -15570,7 +15570,8 @@ def _validate_state_reason(reason: str, note, related_so_id, cur, order_id: int)
     if int(related_so_id) == int(order_id):
         _so_state_error(
             "RELATED_SO_INVALID",
-            "related_so_id cannot be the order itself",
+            "The related order is this same order. Choose a different order.",
+            message_es="El pedido relacionado es el mismo. Elige otro pedido.",
             status_code=400, order_id=order_id,
         )
     # A duplicate must point at the order that stays, so an already-cancelled
@@ -15584,7 +15585,8 @@ def _validate_state_reason(reason: str, note, related_so_id, cur, order_id: int)
     if not related:
         _so_state_error(
             "RELATED_SO_NOT_FOUND",
-            f"related_so_id #{related_so_id} does not exist",
+            f"Related order #{related_so_id} was not found. Check the order number and select it again.",
+            message_es=f"No se encontró el pedido relacionado #{related_so_id}. Revisa el número y vuelve a elegirlo.",
             status_code=400, order_id=order_id,
         )
     if reason == "duplicate" and related["state"] == "cancelled":
@@ -15683,8 +15685,8 @@ def _state_changed_by(request: Request, changed_by, order_id: int) -> Optional[s
     if len(supplied) > SO_CHANGED_BY_MAX:
         _so_state_error(
             "CHANGED_BY_TOO_LONG",
-            f"changed_by must be {SO_CHANGED_BY_MAX} characters or fewer "
-            f"(got {len(supplied)}); it is stored verbatim and is never truncated",
+            f"The name has {len(supplied)} characters. Shorten it to {SO_CHANGED_BY_MAX} characters or fewer.",
+            message_es=f"El nombre tiene {len(supplied)} caracteres. Acórtalo a un máximo de {SO_CHANGED_BY_MAX} caracteres.",
             status_code=400, order_id=order_id,
         )
     name = actor_name(request)
@@ -15773,8 +15775,8 @@ def _close_sales_order_core(cur, request, order_id: int, req):
     if order["state"] != "open":
         _so_state_error(
             "ORDER_NOT_OPEN",
-            f"Order {order['order_number']} is already "
-            f"'{order['state']}' — only an open order can be closed.",
+            f"Order {order['order_number']} is already {order['state']}. Refresh the list and choose an open order to close.",
+            message_es=f"El pedido {order['order_number']} ya está en estado {order['state']}. Actualiza la lista y elige un pedido abierto para cerrar.",
             status_code=409, order_id=order_id,
             state=order["state"], state_reason=order["state_reason"],
         )
@@ -15857,8 +15859,8 @@ def _cancel_sales_order_core(cur, request, order_id: int, req):
     if order["state"] != "open":
         _so_state_error(
             "ORDER_NOT_OPEN",
-            f"Order {order['order_number']} is already "
-            f"'{order['state']}' — only an open order can be cancelled.",
+            f"Order {order['order_number']} is already {order['state']}. Refresh the list and choose an open order to cancel.",
+            message_es=f"El pedido {order['order_number']} ya está en estado {order['state']}. Actualiza la lista y elige un pedido abierto para cancelar.",
             status_code=409, order_id=order_id,
             state=order["state"], state_reason=order["state_reason"],
         )
@@ -15949,8 +15951,8 @@ def _reopen_sales_order_core(cur, request, order_id: int, req):
     if order["state"] not in ("closed", "cancelled"):
         _so_state_error(
             "ORDER_NOT_CLOSED",
-            f"Order {order['order_number']} is '{order['state']}' — "
-            f"only a closed or cancelled order can be reopened.",
+            f"Order {order['order_number']} is {order['state']}. Only closed or cancelled orders can reopen. Refresh the list and check the order number.",
+            message_es=f"El pedido {order['order_number']} está en estado {order['state']}. Solo se reabren pedidos cerrados o cancelados. Actualiza la lista y verifica el número.",
             status_code=409, order_id=order_id, state=order["state"],
         )
 
@@ -16711,8 +16713,7 @@ def _update_order_status_core(cur, request, order_id: int, req: "OrderStatusUpda
     if req.status not in allowed:
         if not allowed:
             raise HTTPException(400,
-                f"Order {order['order_number']} is '{current}' — this is a terminal status. "
-                f"No further status changes are allowed."
+                f"Order {order['order_number']} has final status {current}. Check its history and ask the owner to review any mistake. / El pedido {order['order_number']} tiene estado final {current}. Revisa el historial y pide al dueño que revise cualquier error."
             )
         raise HTTPException(400,
             f"Invalid status transition: '{current}' → '{req.status}'. "
@@ -16830,7 +16831,8 @@ def _update_order_header_core(cur, request, order_id: int, req: "OrderHeaderUpda
             status_code=404,
             detail={
                 "error_code": "ORDER_NOT_FOUND",
-                "message": f"Order #{order_id} not found",
+                "message": f"Order #{order_id} was not found. Refresh the list and check the order number.",
+                "message_es": f"No se encontró el pedido #{order_id}. Actualiza la lista y revisa el número de pedido.",
                 "input": order_id,
                 "suggestions": [],
             }
@@ -16841,7 +16843,8 @@ def _update_order_header_core(cur, request, order_id: int, req: "OrderHeaderUpda
             status_code=400,
             detail={
                 "error_code": "ORDER_HEADER_LOCKED",
-                "message": f"Order {order['order_number']} is '{order['status']}' — header edits only allowed when status is 'new' or 'confirmed'.",
+                "message": f"Order {order['order_number']} has status {order['status']}. Only new or confirmed orders allow header changes. Check the order status with the office.",
+                "message_es": f"El estado del pedido {order['order_number']} es {order['status']}. Solo los pedidos nuevos o confirmados permiten cambiar el encabezado. Revisa el estado con la oficina.",
                 "input": str(order_id),
                 "suggestions": [],
             }
@@ -16865,7 +16868,8 @@ def _update_order_header_core(cur, request, order_id: int, req: "OrderHeaderUpda
                 status_code=404,
                 detail={
                     "error_code": "CUSTOMER_NOT_FOUND",
-                    "message": f"Customer ID {req.customer_id} not found",
+                    "message": f"Customer #{req.customer_id} was not found. Search the customer list and select an active record.",
+                    "message_es": f"No se encontró el cliente #{req.customer_id}. Busca en la lista y elige un cliente activo.",
                     "input": str(req.customer_id),
                     "suggestions": [],
                 }
@@ -16892,7 +16896,8 @@ def _update_order_header_core(cur, request, order_id: int, req: "OrderHeaderUpda
             status_code=400,
             detail={
                 "error_code": "NO_FIELDS_TO_UPDATE",
-                "message": "No fields to update",
+                "message": "No order details changed. Edit a field before saving or leave the form.",
+                "message_es": "No cambió ningún dato del pedido. Edita un campo antes de guardar o sal del formulario.",
                 "input": "",
                 "suggestions": [],
             }
@@ -16977,7 +16982,8 @@ def add_order_lines(order_id: int = Depends(resolve_order_id), req: AddOrderLine
                         status_code=400,
                         detail={
                             "error_code": "ORDER_LINES_LOCKED",
-                            "message": f"Cannot add lines to {row['status']} order",
+                            "message": f"This order has status {row['status']} and cannot take new lines. Check the order number and status with the office.",
+                            "message_es": f"El pedido tiene estado {row['status']} y no admite líneas nuevas. Verifica el número y el estado con la oficina.",
                             "input": str(order_id),
                             "suggestions": [],
                         }
@@ -17082,8 +17088,8 @@ def _order_line_edit_guard(cur, order, line, action: str, unit_price=None):
                                    or Decimal(str(unit_price)) != Decimal(str(line['unit_price']))):
         raise HTTPException(409, {
             'error_code': 'LINE_PRICE_LOCKED_SHIPPED', 'shipped_lb': shipped,
-            'message': f"{text} lb of this line already shipped at its price, so the price cannot change.",
-            'message_es': f"Ya se enviaron {text} lb de esta línea a su precio, así que el precio no puede cambiar."})
+            'message': f"The price is locked because {text} lb already shipped. Ask the office to review the agreed price.",
+            'message_es': f"El precio está bloqueado porque ya se enviaron {text} lb. Pide a la oficina que revise el precio acordado."})
 
 
 def _shipped_line_correction_guard(cur, order, line) -> float:
@@ -17093,13 +17099,13 @@ def _shipped_line_correction_guard(cur, order, line) -> float:
     if order['state'] not in ('open', 'closed'):
         raise HTTPException(409, {
             'error_code': 'ORDER_NOT_CORRECTABLE',
-            'message': f"Order {order['order_number']} is {order['state']}, so its quantities cannot be corrected.",
-            'message_es': f"El pedido {order['order_number']} está cancelado, así que sus cantidades no se pueden corregir."})
+            'message': f"Order {order['order_number']} is {order['state']}. Check the order number and choose an open or closed order to correct.",
+            'message_es': f"El pedido {order['order_number']} está cancelado. Verifica el número y elige un pedido abierto o cerrado para corregir."})
     if line['line_status'] == 'cancelled' or line.get('ordered_unit') == 'each':
         raise HTTPException(409, {
             'error_code': 'LINE_NOT_CORRECTABLE',
-            'message': 'Only a product line that shipped can be corrected here, not a cancelled line or a service.',
-            'message_es': 'Aquí solo se corrige una línea de producto que ya se envió, no una línea cancelada ni un servicio.'})
+            'message': "This line is cancelled or is a service. Choose a product line with a recorded shipment.",
+            'message_es': "Esta línea está cancelada o es un servicio. Elige una línea de producto con un envío registrado."})
     shipped = _line_shipped_effective(cur, line['id'], int(line['product_id']))
     if shipped <= BALANCE_EPSILON:
         raise HTTPException(409, {
@@ -17154,7 +17160,7 @@ def _cancel_order_line_core(cur, request, order_id: int, line_id: int):
     )
     row = cur.fetchone()
     if not row:
-        raise HTTPException(404, "Line not found or already fulfilled")
+        raise HTTPException(404, "The line is missing or already fulfilled. Refresh the order and check the remaining lines. / La línea no aparece o ya se completó. Actualiza el pedido y revisa las líneas pendientes.")
     _lock_allocation_product(cur, int(row['product_id']))
     # released_by comes from caller_source_tag, the same source the
     # manual release endpoint uses — never the shared-key operator
@@ -17230,7 +17236,8 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
             status_code=404,
             detail={
                 "error_code": "LINE_NOT_FOUND",
-                "message": "Line not found or already fulfilled/cancelled",
+                "message": "The line is missing, fulfilled or cancelled. Refresh the order and select an editable line.",
+                "message_es": "La línea no aparece, se completó o se canceló. Actualiza el pedido y elige una línea que puedas editar.",
                 "input": str(line_id),
                 "suggestions": [],
             }
@@ -17245,11 +17252,12 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
     dropped_rest = None
     if quantity_lb is not None:
         if existing['ordered_unit'] == 'each':
-            raise HTTPException(422, 'Service counts cannot be edited as quantity_lb')
+            raise HTTPException(422, "Service quantities cannot be entered in pounds. Check the service count with the office. / Los servicios no se cuentan en libras. Confirma la cantidad de servicios con la oficina.")
         if quantity_lb <= 0:
             _allocation_error(
                 "INVALID_LINE_QUANTITY",
-                "quantity_lb must be greater than zero",
+                "The line quantity must be positive. Enter more than zero pounds.",
+                message_es="La cantidad de la línea debe ser positiva. Escribe más de cero libras.",
                 status_code=422,
                 line_id=line_id,
                 quantity_lb=quantity_lb,
@@ -17260,7 +17268,8 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
         if quantity_lb + BALANCE_EPSILON < shipped_effective and not after_shipping:
             _allocation_error(
                 "QTY_BELOW_SHIPPED_EFFECTIVE",
-                f"Line #{line_id} cannot be reduced below {shipped_effective:.2f} lb already shipped",
+                f"Line #{line_id} already shipped {shipped_effective:.2f} lb. Enter at least that amount or use the correction after shipping if the order was wrong.",
+                message_es=f"Ya se enviaron {shipped_effective:.2f} lb de la línea #{line_id}. Escribe al menos esa cantidad o usa la corrección después del envío si el pedido estaba mal.",
                 status_code=422,
                 line_id=line_id,
                 requested_lb=quantity_lb,
@@ -17289,7 +17298,8 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
             status_code=400,
             detail={
                 "error_code": "NO_FIELDS_TO_UPDATE",
-                "message": "Nothing to update",
+                "message": "No line change was supplied. Enter a new quantity or price before saving.",
+                "message_es": "No hay cambios en la línea. Escribe otra cantidad o precio antes de guardar.",
                 "input": "",
                 "suggestions": [],
             }
@@ -17754,7 +17764,7 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
             if not order:
                 raise HTTPException(404, f"Order #{order_id} not found")
             if order['status'] == 'cancelled':
-                raise HTTPException(400, f"Order {order['order_number']} is cancelled — cannot generate packing slip")
+                raise HTTPException(400, f"Order {order['order_number']} is cancelled. Check the order number and open the active order to print its packing slip. / El pedido {order['order_number']} está cancelado. Verifica el número y abre el pedido activo para imprimir la lista de empaque.")
 
             # ── Fetch order lines ──
             cur.execute("""
