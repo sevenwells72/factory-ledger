@@ -31,9 +31,11 @@ Rules this module keeps:
     a missing BOL and shared-login entries are warnings.
   * Nothing is assumed about which stock was used first (no FIFO): the traces
     follow recorded lot lines only (lot_trace.py, lot_trace_backward.py).
-  * Before the cutoff nothing is tested: an older ingredient in a chain is
-    shown as "before cutoff - not tested". Nothing eligible is "No eligible
-    lot", not a failure.
+  * Before the cutoff nothing is tested. A lot FL already had before it, judged
+    by when its first stock came in or was made and never by a later
+    correction, is only counted in one line and never causes a NO (owner,
+    2026-12-16). Anything new made from it is still tested. Nothing eligible
+    is "No eligible lot", not a failure.
 
 Shape (as reconciliation.py): `load` reads the ledger into plain data,
 `gather_evidence` reads Drive and the photo, `confirm_names` checks the BOL's
@@ -259,11 +261,32 @@ def summarize_forward(cur, graph):
         'gaps': graph['gaps'], 'quantity_basis': graph['quantity_basis']})
 
 
-def chain_facts(cur, lot_ids, cutoff):
-    """What the books say about the lots of one chain, and the flags they raise. Reads only."""
-    lot_ids = sorted(set(lot_ids))
+def stock_dates(cur, lot_ids):
+    """{lot_id: first_in, last_in}: the first and last day stock was put into each lot."""
+    cur.execute("""SELECT i.lot_id, MIN(tx.business_date) AS first_in, MAX(tx.business_date) AS last_in
+                   """ + _POSTED_LINES + """ AND i.quantity_lb > 0 AND i.lot_id = ANY(%s)
+                   GROUP BY i.lot_id""", (sorted(set(lot_ids)),))
+    return {row['lot_id']: row for row in _dicts(cur)}
+
+
+def _older(found, cutoff):
+    """Did FL already have this lot before the cutoff? (Owner, 2026-12-16.) Its first stock decides, never a
+    later correction. A lot with no dated stock at all is not old: it is unresolved, and it is tested."""
+    return found is not None and found['first_in'] is not None and found['first_in'] < cutoff
+
+
+def chain_facts(cur, lot_ids, cutoff, always=()):
+    """What the books say about the lots of one chain, and the flags they raise. Reads only.
+
+    Lots FL already had before the cutoff are only named in 'old_lots' and raise nothing, except the lots
+    in `always` (the delivery or finished lot this test picked).
+    """
+    every = sorted(set(lot_ids))
+    dates = stock_dates(cur, every) if every else {}
+    old = [i for i in every if i not in always and _older(dates.get(i), cutoff)]
+    lot_ids = [i for i in every if i not in old]
     if not lot_ids:
-        return {'lots': [], 'flags': [], 'shipments': []}
+        return {'lots': [], 'flags': [], 'shipments': [], 'old_lots': _old_lots(cur, old, dates)}
     cur.execute("""
         SELECT l.id AS lot_id, l.lot_code, l.product_id, p.name AS product_name, p.type AS product_type, p.uom,
                l.supplier_lot_code, l.identity_status, l.entry_source, l.entry_source_notes,
@@ -281,7 +304,7 @@ def chain_facts(cur, lot_ids, cutoff):
         lots[row['lot_id']]['moves'][row['type']] = (float(row['qty_in']), float(row['qty_out']))
     # A wrong-lot correction also takes pounds off a lot. With both lots known, those were used or shipped
     # under the other lot's number and are shown with both. Only other removals left with no destination.
-    ids = set(lot_ids)
+    ids = set(every)
     corrections = [c for c in wrong_lot.corrections(cur, TraceApi()) if ids.intersection(wrong_lot.lot_ids(c))]
     moved_to_other_lot = {}
     for correction in corrections:
@@ -410,14 +433,26 @@ def chain_facts(cur, lot_ids, cutoff):
     for correction in corrections:
         if correction['link'] == 'other_lot_unknown':
             known = correction['recorded_lot'] or correction['used_lot']
+            made_from_it = {o['lot_id'] for o in (correction.get('entry') or {}).get('outputs') or []}
+            if known['lot_id'] in old and not made_from_it & set(lot_ids):
+                continue                     # an older lot corrected later; nothing newer was made from it
             flag('LOT_ATTRIBUTION_UNRESOLVED', f'{correction["label"]} The other lot is not known, so it cannot be '
                                                f'traced.', lot_id=known['lot_id'],
                  transaction_id=correction['transaction_id'])
-    return _plain({'wrong_lot_corrections': corrections, 'holds': lot_holds.history(cur, lot_ids),
+    return _plain({'wrong_lot_corrections': corrections, 'holds': lot_holds.history(cur, every),
+                   'old_lots': _old_lots(cur, old, dates),
                    'lots': [{key: lot[key] for key in (
         'lot_id', 'lot_code', 'product_id', 'product_name', 'product_type', 'unit', 'received', 'made', 'used',
         'shipped', 'adjusted_in', 'adjusted_out', 'on_hand', 'supplier_lots', 'identity_status')}
         for lot in lots.values()], 'flags': _levelled(flags), 'shipments': shipments})
+
+
+def _old_lots(cur, lot_ids, dates):
+    if not lot_ids:
+        return []
+    cur.execute("""SELECT l.id AS lot_id, l.lot_code, p.name AS product_name, p.type AS product_type
+                   FROM lots l JOIN products p ON p.id = l.product_id WHERE l.id = ANY(%s) ORDER BY l.id""", (lot_ids,))
+    return _plain([dict(row, first_in=dates[row['lot_id']]['first_in']) for row in _dicts(cur)])
 
 
 def _fl_receipt(line):
@@ -436,6 +471,15 @@ def _row_facts(row, sheet):
     facts = receiving_form.describe_row(row, sheet['sheet_id'], sheet.get('gid'))
     facts['product_entries'] = row['products']
     return facts
+
+
+def _gaps_since(cur, gaps, cutoff):
+    """Only the entries with no output lot that were made on or after the cutoff."""
+    cur.execute("""SELECT t.id FROM ledger_current_transactions t JOIN transactions tx ON tx.id = t.id
+                   WHERE t.effective_status = 'posted' AND t.id = ANY(%s) AND tx.business_date >= %s""",
+                ([gap['transaction_id'] for gap in gaps], cutoff))
+    since = {row['id'] for row in _dicts(cur)}
+    return [gap for gap in gaps if gap['transaction_id'] in since]
 
 
 def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
@@ -510,7 +554,7 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
         data['forward'] = {'eligible': True, 'pool_size': len(pool), 'row': _row_facts(row, sheet),
                            'match_status': outcome['status'], 'match_reasons': outcome['reasons'],
                            'receipts': receipts_of_row, 'traces': traces,
-                           'chain': chain_facts(cur, chain, cutoff)}
+                           'chain': chain_facts(cur, chain, cutoff, always={link['lot_id'] for link in links})}
 
     # ---- Test 2, backward: a random shipped finished lot ---------------------
     cur.execute("""
@@ -601,10 +645,7 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
             walk(tree, other)
         dated, receipt_dates = {}, {}
         if ingredients or made_lots:
-            cur.execute("""SELECT i.lot_id, MIN(tx.business_date) AS first_in, MAX(tx.business_date) AS last_in
-                           """ + _POSTED_LINES + """ AND i.quantity_lb > 0 AND i.lot_id = ANY(%s)
-                           GROUP BY i.lot_id""", (sorted({*ingredients, *made_lots}),))
-            dated = {row['lot_id']: row for row in _dicts(cur)}
+            dated = stock_dates(cur, {*ingredients, *made_lots})
         receipt_ids = sorted({r['transaction_id'] for item in ingredients.values() for r in item['receipts']})
         if receipt_ids:
             cur.execute("""SELECT t.id, tx.business_date FROM ledger_current_transactions t
@@ -612,23 +653,18 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                            WHERE t.effective_status = 'posted' AND t.id = ANY(%s)""", (receipt_ids,))
             receipt_dates = {row['id']: row['business_date'] for row in _dicts(cur)}
 
-        def older(found):
-            # "Before the cutoff" needs a KNOWN date, and every entry that put stock in before it.
-            # A lot with no dated entry at all is not old: it is unresolved, and it is tested.
-            return found is not None and found['last_in'] is not None and found['last_in'] < cutoff
-
         for made in made_lots.values():
-            # A batch made only before the cutoff is, like an older ingredient, shown and not tested.
+            # A batch first made before the cutoff is, like an older ingredient, not tested.
             made['first_in'] = (dated.get(made['lot_id']) or {}).get('first_in')
-            made['before_cutoff'] = older(dated.get(made['lot_id']))
+            made['before_cutoff'] = _older(dated.get(made['lot_id']), cutoff)
         own = lot_trace.forward(cur, lot['lot_id'], api)
         own_summary = summarize_forward(cur, own)
         # By shipment AND lot: one truck can carry the picked lot and another lot made from the same ingredient.
         own_shipments = {(s['transaction_id'], s['lot_id']) for s in own_summary['shipments']}
-        tested, others, reached = [], {}, set()
+        tested, others, reached, old_ingredients = [], {}, set(), set()
         for item in ingredients.values():
             item['first_in'] = (dated.get(item['lot_id']) or {}).get('first_in')
-            item['before_cutoff'] = older(dated.get(item['lot_id']))
+            old = _older(dated.get(item['lot_id']), cutoff)
             for receipt in item['receipts']:
                 receipt['fl_photos'] = photos.get(receipt['transaction_id'], [])
                 receipt['business_date'] = receipt_dates.get(receipt['transaction_id'])
@@ -637,11 +673,27 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                 receipt['form_rows'] = [] if receipt['before_cutoff'] or receipt['kind'] != 'received' else [
                     dict(_row_facts(row, sheet), basis=basis)        # how the row was tied to this receipt
                     for row, basis in rows_by_lot.get((receipt['transaction_id'], item['lot_id']), [])]
-            if item['before_cutoff']:
-                continue
-            tested.append(item['lot_id'])
+                # Found stock added to a lot FL already had is a correction of it, not a new delivery.
+                receipt['older_lot'] = old and receipt['kind'] == 'found_inventory'
+            # A new truck into an older lot: that delivery is still checked, the older lot is not.
+            item['before_cutoff'] = old and all(r['before_cutoff'] or r['older_lot'] for r in item['receipts'])
+            if old:
+                old_ingredients.add(item['lot_id'])
+                if dated[item['lot_id']]['last_in'] < cutoff:
+                    continue
+            else:
+                tested.append(item['lot_id'])
             graph = lot_trace.forward(cur, item['lot_id'], api)
             summary = summarize_forward(cur, graph)
+            if old:
+                # What was made from an older lot after the cutoff is still tested in full.
+                reached_dates = stock_dates(cur, [node['lot_id'] for node in summary['lots']])
+                newer = {n['lot_id'] for n in summary['lots'] if not _older(reached_dates.get(n['lot_id']), cutoff)}
+                old_ingredients.update(n['lot_id'] for n in summary['lots'] if n['lot_id'] not in newer)
+                summary['shipments'] = [s for s in summary['shipments'] if s['lot_id'] in newer]
+                summary['customers'] = sorted({s['customer'] or 'customer not named on the shipment'
+                                               for s in summary['shipments']})
+                summary['gaps'] = _gaps_since(cur, summary['gaps'], cutoff)
             item['forward'] = {'lots_reached': len(summary['lots']), 'customers': summary['customers'],
                                'gaps': summary['gaps']}
             # A recall of this ingredient lot covers everything made from it, not only the picked
@@ -652,8 +704,7 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                     others.setdefault((shipment['transaction_id'], shipment['lot_id']),
                                       dict(shipment, via_ingredient_lots=[]))['via_ingredient_lots'].append(
                                           item['lot_code'])
-        chain = {lot['lot_id'], *(m['lot_id'] for m in made_lots.values() if not m['before_cutoff']), *tested,
-                 *reached}
+        chain = {lot['lot_id'], *made_lots, *tested, *reached, *old_ingredients}
         data['backward'] = {
             'eligible': True, 'pool_size': len(finished),
             'lot': {key: lot[key] for key in ('lot_id', 'lot_code', 'product_id', 'product_name', 'first_made')},
@@ -664,7 +715,7 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                                   or not made_lots.get(step['lot_id'], {}).get('before_cutoff', True)],
             'made_lots': list(made_lots.values()), 'ingredients': list(ingredients.values()),
             'own': own_summary, 'other_shipments': list(others.values()),
-            'chain': chain_facts(cur, chain, cutoff)}
+            'chain': chain_facts(cur, chain, cutoff, always={lot['lot_id']})}
     return _plain(data)
 
 
@@ -1050,10 +1101,13 @@ def compare_document(row, receipts, documents, bol_supplier, extra_lines=None):
     return out
 
 
-def _unknown_customers(shipments):
+def _unknown_customers(shipments, chain):
     """A shipment whose customer the books cannot name: the one thing a recall must be able to say."""
     flags, seen = [], set()
+    old = {lot['lot_id'] for lot in chain.get('old_lots') or []}
     for shipment in shipments:
+        if shipment['lot_id'] in old:
+            continue
         key = (shipment['transaction_id'], shipment['lot_id'])
         if (shipment.get('customer') or '').strip() or key in seen:
             continue
@@ -1182,7 +1236,8 @@ def analyse(data):
                 flags.append({'kind': 'TRACE_GAP', 'blocks': True, 'title': FLAGS['TRACE_GAP'][1],
                               'message': f'Entry #{gap["transaction_id"]} used a lot and recorded no output lot, '
                                          f'so the trail stops there.', 'refs': gap})
-        flags.extend(_unknown_customers(shipment for trace in forward['traces'] for shipment in trace['shipments']))
+        flags.extend(_unknown_customers((shipment for trace in forward['traces'] for shipment in trace['shipments']),
+                                        forward['chain']))
         _levelled(flags)
         for flag in flags:
             if flag['level'] == RECEIVING:              # e.g. the received lot has no supplier lot
@@ -1227,7 +1282,7 @@ def analyse(data):
                 for form in receipt['form_rows']:
                     if form['basis']['lot'] == receiving_form.BOL_FALLBACK:
                         notes.append(receiving_form.lot_warning(form, item))
-                if receipt['before_cutoff']:
+                if receipt['before_cutoff'] or receipt.get('older_lot'):
                     receipt['evidence'] = 'before cutoff - not tested'
                 elif receipt['kind'] != 'received':
                     flag('LOT_ATTRIBUTION_UNRESOLVED',
@@ -1301,7 +1356,7 @@ def analyse(data):
                           'title': FLAGS['LOT_ATTRIBUTION_UNRESOLVED'][1],
                           'message': 'Part of this finished lot was not made: stock was also received or found '
                                      'straight into it, so its ingredients are not all known.', 'refs': {}})
-        flags.extend(_unknown_customers([*backward['own']['shipments'], *backward['other_shipments']]))
+        flags.extend(_unknown_customers([*backward['own']['shipments'], *backward['other_shipments']], backward['chain']))
         _levelled(flags)
         if any(flag['level'] == RECEIVING for flag in flags):       # no Form row, or no supplier lot
             evidence = worst(evidence, FAIL)
@@ -1467,12 +1522,10 @@ def render_email(analysis, run_at):
                    f'for each ingredient lot ({_RESULT_WORDS[backward["evidence_result"]]}):', bold=True)
         rows = []
         for item in backward['ingredients']:
+            if item['before_cutoff']:
+                continue                                        # counted in the one line about older lots
             for receipt in item['receipts']:
                 _photo_note(email, receipt)
-            if item['before_cutoff']:
-                rows.append([item['product_name'], item['lot_code'], '', item.get('first_in') or 'no date',
-                             'before cutoff - not tested', '', ''])
-                continue
             if not item['receipts']:
                 rows.append([item['product_name'], item['lot_code'], '', item.get('first_in') or 'no date',
                              item.get('evidence', ''), '', ''])
@@ -1482,7 +1535,9 @@ def render_email(analysis, run_at):
                              receipt.get('business_date') or 'no date', receipt.get('evidence', ''),
                              ' '.join(r['sheet_row_url'] or f'row {r["row_number"]}' for r in receipt['form_rows']),
                              ' '.join(p['url'] for p in receipt.get('photos', []))])
-        if rows:
+        if not rows and backward['ingredients']:
+            email.line('Every ingredient lot in it is older than the cutoff.')
+        elif rows:
             email.table(['Ingredient', 'Lot', 'FL receipt', 'Received', 'Evidence', 'Form row', 'BOL photo'], rows)
         else:
             email.line('The books show no ingredient lots behind this finished lot.')
@@ -1495,6 +1550,11 @@ def render_email(analysis, run_at):
         if test['result'] == NO_LOT:
             continue
         email.line(f'{label}: every lot in the chain, from posted entries only.', bold=True)
+        older = test['chain'].get('old_lots') or []
+        if older:
+            ingredients = sum(1 for item in older if item['product_type'] not in ('batch', 'finished'))
+            email.line(f'Not tested: {len(older)} older lot(s) that FL already had before {analysis["cutoff"]} '
+                       f'({ingredients} ingredient, {len(older) - ingredients} product). They never cause a NO.')
         for correction in test['chain'].get('wrong_lot_corrections', []):
             email.line(correction['label'])
         for hold in test['chain'].get('holds', []):
@@ -1557,12 +1617,6 @@ def render_email(analysis, run_at):
                           ', '.join(sorted(set(s['via_ingredient_lots'])))] for s in others[:60]])
             if len(others) > 60:
                 email.line(f'... and {len(others) - 60} more shipments (all saved with this run).')
-        if backward['not_tested_count']:
-            email.line(f'{backward["not_tested_count"]} ingredient lot(s) in this chain are before the cutoff and '
-                       f'were not tested or traced forward.')
-        if backward['made_not_tested_count']:
-            email.line(f'{backward["made_not_tested_count"]} batch lot(s) in this chain were first made before the '
-                       f'cutoff and were not tested.')
 
     # 4 ------------------------------------------------------------------
     email.heading('4. Missing or conflicting records')

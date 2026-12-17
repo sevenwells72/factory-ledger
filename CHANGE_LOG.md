@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 23:21 — Practice recall: lots from before November 11 get one line and never cause a NO
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`
+- **What changed:** A lot is judged by the day its first stock came in or was made, not its last correction. Older ingredient, batch and finished lots are counted in one line per test and raise no flags. New product made from an older lot, and new deliveries into one, are still tested in full. Three new tests.
+- **Why:** Michael approved this on 2026-12-16: corrected old stock turned every practice recall into a NO
+
+---
+
 ## 2026-12-16 22:29 — Practice recall: fixes after Codex's third review (pull request 227)
 - **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `docs/deployments/trial-recall.md`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`
 - **What changed:** Two sheet rows with different bill of lading numbers no longer share one receipt, so a delivery missing in Factory Ledger is listed; every lot joined to a corrected shipment, however many corrections away, is checked for its origin; supplier lot numbers that differ only in leading zeros are shown as different.

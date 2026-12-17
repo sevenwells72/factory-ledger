@@ -288,8 +288,7 @@ def test_an_older_ingredient_is_shown_before_cutoff_not_tested(plant):
     # The old lot is not tested, so its missing supplier lot is not counted against the drill.
     assert backward['result'] == 'pass' and 'MISSING_SUPPLIER_LOT' not in kinds(backward)
     assert sugar_lot not in {lot['lot_id'] for lot in backward['chain']['lots']}
-    assert 'before cutoff - not tested' in email['text']
-    assert '1 ingredient lot(s) in this chain are before the cutoff and were not tested' in email['text']
+    assert 'Not tested: 1 older lot(s) that FL already had before 2026-11-11 (1 ingredient, 0 product)' in email['text']
 
 
 @pytest.mark.db
@@ -477,7 +476,7 @@ def test_a_batch_first_made_before_the_cutoff_is_shown_and_not_tested(plant):
     assert backward['lot']['lot_id'] == case_lot and backward['result'] == 'pass', backward['flags']
     assert backward['made_lots'][0]['before_cutoff'] is True and backward['made_not_tested_count'] == 1
     assert {lot['lot_id'] for lot in backward['chain']['lots']} == {case_lot}             # only the tested lot is flagged on
-    assert '1 batch lot(s) in this chain were first made before the cutoff and were not tested.' in email['text']
+    assert 'Not tested: 2 older lot(s) that FL already had before 2026-11-11 (1 ingredient, 1 product)' in email['text']
 
 
 @pytest.mark.db
@@ -554,7 +553,7 @@ def test_an_older_receipt_into_a_lot_topped_up_after_the_cutoff_is_shown_not_tes
     analysis, _ = drill(plant, sheet(plant.form_row(day(1), sugar_lot, ['Sugar brown-50lbs-40'])))
     item, = analysis['backward']['ingredients']
     receipts = {r['transaction_id']: r for r in item['receipts']}
-    assert item['before_cutoff'] is False                               # the lot took stock after the cutoff: it is tested
+    assert item['before_cutoff'] is False                               # an older lot, but the new truck into it is tested
     assert receipts[old]['evidence'] == 'before cutoff - not tested' and receipts[old]['form_rows'] == []
     assert receipts[new]['evidence'] == 'Form row and BOL photo on file'
     assert analysis['backward']['result'] == 'pass'
@@ -1389,3 +1388,60 @@ def test_a_supplier_lot_with_leading_zeros_is_another_lot():
         line = {'description': 'Peas', 'lot_numbers': [printed], 'fits': [{'product_id': 4, 'basis': 'same_name'}]}
         fields = trial_recall.compare_receipt(row, receipt, [line], True)
         assert next(f for f in fields if f['field'] == 'Supplier lot')['status'] == status
+
+
+def older_coconut(plant):
+    """An ingredient FL had before the cutoff, counted up after it, with old and new product made from it."""
+    coconut, batch = plant.product('Coconut Macaroon'), plant.product('Batch Granola', 'batch')
+    cases = plant.product('Granola 25 LB', 'finished')
+    coconut_lot = plant.lot(coconut)
+    plant.post('adjust', [(coconut_lot, 5000)], day(-90), reason_code='physical_count')
+    old_batch, new_batch = plant.lot(batch, supplier_lot=None), plant.lot(batch, supplier_lot=None)
+    case_lot = plant.lot(cases, supplier_lot=None)
+    plant.post('make', [(old_batch, 700), (coconut_lot, -700)], day(-60))
+    plant.post('adjust', [(old_batch, -700)], day(-30), reason_code='physical_count')      # removed at the reset
+    plant.post('adjust', [(coconut_lot, 300)], day(5), reason_code='physical_count')       # corrected later
+    plant.post('make', [(new_batch, 400), (coconut_lot, -400)], day(2))
+    plant.post('pack', [(case_lot, 400), (new_batch, -400)], day(2), hour=13)
+    plant.ship(case_lot, 100, day(3), plant.name('Market'))
+    return coconut_lot, old_batch, new_batch, case_lot, batch
+
+
+@pytest.mark.db
+def test_an_older_lot_corrected_later_is_one_line_and_never_a_no(plant):
+    coconut_lot, old_batch, new_batch, case_lot, _ = older_coconut(plant)
+    analysis, email = drill(plant, sheet())
+    backward = analysis['backward']
+    assert analysis['full_recall_possible'] == 'yes' and backward['flags'] == []
+    assert {lot['lot_id'] for lot in backward['chain']['old_lots']} == {coconut_lot, old_batch}
+    assert {lot['lot_id'] for lot in backward['chain']['lots']} == {case_lot, new_batch}
+    assert email['text'].count('older lot(s) that FL already had') == 1
+    assert plant.lots[old_batch] not in email['text'] and plant.lots[coconut_lot] not in email['text']
+
+
+@pytest.mark.db
+def test_a_new_gap_behind_an_older_lot_is_still_a_no(plant):
+    coconut_lot, _, _, case_lot, batch = older_coconut(plant)
+    short = plant.lot(batch, supplier_lot=None)                          # new product from the old lot, then written off
+    plant.post('make', [(short, 60), (coconut_lot, -60)], day(4))
+    plant.post('adjust', [(short, -60)], day(5), reason_code='unknown')
+    analysis, _ = drill(plant, sheet())
+    assert analysis['full_recall_possible'] == 'no'
+    assert kinds(analysis['backward']) == ['MADE_REMOVED_BY_ADJUSTMENT']
+    assert analysis['backward']['flags'][0]['refs']['lot_id'] == short
+
+
+@pytest.mark.db
+def test_stock_first_found_after_the_cutoff_is_still_a_no(plant):
+    _, _, _, case_lot, batch = older_coconut(plant)
+    found = plant.lot(plant.product('Honey Clover'))
+    plant.post('adjust', [(found, 50)], day(1), reason_code='unknown')
+    new_batch, new_cases = plant.lot(batch, supplier_lot=None), plant.lot(plant.product('Granola 5 LB', 'finished'))
+    plant.post('make', [(new_batch, 50), (found, -50)], day(2))
+    plant.post('pack', [(new_cases, 50), (new_batch, -50)], day(2), hour=13)
+    plant.ship(new_cases, 50, day(3), plant.name('Market'))
+    answers = {}
+    for seed in range(6):
+        backward = drill(plant, sheet(), seed=seed)[0]
+        answers[backward['backward']['lot']['lot_id']] = backward['full_recall_possible']
+    assert answers == {case_lot: 'yes', new_cases: 'no'}
