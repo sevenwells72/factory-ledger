@@ -6619,7 +6619,8 @@
     if (!note) return '';
     note.hidden = !when;
     const en = when ? `May be out of date, as of ${attentionTime(when, 'en-US')}` : '';
-    const es = when ? `Puede no estar al día, última actualización: ${attentionTime(when, 'es-US')}` : '';
+    // Short on purpose: it can stand beside several counts at once (STATUS-011).
+    const es = when ? `Puede no estar al día, dato: ${attentionTime(when, 'es-US')}` : '';
     note.querySelector('[data-en]').textContent = en;
     note.querySelector('[data-es]').textContent = es;
     return when ? `. ${en} / ${es}` : '';

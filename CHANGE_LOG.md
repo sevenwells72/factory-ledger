@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 14:28 — Shorter Spanish out-of-date note on the Needs Attention counts
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/visual/run-attention-counts.mjs`
+- **What changed:** The Spanish note now reads 'Puede no estar al día, dato: [time]'. Display text only. The browser test refuses a note of 40 characters or more (checked with a time from the same day).
+- **Why:** Design rule STATUS-011: the longer sentence repeated when several counts were old; Michael asked for a display-only fix on pull request 360
+
+---
+
 ## 2026-12-17 14:00 — Automatic orders reload never replaces a running one
 - **File(s) changed:** `dashboard/dashboard.js`, `tests/test_stock_check_ui.js`, `tests/visual/run-attention-counts.mjs`
 - **What changed:** refreshOrdersQuietly returns when an orders load is already running, so a dropped automatic reload cannot stand in for a Refresh and move 'Updated'. Unit and browser tests added.

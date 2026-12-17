@@ -170,7 +170,9 @@ try {
       down.add(source); await refresh(page);
       const stale = chip(page, key).locator('[data-att-stale]');
       assert.ok(await stale.isVisible(), `${key} at ${width}: no visible note`);
-      assert.match(await stale.textContent(), /May be out of date, as of \d{1,2}:\d{2} [AP]M.*Puede no estar al día, última actualización: \d{1,2}:\d{2}/s);
+      assert.match(await stale.textContent(), /May be out of date, as of \d{1,2}:\d{2} [AP]M.*Puede no estar al día, dato: \d{1,2}:\d{2}/s);
+      // STATUS-011: no sentence of 40 characters or more stands on the screen twice.
+      for (const line of await stale.locator('span').allTextContents()) assert.ok(line.trim().length < 40, `${key}: "${line}" is too long to repeat`);
       assert.match(await chip(page, key).getAttribute('aria-label'), /May be out of date, as of/);
       assert.equal(await count(page, key), before, `${key} keeps its last number`);
       assert.equal(await count(page, 'refreshFailures'), '1', `${key} is counted as a refresh failure`);
