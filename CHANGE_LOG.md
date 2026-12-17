@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-17 17:42 — Record the December 17 release (pull request 352), the staging deploy setting and the December 17 production entries (changelog rows 418 to 420)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/trial-recall.md`
+- **What changed:** Row 418: release of 345, 227, 347, 348, 349, 350 with database changes 097 and 120, settings and switches; row 419: automatic staging deploys from main on again, with the undo; row 420: wrong-lot links to shipment transaction 2649 and six coconut batch closings ADJ-261217-001 to 006; the practice recall note now says live
+- **Why:** Michael's instructions of December 17, 2026
+
+---
+
+## 2026-12-17 15:51 — Completion mode: automatic tests on GitHub, master tracker, work queue and approval rules
+- **File(s) changed:** `.github/workflows/tests.yml`, `docs/process/COMPLETION-MODE.md`, `docs/process/MASTER-TRACKER.md`, `docs/process/WORK-QUEUE.md`, `docs/process/PARKED-IDEAS.md`, `CLAUDE.md`, `AGENTS.md`
+- **What changed:** Added a GitHub workflow that runs the full Python suite against a throwaway Postgres 17 and the JavaScript tests on every pull request. Added the completion-mode rules Michael approved on 2026-12-17, one master tracker for the 81 requirements, a shared work queue for Claude Code and Codex, and a parked-ideas list. CLAUDE.md and AGENTS.md point to them. No application code, screen or database change.
+- **Why:** Michael approved eight process changes on 2026-12-17 to finish the existing requirements faster: scope freeze, one tracker, grouped release approvals, a midday release slot, automatic tests, one change-log entry per release, no stacked branches, fewer approval stops. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
+
+---
+
 ## 2026-12-17 14:01 — Add pull request 359 to release/2026-12-18-urgent
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`
 - **What changed:** Merged 598978da. Kept every change log entry once and the higher page version numbers.
