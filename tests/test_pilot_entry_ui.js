@@ -33,11 +33,11 @@ async function harness(action='ship',language='en',{role='floor',carry=null,rece
   if(receiveMatching)ui.receiveMatching=receiveMatching;
   vm.runInNewContext(fs.readFileSync('dashboard/make-formula.js','utf8'),{window:{FLLedger:ui}});
   vm.runInNewContext(source,{setTimeout(callback,ms){const id=++nextTimer;timers.set(id,callback);delays.push(ms);return id;},clearTimeout(id){timers.delete(id);},FLLedger:ui,FLDashboard:{writesEnabled:true},URL,URLSearchParams,location:{search:'?action='+action,href:'https://example.test/entry.html?action='+action},history:{replaceState(){}},sessionStorage:{getItem(){return carry?JSON.stringify(carry):null;},removeItem(){carry=null;}},document:{getElementById:byId,dispatchEvent(event){dispatched.push(event.type);return true;}},Event:class{constructor(type){this.type=type;}},window:{addEventListener(name,callback){events[name]=callback;}}});await flush();
-  const shipMode=find(node=>node.name==='ship_mode');if(shipMode)shipMode.value='order';
+  const shipMode=find(node=>node.name==='ship_mode');if(shipMode){shipMode.value='order';find(node=>node.name==='paper_type').value='bol';}
   const field=(name,scope=root)=>find(node=>node.name===name,scope),button=(text,scope=root)=>find(node=>node.tag==='button'&&node.textContent===text,scope);
   async function pick(name){const scope=find(node=>node.dataset.picker===name);find(node=>node.tag==='input',scope).value=name;await find(node=>node.tag==='button',scope).onclick();find(node=>node.className==='picker-options',scope).children[0].onclick();if(name==='supplier')field('supplier_lot_code').value='SUP-LOT-123';await flush();}
   function submit(){byId('entry-form').onsubmit({preventDefault(){}});}
-  async function standalone(){field('ship_mode').value='standalone';field('ship_mode').onchange();await pick('customer');await pick('ship_product');field('quantity_lb').value='40';field('order_reference').value='PO-100';field('bol_reference').value='BOL-1';}
+  async function standalone(){field('paper_type').value='bol';field('ship_mode').value='standalone';field('ship_mode').onchange();await pick('customer');await pick('ship_product');field('quantity_lb').value='40';field('order_reference').value='PO-100';field('bol_reference').value='BOL-1';}
   function manual(scope){const mode=field('shipment_lot_mode',scope);mode.value='manual';mode.onchange();return scope;}
   function selectLot(id,quantity,scope){const select=field('shipment_lot_id',scope);select.value=String(id);select.onchange();field('shipment_lot_quantity',scope).value=String(quantity);}
   return {dispatched,root,find,all,byId,field,button,pick,switchLanguage(lang){ui.lang=lang;events['ledger-language']();},submit,standalone,manual,selectLot,tickets,requests,failures,uploads,timers,delays,async runTimers(){const pending=[...timers.values()];timers.clear();pending.forEach(callback=>callback());await flush();},setResolver(fn){resolver=fn;},setUpload(fn){ui.upload=fn;},order,lots,setStock(fn){stock=fn;}};
@@ -632,4 +632,16 @@ test('After "Receive as a new lot" the form has no FL lot code either, and keeps
   const h=await harness('receive');await h.pick('product');await h.pick('supplier');h.field('lot_code').value='SHARED-1';h.field('bol_reference').value='BOL-9';h.field('note').value='wet corner';h.submit();
   const first=h.tickets[0];assert.equal(first.body.lot_code,'SHARED-1');first.options.onNewLot();assert.equal(first.invalidated,undefined,'the draft on screen stays');
   assert.equal(h.field('lot_code').value,'');first.options.onEdit();h.submit();const {lot_code,...rest}=first.body;assert.deepEqual(h.tickets[1].body,rest);
+});
+
+for(const lang of ['en','es'])test('Ship sends paper choices separately from proof in '+lang,async()=>{
+  const h=await harness('ship',lang);await h.standalone();
+  h.field('paper_type').value='pickup_receipt';h.field('bol_reference').value='NO BOL';
+  h.submit();assert.equal(h.tickets.length,0);
+  h.field('bol_reference').value='RC-88';h.submit();
+  assert.equal(h.tickets[0].body.paper_type,'pickup_receipt');assert.equal(h.tickets[0].body.bol_reference,'RC-88');
+  const none=h.field('no_paper_number');none.checked=true;none.onchange();h.submit();
+  const b=h.tickets.at(-1).body;assert.equal(b.no_paper_number,true);
+  assert.equal('bol_reference' in b,false);assert.equal('no_signed_copy_note' in b,false);
+  none.checked=false;none.onchange();assert.equal(h.field('bol_reference').required,true);
 });

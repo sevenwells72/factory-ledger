@@ -154,11 +154,11 @@ def forward(cur, lot_id, api, corrections=None):
     cur.execute("""
         WITH shipped AS MATERIALIZED (
             SELECT i.lot_id,t.id AS transaction_id,t.timestamp AS shipped_at,
-                   t.customer_name,t.order_reference,i.product_id,-SUM(i.quantity_lb) AS quantity_lb
+                   t.customer_name,t.order_reference,t.bol_reference,i.product_id,-SUM(i.quantity_lb) AS quantity_lb
             FROM ledger_current_transactions t
             JOIN ledger_current_transaction_lines i ON i.transaction_id=t.id
             WHERE t.effective_status='posted' AND t.type='ship' AND i.quantity_lb<0 AND i.lot_id=ANY(%s)
-            GROUP BY i.lot_id,t.id,t.timestamp,t.customer_name,t.order_reference,i.product_id
+            GROUP BY i.lot_id,t.id,t.timestamp,t.customer_name,t.order_reference,t.bol_reference,i.product_id
         ), order_refs AS (
             SELECT sos.transaction_id,sol.product_id,so.id AS sales_order_id,so.order_number
             FROM sales_order_shipments sos JOIN sales_order_lines sol ON sol.id=sos.sales_order_line_id

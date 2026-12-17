@@ -90,6 +90,8 @@ Open the order → correct the shipped line. You need a **photo of the paperwork
 3. **Oats:** mark the order **Regular** or **Yoshon**.
 
 ### Shipping
+- Choose **Bill of lading**, **Pickup receipt** or **Packing slip**. Type the number printed on the paper. If there is none, tick **No number on the paper**. Factory Ledger uses our order number or, without an order, our receipt number. Leave placeholders such as “N/A” out. Attach the signed photo or select **No signed copy** and explain what happened.
+- Elige **Conocimiento de embarque (BOL)**, **Recibo de recogida** o **Lista de empaque**. Escribe el número impreso. Si no hay, marca **El documento no tiene número**. Factory Ledger usa nuestro número de pedido o, sin pedido, nuestro número de recibo. Adjunta la foto firmada o elige **Sin copia firmada** y explica lo que pasó.
 - **Ready to ship** and **Overdue** are in Sales Orders. **Preview** on an order shows whether the stock covers it.
 - **Packing slip** is a button on the order.
 - A lot that is **ON HOLD** does not ship until Michael releases it.

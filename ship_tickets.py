@@ -9,12 +9,12 @@ import os
 import re
 import time
 from datetime import date, datetime, time as day_time
-from typing import List, Optional
+from typing import List, Optional, Literal
 from urllib.parse import urlencode
 
 from fastapi import Depends, HTTPException, Query, Request
 from psycopg2.extras import Json
-from pydantic import Field, root_validator, validator, confloat
+from pydantic import StrictBool, Field, root_validator, validator, confloat
 
 import attachments
 import kosher_tiers
@@ -30,11 +30,42 @@ import write_tickets as wt
 ACTIONS=('ship_order','ship_standalone','ship_bulk')
 ROUTES=frozenset({('POST','/ship/prepare'),('POST','/ship/bulk/prepare'),('POST','/sales/orders/{order_id}/ship/prepare')})
 
+PAPER_TYPES = {'bol': 'Bill of lading', 'pickup_receipt': 'Pickup receipt', 'packing_slip': 'Packing slip'}
+PAPER_ERROR = ('Enter the number printed on the paper or tick “No number on the paper”.',
+               'Escribe el número impreso o marca “El documento no tiene número”.')
+
+
+def paper_reference(payload, order, receipt=None):
+    """Preserve old ticket references. New tickets carry the paper type in the existing text field."""
+    kind = payload.get('paper_type')
+    number = (payload.get('bol_reference') or '').strip()
+    if payload.get('no_paper_number'):
+        if not kind or number:
+            wt.fail(422, 'PAPER_NUMBER_CONFLICT',
+                    'Choose the paper type. Give its number or tick the box and clear the number.',
+                    message_es='Elige el documento. Escribe su número o marca la casilla y borra el número.')
+        if order:
+            number = 'Factory Ledger order #'+order['order_number']
+        else:
+            number = 'Factory Ledger receipt #'+receipt if receipt else 'Factory Ledger receipt number at recording'
+    elif number:
+        folded = ''.join(c for c in number.casefold() if c.isalnum())
+        if (not folded or folded in {'na','none','notapplicable','unknown','sinnumero','sinnúmero',
+                'sindocumento','nonumber','nobol','sinbol','noaplica','tbd','null','missing','pendiente'}
+                or re.match(r'^no\s*b\.?o\.?l\b',number,re.I)):
+            wt.fail(422,'PAPER_NUMBER_INVALID',PAPER_ERROR[0],message_es=PAPER_ERROR[1])
+    if not number or not kind:
+        return number
+    return PAPER_TYPES[kind]+' · '+number
+
+
 class ShipBase(wt.IdInput):
     occurred_at: Optional[datetime]=None
     backfill: bool=False
     client_source: wt.ClientSource='api'
     bol_reference: str=Field('',max_length=200)
+    paper_type: Optional[Literal['bol','pickup_receipt','packing_slip']]=None
+    no_paper_number: StrictBool=False
     attachment_ids: List[wt.PositiveId]=Field(default_factory=list,max_length=20)
     no_signed_copy_note: Optional[str]=Field(None,max_length=2000)   # 107: "No signed copy" + what happened
     lot_confirmations: List[a5.LotConfirmation]=Field(default_factory=list)
@@ -215,9 +246,10 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
                         'cases':qty/float(p['case_size_lb']) if p.get('case_size_lb') else None,'is_service':p['is_service'],'lots':allocated})
     evidence_plan=[{'lot_id':lid,'quantity_lb':qty} for lid,qty in sorted(totals.items())]
     evidence,blockers=a5.validate_plan(api,cur,evidence_plan,list(states.values()),payload['lot_confirmations'],commit=lock)
-    if not payload['bol_reference']:
-        if lock: wt.fail(422,'BOL_REQUIRED','BOL number is required before recording a shipment.')
-        blockers.append({'code':'BOL_REQUIRED','message':'Enter the BOL number before recording.'})
+    reference=paper_reference(payload,order)
+    if not reference:
+        if lock: wt.fail(422,'BOL_REQUIRED',PAPER_ERROR[0],message_es=PAPER_ERROR[1])
+        blockers.append({'code':'BOL_REQUIRED','message':PAPER_ERROR[0],'message_es':PAPER_ERROR[1]})
     photo=False; proof_photo=False
     for ref in payload.get('attachment_ids',[]):
         att=attachments.verified(cur,ref,actor,ticket_id=ticket_id,kinds=('bol','truck_photo','signed_packing_slip'),claim=lock)
@@ -236,10 +268,12 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
             warnings.append({'code':'OPEN_SALES_ORDER_EXISTS','requires_ack':True,'message':'Customer has open orders; confirm this standalone shipment is intentional.','refs':opened})
     draft={'order_id':order['id'] if order else None,'order':order['order_number'] if order else None,
            'customer_id':customer['id'],'customer':customer['name'],'lines':display,'total_lb':sum(r['quantity_lb'] for r in display if not r['is_service']),
-           'total_cases':sum(r['cases'] or 0 for r in display),'bol_reference':payload['bol_reference'],
+           'total_cases':sum(r['cases'] or 0 for r in display),'bol_reference':reference,
            # 107: "No signed copy" is its own answer, not a photo still to come (the draft and receipt say so).
            'photo':'attached' if photo or proof=='photo' else 'no_signed_copy' if proof=='no_signed_copy' else 'pending',
            'input_plan':evidence,'blockers':blockers}
+    if payload.get('paper_type'):
+        draft.update(paper_type=payload['paper_type'], no_paper_number=payload['no_paper_number'])
     if proof:
         draft['proof']=proof
         if proof=='no_signed_copy': draft['no_signed_copy_note']=ship_proof.note_of(payload)
@@ -331,9 +365,11 @@ def commit(api,cur,row,body,actor,request,entry_timing):
         if missing: wt.fail(409,'WARNING_NOT_ACKNOWLEDGED','Shipment warnings are still unchecked. Read and confirm each warning on the draft.',
                             message_es='Falta confirmar avisos del envío. Lee y confirma cada aviso del borrador.',missing=sorted(missing))
         receipt=wt.allocate_receipt(cur,row['action'],ctx['occurred'].astimezone(api.PLANT_TIMEZONE).date())
+        # Allocate first. A standalone shipment uses its actual receipt, never the free-text order reference.
+        reference=paper_reference(payload,ctx['order'],receipt)
         if row['action']=='ship_order':
             req=api.ShipOrderRequest(mode='commit',ship_all=False,lines=[api.ShipOrderLineRequest(**r) for r in payload['lines']])
-            result=api._ship_order_commit_core(cur,request,payload['order_id'],req,ctx['occurred'],ctx['source'],ticket_id=row['id'],receipt_number=receipt,bol_reference=payload['bol_reference'],
+            result=api._ship_order_commit_core(cur,request,payload['order_id'],req,ctx['occurred'],ctx['source'],ticket_id=row['id'],receipt_number=receipt,bol_reference=reference,
                 lot_allocations_by_line={r['line_id']:r['lot_allocations'] for r in payload['lines'] if r.get('lot_allocations') is not None})
         else:
             result=None
@@ -341,7 +377,7 @@ def commit(api,cur,row,body,actor,request,entry_timing):
                 lot_code=next((p['lot_code'] for p in ctx['plan'] if p['lot_id']==line.get('lot_id')),None)
                 req=api.ShipRequest(mode='commit',product_name=line['product']['name'],customer_name=ctx['customer']['name'],quantity_lb=line['quantity_lb'],lot_code=lot_code,
                                     order_reference=payload['order_reference'],force_standalone=True)
-                posted=api._ship_commit_core(cur,req,request,ctx['occurred'],ctx['source'],product=line['product'],customer=ctx['customer'],ticket_id=row['id'],receipt_number=receipt,bol_reference=payload['bol_reference'])
+                posted=api._ship_commit_core(cur,req,request,ctx['occurred'],ctx['source'],product=line['product'],customer=ctx['customer'],ticket_id=row['id'],receipt_number=receipt,bol_reference=reference)
                 if result is None: result=posted
                 else:
                     cur.execute('UPDATE shipment_lines SET shipment_id=%s WHERE shipment_id=%s',(result['shipment_id'],posted['shipment_id']))
@@ -352,7 +388,7 @@ def commit(api,cur,row,body,actor,request,entry_timing):
                             message_es='FL no pudo confirmar el envío. Busca un recibo y consulta a la oficina antes de intentarlo otra vez.')
         due=datetime.combine(ctx['occurred'].astimezone(api.PLANT_TIMEZONE).date(),day_time(23,59),api.PLANT_TIMEZONE)
         cur.execute("""UPDATE shipments SET bol_reference=%s,proof_status='photo_pending',proof_due_at=%s,ticket_id=%s,entered_by_actor_id=%s,client_source=%s WHERE id=%s""",
-                    (payload['bol_reference'],due,row['id'],actor['id'],row['client_source'],sid))
+                    (reference,due,row['id'],actor['id'],row['client_source'],sid))
         cur.execute('SELECT DISTINCT transaction_id FROM shipment_lines WHERE shipment_id=%s AND transaction_id IS NOT NULL ORDER BY transaction_id',(sid,))
         txns=[r['transaction_id'] for r in cur.fetchall()]
         cur.execute('SELECT DISTINCT lot_id FROM transaction_lines WHERE transaction_id=ANY(%s) AND lot_id IS NOT NULL ORDER BY lot_id',(txns,))
@@ -370,9 +406,11 @@ def commit(api,cur,row,body,actor,request,entry_timing):
             result['no_signed_copy']=ship_proof.record_no_signed_copy(cur,shipment_id=sid,note=ctx['draft']['no_signed_copy_note'],
                 actor=actor,ticket_id=row['id'],receipt_number=receipt)
             result['no_signed_copy_note']=ctx['draft']['no_signed_copy_note']   # shown on the receipt, in the worker's words
+        if payload.get('paper_type'):
+            result.update(paper_type=payload['paper_type'], no_paper_number=payload['no_paper_number'])
         result['attachments'] = attachments.for_receipt(cur, row['id'])
         cur.execute('SELECT proof_status,created_at FROM shipments WHERE id=%s',(sid,));shipment=cur.fetchone()
-        result.update(receipt_number=receipt,ticket_id=row['id'],bol_reference=payload['bol_reference'],proof_status=shipment['proof_status'],proof_due_at=due if shipment['proof_status']=='photo_pending' else None,
+        result.update(receipt_number=receipt,ticket_id=row['id'],bol_reference=reference,proof_status=shipment['proof_status'],proof_due_at=due if shipment['proof_status']=='photo_pending' else None,
                       replayed=False,state_changed=wt.canonical_hash(wt.json_value(api,ctx['state']))!=row['state_hash'],success=True,
                       entry_timing={**entry_timing,'entered_at':shipment['created_at'],'entered_by':actor,'late_entry_exception_id':None})
         late_id=None
@@ -484,6 +522,10 @@ def register_routes(app,api):
         if occurred.tzinfo is None: occurred=occurred.replace(tzinfo=api.PLANT_TIMEZONE)
         timing=permissions.require_backdating(actor,occurred,now)
         payload=wt.json_value(api,req.dict());payload['occurred_at']=occurred.isoformat()
+        if payload['paper_type'] is None and not payload['no_paper_number']:
+            # Keep legacy API requests and their hashes intact.
+            payload.pop('paper_type')
+            payload.pop('no_paper_number')
         with api.get_transaction() as cur:
             if action=='ship_order':
                 payload['order_id']=order_id

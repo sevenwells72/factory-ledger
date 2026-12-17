@@ -11187,7 +11187,7 @@ def trace_batch(lot_code: str, product_id: Optional[int] = Query(None), _: bool 
             cur.execute("""
                 SELECT t.id as transaction_id, t.timestamp as shipped_at,
                        ABS(tl.quantity_lb) as quantity_lb,
-                       t.customer_name, t.order_reference,
+                       t.customer_name, t.order_reference, t.bol_reference,
                        so.id as sales_order_id,
                        so.order_number,
                        s.id as shipment_id
@@ -11211,6 +11211,7 @@ def trace_batch(lot_code: str, product_id: Optional[int] = Query(None), _: bool 
                 sh_date, sh_time = format_timestamp(sh['shipped_at'])
                 customer_shipments.append({
                     "transaction_id": sh['transaction_id'],
+                    "bol_reference": sh['bol_reference'],
                     "shipped_at": sh['shipped_at'].isoformat() if sh['shipped_at'] else None,
                     "shipped_date": sh_date,
                     "shipped_time": sh_time,
@@ -11343,7 +11344,7 @@ def _trace_ingredient_backward(cur, lot_row, corrections=True):
     cur.execute("""
         SELECT t.id as transaction_id, t.timestamp as shipped_at,
                ABS(tl.quantity_lb) as quantity_lb,
-               t.customer_name, t.order_reference,
+               t.customer_name, t.order_reference, t.bol_reference,
                so.id as sales_order_id,
                so.order_number,
                s.id as shipment_id
@@ -11367,6 +11368,7 @@ def _trace_ingredient_backward(cur, lot_row, corrections=True):
         sh_date, sh_time = format_timestamp(sh['shipped_at'])
         shipments_out.append({
             "transaction_id": sh['transaction_id'],
+            "bol_reference": sh['bol_reference'],
             "shipped_at": sh['shipped_at'].isoformat() if sh['shipped_at'] else None,
             "shipped_date": sh_date,
             "shipped_time": sh_time,
@@ -11491,7 +11493,7 @@ def trace_ingredient(lot_code: str, product_id: Optional[int] = Query(None), _: 
             cur.execute("""
                 SELECT t.id as transaction_id, t.timestamp as shipped_at,
                        ABS(tl.quantity_lb) as quantity_lb,
-                       t.customer_name, t.order_reference,
+                       t.customer_name, t.order_reference, t.bol_reference,
                        so.id as sales_order_id,
                        so.order_number,
                        s.id as shipment_id
@@ -11515,6 +11517,7 @@ def trace_ingredient(lot_code: str, product_id: Optional[int] = Query(None), _: 
                 sh_date, sh_time = format_timestamp(sh['shipped_at'])
                 direct_shipments.append({
                     "transaction_id": sh['transaction_id'],
+                    "bol_reference": sh['bol_reference'],
                     "shipped_at": sh['shipped_at'].isoformat() if sh['shipped_at'] else None,
                     "shipped_date": sh_date,
                     "shipped_time": sh_time,
@@ -11661,7 +11664,7 @@ def trace_supplier_lot(supplier_lot_code: str, product_id: Optional[int] = Query
                 cur.execute("""
                     SELECT t.id as transaction_id, t.timestamp as shipped_at,
                            ABS(tl.quantity_lb) as quantity_lb,
-                           t.customer_name, t.order_reference,
+                           t.customer_name, t.order_reference, t.bol_reference,
                            so.order_number
                     FROM ledger_current_transaction_lines tl
                     JOIN ledger_current_transactions t ON t.id = tl.transaction_id
@@ -11680,6 +11683,7 @@ def trace_supplier_lot(supplier_lot_code: str, product_id: Optional[int] = Query
                     sh_date, sh_time = format_timestamp(sh['shipped_at'])
                     customer_shipments.append({
                         "transaction_id": sh['transaction_id'],
+                        "bol_reference": sh['bol_reference'],
                         "shipped_at": sh['shipped_at'].isoformat() if sh['shipped_at'] else None,
                         "shipped_date": sh_date,
                         "shipped_time": sh_time,
@@ -16284,7 +16288,7 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
 
             cur.execute(
                 """SELECT sos.id, header.shipment_id, sol.id AS line_id, p.name AS product,
-                          sos.quantity_lb, sos.shipped_at, t.id AS transaction_id
+                          sos.quantity_lb, sos.shipped_at, t.bol_reference, t.id AS transaction_id
                    FROM sales_order_shipments sos
                    JOIN sales_order_lines sol ON sol.id = sos.sales_order_line_id
                    JOIN products p ON p.id = sol.product_id
@@ -16306,6 +16310,7 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 shipments.append({
                     "shipment_id": r['shipment_id'],
                     "legacy_shipment_row_id": r['id'],
+                    "bol_reference": r['bol_reference'],
                     "line_id": r['line_id'],
                     "product": r['product'],
                     "quantity_lb": float(r['quantity_lb']),
@@ -19046,7 +19051,7 @@ def dashboard_api_shipments(limit: int = Query(default=100, ge=1, le=500)):
                        END AS created_at,
                        t.created_at_source,
                        t.entry_backfilled,
-                       t.customer_name, t.order_reference, t.notes,
+                       t.customer_name, t.order_reference, t.bol_reference, t.notes,
                        json_agg(json_build_object(
                            'product_name', p.name,
                            'product_id', p.id,
@@ -19100,6 +19105,7 @@ def dashboard_api_shipments(limit: int = Query(default=100, ge=1, le=500)):
                 "entry_backfilled": bool(s['entry_backfilled']),
                 "customer_name": s['customer_name'],
                 "order_reference": s['order_reference'],
+                "bol_reference": s['bol_reference'],
                 "total_lbs": total_lbs,
                 "total_units": total_units if total_units > 0 else None,
                 "lines": enriched_lines,

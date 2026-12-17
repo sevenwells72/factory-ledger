@@ -151,7 +151,8 @@ Use prepare_ship_order for a resolved order; ship_all only when explicitly reque
 If shipment quantity is missing, pass null for ship_all and lines so FL can ask how much. Never treat an incomplete shipment as fully shipped.
 For a partial shipment use only line_id values from that selected order's FL order_detail.
 Use prepare_ship_standalone or prepare_ship_bulk only when the user explicitly intends an off-order shipment.
-A shipment needs the supplied BOL number; missing BOL must remain missing, never invented.
+Ask what shipping paper is in hand and its number. Use paper_type bol for bill of lading, pickup_receipt for pickup receipt, packing_slip for packing slip. Use bol_reference for the printed number only.
+Only if the worker explicitly says the paper has no number, send no_paper_number true, bol_reference null and the chosen paper_type. Otherwise leave no_paper_number false. Never invent a number, type or placeholder. A missing number and a missing signed copy are separate questions.
 A shipment also needs the person's photo of the signed BOL, pickup receipt or packing slip, attached before the draft.
 Only when the person says there is no signed copy, pass their own explanation in no_signed_copy_note; otherwise null. Never invent or reword it.
 Use only supplied quantities and times; null for missing fields. Never guess case weights or batch counts.

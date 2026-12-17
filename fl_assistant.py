@@ -30,7 +30,7 @@ import resolution
 import stock_counts
 import assistant_replies as replies
 import assistant_service
-from assistant_intents import office_handoff, order_end_request, is_receive_continuation, customer_creation, customer_only
+from assistant_intents import office_handoff, order_end_request, is_receive_continuation, customer_creation, customer_only, unnumbered_paper
 from assistant_voice import normalize_voice_text, normalize_order_code
 from assistant_receive import merge_receive_lot_facts, normalize_receive_arguments, package_facts, split_receive_items
 
@@ -777,6 +777,17 @@ def register_routes(app, api):
                             {'target_product_id': args['target_product_id']})
             path, _ = catalog.PREPARES[name]
             prepared_args = {**args, 'client_source': 'fl_assistant'}
+            if name.startswith('prepare_ship_') and prepared_args.get('no_paper_number'):
+                # A model may never infer an unnumbered paper from an omitted or unknown number.
+                # The worker may have said it a few messages ago, or answer FL's own question with "none".
+                said = state.get('unnumbered_paper')
+                shipment = [args.get('order_id'), args.get('customer_id')]
+                if not said or said['shipment'] not in (None, shipment):
+                    state['unnumbered_paper_asked'] = shipment
+                    return 422, {'missing_fields':['no_paper_number']}, {'kind':'missing_facts','fields':['no_paper_number']}
+                said['shipment'] = shipment          # another order or customer has its own paper
+                if not prepared_args.get('paper_type'):
+                    return 422, {'missing_fields':['paper_type']}, {'kind':'missing_facts','fields':['paper_type']}
             if name == 'prepare_make' and args.get('product_id') in state.get('make_products', []):
                 # Only a human's product wording resolved with make context, or
                 # an actual selected FL candidate, establishes output identity.
@@ -1217,6 +1228,15 @@ def register_routes(app, api):
                     new_receive_total = float(qty.group(1))
                     state.setdefault('receive_facts', {})['quantity_lb'] = new_receive_total
                     break
+            # What the worker said about the paper's number holds for one shipment, for a few messages.
+            asked, said = state.pop('unnumbered_paper_asked', None), state.get('unnumbered_paper')
+            answer = unnumbered_paper(body.text, bool(asked))
+            if answer:
+                state['unnumbered_paper'] = {'left': 6, 'shipment': asked}
+            elif said:
+                said['left'] -= 1
+                if answer is False or said['shipment'] is None or said['left'] <= 0:
+                    state.pop('unnumbered_paper')
             # Names/bytes stay outside model context; A6 stores every photo.
             linked_attachments(api, sid, actor['id'], body.attachment_ids)
             history = state.setdefault('history', [])

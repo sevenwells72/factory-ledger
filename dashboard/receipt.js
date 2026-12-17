@@ -13,6 +13,11 @@
     }
     if(state.voidReceipt){const p=ui.el('p',ui.t('Voided by receipt ','Anulado por el recibo '),card);const a=ui.el('a',state.voidReceipt,p);a.href=FLReceipts.link(state.voidReceipt);}
     const data={action:receipt.action,status:receipt.status,actor:receipt.actor,happened_at:receipt.happened_at,entered_at:receipt.entered_at,supplier_lot_code:receipt.supplier_lot_code,bol_reference:receipt.bol_reference,transactions:receipt.transactions,lots:receipt.lots,shipment:receipt.shipment,order:receipt.order,warnings:receipt.warnings,acknowledged:receipt.acknowledged,draft:receipt.draft,response:receipt.response};
+    // Label only new shipping references. A signed draft stays as it was reviewed.
+    if(receipt.response?.paper_type){
+      data.paper_type=receipt.response.paper_type;
+      if(data.shipment)data.shipment={...data.shipment,paper_type:data.paper_type};
+    }
     // 105: what the hold is NOW (held, or released by whom, when, with what note), above the warnings saved when it was recorded.
     // 113: who pressed the owner's approval (or, on the XR receipt, the release) this receipt records.
     const pressLine=(press,heldAgain=false)=>{const p=ui.el('p',ui.t(ui.pressText(press,'en',heldAgain),ui.pressText(press,'es',heldAgain)),card);p.className='press-line';p.dataset.ownerPress=press.pressed_by||'not_recorded';};
