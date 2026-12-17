@@ -867,11 +867,13 @@ def photos_for_receipt(cur, receipt_number):
         return []
     import receive_delivery
     if receive_delivery.installed(cur):
-        cur.execute("""SELECT 1 FROM transactions t
+        cur.execute("""SELECT 1 FROM ledger_current_transactions t
+                      JOIN transactions tx ON tx.id = t.id
                       JOIN receive_delivery_items me ON me.transaction_id=t.id
                       JOIN receive_delivery_items first USING(delivery_id)
                       JOIN attachments a ON a.transaction_id=first.transaction_id
-                      WHERE first.position=0 AND t.receipt_number=%s AND a.kind=ANY(%s)""",
+                      WHERE first.position=0 AND t.effective_status = 'posted'
+                        AND tx.receipt_number=%s AND a.kind=ANY(%s)""",
                     (receipt_number, list(DELIVERY_PHOTO_KINDS)))
         if cur.fetchone():
             return []

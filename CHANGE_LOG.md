@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 08:16 — Gate shared receipt photo lookup on posted entries
+- **File(s) changed:** `receiving_form.py`
+- **What changed:** Use the current ledger view when deciding whether a receipt already has a delivery photo.
+- **Why:** Keep practice recalls restricted to posted ledger entries.
+
+---
+
 ## 2026-12-17 08:01 — Integrate purchase orders with rehearsal 62ce7f5 into truck-receipt
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
