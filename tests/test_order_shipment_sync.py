@@ -441,3 +441,37 @@ def test_unrelated_corrected_overage_does_not_block_staff(client,db_cursor,ready
     assert p.status_code==200,p.text
     assert commit(client,p.json(),floor).status_code==200
     assert amounts(db_cursor,ready)==[50,0,0,30]
+
+@pytest.mark.parametrize('path',['direct','ticket','review'])
+def test_reopen_after_all_shipment_entries_voided(client,db_cursor,ready,actors,shipping,path):
+    key=actors['owner']['key']
+    url=f'/sales/orders/{ready}'
+    txn=transaction(db_cursor,full(client,actors,shipping,ready))
+    close=client.post(url+'/close/prepare',headers=headers(key),json={'reason':'shipped_recorded'})
+    assert close.status_code==200,close.text
+    assert approve(client,close.json(),key).status_code==200
+    draft=preview(client,txn,key).json()
+    if path=='review':
+        wording=review_text(draft)
+        assert wording.count('Closed order')==1 and 'Order state' not in wording,wording
+        return
+    assert approve(client,draft,key).status_code==200
+    assert get(db_cursor,ready)['state']=='closed'
+    assert main.lot_on_hand(db_cursor,shipping['lot_id'])==2000
+    if path=='direct':
+        for mode in ['preview','commit']:
+            result=client.post(url+'/reopen',json={'mode':mode},headers=headers(key))
+            assert result.status_code==200,result.text
+            if mode=='preview':
+                assert result.json()['resulting_status']=='confirmed'
+    else:
+        ticket=client.post(url+'/reopen/prepare',json={},headers=headers(key))
+        assert ticket.status_code==200 and ticket.json()['can_commit'],ticket.text
+        for field in ('summary','summary_es'):
+            assert 'confirmed' in ticket.json()['draft'][field]
+        result=approve(client,ticket.json(),key)
+        assert result.status_code==200,result.text
+    order=get(db_cursor,ready)
+    assert (order['state'],order['status'])==('open','confirmed')
+    assert amounts(db_cursor,ready)==[0,0]
+    assert full(client,actors,shipping,ready)['shipment_id']

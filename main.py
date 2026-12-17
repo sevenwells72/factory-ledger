@@ -15606,9 +15606,21 @@ def _require_order_reopen_policy(cur, actor, order: dict, note=None):
                             "This order is too recent to reopen from “Shipped, not recorded”. Check its shipment history with the owner.",
                             message_es="Este pedido es demasiado reciente para reabrirlo desde “Enviado, no registrado”. Revisa el historial de envíos con el dueño.",
                             status_code=403, order_id=order["id"])
-    elif restored_status in ("shipped", "invoiced"):
+    elif restored_status in ("shipped", "invoiced", "partial_ship"):
         blockers = ship_tickets.shipment_gate(sys.modules[__name__], cur, order, "shipped_recorded")
-        if blockers:
+        if blockers and order["state"] == "closed" and order["state_reason"] in ("shipped_recorded", "short_closed"):
+            # A previous shipment must actually have been reversed. Missing
+            # history alone cannot override the ordinary shipment guard.
+            cur.execute("""SELECT 1 FROM ledger_current_transactions t
+                JOIN (SELECT sl.transaction_id FROM shipment_lines sl
+                      JOIN shipments s ON s.id=sl.shipment_id WHERE s.sales_order_id=%s
+                      UNION ALL SELECT sos.transaction_id FROM sales_order_shipments sos
+                      JOIN sales_order_lines l ON l.id=sos.sales_order_line_id WHERE l.sales_order_id=%s
+                ) linked ON linked.transaction_id=t.id
+                WHERE t.type='ship' AND t.effective_status='voided' LIMIT 1""",(order['id'],order['id']))
+            if cur.fetchone():
+                return "confirmed"
+        if blockers and restored_status != "partial_ship":
             blocker = blockers[0]
             _so_state_error(blocker["code"], blocker["message"],
                             status_code=409, order_id=order["id"])
@@ -16061,7 +16073,7 @@ def _reopen_sales_order_core(cur, request, order_id: int, req):
         }
 
     updated = _apply_state_change(
-        cur, order, state="open", reason=None,
+        cur, dict(order, status_before_exit=restored_status), state="open", reason=None,
         note=req.note, related_so_id=None, changed_by=changed_by)
     logger.info(
         f"Order {updated['order_number']} reopened "

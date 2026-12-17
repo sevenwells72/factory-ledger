@@ -7,17 +7,23 @@
   const decimal=()=>spanish()
     ? 'No se guardó. Usa punto para decimales (12.5) y no uses comas para miles (1000).'
     : 'Not saved. Use a point for decimals (12.5) and no comma for thousands (1000).';
-  let popup,body;
-  function close(){if(popup){popup.hidden=true;body.textContent='';}}
+  let popup,body,space;
+  function close(){if(popup){popup.hidden=true;space.hidden=true;body.textContent='';}}
   function place(){
     if(!popup||popup.hidden)return;
     const v=root.visualViewport;
+    const pinned=root.scrollY>0 && root.scrollY+root.innerHeight>=doc.documentElement.scrollHeight-2;
     popup.style.bottom=Math.max(12,root.innerHeight-(v?v.height+v.offsetTop:root.innerHeight)+12)+'px';
     popup.style.maxHeight=Math.max(100,(v?.height||root.innerHeight)*.42)+'px';
+    space.hidden=false;
+    space.style.height=Math.ceil(popup.getBoundingClientRect().height+24)+'px';
+    if(pinned)root.scrollTo(0,doc.documentElement.scrollHeight);
   }
   function show(message){
     if(!message || !doc.body)return;
     if(!popup){
+      space=doc.createElement('div');space.hidden=true;
+      space.setAttribute('aria-hidden','true');space.style.flexShrink='0';doc.body.append(space);
       popup=doc.createElement('aside');
       popup.id='fl-save-alert';
       popup.style.cssText='position:fixed;z-index:2147483646;inset-inline:10px;margin:auto;max-width:36rem;box-sizing:border-box;overflow:auto;overflow-wrap:anywhere;border:2px solid #b34825;border-radius:12px;background:#fff5eb;color:#671f10;font:600 16px/1.4 system-ui;padding:14px 58px 14px 16px;box-shadow:0 4px 24px #0004;white-space:pre-line';
@@ -28,8 +34,8 @@
       dismiss.onclick=close;popup.append(body,dismiss);doc.body.append(popup);
       root.visualViewport?.addEventListener('resize',place);root.visualViewport?.addEventListener('scroll',place);
     }
-    popup.hidden=false;place();popup.scrollTop=0;
     body.replaceChildren(doc.createTextNode(message));
+    popup.hidden=false;place();popup.scrollTop=0;
   }
   root.FLFeedback={show,close};
   // Chrome discards commas before the input/change events on type=number.

@@ -63,3 +63,20 @@ for(const down of [true,false]){
     }else assert.deepEqual(await page.evaluate(()=>[!!window.choices,!!window.opened]),[true,false]);
   });
 }
+
+test('phone alert leaves the final button reachable and restores the page on dismissal',async t=>{
+  const page=await browser.newPage({viewport:{width:390,height:720}});
+  t.after(()=>page.close());
+  await page.setContent('<body style="margin:0;padding-bottom:8px"><div style="height:940px"></div><button style="height:44px">Refresh this product</button></body>');
+  await page.addScriptTag({path:'dashboard/save-feedback.js'});
+  const height=()=>page.evaluate(()=>document.documentElement.scrollHeight);
+  const before=await height();
+  for(const text of ['Check this product.', 'Revisa este producto antes de seguir. '.repeat(12)]){
+    await page.evaluate(msg=>{window.FLFeedback.show(msg);window.scrollTo(0,document.body.scrollHeight);},text);
+    const last=await page.locator('body > button').boundingBox();
+    const alert=await page.locator('#fl-save-alert').boundingBox();
+    assert.ok(last.y+last.height<=alert.y,JSON.stringify({last,alert}));
+  }
+  await page.keyboard.press('Escape');
+  assert.equal(await height(),before);
+});
