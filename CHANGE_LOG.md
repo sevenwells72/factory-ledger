@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 15:51 — Completion mode: automatic tests on GitHub, master tracker, work queue and approval rules
+- **File(s) changed:** `.github/workflows/tests.yml`, `docs/process/COMPLETION-MODE.md`, `docs/process/MASTER-TRACKER.md`, `docs/process/WORK-QUEUE.md`, `docs/process/PARKED-IDEAS.md`, `CLAUDE.md`, `AGENTS.md`
+- **What changed:** Added a GitHub workflow that runs the full Python suite against a throwaway Postgres 17 and the JavaScript tests on every pull request. Added the completion-mode rules Michael approved on 2026-12-17, one master tracker for the 81 requirements, a shared work queue for Claude Code and Codex, and a parked-ideas list. CLAUDE.md and AGENTS.md point to them. No application code, screen or database change.
+- **Why:** Michael approved eight process changes on 2026-12-17 to finish the existing requirements faster: scope freeze, one tracker, grouped release approvals, a midday release slot, automatic tests, one change-log entry per release, no stacked branches, fewer approval stops. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
+
+---
+
 ## 2026-12-16 21:53 — Codex run on the home Mac (folder ~/dev/fl-codex): built pull request 345 and updated pull request 227
 - **File(s) changed:** `docs/refusal-inventory.md`, `receiving_form.py`, `trial_recall.py`
 - **What changed:** Evening of 2026-12-16, on Michael's home Mac: pull request 345 (clearer refusal messages, card A26) and pull request 227 (practice recalls, card A52) were worked on by Codex in ~/dev/fl-codex. This entry only records the run; the code is on the two branches.

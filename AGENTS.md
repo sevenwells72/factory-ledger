@@ -6,6 +6,8 @@ The Oct 21 freeze ended 2026-10-27 (RESET COMPLETE). All FREEZE-LIFT-PLAN deploy
 
 Operating principles (owner, 2026-10-28): accurate inventory and traceability going forward over reconstructing history; label historical assumptions as assumptions, never as physically verified; never edit or delete transactions — correct with new records carrying a reason, receipt and named actor; record supplier lots exactly or explicitly "No lot on label"; never identify pooled inventory as one supplier lot; staff use their own production accounts; keep daily workflows simple. Inventory queries must sum only `transactions.status='posted'` lines (voided history otherwise shows false negative lots).
 
+**Completion mode (owner, 2026-12-17):** read `docs/process/COMPLETION-MODE.md` and take work from `docs/process/WORK-QUEUE.md`. Those rules win over older text here.
+
 Follow `CLAUDE.md` in this directory in full — it is the single source of project rules (change-log protocol, hard rules, regression guard). This file only restates the rules that have been broken by agents that did not read it.
 
 ## Global change-log: one file, one path
