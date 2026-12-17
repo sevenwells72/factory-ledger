@@ -292,6 +292,29 @@ def _older(found, cutoff):
     return found['first_in'] < cutoff or (found['first_made'] is not None and found['first_made'] < made)
 
 
+def _new_deliveries(cur, lot_ids, cutoff):
+    """{lot_id: the first day a delivery went into it on or after the cutoff}. Found stock is not a delivery."""
+    cur.execute("""SELECT i.lot_id, tx.business_date, COALESCE(s.name, t.shipper_name) AS shipper
+                   FROM ledger_current_transactions t
+                   JOIN ledger_current_transaction_lines i ON i.transaction_id = t.id
+                   JOIN transactions tx ON tx.id = t.id
+                   LEFT JOIN suppliers s ON s.id = tx.supplier_id
+                   WHERE t.effective_status = 'posted' AND t.type = 'receive' AND i.quantity_lb > 0
+                     AND i.lot_id = ANY(%s) AND tx.business_date >= %s
+                   ORDER BY tx.business_date""", (sorted(set(lot_ids)), cutoff))
+    found = {}
+    for row in _dicts(cur):
+        if TraceApi()._trace_shipper_kind(row['shipper']) != 'found':
+            found.setdefault(row['lot_id'], row['business_date'])
+    return found
+
+
+def _older_shipment(shipment, delivered):
+    """A shipment from an older lot is not tested, unless a new delivery had gone into that lot by then."""
+    day = shipment.get('shipped_date')
+    return delivered is None or (day is not None and str(day) < str(delivered))
+
+
 def _before(day, cutoff):
     return day is not None and day < cutoff
 
@@ -306,7 +329,7 @@ def chain_facts(cur, lot_ids, cutoff):
     old = [i for i in every if _older(dates.get(i), cutoff)]
     lot_ids = [i for i in every if i not in old]
     if not lot_ids:
-        return {'lots': [], 'flags': [], 'shipments': [], 'old_lots': _old_lots(cur, old, dates)}
+        return {'lots': [], 'flags': [], 'shipments': [], 'old_lots': _old_lots(cur, old, dates, cutoff)}
     cur.execute("""
         SELECT l.id AS lot_id, l.lot_code, l.product_id, p.name AS product_name, p.type AS product_type, p.uom,
                l.supplier_lot_code, l.identity_status, l.entry_source, l.entry_source_notes,
@@ -465,19 +488,21 @@ def chain_facts(cur, lot_ids, cutoff):
                                                f'traced.', lot_id=known['lot_id'],
                  transaction_id=correction['transaction_id'])
     return _plain({'wrong_lot_corrections': corrections, 'holds': lot_holds.history(cur, every),
-                   'old_lots': _old_lots(cur, old, dates),
+                   'old_lots': _old_lots(cur, old, dates, cutoff),
                    'lots': [{key: lot[key] for key in (
         'lot_id', 'lot_code', 'product_id', 'product_name', 'product_type', 'unit', 'received', 'made', 'used',
         'shipped', 'adjusted_in', 'adjusted_out', 'on_hand', 'supplier_lots', 'identity_status')}
         for lot in lots.values()], 'flags': _levelled(flags), 'shipments': shipments})
 
 
-def _old_lots(cur, lot_ids, dates):
+def _old_lots(cur, lot_ids, dates, cutoff):
     if not lot_ids:
         return []
+    delivered = _new_deliveries(cur, lot_ids, cutoff)
     cur.execute("""SELECT l.id AS lot_id, l.lot_code, p.name AS product_name, p.type AS product_type
                    FROM lots l JOIN products p ON p.id = l.product_id WHERE l.id = ANY(%s) ORDER BY l.id""", (lot_ids,))
-    return _plain([dict(row, first_in=dates[row['lot_id']]['first_in']) for row in _dicts(cur)])
+    return _plain([dict(row, first_in=dates[row['lot_id']]['first_in'], delivered_since=delivered.get(row['lot_id']))
+                   for row in _dicts(cur)])
 
 
 def _fl_receipt(line):
@@ -501,8 +526,10 @@ def _row_facts(row, sheet):
 def _since_cutoff(cur, summary, cutoff):
     """A forward trace without what older lots did: their shipments, and older production.
     Returns the trace; every lot it reached stays listed in it."""
-    dates = stock_dates(cur, [node['lot_id'] for node in summary['lots']])
-    shipments = [s for s in summary['shipments'] if not _older(dates.get(s['lot_id']), cutoff)]
+    reached = [node['lot_id'] for node in summary['lots']]
+    dates, delivered = stock_dates(cur, reached), _new_deliveries(cur, reached, cutoff)
+    shipments = [s for s in summary['shipments'] if not (
+        _older(dates.get(s['lot_id']), cutoff) and _older_shipment(s, delivered.get(s['lot_id'])))]
     return dict(summary, shipments=shipments, gaps=_gaps_since(cur, summary['gaps'], cutoff),
                 customers=sorted({s['customer'] or 'customer not named on the shipment' for s in shipments}))
 
@@ -739,10 +766,9 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
             'lot': {key: lot[key] for key in ('lot_id', 'lot_code', 'product_id', 'product_name', 'first_made')},
             'origin_kind': origin.get('kind'), 'inputs_mismatch': bool(origin.get('inputs_mismatch')),
             'also_received': origin.get('also_received') or [],
-            # Production in an older batch counts only when that entry itself is not older.
-            'unexplained_steps': [step for step in unexplained if step['lot_id'] == lot['lot_id']
-                                  or not made_lots.get(step['lot_id'], {}).get('before_cutoff', True)
-                                  or not _before(receipt_dates.get(step['transaction_id']), made_since(cutoff))],
+            # Production counts by its own day, whatever lot it went into. An entry with no known day counts.
+            'unexplained_steps': [step for step in unexplained
+                                  if not _before(receipt_dates.get(step['transaction_id']), made_since(cutoff))],
             'made_lots': list(made_lots.values()), 'ingredients': list(ingredients.values()),
             'own': own_summary, 'other_shipments': list(others.values()),
             'chain': chain_facts(cur, chain, cutoff)}
@@ -1138,9 +1164,9 @@ def compare_document(row, receipts, documents, bol_supplier, extra_lines=None):
 def _unknown_customers(shipments, chain):
     """A shipment whose customer the books cannot name: the one thing a recall must be able to say."""
     flags, seen = [], set()
-    old = {lot['lot_id'] for lot in chain.get('old_lots') or []}
+    old = {lot['lot_id']: lot.get('delivered_since') for lot in chain.get('old_lots') or []}
     for shipment in shipments:
-        if shipment['lot_id'] in old:
+        if shipment['lot_id'] in old and _older_shipment(shipment, old[shipment['lot_id']]):
             continue
         key = (shipment['transaction_id'], shipment['lot_id'])
         if (shipment.get('customer') or '').strip() or key in seen:

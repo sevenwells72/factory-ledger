@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 07:54 — Practice recall: production counts by its own day; shipments after a new delivery into an older lot are tested (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`
+- **What changed:** An entry without ingredients from before 2026-11-20 causes no NO in any lot; a shipment without a customer counts once a delivery since 2026-11-11 had gone into its lot
+- **Why:** Second Codex review of December 17
+
+---
+
 ## 2026-12-17 07:48 — Practice recall: an older finished lot with new production can be picked (pull request 227)
 - **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`
 - **What changed:** The backward test picks any shipped finished lot with production on or after 2026-11-20
