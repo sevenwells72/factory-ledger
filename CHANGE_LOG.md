@@ -1,5 +1,40 @@
 # Change Log
 
+## 2026-12-17 12:21 — Record the shipment correction API fields
+- **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Refresh the schemas for the review operation and owner reason.
+- **Why:** Keep the API regression fixtures aligned with the request bodies.
+
+---
+
+## 2026-12-17 12:21 — Check a stale owner review and repeated Ready markings
+- **File(s) changed:** `order_shipment_sync.py`, `tests/test_order_shipment_sync.py`
+- **What changed:** Show translated exit reasons and current header details. Exercise Ready on, off and on again, then prove an intervening change invalidates a reviewed action.
+- **Why:** A decision must only apply to the exact order Michael saw.
+
+---
+
+## 2026-12-17 12:19 — Exercise changed orders and all three shipment entries
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Test each void, office edits, late photos, Ready flags, preserved order exits, excess pounds, confirmation and replay using the fake notice sender.
+- **Why:** Prove each correction stays independent.
+
+---
+
+## 2026-12-17 12:18 — Show reviewed shipment changes on receipts in both languages
+- **File(s) changed:** `dashboard/receipt.js`, `dashboard/ledger-ticket.js`, `dashboard/receipt.html`, `write_tickets.py`
+- **What changed:** Add the named restore control, a projected order review, mandatory owner explanation and explicit confirmation. Identify restored receipts in history.
+- **Why:** Require an informed choice before changing stock.
+
+---
+
+## 2026-12-17 12:17 — Review changed shipment orders under the owner lock
+- **File(s) changed:** `order_shipment_sync.py`, `main.py`, `resolution_receipts.py`, `write_tickets.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Project standing pounds, explain recorded edits, bind owner approval to the reviewed state, preserve deliberate exits and queue a single email with each void notice.
+- **Why:** An edited order needs a safe owner correction path and a durable decision.
+
+---
+
 ## 2026-12-17 11:19 — Retain historical void and order edit coverage
 - **File(s) changed:** `tests/test_sales_order_state_model.py`, `tests/test_order_exit_people.py`
 - **What changed:** Assert synchronized amounts or a protected edit before seeding legacy divergence. Keep the original backfill, list, fulfillment and note checks.

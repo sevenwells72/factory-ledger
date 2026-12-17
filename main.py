@@ -10621,7 +10621,9 @@ def _append_transaction_correction(
     ship_context = None
     if transaction['type'] == 'ship' and event_type in ('void', 'restore'):
         import order_shipment_sync
-        ship_context = order_shipment_sync.context(sys.modules[__name__], cur, transaction_id, lock=True)
+        ship_context = order_shipment_sync.context(
+            sys.modules[__name__], cur, transaction_id, lock=True, actor=actor_identity, event=event_type,
+            approved=(receipt_ticket or {}).get('payload', {}).get('order_review'))
 
     restore_product_ids = []
     prepared_restore = None

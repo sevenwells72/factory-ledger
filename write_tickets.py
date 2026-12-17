@@ -326,6 +326,7 @@ class FoundPrepareRequest(ActionPrepareRequest):
 
 
 class CommitRequest(BaseModel):
+    correction_reason: Optional[str] = Field(None, max_length=2000)
     attachment_id: Optional[PositiveId] = None
     attachment_ids: List[PositiveId] = Field(default_factory=list)
 
@@ -574,6 +575,14 @@ def receipt_detail(api, cur, number, actor=None):
         # The same live authorization used by prepare/commit drives UI buttons.
         # Anonymous/shared-key readers never gain a named-person write control.
         txn['allowed_actions'] = []
+        if actor and txn['effective_status']=='voided' and txn['type']=='ship':
+            import order_shipment_sync as sync
+            if sync.michael(cur, actor):
+                cur.execute('SELECT 1 FROM sales_order_shipments WHERE transaction_id=%s UNION ALL '
+                            'SELECT 1 FROM shipment_lines WHERE transaction_id=%s AND sales_order_line_id IS NOT NULL',
+                            (txn['id'],txn['id']))
+                if cur.fetchone():
+                    txn['allowed_actions'] = ['restore']
         if actor and actor.get('id') is not None and txn['effective_status'] == 'posted':
             import resolution_receipts
             try:
@@ -644,6 +653,8 @@ def receipt_detail(api, cur, number, actor=None):
             'draft': draft, 'response': response,
             'warnings': ticket['warnings'], 'acknowledged': ticket['acknowledged'],
             'transactions': transactions, 'lots': lots}
+    if (response or {}).get('restored_transaction_id'):
+        receipt['action']='restore'
     statuses = {t['effective_status'] for t in transactions}
     receipt['effective_status'] = ('voided' if statuses == {'voided'} else
                                    'partially_voided' if 'voided' in statuses else
@@ -709,6 +720,8 @@ def receipt_summaries(api, cur, day, *, actor_terms=None, action=None, status=No
     by_ticket = {row['id']: row for row in rows}
     for row in rows:
         row['actor'] = (row['draft'] or {}).get('actor')
+        if (row['response'] or {}).get('restored_transaction_id'):
+            row['action']='restore'
         row['transactions'] = []
         row['late_entry'] = bool(row['entered_at'] and row['happened_at'].astimezone(api.PLANT_TIMEZONE).date()
                                  != row['entered_at'].astimezone(api.PLANT_TIMEZONE).date())
