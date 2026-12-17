@@ -28,7 +28,7 @@ The season is judged by the day the batch was made.
 
 **Release.** Only Michael, on the review list, with a note and the choice of who is pressing. Voiding the correction or recording a later one releases nothing. Putting a released batch back on hold also covers lots linked to it by a correction whose lots and entry are all known; never "possible" ones.
 
-**Release all holds of one correction** (changelog row 413, not deployed until Michael says yes). On each held batch of a correction that holds several, Michael's review list has the button "Release all N from this correction". It lists every batch and everything packed from it, asks for one note and who is pressing, and releases exactly that list in one step, or nothing.
+**Release all holds of one correction** (LIVE since 2026-12-16, 8:02 PM ET; #340, changelog rows 413 and 414). On each held batch of a correction that holds several, Michael's review list has the button "Release all N from this correction". It lists every batch and everything packed from it, asks for one note and who is pressing, and releases exactly that list in one step, or nothing.
 
 - Each batch gets its own release receipt with that note and that choice, as if released on its own.
 - Holds placed by another correction or for another reason stay. The list marks a lot that stays on hold because of one.

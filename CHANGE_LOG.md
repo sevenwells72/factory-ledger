@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 20:06 — Record the release of pull request 340 (release-all button)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/wrong-lot-holds.md`
+- **What changed:** Changelog row 414 and the LIVE line in the release notes
+- **Why:** Release of December 16, 2026, approved by Michael
+
+---
+
 ## 2026-12-16 19:45 — Release-all button: fixes after Codex round 1
 - **File(s) changed:** `wrong_lot_holds.py`, `test_wrong_lot_holds.py`
 - **What changed:** Negative balances no longer reduce the pounds that can ship; a correction without a receipt shows its number; the all-or-nothing test checks the state right after the failed request
