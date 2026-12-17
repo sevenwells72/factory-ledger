@@ -435,3 +435,24 @@ def test_the_count_means_what_the_form_showed(client, db_cursor, on, shipping, k
     db_cursor.execute('SELECT count(*) AS n FROM order_pallet_entries')
     assert db_cursor.fetchone()['n'] == 0
     assert add(client, order, 2, product_id=order['bulk']).status_code == 201  # after a refresh: 2 cases
+
+
+def test_removing_a_line_that_left_in_part_does_not_move_its_shipment_to_another_pallet(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key, cases=5)
+    first = add(client, order, 3).json()                                      # pallet 1: 3 cases
+    add(client, order, 2, pallet_number=2)                                    # pallet 2: 2 cases
+    ship(client, order, shipping, key, 25)                                    # one case of pallet 1 left
+    assert remove(client, order, first['pallets'][0]['lines'][0]['id']).status_code == 201   # wrong label on pallet 1
+    seen = add(client, order, 2, pallet_number=1, label_date=None, no_label_date=True).json()   # its 2 cases again
+    assert product(seen, order['food'])['ordered'] == 4 and product(seen, order['food'])['on_pallets'] == 4
+    assert seen['status'] == 'matches' and all(l['on_floor'] == l['quantity'] for p in seen['pallets'] for l in p['lines'])
+
+
+def test_a_repeated_save_with_another_unit_is_not_the_same_save(client, db_cursor, on, order):
+    assert add(client, order, 3, request_id='lost-answer-b28').status_code == 201      # 3 cases of 25 lb; the answer is lost
+    again = add(client, order, 3, request_id='lost-answer-b28', unit='lb', case_size_lb=None)   # the page now says pounds
+    assert again.status_code == 409 and code(again) == 'REQUEST_ID_USED'
+    other = add(client, order, 3, request_id='lost-answer-b28', unit='cases', case_size_lb=20)
+    assert other.status_code == 409 and code(other) == 'REQUEST_ID_USED'
+    same = add(client, order, 3, request_id='lost-answer-b28')
+    assert same.status_code == 201 and same.json()['replayed'] is True

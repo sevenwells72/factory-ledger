@@ -123,8 +123,9 @@ def compare(cur, order_id):
     cur.execute(SHIPMENTS_SQL, (order_id,))
     for shipment in cur.fetchall():
         lb = Decimal(shipment['lb'] or 0)
-        for e in sorted((e for e in entries if not e['removal_id'] and e['product_id'] == shipment['product_id']
-                         and e['entered_at'] <= shipment['at']), key=lambda e: (e['entered_at'], e['id'])):
+        # A line removed after the shipment was still on the floor when the truck left, so it takes its share.
+        for e in sorted((e for e in entries if e['product_id'] == shipment['product_id'] and e['entered_at'] <= shipment['at']
+                         and (not e['removal_id'] or e['removed_at'] > shipment['at'])), key=lambda e: (e['entered_at'], e['id'])):
             took = min(lb, e['on_floor_lb'])
             e['on_floor_lb'] -= took
             lb -= took
@@ -278,12 +279,14 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             me, order = _start(api, request, cur, order_id)
             # The same Save sent twice is one entry.
-            cur.execute('''SELECT sales_order_id, pallet_number, product_id, label_date, no_label_date, quantity, entered_by_actor_id
+            cur.execute('''SELECT sales_order_id, pallet_number, product_id, label_date, no_label_date, quantity, entered_by_actor_id,
+                                  unit, case_size_lb
                            FROM order_pallet_entries WHERE client_request_id=%s''', (req.client_request_id,))
             before = cur.fetchone()
             if before:
+                # The same Save means the same count in the same unit: "3 lb" is not a repeat of "3 cases of 25 lb".
                 if tuple(before.values()) != (order_id, req.pallet_number, req.product_id, req.label_date, req.no_label_date,
-                                              req.quantity, me['id']):
+                                              req.quantity, me['id'], req.unit, req.case_size_lb if req.unit == 'cases' else None):
                     _used()
                 return {'replayed': True, **view(cur, order_id, me)}
             _open(order)
