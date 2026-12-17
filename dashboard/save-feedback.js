@@ -1,12 +1,6 @@
 /* Screens share one live region. Keep the form, the cursor and the retry button in place. */
 (function(root){
   'use strict';
-  function receiptWarnings(receipt){
-    return receipt.status==='committed'
-      ? (receipt.warnings||[]).filter(w=>w.code!=='SHIP_PROOF_REQUIRED')
-      : receipt.warnings;
-  }
-  if(typeof module!=='undefined')module.exports={receiptWarnings};
   const doc=root.document;
   if(!doc?.addEventListener || !doc.createElement || !root.addEventListener)return;
   const spanish=()=>root.FLLedger?.lang==='es'||doc.documentElement?.lang==='es';
@@ -37,7 +31,7 @@
     popup.hidden=false;place();popup.scrollTop=0;
     body.replaceChildren(doc.createTextNode(message));
   }
-  root.FLFeedback={show,close,receiptWarnings};
+  root.FLFeedback={show,close};
   // Chrome discards commas before the input/change events on type=number.
   // Keep the literal text visible and invalid until the user corrects it.
   const numeric=e=>e?.tagName==='INPUT' && (e.type==='number'||e.dataset.flNumber||

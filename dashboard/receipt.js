@@ -1,4 +1,10 @@
 (() => {
+  function receiptWarnings(receipt){
+    return receipt.status==='committed'
+      ? (receipt.warnings||[]).filter(w=>w.code!=='SHIP_PROOF_REQUIRED')
+      : receipt.warnings;
+  }
+  if(typeof module!=='undefined'){module.exports={receiptWarnings};return;}
   const ui=FLLedger,initial=new URLSearchParams(location.search);if(['en','es'].includes(initial.get('lang'))){ui.lang=initial.get('lang');sessionStorage.setItem('fl-ledger-language',ui.lang);}ui.bind();let stockRules=false;let bolPhotos=[];let receipt,generation=0,ticket=null,busy=false,missing=false;const voidNotes=new Map();
   const content=document.getElementById('content');
   const resolution=document.getElementById('resolution');
@@ -14,7 +20,7 @@
     if(state.voidReceipt){const p=ui.el('p',ui.t('Voided by receipt ','Anulado por el recibo '),card);const a=ui.el('a',state.voidReceipt,p);a.href=FLReceipts.link(state.voidReceipt);}
     // Proof can arrive between Prepare and Record. Preserve the stored review
     // but don't replay its pre-commit refusal in either warnings or details.
-    const visibleWarnings=window.FLFeedback.receiptWarnings(receipt);
+    const visibleWarnings=receiptWarnings(receipt);
     const data={action:receipt.action,status:receipt.status,actor:receipt.actor,happened_at:receipt.happened_at,entered_at:receipt.entered_at,supplier_lot_code:receipt.supplier_lot_code,bol_reference:receipt.bol_reference,transactions:receipt.transactions,lots:receipt.lots,shipment:receipt.shipment,order:receipt.order,warnings:visibleWarnings,acknowledged:receipt.acknowledged,draft:receipt.draft,response:receipt.response};
     // Label only new shipping references. A signed draft stays as it was reviewed.
     if(receipt.response?.paper_type){

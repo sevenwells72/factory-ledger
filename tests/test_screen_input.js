@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {receiptWarnings}=require('../dashboard/save-feedback.js');
+const {receiptWarnings}=require('../dashboard/receipt.js');
 
 test('a recorded receipt does not repeat the earlier proof refusal in either language',()=>{
   const warnings=[{code:'SHIP_PROOF_REQUIRED',message:'Nothing was recorded.',message_es:'No se registró nada.'},

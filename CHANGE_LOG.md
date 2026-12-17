@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 10:56 — Keep receipt warnings local to the receipt page
+- **File(s) changed:** `dashboard/receipt.js`, `dashboard/save-feedback.js`, `tests/test_screen_input.js`, `tests/test_background_startup_ui.js`
+- **What changed:** Make receipt rendering independent of the alert script and check the full ship picker label in the startup test.
+- **Why:** Support independently loaded receipt pages and current labels.
+
+---
+
 ## 2026-12-17 10:49 — Integrate release recall fix e236cea into floor-screen-fixes
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
