@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 13:53 — Updated time: only the newest refresh stamps it, after every load is done
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/visual/run-attention-counts.mjs`, `tests/test_background_session_ui.js`, `tests/test_batch_a_ui.js`, `tests/test_stock_check_ui.js`
+- **What changed:** Refresh pressed twice, or a filter tapped during a refresh, can no longer move 'Updated' before the newest load of each part has finished successfully. One shared ordering guard (beginLoad/finishLoad) replaces the three separate counters. Browser test covers both outcomes.
+- **Why:** Codex read-only review, round 2
+
+---
+
 ## 2026-12-17 13:46 — Old-count notes: three gaps found by Codex closed
 - **File(s) changed:** `dashboard/dashboard.js`, `tests/visual/run-attention-counts.mjs`, `tests/test_batch_a_ui.js`, `tests/test_notes_dashboard_key.js`
 - **What changed:** A good but narrowed load (Closed receipts, another kind of note) no longer clears the out-of-date note; an older overlapping answer can no longer clear or set a failure on any dashboard load; 'Updated' stays put when Supplies loads without its incoming deliveries. Browser test covers all three.

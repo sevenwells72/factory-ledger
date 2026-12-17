@@ -47,7 +47,7 @@ async function open(width) {
   let halfSeen = false;
   await context.route(`**://${API_HOST}/**`, async route => {
     const url = new URL(route.request().url()), q = url.searchParams, p = url.pathname;
-    if (p === '/dashboard/api/notes' && hold.on) { await new Promise(done => { hold.release = done; }); return route.fallback(); }
+    if (p === '/dashboard/api/notes' && hold.on) { await new Promise(done => { hold.release = done; }); if (down.has(p)) return route.fulfill({ status: 500, json: { error: 'down' } }); return route.fallback(); }
     if (half.has('supplies') && p === '/expected-receipts' && (halfSeen = !halfSeen) === false) return route.fulfill({ status: 500, json: { error: 'down' } });
     if (down.has(p)) return route.fulfill({ status: 500, json: { error: 'down' } });
     if (p === '/sales/orders/fulfillment-check') return route.fulfill({ json: { summary: {}, orders: orders.map(o => ({ order_id: o.order_id, dispatch_ready: o.dispatch_ready })) } });
@@ -234,6 +234,29 @@ try {
     assert.equal(await chip(page, 'todosDue').locator('[data-att-stale]').getAttribute('hidden'), null, 'an older answer cleared a newer failure');
     assert.equal(await count(page, 'refreshFailures'), '1');
     await home(page); await refresh(page);
+
+    // Refresh pressed twice: the first one's Notes answer is replaced by the second's. "Updated"
+    // waits for the second, and stays put when the second fails.
+    const standing = await page.locator('#last-refreshed').textContent();
+    const pressRefresh = () => page.evaluate(() => document.getElementById('refresh-btn').click());
+    const twice = async secondFails => {
+      await page.waitForTimeout(1100);
+      hold.on = true; await pressRefresh();
+      while (!hold.release) await page.waitForTimeout(20);
+      const first = hold.release; hold.release = null;
+      await pressRefresh();
+      while (!hold.release) await page.waitForTimeout(20);
+      const second = hold.release; hold.release = null; hold.on = false;
+      first(); await page.waitForTimeout(500);
+      assert.equal(await page.locator('#last-refreshed').textContent(), standing, '"Updated" moved while the newer refresh was still loading');
+      if (secondFails) down.add('/dashboard/api/notes');
+      second(); await settled(page); down.clear();
+    };
+    await twice(true);
+    assert.equal(await page.locator('#last-refreshed').textContent(), standing);
+    assert.equal(await count(page, 'refreshFailures'), '1');
+    await twice(false);
+    assert.notEqual(await page.locator('#last-refreshed').textContent(), standing);
 
     // The reload nobody asked for (every two minutes) also marks the count.
     await page.evaluate(() => document.querySelector('.tab[data-tab="orders"]').click());

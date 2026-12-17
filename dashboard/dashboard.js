@@ -626,6 +626,7 @@
     const had = failures.has(key);
     if (failed) { failures.add(key); state.attention.stale.add(key); }
     else failures.delete(key);
+    finishLoad(key);
     if (had !== failures.has(key)) renderAttentionStrip();
   }
 
@@ -643,8 +644,25 @@
   // failure or record one; the returned check says whether this is still it.
   function beginLoad(key) {
     const loads = state.loads ||= Object.create(null);
-    const mine = loads[key] = (loads[key] || 0) + 1;
-    return () => loads[key] === mine;
+    const load = loads[key] ||= { newest: 0, pending: null };
+    const mine = ++load.newest;
+    // One promise per stretch of loading: it ends when the newest load ends.
+    load.pending ||= new Promise(resolve => { load.finish = resolve; });
+    return () => load.newest === mine;
+  }
+
+  function finishLoad(key) {
+    const load = state.loads?.[key];
+    if (!load?.pending) return;
+    load.pending = null;
+    load.finish();
+  }
+
+  // A refresh whose load was replaced by a newer one (a filter tapped meanwhile)
+  // is only over when that newer one is.
+  async function allLoadsFinished() {
+    const pending = () => Object.values(state.loads || {}).map(load => load.pending).filter(Boolean);
+    while (pending().length) await Promise.all(pending());
   }
 
   // ── Stall reporting (IMP-005) ──
@@ -2652,7 +2670,7 @@
   }
 
   async function refreshOrders({ headers, quiet = false } = {}) {
-    const generation = state.ordersGeneration = (state.ordersGeneration || 0) + 1, writes = state.orderReadyWriteCount || 0;
+    const latest = beginLoad('orders-error'), writes = state.orderReadyWriteCount || 0;
     hideError('orders-error');
     const container = document.getElementById('orders-table-container');
     container.setAttribute('aria-busy', 'true');
@@ -2673,9 +2691,9 @@
     }
     try {
       const [data, counts] = await Promise.all([fetchSalesAPI('/sales/orders?' + params, { headers }), fetchSalesAPI('/sales/orders/counts', { headers })]);
-      if (generation !== state.ordersGeneration) return;
+      if (!latest()) return;
       // A reload nobody asked for is dropped when the list came into use, or a tick was saved, while it loaded.
-      if (quiet && (ordersListInUse() || writes !== (state.orderReadyWriteCount || 0))) return;
+      if (quiet && (ordersListInUse() || writes !== (state.orderReadyWriteCount || 0))) { finishLoad('orders-error'); return; }
       // A server that does not know this filter would answer with its ordinary list.
       if (dispatchReview && data.dispatch_review !== true) throw new Error('Dispatch review list unavailable');
       state.ordersData = (data.orders || []).map(order => ({ ...order, readyInFlight: state.orderReadyWrites.has(String(order.order_id)) }));
@@ -2684,7 +2702,7 @@
       markRefreshed('orders-error');
       // The whole dispatch list is the newest count there is, so the count always equals the rows.
       if (dispatchReview && !Object.values(ordersFilters()).some(Boolean)) {
-        state.dispatchGeneration = (state.dispatchGeneration || 0) + 1;
+        beginLoad('dispatchAttention');
         state.dispatchAttention = state.ordersData.length;
         markRefreshed('dispatchAttention');
       }
@@ -2695,7 +2713,7 @@
       renderOrdersList();
       renderAttentionStrip();
     } catch (e) {
-      if (generation !== state.ordersGeneration) return;
+      if (!latest()) return;
       setRefreshFailed('orders-error', true);
       if (quiet) return;
       container.innerHTML = '';
@@ -2703,7 +2721,7 @@
       state.ordersLoaded = false;
       if(e.accessUnavailable)showLoadError('orders-error','',e,refreshOrders);else showError('orders-error', 'Couldn’t load sales orders. Please try Refresh.');
     } finally {
-      if (generation === state.ordersGeneration) container.removeAttribute('aria-busy');
+      if (latest()) container.removeAttribute('aria-busy');
     }
   }
 
@@ -5990,8 +6008,6 @@
       populateSupplyProductSelector();
       updateSupplyLowStockBadges();
       renderSuppliesInventory();
-      // Incoming deliveries missing: the stock is current, the page is not complete.
-      return expectedReceiptsResult.status === 'fulfilled';
     } catch (e) {
       if (!latest()) return;
       container.innerHTML = '';
@@ -6522,18 +6538,18 @@
 
   // Independent of list filters: always count the complete fulfillment-check set.
   async function refreshDispatchAttention({ headers } = {}) {
-    const generation = state.dispatchGeneration = (state.dispatchGeneration || 0) + 1;
+    const latest = beginLoad('dispatchAttention');
     try {
       const data = await fetchSalesAPI('/sales/orders/fulfillment-check', { headers });
       if (!Array.isArray(data.orders) || data.orders.some(o => typeof o.dispatch_ready !== 'boolean')) {
         throw new Error('Dispatch checks missing');
       }
       // The dispatch list opened meanwhile and is newer than this answer.
-      if (generation !== state.dispatchGeneration) return;
+      if (!latest()) return;
       state.dispatchAttention = data.orders.filter(o => !o.dispatch_ready).length;
       markRefreshed('dispatchAttention');
     } catch (_) {
-      if (generation !== state.dispatchGeneration) return;
+      if (!latest()) return;
       state.dispatchAttention = null;
       setRefreshFailed('dispatchAttention', true);
     }
@@ -6734,6 +6750,7 @@
   }
 
   async function refreshAll(options = {}) {
+    const run = state.refreshRun = (state.refreshRun || 0) + 1;
     const btn = document.getElementById('refresh-btn');
     btn.classList.add('loading');
     btn.textContent = 'Refreshing...';
@@ -6760,10 +6777,13 @@
     ops.push(refreshDispatchAttention(options));
 
     const results = await Promise.allSettled(ops);
+    await allLoadsFinished();
+    if (run !== state.refreshRun) return; // a newer Refresh speaks for the page now
 
     // "Updated" is the time everything on the page was last good, so one failed
     // load leaves the earlier time standing.
-    if (!state.attention.failures.size && results.every(r => r.status === 'fulfilled' && r.value !== false)) {
+    // Supplies can load without its incoming deliveries; that is not all of it.
+    if (!state.attention.failures.size && state.supplies.expectedReceiptsLoaded && results.every(r => r.status === 'fulfilled' && r.value !== false)) {
       state.lastRefresh = new Date();
       const ts = state.lastRefresh.toLocaleString('en-US', {
         timeZone: 'America/New_York',

@@ -85,7 +85,7 @@ test('a reload nobody asked for is dropped when the list came into use, or a tic
  const run=async(quiet,during)=>{let drawn=0,busy=false;const state={ordersLoaded:true,ordersTab:'open',ordersScope:'open:',orderReadyWrites:new Set(),ordersData:['old']};
   const node={setAttribute(){},removeAttribute(){},value:''};
   const ctx=vm.createContext({state,URLSearchParams,String,Boolean,Promise,document:{getElementById:()=>node},hideError(){},SOList:{closeExplanation(){}},ordersListInUse:()=>busy,
-   fetchSalesAPI:async()=>{during({state,use:()=>{busy=true;}});return {orders:[{order_id:1}]};},updateOrdersTabs(){},updateShipByCalendarIndicators(){},renderOrdersList(){drawn++;},renderAttentionStrip(){},markRefreshed(){},setRefreshFailed(){},showError(){},showLoadError(){}});
+   fetchSalesAPI:async()=>{during({state,use:()=>{busy=true;}});return {orders:[{order_id:1}]};},updateOrdersTabs(){},updateShipByCalendarIndicators(){},renderOrdersList(){drawn++;},renderAttentionStrip(){},markRefreshed(){},beginLoad:()=>()=>true,finishLoad(){},setRefreshFailed(){},showError(){},showLoadError(){}});
   vm.runInContext(src,ctx);await ctx.refreshOrders({quiet});return drawn;};
  assert.equal(await run(true,()=>{}),1);assert.equal(await run(true,c=>c.use()),0);assert.equal(await run(true,c=>{c.state.orderReadyWriteCount=1;}),0);
  assert.equal(await run(false,c=>c.use()),1,'a reload the person asked for is always drawn');
