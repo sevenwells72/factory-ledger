@@ -9,8 +9,8 @@ The one list of everything left to finish. The 81 requirements come from the Dec
 | Status | Count |
 |---|---|
 | LIVE | 37 |
-| BUILT, WAITING | 8 |
-| PARTLY BUILT | 13 |
+| BUILT, WAITING | 9 |
+| PARTLY BUILT | 12 |
 | NOT STARTED | 21 |
 | REPLACED | 2 |
 | **All** | **81** |
@@ -54,7 +54,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B29 | CNS bill of lading document (2 copies) and a print record (order, documents, version, printed at/by) | NOT STARTED |  | Pallets | Needs B28 |
 | B30 | Count correction entry: Arturo enters the counted amount; FL stores expected, counted, difference, who and when | LIVE | pull request 328 |  | B58: the 'same ingredient off three counts' flag is to confirm |
 | B31 | Dictated orders (ChatGPT, and a Claude path) saved as draft purchase orders, accepting unclear supplier or... | NOT STARTED |  | Order intake | Needs B16 and B22 live first |
-| B32 | "Drafts to clean up" list for Luz, with finish and approve | BUILT, WAITING | pull request 351 (database change 121) |  | B47 customer emails stay switched off until Michael decides |
+| B32 | "Drafts to clean up" list for Luz, with finish and approve | BUILT, WAITING | pull request 353 (database change 122) |  |  |
 | B33 | Shortage requests: "Report shortage" on Arturo's floor screen, saved under the signed-in person; orderer per... | LIVE | pull request 311 and the 8 AM job |  |  |
 | B34 | Printable purchase order made from an FL order | BUILT, WAITING | pull request 353 (database change 122) |  |  |
 | B35 | QuickBooks connection: bring QuickBooks POs into FL (and later items, prices, invoicing notices) | NOT STARTED |  | Order intake | Blocked outside the code: Intuit production keys need the compliance form |
@@ -66,9 +66,9 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B41 | Bag not on the list: type it at staging, save, note to Arturo | NOT STARTED |  | Staging | Needs B26 |
 | B42 | Delivery takes its Yashan/regular mark from the order; unmatched = "not confirmed" = regular until Luz matches... | LIVE | pull requests 253 and 284 |  | Live as re-decided on 2026-12-08: Arturo picks Regular or Yoshon at the dock |
 | B43 | For Yashan products, count only staged Yashan lots as used | NOT STARTED |  | Staging | Needs B26 |
-| B44 | Dictated orders (FL Assistant) become drafts, not committed orders | PARTLY BUILT | part in pull request 351 | Order intake | Drafts are built (351). Dictated orders, the forwarding address and draft reminders are to confirm or not built |
-| B45 | Draft not finished after 1 day reminds Luz; after 2 days Michael too | PARTLY BUILT | part in pull request 351 | Order intake | Drafts are built (351). Dictated orders, the forwarding address and draft reminders are to confirm or not built |
-| B46 | Email intake: a forwarding address; the AI reads the email and marks unclear fields "needs review" (no... | PARTLY BUILT | part in pull request 351 | Order intake | Drafts are built (351). Dictated orders, the forwarding address and draft reminders are to confirm or not built |
+| B44 | Dictated orders (FL Assistant) become drafts, not committed orders | PARTLY BUILT | part in pull request 351 | Order intake | Drafts are built (351). Dictated orders becoming drafts and the forwarding address are to confirm or not built |
+| B45 | Draft not finished after 1 day reminds Luz; after 2 days Michael too | BUILT, WAITING | pull request 351 (database change 121) |  | B47 customer emails stay switched off until Michael decides |
+| B46 | Email intake: a forwarding address; the AI reads the email and marks unclear fields "needs review" (no... | PARTLY BUILT | part in pull request 351 | Order intake | Drafts are built (351). Dictated orders becoming drafts and the forwarding address are to confirm or not built |
 | B47 | Customer emails FL writes and Luz sends with one click: order confirmation and "ready for pickup" | BUILT, WAITING | pull request 351 (database change 121) |  | B47 customer emails stay switched off until Michael decides |
 | B48 | Wider duplicate warning: same customer + same products around the same date wanted (not only exact lines within... | LIVE | pull request 322 |  |  |
 | B49 | Order name "Customer, date wanted, order N" with a short number and the customer PO in the list | LIVE | pull request 321 |  |  |
@@ -122,7 +122,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 - **Staging** (8): B26, B39, B40, B41, B43, B55, B56, B57
 - **Small items** (8): B01, B15, B24, B36, B59, B60, B74, B77
 - **Packing** (2): B63, B64
-- **Order intake** (6): B31, B35, B44, B45, B46, B73
+- **Order intake** (5): B31, B35, B44, B46, B73
 
 Pallets and Staging do not depend on each other and can be built side by side. Small items can run beside both.
 

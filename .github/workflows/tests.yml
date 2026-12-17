@@ -1,7 +1,10 @@
 # Automatic tests on every pull request (owner-approved process change, 2026-12-17).
-# Runs the full Python suite against a throwaway Postgres 17 and the JavaScript
-# tests. It never touches production or staging: the database lives only inside
-# this job, and tests/conftest.py refuses production hosts.
+# Runs the full Python suite and the JavaScript and browser tests against a
+# throwaway Postgres 17. It never touches production or staging: the database
+# lives only inside this job, and tests/conftest.py refuses production hosts.
+#
+# The job copies the office Mac's test setup: New York time, a local Postgres
+# that trusts local connections, and a .venv-test folder for the browser tests.
 name: tests
 on:
   pull_request:
@@ -13,6 +16,11 @@ permissions:
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
+env:
+  TZ: America/New_York
+  PGUSER: postgres
+  PGHOST: localhost
+  TEST_DATABASE_URL: postgresql://localhost:5432/factory_ledger_test
 jobs:
   python:
     name: Python tests (full suite)
@@ -22,15 +30,13 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_PASSWORD: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
           POSTGRES_DB: factory_ledger_test
+          TZ: America/New_York
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 20
-    env:
-      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/factory_ledger_test
-      PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -54,17 +60,48 @@ jobs:
       - name: Run the full Python suite
         run: python -m pytest --durations=15
   javascript:
-    name: JavaScript tests
+    name: JavaScript and browser tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: factory_ledger_test
+          TZ: America/New_York
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            tests/requirements-test.txt
+      - name: Python environment the browser tests start their server from
+        run: |
+          python -m venv .venv-test
+          .venv-test/bin/pip install -q -r requirements.txt -r tests/requirements-test.txt
+      - name: Load the schema into the throwaway database
+        run: |
+          # Same steps as scripts/setup_test_db.sh, using the server's own psql
+          # so the client always matches the dump's Postgres version.
+          run_sql() { docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d factory_ledger_test -v ON_ERROR_STOP=1 -q "$@"; }
+          run_sql -c "CREATE EXTENSION IF NOT EXISTS pg_trgm"
+          run_sql < tests/schema/schema.sql
+          awk '/CREATE TABLE IF NOT EXISTS correction_reasons/,/^-- 3\. transactions\.reason_code/' \
+            migrations/061_exceptions_tables.sql | sed '$d' | run_sql
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Install the test browser
         run: npx playwright install --with-deps chromium
-      - name: Run the JavaScript tests
+      - name: Run the JavaScript and browser tests
         run: npm test

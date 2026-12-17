@@ -35,4 +35,4 @@ Groups 3 and 4 were already tested combined on the rehearsal branch, with databa
 |---|---|
 | Board cards A31, A36, A39, A56; requirements B15, B63, B64 | Arturo's answers (Michael sends the messages) |
 | Board card A50 | Luz confirms the emails arrive |
-| B01, B59, B60, and whether to defer B31, B35, B44 to B46, B73 | Michael's decisions |
+| B01, B59, B60, and whether to defer B31, B35, B44, B46, B73 | Michael's decisions |
