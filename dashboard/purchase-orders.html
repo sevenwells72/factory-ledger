@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><script src="dashboard-runtime.js?v=8"></script><script defer src="update-notice.js?v=1"></script><script src="person-select.js?v=3"></script><link rel="stylesheet" href="person-select.css?v=2"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Purchase orders · Factory Ledger</title><link rel="stylesheet" href="ledger-forms.css?v=18"><script defer src="key-session.js?v=7"></script><script defer src="ledger-ui.js?v=43"></script><script defer src="purchase-orders.js?v=1"></script><link rel="stylesheet" href="weekly.css?v=1"><link rel="stylesheet" href="wallpaper.css?v=2">
+<style>
+#content {max-width:56rem;margin:auto;display:grid;gap:.8rem}
+#content fieldset {display:grid;gap:.6rem;min-width:0;border:1px solid #9ba9b6;border-radius:.65rem;padding:1rem}
+#content .panel {display:grid;gap:.75rem}
+#content table {border-collapse:collapse;width:100%;overflow-wrap:anywhere}
+#content td,#content th {text-align:left;padding:.6rem .25rem;border-bottom:1px solid #bac8d4}
+#content button {white-space:normal}
+#content .paper {background:white;color:#183149;padding:1.5rem;border-radius:12px;overflow-wrap:anywhere}
+@page {size:letter;margin:.55in}
+@media print {
+ body.ledger-page {background:white!important;padding:0}
+ header,main>h1,#notice,#content button,.noprint,body:before,body:after {display:none!important}
+ #content .paper {padding:0;box-shadow:none}
+ #content .paper tr {break-inside:avoid}
+ #content .paper h2 {font-size:20pt;border-bottom:3px solid #183149;padding-bottom:.6rem}
+}
+</style></head><body class="ledger-page"><header><div class="toolbar"><a class="ledger-brand" href="index.html" title="Dashboard / Panel"><span class="fl-brand-mark" aria-hidden="true">FL</span>Factory Ledger</a><button id="language" type="button">ES</button><button data-fl-write-ui id="sign-out" type="button" hidden data-en="Sign out" data-es="Cerrar sesión">Sign out</button></div><p hidden data-fl-write-ui id="identity" role="status"></p><form hidden data-fl-write-ui id="sign-in-form" class="toolbar"><label><span data-en="Personal actor key" data-es="Clave personal">Personal actor key</span><input id="actor-key" type="password" autocomplete="off" required></label><button type="submit" data-en="Sign in" data-es="Iniciar sesión">Sign in</button></form></header><main data-fl-write-ui><h1 data-en="Purchase orders" data-es="Pedidos de compra">Purchase orders</h1><div id="notice" role="alert" hidden></div><div id="content"></div></main></body></html>
