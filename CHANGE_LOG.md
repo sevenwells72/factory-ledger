@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-17 08:01 — Find the test supplier by full name
+- **File(s) changed:** `tests/visual/run-no-stock-by-hand.mjs`
+- **What changed:** Used the fixture name in the existing supplier search.
+- **Why:** Exercise the full two-product flow on the disposable local database.
+
+---
+
+## 2026-12-17 08:00 — Scope the delivery browser response
+- **File(s) changed:** `tests/visual/run-no-stock-by-hand.mjs`
+- **What changed:** Avoided reusing the adjustment response variable for the new test.
+- **Why:** Make both workflows run in the same phone session.
+
+---
+
 ## 2026-12-17 07:54 — Integrate the updated purchase gate into receiving
 - **File(s) changed:** `permissions.py`
 - **What changed:** Merged the purchase branch guard while retaining the separate delivery checks.

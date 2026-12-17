@@ -125,7 +125,7 @@ try {
   sh('psql',['-h','127.0.0.1','-d',db,'-v','ON_ERROR_STOP=1','-q','-c',
     "INSERT INTO products(name,odoo_code,type,uom,active) VALUES ('Sample cocoa','MX-82','ingredient','lb',true)"]);
   await page.goto(origin+'/dashboard/entry.html?action=receive');
-  await choose('product','PS-01'); await choose('supplier','PBST');
+  await choose('product','PS-01'); await choose('supplier','Person Browser Supplier');
   await page.locator('[name=cases]').fill('3');
   await page.locator('[name=case_size_lb]').fill('11');
   await page.locator('[name=bol_reference]').fill('MX-270');
@@ -141,9 +141,9 @@ try {
   for(const box of await page.locator('#resolution [data-warning]').all())await box.check();
   const saving=page.waitForResponse(r=>new URL(r.url()).pathname==='/receive/delivery');
   await page.getByRole('button',{name:'Record whole delivery'}).click();
-  const response=await saving;
-  assert.equal(response.status(),200);
-  const group=await response.json();
+  const truckResponse=await saving;
+  assert.equal(truckResponse.status(),200);
+  const group=await truckResponse.json();
   assert.deepEqual(group.items.map(item=>Number(item.total_lb)),[33,30]);
   assert.notEqual(group.items[0].lot_code,group.items[1].lot_code);
   await page.getByText('Open whole receipt').click();
