@@ -1,5 +1,33 @@
 # Change Log
 
+## 2026-12-17 12:56 — Integrate review fixes from 353 into the rehearsal
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/purchase-orders.js`, `purchase_orders.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_purchase_orders.py`
+- **What changed:** Keep the earlier resolutions and combine the corrected workflow and regression tests.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 12:51 — Record the reviewed API contract for po-lines
+- **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Regenerated the local API regression fixtures.
+- **Why:** Keep the request shapes and route tests in sync.
+
+---
+
+## 2026-12-17 12:51 — Show corrected purchases and retain discarded drafts
+- **File(s) changed:** `purchase_orders.py`, `dashboard/purchase-orders.js`
+- **What changed:** Use current expected quantities with the stored unit basis, print cancelled lines, protect internal notes, page results and limit fields.
+- **Why:** Permit unused cancelled references to be reused without hiding receipt history.
+
+---
+
+## 2026-12-17 12:51 — Reproduce outdated purchase displays and draft lifecycle gaps
+- **File(s) changed:** `tests/test_purchase_orders.py`
+- **What changed:** Test live units, print statuses, cancelled references, past receipts, discard, privacy and bounds.
+- **Why:** Make corrections visible without losing purchase history.
+
+---
+
 ## 2026-12-17 12:56 — Integrate review fixes from 351 into the rehearsal
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/dashboard.js`, `dashboard/order-confirmation.js`, `main.py`, `order_confirmation.py`, `order_drafts.py`, `order_tickets.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_order_drafts.py`
 - **What changed:** Keep the earlier resolutions and combine the corrected workflow and regression tests.
