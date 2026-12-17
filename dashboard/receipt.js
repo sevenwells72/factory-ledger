@@ -13,6 +13,7 @@
         const text=ui.el('p',ui.t(item.receipt_text,item.receipt_text_es),group);
         text.style.whiteSpace='pre-line';
         const link=ui.el('a',item.receipt_number,text);link.href=FLReceipts.link(item.receipt_number);
+        link.style.display='block';
         if(item.effective_status==='voided')ui.el('strong',ui.t(' · VOIDED',' · ANULADO'),text);
       }
     }

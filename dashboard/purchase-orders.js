@@ -68,6 +68,7 @@
         const tr = el('tr',undefined,body);
         for (const text of [item.name,item.quantity,units()[item.unit],marks[item.oats] || '—']) el('td',text,tr);
         el('td',({open:t('Open','Pendiente'),closed:t('Closed','Cerrado'),cancelled:t('Cancelled','Cancelado')})[record.states[i]],tr).className = 'noprint';
+        Array.from(tr.cells).forEach((cell,index)=>{cell.dataset.label=row.cells[index].textContent;});
       });
       if (f.note) el('p',f.note,paper).className = 'noprint';
       button(root,t('Print purchase order','Imprimir pedido'),()=>window.print());

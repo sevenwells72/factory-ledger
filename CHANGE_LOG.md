@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-17 10:02 — Separate receipt links from delivery times
+- **File(s) changed:** `dashboard/receipt.js`, `dashboard/receipt.html`
+- **What changed:** Put each product receipt on its own line beneath the recorded time.
+- **Why:** The phone walkthrough showed the time and link running together.
+
+---
+
+## 2026-12-17 10:01 — Keep purchase marks readable on phones
+- **File(s) changed:** `dashboard/purchase-orders.js`, `dashboard/purchase-orders.html`
+- **What changed:** Use one compact block per product on narrow screens and retain the original paper table for printing.
+- **Why:** At 390 pixels the table split both mark names and several headings across lines.
+
+---
+
 ## 2026-12-17 09:58 — Rehearse integration of pull request 355
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/dashboard.js`, `dashboard/index.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `main.py`, `migrations/124_ship_balances.sql`, `migrations/down/124_ship_balances_down.sql`, `resolution_receipts.py`, `ship_balances.py`, `ship_tickets.py`, `tests/test_ship_balances.py`
 - **What changed:** Keep the purchase link, confirmation email and balance links together in dashboard script version 109. Retain the four bilingual workflows in both guides as applicable.
