@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 13:02 — Register uncertain delivery checks in the owner permission matrix
+- **File(s) changed:** `permissions.py`
+- **What changed:** Apply the existing owner-only decision rule before the named owner check.
+- **Why:** Account for the new route uncovered by the combined authorization test.
+
+---
+
 ## 2026-12-17 12:54 — Record the reviewed API contract for drafts
 - **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
 - **What changed:** Regenerated the local API regression fixtures.
