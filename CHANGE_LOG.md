@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 20:30 — Record the Yoshon upgrade of oats lot 26-11-11-QUAL-001
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Changelog row 415: production data change, lot 1736 Regular to Yoshon, evidence and checks
+- **Why:** Approved by Michael on December 16, 2026
+
+---
+
 ## 2026-12-16 20:06 — Record the release of pull request 340 (release-all button)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/wrong-lot-holds.md`
 - **What changed:** Changelog row 414 and the LIVE line in the release notes
