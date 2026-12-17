@@ -7973,7 +7973,7 @@ def _approve_extracted_receipts_core(cur, req, request):
     if not supplier:
         raise HTTPException(status_code=404, detail={"error_code": "SUPPLIER_NOT_FOUND", "message": f'FL cannot find supplier {req.supplier_id}. Check the paperwork and choose the supplier from the list.', "message_es": f'FL no encuentra al proveedor {req.supplier_id}. Revisa los documentos y elige el proveedor de la lista.'})
     if not supplier["active"]:
-        raise HTTPException(status_code=422, detail={"error_code": "SUPPLIER_INACTIVE", "message": f'Supplier {supplier["name"]} is inactive. Check the paperwork and choose an active supplier.', "message_es": f'El proveedor {supplier["name"]} está inactivo. Revisa los documentos y elige un proveedor activo.'})
+        raise HTTPException(status_code=422, detail={"error_code": "SUPPLIER_INACTIVE", "message": f'Supplier {supplier["name"]} is inactive. Check the supplier against the paperwork. If it is the right one, ask the office to check its record before approving.', "message_es": f'El proveedor {supplier["name"]} está inactivo. Compáralo con los documentos. Si es el correcto, pide a la oficina que revise su ficha antes de aprobar.'})
 
     # Audit fix 10: serialize on the (supplier, normalized reference) pair
     # BEFORE the duplicate check — the per-document FOR UPDATE above can't

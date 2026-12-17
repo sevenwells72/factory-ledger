@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 22:05 — Two refusal messages corrected after Codex's review (pull request 345)
+- **File(s) changed:** `stock_counts.py`, `main.py`
+- **What changed:** The message for a count with nothing to review no longer says the count matches when its correction was voided; the inactive-supplier message no longer invites choosing a different supplier.
+- **Why:** Codex read-only review, round 1
+
+---
+
 ## 2026-12-16 22:01 — Review fixes for the clearer refusal messages (pull request 345, card A26)
 - **File(s) changed:** `lot_holds.py`, `wrong_lot_holds.py`, `stock_counts.py`, `lot_confirmation.py`, `exceptions_enforcement.py`, `dashboard/ledger-ui.js`, `tests/test_update_notice.js`, `tests/test_office_prepare_review.py`
 - **What changed:** Put back 'nothing was changed / recorded' in three messages and the found-stock advice in the supplier message; the closed-exception message no longer prints an English status word in Spanish; a screen error with no reason now tells the person to look for a receipt before trying again; raised the version marks of the changed dashboard files; two tests follow the new texts. Wording only: no rule or code changed.

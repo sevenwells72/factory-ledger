@@ -277,7 +277,7 @@ def review(cur, me, count_id, note):
     if not row:
         fail(404, 'COUNT_NOT_FOUND', 'FL cannot find this count. Refresh Counts and check the lot number.', 'FL no encuentra este conteo. Actualiza Conteos y revisa el número de lote.')
     if row['transaction_id'] is None or row['effective_status'] != 'posted':
-        fail(409, 'NOTHING_TO_REVIEW', 'The count matches the book balance. Return to Counts to review other differences.', 'El conteo coincide con el saldo registrado. Vuelve a Conteos para revisar otras diferencias.')
+        fail(409, 'NOTHING_TO_REVIEW', 'This count has no difference to review, or its correction was voided. Refresh Counts to see where it stands.', 'Este conteo no tiene diferencia que revisar, o su corrección se anuló. Actualiza Conteos para ver cómo está.')
     if row['reviewed_at'] is not None:
         return fetch(cur, count_id), True           # a second tap changes nothing
     cur.execute('UPDATE stock_counts SET reviewed_at=clock_timestamp(), reviewed_by_actor_id=%s, review_note=%s WHERE id=%s',
