@@ -36,17 +36,26 @@ NO_NUMBER_ANSWER = re.compile(
     r"(?:no,? )?(?:no|nope|none|nothing|blank|it's blank|(?:it |there |there's |it's )(?:has |have |is )?(?:none|nothing)"
     r"|there (?:is not|isn't)(?: one| any)?|(?:it )?(?:does not|doesn't)(?: have)?(?: one| any)?"
     r"|(?:i )?(?:do not|don't) see (?:one|any|a number|any number)"
-    r"|ninguno|nada|en blanco|(?:no )?(?:tiene|hay|trae|lleva)(?: ninguno| uno| nada)|no (?:tiene|hay|trae|lleva)"
+    r"|ninguno|nada|en blanco|no (?:tiene|hay|trae|lleva)(?: ninguno| uno| nada)?"
     r"|no veo (?:ninguno|uno|numero|ningun numero))")
+# A number actually given wins over an earlier "no number", also when both are in one message.
+NUMBER_GIVEN = re.compile(
+    r"(?<!no )(?<!order )(?<!without a )\b(?:number|numero|bol)\s*(?:is|was|es|era|:)?\s*(?:the |el )?#?[a-z-]*\d"
+    r"|^(?:[a-z ]+,? )?(?:it's|it is|es)\s+(?:the |el )?#?[a-z-]*\d[\w-]*$|^#?[a-z-]*\d[\w-]*$")
+# A number that cannot be read in a photo may still be on the paper.
+ONLY_THE_PHOTO = re.compile(r"\b(?:no|not|\w+n't|sin)\b[^.,;]*\b(?:visible|(?:in|on|en)\s+(?:the|this|la|esta)\s+(?:photo|picture|image|foto|imagen))\b")
 PAPER_HAS_NUMBER = re.compile(
-    r"(?:\b(?:number|numero|bol|no\.)|#)\s*(?:is|was|es|era|:)?\s*#?[a-z-]*\d|^[a-z-]*\d[\w-]*$"
-    r"|\b(?:has|have|got|tiene|trae|lleva|hay|found|encontre)\s+(?:a\s+|the\s+|un\s+|el\s+)?" + _PAPER + r"(?:number|numero)\b")
+    r"\b(?:has|have|got|tiene|trae|lleva|hay|found|encontre)\s+(?:a\s+|the\s+|un\s+|el\s+)?" + _PAPER + r"(?:number|numero)\b")
 
 
 def unnumbered_paper(text, asked=False):
     """True: the worker says the shipping paper has no number. False: it has one. None: not mentioned.
     `asked`: FL's last message asked for that number."""
     text = re.sub(r'\s+', ' ', plain_words(text).replace('’', "'")).strip(' .!?')
+    if NUMBER_GIVEN.search(text):
+        return False
+    if ONLY_THE_PHOTO.search(text):
+        return None
     if NO_PAPER_NUMBER.search(text) or (asked and NO_NUMBER_ANSWER.fullmatch(text)):
         return True
     return False if PAPER_HAS_NUMBER.search(text) else None

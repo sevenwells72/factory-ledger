@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 23:42 — Assistant: a given number wins over no number; a photo is no proof (pull request 348)
+- **File(s) changed:** `assistant_intents.py`, `tests/test_fl_assistant.py`
+- **What changed:** Tiene uno no longer counts as no number, a number in the message cancels an earlier no number, and not seeing a number in the photo is not proof
+- **Why:** Codex recheck
+
+---
+
 ## 2026-12-16 23:37 — Assistant: no number is tied to one shipment and can be corrected (pull request 348)
 - **File(s) changed:** `assistant_intents.py`, `fl_assistant.py`, `tests/test_fl_assistant.py`
 - **What changed:** What the worker says about the paper's number counts for one order or customer only and is dropped when a number is given. More short answers are understood. Not seeing a number in a photo is no longer taken as no number.

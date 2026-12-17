@@ -1318,6 +1318,10 @@ def test_assistant_unnumbered_shipping_paper(client, actors, db_cursor, monkeypa
     ('No problem, the number is 4410', True, False), ('4410', True, False), ('No sé el número', True, None),
     ("There isn't a number", True, True), ('No tiene uno', True, True), ("I don't see one", True, True),
     ("I don't see a number in the photo; I will check the paper", True, None), ('No veo el número en la foto', False, None),
+    ('Tiene uno', True, None), ('Hay uno', True, None), ("Actually, it's 4410", False, False), ('Es el 4410', True, False),
+    ('I said no number, but the number is 4410', False, False), ('No aparece número en la foto', True, None),
+    ("There isn't a number visible in the photo", True, None), ('No number on the receipt, the photo is attached', False, True),
+    ('No number, order number SO-261216-004', False, True), ('No number 50 cases', False, True),
     ('Correction: the paper number is 4410', False, False), ('Sí tiene número', False, False),
 ])
 def test_worker_words_for_a_paper_without_a_number(text, asked, expected):
