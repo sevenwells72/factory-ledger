@@ -46,8 +46,14 @@ ORDERED_SQL = f'''SELECT p.id AS product_id, p.name, p.case_size_lb,
     FROM sales_order_lines l JOIN products p ON p.id=l.product_id
     WHERE l.sales_order_id=%s AND l.line_status <> 'cancelled' AND NOT COALESCE(p.is_service,false)
     GROUP BY p.id, p.name, p.case_size_lb ORDER BY p.name, p.id'''
-ENTRIES_SQL = '''SELECT e.id, e.pallet_number, e.product_id, p.name AS product, p.case_size_lb, e.label_date, e.no_label_date,
-        e.quantity, e.unit, e.entered_at, a.name AS entered_by, r.id AS removal_id, r.reason, r.removed_at, ra.name AS removed_by
+# The name on the name screen (person_choices), not the account's stored name.
+def _name(alias):
+    return (f"COALESCE((SELECT pc.display_name FROM person_choices pc WHERE pc.actor_id={alias}.id "
+            f"ORDER BY pc.sort_order LIMIT 1), {alias}.name)")
+
+
+ENTRIES_SQL = f'''SELECT e.id, e.pallet_number, e.product_id, p.name AS product, p.case_size_lb, e.label_date, e.no_label_date,
+        e.quantity, e.unit, e.entered_at, {_name('a')} AS entered_by, r.id AS removal_id, r.reason, r.removed_at, {_name('ra')} AS removed_by
     FROM order_pallet_entries e JOIN products p ON p.id=e.product_id JOIN actors a ON a.id=e.entered_by_actor_id
     LEFT JOIN order_pallet_removals r ON r.entry_id=e.id LEFT JOIN actors ra ON ra.id=r.removed_by_actor_id
     WHERE e.sales_order_id=%s ORDER BY e.pallet_number, e.id'''
@@ -146,7 +152,7 @@ def _confirmed(cur, order_id, status, snapshot):
     """The last "going out short", only while the comparison is still the one that was confirmed."""
     if status != 'short':
         return None
-    cur.execute('''SELECT k.differences, k.note, k.confirmed_at, a.name FROM order_pallet_confirmations k
+    cur.execute(f'''SELECT k.differences, k.note, k.confirmed_at, {_name('a')} AS name FROM order_pallet_confirmations k
                    JOIN actors a ON a.id=k.confirmed_by_actor_id WHERE k.sales_order_id=%s ORDER BY k.id DESC LIMIT 1''', (order_id,))
     last = cur.fetchone()
     if not last:

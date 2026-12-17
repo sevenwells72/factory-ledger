@@ -102,9 +102,9 @@ def test_an_entry_is_kept_with_name_and_time_and_compared_with_the_order(client,
     assert (pallet['pallet_number'], line['product_id'], line['quantity'], line['unit'], line['no_label_date']) == (1, order['food'], 3, 'cases', False)
     assert line['label_date'] == main.get_plant_now().date().isoformat()
     assert product(now, order['food'])['difference'] == -1
-    db_cursor.execute('SELECT e.id, a.name FROM order_pallet_entries e JOIN actors a ON a.id=e.entered_by_actor_id')
+    db_cursor.execute('SELECT e.id FROM order_pallet_entries e')
     [row] = db_cursor.fetchall()
-    assert line['entered_by'] == row['name'] and line['id'] == row['id']
+    assert line['entered_by'] == 'Arturo' and line['id'] == row['id']       # the name on the name screen, not the account name
     db_cursor.execute("SELECT count(*) n FROM actor_write_audit WHERE target_table='order_pallet_entries' AND target_id=%s", (row['id'],))
     assert db_cursor.fetchone()['n'] == 1
     assert add(client, order, 1, pallet_number=2).json()['status'] == 'matches'
