@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 22:01 — Review fixes for the clearer refusal messages (pull request 345, card A26)
+- **File(s) changed:** `lot_holds.py`, `wrong_lot_holds.py`, `stock_counts.py`, `lot_confirmation.py`, `exceptions_enforcement.py`, `dashboard/ledger-ui.js`, `tests/test_update_notice.js`, `tests/test_office_prepare_review.py`
+- **What changed:** Put back 'nothing was changed / recorded' in three messages and the found-stock advice in the supplier message; the closed-exception message no longer prints an English status word in Spanish; a screen error with no reason now tells the person to look for a receipt before trying again; raised the version marks of the changed dashboard files; two tests follow the new texts. Wording only: no rule or code changed.
+- **Why:** Independent review of Codex's pull request 345 (Michael, December 16)
+
+---
+
 ## 2026-12-16 21:32 — Preserve A53 history after PR 343 landed
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Integrated main 18c2238 and resolved only the project log by retaining both sets of entries. Accepted upstream order behavior and guide files unchanged.
