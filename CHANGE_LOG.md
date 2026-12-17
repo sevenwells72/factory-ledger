@@ -1,5 +1,89 @@
 # Change Log
 
+## 2026-12-17 11:05 — Integrate purchase orders #353
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/index.html`, `dashboard/purchase-orders.html`, `dashboard/purchase-orders.js`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `main.py`, `migrations/122_purchase_orders.sql`, `migrations/down/122_purchase_orders_down.sql`, `permissions.py`, `purchase_orders.py`, `receive_matching.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_purchase_orders.py`, `tests/test_update_notice.js`, `write_tickets.py`
+- **What changed:** Combined route permissions and registrations, preserved the phone layout and added shared alert and number handling.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 10:57 — Keep Regular and Yoshon on readable phone rows and retain the printed layout
+- **File(s) changed:** `dashboard/purchase-orders.html`, `dashboard/purchase-orders.js`
+- **What changed:** Carried the approved phone display fix from the combined rehearsal.
+- **Why:** Keep labels and receipt links readable on small screens.
+
+---
+
+## 2026-12-17 09:42 — Explain that the other oats line stays open
+- **File(s) changed:** `receive_matching.py`
+- **What changed:** Tell the dock which line remains open in both languages.
+- **Why:** Avoid implying that the PO is missing when only the mark differs.
+
+---
+
+## 2026-12-17 09:42 — Separate Regular and Yoshon on the same purchase
+- **File(s) changed:** `purchase_orders.py`, `receive_matching.py`, `write_tickets.py`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/03-guide-arturo.md`, `tests/test_purchase_orders.py`
+- **What changed:** Combine like oats by mark, route PO and selected receipts to their own open row, preserve the other row and alert the office on a mismatch. Cover both delivery orders, printed line data and an unnumbered purchase.
+- **Why:** A delivery must settle only the oats actually received.
+
+---
+
+## 2026-12-17 08:00 — Integrate rehearsal 62ce7f5 into po-lines
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
+## 2026-12-17 07:51 — Register purchasing under the expected receipt permission
+- **File(s) changed:** `permissions.py`
+- **What changed:** Added the shared write gate in addition to the named office checks in the handler.
+- **Why:** The full role coverage test requires every new route to be accounted for.
+
+---
+
+## 2026-12-17 07:44 — Match purchasing to existing product and permission rules
+- **File(s) changed:** `purchase_orders.py`
+- **What changed:** Accepted legacy active products, validated bag units against the catalog and checked the expected delivery permission.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:44 — Test purchase access, retries, rollback and separate receiving
+- **File(s) changed:** `tests/test_purchase_orders.py`
+- **What changed:** Covered blank and unresolved drafts, missing fields, repeat finishes, oats and independent line status.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:44 — Add bilingual purchase drafts and a price-free print view
+- **File(s) changed:** `dashboard/purchase-orders.html`, `dashboard/purchase-orders.js`
+- **What changed:** Added explicit supplier and product choices, line editing, draft queue and a printable finished page.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:43 — Refresh the purchase order route contract
+- **File(s) changed:** `tests/fixtures/route_contract/routes.jsonl`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Snapshot the new named purchase endpoints.
+- **Why:** Keep the route regression guard current.
+
+---
+
+## 2026-12-17 07:43 — Connect named purchasing actions and document receiving by line
+- **File(s) changed:** `main.py`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`, `dashboard/index.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`
+- **What changed:** Added dashboard entry, explicit actor routes, tests and instructions for receiving and office staff.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:42 — Keep purchase drafts separate and finish product lines together
+- **File(s) changed:** `migrations/122_purchase_orders.sql`, `migrations/down/122_purchase_orders_down.sql`, `purchase_orders.py`
+- **What changed:** Added migration 122 with rollback, named access, unit and oats checks, and atomic conversion to ordinary expected receipts.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
 ## 2026-12-17 11:05 — Integrate order drafts #351 after the urgent fixes
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/dashboard.js`, `dashboard/office.html`, `dashboard/office.js`, `dashboard/order-confirmation.html`, `dashboard/order-confirmation.js`, `dashboard/order-drafts.js`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/04-guide-luz.md`, `docs/order-drafts.md`, `main.py`, `migrations/121_order_drafts.sql`, `migrations/down/121_order_drafts_down.sql`, `order_confirmation.py`, `order_drafts.py`, `order_tickets.py`, `permissions.py`, `scripts/notice_reminders.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_office_ui.js`, `tests/test_order_drafts.py`, `tests/test_update_notice.js`, `tests/test_weekly_view.py`, `tests/visual/order-drafts.mjs`, `tests/visual/run-order-page-save.mjs`
 - **What changed:** Kept both route sets, office labels, the locked draft check, safe browser settings and shared alerts. Rebuilt both route snapshots.
