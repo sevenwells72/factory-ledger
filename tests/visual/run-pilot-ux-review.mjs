@@ -16,7 +16,7 @@ const env={...process.env};
 for(const name of Object.keys(env))if(['DATABASE_URL','OPENAI_API_KEY','ANTHROPIC_API_KEY','PGHOSTADDR','PGSERVICE','PGSERVICEFILE','PGOPTIONS'].includes(name)||name.startsWith('SUPABASE_'))delete env[name];
 await fs.mkdir(out,{recursive:true});
 const report={created_at:new Date().toISOString(),local_only:true,actual_handlers:true,openai_calls:0,records:0,width:390,results:[],databases_dropped:[]};
-const db=`fl_pilotux_review_${process.pid}`;
+const db=`factory_ledger_test_pilotux_review_${process.pid}`;
 const pgRun=(command,args)=>execFileSync(path.join(pg,command),['-h','127.0.0.1','-p',pgPort,...args],{cwd:root,env,stdio:'pipe'});
 let child,browser,diagnostic='';
 const save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2));

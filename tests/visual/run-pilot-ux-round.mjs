@@ -1,4 +1,4 @@
-// Actual local pages → HTTP → real FL handlers → disposable fl_pilotux_ PG17.
+// Actual local pages → HTTP → real FL handlers → disposable factory_ledger_test_pilotux_ PG17.
 // No endpoint fixtures for successful flows, no hosted traffic, OpenAI hard-refused.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -28,7 +28,7 @@ const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 try{
  for(const scenario of scenarios)await walkthrough.runScenario(scenario,async()=>{
   const {mode}=scenario;
-  const db=`fl_pilotux_page_${process.pid}_${mode}_${scenario.width}_${scenario.lang}`;
+  const db=`factory_ledger_test_pilotux_page_${process.pid}_${mode}_${scenario.width}_${scenario.lang}`;
   const pgRun=(command,args)=>execFileSync(path.join(pg,command),args,{cwd:root,env,stdio:'pipe'});
   let child;
   pgRun('createdb',['-h','127.0.0.1','-p',pgPort,'-E','UTF8','-T','template0',db]);
