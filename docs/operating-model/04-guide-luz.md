@@ -116,3 +116,9 @@ Sales Orders → **Shipped** → **Export CSV** or **Export Matrix**, compared w
 - **No answer after saving:** reload the order and look before you save again.
 - **"Another name was chosen":** choose your own name again and save what is left.
 - **Factory Ledger is down:** write it on paper and enter it the same day.
+
+## Remaining orders / Pedidos del saldo
+
+A short first shipment closes the original and creates an open order for the remaining goods. Open the notice to compare both. Use the new order for the next shipment or cancel it with a reason. No need to enter it again. Existing partial shipments continue as before. A void can cancel an untouched balance and put the remaining demand back on the original.
+
+Un primer envío parcial cierra el pedido original y abre otro con los productos pendientes. Abre el aviso para comparar ambos. Usa el pedido nuevo para el próximo envío o cancélalo con motivo. No vuelvas a crearlo. Los pedidos ya enviados en parte siguen igual. Una anulación puede cancelar un saldo intacto y devolver lo pendiente al original.

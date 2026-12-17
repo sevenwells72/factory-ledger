@@ -1,5 +1,33 @@
 # Change Log
 
+## 2026-12-17 08:02 — Check missing products and multi-entry shipment reversals
+- **File(s) changed:** `ship_balances.py`, `resolution_receipts.py`, `tests/test_ship_balances.py`
+- **What changed:** Added independent void tests and explained what voiding an untouched balance does. Preserved existing partial and fulfilled activity.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:59 — Test short shipment confirmation and protected voids
+- **File(s) changed:** `tests/test_ship_balances.py`
+- **What changed:** Checked retries, price and quantity, notice delivery, references, changed balances and older partial shipments.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:58 — Confirm short shipments and show both orders
+- **File(s) changed:** `ship_tickets.py`, `main.py`, `resolution_receipts.py`, `dashboard/dashboard.js`, `dashboard/index.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`
+- **What changed:** Connected the same reviewed ticket to shipping, notices, order links and safe void checks. Added bilingual guidance.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:57 — Plan, link and safely reverse confirmed short shipments
+- **File(s) changed:** `migrations/124_ship_balances.sql`, `migrations/down/124_ship_balances_down.sql`, `ship_balances.py`
+- **What changed:** Added migration 124 and undo, exact balance calculation, linked order history and checks against later changes.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
 ## 2026-12-16 23:49 — Test follows the new approved-document wording (pull request 350)
 - **File(s) changed:** `tests/test_office_prepare_review.py`
 - **What changed:** The Spanish check expects the new sentence

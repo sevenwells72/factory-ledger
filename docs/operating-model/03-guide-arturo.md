@@ -181,3 +181,9 @@ Every delivery gets its own Receive before you use it. Never add a delivery to a
 If FL says a delivery does not match the FL lot you typed, tap **Receive as a new lot**. FL keeps everything you typed and the photo. Check the draft, then tap **Record**.
 
 Cada entrega tiene su propio Recibir antes de usarla. Nunca agregues una entrega a un lote viejo. Si FL dice que falta inventario pero tienes producto, pregunta: ¿se recibió esta entrega? Si no, Recíbela. Sin documentos, usa Encontrado como lote nuevo. Usa Ajustar solo al contar las mismas bolsas que FL ya tiene. Si falta menos de una bolsa, cierra en Excepciones como Contado en cero. Si falta una bolsa o más, se usó otro lote: dile a FL cuál.
+
+## Shipping short / Envío parcial
+
+Enter only the pounds that leave. Check the list of products leaving and staying, then confirm before Record. The original order closes. The remaining products have their own open order. Check both order links before voiding. If someone changed or shipped the balance, stop and ask the owner to review both orders.
+
+Escribe solo las libras que salen. Revisa lo que sale y lo que queda y confirma antes de Registrar. Se cierra el pedido original. Lo pendiente pasa a otro pedido abierto. Revisa ambos enlaces antes de anular. Si alguien cambió o envió el saldo, pide al dueño revisar ambos pedidos.
