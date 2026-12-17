@@ -44,6 +44,9 @@
           for(const key of ['supplier_id','bol_reference','po_number','no_order_match','no_paperwork_note',
                              'occurred_at','backfill','client_source','note'])
             if(first[key]!==undefined)body[key]=first[key];
+          // A purchase without a PO number can still have both marks of one oats product.
+          if(first.order_id && !first.po_number && body.product_id===first.product_id)
+            body.order_id=first.order_id;
           if(code.value.trim())body.lot_code=code.value;
           if(none.checked)body.no_supplier_lot=true;
           else { if (lot.value) body.supplier_lot_code=lot.value; extra.apply(body); }

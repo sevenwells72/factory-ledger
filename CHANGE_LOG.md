@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 09:43 — Check both oats marks on a three-line truck
+- **File(s) changed:** `dashboard/receive-delivery.js`, `dashboard/entry.html`, `tests/test_receive_delivery.py`
+- **What changed:** Test the two arrival orders and retry. Keep the picked purchase for a second oats mark when no PO number exists.
+- **Why:** Ensure each oats line settles independently even in a shared receipt.
+
+---
+
 ## 2026-12-17 09:43 — Bring both oats marks into mixed receiving
 - **File(s) changed:** `CHANGE_LOG.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`
 - **What changed:** Merged updated purchase rules and retained both sets of instructions for staff.

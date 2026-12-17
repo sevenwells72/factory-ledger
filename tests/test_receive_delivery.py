@@ -92,3 +92,35 @@ def test_practice_recall_never_combines_separate_trucks(typed):
     assert len(match(row,a,b)['links']) == 2
     if not typed:
         assert not match(row,a,dict(b,delivery_id='two'))['links']
+
+
+@pytest.mark.parametrize('marks', [('regular','yoshon'),('yoshon','regular')])
+def test_three_lines_one_purchase_two_oats_marks(client,actors,db_cursor,delivery,oats,marks):
+    from tests.test_receive_po_matching import notices
+    db_cursor.execute(Path('migrations/122_purchase_orders.sql').read_text())
+    db_cursor.execute(UP)
+    supplier = delivery['supplier_id']
+    grain = dict(product=oats['product_id'],quantity='50',unit='lb')
+    form = dict(supplier=supplier,buyer='River Vale',number='VL-204',items=[
+        dict(grain,oats='regular'),dict(grain,oats='yoshon'),dict(grain,product=delivery['product_id'])])
+    response = client.post('/purchase-orders',headers=headers(actors['office']['key']),
+                           json=dict(id=str(uuid4()),revision=0,form=form,finish=True))
+    assert response.status_code==200,response.text
+    reg,yo,other = response.json()['expected']
+    by_mark = dict(regular=reg,yoshon=yo)
+    items = []
+    key = actors['floor']['key']
+    for i,product in enumerate([dict(oats,oats_kind=m) for m in marks]+[delivery]):
+        data = dict(product,supplier_id=supplier,po_number='VL-204',bol_reference='BL-108',
+                    lot_code=f'RV-{i+10}',supplier_lot_code=f'GRAIN-{i+20}',delivery_position=i)
+        p = prepare(client,data,key)
+        assert p['can_commit'],p['blockers']
+        items.append(dict(ticket=p['ticket'],payload_hash=p['payload_hash'],
+                          acknowledged_warnings=[w['code'] for w in p['warnings'] if w['requires_ack']]))
+    body = dict(id=str(uuid4()),items=items)
+    result = post(client,actors,body)
+    assert [r['order_match']['expected_receipt_id'] for r in result['items']] == [
+        by_mark[marks[0]],by_mark[marks[1]],other]
+    assert not notices(db_cursor,'order_oats_mismatch')
+    assert post(client,actors,body)['replayed']
+    assert client.get('/purchase-orders',headers=headers(key)).json()['orders'][0]['states']==['closed']*3
