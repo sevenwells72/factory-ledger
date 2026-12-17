@@ -1,5 +1,117 @@
 # Change Log
 
+## 2026-12-17 09:58 — Rehearse integration of pull request 354
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/receipt.html`, `dashboard/receipt.js`, `dashboard/receive-delivery.js`, `dashboard/receive-matching.js`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `migrations/123_receive_delivery.sql`, `migrations/down/123_receive_delivery_down.sql`, `receive_delivery.py`, `receive_matching.py`, `receiving_form.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_receive_delivery.py`, `tests/test_update_notice.js`, `tests/visual/run-no-stock-by-hand.mjs`, `trial_recall.py`, `write_tickets.py`
+- **What changed:** Keep shared delivery actions and the test database guard. Regenerate the routes in their combined registration order.
+- **Why:** Test the post-release changes in review order.
+
+---
+
+## 2026-12-17 09:43 — Check both oats marks on a three-line truck
+- **File(s) changed:** `dashboard/receive-delivery.js`, `dashboard/entry.html`, `tests/test_receive_delivery.py`
+- **What changed:** Test the two arrival orders and retry. Keep the picked purchase for a second oats mark when no PO number exists.
+- **Why:** Ensure each oats line settles independently even in a shared receipt.
+
+---
+
+## 2026-12-17 09:43 — Bring both oats marks into mixed receiving
+- **File(s) changed:** `CHANGE_LOG.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`
+- **What changed:** Merged updated purchase rules and retained both sets of instructions for staff.
+- **Why:** Keep mixed deliveries in step with purchase orders.
+
+---
+
+## 2026-12-17 08:16 — Gate shared receipt photo lookup on posted entries
+- **File(s) changed:** `receiving_form.py`
+- **What changed:** Use the current ledger view when deciding whether a receipt already has a delivery photo.
+- **Why:** Keep practice recalls restricted to posted ledger entries.
+
+---
+
+## 2026-12-17 08:01 — Integrate purchase orders with rehearsal 62ce7f5 into truck-receipt
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
+## 2026-12-17 08:01 — Find the test supplier by full name
+- **File(s) changed:** `tests/visual/run-no-stock-by-hand.mjs`
+- **What changed:** Used the fixture name in the existing supplier search.
+- **Why:** Exercise the full two-product flow on the disposable local database.
+
+---
+
+## 2026-12-17 08:00 — Scope the delivery browser response
+- **File(s) changed:** `tests/visual/run-no-stock-by-hand.mjs`
+- **What changed:** Avoided reusing the adjustment response variable for the new test.
+- **Why:** Make both workflows run in the same phone session.
+
+---
+
+## 2026-12-17 07:54 — Integrate the updated purchase gate into receiving
+- **File(s) changed:** `permissions.py`
+- **What changed:** Merged the purchase branch guard while retaining the separate delivery checks.
+- **Why:** Keep the second branch based on the finished first branch.
+
+---
+
+## 2026-12-17 07:54 — Refresh the extra product route contract
+- **File(s) changed:** `tests/fixtures/route_contract/routes.jsonl`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Snapshot the new optional delivery line position.
+- **Why:** Keep the route regression guard current.
+
+---
+
+## 2026-12-17 07:54 — Keep truck lot codes distinct in simultaneous previews
+- **File(s) changed:** `write_tickets.py`, `dashboard/receive-delivery.js`, `tests/visual/run-no-stock-by-hand.mjs`
+- **What changed:** Used the existing numbering sequence for additional products. Added a two-product phone test with a missing photo and a shared receipt.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:52 — Exercise receiving isolation and explain multi-product receipts
+- **File(s) changed:** `tests/test_receive_delivery.py`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`
+- **What changed:** Covered a failed second ticket, one shared photo, independent voids, retries and grouped practice matching. Updated both guides.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:51 — Review and record a truck together on Receive
+- **File(s) changed:** `dashboard/receive-delivery.js`, `dashboard/entry.js`, `dashboard/receive-matching.js`, `dashboard/ledger-ticket.js`, `dashboard/receipt.js`, `dashboard/receipt.html`, `dashboard/entry.html`, `tests/test_update_notice.js`
+- **What changed:** Reused ticket cards for per-product messages and actions, kept shared fields once and linked each product from the complete receipt.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:49 — Recognize one grouped delivery during practice recalls
+- **File(s) changed:** `receiving_form.py`, `trial_recall.py`
+- **What changed:** Combined only explicitly linked lines when checking unique paperwork and reused the original image for each trace.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:49 — Refresh the grouped receipt route contract
+- **File(s) changed:** `tests/fixtures/route_contract/routes.jsonl`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Snapshot the new named delivery endpoint.
+- **Why:** Keep the route regression guard current.
+
+---
+
+## 2026-12-17 07:49 — Reuse the complete ticket checks for grouped deliveries
+- **File(s) changed:** `write_tickets.py`, `receive_matching.py`, `tests/test_named_actor_writes.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Share evidence and missing photo reminders while preserving separate stock, lots, matches and corrections.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
+## 2026-12-17 07:48 — Group independently traceable receiving entries
+- **File(s) changed:** `migrations/123_receive_delivery.sql`, `migrations/down/123_receive_delivery_down.sql`, `receive_delivery.py`
+- **What changed:** Added migration 123, undo, atomic ticket grouping, replay checks and grouped receipt reads.
+- **Why:** Protect the existing workflows while adding the requested feature.
+
+---
+
 ## 2026-12-17 09:58 — Rehearse integration of pull request 353
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/index.html`, `dashboard/purchase-orders.html`, `dashboard/purchase-orders.js`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `main.py`, `migrations/122_purchase_orders.sql`, `migrations/down/122_purchase_orders_down.sql`, `permissions.py`, `purchase_orders.py`, `receive_matching.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_purchase_orders.py`, `tests/test_update_notice.js`, `write_tickets.py`
 - **What changed:** Register purchases alongside order drafts with independent permissions, refresh numbered routes and retain both pages in the update checks.
