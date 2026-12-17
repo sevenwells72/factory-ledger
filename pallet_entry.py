@@ -11,8 +11,9 @@ the entry, or confirms that the order is going out short.
   service charge, minus posted shipments. Cases where the product has a case size, pounds otherwise.
 * Entries are only added. A wrong one is taken out with a reason and stays on record.
 * An entry that puts a product over the order is still saved: the comparison shows it.
-* Pallet lines entered before the order's latest shipment that still stands left with it: they
-  stay on record and no longer count. If that shipment is voided, they count again.
+* A shipment that still stands takes its pounds of each product from the pallet lines entered
+  before it, the oldest first. What left stays on record and no longer counts; if the shipment
+  is voided, it counts again. Pallet lines entered after a shipment are not touched by it.
 * "Going out short" is kept with the comparison of that moment. Any later change to the pallets
   or to the order makes it old, and the page asks again.
 * Arturo enters; Michael may too (the same two as the Ready check). The backup floor person is
@@ -61,11 +62,14 @@ ENTRIES_SQL = f'''SELECT e.id, e.pallet_number, e.product_id, p.name AS product,
     WHERE e.sales_order_id=%s ORDER BY e.pallet_number, e.id'''
 
 
-# When the order's latest shipment that still stands was recorded (posted shipments only).
-LAST_SHIPMENT_SQL = '''SELECT MAX(t.created_at) AS at FROM sales_order_lines l
-    JOIN sales_order_shipments x ON x.sales_order_line_id=l.id
-    JOIN ledger_current_transactions ct ON ct.id=x.transaction_id AND ct.effective_status='posted' AND ct.type='ship'
-    JOIN transactions t ON t.id=ct.id WHERE l.sales_order_id=%s'''
+# Each shipment of the order that still stands (posted only): when it was recorded and the pounds of each product.
+SHIPMENTS_SQL = '''SELECT s.product_id, t.created_at AS at, SUM(ABS(tl.quantity_lb)) AS lb
+    FROM (SELECT DISTINCT x.transaction_id, l.product_id FROM sales_order_lines l
+          JOIN sales_order_shipments x ON x.sales_order_line_id=l.id WHERE l.sales_order_id=%s) s
+    JOIN ledger_current_transactions ct ON ct.id=s.transaction_id AND ct.effective_status='posted' AND ct.type='ship'
+    JOIN transactions t ON t.id=ct.id
+    JOIN ledger_current_transaction_lines tl ON tl.transaction_id=s.transaction_id AND tl.product_id=s.product_id
+    GROUP BY s.product_id, t.id, t.created_at ORDER BY t.created_at, t.id'''
 
 
 def active(cur):
@@ -106,23 +110,34 @@ def compare(cur, order_id):
                                      'case': r['case_size_lb'], 'left_lb': Decimal(r['left_lb'] or 0), 'pallet_lb': Decimal(0)}
     cur.execute(ENTRIES_SQL, (order_id,))
     entries = cur.fetchall()
-    cur.execute(LAST_SHIPMENT_SQL, (order_id,))
-    last_shipment = cur.fetchone()['at']
     current, removed, left = [], [], []
     for e in entries:
+        # Everything is compared in pounds: an entered case weighs what it weighed when it was entered,
+        # whatever the product's case size is today.
+        e['each_lb'] = Decimal(e['entry_case_size_lb']) if e['unit'] == 'cases' else Decimal(1)
+        e['lb'] = e['on_floor_lb'] = Decimal(e['quantity']) * e['each_lb']
         if e['removal_id']:
             removed.append(e)
-        elif last_shipment and e['entered_at'] <= last_shipment:
-            left.append(e)                          # on the truck: the shipment after it still stands
-        else:
-            current.append(e)
+    # What left: each shipment that still stands takes its pounds of a product from the pallet lines
+    # entered before it, the oldest first. Lines entered after a shipment are not touched by it.
+    cur.execute(SHIPMENTS_SQL, (order_id,))
+    for shipment in cur.fetchall():
+        lb = Decimal(shipment['lb'] or 0)
+        for e in sorted((e for e in entries if not e['removal_id'] and e['product_id'] == shipment['product_id']
+                         and e['entered_at'] <= shipment['at']), key=lambda e: (e['entered_at'], e['id'])):
+            took = min(lb, e['on_floor_lb'])
+            e['on_floor_lb'] -= took
+            lb -= took
+            if lb <= EPS:
+                break
+    for e in entries:
+        if not e['removal_id']:
+            (current if e['on_floor_lb'] > EPS else left).append(e)   # nothing of it on the floor: it left
     for e in current:
         # A product taken off the order after it was put on a pallet still shows, as over.
         p = products.setdefault(e['product_id'], {'product_id': e['product_id'], 'name': e['product'], 'unit': _unit(e['case_size_lb']),
                                                   'case': e['case_size_lb'], 'left_lb': Decimal(0), 'pallet_lb': Decimal(0)})
-        # Everything is compared in pounds: an entered case weighs what it weighed when it was entered,
-        # whatever the product's case size is today.
-        p['pallet_lb'] += Decimal(e['quantity']) * (Decimal(e['entry_case_size_lb']) if e['unit'] == 'cases' else 1)
+        p['pallet_lb'] += e['on_floor_lb']
     for p in products.values():
         per = Decimal(p['case']) if p['unit'] == 'cases' else Decimal(1)
         p['ordered'], p['on_pallets'] = p['left_lb'] / per, p['pallet_lb'] / per
@@ -154,7 +169,10 @@ def _version(snapshot):
 def _entry(e):
     return {'id': e['id'], 'pallet_number': e['pallet_number'], 'product_id': e['product_id'], 'product': e['product'],
             'label_date': e['label_date'].isoformat() if e['label_date'] else None, 'no_label_date': e['no_label_date'],
-            'quantity': float(e['quantity']), 'unit': e['unit'], 'entered_by': e['entered_by'], 'entered_at': e['entered_at'].isoformat()}
+            'quantity': float(e['quantity']), 'unit': e['unit'],
+            # Part of this line already left with a shipment: how much of it is still on the floor.
+            'on_floor': float(_num(e['on_floor_lb'] / e['each_lb'])) if 'on_floor_lb' in e else float(e['quantity']),
+            'entered_by': e['entered_by'], 'entered_at': e['entered_at'].isoformat()}
 
 
 def _confirmed(cur, order_id, status, snapshot):
@@ -185,7 +203,8 @@ def view(cur, order_id, me):
             'order': {'id': o['id'], 'order_number': o['order_number'], 'customer': o['customer'], 'customer_po': o['customer_po'],
                       'ship_date': o['requested_ship_date'].isoformat() if o['requested_ship_date'] else None, 'state': o['state']},
             'can_write': o['state'] == 'open' and purchase_requests.who(cur, me) in CHECKERS,
-            'products': [{'product_id': p['product_id'], 'name': p['name'], 'unit': p['unit'], 'ordered': float(_num(p['ordered'])),
+            'products': [{'product_id': p['product_id'], 'name': p['name'], 'unit': p['unit'],
+                          'case_size_lb': float(p['case']) if p['unit'] == 'cases' else None, 'ordered': float(_num(p['ordered'])),
                           'on_pallets': float(_num(p['on_pallets'])), 'difference': float(_num(p['difference']))} for p in rows],
             'pallets': [{'pallet_number': n, 'lines': lines} for n, lines in sorted(pallets.items())],
             'removed': [{**_entry(e), 'reason': e['reason'], 'removed_by': e['removed_by'], 'removed_at': e['removed_at'].isoformat()}
@@ -201,6 +220,8 @@ class Entry(BaseModel):
     label_date: Optional[date] = None
     no_label_date: bool = False
     quantity: Decimal
+    unit: str = Field(..., max_length=10)                       # what the form showed: cases or lb
+    case_size_lb: Optional[Decimal] = None                      # and the pounds in a case it showed
     client_request_id: str = Field(..., min_length=8, max_length=100)
 
 
@@ -289,6 +310,12 @@ def register_routes(app, api):
             if not product or product['ordered'] <= EPS:
                 fail(409, 'PRODUCT_NOT_ON_ORDER', 'This product is not waiting to ship on this order. Nothing was recorded. Check the label and the order; tell the office if the order is wrong.',
                      'Este producto no está por salir en este pedido. No se registró nada. Revisa la etiqueta y el pedido; avisa a la oficina si el pedido está mal.')
+            # The count means what the form said it means: 50 typed as pounds is never saved as 50 cases.
+            shown = (req.unit, req.case_size_lb if req.unit == 'cases' else None)
+            today_is = (product['unit'], Decimal(product['case']) if product['unit'] == 'cases' else None)
+            if shown != today_is:
+                fail(409, 'PRODUCT_PACKING_CHANGED', 'How this product is counted changed since this page was opened (cases or pounds, or the pounds in a case). Nothing was recorded. Refresh the page and enter the count again.',
+                     'La forma de contar este producto cambió desde que se abrió esta página (cajas o libras, o las libras por caja). No se registró nada. Actualiza la página y escribe la cantidad otra vez.')
             if not req.quantity.is_finite() or req.quantity <= 0 or req.quantity > MAX_QUANTITY or req.quantity != req.quantity.quantize(EPS):
                 fail(422, 'QUANTITY_INVALID', 'Enter how many are on the pallet, more than zero. Nothing was recorded.',
                      'Escribe cuántos hay en la tarima, más de cero. No se registró nada.')

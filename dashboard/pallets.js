@@ -28,10 +28,11 @@
     if(saving===person)return;const mine=saving=person;revision++;   // a page asked for before this Save is old
     if(!holder.key)holder.key=newKey();
     // Nothing can be typed while the answer is on its way: the answer redraws the page and would wipe it.
-    for(const control of content.querySelectorAll('input,select,textarea,button'))control.disabled=true;
-    try{const r=await ui.request(to,{...body,client_request_id:holder.key});if(mine!==person)return;holder.key=null;data=r;done(r);render();}
-    catch(error){if(mine!==person)return;if(error?.status>=400&&error.status<500)holder.key=null;render();ui.failure(error);}
+    lock();
+    try{const r=await ui.request(to,{...body,client_request_id:holder.key});if(mine!==person)return;holder.key=null;data=r;done(r);saving=-1;render();}
+    catch(error){if(mine!==person)return;if(error?.status>=400&&error.status<500)holder.key=null;saving=-1;render();ui.failure(error);}
     finally{if(saving===mine)saving=-1;}}
+  function lock(){for(const control of content.querySelectorAll('input,select,textarea,button'))control.disabled=true;}
   const hide=()=>{document.getElementById('notice').hidden=true;};
 
   function difference(p,es){
@@ -64,7 +65,7 @@
     const b=button(actions,'Confirm: going out short','Confirmar: sale incompleto',true);b.dataset.confirmShort='';
     b.onclick=()=>send(path+'/confirm-short',{note:short.note.trim()||null,version:data.version},short,()=>{short={note:'',key:null};hide();});}
 
-  function entryText(e,es){return e.product+' · '+amount(e.quantity,e.unit,es)+' · '+(e.no_label_date?(es?'Sin fecha en la etiqueta':'No date on label'):(es?'etiqueta ':'label ')+day(e.label_date))+' · '+e.entered_by+' · '+when(e.entered_at);}
+  function entryText(e,es){return e.product+' · '+amount(e.quantity,e.unit,es)+(e.on_floor>0&&e.on_floor<e.quantity-0.00005?' ('+amount(e.on_floor,e.unit,es)+(es?' aquí todavía, el resto salió':' still here, the rest left')+')':'')+' · '+(e.no_label_date?(es?'Sin fecha en la etiqueta':'No date on label'):(es?'etiqueta ':'label ')+day(e.label_date))+' · '+e.entered_by+' · '+when(e.entered_at);}
   function pallets(){
     ui.el('h2',ui.t('Pallets','Tarimas'),content);
     if(!data.pallets.length)line(content,'None yet.','Ninguna todavía.');
@@ -116,7 +117,7 @@
       if(!(quantity>0))return stop('Enter how many are on the pallet.','Escribe cuántos hay en la tarima.');
       if(p.unit==='cases'&&!Number.isInteger(quantity))return stop('Enter whole cases, with no decimals.','Escribe cajas completas, sin decimales.');
       const holder=draft;
-      return send(path,{pallet_number:number,product_id:p.product_id,label_date:draft.noDate?null:draft.date,no_label_date:draft.noDate,quantity},holder,()=>{
+      return send(path,{pallet_number:number,product_id:p.product_id,label_date:draft.noDate?null:draft.date,no_label_date:draft.noDate,quantity,unit:p.unit,case_size_lb:p.case_size_lb??null},holder,()=>{
         draft=null;ui.notice(ui.t('Saved: pallet '+number+' · '+p.name+' · '+amount(quantity,p.unit),'Guardado: tarima '+number+' · '+p.name+' · '+amount(quantity,p.unit,true)),'good');});};}
 
   function shipped(){
@@ -143,7 +144,8 @@
     const home=ui.el('a',ui.t('Back to the dashboard','Volver al panel'),bar);home.href='index.html';home.className='nav-button';home.dataset.flDashboard='';
     if(o.state!=='open'){const p=ui.el('p',ui.t('This order is closed or cancelled. Pallets can only be looked at.','Este pedido está cerrado o cancelado. Las tarimas solo se pueden ver.'),content);p.className='notice';p.dataset.readOnly='';}
     else if(!data.can_write){const p=ui.el('p',ui.t('Arturo or Michael enter the pallets. You can look.','Arturo o Michael registran las tarimas. Tú puedes ver.'),content);p.className='notice';p.dataset.readOnly='';}
-    comparison();goingShort();pallets();form();shipped();removed();}
+    comparison();goingShort();pallets();form();shipped();removed();
+    if(saving===person)lock();}   // any redraw while an entry is on its way (a language switch) stays locked
   async function load(){if(!orderId||saving===person)return;const mine=++revision;
     try{const r=await ui.request(path);if(mine!==revision)return;data=r;hide();render();}
     catch(error){if(mine===revision){data=null;render();ui.failure(error);}}}

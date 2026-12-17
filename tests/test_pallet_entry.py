@@ -57,6 +57,10 @@ def look(client, order, who='Arturo'):
 def add(client, order, quantity=1, who='Arturo', request_id=None, **over):
     body = {'pallet_number': 1, 'product_id': order['food'], 'label_date': main.get_plant_now().date().isoformat(),
             'quantity': quantity, 'client_request_id': request_id or uuid4().hex, **over}
+    if 'unit' not in body:                                   # what the page shows for this product now
+        page = client.get(f"/sales/orders/{order['id']}/pallets", headers=named('Arturo'))
+        shown = [p for p in (page.json().get('products', []) if page.status_code == 200 else []) if p['product_id'] == body['product_id']]
+        body |= {'unit': shown[0]['unit'], 'case_size_lb': shown[0]['case_size_lb']} if shown else {'unit': 'cases', 'case_size_lb': 25}
     return client.post(f"/sales/orders/{order['id']}/pallets", headers=named(who), json=body)
 
 
@@ -352,7 +356,7 @@ def test_pallet_lines_from_before_a_shipment_that_stands_no_longer_count(client,
     assert confirm(client, order).status_code == 201
     ship(client, order, shipping, key, 50)                                    # those two cases left
     seen = look(client, order)
-    assert product(seen, order['food']) | {'name': ''} == {'product_id': order['food'], 'name': '', 'unit': 'cases',
+    assert product(seen, order['food']) | {'name': '', 'case_size_lb': 0} == {'case_size_lb': 0, 'product_id': order['food'], 'name': '', 'unit': 'cases',
                                                           'ordered': 2, 'on_pallets': 0, 'difference': -2}
     assert seen['status'] == 'none' and seen['pallets'] == [] and seen['short_confirmed'] is None
     assert [(e['pallet_number'], e['quantity']) for e in seen['shipped']] == [(1, 2)] and seen['next_pallet_number'] == 1
@@ -393,7 +397,41 @@ def test_an_entered_case_keeps_its_weight_when_the_product_changes(client, db_cu
     assert db_cursor.fetchone()['case_size_lb'] == 25
     db_cursor.execute('UPDATE products SET case_size_lb=0 WHERE id=%s', (order['food'],))
     now = look(client, order)
-    assert product(now, order['food']) | {'name': ''} == {'product_id': order['food'], 'name': '', 'unit': 'lb', 'ordered': 100,
+    assert product(now, order['food']) | {'name': '', 'case_size_lb': 0} == {'case_size_lb': 0, 'product_id': order['food'], 'name': '', 'unit': 'lb', 'ordered': 100,
                                                           'on_pallets': 100, 'difference': 0} and now['status'] == 'matches'
     db_cursor.execute('UPDATE products SET case_size_lb=50 WHERE id=%s', (order['food'],))
     assert product(look(client, order), order['food'])['on_pallets'] == 2     # 100 lb is two 50 lb cases
+
+
+def test_a_part_shipment_takes_only_what_it_shipped_from_the_oldest_pallet_lines(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key)                      # 4 cases
+    add(client, order, 2)
+    assert add(client, order, 2, pallet_number=2).json()['status'] == 'matches'
+    ship(client, order, shipping, key, 50)                                    # only two cases left
+    seen = look(client, order)
+    assert product(seen, order['food'])['ordered'] == 2 and product(seen, order['food'])['on_pallets'] == 2
+    assert seen['status'] == 'matches' and [p['pallet_number'] for p in seen['pallets']] == [2]
+    assert [(e['pallet_number'], e['quantity']) for e in seen['shipped']] == [(1, 2)]
+
+
+def test_a_shipment_of_part_of_a_pallet_line_leaves_the_rest_on_the_floor(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key)
+    add(client, order, 3)
+    ship(client, order, shipping, key, 25)                                    # one of the three cases left
+    seen = look(client, order)
+    [line] = seen['pallets'][0]['lines']
+    assert (line['quantity'], line['on_floor']) == (3, 2) and seen['shipped'] == []
+    assert product(seen, order['food']) | {'name': ''} == {
+        'product_id': order['food'], 'name': '', 'case_size_lb': 25, 'unit': 'cases', 'ordered': 3, 'on_pallets': 2, 'difference': -1}
+
+
+def test_the_count_means_what_the_form_showed(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key, bulk_lb=100)         # coconut by the pound
+    db_cursor.execute('UPDATE products SET case_size_lb=25 WHERE id=%s', (order['bulk'],))   # it gets a case size meanwhile
+    late = add(client, order, 50, product_id=order['bulk'], unit='lb', case_size_lb=None)    # the page still said pounds
+    assert late.status_code == 409 and code(late) == 'PRODUCT_PACKING_CHANGED'
+    other = add(client, order, 1, unit='cases', case_size_lb=20)              # the page showed 20 lb cases, today 25
+    assert other.status_code == 409 and code(other) == 'PRODUCT_PACKING_CHANGED'
+    db_cursor.execute('SELECT count(*) AS n FROM order_pallet_entries')
+    assert db_cursor.fetchone()['n'] == 0
+    assert add(client, order, 2, product_id=order['bulk']).status_code == 201  # after a refresh: 2 cases

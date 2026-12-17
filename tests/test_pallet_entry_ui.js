@@ -5,7 +5,7 @@ function el(tag,text,parent){const n={tag,textContent:String(text??''),children:
 function walk(node,out=[]){out.push(node);node.children.forEach(c=>walk(c,out));return out;}
 const tick=async()=>{for(let i=0;i<4;i++)await new Promise(r=>setImmediate(r));};
 const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
-const granola=(on=0,ordered=4)=>({product_id:11,name:'Granola 25 LB',unit:'cases',ordered,on_pallets:on,difference:on-ordered});
+const granola=(on=0,ordered=4)=>({product_id:11,name:'Granola 25 LB',unit:'cases',case_size_lb:25,ordered,on_pallets:on,difference:on-ordered});
 const coconut=(on=0)=>({product_id:12,name:'Coconut',unit:'lb',ordered:100,on_pallets:on,difference:on-100});
 const entry=(over={})=>({id:5,pallet_number:1,product_id:11,product:'Granola 25 LB',label_date:'2026-12-15',no_label_date:false,quantity:3,unit:'cases',entered_by:'Arturo',entered_at:'2026-12-17T21:05:00Z',...over});
 function page(over={}){const lines=over.lines||[];const pallets=[...new Set(lines.map(l=>l.pallet_number))].map(n=>({pallet_number:n,lines:lines.filter(l=>l.pallet_number===n)}));
@@ -44,7 +44,7 @@ test('Add to a pallet sends the label date and whole cases, then redraws from wh
  await p.save();assert.equal(p.sent.length,0);assert.match(p.notes[0],/Enter the date written on the pallet label, or choose "No date on label"\. Nothing was recorded\./);
  p.fill({labelDate:'2026-12-15',quantity:'2.5'});await p.save();assert.match(p.notes[1],/whole cases/);assert.equal(p.sent.length,0);
  p.fill({quantity:'3'});await p.save();
- assert.deepEqual(p.sent,[['/sales/orders/7/pallets',{pallet_number:1,product_id:11,label_date:'2026-12-15',no_label_date:false,quantity:3,client_request_id:'request-number-1'}]]);
+ assert.deepEqual(p.sent,[['/sales/orders/7/pallets',{pallet_number:1,product_id:11,label_date:'2026-12-15',no_label_date:false,quantity:3,unit:'cases',case_size_lb:25,client_request_id:'request-number-1'}]]);
  assert.match(p.good[0],/Saved: pallet 1 · Granola 25 LB · 3 cases/);assert.equal(p.find('status').dataset.status,'short');
  assert.equal(p.find('pallet').value,'2','the next pallet number is offered');assert.equal(p.find('quantity').value,'');
 });
@@ -54,7 +54,7 @@ test('No date on label switches the date off; pounds may have decimals; the prod
  await p.save();assert.match(p.notes[0],/Choose the product/);
  p.fill({product:'12'});assert.match(p.text(),/Pounds on the pallet/);assert.equal(p.find('quantity').value,'60.5','what was typed stays');
  p.fill({pallet:'4'});await p.save();
- assert.deepEqual(p.sent[0][1],{pallet_number:4,product_id:12,label_date:null,no_label_date:true,quantity:60.5,client_request_id:'request-number-1'});
+ assert.deepEqual(p.sent[0][1],{pallet_number:4,product_id:12,label_date:null,no_label_date:true,quantity:60.5,unit:'lb',case_size_lb:null,client_request_id:'request-number-1'});
 });
 test('a lost Save is sent again with the same number; a refusal or a change gets a new one',async()=>{
  let status;const p=await run(page(),()=>{throw Object.assign(Error('x'),{status});});
@@ -108,4 +108,10 @@ test('nothing can be typed while a Save is on its way, and a refusal gives the f
  assert.equal(p.find('quantity').disabled,true);assert.equal(p.find('save').disabled,true);
  fail(Object.assign(new Error('refused'),{status:422}));await waiting;
  assert.notEqual(p.find('quantity').disabled,true);assert.equal(p.find('quantity').value,'3');
+});
+test('a language switch while a Save is on its way keeps the form locked, so nothing typed is lost to the answer',async()=>{
+ let done;const p=await run(page(),()=>new Promise(r=>{done=r;}));p.fill({labelDate:'2026-12-15',quantity:'3'});const waiting=p.save();await tick();
+ p.on['ledger-language']();assert.equal(p.find('quantity').disabled,true);assert.equal(p.find('save').disabled,true);
+ done({replayed:false,...page({lines:[entry()],products:[granola(3)],status:'short'})});await waiting;
+ assert.notEqual(p.find('quantity').disabled,true);assert.equal(p.find('status').dataset.status,'short');
 });
