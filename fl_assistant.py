@@ -29,7 +29,7 @@ import resolution
 import stock_counts
 import assistant_replies as replies
 import assistant_service
-from assistant_intents import office_handoff, order_end_request, is_receive_continuation, customer_creation, customer_only
+from assistant_intents import office_handoff, order_end_request, is_receive_continuation, customer_creation, customer_only, unnumbered_paper
 from assistant_voice import normalize_voice_text, normalize_order_code
 from assistant_receive import merge_receive_lot_facts, normalize_receive_arguments, package_facts, split_receive_items
 
@@ -778,7 +778,11 @@ def register_routes(app, api):
             prepared_args = {**args, 'client_source': 'fl_assistant'}
             if name.startswith('prepare_ship_') and prepared_args.get('no_paper_number'):
                 # A model may never infer an unnumbered paper from an omitted or unknown number.
-                if not re.search(r'\b(?:no (?:printed |document |paper )?number|unnumbered|without (?:a )?number|sin n[uú]mero|no (?:tiene|hay|lleva|trae) n[uú]mero)\b', body.text, re.I):
+                # The worker may have said it a few messages ago, or answer FL's own question with "none".
+                said = state.get('unnumbered_paper')
+                shipment = [args.get('order_id'), args.get('customer_id')]
+                if not said or said['shipment'] not in (None, shipment):
+                    state['unnumbered_paper_asked'] = True
                     return 422, {'missing_fields':['no_paper_number']}, {'kind':'missing_facts','fields':['no_paper_number']}
                 if not prepared_args.get('paper_type'):
                     return 422, {'missing_fields':['paper_type']}, {'kind':'missing_facts','fields':['paper_type']}
@@ -832,6 +836,9 @@ def register_routes(app, api):
                 return status, result, {'kind': 'refusal', 'status': status, 'result': catalog.safe_result(result)}
             state.pop('packing_context', None)
             state.pop('packing_case_weight_lb', None)
+            if name.startswith('prepare_ship_') and args.get('no_paper_number'):
+                # Kept for changes to this draft; another order or customer has its own paper.
+                state['unnumbered_paper']['shipment'] = [args.get('order_id'), args.get('customer_id')]
             runtime.progress(request, 'draft', language=state.get('language', 'en'))
             card = store_draft(result, args, body.session_id, actor['id'], prepare_attachments, state.get('language', 'en'))
             if name == 'prepare_receive':
@@ -1222,6 +1229,13 @@ def register_routes(app, api):
                     new_receive_total = float(qty.group(1))
                     state.setdefault('receive_facts', {})['quantity_lb'] = new_receive_total
                     break
+            asked = state.pop('unnumbered_paper_asked', False)
+            if unnumbered_paper(body.text, asked):
+                state['unnumbered_paper'] = {'left': 6, 'shipment': None}
+            elif state.get('unnumbered_paper'):            # remembered for the next few messages only
+                state['unnumbered_paper']['left'] -= 1
+                if state['unnumbered_paper']['left'] <= 0:
+                    state.pop('unnumbered_paper')
             # Names/bytes stay outside model context; A6 stores every photo.
             linked_attachments(api, sid, actor['id'], body.attachment_ids)
             history = state.setdefault('history', [])

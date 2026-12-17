@@ -25,6 +25,24 @@ def customer_only(text):
     return not re.search(r'\b(?:orders?|pedidos?|orden(?:es)?|cases?|cajas?|bags?|bolsas?|lb|lbs|pounds?|libras?)\b', plain_words(text))
 
 
+_PAPER = r'(?:(?:bol|b\.o\.l\.|bill of lading|document|paper|printed|reference|receipt|slip|de bol|impreso|de documento)\s+)?'
+NO_PAPER_NUMBER = re.compile(
+    r"\b(?:no\s+" + _PAPER + r"(?:number|numero)|unnumbered|not numbered|without\s+(?:a\s+|any\s+)?" + _PAPER + r"number"
+    r"|(?:does not|doesn'?t|did not|didn'?t|do not see|don'?t see)\s+(?:have\s+|show\s+|say\s+)?(?:a|any)\s+" + _PAPER + r"number"
+    r"|sin\s+(?:ningun\s+)?numero|no\s+(?:le\s+)?(?:tiene|hay|lleva|trae|veo|aparece)\s+(?:ningun\s+|el\s+|un\s+)?numero)\b")
+NO_NUMBER_ANSWER = re.compile(
+    r"(?:no|nope|none|nothing|(?:it |there )?(?:has|have|is) (?:none|nothing)|there isn'?t(?: one| any)?"
+    r"|(?:no,? )?(?:it )?(?:does not|doesn'?t)(?: have(?: one| any)?)?|ninguno|nada|no,? (?:no )?(?:tiene|hay|trae|lleva)(?: ninguno)?)")
+
+
+def unnumbered_paper(text, asked=False):
+    """Did the worker say the shipping paper has no number? `asked`: FL just asked for that number."""
+    text = re.sub(r'\s+', ' ', plain_words(text).replace('\u2019', "'")).strip()
+    if NO_PAPER_NUMBER.search(text):
+        return True
+    return bool(asked and NO_NUMBER_ANSWER.fullmatch(text.strip(' .!?')))
+
+
 ORDER_END = {
     'cancel_order': r'cancel|cancela|cancelar|cancele|anula|anular|anule',
     'close_order': r'close|cierra|cerrar|cierre',

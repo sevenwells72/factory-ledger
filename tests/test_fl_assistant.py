@@ -1307,3 +1307,33 @@ def test_assistant_unnumbered_shipping_paper(client, actors, db_cursor, monkeypa
     card = ship_draft(client, chat, data, db_cursor, monkeypatch, 'ship_standalone', bol='',
                       paper={'paper_type':'pickup_receipt','no_paper_number':True}, description=text)
     assert card['prepared']['draft']['bol_reference'] == 'Pickup receipt · Factory Ledger receipt number at recording'
+
+
+@pytest.mark.parametrize('text,asked,expected', [
+    ('There is no BOL number', False, True), ("It doesn't have a number", False, True),
+    ('It doesn\u2019t have any printed number', False, True), ('Paper without a number', False, True),
+    ('El recibo no tiene ningún número', False, True), ('Va sin número', False, True),
+    ('none', True, True), ('No tiene.', True, True), ("It doesn't have one", True, True), ('ninguno', True, True),
+    ('none', False, False), ('no', False, False), ('I do not know the number', False, False), ('no', True, True),
+    ('No problem, the number is 4410', True, False), ('4410', True, False), ('No sé el número', True, False),
+])
+def test_worker_words_for_a_paper_without_a_number(text, asked, expected):
+    from assistant_intents import unnumbered_paper
+    assert unnumbered_paper(text, asked) is expected
+
+
+@pytest.mark.parametrize('answer', ['none', 'It does not have one', 'sin número'])
+def test_assistant_unnumbered_paper_is_asked_once_and_the_answer_is_enough(client, actors, db_cursor, monkeypatch, answer):
+    from tests.test_ship_tickets import seed_shipping
+    data = seed_shipping(db_cursor)
+    chat = shipping_chat(client, actors)
+    paper = {'paper_type': 'pickup_receipt', 'no_paper_number': True}
+    ask = ship_draft(client, chat, data, db_cursor, monkeypatch, 'ship_standalone', bol='', paper=paper,
+                     description='Ship with a pickup receipt')
+    assert ask['kind'] == 'missing_facts' and 'no number' in ask['message']
+    card = ship_draft(client, chat, data, db_cursor, monkeypatch, 'ship_standalone', bol='', paper=paper, description=answer)
+    assert card['prepared']['draft']['no_paper_number'] is True
+    # A change to the same draft does not ask again.
+    card = ship_draft(client, chat, data, db_cursor, monkeypatch, 'ship_standalone', bol='', paper=paper,
+                      description='Prepare that again please')
+    assert card['prepared']['draft']['no_paper_number'] is True

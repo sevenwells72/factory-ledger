@@ -363,6 +363,9 @@ def decorate(card, lang):
         card['result'] = result
     elif kind == 'missing_facts':
         card['message'] = 'Agrega los datos que faltan.' if es else 'Please add the missing details.'
+        if card['fields'] == ['no_paper_number']:
+            card['message'] = ('¿Qué número tiene impreso el documento? Si no tiene, responda "sin número".' if es else
+                               'What number is printed on the paper? If it has none, answer "no number".')
         if card.get('packing_batch_needed'):
             card['message'] = '¿De qué lote a granel salieron? Escriba el código de la etiqueta.' if es else 'Which batch did these come from? Give the code on its tag.'
         if card.get('shipping_quantity_needed'):
