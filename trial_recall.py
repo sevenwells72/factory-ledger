@@ -279,14 +279,15 @@ def chain_facts(cur, lot_ids, cutoff):
         GROUP BY i.lot_id, t.type""", (lot_ids,))
     for row in _dicts(cur):
         lots[row['lot_id']]['moves'][row['type']] = (float(row['qty_in']), float(row['qty_out']))
-    # A wrong-lot correction also takes pounds off a lot, but those were used or shipped under the other
-    # lot's number and are shown with both lots. Only the other removals are stock that left unexplained.
-    cur.execute("""
-        SELECT i.lot_id, SUM(-i.quantity_lb) AS quantity
-        """ + _POSTED_LINES + """ AND t.type = 'adjust' AND i.quantity_lb < 0 AND i.lot_id = ANY(%s)
-          AND tx.reason_code IS DISTINCT FROM %s
-        GROUP BY i.lot_id""", (lot_ids, wrong_lot.REASON))
-    removed = {row['lot_id']: float(row['quantity']) for row in _dicts(cur)}
+    # A wrong-lot correction also takes pounds off a lot. With both lots known, those were used or shipped
+    # under the other lot's number and are shown with both. Only other removals left with no destination.
+    ids = set(lot_ids)
+    corrections = [c for c in wrong_lot.corrections(cur, TraceApi()) if ids.intersection(wrong_lot.lot_ids(c))]
+    moved_to_other_lot = {}
+    for correction in corrections:
+        if correction['link'] != 'other_lot_unknown':
+            used = correction['used_lot']['lot_id']
+            moved_to_other_lot[used] = moved_to_other_lot.get(used, 0.0) + correction['quantity_lb']
     flags = []
 
     def flag(kind, message, **refs):
@@ -310,8 +311,8 @@ def chain_facts(cur, lot_ids, cutoff):
         if lot['on_hand'] < -0.00005:
             flag('NEGATIVE_BALANCE', f'{name} is at {lb(lot["on_hand"])}: more was taken out than the books '
                                      f'ever put in.', lot_id=lot['lot_id'])
-        gone = removed.get(lot['lot_id'], 0.0)
-        if lot['made'] > 0 and gone > 0 and lot['used'] == 0 and lot['shipped'] == 0:
+        gone = lot['adjusted_out'] - moved_to_other_lot.get(lot['lot_id'], 0.0)
+        if lot['made'] > 0 and gone > 0.00005 and lot['used'] == 0 and lot['shipped'] == 0:
             flag('MADE_REMOVED_BY_ADJUSTMENT',
                  f'{name}: {lb(lot["made"])} was made and {lb(gone)} was removed by adjustment. '
                  f'None of it was ever packed or shipped in the books.', lot_id=lot['lot_id'])
@@ -406,8 +407,12 @@ def chain_facts(cur, lot_ids, cutoff):
                  f'Order {row["order_number"]} ({row["customer_name"]}) was closed "shipped, not recorded" for '
                  f'{", ".join(row["products"])}. Product may have gone to that customer with no shipment in the '
                  f'books, so the lots it took are unknown.', sales_order_id=row['id'])
-    ids = set(lot_ids)
-    corrections = [c for c in wrong_lot.corrections(cur, TraceApi()) if ids.intersection(wrong_lot.lot_ids(c))]
+    for correction in corrections:
+        if correction['link'] == 'other_lot_unknown':
+            known = correction['recorded_lot'] or correction['used_lot']
+            flag('LOT_ATTRIBUTION_UNRESOLVED', f'{correction["label"]} The other lot is not known, so it cannot be '
+                                               f'traced.', lot_id=known['lot_id'],
+                 transaction_id=correction['transaction_id'])
     return _plain({'wrong_lot_corrections': corrections, 'holds': lot_holds.history(cur, lot_ids),
                    'lots': [{key: lot[key] for key in (
         'lot_id', 'lot_code', 'product_id', 'product_name', 'product_type', 'unit', 'received', 'made', 'used',

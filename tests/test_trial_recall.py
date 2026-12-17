@@ -35,7 +35,7 @@ def plant(db_cursor):
 def good_bol(plant, **changes):
     """What the extraction model reads from a BOL that agrees with the Form row and FL."""
     bol = {'readable': True, 'supplier_name': plant.supplier_name, 'manufacturer_name': 'Domino Foods',
-           'carrier_name': 'Jack’s Eggs Trucking', 'bol_number': '632054', 'reference_numbers': ['PO 4412'],
+           'carrier_name': 'Sky Trucking Trucking', 'bol_number': '880417', 'reference_numbers': ['PO 4412'],
            'document_date': None,
            'lines': [{'description': plant.name('Sugar Brown'), 'quantity': 225, 'unit': 'BAGS', 'lot_numbers': ['SUP-1']}]}
     bol.update(changes)
@@ -545,7 +545,7 @@ def test_an_older_receipt_into_a_lot_topped_up_after_the_cutoff_is_shown_not_tes
     sugar, batch = plant.product('Sugar Brown'), plant.product('Batch Granola', 'batch')
     cases = plant.product('Granola 25 LB', 'finished')
     sugar_lot, old = plant.receive(sugar, 5000, day(-6))
-    new = plant.post('receive', [(sugar_lot, 2000)], day(1), bol_reference='632054', supplier_id=plant.supplier,
+    new = plant.post('receive', [(sugar_lot, 2000)], day(1), bol_reference='880417', supplier_id=plant.supplier,
                      shipper_name=plant.supplier_name)
     batch_lot, case_lot = plant.lot(batch, supplier_lot=None), plant.lot(cases, supplier_lot=None)
     plant.post('make', [(batch_lot, 400), (sugar_lot, -400)], day(2))
@@ -676,11 +676,11 @@ def test_a_product_on_the_bol_that_fl_never_received_is_unverified_never_a_fail_
 def test_reference_numbers_are_compared_whole_never_as_part_of_a_longer_number():
     agree = trial_recall._numbers_agree
     assert agree('4412', ['PO 4412']) and agree('4412', ['PO-4412']) and agree('4412', ['PO#4412']) and agree('4412', ['PO4412'])
-    assert agree('0632054', ['632054']) and agree('TO306', ['to-306']) and agree('632054', ['BOL: 632054', 'PO 1'])
+    assert agree('0880417', ['880417']) and agree('TO306', ['to-306']) and agree('880417', ['BOL: 880417', 'PO 1'])
     assert not agree('1234', ['BOL 912345']) and not agree('1234', ['12345']) and not agree('4412', ['944120'])
-    assert not agree('', ['632054']) and not agree('632054', [])
+    assert not agree('', ['880417']) and not agree('880417', [])
     same = trial_recall._same_reference                                  # the label may be on either side
-    assert same('4412', 'PO 4412') and same('PO 4412', '4412') and same('PO-4412', 'po4412') and same('0632054', '632054')
+    assert same('4412', 'PO 4412') and same('PO 4412', '4412') and same('PO-4412', 'po4412') and same('0880417', '880417')
     assert not same('PO 1', 'PO 2') and not same('1234', '912345') and not same('', '') and not same('PO', 'PO')
     assert not same('BOL-2026-001', 'BOL-2026-002') and same('BOL-2026-001', '2026-001') and same('TO306', 'to-306')
     assert not same('2026', 'BOL-2026-001')                              # a part of a number is not the number
@@ -689,10 +689,10 @@ def test_reference_numbers_are_compared_whole_never_as_part_of_a_longer_number()
 @pytest.mark.db
 def test_a_label_on_the_reference_in_fl_is_not_a_disagreement(plant):
     sugar = plant.product('Sugar Brown')
-    lot, _ = plant.receive(sugar, 11250, day(1), bol='BOL 632054')       # FL wrote the label, the Form did not
+    lot, _ = plant.receive(sugar, 11250, day(1), bol='BOL 880417')       # FL wrote the label, the Form did not
     analysis, _ = drill(plant, sheet(plant.form_row(day(1), lot, ['Sugar brown-50lbs-225'])))
     reference = next(f for f in analysis['forward']['document_fields'] if f['field'] == 'BOL / reference number')
-    assert (reference['sheet'], reference['fl'], reference['status']) == ('632054', 'BOL 632054', 'agree')
+    assert (reference['sheet'], reference['fl'], reference['status']) == ('880417', 'BOL 880417', 'agree')
     assert analysis['forward']['receiving_result'] == 'pass'
 
 
@@ -895,8 +895,8 @@ def test_bol_package_counts_are_compared_by_kind_and_never_mixed():
 
 def test_only_a_weight_the_bol_prints_as_net_counts_as_net():
     weights = trial_recall._bol_weights
-    assert weights({'net_weight': 3000, 'gross_weight': 3130, 'weight_unit': 'LBS'}) == {'net': 3000, 'gross': 3130, 'unmarked': None}
-    assert weights({'gross_weight': 3130, 'weight_unit': 'LBS'}) == {'net': None, 'gross': 3130, 'unmarked': None}
+    assert weights({'net_weight': 3000, 'gross_weight': 3085, 'weight_unit': 'LBS'}) == {'net': 3000, 'gross': 3085, 'unmarked': None}
+    assert weights({'gross_weight': 3085, 'weight_unit': 'LBS'}) == {'net': None, 'gross': 3085, 'unmarked': None}
     assert weights({'other_weight': 500, 'weight_unit': 'lb'}) == {'net': None, 'gross': None, 'unmarked': 500}
     assert weights({'quantity': 11250, 'unit': 'LB'}) == {'net': None, 'gross': None, 'unmarked': 11250}   # no marking
     assert round(weights({'net_weight': 25, 'weight_unit': 'KG'})['net'], 2) == 55.12
@@ -915,27 +915,27 @@ def _quantity(form, fl_lb, *lines):
 
 
 def test_a_gross_weight_is_never_compared_and_only_a_net_weight_or_a_count_can_fail_the_quantity():
-    # The Nov 13 honey: the carrier's delivery receipt prints 3130 lb for the skid; FL holds 3,000 lb net.
-    gross = _quantity('Honey-3000lbs-1', 3000, {'quantity': 1, 'unit': 'SK', 'gross_weight': 3130, 'weight_unit': 'LBS'})
+    # A carrier's delivery receipt prints the skid's weight (3085 lb); FL holds 3,000 lb net.
+    gross = _quantity('Honey-3000lbs-1', 3000, {'quantity': 1, 'unit': 'SK', 'gross_weight': 3085, 'weight_unit': 'LBS'})
     assert gross['status'] == 'agree'                                    # the Form and FL agree; the BOL was not compared
     assert gross['bol_compared'] is False and gross['bol_reason'] == 'BOL shows gross weight only'
-    assert gross['bol'] == '1 SK, gross 3130 LBS'                        # still shown, as what it is
+    assert gross['bol'] == '1 SK, gross 3085 LBS'                        # still shown, as what it is
     # A printed NET weight is compared: agreeing passes, disagreeing is a real difference.
-    net = _quantity('Honey-3000lbs-1', 3000, {'net_weight': 3000, 'gross_weight': 3130, 'weight_unit': 'LBS'})
+    net = _quantity('Honey-3000lbs-1', 3000, {'net_weight': 3000, 'gross_weight': 3085, 'weight_unit': 'LBS'})
     assert net['status'] == 'agree' and net['bol_compared'] is True and net['bol_reason'] is None
-    assert _quantity('Honey-3000lbs-1', 3000, {'net_weight': 2800, 'gross_weight': 3130, 'weight_unit': 'LBS'})['status'] == 'disagree'
+    assert _quantity('Honey-3000lbs-1', 3000, {'net_weight': 2800, 'gross_weight': 3085, 'weight_unit': 'LBS'})['status'] == 'disagree'
     # A package count is compared with the Form's count, whatever gross weight is printed beside it.
     assert _quantity('Sugar-50lbs-225', 11250, {'quantity': 225, 'unit': 'BAGS', 'gross_weight': 11600, 'weight_unit': 'LB'})['status'] == 'agree'
     short = _quantity('Sugar-50lbs-225', 11250, {'quantity': 200, 'unit': 'BAGS', 'gross_weight': 11600, 'weight_unit': 'LB'})
     assert short['status'] == 'disagree' and short['bol_compared'] is True
     # A weight with no marking is not net either: shown, not compared, and it says why.
-    unmarked = _quantity('Honey-3000lbs-1', 3000, {'other_weight': 3130, 'weight_unit': 'LBS'})
+    unmarked = _quantity('Honey-3000lbs-1', 3000, {'other_weight': 3085, 'weight_unit': 'LBS'})
     assert unmarked['bol_compared'] is False and unmarked['bol_reason'] == 'BOL shows a weight that is not marked net'
     assert unmarked['status'] == 'agree'
     # A gross weight far from FL's net is still not a disagreement.
     assert _quantity('Honey-3000lbs-1', 3000, {'gross_weight': 9999, 'weight_unit': 'LBS'})['status'] == 'agree'
     # The Form and FL disagreeing with each other is still a disagreement, with or without the BOL.
-    assert _quantity('Honey-3000lbs-1', 2500, {'gross_weight': 3130, 'weight_unit': 'LBS'})['status'] == 'disagree'
+    assert _quantity('Honey-3000lbs-1', 2500, {'gross_weight': 3085, 'weight_unit': 'LBS'})['status'] == 'disagree'
 
 
 @pytest.mark.db
@@ -964,29 +964,29 @@ def test_two_photos_that_differ_only_in_a_weight_are_not_treated_as_the_same_pag
 
 
 @pytest.mark.db
-def test_the_nov_13_honey_gross_3130_against_net_3000_is_unverified_not_fail(plant):
-    """Form row 152 / RCV-261113-001: a TForce delivery receipt showing 1 skid, 3130 lb; FL and the Form say 3,000 lb."""
+def test_a_carriers_gross_weight_against_fls_net_is_unverified_not_fail(plant):
+    """A trucking company's delivery receipt shows 1 skid and 3,085 lb; FL and the Form say 2,900 lb."""
     honey = plant.product('Honey')
     tag = ''.join(chr(ord('G') + int(c, 16)) for c in plant.tag[2:6])
-    lot, tx = plant.receive(honey, 3000, day(2), code=f'26-11-13-{tag}-001', supplier_lot='30626D', bol='921736')
-    read = sheet(plant.form_row(day(2), f'261113{tag}', ['Honey-3000lbs-1'], bol='921736', carrier='Dutch Gold'))
-    delivery_receipt = good_bol(plant, supplier_name=plant.supplier_name, carrier_name='TForce Freight',
-                                bol_number='921736', reference_numbers=['042 145 106', 'PO MICHAEL 102126'],
+    lot, tx = plant.receive(honey, 2900, day(2), code=f'26-11-13-{tag}-001', supplier_lot='SUP-77H', bol='770315')
+    read = sheet(plant.form_row(day(2), f'261113{tag}', ['Honey-2900lbs-1'], bol='770315', carrier='Blue Van'))
+    delivery_receipt = good_bol(plant, supplier_name=plant.supplier_name, carrier_name='Cloud Freight',
+                                bol_number='770315', reference_numbers=['055 120 777', 'PO SKY 4410'],
                                 lines=[{'description': plant.name('Honey'), 'quantity': 1, 'unit': 'SK',
-                                        'net_weight': None, 'gross_weight': 3130, 'other_weight': None,
+                                        'net_weight': None, 'gross_weight': 3085, 'other_weight': None,
                                         'weight_unit': 'LBS', 'lot_numbers': []}])
     analysis, email = drill(plant, read, bol=delivery_receipt)
     forward = analysis['forward']
     assert forward['receipts'][0]['transaction_id'] == tx
     quantity = next(f for f in forward['comparisons'][0]['fields'] if f['field'] == 'Quantity')
-    assert (quantity['sheet'], quantity['bol'], quantity['fl']) == ('1 x 3000 lb = 3,000 lb', '1 SK, gross 3130 LBS', '3,000 lb')
+    assert (quantity['sheet'], quantity['bol'], quantity['fl']) == ('1 x 2900 lb = 2,900 lb', '1 SK, gross 3085 LBS', '2,900 lb')
     assert quantity['status'] == 'agree' and quantity['bol_reason'] == 'BOL shows gross weight only'
     assert forward['receiving_result'] == 'unverified' and forward['problems'] == []      # UNVERIFIED, not FAIL
     assert any('quantity not confirmed: BOL shows gross weight only' in note for note in forward['notes'])
     assert 'BOL shows gross weight only' in email['text'] and 'Quantity: the records disagree' not in email['text']
     # The same receipt when the paperwork does print a net weight that differs: that is a FAIL.
-    wrong_net = good_bol(plant, bol_number='921736', lines=[{'description': plant.name('Honey'), 'quantity': 1, 'unit': 'SK',
-                                                             'net_weight': 2900, 'gross_weight': 3130, 'weight_unit': 'LBS',
+    wrong_net = good_bol(plant, bol_number='770315', lines=[{'description': plant.name('Honey'), 'quantity': 1, 'unit': 'SK',
+                                                             'net_weight': 2700, 'gross_weight': 3085, 'weight_unit': 'LBS',
                                                              'lot_numbers': []}])
     analysis, _ = drill(plant, read, bol=wrong_net)
     assert analysis['forward']['receiving_result'] == 'fail'
@@ -1194,8 +1194,8 @@ def test_the_bol_reader_uses_the_existing_extraction_model_and_never_guesses(mon
     def answer(value):
         monkeypatch.setattr(extraction, '_client', lambda: type('Client', (), {'messages': Messages(value)})())
 
-    read = {'readable': True, 'supplier_name': 'Jack’s Eggs', 'manufacturer_name': None, 'carrier_name': None,
-            'bol_number': '632054', 'reference_numbers': ['PO 1'], 'document_date': '2026-11-12',
+    read = {'readable': True, 'supplier_name': 'Sky Trucking', 'manufacturer_name': None, 'carrier_name': None,
+            'bol_number': '880417', 'reference_numbers': ['PO 1'], 'document_date': '2026-11-12',
             'lines': [{'description': 'SUGAR 6X 50#', 'quantity': 225, 'unit': 'BAGS', 'net_weight': None,
                        'gross_weight': 11600.0, 'other_weight': None, 'weight_unit': 'LB', 'lot_numbers': ['L1']}]}
     answer(read)
@@ -1323,3 +1323,20 @@ def test_corrections_keep_both_lots_and_hold_history(plant, kind, pre_098_contra
         report, _ = drill(plant, read)               # pounds that really were written off still are
         assert 'MADE_REMOVED_BY_ADJUSTMENT' in {f['kind'] for d in ('forward', 'backward')
                                                 for f in report[d]['chain']['flags']}
+
+
+@pytest.mark.db
+def test_a_correction_whose_other_lot_is_unknown_never_looks_complete(plant, pre_098_contract):
+    for number in ('091', '096', '109', '118'):
+        plant.cur.execute(next((ROOT / 'migrations').glob(number + '_*.sql')).read_text())
+    chain, read = clean(plant)
+    report, _ = drill(plant, read)
+    assert report['full_recall_possible'] == 'yes'
+    fix = plant.post('adjust', [(chain['case_lot'], -10)], day(5), reason_code='wrong_lot')
+    plant.cur.execute("""INSERT INTO wrong_lot_corrections(transaction_id, product_id, used_lot_id, quantity_lb)
+                         VALUES (%s,%s,%s,10)""", (fix, chain['cases'], chain['case_lot']))
+    report, email = drill(plant, read)
+    assert report['full_recall_possible'] == 'no'
+    flags = [f for f in report['backward']['chain']['flags'] if f['kind'] == 'LOT_ATTRIBUTION_UNRESOLVED']
+    assert [f['refs']['transaction_id'] for f in flags] == [fix] and flags[0]['blocks']
+    assert 'The other lot is not known' in email['text']

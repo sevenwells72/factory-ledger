@@ -202,7 +202,7 @@ def parse_rows(values, time_zone=None):
         stamp = _timestamp(stamp_text, zone)
         occurrence = seen[stamp_text] = seen.get(stamp_text, 0) + 1
         products = [parse_product(row[i]) for i in product_columns if i < len(row) and row[i].strip()]
-        raw = {(header[i].strip() or f'column {i + 1}'): value for i, value in enumerate(row) if (value or '').strip()}
+        raw = {((header[i].strip() if i < len(header) else '') or f'column {i + 1}'): value for i, value in enumerate(row) if (value or '').strip()}
         rows.append({
             'row_number': offset,
             'row_key': f'{stamp_text}|{occurrence}' if stamp_text else f'no timestamp|row {offset}',
@@ -372,7 +372,7 @@ class ProductMatcher:
                          product is one of the products it could mean
       words_in_name      every word on the Form is in the FL product's name and the
                          resolver names no other product for it
-    For a delivery found by its BOL number only, a resolver_candidate is not enough: see only_purchased.
+    For a delivery found by its BOL number only, that is not enough: see delivery_basis.
     Anything else is not a confident fit (None); match_row may still link the row
     by lot and date alone, marked not_confirmed.
     """
@@ -387,18 +387,28 @@ class ProductMatcher:
             self.catalog = _dicts(self.cur)
         return self.catalog
 
-    def only_purchased(self, form_name, product_id):
-        """Is this the ONE purchased product whose name holds every word on the Form?
+    def delivery_basis(self, form_name, product_id, basis):
+        """The product check when only the BOL number led to the receipt. `basis` is basis()'s answer.
 
-        Only a purchased product can be a delivery, so what the plant makes (batch, finished) does not
-        make the wording ambiguous: "Rye Crumb" is the purchased "Rye Cracker Crumbs - 50 LB", not
-        the finished "Rye Cracker Crumbs - 10 LB". Two purchased products that fit are never chosen between.
+        Only a purchased product can be a delivery, so what the plant makes (batch, finished) never makes
+        the wording ambiguous: "Rye Crumb" is the purchased "Rye Cracker Crumbs - 40 LB", not the
+        finished "Rye Cracker Crumbs - 5 LB". The whole catalog is looked at, not only the resolver's first few
+        candidates, and two purchased products that fit are never chosen between.
+          same_name       stays: the Form wrote exactly the received product's name
+          resolver_match  stays (a learned alias), unless the words fit another purchased product too
+          anything else   only_purchased_product when exactly this purchased product has every word
         """
+        if basis == 'same_name':
+            return basis
         words = _singular_key(form_name)
-        if not any(re.search(r'[a-z]{3}', word) for word in words):
-            return False
-        return {p['id'] for p in self.products() if p['type'] not in ('batch', 'finished')
-                and words <= _singular_key(p['name'])} == {product_id}
+        purchased = {p['id']: p['name'] for p in self.products() if p['type'] not in ('batch', 'finished')}
+        fits = {id_ for id_, name in purchased.items() if words <= _singular_key(name)} \
+            if any(re.search(r'[a-z]{3}', word) for word in words) else set()
+        if product_id not in purchased or fits - {product_id}:
+            return None
+        if fits:
+            return 'resolver_match' if basis == 'resolver_match' else ONLY_PURCHASED
+        return basis if basis == 'resolver_match' else None
 
     def is_box_code(self, entry):
         """A box typed by its code alone ("28F" for "Box F28"), never anything that could be an ingredient.
@@ -541,10 +551,9 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
     for line, days in near:
         for position, entry in enumerate(row['products']):
             basis = matcher.basis(entry['name'], line['product_id'], line['product_name'])
-            if via_bol and basis == 'resolver_candidate':
-                # The name could mean a different product, unless no other purchased product fits it.
-                only = getattr(matcher, 'only_purchased', None)
-                basis = ONLY_PURCHASED if only and only(entry['name'], line['product_id']) else None
+            if via_bol:
+                # No lot confirms this receipt, so the name must mean this product and no other purchased one.
+                basis = matcher.delivery_basis(entry['name'], line['product_id'], basis)
             if basis:
                 fits.setdefault(position, []).append((line, days, basis))
                 fitted_lines.add((line['transaction_id'], line['lot_id']))

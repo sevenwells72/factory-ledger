@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 22:16 — Practice recall: fixes after Codex's first review (pull request 227)
+- **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `migrations/down/097_trial_recall_down.sql`, `docs/deployments/trial-recall.md`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`, `tests/trial_recall_kit.py`, `tests/test_receipt_bol_photo_ui.js`
+- **What changed:** A wrong-lot correction whose other lot is unknown now makes the recall answer NO; the product check for a delivery found by its BOL number looks at every purchased product in the catalog; a note beside the last sheet column no longer stops the nightly read; the undo of database change 097 locks its tables before checking they are empty; real delivery details in the tests were replaced by made-up ones.
+- **Why:** Codex read-only review, round 1
+
+---
+
 ## 2026-12-16 22:08 — Practice recall: review fixes, and prepared to follow pull request 345 (pull request 227, card A52)
 - **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `dashboard/receipt.js`, `dashboard/receipt.html`, `docs/deployments/trial-recall.md`, `tests/test_receiving_form.py`, `tests/test_trial_recall.py`, `tests/test_receipt_bol_photo_ui.js`
 - **What changed:** A delivery found by its BOL number accepts a vague product name when exactly one purchased product has all its words; boxes typed by their code alone are listed as packaging under strict conditions; the receipt shows the form's photo only when Factory Ledger has no delivery photo of its own; pounds moved by a wrong-lot correction are no longer reported as removed and never shipped. Merged pull request 345's branch in, so 345 must merge first; receipt.js is now v=30. Not merged, not deployed to production.

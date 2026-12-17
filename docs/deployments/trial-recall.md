@@ -51,8 +51,9 @@ permission beyond the two read-only ones is refused. No photo is ever copied or 
    - If the lot is missing or a single lot finds no nearby receipt, try the whole BOL number.
      It must identify exactly one posted delivery across all dates. Require a product fit and at most
      one day between dates. Do not use a partial number, ambiguous product candidate or leftover line.
-     A wording that could mean several products counts only when exactly one **purchased** product (not a
-     batch or a finished product) has every word in its name; the link says `product: only_purchased_product`.
+     Only a **purchased** product (not a batch or a finished product) can be the delivery. A wording that is not
+     the product's full name counts only when no other purchased product in the whole catalog has every word of
+     it; the link says `product: only_purchased_product`.
      Show the two lot values as a warning. Other disagreements can still fail the test.
    - List rows as **packaging, not tested** only if every product has an exact packaging-only catalog
      name, a clear packaging name on the short list, or a short box code (the size and letter code staff type
@@ -364,15 +365,11 @@ on Sep 8, 2026 (return BOL 3666, 110 cases listed) and those records are not rel
 9. **Gross weight on a BOL:** never compared with FL's net quantity; gross only is UNVERIFIED ("BOL shows gross
    weight only"), and quantity FAILs only on a printed net weight or a package count that disagrees.
 
-## First read-only check against production (2026-11-18, owner-approved)
+## Read-only check against production (2026-12-16, owner-approved)
 
-The live Form's five rows since 2026-11-11 against production receipts, in one `READ ONLY` transaction; nothing
-written. **Four of five link.** Row 151 by its exact lot code; rows 153, 154 and 155 (two products) by the lot
-code without its sequence number. Every linked quantity agrees between the Form and FL.
-
-Not linked, correctly: **row 152**, honey 3,000 lb on 2026-11-13. The Form says lot `261113DUTC`; FL's receipt
-`RCV-261113-001` is lot `26-11-13-DUTG-001`. One letter differs in the supplier part (DUTC / DUTG). That is a real
-difference between the two records, not a formatting one, and nothing here decides which is right.
+All 17 Form rows since 2026-11-11 against production receipts, in `READ ONLY` transactions; nothing written, nothing
+sent. **15 rows link** to their FL receipt and **2 are packaging** (boxes typed by their code). One forward and one
+backward recall also ran as a dry run. One run makes one model call per photo on the picked Form row.
 
 ## Still open
 

@@ -28,11 +28,11 @@ from tests.trial_recall_kit import (DOWN, HEADER, MIGRATION, NEW_TABLES, PHOTO, 
 def test_columns_are_found_by_heading_in_any_order():
     shuffled = ['NOTES', 'Timestamp', 'Name:', 'CARRIER/TRANSPORTADOR', 'What lot# did you use?', ' BOL#',
                 'PICTURE OF BOL', 'Name of Product: Case Size: Number of Cases (example:coconut-50lbs-32)']
-    rows = receiving_form.parse_rows([shuffled, ['', '2/3/2026 11:47:46', 'Arturo', 'Jack’s Eggs', '260203JA', '632192',
+    rows = receiving_form.parse_rows([shuffled, ['', '2/3/2026 11:47:46', 'Arturo', 'Sky Trucking', '260203JA', '632192',
                                                  f'https://drive.google.com/open?id={PHOTO}', 'Sugar brown-50lbs-100']])
     row = rows[0]
     assert (row['row_number'], row['submitted_by'], row['carrier'], row['lot_text'], row['bol_number']) == (
-        2, 'Arturo', 'Jack’s Eggs', '260203JA', '632192')
+        2, 'Arturo', 'Sky Trucking', '260203JA', '632192')
     assert row['photo_file_ids'] == [PHOTO] and row['submitted_date'] == date(2026, 2, 3)
     assert row['products'][0]['name'] == 'Sugar brown' and row['products'][0]['total_lb'] == 5000
 
@@ -96,6 +96,9 @@ class Names:
     def basis(self, form_name, product_id, product_name):
         return 'same_name' if form_name.split()[0].lower() == product_name.split()[0].lower() else None
 
+    def delivery_basis(self, form_name, product_id, basis):
+        return basis
+
 
 def line(tx, lot_id, code, product, on, name=None, quantity=5000.0):
     return {'transaction_id': tx, 'receipt_number': f'RCV-{tx}', 'business_date': on, 'lot_id': lot_id,
@@ -152,38 +155,38 @@ def test_wording_that_does_not_confirm_the_product_links_generously_and_says_so(
 
 
 def test_a_form_lot_without_its_sequence_number_is_the_same_lot_when_exactly_one_receipt_fits():
-    assert receiving_form.short_lot_key('26-11-13-DUTC-001') == '261113DUTC' == receiving_form.short_lot_key('261113dutc7')
-    assert receiving_form.short_lot_key('261113DUTC') is None and receiving_form.short_lot_key('26-11-13') is None
+    assert receiving_form.short_lot_key('26-11-13-ZORA-001') == '261113ZORA' == receiving_form.short_lot_key('261113zora7')
+    assert receiving_form.short_lot_key('261113ZORA') is None and receiving_form.short_lot_key('26-11-13') is None
     assert receiving_form.short_lot_key('122023') is None                # a date alone has no sequence to drop
     assert receiving_form.short_lot_key('26-11-13-A1B2-001') == '261113A1B2'   # the last segment is the sequence
     assert receiving_form.short_lot_key('26-11-13') is None and receiving_form.short_lot_key('2026-11-13') is None
-    # The Form says 261113DUTC; FL holds 26-11-13-DUTC-001.
-    outcome = match(form_row(day(1), '261113DUTC', ['Sugar-3000lbs-1']), line(7, 70, '26-11-13-DUTC-001', 1, day(1)))
+    # The Form says 261113ZORA; FL holds 26-11-13-ZORA-001.
+    outcome = match(form_row(day(1), '261113ZORA', ['Sugar-3000lbs-1']), line(7, 70, '26-11-13-ZORA-001', 1, day(1)))
     assert outcome['status'] == 'matched' and outcome['links'][0]['transaction_id'] == 7
     assert outcome['links'][0]['basis'] == {'lot': 'lot code without its sequence number',
                                             'date_difference_days': 0, 'product': 'same_name'}
     # -001 and -002 of the same product that day: more than one fits, so nothing is linked.
-    outcome = match(form_row(day(1), '261113DUTC', ['Sugar-3000lbs-1']),
-                    line(7, 70, '26-11-13-DUTC-001', 1, day(1)), line(8, 71, '26-11-13-DUTC-002', 1, day(1)))
+    outcome = match(form_row(day(1), '261113ZORA', ['Sugar-3000lbs-1']),
+                    line(7, 70, '26-11-13-ZORA-001', 1, day(1)), line(8, 71, '26-11-13-ZORA-002', 1, day(1)))
     assert outcome['links'] == [] and 'More than one FL receipt fits' in outcome['reasons'][0]
     # -001 sugar and -002 honey: the product tells them apart, each Form product gets its one receipt.
-    outcome = match(form_row(day(1), '261113DUTC', ['Sugar-50lbs-10', 'Honey-60lbs-4']),
-                    line(7, 70, '26-11-13-DUTC-001', 1, day(1), 'Sugar 6X'), line(8, 71, '26-11-13-DUTC-002', 2, day(1), 'Honey Clover'))
+    outcome = match(form_row(day(1), '261113ZORA', ['Sugar-50lbs-10', 'Honey-60lbs-4']),
+                    line(7, 70, '26-11-13-ZORA-001', 1, day(1), 'Sugar 6X'), line(8, 71, '26-11-13-ZORA-002', 2, day(1), 'Honey Clover'))
     assert outcome['status'] == 'matched' and sorted(l['transaction_id'] for l in outcome['links']) == [7, 8]
     # The exact lot code always wins over a sequence-less reading.
-    outcome = match(form_row(day(1), '261113DUTC', ['Sugar-50lbs-10']),
-                    line(7, 70, '261113DUTC', 1, day(1)), line(8, 71, '26-11-13-DUTC-001', 1, day(1)))
+    outcome = match(form_row(day(1), '261113ZORA', ['Sugar-50lbs-10']),
+                    line(7, 70, '261113ZORA', 1, day(1)), line(8, 71, '26-11-13-ZORA-001', 1, day(1)))
     assert [l['transaction_id'] for l in outcome['links']] == [7] and outcome['links'][0]['basis']['lot'] == 'same lot code'
     # A short lot AND wording that does not confirm the product: two leniencies, not linked.
-    outcome = match(form_row(day(1), '261113DUTC', ['Miel-60lbs-4']), line(7, 70, '26-11-13-DUTC-001', 1, day(1), 'Sugar Brown'))
+    outcome = match(form_row(day(1), '261113ZORA', ['Miel-60lbs-4']), line(7, 70, '26-11-13-ZORA-001', 1, day(1), 'Sugar Brown'))
     assert outcome['status'] == 'unmatched' and outcome['links'] == []
     assert "is the Form's lot with a sequence number added" in outcome['reasons'][0]
     # The date still has to be within a day.
-    outcome = match(form_row(day(4), '261113DUTC', ['Sugar-50lbs-10']), line(7, 70, '26-11-13-DUTC-001', 1, day(1)))
+    outcome = match(form_row(day(4), '261113ZORA', ['Sugar-50lbs-10']), line(7, 70, '26-11-13-ZORA-001', 1, day(1)))
     assert outcome['links'] == [] and '3 days from the Form date' in outcome['reasons'][0]
     # Only a missing SEQUENCE is forgiven: a different supplier code is a different lot.
-    outcome = match(form_row(day(1), '261113DUT', ['Sugar-50lbs-10']), line(7, 70, '26-11-13-DUTC-001', 1, day(1)))
-    assert outcome['links'] == [] and outcome['reasons'] == ['No FL receipt uses lot 261113DUT.']
+    outcome = match(form_row(day(1), '261113ZOR', ['Sugar-50lbs-10']), line(7, 70, '26-11-13-ZORA-001', 1, day(1)))
+    assert outcome['links'] == [] and outcome['reasons'] == ['No FL receipt uses lot 261113ZOR.']
 
 
 def test_a_lot_on_the_row_with_no_receipt_is_listed_even_when_another_lot_matches():
@@ -369,7 +372,7 @@ def test_sync_links_the_clear_match_and_lists_the_rest(plant):
 
 @pytest.mark.db
 def test_sync_links_the_live_forms_short_lot_numbers(plant):
-    """The lots as the real Form writes them (261113DUTC) against FL's full codes (26-11-13-DUTC-001)."""
+    """The lots as the real Form writes them (261113ZORA) against FL's full codes (26-11-13-ZORA-001)."""
     honey, sugar = plant.product('Honey Clover'), plant.product('Sugar Brown')
     tag = ''.join(chr(ord('G') + int(c, 16)) for c in plant.tag[2:6])    # four letters, like a real supplier code; this test's own
     honey_lot, honey_tx = plant.receive(honey, 3000, day(2), code=f'26-11-13-{tag}-001')
@@ -399,7 +402,7 @@ def test_a_second_night_adds_nothing_and_a_changed_row_is_saved_as_a_new_version
     assert (third['rows_new'], third['links_new']) == (1, 1)
     plant.cur.execute('SELECT bol_number FROM receiving_form_rows WHERE row_key = %s ORDER BY id',
                       (stamp(day(1)) + '|1',))
-    assert [r['bol_number'] for r in plant.cur.fetchall()][-2:] == ['632054', '999']     # both versions are kept
+    assert [r['bol_number'] for r in plant.cur.fetchall()][-2:] == ['880417', '999']     # both versions are kept
 
 
 @pytest.mark.db
@@ -535,7 +538,7 @@ def test_bol_photo_is_listed_and_streamed_only_for_a_named_person(client, linked
     listed = client.get(path, headers=key('floor'))
     assert listed.status_code == 200, listed.text
     photos = listed.json()['photos']
-    assert len(photos) == 2 and photos[0]['form_row_number'] == 2 and photos[0]['bol_number'] == '632054'
+    assert len(photos) == 2 and photos[0]['form_row_number'] == 2 and photos[0]['bol_number'] == '880417'
     assert 'drive_file_id' not in photos[0]                              # the Drive id never leaves the API
     for who in ('floor', 'office', 'owner'):
         photo = client.get(f'{path}/{photos[0]["photo_id"]}/file', headers=key(who))
@@ -790,6 +793,29 @@ def test_a_bol_match_accepts_the_only_purchased_product_the_wording_can_mean():
     # The receipt is for another product than the one the wording means, or the wording is only a number.
     assert shelf_match(typed('Rye Crumb'), arrived(4, 'Peas'))['links'] == []
     assert shelf_match(typed('40'), arrived(1, 'Rye Cracker Crumbs – 40 LB'))['links'] == []
+
+
+def test_the_bol_product_check_looks_at_every_purchased_product_whatever_the_resolver_says():
+    shelf = Shelf()
+    # The wording is exactly a finished product's name: the delivery is still the purchased one.
+    shelf.catalog.append({'id': 20, 'name': 'Rye Crumb', 'type': 'finished'})
+    assert shelf.delivery_basis('Rye Crumb', 1, None) == receiving_form.ONLY_PURCHASED
+    assert shelf.delivery_basis('Rye Crumb', 2, 'resolver_candidate') is None        # a finished product is no delivery
+    # Nine grades: one more than the resolver ever returns. None of them is picked, on any basis.
+    shelf.catalog += [{'id': 30 + n, 'name': f'Corn Meal Grade {n}', 'type': 'ingredient'} for n in range(9)]
+    for basis in (None, 'resolver_candidate', 'words_in_name', 'resolver_match'):
+        assert shelf.delivery_basis('Corn Meal', 38, basis) is None
+    assert shelf.delivery_basis('Corn Meal Grade 8', 38, 'same_name') == 'same_name'
+    # A learned alias has words of its own; a name nobody can place stays unconfirmed.
+    assert shelf.delivery_basis('Guisantes', 4, 'resolver_match') == 'resolver_match'
+    assert shelf.delivery_basis('Guisantes', 4, None) is None
+
+
+def test_a_note_typed_beside_the_last_column_does_not_stop_the_nightly_read():
+    cells = form_row(day(1), '26-11-12-ZORA-001', ['Peas-50lbs-4'])
+    cells += [''] * (len(HEADER) - len(cells)) + ['call them']
+    row, = receiving_form.parse_rows([HEADER, cells])
+    assert row['raw'][f'column {len(HEADER) + 1}'] == 'call them' and row['products'][0]['name'] == 'Peas'
 
 
 def test_a_singular_name_and_a_lot_without_its_sequence_number_still_match():

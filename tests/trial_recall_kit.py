@@ -13,8 +13,8 @@ DOWN = (ROOT / 'migrations/down/097_trial_recall_down.sql').read_text()
 NEW_TABLES = ('receiving_form_sync_runs', 'receiving_form_rows', 'receipt_bol_links', 'trial_recall_runs')
 ET = receiving_form.PLANT_TIMEZONE
 CUTOFF = date(2026, 11, 11)
-PHOTO = '1a7X-ZpzzF4PPfR6qbwNaLYHOkMUNn_P6'
-PHOTO_2 = '1O7QaIsBPsUyudfkIILnpRxfslrVor-JN'
+PHOTO = 'TEST-photo-one-00000000000000000AB'
+PHOTO_2 = 'TEST-photo-two-00000000000000000CD'
 # The real tab's heading row, in its real order.
 HEADER = ['$0.00', 'Was lot# entered into Odoo?', 'Timestamp', 'Name:',
           'Did you place new lot# stickers on the pallets received?', 'What lot# did you use?',
@@ -33,7 +33,7 @@ def stamp(on, hour=11, minute=47):
     return f'{on.month}/{on.day}/{on.year} {hour}:{minute:02d}:46'
 
 
-def form_row(on, lot, products, *, photo=PHOTO, bol='632054', carrier='Jack’s Eggs', name='Arturo', hour=11):
+def form_row(on, lot, products, *, photo=PHOTO, bol='880417', carrier='Sky Trucking', name='Sky', hour=11):
     link = ', '.join(f'https://drive.google.com/open?id={p}' for p in ([photo] if isinstance(photo, str) else photo or []))
     return ['', '', stamp(on, hour) if on else '', name, 'yes', lot, 'Yes', 'YES', bol, carrier, link, *products]
 
@@ -125,7 +125,7 @@ class Plant:
                              'VALUES (%s, %s, %s, %s)', (tx, self.cur.fetchone()['product_id'], lot, quantity))
         return tx
 
-    def receive(self, product, quantity, on, *, code=None, supplier_lot='SUP-1', bol='632054', **columns):
+    def receive(self, product, quantity, on, *, code=None, supplier_lot='SUP-1', bol='880417', **columns):
         lot = self.lot(product, code, supplier_lot)
         columns.setdefault('supplier_id', self.supplier)
         columns.setdefault('shipper_name', self.supplier_name)

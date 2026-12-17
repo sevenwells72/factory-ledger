@@ -49,7 +49,7 @@ function harness({ receipt, photos, photoType = 'image/jpeg' }) {
 const RECEIVE = { receipt_number: 'RCV-261112-001', action: 'receive', status: 'committed', transactions: [{ id: 5 }] };
 
 test('a receive receipt with a linked photo gets a "BOL photo" button that streams it through the API', async () => {
-  const h = harness({ receipt: RECEIVE, photos: [{ photo_id: 41, form_row_number: 152, bol_number: '632054' }] });
+  const h = harness({ receipt: RECEIVE, photos: [{ photo_id: 41, form_row_number: 152, bol_number: '880417' }] });
   await settle();
   const asked = h.calls.find(call => call.pathname.endsWith('/bol-photos'));
   assert.equal(asked.pathname, '/receipts/RCV-261112-001/bol-photos');
