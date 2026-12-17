@@ -23,12 +23,13 @@ from psycopg2.extras import Json
 
 import assistant_runtime as runtime
 import assistant_tools as catalog
+import permissions
 import write_tickets
 import resolution
 import stock_counts
 import assistant_replies as replies
 import assistant_service
-from assistant_intents import office_handoff, is_receive_continuation, customer_creation, customer_only
+from assistant_intents import office_handoff, order_end_request, is_receive_continuation, customer_creation, customer_only
 from assistant_voice import normalize_voice_text, normalize_order_code
 from assistant_receive import merge_receive_lot_facts, normalize_receive_arguments, package_facts, split_receive_items
 
@@ -1152,6 +1153,15 @@ def register_routes(app, api):
             state['_submitted_text'] = body.text
             state['language'] = replies.language(body.text, body.language or state.get('language', 'en'))
             handoff = office_handoff(body.text, state['language']) if not body.choice_id else None
+            person = write_tickets.identity(api, request)
+            if not body.choice_id and not permissions.permissions_for(person)['cancel_order']:
+                # Arturo: Luz, Miriam or Michael end an order, so he gets the answer and no Office button.
+                ending = order_end_request(body.text)
+                if not ending and handoff and 'action=cancel_order' in handoff['actions'][0]['href']:
+                    ending = 'cancel_order'
+                if ending:
+                    refusal = permissions.order_exit_refusal(ending, person['name'])
+                    handoff = {'kind': 'handoff', 'message': refusal[state['language'] == 'es'], 'actions': []}
             if handoff:
                 return save_turn(state, [handoff], body, actor, digest, lease)
             if not body.choice_id and is_receive_continuation(body.text):

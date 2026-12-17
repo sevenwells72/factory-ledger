@@ -199,6 +199,10 @@ def allowed(action, role):
 ORDER_EDIT_ACTIONS = frozenset({'add_order_lines', 'update_order_line', 'cancel_order_line',
                                 'update_order_header'})
 ORDER_EDITORS = frozenset({'Michael', 'Luz', 'Miriam'})
+# Ending a whole order (Michael, 2026-12-16, card A53): the same three people. Arturo still
+# creates orders, marks them Ready and ships them; Ship completes an order by itself and asks
+# none of these. Reopening stays Michael's alone, as the matrix already says.
+ORDER_EXIT_ACTIONS = frozenset({'cancel_order', 'close_order'})
 
 
 SHIPPED_QUANTITY_EDITORS = frozenset({'Michael', 'Luz'})
@@ -232,7 +236,7 @@ def require_inventory_person(identity, en, es):
 def person_allowed(action, identity):
     if not name_only(identity):
         return True
-    if action in ORDER_EDIT_ACTIONS:
+    if action in ORDER_EDIT_ACTIONS or action in ORDER_EXIT_ACTIONS:
         return identity.get('name') in ORDER_EDITORS
     if action in INVENTORY_ACTIONS:
         return inventory_person(identity)
@@ -244,6 +248,16 @@ def person_allowed(action, identity):
 def permissions_for(identity):
     role = role_of(identity)
     return {action: allowed(action, role) and person_allowed(action, identity) for action in ACTIONS}
+
+
+def order_exit_refusal(action, who):
+    """(English, Spanish): who may end or reopen a whole order, for a person who may not."""
+    en, es = label(action)
+    if action == 'reopen_order':
+        return (f'{who} cannot {en}. Only Michael can. Nothing was changed.',
+                f'{who} no puede {es}. Solo Michael puede hacerlo. No se cambió nada.')
+    return (f'{who} cannot {en}. Luz, Miriam or Michael can. Nothing was changed.',
+            f'{who} no puede {es}. Luz, Miriam o Michael pueden hacerlo. No se cambió nada.')
 
 
 def label(action):
@@ -262,6 +276,10 @@ def require(action, identity):
             fail(403, 'PERSON_NOT_ALLOWED', f'{who} cannot {en}. Luz or Michael can. Nothing was recorded.',
                  message_es=f'{who} no puede {es}. Luz o Michael pueden hacerlo. No se registró nada.',
                  action=action, role=role, actor=identity.get('name'), key_kind=identity.get('key_kind'))
+        if action in ORDER_EXIT_ACTIONS:
+            message, message_es = order_exit_refusal(action, who)
+            fail(403, 'PERSON_NOT_ALLOWED', message, message_es=message_es,
+                 action=action, role=role, actor=identity.get('name'), key_kind=identity.get('key_kind'))
         fail(403, 'PERSON_NOT_ALLOWED',
              f'{who} can view orders but not change them. Luz, Miriam or Michael can {en}.',
              message_es=f'{who} puede ver los pedidos pero no cambiarlos. Luz, Miriam o Michael pueden {es}.',
@@ -272,6 +290,11 @@ def require(action, identity):
         fail(403, 'OWNER_PROOF_REQUIRED',
              f'Choosing a name does not prove who you are. The owner must sign in with his own key or PIN to {en}.',
              message_es=f'Elegir un nombre no prueba quién eres. El dueño debe iniciar sesión con su propia clave o PIN para {es}.',
+             action=action, role=role, actor=identity.get('name'), key_kind=identity.get('key_kind'))
+    # A status change is one way to end an order, so its refusal says who can as well.
+    if (action in ORDER_EXIT_ACTIONS or action in ('reopen_order', 'update_order_status')) and role in (FLOOR, OFFICE, SELECTED_STAFF):
+        message, message_es = order_exit_refusal(action, who)   # his own key or PIN: the same plain answer
+        fail(403, 'ROLE_NOT_ALLOWED', message, message_es=message_es,
              action=action, role=role, actor=identity.get('name'), key_kind=identity.get('key_kind'))
     fail(403, 'ROLE_NOT_ALLOWED',
          f'{who} ({_ROLE_NAMES.get(role, "unknown role")}) is not allowed to {en}.',

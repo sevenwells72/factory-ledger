@@ -135,7 +135,7 @@
       const item={row,inputs,product,conversion};rows.push(item);
       const remove=ui.el('button',ui.t('Remove line','Quitar línea'),row);remove.type='button';remove.onclick=()=>{rows=rows.filter(r=>r!==item);row.remove();invalidate();};
     }
-    let lineHost;
+    let lineHost,orderLines=[],askWhyDropped=null;
     const orderAction=['add_order_lines','update_order_line','cancel_order_line','correct_shipped_quantity','update_order_header','update_order_status','mark_order_ready','close_order','cancel_order','reopen_order'].includes(action);
     if(orderAction){
       choices.order=picker(fields,'order','Sales order','Pedido de venta','order',async (selected,requestOptions={})=>{
@@ -155,7 +155,7 @@
             }
             controls.ready.checked=Boolean(mark.ready);controls.note.value=mark.note||'';readyLoaded=selected.id;readyIntent=null;
           }
-          if(controls.line_id){controls.line_id.replaceChildren();ui.el('option',ui.t('Choose line','Elige línea'),controls.line_id).value='';if(action==='correct_shipped_quantity')shippedLineChoices(order.lines);else for(const line of order.lines||[])ui.el('option','#'+line.line_id+' · '+line.product+' · '+line.quantity_lb+' lb · '+line.line_status,controls.line_id).value=line.line_id;}
+          if(controls.line_id){orderLines=order.lines||[];controls.line_id.replaceChildren();ui.el('option',ui.t('Choose line','Elige línea'),controls.line_id).value='';if(action==='correct_shipped_quantity')shippedLineChoices(order.lines);else for(const line of order.lines||[])ui.el('option','#'+line.line_id+' · '+line.product+' · '+line.quantity_lb+' lb · '+line.line_status,controls.line_id).value=line.line_id;askWhyDropped?.();}
           if(controls.status&&action==='update_order_status'){controls.status.replaceChildren();for(const status of options.statuses||[])ui.el('option',ui.t(...(reasonText[status]||[status,status])),controls.status).value=status;}
           if(action==='close_order'){controls.reason.replaceChildren();for(const reason of options.close_reasons||[])ui.el('option',ui.t(...reasonText[reason]),controls.reason).value=reason;if(!options.close_reasons?.length)ui.notice(ui.t('FL offers no close reason for this order.','FL no ofrece un motivo de cierre para este pedido.'),'neutral');}
           if(action==='update_order_header'){for(const name of ['customer_po','requested_ship_date','notes','notes_es'])controls[name].value=order[name]||'';controls.no_po.checked=!order.customer_po;controls.customer_po.disabled=!order.customer_po;
@@ -175,7 +175,10 @@
     }
     if(['update_order_line','cancel_order_line'].includes(action)){
       select('line_id','Order line','Línea del pedido',[]).required=true;
-      if(action==='update_order_line'){field('quantity_lb','New total ordered lb (optional)','Nuevas lb totales (opcional)','number');field('unit_price','New price per unit (optional)','Nuevo precio por unidad (opcional)','number');}
+      if(action==='update_order_line'){field('quantity_lb','New total ordered lb (optional)','Nuevas lb totales (opcional)','number');field('unit_price','New price per unit (optional)','Nuevo precio por unidad (opcional)','number');
+        const why=field('reason','This is what already shipped, so the rest is dropped. Why? (required)','Esto es lo que ya se envió, así que el resto se elimina. ¿Por qué? (requerido)','textarea');why.maxLength=500;
+        askWhyDropped=refused=>{const line=orderLines.find(l=>String(l.line_id)===controls.line_id.value),needed=refused===true||logic.dropsRest(line,controls.quantity_lb.value);why.parentElement.hidden=!needed;why.required=needed;why.disabled=!needed;};
+        askWhyDropped();controls.line_id.addEventListener('change',()=>askWhyDropped());controls.quantity_lb.addEventListener('input',()=>askWhyDropped());}
       if(action==='cancel_order_line')field('reason','Why is this line cancelled? (required)','¿Por qué se cancela esta línea? (requerido)','textarea',true);
     }
     // Correct a quantity after shipping (Michael, 2026-12-09): the ordered pounds only, with the paperwork photo and a reason.
@@ -322,7 +325,9 @@
         controller=ui.ticketCard(draft,request.path,request.body,{receiptPrefix:request.prefix,allowPhoto:false,onBusy:busy,
           onEdit:()=>{invalidate();form.hidden=false;},onCancel:()=>render(),
           onPrepared:result=>{if(action==='create_customer')offerExistingCustomer(result);},
-          onFailure:error=>{if(action==='create_customer')offerExistingCustomer(error.result);},
+          onFailure:error=>{if(action==='create_customer')offerExistingCustomer(error.result);
+            // More shipped since the order was loaded: FL asks for the reason, so show the box for it.
+            if(error.result?.detail?.error_code==='DROP_REASON_REQUIRED'&&askWhyDropped){askWhyDropped(true);form.hidden=false;}},
           onRecorded:()=>{const another=ui.el('button',ui.t('Another office action','Otra acción de oficina'),draft);another.type='button';another.onclick=render;}
         });draft.scrollIntoView({block:'start'});
       }catch(error){ui.failure(error);}finally{busy(false);}

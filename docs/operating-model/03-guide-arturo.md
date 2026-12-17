@@ -26,7 +26,8 @@ Every link must start with exactly `cns-factory-ledger.netlify.app`. Any other a
 | You can | You cannot (who can) |
 |---|---|
 | Receive, Make, Pack, Ship, Adjust, Found | Change the lines or the header of an order: you see orders, but Luz, Miriam or Michael change them |
-| Mark an order ready | Correct an ordered quantity after shipping (Luz or Michael) |
+| Enter a new order, mark an order ready, print its papers, ship it | Cancel, close or reopen a whole order. Luz, Miriam or Michael cancel or close it; only Michael reopens one. You do not see those buttons, and the Assistant tells you who can. When you ship the last of an order, FL completes it by itself, as always |
+| See the whole order, with its lines and receipts | Correct an ordered quantity after shipping (Luz or Michael) |
 | Void **your own** entry **on the same day** | Void another person's entry, or an older one (Michael) |
 | Close shortages, and give the supplier code to an unidentified lot. Only you and Michael can | Release a batch that is ON HOLD (Michael) |
 | Close a missing delivery photo with a typed reason | Enter something more than 14 days back (Michael) |

@@ -134,12 +134,12 @@ def ship_part(client, shipping, key, oid, line_id, pounds):
     assert done.status_code == 200, done.text
 
 
-def three_case_order(client, shipping, key):
+def three_case_order(client, shipping, key, po=None):
     """An order of 3 cases (25 lb each, $30 a case) plus pallets, on the shipping fixture."""
     from tests.test_order_tickets import create_body
-    r = client.post('/sales/orders/prepare', json=create_body(shipping, cases=3), headers=headers(key))
+    r = client.post('/sales/orders/prepare', json=create_body(shipping, cases=3, **({'customer_po': po} if po else {})), headers=headers(key))
     assert r.status_code == 200, r.text
-    done = commit(client, r.json(), key)
+    done = commit(client, r.json(), key, acknowledged_warnings=[w['code'] for w in r.json()['warnings'] if w.get('requires_ack')])
     assert done.status_code == 200, done.text
     return done.json()['order_id']
 

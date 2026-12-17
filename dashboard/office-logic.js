@@ -31,7 +31,7 @@
     if(action==='create_customer'){path='/customers/prepare';prefix='CUS';body.name=v.name;copy(['contact_name','email','phone','address','notes','notes_es']);}
     if(action==='create_order'){path='/sales/orders/prepare';body.customer_id=id(v.customer_id);body.customer_po=v.no_po?null:(v.customer_po||null);copy(['requested_ship_date','order_date','notes','notes_es']);body.lines=v.lines;}
     if(action==='add_order_lines'){path=order+'/lines/prepare';body.lines=v.lines;}
-    if(action==='update_order_line'){path=order+'/lines/'+id(v.line_id)+'/update/prepare';copy(['quantity_lb','unit_price']);}
+    if(action==='update_order_line'){path=order+'/lines/'+id(v.line_id)+'/update/prepare';copy(['quantity_lb','unit_price','reason']);if(typeof body.reason==='string'){body.reason=body.reason.trim();if(!body.reason)delete body.reason;}}
     if(action==='cancel_order_line'){path=order+'/lines/'+id(v.line_id)+'/cancel/prepare';body.reason=typeof v.reason==='string'?v.reason.trim():v.reason;}
     // A line that already shipped: Luz or Michael, with the paperwork photo and a typed reason (FL checks all three).
     if(action==='correct_shipped_quantity'){path=order+'/lines/'+id(v.line_id)+'/correct-shipped/prepare';copy(['quantity_lb','attachment_id']);body.reason=typeof v.reason==='string'?v.reason.trim():v.reason;}
@@ -94,6 +94,8 @@
   }
   // Lines whose ordered quantity can be corrected after shipping: products with shipped pounds, not cancelled.
   const shippedPounds=line=>Number(line?.readiness?.shipped_effective_lb??line?.shipped_lb??line?.quantity_shipped_lb??0)||0;
+  // Lowering a line to exactly what shipped drops the rest, so FL asks why (compared to 4 decimals, as FL keeps pounds).
+  const dropsRest=(line,pounds)=>{const four=n=>Math.round(Number(n)*10000),sent=four(shippedPounds(line));return !!line&&pounds!==''&&pounds!=null&&line.unit!=='each'&&!line.is_service&&sent>0&&four(pounds)===sent&&sent<four(line.quantity_lb);};
   const shippedLines=lines=>(lines||[]).filter(line=>line&&line.line_status!=='cancelled'&&!line.is_service&&line.unit!=='each'&&shippedPounds(line)>0);
   const duplicateNote=code=>'Duplicate of '+code;
   // What blocks the one Confirm button, from FL's read-only duplicate-check facts.
@@ -105,6 +107,6 @@
     else for(const p of original.problems||[])if(p.blocks)out.push(p);
     return out;
   }
-  const api={actions,shippedLines,shippedPounds,permission,permitted,build,exactOrder,duplicateNote,duplicateBlockers,resolvedLine,customerChoice,existingCustomer,productChoices,expectedPounds};
+  const api={actions,shippedLines,shippedPounds,dropsRest,permission,permitted,build,exactOrder,duplicateNote,duplicateBlockers,resolvedLine,customerChoice,existingCustomer,productChoices,expectedPounds};
   if(typeof module!=='undefined')module.exports=api;root.FLOffice=api;
 })(typeof window==='undefined'?globalThis:window);

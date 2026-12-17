@@ -109,7 +109,15 @@ def test_reduced_partial_line_does_not_block_other_line_completion(client, db_cu
     response = client.post(url, json={'mode': 'commit', 'lines': [{'line_id': first, 'quantity_lb': 40}]})
     assert response.status_code == 200, response.text
     assert response.json()['order_status'] == 'partial_ship'
+    # Dropping the rest needs a reason (card A53): the direct route has none, the ticket records it.
     response = client.patch(f"/sales/orders/{created['order_id']}/lines/{first}/update", params={'quantity_lb': 40})
+    assert response.status_code == 422 and response.json()['detail']['error_code'] == 'DROP_REASON_REQUIRED', response.text
+    draft = client.post(f"/sales/orders/{created['order_id']}/lines/{first}/update/prepare",
+                        json={'quantity_lb': 40, 'reason': 'The customer takes 40 lb'})
+    assert draft.status_code == 200, draft.text
+    response = client.post('/tickets/' + draft.json()['ticket'] + '/commit', json={
+        'payload_hash': draft.json()['payload_hash'],
+        'acknowledged_warnings': [w['code'] for w in draft.json()['warnings'] if w.get('requires_ack')]})
     assert response.status_code == 200, response.text
     response = client.post(url, json={'mode': 'commit', 'lines': [{'line_id': second, 'quantity_lb': 50}]})
     assert response.status_code == 200, response.text
