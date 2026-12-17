@@ -333,6 +333,7 @@ ROUTE_ACTIONS = {
     ('POST', '/exceptions/{exception_id}/approve'): 'approve_exception',
     ('POST', '/exceptions/{exception_id}/reject'): 'approve_exception',
     ('POST', '/exceptions/{exception_id}/hold-again'): 'rehold_lot',
+    ('POST', '/exceptions/{exception_id}/release-all'): 'approve_exception',
 }
 # Actor-reachable writes with no §4.3 row. Listed so the completeness test
 # names every exemption; each stays open to every named role as today.

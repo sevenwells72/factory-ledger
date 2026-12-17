@@ -94,6 +94,8 @@ ACTOR_ROUTES = frozenset({
     ('POST', '/exceptions/{exception_id}/reject'),
     ('GET', '/exceptions/{exception_id}/hold-again'),     # migration 112: what a re-hold would hold
     ('POST', '/exceptions/{exception_id}/hold-again'),    # migration 112: owner puts a released batch back on hold
+    ('GET', '/exceptions/{exception_id}/release-all'),    # every hold one wrong-lot correction placed
+    ('POST', '/exceptions/{exception_id}/release-all'),   # owner releases all of them at once
 })
 # §4.3: large-correction approval, late-entry acceptance, proof waiver and the
 # pre-make-adjust tag are the owner's to close. NO_SIGNED_COPY is Luz's own
@@ -1598,6 +1600,49 @@ def register_routes(app, api):
             owner_press.record(cur, result['rehold_exception_id'], owner_press.HELD_AGAIN, press, actor.get('id'))
             api._record_actor_write(cur, request, 'exceptions', result['rehold_exception_id'])
             return result
+
+    class ReleaseAllRequest(BaseModel):
+        hold_ids: list[int] = Field(..., max_length=5000)   # exactly the holds the list showed
+        note: str = Field(..., max_length=2000)
+        # Who is pressing (migration 113, owner_press.check).
+        pressed_by: Optional[Literal['michael', 'assistant']] = None
+        go_ahead_words: Optional[str] = Field(None, max_length=2000)
+        _words = field_validator('go_ahead_words')(_trimmed)
+
+        class Config:
+            extra = 'forbid'
+
+    def _release_all_owner(cur, actor):
+        import resolution_receipts
+        actor = resolution_receipts.current_actor(cur, actor)   # role and active as they are now
+        permissions.require('approve_exception', actor)
+        return actor
+
+    @app.get('/exceptions/{exception_id}/release-all')
+    def release_all_preview(exception_id: int, request: Request, _: bool = Depends(api.verify_api_key)):
+        """Every batch one press would release: the holds placed by the correction behind this item. Changes nothing."""
+        import wrong_lot_holds
+        actor = who(request)
+        permissions.require('approve_exception', actor)
+        with api.get_transaction() as cur:
+            _release_all_owner(cur, actor)
+            return dict(wrong_lot_holds.release_all_plan(cur, exception_id), press_choice_required=owner_press.active(cur))
+
+    @app.post('/exceptions/{exception_id}/release-all')
+    def release_all(exception_id: int, body: ReleaseAllRequest, request: Request, _: bool = Depends(api.verify_api_key)):
+        """Owner only (Michael, 2026-12-16): release every hold one wrong-lot correction placed, with one note and one
+        choice of who is pressing. Each batch is released and recorded as if released on its own; all or nothing."""
+        import wrong_lot_holds
+        actor = who(request)
+        permissions.require('approve_exception', actor)
+        if len(' '.join(body.note.split())) < 5:
+            fail(422, 'RELEASE_NOTE_REQUIRED', 'Type why these batches may ship (at least 5 characters).',
+                 message_es='Escribe por qué se pueden enviar estas tandas (al menos 5 caracteres).')
+        one = ResolveRequest(resolution_kind='released', note=body.note, pressed_by=body.pressed_by, go_ahead_words=body.go_ahead_words)
+        with api.get_transaction() as cur:
+            actor = _release_all_owner(cur, actor)
+            return wrong_lot_holds.release_all(cur, exception_id, body.hold_ids, lambda item_id: resolve_in_transaction(
+                api, cur, item_id, one, request, actor))
 
     @app.post('/exceptions/{exception_id}/approve')
     def approve_exception(exception_id: int, body: DecisionRequest, request: Request, _: bool = Depends(api.verify_api_key)):

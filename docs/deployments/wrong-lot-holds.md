@@ -28,6 +28,14 @@ The season is judged by the day the batch was made.
 
 **Release.** Only Michael, on the review list, with a note and the choice of who is pressing. Voiding the correction or recording a later one releases nothing. Putting a released batch back on hold also covers lots linked to it by a correction whose lots and entry are all known; never "possible" ones.
 
+**Release all holds of one correction** (changelog row 413, not deployed until Michael says yes). On each held batch of a correction that holds several, Michael's review list has the button "Release all N from this correction". It lists every batch and everything packed from it, asks for one note and who is pressing, and releases exactly that list in one step, or nothing.
+
+- Each batch gets its own release receipt with that note and that choice, as if released on its own.
+- Holds placed by another correction or for another reason stay. The list marks a lot that stays on hold because of one.
+- When another correction added a packed lot to one of these holds, that batch is listed under "Not released here" and is released on its own.
+- If anything joined or left the list after it was opened, nothing is released and the page says to open it again.
+- `GET` and `POST /exceptions/{id}/release-all`, owner only. No database change. Undo: put the previous code back; releases stay recorded, and a batch can be put back on hold.
+
 **Telling Michael.** One notice, emailed, for each correction that holds something or has shipments to look at. It takes the place of the "two kinds of lot" and "over 500 lb" emails for that correction, and says both things. Change 119 allows a notice of 100,000 characters, so the email lists every shipment. Shipments are listed with customer, order, date, lot and pounds. Nothing is sent to a customer.
 
 **When the hold fails.** The hold step waits at most about 2 seconds for anything busy. The correction stands. Michael gets an email and a review item saying nothing is on hold. It is tried again after 5 seconds, 1, 5 and 15 minutes, and every night by `scripts/exceptions_sweep.py`. When it saves, Michael gets one more email. `wrong_lot_hold_checks` has one row per checked correction, so a correction with no row at all is found and checked too. The nightly run ends as failed while any is left.

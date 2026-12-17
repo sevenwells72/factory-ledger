@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 19:40 — Button that releases all holds one wrong-lot correction placed (not deployed)
+- **File(s) changed:** `wrong_lot_holds.py`, `exceptions_enforcement.py`, `permissions.py`, `owner_press.py`, `exceptions.js`, `exceptions-guide.js`, `exceptions.html`, `test_wrong_lot_holds.py`, `test_wrong_lot_hold_ui.js`, `run-wrong-lot-hold.mjs`
+- **What changed:** Owner-only list and release of every hold one correction placed, with one note and the choice of who is pressing; tests, release notes, changelog row 413
+- **Why:** Michael's order of December 16, 2026
+
+---
+
 ## 2026-12-16 19:34 — Record the release of pull request 338 and database change 119
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/wrong-lot-holds.md`
 - **What changed:** Changelog row 412 and the LIVE line in the release notes

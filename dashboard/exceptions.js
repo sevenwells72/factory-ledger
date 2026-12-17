@@ -33,6 +33,7 @@
       if(ui.resolutionChoices(item).length){const button=tipped(actions,'button',ui.t('Resolve','Resolver'),'resolve');button.dataset.resolve=item.id;button.onclick=()=>open(item.id);}
       // Shortages and unidentified lots stay with Arturo or Michael (Michael, 2026-12-09); FL refuses anyone else.
       else if(Array.isArray(item.allowed_actions)&&['SHORTAGE','NEGATIVE_BALANCE','UNIDENTIFIED_LOT','WRONG_LOT_REVIEW'].includes(item.kind))ui.el('p',(item.detail?.review||[]).includes('OTHER_LOT_UNKNOWN')?ui.t('Stays here until it is fixed: void the correction and enter it again with both lots.','Queda aquí hasta que se corrija: anula la corrección y regístrala otra vez con los dos lotes.'):(item.detail?.review||[]).some(r=>['STATUS_DIFFERS','PACKED_LOT_HELD','HOLD_FAILED','HOLD_SAVED_LATER'].includes(r))?ui.t('Michael closes this one.','Michael cierra este.'):ui.t('Arturo or Michael closes this one.','Arturo o Michael cierra este.'),actions).className='muted inventory-people';
+      const together=sameCorrection(item);if(canRehold&&together>1){const all=tipped(actions,'button',ui.t('Release all '+together+' from this correction','Liberar las '+together+' de esta corrección'),'release_all');all.dataset.releaseAll=item.id;all.onclick=()=>openReleaseAll(item.id);}
     }}
     if(recent.length){const section=ui.el('section',undefined,content);section.className='panel';ui.el('h2',ui.t('Needs follow-up','Necesita seguimiento')+' · '+recent.length,section);renderRows(recent,section);}
     if(opening.length){const group=ui.el('details',undefined,content);group.className='panel opening-stock';ui.el('summary',ui.t('Opening-stock items','Elementos del inventario inicial')+' · '+opening.length,group);renderRows(opening,group);}
@@ -116,6 +117,32 @@
       try{const result=await ui.request('/exceptions/'+id+'/hold-again',{note:text,...choice});resolution.replaceChildren();ui.notice(ui.t(result.message,result.message_es),'good');await load();}
       catch(error){refused(error);confirm.disabled=false;}};
     resolution.scrollIntoView({block:'start'});}
+  // Release every hold one wrong-lot correction placed (owner only; the server decides). Other holds are never touched.
+  function sameCorrection(item){return item.kind==='WRONG_LOT_HOLD'?rows.filter(r=>r.kind==='WRONG_LOT_HOLD'&&r.transaction_id===item.transaction_id).length:0;}
+  async function openReleaseAll(id){selected=null;resolution.replaceChildren();let plan;
+    try{plan=await ui.request('/exceptions/'+id+'/release-all');}catch(error){refused(error);await load();return;}
+    const n=plan.batches.length,lb=v=>ui.formatNumber(Number(v))+' lb',panel=ui.el('section',undefined,resolution);panel.className='panel release-all';panel.dataset.releaseAllFor=id;
+    ui.el('h2',ui.t('Release all holds from correction '+plan.correction_receipt,'Liberar todas las retenciones de la corrección '+plan.correction_receipt),panel);
+    function list(batches,host){const ul=ui.el('ul',undefined,host);ul.className='release-all-batches';for(const b of batches){const li=ui.el('li',undefined,ul);li.dataset.batch=b.lot_id;
+      ui.el('strong',ui.t(b.product_name+' lot '+b.lot_code+(b.made_on?', made '+b.made_on:''),b.product_name+' lote '+b.lot_code+(b.made_on?', hecho el '+b.made_on:'')),li);
+      ui.el('span',b.certainty==='possible'?ui.t(' · only POSSIBLE',' · solo POSIBLE'):ui.t(' · CERTAIN',' · SEGURO'),li);
+      const lots=ui.el('ul',undefined,li);for(const x of b.lots){const here=lb(x.on_hand_lb),row=ui.el('li',ui.t((x.batch?'Batch':x.product_name+' lot '+x.lot_code)+': '+here+' here',(x.batch?'Tanda':x.product_name+' lote '+x.lot_code)+': '+here+' aquí'),lots);
+        if(x.stays_on_hold)ui.el('strong',ui.t(' · STAYS ON HOLD because of another hold',' · SIGUE RETENIDO por otra retención'),row);}}}
+    if(n){ui.el('p',n===1?ui.t('This releases 1 batch and everything packed from it. Holds placed by another correction or for another reason stay. Stock does not change.','Esto libera 1 tanda y todo lo empacado con ella. Las retenciones de otra corrección o por otro motivo siguen. El inventario no cambia.'):ui.t('This releases these '+n+' batches and everything packed from them. Holds placed by another correction or for another reason stay. Stock does not change.','Esto libera estas '+n+' tandas y todo lo empacado con ellas. Las retenciones de otra corrección o por otro motivo siguen. El inventario no cambia.'),panel);
+      list(plan.batches,panel);const p=ui.el('p',ui.t('On hold here now: '+lb(plan.on_hand_lb)+' · Can ship after this: '+lb(plan.can_ship_lb),'Retenido aquí ahora: '+lb(plan.on_hand_lb)+' · Se podrá enviar después: '+lb(plan.can_ship_lb)),panel);p.className='notice';}
+    if(plan.left_out.length){ui.el('h3',ui.t('Not released here','No se libera aquí'),panel);ui.el('p',ui.t('Another correction also put a lot on these holds. Release them one by one with Resolve.','Otra corrección también puso un lote en estas retenciones. Libéralas una por una con Resolver.'),panel);list(plan.left_out,panel);}
+    const cancelTo=host=>{const c=ui.el('button',ui.t('Cancel','Cancelar'),host);c.type='button';c.onclick=()=>resolution.replaceChildren();};
+    if(!n){if(!plan.left_out.length)ui.el('p',ui.t('Nothing from this correction is on hold anymore.','Ya no hay nada retenido por esta corrección.'),panel);const actions=ui.el('div',undefined,panel);actions.className='row-actions';cancelTo(actions);resolution.scrollIntoView({block:'start'});return;}
+    const label=ui.el('label',ui.t('Why may all of these ship? (required)','¿Por qué se puede enviar todo esto? (obligatorio)'),panel),note=ui.el('textarea',undefined,label);note.name='note';note.required=true;note.maxLength=2000;
+    const press=plan.press_choice_required?pressField(panel):null,actions=ui.el('div',undefined,panel);actions.className='row-actions';
+    const confirm=ui.el('button',n===1?ui.t('Release 1 batch','Liberar 1 tanda'):ui.t('Release all '+n+' batches','Liberar las '+n+' tandas'),actions);confirm.type='button';confirm.className='primary';confirm.dataset.confirmReleaseAll=id;cancelTo(actions);
+    confirm.onclick=async()=>{const text=note.value.split(/\s+/).filter(Boolean).join(' ');
+      if(text.length<5){ui.notice(ui.t('Type why these batches may ship (at least 5 characters).','Escribe por qué se pueden enviar estas tandas (al menos 5 caracteres).'));note.focus({preventScroll:true});inView();return;}
+      let choice={};try{if(press)choice=press();}catch(error){refused(error);return;}
+      confirm.disabled=true;
+      try{const result=await ui.request('/exceptions/'+id+'/release-all',{hold_ids:plan.hold_ids,note:text,...choice});resolution.replaceChildren();ui.notice(ui.t(result.message,result.message_es),'good');inView();await load();}
+      catch(error){refused(error);confirm.disabled=false;}};
+    resolution.scrollIntoView({block:'start'});}
   const byReceipt=list=>{const number=new URLSearchParams(location.search).get('receipt');return number?list.filter(r=>(r.receipt_number||r.ticket_receipt_number)===number):list;};
   async function load({background=false}={}){try{const result=await ui.request('/exceptions?status=open&limit=1000',undefined,{background});rows=byReceipt(result.exceptions||[]);
     // Read-only list of shortages closed without a count; a failure here never hides the open queue.
@@ -192,5 +219,5 @@
     if(outcome.status==='declined')ui.el('p',ui.t('Rejected; no stock was posted.','Rechazada; no se registró movimiento de inventario.'),box);
     if(kind==='unverified'&&outcome.status==='resolved'){const p=ui.el('p',undefined,box);unverifiedBadge(p);p.append(' ');ui.el('span',ui.t('Closed without a count. No stock was changed.','Cerrada sin conteo. No se cambió el inventario.'),p);}
   }
-  window.addEventListener('ledger-auth',load);window.addEventListener('ledger-language',()=>{render();renderForm();});window.addEventListener('ledger-signout',()=>{rows=[];closedUnverified=[];ownerPressed=[];selected=null;content.replaceChildren();resolution.replaceChildren();});ui.ready.then(()=>{if(ui.session.actor)load({background:true});}).catch(()=>{});
+  window.addEventListener('ledger-auth',load);window.addEventListener('ledger-language',()=>{render();if(selected)renderForm();});window.addEventListener('ledger-signout',()=>{rows=[];closedUnverified=[];ownerPressed=[];selected=null;content.replaceChildren();resolution.replaceChildren();});ui.ready.then(()=>{if(ui.session.actor)load({background:true});}).catch(()=>{});
 })();

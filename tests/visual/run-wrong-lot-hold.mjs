@@ -120,8 +120,34 @@ try {
   assert.equal(sql(`SELECT count(*) FROM lot_holds WHERE released_at IS NULL AND lot_id=${two.id}`), '0');
   assert.equal(sql(`SELECT count(*) FROM lot_holds WHERE released_at IS NULL AND lot_id=${one.id}`), '2'); assert.equal(stock(), kept, 'holding and releasing move no stock');
 
+  // 4. One button releases everything one correction placed; the holds of the other corrections stay.
+  const staff = page; page = await context.newPage(); page.setDefaultTimeout(30000); page.on('pageerror', e => errors.push(e.message));
+  await page.route('**/*', r => new URL(r.request().url()).origin === origin ? r.continue() : r.abort());
+  const reasonNow = page.locator('#entry-form [name=reason_code]');
+  await page.goto(origin + '/dashboard/entry.html?action=adjust'); await page.locator('#entry-form').waitFor();
+  const pickNow = async (picker, query) => { const b = page.locator('[data-picker="' + picker + '"]'); await b.locator('input').fill(query); await b.getByRole('button', {name: 'Search', exact: true}).click();
+    const sel = b.getByText(/^(Selected|Seleccionado): /), opt = b.locator('.picker-options button').first(); await sel.or(opt).first().waitFor(); if (!(await sel.isVisible())) await opt.click(); await sel.waitFor(); };
+  await pickNow('lot', yoshon.code); await page.locator('#entry-form [name=delta_lb]').fill('90'); await reasonNow.selectOption('wrong_lot'); await pickNow('other_lot', regular.code);
+  await page.locator('#entry-form [name=note]').fill('Third tag was read'); await page.getByRole('button', {name: 'Prepare draft', exact: true}).click();
+  const third = page.locator('#resolution'); await third.locator('[data-warning-info=WRONG_LOT_HOLD]').waitFor(); for (const tick of await third.locator('[data-warning]').all()) await tick.check();
+  await third.getByRole('button', {name: 'Record', exact: true}).click(); await third.locator('.good a').waitFor();
+  const placed = sql("SELECT max(transaction_id) FROM exceptions WHERE kind='WRONG_LOT_HOLD'"), before = stock();
+  const open = where => sql(`SELECT count(*) FROM lot_holds h JOIN lot_holds r ON r.id=COALESCE(h.root_hold_id,h.id) WHERE h.released_at IS NULL AND r.transaction_id${where}${placed}`);
+  assert.equal(open('='), '3'); const others = open('<>');
+  await page.close(); page = staff; await page.reload(); await page.locator('[data-release-all]').first().waitFor();
+  assert.equal(await page.locator('[data-release-all]').count(), 2, 'only on the batches of the correction that holds several');
+  await fits(); await shot('release-all-list'); await page.locator('[data-release-all]').first().click();
+  const all = page.locator('.release-all'); await all.waitFor(); const words = await all.innerText();
+  for (const text of ['SUN-ONE', 'SUN-TWO', 'CASE-ONE', 'STAYS ON HOLD', 'Release all 2 batches']) assert.ok(words.includes(text), text + ' in ' + words);
+  await fits(); await shot('release-all'); await page.locator('#language').click(); assert.match(await all.innerText(), /SIGUE RETENIDO[\s\S]*Liberar las 2 tandas/); await shot('release-all-es'); await page.locator('#language').click();
+  await all.locator('[name=note]').fill('Bag tags checked on both'); await page.locator('[data-confirm-release-all]').click();
+  await page.locator('#notice', {hasText: 'who is pressing'}).waitFor(); assert.equal(open('='), '3', 'nothing released without the choice');
+  await all.locator('input[type=radio][value=michael]').check(); await page.locator('[data-confirm-release-all]').click();
+  await page.locator('#notice', {hasText: 'Released 2 held batches'}).waitFor(); await shot('release-all-done');
+  assert.equal(open('='), '0'); assert.equal(open('<>'), others, 'holds of the other corrections stay'); assert.equal(stock(), before, 'releasing all moves no stock');
+
   assert.deepEqual(errors, []);
-  console.log('PASS: a wrong-lot correction puts the batches on hold, says why in both languages, and Michael releases them one by one (' + first.receipt_number + ')');
+  console.log('PASS: a wrong-lot correction puts the batches on hold, says why in both languages, and Michael releases them one by one or all of one correction at once (' + first.receipt_number + ')');
 } catch (error) {
   await page?.screenshot({path: out + '/failure.png', fullPage: true}).catch(() => {});
   console.error('Page errors:', errors);

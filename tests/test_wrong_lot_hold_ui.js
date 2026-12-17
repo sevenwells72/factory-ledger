@@ -83,3 +83,40 @@ test('the list badge helper shows both languages, escapes, and says nothing for 
     '<small data-hold-why data-hold-possible><span lang="en">only POSSIBLE &#60;x&#62;</span> / <span lang="es">solo POSIBLE</span></small>');
   assert.equal(F.holdWhy({ on_hold: true }), ''); assert.equal(F.holdWhy(null), '');
 });
+
+const plan = { correction_receipt: 'ADJ-1', hold_ids: [5, 6, 7], on_hand_lb: 950, can_ship_lb: 500, press_choice_required: true, left_out: [],
+  batches: [{ exception_id: 300, hold_id: 5, lot_id: 9, lot_code: 'B-1', product_name: 'Sunshine', made_on: '2026-12-02', certainty: 'possible',
+    lots: [{ lot_id: 9, lot_code: 'B-1', product_name: 'Sunshine', on_hand_lb: 300, batch: true, stays_on_hold: false }, { lot_id: 10, lot_code: 'P-1', product_name: 'Sunshine 25 lb', on_hand_lb: 150, batch: false, stays_on_hold: true }] },
+  { exception_id: 301, hold_id: 7, lot_id: 12, lot_code: 'B-2', product_name: 'Setton', made_on: '2026-12-03', certainty: 'possible', lots: [{ lot_id: 12, lot_code: 'B-2', product_name: 'Setton', on_hand_lb: 500, batch: true, stays_on_hold: false }] }] };
+const together = async (rows, owner, shown = plan) => { const h = page((p, body) => p.startsWith('/exceptions?status=open') ? { exceptions: rows, count: rows.length } : p.startsWith('/exceptions?') ? { exceptions: [] }
+  : p === '/auth/whoami' ? { permissions: { rehold_lot: owner } } : p.endsWith('/release-all') ? (body ? { message: 'Released 2', message_es: 'Se liberaron 2' } : shown) : rows[0]);
+  h.run('exceptions.js'); await settle(); return h; };
+const two = [{ ...item, transaction_id: 70 }, { ...item, id: 301, transaction_id: 70 }, { ...item, id: 302, transaction_id: 71 }];
+const releaseAll = h => descendants(h.get('content')).filter(n => n.dataset.releaseAll);
+
+test('the release-all button is for Michael, and only where one correction holds several batches', async () => {
+  const h = await together(two, true);
+  assert.deepEqual(releaseAll(h).map(n => [n.dataset.releaseAll, n.textContent, n.es]).sort((a, b) => a[0] - b[0]), [300, 301].map(id => [id, 'Release all 2 from this correction', 'Liberar las 2 de esta corrección']));
+  assert.equal(releaseAll(await together(two, false)).length, 0);
+});
+
+test('release all lists every batch, says what stays on hold, asks for one note and who is pressing, and sends exactly the list shown', async () => {
+  const h = await together(two, true); await releaseAll(h).find(n => n.dataset.releaseAll === 300).onclick(); await settle();
+  const panel = () => descendants(h.get('resolution')), all = words(panel());
+  for (const text of ['Sunshine lot B-1, made 2026-12-02', 'Setton lote B-2, hecho el 2026-12-03', ' · STAYS ON HOLD because of another hold', ' · SIGUE RETENIDO por otra retención',
+    'On hold here now: 950 lb · Can ship after this: 500 lb', 'Release all 2 batches', 'Liberar las 2 tandas']) assert.ok(all.includes(text), text);
+  const confirm = panel().find(n => n.dataset.confirmReleaseAll), note = panel().find(n => n.name === 'note'), posts = () => clone(h.calls.filter(c => c.body));
+  await confirm.onclick(); assert.equal(posts().length, 0); assert.match(h.notices.at(-1)[0], /at least 5 characters/);
+  note.value = 'Bag tags checked'; await confirm.onclick(); assert.equal(posts().length, 0); assert.match(h.notices.at(-1)[0], /who is pressing/);
+  const michael = panel().find(n => n.type === 'radio' && n.value === 'michael'); michael.checked = true; michael.onchange();
+  await confirm.onclick(); await settle();
+  assert.deepEqual(posts(), [{ pathname: '/exceptions/300/release-all', body: { hold_ids: [5, 6, 7], note: 'Bag tags checked', pressed_by: 'michael' } }]);
+  assert.equal(h.notices.at(-1)[0], 'Released 2');
+});
+
+test('a batch another correction added to is shown as not released here', async () => {
+  const h = await together(two, true, { ...plan, batches: [], left_out: [plan.batches[0]], hold_ids: [] }); await releaseAll(h).find(n => n.dataset.releaseAll === 300).onclick(); await settle();
+  const panel = descendants(h.get('resolution'));
+  assert.ok(words(panel).includes('Not released here') && words(panel).includes('No se libera aquí'));
+  assert.equal(panel.some(n => n.dataset.confirmReleaseAll), false);
+});
