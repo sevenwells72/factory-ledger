@@ -239,7 +239,7 @@ def test_other_disagreements_fail_with_the_values_shown(plant, changes, field):
 @pytest.mark.db
 def test_a_form_row_with_no_fl_receipt_fails_and_is_listed(plant):
     plant.chain()
-    read = sheet(plant.form_row(day(1), 'GHOST-LOT', ['Sugar brown-50lbs-225']))
+    read = sheet(plant.form_row(day(1), 'GHOST-LOT', ['Sugar brown-50lbs-225'], bol='ABSENT-913'))
     analysis, email = drill(plant, read)
     forward = analysis['forward']
     assert forward['result'] == 'fail' and forward['receipts'] == [] and forward['traces'] == []
@@ -1232,3 +1232,86 @@ def test_the_command_reads_the_books_in_real_read_only_transactions(_db_connecti
     assert 'Trial recall, Wed Nov 18, 2026.' in email['text']
     with pytest.raises(Exception, match='read-only transaction'):
         trial_recall_drill.read_only(url, lambda cur: cur.execute("INSERT INTO migration_markers (name) VALUES ('x')"))
+
+
+@pytest.mark.db
+def test_warning_in_both_directions_and_separate_fl_photo(plant):
+    chain, read = clean(plant)
+    read['values'][1][5] = ''
+    plant.cur.execute("""INSERT INTO attachments
+        (transaction_id, kind, attachment_ref, storage_path, sha256, content_type, bytes, uploaded_by_actor_id)
+        VALUES (%s,'bol','fake-81','test/81',repeat('a',64),'image/jpeg',512,%s)""", (chain['receipt'], plant.actor))
+    report, email = drill(plant, read)
+    for direction in ('forward', 'backward'):
+        assert report[direction]['result'] == 'pass'
+        assert any('Warning:' in n and '(blank)' in n for n in report[direction]['notes'])
+    assert 'may duplicate' in email['text']
+    read['values'][1][10] = ''
+    report, _ = drill(plant, read)
+    assert report['forward']['receiving_result'] == 'unverified'
+    assert report['backward']['evidence_result'] == 'unverified'
+
+
+@pytest.mark.db
+def test_packaging_only_is_listed_mixed_and_unclear_still_fail(plant):
+    from tests.trial_recall_kit import form_row
+    plant.product('Blue carton', 'packaging')
+    def row(*names):
+        return form_row(day(2), '', names, name='Sky', bol='FICT-883', photo=None)
+    boxes = row(plant.name('Blue carton'), 'Empty bags')
+    read = sheet(boxes)
+    assert receiving_form.sync(plant.cur, read)['packaging'][0]['status'] == 'packaging, not tested'
+    report, email = drill(plant, read)
+    assert report['forward']['result'] == 'no_eligible_lot' and 'packaging, not tested' in email['text']
+    for unknown in (row('Bag of flour'), row('Empty boxes', 'Rye'), row('Paper'), row('Rye')):
+        report, _ = drill(plant, sheet(boxes, unknown))
+        assert report['forward']['result'] == 'fail'
+        assert [r['row_number'] for r in report['unmatched_rows']] == [3]
+
+
+@pytest.mark.db
+def test_multiple_supplier_codes_on_one_delivery_stay_pooled(plant):
+    lot, _ = plant.receive(plant.product('Sugar Brown'), 11250, day(2), supplier_lot=None, bol='SK-56')
+    plant.cur.execute("INSERT INTO lot_supplier_codes(lot_id,supplier_lot_code) VALUES (%s,'ZA-5'),(%s,'ZA-6')",
+                      (lot, lot))
+    bol = good_bol(plant, bol_number='SK-56')
+    bol['lines'][0]['lot_numbers'] = ['ZA-6', 'ZA-5']
+    report, email = drill(plant, sheet(plant.form_row(day(2), lot, ['Sugar Brown-50lbs-225'],
+                                                     name='Sky', bol='SK-56')), bol=bol)
+    assert report['forward']['receiving_result'] == 'pass'
+    assert 'Pooled lot' in email['text'] and 'ZA-5, ZA-6' in email['text']
+
+
+@pytest.mark.db
+@pytest.mark.parametrize('kind', ['make', 'ship', 'possible'])
+def test_corrections_keep_both_lots_and_hold_history(plant, kind, pre_098_contract):
+    cur = plant.cur
+    for number in ('091', '096', '109', '118', '101', '103', '105', '106', '112', '113', '119'):
+        cur.execute(next((ROOT / 'migrations').glob(number + '_*.sql')).read_text())
+    chain, read = clean(plant)
+    if kind == 'ship':
+        product, recorded = chain['cases'], chain['case_lot']
+        used = plant.lot(product)
+        plant.post('pack', [(chain['batch_lot'], -10), (used, 10)], day(2))
+    else:
+        product, recorded = chain['sugar'], chain['sugar_lot']
+        used, _ = plant.receive(product, 500, day(1), bol='XT-443')
+        read['values'].append(plant.form_row(day(1), used, ['Sugar Brown-50lbs-10'], bol='XT-443', name='Sky'))
+    fix = plant.post('adjust', [(recorded, 10), (used, -10)], day(5), reason_code='wrong_lot')
+    cur.execute("""INSERT INTO wrong_lot_corrections(transaction_id, product_id, recorded_lot_id,
+                   used_lot_id, quantity_lb, entry_transaction_id) VALUES (%s,%s,%s,%s,10,%s)""",
+                (fix, product, recorded, used, chain.get(kind)))
+    cur.execute("""INSERT INTO lot_holds(lot_id, reason_code, transaction_id, detail)
+                   VALUES (%s,'WRONG_LOT_CORRECTION',%s,'{"certainty":"possible","why":"Check this batch"}')""",
+                (chain['batch_lot'], chain['make']))
+    report, email = drill(plant, read)
+    assert 'ON HOLD' in email['text'] and 'Check this batch' in email['text']
+    for direction in ('forward', 'backward'):
+        note, = report[direction]['chain']['wrong_lot_corrections']
+        assert note['link'] == ('possible' if kind == 'possible' else 'corrected')
+        assert all(plant.lots[n] in note['label'] for n in (recorded, used))
+        assert note['label'] in email['text']
+    if kind != 'ship':
+        assert {i['lot_id'] for i in report['backward']['ingredients']} == {recorded, used}
+    else:
+        assert used in {i['lot_id'] for i in report['backward']['made_lots']}

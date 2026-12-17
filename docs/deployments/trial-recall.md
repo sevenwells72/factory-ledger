@@ -27,7 +27,7 @@ permission beyond the two read-only ones is refused. No photo is ever copied or 
 **Nightly** (`scripts/receiving_form_sync.py`, started by the `exceptions-sweep` cron when
 `RECEIVING_FORM_SYNC_ENABLED=1`):
 
-1. Read the tab. Every row dated on or after **2026-11-11** (`RECEIVING_FORM_START_DATE` overrides) is saved
+1. Read the tab. Every row dated on or after **2026-11-11** (`RECEIVING_FORM_START_DATE` may move this later) is saved
    as it was seen in `receiving_form_rows`. A row that is later edited (or moves) in the sheet is saved again as
    a new version; nothing is ever updated.
 2. Match each row to its FL receipt by **date + internal lot + product**:
@@ -48,6 +48,12 @@ permission beyond the two read-only ones is refused. No photo is ever copied or 
      leave exactly **one** FL receipt line and **one** Form product unaccounted for, they are still linked, and
      the link says `product: not_confirmed`. That line is UNVERIFIED wherever it is used; wording alone never
      fails anything. With two or more left over on either side nothing is guessed. The basis is saved on the link.
+   - If the lot is missing or a single lot finds no nearby receipt, try the whole BOL number.
+     It must identify exactly one posted delivery across all dates. Require a product fit and at most
+     one day between dates. Do not use a partial number, ambiguous product candidate or leftover line.
+     Show the two lot values as a warning. Other disagreements can still fail the test.
+   - List rows as **packaging, not tested** only if every product has an exact packaging-only catalog
+     name or a clear packaging name on the short list. Mixed and uncertain rows stay in the test.
    - Only posted, not-voided receipts count (`ledger_current_transactions`, `effective_status='posted'`).
 3. **Clear match** (exactly one FL receipt line fits a Form product) → a link record in `receipt_bol_links`
    (Form row + Drive file id + what agreed).
@@ -92,7 +98,13 @@ picks finished lots first made on or after it; an older ingredient in the chain 
 tested"** and is left out of the flags. If nothing is eligible the test says **"No eligible lot"**; that is not a
 failure.
 
-**Test 1, forward.** A random Form row (on/after the cutoff) that has a BOL photo.
+**Test 1, forward.** A random eligible Form row on or after the cutoff. This includes unmatched rows
+even if there is no photo, and rows with a delivery image in FL. The drill reports FL photo records
+separately and does not open the stored file or count it as independent evidence. An FL image and the
+Form button can show the same photo. Keep both pending a decision.
+
+Show the full supplier list on pooled lots. Include both sides of wrong-lot corrections, identify
+possible exposure separately and show open and released holds. Use recorded lines for stock totals.
 
 1. The photo is read by the existing extraction model (`extraction.extract_bol`, same model and key as document
    intake): product, supplier, manufacturer, carrier, quantity, lot numbers, BOL and reference numbers. Only

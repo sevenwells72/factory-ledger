@@ -54,6 +54,8 @@ from psycopg2.extras import Json
 import extraction
 import google_evidence
 import lot_trace
+import lot_holds
+import wrong_lot
 from lot_trace_backward import BackwardTrace
 import permissions
 import receiving_form
@@ -234,8 +236,12 @@ def summarize_forward(cur, graph):
                                                                    if shipment.get('order_reference') else []),
                 'lot_id': node['lot_id'], 'lot_code': node['lot_code'], 'product_id': node['product_id'],
                 'product_name': node['product_name'], 'quantity_lb': float(shipment['quantity_lb']),
+                'possible': bool(node.get('possible')), 'corrected': bool(shipment.get('corrected')),
+                'wrong_lot': shipment.get('wrong_lot', []),
                 'shipment_ids': list(shipment.get('shipment_ids') or [])})
     steps = [{'transaction_id': edge['transaction_id'], 'type': edge['type'], 'date': edge.get('produced_date'),
+              'possible': bool(by_id[edge['source_lot_id']].get('possible')),
+              'corrected': bool(edge.get('corrected')), 'wrong_lot': edge.get('wrong_lot', []),
               'source_lot_id': edge['source_lot_id'],
               'source_lot_code': by_id.get(edge['source_lot_id'], {}).get('lot_code'),
               'source_product': by_id.get(edge['source_lot_id'], {}).get('product_name'),
@@ -243,10 +249,11 @@ def summarize_forward(cur, graph):
               'output_lot_code': edge.get('batch_lot_code'), 'output_product': edge.get('batch_product'),
               'output_quantity': edge['output_quantity']} for edge in graph['consumption']]
     return _plain({
+        'wrong_lot_corrections': graph.get('wrong_lot_corrections', []),
         'start_lot_id': graph['start_lot_id'],
         'lots': [{'lot_id': n['lot_id'], 'lot_code': n['lot_code'], 'product_id': n['product_id'],
                   'product_name': n['product_name'], 'product_type': n['product_type'], 'unit': n['unit'],
-                  'on_hand': n['on_hand']} for n in graph['lots']],
+                  'possible': bool(n.get('possible')), 'on_hand': n['on_hand']} for n in graph['lots']],
         'steps': steps, 'shipments': shipments,
         'customers': sorted({s['customer'] or 'customer not named on the shipment' for s in shipments}),
         'gaps': graph['gaps'], 'quantity_basis': graph['quantity_basis']})
@@ -390,7 +397,10 @@ def chain_facts(cur, lot_ids, cutoff):
                  f'Order {row["order_number"]} ({row["customer_name"]}) was closed "shipped, not recorded" for '
                  f'{", ".join(row["products"])}. Product may have gone to that customer with no shipment in the '
                  f'books, so the lots it took are unknown.', sales_order_id=row['id'])
-    return _plain({'lots': [{key: lot[key] for key in (
+    ids = set(lot_ids)
+    corrections = [c for c in wrong_lot.corrections(cur, TraceApi()) if ids.intersection(wrong_lot.lot_ids(c))]
+    return _plain({'wrong_lot_corrections': corrections, 'holds': lot_holds.history(cur, lot_ids),
+                   'lots': [{key: lot[key] for key in (
         'lot_id', 'lot_code', 'product_id', 'product_name', 'product_type', 'unit', 'received', 'made', 'used',
         'shipped', 'adjusted_in', 'adjusted_out', 'on_hand', 'supplier_lots', 'identity_status')}
         for lot in lots.values()], 'flags': _levelled(flags), 'shipments': shipments})
@@ -422,38 +432,51 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
     """
     api = api or TraceApi()
     rng = rng or random.SystemRandom()
+    cutoff = max(cutoff, CUTOFF)
     rows = receiving_form.current_rows(receiving_form.parse_rows(sheet['values'], sheet.get('time_zone')), cutoff)
-    receipts = receiving_form.load_receipts(cur, cutoff - timedelta(days=receiving_form.DATE_TOLERANCE_DAYS))
+    receipts = receiving_form.load_receipts(cur, cutoff)
     lines = {(line['transaction_id'], line['lot_id']): line for line in receipts}
+    # FL attachments can duplicate the Form. Keep the two sources separate.
+    cur.execute('''SELECT transaction_id, id, kind FROM attachments
+                   WHERE transaction_id = ANY(%s) AND kind IN ('bol','lot_tag','truck_photo')
+                     AND content_type LIKE 'image/%%' ORDER BY id''', (sorted({tx for tx, _ in lines}),))
+    photos = {}
+    for photo in _dicts(cur):
+        photos.setdefault(photo['transaction_id'], []).append({'id': photo['id'], 'kind': photo['kind']})
     index = receiving_form.receipt_index(receipts)
     matcher = receiving_form.ProductMatcher(cur)
     matches = {row['row_number']: receiving_form.match_row(row, index, matcher) for row in rows}
+    packaging = [dict(_row_facts(r, sheet), status=receiving_form.PACKAGING) for r in rows
+                 if matches[r['row_number']]['status'] == receiving_form.PACKAGING]
+    rows = [r for r in rows if matches[r['row_number']]['status'] != receiving_form.PACKAGING]
     rows_by_lot = {}
     for row in rows:
         for link in matches[row['row_number']]['links']:
             rows_by_lot.setdefault((link['transaction_id'], link['lot_id']), []).append((row, link['basis']))
     data = {'cutoff': cutoff, 'sheet': {key: sheet.get(key) for key in ('sheet_id', 'tab', 'gid')},
-            'form_rows_on_or_after_cutoff': len(rows),
+            'packaging': packaging, 'form_rows_on_or_after_cutoff': len(rows),
             'unmatched_rows': [dict(_row_facts(row, sheet), status=matches[row['row_number']]['status'],
                                     reasons=matches[row['row_number']]['reasons'])
                                for row in rows if matches[row['row_number']]['status'] != 'matched']}
 
-    # ---- Test 1, forward: a random Form row with a BOL photo -----------------
+    # ---- Test 1, forward: a random eligible Form row -----------------
     def eligible(row):
         links = matches[row['row_number']]['links']
         # A row whose only FL receipts are dated before the cutoff is not tested.
-        return bool(row['photo_file_ids']) and not (
+        return (bool(row['photo_file_ids']) or not links
+                or any(photos.get(link['transaction_id']) for link in links)) and not (
             links and all(date.fromisoformat(link['business_date']) < cutoff for link in links))
 
     pool = [row for row in rows if eligible(row)]
     if not pool:
         data['forward'] = {'eligible': False, 'pool_size': 0,
-                           'reason': f'No receiving Form row on or after {cutoff.isoformat()} has a BOL photo.'}
+                           'reason': f'No eligible receiving Form row on or after {cutoff.isoformat()}.'}
     else:
         row = rng.choice(pool)
         outcome = matches[row['row_number']]
         links = [link for link in outcome['links'] if date.fromisoformat(link['business_date']) >= cutoff]
         receipts_of_row = [dict(_fl_receipt(lines[(link['transaction_id'], link['lot_id'])]),
+                                fl_photos=photos.get(link['transaction_id'], []),
                                 form_product=link['form_product'], basis=link['basis']) for link in links]
         if receipts_of_row:
             # How many deliveries ever went into each of these internal lots (FL keeps supplier lot codes
@@ -497,7 +520,14 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                             'reason': f'No shipped finished lot was made on or after {cutoff.isoformat()}.'}
     else:
         lot = rng.choice(finished)
-        origin = BackwardTrace(api)._trace_lot_origin(cur, lot, 0, frozenset())
+        tracer = BackwardTrace(api)
+        origin = tracer._trace_lot_origin(cur, lot, 0, frozenset())
+        corrections = wrong_lot.corrections(cur, api)
+
+        def other_origin(cursor, other):
+            return tracer._trace_lot_origin(cursor, other, 1, frozenset())
+
+        wrong_lot.annotate_tree(cur, origin, corrections, other_origin)
         made_lots, ingredients, unexplained = {}, {}, []
 
         def walk(node_origin, made_lot):
@@ -510,7 +540,9 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                                         'transaction_id': step['transaction_id'], 'type': step.get('type'),
                                         'date': step.get('produced_date'),
                                         'reason': 'cycle' if node_origin.get('truncated') else 'no_inputs'})
-                for item in step.get('inputs', []):
+                # Include both sides without adding inferred use to recorded pounds.
+                for item in (source for original in step.get('inputs', [])
+                             for source in [original, *original.get('other_lots', [])]):
                     source = item.get('origin') or {}
                     if source.get('kind') == 'made':
                         # A made lot can also hold stock that was received or found straight into it:
@@ -531,9 +563,22 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                                        'supplier_name': r.get('supplier_name') or r.get('recorded_shipper'),
                                        'quantity_lb': r.get('quantity_lb')}
                                       for r in (source.get('receipts') or []) if r.get('transaction_id') is not None]))
+                        if item.get('link'):
+                            entry.setdefault('links', []).append(item['link'])
                         entry['used'] += float(item.get('quantity') or 0)
 
         walk(origin, lot)
+        # Check the origins of both finished lots for a corrected shipment.
+        alternatives = set(wrong_lot.possible_lots(corrections, lot['lot_id']))
+        for correction in wrong_lot.touching(corrections, lot['lot_id']):
+            if (correction.get('entry') or {}).get('type') == 'ship':
+                alternatives.update(wrong_lot.lot_ids(correction))
+        for other_id in sorted(alternatives - {lot['lot_id']}):
+            other = wrong_lot.lot_row(cur, other_id)
+            tree = other_origin(cur, other)
+            wrong_lot.annotate_tree(cur, tree, corrections, other_origin)
+            made_lots[other_id] = dict(other, also_received=tree.get('also_received') or [])
+            walk(tree, other)
         dated, receipt_dates = {}, {}
         if ingredients or made_lots:
             cur.execute("""SELECT i.lot_id, MIN(tx.business_date) AS first_in, MAX(tx.business_date) AS last_in
@@ -565,6 +610,7 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
             item['first_in'] = (dated.get(item['lot_id']) or {}).get('first_in')
             item['before_cutoff'] = older(dated.get(item['lot_id']))
             for receipt in item['receipts']:
+                receipt['fl_photos'] = photos.get(receipt['transaction_id'], [])
                 receipt['business_date'] = receipt_dates.get(receipt['transaction_id'])
                 receipt['before_cutoff'] = (receipt['business_date'] is not None
                                             and receipt['business_date'] < cutoff)
@@ -716,7 +762,7 @@ def confirm_names(cur, data):
                 cur.execute("""SELECT DISTINCT t.id, tx.receipt_number
                                """ + _POSTED_LINES + """ AND t.type = 'receive' AND i.quantity_lb > 0
                                  AND i.product_id = %s AND tx.business_date BETWEEN %s AND %s
-                               ORDER BY t.id""", (line['resolves_to'], on - span, on + span))
+                               ORDER BY t.id""", (line['resolves_to'], max(CUTOFF, on - span), on + span))
                 line['received_elsewhere'] = [row['receipt_number'] or f'entry #{row["id"]}' for row in _dicts(cur)]
     names = [d['extraction'].get('supplier_name') for d in forward['bol']['documents'] if d.get('extraction')]
     name = next((n for n in names if n), None)
@@ -879,9 +925,10 @@ def compare_receipt(row, receipt, bol_lines, bol_readable):
                 'bol_reason': bol_reason if bol_readable else None,
                 'note': bol_reason if bol_readable and bol_reason else None})
     # Internal lot (the Form and FL carry it; a supplier's BOL does not)
+    fallback = (receipt.get('basis') or {}).get('lot') == receiving_form.BOL_FALLBACK
     short_lot = (receipt.get('basis') or {}).get('lot') == receiving_form.LOT_WITHOUT_SEQUENCE
     out.append({'field': 'Internal lot', 'sheet': row['lot_text'], 'bol': 'not printed on a supplier BOL',
-                'fl': receipt['lot_code'], 'status': AGREE,
+                'fl': receipt['lot_code'], 'status': 'warning' if fallback else AGREE,
                 'note': 'The Form gives the lot without its sequence number; it is the only FL receipt that fits.'
                 if short_lot else None})
     # Supplier lot numbers
@@ -1001,7 +1048,7 @@ def _unknown_customers(shipments):
 
 def analyse(data):
     """Verdicts for the two tests and the answer to "Full recall possible?". Pure."""
-    result = {'cutoff': data['cutoff'], 'sheet': data['sheet'], 'unmatched_rows': data['unmatched_rows'],
+    result = {'packaging': data.get('packaging', []), 'cutoff': data['cutoff'], 'sheet': data['sheet'], 'unmatched_rows': data['unmatched_rows'],
               'form_rows_on_or_after_cutoff': data['form_rows_on_or_after_cutoff']}
     reasons = []            # why the answer is NO: only what stops an affected customer or shipment being identified
     receiving_gaps = []     # receiving checks that did not pass; shown, and never by themselves a NO
@@ -1046,7 +1093,9 @@ def analyse(data):
         extra_lines = [] if lone else [line for line in bol_lines if id(line) not in covered]
         document_fields = (compare_document(row, receipts, documents, forward.get('bol_supplier'), extra_lines)
                            if receipts else [])
-        problems, notes = [], []
+        problems = []
+        notes = [receiving_form.lot_warning(row, r) for r in receipts
+                 if r['basis']['lot'] == receiving_form.BOL_FALLBACK]
         if not receipts:
             receiving = FAIL
             problems.append('No FL receipt could be matched to this Form row: '
@@ -1154,6 +1203,9 @@ def analyse(data):
             # Each receipt into the lot is checked on its own.
             for receipt in item['receipts']:
                 label = receipt['receipt_number'] or f'entry #{receipt["transaction_id"]}'
+                for form in receipt['form_rows']:
+                    if form['basis']['lot'] == receiving_form.BOL_FALLBACK:
+                        notes.append(receiving_form.lot_warning(form, item))
                 if receipt['before_cutoff']:
                     receipt['evidence'] = 'before cutoff - not tested'
                 elif receipt['kind'] != 'received':
@@ -1166,7 +1218,7 @@ def analyse(data):
                 elif not receipt['form_rows']:
                     flag('RECEIVING_EVIDENCE_MISSING',
                          f'{name}: no receiving Form row could be matched to FL receipt {label}, so there is no '
-                         f'independent record or BOL photo for it.',
+                         f'independent Form evidence for it.',
                          lot_id=item['lot_id'], transaction_id=receipt['transaction_id'])
                     receipt['evidence'] = 'no Form row'
                 elif not receipt.get('photos'):
@@ -1325,6 +1377,19 @@ def _lot_rows(chain):
     return rows
 
 
+def _photo_note(email, receipt):
+    if receipt.get('fl_photos'):
+        email.line(f'FL entry #{receipt["transaction_id"]} has delivery photos on the receipt: '
+                   + ', '.join(p['kind'] for p in receipt['fl_photos'])
+                   + '. Files not opened. These may duplicate the Form photos.')
+
+
+def _link_label(line):
+    if line.get('possible') or any(n['link'] == 'possible' for n in line.get('wrong_lot', [])):
+        return 'POSSIBLE '
+    return 'CORRECTED ' if line.get('corrected') else ''
+
+
 def render_email(analysis, run_at):
     day = run_at.astimezone(PLANT_TIMEZONE)
     forward, backward = analysis['forward'], analysis['backward']
@@ -1337,12 +1402,14 @@ def render_email(analysis, run_at):
 
     # 1 ------------------------------------------------------------------
     email.heading('1. Receiving verification (Sheet / BOL vs FL)')
+    for item in analysis.get('packaging', []):
+        email.line(f'Row {item["row_number"]}: {", ".join(item["products"])} — {item["status"]}.')
     if forward['result'] == NO_LOT:
         email.line(f'Forward test: No eligible lot. {forward["reason"]}')
     else:
         row = forward['row']
-        email.line(f'Forward test picked Form row {row["row_number"]} at random (out of {forward["pool_size"]} with a '
-                   f'BOL photo): {row["timestamp"]}, entered by {row["submitted_by"] or "no name"}, '
+        email.line(f'Forward test picked Form row {row["row_number"]} at random (out of {forward["pool_size"]} eligible '
+                   f'rows): {row["timestamp"]}, entered by {row["submitted_by"] or "no name"}, '
                    f'lot {row["lot_text"] or "blank"}, {"; ".join(row["products"]) or "no product"}.')
         email.line(f'Result: {_RESULT_WORDS[forward["receiving_result"]]}', bold=True)
         email.link(f'Open Form row {row["row_number"]} in the sheet', row['sheet_row_url'])
@@ -1355,6 +1422,7 @@ def render_email(analysis, run_at):
             receipt = comparison['receipt']
             email.line(f'FL receipt {receipt["receipt_number"] or "#" + str(receipt["transaction_id"])}, dated '
                        f'{receipt["business_date"]}: {receipt["product_name"]}, lot {receipt["lot_code"]}.')
+            _photo_note(email, receipt)
             email.table(header, [[f['field'], f['sheet'], f['bol'], f['fl'], f['status']] for f in comparison['fields']])
             email.bullets([f'{f["field"]}: {f["note"]}' for f in comparison['fields']
                            if f['status'] == AGREE and f.get('note')])
@@ -1370,6 +1438,8 @@ def render_email(analysis, run_at):
                    f'for each ingredient lot ({_RESULT_WORDS[backward["evidence_result"]]}):', bold=True)
         rows = []
         for item in backward['ingredients']:
+            for receipt in item['receipts']:
+                _photo_note(email, receipt)
             if item['before_cutoff']:
                 rows.append([item['product_name'], item['lot_code'], '', item.get('first_in') or 'no date',
                              'before cutoff - not tested', '', ''])
@@ -1396,6 +1466,16 @@ def render_email(analysis, run_at):
         if test['result'] == NO_LOT:
             continue
         email.line(f'{label}: every lot in the chain, from posted entries only.', bold=True)
+        for correction in test['chain'].get('wrong_lot_corrections', []):
+            email.line(correction['label'])
+        for hold in test['chain'].get('holds', []):
+            state = 'RELEASED' if hold.get('released_at') else 'ON HOLD'
+            email.line(f'{state} — lot {hold["lot_code"]} {hold.get("certainty", "")}: '
+                       f'{hold.get("why") or hold["reason_code"]}')
+        for item in test['chain']['lots']:
+            if len(item['supplier_lots']) > 1:
+                email.line(f'Pooled lot {item["lot_code"]}. Supplier lots: {", ".join(item["supplier_lots"])}. '
+                           'No allocation to one supplier lot.')
         rows = _lot_rows(test['chain'])
         email.table(header, rows[:MAX_EMAIL_ROWS])
         if len(rows) > MAX_EMAIL_ROWS:
@@ -1418,14 +1498,14 @@ def render_email(analysis, run_at):
             if trace['steps']:
                 email.table(['Date', 'Entry', 'Used', 'From lot', 'Into', 'Output lot'],
                             [[s['date'] or '', f'{s["type"]} #{s["transaction_id"]}', _amount(s['used'], s['unit']),
-                              s['source_lot_code'] or '', s['output_product'] or 'no output recorded',
+                              _link_label(s) + (s['source_lot_code'] or ''), s['output_product'] or 'no output recorded',
                               s['output_lot_code'] or ''] for s in trace['steps']])
             else:
                 email.line('Not used in any make or pack yet.')
             if trace['shipments']:
                 email.table(['Shipped', 'Customer', 'Order', 'Product', 'Lot', 'Quantity'],
                             [[s['shipped_date'] or '', s['customer'] or 'not named', ', '.join(s['order_numbers']),
-                              s['product_name'], s['lot_code'], lb(s['quantity_lb'])] for s in trace['shipments']])
+                              s['product_name'], _link_label(s) + s['lot_code'], lb(s['quantity_lb'])] for s in trace['shipments']])
             else:
                 email.line('Nothing made from this lot has shipped yet.')
         if not forward['traces']:
@@ -1435,16 +1515,16 @@ def render_email(analysis, run_at):
         email.line(f'Backward test, finished lot {backward["lot"]["lot_code"]}: shipped to '
                    f'{", ".join(own["customers"]) or "no one yet"}.', bold=True)
         if own['shipments']:
-            email.table(['Shipped', 'Customer', 'Order', 'Quantity'],
+            email.table(['Shipped', 'Customer', 'Order', 'Lot', 'Quantity'],
                         [[s['shipped_date'] or '', s['customer'] or 'not named', ', '.join(s['order_numbers']),
-                          lb(s['quantity_lb'])] for s in own['shipments']])
+                          _link_label(s) + s['lot_code'], lb(s['quantity_lb'])] for s in own['shipments']])
         others = backward['other_shipments']
         email.line(f'Other customers reached by the same ingredient lots: '
                    f'{", ".join(backward["other_customers"]) or "none"} ({len(others)} other shipment(s)).')
         if others:
             email.table(['Shipped', 'Customer', 'Order', 'Product', 'Lot', 'Quantity', 'Shared ingredient lot'],
                         [[s['shipped_date'] or '', s['customer'] or 'not named', ', '.join(s['order_numbers']),
-                          s['product_name'], s['lot_code'], lb(s['quantity_lb']),
+                          s['product_name'], _link_label(s) + s['lot_code'], lb(s['quantity_lb']),
                           ', '.join(sorted(set(s['via_ingredient_lots'])))] for s in others[:60]])
             if len(others) > 60:
                 email.line(f'... and {len(others) - 60} more shipments (all saved with this run).')

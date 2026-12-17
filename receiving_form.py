@@ -9,7 +9,7 @@ Nightly (`sync`, run by scripts/receiving_form_sync.py):
 
   * read the tab, save each row as it was seen (a changed row is saved again as
     a new version; nothing is ever updated);
-  * match each row to its FL receipt by DATE + INTERNAL LOT + PRODUCT. A clear
+  * match each row to its FL receipt by date and product plus a lot or unique BOL. A clear
     match stores a link record (Form row + Drive file id) for the receipt;
   * anything else is never guessed: it goes on the owner's list
     "Receiving form row with no matching FL receipt", with the reason.
@@ -22,7 +22,7 @@ three tables of migration 097 (receiving_form_sync_runs, receiving_form_rows,
 receipt_bol_links), all append-only; a test pins that. Feature-module rule:
 never imports main; routes reach it via `api`.
 """
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 import hashlib
 import json
 import os
@@ -147,6 +147,8 @@ def parse_product(text):
 
 def parse_lots(text):
     """Every lot number typed in "What lot# did you use?", in order, once each."""
+    # Slashes within a typed calendar date do not introduce extra lots.
+    text = re.sub(r'(?<!\d)(\d{1,2})/(\d{1,2})/(\d{2,4})(?!\d)', r'\1-\2-\3', text or '')
     lots = []
     for part in re.split(r'[,;/&+\n]|\s+(?:and|y)\s+|\s+', text or ''):
         part = part.strip()
@@ -262,7 +264,26 @@ def load_receipts(cur, since):
     receipts = _dicts(cur)
     for line in receipts:
         line['quantity'] = float(line['quantity'])
+    # Check uniqueness across ALL posted deliveries, including earlier dates and
+    # deliveries without a usable lot line. Never use an older receipt as the match.
+    cur.execute("""SELECT upper(trim(t.bol_reference)) AS reference
+                   FROM ledger_current_transactions t
+                   WHERE t.effective_status = 'posted' AND t.type = 'receive'
+                   GROUP BY 1 HAVING count(DISTINCT t.id) > 1""")
+    repeated = {r['reference'] for r in _dicts(cur)}
+    for line in receipts:
+        line['repeated_bol'] = _bol_key(line['bol_reference']) in repeated
     return receipts
+
+
+BOL_FALLBACK = 'unique BOL, date and product'
+PACKAGING = 'packaging, not tested'
+
+
+def _bol_key(text):
+    # Preserve punctuation, prefixes and leading zeros. Never search inside a reference.
+    value = (text or '').strip().upper()
+    return value if re.search(r'[0-9]', value) else ''
 
 
 class ReceiptIndex(dict):
@@ -272,6 +293,7 @@ class ReceiptIndex(dict):
     def __init__(self):
         super().__init__()
         self.short = {}
+        self.by_bol = {}
 
 
 def short_lot_key(code):
@@ -288,6 +310,9 @@ def short_lot_key(code):
 def receipt_index(receipts):
     index = ReceiptIndex()
     for line in receipts:
+        bol = _bol_key(line.get('bol_reference'))
+        if bol:
+            index.by_bol.setdefault(bol, []).append(line)
         index.setdefault(lot_key(line['lot_code']), []).append(line)
         short = short_lot_key(line['lot_code'])
         if short:
@@ -320,6 +345,27 @@ class ProductMatcher:
 
     def __init__(self, cur):
         self.cur, self.cache = cur, {}
+
+    def packaging_only(self, row):
+        """Require an exact, unambiguous packaging name on every line."""
+        if not row['products']:
+            return False
+        if not hasattr(self, 'catalog'):
+            self.cur.execute('SELECT name, type FROM products')
+            self.catalog = {}
+            for product in _dicts(self.cur):
+                self.catalog.setdefault(product['name'].strip().casefold(), set()).add(product['type'])
+        for entry in row['products']:
+            name = entry['name'].strip().casefold()
+            types = self.catalog.get(name)
+            if types == {'packaging'}:
+                continue
+            if types or name not in {'empty cartons', 'empty boxes', 'empty bags', 'packing tape',
+                                     'cardboard boxes', 'plastic bags', 'shipping labels', 'packing boxes',
+                                     'stretch wrap', 'shrink wrap', 'corrugated boxes', 'pallet wrap',
+                                     'cajas vacías', 'bolsas vacías', 'cinta de empaque'}:
+                return False
+        return True
 
     def lookup(self, text):
         if text not in self.cache:
@@ -370,10 +416,10 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
         status = 'unmatched' if not links else ('matched' if not reasons else 'partly_matched')
         return {'status': status, 'links': links, 'reasons': reasons}
 
+    if isinstance(matcher, ProductMatcher) and matcher.packaging_only(row):
+        return {'status': PACKAGING, 'links': [], 'reasons': []}
     if row['submitted_date'] is None:
         return result([], [f'The Form timestamp ("{row["timestamp_text"]}") could not be read.'])
-    if not row['lots']:
-        return result([], ['The Form row has no internal lot number.'])
     if not row['products']:
         return result([], ['The Form row names no product.'])
     near, far, short_lines, unresolved = [], [], set(), []
@@ -399,6 +445,21 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
                                   f'{row["submitted_date"].isoformat()}.' for line, days in far[found_far:])
             else:
                 unresolved.append(f'No FL receipt uses lot {lot}.')
+    via_bol = False
+    if not near and len(row['lots']) <= 1:
+        candidates = index.by_bol.get(_bol_key(row.get('bol_number')), [])
+        if candidates and (any(c.get('repeated_bol') for c in candidates)
+                           or len({c['transaction_id'] for c in candidates}) != 1):
+            return result([], ['More than one FL delivery has that BOL number. Not linked.'])
+        for line in candidates:
+            days = (line['business_date'] - row['submitted_date']).days
+            if abs(days) <= min(tolerance, 1):
+                near.append((line, days))
+        if near:
+            via_bol = True
+            unresolved.clear()
+        elif not row['lots']:
+            return result([], ['The Form row has no internal lot number.'])
     if not near:
         if not far and len(row['lots']) > 1:
             return result([], ['No FL receipt uses lot ' + ', '.join(row['lots']) + '.'])
@@ -408,6 +469,8 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
     for line, days in near:
         for position, entry in enumerate(row['products']):
             basis = matcher.basis(entry['name'], line['product_id'], line['product_name'])
+            if via_bol and basis == 'resolver_candidate':
+                continue  # The name could mean a different product.
             if basis:
                 fits.setdefault(position, []).append((line, days, basis))
                 fitted_lines.add((line['transaction_id'], line['lot_id']))
@@ -422,7 +485,8 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
             'lot_id': line['lot_id'], 'lot_code': line['lot_code'], 'product_id': line['product_id'],
             'product_name': line['product_name'], 'business_date': line['business_date'].isoformat(),
             'quantity': line['quantity'], 'form_product': entry['text'],
-            'basis': {'lot': (LOT_WITHOUT_SEQUENCE if (line['transaction_id'], line['lot_id']) in short_lines
+            'basis': {'lot': (BOL_FALLBACK if via_bol else
+                              LOT_WITHOUT_SEQUENCE if (line['transaction_id'], line['lot_id']) in short_lines
                               else 'same lot code'),
                       'date_difference_days': days, 'product': basis}})
 
@@ -437,6 +501,10 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
                            + ', '.join(sorted({_receipt_name(line) for line, _, _ in options})) + '). Not linked.')
         else:
             link(entry, *options[0])
+    if via_bol:
+        # No "one line left" inference on a paperwork match.
+        reasons.extend(f'No confirmed product match for "{e["text"]}" on this BOL.' for e in open_entries)
+        return result(links, reasons)
     # 2. Generous, never a guess between receipts (owner, 2026-11-18): when lot and date leave exactly
     # ONE FL receipt line and ONE Form product unaccounted for, they are linked even though the wording
     # does not confirm the product. The link says so (product: not_confirmed) and that line is
@@ -467,10 +535,15 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
     return result(links, reasons + unresolved)
 
 
+def lot_warning(row, receipt):
+    return (f'Warning: Form row {row["row_number"]} lot {row["lot_text"] or "(blank)"} differs from '
+            f'FL lot {receipt["lot_code"]}. Linked by unique BOL, date and product.')
+
+
 def start_date(env=None):
     env = os.environ if env is None else env
     text = (env.get('RECEIVING_FORM_START_DATE') or '').strip()
-    return date.fromisoformat(text) if text else DEFAULT_START
+    return max(DEFAULT_START, date.fromisoformat(text)) if text else DEFAULT_START
 
 
 def describe_row(row, sheet_id=SHEET_ID, gid=None):
@@ -511,12 +584,18 @@ def sync(cur, sheet, *, env=None, sheet_id=SHEET_ID, tab=TAB, dry_run=False):
     started_at = _clock(cur)
     start = start_date(env)
     rows = current_rows(parse_rows(sheet['values'], sheet.get('time_zone')), start)
-    index = receipt_index(load_receipts(cur, start - timedelta(days=DATE_TOLERANCE_DAYS)))
+    index = receipt_index(load_receipts(cur, start))
     matcher = ProductMatcher(cur)
     rows_new = links_new = 0
     unmatched, unconfirmed, linked_rows, current_links = [], [], 0, []
+    packaging, lot_warnings = [], []
     for row in rows:
         outcome = match_row(row, index, matcher)
+        if outcome['status'] == PACKAGING:
+            packaging.append(dict(describe_row(row, sheet_id, sheet.get('gid')), status=PACKAGING))
+        for link in outcome['links']:
+            if link['basis']['lot'] == BOL_FALLBACK:
+                lot_warnings.append(lot_warning(row, link))
         if outcome['links']:
             linked_rows += 1
         if any(link['basis']['product'] == PRODUCT_NOT_CONFIRMED for link in outcome['links']):
@@ -525,7 +604,7 @@ def sync(cur, sheet, *, env=None, sheet_id=SHEET_ID, tab=TAB, dry_run=False):
                                              'form_product': link['form_product'], 'fl_product': link['product_name']}
                                             for link in outcome['links']
                                             if link['basis']['product'] == PRODUCT_NOT_CONFIRMED]))
-        if outcome['status'] != 'matched':
+        if outcome['status'] not in ('matched', PACKAGING):
             unmatched.append(dict(describe_row(row, sheet_id, sheet.get('gid')), status=outcome['status'],
                                   reasons=outcome['reasons'],
                                   linked_receipts=sorted({link['receipt_number'] or f'#{link["transaction_id"]}'
@@ -571,10 +650,12 @@ def sync(cur, sheet, *, env=None, sheet_id=SHEET_ID, tab=TAB, dry_run=False):
     # link_ids = the links tonight's read and matching stand behind. Only these are shown on a
     # receipt: a row edited back to an earlier wording, a row removed from the sheet, or a receipt
     # voided since, all drop out here without anything being updated or deleted.
-    summary = {'start_date': start.isoformat(), 'date_tolerance_days': DATE_TOLERANCE_DAYS,
+    summary = {'packaging': packaging, 'lot_warnings': lot_warnings,
+               'start_date': start.isoformat(), 'date_tolerance_days': DATE_TOLERANCE_DAYS,
                'rows_linked': linked_rows, 'gid': sheet.get('gid'), 'unmatched': unmatched,
                'product_wording_unconfirmed': unconfirmed, 'link_ids': current_links}
-    outcome = {'run_id': None, 'rows_read': len(rows), 'rows_new': rows_new, 'links_new': links_new,
+    outcome = {'packaging': packaging, 'lot_warnings': lot_warnings,
+               'run_id': None, 'rows_read': len(rows), 'rows_new': rows_new, 'links_new': links_new,
                'rows_linked': linked_rows, 'unmatched': unmatched, 'product_wording_unconfirmed': unconfirmed,
                'saved': not dry_run}
     if not dry_run:
@@ -720,9 +801,10 @@ def register_routes(app, api):
             done, failed = latest_sync(cur)
             if done is None:
                 return {'title': 'Receiving form row with no matching FL receipt', 'sync': None,
-                        'later_failure': failed, 'unmatched': [], 'product_wording_unconfirmed': []}
+                        'packaging': [], 'lot_warnings': [], 'later_failure': failed, 'unmatched': [], 'product_wording_unconfirmed': []}
             summary = done.pop('summary') or {}
             return {'title': 'Receiving form row with no matching FL receipt', 'sync': done,
+                    'packaging': summary.get('packaging', []), 'lot_warnings': summary.get('lot_warnings', []),
                     'later_failure': failed, 'unmatched': summary.get('unmatched', []),
                     # Linked by lot and date, but the Form's product wording did not confirm the FL product.
                     'product_wording_unconfirmed': summary.get('product_wording_unconfirmed', [])}

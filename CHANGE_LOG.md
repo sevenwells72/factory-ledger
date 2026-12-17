@@ -1,5 +1,47 @@
 # Change Log
 
+## 2026-12-16 21:13 — Verify the refreshed recall branch
+- **File(s) changed:** `tests/test_receiving_form.py`, `tests/test_trial_recall.py`, `.venv-test`
+- **What changed:** Verified 349 focused Python tests and 4 receipt UI tests, then removed the temporary environment link. The venv stays outside Git.
+- **Why:** Keep the review branch clean and all rollout switches off.
+
+---
+
+## 2026-12-16 21:12 — Publish drill warnings and document evidence limits
+- **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `tests/test_receiving_form.py`, `docs/ARCHITECTURE-MAP.md`, `docs/deployments/trial-recall.md`
+- **What changed:** Expose packaging and warnings in the report, preserve dated sheet rows and cover slash dates. Document photo overlap and correction handling.
+- **Why:** Make the rules and unverified evidence visible for review.
+
+---
+
+## 2026-12-16 21:11 — Test recall evidence and ambiguity
+- **File(s) changed:** `tests/test_receiving_form.py`, `tests/test_trial_recall.py`
+- **What changed:** Added five lot variants, duplicate, void, date, product and packaging checks plus pooled supplier codes, photo overlap, corrections and holds.
+- **Why:** Exercise the new drill against invented local records.
+
+---
+
+## 2026-12-16 21:10 — Complete the practice recall evidence update
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `tests/test_receiving_form.py`
+- **What changed:** Applied the preceding entry after fixing a local script syntax error. No evidence files were opened.
+- **Why:** Verify both recall directions with local fixtures.
+
+---
+
+## 2026-12-16 21:09 — Carry corrections and delivery evidence through practice recalls
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `tests/test_receiving_form.py`
+- **What changed:** Follow alternative input lots, keep hold history and pooled numbers, distinguish FL attachments from independent evidence and display lot warnings. Use distinct missing-delivery references in fixtures.
+- **Why:** Reflect recent receipt and trace features without changing stock.
+
+---
+
+## 2026-12-16 21:08 — Guard receiving sheet matches by delivery
+- **File(s) changed:** `receiving_form.py`
+- **What changed:** Require a unique posted BOL, nearby date and product fit for a lot warning. Separate confirmed packaging rows.
+- **Why:** Avoid invented matches and keep missing ingredients visible.
+
+---
+
 ## 2026-12-16 21:06 — Refresh trial recall on December 16 main
 - **File(s) changed:** `main.py`, `dashboard/receipt.html`, `tests/fixtures/route_contract/routes.jsonl`, `CHANGE_LOG.md`
 - **What changed:** Combined both route lists and log histories and kept current receipt scripts with the form photo viewer.

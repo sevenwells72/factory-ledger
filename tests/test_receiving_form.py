@@ -343,7 +343,7 @@ def test_sync_links_the_clear_match_and_lists_the_rest(plant):
         plant.form_row(day(-3), sugar_lot, ['Sugar brown-50lbs-100']),                  # before the start date: ignored
         plant.form_row(day(1), sugar_lot, ['Sugar brown-50lbs-100'], photo=[PHOTO, PHOTO_2]),
         plant.form_row(day(1), honey_lot, ['Sugar brown-50lbs-12'], hour=12),           # right lot, other product wording
-        plant.form_row(day(2), 'NO-SUCH-LOT', ['Sugar brown-50lbs-1'], hour=13),
+        plant.form_row(day(2), 'NO-SUCH-LOT', ['Sugar brown-50lbs-1'], bol='ABSENT-913', hour=13),
     )
     outcome = receiving_form.sync(plant.cur, read)
     assert (outcome['rows_read'], outcome['rows_new'], outcome['rows_linked'], outcome['links_new']) == (3, 3, 2, 3)
@@ -657,7 +657,7 @@ def test_the_owner_list_of_form_rows_with_no_matching_receipt(client, plant, act
     sugar = plant.product('Sugar Brown')
     lot, _ = plant.receive(sugar, 5000, day(1))
     receiving_form.sync(plant.cur, sheet(plant.form_row(day(1), lot, ['Sugar brown-50lbs-100']),
-                                         plant.form_row(day(2), 'GHOST-1', ['Sugar brown-50lbs-7'], hour=14)))
+                                         plant.form_row(day(2), 'GHOST-1', ['Sugar brown-50lbs-7'], bol='ABSENT-913', hour=14)))
     receiving_form.record_failed_sync(plant.cur, 'AUTH_FAILED')              # a later night that could not read the sheet
     for who in ('owner', 'office'):
         answer = client.get('/verification/receiving-form/unmatched', headers=key(who))
@@ -718,3 +718,34 @@ def test_the_command_reads_the_sheet_before_the_database_and_notes_a_failed_read
     receiving_form.record_failed_sync(plant.cur, 'FormLayoutError')
     plant.cur.execute("SELECT job_status, job_error FROM receiving_form_sync_runs ORDER BY id DESC LIMIT 1")
     assert tuple(plant.cur.fetchone().values()) == ('failed', 'FormLayoutError')
+
+
+@pytest.mark.parametrize('typed', ['26-11-12-ZORB-001', '11-12-2026-ZORA-001', '11/12/26-ZORA-001',
+                                   '26-11-12-ZORAX-001', 'ZORA-26-11-12-001', ''])
+def test_unique_bol_can_confirm_a_mistyped_or_missing_lot(typed):
+    delivery = dict(line(8, 17, '26-11-12-ZORA-001', 29, day(1)), bol_reference='XZ-871')
+    result = match(form_row(day(2), typed, ['Sugar-50lbs-100'], bol='xz-871', name='Sky'), delivery)
+    assert result['status'] == 'matched' and result['reasons'] == []
+    assert result['links'][0]['basis']['lot'] == receiving_form.BOL_FALLBACK
+
+
+def test_no_bol_guessing():
+    delivery = dict(line(8, 17, 'ZORA-001', 29, day(1)), bol_reference='XZ-871')
+    row = form_row(day(2), 'ZORB', ['Sugar-50lbs-100'], bol='XZ-871', name='Sky')
+    for changes in ({'business_date': day(4)}, {'product_name': 'Flour'}, {'bol_reference': 'XZ-8712'},
+                    {'bol_reference': None}, {'repeated_bol': True}):
+        assert not match(row, dict(delivery, **changes))['links']
+    for other in (dict(delivery, transaction_id=9, business_date=day(8)), dict(delivery, lot_id=18)):
+        assert not match(row, delivery, other)['links']
+
+
+@pytest.mark.db
+def test_even_an_old_duplicate_prevents_a_bol_link_until_voided(plant):
+    product = plant.product('Cocoa')
+    _, old = plant.receive(product, 500, day(-10), bol='XR-020')
+    plant.receive(product, 500, day(1), bol='XR-020')
+    read = sheet(plant.form_row(day(1), '', ['Cocoa-50lbs-10'], bol='XR-020', name='Sky'))
+    assert receiving_form.sync(plant.cur, read)['rows_linked'] == 0
+    plant.void(old)
+    answer = receiving_form.sync(plant.cur, read)
+    assert answer['rows_linked'] == 1 and '(blank)' in answer['lot_warnings'][0]
