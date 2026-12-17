@@ -8,7 +8,7 @@ today from the records we have? Two tests, each on one randomly picked lot.
                     Sheet vs BOL vs FL are compared, and the received lot is
                     traced forward: consumption -> batches -> finished lots ->
                     packing -> shipments -> customers.
-  Test 2, backward  a random SHIPPED finished lot (made on/after the cutoff),
+  Test 2, backward  a random SHIPPED finished lot (made on/after MADE_CUTOFF),
                     back to every ingredient lot, each ingredient lot's Form row
                     and BOL photo, then forward again from those ingredient
                     lots to every other customer they reached.
@@ -598,7 +598,7 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
     cur.execute("""
         WITH made AS (
             SELECT i.lot_id, MIN(tx.business_date) FILTER (WHERE t.type IN ('make', 'pack')) AS first_made,
-                   MIN(tx.business_date) AS first_in
+                   MAX(tx.business_date) FILTER (WHERE t.type IN ('make', 'pack')) AS last_made
             """ + _POSTED_LINES + """ AND i.quantity_lb > 0
             GROUP BY i.lot_id
         ), shipped AS (
@@ -609,8 +609,8 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                p.name AS product_name, m.first_made
         FROM made m JOIN shipped s ON s.lot_id = m.lot_id
         JOIN lots l ON l.id = m.lot_id JOIN products p ON p.id = l.product_id
-        WHERE p.type = 'finished' AND m.first_made >= %s AND m.first_in >= %s
-        ORDER BY l.id""", (made_since(cutoff), cutoff))
+        WHERE p.type = 'finished' AND m.last_made >= %s
+        ORDER BY l.id""", (made_since(cutoff),))        # also an older lot that took new production
     finished = _dicts(cur)
     if not finished:
         data['backward'] = {'eligible': False, 'pool_size': 0,

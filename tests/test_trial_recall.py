@@ -1669,6 +1669,19 @@ def test_a_delivery_into_a_batch_made_before_november_20_is_still_a_no(plant):
 
 @pytest.mark.db
 @pytest.mark.real_dates
+def test_new_production_into_an_older_finished_lot_can_be_picked(plant):
+    sugar_lot, _ = plant.receive(plant.product('Sugar Brown'), 5000, day(1))
+    case_lot = plant.lot(plant.product('Granola 25 LB', 'finished'), supplier_lot=None)
+    plant.post('pack', [(case_lot, 400), (sugar_lot, -400)], day(NOV_20 - 1))
+    pack = plant.post('pack', [(case_lot, 50)], day(NOV_20))             # no ingredients recorded
+    plant.ship(case_lot, 100, day(NOV_20 + 1), plant.name('Market'))
+    backward = (analysis := drill(plant, sheet(plant.form_row(day(1), sugar_lot, ['Sugar brown-50lbs-100'])))[0])['backward']
+    assert backward['lot']['lot_id'] == case_lot and analysis['full_recall_possible'] == 'no'
+    assert [f['refs']['transaction_id'] for f in backward['flags'] if f['kind'] == 'PRODUCTION_INPUTS_MISSING'] == [pack]
+
+
+@pytest.mark.db
+@pytest.mark.real_dates
 def test_only_old_product_is_no_eligible_lot(plant):
     _, read = clean(plant)                                               # made and packed on Nov 13
     analysis, _ = drill(plant, read)

@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 07:48 — Practice recall: an older finished lot with new production can be picked (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`
+- **What changed:** The backward test picks any shipped finished lot with production on or after 2026-11-20
+- **Why:** Codex review of December 17
+
+---
+
 ## 2026-12-17 07:40 — Practice recall: products CNS made before November 20 are old (pull request 227)
 - **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`, `pytest.ini`
 - **What changed:** Products first made before 2026-11-20 get the one summary line and cause no NO, also when corrected later; deliveries stay tested from 2026-11-11; orders closed as shipped, not recorded before November 20 concern older product; the backward test picks lots made from November 20 on

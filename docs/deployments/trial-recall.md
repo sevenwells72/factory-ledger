@@ -106,7 +106,7 @@ a single INSERT into `trial_recall_runs`, on a separate connection, after the dr
 from **2026-11-20** on (owner, 2026-12-17; `MADE_CUTOFF` in `trial_recall.py`): a batch or finished lot first made before
 that day is an older lot, also when it was corrected later, unless production was recorded into it again since. An
 order closed "shipped, not recorded" before that day concerns older product. The backward test only picks finished
-lots first made on or after it. **Older lots (owner, 2026-12-16):** an ingredient, batch or finished
+lots with production on or after it. **Older lots (owner, 2026-12-16):** an ingredient, batch or finished
 lot FL already had before its date is only counted, in one line per test, and never causes a NO. A lot is judged by
 when its **first** stock came in or was made, never by a later correction. Whatever was made from an older lot on or
 after 2026-11-20 is still tested in full (an older ingredient is always followed forward), and so are a new
