@@ -3583,6 +3583,8 @@ def _cleanup_order(seed_cur, order_id, order_number):
             WHERE sales_order_line_id IN (SELECT id FROM sales_order_lines
                                            WHERE sales_order_id = %s)""",
         (order_id,))
+    # 088 retry receipts reference this test shipment and its order.
+    seed_cur.execute("DELETE FROM ship_order_commit_receipts WHERE sales_order_id = %s", (order_id,))
     seed_cur.execute("DELETE FROM shipments WHERE sales_order_id = %s", (order_id,))
     seed_cur.execute("DELETE FROM sales_order_allocations WHERE sales_order_id = %s",
                      (order_id,))

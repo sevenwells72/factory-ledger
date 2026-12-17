@@ -4,7 +4,7 @@
 //      ingredients leave at recipe × 12 (2,400 / 60 / 84 / 30 / 1,320 lb; water skipped).
 //   2. 1 pan with the field blank: 360 lb, exactly as before, no weighed key sent.
 //   3. A typo (43,650 lb for 12 pans) is refused before anything is recorded.
-// Real local FastAPI over a throwaway local PostgreSQL DB (fl_person_browser_weighed_<pid>),
+// Real local FastAPI over a throwaway local PostgreSQL DB (factory_ledger_test_ui_weighed_<pid>),
 // seeded by tests/visual/person_selection_fixture.py with COCONUT_BROWSER=1 and dropped
 // afterwards. No route stubs, never staging or production.
 import assert from 'node:assert/strict';
@@ -16,7 +16,7 @@ import {fileURLToPath} from 'node:url';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const port = Number(process.env.WEIGHED_MAKE_PORT || 8151), origin = `http://127.0.0.1:${port}`;
-const db = `fl_person_browser_weighed_${process.pid}`;
+const db = `factory_ledger_test_ui_weighed_${process.pid}`;
 const pgUser = process.env.PGUSER ? process.env.PGUSER + '@' : '';
 const dbUrl = `postgresql://${pgUser}127.0.0.1:5432/${db}`;
 const out = path.join(root, '.venv-test/weighed-make-browser');

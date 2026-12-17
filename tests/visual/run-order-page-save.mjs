@@ -22,7 +22,7 @@ const server = /^postgres(?:ql)?:\/\/((?:[\w.-]+(?::[\w.-]*)?@)?(?:localhost|127
 assert.ok(server, 'TEST_DATABASE_URL must be a plain local address: postgresql://localhost:5432/name');
 // PGHOST, PGHOSTADDR, PGSERVICE and the like can also send a connection elsewhere: none is passed on.
 const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('PG')));
-const dbName = `fl_person_browser_save_${process.pid}_${Date.now()}`;
+const dbName = `factory_ledger_test_ui_save_${process.pid}_${Date.now()}`;
 const dbUrl = name => `postgresql://${server}/${name}`;
 const psql = async (name, ...args) => (await run('psql', [dbUrl(name), '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', ...args], { env: clean, maxBuffer: 16 * 1024 * 1024 })).stdout.trim();
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'fl-order-page-save-'));
