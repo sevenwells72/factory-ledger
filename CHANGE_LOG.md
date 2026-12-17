@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 20:55 — Dropped-rest reason: five-decimal quantities cannot slip past it, and saving the same quantity again keeps it (card A53)
+- **File(s) changed:** `main.py`, `tests/test_order_exit_people.py`
+- **What changed:** The quantity is rounded as the database keeps it before it is compared with what shipped; the order page keeps the recorded reason while the quantity is unchanged. Two new tests.
+- **Why:** Codex review round 1 of pull request 343
+
+---
+
 ## 2026-12-16 20:47 — Only Luz, Miriam and Michael cancel or close a whole order; dropping the rest of a line needs a reason (card A53)
 - **File(s) changed:** `permissions.py`, `main.py`, `order_tickets.py`, `fl_assistant.py`, `assistant_intents.py`, `dashboard/dashboard.js`, `dashboard/office.js`, `dashboard/office-logic.js`, `dashboard/so-detail.css`, `dashboard/index.html`, `dashboard/office.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `FACTORY_LEDGER_CHANGELOG.md`, `tests/test_order_exit_people.py`, `tests/test_order_page_edit.py`, `tests/test_assistant_final_behavior.py`, `tests/test_order_create_review.js`, `tests/test_office_ui.js`, `tests/test_update_notice.js`, `tests/test_order_page_save_browser.js`, `tests/visual/run-order-page-save.mjs`
 - **What changed:** Arturo is refused for cancel, close and reopen of a whole order on every server path and in the Assistant, and does not see the buttons. Lowering an order line to exactly what shipped asks for a reason, kept and shown with who and when. The reason rows on the order page stay hidden until needed. Guides updated. No database change.

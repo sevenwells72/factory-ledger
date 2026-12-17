@@ -16098,11 +16098,11 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 (order_id,)
             )
             cancellations = {int(c['line_id']): c for c in cur.fetchall()}
-            # Who lowered a line to exactly what shipped, when and why: the last committed change of
-            # its quantity, while the line still has that quantity.
+            # Who lowered a line to exactly what shipped, when and why: kept while the line still has
+            # that quantity, also when the same quantity is saved again.
             cur.execute(
-                """SELECT DISTINCT ON ((wt.payload->>'line_id')::bigint)
-                          (wt.payload->>'line_id')::bigint AS line_id, wt.response->'dropped_rest' AS dropped,
+                """SELECT (wt.payload->>'line_id')::bigint AS line_id, (wt.payload->>'quantity_lb')::numeric AS new_lb,
+                          wt.response->'dropped_rest' AS dropped,
                           wt.response->'after_shipping' AS corrected,
                           wt.committed_at, wt.receipt_number,
                           COALESCE(NULLIF(wt.operator_id, 'legacy-shared-key'), a.name) AS actor_name
@@ -16111,7 +16111,7 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                     WHERE wt.action = 'update_order_line' AND wt.status = 'committed'
                       AND (wt.payload->>'order_id')::bigint = %s
                       AND wt.payload->>'quantity_lb' IS NOT NULL
-                    ORDER BY (wt.payload->>'line_id')::bigint, wt.committed_at DESC, wt.id DESC""",
+                    ORDER BY wt.committed_at, wt.id""",
                 (order_id,)
             )
             drops = {}
@@ -16120,6 +16120,8 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 facts = d['dropped'] or d['corrected']
                 if facts and facts['old_quantity_lb'] > facts['shipped_lb']:
                     drops[int(d['line_id'])] = {**d, 'dropped': facts}
+                elif (kept := drops.get(int(d['line_id']))) and abs(float(d['new_lb']) - kept['dropped']['shipped_lb']) > 0.00005:
+                    del drops[int(d['line_id'])]      # another quantity since: nothing is dropped any more
             lines = []
             total_ordered = 0
             total_shipped = 0
@@ -17258,8 +17260,8 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
                 requested_lb=quantity_lb,
                 shipped_effective_lb=shipped_effective,
             )
-        # Compared as the column keeps them (4 decimals): the exact pounds, nothing near them.
-        new_lb, old_lb, sent_lb = (round(Decimal(str(v)), 4) for v in (quantity_lb, existing['quantity_lb'], shipped_effective))
+        # Compared as the column keeps them (4 decimals, a half rounds up): the exact pounds, nothing near them.
+        new_lb, old_lb, sent_lb = (to_decimal(v) for v in (quantity_lb, existing['quantity_lb'], shipped_effective))
         if not after_shipping and sent_lb > 0 and new_lb == sent_lb and new_lb < old_lb:
             if not (reason or '').strip():
                 text = _shipped_text(sent_lb)

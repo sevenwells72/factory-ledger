@@ -224,6 +224,29 @@ def test_a_shipment_after_the_draft_makes_it_a_drop_and_is_refused(client, db_cu
     assert line_rows(db_cursor, oid) == before
 
 
+def test_saving_the_same_quantity_again_keeps_the_reason(client, db_cursor, partly):
+    luz, miriam = by_name('Luz'), by_name('Miriam')
+    commit_as(client, post(client, partly['path'], {'quantity_lb': 50, 'reason': 'Enough'}, luz).json(), luz)
+    first = shown(client, partly['oid'], partly['line'], luz)['dropped_rest']
+    r = post(client, partly['path'], {'quantity_lb': 50}, miriam)
+    assert r.status_code == 200 and r.json()['can_commit'], r.text
+    commit_as(client, r.json(), miriam)
+    assert shown(client, partly['oid'], partly['line'], luz)['dropped_rest'] == first
+    assert (first['by'], first['reason']) == ('Luz', 'Enough')
+
+
+def test_pounds_that_round_to_what_shipped_ask_for_the_reason_too(client, db_cursor, shipping, actors, people):
+    luz, key = by_name('Luz'), actors['office']['key']
+    oid = three_case_order(client, shipping, key)
+    line = food_line(db_cursor, shipping, oid)['id']
+    ship_part(client, shipping, key, oid, line, 50.0001)
+    before = line_rows(db_cursor, oid)
+    for pounds in (50.0001, 50.00005, 50.00014):       # all are kept as 50.0001
+        error(post(client, f'/sales/orders/{oid}/lines/{line}/update/prepare', {'quantity_lb': pounds}, luz), 422, 'DROP_REASON_REQUIRED')
+        error(client.patch(f'/sales/orders/{oid}/lines/{line}/update?quantity_lb={pounds}', headers=luz), 422, 'DROP_REASON_REQUIRED')
+    assert line_rows(db_cursor, oid) == before
+
+
 def test_raising_the_line_again_takes_the_note_away(client, db_cursor, partly):
     luz = by_name('Luz')
     commit_as(client, post(client, partly['path'], {'quantity_lb': 50, 'reason': 'Enough'}, luz).json(), luz)
