@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 22:09 — Isolate local browser fixtures for review
+- **File(s) changed:** `../ui-join`, `.venv-test`
+- **What changed:** Prepared local-only browser test copies targeting factory_ledger_test names and the queue interpreter. Original runners attempted nonstandard database names.
+- **Why:** Keep browser data isolated from other databases on this machine.
+
+---
+
 ## 2026-12-16 22:08 — Start the test client before migration locks
 - **File(s) changed:** `tests/test_supplier_joins.py`
 - **What changed:** Initialized the local client before applying transactional supplier schema changes.
