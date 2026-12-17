@@ -190,6 +190,8 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/exceptions/{exception_id}/reject'),
         # 112: the owner puts a released batch back on hold (preview and record).
         ('GET', '/exceptions/{exception_id}/hold-again'), ('POST', '/exceptions/{exception_id}/hold-again'),
+        # The owner releases every hold one wrong-lot correction placed (list and record).
+        ('GET', '/exceptions/{exception_id}/release-all'), ('POST', '/exceptions/{exception_id}/release-all'),
         # Pilot ship picker: named shipping actors may read available physical lots.
         ('GET', '/ship/lots'),
         ('POST', '/ship/prepare'), ('POST', '/ship/bulk/prepare'),

@@ -884,3 +884,80 @@ def certain_links(api, cur):
     """The corrections a hold follows: both lots and the entry known. False before 119 (a hold then follows
     recorded entries only)."""
     return [c for c in wrong_lot.corrections(cur, api) if c['link'] == 'corrected'] if active(cur) else False
+
+
+# ---------------------------------------------------------------------------
+# 7. Release every hold one correction placed, at once (Michael, 2026-12-16)
+# ---------------------------------------------------------------------------
+def _refuse(status, code, en, es):
+    raise HTTPException(status, {'error_code': code, 'message': en, 'message_es': es})
+
+
+def release_all_plan(cur, exception_id, lock=False):
+    """Every hold the correction behind this review item placed and that is still open: the batches, with what was
+    packed from each, and `hold_ids`, the exact rows a release would release. Never another correction's hold or a
+    hold placed for another reason. Read-only (lock=True takes the row locks first, review items before holds, each
+    in id order, as one release does)."""
+    cur.execute('SELECT kind, transaction_id FROM exceptions WHERE id=%s', (exception_id,))
+    item = cur.fetchone()
+    if not item or item['kind'] != KIND:
+        _refuse(404, 'CORRECTION_HOLD_NOT_FOUND', 'No hold from a wrong-lot correction has this number.',
+                'No hay una retención por corrección de lote con este número.')
+    tx = item['transaction_id']
+    items = '''SELECT id, lot_id, detail, (detail->>'hold_id')::bigint AS hold_id FROM exceptions
+               WHERE kind=%s AND transaction_id=%s AND status IN ('open','escalated') ORDER BY id'''
+    cur.execute(items + (' FOR UPDATE' if lock else ''), (KIND, tx))
+    batches = cur.fetchall()
+    if lock:
+        lot_holds._lock_roots(cur, [b['hold_id'] for b in batches])     # nothing joins these holds from here on
+    cur.execute('''SELECT h.id, h.lot_id, COALESCE(h.root_hold_id, h.id) AS root_id, h.detail->>'correction_transaction_id' AS placed_by
+                   FROM lot_holds h JOIN lot_holds root ON root.id=COALESCE(h.root_hold_id, h.id)
+                   WHERE root.id=ANY(%s) AND root.reason_code=%s AND root.transaction_id=%s AND root.released_at IS NULL
+                     AND h.released_at IS NULL ORDER BY h.id''', ([b['hold_id'] for b in batches], REASON, tx))
+    rows = {}
+    for h in cur.fetchall():
+        rows.setdefault(h['root_id'], []).append(h)
+    lot_ids = {h['lot_id'] for held in rows.values() for h in held}
+    stock = _stock(cur, lot_ids)
+    # A lot another correction put on one of these holds is not this correction's to release: that batch is left out
+    # whole, and is released on its own as before.
+    mine = {root: held for root, held in rows.items() if all(h['placed_by'] in (None, str(tx)) for h in held)}
+    going = {h['id'] for held in mine.values() for h in held}
+    still = {lot_id for lot_id, held in lot_holds.open_holds(cur, lot_ids).items() if any(h['id'] not in going for h in held)}
+    listed, left_out = [], []
+    for b in batches:
+        held = rows.get(b['hold_id'])
+        if not held:
+            continue
+        lots = [dict(stock[i], batch=i == b['lot_id'], stays_on_hold=i in still)
+                for i in sorted({h['lot_id'] for h in held}, key=lambda i: (i != b['lot_id'], i))]
+        (listed if b['hold_id'] in mine else left_out).append({
+            'exception_id': b['id'], 'hold_id': b['hold_id'], 'lot_id': b['lot_id'], 'lot_code': stock[b['lot_id']]['lot_code'],
+            'product_name': stock[b['lot_id']]['product_name'], 'made_on': b['detail'].get('made_on'),
+            'certainty': b['detail'].get('certainty'), 'lots': lots})
+    covered = {x['lot_id']: x for b in listed for x in b['lots']}.values()      # a lot of several batches counts once
+    cur.execute('SELECT receipt_number FROM transactions WHERE id=%s', (tx,))
+    pounds = lambda lots: round(sum(max(x['on_hand_lb'], 0) for x in lots), 4)     # a negative balance is not stock to ship
+    return {'correction_receipt': cur.fetchone()['receipt_number'] or f'#{tx}', 'batches': listed, 'left_out': left_out,
+            'hold_ids': sorted(going),
+            'on_hand_lb': pounds(covered), 'can_ship_lb': pounds(x for x in covered if not x['stays_on_hold'])}
+
+
+def release_all(cur, exception_id, hold_ids, release_one):
+    """Release everything the plan lists, in the caller's transaction: all of it or nothing. `hold_ids` are the holds
+    the person was shown; any difference refuses. `release_one(review item id)` is the ordinary release of one batch,
+    with its own receipt, note and record of who pressed."""
+    plan = release_all_plan(cur, exception_id, lock=True)
+    if not plan['hold_ids'] and not plan['left_out']:
+        _refuse(409, 'CORRECTION_HOLDS_RELEASED', 'Nothing from this correction is on hold anymore. Nothing was changed.',
+                'Ya no hay nada retenido por esta corrección. No se cambió nada.')
+    if sorted(set(hold_ids)) != plan['hold_ids'] or not plan['hold_ids']:
+        _refuse(409, 'RELEASE_LIST_CHANGED', 'The list of held batches changed after you opened it. Nothing was released. '
+                                             'Open it again and look at the new list.',
+                'La lista de tandas retenidas cambió después de abrirla. No se liberó nada. Ábrela otra vez y revisa la lista nueva.')
+    receipts = [release_one(b['exception_id'])['resolution_receipt_number'] for b in plan['batches']]
+    n = len(plan['batches'])
+    return dict(plan, receipt_numbers=receipts,
+                message=f'Released {n} held batch{"es" if n != 1 else ""} from this correction. Stock did not change.',
+                message_es=f'Se liber{"aron" if n != 1 else "ó"} {n} tanda{"s" if n != 1 else ""} retenida{"s" if n != 1 else ""} '
+                           'por esta corrección. El inventario no cambió.')

@@ -3,7 +3,8 @@
 Five buttons ask for a choice: approving a held extra-kosher entry (KOSHER_ATTESTATION),
 releasing a wrong-oats hold (KOSHER_OATS_HOLD), putting a released batch back on hold,
 releasing that hold again (LOT_REHOLD), and releasing a hold a wrong-lot correction placed
-(WRONG_LOT_HOLD, migration 119). Either Michael is pressing it himself,
+(WRONG_LOT_HOLD, migration 119). Releasing every hold of one correction at once asks once and
+keeps the same choice on each batch. Either Michael is pressing it himself,
 or an assistant is pressing it on his instruction and pastes his exact go-ahead words.
 The server refuses the decision without the choice, stores choice, words and time in
 `owner_decision_presses` (never changed or deleted) in the same transaction, and shows

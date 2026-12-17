@@ -88,6 +88,7 @@
   const field=(name,lang)=>FIELDS[name]?pick(FIELDS[name],lang):'';
 
   const TIPS={
+    release_all:['See every batch this one correction put on hold, then release all of them with one note. Holds from another correction or for another reason stay.','Ver todas las tandas que esta corrección retuvo y liberarlas todas con una sola nota. Las retenciones de otra corrección o por otro motivo siguen.'],
     refresh:['Load the latest open exceptions from FL.','Carga las excepciones abiertas más recientes de FL.'],
     help:['What exceptions are and how to fix them.','Qué son las excepciones y cómo resolverlas.'],
     explain:['Show what happened with this item, in plain words.','Muestra qué pasó con este elemento, en palabras simples.'],

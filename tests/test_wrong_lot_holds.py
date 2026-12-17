@@ -686,6 +686,150 @@ def test_a_check_and_an_undone_void_never_overlap(client, db_cursor, oats, actor
 
 
 
+# ── One button releases everything one correction placed (Michael, 2026-12-16) ──
+
+def plan_all(client, item, name='Michael'):
+    return client.get(f'/exceptions/{item}/release-all', headers=named(name))
+
+
+def release_all(client, item, hold_ids, name='Michael', note='Bag tags checked on all of them', **press):
+    return client.post(f'/exceptions/{item}/release-all', headers=named(name),
+                       json={'hold_ids': hold_ids, 'note': note, **(press or MYSELF)})
+
+
+def open_rows(cur):
+    cur.execute('SELECT id FROM lot_holds WHERE released_at IS NULL ORDER BY id')
+    return [r['id'] for r in cur.fetchall()]
+
+
+def test_release_all_lists_and_releases_every_batch_of_this_correction(client, db_cursor, oats):
+    _, done = record(client, oats.body(used=oats.reg), 'release-all')
+    found, stock = items(db_cursor, done['transaction_id']), seen_stock(db_cursor)
+    shown = plan_all(client, found[1]['id'])
+    assert shown.status_code == 200, shown.text
+    plan = shown.json()
+    assert {b['lot_id'] for b in plan['batches']} == {oats.sun[1], oats.setton[1], oats.kosher[1]} and plan['left_out'] == []
+    sun = next(b for b in plan['batches'] if b['lot_id'] == oats.sun[1])
+    assert [x['lot_id'] for x in sun['lots']] == [oats.sun[1], oats.packed[1]] and sun['certainty'] == 'possible'
+    assert plan['hold_ids'] == open_rows(db_cursor) and plan['on_hand_lb'] == plan['can_ship_lb'] == 300 + 150 + 500 + 500
+    assert plan['press_choice_required'] is True and plan['correction_receipt'] == done['receipt_number']
+    assert len(held(db_cursor)) == 4                      # looking changes nothing
+    done_all = release_all(client, found[1]['id'], plan['hold_ids'], pressed_by='assistant', go_ahead_words='Yes, release all nine')
+    assert done_all.status_code == 200, done_all.text
+    assert held(db_cursor) == {} and seen_stock(db_cursor) == stock and len(set(done_all.json()['receipt_numbers'])) == 3
+    for item in found:                                    # each batch keeps its own receipt, note and press
+        view = client.get(f'/exceptions/{item["id"]}', headers=named('Michael')).json()
+        assert view['status'] == 'resolved' and view['resolution_kind'] == 'released' and view['resolution_receipt_number']
+        assert view['resolution_note'] == 'Bag tags checked on all of them'
+        assert view['owner_press']['pressed_by'] == 'assistant' and view['owner_press']['go_ahead_words'] == 'Yes, release all nine'
+    again = release_all(client, found[1]['id'], plan['hold_ids'])
+    error(again, 409, 'CORRECTION_HOLDS_RELEASED')
+
+
+def test_release_all_never_touches_another_correction_or_another_reason(client, db_cursor, oats):
+    _, first = record(client, oats.body(used=oats.reg), 'one')
+    _, second = record(client, oats.body(used=oats.reg, entry=oats.sun_make, lb=100), 'two')
+    db_cursor.execute("""INSERT INTO lot_holds(lot_id,reason_code,transaction_id,detail) VALUES (%s,'KOSHER_OATS_NOT_YASHAN',%s,'{}')
+                         RETURNING id""", (oats.setton[1], oats.sun_make))
+    wrong_oats = db_cursor.fetchone()['id']
+    item = items(db_cursor, first['transaction_id'])[0]['id']
+    plan = plan_all(client, item).json()
+    stays = {x['lot_id'] for b in plan['batches'] for x in b['lots'] if x['stays_on_hold']}
+    assert stays == {oats.sun[1], oats.packed[1], oats.setton[1]} and plan['can_ship_lb'] == 500
+    db_cursor.execute('SELECT id FROM lot_holds WHERE released_at IS NULL AND transaction_id<>%s ORDER BY id', (first['transaction_id'],))
+    others = [r['id'] for r in db_cursor.fetchall()]
+    assert wrong_oats in others and not set(others) & set(plan['hold_ids'])
+    assert release_all(client, item, plan['hold_ids']).status_code == 200
+    assert open_rows(db_cursor) == others
+    assert [i['status'] for i in items(db_cursor, second['transaction_id'])] == ['open']
+
+
+def test_release_all_leaves_out_a_hold_another_correction_added_to(client, db_cursor, oats, batch_lots):
+    """Rule 8 puts a packed lot on the batch's own hold. That lot is the second correction's, so this batch is not
+    released here; its own release still frees both."""
+    _, first = record(client, oats.body(used=oats.reg, lb=250), 'not sure')
+    sun = next(i for i in items(db_cursor, first['transaction_id']) if i['lot_id'] == oats.sun[1])
+    record(client, _batch_body(batch_lots['sibling'], oats, batch_lots['pack']), 'joins every hold on SUN')
+    plan = plan_all(client, sun['id']).json()
+    assert [b['lot_id'] for b in plan['left_out']] == [oats.sun[1]]
+    assert {b['lot_id'] for b in plan['batches']} == {oats.setton[1], oats.kosher[1]}
+    assert release_all(client, sun['id'], plan['hold_ids']).status_code == 200
+    left = held(db_cursor)
+    assert set(left) == {oats.sun[1], oats.packed[1], batch_lots['finished'][1]}
+    assert plan_all(client, sun['id']).json()['batches'] == []
+    assert release(client, sun['id']).status_code == 200
+
+
+def test_release_all_refuses_a_list_that_changed_and_releases_nothing(client, db_cursor, oats):
+    _, done = record(client, oats.body(used=oats.reg), 'changed list')
+    found = items(db_cursor, done['transaction_id'])
+    plan = plan_all(client, found[0]['id']).json()
+    before = open_rows(db_cursor)
+    for wrong in (plan['hold_ids'][:-1], plan['hold_ids'] + [10 ** 9], []):
+        error(release_all(client, found[0]['id'], wrong), 409, 'RELEASE_LIST_CHANGED')
+    lot, pack = oats.make(oats.finished, 'LATE', '2026-12-10 14:00', oats.setton, lb=100, kind='pack')
+    assert lot_holds._carry(db_cursor, pack, lot[1], None)          # packed after the list was opened: on hold too
+    error(release_all(client, found[0]['id'], plan['hold_ids']), 409, 'RELEASE_LIST_CHANGED')
+    assert set(before) < set(open_rows(db_cursor))
+    fresh = plan_all(client, found[0]['id']).json()
+    assert lot[1] in {x['lot_id'] for b in fresh['batches'] for x in b['lots']}
+    assert release_all(client, found[0]['id'], fresh['hold_ids']).status_code == 200 and held(db_cursor) == {}
+
+
+def test_release_all_is_michaels_alone_and_needs_a_note_and_the_choice(client, db_cursor, oats):
+    _, done = record(client, oats.body(used=oats.reg), 'who')
+    item = items(db_cursor, done['transaction_id'])[0]['id']
+    plan, before = plan_all(client, item).json(), held(db_cursor)
+    for name in ('Arturo', 'Luz', 'Miriam'):
+        assert plan_all(client, item, name).status_code == 403
+        assert release_all(client, item, plan['hold_ids'], name).status_code == 403
+    assert client.get(f'/exceptions/{item}/release-all', headers=headers(main.API_KEY)).status_code == 403
+    error(release_all(client, item, plan['hold_ids'], note=' ok  '), 422, 'RELEASE_NOTE_REQUIRED')
+    error(release_all(client, item, plan['hold_ids'], pressed_by=None), 422, 'PRESS_CHOICE_REQUIRED')
+    error(release_all(client, item, plan['hold_ids'], pressed_by='assistant'), 422, 'GO_AHEAD_WORDS_REQUIRED')
+    review, = reviews(db_cursor, done['transaction_id'])
+    error(plan_all(client, review['id']), 404, 'CORRECTION_HOLD_NOT_FOUND')
+    error(plan_all(client, 10 ** 8), 404, 'CORRECTION_HOLD_NOT_FOUND')
+    assert held(db_cursor) == before
+
+
+def test_release_all_is_all_or_nothing(client, db_cursor, oats, monkeypatch):
+    _, done = record(client, oats.body(used=oats.reg), 'all or nothing')
+    item, before, real, calls = items(db_cursor, done['transaction_id'])[0]['id'], held(db_cursor), lot_holds.release, []
+
+    def second_fails(*args):
+        calls.append(1)
+        if len(calls) == 2:
+            raise main.HTTPException(409, {'error_code': 'STOPPED', 'message': 'stopped'})
+        return real(*args)
+
+    def recorded():
+        db_cursor.execute('''SELECT (SELECT json_agg(e ORDER BY id) FROM exceptions e)::text AS items,
+                                    (SELECT count(*) FROM write_tickets) AS tickets, (SELECT count(*) FROM owner_decision_presses) AS presses,
+                                    (SELECT json_agg(h ORDER BY id) FROM lot_holds h)::text AS holds''')
+        return dict(db_cursor.fetchone())
+    plan, was = plan_all(client, item).json(), recorded()
+    monkeypatch.setattr(lot_holds, 'release', second_fails)
+    # No rollback here: the request itself must undo the first batch when the second one fails.
+    error(release_all(client, item, plan['hold_ids']), 409, 'STOPPED')
+    assert len(calls) == 2 and held(db_cursor) == before and recorded() == was
+
+
+def test_release_all_counts_no_negative_stock_and_names_a_correction_without_a_receipt(client, db_cursor, oats):
+    _, done = record(client, oats.body(used=oats.reg), 'negative')
+    txn = done['transaction_id']
+    post(db_cursor, 'adjust', '2026-12-10 14:00', [(oats.setton, -600)])          # 500 lb made, so -100 lb
+    item = items(db_cursor, txn)[0]['id']
+    plan = plan_all(client, item).json()
+    setton = next(b for b in plan['batches'] if b['lot_id'] == oats.setton[1])
+    assert setton['lots'][0]['on_hand_lb'] == -100 and plan['on_hand_lb'] == plan['can_ship_lb'] == 300 + 150 + 500
+    db_cursor.execute('SET LOCAL session_replication_role=replica')                # entries cannot be edited; only this test may
+    db_cursor.execute('UPDATE transactions SET receipt_number=NULL WHERE id=%s', (txn,))
+    db_cursor.execute('SET LOCAL session_replication_role=origin')
+    assert plan_all(client, item).json()['correction_receipt'] == f'#{txn}'
+
+
+
 # ── The database change ──
 
 def test_migration_reruns_and_down_refuses_once_used(client, db_cursor, oats):
