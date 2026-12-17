@@ -1445,3 +1445,75 @@ def test_stock_first_found_after_the_cutoff_is_still_a_no(plant):
         backward = drill(plant, sheet(), seed=seed)[0]
         answers[backward['backward']['lot']['lot_id']] = backward['full_recall_possible']
     assert answers == {case_lot: 'yes', new_cases: 'no'}
+
+
+@pytest.mark.db
+def test_an_older_ingredient_never_corrected_is_still_followed_to_new_product(plant):
+    sugar, batch = plant.product('Sugar Brown'), plant.product('Batch Granola', 'batch')
+    sugar_lot, _ = plant.receive(sugar, 5000, day(-10))                  # old, and nothing was ever added to it later
+    picked = {}
+    for name, customer in (('Granola 25 LB', plant.name('Market')), ('Granola 5 LB', None)):
+        batch_lot, case_lot = plant.lot(batch, supplier_lot=None), plant.lot(plant.product(name, 'finished'))
+        plant.post('make', [(batch_lot, 100), (sugar_lot, -100)], day(2))
+        plant.post('pack', [(case_lot, 100), (batch_lot, -100)], day(2), hour=13)
+        plant.ship(case_lot, 100, day(3), customer)
+        picked[case_lot] = customer
+    for seed in range(6):                                                # whichever lot is picked, the other is followed
+        analysis, _ = drill(plant, sheet(), seed=seed)
+        assert 'SHIPMENT_CUSTOMER_UNKNOWN' in kinds(analysis['backward'])
+        assert analysis['full_recall_possible'] == 'no'
+
+
+@pytest.mark.db
+def test_production_with_no_output_lot_counts_only_from_the_cutoff_on(plant):
+    coconut_lot, *_ = older_coconut(plant)
+    plant.post('make', [(coconut_lot, -50)], day(-6))                    # old production with no output lot
+    assert drill(plant, sheet())[0]['full_recall_possible'] == 'yes'
+    plant.post('make', [(coconut_lot, -50)], day(4))                     # the same thing after the cutoff
+    analysis, _ = drill(plant, sheet())
+    assert kinds(analysis['backward']) == ['TRACE_GAP'] and analysis['full_recall_possible'] == 'no'
+
+
+@pytest.mark.db
+def test_a_new_delivery_straight_into_an_older_batch_is_a_no(plant):
+    sugar_lot, _ = plant.receive(plant.product('Sugar Brown'), 5000, day(-10))
+    batch_lot = plant.lot(plant.product('Batch Granola', 'batch'), supplier_lot=None)
+    case_lot = plant.lot(plant.product('Granola 25 LB', 'finished'), supplier_lot=None)
+    plant.post('make', [(batch_lot, 400), (sugar_lot, -400)], day(-5))
+    plant.post('receive', [(batch_lot, 20)], day(1), shipper_name='Found inventory')       # a correction
+    plant.post('pack', [(case_lot, 300), (batch_lot, -300)], day(2))
+    plant.ship(case_lot, 100, day(3), plant.name('Market'))
+    assert drill(plant, sheet())[0]['full_recall_possible'] == 'yes'
+    plant.post('receive', [(batch_lot, 60)], day(1), hour=14, supplier_id=plant.supplier, shipper_name=plant.supplier_name)
+    analysis, _ = drill(plant, sheet())
+    assert 'LOT_ATTRIBUTION_UNRESOLVED' in kinds(analysis['backward']) and analysis['full_recall_possible'] == 'no'
+
+
+@pytest.mark.db
+def test_a_new_delivery_does_not_bring_back_the_old_history_of_its_lot(plant):
+    sugar = plant.product('Sugar Brown')
+    sugar_lot, _ = plant.receive(sugar, 900, day(-10))
+    plant.post('adjust', [(sugar_lot, 40)], day(-8), reason_code='unknown')
+    plant.post('make', [(sugar_lot, -50)], day(-6))                      # old production with no output lot
+    new = plant.post('receive', [(sugar_lot, 2000)], day(1), bol_reference='880417', supplier_id=plant.supplier,
+                     shipper_name=plant.supplier_name)
+    analysis, _ = drill(plant, sheet(plant.form_row(day(1), sugar_lot, ['Sugar brown-50lbs-40'])), bol=good_bol(plant))
+    forward = analysis['forward']
+    assert [r['transaction_id'] for r in forward['receipts']] == [new]
+    assert forward['flags'] == [] and analysis['full_recall_possible'] == 'yes'
+    plant.post('make', [(sugar_lot, -50)], day(2))
+    assert kinds(drill(plant, sheet(plant.form_row(day(1), sugar_lot, ['Sugar brown-50lbs-40'])))[0]['forward']) == ['TRACE_GAP']
+
+
+@pytest.mark.db
+def test_our_own_lot_written_on_the_bol_is_not_a_supplier_lot(plant):
+    chain, read = clean(plant)
+    bol = good_bol(plant)
+    own = plant.lots[chain['sugar_lot']]
+    def field(*codes):
+        bol['lines'][0]['lot_numbers'] = list(codes)
+        analysis, _ = drill(plant, read, bol=bol)
+        return next(f for f in analysis['forward']['comparisons'][0]['fields'] if f['field'] == 'Supplier lot')
+    assert field(own)['status'] == trial_recall.NOT_COMPARABLE and field(own)['bol'] == 'none printed'
+    assert field(own, 'SUP-1')['status'] == trial_recall.AGREE
+    assert field(own, 'SUP-2')['status'] == trial_recall.DISAGREE

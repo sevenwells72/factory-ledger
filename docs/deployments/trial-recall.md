@@ -106,7 +106,8 @@ a single INSERT into `trial_recall_runs`, on a separate connection, after the dr
 picks finished lots first made on or after it. **Older lots (owner, 2026-12-16):** an ingredient, batch or finished
 lot FL already had before the cutoff is only counted, in one line per test, and never causes a NO. A lot is judged by
 when its **first** stock came in or was made, never by a later correction. Whatever was made from an older lot on or
-after the cutoff is still tested in full, and so is a new delivery into an older lot. If nothing is eligible the test
+after the cutoff is still tested in full (an older ingredient is always followed forward), and so are a new
+delivery into an older lot and new production that records no output lot. If nothing is eligible the test
 says **"No eligible lot"**; that is not a failure.
 
 **Test 1, forward.** A random eligible Form row on or after the cutoff. This includes unmatched rows
@@ -162,7 +163,7 @@ ingredient lots to **every other customer** they reached. A batch inside the fin
 made (stock also received or found straight into it) is flagged at every level, not just on the finished lot;
 a batch first made before the cutoff is an older lot and is not tested. **Each receipt into an ingredient lot is checked on
 its own** (its own Form row, its own photo): a lot topped up by a second truck, or by found stock, is not covered
-by the first truck's paperwork. (Found stock added to an older lot is a correction of that lot, so it is not tested.) "Before cutoff" needs a known date: a lot with no dated entry at all is tested
+by the first truck's paperwork. FL's own lot, written on the supplier's paper by hand, is never read as a supplier lot. (Found stock added to an older lot is a correction of that lot, so it is not tested.) "Before cutoff" needs a known date: a lot with no dated entry at all is tested
 and flagged as unresolved, never skipped as old. An older receipt into a lot that also took stock after the
 cutoff is shown "before cutoff - not tested" beside the newer one.
 

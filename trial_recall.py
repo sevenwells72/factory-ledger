@@ -275,15 +275,18 @@ def _older(found, cutoff):
     return found is not None and found['first_in'] is not None and found['first_in'] < cutoff
 
 
-def chain_facts(cur, lot_ids, cutoff, always=()):
+def _before(day, cutoff):
+    return day is not None and day < cutoff
+
+
+def chain_facts(cur, lot_ids, cutoff):
     """What the books say about the lots of one chain, and the flags they raise. Reads only.
 
-    Lots FL already had before the cutoff are only named in 'old_lots' and raise nothing, except the lots
-    in `always` (the delivery or finished lot this test picked).
+    Lots FL already had before the cutoff are only named in 'old_lots' and raise nothing.
     """
     every = sorted(set(lot_ids))
     dates = stock_dates(cur, every) if every else {}
-    old = [i for i in every if i not in always and _older(dates.get(i), cutoff)]
+    old = [i for i in every if _older(dates.get(i), cutoff)]
     lot_ids = [i for i in every if i not in old]
     if not lot_ids:
         return {'lots': [], 'flags': [], 'shipments': [], 'old_lots': _old_lots(cur, old, dates)}
@@ -473,8 +476,19 @@ def _row_facts(row, sheet):
     return facts
 
 
+def _since_cutoff(cur, summary, cutoff):
+    """A forward trace without what older lots did: their shipments, and production dated before the cutoff.
+    Returns the trace; every lot it reached stays listed in it."""
+    dates = stock_dates(cur, [node['lot_id'] for node in summary['lots']])
+    shipments = [s for s in summary['shipments'] if not _older(dates.get(s['lot_id']), cutoff)]
+    return dict(summary, shipments=shipments, gaps=_gaps_since(cur, summary['gaps'], cutoff),
+                customers=sorted({s['customer'] or 'customer not named on the shipment' for s in shipments}))
+
+
 def _gaps_since(cur, gaps, cutoff):
     """Only the entries with no output lot that were made on or after the cutoff."""
+    if not gaps:
+        return []
     cur.execute("""SELECT t.id FROM ledger_current_transactions t JOIN transactions tx ON tx.id = t.id
                    WHERE t.effective_status = 'posted' AND t.id = ANY(%s) AND tx.business_date >= %s""",
                 ([gap['transaction_id'] for gap in gaps], cutoff))
@@ -550,17 +564,20 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
         for link in links:
             graph = lot_trace.forward(cur, link['lot_id'], api)
             chain.update(node['lot_id'] for node in graph['lots'])
-            traces.append(summarize_forward(cur, graph))
+            summary = summarize_forward(cur, graph)
+            # Every shipment is listed; a gap in older production is not one (the older lots never cause a NO).
+            traces.append(dict(summary, gaps=_gaps_since(cur, summary['gaps'], cutoff)))
         data['forward'] = {'eligible': True, 'pool_size': len(pool), 'row': _row_facts(row, sheet),
                            'match_status': outcome['status'], 'match_reasons': outcome['reasons'],
                            'receipts': receipts_of_row, 'traces': traces,
-                           'chain': chain_facts(cur, chain, cutoff, always={link['lot_id'] for link in links})}
+                           'chain': chain_facts(cur, chain, cutoff)}
 
     # ---- Test 2, backward: a random shipped finished lot ---------------------
     cur.execute("""
         WITH made AS (
-            SELECT i.lot_id, MIN(tx.business_date) AS first_made
-            """ + _POSTED_LINES + """ AND t.type IN ('make', 'pack') AND i.quantity_lb > 0
+            SELECT i.lot_id, MIN(tx.business_date) FILTER (WHERE t.type IN ('make', 'pack')) AS first_made,
+                   MIN(tx.business_date) AS first_in
+            """ + _POSTED_LINES + """ AND i.quantity_lb > 0
             GROUP BY i.lot_id
         ), shipped AS (
             SELECT DISTINCT i.lot_id
@@ -570,8 +587,8 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                p.name AS product_name, m.first_made
         FROM made m JOIN shipped s ON s.lot_id = m.lot_id
         JOIN lots l ON l.id = m.lot_id JOIN products p ON p.id = l.product_id
-        WHERE p.type = 'finished' AND m.first_made >= %s
-        ORDER BY l.id""", (cutoff,))
+        WHERE p.type = 'finished' AND m.first_made >= %s AND m.first_in >= %s
+        ORDER BY l.id""", (cutoff, cutoff))
     finished = _dicts(cur)
     if not finished:
         data['backward'] = {'eligible': False, 'pool_size': 0,
@@ -646,7 +663,8 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
         dated, receipt_dates = {}, {}
         if ingredients or made_lots:
             dated = stock_dates(cur, {*ingredients, *made_lots})
-        receipt_ids = sorted({r['transaction_id'] for item in ingredients.values() for r in item['receipts']})
+        receipt_ids = sorted({r['transaction_id'] for item in ingredients.values() for r in item['receipts']}
+                             | {r['transaction_id'] for made in made_lots.values() for r in made['also_received'] if r.get('transaction_id')})
         if receipt_ids:
             cur.execute("""SELECT t.id, tx.business_date FROM ledger_current_transactions t
                            JOIN transactions tx ON tx.id = t.id
@@ -657,19 +675,22 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
             # A batch first made before the cutoff is, like an older ingredient, not tested.
             made['first_in'] = (dated.get(made['lot_id']) or {}).get('first_in')
             made['before_cutoff'] = _older(dated.get(made['lot_id']), cutoff)
+            if made['before_cutoff']:
+                # A new delivery straight into an older batch is still a gap; found stock there is a correction.
+                made['also_received'] = [r for r in made['also_received'] if r.get('kind') != 'found_inventory'
+                                         and not _before(receipt_dates.get(r.get('transaction_id')), cutoff)]
         own = lot_trace.forward(cur, lot['lot_id'], api)
         own_summary = summarize_forward(cur, own)
         # By shipment AND lot: one truck can carry the picked lot and another lot made from the same ingredient.
         own_shipments = {(s['transaction_id'], s['lot_id']) for s in own_summary['shipments']}
-        tested, others, reached, old_ingredients = [], {}, set(), set()
+        others, reached = {}, set()
         for item in ingredients.values():
             item['first_in'] = (dated.get(item['lot_id']) or {}).get('first_in')
             old = _older(dated.get(item['lot_id']), cutoff)
             for receipt in item['receipts']:
                 receipt['fl_photos'] = photos.get(receipt['transaction_id'], [])
                 receipt['business_date'] = receipt_dates.get(receipt['transaction_id'])
-                receipt['before_cutoff'] = (receipt['business_date'] is not None
-                                            and receipt['business_date'] < cutoff)
+                receipt['before_cutoff'] = _before(receipt['business_date'], cutoff)
                 receipt['form_rows'] = [] if receipt['before_cutoff'] or receipt['kind'] != 'received' else [
                     dict(_row_facts(row, sheet), basis=basis)        # how the row was tied to this receipt
                     for row, basis in rows_by_lot.get((receipt['transaction_id'], item['lot_id']), [])]
@@ -677,23 +698,8 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                 receipt['older_lot'] = old and receipt['kind'] == 'found_inventory'
             # A new truck into an older lot: that delivery is still checked, the older lot is not.
             item['before_cutoff'] = old and all(r['before_cutoff'] or r['older_lot'] for r in item['receipts'])
-            if old:
-                old_ingredients.add(item['lot_id'])
-                if dated[item['lot_id']]['last_in'] < cutoff:
-                    continue
-            else:
-                tested.append(item['lot_id'])
-            graph = lot_trace.forward(cur, item['lot_id'], api)
-            summary = summarize_forward(cur, graph)
-            if old:
-                # What was made from an older lot after the cutoff is still tested in full.
-                reached_dates = stock_dates(cur, [node['lot_id'] for node in summary['lots']])
-                newer = {n['lot_id'] for n in summary['lots'] if not _older(reached_dates.get(n['lot_id']), cutoff)}
-                old_ingredients.update(n['lot_id'] for n in summary['lots'] if n['lot_id'] not in newer)
-                summary['shipments'] = [s for s in summary['shipments'] if s['lot_id'] in newer]
-                summary['customers'] = sorted({s['customer'] or 'customer not named on the shipment'
-                                               for s in summary['shipments']})
-                summary['gaps'] = _gaps_since(cur, summary['gaps'], cutoff)
+            # An older ingredient is followed too: what was made from it after the cutoff is tested in full.
+            summary = _since_cutoff(cur, summarize_forward(cur, lot_trace.forward(cur, item['lot_id'], api)), cutoff)
             item['forward'] = {'lots_reached': len(summary['lots']), 'customers': summary['customers'],
                                'gaps': summary['gaps']}
             # A recall of this ingredient lot covers everything made from it, not only the picked
@@ -704,18 +710,19 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                     others.setdefault((shipment['transaction_id'], shipment['lot_id']),
                                       dict(shipment, via_ingredient_lots=[]))['via_ingredient_lots'].append(
                                           item['lot_code'])
-        chain = {lot['lot_id'], *made_lots, *tested, *reached, *old_ingredients}
+        chain = {lot['lot_id'], *made_lots, *ingredients, *reached}
         data['backward'] = {
             'eligible': True, 'pool_size': len(finished),
             'lot': {key: lot[key] for key in ('lot_id', 'lot_code', 'product_id', 'product_name', 'first_made')},
             'origin_kind': origin.get('kind'), 'inputs_mismatch': bool(origin.get('inputs_mismatch')),
             'also_received': origin.get('also_received') or [],
-            # Only steps of lots that are tested (the picked lot, and batches not made before the cutoff).
+            # Production in an older batch counts only when that entry itself is not older.
             'unexplained_steps': [step for step in unexplained if step['lot_id'] == lot['lot_id']
-                                  or not made_lots.get(step['lot_id'], {}).get('before_cutoff', True)],
+                                  or not made_lots.get(step['lot_id'], {}).get('before_cutoff', True)
+                                  or str(step['date'] or '9999')[:10] >= cutoff.isoformat()],
             'made_lots': list(made_lots.values()), 'ingredients': list(ingredients.values()),
             'own': own_summary, 'other_shipments': list(others.values()),
-            'chain': chain_facts(cur, chain, cutoff, always={lot['lot_id']})}
+            'chain': chain_facts(cur, chain, cutoff)}
     return _plain(data)
 
 
@@ -1004,6 +1011,10 @@ def compare_receipt(row, receipt, bol_lines, bol_readable):
                 if short_lot else None})
     # Supplier lot numbers
     printed = sorted({lot for line in (fitting or bol_lines) for lot in line.get('lot_numbers', []) if lot.strip()})
+    # FL's own lot, written on the paper by hand when the pallets were labelled, is not a supplier lot.
+    own_lot = re.sub(r'[^A-Z0-9]', '', (receipt['lot_code'] or '').upper())
+    printed = [code for code in printed
+               if not (own_lot and re.sub(r'[^A-Z0-9]', '', code.upper()) in (own_lot, re.sub(r'\d{3}$', '', own_lot)))]
     recorded = [] if _blank_supplier_lot(receipt['supplier_lot_code']) else [receipt['supplier_lot_code']]
     recorded = sorted(set(recorded) | set(receipt.get('supplier_lots') or []))
     if not bol_readable or not printed:
@@ -1318,10 +1329,12 @@ def analyse(data):
                     receipt['evidence'] = 'Form row and BOL photo on file'
             if item['receipts']:
                 item['evidence'] = '; '.join(dict.fromkeys(receipt['evidence'] for receipt in item['receipts']))
+        for item in backward['ingredients']:                    # older ones too: the gap itself is new
             for gap in (item.get('forward') or {}).get('gaps', []):
                 flags.append({'kind': 'TRACE_GAP', 'blocks': True, 'title': FLAGS['TRACE_GAP'][1],
-                              'message': f'{name}: entry #{gap["transaction_id"]} used a lot and recorded no '
-                                         f'output lot, so the trail stops there.', 'refs': gap})
+                              'message': f'{item["product_name"]} lot {item["lot_code"]}: entry '
+                                         f'#{gap["transaction_id"]} used a lot and recorded no output lot, so the '
+                                         f'trail stops there.', 'refs': gap})
         for step in backward['unexplained_steps']:
             flags.append({'kind': 'PRODUCTION_INPUTS_MISSING', 'blocks': True,
                           'title': FLAGS['PRODUCTION_INPUTS_MISSING'][1],
@@ -1340,7 +1353,7 @@ def analyse(data):
                                          f'wrong-lot correction) has no make or pack entry, so its ingredients '
                                          f'are not known.',
                               'refs': {'lot_id': made['lot_id']}})
-            if not made['before_cutoff'] and made['also_received']:
+            if made['also_received']:
                 flags.append({'kind': 'LOT_ATTRIBUTION_UNRESOLVED', 'blocks': True,
                               'title': FLAGS['LOT_ATTRIBUTION_UNRESOLVED'][1],
                               'message': f'{made["product_name"]} lot {made["lot_code"]} (a batch inside this '
