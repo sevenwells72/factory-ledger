@@ -860,9 +860,9 @@ def shipping_chat(client, actors, role='owner'):
     return response.json()['session_id'], h
 
 
-def ship_draft(client, chat, data, db_cursor, monkeypatch, action, bol='F1-A6-BOL', attachment_ids=()):
+def ship_draft(client, chat, data, db_cursor, monkeypatch, action, bol='F1-A6-BOL', attachment_ids=(), paper=None, description='ship test stock'):
     from tests.test_ship_tickets import new_order
-    args = {'bol_reference': bol}
+    args = {'bol_reference': bol, **(paper or {})}
     if action == 'ship_order':
         # Only the order is selected here; A6 selects and validates its own lines.
         oid = new_order(client, data, chat[1]['X-API-Key'])
@@ -881,7 +881,7 @@ def ship_draft(client, chat, data, db_cursor, monkeypatch, action, bol='F1-A6-BO
         else:
             args.update(line)
     model(monkeypatch, *calls, ('prepare_' + action, args))
-    response = turn(client, chat, 'ship test stock', attachment_ids=list(attachment_ids))
+    response = turn(client, chat, description, attachment_ids=list(attachment_ids))
     assert response.status_code == 200, response.text
     return response.json()['cards'][0]
 
@@ -1297,3 +1297,13 @@ def test_assistant_similar_customer_match_offers_choice_before_order(
     db_cursor.execute('SELECT state FROM assistant_sessions WHERE id=%s', (office_chat[0],))
     state = db_cursor.fetchone()['state']
     assert existing_id not in state.get('resolved', {}).get('customer', [])
+
+
+@pytest.mark.parametrize('text', ['Ship with a pickup receipt with no number', 'Enviar con recibo de recogida sin número'])
+def test_assistant_unnumbered_shipping_paper(client, actors, db_cursor, monkeypatch, text):
+    from tests.test_ship_tickets import seed_shipping
+    data = seed_shipping(db_cursor)
+    chat = shipping_chat(client, actors)
+    card = ship_draft(client, chat, data, db_cursor, monkeypatch, 'ship_standalone', bol='',
+                      paper={'paper_type':'pickup_receipt','no_paper_number':True}, description=text)
+    assert card['prepared']['draft']['bol_reference'] == 'Pickup receipt · Factory Ledger receipt number at recording'

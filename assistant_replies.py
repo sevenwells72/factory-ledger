@@ -172,7 +172,9 @@ ERRORS = {
     'LOT_CONFIRMATION_MISMATCH': ('That tag does not match the suggested lot. Check the tag or choose Different lot.', 'Esa etiqueta no coincide con el lote sugerido. Revise la etiqueta o elija Otro lote.'),
     'LOT_NOT_CONFIRMED': ('Type the last 4 characters from the tag on each bag you used.', 'Escriba los últimos 4 caracteres de la etiqueta de cada bolsa que usó.'),
     'AMBIGUOUS_SUFFIX': ('That tag ending matches more than one lot. Enter the full tag code.', 'Esa terminación coincide con más de un lote. Escriba el código completo de la etiqueta.'),
-    'BOL_REQUIRED': ('Enter the BOL number before recording.', 'Escriba el número de BOL antes de registrar.'),
+    'BOL_REQUIRED': ('Give the paper type and number, or say the paper has no number.', 'Indica el tipo y número del documento o di que no tiene número.'),
+    'PAPER_NUMBER_INVALID': ('Read the number from the shipping paper or say it has no number.', 'Lee el número del documento de envío o di que no tiene número.'),
+    'PAPER_NUMBER_CONFLICT': ('Give one paper number or say the paper has none.', 'Indica un número o di que el documento no tiene número.'),
     'SKU_CONFIRMATION_REQUIRED': ('Choose the product you made.', 'Elija el producto que elaboró.'),
 }
 
@@ -319,6 +321,7 @@ FIELD_LABELS = {
     'occurred_at': ('when it happened', 'cuándo ocurrió'), 'case_weight_lb': ('case size (lb)', 'peso por caja (lb)'),
     'supplier_id': ('supplier', 'proveedor'), 'product_id': ('product', 'producto'),
     'cases': ('number of cases', 'número de cajas'), 'case_size_lb': ('case size (lb)', 'peso por caja (lb)'),
+    'paper_type': ('shipping paper type', 'tipo de documento de envío'), 'no_paper_number': ('whether the paper has no number', 'si el documento no tiene número'),
     'bol_reference': ('BOL number', 'número de BOL'), 'source_product_id': ('bulk batch', 'lote a granel'),
     'target_product_id': ('finished product', 'producto terminado'), 'batches': ('number of batches', 'número de tandas'),
 }

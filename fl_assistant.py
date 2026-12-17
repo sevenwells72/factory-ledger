@@ -776,6 +776,12 @@ def register_routes(app, api):
                             {'target_product_id': args['target_product_id']})
             path, _ = catalog.PREPARES[name]
             prepared_args = {**args, 'client_source': 'fl_assistant'}
+            if name.startswith('prepare_ship_') and prepared_args.get('no_paper_number'):
+                # A model may never infer an unnumbered paper from an omitted or unknown number.
+                if not re.search(r'\b(?:no (?:printed |document |paper )?number|unnumbered|without (?:a )?number|sin n[uú]mero|no (?:tiene|hay|lleva|trae) n[uú]mero)\b', body.text, re.I):
+                    return 422, {'missing_fields':['no_paper_number']}, {'kind':'missing_facts','fields':['no_paper_number']}
+                if not prepared_args.get('paper_type'):
+                    return 422, {'missing_fields':['paper_type']}, {'kind':'missing_facts','fields':['paper_type']}
             if name == 'prepare_make' and args.get('product_id') in state.get('make_products', []):
                 # Only a human's product wording resolved with make context, or
                 # an actual selected FL candidate, establishes output identity.

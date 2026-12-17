@@ -1,5 +1,47 @@
 # Change Log
 
+## 2026-12-16 22:10 — Verify paper references through the receipt and recall
+- **File(s) changed:** `dashboard/assistant-display.js`, `dashboard/fl-assistant.js`, `dashboard/receipt.js`, `tests/test_ship_proof.py`, `tests/test_assistant_display.js`
+- **What changed:** Localized typed Assistant evidence, retained legacy text and checked receipt lookup and forward recall after posting.
+- **Why:** Use the final allocated receipt everywhere a real shipment is displayed.
+
+---
+
+## 2026-12-16 22:09 — Refresh shipping paper schemas
+- **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Regenerated the three ship draft request schemas.
+- **Why:** Keep the API snapshot current.
+
+---
+
+## 2026-12-16 22:05 — Choose the paper again after cancelling in the UI test
+- **File(s) changed:** `tests/test_pilot_entry_ui.js`
+- **What changed:** Made the simulated new standalone shipment pick its own paper after form reset.
+- **Why:** Ensure the photo reset test exercises a valid new shipment.
+
+---
+
+## 2026-12-16 22:04 — Cover paper choices and shipment replay
+- **File(s) changed:** `tests/test_ship_proof.py`, `tests/test_fl_assistant.py`, `tests/test_pilot_entry_ui.js`
+- **What changed:** Tested all three paper types and shipment paths, placeholders, signature requirements and bilingual Assistant requests.
+- **Why:** Prove that a missing number never bypasses proof or generates a second reference.
+
+---
+
+## 2026-12-16 22:04 — Add bilingual paper choices to shipping and guides
+- **File(s) changed:** `dashboard/entry.js`, `dashboard/entry.html`, `dashboard/ledger-ui.js`, `dashboard/receipt.html`, `dashboard/assistant-display.js`, `dashboard/fl-assistant.js`, `dashboard/fl-assistant.html`, `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/trace-report.js`, `dashboard/lot-history.html`, `dashboard/traceability.html`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/ARCHITECTURE-MAP.md`, `tests/test_pilot_entry_ui.js`
+- **What changed:** Separated paper number from signature proof and labeled new references in drafts, receipts, shipments and trace reports.
+- **Why:** Explain which number comes from Factory Ledger in both languages.
+
+---
+
+## 2026-12-16 22:02 — Record shipping paper and internal fallback references
+- **File(s) changed:** `ship_tickets.py`, `assistant_tools.py`, `assistant_replies.py`, `fl_assistant.py`, `main.py`, `lot_trace.py`
+- **What changed:** Added three paper types, guarded numberless choices and server-generated order or receipt references to drafts, posting, Assistant and recall reads.
+- **Why:** Use current text fields without changing proof or inventory rules.
+
+---
+
 ## 2026-12-16 21:53 — Codex run on the home Mac (folder ~/dev/fl-codex): built pull request 345 and updated pull request 227
 - **File(s) changed:** `docs/refusal-inventory.md`, `receiving_form.py`, `trial_recall.py`
 - **What changed:** Evening of 2026-12-16, on Michael's home Mac: pull request 345 (clearer refusal messages, card A26) and pull request 227 (practice recalls, card A52) were worked on by Codex in ~/dev/fl-codex. This entry only records the run; the code is on the two branches.

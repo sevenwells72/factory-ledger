@@ -209,8 +209,22 @@
       choose('customer','Customer','Cliente','customer',undefined,undefined,standalone);
       const standaloneLotArea=ui.el('section');standaloneLotArea.className='wide';
       choose('ship_product','Product to ship','Producto a enviar','product',undefined,selected=>{standaloneLots=null;standaloneLotArea.replaceChildren();if(selected)standaloneLots=shippedLots(standaloneLotArea,selected.id,null);},standalone);field('quantity_lb','lb to ship','lb a enviar','number',false,standalone);standalone.append(standaloneLotArea);field('order_reference','Shipment reference','Referencia de envío','text',false,standalone);
-      mode.onchange=()=>{order.hidden=mode.value!=='order';standalone.hidden=mode.value!=='standalone';shipmentLotSelectors.forEach(selector=>selector.syncEnabled());invalidate();};field('bol_reference','BOL number','Número BOL','text',true);
-      ui.el('p',ui.t('Attach the signed BOL photo here or on the draft. FL shows any pending-photo deadline.','Adjunta la foto del BOL firmado aquí o en el borrador. FL muestra el plazo de la foto pendiente.'),fields).className='wide';
+      mode.onchange=()=>{order.hidden=mode.value!=='order';standalone.hidden=mode.value!=='standalone';shipmentLotSelectors.forEach(selector=>selector.syncEnabled());invalidate();};
+      const kind=ui.el('select',undefined,ui.el('label',ui.t('Shipping paper','Documento de envío'),fields));
+      kind.name='paper_type';kind.required=true;values.paper_type=kind;
+      for(const [value,en,es] of [['','Choose the paper','Elige el documento'],['bol','Bill of lading','Conocimiento de embarque (BOL)'],
+        ['pickup_receipt','Pickup receipt','Recibo de recogida'],['packing_slip','Packing slip','Lista de empaque']]){
+        ui.el('option',ui.t(en,es),kind).value=value;
+      }
+      kind.value='';kind.onchange=invalidate;
+      const number=field('bol_reference','Number on the paper','Número del documento','text',true);
+      const none=field('no_paper_number','No number on the paper','El documento no tiene número','checkbox');
+      const hint=ui.el('p',ui.t('Factory Ledger will use our order number. Without an order, it will use our receipt number when you record.',
+        'Factory Ledger usará nuestro número de pedido. Sin pedido, usará nuestro número de recibo al registrar.'),fields);
+      hint.className='wide';hint.hidden=true;
+      none.onchange=()=>{number.disabled=none.checked;number.required=!none.checked;hint.hidden=!none.checked;invalidate();};
+      ui.el('p',ui.t('Attach the signed paper photo or choose No signed copy and explain why.',
+        'Adjunta la foto del documento firmado o elige Sin copia firmada y explica por qué.'),fields).className='wide';
     }
     if(action==='receive'){
       let carry;try{carry=JSON.parse(sessionStorage.getItem('fl-receive-carry')||'null');sessionStorage.removeItem('fl-receive-carry');}catch(_){}
@@ -251,6 +265,12 @@
     form.addEventListener('input',invalidate);
     form.onsubmit=event=>{event.preventDefault();if(photoPending)return;invalidate();try{
       const body={client_source:'dashboard'};for(const [name,input] of Object.entries(values)){if(input.disabled||['ship_mode','quantity_lb','order_reference'].includes(name))continue;if(input.type==='checkbox'){body[name]=input.checked;}else if(input.value!==''){body[name]=input.type==='number'?Number(input.value):input.value;}}
+      if(action==='ship'){
+        if(!body.paper_type)throw ui.problem(ui.t('Choose the shipping paper.','Elige el documento de envío.'));
+        const number=String(body.bol_reference||'').trim();
+        if(!body.no_paper_number&&number&&(!/[\p{L}\d]/u.test(number)||/^(?:no\s*b\.?o\.?l\b|n\s*\/?\s*a$|none$|unknown$|sin n[uú]mero$|no number$)/i.test(number)))
+          throw ui.problem(ui.t('Type the printed number or tick No number on the paper.','Escribe el número impreso o marca El documento no tiene número.'));
+      }
       let path='/'+action+'/prepare';
       if(['receive','found','make'].includes(action))body.product_id=choices.product.id();if(action==='receive'){body.supplier_id=choices.supplier.id();supplierLots?.apply(body);if(values.supplier_lot_code.required&&!String(body.supplier_lot_code||'').trim()&&!body.supplier_lot_entries)throw ui.problem(ui.t('Enter the supplier lot, or select No supplier lot number found.','Escribe el lote del proveedor o selecciona No se encontró número de lote del proveedor.'));receiveMatching?.apply(body,formAttachment);}
       if(action==='adjust'){body.lot_id=choices.lot.id();wrongLot?.apply(body);if(!bothSides&&Number(body.delta_lb)>0&&body.reason_code==='wrong_lot'&&choices.lot.value?.purchased_ingredient)body.paired_lot_id=choices.paired_lot.id();if(Number(body.delta_lb)<0&&body.reason_code===ui.orderDestination)body.sales_order_id=choices.destination_order.id();}if(action==='count'){path='/adjust/prepare';body.lot_id=choices.lot.id();}if(action==='found')path='/inventory/found/prepare';

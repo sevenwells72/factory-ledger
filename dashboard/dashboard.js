@@ -1687,7 +1687,7 @@
       html += `<td>${uniqueProducts.map(escHtml).join(', ')}</td>`;
       html += `<td class="num">${s.total_units ? fmt(s.total_lbs) + ' lb &middot; ' + fmtInt(s.total_units) + ' units' : fmt(s.total_lbs) + ' lb'}</td>`;
       html += `<td>${escHtml(s.customer_name || '\u2014')}</td>`;
-      html += `<td>${escHtml(s.order_reference || '\u2014')}</td>`;
+      html += `<td>${escHtml(s.order_reference || '\u2014')}${s.bol_reference?'<br>'+escHtml(s.bol_reference):''}</td>`;
       html += `</tr>`;
       // Detail row
       html += `<tr class="activity-detail${overflowClass(idx)}" id="${rowId}"><td colspan="5">`;
@@ -1909,7 +1909,7 @@
         if (t.customer_name) ctx += 'Customer: ' + t.customer_name;
         if (t.shipper_name) ctx += 'Supplier: ' + t.shipper_name;
         if (t.order_reference) ctx += (ctx ? ' | ' : '') + 'SO: ' + t.order_reference;
-        if (t.bol_reference) ctx += (ctx ? ' | ' : '') + 'BOL: ' + t.bol_reference;
+        if (t.bol_reference) ctx += (ctx ? ' | ' : '') + (t.type==='ship'?'Shipping paper: ':'BOL: ') + t.bol_reference;
         if (t.adjust_reason) ctx += (ctx ? ' | ' : '') + 'Reason: ' + t.adjust_reason;
         if (t.notes) ctx += (ctx ? ' | ' : '') + t.notes;
         if (ctx) html += `<div class="tl-context">${escHtml(ctx)}</div>`;
