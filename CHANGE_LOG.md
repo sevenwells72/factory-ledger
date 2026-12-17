@@ -1,5 +1,33 @@
 # Change Log
 
+## 2026-12-17 13:48 — Integrate draft retries into the combined rehearsal
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/office.html`, `dashboard/order-confirmation.html`, `dashboard/order-drafts.js`, `tests/test_order_drafts.js`
+- **What changed:** Keep Office receipt changes and use the new draft version on both pages.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 13:47 — Replay an unanswered draft save before sending newer edits
+- **File(s) changed:** `dashboard/order-drafts.js`, `dashboard/office.html`, `dashboard/order-confirmation.html`
+- **What changed:** Keep the pending body in the open form and resume from its returned version on Save or Finish. Avoid a second write when unchanged.
+- **Why:** Keep the first save identifiable after a network failure without losing later edits.
+
+---
+
+## 2026-12-17 13:47 — Provide the local test form a stable draft ID
+- **File(s) changed:** `tests/test_order_drafts.js`
+- **What changed:** Use a synthetic draft identifier in the offline browser document.
+- **Why:** The blank test document has no secure-origin UUID generator.
+
+---
+
+## 2026-12-17 13:47 — Reproduce lost draft replies followed by edits
+- **File(s) changed:** `tests/test_order_drafts.js`
+- **What changed:** Exercise a retry, repeated lost replies and finishing from the same on-screen form in local Chrome.
+- **Why:** Protect unstored typing and avoid creating an unrelated order.
+
+---
+
 ## 2026-12-17 13:48 — Integrate reviewed delivery evidence into the combined rehearsal
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/receive-delivery.js`, `receive_delivery.py`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`
 - **What changed:** Keep the new truck script version alongside phone and shipment controls.

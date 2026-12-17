@@ -127,6 +127,19 @@
     }
     status();
     const id = saved?.id || crypto.randomUUID();
+    // Keep the exact request in this form only. A retry must resolve its
+    // version before any newer text can be submitted against that draft.
+    let pending=null;
+    async function send(body) {
+      try {
+        const result=await ui.request('/order-drafts',body);
+        pending=null;
+        return result;
+      } catch(error) {
+        pending=(error.transport || error.status>=500 || error instanceof SyntaxError) ? body : null;
+        throw error;
+      }
+    }
     async function persist() {
       if (saving || editingCustomer()) throw ui.problem(ui.t('Finish the current save or customer first.', 'Termina de guardar o de crear el cliente primero.'));
       saving = true;
@@ -139,7 +152,17 @@
         const body = {id, version:saved?.version || 0, form:data};
         if (file.files[0]) body.original = await attachment(file.files[0]);
         if (!form.isConnected) return;
-        saved = await ui.request('/order-drafts', body);
+        if (pending) {
+          const prior=pending;
+          saved=await send(prior);
+          if (!form.isConnected) return;
+          body.version=saved.version;
+          const sameFile=prior.original?.data===body.original?.data &&
+            prior.original?.mime===body.original?.mime && prior.original?.name===body.original?.name;
+          if (!sameFile || JSON.stringify(prior.form)!==JSON.stringify(data)) saved=await send(body);
+        } else {
+          saved=await send(body);
+        }
         if (!form.isConnected) return;
         file.value = '';
         list.hidden = true;
@@ -153,7 +176,7 @@
       finally { if (form.isConnected) busy(false); }
     });
     return async body => {
-      if (!saved && !note.value && !file.files[0]) return;
+      if (!saved && !pending && !note.value && !file.files[0]) return;
       if (!body.requested_ship_date) throw ui.problem(ui.t('Enter the date wanted before review.', 'Escribe la fecha deseada antes de revisar.'));
       body.saved_draft = await persist();
     };
