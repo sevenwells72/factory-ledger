@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 18:31 — Master tracker: line-by-line statuses for all 81 requirements
+- **File(s) changed:** `docs/process/MASTER-TRACKER.md`
+- **What changed:** Replaced Claude's first-pass statuses with Codex's line-by-line check against main and pull requests 351 to 361, plus Michael's decisions of 2026-12-17 (B74, B36) and earlier decisions that replaced B06 and B81. Totals: 32 live, 6 built and waiting, 22 partly built, 15 not started, 6 replaced. Documents only.
+- **Why:** Completion mode needs one accurate list; the first pass counted several partly built requirements as live. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
+
+---
+
 ## 2026-12-17 17:42 — Record the December 17 release (pull request 352), the staging deploy setting and the December 17 production entries (changelog rows 418 to 420)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/trial-recall.md`
 - **What changed:** Row 418: release of 345, 227, 347, 348, 349, 350 with database changes 097 and 120, settings and switches; row 419: automatic staging deploys from main on again, with the undo; row 420: wrong-lot links to shipment transaction 2649 and six coconut batch closings ADJ-261217-001 to 006; the practice recall note now says live
