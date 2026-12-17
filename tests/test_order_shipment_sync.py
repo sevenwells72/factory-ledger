@@ -287,15 +287,17 @@ def test_three_entries_one_at_a_time(client,db_cursor,ready,actors,shipping,chan
     for i,line in enumerate(lines):
         txn=line['transaction_id']
         key=floor
-        if change=='quantity':
+        if change=='quantity' and i==0:
             for person in ('Arturo','Miriam','Luz'):
                 denied=client.post(f'/void/{txn}/prepare',headers={'X-FL-Person':person},json={'reason':'Test'})
                 assert denied.status_code in (403,409), denied.text
             key=owner
+        if change=='quantity':
+            key=owner
         p=preview(client,txn,key)
         assert p.status_code==200,p.text
         p=p.json()
-        if change=='quantity':
+        if change=='quantity' and i==0:
             text=review_text(p)
             assert 'Luz' in text and '50.0 → 25.0' in text and '25.0000 lb ordered' in text
         else:
@@ -313,6 +315,9 @@ def test_three_entries_one_at_a_time(client,db_cursor,ready,actors,shipping,chan
         assert len(box.sent)==i+1
         cur.execute("SELECT count(*) AS n FROM notices WHERE kind='shipment_void' AND recipient_name='Luz' AND email_status='sent'")
         assert cur.fetchone()['n']==i+1
+    assert main.lot_on_hand(cur,shipping['lot_id'])==2000
+    cur.execute("SELECT id FROM lots WHERE lot_code IN ('SM-480','SM-481')")
+    assert [main.lot_on_hand(cur,l['id']) for l in cur.fetchall()]==[80,80]
     if change=='ready':
         cur.execute("SELECT ready FROM sales_order_flags WHERE so_number=%s",(get(cur,ready)['order_number'],))
         assert cur.fetchone()['ready']
@@ -345,3 +350,94 @@ def test_owner_preview_is_bound_to_the_reviewed_order(client,db_cursor,ready,act
     fresh=preview(client,txn,owner).json()
     assert '75.0000 lb ordered' in review_text(fresh)
     assert approve(client,fresh,owner).status_code==200
+
+@pytest.mark.parametrize('decision',['closed','reopened','edited'])
+def test_owner_direct_review_of_yesterdays_other_person_shipment(client,db_cursor,ready,actors,shipping,monkeypatch,decision):
+    from datetime import timedelta
+    cur=db_cursor
+    txn=transaction(cur,full(client,actors,shipping,ready))
+    if decision=='edited':
+        cur.execute("""INSERT INTO actor_write_audit(actor_id,operator_id,method,route,target_table,target_id)
+          VALUES (%s,'Test clerk','PATCH','/sales/orders/{order_id}/update','sales_orders',%s)""",
+          (actors['office']['id'],ready))
+        cur.execute("UPDATE sales_orders SET requested_ship_date='2027-04-01' WHERE id=%s",(ready,))
+    else:
+        main._apply_state_change(cur,get(cur,ready),state='closed',reason='shipped_recorded',
+                                 note='Checked',related_so_id=None,changed_by='Test clerk')
+        if decision=='reopened':
+            main._apply_state_change(cur,get(cur,ready),state='open',reason=None,
+                                 note='Recheck',related_so_id=None,changed_by='Test clerk')
+    tomorrow=main.get_plant_now()+timedelta(days=1)
+    monkeypatch.setattr(main,'get_plant_now',lambda:tomorrow)
+    who={'X-FL-Person':'Michael'}
+    path=f'/void/{txn}'
+    p=client.post(path+'/prepare',json={'reason':'data_entry_error'},headers=who)
+    assert p.status_code==200,p.text
+    p=p.json()
+    assert 'Test clerk' in review_text(p)
+    body=dict(reason='Wrong product on truck',review_ticket=p['ticket'],payload_hash=p['payload_hash'],confirm=True)
+    for name in ('Arturo','Miriam','Luz'):
+        assert client.post(path,json=body,headers={'X-FL-Person':name}).status_code in (403,409)
+    assert client.post(path,json=dict(body,confirm=False),headers=who).status_code>=400
+    assert client.post(path,json=dict(body,reason=' '),headers=who).status_code>=400
+    assert client.post('/void/9999912',json=body,headers=who).status_code>=400
+    r=client.post(path,json=body,headers=who)
+    assert r.status_code==200,r.text
+    assert client.post(path,json=body,headers=who).json()['replayed']
+    assert main.lot_on_hand(cur,shipping['lot_id'])==2000
+    assert get(cur,ready)['state']==('closed' if decision=='closed' else 'open')
+    if decision=='edited':
+        assert str(get(cur,ready)['requested_ship_date'])=='2027-04-01'
+
+
+@pytest.mark.parametrize('case',['over','missing','cancelled','other_charge'])
+def test_only_correct_the_linked_line(client,db_cursor,ready,actors,shipping,case):
+    from tests.test_sales_order_readiness import _seed_product,_add_line,_post_ship
+    cur=db_cursor
+    pid,lid=_seed_product(cur,'OTHER',with_lot=True,stock=100)
+    target=_add_line(cur,ready,pid,50,shipped=50,status='cancelled' if case=='cancelled' else 'fulfilled')
+    cur.execute("SELECT id FROM sales_order_lines WHERE sales_order_id=%s ORDER BY id",(ready,))
+    other,charge,_=[r['id'] for r in cur.fetchall()]
+    if case=='over':
+        _post_ship(cur,other,shipping['products']['food'],shipping['lot_id'],70,recorded=70)
+    if case=='missing':
+        cur.execute("UPDATE sales_order_lines SET quantity_shipped_lb=35,line_status='partial' WHERE id=%s",(other,))
+    if case=='other_charge':
+        cur.execute("UPDATE sales_order_lines SET line_status='fulfilled' WHERE id=%s",(charge,))
+        cur.execute("INSERT INTO shipments(sales_order_id,shipped_at) VALUES (%s,now()) RETURNING id",(ready,))
+        sid=cur.fetchone()['id']
+        old=_post_ship(cur,other,shipping['products']['food'],shipping['lot_id'],10,recorded=10)
+        cur.execute("INSERT INTO shipment_lines(shipment_id,sales_order_line_id,transaction_id,product_id,quantity_lb) VALUES(%s,%s,%s,%s,10)",(sid,other,old,shipping['products']['food']))
+        cur.execute("""INSERT INTO ship_order_commit_receipts(sales_order_id,shipment_id,request_hash,response_json)
+           VALUES(%s,%s,repeat('a',64),jsonb_build_object('lines_shipped',jsonb_build_array(jsonb_build_object(
+             'line_id',%s,'is_service',true,'shipped_lb',0))))""",(ready,sid,charge))
+        cur.execute("UPDATE sales_order_lines SET line_status='pending' WHERE id=%s",(charge,))
+    txn=_post_ship(cur,target,pid,lid,50)
+    k=actors['owner']['key']
+    p=preview(client,txn,k)
+    assert p.status_code==200,p.text
+    assert not any(w['code']=='SHIP_OWNER_CONFIRM' for w in p.json()['warnings'])
+    r=commit(client,p.json(),k)
+    assert r.status_code==200,r.text
+    assert main.lot_on_hand(cur,lid)==100
+    assert amounts(cur,ready)==[{'over':70,'missing':35,'cancelled':0,'other_charge':10}[case],0,0]
+    if case=='missing':
+        cur.execute("SELECT body,body_es FROM notices WHERE kind='shipment_void'")
+        row=cur.fetchone()
+        assert '35' in row['body'] and '35' in row['body_es']
+    if case=='cancelled':
+        cur.execute('SELECT line_status FROM sales_order_lines WHERE id=%s',(target,))
+        assert cur.fetchone()['line_status']=='cancelled'
+    if case=='other_charge':
+        assert service(cur,ready)=='pending'
+
+def test_unrelated_corrected_overage_does_not_block_staff(client,db_cursor,ready,actors,shipping):
+    from tests.test_luz_office_limits import correction, LUZ, record as post_edit
+    lines=three_products(db_cursor,client,ready,actors,shipping,False)
+    edit=correction(client,{'order_id':ready,'line':{'id':lines[0]['sales_order_line_id']}},LUZ,25)
+    assert post_edit(client,edit.json(),LUZ).status_code==200
+    floor=actors['floor']['key']
+    p=preview(client,lines[1]['transaction_id'],floor)
+    assert p.status_code==200,p.text
+    assert commit(client,p.json(),floor).status_code==200
+    assert amounts(db_cursor,ready)==[50,0,0,30]

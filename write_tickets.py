@@ -1188,21 +1188,30 @@ def register_routes(app, api):
     @app.post('/tickets/{ticket}/commit')
     def commit_ticket(ticket: str, body: CommitRequest, request: Request,
                       _: bool = Depends(api.verify_api_key)):
+        return commit_checked(ticket,body,request)
+
+    def commit_checked(ticket, body, request, direct_void=None):
         actor = identity(api, request)
         with api.get_transaction() as cur:
-            return commit_one(cur, ticket, body, request, actor)
+            return commit_one(cur, ticket, body, request, actor, direct_void=direct_void)
 
     @app.post('/receive/delivery')
     def commit_delivery(body: receive_delivery.Delivery, request: Request, _: bool = Depends(api.verify_api_key)):
         with api.get_transaction() as cur:
             return receive_delivery.commit(api, cur, request, body, identity(api, request), commit_one)
 
-    def commit_one(cur, ticket, body, request, actor, shared_photos=None):
+    def commit_one(cur, ticket, body, request, actor, shared_photos=None, direct_void=None):
         cur.execute('SELECT * FROM write_tickets WHERE ticket_hash=%s FOR UPDATE', (token_hash(ticket),))
         row = cur.fetchone()
         if not row:
             fail(404, 'TICKET_NOT_FOUND', 'FL cannot find this draft. Check Today’s entries for a receipt before preparing another.',
                  message_es='FL no encuentra este borrador. Busca un recibo en las entradas de hoy antes de preparar otro.')
+        if direct_void is not None and (
+            row['action']!='void' or row['payload'].get('transaction_id')!=direct_void
+            or row['payload'].get('event_type')!='void' or not row['payload'].get('order_review')
+        ):
+            fail(409,'WRONG_VOID_REVIEW','Review this shipment before voiding it.',
+                 message_es='Revisa este envío antes de anularlo.')
         if row['actor_id'] is not None:
             # Same person AND same assurance: a selected name cannot commit a
             # credential-prepared draft (or the reverse).
@@ -1343,6 +1352,7 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             return receipt_detail(api, cur, receipt_number, identity(api, request))
 
+    app.state.commit_reviewed_void = commit_checked
     # A7 hook: the order prepares (ORDER_PREPARE_ROUTES) live in order_tickets.
     import order_tickets
     order_tickets.register_routes(app, api)

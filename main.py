@@ -10543,6 +10543,9 @@ def adjust(req: AdjustRequest, _: bool = Depends(verify_api_key), request: Reque
 
 class VoidRequest(BaseModel):
     reason: str
+    review_ticket: Optional[str] = None
+    payload_hash: Optional[str] = None
+    confirm: bool = False
 
 
 class LedgerCorrectionRequest(BaseModel):
@@ -10824,6 +10827,13 @@ def void_transaction(transaction_id: int, req: VoidRequest, _: bool = Depends(ve
     reversal_lines are retained for backward compatibility but are always
     null/empty now that voiding no longer posts reversals.
     """
+    if req.review_ticket is not None:
+        # Use the same locked, expiring, person-bound approval as the receipt.
+        import write_tickets
+        body = write_tickets.CommitRequest(payload_hash=req.payload_hash or '',
+            acknowledged_warnings=['SHIP_OWNER_CONFIRM'] if req.confirm else [],
+            correction_reason=req.reason)
+        return app.state.commit_reviewed_void(req.review_ticket, body, request, transaction_id)
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
