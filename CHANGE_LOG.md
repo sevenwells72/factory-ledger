@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 19:34 — Record the release of pull request 338 and database change 119
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/wrong-lot-holds.md`
+- **What changed:** Changelog row 412 and the LIVE line in the release notes
+- **Why:** Release of December 16, 2026, approved by Michael
+
+---
+
 ## 2026-12-16 19:15 — Hold after a wrong-lot correction: two fixes after the last Codex review
 - **File(s) changed:** `wrong_lot_holds.py`, `shift_summary.py`, `tests/test_wrong_lot_holds.py`
 - **What changed:** A check and an undone void take turns, so neither misses what the other did; the summary says emailed only when every email about the correction was sent
