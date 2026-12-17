@@ -432,6 +432,7 @@ def _candidate(row, language='en'):
         'id', 'name', 'odoo_code', 'type', 'label_type', 'case_size_lb', 'pack_format', 'kosher_tier',
         'default_batch_lb', 'parent_batch_product_id', 'on_hand_lb', 'product_id',
         'lot_code', 'order_number', 'customer_po', 'customer_id', 'state', 'status',
+        'customer_name', 'requested_ship_date',
         'unit', 'quantity', 'bags_per_case', 'units_per_case', 'retail_bag_oz'
     ) if k in row}
     result.update(label=row.get('label') or row['name'], score=round(row['score'], 4),
@@ -796,10 +797,24 @@ def _orders(cur, req, aliases):
                    AND (%s::int IS NULL OR o.id = %s)
                    AND (%s::text IS NULL OR o.state = %s)
                    AND (%s::text IS NULL OR o.status = %s)'''
+    if c.action == 'ship':
+        source = source.replace('o.customer_id, o.state', '''o.customer_id, c.name AS customer_name,
+                 o.requested_ship_date::text AS requested_ship_date, o.state''')
     params = (c.customer_id, c.customer_id, c.order_id, c.order_id, c.state, c.state, c.status, c.status)
     rows = _search(cur, source, params, [Variant(q)], [], exact_only=True, limit=req.limit, offset=req.offset)
     if rows:
         return choose(rows)
+    if c.action == 'ship' and q:
+        # A party, partial reference or date suggests options only. Never
+        # select an order from a partial identifier on behalf of the shipper.
+        scored = f"""SELECT matches.*, 0.8::float AS score FROM ({source}) matches
+                     WHERE strpos(lower(customer_name),%s)>0 OR strpos(lower(customer_po),%s)>0
+                        OR strpos(lower(order_number),%s)>0 OR requested_ship_date=%s
+                        OR to_char(requested_ship_date::date,'MM/DD/YYYY')=%s
+                        OR to_char(requested_ship_date::date,'FMMM/FMDD/YYYY')=%s"""
+        rows = _ranked_rows(cur, scored, params+(q,)*6, limit=req.limit, offset=req.offset)
+        if rows:
+            return choose([dict(row, tier='context') for row in rows])
     # Controlled phrases only: an unknown identifier never falls back to any
     # convenient open order. Resolve customer text first; retain every candidate.
     browse = q in ('', 'open orders', 'orders', 'open order', 'order')

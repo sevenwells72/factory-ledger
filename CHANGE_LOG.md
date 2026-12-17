@@ -1,5 +1,40 @@
 # Change Log
 
+## 2026-12-17 10:49 — Exercise Ship with dashboard read access
+- **File(s) changed:** `tests/test_screen_input.py`
+- **What changed:** Authenticate the read-only order search like the screen.
+- **Why:** Use the same access check as the real lookup.
+
+---
+
+## 2026-12-17 10:48 — Refresh the recall lookup registration snapshot
+- **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Registered the additional read-only supplier lookup and updated subsequent route positions.
+- **Why:** Catch a missing or shadowed search route.
+
+---
+
+## 2026-12-17 10:48 — Exercise refused numbers, warnings, order searches and lot searches
+- **File(s) changed:** `dashboard/save-feedback.js`, `dashboard/receipt.js`, `tests/test_screen_input.js`, `tests/visual/run-back-to-dashboard.mjs`, `tests/test_screen_input.py`
+- **What changed:** Check the server, the live mobile alert, typing and pasting, and both receipt outcomes.
+- **Why:** Prevent silent changes to amounts and entry outcomes.
+
+---
+
+## 2026-12-17 10:47 — Keep the shared number check on the cached JSON request
+- **File(s) changed:** `main.py`, `number_input.py`
+- **What changed:** Use the FastAPI route request to avoid reading a body twice across middleware and authorize the read-only dashboard lot lookup.
+- **Why:** The local browser showed a blocked lookup and a stalled request.
+
+---
+
+## 2026-12-17 10:46 — Keep refusals visible and distinguish purchase references and supplier marks
+- **File(s) changed:** `dashboard/save-feedback.js`, `dashboard/receipt.js`, `dashboard/entry.js`, `resolution.py`, `main.py`, `number_input.py`, `dashboard/receipt.html`, `dashboard/runs.html`, `dashboard/weekly.html`, `dashboard/index.html`, `dashboard/unmatched-deliveries.html`, `dashboard/process-flow.html`, `dashboard/counts.html`, `dashboard/fl-assistant.html`, `dashboard/purchase-requests.html`, `dashboard/traceability.html`, `dashboard/exceptions.html`, `dashboard/shift-summary.html`, `dashboard/lot-history.html`, `dashboard/sankey.html`, `dashboard/history.html`, `dashboard/notices.html`, `dashboard/to-make.html`, `dashboard/ready-check.html`, `dashboard/office.html`, `dashboard/supplier-joins.html`, `dashboard/entry.html`, `tests/test_update_notice.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Guard comma entry before Chrome parses it, validate numeric strings on the server, show a shared live alert, filter obsolete proof warnings on recorded receipts, add ship order context and find supplier codes outside recent entries.
+- **Why:** Prevent mistaken amounts and false refusals on recorded shipments.
+
+---
+
 ## 2026-12-17 07:57 — Practice recall test: found stock on another day (pull request 227)
 - **File(s) changed:** `tests/test_trial_recall.py`
 - **What changed:** The test's found stock no longer competes with the delivery for the same Form row
