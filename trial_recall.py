@@ -279,6 +279,14 @@ def chain_facts(cur, lot_ids, cutoff):
         GROUP BY i.lot_id, t.type""", (lot_ids,))
     for row in _dicts(cur):
         lots[row['lot_id']]['moves'][row['type']] = (float(row['qty_in']), float(row['qty_out']))
+    # A wrong-lot correction also takes pounds off a lot, but those were used or shipped under the other
+    # lot's number and are shown with both lots. Only the other removals are stock that left unexplained.
+    cur.execute("""
+        SELECT i.lot_id, SUM(-i.quantity_lb) AS quantity
+        """ + _POSTED_LINES + """ AND t.type = 'adjust' AND i.quantity_lb < 0 AND i.lot_id = ANY(%s)
+          AND tx.reason_code IS DISTINCT FROM %s
+        GROUP BY i.lot_id""", (lot_ids, wrong_lot.REASON))
+    removed = {row['lot_id']: float(row['quantity']) for row in _dicts(cur)}
     flags = []
 
     def flag(kind, message, **refs):
@@ -302,9 +310,10 @@ def chain_facts(cur, lot_ids, cutoff):
         if lot['on_hand'] < -0.00005:
             flag('NEGATIVE_BALANCE', f'{name} is at {lb(lot["on_hand"])}: more was taken out than the books '
                                      f'ever put in.', lot_id=lot['lot_id'])
-        if lot['made'] > 0 and lot['adjusted_out'] > 0 and lot['used'] == 0 and lot['shipped'] == 0:
+        gone = removed.get(lot['lot_id'], 0.0)
+        if lot['made'] > 0 and gone > 0 and lot['used'] == 0 and lot['shipped'] == 0:
             flag('MADE_REMOVED_BY_ADJUSTMENT',
-                 f'{name}: {lb(lot["made"])} was made and {lb(lot["adjusted_out"])} was removed by adjustment. '
+                 f'{name}: {lb(lot["made"])} was made and {lb(gone)} was removed by adjustment. '
                  f'None of it was ever packed or shipped in the books.', lot_id=lot['lot_id'])
         codes = [c for c in [lot['supplier_lot_code'], *lot['supplier_codes']] if not _blank_supplier_lot(c)]
         lot['supplier_lots'] = sorted(set(codes))

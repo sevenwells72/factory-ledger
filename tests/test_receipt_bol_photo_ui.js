@@ -93,6 +93,18 @@ test('no button when nothing is linked, when the request is refused, or on a rec
   assert.equal(pack.calls.some(call => call.pathname.includes('bol-photos')), false);
 });
 
+test('Factory Ledger\'s own delivery photo comes first: with one, the form photo is neither asked for nor shown', async () => {
+  for (const [kind, shown] of [['bol', 0], ['lot_tag', 0], ['truck_photo', 0], ['correction_photo', 1]]) {
+    for (const own of [{ attachments: [{ id: 9, kind }] }, { response: { attachments: [{ id: 9, kind }] } }]) {
+      const h = harness({ receipt: { ...RECEIVE, ...own }, photos: [{ photo_id: 41 }] });
+      await settle();
+      assert.equal(h.buttons().length, shown, kind);
+      assert.equal(h.calls.some(call => call.pathname.endsWith('/bol-photos')), shown === 1, kind);
+      assert.ok(descendants(h.get('content')).some(node => node.tag === 'h3' && node.textContent === 'Receipt photos'));
+    }
+  }
+});
+
 test('the page never asks Drive directly and never shows a Drive address', () => {
   const source = fs.readFileSync(path.join(ROOT, 'dashboard', 'receipt.js'), 'utf8');
   assert.doesNotMatch(source, /drive\.google\.com|googleapis\.com/);

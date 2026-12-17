@@ -278,6 +278,9 @@ def load_receipts(cur, since):
 
 BOL_FALLBACK = 'unique BOL, date and product'
 PACKAGING = 'packaging, not tested'
+ONLY_PURCHASED = 'only_purchased_product'     # the one purchased product whose name has every word on the Form
+# Photos Factory Ledger itself holds of a delivery. With one of these, the Form's photo is not shown.
+DELIVERY_PHOTO_KINDS = ('bol', 'lot_tag', 'truck_photo')
 
 
 def _bol_key(text):
@@ -327,6 +330,36 @@ def _name_key(text):
     return frozenset(re.findall(r'[a-z0-9]+', text))
 
 
+def _singular_key(text):
+    """The words of a name with a plural s taken off: "Oat" and "Oats", "Crumb" and "Crumbs"."""
+    return frozenset(word[:-1] if len(word) > 3 and word.endswith('s') and not word.endswith('ss') else word
+                     for word in _name_key(text))
+
+
+# A box on a packaging delivery is often typed by its code alone ("28F", "14/12", "Cases28F").
+_BOX_WORD = re.compile(r'^\s*(?:boxes|box|cases|case|cartons|carton|cardboard|cajas|caja)(?![a-z])[\s#:.\-]*', re.I)
+
+
+def _box_code(text):
+    """(numbers in order, letters in order) of a short box code, or None when the text is not one.
+
+    A code holds nothing but at least one number and at most two letters in a row, and at least two
+    parts: "28F" = "F28", "14/12" = "14 12". One number alone ("24") says too little to be a code.
+    """
+    parts = re.findall(r'[0-9]+|[a-z]+', (text or '').lower())
+    numbers = tuple(part for part in parts if part.isdigit())
+    letters = tuple(part for part in parts if not part.isdigit())
+    if not numbers or not 2 <= len(parts) <= 3 or any(len(part) > 2 for part in letters):
+        return None
+    return numbers, letters
+
+
+_PACKAGING_NAMES = frozenset({
+    'empty cartons', 'empty boxes', 'empty bags', 'packing tape', 'cardboard boxes', 'plastic bags', 'shipping labels',
+    'packing boxes', 'stretch wrap', 'shrink wrap', 'corrugated boxes', 'pallet wrap', 'cajas vacías',
+    'bolsas vacías', 'cinta de empaque'})
+
+
 class ProductMatcher:
     """Does the product typed on the Form fit the product on the FL receipt?
 
@@ -339,6 +372,7 @@ class ProductMatcher:
                          product is one of the products it could mean
       words_in_name      every word on the Form is in the FL product's name and the
                          resolver names no other product for it
+    For a delivery found by its BOL number only, a resolver_candidate is not enough: see only_purchased.
     Anything else is not a confident fit (None); match_row may still link the row
     by lot and date alone, marked not_confirmed.
     """
@@ -346,25 +380,63 @@ class ProductMatcher:
     def __init__(self, cur):
         self.cur, self.cache = cur, {}
 
-    def packaging_only(self, row):
-        """Require an exact, unambiguous packaging name on every line."""
+    def products(self):
+        """The whole catalog, archived products too: an old product can still make a name ambiguous."""
+        if not hasattr(self, 'catalog'):
+            self.cur.execute('SELECT id, name, type FROM products')
+            self.catalog = _dicts(self.cur)
+        return self.catalog
+
+    def only_purchased(self, form_name, product_id):
+        """Is this the ONE purchased product whose name holds every word on the Form?
+
+        Only a purchased product can be a delivery, so what the plant makes (batch, finished) does not
+        make the wording ambiguous: "Rye Crumb" is the purchased "Rye Cracker Crumbs - 50 LB", not
+        the finished "Rye Cracker Crumbs - 10 LB". Two purchased products that fit are never chosen between.
+        """
+        words = _singular_key(form_name)
+        if not any(re.search(r'[a-z]{3}', word) for word in words):
+            return False
+        return {p['id'] for p in self.products() if p['type'] not in ('batch', 'finished')
+                and words <= _singular_key(p['name'])} == {product_id}
+
+    def is_box_code(self, entry):
+        """A box typed by its code alone ("28F" for "Box F28"), never anything that could be an ingredient.
+
+        All must hold: the size is not written as a weight (staff write 1 for a box), the text is nothing but
+        a short code, exactly one box in the catalog has that code, and no other kind of product has all
+        of the code's parts in its name.
+        """
+        if entry['case_size'] not in (None, 1):
+            return False
+        code = _box_code(_BOX_WORD.sub('', entry['name'], count=1))
+        if code is None:
+            return False
+        boxes = [p for p in self.products() if p['type'] == 'packaging' and _BOX_WORD.match(p['name'])
+                 and _box_code(_BOX_WORD.sub('', p['name'], count=1)) == code]
+        parts = set(code[0] + code[1])
+        return len(boxes) == 1 and not any(
+            p['type'] != 'packaging' and parts <= set(re.findall(r'[0-9]+|[a-z]+', p['name'].lower()))
+            for p in self.products())
+
+    def packaging_only(self, row, index=None):
+        """Is every line of this Form row packaging? One doubtful line and the row stays in the test."""
         if not row['products']:
             return False
-        if not hasattr(self, 'catalog'):
-            self.cur.execute('SELECT name, type FROM products')
-            self.catalog = {}
-            for product in _dicts(self.cur):
-                self.catalog.setdefault(product['name'].strip().casefold(), set()).add(product['type'])
+        types = {}
+        for product in self.products():
+            types.setdefault(product['name'].strip().casefold(), set()).add(product['type'])
+        # A code is trusted only when nothing points at an ingredient delivery: no internal lot was
+        # written (packaging gets none) and FL received nothing but packaging under this BOL number.
+        codes_allowed = not (row['lot_text'] or '').strip() and index is not None and all(
+            line.get('product_type') == 'packaging' for line in index.by_bol.get(_bol_key(row.get('bol_number')), []))
         for entry in row['products']:
             name = entry['name'].strip().casefold()
-            types = self.catalog.get(name)
-            if types == {'packaging'}:
+            if types.get(name) == {'packaging'}:
                 continue
-            if types or name not in {'empty cartons', 'empty boxes', 'empty bags', 'packing tape',
-                                     'cardboard boxes', 'plastic bags', 'shipping labels', 'packing boxes',
-                                     'stretch wrap', 'shrink wrap', 'corrugated boxes', 'pallet wrap',
-                                     'cajas vacías', 'bolsas vacías', 'cinta de empaque'}:
-                return False
+            if name not in types and (name in _PACKAGING_NAMES or codes_allowed and self.is_box_code(entry)):
+                continue
+            return False
         return True
 
     def lookup(self, text):
@@ -416,7 +488,7 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
         status = 'unmatched' if not links else ('matched' if not reasons else 'partly_matched')
         return {'status': status, 'links': links, 'reasons': reasons}
 
-    if isinstance(matcher, ProductMatcher) and matcher.packaging_only(row):
+    if isinstance(matcher, ProductMatcher) and matcher.packaging_only(row, index):
         return {'status': PACKAGING, 'links': [], 'reasons': []}
     if row['submitted_date'] is None:
         return result([], [f'The Form timestamp ("{row["timestamp_text"]}") could not be read.'])
@@ -470,7 +542,9 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
         for position, entry in enumerate(row['products']):
             basis = matcher.basis(entry['name'], line['product_id'], line['product_name'])
             if via_bol and basis == 'resolver_candidate':
-                continue  # The name could mean a different product.
+                # The name could mean a different product, unless no other purchased product fits it.
+                only = getattr(matcher, 'only_purchased', None)
+                basis = ONLY_PURCHASED if only and only(entry['name'], line['product_id']) else None
             if basis:
                 fits.setdefault(position, []).append((line, days, basis))
                 fitted_lines.add((line['transaction_id'], line['lot_id']))
@@ -694,7 +768,11 @@ _CURRENT_LINK = """l.id IN (SELECT (jsonb_array_elements_text(s.summary -> 'link
 
 
 def photos_for_receipt(cur, receipt_number):
-    """The linked BOL photos of one receipt, one entry per Drive file. [] until migration 097 exists."""
+    """The linked BOL photos of one receipt, one entry per Drive file. [] until migration 097 exists.
+
+    Owner, 2026-12-16: Factory Ledger's own delivery photo comes first. The Form's photo is offered
+    only when Factory Ledger has none for this receipt.
+    """
     if not migration_applied(cur):
         return []
     cur.execute("""
@@ -703,7 +781,9 @@ def photos_for_receipt(cur, receipt_number):
         JOIN receiving_form_rows r ON r.id = l.form_row_id
         JOIN transactions t ON t.id = l.transaction_id
         WHERE t.receipt_number = %s AND l.drive_file_id <> '' AND """ + _CURRENT_LINK + """
-        ORDER BY l.id""", (receipt_number,))
+          AND NOT EXISTS (SELECT 1 FROM attachments a
+                          WHERE a.transaction_id = l.transaction_id AND a.kind = ANY(%s))
+        ORDER BY l.id""", (receipt_number, list(DELIVERY_PHOTO_KINDS)))
     photos, seen = [], set()
     for row in _dicts(cur):
         if row['drive_file_id'] in seen:

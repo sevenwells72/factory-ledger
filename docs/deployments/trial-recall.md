@@ -51,9 +51,14 @@ permission beyond the two read-only ones is refused. No photo is ever copied or 
    - If the lot is missing or a single lot finds no nearby receipt, try the whole BOL number.
      It must identify exactly one posted delivery across all dates. Require a product fit and at most
      one day between dates. Do not use a partial number, ambiguous product candidate or leftover line.
+     A wording that could mean several products counts only when exactly one **purchased** product (not a
+     batch or a finished product) has every word in its name; the link says `product: only_purchased_product`.
      Show the two lot values as a warning. Other disagreements can still fail the test.
    - List rows as **packaging, not tested** only if every product has an exact packaging-only catalog
-     name or a clear packaging name on the short list. Mixed and uncertain rows stay in the test.
+     name, a clear packaging name on the short list, or a short box code (the size and letter code staff type
+     for a box) that belongs to exactly one box in the catalog and to no other kind of product. A code counts
+     only when the size is not a weight, no internal lot is written and FL received nothing but packaging
+     under that BOL. Mixed and uncertain rows stay in the test.
    - Only posted, not-voided receipts count (`ledger_current_transactions`, `effective_status='posted'`).
 3. **Clear match** (exactly one FL receipt line fits a Form product) → a link record in `receipt_bol_links`
    (Form row + Drive file id + what agreed).
@@ -100,8 +105,9 @@ failure.
 
 **Test 1, forward.** A random eligible Form row on or after the cutoff. This includes unmatched rows
 even if there is no photo, and rows with a delivery image in FL. The drill reports FL photo records
-separately and does not open the stored file or count it as independent evidence. An FL image and the
-Form button can show the same photo. Keep both pending a decision.
+separately and does not open the stored file or count it as independent evidence. On the
+receipt page FL's own delivery photo (BOL, lot tag or truck) comes first; the Form photo is shown only when
+FL has none (Michael, 2026-12-16).
 
 Show the full supplier list on pooled lots. Include both sides of wrong-lot corrections, identify
 possible exposure separately and show open and released holds. Use recorded lines for stock totals.

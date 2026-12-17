@@ -1315,3 +1315,11 @@ def test_corrections_keep_both_lots_and_hold_history(plant, kind, pre_098_contra
         assert {i['lot_id'] for i in report['backward']['ingredients']} == {recorded, used}
     else:
         assert used in {i['lot_id'] for i in report['backward']['made_lots']}
+        # The corrected pounds did ship, under the other lot's number: never called "removed, never shipped".
+        assert 'MADE_REMOVED_BY_ADJUSTMENT' not in {f['kind'] for d in ('forward', 'backward')
+                                                    for f in report[d]['chain']['flags']}
+        plant.post('adjust', [(used, -3)], day(6), reason_code='unknown')
+        plant.post('pack', [(chain['batch_lot'], -3), (used, 3)], day(2))
+        report, _ = drill(plant, read)               # pounds that really were written off still are
+        assert 'MADE_REMOVED_BY_ADJUSTMENT' in {f['kind'] for d in ('forward', 'backward')
+                                                for f in report[d]['chain']['flags']}

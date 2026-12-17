@@ -749,3 +749,93 @@ def test_even_an_old_duplicate_prevents_a_bol_link_until_voided(plant):
     plant.void(old)
     answer = receiving_form.sync(plant.cur, read)
     assert answer['rows_linked'] == 1 and '(blank)' in answer['lot_warnings'][0]
+
+
+class Shelf(receiving_form.ProductMatcher):
+    """The real product check over a made-up catalog. The resolver names every product sharing a word stem."""
+
+    CATALOG = [(1, 'Rye Cracker Crumbs – 40 LB', 'ingredient'), (2, 'Rye Cracker Crumbs – 5 LB', 'finished'),
+               (3, 'Box ZK4 Crumb', 'packaging'), (4, 'Peas', 'ingredient'), (5, 'Pea Flour', 'ingredient'),
+               (6, 'Box Q57', 'packaging'), (7, 'Box 31 46', 'packaging'), (8, 'Box 63', 'packaging'),
+               (9, 'Starch – 8W', 'ingredient'), (10, 'Box W8', 'packaging'), (11, 'Box 72K', 'packaging'),
+               (12, 'Carton K72', 'packaging'), (13, 'Bag Green #5', 'packaging')]
+
+    def __init__(self):
+        super().__init__(None)
+        self.catalog = [dict(zip(('id', 'name', 'type'), row)) for row in self.CATALOG]
+
+    def lookup(self, text):
+        words = receiving_form._singular_key(text)
+        return {'match_id': None, 'candidate_ids': frozenset(
+            p['id'] for p in self.catalog if words & receiving_form._singular_key(p['name']))}
+
+
+def shelf_match(cells, *lines):
+    row = receiving_form.parse_rows([HEADER, cells])[0]
+    return receiving_form.match_row(row, receiving_form.receipt_index(list(lines)), Shelf())
+
+
+def test_a_bol_match_accepts_the_only_purchased_product_the_wording_can_mean():
+    def arrived(product, name):
+        return dict(line(8, 17, '26-11-12-ZORA-001', product, day(1), name), bol_reference='FICT-44')
+
+    def typed(name):
+        return form_row(day(1), '', [name + '-40lbs-12'], bol='FICT-44', name='Sky')
+    # The finished 5 LB product and a box share the words; only one PURCHASED product holds them all.
+    outcome = shelf_match(typed('Rye Crumb'), arrived(1, 'Rye Cracker Crumbs – 40 LB'))
+    assert outcome['status'] == 'matched' and outcome['reasons'] == []
+    assert outcome['links'][0]['basis']['product'] == receiving_form.ONLY_PURCHASED
+    # Two purchased products fit ("Pea": Peas or Pea Flour): never chosen between.
+    assert shelf_match(typed('Pea'), arrived(4, 'Peas'))['links'] == []
+    # The receipt is for another product than the one the wording means, or the wording is only a number.
+    assert shelf_match(typed('Rye Crumb'), arrived(4, 'Peas'))['links'] == []
+    assert shelf_match(typed('40'), arrived(1, 'Rye Cracker Crumbs – 40 LB'))['links'] == []
+
+
+def test_a_singular_name_and_a_lot_without_its_sequence_number_still_match():
+    outcome = shelf_match(form_row(day(1), '261112ZORA', ['Pea-50lbs-700'], bol='FICT-45', name='Sky'),
+                          line(8, 17, '26-11-12-ZORA-001', 4, day(1), 'Peas'))
+    assert outcome['status'] == 'matched' and outcome['links'][0]['lot_id'] == 17
+
+
+@pytest.mark.parametrize('products', [['57Q-1lbs-2000', '31/46-1lbs-2000'], ['Cases57Q-1lbs-2000'], ['Q57'],
+                                      ['Cardboard Q-57-1lbs-300'], ['Box 31-46-1lbs-9', 'Empty bags']])
+def test_boxes_typed_by_their_code_are_packaging(products):
+    outcome = shelf_match(form_row(day(1), '', products, bol='FICT-46', name='Sky'))
+    assert outcome == {'status': receiving_form.PACKAGING, 'links': [], 'reasons': []}
+
+
+@pytest.mark.parametrize('products', [
+    ['57Q-50lbs-40'],                  # a real weight: could be an ingredient
+    ['8W-1lbs-200'],                   # an ingredient has this code in its name too
+    ['63-1lbs-200'],                   # one number alone says too little
+    ['46/31-1lbs-200'],                # another size, not in the catalog
+    ['72K-1lbs-200'],                  # two boxes have this code
+    ['5 green-1lbs-200'],              # a bag, and words: not a short code
+    ['57Q-1lbs-200', 'Peas-50lbs-4'],  # an ingredient on the same truck
+    ['57Q peas-1lbs-200'], ['88Z-1lbs-200']])
+def test_a_code_that_could_hide_an_ingredient_stays_in_the_test(products):
+    outcome = shelf_match(form_row(day(1), '', products, bol='FICT-46', name='Sky'))
+    assert outcome['status'] == 'unmatched' and outcome['reasons']
+
+
+def test_a_box_code_is_not_trusted_when_something_points_at_a_received_ingredient():
+    def status(lot='', **receipt):
+        delivery = dict(line(8, 17, '26-11-12-ZORA-001', 4, day(1), 'Peas'), product_type='ingredient', **receipt)
+        return shelf_match(form_row(day(1), lot, ['57Q-1lbs-200'], bol='FICT-46', name='Sky'), delivery)['status']
+    assert status(bol_reference='FICT-99') == receiving_form.PACKAGING
+    assert status(bol_reference='FICT-46') == 'unmatched'                # FL received peas under this BOL
+    assert status(lot='26-11-12-ZORQ-001', bol_reference='FICT-99') == 'unmatched'      # an internal lot was written
+
+
+@pytest.mark.db
+@pytest.mark.parametrize('kind, shown', [('bol', 0), ('lot_tag', 0), ('truck_photo', 0), ('correction_photo', 2)])
+def test_the_form_photo_is_offered_only_when_fl_has_no_delivery_photo(client, linked, actors, kind, shown):
+    path, key = f'/receipts/{linked["receipt"]}/bol-photos', {'X-API-Key': actors['floor']['key']}
+    assert len(client.get(path, headers=key).json()['photos']) == 2
+    cur = linked['plant'].cur
+    cur.execute("""INSERT INTO attachments
+                       (transaction_id, kind, attachment_ref, storage_path, sha256, content_type, bytes, uploaded_by_actor_id)
+                   SELECT id, %s, 'fake-82', 'test/82', repeat('a', 64), 'image/jpeg', 512, %s
+                   FROM transactions WHERE receipt_number = %s""", (kind, linked['plant'].actor, linked['receipt']))
+    assert len(client.get(path, headers=key).json()['photos']) == shown

@@ -104,8 +104,10 @@
   }
   // Which BOL photos the receiving Form holds for this receipt. Asked quietly after the receipt is shown;
   // when the answer is no (not signed in as a person, nothing linked, not switched on) there is simply no button.
+  // Factory Ledger's own delivery photo comes first: with one, the Form's photo is not asked for or shown.
   async function loadBolPhotos(current){
     if(!receipt||receipt.action!=='receive'||!receipt.receipt_number)return;
+    if((receipt.attachments||receipt.response?.attachments||[]).some(photo=>['bol','lot_tag','truck_photo'].includes(photo?.kind)))return;
     try{const result=await ui.request('/receipts/'+encodeURIComponent(receipt.receipt_number)+'/bol-photos',undefined,{read:true,background:true});
       if(current!==generation||!receipt)return;bolPhotos=Array.isArray(result?.photos)?result.photos:[];if(bolPhotos.length)render();
     }catch(error){bolPhotos=[];}
