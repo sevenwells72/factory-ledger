@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-16 19:15 — Hold after a wrong-lot correction: two fixes after the last Codex review
+- **File(s) changed:** `wrong_lot_holds.py`, `shift_summary.py`, `tests/test_wrong_lot_holds.py`
+- **What changed:** A check and an undone void take turns, so neither misses what the other did; the summary says emailed only when every email about the correction was sent
+- **Why:** Codex round 3; these two changes were not reviewed by Codex
+
+---
+
 ## 2026-12-16 19:09 — Hold after a wrong-lot correction: four fixes from the second Codex review
 - **File(s) changed:** `wrong_lot_holds.py`, `shift_summary.py`, `tests/test_wrong_lot_holds.py`
 - **What changed:** Undoing a void locks and rereads the lots it touches, the note before saving also has short limits, a notice owed after undoing a void or after voiding the correction is tried again, a sent failure email no longer hides one still owed

@@ -658,6 +658,32 @@ def test_the_summary_reads_the_state_of_the_email_that_took_the_place(client, db
     wrong_lot_holds._tell(main, db_cursor, done, {k: 'x' for k in ('subject', 'subject_es', 'body', 'body_es')}, kind='wrong_lot_hold_failed')
     db_cursor.execute("UPDATE notices SET email_status='sent', sent_at=now() WHERE kind='wrong_lot_hold_failed'")
     assert state() == 'pending'
+    # And neither does the first email hide the one about a batch brought back later.
+    db_cursor.execute("UPDATE notices SET email_status='sent', sent_at=now() WHERE kind='wrong_lot_hold'")
+    assert state() == 'sent'
+    wrong_lot_holds._tell(main, db_cursor, done, {k: 'x' for k in ('subject', 'subject_es', 'body', 'body_es')}, about='_restored:5')
+    assert state() == 'pending'
+    db_cursor.execute("UPDATE notices SET email_status='unconfirmed' WHERE source_key LIKE 'wrong_lot_hold_restored%%'")
+    assert state() == 'manual_check'
+
+
+def test_a_check_and_an_undone_void_never_overlap(client, db_cursor, oats, actors):
+    """Both take the same lock first; while another session holds it, the check fails, is told and is tried again."""
+    key = "hashtext('wrong_lot_holds')"
+    with psycopg2.connect(main.DATABASE_URL) as other, other.cursor() as theirs:
+        theirs.execute(f'SELECT pg_advisory_lock({key})')
+        void(client, actors['owner']['key'], _make_of(db_cursor, oats.setton))
+        _, done = record(client, oats.body(used=oats.reg), 'overlap')
+        assert check(db_cursor, done['transaction_id'])['outcome'] == 'failed'
+        db_cursor.execute('SAVEPOINT waits')
+        db_cursor.execute("SET LOCAL lock_timeout='100ms'")
+        with pytest.raises(psycopg2.errors.LockNotAvailable):
+            restore(db_cursor, _make_of(db_cursor, oats.setton))
+        db_cursor.execute('ROLLBACK TO SAVEPOINT waits')
+        theirs.execute(f'SELECT pg_advisory_unlock({key})')
+    restore(db_cursor, _make_of(db_cursor, oats.setton))
+    assert wrong_lot_holds.retry(one(db_cursor))['held'] == 1 and oats.setton[1] in held(db_cursor)
+
 
 
 # ── The database change ──

@@ -538,8 +538,15 @@ def _place(cur, facts, plan):
     return result
 
 
+def _one_at_a_time(cur):
+    """Checking a correction and undoing the void of a Make or Pack never overlap: the second one waits until the first
+    is committed and then reads what it did. (A check waits only briefly, like for every lock, and is tried again.)"""
+    cur.execute("SELECT pg_advisory_xact_lock(hashtext('wrong_lot_holds'))")
+
+
 def settle(api, cur, transaction_id, late=False):
     """Check one saved correction and place its holds. Raises when anything fails; the caller owns the savepoint."""
+    _one_at_a_time(cur)
     facts = _facts(cur, transaction_id)
     if facts is None:
         return {'outcome': NONE, 'told': True}
@@ -807,6 +814,7 @@ def after_restore(api, cur, transaction_id, actor_id):
     outputs = _known_outputs(cur, transaction_id)
     if not outputs:
         return
+    _one_at_a_time(cur)
     # Lock what came of it and what it came from, and read again until nothing new appears: a Pack from one of
     # these lots either is seen here, or waits for this and then sees the hold.
     locked = set()
