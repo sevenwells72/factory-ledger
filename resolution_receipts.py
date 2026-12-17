@@ -57,6 +57,8 @@ def record_void(api, cur, transaction_id, event, actor, reason, *, ticket=None):
     receipt = begin(api, cur, 'void', actor, {'transaction_id': transaction_id, 'reason': reason},
         {'transaction_id': transaction_id, 'source_receipt_number': source, 'reason': reason}, prepared=ticket)
     note = (ticket.get('payload') or {}).get('note') if ticket else None
+    if ticket and ticket['payload'].get('order_review'):
+        event['reason'] = reason
     return finish(api, cur, receipt, {**event, **receipt, 'source_receipt_number': source, 'note': note,
         'voided_transaction_id': transaction_id, 'success': True, 'replayed': False},
         {'correction_id': str(event['correction_id']), 'voided_transaction_id': transaction_id,
@@ -149,6 +151,7 @@ class ResolvePrepare(exceptions.ResolveRequest):
 
 
 class VoidPrepare(BaseModel):
+    event_type: Literal['void','restore'] = 'void'
     note: Optional[str] = Field(None, max_length=2000)
     reason: str = Field(min_length=1, max_length=2000)
     client_source: Literal['mcp','dashboard','fl_assistant','api'] = 'dashboard'
@@ -182,7 +185,11 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             actor = current_actor(cur, actor)
             state = require_void(api, cur, actor, transaction_id)
-            if state['effective_status'] == 'voided':
+            restore = body.event_type == 'restore'
+            if restore and state['effective_status'] != 'voided':
+                exceptions.fail(409,'RESTORE_NOT_VOIDED','Only a voided shipment can be restored. Refresh the receipt.',
+                                message_es='Solo se puede restaurar un envío anulado. Actualiza el recibo.')
+            if not restore and state['effective_status'] == 'voided':
                 exceptions.fail(409, 'TRANSACTION_VOIDED', 'This entry has already been voided. Check the receipt history before making another correction.',
                                 message_es='Esta entrada ya se anuló. Revisa el historial del recibo antes de hacer otra corrección.')
             import ship_balances
@@ -190,14 +197,30 @@ def register_routes(app, api):
             import batch_yield
             batch_yield.refuse_direct_correction(cur, transaction_id, 'void')   # it follows its pack (110)
             import order_shipment_sync as sync
-            remaining = sync.others(cur, sync.context(api, cur, transaction_id, split=bool(split)))
+            if split and restore:
+                ship_balances.stop('SPLIT_RESTORE','This shipment changed two orders. Review both orders before recording another shipment.',
+                                   'Este envío cambió dos pedidos. Revisa ambos antes de registrar otro envío.')
+            ctx = sync.context(api, cur, transaction_id, actor=actor, split=bool(split), preview=True, event=body.event_type)
+            checked = (ctx or {}).get('review_hash')
+            if restore and not checked:
+                exceptions.fail(403,'OWNER_SHIPMENT_ONLY','Michael can restore an order shipment here.',
+                                message_es='Michael puede restaurar aquí un envío de pedido.')
+            if checked and body.client_source in owner_press.ASSISTANT_SOURCES:
+                sync.review()
+            remaining = None if restore else sync.others(cur,ctx)
             draft = {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note,
                      'source_receipt_number': state['receipt_number']}
             if split and not split['undone_at']:
                 draft['balance_effect'] = ('This will cancel the untouched balance and reopen the original order. / '
                                            'Se cancelará el saldo intacto y se reabrirá el pedido original.')
-            _, prepared = start(api, cur, actor, 'void', {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note},
-                                draft, dict(state), body.client_source, [remaining] if remaining else [])
+            payload = {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note}
+            warnings = [remaining] if remaining else []
+            if checked:
+                payload.update(order_review=checked,event_type=body.event_type)
+                draft.pop('reason')
+                draft['event_type'] = body.event_type
+                warnings.append(ctx['review'])
+            _, prepared = start(api,cur,actor,'void',payload,draft,dict(state),body.client_source,warnings)
             return prepared
 
 
@@ -220,6 +243,23 @@ def commit(api, cur, row, body, actor, request):
         exceptions.fail(409, 'TICKET_STALE', 'The entry changed; prepare again before recording.')
     if row['action'] == 'resolve_exception':
         return exceptions.resolve_in_transaction(api, cur, payload['exception_id'], resolution, request, actor, prepared=row)
-    result = api._append_transaction_correction(cur, payload['transaction_id'], 'void', payload['reason'], None,
+    event = payload.get('event_type','void')
+    reason = payload['reason']
+    if payload.get('order_review'):
+        reason = (body.correction_reason or '').strip()
+        if not any(c.isalnum() for c in reason) or reason == 'data_entry_error':
+            exceptions.fail(422,'SHIP_OWNER_REASON','Type your reason for this shipment correction.',
+                            message_es='Escribe el motivo de esta corrección del envío.')
+        cur.execute('UPDATE write_tickets SET acknowledged=%s WHERE id=%s',
+                    (Json(body.acknowledged_warnings),row['id']))
+    result = api._append_transaction_correction(cur, payload['transaction_id'], event, reason, None,
         actor['name'], trace_operator_id=actor['name'], entered_by_actor_id=actor['id'], receipt_ticket=row, actor_identity=actor)
+    if event=='restore':
+        # VD is the correction receipt series. The event and reference identify a restore.
+        receipt = begin(api,cur,'void',actor,payload,row['draft'],prepared=row)
+        return finish(api,cur,receipt,{**result,**receipt,'success':True,'replayed':False,
+            'restored_transaction_id':payload['transaction_id'],'reason':reason,
+            'source_receipt_number':state['receipt_number']},
+            {'correction_id':result['correction_id'],'restored_transaction_id':payload['transaction_id'],
+             'transaction_ids':[],'lot_ids':[]})
     return result

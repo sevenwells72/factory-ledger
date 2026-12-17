@@ -189,3 +189,41 @@ def test_two_physical_ship_entries_can_be_voided_separately(client,db_cursor,rea
         assert get(cur,child)['state']=='cancelled'
     assert main.lot_on_hand(cur,lot)==80
     assert main.lot_on_hand(cur,shipping['lot_id'])==2000
+
+@pytest.mark.parametrize('changed',[False,True])
+def test_staff_split_uses_shared_reconciliation_only_when_safe(client,db_cursor,ready,actors,shipping,monkeypatch,changed):
+    import order_shipment_sync
+    calls=[]
+    real=order_shipment_sync.apply
+    def track(api,cur,ctx,result,**kwargs):
+        calls.append(ctx['txn'])
+        return real(api,cur,ctx,result,**kwargs)
+    monkeypatch.setattr(order_shipment_sync,'apply',track)
+    key=actors['floor']['key']
+    shipment=record(client,actors,prepare(client,db_cursor,actors,shipping,ready))
+    child=shipment['balance_order']['id']
+    db_cursor.execute("SELECT transaction_id FROM shipment_lines WHERE shipment_id=%s",(shipment['shipment_id'],))
+    txn=db_cursor.fetchone()['transaction_id']
+    path=f'/void/{txn}/prepare'
+    draft=client.post(path,json={'reason':'Test correction'},headers=headers(key))
+    assert draft.status_code==200,draft.text
+    if changed:
+        db_cursor.execute("UPDATE sales_order_lines SET unit_price=27 WHERE sales_order_id=%s",(child,))
+    result=commit(client,draft.json(),key)
+    if changed:
+        assert result.status_code==409 and result.json()['detail']['error_code']=='BALANCE_CHANGED'
+        retry=client.post(path,json={'reason':'Test correction'},headers=headers(key))
+        assert retry.status_code==409 and retry.json()['detail']['message_es']
+        assert calls==[] and get(db_cursor,child)['state']=='open'
+        assert main.lot_on_hand(db_cursor,shipping['lot_id'])==1975
+        db_cursor.execute("SELECT 1 FROM notices WHERE kind='shipment_void'")
+        assert not db_cursor.fetchall()
+    else:
+        assert result.status_code==200 and calls==[txn]
+        assert get(db_cursor,child)['state']=='cancelled'
+        assert main.lot_on_hand(db_cursor,shipping['lot_id'])==2000
+        owner=headers(actors['owner']['key'])
+        restore=client.post(path,json={'reason':'Test','event_type':'restore'},headers=owner)
+        assert restore.status_code==409 and restore.json()['detail']['error_code']=='SPLIT_RESTORE'
+        receipt=client.get('/receipts/'+shipment['receipt_number'],headers=owner).json()
+        assert 'restore' not in receipt['transactions'][0]['allowed_actions']

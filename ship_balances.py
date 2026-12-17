@@ -140,6 +140,14 @@ def require_reopen(cur, oid):
              'Esto contaría dos veces el saldo. Revisa primero el pedido vinculado.')
 
 
+def is_split(cur, txn):
+    if not installed(cur):
+        return False
+    cur.execute("""SELECT 1 FROM shipment_balances b JOIN shipment_lines l USING(shipment_id)
+                   WHERE l.transaction_id=%s""",(txn,))
+    return bool(cur.fetchone())
+
+
 def check_void(cur, txn, lock=False):
     if not installed(cur):
         return None

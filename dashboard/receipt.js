@@ -11,6 +11,7 @@
       const again=ui.el('button',ui.t('Receive again','Recibir de nuevo'),card);again.type='button';
       again.onclick=()=>{const d=receipt.draft||{},r=receipt.response||{};sessionStorage.setItem('fl-receive-carry',JSON.stringify({product_id:d.product_id||r.product_id,product_name:d.product_name||r.product_name,supplier_id:d.supplier_id||r.supplier_id,supplier_name:d.supplier_name||r.supplier_name,lot_code:r.lot_code||d.lot_code,...(()=>{const own=d.supplier_id||r.supplier_id,listed=(r.supplier_lot_entries||d.supplier_lot_entries||[]).filter(e=>e.supplier_lot_code),mine=e=>!e.supplier_id||e.supplier_id===own;if(listed.length){const codes=listed.filter(mine).map(e=>e.supplier_lot_code),others=listed.filter(e=>!mine(e)).map(e=>({code:e.supplier_lot_code,supplier_id:e.supplier_id,supplier_name:e.supplier_name}));return {supplier_lot_code:codes[0]||'',more_supplier_lots:[...codes.slice(1),...others]};}return {supplier_lot_code:r.supplier_lot_code||d.supplier_lot_code};})(),no_supplier_lot:d.no_supplier_lot||r.identity_status==='unidentified'||d.identity_status==='unidentified'||['N/A','NO LOT ON LABEL'].includes(String(r.supplier_lot_code||d.supplier_lot_code).toUpperCase()),bol_reference:r.bol_reference||d.bol_reference}));location.href=FLReceipts.page('entry.html',{action:'receive'});};
     }
+    if(receipt.response?.restored_transaction_id)ui.el('p',ui.t('Restored shipment entry #','Entrada de envío restaurada #')+receipt.response.restored_transaction_id,card);
     if(state.voidReceipt){const p=ui.el('p',ui.t('Voided by receipt ','Anulado por el recibo '),card);const a=ui.el('a',state.voidReceipt,p);a.href=FLReceipts.link(state.voidReceipt);}
     const data={action:receipt.action,status:receipt.status,actor:receipt.actor,happened_at:receipt.happened_at,entered_at:receipt.entered_at,supplier_lot_code:receipt.supplier_lot_code,bol_reference:receipt.bol_reference,transactions:receipt.transactions,lots:receipt.lots,shipment:receipt.shipment,order:receipt.order,warnings:receipt.warnings,acknowledged:receipt.acknowledged,draft:receipt.draft,response:receipt.response};
     // Label only new shipping references. A signed draft stays as it was reviewed.
@@ -58,16 +59,22 @@
           if(!/^image\/(jpeg|png|webp|gif)$/.test(String(blob.type||''))){window.open(url,'_blank','noopener');setTimeout(()=>URL.revokeObjectURL(url),60000);return;}
           const dialog=ui.el('dialog',undefined,document.body),image=ui.el('img',undefined,dialog);image.src=url;image.alt=String(name);image.style.maxWidth='min(85vw,800px)';image.style.maxHeight='75vh';const close=ui.el('button',ui.t('Close','Cerrar'),dialog);close.onclick=()=>dialog.close();dialog.addEventListener('close',()=>{URL.revokeObjectURL(url);dialog.remove();});dialog.showModal();}catch(error){ui.failure(error);}finally{button.disabled=false;}};});
     }
-    if(ui.session.token)for(const txn of ui.voidChoices(receipt,FLDashboard.writesEnabled)){
+    const restores=FLDashboard.writesEnabled===true?(receipt.transactions||[]).filter(t=>t.type==='ship'&&t.effective_status==='voided'&&t.allowed_actions?.includes('restore')):[];
+    if(ui.session.token)for(const txn of [...ui.voidChoices(receipt,FLDashboard.writesEnabled),...restores]){
+      const restore=restores.includes(txn);
       const controls=ui.el('div',undefined,card);controls.dataset.flWriteUi='';
-      ui.el('p',ui.t('Void reason: data-entry error. This removes entry #','Motivo: error de captura. Esto anula la entrada #')+txn.id+ui.t(' from stock totals.',' de los totales de inventario.'),controls);
+      if(restore)ui.el('p',ui.t('Restoring this shipment takes the product out of stock again.','Restaurar este envío vuelve a descontar el producto del inventario.'),controls);
+      else ui.el('p',ui.t('Void reason: data-entry error. This removes entry #','Motivo: error de captura. Esto anula la entrada #')+txn.id+ui.t(' from stock totals.',' de los totales de inventario.'),controls);
       const noteLabel=ui.el('label',ui.t('Note (optional)','Nota (opcional)'),controls),note=ui.el('textarea',undefined,noteLabel);note.name='note';note.dataset.voidNote=txn.id;note.maxLength=2000;note.value=voidNotes.get(txn.id)||'';note.disabled=busy;note.oninput=()=>{voidNotes.set(txn.id,note.value);ticket?.invalidate();ticket=null;resolution.replaceChildren();};
-      const button=ui.el('button',ui.t('Prepare void for entry #','Preparar anulación de entrada #')+txn.id,controls);
-      button.type='button';button.disabled=busy;button.dataset.void=txn.id;
+      noteLabel.hidden=restore;
+      const label=restore?ui.t('Review restore for entry #','Revisar restauración de entrada #'):ui.t('Prepare void for entry #','Preparar anulación de entrada #');
+      const button=ui.el('button',label+txn.id,controls);
+      button.type='button';button.disabled=busy;button.dataset[restore?'restore':'void']=txn.id;
       button.onclick=()=>{
         if(busy||!ui.session.token||!FLDashboard.writesEnabled)return;
         ticket?.invalidate();resolution.replaceChildren();
         const request=ui.voidRequest(txn.id,note.value);
+        if(restore)request.body.event_type='restore';
         ticket=ui.ticketCard(resolution,request.path,request.body,{receiptPrefix:'VD',allowPhoto:false,
           onBusy(value){busy=value;document.getElementById('sign-out').disabled=value;render();},
           onRecorded(result){
