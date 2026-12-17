@@ -10,7 +10,9 @@ Only requests with `formula_entry: true` (the Make screen) use this module.
 from fastapi import HTTPException
 
 import lot_confirmation as a5
+import coconut_choice
 import kosher_oats
+import supplier_codes
 
 # Blubber, 2026-11-01 (spec D3). The note is required only for 'other'.
 REASONS = (
@@ -116,7 +118,7 @@ def _swap_lb(api, standard, actual, swap):
     return max(0.0, float(api.to_decimal(gap)))
 
 
-def prepare(api, cur, payload, draft, requirements, overrides, substitutions, auto_substitutions, lock):
+def prepare(api, cur, payload, draft, requirements, overrides, substitutions, auto_substitutions, lock, coconut=None):
     """Apply the worker's ingredient lines to `requirements` in place.
 
     Returns the entry state: the recipe-standard pounds, the explicit bag plan
@@ -143,24 +145,36 @@ def prepare(api, cur, payload, draft, requirements, overrides, substitutions, au
             blockers.append(problem)
     for line in payload.get('ingredient_lines') or []:
         pid = line['ingredient_product_id']
+        # Card A03: the coconut line may hold lots of either desiccated coconut; each lot
+        # posts as its own product and both count toward the one recipe line.
+        is_coconut = bool(coconut) and pid in coconut['ids']
+        if is_coconut:
+            pid = coconut['chosen']
         if pid not in standard:
             a5.fail('UNUSED_INGREDIENT_LINE', 'An ingredient line is not part of this batch; prepare again.',
                     'Una línea de ingrediente no es parte de este lote; prepara de nuevo.')
         if pid in seen:
             a5.fail('DUPLICATE_INGREDIENT_LINE', 'Send each ingredient once.', 'Envía cada ingrediente una sola vez.')
         seen.add(pid)
-        lots, total = set(), 0.0
+        lots, total, by_product = set(), 0.0, {}
         for bag in line.get('bags') or []:
             if bag['lot_id'] in lots:
                 a5.fail('DUPLICATE_BAG', 'Choose each bag once per ingredient.', 'Elige cada bolsa una sola vez por ingrediente.')
             lots.add(bag['lot_id'])
             # Identity and merge checks only; the commit locks every plan lot in lot-ID order.
-            actions.lot(api, cur, bag['lot_id'], pid)
+            lot_product = pid
+            if is_coconut and actions.lot(api, cur, bag['lot_id'])['product_id'] in coconut['ids']:
+                lot_product = actions.lot(api, cur, bag['lot_id'])['product_id']
+            actions.lot(api, cur, bag['lot_id'], lot_product)
             quantity = float(api.to_decimal(bag['quantity_lb']))
-            plan.append({'product_id': pid, 'lot_id': bag['lot_id'], 'quantity_lb': quantity})
+            plan.append({'product_id': lot_product, 'lot_id': bag['lot_id'], 'quantity_lb': quantity})
+            by_product[lot_product] = by_product.get(lot_product, 0.0) + quantity
             total += quantity
         total = float(api.to_decimal(total))
-        requirements[pid] = total
+        requirements[pid] = float(api.to_decimal(by_product.get(pid, 0.0)))
+        for extra in set(by_product) - {pid}:
+            requirements[extra] = float(api.to_decimal(by_product[extra]))
+            seen.add(extra)
         name = names.get(pid, f'ingredient {pid}')
         if total <= api.BALANCE_EPSILON:
             if pid in substituted:
@@ -200,10 +214,18 @@ def prepare(api, cur, payload, draft, requirements, overrides, substitutions, au
     if swap:
         swap['lb'] = swap_lb
     return {'standard': standard, 'plan': plan, 'line_pids': seen, 'reasons': line_reasons,
-            'blockers': blockers, 'swap': swap, 'auto_rows': auto_rows}
+            'blockers': blockers, 'swap': swap, 'auto_rows': auto_rows, 'coconut': coconut}
 
 
-def review(standard, actual, substitutions, reasons_by_pid, names, swap=None):
+def _used(pid, actual, coconut):
+    """Pounds that count toward one recipe line; both desiccated coconuts count toward theirs."""
+    used = float(actual.get(pid, 0))
+    if coconut and pid == coconut['chosen']:
+        used += float(actual.get(coconut_choice.partner(coconut), 0))
+    return used
+
+
+def review(standard, actual, substitutions, reasons_by_pid, names, swap=None, coconut=None):
     """Per-ingredient facts for the owner's weekly view (spec 3.8, D6).
 
     With the oat-bran swap, oat bran + the swapped oats are compared with the
@@ -214,7 +236,7 @@ def review(standard, actual, substitutions, reasons_by_pid, names, swap=None):
     swap_lb = float(swap['lb']) if swap else 0.0
     rows = []
     for pid, std in sorted(standard.items()):
-        used = float(actual.get(pid, 0))
+        used = _used(pid, actual, coconut)
         std = float(std)
         role = ('from' if swap and pid == swap['from'] else 'to' if swap and pid == swap['to'] else None)
         checked = used + swap_lb if role == 'from' else used - swap_lb if role == 'to' else used
@@ -237,14 +259,19 @@ def review(standard, actual, substitutions, reasons_by_pid, names, swap=None):
                      'swap_lb': round(swap_lb, 2) if role and swap_lb > 0 else None,
                      'swapped_to': names.get(swap['to']) if swapped else None,
                      'weekly_view': True})
+    if coconut:
+        # Approved either way (Michael, 2026-12-16): listed on the weekly view, never a problem.
+        fact = coconut_choice.facts(coconut, actual, standard[coconut['chosen']], on_screen=True)
+        if fact['differs']:
+            rows.append(coconut_choice.review_row(fact))
     return rows
 
 
-def supplier_lot(row):
+def supplier_lot(row, codes=None):
     """What the lot list shows as the supplier lot. Pooled stock never names one
     supplier lot; a label without a lot code says so explicitly."""
     if (row.get('lot_type') or '') == 'commingled':
-        return {'kind': 'pooled', 'code': None}
+        return {'kind': 'pooled', 'code': None, **({'codes': codes} if codes else {})}
     code = (row.get('supplier_lot_code') or '').strip()
     if not code:
         return {'kind': 'not_recorded', 'code': None}   # never claim "no lot on label" for a blank
@@ -253,12 +280,21 @@ def supplier_lot(row):
     return {'kind': 'supplier', 'code': code}
 
 
+def _short_lot(api, cur, pid, needed):
+    """The lot a shortage would land on when a product has no stock; None when it has no lot at all."""
+    import ticket_actions as actions
+    try:
+        return actions.choose_inputs(api, cur, {pid: needed}, {}, single_lot=True)[0]['lot_id']
+    except HTTPException:
+        return None
+
+
 def draft_block(api, cur, product, batches, entry, requirements, input_plan, substitutions, auto_substitutions,
-                weighed_output_lb=None, batch_output_lb=None):
+                weighed_output_lb=None, batch_output_lb=None, coconut=None):
     """Renderer-neutral ingredient cards; bags are suggestions until confirmed."""
     standard, swap = entry['standard'], entry.get('swap')
     names = {}
-    pids = sorted(set(standard) | {item['product_id'] for item in input_plan})
+    pids = sorted(set(standard) | {item['product_id'] for item in input_plan} | set(coconut['ids'] if coconut else ()))
     if pids:
         cur.execute('SELECT id,name FROM products WHERE id=ANY(%s)', (pids,))
         names = {r['id']: r['name'] for r in cur.fetchall()}
@@ -274,10 +310,12 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
             WHERE l.product_id=ANY(%s) AND l.status IS DISTINCT FROM 'merged'
             GROUP BY l.id HAVING COALESCE(sum(tl.quantity_lb),0)>0 OR l.id=ANY(%s)
             ORDER BY l.product_id,COALESCE(l.received_at,l.created_at),l.id''', (pids, planned))
-        for row in cur.fetchall():
+        lots_ = cur.fetchall()
+        several = supplier_codes.by_lot(cur, [r['lot_id'] for r in lots_])
+        for row in lots_:
             book = float(row['book_lb'])
-            detail = {'lot_id': row['lot_id'], 'lot_code': row['lot_code'],
-                      'supplier_lot': supplier_lot(row),
+            detail = {'lot_id': row['lot_id'], 'lot_code': row['lot_code'], 'product_id': row['product_id'],
+                      'supplier_lot': supplier_lot(row, several.get(row['lot_id'])),
                       'received_on': row['received_on'].isoformat() if row['received_on'] else None,
                       'book_lb': round(book, 2), 'available_lb': round(max(book, 0.0), 2),
                       # Kosher oats guard (101): a lot this batch may not use stays listed
@@ -297,19 +335,22 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
         preferred = kosher_oats.preferred_tier(cur, product, pid)
         rows_.sort(key=lambda c: (not c['kosher_allowed'], preferred is not None and c['kosher_tier'] != preferred))
     substituted = {s['substitute_product_id']: s for s in substitutions}
-    rows = review(standard, requirements, substitutions, entry['reasons'], names, swap)
-    flagged = {r['product_id']: r for r in rows}
+    rows = review(standard, requirements, substitutions, entry['reasons'], names, swap, coconut)
+    flagged = {r['product_id']: r for r in rows if r['kind'] != 'coconut'}
     swap_lb = float(swap['lb']) if swap else 0.0
     ingredients = []
     for pid in sorted(standard):
-        std, used = float(standard[pid]), float(requirements.get(pid, 0))
+        std, used = float(standard[pid]), _used(pid, requirements, coconut)
+        is_coconut = bool(coconut) and pid == coconut['chosen']
+        # One card for both desiccated coconuts: the chosen one's lots first, then the other's.
+        card_pids = (pid, coconut_choice.partner(coconut)) if is_coconut else (pid,)
         role = ('from' if swap and pid == swap['from'] else 'to' if swap and pid == swap['to'] else None)
         checked = used + swap_lb if role == 'from' else used - swap_lb if role == 'to' else used
         reason = entry['reasons'].get(pid) or {}
         bags = [{'lot_id': i['lot_id'], 'lot_code': i['lot_code'], 'quantity_lb': round(float(i['quantity_lb']), 2),
                  'confirmed': bool(i.get('confirmed')), 'different_lot': bool(i.get('lot_exception')),
                  'confirmation_method': (i.get('confirmation') or {}).get('method')}
-                for i in input_plan if i['product_id'] == pid]
+                for i in input_plan if i['product_id'] in card_pids]
         ingredients.append({
             'product_id': pid, 'product_name': names.get(pid), 'standard_lb': round(std, 2),
             'entered_lb': round(used, 2), 'checked_lb': round(checked, 2),
@@ -320,9 +361,19 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
             'reason_code': reason.get('reason_code'), 'note': reason.get('note'),
             'substituted_for': substituted[pid]['ingredient_product_id'] if pid in substituted else None,
             'auto_substitute': role == 'to', 'swap_role': role, 'swap_lb': round(swap_lb, 2) if role else None,
-            'bags': bags, 'candidates': candidates.get(pid, []),
+            'bags': bags, 'candidates': [c for p in card_pids for c in candidates.get(p, [])],
             # Draft lots with no book stock: shown with their identity, not offered as stock.
-            'unstocked_lots': planned_lots.get(pid, [])})
+            'unstocked_lots': [c for p in card_pids for c in planned_lots.get(p, [])]})
+        if is_coconut:
+            for c in ingredients[-1]['candidates'] + ingredients[-1]['unstocked_lots']:
+                c['coconut_type'] = coconut['types'][c['product_id']]
+            ingredients[-1]['recipe_product_id'] = coconut['recipe']
+            ingredients[-1]['coconut'] = {
+                'chosen_product_id': pid, 'recipe_product_id': coconut['recipe'], 'recipe_type': coconut['types'][coconut['recipe']],
+                'from_last_make': coconut['from_last'], 'last_receipt': coconut['last_receipt'],
+                'options': [{'product_id': i, 'type': coconut['types'][i], 'product_name': names.get(i),
+                             'short_lot_id': None if candidates.get(i) else _short_lot(api, cur, i, std)}
+                            for i in sorted(coconut['ids'])]}
     pan_lb = float(product.get('default_batch_lb') or 0)
     if batch_output_lb is not None:
         pan_lb = float(batch_output_lb)    # coconut batch yield rule (110): booked lb per batch
@@ -360,6 +411,8 @@ def reason_label(code, lang='en'):
     import oat_bran_substitution as oat_bran
     if code == oat_bran.REASON:
         return 'cambio automático: falta salvado de avena' if lang == 'es' else 'automatic swap: oat bran short'
+    if code == coconut_choice.REASON:
+        return 'elección de coco aprobada' if lang == 'es' else 'approved coconut choice'
     for c, en, es, _ in REASONS:
         if c == code:
             return es if lang == 'es' else en
@@ -382,6 +435,8 @@ def describe(row, lang='en'):
         swap_word = 'sustitución' if es else 'swap'
         return (f"{name} → {row['swapped_to']} ({swap_word}): {row['used_lb']:g} lb + {row['swap_lb']:g} lb"
                 f" = {row['checked_lb']:g} lb ({recipe} {row['standard_lb']:g} lb{pct_text}){reason}")
+    if row['kind'] == 'coconut':
+        return coconut_choice.other_text({**row, 'recipe_lb': row['standard_lb']}, lang)
     if row['kind'] == 'not_used':
         return f"{name} {'no se usó' if es else 'not used'} (0 lb; {recipe} {row['standard_lb']:g} lb){reason}"
     if row['kind'] == 'substituted':
@@ -434,7 +489,8 @@ def older_lot_warnings(draft):
         if item['product_id'] not in suggested or not bags or item.get('entered_lb', 0) <= 0:
             continue
         chosen = {b['lot_id'] for b in bags}
-        allowed = [c for c in item.get('candidates') or [] if c.get('kosher_allowed', True)]
+        allowed = [c for c in item.get('candidates') or [] if c.get('kosher_allowed', True)
+                   and c.get('product_id', item['product_id']) == item['product_id']]   # the coconut card lists both kinds
         first = next((i for i, c in enumerate(allowed) if c['lot_id'] in chosen), None)
         if first is None:
             continue
@@ -467,4 +523,4 @@ def record(cur, transaction_id, block, actor_id):
             cur.execute('''INSERT INTO transaction_substitutions
                 (transaction_id,ingredient_product_id,substitute_product_id,lot_id,reason_code,note,actor_id)
                 VALUES (%s,%s,NULL,NULL,%s,%s,%s)''',
-                (transaction_id, row['product_id'], row['reason_code'], row['note'], actor_id))
+                (transaction_id, row.get('recipe_product_id') or row['product_id'], row['reason_code'], row['note'], actor_id))

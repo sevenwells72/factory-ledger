@@ -333,6 +333,7 @@ ROUTE_ACTIONS = {
     ('POST', '/exceptions/{exception_id}/approve'): 'approve_exception',
     ('POST', '/exceptions/{exception_id}/reject'): 'approve_exception',
     ('POST', '/exceptions/{exception_id}/hold-again'): 'rehold_lot',
+    ('POST', '/exceptions/{exception_id}/release-all'): 'approve_exception',
 }
 # Actor-reachable writes with no §4.3 row. Listed so the completeness test
 # names every exemption; each stays open to every named role as today.
@@ -346,6 +347,7 @@ UNGATED_ROUTES = frozenset({
     ('POST', '/assistant/record'),
     ('POST', '/assistant/cancel'),
     ('POST', '/assistant/confirm-sku'),
+    ('POST', '/assistant/receive-new-lot'),
     ('POST', '/assistant/attachment'),
     ('POST', '/assistant/attachment/read'),
     ('POST', '/assistant/transcribe'),
@@ -377,6 +379,13 @@ UNGATED_ROUTES = frozenset({
     ('POST', '/notices/test'),                     # 109: owner only, checked in the handler
     ('POST', '/receive/{transaction_id}/link'),     # 111: Luz or Michael only, checked in the handler
     ('POST', '/receive/links/{link_id}/undo'),       # 111: same
+    ('POST', '/stock-counts'),                       # 116: a count that matches the books; who may adjust, checked in the handler
+    ('POST', '/stock-counts/{count_id}/review'),     # 116: Arturo or Michael only, checked in the handler
+    ('POST', '/purchase-requests'),                  # 114: Arturo only, checked in the handler
+    ('POST', '/purchase-requests/{request_id}/link'),    # 114: Luz or Michael only, checked in the handler
+    ('POST', '/purchase-requests/{request_id}/unlink'),  # 114: same
+    ('POST', '/purchase-requests/{request_id}/cancel'),  # 114: Luz or Michael; Arturo his own while not ordered
+    ('POST', '/ready-check/{order_id}'),             # 117: Arturo or Michael only, checked in the handler; a record, no stock
 })
 
 

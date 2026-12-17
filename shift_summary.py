@@ -45,10 +45,12 @@ from pydantic import BaseModel, Field
 
 import permissions
 import write_tickets as wt
+import coconut_choice
 import formula_entry
 import kosher_tiers
 import owner_press
 import shift_receipts
+import supplier_codes
 
 ROUTES = frozenset({('GET', '/reports/shift-summary'), ('POST', '/reports/shift-summary/confirm')})
 
@@ -128,6 +130,11 @@ _KINDS = {
                          'tandas retenidas (avena equivocada)', 'ON HOLD: WRONG OATS', 'RETENIDO: AVENA EQUIVOCADA'),
     'LOT_REHOLD': ('batch back on hold (owner)', 'batches back on hold (owner)', 'tanda retenida de nuevo (dueño)',
                    'tandas retenidas de nuevo (dueño)', 'BACK ON HOLD', 'RETENIDA DE NUEVO'),
+    'WRONG_LOT_HOLD': ('batch on hold after a lot correction', 'batches on hold after a lot correction',
+                       'tanda retenida por corrección de lote', 'tandas retenidas por corrección de lote',
+                       'ON HOLD: LOT CORRECTION', 'RETENIDA: CORRECCIÓN DE LOTE'),
+    'WRONG_LOT_REVIEW': ('wrong-lot correction to review', 'wrong-lot corrections to review', 'corrección de lote por revisar',
+                         'correcciones de lote por revisar', 'WRONG-LOT REVIEW', 'REVISAR LOTE'),
 }
 
 
@@ -232,6 +239,9 @@ class Catalog:
         """Labels from `correction_reasons` (061) — never hard-coded in a client (contract §6.4)."""
         if code is None:
             return None
+        if code == coconut_choice.REASON:      # not a correction reason: recorded by the coconut choice itself
+            return {'code': code, 'label_en': formula_entry.reason_label(code), 'label_es': formula_entry.reason_label(code, 'es'),
+                    'note_required': False}
         if code not in self._reasons:
             self.cur.execute('SELECT code,label_en,label_es,note_required FROM correction_reasons WHERE code=%s', (code,))
             row = self.cur.fetchone()
@@ -267,7 +277,8 @@ def _lines(receipt, sign=None, posted_only=False):
 
 
 INGREDIENT_FLAGS = {'off_recipe': ('INGREDIENT_OFF_RECIPE', 'warn'), 'not_used': ('INGREDIENT_NOT_USED', 'info'),
-                    'substituted': ('INGREDIENT_SUBSTITUTED', 'info'), 'swap': ('INGREDIENT_SWAP', 'info')}
+                    'substituted': ('INGREDIENT_SUBSTITUTED', 'info'), 'swap': ('INGREDIENT_SWAP', 'info'),
+                    'coconut': ('COCONUT_CHOICE', 'info')}
 
 
 def _flag(code, severity, en, es, refs, due_at=None):
@@ -306,6 +317,18 @@ def owner_email_state(cur, catalog, transaction_id):
         return 'manual_check'
     cur.execute('SELECT status FROM adjustment_alerts WHERE transaction_id = %s', (transaction_id,))
     alert = cur.fetchone()
+    if not alert:       # 119: the email about the hold took its place
+        cur.execute("SELECT to_regclass('public.wrong_lot_hold_checks') IS NOT NULL AS present")
+        if cur.fetchone()['present']:
+            # The email that says how it stands now: a failure email that went out never hides one still owed.
+            cur.execute('''SELECT CASE WHEN NOT k.told OR bool_or(n.email_status='pending') THEN 'pending'
+                                       WHEN bool_and(n.email_status='sent') THEN 'sent' END AS status
+                           FROM wrong_lot_hold_checks k LEFT JOIN notices n ON n.source_key=CASE
+                               WHEN k.outcome='failed' OR (k.outcome='none' AND k.failed_at IS NOT NULL)
+                               THEN 'wrong_lot_hold_failed:' ELSE 'wrong_lot_hold:' END || k.transaction_id
+                               OR n.source_key LIKE 'wrong_lot_hold_restored:%%:' || k.transaction_id
+                           WHERE k.transaction_id=%s GROUP BY k.transaction_id, k.told''', (transaction_id,))
+            alert = cur.fetchone()
     return {'sent': 'sent', 'pending': 'pending'}.get(alert['status'] if alert else None, 'manual_check')
 
 
@@ -381,16 +404,18 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
         row['detail'] = {'supplier': supplier, 'supplier_lot_code': payload.get('supplier_lot_code'),
                          'cases': cases, 'case_size_lb': payload.get('case_size_lb'), 'bol_reference': payload.get('bol_reference'),
                          'expected_receipt': {'id': er['id'], 'reference_number': er.get('reference_number')} if er else None}
-        sup = f' (supplier lot {row["lot"]["supplier_lot_code"]})' if row['lot'] and row['lot'].get('supplier_lot_code') else ''
-        sup_es = sup.replace('supplier lot', 'lote del proveedor')
+        several = supplier_codes.listed(payload.get('supplier_lot_entries'))
+        sup = (f' (supplier lots {several})' if several else
+               f' (supplier lot {row["lot"]["supplier_lot_code"]})' if row['lot'] and row['lot'].get('supplier_lot_code') else '')
+        sup_es = sup.replace('(supplier lots ', '(lotes del proveedor ').replace('(supplier lot ', '(lote del proveedor ')
         row.update(pair(f'{number}  {row["product"]["name"]}  {fmt_lb(lb)} lb  lot {row["lot"]["lot_code"] if row["lot"] else "?"}{sup}  {clock}',
                         f'{number}  {row["product"]["name"]}  {fmt_lb(lb)} lb  lote {row["lot"]["lot_code"] if row["lot"] else "?"}{sup_es}  {clock}', 'line'))
         if row['lot'] and row['lot']['identity_status'] == 'unidentified':
             exc = _open_exception(cur, catalog, kind='UNIDENTIFIED_LOT', lot_id=lot_id)
             due = exc['due_at'] if exc else None
-            row['flags'].append(_flag('UNIDENTIFIED_LOT', 'warn',
-                                      f'UNIDENTIFIED — resolve by {short_date(due, "en")}' if due else 'UNIDENTIFIED',
-                                      f'SIN IDENTIFICAR — resolver antes del {short_date(due, "es")}' if due else 'SIN IDENTIFICAR',
+            row['flags'].append(_flag('UNIDENTIFIED_LOT', 'warn' if exc else 'info',
+                                      f'UNIDENTIFIED — resolve by {short_date(due, "en")}' if due else 'NO SUPPLIER LOT NUMBER FOUND',
+                                      f'SIN IDENTIFICAR — resolver antes del {short_date(due, "es")}' if due else 'SIN NÚMERO DE LOTE DEL PROVEEDOR',
                                       {'lot_id': lot_id, 'exception_id': exc['id'] if exc else None, 'due_at': iso(due, api)}, iso(due, api)))
             if exc:
                 row['exceptions_opened'].append(exc['id'])
@@ -454,11 +479,16 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
             # Spec D6 / 4.2 item 5: formula-entry review rows (> 10% off recipe, not used,
             # swapped) are highlighted here, beside the correction highlights.
             who = row['actor']['name'] or '?'
-            for review in response.get('ingredient_review') or []:
+            reviews = list(response.get('ingredient_review') or [])
+            choice = response.get('coconut_choice') or {}
+            if choice.get('differs') and not any(r['kind'] == 'coconut' for r in reviews):
+                reviews.append(coconut_choice.review_row(choice))     # an Assistant draft has no formula-entry review
+            for review in reviews:
                 code, severity = INGREDIENT_FLAGS[review['kind']]
+                shown = ('listed', 'listado') if review['kind'] == 'coconut' else ('highlighted', 'resaltado')
                 row['flags'].append(_flag(code, severity,
-                                          f'{formula_entry.describe(review, "en")} — recorded by {who} — highlighted on the weekly view',
-                                          f'{formula_entry.describe(review, "es")} — registrado por {who} — resaltado en la vista semanal',
+                                          f'{formula_entry.describe(review, "en")} — recorded by {who} — {shown[0]} on the weekly view',
+                                          f'{formula_entry.describe(review, "es")} — registrado por {who} — {shown[1]} en la vista semanal',
                                           {'product_id': review['product_id'], 'kind': review['kind'],
                                            'standard_lb': review['standard_lb'], 'used_lb': review['used_lb'],
                                            'checked_lb': review.get('checked_lb', review['used_lb']),

@@ -1,0 +1,122 @@
+"""Every supplier lot number recorded on one CNS lot (card B21).
+
+One delivery can carry several supplier lots on one CNS lot. `lots.supplier_lot_code`
+then stays empty and the numbers are rows of `lot_supplier_codes`. Stock on such a lot
+is pooled: screens list every number, and never name one of them as the lot's own.
+
+Supplier lot numbers never refuse a delivery (owner, 2026-12-16): a repeated number counts
+once, and a delivery on a lot that is already there adds the numbers the lot did not have.
+"""
+
+PLACEHOLDERS = ('', 'N/A', 'NA', 'UNKNOWN')
+
+
+def missing(code):
+    return (code or '').strip().upper() in PLACEHOLDERS
+
+
+def by_lot(cur, lot_ids):
+    """{lot_id: [number, ...]} in the order recorded; lots without extra numbers are left out."""
+    ids = sorted({i for i in lot_ids if i is not None})
+    if not ids:
+        return {}
+    cur.execute('SELECT lot_id, supplier_lot_code FROM lot_supplier_codes WHERE lot_id=ANY(%s) ORDER BY lot_id, id', (ids,))
+    out = {}
+    for row in cur.fetchall():
+        code = (row['supplier_lot_code'] or '').strip()
+        listed = out.setdefault(row['lot_id'], [])
+        if not missing(code) and code.casefold() not in {c.casefold() for c in listed}:
+            listed.append(code)
+    return {lot_id: codes for lot_id, codes in out.items() if codes}
+
+
+def listed(entries):
+    """'A, B' for a draft, a receipt or a line of the shift summary; None when no number is known."""
+    codes = []
+    for entry in entries or []:
+        code = (entry.get('supplier_lot_code') or '').strip()
+        if not missing(code) and code.casefold() not in {c.casefold() for c in codes}:
+            codes.append(code)
+    return ', '.join(codes) or None
+
+
+def once(entries):
+    """Each supplier lot once, in the order typed: the same number from the same supplier typed
+    twice is one lot, with the pounds added up. The same number from two suppliers is two lots."""
+    out = {}
+    for entry in entries or []:
+        key = _who(entry)
+        if missing(entry.get('supplier_lot_code')) or key not in out:
+            out[key if key not in out else (key, len(out))] = dict(entry)
+            continue
+        kept = out[key]
+        pounds = [e['quantity_lb'] for e in (kept, entry) if e.get('quantity_lb') is not None]
+        notes = [n for n in dict.fromkeys((kept.get('notes'), entry.get('notes'))) if n]
+        if pounds:
+            kept['quantity_lb'] = sum(pounds)
+        if notes:
+            kept['notes'] = '; '.join(notes)
+    return list(out.values())
+
+
+def gather(single, entries, shipper_id=None, shipper_name=None):
+    """(single number, entries) to post: with a list, the lot has no number of its own, and
+    a single number sent beside the list joins it instead of naming the pooled lot. The same
+    number from another supplier on the list is another lot, so the single one is kept too."""
+    if not entries:
+        return single, entries
+    single, shipper = (single or '').strip(), ' '.join((shipper_name or '').split()).casefold()
+
+    def same(entry):
+        name = ' '.join((entry.get('supplier_name') or '').split()).casefold()
+        return ((entry.get('supplier_lot_code') or '').strip().casefold() == single.casefold()
+                and entry.get('supplier_id') in (None, shipper_id) and (not name or not shipper or name == shipper))
+
+    if not missing(single) and not any(same(e) for e in entries):
+        entries = [{'supplier_lot_code': single}] + list(entries)
+    return None, entries
+
+
+def _who(entry):
+    """One supplier lot: the number and its supplier, by name only where no supplier id is known."""
+    supplier = entry.get('supplier_id') or ' '.join((entry.get('supplier_name') or '').split()).casefold()
+    return (entry.get('supplier_lot_code') or '').strip().casefold(), supplier
+
+
+def _is_number(code):
+    """Older lots can carry words instead of a number: MULTIPLE, N/A - FOUND INVENTORY."""
+    return not missing(code) and not code.strip().upper().startswith(('MULTIPLE', 'N/A'))
+
+
+def join(cur, lot_id, code, entries, supplier_id=None, supplier_name=None):
+    """A delivery on a lot that is already there: (single number, numbers to add, pooled).
+
+    Nothing is refused and no number is lost. When the lot or the delivery has a list, the lot is
+    pooled: its own number, if it had one, moves to the list, and the delivery's numbers are added
+    to the list unless they are on it already (pounds or a note are always kept). A word such as
+    MULTIPLE is no supplier lot: it stays where it is and never enters the list. Two single
+    numbers are not handled here: the older single-number check decides. The caller holds the lot."""
+    cur.execute('SELECT supplier_lot_code, supplier_id, supplier_name FROM lot_supplier_codes WHERE lot_id=%s', (lot_id,))
+    recorded = [dict(r) for r in cur.fetchall()]
+    if not recorded and not entries:
+        return code, None, False
+    cur.execute('''SELECT l.supplier_lot_code, l.supplier_id, s.name AS supplier_name
+                   FROM lots l LEFT JOIN suppliers s ON s.id=l.supplier_id WHERE l.id=%s''', (lot_id,))
+    own = dict(cur.fetchone())
+    new = list(entries or [])
+    if not new and not missing(code):
+        new = [{'supplier_lot_code': code, 'supplier_id': supplier_id, 'supplier_name': supplier_name}]
+    if _is_number(own['supplier_lot_code']):
+        if not recorded and {_who(e) for e in new} <= {_who(own)}:
+            return own['supplier_lot_code'], None, False        # the lot's own number again
+        cur.execute('INSERT INTO lot_supplier_codes (lot_id, supplier_lot_code, supplier_name, supplier_id) VALUES (%s,%s,%s,%s)',
+                    (lot_id, own['supplier_lot_code'], own['supplier_name'], own['supplier_id']))
+        cur.execute('UPDATE lots SET supplier_lot_code=NULL WHERE id=%s', (lot_id,))
+        recorded.append(own)
+    known = {_who(r) for r in recorded}
+    return None, [e for e in new if _who(e) not in known or e.get('quantity_lb') or e.get('notes')], True
+
+
+def has_list(cur, lot_id):
+    cur.execute('SELECT 1 FROM lot_supplier_codes WHERE lot_id=%s LIMIT 1', (lot_id,))
+    return cur.fetchone() is not None

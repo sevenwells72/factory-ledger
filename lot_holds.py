@@ -42,6 +42,10 @@ Putting a batch back on hold (migration 112; Michael, 2026-12-15)
     button is enough, for this and for the release; with migration 113 both
     need the choice of who is pressing (owner_press.py).
 
+A third kind of hold (reason WRONG_LOT_CORRECTION, migration 119) is placed by
+wrong_lot_holds.py after a wrong-lot correction, "certain" or only "possible". It is
+kept, carried, shown and released here like the others; its own words are in `detail`.
+
 Off until migration 105's marker exists: every function is a no-op and the
 wrong-oats batch is refused as before. Re-holding is off until 112's marker
 exists. The caller owns the transaction.
@@ -62,7 +66,9 @@ WARNING_CODE = 'KOSHER_OATS_HOLD'
 REHOLD_MARKER = '112_lot_rehold'
 REHOLD_REASON = 'OWNER_REHOLD'
 REHOLD_KIND = 'LOT_REHOLD'
-HOLD_KINDS = (EXCEPTION_KIND, REHOLD_KIND)      # review items that release holds
+CORRECTION_REASON = 'WRONG_LOT_CORRECTION'      # 119 (wrong_lot_holds.py)
+CORRECTION_KIND = 'WRONG_LOT_HOLD'
+HOLD_KINDS = (EXCEPTION_KIND, REHOLD_KIND, CORRECTION_KIND)      # review items that release holds
 REHOLD_NOTE_MIN = 5
 
 
@@ -80,6 +86,12 @@ def rehold_active(cur):
 
 def _why(holds):
     """Why these lots are held, in plain words (EN, ES)."""
+    mine = [h for h in holds if h.get('reason_code') == CORRECTION_REASON and h.get('short')]
+    others = [h for h in holds if h not in mine]
+    if mine:
+        words = [(h['short'], h['short_es']) for h in mine] + ([_why(others)] if others else [])
+        words = list(dict.fromkeys(words))
+        return '; '.join(w[0] for w in words), '; '.join(w[1] for w in words)
     if any(h.get('reason_code') == REHOLD_REASON for h in holds):
         return 'put back on hold by Michael', 'puesto de nuevo en retención por Michael'
     return 'made with oats that are not Yoshon', 'hecho con avena que no es Yoshon'
@@ -90,8 +102,11 @@ def open_holds(cur, lot_ids):
     ids = sorted({int(i) for i in lot_ids if i is not None})
     if not ids or not active(cur):
         return {}
-    cur.execute('''SELECT id,lot_id,reason_code,COALESCE(root_hold_id,id) AS root_id,transaction_id,held_at
-                   FROM lot_holds WHERE lot_id=ANY(%s) AND released_at IS NULL ORDER BY id''', (ids,))
+    cur.execute('''SELECT h.id,h.lot_id,h.reason_code,COALESCE(h.root_hold_id,h.id) AS root_id,h.transaction_id,h.held_at,
+                          root.detail->>'short' AS short, root.detail->>'short_es' AS short_es,
+                          root.detail->>'certainty' AS certainty
+                   FROM lot_holds h LEFT JOIN lot_holds root ON root.id=COALESCE(h.root_hold_id,h.id)
+                   WHERE h.lot_id=ANY(%s) AND h.released_at IS NULL ORDER BY h.id''', (ids,))
     found = {}
     for row in cur.fetchall():
         found.setdefault(row['lot_id'], []).append(dict(row))
@@ -101,13 +116,23 @@ def open_holds(cur, lot_ids):
 def flag(cur, rows, id_key='lot_id'):
     """Set on_hold=True on every row whose lot is on hold: ledger lines, search
     results, list rows. A row with no hold is left exactly as it was, so answers
-    for everything else keep their earlier shape. Returns the rows."""
+    for everything else keep their earlier shape. Returns the rows.
+
+    A hold from a wrong-lot correction (119) also says why, and whether it is only possible."""
     rows = [row for row in rows if isinstance(row, dict)]
     held = open_holds(cur, [row.get(id_key) for row in rows])
     for row in rows:
         if row.get(id_key) in held:
-            row['on_hold'] = True
+            _mark_row(row, held[row[id_key]])
     return rows
+
+
+def _mark_row(row, holds):
+    row['on_hold'] = True
+    if any(h['reason_code'] == CORRECTION_REASON for h in holds):
+        row['hold_why'], row['hold_why_es'] = _why(holds)
+        # Only possible: nothing certain holds this lot.
+        row['hold_possible'] = all(h['certainty'] == 'possible' for h in holds)
 
 
 def flag_pairs(cur, pairs):
@@ -118,7 +143,7 @@ def flag_pairs(cur, pairs):
     held = open_holds(cur, [lot_id for lot_id, _ in pairs])
     for lot_id, row in pairs:
         if lot_id in held:
-            row['on_hold'] = True
+            _mark_row(row, held[lot_id])
 
 
 def mark(cur, lots, id_key='id'):
@@ -135,7 +160,11 @@ _HISTORY = '''SELECT h.id AS hold_id, h.lot_id, l.lot_code, p.name AS product_na
                     h.released_at, ra.name AS released_by, h.release_note,
                     COALESCE(h.detail->>'note', root.detail->>'note') AS hold_note,   -- a later pack: the root's note
                     EXISTS (SELECT 1 FROM lot_holds live WHERE live.lot_id=h.lot_id
-                            AND live.released_at IS NULL) AS on_hold
+                            AND live.released_at IS NULL) AS on_hold,
+                    -- 119: the words of the correction that put it there (a pack made later carries the root's)
+                    COALESCE(h.detail->>'why', root.detail->>'why') AS why,
+                    COALESCE(h.detail->>'why_es', root.detail->>'why_es') AS why_es,
+                    COALESCE(h.detail->>'certainty', root.detail->>'certainty') AS certainty
              FROM lot_holds h JOIN lots l ON l.id = h.lot_id JOIN products p ON p.id = l.product_id
              LEFT JOIN actors ha ON ha.id = h.held_by_actor_id
              LEFT JOIN actors ra ON ra.id = h.released_by_actor_id
@@ -151,14 +180,20 @@ def history(cur, lot_ids):
     if not ids or not active(cur):
         return []
     cur.execute(_HISTORY + ' WHERE h.lot_id = ANY(%s) ORDER BY h.id', (ids,))
-    return owner_press.for_holds(cur, [dict(row) for row in cur.fetchall()])
+    return _told(cur, cur.fetchall())
+
+
+def _told(cur, rows):
+    """History rows for a screen: the 119 words only where a correction placed the hold."""
+    rows = [{k: v for k, v in row.items() if v is not None or k not in ('why', 'why_es', 'certainty')} for row in rows]
+    return owner_press.for_holds(cur, rows)
 
 
 def _root(cur, exception):
     """The root hold a review item opened (None when there is none): the wrong-oats hold of
     a KOSHER_OATS_HOLD item, or the re-hold a LOT_REHOLD item names. A batch put back on hold
     has a second root on the same lot and transaction, so the reason tells them apart."""
-    if exception.get('kind') == REHOLD_KIND:
+    if exception.get('kind') in (REHOLD_KIND, CORRECTION_KIND):
         hold_id = (exception.get('detail') or {}).get('hold_id')
         return int(hold_id) if hold_id is not None else None
     cur.execute('SELECT id FROM lot_holds WHERE transaction_id=%s AND root_hold_id IS NULL AND lot_id=%s '
@@ -184,7 +219,13 @@ def receipt_holds(cur, ticket, lot_ids):
         root = _root(cur, exception) if exception else None
         if root is not None:
             cur.execute(_HISTORY + ' WHERE h.id = %s OR h.root_hold_id = %s ORDER BY h.id', (root, root))
-            return owner_press.for_holds(cur, [dict(row) for row in cur.fetchall()])
+            return _told(cur, cur.fetchall())
+    if ticket.get('action') == 'adjust' and ticket.get('id') is not None:
+        # 119: the receipt of a wrong-lot correction shows the holds it placed, on whatever lots.
+        cur.execute(_HISTORY + ''' WHERE h.lot_id = ANY(%s) OR h.transaction_id IN (
+                        SELECT id FROM transactions WHERE ticket_id=%s AND type='adjust') ORDER BY h.id''',
+                    (sorted({int(i) for i in lot_ids if i is not None}), ticket['id']))
+        return _told(cur, cur.fetchall())
     return history(cur, lot_ids)   # any other receipt, other review items included
 
 
@@ -201,6 +242,8 @@ def held_lots(api, cur, product_id):
         on_hand = float(api.lot_on_hand(cur, row['id']) or 0)
         if on_hand > 0.005:
             lots.append({'lot_id': row['id'], 'lot_code': row['lot_code'], 'on_hand_lb': on_hand})
+    for lot in flag(cur, lots):
+        lot.pop('on_hold', None)        # every lot here is held; only the 119 words are news
     return lots
 
 
@@ -421,7 +464,9 @@ def rehold_plan(api, cur, exception_id, lock=False):
                      'Esta tanda se volvió a retener después. Usa ese elemento más reciente.',
                      exception_id=newer['id'] if newer else None)
     import lot_trace
-    graph = lot_trace.forward(cur, batch['lot_id'], api)
+    import wrong_lot_holds
+    # 118: a "possible" link never widens a hold. 119: a correction that names both lots and the entry is followed.
+    graph = lot_trace.forward(cur, batch['lot_id'], api, corrections=wrong_lot_holds.certain_links(api, cur))
     produced_by = {}
     for edge in graph['consumption']:
         if edge.get('lot_id') is not None:

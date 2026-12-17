@@ -71,3 +71,11 @@ test('another name sees the refusal and never the list that was open or still on
 });
 
 test('nothing is asked before a name is chosen',async()=>{const p=page({person:false});await settle();assert.equal(p.pending.length,0);});
+
+test('order changes have their own names in both languages',async()=>{
+ for(const [kind,en,es] of [['order_quantity_corrected','Quantity corrected after shipping','Cantidad corregida después del envío'],['order_changed','Order changed','Pedido cambiado'],['reopen_order','Order reopened','Pedido reabierto']]){
+  const p=page();await settle();p.pending[0].resolve(ANSWER('2026-12-07',{kind,reason_en:null,reason_es:null,reason_code:null,note:'Typed words',highlighted:false,why:[],details:[{en:'Granola: 50 lb → 75 lb ordered',es:'Granola: 50 lb → 75 lb pedidas'}]}));await settle();
+  for(const words of [en,'Granola: 50 lb → 75 lb ordered','Reason: Typed words'])assert.ok(p.text().includes(words),words);
+  p.ui.lang='es';p.events['ledger-language']();for(const words of [es,'Motivo: Typed words'])assert.ok(p.text().includes(words),words);
+ }
+});

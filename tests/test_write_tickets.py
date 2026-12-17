@@ -597,7 +597,7 @@ def test_merged_and_code_twin_lots_are_blockers_without_posting(client, db_curso
     db_cursor.execute("UPDATE lots SET status='active' WHERE product_id=%s", (payload['product_id'],))
     twin = prepare(client, payload | {'lot_code': payload['lot_code'] + ' LOT'})
     assert twin['can_commit'] is False
-    assert 'normalizes' in twin['blockers'][0]['message']
+    assert twin['blockers'][0]['code'] == 'LOT_CODE_ALMOST_THE_SAME' and 'is almost the same' in twin['blockers'][0]['message']
     assert posted_count(db_cursor, twin) == 0
 
 

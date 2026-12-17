@@ -7,6 +7,8 @@ import kosher_tiers as a12
 import lot_confirmation as a5
 import exceptions_enforcement as a3b
 import stock_by_hand
+import stock_counts
+import coconut_choice
 import formula_entry as formula
 import oat_bran_substitution as oat_bran
 import kosher_oats
@@ -14,6 +16,8 @@ import batch_yield
 import lot_holds
 import yashan_season
 import pack_lot_list
+import wrong_lot
+import wrong_lot_holds
 
 from fastapi import HTTPException
 
@@ -55,13 +59,14 @@ def response_dict(response):
     return response
 
 
-def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=None, kosher_override=None):
+def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=None, kosher_override=None, single_lot_pids=()):
     # single_lot (Make screen): suggest ONE lot per ingredient for the whole amount —
     # the oldest whose book stock covers it, or, when none does, the oldest with
     # book stock. An older lot showing a small leftover is passed over (the Make
     # screen says so: formula_entry.older_lot_warnings). FL never spills into a
     # second lot on book balances alone; a real second lot is added by the worker
     # with its pounds. Any uncovered pounds stay on that lot and post as a shortage (R3).
+    # single_lot_pids: the same rule for these ingredients only (the coconut of a granola Make, card A03).
     # Fetch every candidate's identity and posted balance once. This preserves
     # the old per-product FIFO order, including zero/negative lots used by the
     # shortage policy, while avoiding two database trips for every lot.
@@ -103,7 +108,7 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=
                 rows = kosher_oats.pick(cur, batch, pid, rows, override=kosher_override, stock_key='on_hand_lb',
                                         ingredient_name=rows[0]['product_name'] if rows else None)
         remaining = needed
-        if single_lot and pid not in overrides:
+        if (single_lot or pid in single_lot_pids) and pid not in overrides:
             stocked = [r for r in rows if float(r['on_hand_lb']) > api.BALANCE_EPSILON]
             # Which kind of oats a batch draws (regular or Yoshon) is the kosher oats rule's
             # choice, already made by the order of `rows`. For an ingredient that rule governs,
@@ -189,6 +194,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
             fail('SKU_CONFIRMATION_REQUIRED', f'Confirm {p["name"]} as the output SKU and prepare again.')
         # A5 hook: explicitly substitute recipe inputs before selecting lots.
         substitutions = a5.prepare_substitutions(api, cur, payload, draft, overrides, lock)
+        # Card A03: Macaroon or Medium Desiccated in a granola Make (before any lot is suggested).
+        coconut = coconut_choice.apply(api, cur, p, draft, payload, overrides, committing=input_plan is not None)
         frozen_auto = payload.get('specification', {}).get('auto_substitutions') if input_plan is not None else None
         auto_substitutions = oat_bran.apply_preview(api, cur, p, draft, manual=substitutions,
                                                    overrides=overrides, frozen=frozen_auto)
@@ -202,7 +209,13 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         # the suggestion for the ingredients they sent; the rest stay FIFO.
         if payload.get('formula_entry'):
             formula_state = formula.prepare(api, cur, payload, draft, requirements, overrides,
-                                    substitutions, auto_substitutions, lock)
+                                    substitutions, auto_substitutions, lock, coconut=coconut)
+        if coconut:
+            recipe_lb = next(i['needed_lb'] for i in draft['original_ingredients'] if i['ingredient_id'] == coconut['recipe'])
+            draft['coconut_choice'] = coconut_choice.facts(coconut, requirements, recipe_lb, on_screen=formula_state is not None)
+            if formula_state is None:
+                draft['preview_message'] += ' ' + draft['coconut_choice']['draft_en']
+                draft['preview_message_es'] = (draft.get('preview_message_es', '') + ' ' + draft['coconut_choice']['draft_es']).strip()
         if set(overrides) - set(requirements):
             fail('UNUSED_LOT_SELECTION', 'An ingredient override is not part of this batch.')
         if input_plan is None:
@@ -211,17 +224,21 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
             input_plan = (choose_inputs(api, cur, automatic, overrides, single_lot=True, batch=p,
                                         kosher_override=kosher_override) + formula_state['plan']
                           if formula_state else choose_inputs(api, cur, automatic, overrides, batch=p,
-                                                              kosher_override=kosher_override))
+                                                              kosher_override=kosher_override,
+                                                              single_lot_pids={coconut['chosen']} if coconut else ()))
             if formula_state:
                 # Ingredients whose lot FL suggested (not the worker's lines or a chosen lot):
                 # only these get the "older lot passed over" note.
                 draft['suggested_lot_pids'] = sorted(pid for pid in automatic if pid not in overrides)
         output_product, output_code = p, draft['lot_code']
-        options = {'product': p, 'input_plan': input_plan, 'substitutions': substitutions,
+        options = {'product': p, 'input_plan': input_plan,
+                   'substitutions': substitutions + (coconut_choice.swap(coconut) if coconut else []),
                    'auto_substitutions': auto_substitutions}
         specification = {'requirements': requirements, 'output_lb': draft['total_output_lb'],
                          'excluded': draft.get('excluded_ingredients', []),
                          'original_requirements': {i['ingredient_id']: i['needed_lb'] for i in draft['original_ingredients']}}
+        if coconut:
+            specification['coconut_choice'] = coconut_choice.specification(coconut)   # frozen: see coconut_choice.apply
         if draft.get('batch_output_lb') is not None:
             # Coconut batch yield rule (110): only those makes carry the key; reconciliation
             # reads its pans from the ticket because output / pan weight is no longer the pans.
@@ -318,11 +335,14 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
             stock_by_hand.fail('PAIRED_MOVE_UNAVAILABLE', 'Paired lot moves are not enabled. Nothing was recorded.', 'Los movimientos pareados no están habilitados. No se registró nada.')
         if pair_id is not None and lock:
             cur.execute('SELECT id FROM lots WHERE id=ANY(%s) ORDER BY id FOR UPDATE', ([payload['lot_id'], pair_id],))
+        if lock:
+            wrong_lot.lock_lots(cur, payload['lot_id'], payload.get('other_lot_id'), entry_id=payload.get('wrong_entry_id'))
         current = lot(api, cur, payload['lot_id'], payload.get('product_id'), lock)
         if closing:
             # Again under the lot lock: no shortage opened meanwhile, no negative count.
             a3b.shortages_closed_by_count(cur, current['id'], closing, code,
                                           new_balance_lb=float(current['on_hand_lb']) + float(payload['delta_lb']))
+        count = stock_counts.fill(cur, payload, current) if payload.get('counted_lb') is not None else None   # 116
         p = product(api, cur, current['product_id'], lock)
         products.append(p)
         # A3b hook (R2/R3): fixed-list reason, no covering an open shortage, review facts.
@@ -330,19 +350,30 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         # stock that shipped). A shortage-closing count and a pre-096 hold are exempt.
         reason = a3b.resolve_reason(cur, 'adjust', payload['reason_code'], note=payload.get('note'), delta_lb=payload['delta_lb'],
                                     sales_order_id=payload.get('sales_order_id'), destination_exempt=bool(closing) or held,
-                                    held_reason=held_reason)
+                                    held_reason=held_reason, counted=count is not None)
         immediate = a3b.destination_rules(cur)
+        # 118: "Wrong lot used" records both lots in one entry, whichever side the person started from.
+        two_lots = wrong_lot.active(cur)
+        wrong_lot.require_fields(cur, reason['code'], payload.get('other_lot_id'), payload.get('wrong_entry_id'), on=two_lots)
+        planned, delta, used = None, payload['delta_lb'], None
+        if two_lots and pair_id is None and reason['code'] == wrong_lot.REASON:
+            planned = wrong_lot.plan(api, cur, p, current['id'], delta, other_lot_id=payload.get('other_lot_id'),
+                                     entry_id=payload.get('wrong_entry_id'))
+            if planned['recorded'] and planned['used']:
+                # From here on the entry is told from the lot that gets the pounds back.
+                delta = planned['lb']
+                current, used = (lot(api, cur, planned[side]['id'], p['id'], lock) for side in ('recorded', 'used'))
         paired = None
         if pair_id is not None:
             paired = stock_by_hand.validate_pair(api, cur, p, current['id'], pair_id, payload['delta_lb'], reason['code'], reason['note'])
-        if paired is None and reason['code'] == 'wrong_lot' and payload['delta_lb'] > 0:
+        if paired is None and planned is None and reason['code'] == 'wrong_lot' and payload['delta_lb'] > 0:
             stock_by_hand.addition(cur, p['id'], current['id'], payload['delta_lb'], reason='wrong_lot')
-        if paired is None:
+        if paired is None and planned is None:      # 118: a wrong-lot correction is never blocked
             a3b.refuse_cover_up(cur, 'adjust', p['id'], current['id'], payload['delta_lb'], closing)
         count_to = round(float(current['on_hand_lb']) + float(payload['delta_lb']), 4) if closing else None
-        stock_by_hand.addition(cur, p['id'], current['id'], payload['delta_lb'], count_to=count_to, reason=reason['code'], paired=paired is not None)
+        stock_by_hand.addition(cur, p['id'], current['id'], payload['delta_lb'], count_to=count_to, reason=reason['code'], paired=paired is not None or planned is not None)
         req = api.AdjustRequest(**common, product_name=p['name'], lot_code=current['lot_code'],
-            adjustment_lb=payload['delta_lb'], reason=reason['label_en'], reason_es=payload.get('reason_es') or reason['label_es'])
+            adjustment_lb=delta, reason=reason['label_en'], reason_es=payload.get('reason_es') or reason['label_es'])
         api.validate_bilingual(req.reason, req.reason_es, 'reason')
         warning = api.check_private_label_merge(p['name'], p.get('label_type') or 'house', req.reason, req.adjustment_lb)
         if warning:
@@ -358,11 +389,20 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                                                             immediate=immediate)}
         if 'destination' in reason:
             draft['destination'] = reason['destination']
+        if count:
+            draft['count'] = count
         if draft['new_balance_lb'] < 0:
             draft['balance_warning'] = f'{p["name"]} lot {current["lot_code"]} will have negative inventory ({api._fmt_quantity(draft["new_balance_lb"])} lb).'
         options = {'product': p, 'lot_id': payload['lot_id'], 'reason_code': reason['code'],
                    'note': reason['note'] if stock_by_hand.live_at(cur) else a3b.destination_note(reason), 'count_to': count_to, 'paired_lot_id': pair_id,
                    'sales_order_id': payload.get('sales_order_id'), 'held_reason': held_reason}
+        if count:
+            options['counted'] = float(payload['counted_lb'])
+        if planned:
+            options.update(lot_id=current['id'], wrong=planned)
+            draft['wrong_lot'] = wrong_lot.facts(planned)
+            if used:
+                draft['move'] = wrong_lot.move(planned)
         if paired:
             draft['move'] = dict(restored_lot_id=current['id'], restored_lot_code=current['lot_code'],
                 restored_before_lb=current['on_hand_lb'], restored_after_lb=draft['new_balance_lb'],
@@ -371,6 +411,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         specification = {'product_id': p['id'], 'lot_id': current['id'], 'delta_lb': req.adjustment_lb}
         if paired:
             specification['paired_lot_id'] = pair_id
+        if used:
+            specification['used_lot_id'] = used['id']
     elif action == 'found':
         p = product(api, cur, payload['product_id'], lock)
         products.append(p)
@@ -442,6 +484,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                 fail('INPUT_PLAN_CHANGED', 'The reviewed oat bran is no longer available; prepare again to use extra oats.')
     if action == 'adjust':
         states.append(current)
+        if used:
+            states.append(used)
     if output_product:
         output_code = api.normalize_lot_code_input(output_code)
         api._validate_lot_code_twin(cur, output_product['id'], output_code)
@@ -485,7 +529,7 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
             draft['formula_entry'] = formula.draft_block(api, cur, p, req.batches, formula_state, requirements, input_plan,
                                                          substitutions, auto_substitutions,
                                                          weighed_output_lb=draft.get('weighed_output_lb'),
-                                                         batch_output_lb=draft.get('batch_output_lb'))
+                                                         batch_output_lb=draft.get('batch_output_lb'), coconut=coconut)
             draft['blockers'] = formula_state['blockers'] + draft['blockers']
         # Kosher oats guard (101): the worker's own picks and the pack source. A refusal
         # is a draft blocker (Override offered); at commit it is raised.
@@ -558,6 +602,10 @@ def post(api, cur, action, validated, payload, request, ticket_id, receipt_numbe
                 cur, response['transaction_id'], draft['input_plan'], ticket_id=ticket_id,
                 receipt_number=receipt_number, actor_id=actor['id'] if actor else None)
             a5.record_substitutions(cur, response['transaction_id'], payload, actor['id'] if actor else None)
+            if draft.get('coconut_choice'):
+                coconut_choice.record(cur, response['transaction_id'], draft['coconut_choice'], draft['input_plan'],
+                                      actor['id'] if actor else None)
+                response['coconut_choice'] = draft['coconut_choice']
             if draft.get('formula_entry'):
                 formula.record(cur, response['transaction_id'], draft['formula_entry'], actor['id'] if actor else None)
                 # Spec D6: the review facts travel on the saved receipt for the weekly view.
@@ -583,7 +631,7 @@ def post(api, cur, action, validated, payload, request, ticket_id, receipt_numbe
         # `new_balance_lb` (the shift summary shows lot_on_hand before/after per receipt).
         response['new_balance_lb'] = api.lot_on_hand(cur, response['lot_id'])
     elif action == 'adjust':
-        response['lot_id'] = payload['lot_id']
+        response['lot_id'] = draft['lot_id']
         if payload.get('resolves_shortage_ids'):
             # Cutover reset: the counted correction closes the lot's named shortages.
             response['shortages_closed'] = a3b.close_shortages_by_count(
@@ -595,10 +643,30 @@ def post(api, cur, action, validated, payload, request, ticket_id, receipt_numbe
         # A3b hook (R2): the review facts travel on the receipt for the weekly view.
         response['reason_code'] = draft['reason_code']
         response['correction_review'] = dict(draft['correction_review'], attachment_ref=draft.get('attachment_ref'))
+        if draft.get('count'):
+            response['count'] = draft['count']           # 116: expected, counted, difference
         if 'destination' in draft:
             # Migration 096: where removed stock went, on the receipt.
             response['destination'] = draft['destination']
     return response
+
+
+def wrong_lot_warnings(cur, payload, draft, warnings):
+    """118: both sides are in this one entry, what goes on the review list, and the possible second
+    half of a correction already recorded. Notes only: that last one takes the place of the duplicate
+    question for a one-sided entry, so nothing has to be ticked and nothing is refused."""
+    info, moved = draft.get('wrong_lot'), draft.get('move')
+    if payload.get('counted_lb') is None:
+        repeated = wrong_lot.second_half(cur, draft['product_id'], payload['lot_id'], payload['delta_lb'])
+        if repeated:
+            warnings = [repeated] + [w for w in warnings if moved or w['code'] != 'POSSIBLE_DUPLICATE']
+    if info:
+        notes = wrong_lot.warnings(info, moved, None if moved else draft['new_balance_lb'])
+        if info.get('holds_on'):        # 119: what goes on hold after it is saved
+            held = wrong_lot_holds.draft_warning(cur, info, draft['product_id'], payload.get('wrong_entry_id'))
+            notes += [held] if held else []
+        warnings = notes + warnings
+    return warnings
 
 
 def duplicates(cur, action, payload, draft):

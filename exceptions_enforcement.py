@@ -59,6 +59,7 @@ from psycopg2.extras import Json
 import owner_press
 import permissions
 import stock_by_hand
+import stock_counts
 
 PLANT_TIMEZONE = ZoneInfo('America/New_York')
 LARGE_CORRECTION_LB = 500.0     # |Δ lb| above this → highlighted AND photo required
@@ -74,7 +75,8 @@ PREPARE_REFUSALS = frozenset({'REASON_CODE_REQUIRED', 'REASON_CODE_INVALID', 'NO
                               'SHORTAGE_CLOSE_REASON', 'SHORTAGE_SET_CHANGED', 'COUNT_NEGATIVE',
                               'SALES_ORDER_REQUIRED', 'SALES_ORDER_NOT_FOUND', 'SALES_ORDER_CANCELLED',
                               'SALES_ORDER_NOT_APPLICABLE', 'USE_RECEIVE', 'NO_STOCK_BY_HAND', 'PAIRED_MOVE_REQUIRED',
-                              'PAIRED_MOVE_UNAVAILABLE', 'WRONG_LOT_SAME_PRODUCT', 'INVALID_PAIRED_MOVE', 'LOT_ALREADY_HAS_STOCK', 'BOL_REQUIRED', 'INVALID_QUANTITY'})
+                              'COUNT_UNAVAILABLE', 'COUNT_MATCHES', 'COUNT_STOCK_MOVED', 'PAIRED_MOVE_UNAVAILABLE', 'WRONG_LOT_SAME_PRODUCT', 'INVALID_PAIRED_MOVE', 'LOT_ALREADY_HAS_STOCK', 'BOL_REQUIRED', 'INVALID_QUANTITY',
+                              'WRONG_LOT_UNAVAILABLE', 'WRONG_LOT_ONLY', 'WRONG_LOT_OTHER_LOT', 'WRONG_LOT_ENTRY'})
 # Owner decision (Michael, 2026-11-18), switched on by migration 096's marker: a
 # removal names where the stock went, and nothing over 500 lb is held any more.
 # Until the marker exists every rule below behaves exactly as before (fail safe).
@@ -92,12 +94,14 @@ ACTOR_ROUTES = frozenset({
     ('POST', '/exceptions/{exception_id}/reject'),
     ('GET', '/exceptions/{exception_id}/hold-again'),     # migration 112: what a re-hold would hold
     ('POST', '/exceptions/{exception_id}/hold-again'),    # migration 112: owner puts a released batch back on hold
+    ('GET', '/exceptions/{exception_id}/release-all'),    # every hold one wrong-lot correction placed
+    ('POST', '/exceptions/{exception_id}/release-all'),   # owner releases all of them at once
 })
 # §4.3: large-correction approval, late-entry acceptance, proof waiver and the
 # pre-make-adjust tag are the owner's to close. NO_SIGNED_COPY is Luz's own
 # notice: she closes it through self_ack(); otherwise only the owner may.
 OWNER_KINDS = frozenset({'KOSHER_ATTESTATION', 'LARGE_CORRECTION', 'LATE_ENTRY', 'SHIPMENT_PROOF_MISSING', 'BOL_PHOTO_MISSING', 'PRE_MAKE_ADJUST', 'ASSISTANT_OFFLINE',
-                         'KOSHER_OVERRIDE', 'KOSHER_OATS_HOLD', 'NO_SIGNED_COPY', 'LOT_REHOLD'})
+                         'KOSHER_OVERRIDE', 'KOSHER_OATS_HOLD', 'NO_SIGNED_COPY', 'LOT_REHOLD', 'WRONG_LOT_HOLD'})
 RESOLUTION_KINDS = {
     'SHORTAGE': ('counted', 'missing_movement', 'voided', 'unverified'),
     'NEGATIVE_BALANCE': ('counted', 'missing_movement', 'voided'),
@@ -109,6 +113,7 @@ RESOLUTION_KINDS = {
     'KOSHER_OVERRIDE': ('acknowledged',),   # migration 101: owner reviews every kosher override
     'KOSHER_OATS_HOLD': ('released',),      # migration 105: Michael releases a wrong-oats batch to ship
     'LOT_REHOLD': ('released',),            # migration 112: Michael releases a batch he put back on hold
+    'WRONG_LOT_HOLD': ('released',),        # migration 119: Michael releases a batch a wrong-lot correction held
     'ASSISTANT_OFFLINE': ('acknowledged',),
     # migration 107: Luz reviews every shipment with no signed copy. She closes it with the signed
     # paper's photo added later, or with one of the set reasons plus a typed note (Michael, 2026-12-09).
@@ -117,10 +122,14 @@ RESOLUTION_KINDS = {
     # Owner decision 2026-12-15: Michael, Luz or Arturo (not Miriam) may waive it, each with a
     # typed reason (named_waiver, waiver_reason). Shipping's photo items stay owner-only.
     'RECEIVE_PHOTO_MISSING': ('photo_attached', 'waived'),
+    # 118: a wrong-lot correction with something not known, or between two kinds of lot. Reviewed, no
+    # stock change; the Regular/Yoshon/kosher ones are Michael's to close (`_owner_only`).
+    'WRONG_LOT_REVIEW': ('acknowledged',),
 }
 DEFAULT_RESOLUTIONS = ('resolved', 'waived')
 # Inventory work: closed by Arturo or Michael, never Luz or Miriam (Michael, 2026-12-09).
-INVENTORY_KINDS = frozenset({'SHORTAGE', 'NEGATIVE_BALANCE', 'UNIDENTIFIED_LOT'})
+OWNER_REVIEWS = frozenset({'STATUS_DIFFERS', 'PACKED_LOT_HELD', 'HOLD_FAILED', 'HOLD_SAVED_LATER'})      # on a WRONG_LOT_REVIEW item
+INVENTORY_KINDS = frozenset({'SHORTAGE', 'NEGATIVE_BALANCE', 'UNIDENTIFIED_LOT', 'WRONG_LOT_REVIEW'})
 # Why a shipment stays without a signed copy: one set reason, always with a typed note.
 NO_SIGNED_COPY_REASONS = {
     'customer_confirmed': ('The customer confirmed the delivery', 'El cliente confirmó la entrega'),
@@ -229,7 +238,7 @@ def _valid_reasons(cur, source, *, delta_lb=None, destinations=False):
     unknown → all, each flagged so the form can filter. Before 096 the list and its
     keys are unchanged."""
     cur.execute('SELECT * FROM correction_reasons WHERE active AND %s=ANY(applies_to) ORDER BY sort_order,code', (source,))
-    rows = [dict(r) for r in cur.fetchall()]
+    rows = [dict(r) for r in cur.fetchall() if r['code'] != stock_counts.REASON]   # 116: never picked from the list
     keys = ['code', 'label_en', 'label_es', 'note_required', 'adjust_sign']
     if destinations:
         keys += ['removal_allowed', 'removal_destination', 'sales_order_required']
@@ -296,7 +305,7 @@ def require_own_words(note, **extra):
 
 
 def resolve_reason(cur, source, raw, *, note=None, delta_lb=None, sales_order_id=None, destination_exempt=False,
-                   held_reason=None):
+                   held_reason=None, counted=False):
     """The fixed-list reason for a ticket correction, or a 422.
 
     `source` is 'adjust' or 'found'. The codes are accepted as written
@@ -334,6 +343,9 @@ def resolve_reason(cur, source, raw, *, note=None, delta_lb=None, sales_order_id
              message_es='Una corrección necesita un reason_code de la lista fija.',
              valid_reasons=valid())
     norm = normalise(raw)
+    if norm.replace(' ', '_') == stock_counts.REASON and not counted:
+        fail(422, 'REASON_CODE_INVALID', 'This reason belongs to a counted amount. Use Count.',
+             message_es='Este motivo es de una cantidad contada. Usa Contar.', reason_code=str(raw), valid_reasons=valid())
     additions = source == 'adjust' and stock_by_hand.live_at(cur) and not held_reason
     adding = additions and delta_lb is not None and float(delta_lb) > 0
     if additions and norm.replace(' ', '_') == 'missing_receipt':
@@ -355,7 +367,7 @@ def resolve_reason(cur, source, raw, *, note=None, delta_lb=None, sales_order_id
              f'{label!r} is not a correction reason for {source}; use one of the fixed list.',
              message_es=f'{label!r} no es un motivo de corrección para {source}; use uno de la lista fija.',
              reason_code=str(raw), valid_reasons=valid())
-    if adding and row['code'] not in _ADDITION_LABELS:
+    if adding and row['code'] not in _ADDITION_LABELS and not counted:
         fail(422, 'REASON_CODE_INVALID', 'Choose where this stock came from. Unknown stock goes through Found as a new lot.',
              message_es='Elige de dónde vino el inventario. El inventario desconocido entra por Encontrado como lote nuevo.')
     if removing and not row.get('removal_allowed'):
@@ -1148,6 +1160,19 @@ def allowed_actions(row, actor, *, unverified=True, cur=None):
     return base
 
 
+def needs_both_lots(row):
+    """118: a correction whose other lot is not known leaves total stock wrong, so a note does not close
+    it (Michael, 2026-12-16). Voiding the correction closes it; it is then entered again with both lots."""
+    return row['kind'] == 'WRONG_LOT_REVIEW' and 'OTHER_LOT_UNKNOWN' in ((row.get('detail') or {}).get('review') or [])
+
+
+def _owner_only(row):
+    """Kinds only the owner closes, plus a wrong-lot correction between two kinds of lot (118) or with
+    something about a hold (119)."""
+    return row['kind'] in OWNER_KINDS or (row['kind'] == 'WRONG_LOT_REVIEW' and not OWNER_REVIEWS.isdisjoint(
+        (row.get('detail') or {}).get('review') or []))
+
+
 def _allowed_actions(row, actor, *, unverified=True):
     role = permissions.role_of(actor)
     if row['status'] in ('open', 'escalated') and self_ack(row, actor):
@@ -1155,7 +1180,7 @@ def _allowed_actions(row, actor, *, unverified=True):
     if row['status'] not in ('open', 'escalated') or not permissions.allowed('resolve_exception', role):
         return []
     owner = permissions.allowed('approve_exception', role)
-    if row['kind'] in OWNER_KINDS and not owner:
+    if needs_both_lots(row) or (_owner_only(row) and not owner):
         return []
     if row['kind'] in INVENTORY_KINDS and not permissions.inventory_person(actor):
         return []
@@ -1181,6 +1206,9 @@ def _view(cur, row, actor=None, *, unverified=None, presses=None, press_on=None)
     item['unverified'] = item.get('resolution_kind') == UNVERIFIED
     item['overdue'] = bool(item['due_at'] and item['status'] in ('open', 'escalated')
                            and item['due_at'] < datetime.now(PLANT_TIMEZONE))
+    if item['kind'] == 'WRONG_LOT_REVIEW' and (item['detail'] or {}).get('holds'):
+        import wrong_lot_holds
+        item['detail'] = dict(item['detail'], holds=wrong_lot_holds.mark_released(cur, item['detail']['holds']))
     _nest(item, 'product_id', 'product_name', 'product')
     _nest(item, 'lot_id', 'lot_code', 'lot', 'lot_code')
     _nest(item, 'owner_actor_id', 'owner_name', 'owner')
@@ -1317,9 +1345,10 @@ def require_resolution(row, actor, kind, cur=None):
         permissions.require('resolve_exception', actor)
     if row['kind'] in INVENTORY_KINDS:
         what = (('identify a lot', 'identificar un lote') if row['kind'] == 'UNIDENTIFIED_LOT'
+                else ('review a wrong-lot correction', 'revisar una corrección de lote') if row['kind'] == 'WRONG_LOT_REVIEW'
                 else ('close an inventory shortage', 'cerrar un faltante de inventario'))
         permissions.require_inventory_person(actor, *what)
-    if not mine and (row['kind'] in OWNER_KINDS or kind in OWNER_RESOLUTIONS):
+    if not mine and (_owner_only(row) or kind in OWNER_RESOLUTIONS):
         permissions.require('approve_exception', actor)
     if row['kind'] in ('LARGE_CORRECTION', 'KOSHER_ATTESTATION'):
         fail(409, 'USE_APPROVE_OR_REJECT', 'A held correction is approved or rejected, not resolved.',
@@ -1349,6 +1378,10 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
     import resolution_receipts
     actor = resolution_receipts.current_actor(cur, actor)
     row = lock_resolution(cur, exception_id)
+    if needs_both_lots(row) and row['status'] in ('open', 'escalated') and permissions.inventory_person(actor):
+        fail(409, 'WRONG_LOT_NEEDS_BOTH_LOTS',
+             'This stays on the list until it is fixed: total stock is still wrong. Void the correction and enter it again with both lots.',
+             message_es='Esto queda en la lista hasta que se corrija: el inventario total sigue mal. Anula la corrección y regístrala otra vez con los dos lotes.')
     require_resolution(row, actor, body.resolution_kind, cur)
     press = owner_press.check(cur, row['kind'], body.resolution_kind, body,
                               client_source=prepared['client_source'] if prepared else None)
@@ -1382,7 +1415,7 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
         patch = {'photo': receive_matching.attach_missing_photo(api, cur, row, body.attachment_ref, actor)}
     elif row['kind'] == 'UNIDENTIFIED_LOT' and body.resolution_kind == 'identified':
         patch = identified_evidence(cur, row)
-    elif row['kind'] in ('KOSHER_OATS_HOLD', 'LOT_REHOLD'):
+    elif row['kind'] in ('KOSHER_OATS_HOLD', 'LOT_REHOLD', 'WRONG_LOT_HOLD'):
         import lot_holds
         if actor.get('id') is None:
             fail(403, 'NAMED_PERSON_REQUIRED', 'A hold is released by a named person, not a shared key.')
@@ -1567,6 +1600,49 @@ def register_routes(app, api):
             owner_press.record(cur, result['rehold_exception_id'], owner_press.HELD_AGAIN, press, actor.get('id'))
             api._record_actor_write(cur, request, 'exceptions', result['rehold_exception_id'])
             return result
+
+    class ReleaseAllRequest(BaseModel):
+        hold_ids: list[int] = Field(..., max_length=5000)   # exactly the holds the list showed
+        note: str = Field(..., max_length=2000)
+        # Who is pressing (migration 113, owner_press.check).
+        pressed_by: Optional[Literal['michael', 'assistant']] = None
+        go_ahead_words: Optional[str] = Field(None, max_length=2000)
+        _words = field_validator('go_ahead_words')(_trimmed)
+
+        class Config:
+            extra = 'forbid'
+
+    def _release_all_owner(cur, actor):
+        import resolution_receipts
+        actor = resolution_receipts.current_actor(cur, actor)   # role and active as they are now
+        permissions.require('approve_exception', actor)
+        return actor
+
+    @app.get('/exceptions/{exception_id}/release-all')
+    def release_all_preview(exception_id: int, request: Request, _: bool = Depends(api.verify_api_key)):
+        """Every batch one press would release: the holds placed by the correction behind this item. Changes nothing."""
+        import wrong_lot_holds
+        actor = who(request)
+        permissions.require('approve_exception', actor)
+        with api.get_transaction() as cur:
+            _release_all_owner(cur, actor)
+            return dict(wrong_lot_holds.release_all_plan(cur, exception_id), press_choice_required=owner_press.active(cur))
+
+    @app.post('/exceptions/{exception_id}/release-all')
+    def release_all(exception_id: int, body: ReleaseAllRequest, request: Request, _: bool = Depends(api.verify_api_key)):
+        """Owner only (Michael, 2026-12-16): release every hold one wrong-lot correction placed, with one note and one
+        choice of who is pressing. Each batch is released and recorded as if released on its own; all or nothing."""
+        import wrong_lot_holds
+        actor = who(request)
+        permissions.require('approve_exception', actor)
+        if len(' '.join(body.note.split())) < 5:
+            fail(422, 'RELEASE_NOTE_REQUIRED', 'Type why these batches may ship (at least 5 characters).',
+                 message_es='Escribe por qué se pueden enviar estas tandas (al menos 5 caracteres).')
+        one = ResolveRequest(resolution_kind='released', note=body.note, pressed_by=body.pressed_by, go_ahead_words=body.go_ahead_words)
+        with api.get_transaction() as cur:
+            actor = _release_all_owner(cur, actor)
+            return wrong_lot_holds.release_all(cur, exception_id, body.hold_ids, lambda item_id: resolve_in_transaction(
+                api, cur, item_id, one, request, actor))
 
     @app.post('/exceptions/{exception_id}/approve')
     def approve_exception(exception_id: int, body: DecisionRequest, request: Request, _: bool = Depends(api.verify_api_key)):

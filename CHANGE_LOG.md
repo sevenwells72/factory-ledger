@@ -1,5 +1,518 @@
 # Change Log
 
+## 2026-12-16 21:06 — Refresh trial recall on December 16 main
+- **File(s) changed:** `main.py`, `dashboard/receipt.html`, `tests/fixtures/route_contract/routes.jsonl`, `CHANGE_LOG.md`
+- **What changed:** Combined both route lists and log histories and kept current receipt scripts with the form photo viewer.
+- **Why:** Bring PR 227 up to date without changing the switches.
+
+---
+
+## 2026-12-16 20:30 — Record the Yoshon upgrade of oats lot 26-11-11-QUAL-001
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Changelog row 415: production data change, lot 1736 Regular to Yoshon, evidence and checks
+- **Why:** Approved by Michael on December 16, 2026
+
+---
+
+## 2026-12-16 20:06 — Record the release of pull request 340 (release-all button)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/wrong-lot-holds.md`
+- **What changed:** Changelog row 414 and the LIVE line in the release notes
+- **Why:** Release of December 16, 2026, approved by Michael
+
+---
+
+## 2026-12-16 19:45 — Release-all button: fixes after Codex round 1
+- **File(s) changed:** `wrong_lot_holds.py`, `test_wrong_lot_holds.py`
+- **What changed:** Negative balances no longer reduce the pounds that can ship; a correction without a receipt shows its number; the all-or-nothing test checks the state right after the failed request
+- **Why:** Codex review of pull request 340
+
+---
+
+## 2026-12-16 19:40 — Button that releases all holds one wrong-lot correction placed (not deployed)
+- **File(s) changed:** `wrong_lot_holds.py`, `exceptions_enforcement.py`, `permissions.py`, `owner_press.py`, `exceptions.js`, `exceptions-guide.js`, `exceptions.html`, `test_wrong_lot_holds.py`, `test_wrong_lot_hold_ui.js`, `run-wrong-lot-hold.mjs`
+- **What changed:** Owner-only list and release of every hold one correction placed, with one note and the choice of who is pressing; tests, release notes, changelog row 413
+- **Why:** Michael's order of December 16, 2026
+
+---
+
+## 2026-12-16 19:34 — Record the release of pull request 338 and database change 119
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/wrong-lot-holds.md`
+- **What changed:** Changelog row 412 and the LIVE line in the release notes
+- **Why:** Release of December 16, 2026, approved by Michael
+
+---
+
+## 2026-12-16 19:15 — Hold after a wrong-lot correction: two fixes after the last Codex review
+- **File(s) changed:** `wrong_lot_holds.py`, `shift_summary.py`, `tests/test_wrong_lot_holds.py`
+- **What changed:** A check and an undone void take turns, so neither misses what the other did; the summary says emailed only when every email about the correction was sent
+- **Why:** Codex round 3; these two changes were not reviewed by Codex
+
+---
+
+## 2026-12-16 19:09 — Hold after a wrong-lot correction: four fixes from the second Codex review
+- **File(s) changed:** `wrong_lot_holds.py`, `shift_summary.py`, `tests/test_wrong_lot_holds.py`
+- **What changed:** Undoing a void locks and rereads the lots it touches, the note before saving also has short limits, a notice owed after undoing a void or after voiding the correction is tried again, a sent failure email no longer hides one still owed
+- **Why:** Codex round 2
+
+---
+
+## 2026-12-16 19:04 — Hold after a wrong-lot correction: eight fixes from the first Codex review
+- **File(s) changed:** `wrong_lot_holds.py`, `person_notices.py`, `exceptions_enforcement.py`, `shift_summary.py`, `main.py`, `migrations/119_wrong_lot_holds.sql`, `migrations/down/119_wrong_lot_holds_down.sql`, `dashboard/exceptions.js`, `docs/deployments/wrong-lot-holds.md`, `docs/ARCHITECTURE-MAP.md`, `tests/test_wrong_lot_holds.py`, `tests/test_wrong_lot_hold_ui.js`, `tests/test_wrong_lot_hold_browser.js`, `tests/visual/run-wrong-lot-hold.mjs`
+- **What changed:** Short limits on lock waits, holds follow a restored Make or Pack, amended production dates decide the season, a missing notice counts as a failure, one email also when the notice was late, the email lists every shipment, released batches say so, the summary reads the state of the email that took the place
+- **Why:** Codex round 1
+
+---
+
+## 2026-12-16 18:53 — Automatic hold after a wrong-lot correction (migration 119, not deployed)
+- **File(s) changed:** `wrong_lot_holds.py`, `wrong_lot.py`, `lot_holds.py`, `kosher_oats.py`, `owner_press.py`, `exceptions_enforcement.py`, `shift_summary.py`, `ticket_actions.py`, `main.py`, `scripts/exceptions_sweep.py`, `migrations/119_wrong_lot_holds.sql`, `migrations/down/119_wrong_lot_holds_down.sql`, `dashboard/exceptions.js`, `dashboard/exceptions-guide.js`, `dashboard/receipt.js`, `dashboard/design-controls.js`, `dashboard/dashboard.js`, `dashboard/entry.js`, `dashboard/history.js`, `dashboard/lot-history.js`, `dashboard/shell.js`, `dashboard/trace-report.js`, `dashboard/ledger-ui.js`, `tests/test_wrong_lot_holds.py`, `tests/test_wrong_lot_hold_ui.js`, `docs/deployments/wrong-lot-holds.md`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** After a wrong-lot correction saves, Sunshine, Setton Farms and extra-kosher batches that used or may have used oats not marked Yoshon go on hold, marked certain or only possible, with one email to Michael, a retry when the hold fails, and the reason shown on screen in English and Spanish
+- **Why:** Michael's decisions of December 16, 2026
+
+---
+
+## 2026-12-16 18:13 — Record the wrong-lot release (changelog row 410)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/wrong-lot-corrections.md`
+- **What changed:** Row 410: pull request 336 and database change 118 live on production, with the checks; deployment doc marked live.
+- **Why:** Record of the approved release of 2026-12-16.
+
+---
+
+## 2026-12-16 15:12 — A wrong-lot correction with an unknown other lot stays on the review list until fixed
+- **File(s) changed:** `exceptions_enforcement.py`, `dashboard/exceptions.js`, `exceptions-guide.js`, `docs/deployments/wrong-lot-corrections.md`, `tests`
+- **What changed:** A note no longer closes such an item for anybody; voiding the correction does. The screen says so in both languages.
+- **Why:** Michael, 2026-12-16: it must stay on the review list, showing the pounds, until it is fixed.
+
+---
+
+## 2026-12-16 15:11 — Ingredient recall: read shared lots once (extra Codex review)
+- **File(s) changed:** `wrong_lot.py`, `main.py`, `tests/test_wrong_lot.py`
+- **What changed:** The search for corrections further back reads each lot once and only when a correction is on record, instead of building the whole backward tree.
+- **Why:** Extra Codex review before release of pull request 336: deep histories with shared lots could make the ingredient lookup slow.
+
+---
+
+## 2026-12-16 15:01 — Wrong-lot corrections: fixes after the third Codex review
+- **File(s) changed:** `wrong_lot.py`, `main.py`, `dashboard/traceability.html`, `tests`
+- **What changed:** The ingredient lookup names corrections further back; one shipment is one row in the affected list, with the surer mark; what is reached only through a possible link stays possible; the recall graph also shows extra receipts of the lot really used.
+- **Why:** Codex round 3 (the last) on pull request 336.
+
+---
+
+## 2026-12-16 14:55 — Wrong-lot corrections: fixes after the second Codex review
+- **File(s) changed:** `wrong_lot.py`, `lot_trace.py`, `main.py`, `ticket_actions.py`, `dashboard/trace-report.js`, `traceability.html`, `tests`
+- **What changed:** Backward recalls follow corrections inside a possible batch; the recall graph goes on to the suppliers of the lot really used; a shipment corrected in parts is one row with all its pounds; the corrected entry is locked before the lots, as a void does; the review item is worked out afresh after every void and restore.
+- **Why:** Codex round 2 on pull request 336.
+
+---
+
+## 2026-12-16 14:48 — Wrong-lot corrections: fixes after the first Codex review
+- **File(s) changed:** `wrong_lot.py`, `main.py`, `migrations/down/118`, `dashboard/trace-report.js`, `traceability.html`, `ledger-ticket.js`, `receipt.js`, `tests`
+- **What changed:** Older lookups list everything downstream to the customer; chained and partial corrections are followed and added up; an entry voided since it was picked saves and goes on the review list, and closes when restored; the second-half note also appears on the receipt; corrected pounds are marked as part of the recorded amount; an unknown other lot says what it does to total stock; undo locks in the posting order.
+- **Why:** Codex round 1 on pull request 336.
+
+---
+
+## 2026-12-16 14:36 — Wrong-lot corrections: both lots in one entry, recall follows them (migration 118, not deployed)
+- **File(s) changed:** `wrong_lot.py`, `ticket_actions.py`, `write_tickets.py`, `main.py`, `lot_trace.py`, `lot_holds.py`, `exceptions_enforcement.py`, `resolution.py`, `adjustment_alerts.py`, `weekly_view.py`, `shift_summary.py`, `stock_by_hand.py`, `migrations/098`, `migrations/118 and its undo`, `dashboard/wrong-lot.js and pages`, `docs`, `tests`
+- **What changed:** Adjust with Wrong lot used records both lots in one entry and can name the batch or shipment recorded wrong; every recall lookup shows it as corrected or possible; unknown lots, status differences and shortages save and go on the review lists; a hand-typed second half only warns. Retired note on 098.
+- **Why:** Michael's decisions of 2026-12-16: a recall on the really used lot did not show the batch or shipment when the correction was made through Adjust.
+
+---
+
+## 2026-12-16 14:15 — Documents: void first when the wrong lot was recorded; database change 098 retired
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/deployments/no-stock-by-hand.md`, `docs/validation/no-stock-by-hand-draft.md`, `docs/validation/no-stock-by-hand-owner-review-2026-11-20.md`, `docs/validation/no-stock-by-hand-review-fixes.md`, `docs/ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Arturo's guide: if you can, void the entry and enter it again with the right lot; Adjust with Wrong lot used only when that is not possible, with the other lot in the note. The retired note on every document that describes 098. Changelog row 408.
+- **Why:** Michael's decisions of December 16, 2026
+
+---
+
+## 2026-12-16 13:34 — Pull request 333 live: clear messages and Receive as a new lot (changelog row 407)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Record of the release; no code.
+- **Why:** Michael's decision of 2026-12-16
+
+---
+
+## 2026-12-16 13:18 — Clearer sentence for a lot code FL cannot use (changelog row 406)
+- **File(s) changed:** `receive_new_lot.py`, `tests/test_receive_new_lot.py`
+- **What changed:** The list of allowed signs no longer runs into the next sentence.
+- **Why:** Read-through of every message
+
+---
+
+## 2026-12-16 13:14 — Assistant keeps a refused delivery's reason and button after a reload (review of changelog row 406)
+- **File(s) changed:** `fl_assistant.py`, `dashboard/fl-assistant.js`, `tests/test_assistant_receive_new_lot.py`, `tests/test_receive_new_lot.py`, `tests/test_assistant_page_round_a.js`
+- **What changed:** A refusal when saving is stored on the draft card; a replaced draft shows Cancelled without a button; tests for photo, order match, supplier lots and Yoshon in the Assistant.
+- **Why:** Codex review, round 1
+
+---
+
+## 2026-12-16 13:07 — Refusals about the FL lot code say what does not match and offer Receive as a new lot (changelog row 406)
+- **File(s) changed:** `receive_new_lot.py`, `write_tickets.py`, `main.py`, `fl_assistant.py`, `permissions.py`, `dashboard/ledger-ticket.js`, `dashboard/entry.js`, `dashboard/fl-assistant.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/office.html`, `dashboard/receipt.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_assistant_page_round_a.js`, `tests/test_named_actor_writes.py`, `tests/test_pilot_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_update_notice.js`, `tests/test_write_tickets.py`, `tests/test_yoshon_receiving.py`, `tests/test_assistant_receive_new_lot.py`, `tests/test_receive_new_lot.py`
+- **What changed:** See changelog row 406; tests for each of the four rules, on the draft and when saving.
+- **Why:** Michael's decision of 2026-12-16: keep the four rules, give each a clear message and a way forward
+
+---
+
+## 2026-12-16 12:52 — Three small fixes live: pull request 331 (changelog row 405)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Row 405 records the merge, backup, reviews and live check; row 404 describes the fixes.
+- **Why:** Michael's yes of 2026-12-16 to build and merge the three fixes
+
+---
+
+## 2026-12-16 12:34 — Three small fixes: supplier lots never refuse a delivery, no false Not Ready warning on shipped orders, Pack never stuck on Still looking (changelog row 404)
+- **File(s) changed:** `supplier_codes.py`, `write_tickets.py`, `lot_confirmation.py`, `main.py`, `dashboard/entry.js`, `dashboard/receive-extras.js`, `dashboard/so-list.js`, `dashboard/dashboard.js`, `dashboard/entry.html`, `dashboard/index.html`, `dashboard/runs.html`, `docs/operating-model/03-guide-arturo.md`, `tests`
+- **What changed:** See changelog row 404; a test for each fix.
+- **Why:** Michael's yes of 2026-12-16 after Codex found two problems in the last fixes and the false warning was found
+
+---
+
+## 2026-12-16 12:08 — Build queue released: pull requests 319 to 326, 328 and 329 live, database changes 116 and 117 applied (changelog rows 399 to 403)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Five rows record the three release groups and the two production database changes, with backups and checks.
+- **Why:** Michael's yes of 2026-12-16 to merge all ten and apply 116 and 117
+
+---
+
+## 2026-12-16 11:23 — Ready orders check: last two review findings
+- **File(s) changed:** `dashboard/ready-check.js`, `tests`
+- **What changed:** Every list that comes back ends all lost taps; an old person's refusal leaves the new person's tap alone
+- **Why:** Review findings on build queue 10, by assistant on Michael's instruction
+
+---
+
+## 2026-12-16 11:20 — Ready orders check: refresh and change of person while saving
+- **File(s) changed:** `dashboard/ready-check.js`, `tests`
+- **What changed:** A refresh ends lost taps; another person chosen during a save gets their own list
+- **Why:** Review findings on build queue 10, by assistant on Michael's instruction
+
+---
+
+## 2026-12-16 11:16 — Ready orders check: fixes from review round 1
+- **File(s) changed:** `migrations/117_ready_order_checks.sql`, `ready_check.py`, `dashboard/ready-check.js`, `docs/ARCHITECTURE-MAP.md`, `tests`
+- **What changed:** Answers cannot be changed or deleted; the Ship link stays after the day; retry, refresh and next-day fixes on the page
+- **Why:** Review findings on build queue 10, by assistant on Michael's instruction
+
+---
+
+## 2026-12-16 11:11 — End-of-day check of the Ready orders (build queue 10)
+- **File(s) changed:** `migrations/117_ready_order_checks.sql`, `ready_check.py`, `main.py`, `permissions.py`, `dashboard/ready-check.html`, `dashboard/ready-check.js`, `tests`, `docs`
+- **What changed:** Arturo answers still in the ready area or Shipped for each Ready order; answers are kept
+- **Why:** Build queue 10, by assistant on Michael's instruction
+
+## 2026-12-16 11:50 — Counts: another ingredient's lot in the same Make no longer disturbs a count
+- **File(s) changed:** `stock_counts.py`, `tests/test_stock_counts.py`
+- **What changed:** The check that a lot changed between draft and save now looks only at that lot's own lines.
+- **Why:** Finding of the extra Codex review of pull request 328
+
+---
+
+## 2026-12-16 11:20 — Counts: movements of merged lots are noticed too
+- **File(s) changed:** `stock_counts.py`, `tests`
+- **What changed:** The lot's fingerprint follows lines that a merge moved onto the lot
+- **Why:** Review finding on build queue 9, by assistant on Michael's instruction
+
+---
+
+## 2026-12-16 11:16 — Counts: fixes from review round 2
+- **File(s) changed:** `stock_counts.py`, `dashboard/ledger-ticket.js`, `tests`
+- **What changed:** The lot's fingerprint includes corrections, so a void that was taken back is noticed; a matching count is compared with the lot as the person saw it
+- **Why:** Review findings on build queue 9, by assistant on Michael's instruction
+
+---
+
+## 2026-12-16 11:10 — Counts: fixes from review round 1
+- **File(s) changed:** `stock_counts.py`, `main.py`, `ticket_actions.py`, `dashboard/counts.js`, `tests`
+- **What changed:** A count refuses when the lot moved at all since the draft or during the posting; the old route cannot use the reason; same-day batches start at the lot's own earlier count; retries and future dates
+- **Why:** Review findings on build queue 9, by assistant on Michael's instruction
+
+---
+
+## 2026-12-16 11:02 — Counts entered as counted, with a review list (build queue 9)
+- **File(s) changed:** `migrations/116_stock_counts.sql`, `stock_counts.py`, `ticket_actions.py`, `write_tickets.py`, `main.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/counts.html`, `dashboard/counts.js`, `tests`, `docs`
+- **What changed:** New entry type Count, differences list with review, batches since the count before, three-in-a-row flag
+- **Why:** Build queue 9, by assistant on Michael's instruction
+
+## 2026-12-16 11:44 — Pack: a draft waits for the baking date answer, also for pouches
+- **File(s) changed:** `dashboard/entry.js`, `tests/test_pilot_entry_ui.js`
+- **What changed:** While Factory Ledger still looks up a typed baking date, Prepare says so instead of making a draft the late answer would cancel. A failed lookup or a cleared date frees the form.
+- **Why:** Finding of the extra Codex review of pull request 326
+
+---
+
+## 2026-12-16 10:59 — Baking date: voided batches are not offered; a pouch keeps its draft
+- **File(s) changed:** `baking_date.py`, `dashboard/entry.js`, `tests`
+- **What changed:** Fixes from three reviews of build queue 8
+- **Why:** By assistant on Michael's instruction
+
+---
+
+## 2026-12-16 10:47 — The baking date names the batch lot and the cases (build queue 8)
+- **File(s) changed:** `baking_date.py`, `main.py`, `write_tickets.py`, `resolution.py`, `dashboard/entry.js`, `tests`, `docs`
+- **What changed:** Made-up batch codes carry the baking date; the Pack form finds the batch by the baking date on the cases; a code that says another day or another batch gets a note, never a block
+- **Why:** Cards B61 and B62, by assistant on Michael's instruction of 2026-12-16
+
+## 2026-12-16 11:42 — Several supplier lots: an older number without a supplier stands for one supplier only
+- **File(s) changed:** `supplier_codes.py`, `tests/test_several_supplier_lots.py`
+- **What changed:** Lists are compared one to one, so a recorded number with no supplier no longer matches the same number from two suppliers; such a list needs a new lot.
+- **Why:** Finding of the extra Codex review of pull request 325
+
+---
+
+## 2026-12-16 10:57 — Several supplier lots: numbers are compared with their supplier, and Receive again keeps each supplier
+- **File(s) changed:** `supplier_codes.py`, `main.py`, `write_tickets.py`, `dashboard/receive-extras.js`, `dashboard/receipt.js`, `tests`
+- **What changed:** A lot refuses a corrected list on every receive route; the same number from two suppliers is two lots
+- **Why:** Review findings on build queue 7, by assistant on Michael's instruction
+
+---
+
+## 2026-12-16 10:39 — Receive: several supplier lots, expected deliveries, find by paperwork number (build queue 7)
+- **File(s) changed:** `supplier_codes.py`, `receive_matching.py`, `write_tickets.py`, `formula_entry.py`, `shift_summary.py`, `main.py`, `dashboard/receive-extras.js`, `dashboard/entry.js`, `tests`, `docs`
+- **What changed:** Up to 20 supplier lot numbers on one delivery, named on every screen that shows the lot; list of expected deliveries and a search by BOL, delivery or PO number on the Receive screen
+- **Why:** Cards B21, B36 and B38, by assistant on Michael's instruction of 2026-12-16
+
+## 2026-12-16 11:41 — Enough or short: the cases of a Ready order are not free stock for other orders
+- **File(s) changed:** `main.py`, `stock_check.py`, `dashboard/so-list.js`, `dashboard/to-make.html`, `docs/operating-model/04-guide-luz.md`, `tests/test_stock_check.py`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** SALES_ORDER_READINESS_SQL hands stock to orders marked Ready first, then by date wanted; the To make list follows because it reads the same numbers. Screen texts and Luz's guide say so; three tests.
+- **Why:** Michael's decision of December 3 (card 06.2), asked for again on 2026-12-16 before pull request 324 goes live
+
+---
+
+## 2026-12-16 10:26 — Enough or short beside every open order, and the To make list (build queue 5)
+- **File(s) changed:** `stock_check.py`, `main.py`, `dashboard/to-make.html`, `dashboard/to-make.js`, `dashboard/so-list.js`, `dashboard/so-list.css`, `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/runs.html`, `tests`, `docs`
+- **What changed:** Open orders say Enough stock or Short and how much, counted by date wanted, held batches left out; new read-only To make page with ingredients and next deliveries.
+- **Why:** Build queue of 2026-12-16, number 5 (B51, B52); by assistant on Michael's instruction.
+
+## 2026-12-16 10:28 — Printed pick sheet for an order (build queue 6)
+- **File(s) changed:** `dashboard/pick-sheet.js`, `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_pick_sheet.js`, `docs`
+- **What changed:** Pick sheet button on open orders: order name, products, cases and pounds left to ship, no prices, Pallet __ of __.
+- **Why:** Build queue of 2026-12-16, number 6 (B53); by assistant on Michael's instruction.
+
+## 2026-12-16 10:17 — Warning for a possible duplicate order (build queue 4, card B48)
+- **File(s) changed:** `order_tickets.py`, `tests/test_similar_order_warning.py`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/04-guide-luz.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** A new order warns when the same customer already has an order with the same products within 3 days of the same date wanted; one tick saves it anyway.
+- **Why:** Build queue of 2026-12-16, number 4; by assistant on Michael's instruction.
+
+## 2026-12-16 10:21 — Orders list: fixes from the second review (build queue 3)
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_orders_list_ui.js`, `tests/test_purchase_requests_ui.js`
+- **What changed:** "All orders" is never left selected after the search is emptied; a purchase requests test no longer pins the dashboard.js version.
+- **Why:** Codex review round 2, one finding.
+
+---
+
+## 2026-12-16 10:16 — Orders list: fixes from the first review (build queue 3)
+- **File(s) changed:** `main.py`, `dashboard/dashboard.js`, `tests/test_orders_list_search.py`
+- **What changed:** "Order 4471" finds the short number and also a customer PO that reads like it; a tab tapped while the typing has not settled keeps its choice.
+
+## 2026-12-16 10:04 — No supplier lot number found: fixes from the first review (build queue 2)
+- **File(s) changed:** `assistant_receive.py`, `dashboard/receipt.js`, `dashboard/receipt.html`, `tests`
+- **What changed:** The receipt page lets Arturo or Michael enter a supplier number found later; the Assistant takes only the supplier's number as missing, not a lot FL could not find. Main taken in; change-log row renumbered to 389.
+- **Why:** Codex review round 1, two findings.
+
+---
+
+## 2026-12-16 10:11 — Orders list that is easy to search (build queue 3)
+- **File(s) changed:** `main.py`, `dashboard/so-list.js`, `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_orders_list_search.py`, `tests/test_orders_list_ui.js`
+- **What changed:** Order names with a short number, one search over all orders, product and date filters, late orders highlighted, Reservations card hidden. No database change, not deployed.
+- **Why:** Build queue item 3 (B49, B50, B12), by assistant on Michael's instruction.
+
+## 2026-12-16 09:59 — No supplier lot number found is accepted without a task (build queue 2)
+- **File(s) changed:** `lot_confirmation.py`, `shift_summary.py`, `reconciliation.py`, `assistant_receive.py`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `openapi-gpt-v3.yaml`, `gpt-configs/schemas/openapi-floor.yaml`, `docs/operating-model`, `tests`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** The Receive box is renamed and no longer opens the 7-day task. Open tasks stay. No database change, not deployed.
+- **Why:** Build queue item 2 (B09, option A), by assistant on Michael's instruction.
+
+## 2026-12-16 10:05 — Order notices: second review fixed, main taken in (build queue 1)
+- **File(s) changed:** `order_notices.py`, `main.py`, `scripts/notice_reminders.py`, `tests/test_order_notices.py`
+- **What changed:** Cancel and close previews tell nobody; a tick renewed after it was taken off tells Luz. Main taken in; change-log row renumbered to 388; the reminder runs next to the purchase-request rule in the live 8 AM job.
+- **Why:** Codex review round 2, two findings.
+
+---
+
+## 2026-12-16 10:01 — Order notices: fixes from the first review (build queue 1)
+- **File(s) changed:** `order_notices.py`, `main.py`, `ship_tickets.py`, `tests/test_order_notices.py`
+- **What changed:** No row lock before the save; voided shipments do not count as shipped; cases use the weight saved on the order; direct shipping routes tell Luz too.
+- **Why:** Codex review round 1, four findings.
+
+---
+
+## 2026-12-16 09:56 — Notices about shipments and Ready orders (build queue 1)
+- **File(s) changed:** `order_notices.py`, `order_tickets.py`, `ship_tickets.py`, `main.py`, `scripts/notice_reminders.py`, `tests/test_order_notices.py`, `tests/test_weekly_view.py`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Luz: what each shipment really took out, a new Ready tick, and a weekday reminder after 3 working days (no job created). Arturo: a Ready order changed, cancelled or closed. No database change, not deployed.
+- **Why:** Build queue item 1, Michael's yes 2026-12-16, by assistant on Michael's instruction.
+
+## 2026-12-16 11:22 — Record the stop of notice 2's stuck email (changelog row 396)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Row 396: notice 2's email_status set from pending to none on production; backup, checks and read-back recorded.
+- **Why:** Michael's yes by tap, 2026-12-16 11:20 AM ET. Record only; append only.
+
+---
+
+## 2026-12-16 09:59 — Record pull request 311, database change 114 and the notice-reminders job (changelog rows 385 to 387)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Three rows: 385 purchase requests as built, 386 merged and deployed with migration 114 applied on production, 387 the Railway cron service notice-reminders created.
+- **Why:** Michael's yes by tap, 2026-12-16 9:44 AM ET. Record only; append only.
+
+---
+
+## 2026-12-16 09:47 — Record pull request 316 and the master key replacement (changelog rows 383 and 384)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Two rows added, nothing else changed. Pull request 316 is live as d55d0637; the production master key was replaced and the old one is refused. No key value is written anywhere.
+- **Why:** Michael's yes by tap, 2026-12-16 9:40 AM ET, by assistant on Michael's instruction.
+
+---
+
+## 2026-12-16 09:08 — Granola coconut choice: test helper accepts the new setting
+- **File(s) changed:** `tests/test_batch_lot_balances_round_d.py`
+- **What changed:** The frozen copy of the old lot picker in this test accepts the new optional setting and checks it is not used there. Test only.
+- **Why:** The full run on the final code showed this one new failure.
+
+---
+
+## 2026-12-16 09:03 — Granola coconut choice: a tapped lot stays when the coconut is switched
+- **File(s) changed:** `dashboard/ledger-ticket.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_coconut_choice.py`
+- **What changed:** Switching the coconut now sends every lot the worker already tapped on the other ingredients, so a stock change in between cannot move the draft to another lot.
+- **Why:** Finding of the second independent review of card A03, by assistant on Michael's instruction. Not deployed.
+
+---
+
+## 2026-12-16 09:00 — Granola coconut choice: fixes after the first review
+- **File(s) changed:** `coconut_choice.py`, `formula_entry.py`, `ticket_actions.py`, `shift_summary.py`, `dashboard/make-formula.js`, `dashboard/ledger-ticket.js`, `tests/test_coconut_choice.py`, `tests/test_pilot_ticket_ui.js`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Switching the coconut keeps the worker's entered pounds, Not used and its reason, and refuses invalid pounds. Edit entry carries the coconut really on the card. Assistant drafts use the oldest coconut lot that covers the whole amount. The daily summary names the coconut for Assistant drafts. The recipe test makes its own recipes. The saved request format has the new coconut_product_id field.
+- **Why:** Findings of the first independent review of card A03, by assistant on Michael's instruction. Not deployed.
+
+---
+
+## 2026-12-16 08:53 — Granola Make: Macaroon or Medium Desiccated coconut, one tap to switch (card A03, branch only)
+- **File(s) changed:** `coconut_choice.py`, `ticket_actions.py`, `formula_entry.py`, `write_tickets.py`, `weekly_view.py`, `shift_summary.py`, `dashboard/make-formula.js`, `dashboard/ledger-ticket.js`, `dashboard/entry.js`, `dashboard/ledger-forms.css`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_coconut_choice.py`, `tests/test_coconut_choice_browser.js`, `tests/visual/run-coconut-choice.mjs`, `tests/test_formula_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_update_notice.js`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** A granola Make starts on the coconut of the previous granola Make, shows both coconuts on one card, switches with one tap, and deducts the coconut and lots really used. Not deployed.
+- **Why:** Michael's decisions of December 16 (card A03): the two desiccated coconuts replace each other pound for pound
+
+---
+
+## 2026-12-16 08:29 — Record the releases of pull requests 313, 314, 309 and 312 (changelog rows 378 to 381)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Four rows added on top, no existing line moved or changed.
+- **Why:** Michael's yes of 2026-12-16 8:06 AM ET; by assistant on Michael's instruction
+
+---
+
+## 2026-12-15 23:15 — Receipts: an entry waiting for approval keeps the drafted hold wording
+- **File(s) changed:** `dashboard/receipt.js`, `tests/test_background_startup_ui.js`
+- **What changed:** The past-tense hold wording is used only on recorded entries.
+- **Why:** Codex read-only review, round 2
+
+---
+
+## 2026-12-15 23:13 — Receipts date every saved hold warning; a refused Put back on hold is brought into view
+- **File(s) changed:** `dashboard/receipt.js`, `dashboard/exceptions.js`, `tests/test_background_startup_ui.js`
+- **What changed:** A saved 'will be put ON HOLD' warning now always reads 'When this was recorded: ... was saved and put ON HOLD', in the list and in the details; only the hold lines say what is true now. A refusal before the Put back on hold form opens also scrolls into view.
+- **Why:** Codex read-only review, round 1
+
+---
+
+## 2026-12-15 22:58 — Requirements B75, B76, B79: no Yoshon oats message, short release note refused at Review, receipt says Saved and ON HOLD
+- **File(s) changed:** `dashboard/make-formula.js`, `dashboard/exceptions.js`, `dashboard/receipt.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/receipt.html`, `tests/test_formula_entry_ui.js`, `tests/test_owner_press_ui.js`, `tests/test_background_startup_ui.js`
+- **What changed:** Make card says no Yoshon is in stock when a regular lot is suggested for a Sunshine or Setton batch. The Review page refuses a release note under 5 characters at Review and scrolls every refusal on that form into view. A held batch's receipt says Saved and ON HOLD instead of the draft's future wording.
+- **Why:** Second overnight list, item 8 (owner's staging tests of December 8)
+
+---
+
+## 2026-12-15 22:51 — Pack form tidy-up: open batches first, finished ones named, fewer ticks, Cancel keeps the form
+- **File(s) changed:** `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`, `tests/test_pilot_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `tests/test_update_notice.js`
+- **What changed:** Recent batches list batches with stock first and mark a batch at 0 lb as Finished; a batch below zero is not called finished. The box for 'This finishes the batch' sits on one line with its words. On a Pack draft, warnings FL does not need a tick for show as notes; the shortage and held-batch boxes stay. Cancel on a Pack draft brings the filled-in form back, as Make does. Screens only: the request sent to the server is unchanged except that the codes of notes are no longer listed as ticked.
+- **Why:** Michael's second overnight list, item 6 (2026-12-15).
+
+---
+
+## 2026-12-16 08:12 — Weekly view branch: main taken in after the staff guides were merged
+- **File(s) changed:** `docs/operating-model/05-guide-michael.md`
+- **What changed:** Kept the rewritten guide from main and added this branch's words to its Week line; both sides of the change log kept in full.
+- **Why:** Release of pull request 314, by assistant on Michael's instruction
+
+---
+
+## 2026-12-15 23:19 — Browser test pictures taken out of the branch feat/weekly-view-order-changes
+- **File(s) changed:** `work/lot-history-browser`
+- **What changed:** Removed 27 generated test pictures and reports (made-up data) that an earlier commit on this branch had picked up.
+- **Why:** They are test output, not part of the change
+
+---
+
+## 2026-12-15 23:10 — Weekly view: no customer name when the order changed between draft and Record
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** An order change saved after someone else's change shows the order number without a customer name.
+- **Why:** Codex read-only review, round 2
+
+---
+
+## 2026-12-15 23:06 — Weekly view: six accuracy fixes from the Codex review
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** Old pounds are shown as 'about' (the draft keeps whole pounds only) and left out when someone else changed the order in between; the customer is the one the order had then; the duplicate-PO permission is not listed as a change; a saved entry in an unknown shape shows without details instead of breaking the page; the older reopen route's limit is written down.
+- **Why:** Codex read-only review, round 1
+
+---
+
+## 2026-12-15 22:56 — Weekly view lists order changes, corrections after shipping and reopened orders
+- **File(s) changed:** `weekly_view.py`, `dashboard/weekly.js`, `dashboard/weekly.html`, `tests/test_weekly_view.py`, `tests/test_weekly_ui.js`, `docs/operating-model/05-guide-michael.md`
+- **What changed:** Three new kinds of lines on Michael's weekly view, read from saved order tickets: an ordered quantity corrected after shipping (old, new, shipped, typed reason), changes to an order already entered (lines, price, ship-by date, customer PO, customer, notes), and reopened orders. None is highlighted. Read-only; no database change.
+- **Why:** Second overnight list, item 7
+
+---
+
+## 2026-12-15 23:17 — Staff guides: what Edit order can change, and extra-kosher found stock
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/08-standard-operating-procedures.md`
+- **What changed:** Edit order changes quantity, price, ship-by date and notes; customer, PO number and an empty date go through Office. Extra-kosher found stock waits for Michael.
+- **Why:** Codex read-only review, round 2
+
+---
+
+## 2026-12-15 23:13 — Staff guides: eight corrections from the Codex fact check
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`
+- **What changed:** Removed the count-to-zero limit that is not switched on yet; said that the newest of several listed batches stays open, that quantity and price cannot be emptied, what Reload does after typing, that rejecting does not ask who pressed, that the test system has a red banner.
+- **Why:** Codex read-only review, round 1
+
+---
+
+## 2026-12-15 23:07 — Staff guides brought up to date with everything live on December 15
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`
+- **What changed:** Rewrote the guides for Arturo, Luz and Miriam, and Michael to match the live screens: name buttons, ChatGPT assistants read-only, purchase order match and photo on Receive, Regular or Yoshon, holds, several source lots and batch finish on Pack, signed paper on Ship, own-words reasons, order page editing, Luz's limits, notices, Week page, who pressed. Access page and procedures updated; the October 28 review marked as history.
+- **Why:** Michael's overnight list, item 9. Documents only.
+
+---
+
+## 2026-12-15 23:18 — Purchase requests: fix from Codex review round 3
+- **File(s) changed:** `purchase_requests.py`
+- **What changed:** The closed orders offered for linking (last 90 days) are no longer cut at 20.
+- **Why:** Codex read-only review round 3 of PR 311 (CHANGES REQUESTED, one P2).
+
+---
+
+## 2026-12-15 23:16 — Purchase requests: fixes from Codex review round 2
+- **File(s) changed:** `purchase_requests.py`, `dashboard/purchase-requests.js`, `dashboard/purchase-requests.html`, `tests/test_purchase_requests.py`, `tests/test_purchase_requests_ui.js`
+- **What changed:** Luz and Michael are offered the item's orders closed in the last 90 days as well as open ones when linking. Each request carries its stored link, so a link to an order cancelled since still shows Undo link (with a line saying the order was cancelled) and can be cleared so a new order counts.
+- **Why:** Codex read-only review round 2 of PR 311 (CHANGES REQUESTED, both findings fixed).
+
+---
+
+## 2026-12-15 23:13 — Purchase requests: fixes from Codex review round 1
+- **File(s) changed:** `purchase_requests.py`, `dashboard/purchase-requests.js`, `dashboard/purchase-requests.html`, `tests/test_purchase_requests.py`, `tests/test_purchase_requests_ui.js`
+- **What changed:** Ordered/closed: among the item's orders placed after the request, the one with the earliest delivery wins (an order closed without delivery no longer hides a later order's delivery); a hand-made link may name a closed order (not a cancelled one) and can be undone after it closed the request (page shows Undo link on such cards). Double tap: the request key is locked before anything else. Warnings and reminders are no longer cut at 500/1000 rows (filtered in SQL). Reminder wording names orders already on the way from before the request.
+- **Why:** Codex read-only review round 1 of PR 311 (CHANGES REQUESTED, 6 of 7 findings taken; the 8 AM same-day cutoff kept as the cautious reading of 'after 1 day').
+
+---
+
+## 2026-12-15 23:07 — Purchase requests: home page Supplies section points to the new page once 114 is on
+- **File(s) changed:** `supplies.py`, `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_purchase_requests.py`, `tests/test_purchase_requests_ui.js`
+- **What changed:** GET /supply-requests answers an empty list with moved_to=purchase-requests.html once migration 114 is on (no row shown to anyone there; writes still 410). The home page shows a link to Purchase requests in place of the list and Request Supply opens that page. dashboard.js v94.
+- **Why:** Without it the home page would show an error in Supplies for everyone after 114 (idea taken from the alternative build, PR 310).
+
+---
+
+## 2026-12-15 23:05 — Purchase requests: migration 114, server routes, 8 AM reminder rule and page (branch feat/purchase-requests, not merged)
+- **File(s) changed:** `migrations/114_purchase_requests.sql`, `migrations/down/114_purchase_requests_down.sql`, `purchase_requests.py`, `main.py`, `permissions.py`, `supplies.py`, `scripts/notice_reminders.py`, `dashboard/purchase-requests.html`, `dashboard/purchase-requests.js`, `dashboard/index.html`, `tests/test_purchase_requests.py`, `tests/test_purchase_requests_ui.js`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`, `tests/test_weekly_view.py`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Migration 114 widens the unused supply_requests table (043) into purchase requests: who entered it, an optional link to an order on the way, cancel with reason, a double-tap key, audit attribution, RLS. New purchase_requests.py: list/check/enter/link/unlink/cancel routes (kept out of the GPT schema); only Arturo, Luz and Michael see the list, only Arturo enters, a warning with the open request or order on the way that he can override; Luz and Michael are told at once; ordered/closed worked out from orders and deliveries; reminder rule for the weekday 8 AM script. Old /supply-requests answers 410 once 114 is on. New dashboard page and menu link. Tests (Python and JS).
+- **Why:** Owner's overnight build request of 2026-12-16: purchase requests were left out of PRs 288 and 291. Not applied to production; the 8 AM job is not created.
 ## 2026-12-15 23:02 — Pull request 227 brought up to date with main
 - **File(s) changed:** `exceptions_sweep.py`, `main.py`, `dashboard/receipt.js`, `dashboard/receipt.html`, `docs/ARCHITECTURE-MAP.md`, `tests/fixtures/route_contract/routes.jsonl`
 - **What changed:** Merged main 763194f5 into feat/trial-recall and resolved the conflicts without changing what the branch does; the route record gains only its five read routes. Database change stays 097 (free on main). Not merged, not deployed.

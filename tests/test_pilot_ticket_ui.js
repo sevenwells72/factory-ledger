@@ -12,16 +12,16 @@ class Element{
 const descendants=node=>[node,...node.children.flatMap(descendants)];
 const plain=value=>JSON.parse(JSON.stringify(value));
 async function harness({formula=false,language='en',path='/make/prepare',draft={},canCommit=true,onPrepare,initialAttachment=null,initialPhoto=null,photoKind='correction_photo',payload={},result={receipt_number:'MK-261020-001',success:true}}={}){
-  const host=new Element('main'),notice=new Element('div'),requests=[],failures=[],uploads=[],busy=[],attachments=[];let cancelled=0,edited=0;
+  const host=new Element('main'),notice=new Element('div'),requests=[],failures=[],uploads=[],busy=[],attachments=[];let cancelled=0,edited=0,newLots=0;
   const labelled=new Set();
   const label=(node,value)=>{node.textContent=String(value??'');if(value?.en!==undefined){node.labels=[value.en,value.es];labelled.add(node);}else{delete node.labels;labelled.delete(node);}return node;};
-  const ui={...ledger,lang:language,t:(en,es)=>Object.assign(new String(ui.lang==='es'?es:en),{en,es}),setText:label,relabel(){for(const node of labelled)if(descendants(host).includes(node))node.textContent=node.labels[ui.lang==='es'?1:0];},el(tag,text,parent){const node=label(new Element(tag),text);parent?.append(node);return node;},makeDraftHtml:()=>'',draftHtml:()=>'',autoSubstitutionsHtml:()=>'',plantTime:(value,lang)=>value?'['+lang+' '+value+']':'',failure(error){failures.push(error.message);},notice(){},
+  const ui={...ledger,lang:language,t:(en,es)=>Object.assign(new String(ui.lang==='es'?es:en),{en,es}),setText:label,relabel(){for(const node of labelled)if(descendants(host).includes(node))node.textContent=node.labels[ui.lang==='es'?1:0];},el(tag,text,parent){const node=label(new Element(tag),text);parent?.append(node);return node;},makeDraftHtml:()=>'',draftHtml:()=>'',autoSubstitutionsHtml:()=>'',plantTime:(value,lang)=>value?'['+lang+' '+value+']':'',problem:message=>Error(String(message)),failure(error){failures.push(error.message);},notice(){},
     async upload(file,kind){uploads.push({file,kind});return {attachment_id:91,kind};},
     async request(url,body){requests.push({url,body:plain(body)});if(url.includes('/commit'))return plain(result);return {ticket:'ticket-1',payload_hash:'hash-1',draft:plain(draft),actor:{name:'Arturo'},can_commit:canCommit,...(onPrepare?onPrepare(body):{})};}};
   const root={FLLedger:ui,addEventListener(){},matchMedia:()=>({matches:true})};if(formula)vm.runInNewContext(fs.readFileSync('dashboard/make-formula.js','utf8'),{window:root});vm.runInNewContext(source,{window:root,document:{getElementById:()=>notice},FLReceipts:{link:receipt=>'receipt.html?number='+receipt,page:name=>name}});
-  const controller=ui.ticketCard(host,path,{client_source:'dashboard',...plain(payload)},{initialAttachment,initialPhoto,photoKind,onAttachment(attachment){attachments.push(attachment);},onCancel(){cancelled++;},onEdit(){edited++;},onBusy(value){busy.push(value);}});await flush();
+  const controller=ui.ticketCard(host,path,{client_source:'dashboard',...plain(payload)},{initialAttachment,initialPhoto,photoKind,onAttachment(attachment){attachments.push(attachment);},onCancel(){cancelled++;},onEdit(){edited++;},onNewLot(){newLots++;},onBusy(value){busy.push(value);}});await flush();
   const all=predicate=>descendants(host).filter(predicate),find=predicate=>all(predicate)[0],button=text=>find(node=>node.tag==='button'&&node.textContent===text);
-  return {host,ui,controller,requests,failures,uploads,busy,attachments,all,find,button,switchLanguage(lang){ui.lang=lang;ui.relabel();},get cancelled(){return cancelled;},get edited(){return edited;}};
+  return {host,ui,controller,requests,failures,uploads,busy,attachments,all,find,button,switchLanguage(lang){ui.lang=lang;ui.relabel();},get cancelled(){return cancelled;},get edited(){return edited;},get newLots(){return newLots;}};
 }
 test('Cancel closes the draft without a commit',async()=>{
   const h=await harness();h.button('Cancel').onclick();assert.equal(h.cancelled,1);assert.equal(h.host.children.length,0);assert.equal(h.requests.length,1);assert.equal(h.requests[0].url,'/make/prepare');
@@ -287,4 +287,117 @@ test('the Recorded screen says ON HOLD when FL put the saved lot on hold',async(
   const plain=await harness({result:{receipt_number:'MK-261208-002',success:true}});plain.ui.receiveLotHtml=()=> '';
   await plain.button('Record').onclick();
   assert.equal(plain.find(node=>node.dataset.lotHold!==undefined),undefined);
+});
+
+// Pack form tidy-up (owner list 2026-12-15): a warning that needs no tick is a note; held and shortage boxes stay.
+const packWarnings=[{code:'BATCH_YIELD_DIFFERENCE',requires_ack:false,message:'lot A: the batch ends at zero.',message_es:'lote A: queda en cero.'},{code:'PACK_LOT_SPLIT',requires_ack:false,message:'FL split the pounds.',message_es:'FL repartió las libras.'},{code:'WILL_CREATE_SHORTAGE',requires_ack:false,message:'Short 5 lb.',message_es:'Faltan 5 lb.'},{code:'SOURCE_LOT_ON_HOLD',requires_ack:true,message:'This lot is on hold.',message_es:'Este lote está retenido.'},{code:'NO_FLAG',message:'Unknown kind.',message_es:'Tipo desconocido.'}];
+for(const language of ['en','es'])test(`Pack draft: information is a note, only real questions keep a box in ${language}`,async()=>{
+  const h=await harness({path:'/pack/prepare',language,onPrepare:()=>({ticket:'ticket-1',payload_hash:'hash-1',draft:{},can_commit:true,warnings:packWarnings}),result:{receipt_number:'PK-261020-001',success:true}});
+  assert.deepEqual(h.all(node=>node.dataset.warning!==undefined).map(node=>node.dataset.warning),['WILL_CREATE_SHORTAGE','SOURCE_LOT_ON_HOLD','NO_FLAG']);
+  const notes=h.all(node=>node.dataset.warningInfo!==undefined);assert.deepEqual(notes.map(node=>node.dataset.warningInfo),['BATCH_YIELD_DIFFERENCE','PACK_LOT_SPLIT']);
+  assert.equal(notes[0].textContent,language==='es'?'lote A: queda en cero.':'lot A: the batch ends at zero.');
+  h.find(node=>node.dataset.warning==='SOURCE_LOT_ON_HOLD').checked=true;await (h.button('Record')||h.button('Registrar')).onclick();
+  assert.deepEqual(h.requests.at(-1).body.acknowledged_warnings,['SOURCE_LOT_ON_HOLD']);
+});
+test('Other entry types keep a box for every warning',async()=>{
+  const h=await harness({path:'/ship/prepare',onPrepare:()=>({ticket:'ticket-1',payload_hash:'hash-1',draft:{},can_commit:true,warnings:packWarnings})});
+  assert.equal(h.all(node=>node.dataset.warning!==undefined).length,5);assert.equal(h.all(node=>node.dataset.warningInfo!==undefined).length,0);
+});
+// Card A03: one tap on the other coconut re-drafts with it and keeps every other card.
+const coconutDraft=(chosen=14)=>{const lots={14:{lot_id:41,lot_code:'MED-41'},13:{lot_id:31,lot_code:'MAC-31'}};return {input_plan:[],formula_entry:{pans:2,pan_lb:100,output_lb:200,tolerance_pct:10,ingredients:[
+  {product_id:1,product_name:'Oats',standard_lb:160,bags:[{lot_id:11,lot_code:'OATS-A-001',quantity_lb:160,confirmed:false}],candidates:[{lot_id:11,lot_code:'OATS-A-001',product_id:1,available_lb:500}]},
+  {product_id:chosen,product_name:'Coconut',standard_lb:40,coconut:{chosen_product_id:chosen,recipe_product_id:13,recipe_type:'MACAROON',from_last_make:true,options:[{product_id:13,type:'MACAROON'},{product_id:14,type:'MEDIUM'}]},
+   bags:[{...lots[chosen],quantity_lb:40,confirmed:false}],candidates:[{...lots[14],product_id:14,coconut_type:'MEDIUM',available_lb:900},{...lots[13],product_id:13,coconut_type:'MACAROON',available_lb:1000}]}]}};};
+const coconutButton=(h,id)=>h.find(node=>node.dataset.coconut===String(id));
+test('A03: one tap switches the coconut, keeps the other taps, and Record needs no extra check',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]},onPrepare:body=>({draft:coconutDraft(body.coconut_product_id||14)})});
+  h.all(node=>node.dataset.lotConfirm!==undefined).forEach(node=>node.onclick());
+  coconutButton(h,13).onclick();await flush();
+  const body=h.requests[1].body;assert.equal(body.coconut_product_id,13);
+  assert.deepEqual(body.ingredient_lines,[{ingredient_product_id:1,bags:[{lot_id:11,quantity_lb:160}],reason_code:null,note:null}],'the tapped oats lot is sent, so a stock change cannot swap it');
+  assert.deepEqual(body.lot_confirmations,[{lot_id:11,method:'selected',value:'OATS-A-001'}],'the old coconut lot is not sent as confirmed');
+  assert.equal(h.requests.length,2);assert.equal(coconutButton(h,13).className,'coconut-type selected');
+  assert.equal(h.controller.entries().coconut,13,'Edit entry keeps it');
+});
+test('A03: with nothing tapped yet, a switch sends no lines and FL suggests every lot again',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
+  coconutButton(h,13).onclick();await flush();
+  assert.deepEqual(h.requests[1].body.ingredient_lines,[]);assert.equal(h.requests[1].body.lot_confirmations?.length||0,0);
+});
+test('A03: pounds the worker changed stay when the coconut is switched',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
+  const lb=h.all(node=>node.name==='bag_lb')[1];lb.value='42';lb.oninput();
+  coconutButton(h,13).onclick();await flush();
+  assert.deepEqual(h.requests[1].body.ingredient_lines,[{ingredient_product_id:1,bags:[{lot_id:11,quantity_lb:160}],reason_code:null,note:null},{ingredient_product_id:13,bags:[{lot_id:31,quantity_lb:42}],reason_code:null,note:null}]);
+});
+test('A03: changed pounds also stay when the other coconut has no stock: they go on the lot FL would mark short',async()=>{
+  const draft=coconutDraft(),card=draft.formula_entry.ingredients[1];card.candidates=card.candidates.filter(c=>c.product_id===14);card.coconut.options[0].short_lot_id=39;
+  const h=await harness({formula:true,draft,payload:{formula_entry:true,ingredient_lines:[]}});
+  const lb=h.all(node=>node.name==='bag_lb')[1];lb.value='42';lb.oninput();
+  coconutButton(h,13).onclick();await flush();
+  assert.deepEqual(h.requests[1].body.ingredient_lines[1],{ingredient_product_id:13,bags:[{lot_id:39,quantity_lb:42}],reason_code:null,note:null});
+});
+test('A03: "Not used" and its reason stay when the coconut is switched',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
+  h.all(node=>node.tag==='button'&&node.textContent==='Not used (0 lb)').at(-1).onclick();
+  const reason=h.all(node=>node.name==='ingredient_reason').at(-1);reason.value='out_of_stock';reason.onchange();
+  coconutButton(h,13).onclick();await flush();
+  assert.deepEqual(h.requests[1].body.ingredient_lines[1],{ingredient_product_id:13,bags:[],reason_code:'out_of_stock',note:null});
+});
+test('A03: a negative coconut amount is never dropped by a switch: nothing is sent and it stays on screen',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
+  const lb=h.all(node=>node.name==='bag_lb')[1];lb.value='-5';lb.oninput();
+  coconutButton(h,13).onclick();await flush();
+  assert.equal(h.requests.length,1);assert.equal(h.all(node=>node.name==='bag_lb')[1].value,'-5');assert.equal(coconutButton(h,13).disabled,false);
+});
+test('A03: a coconut picked from the lot list is the one "Edit entry" carries',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
+  h.all(node=>node.dataset.lotId==='31').at(-1).onclick();
+  assert.equal(h.requests.length,1);assert.equal(h.controller.entries().coconut,13);
+});
+test('A03: a switch FL could not check leaves the draft as it was',async()=>{
+  const h=await harness({formula:true,draft:coconutDraft(),payload:{formula_entry:true,ingredient_lines:[]}});
+  const request=h.ui.request;h.ui.request=async()=>{throw Error('offline');};
+  coconutButton(h,13).onclick();await flush();
+  assert.equal(coconutButton(h,13).disabled,false);assert.match(allText(h.find(node=>node.dataset.entryStatus==='bad')),/^NOT RECORDED/);
+  assert.equal(h.controller.entries().coconut,14);h.ui.request=request;
+  h.all(node=>node.dataset.lotConfirm!==undefined).forEach(node=>node.onclick());await h.button('Record').onclick();
+  assert.deepEqual(h.requests.at(-1).body.lot_confirmations.map(c=>c.lot_id),[11,41]);
+});
+
+// "Receive as a new lot" (receive_new_lot.py): the refusal in words, and the same delivery without its FL lot code.
+const lotRefusals={LOT_IDENTITY_MISMATCH:'a and b: another or no supplier lot number',LOT_IDENTITY_REQUIRES_CORRECTION:'c: the lot waits for its number',LOT_SUPPLIER_MISMATCH:'d: another supplier',LOT_KOSHER_TIER_MISMATCH:'Regular or Yoshon',LOT_MERGED:'merged',LOT_CODE_TAKEN:'just made',LOT_CODE_ALMOST_THE_SAME:'almost the same',LOT_CODE_INVALID:'not a lot code'};
+const refusal=code=>({code,error_code:code,message:'Why '+code,message_es:'Por qué '+code,receive_as_new_lot:true});
+const full={product_id:1,supplier_id:2,cases:3,case_size_lb:50,lot_code:'SHARED-1',bol_reference:'BOL-9',po_number:'PO-77',order_id:12,note:'wet corner',oats_kind:'yoshon',occurred_at:'2026-12-16T08:00',supplier_lot_entries:[{supplier_lot_code:'A'},{supplier_lot_code:'B',supplier_id:5}]};
+const {lot_code:_,...withoutLot}=full;
+for(const language of ['en','es'])for(const code of Object.keys(lotRefusals))for(const when of ['prepare','save'])test(`${code} on ${when}: one button makes a new draft with everything else kept, and saves only on Record (${language})`,async()=>{
+  const name=language==='en'?'Receive as a new lot':'Recibir como lote nuevo',record=language==='en'?'Record':'Registrar';let refused=true;
+  const h=await harness({language,path:'/receive/prepare',payload:full,photoKind:'bol',initialAttachment:{attachment_id:88,kind:'bol'},onPrepare:body=>when==='prepare'&&body.lot_code?{can_commit:false,blockers:[refusal(code)]}:{can_commit:true,blockers:[]}});
+  const request=h.ui.request;h.ui.request=async(url,body)=>{if(when==='save'&&url.includes('/commit')&&refused){refused=false;h.requests.push({url,body});throw Object.assign(Error('409'),{result:{detail:{error_code:'TICKET_STALE',message:'Draft no longer valid; prepare again.',blockers:[refusal(code)]}}});}return request(url,body);};
+  if(when==='save'){assert.equal(h.button(name),undefined);await h.button(record).onclick();assert.deepEqual(h.failures,[],'no second message at the top');}
+  const line=h.find(node=>node.dataset.blocker===code);assert.equal(line.textContent,(language==='en'?'Why ':'Por qué ')+code);
+  assert.equal(h.all(node=>node.dataset.receiveNewLot!==undefined).length,1);assert.equal(h.button(record).disabled,true);
+  const commits=()=>h.requests.filter(r=>r.url.includes('/commit')).length,before=commits(),count=h.requests.length,go=h.button(name);
+  go.onclick();go.onclick();await flush();
+  assert.equal(h.requests.length,count+1,'two taps make one draft');assert.equal(commits(),before,'it never saves by itself');
+  assert.deepEqual(h.requests.at(-1),{url:'/receive/prepare',body:{client_source:'dashboard',...withoutLot}});assert.equal(h.newLots,1);
+  assert.equal(h.button(name),undefined);assert.ok(h.find(node=>node.textContent===(language==='en'?'Photo attached':'Foto adjunta')));assert.equal(h.uploads.length,0);
+  await h.button(record).onclick();assert.equal(commits(),before+1);assert.deepEqual(h.requests.at(-1).body.attachment_ids,[88]);assert.ok(h.find(node=>node.className==='good'));
+});
+test('a photo added on the refused draft and the choice Regular or Yoshon made there stay too',async()=>{
+  const h=await harness({path:'/receive/prepare',payload:{product_id:1,lot_code:'OATS-1'},onPrepare:body=>!body.oats_kind?{can_commit:false,blockers:[{code:'RECEIVE_OATS_KIND_REQUIRED',message:'Choose',choices:[{value:'regular',label:'Regular'},{value:'yoshon',label:'Yoshon'}]}]}:body.lot_code?{can_commit:false,blockers:[refusal('LOT_KOSHER_TIER_MISMATCH')]}:{can_commit:true,blockers:[]}});
+  h.button('Yoshon').onclick();await flush();const type=h.find(node=>node.name==='draft_photo_kind'),photo=h.find(node=>node.type==='file');type.value='bol';type.onchange();
+  let finish;h.ui.upload=(file,kind)=>new Promise(resolve=>finish=()=>resolve({attachment_id:91,kind}));photo.files=[{name:'bol.png'}];const pending=photo.onchange(),sent=h.requests.length;
+  h.button('Receive as a new lot').onclick();assert.equal(h.requests.length,sent,'it waits for the photo');finish();await pending;
+  h.button('Receive as a new lot').onclick();await flush();assert.deepEqual(h.requests.at(-1).body,{client_source:'dashboard',product_id:1,oats_kind:'yoshon'});
+  assert.equal(h.find(node=>node.name==='draft_photo_kind').value,'bol');await h.button('Record').onclick();assert.deepEqual(h.requests.at(-1).body.attachment_ids,[91]);
+});
+test('a refusal that comes back as an error of the draft itself has the button; a lost connection keeps Try again',async()=>{
+  let fail=null;const h=await harness({path:'/receive/prepare',payload:full,onPrepare:()=>{if(fail)throw fail;return {};}});
+  for(const error of [{result:{detail:refusal('LOT_ALREADY_HAS_STOCK')}},{message:'offline',transport:true}]){fail=Object.assign(Error('x'),error);const g=await harness({path:'/receive/prepare',payload:full,onPrepare:body=>{if(body.lot_code||error.transport)throw fail;return {};}});
+    if(error.transport){assert.equal(g.button('Receive as a new lot'),undefined);assert.ok(g.button('Try prepare again'));continue;}
+    assert.ok(g.button('Edit entry'));g.button('Receive as a new lot').onclick();await flush();assert.equal(g.button('Record').disabled,false);}
+});
+for(const path of ['/adjust/prepare','/inventory/found/prepare','/pack/prepare'])test(`${path} never offers the delivery button`,async()=>{
+  const h=await harness({path,canCommit:false,onPrepare:()=>({blockers:[refusal('LOT_CODE_TAKEN')]})});assert.equal(h.button('Receive as a new lot'),undefined);
 });

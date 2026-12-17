@@ -3,8 +3,13 @@
 
 Owner, 2026-12-11: a reminder repeats every weekday morning until its cause is
 settled ("purchase request still not ordered" comes with purchase requests).
+Owner, 2026-12-11 and 2026-12-16: while a purchase request is still not ordered,
+Luz and Michael are reminded every weekday at 8 AM (`purchase_requests.reminders`,
+migration 114; nothing before its marker).
 Owner, 2026-12-15: every Monday, one short email with a link to last week's page
-goes to Michael only (`weekly_view.monday_notice`). This script runs every
+goes to Michael only (`weekly_view.monday_notice`).
+Owner, 2026-12-16: Luz is reminded every weekday about orders still Ready to ship
+after 3 working days (`order_notices.ready_reminders`). This script runs every
 rule once per plant day (`person_notices.run_reminders`), then sends the emails
 it created.
 
@@ -28,14 +33,20 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import order_notices  # noqa: E402
 import permissions  # noqa: E402
 import person_notices  # noqa: E402
+import purchase_requests  # noqa: E402
 import weekly_view  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exceptions_sweep import guarded_database_url  # noqa: E402
 
 # Monday's link to the weekly view lives here, not in person_notices: that module knows no page.
 WEEKLY_RULE = ('weekly_view', weekly_view.monday_notice)
+# Purchase requests still not ordered (migration 114): kept here for the same reason.
+PURCHASE_RULE = ('purchase_requests', purchase_requests.reminders)
+# Orders still Ready after 3 working days: kept here for the same reason.
+READY_RULE = ('ready_waiting', order_notices.ready_reminders)
 
 
 def main(argv=None, pauses=(0, 45, 90), sleep=time.sleep):
@@ -62,7 +73,7 @@ def main(argv=None, pauses=(0, 45, 90), sleep=time.sleep):
     today = now.astimezone(permissions.PLANT_TIMEZONE).date()
     with transaction() as cur:
         counts = person_notices.run_reminders(None, cur, today,   # None: no web sender; sent below
-                                              [*person_notices.REMINDER_RULES, WEEKLY_RULE])
+                                              [*person_notices.REMINDER_RULES, WEEKLY_RULE, PURCHASE_RULE, READY_RULE])
     print(f'Reminders for {today}: ' + (', '.join(f'{k} {v}' for k, v in counts.items()) or 'no rules'))
     for pause in pauses:            # an email the service did not take is tried again this morning; after
         sleep(pause)                # that the nightly job (scripts/exceptions_sweep.py) keeps trying

@@ -117,6 +117,35 @@ def send_adjustment_alerts(pauses=(0, 45, 90), sleep=time.sleep):
         print(f'Large-adjustment emails failed ({type(exc).__name__}); they stay pending', file=sys.stderr)
 
 
+def retry_wrong_lot_holds():
+    """Nightly: holds after a wrong-lot correction (migration 119) that could not be saved, or were never
+    checked, are tried again, and their notices recorded, before the notices are sent. Its own connections;
+    never raises. A hold that still fails makes the cron run fail, so it is seen."""
+    try:
+        from contextlib import contextmanager
+        from psycopg2.extras import RealDictCursor
+        import wrong_lot_holds
+        url = guarded_database_url()
+
+        @contextmanager
+        def transaction():
+            conn = psycopg2.connect(url)
+            try:
+                with conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    cur.execute("SET LOCAL lock_timeout='5s'")
+                    cur.execute("SET LOCAL statement_timeout='60s'")
+                    yield cur
+            finally:
+                conn.close()
+
+        result = wrong_lot_holds.retry(transaction)
+        print(f'Wrong-lot holds: {result["tried"]} tried again, {result["held"]} on hold, {result["failed"]} still failing')
+        return 1 if result['failed'] else 0
+    except Exception as exc:
+        print(f'Wrong-lot holds retry failed ({type(exc).__name__}); they stay pending', file=sys.stderr)
+        return 1
+
+
 def send_person_notices(pauses=(0, 45, 90), sleep=time.sleep):
     """Nightly retry: notice emails (migration 109) still owed, with this cron service's
     settings. Same rules as `send_adjustment_alerts`: its own connections, never raises,
@@ -200,6 +229,7 @@ if __name__ == '__main__':
         print(f'Exceptions sweep failed ({type(exc).__name__})', file=sys.stderr)
         status = 1
     send_adjustment_alerts()
+    status = retry_wrong_lot_holds() or status
     send_person_notices()
     # Each of the other commands runs even when an earlier one failed; any failure fails the cron run.
     # The reconciliation's exit code still comes first, then the sweep's, as before.

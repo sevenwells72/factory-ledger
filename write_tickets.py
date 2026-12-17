@@ -14,9 +14,13 @@ import lot_confirmation as a5
 import exceptions_enforcement as a3b
 import formula_entry as formula
 import kosher_oats
+import baking_date
 import batch_yield
 import pack_lot_list
 import receive_matching
+import receive_new_lot
+import stock_counts
+import supplier_codes
 import supplier_lot_tickets as supplier_lots
 from datetime import date, datetime
 from typing import List, Literal, Optional
@@ -228,6 +232,9 @@ class MakePrepareRequest(ActionPrepareRequest):
     # Omitted = pans x pan weight (default_batch_lb x yield_multiplier), as before.
     # Ingredient pounds stay recipe x pans; only the output lot's pounds change.
     weighed_output_lb: Optional[confloat(gt=0, le=1000000)] = None
+    # Card A03: the desiccated coconut this granola Make uses (Macaroon or Medium, products
+    # 11013/11014). Omitted = the one on the previous granola Make (coconut_choice.py).
+    coconut_product_id: Optional[PositiveId] = None
     # Kosher oats guard (migration 101): a typed reason that lets a refused oats pick through.
     kosher_override: Optional[kosher_oats.KosherOverride] = None
 
@@ -257,8 +264,15 @@ class PackPrepareRequest(ActionPrepareRequest):
 
 class AdjustPrepareRequest(ActionPrepareRequest):
     paired_lot_id: Optional[PositiveId] = None
+    # 118 (wrong_lot.py), only for reason wrong_lot: the lot on the other side, and the Make, Pack or
+    # Ship that was recorded wrong. Omitted = not known: it saves and goes on the review list.
+    other_lot_id: Optional[PositiveId] = None
+    wrong_entry_id: Optional[PositiveId] = None
     lot_id: PositiveId
     delta_lb: float
+    # 116: the amount counted on this lot, in place of delta_lb and reason_code; FL works out
+    # the change (stock_counts.fill) and `note` is the reason in the person's own words.
+    counted_lb: Optional[confloat(ge=0, lt=10_000_000)] = None
     reason_code: str = Field(min_length=1)
     reason_es: Optional[str] = None
     # A3b: `note` is required for reason 'unknown'; `attachment_ref` is the photo
@@ -275,6 +289,11 @@ class AdjustPrepareRequest(ActionPrepareRequest):
     @root_validator(pre=True)
     def reason_alias(cls, values):
         values = dict(values)
+        if values.get('counted_lb') is not None:
+            if any(values.get(k) for k in ('delta_lb', 'reason_code', 'reason', 'paired_lot_id', 'other_lot_id', 'wrong_entry_id', 'resolves_shortage_ids', 'sales_order_id')):
+                fail(422, 'AMBIGUOUS_COUNT', 'Send the counted amount alone; FL works out the change.')
+            values.update(delta_lb=0.0, reason_code=stock_counts.REASON)
+            return values
         if 'reason' in values:
             if 'reason_code' in values:
                 fail(422, 'AMBIGUOUS_REASON', 'Supply reason or reason_code, not both.')
@@ -386,12 +405,14 @@ def validate_receive(api, cur, payload, *, lock=False):
         fail(422, 'PRODUCT_NOT_FOUND', 'Product is missing or inactive; resolve an active product.')
     import kosher_tiers
     kosher_tiers.refuse_receive(product)
+    receive_new_lot.check_code(payload.get('lot_code'))
     shipper = supplier(cur, payload.get('supplier_id'), lock=lock)
     entries = []
     for entry in payload.get('supplier_lot_entries') or []:
         party = supplier(cur, entry.get('supplier_id') or shipper['id'], lock=lock)
         entries.append({k: v for k, v in entry.items() if k != 'supplier_id'} |
                        {'supplier_name': party['name'], 'supplier_id': party['id']})
+    entries = supplier_codes.once(entries)
     fields = {k: v for k, v in payload.items()
               if k not in ('product_id', 'supplier_id', 'expected_receipt_id', 'attachment_ids', 'order_match')
               and k not in receive_matching.NEW_FIELDS}
@@ -414,6 +435,8 @@ def validate_receive(api, cur, payload, *, lock=False):
             fail(422, 'LOT_SUPPLIER_MISMATCH', 'This lot belongs to a different supplier; receive into a new lot.')
         lots.append({'id': lot['id'], 'status': lot['status'],
                      'on_hand_lb': api.lot_on_hand(cur, lot['id'])})
+        if not kosher_oats.receive_choice(cur, product, payload.get('oats_kind'))[1]:
+            kosher_tiers.output_matches(cur, lot['id'], product)    # saving refuses it: say so on the draft
     api._validate_lot_code_twin(cur, product['id'], draft['lot_code'])
     er_id = payload.get('expected_receipt_id')
     matching = receive_matching.active(cur)
@@ -447,7 +470,7 @@ def validate_receive(api, cur, payload, *, lock=False):
         draft['expected_receipt_match'] = None
     # A5 hook: unresolved supplier lot identity is a flag, not a stock blocker.
     a5.identity_draft(api, cur, payload, draft)
-    draft['supplier_lot_code'] = payload.get('supplier_lot_code')
+    draft['supplier_lot_code'] = payload.get('supplier_lot_code') or None
     draft['note'] = payload.get('note')
     state = {'supplier': dict(shipper), 'product': {'id': product['id'], 'active': product['active']},
              'lots': lots, 'expected_receipt': dict(expected) if expected else None}
@@ -456,12 +479,16 @@ def validate_receive(api, cur, payload, *, lock=False):
 
 def receive_duplicates(cur, payload):
     """Use effective posted ledger values, across all actors, by entry time."""
+    new_lots = [str(payload.get('supplier_lot_code') or '').strip()]
+    new_lots += [(e.get('supplier_lot_code') or '').strip() for e in payload.get('supplier_lot_entries') or []]
+    new_lots = [code for code in new_lots if code and code.upper() != 'N/A']
     cur.execute('''
         SELECT t.id, raw.receipt_number, t.operator_id, raw.bol_reference,
-               (SELECT array_agg(DISTINCT lot.supplier_lot_code ORDER BY lot.supplier_lot_code)
-                  FILTER (WHERE lot.supplier_lot_code IS NOT NULL)
+               (SELECT array_agg(DISTINCT c.code ORDER BY c.code)
                 FROM ledger_current_transaction_lines l JOIN lots lot ON lot.id=l.lot_id
-                WHERE l.transaction_id=t.id AND l.product_id=%s) AS supplier_lot_codes,
+                CROSS JOIN LATERAL (SELECT lot.supplier_lot_code AS code UNION
+                                    SELECT s.supplier_lot_code FROM lot_supplier_codes s WHERE s.lot_id=lot.id) c
+                WHERE l.transaction_id=t.id AND l.product_id=%s AND c.code IS NOT NULL) AS supplier_lot_codes,
                EXTRACT(EPOCH FROM (clock_timestamp()-t.created_at))/60 AS minutes_ago
         FROM ledger_current_transactions t JOIN transactions raw ON raw.id=t.id
         WHERE t.type='receive' AND t.effective_status='posted'
@@ -470,13 +497,13 @@ def receive_duplicates(cur, payload):
                       WHERE l.transaction_id=t.id AND l.product_id=%s)
           AND ((SELECT SUM(l.quantity_lb) FROM ledger_current_transaction_lines l
                 WHERE l.transaction_id=t.id AND l.product_id=%s)=%s
-            OR (%s IS NOT NULL AND %s <> 'N/A' AND EXISTS (
+            OR EXISTS (
                 SELECT 1 FROM ledger_current_transaction_lines l JOIN lots lot ON lot.id=l.lot_id
-                WHERE l.transaction_id=t.id AND l.product_id=%s AND lot.supplier_lot_code=%s)))
+                WHERE l.transaction_id=t.id AND l.product_id=%s AND (lot.supplier_lot_code=ANY(%s) OR EXISTS (
+                    SELECT 1 FROM lot_supplier_codes s WHERE s.lot_id=lot.id AND s.supplier_lot_code=ANY(%s)))))
         ORDER BY t.created_at DESC, t.id DESC LIMIT 1
     ''', (payload['product_id'], payload['product_id'], payload['product_id'],
-          payload['cases'] * payload['case_size_lb'], payload['supplier_lot_code'],
-          payload['supplier_lot_code'], payload['product_id'], payload['supplier_lot_code']))
+          payload['cases'] * payload['case_size_lb'], payload['product_id'], new_lots, new_lots))
     row = cur.fetchone()
     if not row:
         return []
@@ -487,9 +514,6 @@ def receive_duplicates(cur, payload):
     previous_bol = (row.get('bol_reference') or '').strip()
     new_bol = str(payload.get('bol_reference') or '').strip()
     previous_lots = list(row.get('supplier_lot_codes') or [])
-    new_lot = str(payload.get('supplier_lot_code') or '').strip()
-    if new_lot.upper() == 'N/A':
-        new_lot = ''
     same_bol = bool(previous_bol and new_bol and previous_bol.casefold() == new_bol.casefold())
 
     def side(bol, lots, lang):
@@ -498,7 +522,6 @@ def receive_duplicates(cur, payload):
             return f"BOL {bol_text}, lote del proveedor {', '.join(lots) if lots else 'sin lote en la etiqueta'}"
         return f"BOL {bol_text}, supplier lot {', '.join(lots) if lots else 'no lot on label'}"
 
-    new_lots = [new_lot] if new_lot else []
     advice = ("Same BOL number: this is most likely the same delivery entered twice."
               if same_bol else "Tick the box only if this is a separate truck or delivery.")
     advice_es = ("Mismo número de BOL: lo más probable es que sea la misma entrega registrada dos veces."
@@ -872,6 +895,8 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
         if exc.status_code >= 500:
             raise
         cur.execute('ROLLBACK TO SAVEPOINT ticket_post')
+        if row['action'] == 'receive':
+            exc = receive_new_lot.explain(api, cur, exc, row['payload'])
         errors = exc.detail.get('blockers') if isinstance(exc.detail, dict) else None
         errors = errors or [blocker(exc)]
         if errors[0]['code'] == 'ATTACHMENT_WRONG_ACTOR':
@@ -951,8 +976,14 @@ def register_routes(app, api):
         payload = json.loads(req.json(exclude={'client_source'}))
         if action == 'adjust' and not payload.get('resolves_shortage_ids'):
             payload.pop('resolves_shortage_ids', None)   # unchanged payload/hash for ordinary adjusts
+        if action == 'adjust' and payload.get('counted_lb') is None:
+            payload.pop('counted_lb', None)              # same: only a count carries it
         if action == 'adjust' and payload.get('paired_lot_id') is None:
             payload.pop('paired_lot_id', None)
+        if action == 'adjust':
+            for field in ('other_lot_id', 'wrong_entry_id'):
+                if payload.get(field) is None:
+                    payload.pop(field, None)     # 118: unchanged payload/hash for every other adjustment
         if action == 'adjust' and payload.get('sales_order_id') is None:
             payload.pop('sales_order_id', None)          # same: only a named order is part of the payload
         if action == 'make' and not payload.get('formula_entry'):
@@ -963,6 +994,8 @@ def register_routes(app, api):
             payload.pop('entry_attempt_id', None)
         if action == 'make' and payload.get('weighed_output_lb') is None:
             payload.pop('weighed_output_lb', None)  # unchanged payload/hash for unweighed makes
+        if action == 'make' and payload.get('coconut_product_id') is None:
+            payload.pop('coconut_product_id', None)  # unchanged payload/hash for makes that do not name one
         if action == 'pack' and payload.get('finishes_batch') is None:
             payload.pop('finishes_batch', None)      # unchanged payload/hash for other pack callers
         if action in ('make', 'pack'):
@@ -984,6 +1017,10 @@ def register_routes(app, api):
             payload.pop('attachment_ids', None)  # preserve hashes for existing unpictured receives
         if action == 'receive':
             payload['supplier_lot_code'] = (req.supplier_lot_code or '').strip() or 'N/A'
+            if payload.get('supplier_lot_entries'):
+                payload['supplier_lot_code'], payload['supplier_lot_entries'] = supplier_codes.gather(
+                    None if payload.get('no_supplier_lot') else payload['supplier_lot_code'], payload['supplier_lot_entries'],
+                    payload.get('supplier_id'))
             for field in receive_matching.NEW_FIELDS:
                 if payload.get(field) in (None, False, ''):
                     payload.pop(field, None)     # unchanged payload/hash for receipts without them
@@ -1024,6 +1061,8 @@ def register_routes(app, api):
             except HTTPException as exc:
                 if exc.status_code >= 500:
                     raise
+                if action == 'receive':
+                    exc = receive_new_lot.explain(api, cur, exc, payload)
                 if action == 'update_supplier_lot' and isinstance(exc.detail, dict) and exc.detail.get('error_code') == 'SUPPLIER_LOT_CODE_INVALID':
                     raise
                 # A5 §5.2: choose a real resolved supplier before issuing a receipt draft.
@@ -1031,7 +1070,7 @@ def register_routes(app, api):
                     raise
                 # A3b: a bad reason or a shortage cover-up is refused, not drafted.
                 if isinstance(exc.detail, dict) and exc.detail.get('error_code') in a3b.PREPARE_REFUSALS:
-                    raise
+                    raise exc
                 blockers = [blocker(exc)]
             blockers = blockers or draft.get('blockers', [])
             if action == 'make':
@@ -1048,6 +1087,8 @@ def register_routes(app, api):
                     cur, payload, payload.get('expected_receipt_id'), payload['order_match'],
                     oats_kind=payload.get('oats_kind'), photos=draft.get('attachments') or [])
                 warnings.extend(notes)
+            if action == 'adjust' and draft and not blockers:
+                warnings = actions.wrong_lot_warnings(cur, payload, draft, warnings)     # 118: notes only, never a block
             late = permissions.late_entry_warning(actor, entry_timing)   # A2 hook
             if late:
                 warnings.append(late)
@@ -1062,6 +1103,9 @@ def register_routes(app, api):
                 warnings.append(draft['kosher_hold'])        # card 02.5 (105): saved, held, Michael emailed
             if action == 'pack' and draft.get('pack_hold'):
                 warnings.append(draft['pack_hold'])          # 105: the packed lot inherits the batch's hold
+            if action in ('make', 'pack') and draft:
+                warnings.extend(baking_date.notes(cur, action, payload, draft,   # B61/B62: notes only, never a block
+                                                  event_time.astimezone(api.PLANT_TIMEZONE).date()))
             if action == 'pack':
                 warnings.extend(batch_yield.warnings(draft))     # coconut batch yield rule (110)
             draft['entry_timing'] = entry_timing

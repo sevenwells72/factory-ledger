@@ -193,12 +193,41 @@ test('Pack "This finishes the batch" box: hidden and not sent for other products
   assert.equal('finishes_batch' in await fill(),false);
   h.tickets.at(-1).options.onEdit();h.setStock(async()=>({lots,finishes_batch_applies:true}));await h.pick('source');
   assert.equal(box().hidden,false);assert.equal(input().type,'checkbox');assert.equal(input().checked,true);
-  assert.equal(h.all(node=>node.textContent===' This finishes the batch').length,1);
+  assert.equal(h.all(node=>node.textContent==='This finishes the batch').length,1);
   let body=await fill();assert.equal(body.finishes_batch,true);assert.deepEqual(body.lot_allocations,[{lot_id:21,quantity_lb:100}]);
   h.tickets.at(-1).options.onEdit();input().checked=false;input().onchange();h.submit();assert.equal(h.tickets.at(-1).body.finishes_batch,false);
   h.tickets.at(-1).options.onEdit();await h.pick('source');assert.equal(input().checked,true);   // a new batch choice starts ticked again
   h.setStock(async()=>({lots}));await h.pick('source');assert.equal(box().hidden,true);await h.pick('target');h.field('cases').value='4';h.submit();assert.equal('finishes_batch' in h.tickets.at(-1).body,false);
   assert.deepEqual(h.failures,[]);
+});
+
+// Pack form tidy-up (owner list 2026-12-15): open batches first, finished ones named, box beside its words, Cancel keeps the form.
+for(const language of ['en','es'])test(`Pack recent batches list open ones first and name the finished ones in ${language}`,async()=>{
+  const es=language==='es',h=await harness('pack',language);
+  h.setStock(async()=>({finishes_batch_applies:true,lots:[{lot_id:30,lot_code:'DEC 15',available_lb:0},{lot_id:29,lot_code:'DEC 14',available_lb:-10},{lot_id:28,lot_code:'DEC 12',available_lb:728.36},{lot_id:27,lot_code:'DEC 10',available_lb:0.001,on_hold:true},{lot_id:26,lot_code:'DEC 09',available_lb:5}]}));
+  await h.pick('source');const rows=h.all(node=>node.dataset.recentLot);
+  assert.deepEqual(rows.map(r=>r.dataset.recentLot),['28','26','30','29','27']);
+  assert.deepEqual(rows.map(r=>r.dataset.finishedBatch!==undefined),[false,false,true,false,true]);
+  assert.match(rows[2].textContent,es?/DEC 15 · 0 lb · Terminado$/:/DEC 15 · 0 lb · Finished$/);
+  assert.match(rows[3].textContent,/DEC 14 · -10 lb$/);                     // below zero is not "finished"
+  assert.match(rows[4].textContent,es?/Terminado · RETENIDO$/:/Finished · ON HOLD$/);
+  h.switchLanguage(es?'en':'es');assert.match(rows[2].textContent,es?/Finished$/:/Terminado$/);
+  // A finished batch can still be named, and is sent exactly as before.
+  rows[2].onclick();await h.pick('target');h.field('cases').value='4';h.submit();assert.deepEqual(h.tickets[0].body.lot_allocations,[{lot_id:30,quantity_lb:100}]);assert.deepEqual(h.failures,[]);
+});
+test('Pack recent batches: an open batch is never pushed off the list of eight by newer finished ones',async()=>{
+  const h=await harness('pack');h.setStock(async()=>({finishes_batch_applies:true,lots:[...Array.from({length:9},(_,i)=>({lot_id:50-i,lot_code:'DONE-'+i,available_lb:0})),{lot_id:7,lot_code:'OPEN',available_lb:360}]}));
+  await h.pick('source');const rows=h.all(node=>node.dataset.recentLot);assert.equal(rows.length,8);assert.equal(rows[0].dataset.recentLot,'7');
+});
+test('Pack "This finishes the batch" box sits on one line with its words',async()=>{
+  const h=await harness('pack');h.setStock(async()=>({lots:h.lots,finishes_batch_applies:true}));await h.pick('source');assert.equal(h.field('finishes_batch').parentElement.className,'check');
+});
+test('Cancel on a Pack draft brings the filled-in form back and records nothing',async()=>{
+  const h=await harness('pack');h.setStock(async()=>({lots:[{lot_id:21,lot_code:'BATCH-TODAY',available_lb:323}],finishes_batch_applies:true}));
+  await h.pick('source');h.find(node=>node.dataset.recentLot==='21').onclick();await h.pick('target');h.field('cases').value='4';h.field('note').value='Second shift';h.field('finishes_batch').checked=false;h.submit();
+  const first=h.tickets[0],form=h.byId('entry-form');assert.equal(form.hidden,true);first.options.onCancel();
+  assert.equal(h.byId('entry-form'),form);assert.equal(form.hidden,false);assert.equal(first.invalidated,true);assert.equal(h.field('cases').value,'4');assert.equal(h.field('note').value,'Second shift');
+  h.submit();assert.deepEqual(h.tickets[1].body,first.body);assert.equal(h.tickets.length,2);assert.deepEqual(h.failures,[]);
 });
 
 // PR 269 lot list + coconut rule (owner 2026-12-14): batches listed with blank pounds still send the box.
@@ -357,12 +386,12 @@ test('Spanish Pack missing case weight warning agrees with its form and prepares
 });
 
 for(const language of ['en','es'])test(`ingredient receive requires supplier lot or explicit no-label flag in ${language}`,async()=>{
- const h=await harness('receive',language);await h.pick('product');await h.pick('supplier');const lot=h.field('supplier_lot_code'),flag=h.field('no_supplier_lot');lot.value='   ';assert.equal(lot.required,true);assert.equal(flag.checked,false);h.submit();assert.equal(h.tickets.length,0);assert.match(h.failures.at(-1),language==='en'?/Enter the supplier lot.*No lot on label/:/Escribe el lote.*Sin lote en la etiqueta/);
+ const h=await harness('receive',language);await h.pick('product');await h.pick('supplier');const lot=h.field('supplier_lot_code'),flag=h.field('no_supplier_lot');lot.value='   ';assert.equal(lot.required,true);assert.equal(flag.checked,false);h.submit();assert.equal(h.tickets.length,0);assert.match(h.failures.at(-1),language==='en'?/Enter the supplier lot.*No supplier lot number found/:/Escribe el lote.*No se encontró número de lote del proveedor/);
  flag.checked=true;flag.onchange();assert.equal(lot.required,false);h.submit();assert.equal(h.tickets[0].body.no_supplier_lot,true);assert.equal(h.tickets[0].body.supplier_id,8);h.tickets[0].options.onEdit();flag.checked=false;flag.onchange();assert.equal(lot.required,true);
 });
 test('normal ingredient receipt preserves supplier lot and sends the explicit flag as false',async()=>{const h=await harness('receive');await h.pick('product');await h.pick('supplier');h.submit();assert.equal(h.tickets[0].body.supplier_lot_code,'SUP-LOT-123');assert.equal(h.tickets[0].body.no_supplier_lot,false);});
 test('packaging receipt keeps supplier lot optional and no-label flag hidden after busy state',async()=>{const h=await harness('receive');h.setResolver(body=>({outcome:'match',match:{id:body.kind==='supplier'?8:99,label:body.kind,type:'packaging'}}));await h.pick('product');await h.pick('supplier');h.field('supplier_lot_code').value='';assert.equal(h.field('supplier_lot_code').required,false);assert.equal(h.field('no_supplier_lot').parent.hidden,true);h.submit();h.tickets[0].options.onBusy(false);assert.equal(h.field('no_supplier_lot').disabled,true);assert.equal('no_supplier_lot' in h.tickets[0].body,false);});
-test('language switch retains supplier lot and explicit no-label decision',async()=>{const h=await harness('receive');await h.pick('product');await h.pick('supplier');const flag=h.field('no_supplier_lot');flag.checked=true;flag.onchange();h.switchLanguage('es');assert.ok(h.find(node=>node.textContent==='Sin lote en la etiqueta'));assert.equal(flag.checked,true);assert.equal(h.field('supplier_lot_code').value,'SUP-LOT-123');});
+test('language switch retains supplier lot and explicit no-label decision',async()=>{const h=await harness('receive');await h.pick('product');await h.pick('supplier');const flag=h.field('no_supplier_lot');flag.checked=true;flag.onchange();h.switchLanguage('es');assert.ok(h.find(node=>node.textContent==='No se encontró número de lote del proveedor'));assert.equal(flag.checked,true);assert.equal(h.field('supplier_lot_code').value,'SUP-LOT-123');});
 
 test('non-purchased ingredient does not acquire a client supplier-lot requirement',async()=>{const h=await harness('receive');h.setResolver(body=>({outcome:'match',match:{id:body.kind==='supplier'?8:99,label:body.kind,type:'ingredient',supplier_lot_required:false}}));await h.pick('product');await h.pick('supplier');h.field('supplier_lot_code').value='';assert.equal(h.field('supplier_lot_code').required,false);assert.equal(h.field('no_supplier_lot').parent.hidden,true);h.submit();assert.equal(h.tickets.length,1);});
 // PR #173 staging: Make search stayed on "Searching…" for a signed-out worker; the
@@ -525,4 +554,82 @@ test('Ship lot choice shows no hold line when nothing is on hold',async()=>{
   const h=await harness();await h.standalone();await flush();const scope=h.find(node=>node.dataset.shipLots);
   assert.equal(h.find(node=>node.dataset.heldShipLots!==undefined,scope).hidden,true);h.manual(scope);
   assert.equal(h.all(node=>node.tag==='option'&&node.dataset.onHold!==undefined,scope).length,0);
+});
+
+// Cases keep the lot of their baking date (cards 04.1/04.2, build queue 8).
+test('Pack asks a bulk case for the baking date on the case, finds that batch, and never asks for pouches',async()=>{
+  const h=await harness('pack'),today={id:21,lot_id:21,lot_code:'DEC 14 2026',available_lb:300},older={id:20,lot_id:20,lot_code:'DEC 01 2026',available_lb:0};
+  let answer={lots:[today],baking_date_applies:true};const asked=[];h.setStock(async path=>{asked.push(path);return /baked_on/.test(path)?answer:{lots:[today,older],baking_date_applies:true};});
+  await h.pick('source');await h.pick('target');h.field('cases').value='4';h.submit();assert.equal(h.tickets.length,0);assert.match(h.failures.at(-1),/Enter the baking date on the cases/);
+  const input=h.find(node=>node.dataset.bakingDate!==undefined),text=()=>h.all(node=>node.textContent).map(node=>node.textContent).join(' | ');
+  const day=async(value,next)=>{answer=next;input.value=value;await input.onchange();};
+  await day('2026-12-01',{lots:[older],baked_on:'2026-12-01'});assert.match(asked.at(-1),/product_id=1561&pack_source=true&baked_on=2026-12-01/);assert.match(text(),/Selected batch: DEC 01 2026/);
+  h.submit();assert.deepEqual(h.tickets.at(-1).body.lot_allocations,[{lot_id:20,quantity_lb:100}]);h.tickets.at(-1).options.onEdit();
+  await day('2026-12-02',{lots:[],baked_on:'2026-12-02'});assert.match(text(),/No batch of this product was baked that day/);const before=h.tickets.length;h.submit();assert.equal(h.tickets.length,before,'the batch of the earlier date is not kept');
+  await day('2026-12-14',{lots:[today,older]});assert.match(text(),/No batch of this product/,'a server that does not know baking dates never picks a lot');
+  await day('2026-12-14',{lots:[today,{...older,on_hold:true}],baked_on:'2026-12-14'});assert.match(text(),/more than one batch/);h.all(node=>node.dataset.bakedLot).at(0).onclick();h.submit();assert.deepEqual(h.tickets.at(-1).body.lot_allocations,[{lot_id:21,quantity_lb:100}]);
+  h.tickets.at(-1).options.onEdit();h.button('Use suggested FIFO (oldest first)').onclick();h.submit();assert.equal('lot_allocations' in h.tickets.at(-1).body,false);
+});
+test('A tap on a batch wins over a slower baking-date answer, and a failed batch list never means FIFO by itself',async()=>{
+  const h=await harness('pack'),today={id:21,lot_id:21,lot_code:'DEC 14 2026',available_lb:300},older={id:20,lot_id:20,lot_code:'DEC 01 2026',available_lb:500};let answer;
+  h.setStock(path=>/baked_on/.test(path)?new Promise(done=>{answer=done;}):Promise.resolve({lots:[today,older],baking_date_applies:true}));
+  await h.pick('source');await h.pick('target');h.field('cases').value='4';const input=h.find(node=>node.dataset.bakingDate!==undefined);
+  input.value='2026-12-14';const waiting=input.onchange();h.find(node=>node.dataset.recentLot==='20').onclick();answer({lots:[today],baked_on:'2026-12-14'});await waiting;
+  h.submit();assert.equal(h.tickets.at(-1).body.lot_allocations[0].lot_id,20);
+  const failed=await harness('pack');failed.setResolver(async()=>({outcome:'match',match:{id:1561,label:'product',type:'batch',case_size_lb:25}}));failed.setStock(async()=>{throw new Error('offline');});await failed.pick('source');await failed.pick('target');failed.field('cases').value='4';
+  failed.submit();assert.equal(failed.tickets.length,0);failed.button('Use suggested FIFO (oldest first)').onclick();failed.submit();assert.equal(failed.tickets.length,1);
+});
+test('A new baking date cancels an earlier FIFO tap, and an answer for a form that is gone changes nothing',async()=>{
+  const h=await harness('pack'),lot={id:21,lot_id:21,lot_code:'DEC 14 2026',available_lb:300};let answer;
+  h.setStock(path=>/baked_on/.test(path)?new Promise(done=>{answer=done;}):Promise.resolve({lots:[lot],baking_date_applies:true}));
+  await h.pick('source');await h.pick('target');h.field('cases').value='4';h.button('Use suggested FIFO (oldest first)').onclick();
+  const input=h.find(node=>node.dataset.bakingDate!==undefined);input.value='2026-12-02';const waiting=input.onchange();
+  h.submit();assert.equal(h.tickets.length,0);assert.match(h.failures.at(-1),/Still looking for that baking date/);answer({lots:[],baked_on:'2026-12-02'});await waiting;h.submit();assert.equal(h.tickets.length,0);
+  input.value='2026-12-14';const late=input.onchange(),select=h.byId('entry-action');select.value='make';await select.onchange();await new Promise(setImmediate);await h.pick('product');h.field('batches').value='1';h.submit();assert.equal(h.tickets.length,1);
+  answer({lots:[lot],baked_on:'2026-12-14'});await late;assert.equal(h.tickets[0].invalidated,undefined,'the Make draft stays');
+});
+test('A pouch chosen while the baking date is still being looked up keeps its draft',async()=>{
+  const h=await harness('pack'),lot={id:21,lot_id:21,lot_code:'DEC 14 2026',available_lb:300};let answer;
+  h.setStock(path=>/baked_on/.test(path)?new Promise(done=>{answer=done;}):Promise.resolve({lots:[lot],baking_date_applies:true}));await h.pick('source');
+  const input=h.find(node=>node.dataset.bakingDate!==undefined);input.value='2026-12-14';const late=input.onchange();
+  h.setResolver(async()=>({outcome:'match',match:{id:9,label:'Classic 12x10 OZ Case',name:'Classic 12x10 OZ Case',type:'finished',case_size_lb:7.5}}));await h.pick('target');h.field('cases').value='4';h.submit();assert.equal(h.tickets.length,1);
+  answer({lots:[lot],baked_on:'2026-12-14'});await late;assert.equal(h.tickets[0].invalidated,undefined);assert.equal('lot_allocations' in h.tickets[0].body,false);
+});
+test('A pouch with a baking date still being looked up makes no draft until the answer is there',async()=>{
+  const h=await harness('pack'),lot={id:21,lot_id:21,lot_code:'DEC 14 2026',available_lb:300};let answer,fail;
+  h.setStock(path=>/baked_on/.test(path)?new Promise((done,no)=>{answer=done;fail=no;}):Promise.resolve({lots:[lot],baking_date_applies:true}));await h.pick('source');
+  h.setResolver(async()=>({outcome:'match',match:{id:9,label:'Classic 12x10 OZ Case',name:'Classic 12x10 OZ Case',type:'finished',case_size_lb:7.5}}));await h.pick('target');h.field('cases').value='4';
+  const input=h.find(node=>node.dataset.bakingDate!==undefined);input.value='2026-12-14';let late=input.onchange();h.submit();
+  assert.equal(h.tickets.length,0);assert.match(h.failures.at(-1),/Still looking for that baking date/);
+  answer({lots:[lot],baked_on:'2026-12-14'});await late;h.submit();assert.equal(h.tickets.length,1);assert.deepEqual(JSON.parse(JSON.stringify(h.tickets[0].body.lot_allocations)),[{lot_id:21,quantity_lb:30}]);
+  late=input.onchange();fail(new Error('gone'));await late;h.submit();assert.equal(h.tickets.length,2,'a failed lookup never blocks a pouch');
+  late=input.onchange();input.value='';await input.onchange();h.submit();assert.equal(h.tickets.length,3,'clearing the date frees the form');
+});
+test('A source lot added and removed, a batch or FIFO tapped during a baking-date lookup never leaves Pack waiting',async()=>{
+  const h=await harness('pack'),lot={id:21,lot_id:21,lot_code:'DEC 14 2026',available_lb:300};let answer,fail;
+  h.setStock(path=>/baked_on/.test(path)?new Promise((done,no)=>{answer=done;fail=no;}):Promise.resolve({lots:[lot],baking_date_applies:true}));await h.pick('source');
+  h.setResolver(async()=>({outcome:'match',match:{id:9,label:'Classic 12x10 OZ Case',name:'Classic 12x10 OZ Case',type:'finished',case_size_lb:7.5}}));await h.pick('target');h.field('cases').value='4';
+  const input=h.find(node=>node.dataset.bakingDate!==undefined),text=()=>h.all(node=>node.textContent).map(node=>node.textContent).join(' | ');
+  const addAndRemove=()=>{h.button('Add a source lot (baking date or delivery)').onclick();h.button('Remove allocation').onclick();};
+  for(const end of [()=>answer({lots:[lot],baked_on:'2026-12-14'}),()=>fail(new Error('gone'))]){
+    input.value='2026-12-14';const late=input.onchange();h.submit();assert.match(h.failures.at(-1),/Still looking/);
+    const tickets=h.tickets.length;addAndRemove();assert.equal(input.value,'','the date is typed again if it is still wanted');assert.doesNotMatch(text(),/Looking for that day/);
+    h.submit();assert.equal(h.tickets.length,tickets+1,'free at once, before the answer');assert.equal('lot_allocations' in h.tickets.at(-1).body,false);
+    end();await late;assert.equal(h.tickets.at(-1).invalidated,undefined,'the late answer changes nothing');h.submit();assert.equal(h.tickets.length,tickets+2);
+  }
+  input.value='2026-12-14';let late=input.onchange();addAndRemove();input.value='2026-12-14';const again=input.onchange();answer({lots:[lot],baked_on:'2026-12-14'});await again;
+  h.submit();assert.equal(h.tickets.at(-1).body.lot_allocations[0].lot_id,21,'a new lookup still works');
+  for(const tap of [()=>h.find(node=>node.dataset.recentLot==='21').onclick(),()=>h.button('Use suggested FIFO (oldest first)').onclick()]){
+    input.value='2026-12-14';late=input.onchange();tap();assert.doesNotMatch(text(),/Looking for that day/);const n=h.tickets.length;h.submit();assert.equal(h.tickets.length,n+1,'the tap alone frees the form');addAndRemove();h.submit();assert.equal(h.tickets.length,n+2);
+    answer({lots:[lot],baked_on:'2026-12-14'});await late;}
+});
+test('Pack of a bought bulk item keeps FIFO without a question',async()=>{
+  const h=await harness('pack');h.setStock(async()=>({lots:[{id:21,lot_id:21,lot_code:'26-11-02-CREA-001',available_lb:300}]}));await h.pick('source');await h.pick('target');h.field('cases').value='4';
+  assert.equal(h.find(node=>node.dataset.bakingDate!==undefined),undefined);h.submit();assert.equal(h.tickets.length,1);
+});
+
+test('After "Receive as a new lot" the form has no FL lot code either, and keeps the rest',async()=>{
+  const h=await harness('receive');await h.pick('product');await h.pick('supplier');h.field('lot_code').value='SHARED-1';h.field('bol_reference').value='BOL-9';h.field('note').value='wet corner';h.submit();
+  const first=h.tickets[0];assert.equal(first.body.lot_code,'SHARED-1');first.options.onNewLot();assert.equal(first.invalidated,undefined,'the draft on screen stays');
+  assert.equal(h.field('lot_code').value,'');first.options.onEdit();h.submit();const {lot_code,...rest}=first.body;assert.deepEqual(h.tickets[1].body,rest);
 });

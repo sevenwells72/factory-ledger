@@ -285,6 +285,10 @@ def facts(cur, alert, env=None):
                    WHERE tl.transaction_id = %s ORDER BY tl.id''', (tx['id'],))
     lines = cur.fetchall()
     removed = float(alert['lb']) < 0
+    # 118: a wrong-lot correction with both lots in one entry moves pounds; nothing was added or removed.
+    back = [line['lot_code'] or '?' for line in lines if float(line['quantity_lb']) > 0]
+    taken = [line['lot_code'] or '?' for line in lines if float(line['quantity_lb']) < 0]
+    both_sides = tx['reason_code'] == 'wrong_lot' and len(lines) == 2 and len(back) == len(taken) == 1
     order = None
     if tx['ticket_id'] is not None:
         cur.execute('''SELECT so.order_number, c.name AS customer_name
@@ -296,7 +300,9 @@ def facts(cur, alert, env=None):
     cur.execute("SELECT count(*) AS n FROM attachments WHERE transaction_id = %s AND kind = 'correction_photo'", (tx['id'],))
     photos = cur.fetchone()['n']
     reason = tx['reason_label'] or tx['adjust_reason'] or tx['reason_code'] or 'not given'
-    if not removed:
+    if both_sides:
+        destination = 'Not applicable: total stock did not change'
+    elif not removed:
         destination = 'Not applicable: stock was added'
     elif order:
         destination = 'Sales order ' + order['order_number'] + (f' ({order["customer_name"]})' if order['customer_name'] else '')
@@ -311,9 +317,10 @@ def facts(cur, alert, env=None):
         'transaction_id': tx['id'], 'receipt_number': tx['receipt_number'],
         'product': ', '.join(dict.fromkeys(line['product_name'] for line in lines)) or 'unknown product',
         'lot': ', '.join(dict.fromkeys(line['lot_code'] or '?' for line in lines)) or 'unknown lot',
-        'change': _lb(alert['lb']) + (' (removed)' if removed else ' (added)'),
+        'change': (f'{_lb(abs(float(alert["lb"])))} back to lot {back[0]}, taken from lot {taken[0]}' if both_sides
+                   else _lb(alert['lb']) + (' (removed)' if removed else ' (added)')),
         'person': reconciliation._who(tx['actor_name'], tx['operator_id']) or 'No name on it (shared login)',
-        'reason': reason, 'destination': destination, 'note': note or None,
+        'reason': reason, 'destination': destination, 'note': note or None, 'both_sides': both_sides,
         'photo': (f'Attached. Open the receipt to see it: {link}' if link else 'Attached') if photos else 'None attached',
         'receipt_link': link,
         'entered': tx['created_at'].astimezone(a3b.PLANT_TIMEZONE).strftime('%b %-d, %Y %-I:%M %p ET'),
@@ -338,6 +345,8 @@ def compose(item, env=None):
     if item.get('kind') == 'kosher_hold':
         return _compose_hold(item, tag)
     subject = f'{tag}Large inventory adjustment: {item["change"].split(" (")[0]} {item["product"]}, lot {item["lot"]}'
+    if item.get('both_sides'):
+        subject = f'{tag}Large wrong-lot correction: {item["product"]}, {item["change"]}'
     intro = (f'An inventory adjustment over {int(a3b.LARGE_CORRECTION_LB)} lb was recorded. It counted in stock right away; '
              'nothing is waiting for your approval.')
     rows = [(label, item[key]) for label, key in _ROWS if item.get(key)]

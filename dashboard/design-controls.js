@@ -23,6 +23,9 @@
   };
   F.recordURL = record => {const u=new URL('/',location.href);u.searchParams.set('searchRecord',JSON.stringify(record));return u.pathname+u.search;};
   F.setRecord = record => {const u=new URL(location.href);if(record){u.searchParams.set('searchRecord',JSON.stringify(record));u.searchParams.delete('query');}else u.searchParams.delete('searchRecord');history.replaceState({},'',u);};
+  // 119: why a lot is on hold and whether that is certain or only possible, in both languages. '' for every other hold.
+  const holdText = v => String(v ?? '').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+  F.holdWhy = row => row?.hold_why ? `<small data-hold-why${row.hold_possible ? ' data-hold-possible' : ''}><span lang="en">${holdText(row.hold_why)}</span> / <span lang="es">${holdText(row.hold_why_es)}</span></small>` : '';
   F.traceURL = (lot,product) => '/traceability.html?v=4&'+new URLSearchParams({lot,direction:'forward',...(product?{product_id:product}:{})});
   F.historyURL = (day,mode='event') => '/?'+new URLSearchParams({section:'activity',day,mode});
   F.filterCards = (input,selector) => {const q=input.value.trim().toLowerCase();document.querySelectorAll(selector).forEach(card=>card.hidden=!card.textContent.toLowerCase().includes(q));};
@@ -77,7 +80,9 @@
       const index=select.value===''?null:Number(select.value);direction.disabled=index===null;
       preferences.sort=select.value;preferences.descending=descending;persist();
       headers.forEach((h,i)=>h.setAttribute('aria-sort',i===index?(descending?'descending':'ascending'):'none'));
-      const ordered=[...groups].sort((a,b)=>{if(index===null)return a.original-b.original;
+      // Orders taken off the board (closed, cancelled) stay below the open ones, however the list is sorted.
+      const off=g=>salesList&&!['open',undefined].includes(g.row.dataset.state)?1:0;
+      const ordered=[...groups].sort((a,b)=>{if(off(a)!==off(b))return off(a)-off(b);if(index===null)return a.original-b.original;
         const av=value(a,index),bv=value(b,index);let cmp;
         const missing=v=>!v||v==='—';if(missing(av)!==missing(bv))return missing(av)?1:-1;
         if(headers[index].classList.contains('num'))cmp=(parseFloat(av.replaceAll(',',''))||0)-(parseFloat(bv.replaceAll(',',''))||0);
@@ -98,7 +103,7 @@
     else if(preferences.sort!==undefined && [...select.options].some(o=>o.value===String(preferences.sort))){select.value=preferences.sort;sort();}
   }
   function init(){
-    [['global-search','Search all records'],['orders-customer-search','Filter by customer'],['supplies-search','Search supplies'],['er-text-filter','Filter expected receipts'],['er-supplier-filter','Find supplier by name or ID'],['lotSearch','Trace a lot'],['notes-search','Filter notes'],['recent-search','Filter recent entries']].forEach(x=>field(...x));
+    [['global-search','Search all records'],['orders-customer-search','Search all orders'],['supplies-search','Search supplies'],['er-text-filter','Filter expected receipts'],['er-supplier-filter','Find supplier by name or ID'],['lotSearch','Trace a lot'],['notes-search','Filter notes'],['recent-search','Filter recent entries']].forEach(x=>field(...x));
     document.querySelectorAll('.site-nav-toggle').forEach(b=>b.innerHTML=F.icon('menu'));
     document.querySelectorAll('.btn-close').forEach(b=>b.innerHTML=F.icon('close'));
     document.querySelectorAll('.graph-ctrl-btn').forEach(b=>{const label=b.getAttribute('aria-label')||'';if(label==='Zoom in'||label==='Zoom out')b.innerHTML=F.icon(label==='Zoom in'?'plus':'minus');});

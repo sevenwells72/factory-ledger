@@ -262,9 +262,11 @@ def test_seven_business_day_deadline_across_weekends_and_dst(entered,expected):
 
 
 @pytest.mark.parametrize('code',[None,'','   ','N/A','unknown'])
-def test_unidentified_receive_exception_uses_entry_not_happened(client,db_cursor,actors,code):
+def test_a_followed_up_lot_opens_its_task_from_entry_not_happened(client,db_cursor,actors,code,monkeypatch):
     from tests.test_write_tickets import seed
+    import lot_confirmation
     from lot_confirmation import identification_deadline
+    monkeypatch.setattr(lot_confirmation,'followed_up',lambda payload: True)   # as before B09
     payload=seed(db_cursor)|{'supplier_lot_code':code,'no_supplier_lot':True,'occurred_at':(main.get_plant_now()-timedelta(days=3)).isoformat()}
     d=prepare(client,'receive',payload,actors['floor']['key'])
     assert d['can_commit'],d

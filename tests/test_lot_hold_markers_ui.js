@@ -3,11 +3,12 @@
 const test=require('node:test');
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const dashboard=fs.readFileSync('dashboard/dashboard.js','utf8');
+const holdWhy=row=>row?.hold_why?'<small data-hold-why>'+row.hold_why+' / '+row.hold_why_es+'</small>':'';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function slice(from,to){const start=dashboard.indexOf(from),end=dashboard.indexOf(to,start);assert.ok(start>=0&&end>start,from);return dashboard.slice(start,end);}
 function run(source,name){
   const context={escHtml:esc,escAttr:esc,fmt:value=>Number(value).toLocaleString('en-US'),operationalLabel:value=>String(value),receiptIdentity:t=>esc(t.receipt_number||''),lateLagText:()=>'',createdAtMeta:()=>'',
-    fmtQtyCases:value=>Number(value).toLocaleString('en-US')+' lb',FLDesign:{date:value=>String(value),dateSortKey:()=>'',traceURL:()=>'trace.html'}};
+    fmtQtyCases:value=>Number(value).toLocaleString('en-US')+' lb',FLDesign:{holdWhy,date:value=>String(value),dateSortKey:()=>'',traceURL:()=>'trace.html'}};
   vm.runInNewContext(source+'\nthis.fn='+name+';',context);return context.fn;
 }
 const entry=lines=>({date:'2026-12-08',entries:[{transaction_id:1,receipt_number:'MK-261208-004',type:'make',created_date:'2026-12-08',created_time:'1:40 PM',lines}]});
@@ -45,7 +46,7 @@ test('Ledger History marks a held lot on its line',async()=>{
   const byId={};const get=id=>byId[id]||(byId[id]=make(id));
   const lines=[{product_name:'Oats',product_id:5,product_type:'ingredient',lot_id:5,lot_code:'OATS-1',quantity_lb:-200},{product_name:'Sunshine Granola',product_id:7,product_type:'batch',lot_id:9,lot_code:'B261208-004',quantity_lb:340,on_hold:true}];
   const context={URL,URLSearchParams,Error,location:{search:'?day=2026-12-08',href:'https://fl.local/history.html?day=2026-12-08'},history:{replaceState(){}},
-    document:{getElementById:get,createElement:make},FLDashboard:{key:async()=>'k'},FLDesign:{date:v=>v,time:v=>String(v),traceURL:()=>'trace.html'},FLReceipts:{link:n=>n},
+    document:{getElementById:get,createElement:make},FLDashboard:{key:async()=>'k'},FLDesign:{holdWhy,date:v=>v,time:v=>String(v),traceURL:()=>'trace.html'},FLReceipts:{link:n=>n},
     FL:{fetchWithTimeout:async()=>({ok:true,json:async()=>({transactions:[{id:1,type:'make',status:'posted',receipt_number:'MK-261208-004',date:'2026-12-08',time:'1:40 PM',created_at:'2026-12-08T18:40:00Z',lines}]})})}};
   vm.runInNewContext(fs.readFileSync('dashboard/history.js','utf8'),context);
   for(let i=0;i<6;i++)await new Promise(resolve=>setImmediate(resolve));
@@ -64,7 +65,7 @@ for(const type of ['batch','finished'])test(`product Lot history marks only held
     const nodes={};
     const get=id=>nodes[id]||(nodes[id]={innerHTML:'',textContent:'',hidden:false,replaceChildren(){this.innerHTML='';},addEventListener(){}});
     const context={URLSearchParams,location:{search:'?product_id=145'},document:{getElementById:get},
-      FLTraceReport:require('../dashboard/trace-report.js'),FLDesign:{date:v=>String(v)},
+      FLTraceReport:require('../dashboard/trace-report.js'),FLDesign:{holdWhy,date:v=>String(v)},
       FLDashboard:{base:'https://staging.example',key:async()=>'screen-test-key'},
       FL:{fetchWithTimeout:async(url,options)=>{
         assert.equal(url,'https://staging.example/dashboard/api/inventory/145/lot-history');
@@ -89,7 +90,7 @@ for(const type of ['batch','finished'])test(`product Lot history marks only held
 });
 
 test('Batch Inventory On-Hand marks the held lot row, and only that row',()=>{
-  const context={escHtml:esc,fmt:value=>Number(value).toLocaleString('en-US'),FLArchive:archive};
+  const context={FLDesign:{holdWhy},escHtml:esc,fmt:value=>Number(value).toLocaleString('en-US'),FLArchive:archive};
   vm.runInNewContext(slice('function estimatedBatchesOnHand(','function renderBatchInventory(')+'\nthis.fn=renderBatchFamilyTable;',context);
   const batch=lots=>[{product_id:7,product_name:'Sunshine Granola',on_hand_lbs:680,batch_count:2,lots}];
   const html=context.fn(batch([{lot_code:'B261211-<001>',product_id:7,on_hand_lbs:340,batch_count:1,on_hold:true},{lot_code:'B261210-002',product_id:7,on_hand_lbs:340,batch_count:1}]));
@@ -100,7 +101,7 @@ test('Batch Inventory On-Hand marks the held lot row, and only that row',()=>{
 });
 
 test('Finished goods on-hand marks the held lot row, and only that row',()=>{
-  const context={escHtml:esc,fmt:value=>Number(value).toLocaleString('en-US'),fmtInt:value=>String(value),fmtWt:value=>String(value),fmtPallets:()=>'',FLArchive:archive,CASES_PER_PALLET:{},
+  const context={FLDesign:{holdWhy},escHtml:esc,fmt:value=>Number(value).toLocaleString('en-US'),fmtInt:value=>String(value),fmtWt:value=>String(value),fmtPallets:()=>'',FLArchive:archive,CASES_PER_PALLET:{},
     isPanelExpanded:()=>true,inventoryUnitCount:(lb,wt)=>wt?Math.floor(lb/wt):null,caseBadgeClass:()=>'stock-healthy',lotHistoryLink:()=>'',bindCollapsibles(){},bindExpandableRows(){},bindLotLinks(){},refreshFinishedGoods(){},showArchiveError(){}};
   vm.runInNewContext(slice('function renderFinishedGoodsPanels(','function showArchiveError(')+'\nthis.fn=renderFinishedGoodsPanels;',context);
   const panel=lots=>({panels:[{id:'setton',title:'Setton',case_weight_lb:10,products:[{product_id:11,product_name:'Setton Granola 10 LB',on_hand_lbs:40,lots}],missing_skus:[]}]}),box={};
@@ -116,7 +117,7 @@ test("a product's lot list marks the held lot, with stock or without",async()=>{
   const body={querySelectorAll:()=>[]},other={classList:{remove(){}}};
   const lots=[{lot_code:'B261211-001',entry_source:'make',on_hand_lbs:340,on_hold:true},{lot_code:'B261210-002',entry_source:'make',on_hand_lbs:340},
     {lot_code:'B261208-004',entry_source:'make',on_hand_lbs:0,on_hold:true},{lot_code:'B261207-001',entry_source:'make',on_hand_lbs:0}];
-  const context={escHtml:esc,escAttr:esc,fmt:value=>Number(value).toLocaleString('en-US'),operationalLabel:value=>String(value),FLDesign:{setRecord(){},traceURL:code=>'trace.html?lot='+code},
+  const context={escHtml:esc,escAttr:esc,fmt:value=>Number(value).toLocaleString('en-US'),operationalLabel:value=>String(value),FLDesign:{holdWhy,setRecord(){},traceURL:code=>'trace.html?lot='+code},
     document:{getElementById:id=>id==='lot-panel-body'?body:other},openLotPanel(){},
     fetchAPI:async()=>({product_name:'Sunshine Granola',product_type:'batch',lots})};
   vm.runInNewContext(slice('async function openProductPanel(','function openSearchRecord(')+'\nthis.fn=openProductPanel;',context);
@@ -129,7 +130,7 @@ test("a product's lot list marks the held lot, with stock or without",async()=>{
 test('Recent Entries shows ON HOLD on the card and on the held line only',()=>{
   const feed={};
   const context={escHtml:esc,escAttr:esc,fmt:value=>Number(value).toLocaleString('en-US'),Intl,URLSearchParams,Date,Math,Number,String,Array,Set,
-    receiptIdentity:t=>esc(t.receipt_number||''),FLDesign:{filterCards(){}},document:{getElementById:id=>id==='recent-entries-feed'?feed:{}}};
+    receiptIdentity:t=>esc(t.receipt_number||''),FLDesign:{holdWhy,filterCards(){}},document:{getElementById:id=>id==='recent-entries-feed'?feed:{}}};
   vm.runInNewContext(slice('function formatBusinessDate(','async function refreshRecentEntries(')+'\nthis.fn=renderRecentEntries;',context);
   const event=(id,number,lines)=>({event_id:'TX-'+id,event_kind:'transaction',transaction_id:id,receipt_number:number,transaction_type:'make',direction:'produced',effective_status:'posted',
     business_date:'2026-12-11',occurred_at:'2026-12-11T15:00:00+00:00',entered_at:'2026-12-11T15:00:00+00:00',lines,correction:null});

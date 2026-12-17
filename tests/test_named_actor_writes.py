@@ -196,6 +196,8 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/exceptions/{exception_id}/reject'),
         # 112: the owner puts a released batch back on hold (preview and record).
         ('GET', '/exceptions/{exception_id}/hold-again'), ('POST', '/exceptions/{exception_id}/hold-again'),
+        # The owner releases every hold one wrong-lot correction placed (list and record).
+        ('GET', '/exceptions/{exception_id}/release-all'), ('POST', '/exceptions/{exception_id}/release-all'),
         # Pilot ship picker: named shipping actors may read available physical lots.
         ('GET', '/ship/lots'),
         ('POST', '/ship/prepare'), ('POST', '/ship/bulk/prepare'),
@@ -230,14 +232,25 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/assistant/session'), ('POST', '/assistant/resume'),
         ('POST', '/assistant/turn'), ('POST', '/assistant/record'),
         ('POST', '/assistant/cancel'), ('POST', '/assistant/attachment'),
-        ('POST', '/assistant/confirm-sku'),
+        ('POST', '/assistant/confirm-sku'), ('POST', '/assistant/receive-new-lot'),
         ('POST', '/assistant/attachment/read'), ('POST', '/assistant/transcribe'),
         # 109: each named person's own notices list (the handlers refuse shared keys).
         ('GET', '/notices'), ('GET', '/notices/count'), ('POST', '/notices/{notice_id}/read'),
         ('POST', '/notices/read-all'), ('POST', '/notices/test'),
         # 111: open orders for the receive form, unmatched deliveries, late link and undo (Luz or Michael).
-        ('GET', '/receive/open-orders'), ('GET', '/receive/unmatched'),
+        ('GET', '/receive/open-orders'), ('GET', '/receive/unmatched'), ('GET', '/receive/by-paperwork'),
         ('POST', '/receive/{transaction_id}/link'), ('POST', '/receive/links/{link_id}/undo'),
+        # To-make list (card B52): read-only, any named person.
+        ('GET', '/production/to-make'),
+        # 114: purchase requests (Arturo enters; Luz or Michael link and cancel; only those three see the list).
+        ('GET', '/purchase-requests'), ('GET', '/purchase-requests/check'), ('POST', '/purchase-requests'),
+        ('POST', '/purchase-requests/{request_id}/link'), ('POST', '/purchase-requests/{request_id}/unlink'),
+        ('POST', '/purchase-requests/{request_id}/cancel'),
+        # 116: counts and their review (the handlers let only Arturo and Michael in).
+        ('GET', '/stock-counts'), ('GET', '/stock-counts/{count_id}/batches'), ('POST', '/stock-counts'),
+        ('POST', '/stock-counts/{count_id}/review'),
+        # 117: the end-of-day check of Ready orders (the handlers let only Arturo and Michael in).
+        ('GET', '/ready-check'), ('POST', '/ready-check/{order_id}'),
     }
     assert ('POST', '/products/resolve') not in main.DASHBOARD_KEY_ALLOWLIST
 

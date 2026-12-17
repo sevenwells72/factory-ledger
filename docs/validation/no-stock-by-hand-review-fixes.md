@@ -1,5 +1,7 @@
 # PR 232 — review fixes and local verification (2026-11-19)
 
+> **Database change 098: Retired December 16, 2026. Do not apply without a new written decision from Michael. It blocks real counts and deliveries.**
+
 Branch: `feat/no-stock-by-hand`. Draft only. No merge or staging/production deployment, database query or inventory write was performed. An unintended automatic Netlify PR preview was created and removed, as recorded below. The owner-approved cumulative under-one-pack cap is retained unchanged.
 
 ## Five review findings

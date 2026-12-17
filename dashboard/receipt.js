@@ -9,7 +9,7 @@
     if(receipt.action==='resolve_exception'&&receipt.draft?.resolution_kind==='unverified'){const p=ui.el('p',undefined,card);p.className='notice';p.dataset.unverified='';const b=ui.el('span',ui.t('Unverified','Sin verificar'),p);b.className='badge-unverified';p.append(' ');ui.el('span',ui.t('Closed without a count. No stock was changed.','Cerrada sin conteo. No se cambió el inventario.'),p);}
     if(stockRules&&receipt.action==='receive'&&state.state==='voided'){
       const again=ui.el('button',ui.t('Receive again','Recibir de nuevo'),card);again.type='button';
-      again.onclick=()=>{const d=receipt.draft||{},r=receipt.response||{};sessionStorage.setItem('fl-receive-carry',JSON.stringify({product_id:d.product_id||r.product_id,product_name:d.product_name||r.product_name,supplier_id:d.supplier_id||r.supplier_id,supplier_name:d.supplier_name||r.supplier_name,lot_code:r.lot_code||d.lot_code,supplier_lot_code:r.supplier_lot_code||d.supplier_lot_code,no_supplier_lot:d.no_supplier_lot||r.identity_status==='unidentified'||d.identity_status==='unidentified'||['N/A','NO LOT ON LABEL'].includes(String(r.supplier_lot_code||d.supplier_lot_code).toUpperCase()),bol_reference:r.bol_reference||d.bol_reference}));location.href=FLReceipts.page('entry.html',{action:'receive'});};
+      again.onclick=()=>{const d=receipt.draft||{},r=receipt.response||{};sessionStorage.setItem('fl-receive-carry',JSON.stringify({product_id:d.product_id||r.product_id,product_name:d.product_name||r.product_name,supplier_id:d.supplier_id||r.supplier_id,supplier_name:d.supplier_name||r.supplier_name,lot_code:r.lot_code||d.lot_code,...(()=>{const own=d.supplier_id||r.supplier_id,listed=(r.supplier_lot_entries||d.supplier_lot_entries||[]).filter(e=>e.supplier_lot_code),mine=e=>!e.supplier_id||e.supplier_id===own;if(listed.length){const codes=listed.filter(mine).map(e=>e.supplier_lot_code),others=listed.filter(e=>!mine(e)).map(e=>({code:e.supplier_lot_code,supplier_id:e.supplier_id,supplier_name:e.supplier_name}));return {supplier_lot_code:codes[0]||'',more_supplier_lots:[...codes.slice(1),...others]};}return {supplier_lot_code:r.supplier_lot_code||d.supplier_lot_code};})(),no_supplier_lot:d.no_supplier_lot||r.identity_status==='unidentified'||d.identity_status==='unidentified'||['N/A','NO LOT ON LABEL'].includes(String(r.supplier_lot_code||d.supplier_lot_code).toUpperCase()),bol_reference:r.bol_reference||d.bol_reference}));location.href=FLReceipts.page('entry.html',{action:'receive'});};
     }
     if(state.voidReceipt){const p=ui.el('p',ui.t('Voided by receipt ','Anulado por el recibo '),card);const a=ui.el('a',state.voidReceipt,p);a.href=FLReceipts.link(state.voidReceipt);}
     const data={action:receipt.action,status:receipt.status,actor:receipt.actor,happened_at:receipt.happened_at,entered_at:receipt.entered_at,supplier_lot_code:receipt.supplier_lot_code,bol_reference:receipt.bol_reference,transactions:receipt.transactions,lots:receipt.lots,shipment:receipt.shipment,order:receipt.order,warnings:receipt.warnings,acknowledged:receipt.acknowledged,draft:receipt.draft,response:receipt.response};
@@ -17,13 +17,28 @@
     // 113: who pressed the owner's approval (or, on the XR receipt, the release) this receipt records.
     const pressLine=(press,heldAgain=false)=>{const p=ui.el('p',ui.t(ui.pressText(press,'en',heldAgain),ui.pressText(press,'es',heldAgain)),card);p.className='press-line';p.dataset.ownerPress=press.pressed_by||'not_recorded';};
     if(receipt.owner_press)pressLine(receipt.owner_press);
-    const holds=receipt.lot_holds||[],holdsAllReleased=holds.length>0&&holds.every(h=>h.released_at);
+    const holds=receipt.lot_holds||[];
     holds.forEach(h=>{const name=(h.product_name?h.product_name+' ':''),who=h.released_by||'—';
       const p=h.released_at?ui.el('p',ui.t('Hold RELEASED — '+name+'lot '+h.lot_code+'. Released by '+who+' on '+ui.plantTime(h.released_at,'en')+'. Note: '+(h.release_note||'—'),'Retención LIBERADA — '+name+'lote '+h.lot_code+'. Liberado por '+who+' el '+ui.plantTime(h.released_at,'es')+'. Nota: '+(h.release_note||'—')),card)
-        :ui.el('p',ui.t('ON HOLD now — '+name+'lot '+h.lot_code+' cannot ship until Michael releases it. Held since '+ui.plantTime(h.held_at,'en')+'.'+(h.reason_code==='OWNER_REHOLD'?' Put back on hold by Michael: '+(h.hold_note||'—'):''),'RETENIDO ahora — '+name+'lote '+h.lot_code+' no se puede enviar hasta que Michael lo libere. Retenido desde '+ui.plantTime(h.held_at,'es')+'.'+(h.reason_code==='OWNER_REHOLD'?' Michael la volvió a retener: '+(h.hold_note||'—'):'')),card);
-      if(h.released_at&&h.on_hold){ui.el('p',ui.t('This lot is still ON HOLD under another hold and cannot ship.','Este lote sigue RETENIDO por otra retención y no se puede enviar.'),card).className='notice bad';}p.className=h.released_at?'good':'notice bad';p.dataset.lotHold=h.released_at?'released':'open';if(h.hold_press)pressLine(h.hold_press,true);if(h.press&&!(receipt.action==='resolve_exception'&&receipt.owner_press))pressLine(h.press);});
-    (receipt.warnings||[]).forEach(w=>{const past=holdsAllReleased&&['KOSHER_OATS_HOLD','PACKED_LOT_WILL_BE_HELD'].includes(w?.code);const p=ui.el('p',past?ui.t('When this was recorded: '+ui.text(w,'en'),'Cuando se registró: '+ui.text(w,'es')):ui.text(w,ui.lang),card);p.className='notice';if(past)p.dataset.holdWarningPast='';});
-    const view=ui.el('div',undefined,card);view.innerHTML=ui.draftHtml(ui.receiptData(data));
+        :ui.el('p',ui.t('ON HOLD now — '+name+'lot '+h.lot_code+' cannot ship until Michael releases it. Held since '+ui.plantTime(h.held_at,'en')+'.'+(h.reason_code==='OWNER_REHOLD'?' Put back on hold by Michael: '+(h.hold_note||'—'):h.why?' '+h.why:''),'RETENIDO ahora — '+name+'lote '+h.lot_code+' no se puede enviar hasta que Michael lo libere. Retenido desde '+ui.plantTime(h.held_at,'es')+'.'+(h.reason_code==='OWNER_REHOLD'?' Michael la volvió a retener: '+(h.hold_note||'—'):h.why_es?' '+h.why_es:'')),card);
+      if(h.released_at&&h.on_hold){ui.el('p',ui.t('This lot is still ON HOLD under another hold and cannot ship.','Este lote sigue RETENIDO por otra retención y no se puede enviar.'),card).className='notice bad';}p.className=h.released_at?'good':'notice bad';p.dataset.lotHold=h.released_at?'released':'open';if(h.certainty)p.dataset.holdCertainty=h.certainty;if(h.hold_press)pressLine(h.hold_press,true);if(h.press&&!(receipt.action==='resolve_exception'&&receipt.owner_press))pressLine(h.press);});
+    // B79: a saved "will be put ON HOLD" warning tells what happened then, with its date. What the hold is NOW is said only by the lines above.
+    // An entry still waiting for approval (or rejected) was not recorded: its wording stays as drafted.
+    const holdWarnings=receipt.status==='committed'?['KOSHER_OATS_HOLD','PACKED_LOT_WILL_BE_HELD']:[];
+    const asRecorded=text=>String(text||'')
+      .replace('The batch will be saved and put ON HOLD. Michael is emailed at once. It cannot ship until Michael releases it.','The batch was saved and put ON HOLD.')
+      .replace('The packed lot will be put ON HOLD too and cannot ship until Michael releases it.','The packed lot was put ON HOLD too.')
+      .replace('La tanda se guarda y queda RETENIDA. Se avisa a Michael por correo de inmediato. No se puede enviar hasta que Michael la libere.','La tanda se guardó y quedó RETENIDA.')
+      .replace('El lote empacado también quedará RETENIDO y no se puede enviar hasta que Michael lo libere.','El lote empacado también quedó RETENIDO.');
+    const dated=value=>Array.isArray(value)?value.map(dated):!value||typeof value!=='object'?value:holdWarnings.includes(value.code)
+      ?{...value,message:'When this was recorded: '+asRecorded(ui.text(value,'en')),message_es:'Cuando se registró: '+asRecorded(ui.text(value,'es'))}
+      :Object.fromEntries(Object.entries(value).map(([key,item])=>[key,dated(item)]));
+    // 119: "will go on hold" is said by what happened (WRONG_LOT_HOLD_SAVED) and the live lines above once it is recorded.
+    const holdSaved=(receipt.response?.warnings||[]).some(w=>w?.code==='WRONG_LOT_HOLD_SAVED');
+    dated(receipt.warnings||[]).filter(w=>!(holdSaved&&w?.code==='WRONG_LOT_HOLD')).forEach(w=>{const past=holdWarnings.includes(w?.code);const p=ui.el('p',past?ui.t(w.message,w.message_es):ui.text(w,ui.lang),card);p.className='notice';if(past)p.dataset.holdWarningPast='';});
+    if(state.state!=='voided')(receipt.response?.warnings||[]).filter(w=>String(w?.code||'').startsWith('WRONG_LOT_')&&!(receipt.warnings||[]).some(x=>x.code===w.code)).forEach(w=>{const p=ui.el('p',ui.t(w.message,w.message_es||w.message),card);p.className='notice bad';});
+    ui.wrongLotSides?.(card,receipt.response?.wrong_lot?receipt.response:receipt.draft||{},receipt.status!=='committed',state.state==='voided');
+    const view=ui.el('div',undefined,card);view.innerHTML=ui.draftHtml(ui.receiptData(dated(data)));
     const photos=receipt.attachments||receipt.response?.attachments||[];
     if(photos.length){const section=ui.el('section',undefined,card);section.className='receipt-photos';ui.el('h3',ui.t('Receipt photos','Fotos del recibo'),section);
       const names={lot_tag:['Lot tag','Etiqueta de lote'],bol:['BOL','BOL'],truck_photo:['Truck','Camión'],signed_packing_slip:['Signed packing slip','Nota de empaque firmada'],correction_photo:['Correction','Corrección']};
@@ -54,6 +69,19 @@
         resolution.scrollIntoView({block:'start',behavior:'smooth'});
       };
     }
+    // "No supplier lot number found" opens no task (B09): if the number turns up later, Arturo or Michael enter it here.
+    if(ui.session.token&&FLDashboard.writesEnabled&&receipt.action==='receive'&&state.state==='recorded'&&['arturo','michael'].includes(String(ui.session.actor?.name||'').toLowerCase()))
+      for(const lot of (receipt.lots||[]).filter(l=>l.identity_status==='unidentified')){
+        const form=ui.el('form',undefined,card);form.className='fields';form.dataset.flWriteUi='';form.dataset.supplierLotLater=lot.id;
+        ui.el('p',ui.t('Found the supplier’s lot number for lot '+lot.lot_code+' later? Enter it here.','¿Encontró después el número de lote del proveedor del lote '+lot.lot_code+'? Escríbalo aquí.'),form);
+        const label=ui.el('label',ui.t('Supplier lot number','Número de lote del proveedor'),form),code=ui.el('input',undefined,label);code.name='supplier_lot_code';code.required=true;code.maxLength=200;code.disabled=busy;
+        const go=ui.el('button',ui.t('Review the number','Revisar el número'),form);go.type='submit';go.disabled=busy;
+        form.onsubmit=event=>{event.preventDefault();if(busy||!code.value.trim())return;
+          ticket?.invalidate();resolution.replaceChildren();
+          ticket=ui.ticketCard(resolution,'/lots/'+lot.id+'/supplier-lot/prepare',{supplier_lot_code:code.value.trim(),reason_code:'data_entry_error',note:'Supplier lot number found after receiving',client_source:'dashboard'},{receiptPrefix:'LOT',allowPhoto:false,
+            onBusy(value){busy=value;document.getElementById('sign-out').disabled=value;render();},onRecorded(){load();}});
+          resolution.scrollIntoView({block:'start',behavior:'smooth'});};
+      }
     const link=ui.el('a',ui.t('Open exceptions','Ver excepciones'),card);link.dataset.flWriteUi='';link.href=FLReceipts.page('exceptions.html',{receipt:receipt.receipt_number});
   }
   async function today({background=false}={}){

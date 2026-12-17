@@ -1,3 +1,5 @@
+-- Retired December 16, 2026. Do not apply without a new written decision from Michael. It blocks real counts and deliveries.
+--
 -- Owner-approved receiving and hand-addition rules. No historical ledger writes.
 -- Apply separately with owner approval, as table owner, in one transaction.
 CREATE TABLE IF NOT EXISTS under_pack_counts (

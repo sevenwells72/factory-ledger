@@ -154,6 +154,11 @@ def _controlled(cur, ids):
     return {r['id']: r['name'] for r in cur.fetchall()}
 
 
+def is_controlled(cur, product_id):
+    """True for an ingredient the rule watches (Oats)."""
+    return bool(_controlled(cur, [product_id]))
+
+
 def required_tier(cur, batch, ingredient_id):
     """'extra_kosher' for a controlled ingredient of a kosher-oats batch, else None
     (no rule: a regular batch may use any oats, card 02.5; and out of Yashan season,

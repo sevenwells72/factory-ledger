@@ -1042,6 +1042,19 @@ _TIER_MATRIX = [
         "quiet",
         [],
     ),
+    (
+        "fully-shipped-and-never-ticked-ready",    # 42 orders on 2026-12-16
+        dict(days_out=-43, fulfillment="shipped", floor_ready=False),
+        "quiet",
+        [],
+    ),
+    (
+        "partly-shipped-keeps-its-warning",
+        dict(days_out=-3, fulfillment="partial", floor_ready=False),
+        "warning",
+        ["3 days overdue — stock on hand",
+         "Not Ready to Ship — 3 days overdue"],
+    ),
     # ── warning: Ready to Ship unset with the date closing in ─────────────
     (
         "not-ready-tomorrow",
@@ -2009,6 +2022,42 @@ def test_list_overdue_uses_state_and_effective_fulfillment_like_counts(
         [order_id] if expected_overdue else [])
     after = client.get("/sales/orders/counts").json()["overdue"]
     assert after - before == int(expected_overdue)
+
+
+@pytest.mark.db
+def test_an_order_with_nothing_left_to_ship_is_never_late_or_not_ready(db_cursor, client):
+    """2026-12-16: 42 fully shipped orders without the Ready tick said "Not Ready to Ship"."""
+    before = client.get("/sales/orders/counts").json()["overdue"]
+    customer_id, token = _seed_customer(db_cursor)
+    product_id, lot_id = _seed_product(db_cursor, token, with_lot=True, stock=1000)
+    service_id, _ = _seed_product(db_cursor, token, service=True)
+
+    def order(*lines):
+        order_id, _ = _seed_order(db_cursor, customer_id, token, floor_ready=False,
+                                  ship_date=main._factory_today() - timedelta(days=43))
+        for product, pounds, shipped, status in lines:
+            line_id = _add_line(db_cursor, order_id, product, pounds, status=status)
+            if shipped:
+                _post_ship(db_cursor, line_id, product, lot_id, shipped, recorded=shipped)
+        return order_id
+    shipped, cancelled = (product_id, 100, 100, "pending"), (product_id, 50, 0, "cancelled")
+    charge, waiting = (service_id, 1, 0, "pending"), (product_id, 60, 0, "pending")
+    done = [order(shipped), order(shipped, cancelled), order(shipped, charge), order(cancelled), order(cancelled, charge)]
+    late = [order(shipped, waiting), order((product_id, 100, 40, "pending")), order(waiting, cancelled)]
+    unfinished = [order(), order(charge)]      # nothing typed yet, or charges only: not done
+
+    rows = {r["order_id"]: r for r in client.get("/sales/orders", params={"customer": token}).json()["orders"]}
+    for order_id in done + late + unfinished:
+        row, detail = rows[order_id], client.get(f"/sales/orders/{order_id}").json()
+        assert detail["health"] == row["health"] and detail["nothing_to_ship"] is row["nothing_to_ship"] is (order_id in done)
+        assert row["overdue"] is (order_id not in done)
+        if order_id in done:
+            assert row["health"]["reasons"] == [] and row["health"]["level"] == "quiet"
+        else:
+            assert "Not Ready to Ship — 43 days overdue" in row["health"]["reasons"]
+    listed = client.get("/sales/orders", params={"customer": token, "overdue_only": True}).json()["orders"]
+    assert {r["order_id"] for r in listed} == set(late + unfinished)
+    assert client.get("/sales/orders/counts").json()["overdue"] - before == len(late + unfinished)
 
 
 @pytest.mark.db
