@@ -10618,6 +10618,11 @@ def _append_transaction_correction(
         receipt_actor = actor_identity or resolution_receipts.correction_actor(cur, entered_by_actor_id, operator_id)
         resolution_receipts.require_void(sys.modules[__name__], cur, receipt_actor, transaction_id)
 
+    ship_context = None
+    if transaction['type'] == 'ship' and event_type in ('void', 'restore'):
+        import order_shipment_sync
+        ship_context = order_shipment_sync.context(sys.modules[__name__], cur, transaction_id, lock=True)
+
     restore_product_ids = []
     prepared_restore = None
     if event_type == "restore" and transaction["type"] == "ship":
@@ -10707,6 +10712,9 @@ def _append_transaction_correction(
         if unknown_line_ids:
             result["allocation_reactivation_unknown"] = True
             result["allocation_reactivation_unknown_line_ids"] = unknown_line_ids
+
+    if ship_context:
+        order_shipment_sync.apply(sys.modules[__name__], cur, ship_context, result)
 
     # Trace emission (§3.4, §10): append the audit marker AFTER every
     # allocation side-write above. Marker only — correction_id set, no lot
@@ -17492,6 +17500,9 @@ def _ship_order_prior_receipt(cur, order_id, request_hash):
                       AND EXISTS (SELECT 1 FROM shipment_lines sl
                                     JOIN ledger_current_transactions t ON t.id = sl.transaction_id
                                    WHERE sl.shipment_id = r.shipment_id AND t.effective_status = 'posted')
+                      AND NOT EXISTS (SELECT 1 FROM shipment_lines sl
+                                        JOIN ledger_current_transactions t ON t.id = sl.transaction_id
+                                       WHERE sl.shipment_id = r.shipment_id AND t.effective_status = 'voided')
                     ORDER BY r.created_at DESC LIMIT 1""",
                 (order_id, request_hash, SHIP_ORDER_RETRY_WINDOW_MINUTES))
     return cur.fetchone()
