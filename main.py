@@ -10636,7 +10636,9 @@ def _append_transaction_correction(
             ship_balances.stop('SPLIT_RESTORE', 'This shipment changed two orders. Review both orders before recording another shipment.',
                                'Este envío cambió dos pedidos. Revisa ambos antes de registrar otro envío.')
         import order_shipment_sync
-        ship_context = order_shipment_sync.context(sys.modules[__name__], cur, transaction_id, lock=True, split=bool(split))
+        ship_context = order_shipment_sync.context(
+            sys.modules[__name__], cur, transaction_id, lock=True, split=bool(split), actor=actor_identity, event=event_type,
+            approved=(receipt_ticket or {}).get('payload', {}).get('order_review'))
         if split and not ship_context:
             ship_balances.changed()
 

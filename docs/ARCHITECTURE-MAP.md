@@ -30,6 +30,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
   - `main.py::# ADJUST ENDPOINTS`, `main.py::# VOID TRANSACTION ENDPOINT`
   - `main.py::# TRANSACTION HISTORY ENDPOINTS`, `main.py::# LOT REASSIGNMENT ENDPOINTS`, `main.py::# FOUND INVENTORY ENDPOINTS`
   - `main.py::def void_transaction`
+  - `order_shipment_sync.py` projects and reconciles order shipments. `resolution_receipts.py` binds changed orders and restores to the named owner’s VD review, confirmation and typed reason. `tests/test_order_shipment_sync.py` covers status, charges and alerts.
   - `lot_confirmation.py`, `supplier_lot_tickets.py`
 - Rules: inventory sums only `transactions.status='posted'`. Never edit or delete transactions (see `VOID_SEMANTICS_RUNBOOK.md`). Never give pooled lots a single supplier lot.
 - Hand additions: `stock_by_hand.py` (`live_at`, `receive`, `addition`, `require_paired_move`, `validate_pair`), migration `migrations/098_no_stock_by_hand.sql` and its down file. **098: Retired December 16, 2026. Do not apply without a new written decision from Michael. It blocks real counts and deliveries.** Shared posting cores and `ticket_actions.py` call the guards under lot locks. Lifetime allowance usage and paired-move identity use dedicated tables. Tests: `tests/test_no_stock_by_hand.py`; rollout: `docs/deployments/no-stock-by-hand.md`.
