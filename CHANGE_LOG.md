@@ -1,5 +1,33 @@
 # Change Log
 
+## 2026-12-17 12:55 — Integrate review fixes from 357 into the rehearsal
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/save-feedback.js`, `dashboard/traceability.html`, `main.py`, `resolution.py`, `tests/test_screen_input.js`, `tests/test_screen_input.py`
+- **What changed:** Keep the earlier resolutions and combine the corrected workflow and regression tests.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 12:45 — Require deliberate ship and trace choices and check visible numbers on save
+- **File(s) changed:** `resolution.py`, `main.py`, `dashboard/traceability.html`, `dashboard/save-feedback.js`
+- **What changed:** Filter orders by state, include exact internal lots in the lookup, continue on lookup failure and revalidate visible fields at review.
+- **Why:** Prevent silent selections and allow corrected entries and navigation.
+
+---
+
+## 2026-12-17 12:44 — Match the primary review button
+- **File(s) changed:** `tests/test_screen_input.js`
+- **What changed:** Exercise the same primary class used by Ship.
+- **Why:** Reproduce hidden line refusal.
+
+---
+
+## 2026-12-17 12:44 — Reproduce ship and trace ambiguity and stale comma marks
+- **File(s) changed:** `tests/test_screen_input.py`, `tests/test_screen_input.js`
+- **What changed:** Cover explicit order states, older lots and phone interactions in Chrome.
+- **Why:** Test the screen review findings before changing the implementation.
+
+---
+
 ## 2026-12-17 12:22 — Integrate owner shipment review and safe split voids into the rehearsal
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/ledger-ticket.js`, `dashboard/receipt.html`, `dashboard/receipt.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `order_shipment_sync.py`, `resolution_receipts.py`, `ship_balances.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_order_shipment_sync.py`, `tests/test_ship_balances.py`, `write_tickets.py`
 - **What changed:** Retain whole delivery tickets, shared feedback and both receipt layouts with the new reason and confirmation controls.

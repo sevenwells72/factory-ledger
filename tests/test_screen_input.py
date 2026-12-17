@@ -43,3 +43,31 @@ def test_supplier_marks_and_ship_identifiers(client, db_cursor):
         d=r.json()
         row=next(row for row in ([d['match']] if d.get('match') else d['candidates']) if row['id']==oid)
         assert (row['customer_name'],row['requested_ship_date'],row['customer_po'])==('New Meadow Orchard','2028-05-03','PF-563')
+
+@pytest.mark.db
+@pytest.mark.parametrize("state", [None,"closed"])
+def test_ship_partial_needs_a_choice(client,db_cursor,state):
+    c=db_cursor
+    c.execute("INSERT INTO customers(name) VALUES ('Lavender Station') RETURNING id")
+    cid=c.fetchone()['id']
+    c.execute("""INSERT INTO sales_orders(customer_id,order_number,state,state_reason)
+                 VALUES (%s,'SO-PARK-101','open',NULL),(%s,'SO-PARK-102','closed','short_closed'),
+                 (%s,'SO-PARK-103','cancelled','other')""",(cid,)*3)
+    for q in ['Lavender','PARK-10']:
+        r=client.post('/resolve',headers={'X-API-Key':main.DASHBOARD_API_KEY},
+            json=dict(kind='order',query=q,context=dict(action='ship',state=state)))
+        assert r.status_code==200,r.text
+        d=r.json()
+        assert [o['state'] for o in d['candidates']]==[state or 'open']
+        assert d['outcome']=='ambiguous' and not d['match']
+
+
+@pytest.mark.db
+def test_internal_match_outside_recent_lots(client,db_cursor):
+    c=db_cursor
+    pid=seed(c)['product_id']
+    c.execute("INSERT INTO lots(product_id,lot_code) VALUES (%s,'MAPLE-903')",(pid,))
+    c.execute("INSERT INTO lots(product_id,lot_code) SELECT %s,'OTHER-'||i FROM generate_series(1,105) i",(pid,))
+    c.execute("INSERT INTO lots(product_id,lot_code,supplier_lot_code) VALUES (%s,'MILL-19','MAPLE-903')",(pid,))
+    r=client.get('/trace/lot-options?query=maple-903',headers={'X-API-Key':main.DASHBOARD_API_KEY})
+    assert {o['lot_code'] for o in r.json()['lots'] if o['exact']}=={'MAPLE-903','MILL-19'}

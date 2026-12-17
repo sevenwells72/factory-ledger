@@ -11607,13 +11607,15 @@ def supplier_lot_options(query: str = Query(..., min_length=1, max_length=256), 
     """Look up supplier marks across the catalog, including additional codes on one receipt."""
     with get_transaction() as cur:
         cur.execute("""WITH codes AS (
-            SELECT id AS lot_id,supplier_lot_code FROM lots WHERE supplier_lot_code IS NOT NULL
-            UNION SELECT lot_id,supplier_lot_code FROM lot_supplier_codes WHERE supplier_lot_code IS NOT NULL
+            SELECT id AS lot_id,lot_code AS supplier_lot_code,true AS internal FROM lots
+             WHERE lower(trim(lot_code))=lower(%s)
+            UNION SELECT id,supplier_lot_code,false FROM lots WHERE supplier_lot_code IS NOT NULL
+            UNION SELECT lot_id,supplier_lot_code,false FROM lot_supplier_codes WHERE supplier_lot_code IS NOT NULL
         ) SELECT l.id AS lot_id,l.lot_code,l.product_id,p.name AS product_name,
-                 c.supplier_lot_code,lower(trim(c.supplier_lot_code))=lower(%s) AS exact
+                 c.internal,c.supplier_lot_code,lower(trim(c.supplier_lot_code))=lower(%s) AS exact
             FROM codes c JOIN lots l ON l.id=c.lot_id JOIN products p ON p.id=l.product_id
            WHERE %s<>'' AND strpos(lower(c.supplier_lot_code),lower(%s))>0
-           ORDER BY exact DESC,l.id DESC,c.supplier_lot_code LIMIT 51""",(query.strip(),)*3)
+           ORDER BY exact DESC,c.internal DESC,l.id DESC,c.supplier_lot_code LIMIT 51""",(query.strip(),)*4)
         options = cur.fetchall()
         return {'lots':options[:50],'more':len(options)>50}
 

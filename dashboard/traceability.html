@@ -385,6 +385,7 @@ svg text { font-family: var(--font); }
 </div>
 
 <!-- Status -->
+<div role="status" id="supplierNote"></div>
 <div class="status-bar" id="statusBar">Enter a lot code above to trace its supply chain.</div>
 
 <!-- Graph -->
@@ -548,11 +549,11 @@ function showSupplierOptions(result) {
   if(!result.lots.length)return;
   const list=document.createDocumentFragment();
   const label=document.createElement('div');label.className='search-group-label';
-  label.textContent='Supplier lots / Lotes del proveedor';list.append(label);
+  label.textContent='Matching lots / Lotes que coinciden';list.append(label);
   for(const lot of result.lots){
     const option=document.createElement('button');option.type='button';option.className='search-item';
     option.style.cssText='width:100%;color:inherit;text-align:left;background:transparent;white-space:normal';
-    option.textContent=lot.supplier_lot_code+' → '+lot.lot_code+' · '+lot.product_name;
+    option.textContent=(lot.internal?'':lot.supplier_lot_code+' → ')+lot.lot_code+' · '+lot.product_name;
     option.onclick=()=>selectLot(lot.lot_code,lot.product_id);list.append(option);
   }
   if(result.more)list.append('Narrow your search / Precisa la búsqueda');
@@ -627,18 +628,21 @@ async function runTrace() {
   let lotCode = selectedLotCode || searchInput.value.trim();
   if (!lotCode) return;
   clearTimeout(debounceTimer);
+  const note=document.getElementById('supplierNote');note.textContent='';
   if(!selectedProductId){
     const original=lotCode;
     let result;
     try{result=await supplierOptions(original);}catch{
-      setStatus('error','Supplier search unavailable. Retry. / Búsqueda no disponible. Intenta de nuevo.');return;
+      if(searchInput.value.trim()!==original||selectedProductId)return;
+      note.textContent='Supplier search unavailable. Checking our lot number only. / Búsqueda del proveedor no disponible. Solo se busca nuestro número de lote.';
+      result={lots:[]};
     }
     if(searchInput.value.trim()!==original||selectedProductId)return;
     const exact=result.lots.filter(l=>l.exact);
-    const internal=lotIndex.filter(l=>l.lot_code.toLowerCase()===original.toLowerCase());
-    const ids=new Set([...exact,...internal].map(l=>l.lot_id));
-    if(exact.length && ids.size!==1){
-      await filterLots(original);setStatus('error','Choose the correct lot. / Elige el lote correcto.');return;
+    const choices=new Map(exact.map(l=>[l.lot_id,l]));
+    if(choices.size>1 || (result.more && exact.length===result.lots.length)){
+      ++lookupGeneration;dropdown.replaceChildren();
+      showSupplierOptions({lots:[...choices.values()],more:result.more});setStatus('error','Choose the correct lot. / Elige el lote correcto.');return;
     }
     if(exact.length){lotCode=exact[0].lot_code;selectLot(lotCode,exact[0].product_id);}
   }
