@@ -19,7 +19,8 @@ TABLES = ('transactions', 'lots', 'lot_supplier_codes', 'expected_receipts', 're
 
 def enabled(cur):
     cur.execute("SELECT to_regclass('current_supplier_joins') IS NOT NULL AS enabled")
-    return cur.fetchone()['enabled']
+    row = cur.fetchone()
+    return row['enabled'] if isinstance(row, dict) else row[0]      # the nightly scripts read plain rows
 
 
 def project(cur, sql):

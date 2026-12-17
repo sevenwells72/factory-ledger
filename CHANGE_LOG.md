@@ -1,5 +1,40 @@
 # Change Log
 
+## 2026-12-16 23:42 — Closing as shipped, not recorded names Michael for every refusal (pull request 350)
+- **File(s) changed:** `dashboard/so-list-actions.js`, `tests/test_so_list_actions_ui.js`
+- **What changed:** The refusal for that one reason says only the owner can, also on the four-name screen
+- **Why:** Codex recheck
+
+---
+
+## 2026-12-16 23:33 — Order messages: plain status words and the right people (pull request 350)
+- **File(s) changed:** `main.py`, `order_tickets.py`, `order_notices.py`, `dashboard/dashboard.js`, `dashboard/so-list-actions.js`, `dashboard/index.html`, `dashboard/office.html`, `tests/test_order_messages.py`, `tests/test_so_list_actions_ui.js`, `tests/test_update_notice.js`, `tests/visual/run-so-exit-actions.mjs`
+- **What changed:** Order messages say partly shipped or in production instead of the internal code, in Spanish too. A refusal to close, cancel, reopen or change an order names who can: Luz, Miriam or Michael, and only Michael to reopen. New version marks so open screens load the new words.
+- **Why:** Independent review: raw codes inside sentences, and two messages sent people to the wrong person after pull request 343
+
+---
+
+## 2026-12-16 22:27 — Retain the blank price warning on the order page
+- **File(s) changed:** `dashboard/dashboard.js`
+- **What changed:** Keep the established wording and the instruction to enter or restore the agreed price.
+- **Why:** Preserve the phrase checked by the browser flow.
+
+---
+
+## 2026-12-16 22:24 — Keep the no-change prompt consistent on both order forms
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/office-logic.js`, `main.py`, `order_tickets.py`
+- **What changed:** Retain the familiar opening, add the next step on both forms and align the translation fields.
+- **Why:** Cover the second copy found while running Office tests.
+
+---
+
+## 2026-12-16 22:23 — Clarify order refusals in English and Spanish
+- **File(s) changed:** `assistant_replies.py`, `dashboard/dashboard.js`, `dashboard/office-logic.js`, `dashboard/office.js`, `dashboard/so-list-actions.js`, `main.py`, `order_tickets.py`, `ship_tickets.py`, `tests/test_so_list_actions_ui.js`, `tests/test_order_messages.py`
+- **What changed:** Give employees the reason and next step on order changes. Check both languages and the original refusal codes.
+- **Why:** Complete the deferred A26 order review while retaining A53 prompts.
+
+---
+
 ## 2026-12-16 22:14 — Cover partially shipped orders and shared sign-in
 - **File(s) changed:** `weekly_view.py`, `tests/test_order_exit_people.py`, `tests/test_session_shift_fix_ui.js`, `tests/test_shift_summary_ui.js`, `dashboard/shift-summary.js`, `docs/operating-model/05-guide-michael.md`
 - **What changed:** Added a distinct reason when the remainder of a partly shipped line is dropped. Kept the summary paused for shared sign-in and older browsers.

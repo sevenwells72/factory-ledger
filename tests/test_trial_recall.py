@@ -1544,3 +1544,30 @@ def test_old_production_typed_in_later_is_still_old(plant):
         patch.setattr(trial_recall.BackwardTrace, '_trace_lot_origin', typed_late)
         analysis, _ = drill(plant, sheet())
     assert analysis['backward']['flags'] == [] and analysis['full_recall_possible'] == 'yes'
+
+
+@pytest.mark.db
+def test_a_joined_supplier_reads_as_the_kept_one(plant):
+    """120: a delivery on the duplicate record and a paper with either name still agree after a join."""
+    chain = plant.chain()
+    kept = plant.name('Sugar Supplies')
+    plant.cur.execute('INSERT INTO suppliers (name) VALUES (%s) RETURNING id', (kept,))
+    keep = plant.cur.fetchone()['id']
+    read = sheet(plant.form_row(chain['on'], chain['sugar_lot'], ['Sugar brown-50lbs-225']))
+
+    def supplier(printed):
+        analysis, _ = drill(plant, read, bol=good_bol(plant, supplier_name=printed))
+        return next(f for f in analysis['forward']['document_fields'] if f['field'] == 'Supplier')
+    assert supplier(kept)['status'] == 'disagree'                     # two records, not joined yet
+    for name in ('109_person_notices', '111_receive_po_matching', '120_supplier_joins'):
+        plant.cur.execute((ROOT / f'migrations/{name}.sql').read_text())
+    plant.cur.execute("""INSERT INTO supplier_join_events (keep_id, duplicate_id, before_values, actor_id, actor_name, pressed_by, reason)
+                         VALUES (%s, %s, '{}', %s, 'Michael', 'michael', 'Same company') RETURNING id""",
+                      (keep, plant.supplier, plant.actor))
+    join = plant.cur.fetchone()['id']
+    for printed in (kept, plant.supplier_name):
+        field = supplier(printed)
+        assert field['status'] != 'disagree' and field['fl'] == kept, field
+    plant.cur.execute("""INSERT INTO supplier_join_events (keep_id, duplicate_id, undo_of, before_values, actor_id, actor_name, pressed_by, reason)
+                         VALUES (%s, %s, %s, '{}', %s, 'Michael', 'michael', 'Undo')""", (keep, plant.supplier, join, plant.actor))
+    assert supplier(kept)['status'] == 'disagree'

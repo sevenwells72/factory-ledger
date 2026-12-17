@@ -36,6 +36,7 @@ from psycopg2.extras import Json
 import google_evidence
 import permissions
 import resolution
+import supplier_joins
 
 PLANT_TIMEZONE = ZoneInfo('America/New_York')   # = main.PLANT_TIMEZONE
 MARKER = '097_trial_recall'
@@ -243,16 +244,17 @@ def _dicts(cur):
 
 
 def load_receipts(cur, since):
-    """Posted FL receipts (current ledger) dated on/after `since`: one row per (receipt, lot)."""
-    cur.execute("""
+    """Posted FL receipts (current ledger) dated on/after `since`: one row per (receipt, lot).
+    A joined supplier (120) reads as the one Michael kept."""
+    supplier_joins.query(cur, """
         SELECT t.id AS transaction_id, tx.receipt_number, tx.business_date, t.timestamp, t.bol_reference,
-               t.shipper_name, tx.supplier_id, s.name AS supplier_name, tx.entered_by_actor_id, tx.operator_id,
+               t.shipper_name, fl_supplier_id(tx.supplier_id) AS supplier_id, s.name AS supplier_name, tx.entered_by_actor_id, tx.operator_id,
                i.lot_id, l.lot_code, l.supplier_lot_code, l.identity_status, l.entry_source_notes,
                i.product_id, p.name AS product_name, p.type AS product_type, p.uom, SUM(i.quantity_lb) AS quantity
         FROM ledger_current_transactions t
         JOIN ledger_current_transaction_lines i ON i.transaction_id = t.id
         JOIN transactions tx ON tx.id = t.id
-        LEFT JOIN suppliers s ON s.id = tx.supplier_id
+        LEFT JOIN suppliers s ON s.id = fl_supplier_id(tx.supplier_id)
         JOIN lots l ON l.id = i.lot_id
         JOIN products p ON p.id = i.product_id
         WHERE t.effective_status = 'posted' AND t.type = 'receive' AND i.quantity_lb > 0

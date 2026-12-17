@@ -69,10 +69,12 @@ class OrderRequest(wt.IdInput):
     def ids_and_key_identity_only(cls, values):
         if isinstance(values, dict):
             if any(k in values for k in ('customer_name', 'customer_address')):
-                fail(422, 'IDS_REQUIRED', 'Use customer_id from the resolution endpoint.')
+                fail(422, 'IDS_REQUIRED', "The customer must come from the list. Search for the customer and select the matching record.",
+                     message_es="El cliente debe estar en la lista. Busca al cliente y elige el registro correcto.")
             if any(k in values for k in ('by', 'changed_by')):
                 fail(422, 'SELF_REPORTED_IDENTITY_REJECTED',
-                     'The person is the authenticated key; by/changed_by are not accepted.')
+                     "The name comes from your sign-in. Remove the supplied name and check who is signed in.",
+                     message_es="Se usa el nombre de tu sesión. Quita el nombre ingresado y comprueba quién inició sesión.")
         return values
 
 
@@ -90,7 +92,8 @@ class OrderLine(wt.IdInput):
     @root_validator(skip_on_failure=True)
     def quantity_required(cls, values):
         if values.get('quantity') is None and values.get('quantity_lb') is None:
-            fail(422, 'QUANTITY_REQUIRED', 'Give quantity (with unit) or quantity_lb for every line.')
+            fail(422, 'QUANTITY_REQUIRED', "A line is missing its quantity or unit. Enter both for each product, or give the weight in pounds.",
+                 message_es="Falta la cantidad o la unidad en una línea. Escribe ambas para cada producto o indica el peso en libras.")
         return values
 
 
@@ -212,7 +215,8 @@ def load_order(cur, order_id, *, lock=False):
                    WHERE so.id=%s''' + (' FOR NO KEY UPDATE OF so' if lock else ''), (order_id,))
     row = cur.fetchone()
     if not row:
-        fail(404, 'ORDER_NOT_FOUND', f'Order #{order_id} not found.')
+        fail(404, 'ORDER_NOT_FOUND', f"Order #{order_id} was not found. Refresh the list and check the order number.",
+             message_es=f"No se encontró el pedido #{order_id}. Actualiza la lista y revisa el número de pedido.")
     return dict(row)
 
 
@@ -228,9 +232,11 @@ def customer(cur, customer_id, *, lock=False):
                 (customer_id,))
     row = cur.fetchone()
     if not row:
-        fail(422, 'CUSTOMER_NOT_FOUND', 'Customer is missing; resolve an active customer.')
+        fail(422, 'CUSTOMER_NOT_FOUND', "The selected customer was not found. Search again and choose an active customer.",
+             message_es="No se encontró el cliente seleccionado. Vuelve a buscar y elige un cliente activo.")
     if row['active'] is False:
-        fail(422, 'CUSTOMER_INACTIVE', f'{row["name"]} is inactive; resolve an active customer.')
+        fail(422, 'CUSTOMER_INACTIVE', f"{row['name']} is inactive. Search for the correct active customer before saving.",
+             message_es=f"{row['name']} está inactivo. Busca al cliente activo correcto antes de guardar.")
     return dict(row)
 
 
@@ -304,8 +310,8 @@ def correction_photo(api, cur, payload, actor, *, ticket_id=None):
         fail(422, 'ATTACHMENT_WRONG_CONTEXT', 'This photo already belongs to a shipment. Upload the paperwork photo again.',
              message_es='Esta foto ya pertenece a un envío. Sube otra vez la foto del papel.')
     if not (row['content_type'] or '').startswith('image/'):
-        fail(422, 'CORRECTION_PHOTO_REQUIRED', 'Attach a photo of the paperwork, not a PDF.',
-             message_es='Adjunta una foto del papel, no un PDF.')
+        fail(422, 'CORRECTION_PHOTO_REQUIRED', "A PDF cannot serve as the correction photo. Attach a photo that shows the correct quantity.",
+             message_es="Un PDF no sirve como foto de la corrección. Adjunta una foto que muestre la cantidad correcta.")
     attachments.load(api, row)      # the bytes must still be there before it can count as evidence
     return attachments.public(row)
 
@@ -349,8 +355,8 @@ def require_reason_permissions(api, cur, action, payload, actor, *, lock=False):
         # queued is a plain refusal, not a draft to review.
         correction_photo(api, cur, payload, actor)
         if not person_notices.active(cur) or not person_notices.emails_to(cur, 'Michael'):
-            fail(409, 'NOTICE_UNAVAILABLE', 'This correction emails Michael, and his email is not set up here. Nothing was recorded.',
-                 message_es='Esta corrección le envía un correo a Michael y su correo no está configurado aquí. No se registró nada.')
+            fail(409, 'NOTICE_UNAVAILABLE', "The required email to the owner is not set up. Nothing was recorded. Ask the owner to check the email settings.",
+                 message_es="Falta configurar el correo obligatorio al dueño. No se registró nada. Pide al dueño que revise la configuración del correo.")
     if action == 'close_order' and payload['reason'] == 'shipped_not_recorded':
         permissions.require('close_order_shipped_not_recorded', actor)
         # The close note is optional for every reason (Michael, 2026-11-16).
@@ -425,7 +431,8 @@ def validate(api, cur, action, payload, *, lock=False):
     if action == 'add_order_lines':
         api._require_open_state(order['state'], order['order_number'], order['id'], 'adding lines')
         if order['status'] in ('shipped', 'invoiced', 'cancelled'):
-            fail(409, 'ORDER_LINES_LOCKED', f"Cannot add lines to {order['status']} order {order['order_number']}.")
+            fail(409, 'ORDER_LINES_LOCKED', f"Order {order['order_number']} is {order_notices.status_words(order['status'])[0]} and cannot take more lines. Check the status with the office.",
+                 message_es=f"El pedido {order['order_number']} está {order_notices.status_words(order['status'])[1]} y no admite más líneas. Revisa el estado con la oficina.")
         products = {}
         for line in payload['lines']:
             api.validate_bilingual(line.get('notes'), line.get('notes_es'), 'notes')
@@ -436,20 +443,22 @@ def validate(api, cur, action, payload, *, lock=False):
     elif action in ('update_order_line', 'cancel_order_line'):
         line = next((l for l in lines if l['id'] == payload['line_id']), None)
         if line is None:
-            fail(404, 'LINE_NOT_FOUND', f"Line #{payload['line_id']} is not on order {order['order_number']}.")
+            fail(404, 'LINE_NOT_FOUND', f"Line #{payload['line_id']} is missing from order {order['order_number']}. Refresh the order and select the line again.",
+                 message_es=f"La línea #{payload['line_id']} no aparece en el pedido {order['order_number']}. Actualiza el pedido y vuelve a elegir la línea.")
         ctx['line'] = line
         if payload.get('after_shipping'):
             shipped = api._shipped_line_correction_guard(cur, order, line)
             if abs(float(line['quantity_lb']) - payload['quantity_lb']) <= api.BALANCE_EPSILON:
-                fail(409, 'QUANTITY_UNCHANGED', 'The order already has this quantity for the line.',
-                     message_es='El pedido ya tiene esa cantidad en la línea.')
+                fail(409, 'QUANTITY_UNCHANGED', "The order already shows this quantity. Check the paperwork and enter a different quantity only if needed.",
+                     message_es="El pedido ya muestra esta cantidad. Revisa el documento y cambia la cantidad solo si hace falta.")
             cur.execute('SELECT name FROM products WHERE id=%s', (line['product_id'],))
             ctx['after_shipping'] = {'product': cur.fetchone()['name'], 'shipped_lb': float(shipped),
                                      'old_quantity_lb': float(line['quantity_lb'])}
             ctx['state']['shipped_effective_lb'] = float(shipped)
             return ctx
         if line['line_status'] in ('fulfilled', 'cancelled'):
-            fail(409, 'LINE_NOT_EDITABLE', f"Line #{line['id']} is already {line['line_status']}.")
+            fail(409, 'LINE_NOT_EDITABLE', f"Line #{line['id']} is already {order_notices.status_words(line['line_status'])[0]}. Refresh the order and select an open line.",
+                 message_es=f"La línea #{line['id']} ya está {order_notices.status_words(line['line_status'], line=True)[1]}. Actualiza el pedido y elige una línea abierta.")
         api._order_line_edit_guard(cur, order, line, action, payload.get('unit_price'))
     elif action == 'update_order_header':
         fields = payload['fields']
@@ -488,8 +497,8 @@ def validate(api, cur, action, payload, *, lock=False):
                 ctx['blockers'] = shipment_gate(api, cur, order, 'shipped_recorded')
     elif action == 'mark_order_ready':
         if order['state'] != 'open':
-            fail(409, 'ORDER_NOT_OPEN', f"Order {order['order_number']} is '{order['state']}'; "
-                 'ready can only be set on an open order.')
+            fail(409, 'ORDER_NOT_OPEN', f"Order {order['order_number']} is {order_notices.status_words(order['state'])[0]}. Only open orders can be marked ready. Refresh the list and check the order.",
+                 message_es=f"El pedido {order['order_number']} está {order_notices.status_words(order['state'])[1]}. Solo puedes marcar como listos los pedidos abiertos. Actualiza la lista y revisa el pedido.")
     elif action == 'close_order':
         ctx['blockers'] = shipment_gate(api, cur, order, payload['reason'])
     return ctx
@@ -584,7 +593,8 @@ def post(api, cur, action, payload, request, ctx, *, ticket_id, receipt, allow_d
     if action == 'reopen_order':
         req = api.SalesOrderReopenRequest(note=payload.get('note'), mode='commit')
         return api._reopen_sales_order_core(cur, request, order_id, req)
-    fail(409, 'TICKET_ACTION_UNAVAILABLE', 'Unsupported ticket action.')
+    fail(409, 'TICKET_ACTION_UNAVAILABLE', "This draft uses an unavailable action. Return to the order and prepare a new draft.",
+         message_es="La acción de este borrador no está disponible. Vuelve al pedido y prepara otro borrador.")
 
 
 # ---------------------------------------------------------------------------
@@ -919,9 +929,11 @@ def warnings_for(cur, action, payload, ctx):
 # ---------------------------------------------------------------------------
 def commit(api, cur, row, body, actor, request, entry_timing):
     if body.lot_confirmations:
-        fail(422, 'UNUSED_LOT_CONFIRMATION', 'This action does not consume ingredient lots.')
+        fail(422, 'UNUSED_LOT_CONFIRMATION', "An order change does not use ingredient lots. Remove the lot confirmations and prepare the change again.",
+             message_es="Un cambio de pedido no usa lotes de ingredientes. Quita las confirmaciones de lotes y vuelve a preparar el cambio.")
     if body.attachment_ref:
-        fail(422, 'UNUSED_ATTACHMENT', 'Only corrections (adjust, found) take photo evidence.')
+        fail(422, 'UNUSED_ATTACHMENT', "This order action does not accept an attached photo. Remove the attachment and prepare the change again.",
+             message_es="Esta acción del pedido no admite una foto adjunta. Quita el archivo y vuelve a preparar el cambio.")
     action, payload = row['action'], row['payload']
     acknowledged = set(body.acknowledged_warnings)
     # Reason-dependent roles, re-checked now: a plain 403, the ticket stays prepared.
@@ -932,10 +944,12 @@ def commit(api, cur, row, body, actor, request, entry_timing):
             cur.execute('SELECT active FROM actors WHERE id=%s FOR SHARE', (actor['id'],))
             current = cur.fetchone()
             if not (current and current['active']):
-                fail(403, 'ACTOR_INACTIVE', 'The preparing actor is no longer active.')
+                fail(403, 'ACTOR_INACTIVE', "The account that prepared this draft is inactive. Ask the owner to check access before preparing another draft.",
+                     message_es="La cuenta que preparó el borrador está inactiva. Pide al dueño que revise el acceso antes de preparar otro borrador.")
         unresolved = row['draft'].get('blockers', [])
         if unresolved:
-            fail(409, 'DRAFT_BLOCKED', 'Prepare again after resolving the draft blockers.', blockers=unresolved)
+            fail(409, 'DRAFT_BLOCKED', "The draft still has unresolved issues. Review the listed problems, correct them and prepare the draft again.",
+                 message_es="Quedan problemas en el borrador. Revisa la lista, corrige los problemas y vuelve a preparar el borrador.", blockers=unresolved)
         ctx = validate(api, cur, action, payload, lock=True)
         if ctx['blockers']:
             fail(409, ctx['blockers'][0]['code'], ctx['blockers'][0]['message'], blockers=ctx['blockers'])
@@ -990,14 +1004,16 @@ def commit(api, cur, row, body, actor, request, entry_timing):
             errors = errors or [wt.blocker(exc)]
         elif exc.diag.constraint_name in REFERENCE_CONSTRAINTS:
             errors = [{'code': 'EXTERNAL_ORDER_REFERENCE_CONFLICT',
-                       'message': 'An order already has this external_order_reference.'}]
+                       'message': "An order already uses this reference. Look it up and check the existing order before creating another.",
+                       "message_es": "Un pedido ya usa esta referencia. Búscalo y revisa el pedido antes de crear otro."}]
         else:
             raise
         cur.execute('ROLLBACK TO SAVEPOINT ticket_post')
         cur.execute("UPDATE write_tickets SET status='rejected',reject_reason=%s WHERE id=%s",
                     (json.dumps(errors), row['id']))
         return api.JSONResponse(status_code=409, content={'detail': {
-            'error_code': 'TICKET_STALE', 'message': 'Draft no longer valid; prepare again.',
+            'error_code': 'TICKET_STALE', 'message': "This draft is no longer valid. Refresh the order, review the current details and prepare a new draft.",
+            "message_es": "El borrador ya no es válido. Actualiza el pedido, revisa los datos actuales y prepara otro borrador.",
             'blockers': errors}})
     cur.execute('RELEASE SAVEPOINT ticket_post')
     result_ref = {'order_id': response.get('order_id'), 'order_number': response.get('order_number'),
@@ -1048,7 +1064,8 @@ def register_routes(app, api):
         if action in ('update_order_header', 'update_expected_receipt'):
             payload['fields'] = sorted(req.__fields_set__ - {'client_source'})
             if not payload['fields']:
-                fail(422, 'NO_FIELDS_TO_UPDATE', 'Give at least one header field to change.')
+                fail(422, 'NO_FIELDS_TO_UPDATE', "No order details changed. Choose at least one field to update before saving.",
+                     message_es="No cambió ningún dato del pedido. Elige al menos un campo para actualizar antes de guardar.")
         if action in wt.EXPECTED_RECEIPT_ACTIONS and 'oats_kind' not in payload.get('fields', ()) \
                 and payload.get('oats_kind') is None:
             payload.pop('oats_kind', None)   # 111: unchanged payload/hash for orders without an oats mark
@@ -1084,8 +1101,8 @@ def register_routes(app, api):
                 if (isinstance(exc.detail, dict)
                         and exc.detail.get('error_code') == 'DOCUMENT_ALREADY_APPROVED'):
                     fail(409, 'DOCUMENT_ALREADY_APPROVED',
-                         f"Document #{payload['document_id']} was already approved.",
-                         message_es=f"El documento #{payload['document_id']} ya fue aprobado.")
+                         f"Document #{payload['document_id']} was already approved. Check the existing order before creating another.",
+                         message_es=f"El documento #{payload['document_id']} ya se aprobó. Revisa el pedido existente antes de crear otro.")
                 # Like a line cancel without a reason: a plain refusal, not a draft to review.
                 if isinstance(exc.detail, dict) and exc.detail.get('error_code') == 'DROP_REASON_REQUIRED':
                     raise
@@ -1145,12 +1162,14 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             order = duplicate_summary(api, cur, order_id)
             if order is None:
-                fail(404, 'ORDER_NOT_FOUND', f'Order #{order_id} not found.')
+                fail(404, 'ORDER_NOT_FOUND', f"Order #{order_id} was not found. Refresh the list and check the order number.",
+                     message_es=f"No se encontró el pedido #{order_id}. Actualiza la lista y revisa el número de pedido.")
             reservations = api._preview_order_reservations(cur, order_id)
             blockers = []
             if order['state'] != 'open':
                 blockers.append({'code': 'ORDER_NOT_OPEN', 'message':
-                                 f"{order['order_number']} is already {order['state']}; only an open order can be cancelled."})
+                                 f"Order {order['order_number']} is already {order_notices.status_words(order['state'])[0]}. Refresh the list and choose an open order to cancel.",
+                                 "message_es": f"El pedido {order['order_number']} ya está {order_notices.status_words(order['state'])[1]}. Actualiza la lista y elige un pedido abierto para cancelar."})
             elif order['fulfillment'] != 'unshipped':
                 blockers.append({'code': 'ORDER_ALREADY_SHIPPED', 'message':
                                  f"{order['order_number']} has recorded shipments ({_lb(order['shipped_lb'])}); "
@@ -1169,7 +1188,8 @@ def register_routes(app, api):
                 if found:
                     chosen = duplicate_summary(api, cur, found['id'])
                 if chosen is None:
-                    fail(404, 'RELATED_SO_NOT_FOUND', f'Order {original} was not found.')
+                    fail(404, 'RELATED_SO_NOT_FOUND', f"Order {original} was not found. Check the number of the order you want to keep.",
+                         message_es=f"No se encontró el pedido {original}. Revisa el número del pedido que quieres conservar.")
                 problems = []
                 if chosen['order_id'] == order['order_id']:
                     problems.append({'code': 'RELATED_SO_INVALID', 'blocks': True,
@@ -1179,7 +1199,8 @@ def register_routes(app, api):
                                      'message': f"{chosen['order_number']} is already cancelled. Choose the order that stays."})
                 if chosen['customer_id'] != order['customer_id']:
                     problems.append({'code': 'DIFFERENT_CUSTOMER', 'blocks': False,
-                                     'message': f"{chosen['order_number']} is for {chosen['customer']}, not {order['customer']}."})
+                                     'message': f"Order {chosen['order_number']} belongs to {chosen['customer']}. Check that you chose the correct original for {order['customer']}.",
+                                     "message_es": f"El pedido {chosen['order_number']} es de {chosen['customer']}. Verifica que elegiste el pedido original correcto para {order['customer']}."})
                 result['original'] = {**chosen, 'problems': problems}
             return result
 

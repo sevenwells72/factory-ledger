@@ -3111,7 +3111,7 @@
     if (messages[detail.error_code]) return messages[detail.error_code];
     // FL's own words for the newer refusals (person not allowed, reason missing, shipped part).
     if (typeof detail.message === 'string' && detail.message.trim()) return detail.message + (detail.message_es ? ' / ' + detail.message_es : '');
-    return (error?.status === 403 ? 'You do not have permission to change this order. Ask the office for access.' : 'The change could not be confirmed. Refresh the order and try again.');
+    return (error?.status === 403 ? 'You cannot change this order. Luz, Miriam or Michael can. / No puedes cambiar este pedido. Luz, Miriam o Michael pueden hacerlo.' : 'The save was not confirmed. Refresh the order and check what was saved before trying again. / No se confirmó el cambio. Actualiza el pedido y revisa qué se guardó antes de intentarlo otra vez.');
   }
 
   function setOrderDetailMessage(container, message, kind) {
@@ -3371,10 +3371,10 @@
       return answer;
     };
     const draft = await post(path, { client_source: 'dashboard', ...body }, true);
-    if (!draft || !draft.ticket || !draft.payload_hash) throw new Error('FL did not return a draft.');
+    if (!draft || !draft.ticket || !draft.payload_hash) throw new Error('No draft came back. Refresh the order, check the line and prepare the change again. / No llegó el borrador. Actualiza el pedido, revisa la línea y vuelve a preparar el cambio.');
     const stop = (draft.blockers || [])[0] || (draft.warnings || []).find(w => w.requires_ack !== false);
     if (stop || draft.can_commit !== true) {
-      const error = new Error((stop && stop.message) || 'FL could not prepare this change.');
+      const error = new Error((stop && stop.message) || 'The change could not be prepared. Refresh the order and review the edited fields. / No se pudo preparar el cambio. Actualiza el pedido y revisa los campos que cambiaste.');
       error.orderEditMessage = error.message;
       throw error;
     }
@@ -3402,7 +3402,7 @@
       }
     }
     if (!result || typeof result.receipt_number !== 'string' || !result.receipt_number || result.success === false || result.held) {
-      throw new Error('FL did not confirm the change.');
+      throw new Error('No receipt came back. Refresh the order and check the saved values before trying again. / No llegó el recibo. Actualiza el pedido y revisa los datos guardados antes de volver a intentarlo.');
     }
     return result;
   }
@@ -3456,13 +3456,13 @@
       const nextQty = !qtyInput || qtyInput.value === '' ? null : Number(qtyInput.value);
       const nextPrice = priceInput.value === '' ? null : Number(priceInput.value);
       if (nextQty != null && !(Number.isFinite(nextQty) && nextQty > 0)) return { error: 'Enter a quantity greater than zero.' };
-      if (nextPrice != null && !(Number.isFinite(nextPrice) && nextPrice >= 0)) return { error: 'Price must be a valid number.' };
+      if (nextPrice != null && !(Number.isFinite(nextPrice) && nextPrice >= 0)) return { error: 'The price is invalid. Enter zero or a positive number. / El precio no es válido. Escribe cero o un número positivo.' };
       if (nextQty != null && beyondFourPlaces(qtyInput.value)) return { error: 'Pounds can have at most 4 decimal places.' };
       if (nextPrice != null && beyondFourPlaces(priceInput.value)) return { error: 'Price can have at most 4 decimal places.' };
       if (nextQty != null && nextQty !== Number(original.quantity_lb || 0)) body.quantity_lb = nextQty;
       const originalPrice = original.case_price == null ? null : Number(original.case_price);
       if (nextPrice !== originalPrice && !priceInput.disabled) {
-        if (nextPrice == null) return { error: 'Price cannot be blank for a line edit.' };
+        if (nextPrice == null) return { error: 'The price cannot be blank. Enter the agreed price or restore the previous price. / Falta el precio. Escribe el precio acordado o recupera el anterior.' };
         body.unit_price = nextPrice;
       }
       if (body.quantity_lb != null && dropsOrderLineRest(row, original, body.quantity_lb)) {
@@ -3529,7 +3529,7 @@
     if (added.error) return setOrderDetailMessage(container, added.error, 'error');
     const cancels = cancelled.cancels, newLines = added.lines;
     const total = lines.length + cancels.length + (newLines.length ? 1 : 0) + (header ? 1 : 0);
-    if (!total) return setOrderDetailMessage(container, 'Nothing was changed, so there is nothing to save.', 'error');
+    if (!total) return setOrderDetailMessage(container, 'Nothing was changed. Edit a field before saving or leave the form. / El pedido sigue igual. Cambia un campo para guardar o sal del formulario.', 'error');
 
     const button = container.querySelector('.order-save-btn');
     state.orderEditSaving = true;
