@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-12-17 13:48 — Integrate reviewed delivery evidence into the combined rehearsal
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/receive-delivery.js`, `receive_delivery.py`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`
+- **What changed:** Keep the new truck script version alongside phone and shipment controls.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 13:46 — Verify one shared receiving photo during every product review
+- **File(s) changed:** `dashboard/receive-delivery.js`, `dashboard/entry.html`, `receive_delivery.py`
+- **What changed:** Review each product against the actual attachment and reject removal or substitution before committing it once.
+- **Why:** Keep valid missing-photo warnings while eliminating false warnings for the other products.
+
+---
+
+## 2026-12-17 13:46 — Reproduce false missing-photo warnings on truck cards
+- **File(s) changed:** `tests/test_receive_delivery.py`, `tests/test_receive_delivery.js`
+- **What changed:** Exercise attached, absent and incorrect evidence, changed evidence and card refresh.
+- **Why:** Check that one uploaded photo supports every review and stays attached once.
+
+---
+
 ## 2026-12-17 13:48 — Integrate reopening and phone controls into the combined rehearsal
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/counts.html`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/notices.html`, `dashboard/office.html`, `dashboard/order-confirmation.html`, `dashboard/process-flow.html`, `dashboard/purchase-orders.html`, `dashboard/purchase-requests.html`, `dashboard/ready-check.html`, `dashboard/receipt.html`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/save-feedback.js`, `dashboard/shift-summary.html`, `dashboard/supplier-joins.html`, `dashboard/to-make.html`, `dashboard/traceability.html`, `dashboard/unmatched-deliveries.html`, `dashboard/weekly.html`, `main.py`, `order_shipment_sync.py`, `order_tickets.py`, `tests/test_order_shipment_sync.py`, `tests/test_screen_input.js`
 - **What changed:** Retain truck and draft assets and split safeguards, and update alert versions on all combined pages.

@@ -131,3 +131,27 @@ def test_server_controls_add_product(client,actors,truck,db_cursor,delivery):
         result=client.get('/receive/open-orders',params={'supplier_id':delivery['supplier_id']},
                           headers=headers(actors['floor']['key']))
         assert result.json()['delivery_available'] is active
+
+@pytest.mark.parametrize('kind',['bol','lot_tag',None])
+def test_review_uses_the_actual_shared_delivery_photo(client,actors,db_cursor,delivery,oats,kind):
+    db_cursor.execute(UP)
+    key=actors['floor']['key']
+    refs=[upload(client,key,kind)['id']] if kind else []
+    truck=dict(id=str(uuid4()),items=[],attachment_ids=refs)
+    for i,product in enumerate([delivery,dict(oats,oats_kind='regular')]):
+        data=dict(product,supplier_id=delivery['supplier_id'],bol_reference='BILL-946',
+                  delivery_position=i,attachment_ids=refs)
+        p=prepare(client,data,key)
+        assert p['can_commit'],p['blockers']
+        warnings={w['code'] for w in p['warnings']}
+        assert ('RECEIVE_PHOTO_REQUIRED' in warnings)==(kind!='bol')
+        truck['items'].append(dict(ticket=p['ticket'],payload_hash=p['payload_hash'],
+            acknowledged_warnings=[w['code'] for w in p['warnings'] if w['requires_ack']]))
+    if refs:
+        post(client,actors,dict(truck,attachment_ids=[]),409)
+    result=post(client,actors,truck)
+    assert post(client,actors,truck)['replayed']
+    assert sum(len(photo_items(db_cursor,item['transaction_id'])) for item in result['items'])==int(kind!='bol')
+    if refs:
+        db_cursor.execute('SELECT transaction_id FROM attachments WHERE id=%s',(refs[0],))
+        assert db_cursor.fetchone()['transaction_id']==result['items'][0]['transaction_id']

@@ -35,3 +35,13 @@ test('refresh only the rejected product without losing the others',async()=>{
   assert.deepEqual(calls.map(c=>c.product_id),[1,2,2]);
   assert.equal(calls[2].note,'keep');
 });
+
+test('the bill photo is available to every product review and refresh',async()=>{
+  const {api,buttons,calls,ui}=screen();
+  api.available(true);
+  buttons[0].onclick();
+  api.review({first:{supplier_id:15,product_id:1},photo:{attachment_id:824},form:{},draft:ui.el(),selector:{}});
+  await buttons.find(b=>b.text==='Record whole delivery').onclick();
+  buttons.find(b=>!b.hidden&&b.text==='Refresh this product').onclick();
+  assert.deepEqual(calls.map(c=>c.attachment_ids?.[0]),[824,824,824]);
+});

@@ -48,7 +48,10 @@ def commit(api, cur, request, delivery, actor, commit_one):
     if len(tickets) != len(hashes) or any(
             row['action'] != 'receive' or row['actor_id'] != actor['id']
             or row['status'] != ('committed' if previous else 'prepared')
-            or row['payload'].get('attachment_ids') for row in tickets.values()):
+            # Older reviews add the upload at Record. A reviewed photo
+            # must still be the very same one when the truck is saved.
+            or row['payload'].get('attachment_ids', []) not in ([], delivery.attachment_ids)
+            for row in tickets.values()):
         wt.fail(409, 'DELIVERY_TICKETS', 'Check your entries and prepare all products together with one photo.',
                 message_es='Revisa tus entradas y prepara todos los productos juntos con una sola foto.')
     shared = set()
