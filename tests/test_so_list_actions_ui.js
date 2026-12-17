@@ -7,20 +7,20 @@ const messages = [
     'This order has no recorded shipment, so it cannot be closed as shipped. Record the shipment first.',
     'Este pedido no tiene un envío registrado, así que no puede cerrarse como enviado. Registra el envío primero.'],
   ['SHIPMENT_REQUIRED', 'reopen',
-    'This order has no recorded shipment, so it cannot be reopened with its saved shipped or invoiced status. Record the shipment first.',
-    'Este pedido no tiene un envío registrado, así que no puede reabrirse con su estado guardado de enviado o facturado. Registra el envío primero.'],
+    'No shipment is recorded for the saved shipped or invoiced status. Ask the owner to check the shipment history before reopening.',
+    'No hay un envío registrado para el estado guardado de enviado o facturado. Pide al dueño que revise el historial antes de reabrir.'],
   ['LEGACY_CLOSE_CUTOFF', 'close',
-    'This order was created on or after the cutover date. It cannot be closed as “Shipped, not recorded”; record the shipment first.',
-    'Este pedido se creó en la fecha de corte o después. No puede cerrarse como “Enviado, no registrado”; registra el envío primero.'],
+    'This order is too recent for “Shipped, not recorded”. Check the shipment history and record any missing shipment before closing.',
+    'Este pedido es demasiado reciente para “Enviado, no registrado”. Revisa el historial y registra el envío que falte antes de cerrar.'],
   ['LEGACY_CLOSE_CUTOFF', 'reopen',
-    'This order was created on or after the cutover date and cannot be reopened from “Shipped, not recorded”.',
-    'Este pedido se creó en la fecha de corte o después y no puede reabrirse desde “Enviado, no registrado”.'],
+    'This order is too recent to reopen from “Shipped, not recorded”. Ask the owner to review the shipment records.',
+    'Este pedido es demasiado reciente para reabrirlo desde “Enviado, no registrado”. Pide al dueño que revise los envíos.'],
   ['ROLE_NOT_ALLOWED', 'close',
-    'Only the owner can close an order as “Shipped, not recorded”.',
-    'Solo el propietario puede cerrar un pedido como “Enviado, no registrado”.'],
+    'Only the owner can close an order as “Shipped, not recorded”. Ask the owner to check the shipping papers.',
+    'Solo el dueño puede cerrar un pedido como “Enviado, no registrado”. Pídele que revise los documentos de envío.'],
   ['ROLE_NOT_ALLOWED', 'reopen',
-    'Only the owner can reopen an order closed as “Shipped, not recorded”.',
-    'Solo el propietario puede reabrir un pedido cerrado como “Enviado, no registrado”.'],
+    'Only the owner can reopen an order closed as “Shipped, not recorded”. Ask the owner to review this order.',
+    'Solo el dueño puede reabrir un pedido cerrado como “Enviado, no registrado”. Pídele que revise este pedido.'],
   ['NOTE_REQUIRED', 'close',
     'Add a note explaining why this order is being closed as “Shipped, not recorded”.',
     'Agrega una nota que explique por qué se cierra este pedido como “Enviado, no registrado”.'],
@@ -68,7 +68,13 @@ for (const lang of ['en', 'es']) {
     for (const action of ['close', 'cancel', 'reopen']) {
       const message = ui.errorMessage({ status: 403, detail: { error_code: 'ROLE_NOT_ALLOWED' } }, 'preview', lang, action, 'shipped_recorded');
       assert.doesNotMatch(message, /Shipped, not recorded|Enviado, no registrado/);
-      assert.match(message, lang === 'es' ? /Tu rol no permite/ : /Your role does not allow/);
+      const who = action === 'reopen' ? (lang === 'es' ? /Solo Michael puede/ : /Only Michael can/)
+        : (lang === 'es' ? /Luz, Miriam o Michael pueden/ : /Luz, Miriam or Michael can/);
+      assert.match(message, who);
+      // The four-name screen refuses by person; the words are the same.
+      assert.equal(ui.errorMessage({ status: 403, detail: { error_code: 'PERSON_NOT_ALLOWED' } }, 'preview', lang, action, 'shipped_recorded'), message);
+      if (action !== 'cancel') for (const error_code of ['PERSON_NOT_ALLOWED', 'ROLE_NOT_ALLOWED'])
+        assert.match(ui.errorMessage({ status: 403, detail: { error_code } }, 'preview', lang, action, 'shipped_not_recorded'), /Only the owner can|Solo el dueño puede/);
       const verb = lang === 'en' ? action : { close: 'cerrar', cancel: 'cancelar', reopen: 'reabrir' }[action];
       assert.ok(message.includes(verb));
     }

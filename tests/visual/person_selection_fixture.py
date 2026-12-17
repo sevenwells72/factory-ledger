@@ -3,7 +3,7 @@
 The database must already contain tests/schema/schema.sql and pg_trgm. This
 runner refuses hosted databases and existing fixture data. It never reads
 production credentials. Run with TEST_DATABASE_URL=postgresql://localhost:5432/
-fl_person_browser_<unique> and the project's pinned test interpreter.
+factory_ledger_test_ui_<unique> and the project's pinned test interpreter.
 """
 import hashlib
 import json
@@ -20,7 +20,9 @@ sys.path.insert(0, str(ROOT))
 url = os.environ['TEST_DATABASE_URL']
 parsed = urlsplit(url)
 assert parsed.hostname in ('localhost', '127.0.0.1')
-assert parsed.path.startswith(('/fl_person_browser_', '/factory_ledger_test_ui_save_')), 'Dedicated browser database required'
+if parsed.query or not parsed.path.startswith('/factory_ledger_test') or not parsed.path[1:].isidentifier():
+    raise ValueError('Use a dedicated local factory_ledger_test database')
+assert parsed.path.startswith('/factory_ledger_test_ui_'), 'Dedicated browser database required'
 # PERSON_BROWSER_FIXTURE_DIR keeps a self-starting run (run-order-page-save.mjs) apart from the
 # shared folder: .venv-test is one symlinked folder for several checkouts.
 out = Path(os.environ.get('PERSON_BROWSER_FIXTURE_DIR') or ROOT / '.venv-test/person-selection')

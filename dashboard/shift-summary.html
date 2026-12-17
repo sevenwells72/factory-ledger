@@ -7,7 +7,7 @@
   <title>Shift Summary · Factory Ledger</title>
   <link rel="stylesheet" href="shift-summary.css?v=3">
   <script defer src="key-session.js?v=7"></script>
-  <script defer src="shift-summary.js?v=16"></script>
+  <script defer src="shift-summary.js?v=17"></script>
 <link rel="stylesheet" href="ledger-forms.css?v=18"><script defer src="receipt-shell.js?v=10"></script><link rel="stylesheet" href="wallpaper.css?v=2">
 </head>
 <body class="fl-summary-page">
@@ -25,7 +25,7 @@
   <main>
     <section id="sign-in-panel" class="panel sign-in-panel" hidden>
       <h2 data-en="Does today match the floor?" data-es="¿Hoy coincide con el piso?">Does today match the floor?</h2>
-      <p data-en="Your sign-in shows your own receipts and lets you confirm the shift. An existing dashboard sign-in continues here automatically." data-es="Tu sesión muestra tus propios recibos y te deja confirmar el turno. Si ya iniciaste sesión en el tablero, continúa aquí automáticamente.">Your sign-in shows your own receipts and lets you confirm the shift. An existing dashboard sign-in continues here automatically.</p>
+      <p data-en="Sign in to review your receipts for the day. An existing dashboard sign-in continues here automatically." data-es="Inicia sesión para revisar tus recibos del día. Si ya iniciaste sesión en el tablero, continúa aquí automáticamente.">Sign in to review your receipts for the day. An existing dashboard sign-in continues here automatically.</p>
       <form id="sign-in-form">
         <label for="actor-key" data-en="Personal actor key" data-es="Clave personal">Personal actor key</label>
         <input id="actor-key" type="password" autocomplete="off" placeholder="Enter your personal key">
@@ -49,7 +49,7 @@
     </section>
   </main>
 
-  <footer id="confirm-bar" class="confirm-bar" hidden>
+  <footer id="confirm-bar" class="confirm-bar" hidden inert>
     <p id="confirm-question" class="confirm-question" data-en="Does this match what happened on the floor?" data-es="¿Esto coincide con lo que pasó en el piso?">Does this match what happened on the floor?</p>
     <p id="confirm-reason" class="muted" hidden></p>
     <div class="confirm-actions">

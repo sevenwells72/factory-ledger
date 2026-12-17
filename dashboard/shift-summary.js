@@ -171,6 +171,8 @@
 
   // ------------------------------------------------------------------ DOM
   const $ = id => document.getElementById(id);
+  // A59: the published footer is inert. Keep historical notes and the original confirmation workflow.
+  const confirmationPaused = $('confirm-bar').inert !== false;
   const API = apiBase(location, location.search);
   let language = localStorage.getItem('fl-shift-language') || 'en';
   // `generation` stamps every request with the session/view it was made for: a response that
@@ -290,6 +292,12 @@
     const banner = bannerText(doc, language);
     $('status-banner').hidden = !banner; $('status-banner').textContent = banner || '';
     $('status-banner').className = 'banner ' + (doc.confirmation && doc.confirmation.status !== 'unconfirmed' ? doc.confirmation.status : '');
+    if (confirmationPaused) {
+      $('confirm-bar').hidden = true;
+      ['confirm-match', 'confirm-notes', 'confirm-missing', 'confirm-question', 'confirm-reason'].forEach(id => { $(id).hidden = true; });
+      lockConfirm(); closeNotes(); fitFooter();
+      return;
+    }
     const can = !!(doc.confirmation && doc.confirmation.can_confirm);
     $('confirm-bar').hidden = false;
     $('confirm-question').hidden = !can;
@@ -327,6 +335,7 @@
   }
 
   async function sendConfirm(outcome, notes) {
+    if (confirmationPaused) return;
     if (!doc || busy || doc.date !== $('date').value) return;   // only the document shown for the selected day
     const s = stamp(), shown = doc;
     busy = true; render();
@@ -348,6 +357,7 @@
   }
 
   function openNotes(outcome) {
+    if (confirmationPaused) return;
     if (!doc) return;
     pendingNotes = { outcome, date: doc.date, key };
     $('notes-label').textContent = outcome === 'discrepancy' ? t('What is missing? (required)', '¿Qué falta? (obligatorio)') : t('Notes (optional)', 'Notas (opcional)');
@@ -432,6 +442,7 @@
   $('notes-cancel').addEventListener('click', closeNotes);
   $('notes-form').addEventListener('submit', event => {
     event.preventDefault();
+    if (confirmationPaused) return;
     const notes = $('notes').value;                  // sent verbatim (contract §3.1); only the blank check trims
     if (!pendingNotes || !doc || pendingNotes.date !== doc.date || pendingNotes.date !== $('date').value || pendingNotes.key !== key) {
       closeNotes(); notice(t('The day or the person changed — open the notes again.', 'Cambió el día o la persona — abre las notas otra vez.')); return;

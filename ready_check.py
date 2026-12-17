@@ -117,12 +117,12 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             require_checker(cur, me)
             if not active(cur):
-                fail(409, 'READY_CHECK_UNAVAILABLE', 'The Ready check is not switched on yet. Nothing was recorded.',
-                     'La revisión de pedidos listos aún no está activada. No se registró nada.')
+                fail(409, 'READY_CHECK_UNAVAILABLE', 'The Ready check is unavailable. Nothing was recorded. Keep your answer and contact the office.',
+                     'La revisión de pedidos listos no está disponible. No se registró nada. Guarda tu respuesta y avisa a la oficina.')
             # One answer at a time for an order; the same tap sent twice is one answer.
             cur.execute('SELECT id FROM sales_orders WHERE id=%s FOR UPDATE', (order_id,))
             if not cur.fetchone():
-                fail(404, 'ORDER_NOT_FOUND', 'This order does not exist.', 'Este pedido no existe.')
+                fail(404, 'ORDER_NOT_FOUND', 'FL cannot find this order. Refresh the Ready list and check the order number.', 'FL no encuentra este pedido. Actualiza la lista de pedidos listos y revisa el número.')
             cur.execute('SELECT sales_order_id, answer, checked_by_actor_id FROM ready_order_checks WHERE client_request_id=%s',
                         (req.client_request_id,))
             before = cur.fetchone()

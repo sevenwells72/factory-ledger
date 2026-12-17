@@ -149,9 +149,9 @@ ERRORS = {
     'KOSHER_NEW_BATCH_LOT_REQUIRED': ('This extra-kosher entry needs a new lot and owner approval.', 'Esta entrada extra kosher necesita un lote nuevo y la aprobación del dueño.'),
     'INSUFFICIENT_STOCK': ('There is not enough stock for this quantity. Receive the missing stock or change the quantity.', 'No hay existencias suficientes para esta cantidad. Registre la recepción faltante o cambie la cantidad.'),
     'ORDER_NOT_SHIPPABLE': ('Confirm this order in Office before shipping.', 'Confirme este pedido en Oficina antes de enviarlo.'),
-    'ORDER_NOT_OPEN': ('This order is closed. Review it in Office.', 'Este pedido está cerrado. Revíselo en Oficina.'),
+    'ORDER_NOT_OPEN': ('This order is closed or cancelled. Check its status in Office and ask the owner to reopen it if work remains.', 'Este pedido está cerrado o cancelado. Revisa su estado en Oficina y pide al dueño que lo reabra si queda trabajo.'),
     'LINE_ALREADY_FULFILLED': ('This order line is already fully shipped.', 'Esta línea del pedido ya está completamente enviada.'),
-    'LINE_CANCELLED': ('This order line was cancelled and cannot ship.', 'Esta línea del pedido fue cancelada y no se puede enviar.'),
+    'LINE_CANCELLED': ('This line was cancelled. Check the order and select an open line to ship.', 'Esta línea se canceló. Revisa el pedido y elige una línea abierta para enviar.'),
     'QTY_EXCEEDS_REMAINING': ('The quantity must be positive and no greater than what remains on the order.', 'La cantidad debe ser positiva y no superar lo que queda pendiente del pedido.'),
     'PRODUCT_INACTIVE': ('This product is inactive. Ask the office which product to use.', 'Este producto está inactivo. Pregunte en la oficina qué producto debe usar.'),
     'CUSTOMER_INACTIVE': ('This customer is inactive. Ask the owner to reactivate it.', 'Este cliente está inactivo. Pida al dueño que lo reactive.'),
@@ -172,7 +172,9 @@ ERRORS = {
     'LOT_CONFIRMATION_MISMATCH': ('That tag does not match the suggested lot. Check the tag or choose Different lot.', 'Esa etiqueta no coincide con el lote sugerido. Revise la etiqueta o elija Otro lote.'),
     'LOT_NOT_CONFIRMED': ('Type the last 4 characters from the tag on each bag you used.', 'Escriba los últimos 4 caracteres de la etiqueta de cada bolsa que usó.'),
     'AMBIGUOUS_SUFFIX': ('That tag ending matches more than one lot. Enter the full tag code.', 'Esa terminación coincide con más de un lote. Escriba el código completo de la etiqueta.'),
-    'BOL_REQUIRED': ('Enter the BOL number before recording.', 'Escriba el número de BOL antes de registrar.'),
+    'BOL_REQUIRED': ('Give the paper type and number, or say the paper has no number.', 'Indica el tipo y número del documento o di que no tiene número.'),
+    'PAPER_NUMBER_INVALID': ('Read the number from the shipping paper or say it has no number.', 'Lee el número del documento de envío o di que no tiene número.'),
+    'PAPER_NUMBER_CONFLICT': ('Give one paper number or say the paper has none.', 'Indica un número o di que el documento no tiene número.'),
     'SKU_CONFIRMATION_REQUIRED': ('Choose the product you made.', 'Elija el producto que elaboró.'),
 }
 
@@ -319,6 +321,7 @@ FIELD_LABELS = {
     'occurred_at': ('when it happened', 'cuándo ocurrió'), 'case_weight_lb': ('case size (lb)', 'peso por caja (lb)'),
     'supplier_id': ('supplier', 'proveedor'), 'product_id': ('product', 'producto'),
     'cases': ('number of cases', 'número de cajas'), 'case_size_lb': ('case size (lb)', 'peso por caja (lb)'),
+    'paper_type': ('shipping paper type', 'tipo de documento de envío'), 'no_paper_number': ('whether the paper has no number', 'si el documento no tiene número'),
     'bol_reference': ('BOL number', 'número de BOL'), 'source_product_id': ('bulk batch', 'lote a granel'),
     'target_product_id': ('finished product', 'producto terminado'), 'batches': ('number of batches', 'número de tandas'),
 }
@@ -360,6 +363,9 @@ def decorate(card, lang):
         card['result'] = result
     elif kind == 'missing_facts':
         card['message'] = 'Agrega los datos que faltan.' if es else 'Please add the missing details.'
+        if card['fields'] == ['no_paper_number']:
+            card['message'] = ('¿Qué número tiene impreso el documento? Si no tiene, responda "sin número".' if es else
+                               'What number is printed on the paper? If it has none, answer "no number".')
         if card.get('packing_batch_needed'):
             card['message'] = '¿De qué lote a granel salieron? Escriba el código de la etiqueta.' if es else 'Which batch did these come from? Give the code on its tag.'
         if card.get('shipping_quantity_needed'):

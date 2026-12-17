@@ -4,6 +4,7 @@ No tickets, migrations, alias learning, audit inserts or application imports.
 The caller owns the transaction. Explicit identifiers/aliases are tried first;
 ranking never breaks a tie between plausible identities.
 """
+import supplier_joins
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from functools import partial
@@ -226,8 +227,8 @@ def read_aliases(cur):
     cur.execute("SELECT to_regclass('search_aliases') AS table_name")
     if cur.fetchone()['table_name'] is None:
         return [], False
-    cur.execute('''SELECT id, kind, alias, alias_norm, expansion, product_id,
-                         customer_id, supplier_id, language, active
+    supplier_joins.query(cur, '''SELECT id, kind, alias, alias_norm, expansion, product_id,
+                         customer_id, fl_supplier_id(supplier_id) AS supplier_id, language, active
                   FROM search_aliases ORDER BY id''')
     return [dict(row) for row in cur.fetchall()], True
 
@@ -520,7 +521,7 @@ PRODUCT_SOURCE = '''SELECT p.id, p.name, p.odoo_code, p.type, p.label_type,
        ARRAY(SELECT unnest(ARRAY[customer_item_code, customer_description])
              FROM customer_product_aliases WHERE customer_id = %s AND product_id = p.id) ||
        ARRAY(SELECT vendor_description FROM supplier_product_aliases
-             WHERE supplier_id = %s AND product_id = p.id) ||
+             WHERE fl_supplier_id(supplier_id) = %s AND product_id = p.id) ||
        CASE WHEN p.id = ANY(%s::int[]) THEN ARRAY[%s::text] ELSE ARRAY[]::text[] END AS exact_terms,
     CASE WHEN %s = 'order' AND (p.type = 'finished' OR p.is_service) THEN 3
          WHEN %s = 'make' AND %s = 'floor' AND p.type = 'ingredient' THEN 3
@@ -613,7 +614,7 @@ def _products(cur, req, variants, aliases):
         nine = sunshine = bare = False
         ids = literal_ids
         variants = [Variant(normalize(req.query))]
-    source = PRODUCT_SOURCE
+    source = supplier_joins.project(cur, PRODUCT_SOURCE)
     if nine and sunshine:
         source += " AND p.kosher_tier='extra_kosher'"
     if bare and c.action == 'make' and re.search(r'\bclassic\b', normalize(req.query)):
@@ -709,6 +710,10 @@ def _parties(cur, req, variants, aliases):
     if not customer:
         # Migration 042 normally deactivates these; never resolve a pseudo-vendor
         # even if an old catalog import accidentally reactivates it (§5.2).
+        if supplier_joins.enabled(cur):
+            source += ' AND p.id=fl_supplier_id(p.id)'
+            cur.execute('SELECT keep_id, name FROM current_supplier_joins JOIN suppliers ON suppliers.id=duplicate_id')
+            ids.extend(r['keep_id'] for r in cur.fetchall() if normalize(r['name']) == normalize(req.query))
         source += ' AND btrim(supplier_name_norm(p.name)) <> ALL(%s::text[])'
         params += (list(SENTINEL_SUPPLIERS),)
     # Product shorthand (SS/Sunshine, choc/chocolate) must never rewrite a

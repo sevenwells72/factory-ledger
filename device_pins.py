@@ -203,7 +203,7 @@ def wrong_pin(cur, device):
     if lock:
         return problem(429, 'PIN_LOCKED', f'Too many wrong PINs on this phone. Try again in {LOCK_MINUTES} minutes.',
                        f'Demasiados PIN incorrectos en este teléfono. Intenta en {LOCK_MINUTES} minutos.'), {'Retry-After': str(LOCK_MINUTES * 60)}
-    return problem(401, 'PIN_INVALID', 'Wrong PIN.', 'PIN incorrecto.',
+    return problem(401, 'PIN_INVALID', 'The PIN did not match. Check your name and reenter your PIN.', 'El PIN no coincide. Revisa tu nombre y vuelve a escribir tu PIN.',
                    attempts_left=LOCK_AFTER - failed % LOCK_AFTER), None
 
 
@@ -403,8 +403,8 @@ def register_routes(app, api):
         cur.execute('SELECT * FROM key_devices WHERE id=%s AND revoked_at IS NULL FOR UPDATE', (device_id,))
         device = cur.fetchone()
         if not device:
-            raise problem(404, 'DEVICE_NOT_FOUND', 'That phone is not set up (or was already removed).',
-                          'Ese teléfono no está configurado (o ya fue quitado).')
+            raise problem(404, 'DEVICE_NOT_FOUND', 'This phone is not listed. Refresh the device list before making changes.',
+                          'Este teléfono no está en la lista. Actualiza la lista de dispositivos antes de hacer cambios.')
         return device
 
     @app.post('/auth/devices/{device_id}/revoke', dependencies=[Depends(require_pins)])
@@ -436,7 +436,7 @@ def register_routes(app, api):
         cur.execute('SELECT id,name,role,active FROM actors WHERE id=%s FOR UPDATE', (actor_id,))
         person = cur.fetchone()
         if not person:
-            raise problem(404, 'PERSON_NOT_FOUND', 'No such person.', 'No existe esa persona.')
+            raise problem(404, 'PERSON_NOT_FOUND', 'FL cannot find this person. Refresh the staff list and check the name.', 'FL no encuentra a esta persona. Actualiza la lista del personal y revisa el nombre.')
         if person['role'] == 'owner':
             raise problem(409, 'OWNER_PROTECTED', 'Owner accounts are not changed here.', 'Las cuentas de dueño no se cambian aquí.')
         return person

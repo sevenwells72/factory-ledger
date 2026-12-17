@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from decimal import Decimal
 import json
 import logging
+import re
 from urllib.parse import quote
 import uuid
 
@@ -43,6 +44,22 @@ WAITING_SQL = f'''EXISTS (SELECT 1 FROM sales_order_lines l JOIN products lp ON 
                           WHERE l.sales_order_id=so.id AND l.line_status <> 'cancelled'
                             AND NOT COALESCE(lp.is_service,false)
                             AND l.quantity_lb - {SHIPPED_SQL} > 0.0001)'''
+
+_STATUS_WORDS = {
+    'open': ('open', 'abierto'), 'closed': ('closed', 'cerrado'), 'new': ('new', 'nuevo'),
+    'confirmed': ('confirmed', 'confirmado'), 'in_production': ('in production', 'en producción'),
+    'ready': ('ready', 'listo'), 'partial_ship': ('partly shipped', 'enviado en parte'),
+    'shipped': ('shipped', 'enviado'), 'invoiced': ('invoiced', 'facturado'), 'cancelled': ('cancelled', 'cancelado'),
+    'pending': ('pending', 'pendiente'), 'partial': ('partly shipped', 'enviado en parte'),
+    'fulfilled': ('fulfilled', 'completado'),
+}
+
+
+def status_words(status, line=False):
+    """(English, Spanish) for the state or status of an order, or of one of its lines, inside a sentence."""
+    en, es = _STATUS_WORDS.get(status, (str(status).replace('_', ' '),) * 2)
+    return en, re.sub(r'ado\b', 'ada', es) if line else es
+
 
 
 def _number(value):

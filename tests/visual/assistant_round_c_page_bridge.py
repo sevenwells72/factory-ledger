@@ -22,7 +22,9 @@ ROOT = Path.cwd()
 sys.path.insert(0, str(ROOT))
 URL = os.environ['TEST_DATABASE_URL']
 parsed = urlsplit(URL)
-assert parsed.hostname == '127.0.0.1' and parsed.path.startswith('/' + os.environ.get('TEST_DB_PREFIX', 'fl_fixC_'))
+if parsed.query or not parsed.path.startswith('/factory_ledger_test') or not parsed.path[1:].isidentifier():
+    raise ValueError('Use a dedicated local factory_ledger_test database')
+assert parsed.hostname == '127.0.0.1' and parsed.path.startswith('/' + os.environ.get('TEST_DB_PREFIX', 'factory_ledger_test_c_'))
 REAL_MODEL = os.environ.get('FIXC_REAL_MODEL') == '1'
 os.environ.update(DATABASE_URL=URL, API_KEY='fixc-page-master',
                   DASHBOARD_API_KEY='fixc-page-read', ASSISTANT_ENABLED='1')

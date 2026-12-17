@@ -353,6 +353,8 @@ ROUTE_ACTIONS = {
     # A3b /exceptions writes (named actors only; kind-specific owner checks in the handler)
     ('POST', '/exceptions/{exception_id}/resolve'): 'resolve_exception',
     ('POST', '/exceptions/{exception_id}/resolve/prepare'): 'resolve_exception',
+    ('POST', '/supplier-joins/preview'): 'approve_exception',
+    ('POST', '/supplier-joins/confirm'): 'approve_exception',
     ('POST', '/exceptions/{exception_id}/approve'): 'approve_exception',
     ('POST', '/exceptions/{exception_id}/reject'): 'approve_exception',
     ('POST', '/exceptions/{exception_id}/hold-again'): 'rehold_lot',

@@ -25,6 +25,50 @@ def customer_only(text):
     return not re.search(r'\b(?:orders?|pedidos?|orden(?:es)?|cases?|cajas?|bags?|bolsas?|lb|lbs|pounds?|libras?)\b', plain_words(text))
 
 
+_PAPER = r'(?:(?:bol|b\.o\.l\.|bill of lading|document|paper|printed|reference|receipt|slip)\s+)?'
+NO_PAPER_NUMBER = re.compile(
+    r"\b(?:no\s+" + _PAPER + r"(?:number|numero)|unnumbered|not numbered|without\s+(?:a\s+|any\s+)?" + _PAPER + r"number"
+    r"|(?:does not|doesn't|did not|didn't)\s+(?:have|show|say)\s+(?:a\s+|any\s+)?" + _PAPER + r"number"
+    r"|(?:is not|isn't)\s+(?:a|any)\s+" + _PAPER + r"number"
+    r"|sin\s+(?:ningun\s+)?numero|no\s+(?:le\s+)?(?:tiene|hay|lleva|trae|aparece)\s+(?:ningun\s+|el\s+|un\s+)?numero)\b")
+# Short answers count only right after FL asked which number is printed on the paper.
+NO_NUMBER_ANSWER = re.compile(
+    r"(?:no,? )?(?:no|nope|none|nothing|blank|it's blank|(?:it |there |there's |it's )(?:has |have |is )?(?:none|nothing)"
+    r"|there (?:is not|isn't)(?: one| any)?|(?:it )?(?:does not|doesn't)(?: have)?(?: one| any)?"
+    r"|(?:i )?(?:do not|don't) see (?:one|any|a number|any number)"
+    r"|ninguno|nada|en blanco|no (?:tiene|hay|trae|lleva)(?: ninguno| uno| nada)?"
+    r"|no veo (?:ninguno|uno|numero|ningun numero))")
+# A number actually given wins over an earlier "no number", also when both are in one message.
+NUMBER_GIVEN = re.compile(
+    r"(?<!no )(?<!order )(?<!without a )\b(?:number|numero|bol)\s*(?:is|was|es|era|:)?\s*(?:the |el )?#?[a-z-]*\d"
+    r"|^(?:[a-z ]+,? )?(?:it's|it is|es)\s+(?:the |el )?#?[a-z-]*\d[\w-]*$|^#?[a-z-]*\d[\w-]*$")
+# A number that cannot be read in a photo may still be on the paper. So once a photo is mentioned, in any
+# wording or order, only "the photo is attached" beside a plain statement about the paper itself counts.
+PHOTO = re.compile(r"\b(?:photos?|pictures?|pics?|images?|scans?|camera|visible|fotos?|fotografia|imagen|imagenes|camara)\b")
+PHOTO_ATTACHED = re.compile(
+    r"(?:^|[,.;]\s*)(?:(?:the |my )?(?:photo|picture) is attached|i(?:'ve| have)? attached (?:the|a|my) (?:photo|picture)"
+    r"|here(?:'s| is) (?:the|a|my) (?:photo|picture)|(?:la )?foto (?:esta |va )?adjunta|adjunto (?:la |una )?foto"
+    r"|aqui (?:esta|va) la foto)(?=$|[,.;])")
+THE_PAPER = re.compile(r"\b(?:paper|document|slip|receipt|bol|bill of lading|papel|documento|recibo|nota)\b")
+PAPER_HAS_NUMBER = re.compile(
+    r"\b(?:has|have|got|tiene|trae|lleva|hay|found|encontre)\s+(?:a\s+|the\s+|un\s+|el\s+)?" + _PAPER + r"(?:number|numero)\b")
+
+
+def unnumbered_paper(text, asked=False):
+    """True: the worker says the shipping paper has no number. False: it has one. None: not mentioned.
+    `asked`: FL's last message asked for that number."""
+    text = re.sub(r'\s+', ' ', plain_words(text).replace('’', "'")).strip(' .!?')
+    if NUMBER_GIVEN.search(text):
+        return False
+    if PHOTO.search(text):
+        text, asked = PHOTO_ATTACHED.sub(' ', text), False
+        if PHOTO.search(text) or not THE_PAPER.search(text):
+            return None
+    if NO_PAPER_NUMBER.search(text) or (asked and NO_NUMBER_ANSWER.fullmatch(text)):
+        return True
+    return False if PAPER_HAS_NUMBER.search(text) else None
+
+
 ORDER_END = {
     'cancel_order': r'cancel|cancela|cancelar|cancele|anula|anular|anule',
     'close_order': r'close|cierra|cerrar|cierre',

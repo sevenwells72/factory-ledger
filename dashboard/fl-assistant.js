@@ -184,6 +184,7 @@
     const names = {
       product_id: ['product', 'producto'], supplier_id: ['supplier', 'proveedor'], supplier_lot_code: ['supplier lot number', 'número de lote del proveedor'],
       cases: ['number of cases', 'número de cajas'], case_size_lb: ['case size (lb)', 'peso por caja (lb)'],
+      paper_type:['shipping paper type','tipo de documento de envío'],no_paper_number:['whether the paper has no number','si el documento no tiene número'],
       bol_reference: ['BOL number', 'número de BOL'], batches: ['number of batches', 'número de lotes de producción'],
       ingredient_product_id: ['ingredient', 'ingrediente'], substitute_product_id: ['substitute ingredient', 'ingrediente sustituto'],
       lot_id: ['lot', 'lote'],
@@ -390,7 +391,7 @@
     autoSubstitutions(node, result);
     fields(node, [[t('Product', 'Producto'), result.product_name || result.target_product_name], [t('Lot', 'Lote'), result.lot_code || result.output_lot_code],
       [t('Customer', 'Cliente'), result.customer_name || result.customer], [t('Order', 'Pedido'), result.order_number], [t('Shipment', 'Envío'), result.shipment_id],
-      ...display.receiptEvidence(result, 'en').map(([label, value], index) => [t(label, display.receiptEvidence(result, 'es')[index][0]), value]), ...receiptProofFields(result).map(([label, [en, es]]) => [t(...label), en && es && en !== es ? t(en, es) : en])]);
+      ...display.receiptEvidence(result, 'en').map(([label, value], index) => [t(label, display.receiptEvidence(result, 'es')[index][0]), t(value, display.receiptEvidence(result, 'es')[index][1])]), ...receiptProofFields(result).map(([label, [en, es]]) => [t(...label), en && es && en !== es ? t(en, es) : en])]);
     receiptPhotos(node, result);
     packingSlip(node, result);
     for (const shortage of result.shortages || []) {

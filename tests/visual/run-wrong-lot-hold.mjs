@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const port = Number(process.env.WRONG_LOT_HOLD_PORT || 8144), origin = `http://127.0.0.1:${port}`;
-const db = `fl_person_browser_wrongloth_${process.pid}`, dbUrl = `postgresql://127.0.0.1:5432/${db}`;
+const db = `factory_ledger_test_ui_wrongloth_${process.pid}`, dbUrl = `postgresql://127.0.0.1:5432/${db}`;
 const out = path.join(root, '.venv-test/wrong-lot-hold');
 const sh = (cmd, args) => execFileSync(cmd, args, {cwd: root, stdio: 'pipe'}).toString();
 const sql = query => sh('psql', ['-h', '127.0.0.1', '-d', db, '-v', 'ON_ERROR_STOP=1', '-At', '-c', query]).trim();

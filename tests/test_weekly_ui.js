@@ -79,3 +79,12 @@ test('order changes have their own names in both languages',async()=>{
   p.ui.lang='es';p.events['ledger-language']();for(const words of [es,'Motivo: Typed words'])assert.ok(p.text().includes(words),words);
  }
 });
+
+test('a shipped order correction explains its highlight in either language',async()=>{
+  const p=page();await settle();
+  p.pending[0].resolve(ANSWER('2026-12-07',{kind:'order_quantity_corrected',why:[{code:'AFTER_SHIPPING',
+    en:'Ordered quantity corrected after shipping',es:'Cantidad pedida corregida después del envío'}]}));await settle();
+  assert.match(p.text(),/Highlighted: Ordered quantity corrected after shipping/);
+  p.ui.lang='es';p.events['ledger-language']();
+  assert.match(p.text(),/Resaltado: Cantidad pedida corregida después del envío/);
+});
