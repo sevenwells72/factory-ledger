@@ -4,6 +4,7 @@ A7 order tickets register through the hooks marked "A7 hook").
 Route handlers own one database transaction. Action helpers receive its cursor;
 no nested HTTP calls, global connection overrides, or independent commits.
 """
+import supplier_joins
 import hashlib
 import json
 import secrets
@@ -433,7 +434,7 @@ def validate_receive(api, cur, payload, *, lock=False):
     draft = api._receive_preview_core(cur, req, product=product)
     draft.update(supplier_id=shipper['id'], supplier_name=shipper['name'])
     lots = []
-    cur.execute('SELECT id, status, supplier_id FROM lots WHERE product_id=%s AND lot_code=%s' +
+    supplier_joins.query(cur, 'SELECT id, status, fl_supplier_id(supplier_id) AS supplier_id FROM lots WHERE product_id=%s AND lot_code=%s' +
                 (' FOR UPDATE' if lock else ''), (product['id'], draft['lot_code']))
     lot = cur.fetchone()
     if lot:
@@ -464,7 +465,7 @@ def validate_receive(api, cur, payload, *, lock=False):
         er_id = receive_matching.recheck_po_match(cur, payload, er_id, shipper['id'], product['id'])
     expected = None
     if er_id is not None:
-        cur.execute('SELECT id, status, product_id, supplier_id FROM expected_receipts WHERE id=%s' +
+        supplier_joins.query(cur, 'SELECT id, status, product_id, fl_supplier_id(supplier_id) AS supplier_id FROM expected_receipts WHERE id=%s' +
                     (' FOR UPDATE' if lock else ''), (er_id,))
         expected = cur.fetchone()
         if (not expected or expected['status'] != 'open' or

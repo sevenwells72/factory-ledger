@@ -3,6 +3,7 @@
 No stock-shortage policy lives here. Client evidence is always checked against
 server-selected lot IDs; it cannot replace the frozen input plan.
 """
+import supplier_joins
 from datetime import datetime
 from typing import Literal
 
@@ -453,9 +454,9 @@ def real_supplier(cur, supplier_id, *, lock=False):
     if supplier_id is None:
         fail('SUPPLIER_REQUIRED', 'FL needs an active supplier. Search the supplier list and choose who delivered the product.',
              message_es='FL necesita un proveedor activo. Busca en la lista y elige quién entregó el producto.')
-    cur.execute('''SELECT id,name,active,short_code,
+    supplier_joins.query(cur, '''SELECT id,name,active,short_code,
         btrim(supplier_name_norm(name)) = ANY(%s::text[]) AS pseudo
-        FROM suppliers WHERE id=%s''' + (' FOR SHARE' if lock else ''),
+        FROM suppliers WHERE id=%s AND id=fl_supplier_id(id)''' + (' FOR SHARE' if lock else ''),
         (list(SENTINEL_SUPPLIERS),supplier_id))
     supplier = cur.fetchone()
     if not supplier or supplier['active'] is False or supplier['pseudo']:

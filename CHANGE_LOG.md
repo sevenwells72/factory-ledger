@@ -1,5 +1,96 @@
 # Change Log
 
+## 2026-12-16 22:11 — Preserve supplier and office log entries
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Integrated the documentation in 760dbf6 after reviewing both sets of log entries.
+- **Why:** Preserve all of the interim office work.
+
+---
+
+## 2026-12-16 22:09 — Isolate local browser fixtures for review
+- **File(s) changed:** `../ui-join`, `.venv-test`
+- **What changed:** Prepared local-only browser test copies targeting factory_ledger_test names and the queue interpreter. Original runners attempted nonstandard database names.
+- **Why:** Keep browser data isolated from other databases on this machine.
+
+---
+
+## 2026-12-16 22:08 — Start the test client before migration locks
+- **File(s) changed:** `tests/test_supplier_joins.py`
+- **What changed:** Initialized the local client before applying transactional supplier schema changes.
+- **Why:** Avoid a startup lock wait when running only the join tests on a fresh schema.
+
+---
+
+## 2026-12-16 22:07 — Restore fixed trace query count and register owner permissions
+- **File(s) changed:** `permissions.py`, `lot_trace.py`, `supplier_joins.py`, `tests/test_update_notice.js`
+- **What changed:** Folded lookup availability into the existing lot read, registered both owner actions and added the new staff page to the notice contract.
+- **Why:** Address full-suite regressions without relaxing the tests.
+
+---
+
+## 2026-12-16 21:58 — List all suppliers on the lot detail panel
+- **File(s) changed:** `main.py`, `dashboard/dashboard.js`, `docs/supplier-joins.md`
+- **What changed:** Added distinct current suppliers to lot details and documented verification, undo and the retained journal.
+- **Why:** Make alternate spellings visible without implying one supplier for pooled stock.
+
+---
+
+## 2026-12-16 21:57 — Check the supplier join page with simulated choices
+- **File(s) changed:** `tests/test_supplier_joins_ui.js`
+- **What changed:** Tested blank choices, review, assistant authorization and sign-out. Exercised a narrow screen against a local mock.
+- **Why:** Catch accidental confirmation and stale sign-in display.
+
+---
+
+## 2026-12-16 21:56 — Show the linked names for each supplier lot search
+- **File(s) changed:** `main.py`, `supplier_joins.py`, `tests/test_supplier_joins.py`
+- **What changed:** Show matching supplier names without assigning a single source to pooled inventory. Serialize row-locking readers and test actual receiving and alias conflicts.
+- **Why:** Trace through original and alternate lot numbers without changing stock.
+
+---
+
+## 2026-12-16 21:55 — Exercise join safeguards and historical evidence
+- **File(s) changed:** `supplier_joins.py`, `tests/test_supplier_joins.py`, `node_modules`
+- **What changed:** Rechecked owner permissions and added synthetic database coverage for preview, old IDs, counts, conflicts, links, rollback and evidence. Installed local UI test tooling.
+- **Why:** Keep the owner choice as strict as existing approval actions.
+
+---
+
+## 2026-12-16 21:53 — Pin owner route contracts
+- **File(s) changed:** `tests/fixtures/route_contract/routes.jsonl`, `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Regenerated dashboard route snapshots for the three guarded supplier routes.
+- **Why:** Detect accidental API changes.
+
+---
+
+## 2026-12-16 21:53 — Add the supplier preview and undo page
+- **File(s) changed:** `dashboard/supplier-joins.html`, `dashboard/supplier-joins.js`, `dashboard/index.html`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Added bilingual owner navigation, two empty choices, impact counts and separate confirm and undo actions.
+- **Why:** Require deliberate review before every join.
+
+---
+
+## 2026-12-16 21:52 — Finish current supplier queries and trace labels
+- **File(s) changed:** `supplier_codes.py`, `lot_confirmation.py`, `expected_receipt_tickets.py`, `lot_trace.py`, `lot_trace_backward.py`, `stock_check.py`, `resolution.py`, `fl_assistant.py`, `write_tickets.py`, `purchase_requests.py`, `receive_new_lot.py`, `shift_summary.py`, `dashboard/dashboard.js`, `dashboard/index.html`
+- **What changed:** Completed projection imports and lot label integration after finding a helper without imports.
+- **Why:** Keep pre-migration queries working.
+
+---
+
+## 2026-12-16 21:51 — Resolve current supplier names across receiving and recall
+- **File(s) changed:** `main.py`, `receive_matching.py`, `supplier_codes.py`, `lot_confirmation.py`, `expected_receipt_tickets.py`, `lot_trace.py`, `lot_trace_backward.py`, `stock_check.py`, `resolution.py`, `fl_assistant.py`, `write_tickets.py`, `purchase_requests.py`, `receive_new_lot.py`, `shift_summary.py`, `dashboard/dashboard.js`, `dashboard/index.html`, `tests/test_named_actor_writes.py`
+- **What changed:** Added explicit supplier projections for active workflows and linked lot names while preserving historical receipt queries.
+- **Why:** Match orders across spellings and reject obsolete choices.
+
+---
+
+## 2026-12-16 21:50 — Add reversible owner supplier joins
+- **File(s) changed:** `migrations/120_supplier_joins.sql`, `migrations/down/120_supplier_joins_down.sql`, `supplier_joins.py`
+- **What changed:** Added append-only join events, guarded previews, owner confirmation and undo with a supplier-reference check.
+- **Why:** A51 needs reversible supplier identity without rewriting any ledger record.
+
+---
+
 ## 2026-12-16 23:31 — Practice recall: last two fixes after Codex's fifth review (pull request 227)
 - **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`
 - **What changed:** Old production typed in later is judged by the day it was made. Only a lot code with a real sequence part is shortened when our own lot is written on a supplier paper, so a printed supplier number is never dropped by mistake. Two new tests.
