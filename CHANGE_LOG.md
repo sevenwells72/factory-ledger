@@ -1,5 +1,54 @@
 # Change Log
 
+## 2026-12-17 08:00 — Integrate rehearsal 62ce7f5 into po-lines
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
+## 2026-12-17 07:57 — Practice recall test: found stock on another day (pull request 227)
+- **File(s) changed:** `tests/test_trial_recall.py`
+- **What changed:** The test's found stock no longer competes with the delivery for the same Form row
+- **Why:** The new test had a wrong set-up
+
+---
+
+## 2026-12-17 07:54 — Practice recall: production counts by its own day; shipments after a new delivery into an older lot are tested (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`
+- **What changed:** An entry without ingredients from before 2026-11-20 causes no NO in any lot; a shipment without a customer counts once a delivery since 2026-11-11 had gone into its lot
+- **Why:** Second Codex review of December 17
+
+---
+
+## 2026-12-17 07:48 — Practice recall: an older finished lot with new production can be picked (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`
+- **What changed:** The backward test picks any shipped finished lot with production on or after 2026-11-20
+- **Why:** Codex review of December 17
+
+---
+
+## 2026-12-17 07:48 — Assistant: a photo without a readable number never means the paper has none (pull request 348)
+- **File(s) changed:** `assistant_intents.py`, `tests/test_fl_assistant.py`
+- **What changed:** Once a photo is mentioned in any wording, only a plain statement about the paper itself counts as no number
+- **Why:** Codex review of December 17
+
+---
+
+## 2026-12-17 07:41 — Release branch: practice recall reads a joined supplier as the kept one
+- **File(s) changed:** `receiving_form.py`, `supplier_joins.py`, `tests/test_trial_recall.py`
+- **What changed:** load_receipts reads suppliers through supplier_joins.query; enabled() accepts plain rows; one new test; merge of the November 20 product rule
+- **Why:** Pull requests 227 and 347 meet here
+
+---
+
+## 2026-12-17 07:40 — Practice recall: products CNS made before November 20 are old (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `docs/deployments/trial-recall.md`, `pytest.ini`
+- **What changed:** Products first made before 2026-11-20 get the one summary line and cause no NO, also when corrected later; deliveries stay tested from 2026-11-11; orders closed as shipped, not recorded before November 20 concern older product; the backward test picks lots made from November 20 on
+- **Why:** Michael's instruction of December 17
+
+---
+
 ## 2026-12-17 07:51 — Register purchasing under the expected receipt permission
 - **File(s) changed:** `permissions.py`
 - **What changed:** Added the shared write gate in addition to the named office checks in the handler.
