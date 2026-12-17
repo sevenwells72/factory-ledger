@@ -1,5 +1,47 @@
 # Change Log
 
+## 2026-12-17 11:04 — Integrate test fixes #356 into queue-seven
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
+## 2026-12-17 08:11 — Check the SQL browser launcher and the archive URL
+- **File(s) changed:** `tests/visual/run-archive-screenshots.mjs`, `tests/test_browser_database_prefix.js`
+- **What changed:** Include direct SQL creation in the name checks and reject archive URL query overrides.
+- **Why:** Keep browser fixtures in the requested namespace.
+
+---
+
+## 2026-12-17 08:09 — Restore pre-migration cases and exercise shipment retries on the current schema
+- **File(s) changed:** `tests/test_order_create_review.py`, `tests/test_sales_order_state_model.py`, `tests/test_ship_order_idempotency.py`, `tests/test_ship_order_service_line.py`, `tests/test_trusted_browsers.py`, `tests/test_write_tickets.py`
+- **What changed:** Use real rollback scripts, separate receipt replay from later submissions and clean up only the replay rows for fixture orders.
+- **Why:** Preserve the seven affected assertions with migrations 083, 088 and 091 present.
+
+---
+
+## 2026-12-17 08:06 — Test browser database names and prefix overrides
+- **File(s) changed:** `tests/visual/assistant_round_b_page_bridge.py`, `tests/test_browser_database_prefix.js`
+- **What changed:** Added checks for local browser runners and invalid database name overrides.
+- **Why:** Prevent old browser fixture names from returning.
+
+---
+
+## 2026-12-17 08:05 — Verify the browser prefix guards and launcher syntax
+- **File(s) changed:** `tests/visual/browser-database.mjs`, `tests/visual/archive_fixture.py`, `tests/visual/assistant_round_b_page_bridge.py`, `tests/visual/assistant_round_c_page_bridge.py`, `tests/visual/d12_fixture.py`, `tests/visual/lot_history_server.py`, `tests/visual/person_selection_fixture.py`, `tests/visual/pilot_ux_page_bridge.py`, `tests/visual/run-adjust-destinations.mjs`, `tests/visual/run-archive-screenshots.mjs`, `tests/visual/run-assistant-round-b.mjs`, `tests/visual/run-back-to-dashboard.mjs`, `tests/visual/run-coconut-choice.mjs`, `tests/visual/run-d12-auth.mjs`, `tests/visual/run-fl-assistant-round-b-page.mjs`, `tests/visual/run-fl-assistant-round-c.mjs`, `tests/visual/run-lot-history.mjs`, `tests/visual/run-luz-limits.mjs`, `tests/visual/run-make-simplify.mjs`, `tests/visual/run-no-stock-by-hand.mjs`, `tests/visual/run-order-page-save.mjs`, `tests/visual/run-pilot-photo-language.mjs`, `tests/visual/run-pilot-ux-review.mjs`, `tests/visual/run-pilot-ux-round.mjs`, `tests/visual/run-weighed-make.mjs`, `tests/visual/run-wrong-lot-hold.mjs`, `tests/visual/run-wrong-lot.mjs`
+- **What changed:** Updated the browser launchers, server guards and fixtures. Validate overrides before creating a database and honor the installed Chrome channel.
+- **Why:** Only approved local test database names may be used.
+
+---
+
+## 2026-12-17 08:03 — Keep all browser databases in the local test namespace
+- **File(s) changed:** `tests/visual/browser-database.mjs`, `tests/visual/archive_fixture.py`, `tests/visual/assistant_round_b_page_bridge.py`, `tests/visual/assistant_round_c_page_bridge.py`, `tests/visual/d12_fixture.py`, `tests/visual/lot_history_server.py`, `tests/visual/person_selection_fixture.py`, `tests/visual/pilot_ux_page_bridge.py`, `tests/visual/run-adjust-destinations.mjs`, `tests/visual/run-archive-screenshots.mjs`, `tests/visual/run-assistant-round-b.mjs`, `tests/visual/run-back-to-dashboard.mjs`, `tests/visual/run-coconut-choice.mjs`, `tests/visual/run-d12-auth.mjs`, `tests/visual/run-fl-assistant-round-b-page.mjs`, `tests/visual/run-fl-assistant-round-c.mjs`, `tests/visual/run-lot-history.mjs`, `tests/visual/run-luz-limits.mjs`, `tests/visual/run-make-simplify.mjs`, `tests/visual/run-no-stock-by-hand.mjs`, `tests/visual/run-order-page-save.mjs`, `tests/visual/run-pilot-photo-language.mjs`, `tests/visual/run-pilot-ux-review.mjs`, `tests/visual/run-pilot-ux-round.mjs`, `tests/visual/run-weighed-make.mjs`, `tests/visual/run-wrong-lot-hold.mjs`, `tests/visual/run-wrong-lot.mjs`
+- **What changed:** Updated the browser launchers, server guards and fixtures. Validate overrides before creating a database and honor the installed Chrome channel.
+- **Why:** Only approved local test database names may be used.
+
+---
+
 ## 2026-12-17 11:04 — Integrate shipment voids with screen feedback
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/ledger-ticket.js`, `dashboard/office.html`, `dashboard/receipt.html`, `dashboard/receipt.js`, `main.py`, `order_shipment_sync.py`, `resolution_receipts.py`, `tests/test_order_shipment_sync.py`, `tests/test_sales_order_readiness.py`
 - **What changed:** Kept both receipt changes, shared feedback and the updated ticket script on all four pages.

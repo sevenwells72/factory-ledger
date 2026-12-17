@@ -15,7 +15,7 @@ const env={...process.env};
 for(const name of Object.keys(env))if(['DATABASE_URL','OPENAI_API_KEY','ANTHROPIC_API_KEY','PGHOSTADDR','PGSERVICE','PGSERVICEFILE','PGOPTIONS'].includes(name)||/SUPABASE|RAILWAY/.test(name))delete env[name];
 const languages=['en','es'],plan=['sign-in','form-photo-kind','draft-photo-kind-receipt','pack-live-language','make-live-language','integrity'];
 const report={created_at:new Date().toISOString(),local_only:true,actual_handlers:true,openai_calls:0,width:390,expected_checks:languages.length*plan.length+1,results:[],receipts:[],photos:[],databases_dropped:[]};
-const db=`fl_pilotux_photo_language_${process.pid}`;
+const db=`factory_ledger_test_pilotux_photo_language_${process.pid}`;
 const pgRun=(command,args)=>execFileSync(path.join(pg,command),['-h','127.0.0.1','-p',pgPort,...args],{cwd:root,env,stdio:'pipe'});
 const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+iDbcAAAAASUVORK5CYII=','base64');
 let child,browser,diagnostic='',databaseCreated=false;
