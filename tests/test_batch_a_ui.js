@@ -38,9 +38,9 @@ test('receipt gate requires explicit product, supplier, finite positive pounds; 
 });
 
 test('dispatch attention counts the full response independently of order-list filters and fails honestly', async () => {
-  const state={ordersData:[],attention:{failures:new Set()}};
+  const state={ordersData:[],attention:{failures:new Set(),asOf:{}}};
   let result={orders:[{dispatch_ready:false},{dispatch_ready:true},{dispatch_ready:false}]};
-  const ctx=context(dashboard,['refreshDispatchAttention','attnDispatchBlocked'],{state,fetchSalesAPI:async()=>result,renderAttentionStrip:()=>{}});
+  const ctx=context(dashboard,['refreshDispatchAttention','attnDispatchBlocked','setRefreshFailed','markRefreshed'],{state,REFRESH_ERROR_IDS:new Set(['dispatchAttention']),fetchSalesAPI:async()=>result,renderAttentionStrip:()=>{}});
   await ctx.refreshDispatchAttention();assert.equal(ctx.attnDispatchBlocked(),2);
   result={orders:[{}]};await ctx.refreshDispatchAttention();assert.equal(ctx.attnDispatchBlocked(),null);
   assert.equal(state.attention.failures.has('dispatchAttention'),true);

@@ -99,7 +99,7 @@ test('flag-off polling and manual Refresh retain the shared read credential and 
 test('initial Refresh All passes the background marker to every loader while a manual Refresh passes none', async () => {
   const calls = [], get = () => element('refresh');
   const names = ['refreshTodayTile','refreshProductionCalendar','refreshFinishedGoods','refreshBatchInventory','refreshIngredients','refreshShipments','refreshReceipts','refreshDailyEntries','refreshNotes','refreshOrders','refreshExpectedReceipts','refreshSuppliesInventory','refreshSupplyRequests','refreshRecentEntries','refreshHealthBadge','refreshDispatchAttention'];
-  const globals = { document: { getElementById: get }, state: { currentTab: 'recent' }, Date, Promise };
+  const globals = { document: { getElementById: get }, state: { currentTab: 'recent', attention: { failures: new Set() } }, Date, Promise };
   for (const name of names) globals[name] = options => { calls.push({ name, options }); };
   const context = vm.createContext(globals); vm.runInContext(fn(dashboard, 'refreshAll'), context);
   await context.refreshAll({ headers: { 'X-FL-Background': '1' } });

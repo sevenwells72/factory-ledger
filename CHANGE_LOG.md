@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 13:41 — Needs Attention counts open exactly what they count, and old numbers say so
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/dashboard.css`, `dashboard/app-shell.css`, `dashboard/shell-layout.css`, `dashboard/so-list.css`, `dashboard/lot-history.html`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/process-flow.html`, `dashboard/traceability.html`, `main.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_attention_counts_browser.js`, `tests/visual/run-attention-counts.mjs`, `tests/test_sales_order_readiness.py`, `tests/test_background_session_ui.js`, `tests/test_batch_a_ui.js`, `tests/test_notes_dashboard_key.js`, `tests/test_stock_check_ui.js`, `tests/visual/README.md`, `tests/visual/lib/screens.mjs`, `tests/visual/lib/stub.mjs`
+- **What changed:** Dispatch review opens a labelled list of exactly the counted orders (new read-only filter dispatch_review on GET /sales/orders, same order set as the fulfillment check, no 200 limit) with a button back to all open orders. Overdue receipts resets status to Open, clears the search text, ticks Overdue only. Each count shows 'May be out of date, as of [time]' in English and Spanish while its own refresh is failed, at phone width and at zero too. A failed sales-order load counts in Refresh failures; 'Updated' moves only when every load succeeded; hiding an error message no longer clears a failure. Low stock empties the Supplies search box; hidden wording is 'low-stock ingredient or supply items'. New browser and API tests. No database change, not merged, not deployed.
+- **Why:** Michael approved building the confirmed findings of the 2026-12-17 read-only check of the Needs Attention counts
+
+---
+
 ## 2026-12-16 21:53 — Codex run on the home Mac (folder ~/dev/fl-codex): built pull request 345 and updated pull request 227
 - **File(s) changed:** `docs/refusal-inventory.md`, `receiving_form.py`, `trial_recall.py`
 - **What changed:** Evening of 2026-12-16, on Michael's home Mac: pull request 345 (clearer refusal messages, card A26) and pull request 227 (practice recalls, card A52) were worked on by Codex in ~/dev/fl-codex. This entry only records the run; the code is on the two branches.

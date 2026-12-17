@@ -33,7 +33,7 @@ function harness({ enabled = true, signedIn = false, notesStatus = 200, keyFails
     document: { readyState: 'complete', body: element('body'), createElement: element, getElementById: get, querySelector: () => null },
     FLDashboard: runtime, API_BASE: 'https://fl.local/dashboard/api',
     state: { notesFilter: 'all', notesShowDone: false, notesData: [], notesLoaded: false },
-    hideError() {}, renderNotes: () => rendered.push(true),
+    hideError() {}, markRefreshed() {}, renderNotes: () => rendered.push(true),
     showLoadError: (id, prefix, error) => loadErrors.push({ id, error }),
     fetch: async (url, options = {}) => {
       const target = new URL(url), headers = new Headers(options.headers);

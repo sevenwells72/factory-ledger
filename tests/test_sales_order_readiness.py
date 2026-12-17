@@ -492,6 +492,45 @@ def test_non_diverged_partial_ship_order_is_in_fulfillment_check(db_cursor, clie
 
 
 @pytest.mark.db
+def test_dispatch_review_list_is_exactly_the_counted_orders(db_cursor, client):
+    """The "Dispatch review" count and the list it opens: one ready order, one
+    short, one not ticked Ready, and one shipped and closed whose recorded and
+    effective pounds disagree. `limit` never cuts the list."""
+    customer_id, customer_name, token = _seed_customer(db_cursor)
+    stocked, lot_id = _seed_product(db_cursor, token, with_lot=True, stock=1000)
+    empty, _ = _seed_product(db_cursor, token, with_lot=True)
+    ready, _ = _seed_order(db_cursor, customer_id, token)
+    _add_line(db_cursor, ready, stocked, 100)
+    short, _ = _seed_order(db_cursor, customer_id, token)
+    _add_line(db_cursor, short, empty, 100)
+    unticked, _ = _seed_order(db_cursor, customer_id, token, floor_ready=False)
+    _add_line(db_cursor, unticked, stocked, 100)
+    mismatched, _ = _seed_order(db_cursor, customer_id, token, status="shipped")
+    line_id = _add_line(db_cursor, mismatched, stocked, 100)
+    _post_ship(db_cursor, line_id, stocked, lot_id, 100, recorded=60)
+    agreeing, _ = _seed_order(db_cursor, customer_id, token, status="shipped")
+    line_id = _add_line(db_cursor, agreeing, stocked, 50)
+    _post_ship(db_cursor, line_id, stocked, lot_id, 50, recorded=50)
+
+    check = client.get("/sales/orders/fulfillment-check")
+    assert check.status_code == 200, check.text
+    counted = {row["order_id"] for row in check.json()["orders"] if not row["dispatch_ready"]}
+    listed = client.get("/sales/orders", params={"dispatch_review": "true", "limit": 1})
+    assert listed.status_code == 200, listed.text
+    body = listed.json()
+    assert body["dispatch_review"] is True
+    ids = [row["order_id"] for row in body["orders"]]
+    assert len(ids) == len(set(ids)) == body["count"]
+    assert set(ids) == counted
+    assert {short, unticked, mismatched} <= counted
+    assert not {ready, agreeing} & counted
+    assert all(row["dispatch_ready"] is False for row in body["orders"])
+
+    plain = client.get("/sales/orders", params={"customer": customer_name, "limit": 1}).json()
+    assert plain["count"] == 1 and "dispatch_review" not in plain
+
+
+@pytest.mark.db
 def test_cancelled_lines_are_excluded_from_readiness(db_cursor, client):
     customer_id, _, token = _seed_customer(db_cursor)
     product_id, _ = _seed_product(db_cursor, token, with_lot=True, stock=100)
