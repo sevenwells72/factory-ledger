@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-12-17 12:45 — Require deliberate ship and trace choices and check visible numbers on save
+- **File(s) changed:** `resolution.py`, `main.py`, `dashboard/traceability.html`, `dashboard/save-feedback.js`
+- **What changed:** Filter orders by state, include exact internal lots in the lookup, continue on lookup failure and revalidate visible fields at review.
+- **Why:** Prevent silent selections and allow corrected entries and navigation.
+
+---
+
+## 2026-12-17 12:44 — Match the primary review button
+- **File(s) changed:** `tests/test_screen_input.js`
+- **What changed:** Exercise the same primary class used by Ship.
+- **Why:** Reproduce hidden line refusal.
+
+---
+
+## 2026-12-17 12:44 — Reproduce ship and trace ambiguity and stale comma marks
+- **File(s) changed:** `tests/test_screen_input.py`, `tests/test_screen_input.js`
+- **What changed:** Cover explicit order states, older lots and phone interactions in Chrome.
+- **Why:** Test the screen review findings before changing the implementation.
+
+---
+
 ## 2026-12-17 11:03 — Include pounds per unit and Office order feedback
 - **File(s) changed:** `number_input.py`, `tests/test_screen_input.py`, `dashboard/save-feedback.js`
 - **What changed:** Guard pounds per unit on the server. Surface changed order and allocation feedback, including updates to an existing warning.

@@ -461,7 +461,7 @@ def _candidate(row, language='en'):
     return result
 
 
-def decide(query, rows, *, truncated=False, note=None, limit=MAX_CANDIDATES, offset=0):
+def decide(query, rows, *, require_choice=False, truncated=False, note=None, limit=MAX_CANDIDATES, offset=0):
     spanish = _spanish_query(query)
     candidate = partial(_candidate, language='es' if spanish else 'en')
     if rows and '_position' in rows[0]:
@@ -474,7 +474,7 @@ def decide(query, rows, *, truncated=False, note=None, limit=MAX_CANDIDATES, off
     count = max([len(candidates)] + [int(row.get('candidate_count', 0)) for row in rows])
     plausible_count = max([len(plausible)] + [int(row.get('plausible_count', 0)) for row in rows])
     outcome = 'none' if not candidates else 'ambiguous'
-    if plausible_count == 1 and not truncated:
+    if plausible_count == 1 and not truncated and not require_choice:
         outcome = 'match'
     displayed = [candidate(row) for i, row in enumerate(candidates, 1)
                  if offset < row.get('_position', i) <= offset + limit]
@@ -800,7 +800,8 @@ def _orders(cur, req, aliases):
     if c.action == 'ship':
         source = source.replace('o.customer_id, o.state', '''o.customer_id, c.name AS customer_name,
                  o.requested_ship_date::text AS requested_ship_date, o.state''')
-    params = (c.customer_id, c.customer_id, c.order_id, c.order_id, c.state, c.state, c.status, c.status)
+    state = c.state or ('open' if c.action == 'ship' else None)
+    params = (c.customer_id, c.customer_id, c.order_id, c.order_id, state, state, c.status, c.status)
     rows = _search(cur, source, params, [Variant(q)], [], exact_only=True, limit=req.limit, offset=req.offset)
     if rows:
         return choose(rows)
@@ -814,7 +815,7 @@ def _orders(cur, req, aliases):
                         OR to_char(requested_ship_date::date,'FMMM/FMDD/YYYY')=%s"""
         rows = _ranked_rows(cur, scored, params+(q,)*6, limit=req.limit, offset=req.offset)
         if rows:
-            return choose([dict(row, tier='context') for row in rows])
+            return choose([dict(row, tier='context') for row in rows], require_choice=True)
     # Controlled phrases only: an unknown identifier never falls back to any
     # convenient open order. Resolve customer text first; retain every candidate.
     browse = q in ('', 'open orders', 'orders', 'open order', 'order')

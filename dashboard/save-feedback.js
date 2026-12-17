@@ -67,15 +67,27 @@
   doc.addEventListener('input',e=>check(e.target),true);
   doc.addEventListener('invalid',e=>{if(e.target.dataset?.flComma)show(decimal());},true);
   function refuse(e){
-    const el=doc.querySelector('input[data-fl-comma]:enabled');
-    if(el){e.preventDefault();e.stopImmediatePropagation();show(decimal());}
+    const form=e.type==='submit'?e.target:e.target.closest('button,input')?.form;
+    for(const el of doc.querySelectorAll('input')){
+      if(!numeric(el)||(form&&el.form!==form))continue;
+      if(el.matches(':disabled')||!el.getClientRects().length||root.getComputedStyle(el).visibility==='hidden'){
+        if(el.dataset.flComma){el.setCustomValidity('');delete el.dataset.flComma;el.removeAttribute('aria-invalid');}
+        continue;
+      }
+      check(el);
+      if(el.dataset.flComma){
+        e.preventDefault();e.stopImmediatePropagation();
+        el.focus();el.scrollIntoView({block:'center'});show(decimal());return;
+      }
+    }
   }
   doc.addEventListener('submit',refuse,true);
   doc.addEventListener('click',e=>{
     const b=e.target.closest?.('button,input[type=submit]');
     if(!b||popup?.contains(b))return;
     close();
-    if(b.type==='submit'||b.classList.contains('primary')||/save|record|prepare|confirm|finish|guardar|registrar|preparar|confirmar|finalizar|grabar/i.test(b.textContent))refuse(e);
+    if((b.form&&b.type==='submit')||b.hasAttribute('data-save')||
+       /^(save|record|prepare|confirm|finish|review|guardar|registrar|preparar|confirmar|finalizar|grabar|revisar|show ingredients|ver ingredientes)\b/i.test(b.textContent.trim()))refuse(e);
   },true);
   function bind(){
     // An inline ticket can also be refused after the operator has scrolled down.
