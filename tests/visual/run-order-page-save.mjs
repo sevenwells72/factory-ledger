@@ -328,6 +328,19 @@ try {
 
   await psql(dbName, '-f', path.join(root, 'migrations/109_person_notices.sql'), '-f', path.join(root, 'migrations/121_order_drafts.sql'));
   await checkOrderDrafts(page, base);
+  for(const name of ['101_kosher_oats_guard','103_yoshon_receiving','111_receive_po_matching','122_purchase_orders']){
+    await psql(dbName,'-1','-f',path.join(root,'migrations',name+'.sql'));
+  }
+  await page.goto(base+'/dashboard/purchase-orders.html');
+  await page.getByRole('button',{name:/New purchase|Nueva compra/}).click();
+  const qty=page.locator('input[inputmode=decimal]').first();
+  await qty.click();await page.keyboard.type('12,5');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:/Save draft|Guardar borrador/}).click();
+  const warning=page.locator('#fl-save-alert [role=alert]');
+  await warning.waitFor();
+  assert.match(await warning.textContent(),/point for decimals|punto para decimales/);
+  assert.equal(await qty.inputValue(),'12,5');
   assert.deepEqual(errors, []);
   for (const name of parts) console.log('  ok: ' + name);
   console.log(`PASS: order page save, ${parts.length} of 9 parts`);

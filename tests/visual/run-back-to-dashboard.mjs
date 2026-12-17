@@ -178,6 +178,13 @@ try {
   await alert.waitFor();
   assert.ok(await alert.evaluate(el=>el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight));
   assert.equal(await weight.inputValue(),'12.5');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:/Add product to delivery|Agregar producto a la entrega/}).click();
+  const nextWeight=page.getByLabel(/lb per container|lb por envase/).last();
+  await nextWeight.click();await page.keyboard.type('12,5');
+  await alert.waitFor();
+  assert.equal(await nextWeight.inputValue(),'12,5');
+  assert.equal(await weight.inputValue(),'12.5');
   assert.deepEqual(errors, []);
   console.log('PASS: Office Dashboard button, Assistant header, New order and Close order "Back to dashboard" all reach ' + home);
 } catch (error) {

@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 11:07 — Test draft, purchase and whole-delivery feedback on the phone
+- **File(s) changed:** `tests/visual/order-drafts.mjs`, `tests/visual/run-back-to-dashboard.mjs`, `tests/visual/run-order-page-save.mjs`
+- **What changed:** Exercise commas on later screens, preserve the other product and retry a disconnected draft save in the local browser.
+- **Why:** Make the combined rehearsal cover the post-release fields.
+
+---
+
 ## 2026-12-17 11:06 — Integrate the prior rehearsal history without rewriting it
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/index.html`
 - **What changed:** Kept the new screen and shipment code, restored the dashboard version, and retained the earlier log and review history.
