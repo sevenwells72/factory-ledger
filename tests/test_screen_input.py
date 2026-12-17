@@ -5,7 +5,7 @@ from tests.test_write_tickets import seed
 from number_input import comma_in_number
 
 
-@pytest.mark.parametrize('name',['quantity','quantity_lb','cases','counted_lb','batches','unit_price','case_size_lb','weighed_output_lb'])
+@pytest.mark.parametrize('name',['quantity','quantity_lb','cases','counted_lb','batches','unit_price','case_size_lb','weighed_output_lb','lb_per_unit'])
 def test_nested_number_strings(name):
     assert comma_in_number({'lines':[{name:'61,50'}]})
     assert not comma_in_number({'lines':[{name:'61.50','note':'One, two','customer_po':'A,123'}]})

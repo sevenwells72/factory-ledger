@@ -4,7 +4,7 @@ from fastapi import HTTPException
 from fastapi.routing import APIRoute
 
 _NUMBER = re.compile(
-    r'(?:^|_)(?:qty|quantity|pounds|lb|lbs|oz|cases|bags|boxes|batches|pans|price|amount|count|units_per_case|bags_per_case|counted|weight|cost|rate|multiplier|yield_pct)$'
+    r'(?:^|_)(?:qty|quantity|pounds|lb|lbs|lb_per_unit|oz|cases|bags|boxes|batches|pans|price|amount|count|units_per_case|bags_per_case|counted|weight|cost|rate|multiplier|yield_pct)$'
 )
 
 

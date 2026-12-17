@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 11:03 — Include pounds per unit and Office order feedback
+- **File(s) changed:** `number_input.py`, `tests/test_screen_input.py`, `dashboard/save-feedback.js`
+- **What changed:** Guard pounds per unit on the server. Surface changed order and allocation feedback, including updates to an existing warning.
+- **Why:** Cover older Office screens and numeric aliases.
+
+---
+
 ## 2026-12-17 10:56 — Keep receipt warnings local to the receipt page
 - **File(s) changed:** `dashboard/receipt.js`, `dashboard/save-feedback.js`, `tests/test_screen_input.js`, `tests/test_background_startup_ui.js`
 - **What changed:** Make receipt rendering independent of the alert script and check the full ship picker label in the startup test.

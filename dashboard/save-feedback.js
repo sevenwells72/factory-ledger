@@ -80,10 +80,16 @@
   function bind(){
     // An inline ticket can also be refused after the operator has scrolled down.
     if(root.MutationObserver)new MutationObserver(changes=>{
-      for(const change of changes)for(const node of change.addedNodes){
-        if(node.nodeType!==1||!node.matches?.('[data-blocker],.entry-status.bad')||!node.isConnected)continue;
-        if(node.textContent)show(node.textContent);
+      const errors='[data-blocker],.entry-status.bad,[data-duplicate-result] .bad,.order-edit-message.error,.allocation-feedback.error';
+      const messages=new Set();
+      for(const change of changes){
+        for(const node of [change.target,...change.addedNodes]){
+          if(node.nodeType!==1||!node.isConnected||!node.matches(errors))continue;
+          const text=node.textContent.trim();
+          if(text)messages.add(text);
+        }
       }
+      if(messages.size)show([...messages].join('\n'));
     }).observe(doc.body,{childList:true,subtree:true});
     const notice=doc.getElementById('notice');
     if(!notice||!root.MutationObserver)return;
