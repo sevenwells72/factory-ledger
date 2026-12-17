@@ -3,7 +3,7 @@
   'use strict';
   const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const text = (value,lang) => typeof value==='string'?value:(lang==='es'&&value?.message_es)||value?.message||value?.error_code||value?.code||'';
-  function errorText(result,lang){const d=result?.detail||result;if(Array.isArray(d))return d.map(e=>text(e,lang)||e.msg).join('\n');return [text(d,lang),...(d?.blockers||[]).map(b=>text(b,lang))].filter(Boolean).join('\n')||'Request failed / La solicitud falló';}
+  function errorText(result,lang){const d=result?.detail||result;if(Array.isArray(d))return d.map(e=>text(e,lang)||e.msg).join('\n');return [text(d,lang),...(d?.blockers||[]).map(b=>text(b,lang))].filter(Boolean).join('\n')||'FL could not confirm the result. Check for a receipt before trying again. / FL no confirmó el resultado. Busca un recibo antes de volver a intentarlo.';}
   function recorded(result){return typeof result?.receipt_number==='string' && result.receipt_number.trim().length>0 && result.success!==false && result.posted!==false && !result.held && !['awaiting_approval','rejected','prepared'].includes(result.status||result.ticket_status);}
   function receiveLotCodes(receipt={}){
     if(receipt.action!=='receive'&&!/^RCV-/.test(receipt.receipt_number||''))return [];
@@ -48,7 +48,7 @@
     return enabled===true?(receipt?.transactions||[]).filter(t=>Number.isInteger(t.id)&&t.allowed_actions?.includes('void')):[];
   }
   function voidRequest(transactionId,note=''){
-    if(!Number.isInteger(transactionId)||transactionId<=0)throw Error('Invalid entry');
+    if(!Number.isInteger(transactionId)||transactionId<=0)throw Error('The entry number is invalid. Check it on the receipt. / El número de entrada no es válido. Revísalo en el recibo.');
     return {path:'/void/'+transactionId+'/prepare',body:{reason:'data_entry_error',client_source:'dashboard',...(note.trim()?{note:note.trim()}:{})}};
   }
   function receiptState(receipt){
@@ -216,7 +216,7 @@
   api.ready=root.FLDashboard.ready.then(async on=>{if(root.FLDashboard.configUnknown)return false;if(!on){legacy.clear();return false;}if(api.selecting()){await people().ready;return true;}await legacy.init();return true;}).catch(error=>{api.failure(error);throw error;});api.ready.catch(()=>{});
   api.request=async(path,body,{read=false,form=false,background=false,binary=false}={})=>{
     await api.ready;
-    if(!read&&!root.FLDashboard.writesEnabled)throw Error(root.FLDashboard.configUnknown?'Factory Ledger settings could not be loaded. Refresh the page. Nothing was recorded. / No se pudo cargar la configuración. Actualiza la página. No se registró nada.':'Recording is unavailable / El registro no está disponible');
+    if(!read&&!root.FLDashboard.writesEnabled)throw Error(root.FLDashboard.configUnknown?'Factory Ledger settings could not be loaded. Refresh the page. Nothing was recorded. / No se pudo cargar la configuración. Actualiza la página. No se registró nada.':'Recording is unavailable. Keep your notes and ask the office for help. / No se puede registrar ahora. Guarda tus notas y pide ayuda a la oficina.');
     let headers,revision=null;
     if(api.selecting()){
       // Never falls back to a personal key, PIN or the shared key for a write.
@@ -256,7 +256,7 @@
       // R13: never queue a legacy sign-in before the settings are known, in selector mode or with unknown settings.
       if(!settled||api.selecting()||root.FLDashboard.configUnknown||document.getElementById('sign-in-form').hidden)return;
       const submit=e.submitter;if(submit)submit.disabled=true;
-      try{await api.ready;if(!root.FLDashboard.writesEnabled)throw Error('Recording is unavailable / El registro no está disponible');await api.session.signIn(value);paintIdentity();root.dispatchEvent(new Event('ledger-auth'));}catch(error){actor=null;paintIdentity();api.failure(error);}finally{if(submit)submit.disabled=false;}};
+      try{await api.ready;if(!root.FLDashboard.writesEnabled)throw Error('Recording is unavailable. Keep your notes and ask the office for help. / No se puede registrar ahora. Guarda tus notas y pide ayuda a la oficina.');await api.session.signIn(value);paintIdentity();root.dispatchEvent(new Event('ledger-auth'));}catch(error){actor=null;paintIdentity();api.failure(error);}finally{if(submit)submit.disabled=false;}};
     document.getElementById('sign-out').onclick=async()=>{try{await api.session.signOut();actor=null;paintIdentity();root.dispatchEvent(new Event('ledger-signout'));}catch(error){api.failure(error);}};
     api.ready.then(paintIdentity).catch(()=>{});
     // Change user (here or in another tab): drop drafts, then reload for the new name.

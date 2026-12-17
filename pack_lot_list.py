@@ -159,7 +159,7 @@ def allocations(api, cur, payload, source, target, lot_row, finishing_batches=Fa
         _fail('PACK_LOTS_AMBIGUOUS', 'List the source lots OR type pounds for each lot, not both. Nothing was recorded.',
               'Lista los lotes de origen O escribe las libras de cada lote, no ambos. No se registró nada.')
     if len(set(ids)) != len(ids):
-        _fail('DUPLICATE_LOT_SELECTION', 'Each source lot may appear only once.', 'Cada lote de origen puede aparecer una sola vez.')
+        _fail('DUPLICATE_LOT_SELECTION', 'A source lot is listed twice. List each lot once and check the total pounds.', 'Hay un lote de origen repetido. Incluye cada lote una sola vez y revisa el total de libras.')
     # The same total the Pack preview works out (cases x pounds per case), so the plan always adds up to it.
     total = int(payload['cases']) * case_weight(payload, target)
     if too_small(total, len(ids)):

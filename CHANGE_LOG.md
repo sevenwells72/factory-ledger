@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-12-16 21:28 — Document refusal sources and separate the order review
+- **File(s) changed:** `docs/refusal-inventory.md`, `coconut_choice.py`, `wrong_lot.py`, `wrong_lot_holds.py`, `lot_holds.py`, `ready_check.py`
+- **What changed:** Catalogued refusal sources and screen fallbacks, separated order maintenance and clarified batch, hold and Ready check wording.
+- **Why:** Provide the A26 review list while reserving the order decisions for A53.
+
+---
+
+## 2026-12-16 21:24 — Check bilingual guidance and preserve failure contracts
+- **File(s) changed:** `main.py`, `write_tickets.py`, `exceptions_enforcement.py`, `tests/test_pilot_entry_ui.js`, `tests/test_purchase_requests_ui.js`, `tests/test_refusal_wording.py`
+- **What changed:** Clarified time, document and trace errors and added message, status, code and dashboard assertions.
+- **Why:** Test the wording visible on a refused action and keep the existing behavior.
+
+---
+
+## 2026-12-16 21:21 — Explain refusals to floor and office staff in both languages
+- **File(s) changed:** `attachments.py`, `customer_tickets.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/ledger-ui.js`, `dashboard/notices.js`, `dashboard/purchase-requests.js`, `dashboard/receipt.js`, `dashboard/unmatched-deliveries.js`, `device_pins.py`, `exceptions_enforcement.py`, `fl_assistant.py`, `formula_entry.py`, `lot_confirmation.py`, `pack_lot_list.py`, `person_notices.py`, `purchase_requests.py`, `receive_matching.py`, `resolution_receipts.py`, `shift_summary.py`, `ship_tickets.py`, `stock_counts.py`, `supplier_lot_tickets.py`, `ticket_actions.py`, `write_tickets.py`
+- **What changed:** Changed employee-facing English and Spanish wording at 195 sites, including drafts, lots, photos, shipping, review and count screens. Left order maintenance and parsed phrases alone.
+- **Why:** A26 part 2. Explain the problem and next action without changing criteria or status codes.
+
+---
+
 ## 2026-12-16 20:30 — Record the Yoshon upgrade of oats lot 26-11-11-QUAL-001
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Changelog row 415: production data change, lot 1736 Regular to Yoshon, evidence and checks

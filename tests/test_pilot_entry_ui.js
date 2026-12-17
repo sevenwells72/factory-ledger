@@ -79,7 +79,7 @@ test('manual shipping can split quantities across lots and restore default FIFO'
 });
 for(const [name,mutate,message] of [
   ['total mismatch',h=>h.field('shipment_lot_quantity').value='20',/add up/],
-  ['over available quantity',h=>{h.field('quantity_lb').value='51';h.field('shipment_lot_quantity').value='51';},/exceeds/],
+  ['over available quantity',h=>{h.field('quantity_lb').value='51';h.field('shipment_lot_quantity').value='51';},/fewer pounds available.*Check the lot label/],
   ['zero quantity',h=>h.field('shipment_lot_quantity').value='0',/positive/],
   ['duplicate lot',h=>{h.button('Add another shipped lot').onclick();const fields=h.all(node=>node.name==='shipment_lot_id');fields[1].value='11';fields[1].onchange();const qty=h.all(node=>node.name==='shipment_lot_quantity');qty[0].value='20';qty[1].value='20';},/once/],
   ['empty lot selection',h=>h.button('Remove shipped lot').onclick(),/positive/],

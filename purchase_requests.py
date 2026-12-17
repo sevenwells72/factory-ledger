@@ -330,8 +330,8 @@ def create(api, cur, me, req):
 def _open_for_change(cur, request_id):
     item = fetch(cur, request_id, lock=True)
     if not item:
-        _fail(404, 'PURCHASE_REQUEST_NOT_FOUND', 'No purchase request has that number.',
-              'Ninguna solicitud de compra tiene ese número.')
+        _fail(404, 'PURCHASE_REQUEST_NOT_FOUND', 'FL cannot find that purchase request. Refresh the list and check the request number.',
+              'FL no encuentra esa solicitud de compra. Actualiza la lista y revisa el número.')
     if item['status'] in ('closed', 'cancelled'):
         _fail(409, 'PURCHASE_REQUEST_FINISHED', f"This request is already {item['status']}.",
               'Esta solicitud ya está ' + ('cerrada.' if item['status'] == 'closed' else 'cancelada.'))
@@ -350,7 +350,7 @@ def link(cur, me, request_id, order_id, note):
         _fail(409, 'ORDER_CANCELLED', 'That order was cancelled or does not exist.',
               'Ese pedido se canceló o no existe.')
     if order['product_id'] != item['product_id']:
-        _fail(422, 'ORDER_PRODUCT_MISMATCH', 'That order is for another item.', 'Ese pedido es de otro artículo.')
+        _fail(422, 'ORDER_PRODUCT_MISMATCH', 'The order is for a different item. Select an order for the requested product.', 'El pedido es de otro artículo. Elige un pedido del producto solicitado.')
     cur.execute('''UPDATE supply_requests SET order_id=%s, linked_by_actor_id=%s, linked_at=clock_timestamp(), link_note=%s
                    WHERE id=%s''', (order_id, me['id'], clean(note), request_id))
     return fetch(cur, request_id)
@@ -365,14 +365,14 @@ def unlink(cur, me, request_id, note):
               'Escribe por qué el vínculo estaba mal (al menos 5 caracteres).')
     item = fetch(cur, request_id, lock=True)    # also once the linked order's delivery closed it
     if not item:
-        _fail(404, 'PURCHASE_REQUEST_NOT_FOUND', 'No purchase request has that number.',
-              'Ninguna solicitud de compra tiene ese número.')
+        _fail(404, 'PURCHASE_REQUEST_NOT_FOUND', 'FL cannot find that purchase request. Refresh the list and check the request number.',
+              'FL no encuentra esa solicitud de compra. Actualiza la lista y revisa el número.')
     if item['status'] == 'cancelled':
         _fail(409, 'PURCHASE_REQUEST_FINISHED', 'This request is already cancelled.', 'Esta solicitud ya está cancelada.')
     cur.execute('SELECT order_id FROM supply_requests WHERE id=%s', (request_id,))
     if cur.fetchone()['order_id'] is None:
-        _fail(409, 'NOT_LINKED', 'This request is not linked to an order by hand.',
-              'Esta solicitud no está vinculada a mano a un pedido.')
+        _fail(409, 'NOT_LINKED', 'This request has no manual link to undo. Check its order details in Purchase requests.',
+              'Esta solicitud no tiene un vínculo manual que deshacer. Revisa los datos del pedido en Solicitudes de compra.')
     cur.execute('''UPDATE supply_requests SET order_id=NULL, linked_by_actor_id=NULL, linked_at=NULL, link_note=NULL,
                           note = left(concat_ws(E'\\n', note, %s), 4000)
                    WHERE id=%s''', (f"Link to order #{item['order']['id'] if item['order'] else '?'} undone: {note}",
@@ -500,8 +500,8 @@ def register_routes(app, api):
         me = _me(api, request)
         with api.get_transaction() as cur:
             if not active(cur):
-                _fail(409, 'PURCHASE_REQUESTS_UNAVAILABLE', 'Purchase requests are not switched on yet.',
-                      'Las solicitudes de compra aún no están activadas.')
+                _fail(409, 'PURCHASE_REQUESTS_UNAVAILABLE', 'Purchase requests are unavailable. Keep the item details and contact the office.',
+                      'Las solicitudes de compra no están disponibles. Conserva los datos del artículo y avisa a la oficina.')
             require_seer(cur, me)
             result = fn(cur, me)
             item = result.get('request') if 'request' in result else result

@@ -87,7 +87,7 @@ def apply(api, cur, product, draft, payload, overrides, *, committing=False):
         if frozen:
             fail('INPUT_PLAN_CHANGED', 'The recipe changed; prepare again.', 'La receta cambió; prepara de nuevo.')
         if wanted is not None:
-            fail('COCONUT_CHOICE_NOT_ALLOWED', 'This recipe has no choice of coconut.', 'Esta receta no permite elegir el coco.')
+            fail('COCONUT_CHOICE_NOT_ALLOWED', 'This recipe has no coconut choice. Remove the selection and check the recipe.', 'Esta receta no permite elegir el coco. Quita la selección y revisa la receta.')
         return None
     recipe, other = pair
     ids = (recipe['id'], other['id'])
@@ -103,10 +103,10 @@ def apply(api, cur, product, draft, payload, overrides, *, committing=False):
         fail('COCONUT_CHOICE_NOT_ALLOWED', 'Choose Macaroon or Medium Desiccated coconut.', 'Elige coco Macaroon o Medium Desiccated.')
     lines = [l for l in payload.get('ingredient_lines') or [] if l['ingredient_product_id'] in ids]
     if len(lines) > 1:
-        fail('DUPLICATE_INGREDIENT_LINE', 'Send the coconut once.', 'Envía el coco una sola vez.')
+        fail('DUPLICATE_INGREDIENT_LINE', 'Coconut is listed twice. Keep one coconut line and check the pounds used.', 'El coco aparece dos veces. Deja una sola línea de coco y revisa las libras usadas.')
     picked = [pid for pid in ids if pid in overrides]
     if len(picked) > 1:
-        fail('DUPLICATE_LOT_SELECTION', 'Select one coconut lot.', 'Elige un solo lote de coco.')
+        fail('DUPLICATE_LOT_SELECTION', 'More than one coconut lot was selected. Check the label and choose one lot.', 'Elegiste más de un lote de coco. Revisa la etiqueta y elige uno.')
     last = None
     if frozen:
         chosen = frozen['chosen']

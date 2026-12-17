@@ -1065,7 +1065,7 @@ def resolve_actor(cur, raw):
         cur.execute('SELECT id,name,role,active FROM actors WHERE name=%s ORDER BY id LIMIT 1', (raw,))
     row = cur.fetchone()
     if not row:
-        fail(422, 'ACTOR_UNKNOWN', f'No actor matches {raw!r}.', f'Ningún actor coincide con {raw!r}.')
+        fail(422, 'ACTOR_UNKNOWN', f'FL found no person matching {raw!r}. Check the name and choose it from the list.', f'FL no encontró a nadie con el nombre {raw!r}. Revisa el nombre y elígelo de la lista.')
     return dict(row)
 
 
@@ -1187,8 +1187,8 @@ def register_routes(app, api):
         if requested is None:
             return catalog_actor(cur, caller['id']) if caller.get('id') is not None else None
         if caller.get('id') is not None and caller.get('role') == 'floor' and requested['id'] != caller['id']:
-            fail(403, 'ACTOR_NOT_ALLOWED', f'{caller.get("name")} may only view their own shift summary.',
-                 f'{caller.get("name")} solo puede ver su propio resumen del turno.', actor=requested['name'])
+            fail(403, 'ACTOR_NOT_ALLOWED', f'{caller.get("name")} can see only their own summary. Select your own name.',
+                 f'{caller.get("name")} solo puede ver su propio resumen. Elige tu propio nombre.', actor=requested['name'])
         return requested
 
     def catalog_actor(cur, actor_id):
@@ -1199,8 +1199,8 @@ def register_routes(app, api):
         today = api.get_plant_now().date()
         day = day or today
         if day > today:
-            fail(422, 'DATE_IN_FUTURE', f'{day.isoformat()} is after today\'s plant day ({today.isoformat()}).',
-                 f'{day.isoformat()} es posterior al día de planta de hoy ({today.isoformat()}).')
+            fail(422, 'DATE_IN_FUTURE', f'{day.isoformat()} is after today in New York ({today.isoformat()}). Choose today or an earlier day.',
+                 f'{day.isoformat()} es posterior a hoy en Nueva York ({today.isoformat()}). Elige hoy o una fecha anterior.')
         return day
 
     @app.get('/reports/shift-summary')
@@ -1219,7 +1219,7 @@ def register_routes(app, api):
             fail(403, 'ACTOR_REQUIRED', 'A shift is confirmed by a person; sign in with a personal key.',
                  'El turno lo confirma una persona; inicia sesión con tu clave personal.')
         if body.outcome not in ('match', 'discrepancy'):
-            fail(422, 'OUTCOME_INVALID', "outcome must be 'match' or 'discrepancy'.", "outcome debe ser 'match' o 'discrepancy'.")
+            fail(422, 'OUTCOME_INVALID', 'The summary needs a decision. Choose whether the entries match or something is missing.', 'Falta confirmar el resumen. Indica si las entradas coinciden o si falta algo.')
         notes = body.notes      # stored verbatim (§3.1); stripping is only for the blank check
         if body.outcome == 'discrepancy' and not notes.strip():
             fail(422, 'NOTES_REQUIRED', 'Say what is missing so the owner can act on it.',

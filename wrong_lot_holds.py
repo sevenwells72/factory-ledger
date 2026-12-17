@@ -901,8 +901,8 @@ def release_all_plan(cur, exception_id, lock=False):
     cur.execute('SELECT kind, transaction_id FROM exceptions WHERE id=%s', (exception_id,))
     item = cur.fetchone()
     if not item or item['kind'] != KIND:
-        _refuse(404, 'CORRECTION_HOLD_NOT_FOUND', 'No hold from a wrong-lot correction has this number.',
-                'No hay una retención por corrección de lote con este número.')
+        _refuse(404, 'CORRECTION_HOLD_NOT_FOUND', 'FL cannot find a correction hold with this number. Refresh the review list and check the number.',
+                'FL no encuentra una retención por corrección con este número. Actualiza la lista de revisión y revisa el número.')
     tx = item['transaction_id']
     items = '''SELECT id, lot_id, detail, (detail->>'hold_id')::bigint AS hold_id FROM exceptions
                WHERE kind=%s AND transaction_id=%s AND status IN ('open','escalated') ORDER BY id'''
@@ -949,8 +949,8 @@ def release_all(cur, exception_id, hold_ids, release_one):
     with its own receipt, note and record of who pressed."""
     plan = release_all_plan(cur, exception_id, lock=True)
     if not plan['hold_ids'] and not plan['left_out']:
-        _refuse(409, 'CORRECTION_HOLDS_RELEASED', 'Nothing from this correction is on hold anymore. Nothing was changed.',
-                'Ya no hay nada retenido por esta corrección. No se cambió nada.')
+        _refuse(409, 'CORRECTION_HOLDS_RELEASED', 'This correction has no open holds. Check the lot history for other holds before shipping.',
+                'Esta corrección no tiene retenciones pendientes. Revisa si hay otras retenciones en el historial del lote antes de enviar.')
     if sorted(set(hold_ids)) != plan['hold_ids'] or not plan['hold_ids']:
         _refuse(409, 'RELEASE_LIST_CHANGED', 'The list of held batches changed after you opened it. Nothing was released. '
                                              'Open it again and look at the new list.',

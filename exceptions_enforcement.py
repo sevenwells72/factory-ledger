@@ -339,8 +339,8 @@ def resolve_reason(cur, source, raw, *, note=None, delta_lb=None, sales_order_id
             fail(422, 'REASON_CODE_REQUIRED', 'Removing stock needs a reason that says where it went.',
                  message_es='Para quitar inventario elige un motivo que diga a dónde se fue.',
                  destination_required=True, valid_reasons=valid())
-        fail(422, 'REASON_CODE_REQUIRED', 'A correction needs a reason_code from the fixed list.',
-             message_es='Una corrección necesita un reason_code de la lista fija.',
+        fail(422, 'REASON_CODE_REQUIRED', 'The correction needs a reason. Choose one from the list.',
+             message_es='Falta el motivo de la corrección. Elige uno de la lista.',
              valid_reasons=valid())
     norm = normalise(raw)
     if norm.replace(' ', '_') == stock_counts.REASON and not counted:
@@ -508,17 +508,17 @@ def shortages_closed_by_count(cur, lot_id, named, reason_code, lock=False, *, ne
     concurrent make/pack opened meanwhile makes the ticket stale instead of staying
     open behind the reset (Codex PR #108 review). A count is never negative."""
     if reason_code != 'physical_count':
-        fail(422, 'SHORTAGE_CLOSE_REASON', 'Only a physical_count correction can close a shortage.',
-             message_es='Solo una corrección por conteo físico puede cerrar un faltante.')
+        fail(422, 'SHORTAGE_CLOSE_REASON', 'This shortage needs a physical count. Count the lot and use the physical count option.',
+             message_es='Este faltante requiere un conteo físico. Cuenta el lote y usa la opción de conteo físico.')
     if new_balance_lb is not None and float(new_balance_lb) < -EPSILON:
-        fail(422, 'COUNT_NEGATIVE', f'A physical count cannot leave the lot at {float(new_balance_lb)} lb.',
-             message_es='Un conteo físico no puede dejar el lote en negativo.', new_balance_lb=float(new_balance_lb))
+        fail(422, 'COUNT_NEGATIVE', f'This count would leave {float(new_balance_lb)} lb in the lot. Recount it and enter zero or more pounds.',
+             message_es=f'El conteo dejaría {float(new_balance_lb)} lb en el lote. Vuelve a contarlo y escribe cero libras o más.', new_balance_lb=float(new_balance_lb))
     cur.execute("SELECT id FROM exceptions WHERE kind='SHORTAGE' AND lot_id=%s AND status IN ('open','escalated') "
                 'ORDER BY id' + (' FOR UPDATE' if lock else ''), (lot_id,))
     open_ids = [row['id'] for row in cur.fetchall()]
     if len(named) != len(set(named)) or sorted(named) != open_ids:
-        fail(409, 'SHORTAGE_SET_CHANGED', 'Name exactly the open shortages on this lot; prepare again.',
-             message_es='Indique exactamente los faltantes abiertos de este lote; prepare de nuevo.',
+        fail(409, 'SHORTAGE_SET_CHANGED', 'The selected shortages do not match the open ones. Refresh the list and prepare the count again.',
+             message_es='Los faltantes elegidos no coinciden con los pendientes. Actualiza la lista y prepara el conteo de nuevo.',
              open_shortage_ids=open_ids, named_shortage_ids=sorted(named))
     return open_ids
 
@@ -910,7 +910,8 @@ class ResolveRequest(BaseModel):
     def attachment_alias(cls, values):
         if values.get('attachment_id') is not None:
             if values.get('attachment_ref'):
-                fail(422, 'AMBIGUOUS_ATTACHMENT', 'Supply attachment_id or attachment_ref.')
+                fail(422, 'AMBIGUOUS_ATTACHMENT', 'The attachment was specified twice. Choose the file once.',
+                     message_es='Se indicó el adjunto dos veces. Elige el archivo una sola vez.')
             values['attachment_ref'] = str(values['attachment_id'])
         return values
 
@@ -953,7 +954,8 @@ def _receipt_ticket(cur, receipt_number):
     cur.execute('SELECT id, action, status, committed_at FROM write_tickets WHERE receipt_number=%s', (receipt_number,))
     ticket = cur.fetchone()
     if not ticket:
-        fail(404, 'RECEIPT_NOT_FOUND', 'No recorded receipt has this number.')
+        fail(404, 'RECEIPT_NOT_FOUND', 'FL found no receipt with that number. Check the number or look in Today’s entries.',
+             message_es='FL no encontró ese recibo. Revisa el número o busca en las entradas de hoy.')
     return ticket
 
 
@@ -987,16 +989,18 @@ def shortage_evidence(api, cur, request, actor, row, body):
     kind = body.resolution_kind
     if kind == 'counted':
         if body.counted_lb is None:
-            fail(422, 'COUNT_REQUIRED', "Resolving as 'counted' needs counted_lb: what is physically on the lot now.",
-                 message_es="Para resolver como 'contado' indique counted_lb: lo que hay físicamente en el lote.")
+            fail(422, 'COUNT_REQUIRED', 'The physical count is missing. Enter the pounds actually in the lot now.',
+                 message_es='Falta el conteo físico. Escribe las libras que hay en el lote ahora.')
         if row['lot_id'] is None:
-            fail(409, 'LOT_REQUIRED', 'This exception names no lot to count.')
+            fail(409, 'LOT_REQUIRED', 'This item has no lot to count. Ask the office to check the entry before counting.',
+                 message_es='Este caso no tiene un lote para contar. Pide a la oficina que revise la entrada antes de contar.')
         permissions.require('adjust', actor)
         require_own_words(body.note)          # B10: the person's words, not FL's "Shortage #n counted" prefix
         cur.execute('SELECT id, lot_code, product_id, status FROM lots WHERE id=%s FOR UPDATE', (row['lot_id'],))
         lot = cur.fetchone()
         if not lot or lot['status'] == 'merged':
-            fail(409, 'LOT_NOT_FOUND', 'The short lot is missing or merged; resolve it on the surviving lot.')
+            fail(409, 'LOT_NOT_FOUND', 'The lot is missing or was merged. Check the current lot number before resolving the shortage.',
+                 message_es='El lote no aparece o se fusionó. Revisa el número de lote actual antes de resolver el faltante.')
         cur.execute('SELECT * FROM products WHERE id=%s', (lot['product_id'],))
         product = dict(cur.fetchone())
         book = float(api.lot_on_hand(cur, lot['id']))
@@ -1029,7 +1033,8 @@ def shortage_evidence(api, cur, request, actor, row, body):
                                              lot_id=lot['id'], **adjustment, reason_code='physical_count',
                                              note=f'Shortage #{row["id"]} counted {float(body.counted_lb)} lb: {body.note}', count_to=body.counted_lb)
             if hasattr(posted, 'status_code'):
-                fail(409, 'CORRECTION_BLOCKED', 'The counted correction is blocked by the product rules.',
+                fail(409, 'CORRECTION_BLOCKED', 'The product rules blocked this count correction. Ask the office to review the product and lot.',
+                     message_es='Las reglas del producto impiden esta corrección de conteo. Pide a la oficina que revise el producto y el lote.',
                      blocked=json.loads(bytes(posted.body).decode()))
             if body.attachment_ref:
                 cur.execute('UPDATE attachments SET transaction_id=%s WHERE id=%s', (posted['transaction_id'], evidence['id']))
@@ -1043,8 +1048,8 @@ def shortage_evidence(api, cur, request, actor, row, body):
         return adjustment['ticket_id'] if adjustment else None, {'resolution': resolution}, True
     if kind == 'missing_movement':
         if not body.receipt_number:
-            fail(422, 'RECEIPT_REQUIRED', "Resolving as 'missing_movement' needs receipt_number: the receive/make that was never entered.",
-                 message_es="Para resolver como 'movimiento faltante' indique receipt_number del movimiento que faltaba.")
+            fail(422, 'RECEIPT_REQUIRED', 'The missing movement needs a receipt. Enter the receipt number for the delivery or batch you recorded.',
+                 message_es='Falta el recibo del movimiento pendiente. Escribe el número del recibo de la entrega o tanda que registraste.')
         ticket = _receipt_ticket(cur, body.receipt_number)
         # Every claim on this receipt is serialized on its ticket row (lock held to COMMIT),
         # so two resolutions cannot both spend the same pounds.
@@ -1242,11 +1247,13 @@ def _one(cur, exception_id, lock=False):
     if lock:
         cur.execute('SELECT id FROM exceptions WHERE id=%s FOR UPDATE', (exception_id,))
         if not cur.fetchone():
-            fail(404, 'EXCEPTION_NOT_FOUND', 'No exception has this id.')
+            fail(404, 'EXCEPTION_NOT_FOUND', 'FL cannot find this review item. Refresh the list and check the item number.',
+                 message_es='FL no encuentra este caso. Actualiza la lista y revisa el número.')
     cur.execute(_SELECT + ' WHERE e.id=%s', (exception_id,))
     row = cur.fetchone()
     if not row:
-        fail(404, 'EXCEPTION_NOT_FOUND', 'No exception has this id.')
+        fail(404, 'EXCEPTION_NOT_FOUND', 'FL cannot find this review item. Refresh the list and check the item number.',
+             message_es='FL no encuentra este caso. Actualiza la lista y revisa el número.')
     return row
 
 
@@ -1351,10 +1358,12 @@ def require_resolution(row, actor, kind, cur=None):
     if not mine and (_owner_only(row) or kind in OWNER_RESOLUTIONS):
         permissions.require('approve_exception', actor)
     if row['kind'] in ('LARGE_CORRECTION', 'KOSHER_ATTESTATION'):
-        fail(409, 'USE_APPROVE_OR_REJECT', 'A held correction is approved or rejected, not resolved.',
+        fail(409, 'USE_APPROVE_OR_REJECT', 'This correction is on hold. Ask the owner to approve or reject it.',
+             message_es='Esta corrección está retenida. Pide al dueño que la apruebe o la rechace.',
              approve=f"/exceptions/{row['id']}/approve", reject=f"/exceptions/{row['id']}/reject")
     if row['status'] not in ('open', 'escalated'):
-        fail(409, 'EXCEPTION_CLOSED', f"Exception #{row['id']} is already {row['status']}.",
+        fail(409, 'EXCEPTION_CLOSED', f'Review item #{row["id"]} is already {row["status"]}. Refresh the list and check its history.',
+             message_es=f'El caso n.º {row["id"]} ya tiene estado {row["status"]}. Actualiza la lista y revisa su historial.',
              status=row['status'], resolution_kind=row['resolution_kind'],
              resolved_at=row['resolved_at'].isoformat() if row['resolved_at'] else None)
     choices = RESOLUTION_KINDS.get(row['kind'], DEFAULT_RESOLUTIONS)
@@ -1409,7 +1418,8 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
         import attachments
         patch = {'photo': attachments.attach_shipment(api, cur, row['shipment_id'], body.attachment_ref, actor)}
         if patch['photo']['kind'] != 'bol' or not patch['photo']['content_type'].startswith('image/'):
-            fail(422, 'ATTACHMENT_KIND_INVALID', 'BOL photo evidence is required.')
+            fail(422, 'ATTACHMENT_KIND_INVALID', 'The attachment is missing a BOL photo. Upload a clear photo of the bill of lading.',
+                 message_es='Falta la foto del BOL. Sube una foto clara del documento de transporte.')
     elif row['kind'] == 'RECEIVE_PHOTO_MISSING' and body.resolution_kind == 'photo_attached':
         import receive_matching
         patch = {'photo': receive_matching.attach_missing_photo(api, cur, row, body.attachment_ref, actor)}
@@ -1418,7 +1428,8 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
     elif row['kind'] in ('KOSHER_OATS_HOLD', 'LOT_REHOLD', 'WRONG_LOT_HOLD'):
         import lot_holds
         if actor.get('id') is None:
-            fail(403, 'NAMED_PERSON_REQUIRED', 'A hold is released by a named person, not a shared key.')
+            fail(403, 'NAMED_PERSON_REQUIRED', 'A shared sign-in cannot release a hold. Ask the owner to sign in under their own name.',
+                 message_es='Un acceso compartido no puede liberar una retención. Pide al dueño que entre con su propio nombre.')
         if len(' '.join((body.note or '').split())) < 5:
             fail(422, 'RELEASE_NOTE_REQUIRED', 'Type why this batch may ship (at least 5 characters).')
         patch = {'release': lot_holds.release(cur, row, actor['id'], ' '.join(body.note.split()))}
@@ -1510,7 +1521,8 @@ def register_routes(app, api):
         cur.execute('SELECT kind, ticket_id FROM exceptions WHERE id=%s', (exception_id,))
         head = cur.fetchone()
         if not head:
-            fail(404, 'EXCEPTION_NOT_FOUND', 'No exception has this id.')
+            fail(404, 'EXCEPTION_NOT_FOUND', 'FL cannot find this review item. Refresh the list and check the item number.',
+                 message_es='FL no encuentra este caso. Actualiza la lista y revisa el número.')
         if head['kind'] not in ('LARGE_CORRECTION','KOSHER_ATTESTATION'):
             fail(409, 'APPROVAL_NOT_APPLICABLE', f'{head["kind"]} is resolved, not approved.',
                  resolve=f'/exceptions/{exception_id}/resolve')
@@ -1519,7 +1531,8 @@ def register_routes(app, api):
             cur.execute('SELECT * FROM write_tickets WHERE id=%s FOR UPDATE', (head['ticket_id'],))
             ticket = cur.fetchone()
         if not ticket:
-            fail(409, 'TICKET_NOT_FOUND', 'The held ticket is missing.')
+            fail(409, 'TICKET_NOT_FOUND', 'FL cannot find the held draft. Refresh the list and ask the owner to check the entry.',
+                 message_es='FL no encuentra el borrador retenido. Actualiza la lista y pide al dueño que revise la entrada.')
         return _one(cur, exception_id, lock=True), ticket
 
     def _current_approver(cur, owner):
@@ -1529,7 +1542,8 @@ def register_routes(app, api):
             cur.execute('SELECT role, active FROM actors WHERE id=%s FOR SHARE', (owner['id'],))
             current = cur.fetchone()
             if not current or not current['active']:
-                fail(403, 'ACTOR_INACTIVE', 'This actor is no longer active.')
+                fail(403, 'ACTOR_INACTIVE', 'This account is inactive. Ask the owner to check access.',
+                     message_es='Esta cuenta está inactiva. Pide al dueño que revise el acceso.')
             owner = {**owner, 'role': current['role']}
         permissions.require('approve_exception', owner)
         return owner
@@ -1658,10 +1672,12 @@ def register_routes(app, api):
                 fail(409, 'EXCEPTION_CLOSED', f'Exception #{exception_id} is already {row["status"]} ({row["resolution_kind"]}).',
                      status=row['status'], resolution_kind=row['resolution_kind'])
             if ticket['status'] != HELD:
-                fail(409, 'TICKET_NOT_HELD', 'The ticket is no longer awaiting approval.', ticket_status=ticket['status'])
+                fail(409, 'TICKET_NOT_HELD', 'This draft is no longer waiting for approval. Refresh the list and check the decision.',
+                     message_es='Este borrador ya no espera aprobación. Actualiza la lista y revisa la decisión.', ticket_status=ticket['status'])
             if ((row['detail'] or {}).get('payload_hash') != ticket['payload_hash']
                     or write_tickets.canonical_hash(ticket['payload']) != ticket['payload_hash']):
-                fail(409, 'TICKET_PAYLOAD_MISMATCH', 'The held ticket no longer matches the approval request.')
+                fail(409, 'TICKET_PAYLOAD_MISMATCH', 'The held draft differs from the approval request. Reopen the item and review the current draft.',
+                     message_es='El borrador retenido no coincide con la solicitud de aprobación. Abre el caso y revisa el borrador actual.')
             press = owner_press.check(cur, row['kind'], 'approved', body)
             current, stale = _current_preparer(cur, ticket)
             if stale:
@@ -1670,7 +1686,8 @@ def register_routes(app, api):
             if row['kind']=='KOSHER_ATTESTATION':
                 import kosher_tiers
                 if not kosher_tiers.owner(cur, owner):
-                    fail(403, 'KOSHER_ATTESTATION_REQUIRED', 'Only the signed-in owner may attest this entry.')
+                    fail(403, 'KOSHER_ATTESTATION_REQUIRED', 'Only the owner can confirm this entry. Ask the owner to review it under their own name.',
+                         message_es='Solo el dueño puede confirmar esta entrada. Pídele que la revise con su propio nombre.')
                 cur.execute('SELECT clock_timestamp()>%s AS expired',(ticket['expires_at'],))
                 if cur.fetchone()['expired']:
                     fail(409, 'TICKET_EXPIRED', 'The seven-day kosher hold expired; reject it and prepare again.')
@@ -1696,7 +1713,8 @@ def register_routes(app, api):
         owner = who(request)
         permissions.require('approve_exception', owner)
         if body.resolution_kind != 'declined':
-            fail(422, 'RESOLUTION_KIND_INVALID', "Rejecting a held correction uses resolution_kind 'declined'.", allowed=['declined'])
+            fail(422, 'RESOLUTION_KIND_INVALID', 'This choice cannot reject a held correction. Use Reject and explain why.',
+                 message_es='Esta opción no permite rechazar una corrección retenida. Elige Rechazar y explica el motivo.', allowed=['declined'])
         with api.get_transaction() as cur:
             row, ticket = _held(cur, exception_id)
             owner = _current_approver(cur, owner)
@@ -1711,7 +1729,8 @@ def register_routes(app, api):
                      f'Exception #{exception_id} is already {row["status"]} ({row["resolution_kind"]}).',
                      status=row['status'], resolution_kind=row['resolution_kind'])
             if ticket['status'] != HELD:
-                fail(409, 'TICKET_NOT_HELD', 'The ticket is no longer awaiting approval.', ticket_status=ticket['status'])
+                fail(409, 'TICKET_NOT_HELD', 'This draft is no longer waiting for approval. Refresh the list and check the decision.',
+                     message_es='Este borrador ya no espera aprobación. Actualiza la lista y revisa la decisión.', ticket_status=ticket['status'])
             note = body.note
             cur.execute("""UPDATE exceptions SET status='resolved', resolved_at=clock_timestamp(), resolved_by_actor_id=%s,
                                resolution_kind='declined', resolution_note=%s WHERE id=%s""", (owner['id'], note, exception_id))

@@ -154,12 +154,12 @@ def prepare(api, cur, payload, draft, requirements, overrides, substitutions, au
             a5.fail('UNUSED_INGREDIENT_LINE', 'An ingredient line is not part of this batch; prepare again.',
                     'Una línea de ingrediente no es parte de este lote; prepara de nuevo.')
         if pid in seen:
-            a5.fail('DUPLICATE_INGREDIENT_LINE', 'Send each ingredient once.', 'Envía cada ingrediente una sola vez.')
+            a5.fail('DUPLICATE_INGREDIENT_LINE', 'An ingredient appears twice. Keep one line per ingredient and check the total pounds.', 'Un ingrediente aparece dos veces. Usa una línea por ingrediente y revisa el total de libras.')
         seen.add(pid)
         lots, total, by_product = set(), 0.0, {}
         for bag in line.get('bags') or []:
             if bag['lot_id'] in lots:
-                a5.fail('DUPLICATE_BAG', 'Choose each bag once per ingredient.', 'Elige cada bolsa una sola vez por ingrediente.')
+                a5.fail('DUPLICATE_BAG', 'A bag is listed twice for one ingredient. Check the labels and select each bag once.', 'Una bolsa se repite para el mismo ingrediente. Revisa las etiquetas y elige cada bolsa una sola vez.')
             lots.add(bag['lot_id'])
             # Identity and merge checks only; the commit locks every plan lot in lot-ID order.
             lot_product = pid

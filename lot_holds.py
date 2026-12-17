@@ -422,15 +422,15 @@ def _released_item(cur, exception_id, lock=False):
                 'FROM exceptions WHERE id=%s' + (' FOR UPDATE' if lock else ''), (exception_id,))
     item = cur.fetchone()
     if not item or item['kind'] not in HOLD_KINDS:
-        _rehold_fail(404, 'HOLD_ITEM_NOT_FOUND', 'No released hold has this number.',
-                     'No hay una retención liberada con este número.')
+        _rehold_fail(404, 'HOLD_ITEM_NOT_FOUND', 'FL cannot find a released hold with this number. Refresh Released holds and check the number.',
+                     'FL no encuentra una retención liberada con este número. Actualiza la lista de retenciones liberadas y revisa el número.')
     if item['status'] != 'resolved' or item['resolution_kind'] != RELEASED:
-        _rehold_fail(409, 'HOLD_NOT_RELEASED', 'This hold has not been released, so the batch is still on hold.',
-                     'Esta retención no se ha liberado, así que la tanda sigue retenida.')
+        _rehold_fail(409, 'HOLD_NOT_RELEASED', 'The batch is still on hold. Keep it out of shipments and check its current hold details.',
+                     'La tanda sigue retenida. No la envíes y revisa los datos de la retención actual.')
     root = _root(cur, item)
     if root is None:
-        _rehold_fail(409, 'HOLD_ITEM_NOT_FOUND', 'This review item has no hold on record.',
-                     'Este elemento no tiene una retención registrada.')
+        _rehold_fail(409, 'HOLD_ITEM_NOT_FOUND', 'This review item has no hold on record. Check the batch number and open its hold history.',
+                     'No hay una retención registrada para este caso. Revisa el número de tanda y abre el historial de retenciones.')
     return dict(item), root
 
 
@@ -452,8 +452,8 @@ def rehold_plan(api, cur, exception_id, lock=False):
     packed from it so far (posted makes and packs, voided ones left out), with what each
     still has on hand and what already shipped from it. Read-only."""
     if not rehold_active(cur):
-        _rehold_fail(409, 'REHOLD_NOT_AVAILABLE', 'Putting a batch back on hold is not switched on yet (migration 112).',
-                     'Volver a retener una tanda aún no está activado (migración 112).')
+        _rehold_fail(409, 'REHOLD_NOT_AVAILABLE', 'FL cannot put this batch back on hold here. Keep it separate and contact the owner before shipping.',
+                     'Aquí no se puede volver a retener esta tanda. Mantenla separada y consulta al dueño antes de enviarla.')
     item, root = _released_item(cur, exception_id, lock=lock)
     batch = _batch_lot(cur, root)
     later = _later_rehold(cur, batch['lot_id'], root)
@@ -506,10 +506,8 @@ def _nowait(cur, sql, args):
         cur.fetchall()
     except psycopg2.errors.LockNotAvailable:
         _rehold_fail(409, 'REHOLD_BUSY',
-                     'A Make, Pack, shipment or void on this batch is being saved right now. Nothing was changed. '
-                     'Try again in a minute.',
-                     'Se está guardando ahora una producción, empaque, envío o anulación de esta tanda. No se cambió nada. '
-                     'Inténtalo de nuevo en un minuto.')
+                     'FL is saving another entry for this batch. Wait for it to finish and refresh the batch details.',
+                     'FL está guardando otra entrada de esta tanda. Espera a que termine y actualiza los datos de la tanda.')
 
 
 def rehold(api, cur, exception_id, actor_id, note):
