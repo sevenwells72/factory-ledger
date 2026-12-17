@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-17 10:57 — Integrate purchase order phone rows into truck-receipt
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
+## 2026-12-17 10:57 — Keep Regular and Yoshon on readable phone rows and retain the printed layout
+- **File(s) changed:** `dashboard/purchase-orders.html`, `dashboard/purchase-orders.js`
+- **What changed:** Carried the approved phone display fix from the combined rehearsal.
+- **Why:** Keep labels and receipt links readable on small screens.
+
+---
+
 ## 2026-12-17 09:43 — Check both oats marks on a three-line truck
 - **File(s) changed:** `dashboard/receive-delivery.js`, `dashboard/entry.html`, `tests/test_receive_delivery.py`
 - **What changed:** Test the two arrival orders and retry. Keep the picked purchase for a second oats mark when no PO number exists.

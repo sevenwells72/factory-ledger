@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><script src="dashboard-runtime.js?v=8"></script><script defer src="update-notice.js?v=1"></script><script src="person-select.js?v=3"></script><link rel="stylesheet" href="person-select.css?v=2"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Purchase orders · Factory Ledger</title><link rel="stylesheet" href="ledger-forms.css?v=18"><script defer src="key-session.js?v=7"></script><script defer src="ledger-ui.js?v=43"></script><script defer src="purchase-orders.js?v=1"></script><link rel="stylesheet" href="weekly.css?v=1"><link rel="stylesheet" href="wallpaper.css?v=2">
+<!doctype html><html lang="en"><head><script src="dashboard-runtime.js?v=8"></script><script defer src="update-notice.js?v=1"></script><script src="person-select.js?v=3"></script><link rel="stylesheet" href="person-select.css?v=2"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Purchase orders · Factory Ledger</title><link rel="stylesheet" href="ledger-forms.css?v=18"><script defer src="key-session.js?v=7"></script><script defer src="ledger-ui.js?v=43"></script><script defer src="purchase-orders.js?v=2"></script><link rel="stylesheet" href="weekly.css?v=1"><link rel="stylesheet" href="wallpaper.css?v=2">
 <style>
 #content {max-width:56rem;margin:auto;display:grid;gap:.8rem}
 #content fieldset {display:grid;gap:.6rem;min-width:0;border:1px solid #9ba9b6;border-radius:.65rem;padding:1rem}
@@ -7,6 +7,15 @@
 #content td,#content th {text-align:left;padding:.6rem .25rem;border-bottom:1px solid #bac8d4}
 #content button {white-space:normal}
 #content .paper {background:white;color:#183149;padding:1.5rem;border-radius:12px;overflow-wrap:anywhere}
+@media screen and (max-width: 32rem) {
+ #content .paper {padding:1rem}
+ #content table,#content tbody {display:block}
+ #content thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #content tr {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:.65rem 0;border-top:1px solid #bac8d4}
+ #content td {border:0;padding:.16rem 0;font-size:.93rem}
+ #content td:first-child {grid-column:1/-1;font-weight:700}
+ #content td:not(:first-child)::before {content:attr(data-label);display:block;font-size:.77rem;color:#466079;margin-bottom:.16rem}
+}
 @page {size:letter;margin:.55in}
 @media print {
  body.ledger-page {background:white!important;padding:0}
