@@ -16098,6 +16098,28 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 (order_id,)
             )
             cancellations = {int(c['line_id']): c for c in cur.fetchall()}
+            # Who lowered a line to exactly what shipped, when and why: the last committed change of
+            # its quantity, while the line still has that quantity.
+            cur.execute(
+                """SELECT DISTINCT ON ((wt.payload->>'line_id')::bigint)
+                          (wt.payload->>'line_id')::bigint AS line_id, wt.response->'dropped_rest' AS dropped,
+                          wt.response->'after_shipping' AS corrected,
+                          wt.committed_at, wt.receipt_number,
+                          COALESCE(NULLIF(wt.operator_id, 'legacy-shared-key'), a.name) AS actor_name
+                     FROM write_tickets wt
+                     LEFT JOIN actors a ON a.id = wt.actor_id
+                    WHERE wt.action = 'update_order_line' AND wt.status = 'committed'
+                      AND (wt.payload->>'order_id')::bigint = %s
+                      AND wt.payload->>'quantity_lb' IS NOT NULL
+                    ORDER BY (wt.payload->>'line_id')::bigint, wt.committed_at DESC, wt.id DESC""",
+                (order_id,)
+            )
+            drops = {}
+            for d in cur.fetchall():
+                # Luz's or Michael's correction after shipping can also lower a line to what shipped.
+                facts = d['dropped'] or d['corrected']
+                if facts and facts['old_quantity_lb'] > facts['shipped_lb']:
+                    drops[int(d['line_id'])] = {**d, 'dropped': facts}
             lines = []
             total_ordered = 0
             total_shipped = 0
@@ -16205,6 +16227,13 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                         "by": c['actor_name'], "reason": c['reason'], "receipt_number": c['receipt_number'],
                         "at": c['committed_at'].isoformat() if c['committed_at'] else None,
                     } if c else None
+                d = drops.get(int(r['id']))
+                if counted and d and abs(qty - d['dropped']['shipped_lb']) < 0.00005:
+                    line_data["dropped_rest"] = {
+                        "by": d['actor_name'], "reason": d['dropped']['reason'], "receipt_number": d['receipt_number'],
+                        "at": d['committed_at'].isoformat() if d['committed_at'] else None,
+                        "dropped_lb": round(d['dropped']['old_quantity_lb'] - d['dropped']['shipped_lb'], 4),
+                    }
                 line_readiness = readiness_by_line.get(r['id'])
                 if line_readiness is not None:
                     line_data["readiness"] = line_readiness["readiness"]
@@ -16636,6 +16665,12 @@ def _update_order_status_core(cur, request, order_id: int, req: "OrderStatusUpda
     """A7 hook: the status handler body, verbatim, on the caller's cursor (the
     direct route and the update_order_status ticket share it). Validation of
     the requested status stays in the route, before any connection is taken."""
+    # These two end the order, so a person needs that permission too, on every path
+    # (Michael, 2026-12-16). The shared keys keep their own route list.
+    ends = {'cancelled': 'cancel_order', 'invoiced': 'close_order'}.get(req.status)
+    identity = _actor_identity(request)
+    if ends and identity['key_kind'] == 'actor':
+        permissions.require(ends, identity)
     # Order row lock first, per the normative lock order — the
     # exit branches below take product locks after it.
     order = _load_so_for_state_change(cur, order_id)
@@ -17159,12 +17194,15 @@ def cancel_order_line(
 
 def _update_order_line_core(cur, request, order_id: int, line_id: int,
                             quantity_lb: Optional[float], unit_price: Optional[float],
-                            *, after_shipping: bool = False):
+                            *, after_shipping: bool = False, reason: Optional[str] = None):
     """A7 hook: the line-update handler body, verbatim, on the caller's cursor
     (shared by the direct route and the update_order_line ticket).
 
     `after_shipping` (the ticket only, order_tickets.py): correct the ordered quantity of a line
-    that already shipped. Shipments, stock and the price are never touched."""
+    that already shipped. Shipments, stock and the price are never touched.
+
+    `reason` (the ticket only): required when the new quantity is exactly what already shipped,
+    which drops the rest (Michael, 2026-12-16), the same rule as cancelling a full line."""
     # Normative lock order: order row first. A quantity reduction
     # shrinks the line's reservations, so it contends with the
     # exits for the same allocation rows.
@@ -17196,6 +17234,7 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
     fields = []
     values = []
     allocations_released = []
+    dropped_rest = None
     if quantity_lb is not None:
         if existing['ordered_unit'] == 'each':
             raise HTTPException(422, 'Service counts cannot be edited as quantity_lb')
@@ -17219,6 +17258,19 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
                 requested_lb=quantity_lb,
                 shipped_effective_lb=shipped_effective,
             )
+        # Compared as the column keeps them (4 decimals): the exact pounds, nothing near them.
+        new_lb, old_lb, sent_lb = (round(Decimal(str(v)), 4) for v in (quantity_lb, existing['quantity_lb'], shipped_effective))
+        if not after_shipping and sent_lb > 0 and new_lb == sent_lb and new_lb < old_lb:
+            if not (reason or '').strip():
+                text = _shipped_text(sent_lb)
+                raise HTTPException(422, {
+                    'error_code': 'DROP_REASON_REQUIRED', 'shipped_lb': float(sent_lb),
+                    'message': f"{text} lb of this line already shipped, so lowering it to {text} lb drops the rest. "
+                               "Type why on the order page or in Office. Nothing was changed.",
+                    'message_es': f"Ya se enviaron {text} lb de esta línea, así que bajarla a {text} lb elimina el resto. "
+                                  "Escribe el motivo en la página del pedido o en Oficina. No se cambió nada."})
+            dropped_rest = {'old_quantity_lb': float(old_lb), 'shipped_lb': float(sent_lb),
+                            'dropped_lb': float(old_lb - sent_lb), 'reason': reason.strip()}
         fields.append("quantity_lb = %s")
         values.append(quantity_lb)
     if unit_price is not None:
@@ -17303,7 +17355,8 @@ def _update_order_line_core(cur, request, order_id: int, line_id: int,
              and (existing['ordered_quantity'] is not None or row['unit_price']) else None)
     return {"line_id": row['id'], "quantity_lb": qty, "unit_price": price,
             "case_size_lb": cs, "unit_count": round(qty / cs) if cs else None,
-            "allocations_released": allocations_released, **settled}
+            "allocations_released": allocations_released, **settled,
+            **({'dropped_rest': dropped_rest} if dropped_rest else {})}
 
 
 @app.patch("/sales/orders/{order_id}/lines/{line_id}/update")

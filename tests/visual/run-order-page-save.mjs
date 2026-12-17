@@ -71,8 +71,8 @@ async function startApp() {
   }
 }
 
-async function call(url, body) {
-  const response = await fetch(base + url, { method: body ? 'POST' : 'GET', headers: { 'X-FL-Person': 'Luz', 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+async function call(url, body, person = 'Luz') {
+  const response = await fetch(base + url, { method: body ? 'POST' : 'GET', headers: { 'X-FL-Person': person, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const json = await response.json(); assert.ok(response.ok, url + ' ' + JSON.stringify(json)); return json;
 }
 async function ticket(url, body) {
@@ -96,6 +96,12 @@ async function held(order) {
     lines[name] = [Number(line.quantity_lb), Number(line.case_price), Number(line.amount)];
   }
   return lines;
+}
+// A recorded shipment, with the bill of lading and the lot check the server asks for.
+async function shipCases(order, cases) {
+  const body = { bol_reference: 'BOL-' + order.number, lines: [{ line_id: order.cases, quantity_lb: cases * 5 }] };
+  const id = await psql(dbName, '-c', "SELECT id FROM lots WHERE lot_code='PS-CASES-001'");
+  await ticket(`/sales/orders/${order.id}/ship/prepare`, { ...body, lot_confirmations: [{ lot_id: Number(id), method: 'full_code', value: 'PS-CASES-001' }] });
 }
 const unchanged = { cases: [15, 30, 90], pounds: [20, 2, 40] };
 // Line changes recorded on this order, counted in the database: one recorded ticket = one change.
@@ -245,9 +251,81 @@ try {
     assert.equal(money(await page.locator('.so-order-value').textContent()), '280.00');
   });
 
+  await part('dropping the rest of a line asks why, on the order page and in Office (card A53)', async () => {
+    const order = await newOrder(), reason = () => page.locator(`.order-line-drop-row[data-line-id="${order.cases}"]`);
+    await shipCases(order, 2);
+    await edit(order);
+    assert.equal(await reason().isVisible(), false);
+    assert.equal(await page.locator('.order-line-cancel-row:visible').count(), 0, 'no cancel question before Cancel line is pressed');
+    await page.setViewportSize({ width: 390, height: 800 });
+    assert.equal(await page.locator('.order-line-cancel-row:visible, .order-line-drop-row:visible').count(), 0, 'nor on a phone');
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const before = calls.length;
+    await row(order.cases).locator('.order-line-cases-input').fill('2');
+    await reason().waitFor();
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/drop-ask.png', fullPage: true });
+    await save();
+    assert.match(await notSaved(), /^Type why the rest of .* will not ship, or put the quantity back\.$/);
+    assert.equal(posts(before).length, 0, 'nothing sent without a reason');
+    await row(order.cases).locator('.order-line-cases-input').fill('4');
+    assert.equal(await reason().isVisible(), false, 'another quantity asks for nothing');
+    await row(order.cases).locator('.order-line-cases-input').fill('2');
+    await reason().locator('input').fill('  Customer took two cases ');
+    await save(); await saved();
+    assert.deepEqual(posts(before)[0].body, { client_source: 'dashboard', quantity_lb: 10, reason: 'Customer took two cases' });
+    assert.match(await page.locator('.order-line-dropped-note').textContent(), /^Rest not shipped: 5 lb dropped by Luz · .+ · Reason: Customer took two cases$/);
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/drop-shown.png', fullPage: true });
+    // Shipped after the page was loaded: FL refuses and the page then shows the reason box.
+    const late = await newOrder(); await edit(late); await shipCases(late, 1);
+    await row(late.cases).locator('.order-line-cases-input').fill('1'); await save();
+    assert.match(await notSaved(), /^Not saved\. 5 lb of this line already shipped/);
+    await page.locator(`.order-line-drop-row[data-line-id="${late.cases}"] input`).fill('Only one case wanted');
+    await save(); await saved();
+    // Office, "Update order line": the same question.
+    const office = await newOrder(); await shipCases(office, 1);
+    await page.goto(base + '/dashboard/office.html?action=update_order_line&order=' + office.id);
+    await page.locator(`[name=line_id] option[value="${office.cases}"]`).waitFor({ state: 'attached' });
+    await page.locator('[name=line_id]').selectOption(String(office.cases));
+    assert.equal(await page.locator('[name=reason]').isVisible(), false);
+    await page.locator('[name=quantity_lb]').fill('10'); assert.equal(await page.locator('[name=reason]').isVisible(), false);
+    await page.locator('[name=quantity_lb]').fill('5'); await page.locator('[name=reason]').waitFor();
+    await page.locator('[name=reason]').fill('Office reason');
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/drop-office.png', fullPage: true });
+    await page.getByRole('button', { name: 'Prepare draft', exact: true }).click();
+    await page.getByRole('button', { name: /^Record/ }).click();
+    await page.getByRole('button', { name: 'Another office action' }).waitFor();
+    const shown = (await call('/sales/orders/' + office.id)).lines.find(l => l.line_id === office.cases).dropped_rest;
+    assert.deepEqual([shown.by, shown.reason, shown.dropped_lb], ['Luz', 'Office reason', 10]);
+  });
+
+  await part('Arturo is offered no Close, Cancel or Reopen; Luz keeps Close and Cancel (card A53)', async () => {
+    const order = await newOrder();
+    const open = async name => {
+      const own = await browser.newContext({ viewport: { width: 1440, height: 1000 } }), page = await own.newPage();
+      page.setDefaultTimeout(15000); page.on('pageerror', e => errors.push(e.message));
+      await page.goto(base + '/dashboard/index.html?searchRecord=' + encodeURIComponent(JSON.stringify({ type: 'order', id: order.id })));
+      await page.getByRole('button', { name, exact: true }).click();
+      await page.locator('.so-packing-slip-btn').waitFor();
+      const actions = () => page.locator('#order-detail-view .so-exit-action').evaluateAll(all => all.map(b => b.dataset.action));
+      const detail = await actions();
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/order-${name}.png`, fullPage: true });
+      await page.goto(base + '/dashboard/office.html');
+      await page.locator('#office-action option').first().waitFor({ state: 'attached' });
+      const office = await page.locator('#office-action option').evaluateAll(all => all.map(o => o.value));
+      await own.close(); return [detail, office];
+    };
+    const ends = ['close_order', 'cancel_order', 'cancel_duplicate', 'reopen_order'];
+    const [arturo, arturoOffice] = await open('Arturo');
+    assert.deepEqual(arturo, []); assert.deepEqual(arturoOffice.filter(a => ends.includes(a)), []);
+    for (const keeps of ['create_order', 'mark_order_ready']) assert.ok(arturoOffice.includes(keeps), keeps);
+    const [luz, luzOffice] = await open('Luz');
+    assert.deepEqual(luz, ['close', 'cancel', 'cancel_duplicate']);
+    assert.deepEqual(luzOffice.filter(a => ends.includes(a)), ['close_order', 'cancel_order', 'cancel_duplicate']);
+  });
+
   assert.deepEqual(errors, []);
   for (const name of parts) console.log('  ok: ' + name);
-  console.log(`PASS: order page save, ${parts.length} of 7 parts`);
+  console.log(`PASS: order page save, ${parts.length} of 9 parts`);
 } catch (error) {
   if (cleaning) await new Promise(() => {});   // told to stop: the signal path ends the process
   if (page) {

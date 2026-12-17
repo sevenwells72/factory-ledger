@@ -21,7 +21,7 @@ The old Office GPT can still answer questions, but it **can no longer record any
 
 | | Luz | Miriam |
 |---|---|---|
-| Customers; new orders; change an order's lines and header; cancel or close an order | Yes | Yes |
+| Customers; new orders; change an order's lines and header; cancel or close an order (Arturo cannot, so he will ask you) | Yes | Yes |
 | Expected deliveries: add, change, cancel | Yes | Yes |
 | Correct an ordered quantity **after it shipped** | Yes | No (Luz or Michael) |
 | Link an unmatched delivery to its order | Yes | No (Luz or Michael) |
@@ -77,9 +77,9 @@ Open the order → **Edit order**. In one place you can:
 
 For the **customer** or the **PO number**, or to **empty** the ship-by date, use **Office → Update order header**. There, a field you empty is saved empty.
 
-**If part of a line already shipped**, you cannot cancel it, change its price, or go below what shipped. To drop the rest, lower the quantity to what shipped.
+**If part of a line already shipped**, you cannot cancel it, change its price, or go below what shipped. To drop the rest, lower the quantity to exactly what shipped. FL then asks **why**, and you cannot save without it, the same as cancelling a line. The order shows who dropped the rest, when and why. Any other change of quantity asks for no reason.
 
-Arturo sees orders but cannot change them.
+Arturo sees orders but cannot change them, and he cannot cancel, close or reopen one. He can still enter an order, mark it Ready and ship it, and shipping still completes an order by itself.
 
 ### Luz only: the ordered quantity was wrong and it already shipped
 Open the order → correct the shipped line. You need a **photo of the paperwork** and a **reason**, and Michael gets an email. This changes the ordered quantity and the amount of that line. It does not change the shipment, the stock or the price.

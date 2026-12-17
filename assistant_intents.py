@@ -25,6 +25,27 @@ def customer_only(text):
     return not re.search(r'\b(?:orders?|pedidos?|orden(?:es)?|cases?|cajas?|bags?|bolsas?|lb|lbs|pounds?|libras?)\b', plain_words(text))
 
 
+ORDER_END = {
+    'cancel_order': r'cancel|cancela|cancelar|cancele|anula|anular|anule',
+    'close_order': r'close|cierra|cerrar|cierre',
+    'reopen_order': r're-?open|reabre|reabrir|reabra',
+}
+
+
+def order_end_request(text):
+    """Which end of a whole order the message asks for (cancel, close or reopen), or None.
+
+    Shipping completes an order by itself, so "ship it and close the order" is a shipment."""
+    text = plain_words(normalize_order_code(text))
+    for action, verbs in ORDER_END.items():
+        if not re.search(r'\b(?:' + verbs + r')\b(?:\s+[\w#-]+){0,3}?\s+(?:orders?|pedidos?|orden(?:es)?|so-\d{6}-\d{3,})\b', text):
+            continue
+        if action == 'close_order' and re.search(r'\b(?:ship|envia|enviar|envie|despacha|despachar|despache)\b', text):
+            return None
+        return action
+    return None
+
+
 def office_handoff(text, language='en'):
     es = language == 'es'
     text = normalize_order_code(text)

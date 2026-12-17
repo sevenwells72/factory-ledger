@@ -53,7 +53,7 @@ You and Luz can also correct an ordered quantity after it shipped, with a photo 
 |---|---|---|---|---|
 | Counts, found stock, shortages, lots with no supplier code | Yes | No | No | Yes |
 | Change an order's lines or header | No, views only | Yes | Yes | Yes |
-| Cancel or close a whole order | Yes | Yes | Yes | Yes |
+| Cancel or close a whole order | No | Yes | Yes | Yes |
 | Correct an ordered quantity after shipping | No | Yes | No | Yes |
 | Link a delivery to its order later | No | Yes | No | Yes |
 | Close a missing delivery photo with a reason | Yes | Yes | No | Yes |
