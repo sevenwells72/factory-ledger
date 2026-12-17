@@ -43,11 +43,11 @@ async function open(width) {
   const context = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, timezoneId: 'America/New_York', locale: 'en-US', reducedMotion: 'reduce' });
   await installApiStub(context, tokens, {});
   const down = new Set();
-  const old = { dispatch: false }, half = new Set(), hold = { on: false, release: null };
+  const old = { dispatch: false }, half = new Set(), hold = { on: false, release: null, path: '/dashboard/api/notes' };
   let halfSeen = false;
   await context.route(`**://${API_HOST}/**`, async route => {
     const url = new URL(route.request().url()), q = url.searchParams, p = url.pathname;
-    if (p === '/dashboard/api/notes' && hold.on) { await new Promise(done => { hold.release = done; }); if (down.has(p)) return route.fulfill({ status: 500, json: { error: 'down' } }); return route.fallback(); }
+    if (p === hold.path && hold.on) await new Promise(done => { hold.release = done; });
     if (half.has('supplies') && p === '/expected-receipts' && (halfSeen = !halfSeen) === false) return route.fulfill({ status: 500, json: { error: 'down' } });
     if (down.has(p)) return route.fulfill({ status: 500, json: { error: 'down' } });
     if (p === '/sales/orders/fulfillment-check') return route.fulfill({ json: { summary: {}, orders: orders.map(o => ({ order_id: o.order_id, dispatch_ready: o.dispatch_ready })) } });
@@ -257,6 +257,20 @@ try {
     assert.equal(await count(page, 'refreshFailures'), '1');
     await twice(false);
     assert.notEqual(await page.locator('#last-refreshed').textContent(), standing);
+
+    // The automatic orders reload does not replace a Refresh still loading the orders.
+    await page.evaluate(() => document.querySelector('.tab[data-tab="orders"]').click());
+    let asked = 0;
+    const seen = r => { if (new URL(r.url()).pathname === '/sales/orders/counts') asked++; };
+    page.on('request', seen);
+    hold.on = true; hold.path = '/sales/orders/counts'; await pressRefresh();
+    while (!hold.release) await page.waitForTimeout(20);
+    hold.on = false;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForTimeout(200);
+    assert.equal(asked, 1);
+    hold.release(); hold.release = null; hold.path = '/dashboard/api/notes'; await settled(page);
+    page.off('request', seen);
 
     // The reload nobody asked for (every two minutes) also marks the count.
     await page.evaluate(() => document.querySelector('.tab[data-tab="orders"]').click());

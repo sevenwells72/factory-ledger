@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 14:00 — Automatic orders reload never replaces a running one
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_stock_check_ui.js`, `tests/visual/run-attention-counts.mjs`
+- **What changed:** refreshOrdersQuietly returns when an orders load is already running, so a dropped automatic reload cannot stand in for a Refresh and move 'Updated'. Unit and browser tests added.
+- **Why:** Codex read-only review, round 3 (last)
+
+---
+
 ## 2026-12-17 13:53 — Updated time: only the newest refresh stamps it, after every load is done
 - **File(s) changed:** `dashboard/dashboard.js`, `tests/visual/run-attention-counts.mjs`, `tests/test_background_session_ui.js`, `tests/test_batch_a_ui.js`, `tests/test_stock_check_ui.js`
 - **What changed:** Refresh pressed twice, or a filter tapped during a refresh, can no longer move 'Updated' before the newest load of each part has finished successfully. One shared ordering guard (beginLoad/finishLoad) replaces the three separate counters. Browser test covers both outcomes.

@@ -2666,6 +2666,8 @@
   function refreshOrdersQuietly() {
     const list = document.getElementById('orders-list-view');
     if (document.hidden || !state.ordersLoaded || !list || !list.offsetParent || ordersListInUse()) return;
+    // Never replace a load already running: this one may be dropped, and then neither would count.
+    if (state.loads?.['orders-error']?.pending) return;
     refreshOrders({ ...BACKGROUND_READ, quiet: true });
   }
 
