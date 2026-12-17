@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-12-17 11:19 — Integrate combined urgent regression checks into queue-seven
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
+## 2026-12-17 11:19 — Integrate legacy coverage from B into screen-void-check
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
+## 2026-12-17 11:19 — Retain historical void and order edit coverage
+- **File(s) changed:** `tests/test_sales_order_state_model.py`, `tests/test_order_exit_people.py`
+- **What changed:** Assert synchronized amounts or a protected edit before seeding legacy divergence. Keep the original backfill, list, fulfillment and note checks.
+- **Why:** A current void can no longer generate stale historical data.
+
+---
+
 ## 2026-12-17 11:07 — Test draft, purchase and whole-delivery feedback on the phone
 - **File(s) changed:** `tests/visual/order-drafts.mjs`, `tests/visual/run-back-to-dashboard.mjs`, `tests/visual/run-order-page-save.mjs`
 - **What changed:** Exercise commas on later screens, preserve the other product and retry a disconnected draft save in the local browser.
