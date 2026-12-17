@@ -1,5 +1,54 @@
 # Change Log
 
+## 2026-12-17 13:48 — Integrate reopening and phone controls into the combined rehearsal
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/counts.html`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/notices.html`, `dashboard/office.html`, `dashboard/order-confirmation.html`, `dashboard/process-flow.html`, `dashboard/purchase-orders.html`, `dashboard/purchase-requests.html`, `dashboard/ready-check.html`, `dashboard/receipt.html`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/save-feedback.js`, `dashboard/shift-summary.html`, `dashboard/supplier-joins.html`, `dashboard/to-make.html`, `dashboard/traceability.html`, `dashboard/unmatched-deliveries.html`, `dashboard/weekly.html`, `main.py`, `order_shipment_sync.py`, `order_tickets.py`, `tests/test_order_shipment_sync.py`, `tests/test_screen_input.js`
+- **What changed:** Retain truck and draft assets and split safeguards, and update alert versions on all combined pages.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 13:44 — Bind reopening to the reviewed status
+- **File(s) changed:** `order_tickets.py`
+- **What changed:** Reject a stale ticket when a changed shipment or exit reason produces a different outcome.
+- **Why:** Retain the legacy exception protections across concurrent edits.
+
+---
+
+## 2026-12-17 13:43 — Display the reviewed reopening outcome
+- **File(s) changed:** `order_tickets.py`
+- **What changed:** Use the dry run result for both order summaries.
+- **Why:** A void can make the saved pre-close status out of date.
+
+---
+
+## 2026-12-17 13:43 — Check both reopening summaries
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Assert that the office ticket states the new confirmed status in both languages.
+- **Why:** Show the same result at review and record.
+
+---
+
+## 2026-12-17 13:42 — Reopen fully voided recorded orders and reserve room for phone feedback
+- **File(s) changed:** `main.py`, `order_shipment_sync.py`, `dashboard/save-feedback.js`, `dashboard/entry.html`, `dashboard/lot-history.html`, `dashboard/index.html`, `dashboard/fl-assistant.html`, `dashboard/notices.html`, `dashboard/exceptions.html`, `dashboard/counts.html`, `dashboard/history.html`, `dashboard/receipt.html`, `dashboard/runs.html`, `dashboard/purchase-requests.html`, `dashboard/office.html`, `dashboard/ready-check.html`, `dashboard/process-flow.html`, `dashboard/unmatched-deliveries.html`, `dashboard/weekly.html`, `dashboard/to-make.html`, `dashboard/supplier-joins.html`, `dashboard/shift-summary.html`, `dashboard/sankey.html`, `dashboard/traceability.html`
+- **What changed:** Derive the confirmed status from voided records, avoid a duplicate closing event and allow the last control to scroll above the notice.
+- **Why:** Make the approved correction path usable after closing and on small screens.
+
+---
+
+## 2026-12-17 13:42 — Reproduce post-void reopening and obstructed phone actions
+- **File(s) changed:** `tests/test_order_shipment_sync.py`, `tests/test_screen_input.js`
+- **What changed:** Test the real close and void sequence, duplicate review lines and a 390 pixel viewport.
+- **Why:** Establish the failure before adjusting reopening or alert spacing.
+
+---
+
+## 2026-12-17 13:41 — Integrate approved screen and void commits on a separate branch
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/counts.html`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/notices.html`, `dashboard/office.html`, `dashboard/process-flow.html`, `dashboard/purchase-requests.html`, `dashboard/ready-check.html`, `dashboard/receipt.html`, `dashboard/receipt.js`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/save-feedback.js`, `dashboard/shift-summary.html`, `dashboard/supplier-joins.html`, `dashboard/to-make.html`, `dashboard/traceability.html`, `dashboard/unmatched-deliveries.html`, `dashboard/weekly.html`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `number_input.py`, `resolution.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_background_startup_ui.js`, `tests/test_screen_input.js`, `tests/test_screen_input.py`, `tests/test_update_notice.js`, `tests/visual/run-back-to-dashboard.mjs`
+- **What changed:** Retain the shared feedback script and raise ticket and receipt asset versions above both parents.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
 ## 2026-12-17 13:05 — Verify the delivery rollout on the combined phone test
 - **File(s) changed:** `tests/visual/run-back-to-dashboard.mjs`
 - **What changed:** Choose a local sample supplier and test the button both before and after 123, then retain both comma checks.

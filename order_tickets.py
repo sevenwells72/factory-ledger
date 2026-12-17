@@ -682,8 +682,8 @@ def draft_from(action, payload, response, ctx):
         draft['summary'] = f"Close {label} ({payload['reason']})"
         draft['summary_es'] = f"Cerrar {label} ({payload['reason']})"
     elif action == 'reopen_order':
-        draft['summary'] = f"Reopen {label} as '{order['status_before_exit'] or 'confirmed'}'"
-        draft['summary_es'] = f"Reabrir {label} como '{order['status_before_exit'] or 'confirmed'}'"
+        draft['summary'] = f"Reopen {label} as '{response['status']}'"
+        draft['summary_es'] = f"Reabrir {label} como '{response['status']}'"
     return draft
 
 
@@ -960,6 +960,14 @@ def commit(api, cur, row, body, actor, request, entry_timing):
         if ctx['blockers']:
             fail(409, ctx['blockers'][0]['code'], ctx['blockers'][0]['message'], blockers=ctx['blockers'])
         state_changed = wt.canonical_hash(wt.json_value(api, ctx['state'])) != row['state_hash']
+        if action == 'reopen_order':
+            current = api._require_order_reopen_policy(cur, actor, ctx['order'], payload.get('note'))
+            if current != row['draft']['status']:
+                # The original review cannot authorize a different outcome,
+                # including a legacy close changed to a voided recorded close.
+                fail(409, 'SHIPMENT_REQUIRED' if current == 'confirmed' else 'ORDER_CHANGED',
+                     'Shipment history changed. Review the new reopening status before recording.',
+                     message_es='Cambió el historial de envíos. Revisa el nuevo estado antes de reabrir.')
         if payload.get('after_shipping') and state_changed:
             # The person read "from X to Y, Z shipped" on the draft. If any of it moved, they read it again.
             fail(409, 'ORDER_CHANGED', 'The order changed after this draft was prepared. Prepare it again and read it again.',

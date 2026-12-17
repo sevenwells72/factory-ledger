@@ -55,6 +55,12 @@ def changes(cur, order, after):
                        WHERE sales_order_id=%s AND created_at>%s ORDER BY id""",(oid,after))
         for r in cur.fetchall():
             events.append(dict(action='add_order_lines',at=r['created_at'],who=None,fields={'line_id':r['id']}))
+    # The close ticket already records the decision. Keep the state
+    # fallback for older orders and for a later direct change.
+    if order['state']=='closed' and order['state_changed_at'] and any(
+            e['action']=='close_order' and e['at']>=order['state_changed_at']
+            and e['fields'].get('reason')==order['state_reason'] for e in events):
+        return events
     if (order['state'] != 'open' or order['status'] in ('invoiced','cancelled')
             or (order['state_changed_at'] and order['state_changed_at'] > after)):
         events.append(dict(action='state', at=order['state_changed_at'],who=order['state_changed_by'],
