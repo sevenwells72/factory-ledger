@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 07:51 — Register purchasing under the expected receipt permission
+- **File(s) changed:** `permissions.py`
+- **What changed:** Added the shared write gate in addition to the named office checks in the handler.
+- **Why:** The full role coverage test requires every new route to be accounted for.
+
+---
+
 ## 2026-12-17 07:44 — Match purchasing to existing product and permission rules
 - **File(s) changed:** `purchase_orders.py`
 - **What changed:** Accepted legacy active products, validated bag units against the catalog and checked the expected delivery permission.
