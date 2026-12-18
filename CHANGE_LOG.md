@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 02:03 — Ship follows the pallets: fill from the pallets, and a ticket that differs from them is flagged
+- **File(s) changed:** `pallet_entry.py`, `ship_tickets.py`, `main.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `tests/test_ship_from_pallets.py`, `tests/test_reprint_papers.py`, `tests/test_pilot_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** On the combined Pallets branch (pull request 445): when pallets are entered for an order, Fill all remaining quantities on the Ship form fills what is on the pallets, never more than the line has left. A Ship ticket whose pounds per product differ from the pallets is flagged: a warning while the shipment check (database change 134) is off, a refusal SHIP_NOT_AS_PALLETS at prepare and at Record once it is on, cleared by Arturo himself (change the quantity or correct the pallets), no office step. Orders with no pallets entered are untouched. The direct ship routes follow the same rule with 134 on.
+- **Why:** A rehearsal found that after a pallet came off at the door and the papers were reprinted for 5 lb, Ship still filled and recorded the ordered 10 lb, so stock and the order were wrong.
+
+---
+
 ## 2026-12-18 01:29 — Work queue brought up to date after six releases; four new questions on the waiting list
 - **File(s) changed:** `docs/process/WORK-QUEUE.md`, `docs/process/WAITING-ON-PEOPLE.md`
 - **What changed:** WORK-QUEUE.md rewritten as of 2026-12-18 1:30 AM: the five live releases, the four release groups being prepared (428, 434, 431, 445) with what each holds, what it still needs and who prepares it; every lane with what is built and what is left; the seven pull requests Codex built tonight with their review state; process jobs; who waits on whom. WAITING-ON-PEOPLE.md gains the questions of issues 438, 439, 446 and 448 and the wording of pull request 444. Replaces the draft update in pull request 376.
