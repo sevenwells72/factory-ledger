@@ -275,3 +275,26 @@ def test_one_tiny_shortage_the_screen_calls_enough_tells_nobody(client, db_curso
     oid, _ = order(shop, 'chips', 10, day(2))
     assert listed(client, shop)[oid]['shortage_lb'] == pytest.approx(0.006)        # "Enough stock" on the screen
     assert run(db_cursor) == 0 and stock_check.short_orders(main, db_cursor) == {}
+
+
+def test_tiny_shortages_of_bought_items_still_show_their_next_delivery(db_cursor, notices_on, shop, monkeypatch):
+    """Two bought items each 0.006 lb short are not on the To make list; the delivery is read without it."""
+    cur = db_cursor
+    cur.execute('UPDATE products SET parent_batch_product_id=NULL WHERE id=%s', (shop['bag']['id'],))     # bought now
+    stock(shop, 'chips', 9.994)
+    stock(shop, 'bag', 9.994)
+    stock(shop, 'bar', 9.994)
+    oid, _ = order(shop, 'chips', 10, day(2))
+    _add_line(cur, oid, shop['bag']['id'], 10)
+    _add_line(cur, oid, shop['bar']['id'], 10)                  # made from the batch: no delivery of its own
+    cur.execute("INSERT INTO suppliers(name) VALUES (%s) RETURNING id", ('Mill ' + shop['token'],))
+    supplier = cur.fetchone()['id']
+    for key, qty in (('chips', 40), ('bag', 60), ('bar', 70)):
+        cur.execute('''INSERT INTO expected_receipts(product_id,supplier_id,expected_qty,expected_date,reference_number,status)
+                       VALUES (%s,%s,%s,%s,%s,'open')''', (shop[key]['id'], supplier, qty, day(6), f'PO-{qty}'))
+    monkeypatch.setattr(stock_check, 'to_make', lambda *a: pytest.fail('the stock is counted once'))
+    [found] = order_notices.short_by_date_reminders(main, cur, MONDAY)
+    mill = 'Mill ' + shop['token']
+    assert f"- {shop['chips']['name']}: 10 lb to ship, short 1 lb. Next delivery expected: 40 lb ({mill}, PO-40), {day(6)}\n" in found['body']
+    assert f"- {shop['bag']['name']}: 10 lb to ship, short 1 lb. Next delivery expected: 60 lb ({mill}, PO-60), {day(6)}\n" in found['body']
+    assert f"- {shop['bar']['name']}: 10 lb to ship, short 1 lb\n" in found['body']

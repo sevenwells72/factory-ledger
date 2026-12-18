@@ -357,10 +357,14 @@ def short_orders(api, cur):
         entry['to_ship_lb'] += line['readiness']['remaining_lb']
         entry['short_lb'] += line['readiness']['shortage_lb']
     if found:
-        deliveries = {item['product_id']: item['next_delivery'] for item in to_make(api, cur)['items']}
+        # Bought, as `to_make` decides it: no recipe of its own and not packed from a batch.
+        cur.execute('''SELECT p.id FROM products p WHERE p.id=ANY(%s) AND p.parent_batch_product_id IS NULL
+                         AND NOT EXISTS (SELECT 1 FROM batch_formulas bf WHERE bf.product_id=p.id)''',
+                    (sorted({pid for products in found.values() for pid in products}),))
+        deliveries = _deliveries(cur, {row['id'] for row in cur.fetchall()})
         for products in found.values():
             for pid, entry in products.items():
-                entry['next_delivery'] = deliveries.get(pid)
+                entry['next_delivery'] = _next(deliveries, pid)
     return {order_id: sorted(products.values(), key=lambda p: (p['product'], p['product_id']))
             for order_id, products in found.items()}
 
