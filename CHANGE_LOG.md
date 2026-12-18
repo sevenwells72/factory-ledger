@@ -1,5 +1,33 @@
 # Change Log
 
+## 2026-12-17 20:28 — B37 Give Luz the unmatched delivery photo
+- **File(s) changed:** `assistant_tools.py`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/receive-delivery.js`, `dashboard/receive-matching.js`, `receive_matching.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_pilot_entry_ui.js`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`, `tests/test_receive_matching_ui.js`, `tests/test_receive_po_matching.py`, `tests/test_update_notice.js`, `write_tickets.py`
+- **What changed:** Link Luz directly to the private receipt with the photo, including a follow-up if it arrives later. Require the BOL or a label photo with a no-paperwork note on unmatched dashboard deliveries. Preserve the explicit upload failure option and the 23:59 follow-up per December 11. Older clients retain the missing-photo task. See #388. Preserve shared paperwork for multi-product deliveries. Notify Luz about late shared photos when any posted delivery line is still unmatched.
+- **Why:** Complete the remaining B37 requirement in the master tracker.
+
+---
+
+## 2026-12-17 20:24 — B70 Keep the driver’s bill of lading separate
+- **File(s) changed:** `assistant_tools.py`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `dashboard/receipt.html`, `dashboard/receipt.js`, `ship_tickets.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_assistant_tools_schema.py`, `tests/test_pilot_display.js`, `tests/test_pilot_entry_ui.js`, `tests/test_ship_proof.py`, `tests/test_update_notice.js`
+- **What changed:** After #348 the signed document choices, number fallback and no-copy review already work. Add an optional driver number and photo on the Ship form, draft and receipt. The extra photo cannot satisfy proof or close the review. See #389. Keep release group 4 delivery and shipping features.
+- **Why:** Complete the remaining B70 requirement in the master tracker.
+
+---
+
+## 2026-12-17 20:28 — B25 Mark oats orders and receipts Yoshon off season
+- **File(s) changed:** `expected_receipt_tickets.py`, `kosher_oats.py`, `main.py`, `order_tickets.py`, `purchase_orders.py`, `receive_matching.py`, `tests/test_purchase_orders.py`, `tests/test_receive_po_matching.py`, `write_tickets.py`
+- **What changed:** Use the owner season dates and the delivery date to mark controlled oats automatically. Require a fresh receipt draft if the season changes. Keep the existing in-season choices. Handle the new purchase form and order matching in release group 4. Require review again if the season changes the oats mark on an order.
+- **Why:** Complete the remaining B25 requirement in the master tracker.
+
+---
+
+## 2026-12-17 22:46 — B23 Tell Michael when a held lot stops shipping
+- **File(s) changed:** `lot_holds.py`, `ship_tickets.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_lot_holds.py`
+- **What changed:** Keep one notice on the first blocked shipping attempt per hold, including between draft and Record, with no repeats on later days. Refresh against main without changing the reviewed code.
+- **Why:** Apply Michael’s decisions and address the review.
+
+---
+
 ## 2026-12-18 01:42 — Correct tracker recheck after the first review of PR 447
 - **File(s) changed:** `docs/process/MASTER-TRACKER.md`
 - **What changed:** Correct B08 to #377 and #437; update main to 23565cde and record merged #442 and #451; remove stale Ready to build wording from B59 and B74; record open review faults for #437, #435 and #440, fixes #450 and #454, and the release group 5 wait; merge origin/main. Architecture map: zero problems.

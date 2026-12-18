@@ -63,6 +63,9 @@ class IntakeRequest(ExpectedRequest):
 
 
 def validate(api, cur, action, payload, *, lock=False):
+    if lock:
+        import yashan_season
+        yashan_season.lock_for_posting(cur)
     ctx = {'blockers': [], 'state': {}}
     if action == 'create_expected_receipt':
         supplier_joins.query(cur, 'SELECT id, name, active FROM suppliers WHERE id=%s AND id=fl_supplier_id(id)' + (' FOR SHARE' if lock else ''),
@@ -115,11 +118,16 @@ def post(api, cur, action, payload, request, ctx, *, ticket_id, allow_duplicate)
         if payload.get('oats_kind'):
             import receive_matching
             receive_matching.require_oats_mark(cur)
-            cur.execute('UPDATE expected_receipts SET oats_kind=%s WHERE id=ANY(%s)',
-                        (payload['oats_kind'], result_ids(result)))
+            import kosher_oats
+            ids = result_ids(result)
+            cur.execute("SELECT id,product_id FROM expected_receipts WHERE id=ANY(%s)", (ids,))
+            marks = {r['id']: ('yoshon' if kosher_oats.automatic_yoshon(cur, r['product_id'])
+                              else payload['oats_kind']) for r in cur.fetchall()}
+            for er, mark in marks.items():
+                cur.execute('UPDATE expected_receipts SET oats_kind=%s WHERE id=%s', (mark, er))
             for record in ([result['expected_receipt']] if 'expected_receipt' in result else result.get('created', [])):
                 if isinstance(record, dict):
-                    record['oats_kind'] = payload['oats_kind']
+                    record['oats_kind'] = marks.get(record.get('id'), payload['oats_kind'])
         return result
     fields = ({'status': 'cancelled'} if action == 'cancel_expected_receipt'
               else {k: payload[k] for k in payload['fields']})
@@ -130,6 +138,11 @@ def result_ids(response):
     if response.get('expected_receipt_id'):
         return [response['expected_receipt_id']]
     return [r['id'] for r in response.get('created', [])]
+
+
+def reviewed_marks(data):
+    rows = [data['expected_receipt']] if 'expected_receipt' in data else data.get('created', [])
+    return [row.get('oats_kind') for row in rows]
 
 
 def draft_from(action, response):
