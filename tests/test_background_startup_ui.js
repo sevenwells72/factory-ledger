@@ -28,7 +28,7 @@ function harness(search = '') {
       calls.push({ pathname, body, options });
       if (pathname.startsWith('/receipts/')) return { receipt_number: 'RCV-TEST', status: 'committed', transactions: [] };
       if (pathname.startsWith('/exceptions')) return { exceptions: [], count: 0 };
-      if (pathname === '/resolve') return { outcome: 'match', match: { id: 22, label: 'Selected order' } };
+      if (pathname === '/resolve') return { outcome: 'match', match: { id: 22, label: 'Selected order', customer_name:'Sunny Mill', requested_ship_date:'2027-01-25', customer_po:'PO-110' } };
       return { order_id: 17, order_number: 'SO-TEST', lines: [] };
     },
     exceptionQueue: require('../dashboard/ledger-ui.js').exceptionQueue, openingStock: require('../dashboard/ledger-ui.js').openingStock, groups: () => [], receiveLotHtml: require('../dashboard/ledger-ui.js').receiveLotHtml, receiptData: require('../dashboard/ledger-ui.js').receiptData, receiptState: () => ({ state: 'recorded', tone: 'good' }), voidChoices: () => [], draftHtml: () => '',
@@ -127,7 +127,7 @@ test('shipping preload and chained detail are background; selecting another orde
   const picker = descendants(h.get('content')).find(node => node.dataset.picker === 'order');
   const search = picker.children.find(node => node.tag === 'button');
   await search.onclick(); await settle();
-  const candidate = descendants(picker).find(node => node.tag === 'button' && node.textContent === 'Selected order');
+  const candidate = descendants(picker).find(node => node.tag === 'button' && node.textContent === 'Selected order · Sunny Mill · Wanted 2027-01-25 · PO PO-110');
   candidate.onclick(); await settle();
   assert.equal(h.calls.at(-1).pathname, '/sales/orders/22');
   assert.equal(h.calls.at(-1).options.background, false);
