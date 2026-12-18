@@ -188,7 +188,9 @@ class DecimalSafeJSONResponse(JSONResponse):
             cls=DecimalSafeEncoder,
         ).encode("utf-8")
 
+from number_input import NumericInputRoute
 app = FastAPI(title="Factory Ledger System", version="3.1.1", default_response_class=DecimalSafeJSONResponse)
+app.router.route_class = NumericInputRoute
 from fastapi.middleware.cors import CORSMiddleware
 
 app.add_middleware(
@@ -3016,6 +3018,7 @@ DASHBOARD_KEY_ALLOWLIST = frozenset({
     ("GET", "/bom/batches/{batch_id}/formula"),
     ("GET", "/reason-codes"),
     # History / traceability (read-only; traceability.html, process-flow.html)
+    ("GET", "/trace/lot-options"),
     ("GET", "/dashboard/api/inventory/{product_id}/lot-history"),
     ("GET", "/dashboard/api/lot-report/{lot_code}"),
     ("GET", "/transactions/history"),
@@ -11607,6 +11610,24 @@ def trace_ingredient(lot_code: str, product_id: Optional[int] = Query(None), _: 
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
+@app.get("/trace/lot-options")
+def supplier_lot_options(query: str = Query(..., min_length=1, max_length=256), _: bool = Depends(verify_api_key)):
+    """Look up supplier marks across the catalog, including additional codes on one receipt."""
+    with get_transaction() as cur:
+        cur.execute("""WITH codes AS (
+            SELECT id AS lot_id,lot_code AS supplier_lot_code,true AS internal FROM lots
+             WHERE lower(trim(lot_code))=lower(%s)
+            UNION SELECT id,supplier_lot_code,false FROM lots WHERE supplier_lot_code IS NOT NULL
+            UNION SELECT lot_id,supplier_lot_code,false FROM lot_supplier_codes WHERE supplier_lot_code IS NOT NULL
+        ) SELECT l.id AS lot_id,l.lot_code,l.product_id,p.name AS product_name,
+                 c.internal,c.supplier_lot_code,lower(trim(c.supplier_lot_code))=lower(%s) AS exact
+            FROM codes c JOIN lots l ON l.id=c.lot_id JOIN products p ON p.id=l.product_id
+           WHERE %s<>'' AND strpos(lower(c.supplier_lot_code),lower(%s))>0
+           ORDER BY exact DESC,c.internal DESC,l.id DESC,c.supplier_lot_code LIMIT 51""",(query.strip(),)*4)
+        options = cur.fetchall()
+        return {'lots':options[:50],'more':len(options)>50}
+
+
 @app.get("/trace/supplier-lot/{supplier_lot_code}")
 def trace_supplier_lot(supplier_lot_code: str, product_id: Optional[int] = Query(None), _: bool = Depends(verify_api_key)):
     """FDA recall-ready endpoint: given a supplier lot code, find all internal lots and trace full exposure."""
@@ -15599,9 +15620,21 @@ def _require_order_reopen_policy(cur, actor, order: dict, note=None):
                             "This order is too recent to reopen from “Shipped, not recorded”. Check its shipment history with the owner.",
                             message_es="Este pedido es demasiado reciente para reabrirlo desde “Enviado, no registrado”. Revisa el historial de envíos con el dueño.",
                             status_code=403, order_id=order["id"])
-    elif restored_status in ("shipped", "invoiced"):
+    elif restored_status in ("shipped", "invoiced", "partial_ship"):
         blockers = ship_tickets.shipment_gate(sys.modules[__name__], cur, order, "shipped_recorded")
-        if blockers:
+        if blockers and order["state"] == "closed" and order["state_reason"] in ("shipped_recorded", "short_closed"):
+            # A previous shipment must actually have been reversed. Missing
+            # history alone cannot override the ordinary shipment guard.
+            cur.execute("""SELECT 1 FROM ledger_current_transactions t
+                JOIN (SELECT sl.transaction_id FROM shipment_lines sl
+                      JOIN shipments s ON s.id=sl.shipment_id WHERE s.sales_order_id=%s
+                      UNION ALL SELECT sos.transaction_id FROM sales_order_shipments sos
+                      JOIN sales_order_lines l ON l.id=sos.sales_order_line_id WHERE l.sales_order_id=%s
+                ) linked ON linked.transaction_id=t.id
+                WHERE t.type='ship' AND t.effective_status='voided' LIMIT 1""",(order['id'],order['id']))
+            if cur.fetchone():
+                return "confirmed"
+        if blockers and restored_status != "partial_ship":
             blocker = blockers[0]
             _so_state_error(blocker["code"], blocker["message"],
                             status_code=409, order_id=order["id"])
@@ -16055,7 +16088,7 @@ def _reopen_sales_order_core(cur, request, order_id: int, req):
         }
 
     updated = _apply_state_change(
-        cur, order, state="open", reason=None,
+        cur, dict(order, status_before_exit=restored_status), state="open", reason=None,
         note=req.note, related_so_id=None, changed_by=changed_by)
     logger.info(
         f"Order {updated['order_number']} reopened "

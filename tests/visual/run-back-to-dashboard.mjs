@@ -153,6 +153,31 @@ try {
   await assistantHome.click();
   await atHome();
 
+  // The quantity must never turn 12,5 into 125, even before a request.
+  await page.goto(base+'/entry.html?action=receive');
+  const weight=page.locator('[name=case_size_lb]');
+  await weight.or(page.locator('.fl-person-option').first()).first().waitFor();
+  if(!await weight.isVisible())await page.locator('.fl-person-option',{hasText:'Arturo'}).click();
+  await weight.click();await page.keyboard.type('12,5');
+  assert.equal(await weight.inputValue(),'12,5');
+  assert.equal(await weight.evaluate(el=>el.checkValidity()),false);
+  const alert=page.locator('#fl-save-alert [role=alert]');
+  await alert.waitFor();
+  assert.match(await alert.textContent(),/point for decimals|punto para decimales/);
+  await weight.fill('');
+  await weight.evaluate(el=>{
+    const data=new DataTransfer();data.setData('text/plain','61,50');
+    el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
+  });
+  assert.equal(await weight.inputValue(),'61,50');
+  await weight.fill('12.5');
+  assert.equal(await weight.inputValue(),'12.5');
+  await page.locator('[name=cases]').fill('2');
+  await page.locator('[name=bol_reference]').fill('LAKE-223');
+  await page.locator('#entry-form button[type=submit]').last().click();
+  await alert.waitFor();
+  assert.ok(await alert.evaluate(el=>el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight));
+  assert.equal(await weight.inputValue(),'12.5');
   assert.deepEqual(errors, []);
   console.log('PASS: Office Dashboard button, Assistant header, New order and Close order "Back to dashboard" all reach ' + home);
 } catch (error) {

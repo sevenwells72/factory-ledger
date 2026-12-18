@@ -1,4 +1,10 @@
 (() => {
+  function receiptWarnings(receipt){
+    return receipt.status==='committed'
+      ? (receipt.warnings||[]).filter(w=>w.code!=='SHIP_PROOF_REQUIRED')
+      : receipt.warnings;
+  }
+  if(typeof module!=='undefined'){module.exports={receiptWarnings};return;}
   const ui=FLLedger,initial=new URLSearchParams(location.search);if(['en','es'].includes(initial.get('lang'))){ui.lang=initial.get('lang');sessionStorage.setItem('fl-ledger-language',ui.lang);}ui.bind();let stockRules=false;let bolPhotos=[];let receipt,generation=0,ticket=null,busy=false,missing=false;const voidNotes=new Map();
   const content=document.getElementById('content');
   const resolution=document.getElementById('resolution');
@@ -13,7 +19,10 @@
     }
     if(receipt.response?.restored_transaction_id)ui.el('p',ui.t('Restored shipment entry #','Entrada de envío restaurada #')+receipt.response.restored_transaction_id,card);
     if(state.voidReceipt){const p=ui.el('p',ui.t('Voided by receipt ','Anulado por el recibo '),card);const a=ui.el('a',state.voidReceipt,p);a.href=FLReceipts.link(state.voidReceipt);}
-    const data={action:receipt.action,status:receipt.status,actor:receipt.actor,happened_at:receipt.happened_at,entered_at:receipt.entered_at,supplier_lot_code:receipt.supplier_lot_code,bol_reference:receipt.bol_reference,transactions:receipt.transactions,lots:receipt.lots,shipment:receipt.shipment,order:receipt.order,warnings:receipt.warnings,acknowledged:receipt.acknowledged,draft:receipt.draft,response:receipt.response};
+    // Proof can arrive between Prepare and Record. Preserve the stored review
+    // but don't replay its pre-commit refusal in either warnings or details.
+    const visibleWarnings=receiptWarnings(receipt);
+    const data={action:receipt.action,status:receipt.status,actor:receipt.actor,happened_at:receipt.happened_at,entered_at:receipt.entered_at,supplier_lot_code:receipt.supplier_lot_code,bol_reference:receipt.bol_reference,transactions:receipt.transactions,lots:receipt.lots,shipment:receipt.shipment,order:receipt.order,warnings:visibleWarnings,acknowledged:receipt.acknowledged,draft:receipt.draft,response:receipt.response};
     // Label only new shipping references. A signed draft stays as it was reviewed.
     if(receipt.response?.paper_type){
       data.paper_type=receipt.response.paper_type;
@@ -41,7 +50,7 @@
       :Object.fromEntries(Object.entries(value).map(([key,item])=>[key,dated(item)]));
     // 119: "will go on hold" is said by what happened (WRONG_LOT_HOLD_SAVED) and the live lines above once it is recorded.
     const holdSaved=(receipt.response?.warnings||[]).some(w=>w?.code==='WRONG_LOT_HOLD_SAVED');
-    dated(receipt.warnings||[]).filter(w=>!(holdSaved&&w?.code==='WRONG_LOT_HOLD')).forEach(w=>{const past=holdWarnings.includes(w?.code);const p=ui.el('p',past?ui.t(w.message,w.message_es):ui.text(w,ui.lang),card);p.className='notice';if(past)p.dataset.holdWarningPast='';});
+    dated(visibleWarnings||[]).filter(w=>!(holdSaved&&w?.code==='WRONG_LOT_HOLD')).forEach(w=>{const past=holdWarnings.includes(w?.code);const p=ui.el('p',past?ui.t(w.message,w.message_es):ui.text(w,ui.lang),card);p.className='notice';if(past)p.dataset.holdWarningPast='';});
     if(state.state!=='voided')(receipt.response?.warnings||[]).filter(w=>String(w?.code||'').startsWith('WRONG_LOT_')&&!(receipt.warnings||[]).some(x=>x.code===w.code)).forEach(w=>{const p=ui.el('p',ui.t(w.message,w.message_es||w.message),card);p.className='notice bad';});
     ui.wrongLotSides?.(card,receipt.response?.wrong_lot?receipt.response:receipt.draft||{},receipt.status!=='committed',state.state==='voided');
     const view=ui.el('div',undefined,card);view.innerHTML=ui.draftHtml(ui.receiptData(dated(data)));

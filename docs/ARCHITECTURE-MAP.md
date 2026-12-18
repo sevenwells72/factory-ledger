@@ -260,3 +260,8 @@ Example: `git grep -n 'supplier_lot' -- ':!docs' ':!audits' ':!archive' ':!*.md'
 
 ### Supplier joins (A51)
 - `supplier_joins.py` and `dashboard/supplier-joins.html`, `dashboard/supplier-joins.js`: active owner, preview then reason and press choice. `migrations/120_supplier_joins.sql` overlays supplier identity on current reads only. Undo on the page before using `migrations/down/120_supplier_joins_down.sql`. The event log survives rollback. Never repoint ledger foreign keys or historical receipt evidence.
+
+### Floor and office input feedback
+
+- `dashboard/save-feedback.js` keeps refusal messages visible and checks decimal input on dynamically added forms. `number_input.py` checks numeric strings before write requests reach the handlers.
+- Ship order matching uses `resolution.py`. Supplier marks use the read-only `/trace/lot-options` lookup in `main.py` from `dashboard/traceability.html`. Check with `tests/test_screen_input.py`.
