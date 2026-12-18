@@ -115,3 +115,8 @@ test('a language switch while a Save is on its way keeps the form locked, so not
  done({replayed:false,...page({lines:[entry()],products:[granola(3)],status:'short'})});await waiting;
  assert.notEqual(p.find('quantity').disabled,true);assert.equal(p.find('status').dataset.status,'short');
 });
+test('a comma in the count is refused on the page and never sent; the page loads the shared comma check',async()=>{
+ const p=await run(page(),()=>{throw new Error('must not be sent');});p.fill({labelDate:'2026-12-15',quantity:'12,5'});await p.save();
+ assert.equal(p.sent.length,0);assert.match(p.notes.at(-1),/no comma for thousands/);assert.equal(p.find('quantity').value,'12,5');
+ assert.match(read('pallets.html'),/<script defer src="save-feedback\.js\?v=2"><\/script>/);
+});

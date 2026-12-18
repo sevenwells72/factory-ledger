@@ -104,7 +104,10 @@
     const chosen=()=>waiting.find(p=>String(p.product_id)===draft.product);
     const unit=chosen()?.unit;
     const count=field(box,unit==='lb'?'Pounds on the pallet':unit==='cases'?'Cases on the pallet':'How many on the pallet',unit==='lb'?'Libras en la tarima':unit==='cases'?'Cajas en la tarima':'Cuántos hay en la tarima');
-    count.type='number';count.inputMode=unit==='lb'?'decimal':'numeric';count.min='0';count.step=unit==='lb'?'any':'1';count.value=draft.quantity;count.dataset.quantity='';
+    count.type='number';count.inputMode=unit==='lb'?'decimal':'numeric';count.min='0';count.step=unit==='lb'?'any':'1';count.dataset.quantity='';
+    // A typed comma stays visible (the shared comma check turns the box to text); a redraw must not drop it.
+    if(String(draft.quantity).includes(',')){count.type='text';count.dataset.flNumber='1';}
+    count.value=draft.quantity;
     count.oninput=()=>{draft.quantity=count.value;touch();};
     select.onchange=()=>{draft.product=select.value;touch();render();};   // the count's label follows the product
     const actions=ui.el('div',undefined,box);actions.className='notice-actions';const save=button(actions,'Save','Guardar',true);save.dataset.save='';
@@ -114,6 +117,7 @@
       if(!Number.isInteger(number)||number<1||number>99)return stop('Enter the pallet number, from 1 to 99.','Escribe el número de tarima, de 1 a 99.');
       if(!p)return stop('Choose the product.','Elige el producto.');
       if(!draft.noDate&&!draft.date)return stop('Enter the date written on the pallet label, or choose "No date on label".','Escribe la fecha de la etiqueta de la tarima, o elige "Sin fecha en la etiqueta".');
+      if(String(draft.quantity).includes(','))return stop('Not saved. Use a point for decimals (12.5) and no comma for thousands (1000).','No se guardó. Usa punto para decimales (12.5) y no uses comas para miles (1000).');
       if(!(quantity>0))return stop('Enter how many are on the pallet.','Escribe cuántos hay en la tarima.');
       if(p.unit==='cases'&&!Number.isInteger(quantity))return stop('Enter whole cases, with no decimals.','Escribe cajas completas, sin decimales.');
       const holder=draft;
