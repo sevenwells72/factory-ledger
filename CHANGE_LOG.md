@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 20:33 — Record of release group 4 (changelog row 423) carried in the test-isolation pull request
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added changelog row 423 (release group 4 live, pull request 377, database changes 122 to 124), written by the session that released it; the supplier's name in the TEST purchase is replaced by 'a supplier' because the repository is public
+- **Why:** Record-only pull requests are not allowed in completion mode, so the record rides in the next pull request into main
+
+---
+
 ## 2026-12-17 19:51 — Release group 3 live (356, 351, database change 121): changelog row 422, tracker and work queue; group 4 branch updated with main
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `MASTER-TRACKER.md`, `WORK-QUEUE.md`
 - **What changed:** Row 422 records the release of group 3 on 2026-12-17 7:46 PM ET (main fda22007, 121 applied, TEST draft saved and discarded). Tracker rows B20, B22 and B45 are LIVE; B32, B34 and B68 become LIVE with this pull request (release group 4); totals 38 LIVE, 0 waiting. Work queue marks group 3 LIVE. Main was merged into the group 4 release branch.
@@ -25,6 +32,13 @@
 - **File(s) changed:** `docs/audits/build-list.md`, `docs/audits/audit-1-purchasing.md to audit-8-repeating.md`
 - **What changed:** Copied the eight requirements audits and build-list.md from closed pull request 256 into docs/audits/. They define requirements B01 to B81 that docs/process/MASTER-TRACKER.md tracks. Documents only.
 - **Why:** Agents working from main could not find the build list the tracker refers to. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
+
+---
+
+## 2026-12-17 19:16 — Record release group 2 (pull request 361, changelog row 421) and bring the weighed Make test repair up to date
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `WORK-QUEUE.md`
+- **What changed:** Row 421: release of 361 (357, 358, 359) on 2026-12-17 7:14 PM, merge commit b05a0a1f, no migration, TEST shipment TX 3346 recorded and voided; work queue groups 1 and 2 marked LIVE
+- **Why:** Michael's yes of December 17, 2026; completion mode asks for the record without a separate record-only pull request, so it rides in pull request 363
 
 ---
 
@@ -1407,6 +1421,13 @@
 - **File(s) changed:** `attachments.py`, `customer_tickets.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `dashboard/ledger-ui.js`, `dashboard/notices.js`, `dashboard/purchase-requests.js`, `dashboard/receipt.js`, `dashboard/unmatched-deliveries.js`, `device_pins.py`, `exceptions_enforcement.py`, `fl_assistant.py`, `formula_entry.py`, `lot_confirmation.py`, `pack_lot_list.py`, `person_notices.py`, `purchase_requests.py`, `receive_matching.py`, `resolution_receipts.py`, `shift_summary.py`, `ship_tickets.py`, `stock_counts.py`, `supplier_lot_tickets.py`, `ticket_actions.py`, `write_tickets.py`
 - **What changed:** Changed employee-facing English and Spanish wording at 195 sites, including drafts, lots, photos, shipping, review and count screens. Left order maintenance and parsed phrases alone.
 - **Why:** A26 part 2. Explain the problem and next action without changing criteria or status codes.
+
+---
+
+## 2026-12-17 17:21 — Isolate the weighed Make browser fixture from parallel test runs
+- **File(s) changed:** `tests/visual/run-weighed-make.mjs`, `tests/test_weighed_make_browser.js`
+- **What changed:** Give each weighed Make run its own fixture directory, remove it on exit and verify another run’s fixture stays unchanged.
+- **Why:** A parallel test could replace the coconut product list before the weighed Make test read it on GitHub.
 
 ---
 

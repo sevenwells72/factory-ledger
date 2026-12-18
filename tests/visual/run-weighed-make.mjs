@@ -24,6 +24,9 @@ const sh = (cmd, args) => execFileSync(cmd, args, {cwd: root, stdio: 'pipe'});
 const sql = q => execFileSync('psql', ['-h', '127.0.0.1', '-d', db, '-X', '-A', '-t', '-c', q], {encoding: 'utf8'}).trim();
 await fs.mkdir(out, {recursive: true});
 
+// Other browser tests seed the same app without coconut products. Keep this
+// run's fixture and evidence private even when node --test starts them together.
+const fixtureDir = await fs.mkdtemp(path.join(out, 'fixture-'));
 let server, browser, page;
 const errors = [], posts = [], results = {};
 try {
@@ -31,7 +34,8 @@ try {
   sh('psql', ['-h', '127.0.0.1', '-d', db, '-v', 'ON_ERROR_STOP=1', '-q', '-c', 'CREATE EXTENSION IF NOT EXISTS pg_trgm']);
   sh('psql', ['-h', '127.0.0.1', '-d', db, '-q', '-f', 'tests/schema/schema.sql']);
   let log = '';
-  const env = {...process.env, TEST_DATABASE_URL: dbUrl, PERSON_BROWSER_PORT: String(port), COCONUT_BROWSER: '1'};
+  const env = {...process.env, TEST_DATABASE_URL: dbUrl, PERSON_BROWSER_PORT: String(port),
+    PERSON_BROWSER_FIXTURE_DIR: fixtureDir, COCONUT_BROWSER: '1'};
   server = spawn(path.join(root, '.venv-test/bin/python'), ['tests/visual/person_selection_fixture.py'], {cwd: root, env, stdio: ['ignore', 'pipe', 'pipe']});
   server.stdout.on('data', c => { log += c; });
   server.stderr.on('data', c => { log += c; });
@@ -41,7 +45,7 @@ try {
     if (i > 120) throw new Error('Local API did not start: ' + log);
     await new Promise(r => setTimeout(r, 500));
   }
-  const fixture = JSON.parse(await fs.readFile(path.join(root, '.venv-test/person-selection/fixture.json'), 'utf8'));
+  const fixture = JSON.parse(await fs.readFile(path.join(fixtureDir, 'fixture.json'), 'utf8'));
   const P = fixture.coconut.products;
 
   browser = await chromium.launch({headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? {channel: process.env.PLAYWRIGHT_CHANNEL} : {})});
@@ -128,4 +132,5 @@ try {
   await browser?.close().catch(() => {});
   if (server && server.exitCode === null) { server.kill(); await new Promise(r => server.once('exit', r)); }
   try { sh('dropdb', ['-h', '127.0.0.1', '--if-exists', db]); } catch (e) { console.error('dropdb failed for ' + db + ': ' + e.message); }
+  await fs.rm(fixtureDir, {recursive: true, force: true});
 }
