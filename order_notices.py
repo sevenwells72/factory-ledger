@@ -40,9 +40,8 @@ MAX_LISTED = 25
 # Short by its date: a shortage picture Luz was told about for an order is not told again for this
 # many days. After that the same picture may be sent once more, so a shortage that lasts is not forgotten.
 SHORT_REPEAT_DAYS = 14
-SHORT_MARK = 6                      # characters of a picture kept as "told" (the first notice's link is short)
-SHORT_TOLD = '&told='
-SHORT_LINK_LIMIT, SHORT_BODY_LIMIT = 500, 8000      # the notices table's limits (migration 109)
+SHORT_BODY_LIMIT = 8000             # the notices table's limit for a text (migration 109)
+SHORT_TOLD = 'order_short_told'     # person_notices.HIDDEN_KINDS: a record, not a notice to read
 
 # Pounds of an order line that really left: posted shipments only, because voiding one does not
 # lower `quantity_shipped_lb`. Lines from before shipments were linked only have that counter.
@@ -433,22 +432,20 @@ def short_by_date_reminders(api, cur, today):
                    ORDER BY so.requested_ship_date, so.id""", (sorted(short),))
     orders = cur.fetchall()
     since = (today - timedelta(days=SHORT_REPEAT_DAYS)).isoformat()
-    cur.execute("""SELECT kind, source_key, link FROM notices
-                   WHERE kind IN ('order_short_by_date', 'order_short_by_date_first') AND recipient_name='Luz'""")
-    earlier, told = cur.fetchall(), set()
-    for row in earlier:                 # the plant date the job wrote at the end of the key
-        parts = row['source_key'].split(':')
-        if parts[-1] <= since:
-            continue
-        if row['kind'] == 'order_short_by_date':
-            told.add((parts[1], parts[2][:SHORT_MARK]))
-        else:                           # the first, combined notice: its orders and pictures ride in its link
-            told.update(tuple(mark.split('.')) for mark in (row['link'] or '').partition(SHORT_TOLD)[2].split('-') if '.' in mark)
+    cur.execute("""SELECT kind, source_key FROM notices
+                   WHERE kind IN ('order_short_by_date', 'order_short_by_date_first', %s) AND recipient_name='Luz'""",
+                (SHORT_TOLD,))
+    # Every key ends with the plant date the job wrote. A record "told in the combined notice" counts
+    # only when the combined notice of that day exists: records without their email tell nothing.
+    keys = [(row['kind'], row['source_key'].split(':')) for row in cur.fetchall()]
+    combined = {parts[-1] for kind, parts in keys if kind == 'order_short_by_date_first'}
+    earlier = [parts for kind, parts in keys if kind != SHORT_TOLD or parts[-1] in combined]
+    told = {(parts[1], parts[2]) for parts in earlier if len(parts) == 4 and parts[-1] > since}
     found = []
     for order in orders:
         products, wanted = short[order['id']], order['requested_ship_date']
         picture = short_picture(wanted, products)
-        if (str(order['id']), picture[:SHORT_MARK]) in told:
+        if (str(order['id']), picture) in told:
             continue
         en, es = [], []
         for item in products:
@@ -457,7 +454,7 @@ def short_by_date_reminders(api, cur, today):
             en.append(f"- {item['product']}: {to_ship} to ship, short {lacking}{next_en}")
             es.append(f"- {item['product']}: {to_ship} por enviar, faltan {lacking}{next_es}")
         found.append({'order': order, 'label': _label(order), 'wanted': wanted, 'picture': picture, 'en': en, 'es': es})
-    if not earlier:
+    if not earlier:         # Luz never had a notice of these kinds: the first run
         return _first_short_notices(found)
     return [{'to': ['Luz'], 'kind': 'order_short_by_date',
              'source_key': f"order_short_by_date:{item['order']['id']}:{item['picture']}",
@@ -471,45 +468,50 @@ def short_by_date_reminders(api, cur, today):
 
 
 def _first_short_notices(found):
-    """The first run after release (owner, 2026-12-17, issue 410): one combined notice with every
-    short order, in the order of the date wanted, instead of one notice each.
+    """The first run after release (owner, 2026-12-17, issue 410): ONE combined notice with every
+    short order, in the order of the date wanted, instead of one notice each, however many there are.
 
-    It counts as "told" for every order in it: each order's id and picture mark ride in the notice's
-    link (`...&told=<order id>.<mark>-...`; the orders page ignores it), where the next runs read
-    them, so each order's SHORT_REPEAT_DAYS start that day. No database change.
+    It counts as "told" for every order in it: beside the notice, the same run writes one record per
+    order in the notices table (kind `order_short_told`, key `order_short_told:<order id>:<picture>`
+    plus the date), which the next runs read like a single notice of that day, so each order's
+    SHORT_REPEAT_DAYS start then. Those records are never emailed and never shown in Luz's list
+    or unread count (`person_notices.HIDDEN_KINDS`). No database change.
 
-    A notice holds what fits its link (500 characters, about 35 orders) and its text (8,000
-    characters). More orders than that go on in a second notice the same morning ("part 2 of 2"),
-    so no order is ever left out. An order with more than MAX_LISTED short products lists that
-    many and says how many more."""
+    The text holds 8,000 characters: as many orders as fit are written in full, the date wanted
+    first, and the notice ends with how many more there are. All of them count as told. An order
+    with more than MAX_LISTED short products lists that many and says how many more."""
     if not found:
         return []
-    head_en, head_es = 'These orders cannot be filled in full by their date:', 'Estos pedidos no se pueden completar para su fecha:'
+    en_text, es_text = 'These orders cannot be filled in full by their date:', 'Estos pedidos no se pueden completar para su fecha:'
     foot_en, foot_es = 'Decide for each: wait, ship short, or change the date.', 'Decide para cada uno: esperar, enviar incompleto o cambiar la fecha.'
-    parts = []
-    for item in found:
+
+    def rest(n):
+        return ((f"\n\nand {n} more {'order' if n == 1 else 'orders'}: see the orders list",
+                 f"\n\ny {n} {'pedido' if n == 1 else 'pedidos'} más: mira la lista de pedidos") if n else ('', ''))
+    room = SHORT_BODY_LIMIT - 2 - len(foot_es) - len(rest(len(found))[1])       # the longest ending
+    for listed, item in enumerate(found):
         more = len(item['en']) - MAX_LISTED
         en = [f"{item['label']}, date wanted {item['wanted']}", *item['en'][:MAX_LISTED]]
         es = [f"{item['label']}, fecha pedida {item['wanted']}", *item['es'][:MAX_LISTED]]
         if more > 0:
             en.append(f"- and {more} more {'product' if more == 1 else 'products'}: see the orders list")
             es.append(f"- y {more} {'producto' if more == 1 else 'productos'} más: mira la lista de pedidos")
-        en, es, mark = '\n'.join(en), '\n'.join(es), f"{item['order']['id']}.{item['picture'][:SHORT_MARK]}"
-        part = parts[-1] if parts else None
-        if part is None or len(part['link']) + 1 + len(mark) > SHORT_LINK_LIMIT or max(
-                len(part['en']) + len(en), len(part['es']) + len(es)) + 4 + len(foot_es) > SHORT_BODY_LIMIT:
-            part = {'link': f'index.html?section=orders{SHORT_TOLD}{mark}', 'en': head_en, 'es': head_es}
-            parts.append(part)
-        else:
-            part['link'] += '-' + mark
-        part['en'] += '\n\n' + en
-        part['es'] += '\n\n' + es
-    n, out = len(found), []
-    for number, part in enumerate(parts, 1):
-        of_en = f' (part {number} of {len(parts)})' if len(parts) > 1 else ''
-        of_es = f' (parte {number} de {len(parts)})' if len(parts) > 1 else ''
-        out.append({'to': ['Luz'], 'kind': 'order_short_by_date_first', 'source_key': f'order_short_by_date_first:{number}',
-                    'subject': f'Orders that cannot be filled by their date: {n}{of_en}',
-                    'subject_es': f'Pedidos que no se pueden completar para su fecha: {n}{of_es}',
-                    'body': f"{part['en']}\n\n{foot_en}", 'body_es': f"{part['es']}\n\n{foot_es}", 'link': part['link']})
+        en, es = '\n\n' + '\n'.join(en), '\n\n' + '\n'.join(es)
+        if max(len(en_text) + len(en), len(es_text) + len(es)) > room:
+            break
+        en_text, es_text = en_text + en, es_text + es
+    else:
+        listed = len(found)
+    more_en, more_es = rest(len(found) - listed)
+    n = len(found)
+    out = [{'to': ['Luz'], 'kind': 'order_short_by_date_first', 'source_key': 'order_short_by_date_first',
+            'subject': f'Orders that cannot be filled by their date: {n}',
+            'subject_es': f'Pedidos que no se pueden completar para su fecha: {n}',
+            'body': f'{en_text}{more_en}\n\n{foot_en}', 'body_es': f'{es_text}{more_es}\n\n{foot_es}',
+            'link': 'index.html?section=orders'}]
+    for item in found:      # records, not notices: see the docstring
+        out.append({'to': ['Luz'], 'kind': SHORT_TOLD, 'source_key': f"{SHORT_TOLD}:{item['order']['id']}:{item['picture']}",
+                    'subject': f"In the combined notice: {item['order']['order_number']}",
+                    'body': f"Order {item['label']} was in the combined notice about orders that cannot be filled by their date.",
+                    'link': order_link(item['order']['id']), 'email': False})
     return out

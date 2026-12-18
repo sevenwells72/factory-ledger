@@ -21,6 +21,7 @@ from tests.test_person_notices import notices_on, rows  # noqa: F401
 from tests.test_ship_tickets import shipping, storage  # noqa: F401
 from tests.test_stock_check import day, listed, order, ready, shop, stock  # noqa: F401
 from tests.test_trusted_browsers import migrated, people  # noqa: F401
+from tests.test_write_tickets import headers
 from tests.test_write_tickets_part2 import items  # noqa: F401
 
 pytestmark = pytest.mark.db
@@ -34,7 +35,7 @@ FIRST = 'order_short_by_date_first'
 @pytest.fixture
 def later(db_cursor, notices_on):
     """Not the first run any more: Luz had the combined first notice long ago."""
-    assert person_notices.notify(None, db_cursor, to=['Luz'], kind=FIRST, source_key=f'{FIRST}:1:2026-01-05',
+    assert person_notices.notify(None, db_cursor, to=['Luz'], kind=FIRST, source_key=f'{FIRST}:2026-01-05',
                                  subject='Orders that cannot be filled by their date: 1', body='Long ago.', email=False)
     return notices_on
 
@@ -313,8 +314,19 @@ def test_tiny_shortages_of_bought_items_still_show_their_next_delivery(db_cursor
 
 # ── The first run after release: one combined notice (owner, 2026-12-17, issue 410) ──────────────
 
+TOLD = 'order_short_told'
+
+
+def seen(cur, **where):
+    """What Luz can see: the records "told in the combined notice" are not notices."""
+    return [n for n in rows(cur, **where) if n['kind'] != TOLD]
+
+
 def first(cur, when=MONDAY):
-    return person_notices.run_reminders(None, cur, when, [notice_reminders.SHORT_RULE])[KIND]
+    """Run the rule; the number of new notices Luz can see."""
+    before = len(seen(cur))
+    person_notices.run_reminders(None, cur, when, [notice_reminders.SHORT_RULE])
+    return len(seen(cur)) - before
 
 
 @pytest.fixture
@@ -334,7 +346,7 @@ def three(db_cursor, notices_on, shop):
 def test_the_first_run_is_one_combined_notice(db_cursor, three):
     shop, label = three['shop'], three['label']
     assert first(db_cursor) == 1
-    [note] = rows(db_cursor)                                   # one notice, and no single ones
+    [note] = seen(db_cursor)                                   # one notice, and no single ones
     assert (note['recipient_name'], note['kind']) == ('Luz', FIRST)
     assert note['subject'] == 'Orders that cannot be filled by their date: 3'
     assert note['subject_es'] == 'Pedidos que no se pueden completar para su fecha: 3'
@@ -358,9 +370,12 @@ def test_the_first_run_is_one_combined_notice(db_cursor, three):
         f"- {shop['bag']['name']}: 30 lb por enviar, faltan 30 lb\n"
         f"- {shop['chips']['name']}: 13 lb por enviar, faltan 13 lb\n\n"
         'Decide para cada uno: esperar, enviar incompleto o cambiar la fecha.')
-    assert note['link'].startswith('index.html?section=orders&told=') and len(note['link']) <= 500
-    assert [mark.split('.')[0] for mark in note['link'].split('&told=')[1].split('-')] == [str(three[k]) for k in 'cab']
-    assert first(db_cursor) == 0 and len(rows(db_cursor)) == 1                 # a second run the same morning
+    assert note['link'] == 'index.html?section=orders' and note['source_key'] == f'{FIRST}:{MONDAY}'
+    # Beside it, one record per order that it was told that day: never emailed, not a notice to read.
+    records = rows(db_cursor, kind=TOLD)
+    assert sorted(r['source_key'].split(':')[1] for r in records) == sorted(str(three[k]) for k in 'abc')
+    assert {(r['recipient_name'], r['email_status'], r['sent_at'], r['source_key'].split(':')[3]) for r in records} == {('Luz', 'none', None, str(MONDAY))}
+    assert first(db_cursor) == 0 and len(rows(db_cursor)) == 4                 # a second run the same morning
 
 
 def test_after_the_first_run_unchanged_orders_wait_fourteen_days_and_a_new_product_is_told_singly(db_cursor, three):
@@ -387,69 +402,102 @@ def test_a_first_run_with_nothing_short_writes_nothing_and_the_next_one_is_still
     order(shop, 'chips', 60, day(3))
     order(shop, 'bar', 5, day(4))
     assert first(db_cursor, MONDAY + timedelta(days=1)) == 1
-    [note] = rows(db_cursor)
+    [note] = seen(db_cursor)
     assert note['kind'] == FIRST and note['subject'].endswith(': 2')
 
 
-def test_a_failed_first_notice_leaves_nothing_and_the_other_reminders_go_out(client, db_cursor, notices_on, ready_order, key, shop, monkeypatch):
+def test_a_failed_first_notice_tells_nothing_and_the_other_reminders_go_out(client, db_cursor, notices_on, ready_order, key, shop, monkeypatch):
+    """The combined notice cannot be written: its records alone tell nothing, and the next run is still the first."""
     tick(client, ready_order, key)
     ready_since(db_cursor, ready_order, main.get_plant_now().replace(year=2026, month=12, day=14, hour=10))
     order(shop, 'chips', 80, day(2))
     order(shop, 'bar', 80, day(3))
-    emails_to = person_notices.emails_to
+    notify = person_notices.notify
 
-    def broken(cur, name):
-        cur.execute("SELECT 1 FROM notices WHERE kind='order_ready'")          # the Ready reminder is another notice
-        cur.execute('SELECT no_such_column FROM notices')
-    monkeypatch.setattr(person_notices, 'emails_to', lambda cur, name: broken(cur, name) if 'short' in _kind[0] else emails_to(cur, name))
-    _kind, notify = [''], person_notices.notify
-
-    def watched(api, cur, **kw):
-        _kind[0] = kw['kind']
+    def broken(api, cur, **kw):
+        if kw['kind'] == FIRST:
+            kw = dict(kw, kind='Not A Kind')                                   # the table refuses it; notify swallows that
         return notify(api, cur, **kw)
-    monkeypatch.setattr(person_notices, 'notify', watched)
+    monkeypatch.setattr(person_notices, 'notify', broken)
     rules = [notice_reminders.SHORT_RULE, notice_reminders.READY_RULE]
-    assert person_notices.run_reminders(None, db_cursor, MONDAY, rules) == {KIND: 0, 'ready_waiting': 1}
-    assert rows(db_cursor, kind=FIRST) == rows(db_cursor, kind=KIND) == []
+    counts = person_notices.run_reminders(None, db_cursor, MONDAY, rules)
+    assert counts['ready_waiting'] == 1 and seen(db_cursor, recipient_name='Luz', kind='ready_waiting')
+    assert rows(db_cursor, kind=FIRST) == rows(db_cursor, kind=KIND) == [] and len(rows(db_cursor, kind=TOLD)) == 2
     monkeypatch.undo()
     assert first(db_cursor, MONDAY + timedelta(days=1)) == 1                   # still the first run: combined
     [note] = rows(db_cursor, kind=FIRST)
     assert note['subject'].endswith(': 2') and rows(db_cursor, kind=KIND) == []
+    assert first(db_cursor, MONDAY + timedelta(days=2)) == 0
 
 
-def test_more_orders_than_one_notice_holds_go_on_in_further_ones_and_none_is_left_out(db_cursor, notices_on, shop):
-    """How many notices it takes depends on how long the order ids and labels are (a database that has
-    seen many orders has longer ids), so the rule is checked, not a fixed number of parts."""
-    orders = [order(shop, 'chips', 10 + n, day(n))[0] for n in range(70)]
-    made = first(db_cursor)
-    notes = rows(db_cursor, kind=FIRST)
-    assert made == len(notes) >= 2 and rows(db_cursor, kind=KIND) == []        # 70 marks never fit one 500-character link
-    for n, note in enumerate(notes, 1):
-        assert note['subject'] == f'Orders that cannot be filled by their date: 70 (part {n} of {made})'
-        assert note['subject_es'] == f'Pedidos que no se pueden completar para su fecha: 70 (parte {n} de {made})'
-        assert len(note['link']) <= 500 and len(note['body']) <= 8000 and len(note['body_es']) <= 8000
-        assert note['body'].startswith('These orders cannot be filled in full by their date:\n\n')
-        assert note['body'].endswith('\n\nDecide for each: wait, ship short, or change the date.')
-        assert note['body_es'].endswith('\n\nDecide para cada uno: esperar, enviar incompleto o cambiar la fecha.')
-        # The orders written in a notice are exactly the ones its link records as told.
-        marked = [int(mark.split('.')[0]) for mark in note['link'].split('&told=')[1].split('-')]
-        assert [o for o in orders if number(db_cursor, o) + ' (' in note['body']] == marked
-    told = [int(mark.split('.')[0]) for note in notes for mark in note['link'].split('&told=')[1].split('-')]
-    assert told == orders                                                      # each once, in the order of the date wanted
-    for text in (''.join(n['body'] for n in notes), ''.join(n['body_es'] for n in notes)):
-        assert all(text.count(number(db_cursor, o) + ' (') == 1 for o in orders)
-    assert first(db_cursor, MONDAY + timedelta(days=1)) == 0                   # every one of them counts as told
+def test_a_hundred_and_twenty_short_orders_are_still_one_email(db_cursor, notices_on, shop):
+    """Owner, issue 410: one combined first email however many orders are short; every one counts as told."""
+    orders = [order(shop, 'chips', 10 + n, day(n))[0] for n in range(120)]
+    assert first(db_cursor) == 1
+    [note] = seen(db_cursor)
+    assert note['kind'] == FIRST and note['subject'] == 'Orders that cannot be filled by their date: 120'
+    assert note['subject_es'] == 'Pedidos que no se pueden completar para su fecha: 120'
+    assert note['link'] == 'index.html?section=orders' and len(note['body']) <= 8000 and len(note['body_es']) <= 8000
+    # As many as fit are written in full, the date wanted first; the rest are counted, never dropped silently.
+    written = [o for o in orders if number(db_cursor, o) + ' (' in note['body']]
+    assert written == orders[:len(written)] and 10 < len(written) < 120
+    assert written == [o for o in orders if number(db_cursor, o) + ' (' in note['body_es']]
+    left = 120 - len(written)
+    assert note['body'].endswith(f'\n\nand {left} more orders: see the orders list\n\nDecide for each: wait, ship short, or change the date.')
+    assert note['body_es'].endswith(f'\n\ny {left} pedidos más: mira la lista de pedidos\n\nDecide para cada uno: esperar, enviar incompleto o cambiar la fecha.')
+    assert sorted(int(r['source_key'].split(':')[1]) for r in rows(db_cursor, kind=TOLD)) == sorted(orders)       # all told
+    assert first(db_cursor, MONDAY + timedelta(days=1)) == 0                   # the next morning: nothing
+    last = orders[-1]                                                          # not written in full, told all the same
+    _add_line(db_cursor, last, shop['bar']['id'], 5)                           # its shortage changes
+    assert first(db_cursor, MONDAY + timedelta(days=2)) == 1
+    [single] = rows(db_cursor, kind=KIND)
+    assert single['source_key'].split(':')[1] == str(last) and single['link'] == order_notices.order_link(last)
+    assert first(db_cursor, MONDAY + timedelta(days=13)) == 0
+    assert first(db_cursor, MONDAY + timedelta(days=14)) == 119                # one each, two weeks after the combined email
+    assert sorted(int(n['source_key'].split(':')[1]) for n in rows(db_cursor, kind=KIND)[1:]) == sorted(orders[:-1])
+    assert first(db_cursor, MONDAY + timedelta(days=15)) == 0 and len(rows(db_cursor, kind=FIRST)) == 1
 
 
-def test_long_order_ids_split_earlier_and_still_leave_none_out():
-    """The same split with seven-digit order ids, as after years of orders: more parts, nothing lost."""
-    found = [{'order': {'id': 1000000 + n}, 'label': f'SO-{n} (Customer)', 'wanted': date(2026, 12, 21), 'picture': 'abcdef1234',
-              'en': ['- Chips: 10 lb to ship, short 10 lb'], 'es': ['- Chips: 10 lb por enviar, faltan 10 lb']} for n in range(70)]
-    notes = order_notices._first_short_notices(found)
-    assert len(notes) == 3 and all(len(n['link']) <= 500 for n in notes)       # 70 marks of 14 characters and a hyphen
-    marks = [mark for n in notes for mark in n['link'].split('&told=')[1].split('-')]
-    assert marks == [f'{1000000 + n}.abcdef' for n in range(70)]
-    assert [n['source_key'] for n in notes] == [f'order_short_by_date_first:{k}' for k in (1, 2, 3)]
+def test_the_text_ends_with_one_more_order_in_the_singular():
+    found = [{'order': {'id': n, 'order_number': f'SO-{n}'}, 'label': f'SO-{n} (Customer)', 'wanted': date(2026, 12, 21),
+              'picture': 'abcdef1234', 'en': ['- Chips: 10 lb to ship, short 10 lb ' + 'x' * 3900],
+              'es': ['- Chips: 10 lb por enviar, faltan 10 lb ' + 'x' * 3900]} for n in (1, 2)]
+    note, *records = order_notices._first_short_notices(found)
+    assert 'SO-1 (' in note['body'] and 'SO-2 (' not in note['body'] and len(note['body']) <= 8000
+    assert note['body'].endswith('\n\nand 1 more order: see the orders list\n\nDecide for each: wait, ship short, or change the date.')
+    assert note['body_es'].endswith('\n\ny 1 pedido más: mira la lista de pedidos\n\nDecide para cada uno: esperar, enviar incompleto o cambiar la fecha.')
+    assert [r['source_key'] for r in records] == ['order_short_told:1:abcdef1234', 'order_short_told:2:abcdef1234']
+    assert all(r['kind'] == TOLD and r['email'] is False for r in records)
+
+
+def test_the_records_are_not_in_luzs_list_or_her_unread_count(client, db_cursor, three):
+    from tests.test_person_notices import named
+    assert first(db_cursor) == 1 and len(rows(db_cursor, kind=TOLD)) == 3
+    luz = {**headers(), **named('Luz')}
+    listed_ = client.get('/notices', headers=luz).json()
+    assert [n['kind'] for n in listed_['notices']] == [FIRST] and listed_['unread'] == 1
+    assert client.get('/notices/count', headers=luz).json()['unread'] == 1
+    hidden = rows(db_cursor, kind=TOLD)[0]['id']
+    assert client.post(f'/notices/{hidden}/read', headers=luz).status_code == 404
+    assert client.post('/notices/read-all', headers=luz).json()['marked_read'] == 1
+    assert all(r['read_at'] is None and r['email_status'] == 'none' for r in rows(db_cursor, kind=TOLD))
+
+
+def test_two_lines_of_one_product_count_all_the_pounds_to_ship(client, db_cursor, notices_on, shop):
+    """Two 50 lb lines and 75 lb in stock: 100 lb to ship, short 25; not "50 lb to ship"."""
+    stock(shop, 'chips', 75)
+    oid, _ = order(shop, 'chips', 50, day(2))
+    _add_line(db_cursor, oid, shop['chips']['id'], 50)
+    assert listed(client, shop)[oid]['shortage_lb'] == 25
+    line = f"- {shop['chips']['name']}: 100 lb to ship, short 25 lb"
+    linea = f"- {shop['chips']['name']}: 100 lb por enviar, faltan 25 lb"
+    assert first(db_cursor) == 1                                               # the combined first notice
+    [note] = rows(db_cursor, kind=FIRST)
+    assert f'\n{line}\n\n' in note['body'] and f'\n{linea}\n\n' in note['body_es']
+    db_cursor.execute('UPDATE sales_orders SET requested_ship_date=%s WHERE id=%s', (day(3), oid))
+    assert first(db_cursor, MONDAY + timedelta(days=1)) == 1                   # its own notice
+    [single] = rows(db_cursor, kind=KIND)
+    assert f'\n{line}\n' in single['body'] and f'\n{linea}\n' in single['body_es']
 
 
 def test_an_order_with_very_many_short_products_says_how_many_more(db_cursor, notices_on, shop):
