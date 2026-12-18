@@ -11,7 +11,9 @@ goes to Michael only (`weekly_view.monday_notice`).
 Owner, 2026-12-16: Luz is reminded every weekday about orders still Ready to ship
 after 3 working days (`order_notices.ready_reminders`).
 Card B66: Luz is told once per order and shortage when an open order cannot be filled
-in full by its date wanted (`order_notices.short_by_date_reminders`). This script runs every
+in full by its date wanted (`order_notices.short_by_date_reminders`). Owner, 2026-12-17
+(issue 410): the first run after release is one combined email with every short order;
+after that one email per order, again every 14 days while the shortage lasts. This script runs every
 rule once per plant day (`person_notices.run_reminders`), then sends the emails
 it created.
 
