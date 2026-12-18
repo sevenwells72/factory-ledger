@@ -246,3 +246,20 @@ def shortages(cur, plan, states, rules):
             flag.update(staged_lb=limits[lot], on_hand_lb=books[lot],
                         balance_after_lb=round(books[lot] - flag['needed_lb'], 4))
     return flags
+
+
+def outside_recipe(cur, excluded):
+    """Actual staged lots outside this recipe. No inferred equivalence."""
+    balances = {}
+    for placement in layers(cur):
+        if placement['product_id'] not in excluded:
+            lot = placement['lot_id']
+            balances[lot] = balances.get(lot, 0) + placement['remaining']
+    if not balances:
+        return []
+    cur.execute("""SELECT l.id AS lot_id,l.product_id,l.lot_code,p.name
+        FROM lots l JOIN products p ON p.id=l.product_id
+        WHERE l.id=ANY(%s) AND l.status IS DISTINCT FROM 'merged' AND p.active
+        AND NOT coalesce((to_jsonb(p)->>'kosher_controlled')::boolean,false)
+        ORDER BY p.name,l.id""", (list(balances),))
+    return [dict(r, staged_lb=float(balances[r['lot_id']])) for r in cur.fetchall()]

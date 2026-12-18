@@ -198,6 +198,29 @@ def test_regular_only_staged_requires_actual_choice(client, world, floor, db_cur
     assert oats['bags'][0]['choose_actual']
 
 
+from tests.test_formula_entry import granola, body as recipe, confirmed, record, card
+
+
+def test_outside_recipe_needs_explicit_confirmation(client, actors, floor, granola, db_cursor):
+    syrup = granola['syrup_bag']['id']
+    post(client, floor, movement({'ingredient': {'lot_id': syrup}}, 40))
+    draft = confirmed(client, actors, recipe(granola))
+    assert card(draft, granola['honey'])['other_staged_lots'][0]['lot_id'] == syrup
+    assert draft['draft']['substitutions'] == []
+    swap = dict(ingredient_product_id=granola['honey'], substitute_product_id=granola['syrup'],
+                lot_id=syrup, reason_code='substituted')
+    from tests.test_formula_entry import bag
+    other = bag(db_cursor, granola["syrup"], 50, 1)
+    altered = recipe(granola, substitutions=[swap], ingredient_lines=[dict(
+        ingredient_product_id=granola["syrup"], bags=[dict(lot_id=other["id"], quantity_lb=40)])])
+    refused = client.post("/make/prepare", headers=headers(floor), json=altered)
+    assert "SUBSTITUTE_LOT_CHANGED" in refused.text, refused.text[:400]
+    changed = confirmed(client, actors, recipe(granola, substitutions=[swap]))
+    assert card(changed, granola['syrup'])['substituted_for'] == granola['honey']
+    assert record(client, actors, changed).status_code == 200
+    assert not stage.layers(db_cursor)
+
+
 def test_michael_and_bag_identifiers(client, floor, items, db_cursor):
     lot = items['ingredient']['lot_id']
     db_cursor.execute("""UPDATE lots SET supplier_lot_code='S-01',received_at='2026-12-01 12:00Z'

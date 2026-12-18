@@ -251,6 +251,12 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                 # Ingredients whose lot FL suggested (not the worker's lines or a chosen lot):
                 # only these get the "older lot passed over" note.
                 draft['suggested_lot_pids'] = sorted(pid for pid in automatic if pid not in overrides)
+        if staging.active(cur):
+            used = {(i["product_id"], i["lot_id"]) for i in input_plan if i["quantity_lb"] > 0}
+            for swap in substitutions:
+                if (swap["substitute_product_id"], swap["lot_id"]) not in used:
+                    fail("SUBSTITUTE_LOT_CHANGED", "Confirm the replacement lot again before saving.",
+                         message_es="Confirma de nuevo el lote sustituto antes de guardar.")
         output_product, output_code = p, draft['lot_code']
         options = {'product': p, 'input_plan': input_plan,
                    'substitutions': substitutions + (coconut_choice.swap(coconut) if coconut else []),

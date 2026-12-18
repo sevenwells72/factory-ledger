@@ -129,6 +129,53 @@
         payload.ingredient_lines=next;payload.coconut_product_id=to;confirmations=keep;
         const box=[...(card.querySelectorAll?.('.formula-ingredient')||[])].find(n=>n.dataset.productId===String(from));anchor=box?{id:String(to),top:box.getBoundingClientRect?.().top}:null;
         prepare({refresh:true,failed(){payload.ingredient_lines=old.lines;confirmations=old.confirmations;if(old.wanted===undefined)delete payload.coconut_product_id;else payload.coconut_product_id=old.wanted;restore();}});},update:(lines,next)=>{if(busy||finished||uploading)return;payload.ingredient_lines=lines;confirmations=next;const at=formulaApi.anchor();anchor=at?{id:at.dataset.productId,top:at.getBoundingClientRect?.().top}:null;prepare({refresh:true});}}):null;
+      for (const ing of formula?.ingredients || []) {
+        if (held) continue;
+        const used = payload.substitutions?.find(s=>s.note==='Confirmed from staging' && s.substitute_product_id===ing.product_id);
+        if (used) {
+          const undo=ui.el('button',ui.t('Undo substitution of '+ing.product_name,'Deshacer sustitución de '+ing.product_name),card);
+          undo.type='button';
+          undo.onclick=()=>{
+            if(busy||finished||uploading)return;
+            const old={lines:payload.ingredient_lines,swaps:payload.substitutions,confirmations};
+            const current=formulaApi.read();
+            payload.ingredient_lines=current.lines.filter(l=>l.ingredient_product_id!==ing.product_id);
+            payload.substitutions=old.swaps.filter(s=>s!==used);
+            const kept=new Set(payload.ingredient_lines.flatMap(l=>l.bags.map(b=>b.lot_id)));
+            confirmations=current.confirmations.filter(c=>kept.has(c.lot_id));
+            prepare({refresh:true,failed(){
+              payload.ingredient_lines=old.lines;payload.substitutions=old.swaps;confirmations=old.confirmations;
+            }});
+          };
+        }
+        if (!ing.other_staged_lots?.length) continue;
+        const group = ui.el('details',undefined,card);
+        ui.el('summary',ui.t(ing.product_name+' is not staged. Did you use something else?',
+          ing.product_name+' no está preparado. ¿Usaste otra cosa?'),group);
+        const label = ui.el('label',ui.t('Other staged lots','Otros lotes preparados'),group);
+        const select = ui.el('select',undefined,label);
+        ui.el('option',ui.t('Keep recipe','Conservar receta'),select).value='';
+        for(const lot of ing.other_staged_lots)
+          ui.el('option',lot.name+' · '+lot.lot_code+' · '+lot.staged_lb+' lb',select).value=lot.lot_id;
+        const confirm=ui.el('button',ui.t('Confirm substitution','Confirmar sustitución'),group);
+        confirm.type='button';
+        confirm.onclick=()=>{
+          if(busy||finished||uploading||!select.value)return;
+          const lot=ing.other_staged_lots.find(r=>r.lot_id===Number(select.value));
+          const {lines,confirmations:chosen,issue}=formulaApi.read();
+          if(issue){ui.failure(ui.problem(issue));return;}
+          const old={lines:payload.ingredient_lines,swaps:payload.substitutions,confirmations};
+          payload.ingredient_lines=lines.filter(l=>l.ingredient_product_id!==ing.product_id);
+          const kept=new Set(payload.ingredient_lines.flatMap(l=>l.bags.map(b=>b.lot_id)));
+          confirmations=chosen.filter(c=>kept.has(c.lot_id));
+          payload.substitutions=[...(old.swaps||[]),{ingredient_product_id:ing.product_id,
+            substitute_product_id:lot.product_id,lot_id:lot.lot_id,reason_code:'substituted',
+            note:'Confirmed from staging'}];
+          prepare({refresh:true,failed(){
+            payload.ingredient_lines=old.lines;payload.substitutions=old.swaps;confirmations=old.confirmations;
+          }});
+        };
+      }
       function syncUpdate(){if(!formulaApi)return;formulaApi.check.hidden=!evidenceDirty;formulaApi.check.disabled=formulaApi.invalid()>0;formulaApi.check.className=evidenceDirty?'primary':'secondary';if(updateHint)updateHint.hidden=!evidenceDirty;}
       // Formula Make: unconfirmed lots are tapped on this screen and sent with Record, so
       // "lots not confirmed" is the only draft blocker the browser may clear (FL re-checks).
@@ -189,7 +236,7 @@
         }finally{busy=false;onBusy(false);if(!finished)syncRecord();else record.disabled=true;}};
     }
     // Make: what the worker entered on the draft, so "Edit entry" + Prepare keeps it (entry.js).
-    function entries(){return formulaApi?{...formulaApi.read(),confirmations:formulaApi.selections(),coconut:formulaApi.coconut()}:null;}
+    function entries(){return formulaApi?{...formulaApi.read(),stagedSwaps:payload.substitutions?.filter(s=>s.note==='Confirmed from staging'),confirmations:formulaApi.selections(),coconut:formulaApi.coconut()}:null;}
     prepare();return {invalidate,entries,refresh:()=>prepare()};
   };
 })(window);

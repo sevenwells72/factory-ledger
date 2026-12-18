@@ -392,6 +392,15 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
                 'options': [{'product_id': i, 'type': coconut['types'][i], 'product_name': names.get(i),
                              'short_lot_id': None if candidates.get(i) else _short_lot(api, cur, i, std)}
                             for i in sorted(coconut['ids'])]}
+    if staged:
+        extra = ingredient_staging.outside_recipe(cur, set(pids) | {
+            s['ingredient_product_id'] for s in substitutions})
+        for card in ingredients:
+            if (extra and not card.get('coconut') and not card['substituted_for']
+                    and not card['swap_role'] and card['standard_lb'] > 0
+                    and not any(c.get('staged_lb') for c in card['candidates'])
+                    and kosher_oats.preferred_tier(cur, product, card['product_id']) is None):
+                card['other_staged_lots'] = extra
     pan_lb = float(product.get('default_batch_lb') or 0)
     if batch_output_lb is not None:
         pan_lb = float(batch_output_lb)    # coconut batch yield rule (110): booked lb per batch
