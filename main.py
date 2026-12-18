@@ -11688,11 +11688,14 @@ def trace_supplier_lot(supplier_lot_code: str, product_id: Optional[int] = Query
             if product_id is not None:
                 query += " AND l.product_id = %s"
                 params.append(product_id)
+            possible = ingredient_staging.recall_batches(cur, supplier_lot_code, product_id)
+            # Exposure for a staged-only label is listed separately. Never add the
+            # entire container to that label's receipt and production totals.
             query += " ORDER BY lot_code"
             cur.execute(query, params)
             matched_lots = cur.fetchall()
 
-            if not matched_lots:
+            if not matched_lots and not possible:
                 raise HTTPException(status_code=404,
                     detail=f"No internal lots found for supplier lot code '{supplier_lot_code}'")
 
@@ -11805,6 +11808,9 @@ def trace_supplier_lot(supplier_lot_code: str, product_id: Optional[int] = Query
             return {
                 "supplier_lot_code": supplier_lot_code,
                 "matched_internal_lots": results,
+                **({'possible_staged_batches': possible,
+                    'staging_assumption': 'First staged, first used is an assumption. Include all labels present.'}
+                   if possible else {}),
                 "total_exposure_summary": {
                     "total_received_lb": total_received,
                     "total_in_production_lb": total_in_production,

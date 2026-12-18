@@ -15,6 +15,7 @@ ROUTES = frozenset({('POST', '/ingredient-staging/count'), ('GET', '/ingredient-
 class Move(BaseModel, extra='forbid'):
     request_id: UUID
     lot_id: int = Field(gt=0)
+    bag_label: str | None = Field(default=None, min_length=1, max_length=200, pattern=r"\S")
     happened_at: datetime | None = None
     kind: Literal['stage', 'return']
     pounds: Decimal = Field(gt=0, max_digits=14, decimal_places=4)
@@ -25,7 +26,7 @@ def active(cur):
     return bool(cur.fetchone())
 
 
-def layers(cur, at=None, *, lot_id=None):
+def layers(cur, at=None, *, lot_id=None, historical=False):
     where = " AND s.lot_id=%s" if lot_id is not None else ""
     # Voiding a count correction reverses both the ledger and its staging changes.
     source = 'ingredient_staging'
@@ -34,27 +35,47 @@ def layers(cur, at=None, *, lot_id=None):
             LEFT JOIN staging_corrections c USING(count_id,lot_id)
             LEFT JOIN ledger_current_transactions ct ON ct.id=c.transaction_id
             WHERE c.transaction_id IS NULL OR ct.effective_status='posted')"""
+    params = []
+    cutoff = ""
+    if historical and at:
+        cutoff = " AND COALESCE(t.occurred_at,d.recorded_at)<=%s"
+        params.append(at)
+    if lot_id is not None:
+        params.append(lot_id)
     cur.execute(f"""SELECT s.*, l.product_id, s.pounds - COALESCE((
         SELECT sum(d.pounds) FROM {source} d
         LEFT JOIN ledger_current_transactions t ON t.id=d.transaction_id
-        WHERE d.placement=s.id AND (d.transaction_id IS NULL OR t.effective_status='posted')),0) AS remaining
+        WHERE d.placement=s.id AND (d.transaction_id IS NULL OR t.effective_status='posted'){cutoff}),0) AS remaining
         FROM {source} s JOIN lots l ON l.id=s.lot_id
-        WHERE s.kind='stage'{where}""", (lot_id,) if lot_id is not None else ())
+        WHERE s.kind='stage'{where}""", params)
     def when(row):
         return row.get('happened_at') or row['recorded_at']
     rows = sorted(cur.fetchall(), key=lambda r: (when(r), r['id']))
     return [r for r in rows if r['remaining'] > 0 and (at is None or when(r) <= at)]
 
 
-def draw(cur, lot_id, pounds, *, txn=None, actor=None, key=None, count=None, at=None):
+def draw(cur, lot_id, pounds, *, txn=None, actor=None, key=None, count=None, at=None, label=None):
     remaining = Decimal(str(pounds)).quantize(Decimal('0.0001'))
-    for row in layers(cur, at, lot_id=lot_id):
-        if row['lot_id'] != lot_id:
+    placements = layers(cur, at, lot_id=lot_id)
+    possible = []
+    if txn and labels_enabled(cur):
+        # A later return cannot erase a label present at a backdated Make.
+        historical = layers(cur, at, lot_id=lot_id, historical=True) if at else []
+        possible = sorted({r['bag_label'] for r in placements + historical if r.get('bag_label')})
+        if possible:
+            cur.execute("""INSERT INTO staging_exposure(transaction_id,lot_id,possible_labels)
+                VALUES (%s,%s,%s) ON CONFLICT DO NOTHING""", (txn,lot_id,possible))
+    for row in placements:
+        if row['lot_id'] != lot_id or (label and (row.get('bag_label') or 'Unidentified') != label):
             continue
         take = min(row['remaining'], remaining)
         if count:
             cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,placement,actor_id,count_id)
                 VALUES ('return',%s,%s,%s,%s,%s) RETURNING id""", (lot_id, take, row['id'], actor, count))
+        elif label:
+            cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,placement,actor_id,request_id,requested_lb,bag_label)
+                VALUES ('return',%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                (lot_id,take,row['id'],actor,key,pounds if key else None,label))
         else:
             cur.execute("""INSERT INTO ingredient_staging
             (kind,lot_id,pounds,placement,transaction_id,actor_id,request_id,requested_lb)
@@ -73,9 +94,14 @@ def draw(cur, lot_id, pounds, *, txn=None, actor=None, key=None, count=None, at=
     if not txn:
         if remaining:
             # A return without a placement is evidence only. Never leave negative staged stock.
-            cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,actor_id,request_id,requested_lb)
-                VALUES ('return',%s,%s,%s,%s,%s) RETURNING id""",
-                        (lot_id, remaining, actor, key, pounds if key else None))
+            if label:
+                cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,actor_id,request_id,requested_lb,bag_label)
+                    VALUES ('return',%s,%s,%s,%s,%s,%s) RETURNING id""",
+                            (lot_id, remaining, actor, key, pounds if key else None, label))
+            else:
+                cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,actor_id,request_id,requested_lb)
+                    VALUES ('return',%s,%s,%s,%s,%s) RETURNING id""",
+                            (lot_id, remaining, actor, key, pounds if key else None))
             overflow = cur.fetchone()['id']
             if key:
                 receipt = overflow
@@ -103,17 +129,30 @@ def move(api, cur, req, actor):
     cur.execute('SELECT * FROM ingredient_staging WHERE request_id=%s', (key,))
     prior = cur.fetchone()
     if prior:
-        if (prior.get('happened_at'), prior['lot_id'], prior['kind'], prior['actor_id'], prior['requested_lb']) != (
-                req.happened_at, req.lot_id, req.kind, actor, req.pounds):
+        if (prior.get('bag_label'), prior.get('happened_at'), prior['lot_id'], prior['kind'], prior['actor_id'], prior['requested_lb']) != (
+                req.bag_label, req.happened_at, req.lot_id, req.kind, actor, req.pounds):
             raise HTTPException(409, 'That request was already used.')
         return prior['id'], True
-    cur.execute("""SELECT l.id FROM lots l JOIN products p ON p.id=l.product_id
+    cur.execute("""SELECT l.id,(p.name ILIKE '%%coconut%%' OR coalesce(p.odoo_code IN ('11013','11014'),false)) AS coconut
+        FROM lots l JOIN products p ON p.id=l.product_id
         WHERE l.id=%s AND l.status IS DISTINCT FROM 'merged' AND p.type='ingredient'
         FOR UPDATE OF l""", (req.lot_id,))
-    if not cur.fetchone():
+    selected = cur.fetchone()
+    if not selected:
         raise HTTPException(409, 'Choose an ingredient lot.')
+    coconut = selected['coconut'] and labels_enabled(cur)
+    if coconut and not req.bag_label:
+        raise HTTPException(422, 'Read the supplier lot from the coconut bag or select No lot on label.')
+    if req.bag_label and not coconut:
+        raise HTTPException(422, 'Choose a coconut lot for this label.')
     if req.kind == 'return':
-        return draw(cur, req.lot_id, req.pounds, actor=actor, key=key), False
+        receipt = draw(cur, req.lot_id, req.pounds, actor=actor, key=key, label=req.bag_label)
+        return receipt, False
+    if coconut:
+        cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,actor_id,request_id,requested_lb,happened_at,bag_label)
+            VALUES ('stage',%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (req.lot_id,req.pounds,actor,key,req.pounds,req.happened_at,req.bag_label))
+        return cur.fetchone()['id'], False
     if req.happened_at:
         cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,actor_id,request_id,requested_lb,happened_at)
             VALUES ('stage',%s,%s,%s,%s,%s,%s) RETURNING id""",
@@ -127,6 +166,7 @@ def move(api, cur, req, actor):
 
 
 class Difference(BaseModel, extra='forbid'):
+    bag_label: str | None = Field(default=None, min_length=1, max_length=200, pattern=r'\S')
     lot_id: int = Field(gt=0)
     counted_lb: Decimal = Field(ge=0, max_digits=14, decimal_places=4)
     reason: str = Field(min_length=1, max_length=500, pattern=r'\S')
@@ -189,29 +229,48 @@ def weekly(api, cur, request, req, actor):
             raise HTTPException(409, 'Count request already used.')
         return {'id': old['id'], 'replayed': True}
     ids = sorted({r.lot_id for r in req.differences})
-    if len(ids) != len(req.differences):
+    if len({(r.lot_id,r.bag_label) for r in req.differences}) != len(req.differences):
         raise HTTPException(422, 'Count each lot once.')
-    cur.execute("""SELECT id FROM lots WHERE id=ANY(%s::int[]) AND status IS DISTINCT FROM 'merged'
-        AND product_id IN (SELECT id FROM products WHERE type='ingredient') ORDER BY id FOR UPDATE""", (ids,))
-    if len(cur.fetchall()) != len(ids):
+    cur.execute("""SELECT l.id,(p.name ILIKE '%%coconut%%' OR p.odoo_code IN ('11013','11014')) AS coconut
+        FROM lots l JOIN products p ON p.id=l.product_id WHERE l.id=ANY(%s::int[])
+        AND l.status IS DISTINCT FROM 'merged' AND p.type='ingredient' ORDER BY l.id FOR UPDATE OF l""", (ids,))
+    selected = cur.fetchall()
+    enabled = labels_enabled(cur)
+    coconut = {r['id'] for r in selected if enabled and r['coconut']}
+    if any(bool(d.bag_label) != (d.lot_id in coconut) for d in req.differences):
+        raise HTTPException(422, 'Count coconut separately by bag label.')
+    if len(selected) != len(ids):
         raise HTTPException(409, 'Choose an ingredient lot.')
     current = layers(cur)
     if req.snapshot != snapshot(current):
         raise HTTPException(409, 'Staging changed during the count. Refresh and check the differences.')
     expected = {}
+    by_label = {}
     for row in current:
         lot = row['lot_id']
         expected[lot] = expected.get(lot, 0) + row['remaining']
+        key_label = (lot, row.get('bag_label') or 'Unidentified')
+        by_label[key_label] = by_label.get(key_label, 0) + row['remaining']
+    evidence = {k: str(v) for k, v in expected.items()}
+    if enabled:
+        evidence['placements'] = [
+            {'id': r['id'], 'lot_id': r['lot_id'], 'bag_label': r.get('bag_label'),
+             'remaining_lb': str(r['remaining'])} for r in current]
     cur.execute("""INSERT INTO staging_counts(request_id,actor_id,expected,submission)
         VALUES (%s,%s,%s,%s) RETURNING id""",
-                (key, actor, Json({k: str(v) for k,v in expected.items()}), Json(data)))
+                (key, actor, Json(evidence), Json(data)))
     count = cur.fetchone()['id']
     changes = {lot: Decimal(0) for lot in ids}
     for diff in req.differences:
-        delta = diff.counted_lb - expected.get(diff.lot_id, 0)
+        before = (by_label.get((diff.lot_id, diff.bag_label), 0) if diff.bag_label
+                  else expected.get(diff.lot_id, 0))
+        delta = diff.counted_lb - before
         changes[diff.lot_id] += delta
         if delta < 0:
-            draw(cur, diff.lot_id, -delta, actor=actor, count=count)
+            draw(cur, diff.lot_id, -delta, actor=actor, count=count, label=diff.bag_label)
+        elif delta > 0 and diff.bag_label:
+            cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,actor_id,count_id,bag_label)
+                VALUES ('stage',%s,%s,%s,%s,%s)""", (diff.lot_id, delta, actor, count, diff.bag_label))
         elif delta > 0:
             cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,actor_id,count_id)
                 VALUES ('stage',%s,%s,%s,%s)""", (diff.lot_id, delta, actor, count))
@@ -297,6 +356,7 @@ def register_routes(app, api):
                 return {'available': False}
             if request.query_params.get('availability_only') == '1':
                 return {'available': True}
+            labels = labels_enabled(cur)
             enabled = counting(cur)
             last = since = None
             if enabled:
@@ -305,12 +365,17 @@ def register_routes(app, api):
                 last, since = latest['day'], latest['stamp']
             current = layers(cur)
             balances = {}
+            codes = {}
             for row in current:
                 lot = row['lot_id']
                 balances[lot] = balances.get(lot, 0) + row['remaining']
+                section = codes.setdefault(lot, {})
+                code = row.get('bag_label') or 'Unidentified'
+                section[code] = section.get(code, 0) + row['remaining']
             cur.execute(f"""SELECT l.id,l.lot_code,p.name,l.supplier_lot_code,
                 COALESCE(min(receipt.business_date) FILTER (WHERE receipt.type='receive'),
                          (l.received_at AT TIME ZONE 'America/New_York')::date) AS delivery_date,
+                (p.name ILIKE '%%coconut%%' OR p.odoo_code IN ('11013','11014')) AS coconut,
                 CASE WHEN (to_jsonb(p)->>'kosher_controlled')::boolean THEN
                     CASE WHEN l.kosher_tier='extra_kosher' THEN 'Yoshon' ELSE 'Regular' END
                 END AS oats_section,COALESCE(sum(t.quantity_lb),0) AS book_lb
@@ -320,9 +385,11 @@ def register_routes(app, api):
                 WHERE p.type='ingredient' AND l.status IS DISTINCT FROM 'merged'
                 GROUP BY l.id,p.id
                 ORDER BY oats_section,p.name,l.id""")
-            lots = [dict(r, staged_lb=balances.get(r['id'], 0)) for r in cur.fetchall()]
+            lots = [dict(r, staged_lb=balances.get(r['id'], 0),
+                         labels=codes.get(r['id'], {}) if labels and r['coconut'] else {})
+                    for r in cur.fetchall()]
             describe_lots(cur, lots)
-            return {'differences': differences(cur, since), 'snapshot': snapshot(current), 'available': True,
+            return {'differences': differences(cur, since), 'snapshot': snapshot(current), 'available': True, 'labels': labels,
                     'counting': enabled, 'last_count': last, 'lots': lots}
 
     @app.post('/ingredient-staging', include_in_schema=False)
@@ -405,3 +472,48 @@ def outside_recipe(cur, excluded, at=None):
         AND NOT coalesce((to_jsonb(p)->>'kosher_controlled')::boolean,false)
         ORDER BY p.name,l.id""", (list(balances),))
     return [dict(r, staged_lb=float(balances[r['lot_id']])) for r in cur.fetchall()]
+
+
+def labels_enabled(cur):
+    cur.execute("SELECT 1 FROM migration_markers WHERE name='162_staged_coconut'")
+    return bool(cur.fetchone())
+
+
+def batch_labels(cur, transactions):
+    """Placement evidence for posted Makes. Never infer a code for excess use."""
+    if not transactions or not labels_enabled(cur):
+        return []
+    cur.execute("""SELECT d.transaction_id,d.lot_id,l.lot_code,s.bag_label,
+            d.pounds AS quantity_lb,s.id AS placement,e.possible_labels,
+            'First staged, first used (assumed)' AS attribution
+        FROM ingredient_staging d JOIN ingredient_staging s ON s.id=d.placement
+        LEFT JOIN staging_exposure e ON e.transaction_id=d.transaction_id AND e.lot_id=d.lot_id
+        JOIN ledger_current_transactions t ON t.id=d.transaction_id
+        JOIN lots l ON l.id=d.lot_id JOIN products p ON p.id=l.product_id
+        WHERE d.transaction_id=ANY(%s) AND t.effective_status='posted'
+          AND (s.bag_label IS NOT NULL OR p.name ILIKE '%%coconut%%' OR p.odoo_code IN ('11013','11014'))
+        ORDER BY d.transaction_id,d.id""", (sorted(transactions),))
+    draws = [dict(r, quantity_lb=float(r['quantity_lb'])) for r in cur.fetchall()]
+    # A late Make may have evidence but no remaining placement to draw today.
+    cur.execute("""SELECT e.transaction_id,e.lot_id,l.lot_code,e.possible_labels
+        FROM staging_exposure e JOIN ledger_current_transactions t ON t.id=e.transaction_id
+        JOIN lots l ON l.id=e.lot_id
+        WHERE e.transaction_id=ANY(%s) AND t.effective_status='posted'
+          AND NOT EXISTS (SELECT FROM ingredient_staging d WHERE d.transaction_id=e.transaction_id
+                          AND d.lot_id=e.lot_id) ORDER BY e.transaction_id,e.lot_id""", (sorted(transactions),))
+    return draws + [dict(r, quantity_lb=None, placement=None, bag_label=None,
+                         attribution='Possible exposure only') for r in cur.fetchall()]
+
+
+def recall_batches(cur, code, product_id):
+    if not labels_enabled(cur):
+        return []
+    cur.execute("""SELECT e.transaction_id, e.lot_id, b.lot_code AS batch_lot_code, e.possible_labels
+        FROM staging_exposure e
+        JOIN ledger_current_transactions t ON t.id=e.transaction_id AND t.effective_status='posted'
+        JOIN ledger_current_transaction_lines tl ON tl.transaction_id=t.id AND tl.quantity_lb>0
+        JOIN lots b ON b.id=tl.lot_id JOIN lots l ON l.id=e.lot_id
+        WHERE (%s::int IS NULL OR l.product_id=%s)
+          AND EXISTS (SELECT FROM unnest(e.possible_labels) label WHERE lower(trim(label))=lower(%s))
+        ORDER BY e.transaction_id,e.lot_id""", (product_id,product_id,code.strip()))
+    return cur.fetchall()

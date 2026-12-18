@@ -56,6 +56,8 @@ window.ingredientStaging = (ui, parent, invalidate) => {
             sections.set(section, group);
           }
           el('p', text, sections.get(section));
+          for(const [label,lb] of Object.entries(row.labels||{}))
+            el('p',label+' · '+lb+' lb',sections.get(section));
         }
       }
       function findLots() {
@@ -85,19 +87,26 @@ window.ingredientStaging = (ui, parent, invalidate) => {
         const fields = [];
         function add(row) {
           const box = el('fieldset',undefined,countForm);
-          el('legend',row.name+' · '+row.lot_code+' · '+row.staged_lb+' lb',box);
+          el('legend',row.name+' · '+row.lot_code+' · '+(row.bag_label||'')+' · '+row.staged_lb+' lb',box);
           const lb = el('input',undefined,el('label',t('Actual lb','Libras reales'),box));
           Object.assign(lb,{type:'number',min:'0',step:'0.0001'});
           const reason = el('input',undefined,el('label',t('Reason for difference','Motivo de diferencia'),box));
           lb.oninput = () => {reason.required=lb.value!=='' && Number(lb.value)!==row.staged_lb;};
           fields.push({row,lb,reason});
         }
-        data.lots.filter(r=>r.staged_lb>0).forEach(add);
+        for(const r of data.lots.filter(r=>r.staged_lb>0)){
+          if(data.labels && r.coconut){
+            for(const [bag_label,staged_lb] of Object.entries(r.labels))add({...r,bag_label,staged_lb});
+          }else add(r);
+        }
         const other=el('button',t('Add the lot selected above','Agregar el lote seleccionado arriba'),countForm);
         other.type='button';
         other.onclick=()=>{
           const row=data.lots.find(r=>r.id===Number(lot.value));
-          if(row && !fields.some(f=>f.row===row))add(row);
+          if(!row)return;
+          const code=data.labels&&row.coconut?(missing.checked?'No lot on label':bag.value):undefined;
+          if(data.labels&&row.coconut&&!code){bag.reportValidity();return;}
+          if(!fields.some(f=>f.row.id===row.id&&f.row.bag_label===code))add({...row,bag_label:code,staged_lb:0});
         };
         const submit=el('button',t('Save weekly count','Guardar conteo semanal'),countForm);
         let request=crypto.randomUUID();
@@ -107,7 +116,7 @@ window.ingredientStaging = (ui, parent, invalidate) => {
           if(submit.disabled)return;
           submit.disabled=true;
           const differences=fields.filter(f=>f.lb.value!=='' && Number(f.lb.value)!==f.row.staged_lb)
-            .map(f=>({lot_id:f.row.id,counted_lb:f.lb.value,reason:f.reason.value}));
+            .map(f=>({lot_id:f.row.id,bag_label:f.row.bag_label,counted_lb:f.lb.value,reason:f.reason.value}));
           try {
             const done=await ui.request('/ingredient-staging/count',{request_id:request,snapshot:data.snapshot,differences});
             if(!panel.isConnected)return;
@@ -122,6 +131,18 @@ window.ingredientStaging = (ui, parent, invalidate) => {
         when.type='datetime-local';
         kind.onchange=()=>{when.disabled=kind.value!=='stage';};
       }
+      const bag=field('Coconut supplier lot on bag','Lote del proveedor en la bolsa de coco','input');
+      const missing=field('No lot on label','Sin lote en la etiqueta','input');
+      missing.type='checkbox';
+      function labels(){
+        const coconut=data.labels && data.lots.some(r=>r.id===Number(lot.value)&&r.coconut);
+        bag.parentElement.hidden=missing.parentElement.hidden=!coconut;
+        bag.required=coconut&&!missing.checked;
+        bag.disabled=!bag.required;
+      }
+      lot.onchange=()=>{bag.value='';missing.checked=false;labels();};
+      missing.onchange=labels;
+      labels();
       const save = el('button', t('Record movement','Registrar movimiento'), form);
       let key = crypto.randomUUID();
       form.oninput = () => { key = crypto.randomUUID(); };
@@ -132,6 +153,7 @@ window.ingredientStaging = (ui, parent, invalidate) => {
         try {
           const result = await ui.request('/ingredient-staging', {
             ...(when && !when.disabled && when.value ? {happened_at:when.value}:{}),
+            ...(!bag.parentElement.hidden?{bag_label:missing.checked?'No lot on label':bag.value}:{}),
             request_id:key, lot_id:Number(lot.value), kind:kind.value, pounds:pounds.value
           });
           if (!panel.isConnected) return;

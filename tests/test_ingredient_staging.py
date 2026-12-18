@@ -253,6 +253,60 @@ def test_weekly_differences_and_backdate(client, floor, items, db_cursor, people
     import stock_counts
     rows = stock_counts.listing(db_cursor, 'open')
     assert sorted(r['difference_lb'] for r in rows if r['lot_id'] == items['ingredient']['lot_id']) == [-9,22]
+from tests.test_coconut_choice import coco
+
+
+def test_coconut_trace_keeps_labels_separate(client, floor, actors, db_cursor, coco, people):
+    for migration in ('161_staging_counts', '162_staged_coconut'):
+        db_cursor.execute(Path('migrations', migration + '.sql').read_text())
+    item = {'ingredient': {'lot_id': coco['mac']['id']}}
+    post(client, floor, movement(item, 15), 422)
+    for label, lb in [('A-009', 15), ('b-02', 50)]:
+        post(client, floor, movement(item, lb) | {'bag_label': label})
+    post(client, floor, movement(item, 10) | {'bag_label': ' ALSO '})
+    back = movement(item, 5, 'return') | {'bag_label': 'b-02'}
+    post(client, floor, back)
+    assert post(client, floor, back)['replayed']
+    ticket = confirmed(client, actors, recipe(coco, coconut_product_id=coco['macaroon']))
+    done = record(client, actors, ticket).json()
+    labels = stage.batch_labels(db_cursor, [done['transaction_id']])
+    assert [(r['bag_label'], r['quantity_lb']) for r in labels] == [('A-009', 15), ('b-02', 25)]
+    assert [r['remaining'] for r in stage.layers(db_cursor)] == [20,10]
+    assert 'assumed' in labels[0]['attribution']
+    recall = client.get('/trace/supplier-lot/ALSO', headers=headers())
+    assert recall.status_code == 200, recall.text
+    assert {r['transaction_id'] for r in recall.json()['possible_staged_batches']} == {done['transaction_id']}
+    assert recall.json()['total_exposure_summary']['total_in_production_lb'] == 0
+    assert not stage.recall_batches(db_cursor,'NOT-STAGED',None)
+    report = client.get('/dashboard/api/lot-report/' + done['lot_code'],
+                        params={'direction': 'backward', 'product_id': coco['batch']}, headers=headers())
+    assert report.status_code == 200, report.text
+    assert report.json()['staged_coconut'] == labels
+    post(client, floor, movement(item, 10) | {'bag_label': 'C'})
+    counted = dict(request_id=str(uuid4()), snapshot=stage.snapshot(stage.layers(db_cursor)), differences=[
+        dict(lot_id=coco['mac']['id'], counted_lb=4, reason='Open bag', bag_label='C')])
+    response = client.post('/ingredient-staging/count', json=counted, headers=headers(floor))
+    assert response.status_code == 200, response.text
+    assert [(r['bag_label'], r['remaining']) for r in stage.layers(db_cursor)] == [('b-02', 20), (' ALSO ', 10), ('C', 4)]
+
+
+def test_staging_migrations_repeat_and_preserve_history(client, floor, db_cursor, items):
+    import psycopg2
+    migrations = ['160_ingredient_staging', '161_staging_counts', '162_staged_coconut']
+    for _ in range(2):
+        for name in migrations:
+            db_cursor.execute(Path('migrations', name + '.sql').read_text())
+    for name in reversed(migrations):
+        db_cursor.execute(Path('migrations/down', name + '_down.sql').read_text())
+    assert not stage.active(db_cursor)
+    for name in migrations:
+        db_cursor.execute(Path('migrations', name + '.sql').read_text())
+    post(client, floor, movement(items, 5))
+    db_cursor.execute('SAVEPOINT before_down')
+    with pytest.raises(psycopg2.errors.RaiseException, match='history must be preserved'):
+        db_cursor.execute(Path('migrations/down/160_ingredient_staging_down.sql').read_text())
+    db_cursor.execute('ROLLBACK TO SAVEPOINT before_down')
+    assert stage.layers(db_cursor)[0]['remaining'] == 5
 
 
 def test_michael_and_bag_identifiers(client, floor, items, db_cursor):
@@ -313,3 +367,20 @@ def test_void_weekly_delta_restores_staging(client, floor, actors, items, db_cur
                        headers=headers(actors['owner']['key'])).status_code == 200
     assert sum(r['remaining'] for r in stage.layers(db_cursor)) == 10
     assert main.lot_on_hand(db_cursor,lot) == 100
+
+
+def test_return_after_make_date_keeps_historical_label(client, floor, items, db_cursor):
+    for name in ('161_staging_counts','162_staged_coconut'):
+        db_cursor.execute(Path('migrations',name+'.sql').read_text())
+    lot = items['ingredient']['lot_id']
+    db_cursor.execute("UPDATE products SET name='Coconut '||name WHERE id=%s",(items['ingredient']['id'],))
+    now = main.get_plant_now()
+    placed = movement(items, 10) | {'happened_at':(now-timedelta(days=2)).isoformat(),'bag_label':'LATE'}
+    post(client,floor,placed)
+    post(client,floor,movement(items,10,'return') | {'bag_label':'LATE'})
+    assert not stage.layers(db_cursor,lot_id=lot)
+    ticket = prepare(client,'make',body('make',items) | {'occurred_at':(now-timedelta(days=1)).isoformat()},floor)
+    txn = commit(client,ticket,floor).json()['transaction_id']
+    assert stage.recall_batches(db_cursor,'LATE',None)[0]['transaction_id'] == txn
+    exposure, = stage.batch_labels(db_cursor,[txn])
+    assert exposure['possible_labels'] == ['LATE'] and exposure['quantity_lb'] is None
