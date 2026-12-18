@@ -270,7 +270,7 @@ def test_critical_read_sql_uses_effective_views():
         assert "ledger_current_transaction_lines" in source, line_sensitive_path.__name__
 
     # The slip still gets its lines and lots from that one function.
-    assert "packing_list.slip_lots(sys.modules[__name__], cur, order_id)" in inspect.getsource(main.generate_packing_slip)
+    assert "packing_list.slip_lots(\n                sys.modules[__name__], cur, order_id, only_shipment=only_shipment)" in inspect.getsource(main.generate_packing_slip)
 
     integrity_source = inspect.getsource(main.audit_integrity)
     assert "WHERE effective_status = 'voided'" in integrity_source

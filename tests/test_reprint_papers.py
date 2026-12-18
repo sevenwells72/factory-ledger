@@ -222,7 +222,7 @@ def test_a_print_record_from_before_this_card_is_compared_as_a_whole(client, db_
 def test_the_slip_route_and_the_state_read_the_same_functions():
     route = inspect.getsource(main.generate_packing_slip)
     assert 'order = packing_list.slip_order(cur, order_id)' in route
-    assert 'lines, line_allocations, has_shipments = packing_list.slip_lots(sys.modules[__name__], cur, order_id)' in route
+    assert 'lines, line_allocations, has_shipments = packing_list.slip_lots(\n                sys.modules[__name__], cur, order_id, only_shipment=only_shipment)' in route
     assert 'order_mark=bill_of_lading.slip_order_mark(order, lines, line_allocations, pallet_list, has_shipments)' in route
     assert 'FROM sales_order_lines' not in route and 'POSTED_LINES' not in route          # the route keeps no copy of the rule
     now = inspect.getsource(bill_of_lading.slip_now)
