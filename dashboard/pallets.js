@@ -4,11 +4,13 @@
    nothing ships and no stock moves. With migration 130 (card B11) the order is Ready when its pallets match
    or going out short is confirmed; FL decides that and the page says so. With migration 131 (card B65) an order
    that is Ready and going out short waits for the office: Luz or Michael choose "Ship as it is" here, and
-   nothing can be printed until then. FL decides who may enter and who may choose, and checks every rule; the
-   page only shows what FL returns. */
+   nothing can be printed until then. With migration 133 (card B29) Arturo or Michael print the bill of lading
+   from here: the carrier's name is typed on the page and FL keeps a record of the print. FL decides who may
+   enter, choose and print, and checks every rule; the page only shows what FL returns. */
 (() => {
   const ui=FLLedger;ui.bind();let data=null,revision=0,person=0,saving=-1;   // saving: the person whose entry is on its way
   let draft=null,removing=null,short={note:'',key:null},asIs={note:'',key:null};
+  const noBill=()=>({open:false,carrier:'',key:null,busy:false});let bill=noBill();
   const content=document.getElementById('content');
   const orderId=(()=>{try{return Number(new URLSearchParams(window.location.search).get('order'))||null;}catch(e){return null;}})();
   const path='/sales/orders/'+orderId+'/pallets';
@@ -104,6 +106,34 @@
       else if(r.short_arturo_told)ui.notice(ui.t('Saved: ship as it is. Arturo is told to print the papers.','Guardado: enviar como está. Se avisa a Arturo que imprima los papeles.'),'good');
       else ui.notice(ui.t('Saved: ship as it is. FL could not send Arturo a notice. Tell him to print the papers.','Guardado: enviar como está. FL no pudo enviar un aviso a Arturo. Dile que imprima los papeles.'));});}
 
+  // Card B29: the bill of lading, printed from the pallets on this page. The carrier's name is typed here. FL
+  // records the print and answers with the PDF (two copies). The same click sent again after a lost answer keeps
+  // its number, so it is one print on record; a refusal, or another carrier, gets a new number.
+  async function printBill(){
+    const carrier=bill.carrier.trim().replace(/\s+/g,' ');
+    if(!carrier){ui.notice(ui.t('Type the carrier\u2019s name. Nothing was printed.','Escribe el nombre del transportista. No se imprimió nada.'));return;}
+    if(bill.busy)return;const mine=person,holder=bill;holder.busy=true;if(!holder.key)holder.key=newKey();
+    const sheet=window.open('','_blank');render();
+    try{const file=await ui.request('/sales/orders/'+orderId+'/bill-of-lading',{carrier,client_request_id:holder.key},{binary:true});
+      if(mine!==person){sheet?.close();return;}
+      const url=URL.createObjectURL(file);if(sheet)sheet.location.href=url;else window.location.assign(url);setTimeout(()=>URL.revokeObjectURL(url),60000);
+      bill=noBill();render();ui.notice(ui.t('Bill of lading opened: two copies, one for CNS and one for the driver.','Conocimiento de embarque abierto: dos copias, una para CNS y una para el chofer.'),'good');}
+    catch(error){sheet?.close();if(mine!==person)return;if(error?.status>=400&&error.status<500)holder.key=null;holder.busy=false;render();ui.failure(error);}}
+  function billOfLading(){
+    if(!data.bill_of_lading_available||!data.can_write||!data.pallets.length)return;
+    const box=ui.el('section',undefined,content);box.className='notice-item';box.dataset.bill='';
+    ui.el('h2',ui.t('Bill of lading','Conocimiento de embarque'),box);
+    // While a "Ready, short" order waits for the office nothing prints: the button is off, with the reason (FL refuses it anyway).
+    if(data.short_waiting){const b=button(box,'Bill of lading','Conocimiento de embarque');b.disabled=true;b.dataset.billOpen='';
+      const p=ui.el('p',ui.t('This order goes out short and the office has not chosen "Ship as it is" yet. Nothing can be printed until then.','Este pedido sale incompleto y la oficina aún no ha elegido "Enviar como está". No se puede imprimir nada hasta entonces.'),box);p.dataset.billLocked='';return;}
+    line(box,'Lists these pallets: product, count and the date on the label. No lot numbers. Two copies print: one for CNS, one for the driver.','Lista estas tarimas: producto, cantidad y la fecha de la etiqueta. Sin números de lote. Se imprimen dos copias: una para CNS y una para el chofer.');
+    if(!bill.open){const b=button(box,'Bill of lading','Conocimiento de embarque');b.dataset.billOpen='';b.onclick=()=>{bill.open=true;render();};return;}
+    const carrier=field(box,'Carrier\u2019s name','Nombre del transportista');carrier.maxLength=80;carrier.value=bill.carrier;carrier.disabled=bill.busy;carrier.dataset.billCarrier='';
+    carrier.oninput=()=>{bill.carrier=carrier.value;bill.key=null;};
+    const actions=ui.el('div',undefined,box);actions.className='notice-actions';
+    const print=button(actions,'Print bill of lading','Imprimir conocimiento de embarque',true);print.dataset.billPrint='';print.disabled=bill.busy;print.onclick=printBill;
+    const no=button(actions,'Not now','Ahora no');no.dataset.billCancel='';no.disabled=bill.busy;no.onclick=()=>{bill=noBill();render();};}
+
   function entryText(e,es){return e.product+' · '+amount(e.quantity,e.unit,es)+(e.on_floor>0&&e.on_floor<e.quantity-0.00005?' ('+amount(e.on_floor,e.unit,es)+(es?' aquí todavía, el resto salió':' still here, the rest left')+')':'')+' · '+(e.no_label_date?(es?'Sin fecha en la etiqueta':'No date on label'):(es?'etiqueta ':'label ')+day(e.label_date))+' · '+e.entered_by+' · '+when(e.entered_at);}
   function pallets(){
     ui.el('h2',ui.t('Pallets','Tarimas'),content);
@@ -187,12 +217,12 @@
     const home=ui.el('a',ui.t('Back to the dashboard','Volver al panel'),bar);home.href='index.html';home.className='nav-button';home.dataset.flDashboard='';
     if(o.state!=='open'){const p=ui.el('p',ui.t('This order is closed or cancelled. Pallets can only be looked at.','Este pedido está cerrado o cancelado. Las tarimas solo se pueden ver.'),content);p.className='notice';p.dataset.readOnly='';}
     else if(!data.can_write){const p=ui.el('p',ui.t('Arturo or Michael enter the pallets. You can look.','Arturo o Michael registran las tarimas. Tú puedes ver.'),content);p.className='notice';p.dataset.readOnly='';}
-    comparison();goingShort();office();pallets();form();shipped();removed();
+    comparison();goingShort();office();billOfLading();pallets();form();shipped();removed();
     if(saving===person)lock();}   // any redraw while an entry is on its way (a language switch) stays locked
   async function load(){if(!orderId||saving===person)return;const mine=++revision;
     try{const r=await ui.request(path);if(mine!==revision)return;data=r;hide();render();}
     catch(error){if(mine===revision){data=null;render();ui.failure(error);}}}
-  function forget(){draft=null;removing=null;short={note:'',key:null};asIs={note:'',key:null};}
+  function forget(){draft=null;removing=null;short={note:'',key:null};asIs={note:'',key:null};bill=noBill();}
   function switched(){revision++;person++;data=null;forget();render();load();}
   window.addEventListener('ledger-language',render);window.addEventListener('ledger-auth',switched);
   window.addEventListener('ledger-signout',()=>{revision++;person++;data=null;forget();render();});

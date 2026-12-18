@@ -4117,6 +4117,77 @@
     }
   }
 
+  // The bill of lading (card B29, migration 133): the carrier's name is typed in a small form on the page, FL
+  // records the print (version, who, when) and answers with the PDF: two copies, one line per pallet, no lots.
+  // The same click sent again after a lost answer keeps its number, so it is one print on record; a refusal,
+  // another carrier or another order gets a new number.
+  let billRequest = null;
+  async function printBillOfLading(order, form, container) {
+    const input = form.querySelector('.so-bill-carrier'), button = form.querySelector('.so-bill-print');
+    const carrier = input.value.trim().replace(/\s+/g, ' ');
+    if (!carrier) {
+      setOrderDetailMessage(container, 'Type the carrier’s name. Nothing was printed.', 'error');
+      input.focus();
+      return;
+    }
+    const sheet = window.open('', '_blank');
+    button.disabled = true;
+    setOrderDetailMessage(container, '');
+    if (!billRequest || billRequest.orderId !== order.order_id || billRequest.carrier !== carrier) {
+      billRequest = { orderId: order.order_id, carrier, key: window.crypto?.randomUUID?.() || 'bol-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) };
+    }
+    try {
+      const response = await FL.fetchWithTimeout(SALES_API_BASE + '/sales/orders/' + encodeURIComponent(order.order_id) + '/bill-of-lading', {
+        method: 'POST', headers: { 'X-API-Key': await FLDashboard.key(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ carrier, client_request_id: billRequest.key }), timeoutMs: 30000 });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        if (response.status < 500) billRequest = null;
+        throw Object.assign(new Error('Bill of lading refused'), { status: response.status, refusal: payload?.detail?.message });
+      }
+      billRequest = null;
+      const url = URL.createObjectURL(await response.blob());
+      if (sheet) sheet.location.href = url; else location.assign(url);
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      // The page is read again, so "Papers printed" shows this print. The bill is open whatever that read does.
+      await refreshOrderDetail(order.order_id, 'Bill of lading opened: two copies, one for CNS and one for the driver.').catch(() => {
+        form.hidden = true;
+        setOrderDetailMessage(container, 'Bill of lading opened: two copies, one for CNS and one for the driver.', 'success');
+      });
+    } catch (error) {
+      sheet?.close();
+      setOrderDetailMessage(container, typeof error.refusal === 'string' ? error.refusal : 'Couldn’t open the bill of lading. Nothing was printed. Please try again.', 'error');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function bindBillOfLading(container, order) {
+    const open = container.querySelector('.so-bill-btn'), form = container.querySelector('.so-bill-form');
+    if (!open || !form) return;
+    open.addEventListener('click', () => {
+      form.hidden = !form.hidden;
+      open.setAttribute('aria-expanded', String(!form.hidden));
+      if (!form.hidden) form.querySelector('.so-bill-carrier').focus();
+    });
+    form.querySelector('.so-bill-cancel').addEventListener('click', () => { form.hidden = true; open.setAttribute('aria-expanded', 'false'); open.focus(); });
+    form.addEventListener('submit', event => { event.preventDefault(); printBillOfLading(order, form, container); });
+  }
+
+  // "Papers printed" (card B29): every print of the bill of lading and of the packing slip that FL has on record.
+  function renderPapersPrinted(data) {
+    const PAPER_NAMES = { bill_of_lading: 'Bill of lading', packing_slip: 'Packing slip' };
+    const papers = Array.isArray(data.papers_printed) ? data.papers_printed : [];
+    if (!data.bill_of_lading_available && !papers.length) return '';
+    let html = '<section class="order-notes-card so-papers-printed"><h3>Papers printed</h3>';
+    if (!papers.length) return html + '<p class="so-papers-none">None yet.</p></section>';
+    html += '<ul class="so-papers-list">';
+    for (const paper of papers) {
+      html += `<li data-document="${escAttr(paper.document)}"><strong>${escHtml(PAPER_NAMES[paper.document] || paper.document)}</strong> · version ${escHtml(paper.version)} · ${escHtml(SOList.stamp(paper.printed_at))} · ${escHtml(paper.printed_by || 'Name not recorded')}${paper.carrier ? ' · Carrier: ' + escHtml(paper.carrier) : ''}${Number(paper.copies) > 1 ? ' · ' + escHtml(paper.copies) + ' copies' : ''}</li>`;
+    }
+    return html + '</ul></section>';
+  }
+
   // The pick sheet (pick-sheet.js) is built from a fresh read of the order, so a screen left open never prints old quantities.
   async function openPickSheet(order, button, container) {
     const sheet = window.open('', '_blank');
@@ -4141,6 +4212,7 @@
     pickButton?.addEventListener('click', () => openPickSheet(order, pickButton, container));
     const slipButton = container.querySelector('.so-packing-slip-btn');
     slipButton?.addEventListener('click', () => openPackingSlip(order, slipButton, container));
+    bindBillOfLading(container, order);
     container.querySelectorAll('.so-detail-exit-action').forEach(button => button.addEventListener('click', () => {
       SOList.closeExplanation();
       SOListActions.open(order, {
@@ -4239,8 +4311,14 @@
     if (data.state === 'open') html += `<a data-fl-write-ui class="btn-secondary so-pallets-link" href="pallets.html?order=${encodeURIComponent(data.order_id)}" title="What is on each pallet (product, label date, count), compared with this order.">Pallets</a>`;
     // While a "Ready, short" order waits for the office the slip is switched off, with the reason (FL refuses it anyway).
     if (data.state !== 'cancelled') html += `<button type="button" data-fl-write-ui class="btn-secondary so-packing-slip-btn"${shortWaiting ? ` disabled aria-describedby="so-slip-locked-${escAttr(data.order_id)}"` : ''} title="${shortWaiting ? escAttr(PACKING_SLIP_LOCKED) : 'Opens a printable PDF. Before shipping it lists the oldest lots first; after shipping, the lots actually shipped.'}">Packing slip</button>${shortWaiting ? `<span class="so-slip-locked" id="so-slip-locked-${escAttr(data.order_id)}">${escHtml(PACKING_SLIP_LOCKED)}</span>` : ''}`;
+    // Bill of lading (card B29): only when FL says it is on and the order has a pallet on the floor to list. While a
+    // "Ready, short" order waits for the office it is switched off with the slip's reason (FL refuses it anyway).
+    const billOffered = data.state !== 'cancelled' && Boolean(data.bill_of_lading_available) && Boolean(data.bill_of_lading_pallets);
+    if (billOffered) html += `<button type="button" data-fl-write-ui class="btn-secondary so-bill-btn" aria-expanded="false"${shortWaiting ? ` disabled aria-describedby="so-slip-locked-${escAttr(data.order_id)}"` : ''} title="${shortWaiting ? escAttr(PACKING_SLIP_LOCKED) : 'Asks for the carrier’s name, then opens the CNS bill of lading to print: two copies, one line per pallet, no lot numbers.'}">Bill of lading</button>`;
     for (const action of (data.state === 'open' ? ['close', 'cancel'] : ['reopen']).filter(orderExitGrant)) html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="${action}" data-order-id="${escAttr(data.order_id)}">${action[0].toUpperCase() + action.slice(1)}</button>`;
     if (data.state === 'open' && data.fulfillment === 'unshipped' && orderExitGrant('cancel')) html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="cancel_duplicate" data-order-id="${escAttr(data.order_id)}">Cancel as duplicate</button>`;
+    // The carrier's name is typed here, on the page (never in a browser prompt).
+    if (billOffered && !shortWaiting) html += `<form class="so-bill-form" data-fl-write-ui hidden novalidate><label class="order-edit-field">Carrier’s name <input type="text" class="order-edit-input so-bill-carrier" maxlength="80" autocomplete="off" required></label><button type="submit" class="btn-secondary so-bill-print">Print bill of lading</button><button type="button" class="btn-secondary so-bill-cancel">Not now</button><span class="so-bill-note">Two copies print: one for CNS, one for the driver. FL keeps a record of the print.</span></form>`;
     html += '</div></div><div class="so-case-facts">';
     html += `<span class="so-ordered-total">${SOList.number(ordered)} lb ordered</span>`;
     const valueTotal = orderTotal(lines);
@@ -4316,7 +4394,7 @@
       html += '<section class="order-add-lines"><h3>Add product</h3><div class="order-new-lines"></div><button type="button" class="btn-secondary order-add-line-btn">Add product</button></section>';
     }
     if (editMode) html += `<p class="order-edit-total">Order total after these changes: <strong data-edit-total>${orderMoney(orderTotal(lines)) || 'no prices'}</strong></p>`;
-    html += renderAllocationSection(data) + renderShippingPreviewSection(data);
+    html += renderAllocationSection(data) + renderShippingPreviewSection(data) + renderPapersPrinted(data);
     if (editMode && editableHeader) html += `<section class="order-notes-card order-notes-edit"><h3>Notes</h3><textarea class="order-edit-input order-edit-notes" aria-label="Order notes" rows="4">${escHtml(data.notes || '')}</textarea></section>`;
     else if (data.notes?.trim()) html += `<section class="order-notes-card"><h3>Notes</h3><p>${escHtml(data.notes)}</p></section>`;
     container.innerHTML = html + '</article>';
