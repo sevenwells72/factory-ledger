@@ -47,3 +47,32 @@ def test_daily_pack(client, actors, db_cursor, items, crumb, typed_lot):
         assert row["details"] == result["daily_pack"]
         if crumb:
             assert row["details"]["loss_lb"] == 10
+
+
+@pytest.mark.parametrize("cases", [4, 5, 90])
+def test_crumb_cases_heavier_than_bags_need_acknowledgment(client, actors, db_cursor, items, cases):
+    key = actors["floor"]["key"]
+    source, target = items["batch"], items["finished"]
+    for product, size in [(source, 50), (target, 10)]:
+        db_cursor.execute("UPDATE products SET name=%s||name, case_size_lb=%s WHERE id=%s",
+                          (f"Graham Cracker Crumbs {size} LB ", size, product["id"]))
+    data = body("pack", items) | dict(cases=cases, emptied_bags=[dict(lot_id=source["lot_id"], bags=1)])
+    draft = prepare(client, "pack", data, key)
+    assert draft["can_commit"], draft
+    warnings = [w for w in draft["warnings"] if w["code"] == "REPACK_OUTPUT_EXCEEDS_INPUT"]
+    if cases > 5:
+        assert warnings == [dict(code="REPACK_OUTPUT_EXCEEDS_INPUT", requires_ack=True,
+                                 message="The cases weigh more than the bags emptied. Check the bag and case counts.",
+                                 message_es="Las cajas pesan más que las bolsas vaciadas. Revisa las cantidades de bolsas y cajas.")]
+        refused = commit(client, draft, key)
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["error_code"] == "WARNING_NOT_ACKNOWLEDGED"
+        db_cursor.execute("SELECT count(*) AS n FROM transactions WHERE ticket_id=%s", (draft["ticket_id"],))
+        assert db_cursor.fetchone()["n"] == 0
+    else:
+        assert warnings == []
+    recorded = commit(client, draft, key, acknowledged_warnings=[w["code"] for w in warnings])
+    assert recorded.status_code == 200, recorded.text
+    db_cursor.execute("SELECT quantity_lb FROM transaction_lines WHERE transaction_id=%s ORDER BY quantity_lb",
+                      (recorded.json()["transaction_id"],))
+    assert [float(r["quantity_lb"]) for r in db_cursor.fetchall()] == [-50, cases * 10]
