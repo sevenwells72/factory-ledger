@@ -38,6 +38,41 @@ def supplier_lot_live(cur):
     return cur.fetchone() is not None
 
 
+# ── Locks for a shipment confirmed by a supplier lot number (132) ────────────
+# "Exactly one lot of the product carries this number" must still be true when the shipment
+# posts. A ship Record already locks every EXISTING lot row of its products, so nothing can
+# change a number on those meanwhile. What it could not see is a number arriving on ANOTHER lot:
+#   - a new lot from a receipt       -> every receipt takes pg_advisory_xact_lock(1)
+#   - a new lot from a found entry   -> every found entry takes pg_advisory_xact_lock(2)
+#   - a lot moved in from another product, or a number written by a supplier lot correction
+#                                    -> those take NUMBER_WRITES_LOCK (only with marker 132)
+# A shipment that uses the method takes all three FIRST, before any row lock, and holds them
+# to the end of its transaction (`lock_for_supplier_lot_proof`). The writers take theirs before
+# their row locks too, so the order is the same on both sides and cannot deadlock.
+# Shipments confirmed any other way take none of them.
+# Still open, by decision: a supplier join (two suppliers declared one) or its undo recorded
+# during such a Record can change whether merged stock counts as one supplier lot. It changes no
+# number, and the next check sees it.
+NUMBER_WRITES_LOCK = "SELECT pg_advisory_xact_lock(hashtextextended('supplier-lot-number-writes', 132))"
+RECORD_LOCKS = ('SELECT pg_advisory_xact_lock(1)', 'SELECT pg_advisory_xact_lock(2)', NUMBER_WRITES_LOCK)
+
+
+def lock_for_supplier_lot_proof(cur, confirmations):
+    """First thing a ship prepare or Record does. Nothing unless a lot is confirmed by its supplier number."""
+    if any(c.get('method') == 'supplier_lot' for c in confirmations or []) and supplier_lot_live(cur):
+        for statement in RECORD_LOCKS:
+            cur.execute(statement)
+        return True
+    return False
+
+
+def lock_number_writes(cur):
+    """For a route that puts a supplier lot number on a lot, or a lot into another product.
+    Call it before any row lock. Without marker 132 it does nothing: the route is as before."""
+    if supplier_lot_live(cur):
+        cur.execute(NUMBER_WRITES_LOCK)
+
+
 def verify_supplier_lot(cur, lot, evidence, allowed):
     """The number on the bag proves the lot only on a shipment, only for a lot that is one
     supplier lot, and only while no other lot of the product carries that number."""

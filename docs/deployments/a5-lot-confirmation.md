@@ -231,3 +231,29 @@ offers "Supplier lot number on the bag" only for those. Stored in
 `matched_supplier_lot` (the number on file) and `actor_id`. Nothing about which lot is
 taken, the pounds or the posting changes. Undo: `migrations/down/132_confirm_by_supplier_lot_down.sql`
 (refuses once such a confirmation exists; removing the marker alone switches the choice off).
+
+### Locks: the number is still on one lot when the shipment posts
+
+A ship Record already locks every existing lot row of its products before the check, so a
+number on those lots cannot change meanwhile. A number could still arrive on another lot. A
+shipment that uses method `supplier_lot` therefore takes three transaction locks first, before
+any row lock, and holds them until it commits (`lot_confirmation.lock_for_supplier_lot_proof`,
+first statement of `ship_tickets.validate`, at prepare and at Record):
+
+| Lock | Who else takes it | What it stops during the Record |
+|------|-------------------|---------------------------------|
+| `pg_advisory_xact_lock(1)` | every receipt (ticket and old `/receive`) | a new lot, or a number added to a lot, by a receipt |
+| `pg_advisory_xact_lock(2)` | every found entry | a new lot from a found entry |
+| `lot_confirmation.NUMBER_WRITES_LOCK` | supplier lot correction ticket, `PATCH /lots/{lot_code}/supplier-lot`, `POST /lots/{lot_id}/reassign` (only with marker 132) | a corrected number, or a lot moved in from another product |
+
+Receipts, found entries and those three routes wait until the shipment has committed, then go
+through; the next confirmation by that number is refused (`SUPPLIER_LOT_ON_SEVERAL_LOTS`).
+Shipments confirmed any other way take none of these locks. Lots made by Make, Pack or an
+unverified Make input never get a supplier lot number when they are created.
+
+The old `/receive` route used to lock an existing lot row before lock 1; it now takes lock 1
+first (only the order changed), so every side takes these locks before row locks.
+
+Still open: a supplier join or its undo recorded during such a Record can change whether merged
+stock counts as one supplier lot. It changes no number, and the next check sees it. No lock is
+taken for it.

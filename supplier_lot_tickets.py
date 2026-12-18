@@ -79,6 +79,9 @@ def validate(api, cur, payload, lock=False):
     occurred_at, source = api.validate_inventory_occurred_at(
         datetime.fromisoformat(payload['occurred_at']), payload['backfill'])
     code = supplier_code(payload['supplier_lot_code'])
+    if lock:
+        import lot_confirmation
+        lot_confirmation.lock_number_writes(cur)     # 132: before the row locks below; nothing without the marker
     reason = a3b.resolve_reason(cur, 'update_supplier_lot', payload['reason_code'], note=payload.get('note'))
     # Same order as receive: product, then lot. Its row lock serializes different
     # correction tickets and receipts; A1 already locks the individual ticket.
