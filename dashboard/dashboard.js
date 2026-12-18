@@ -5996,6 +5996,13 @@
     if ([...select.options].some(option => option.value === selected)) select.value = selected;
   }
 
+  function updateStockLevelsLink(available) {
+    const link = document.getElementById('stock-levels-link');
+    link.hidden = available !== true;
+    // The navigation's display:flex overrides the browser's default [hidden] rule.
+    link.style.display = link.hidden ? 'none' : '';
+  }
+
   async function refreshSuppliesInventory({ headers } = {}) {
     const latest = beginLoad('supplies-inventory-error');
     hideError('supplies-inventory-error');
@@ -6011,6 +6018,7 @@
       if (!latest()) return;
       if (inventoryResult.status === 'rejected') throw inventoryResult.reason;
       const data = inventoryResult.value;
+      updateStockLevelsLink(data.stock_levels_available);
       state.supplies.inventory = (data.items || [])
         .filter(item => SUPPLY_CATEGORIES.has(item.category))
         .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.product_id - b.product_id);
@@ -6031,6 +6039,7 @@
       renderSuppliesInventory();
     } catch (e) {
       if (!latest()) return;
+      updateStockLevelsLink(false);
       container.innerHTML = '';
       if (e.accessUnavailable || (window.FL && window.FL.isStall(e))) showLoadError('supplies-inventory-error', '', e, refreshSuppliesInventory);
       else {

@@ -8,6 +8,19 @@ UP = Path('migrations/180_stock_levels.sql').read_text()
 DOWN = Path('migrations/down/180_stock_levels_down.sql').read_text()
 
 
+def test_dashboard_availability_follows_180_for_every_person(client, people, db_cursor):
+    for migration, installed in ((DOWN, False), (UP, True), (DOWN, False)):
+        db_cursor.execute(migration)
+        for name in ('Michael', 'Luz', 'Arturo', 'Miriam'):
+            response = client.get('/supplies/inventory', headers={'X-FL-Person': name})
+            assert response.status_code == 200, response.text
+            assert response.json()['stock_levels_available'] is installed
+        if not installed:
+            response = client.get('/stock-levels', headers={'X-FL-Person': 'Arturo'})
+            assert response.status_code == 409
+            assert response.json()['detail']['message'] == 'Low stock review is not available yet.'
+
+
 def test_migration_can_run_down_twice(db_cursor):
     for migration in (UP, DOWN, DOWN, UP):
         db_cursor.execute(migration)
