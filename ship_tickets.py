@@ -21,6 +21,7 @@ import kosher_tiers
 import lot_holds
 import lot_confirmation as a5
 import ship_proof
+import supplier_codes
 import order_notices
 import order_tickets
 import permissions
@@ -507,6 +508,11 @@ def register_routes(app,api):
                     float(lot['takeable'] or 0) if api._allocations_enforced() else float(lot['on_hand']))
                 if available>api.BALANCE_EPSILON:
                     choices.append({'lot_id':lot['lot_id'],'lot_code':lot['lot_code'],'available_lb':available})
+            # B54: the supplier lot beside each choice, for display and search only. A lot without
+            # one gets no such field; the choices, their order and their pounds are untouched.
+            marks=supplier_codes.for_pick_list(cur,[c['lot_id'] for c in choices])
+            for choice in choices:
+                if choice['lot_id'] in marks: choice['supplier_lot']=marks[choice['lot_id']]
             suggested=[]
             if quantity_lb is not None:
                 if line_id:

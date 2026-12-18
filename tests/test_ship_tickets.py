@@ -351,3 +351,66 @@ def test_order_ship_duplicate_created_after_prepare_is_rechecked_at_commit(clien
     r=commit(client,newer,key);assert r.status_code==200,r.text
     error(commit(client,older,key),409,'WARNING_NOT_ACKNOWLEDGED')
     r=commit(client,older,key,acknowledged_warnings=['POSSIBLE_DUPLICATE']);assert r.status_code==200,r.text
+
+# B54: bags sold as they arrived. /ship/lots carries the supplier lot of each choice, for display and search only.
+def supplier_marked_lot(cur,product_id,qty,supplier_lot=None,*,lot_type=None,identity=None,listed=()):
+    code='B54-'+uuid4().hex[:12].upper()
+    cur.execute('INSERT INTO lots(product_id,lot_code,supplier_lot_code,lot_type,identity_status) VALUES(%s,%s,%s,%s,%s) RETURNING id',
+                (product_id,code,supplier_lot,lot_type,identity));lid=cur.fetchone()['id']
+    for number in listed: cur.execute('INSERT INTO lot_supplier_codes(lot_id,supplier_lot_code) VALUES(%s,%s)',(lid,number))
+    cur.execute("INSERT INTO transactions(type) VALUES('receive') RETURNING id");txn=cur.fetchone()['id']
+    cur.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES(%s,%s,%s,%s)',(txn,product_id,lid,qty))
+    return {'lot_id':lid,'lot_code':code,'available_lb':qty}
+
+def test_ship_lot_list_shows_the_supplier_lot_exactly_as_recorded(client,db_cursor,shipping,actors):
+    pid=shipping['products']['food'];key=actors['floor']['key']
+    before=client.get('/ship/lots',params={'product_id':pid,'quantity_lb':50},headers=headers(key)).json()
+    same_a=supplier_marked_lot(db_cursor,pid,100,'4471b',lot_type='single_supplier',identity='identified')
+    same_b=supplier_marked_lot(db_cursor,pid,110,'4471b')
+    no_lot=supplier_marked_lot(db_cursor,pid,120,None,identity='unidentified')
+    nothing=supplier_marked_lot(db_cursor,pid,130)
+    words=supplier_marked_lot(db_cursor,pid,140,'N/A - FOUND INVENTORY')
+    blank=supplier_marked_lot(db_cursor,pid,150,'  ')
+    pooled=supplier_marked_lot(db_cursor,pid,160,None,lot_type='commingled',listed=('77-A','88-B','77-a','N/A'))
+    moved=supplier_marked_lot(db_cursor,pid,170,'OWN-1',listed=('LIST-2',))
+    one_listed=supplier_marked_lot(db_cursor,pid,180,None,identity='unidentified',listed=('ONLY-1',))
+    r=client.get('/ship/lots',params={'product_id':pid,'quantity_lb':50},headers=headers(key));assert r.status_code==200,r.text
+    after=r.json()
+    # The supplier lot is one more field. The choices, their order (oldest first) and pounds are as before.
+    assert after['lots']==before['lots']+[
+        same_a|{'supplier_lot':{'kind':'supplier','code':'4471b'}},
+        same_b|{'supplier_lot':{'kind':'supplier','code':'4471b'}},       # one supplier lot on two CNS lots: both listed
+        no_lot|{'supplier_lot':{'kind':'no_lot'}},                        # "No lot on label"
+        nothing,words,blank,                                             # no supplier lot information: nothing shown, nothing made up
+        pooled|{'supplier_lot':{'kind':'pooled','codes':['77-A','88-B']}}, # pooled stock: every number, none named as the lot's own
+        moved|{'supplier_lot':{'kind':'pooled','codes':['OWN-1','LIST-2']}},
+        one_listed|{'supplier_lot':{'kind':'pooled','codes':['ONLY-1']}}]
+    assert all('supplier_lot' not in lot for lot in before['lots'])
+    assert after['suggested_lots']==before['suggested_lots'] and after['held_lots']==before['held_lots']
+
+@pytest.mark.parametrize('action',['order','standalone'])
+def test_ship_ticket_is_the_same_with_or_without_a_supplier_lot_on_the_chosen_lot(client,db_cursor,shipping,actors,action):
+    pid=shipping['products']['food'];key=actors['office']['key']
+    lot=supplier_marked_lot(db_cursor,pid,100);when=(main.get_plant_now()-timedelta(minutes=5)).isoformat()
+    def draft():
+        b={'bol_reference':'BOL-B54','occurred_at':when,'lot_confirmations':[{'lot_id':lot['lot_id'],'method':'full_code','value':lot['lot_code']}]}
+        chosen=[{'lot_id':lot['lot_id'],'quantity_lb':40}]
+        if action=='order':
+            b['lines']=[{'line_id':line,'quantity_lb':40,'lot_allocations':chosen}];path=f'/sales/orders/{oid}/ship/prepare'
+        else:
+            b.update(customer_id=shipping['customer'],order_reference='B54',product_id=pid,quantity_lb=40,lot_allocations=chosen);path='/ship/prepare'
+        r=client.post(path,json=b,headers=headers(key));assert r.status_code==200,r.text
+        return r.json()
+    if action=='order':
+        oid=new_order(client,shipping,key)
+        db_cursor.execute('SELECT id FROM sales_order_lines WHERE sales_order_id=%s AND product_id=%s',(oid,pid));line=db_cursor.fetchone()['id']
+    plain=draft()
+    db_cursor.execute("UPDATE lots SET supplier_lot_code='4471B',identity_status='identified' WHERE id=%s",(lot['lot_id'],))
+    marked=draft()
+    # Same payload, same hash: the supplier lot is not part of what is recorded.
+    first,second=ticket_row(db_cursor,plain),ticket_row(db_cursor,marked)
+    assert first['payload']==second['payload'] and first['payload_hash']==second['payload_hash']
+    # A supplier lot number does not confirm a lot (no new confirmation method in B54).
+    r=client.post('/ship/prepare',json={'bol_reference':'BOL-B54-2','customer_id':shipping['customer'],'order_reference':'B54','product_id':pid,'quantity_lb':40,
+        'lot_allocations':[{'lot_id':lot['lot_id'],'quantity_lb':40}],'lot_confirmations':[{'lot_id':lot['lot_id'],'method':'full_code','value':'4471B'}]},headers=headers(key))
+    error(r,422,'LOT_CONFIRMATION_MISMATCH')

@@ -121,3 +121,31 @@ def join(cur, lot_id, code, entries, supplier_id=None, supplier_name=None):
 def has_list(cur, lot_id):
     cur.execute('SELECT 1 FROM lot_supplier_codes WHERE lot_id=%s LIMIT 1', (lot_id,))
     return cur.fetchone() is not None
+
+
+def for_pick_list(cur, lot_ids):
+    """{lot_id: what a pick list shows beside the CNS lot code} (B54). Display and search only.
+
+    {'kind': 'supplier', 'code': X}   one supplier lot number, exactly as recorded;
+    {'kind': 'pooled', 'codes': [..]} several numbers on one CNS lot: all listed, none named as the lot's own;
+    {'kind': 'no_lot'}                staff recorded that the label has no lot number.
+    A lot with no supplier lot information is left out: nothing is shown and nothing is made up.
+    A word such as MULTIPLE or N/A is no supplier lot number."""
+    ids = sorted({i for i in lot_ids if i is not None})
+    if not ids:
+        return {}
+    cur.execute('SELECT id, supplier_lot_code, lot_type, identity_status FROM lots WHERE id=ANY(%s)', (ids,))
+    lots, several, out = cur.fetchall(), by_lot(cur, ids), {}
+    for lot in lots:
+        own = (lot['supplier_lot_code'] or '').strip()
+        codes = [own] if _is_number(own) else []
+        for code in several.get(lot['id'], []):
+            if _is_number(code) and code.casefold() not in {c.casefold() for c in codes}:
+                codes.append(code)
+        if codes and (len(codes) > 1 or lot['id'] in several or lot['lot_type'] == 'commingled'):
+            out[lot['id']] = {'kind': 'pooled', 'codes': codes}
+        elif codes:
+            out[lot['id']] = {'kind': 'supplier', 'code': codes[0]}
+        elif lot['identity_status'] == 'unidentified':
+            out[lot['id']] = {'kind': 'no_lot'}
+    return out
