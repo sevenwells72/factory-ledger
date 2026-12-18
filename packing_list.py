@@ -6,6 +6,10 @@ None, and the slip stays exactly as it was, when pallet entry is off or the orde
 
 * `rows`, one per product, with ORDERED and SHIPPED.
   - ORDERED is the whole quantity on the order's lines of that product (cancelled lines left out).
+  - A case count is printed only with the case weight that was saved at the time, never with the
+    product's case size of today: ORDERED and what left use the weight saved on the order line,
+    the pallets use the weight saved on each pallet line. Where the lines of a product do not agree
+    on one case weight (or were entered in pounds), the slip prints pounds only.
   - SHIPPED, while no shipment of the order stands, is what is on the pallets now.
   - SHIPPED, once a shipment stands, is only what really left with the shipments that stand, all of
     them together. Pallets still on the floor for a later load are NOT added to it: they have not
@@ -33,19 +37,21 @@ OVER_NOTE = 'The pallets hold more than the order. Correct the pallet entry befo
 # The same words the slip uses to spot a charge line on an order from before the unit was stored.
 NON_WEIGHT_KEYWORDS = ('pallet', 'freight', 'delivery', 'surcharge', 'charge', 'fee')
 
-LINES_SQL = '''SELECT sol.product_id, p.name, p.case_size_lb, sol.quantity_lb, sol.ordered_quantity,
+# The case weight the order line saved (as order_notices.snapshot reads it); a line ordered by the pound has none.
+LINES_SQL = '''SELECT sol.product_id, p.name, sol.quantity_lb, sol.ordered_quantity,
+        CASE WHEN sol.ordered_unit = 'lb' THEN NULL ELSE COALESCE(sol.ordered_case_weight_lb, p.case_size_lb) END AS case_size_lb,
         COALESCE(p.is_service, false) AS is_service
     FROM sales_order_lines sol JOIN products p ON p.id = sol.product_id
     WHERE sol.sales_order_id = %s AND sol.line_status != 'cancelled' ORDER BY sol.id'''
 # Pounds of each product that left with the order's shipments that stand (the slip's own shipment records).
-SHIPPED_SQL = '''SELECT tl.product_id, p.name, p.case_size_lb, SUM(ABS(tl.quantity_lb)) AS lb
+SHIPPED_SQL = '''SELECT tl.product_id, p.name, SUM(ABS(tl.quantity_lb)) AS lb
     FROM ledger_current_transaction_lines tl
     JOIN ledger_current_transactions t ON t.id = tl.transaction_id AND t.effective_status = 'posted'
     JOIN products p ON p.id = tl.product_id
     WHERE tl.transaction_id IN (SELECT sl.transaction_id FROM shipment_lines sl JOIN shipments s ON s.id = sl.shipment_id
                                 WHERE s.sales_order_id = %s)
       AND tl.quantity_lb != 0
-    GROUP BY tl.product_id, p.name, p.case_size_lb ORDER BY p.name, tl.product_id'''
+    GROUP BY tl.product_id, p.name ORDER BY p.name, tl.product_id'''
 
 
 def _count(number, unit):
@@ -61,6 +67,12 @@ def quantity_text(lb, case_size_lb):
     return _count(lb, 'lb')
 
 
+def _one(values):
+    """The one case weight every line agrees on, or None: then only pounds are printed."""
+    values = {Decimal(v) if v and v > 0 else None for v in values}
+    return values.pop() if len(values) == 1 else None
+
+
 def _pallet_row(e, lb):
     return {'pallet_number': e['pallet_number'], 'product': e['product'],
             'label_date': e['label_date'].isoformat() if e['label_date'] else NO_DATE,
@@ -71,38 +83,45 @@ def build(cur, order_id):
     """What the slip prints from the pallet entry, or None when the slip stays as it was."""
     if not pallet_entry.active(cur):
         return None
-    compared, current, _removed, status, snapshot, left = pallet_entry.compare(cur, order_id)
+    _compared, current, _removed, status, snapshot, left = pallet_entry.compare(cur, order_id)
     if not current and not left:
         return None
     cur.execute(LINES_SQL, (order_id,))
     products = {}
     for line in cur.fetchall():
         legacy_charge = line['ordered_quantity'] is None and any(k in line['name'].lower() for k in NON_WEIGHT_KEYWORDS)
-        p = products.setdefault(line['product_id'], {'product_id': line['product_id'], 'product': line['name'], 'case': line['case_size_lb'],
+        p = products.setdefault(line['product_id'], {'product_id': line['product_id'], 'product': line['name'], 'cases': [],
                                                      'service': False, 'ordered_lb': Decimal(0), 'count': Decimal(0)})
         p['service'] = p['service'] or line['is_service'] or legacy_charge
+        p['cases'].append(line['case_size_lb'])
         p['ordered_lb'] += Decimal(line['quantity_lb'])
         p['count'] += Decimal(line['ordered_quantity'] if line['ordered_quantity'] is not None else line['quantity_lb'])
     cur.execute(SHIPPED_SQL, (order_id,))
     shipped = {r['product_id']: r for r in cur.fetchall()}
-    on_pallets = {p['product_id']: p for p in compared if p['pallet_lb'] > pallet_entry.EPS}
+    # On the pallets now, per product: the pounds on the floor and the case weight saved on each pallet line.
+    on_pallets = {}
+    for e in current:
+        p = on_pallets.setdefault(e['product_id'], {'product_id': e['product_id'], 'name': e['product'], 'lb': Decimal(0), 'cases': []})
+        p['lb'] += e['on_floor_lb']
+        p['cases'].append(e['each_lb'] if e['unit'] == 'cases' else None)
     # A product that shipped, or sits on a pallet, without a line on the order still shows: nothing is hidden.
-    for extra in sorted(list(shipped.values()) + [{'product_id': p['product_id'], 'name': p['name'], 'case_size_lb': p['case']}
-                                                  for p in on_pallets.values()], key=lambda r: (r['name'], r['product_id'])):
-        products.setdefault(extra['product_id'], {'product_id': extra['product_id'], 'product': extra['name'], 'case': extra['case_size_lb'],
+    for extra in sorted(list(shipped.values()) + list(on_pallets.values()), key=lambda r: (r['name'], r['product_id'])):
+        products.setdefault(extra['product_id'], {'product_id': extra['product_id'], 'product': extra['name'], 'cases': [None],
                                                   'service': False, 'ordered_lb': None, 'count': None})
     after_shipment = bool(shipped)
     rows = []
     for p in products.values():
+        order_case = _one(p['cases'])
         if p['service']:
             ordered = shipped_text = pallet_entry._num(p['count'])
         else:
-            ordered = NOT_ORDERED if p['ordered_lb'] is None else quantity_text(p['ordered_lb'], p['case'])
+            ordered = NOT_ORDERED if p['ordered_lb'] is None else quantity_text(p['ordered_lb'], order_case)
             if after_shipment:
-                lb = shipped[p['product_id']]['lb'] if p['product_id'] in shipped else 0
+                shipped_text = quantity_text(shipped[p['product_id']]['lb'] if p['product_id'] in shipped else 0, order_case)
+            elif p['product_id'] in on_pallets:
+                shipped_text = quantity_text(on_pallets[p['product_id']]['lb'], _one(on_pallets[p['product_id']]['cases']))
             else:
-                lb = on_pallets[p['product_id']]['pallet_lb'] if p['product_id'] in on_pallets else 0
-            shipped_text = quantity_text(lb, p['case'])
+                shipped_text = quantity_text(0, order_case)
         rows.append({'product_id': p['product_id'], 'product': p['product'], 'ordered': ordered, 'shipped': shipped_text})
     notes = []
     confirmed = pallet_entry._confirmed(cur, order_id, status, snapshot)

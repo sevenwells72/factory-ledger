@@ -1,6 +1,9 @@
 """Packing list made from the pallet entry (packing_list.py; B13), LOCAL test database only."""
+import io
+from datetime import timedelta
 from pathlib import Path
 
+import pypdf
 import pytest
 
 import main
@@ -33,6 +36,11 @@ def slip(client, order, key):
     assert r.status_code == 200, r.text[:300]
     assert r.headers['content-type'] == 'application/pdf' and r.content.startswith(b'%PDF')
     return r
+
+
+def text(response):
+    """The words printed on the slip, one string."""
+    return ' '.join(' '.join(page.extract_text() for page in pypdf.PdfReader(io.BytesIO(response.content)).pages).split())
 
 
 def test_the_slip_stays_as_it_was_without_pallet_entry_or_without_pallets(client, db_cursor, people, shipping, key):
@@ -132,3 +140,67 @@ def test_quantity_text():
     assert packing_list.quantity_text(30, 25) == '1.2 cases (30 lb)'          # never rounded to a whole case
     assert packing_list.quantity_text(0, 25) == '0 cases (0 lb)'
     assert packing_list.quantity_text('40.50', None) == '40.5 lb'
+
+
+def test_a_case_count_uses_the_case_weight_saved_then_not_the_product_of_today(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key)                      # four 25 lb cases
+    add(client, order, 4)
+    db_cursor.execute('UPDATE products SET case_size_lb=50 WHERE id=%s', (order['food'],))
+    result = built(db_cursor, order)
+    assert columns(result)[0] == (order['food'], '4 cases (100 lb)', '4 cases (100 lb)') and pallets(result) == [(1, TODAY, '4 cases')]
+    assert '4 cases (100 lb) 4 cases (100 lb)' in text(slip(client, order, key))
+    ship(client, order, shipping, key, 50)                                    # two of the 25 lb cases left
+    result = built(db_cursor, order)
+    assert columns(result)[0] == (order['food'], '4 cases (100 lb)', '2 cases (50 lb)')
+    assert pallets(result) == [(1, TODAY, '2 cases')] and pallets(result, 'pallets_left') == [(1, TODAY, '2 cases')]
+    assert '4 cases (100 lb) 2 cases (50 lb)' in text(slip(client, order, key))
+
+
+def test_pounds_only_where_no_one_case_weight_holds(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key)
+    add(client, order, 1)                                                     # one 25 lb case
+    db_cursor.execute('UPDATE products SET case_size_lb=50 WHERE id=%s', (order['food'],))
+    assert add(client, order, 1, pallet_number=2).status_code == 201          # one 50 lb case
+    result = built(db_cursor, order)
+    assert columns(result)[0] == (order['food'], '4 cases (100 lb)', '75 lb')
+    assert pallets(result) == [(1, TODAY, '1 case'), (2, TODAY, '1 case')]
+    # A line ordered by the pound has no case count of its own.
+    db_cursor.execute("UPDATE sales_order_lines SET ordered_unit='lb', ordered_quantity=quantity_lb WHERE id=%s", (order['line']['id'],))
+    assert columns(built(db_cursor, order))[0][1] == '100 lb'
+
+
+def test_the_printed_slip_with_pallets(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key, bulk_lb=100)
+    label = (main.get_plant_now().date() - timedelta(days=3)).isoformat()
+    add(client, order, 3, label_date=label)
+    add(client, order, 40.5, pallet_number=2, product_id=order['bulk'], label_date=None, no_label_date=True)
+    assert confirm(client, order).status_code == 201
+    printed = text(slip(client, order, key))
+    assert 'DATE ACTIVITY LOT # ORDERED SHIPPED' in printed and ' QTY' not in printed
+    assert '4 cases (100 lb) 3 cases (75 lb)' in printed and '100 lb 40.5 lb' in printed
+    assert f'Going out short, confirmed by Arturo on {TODAY}' in printed
+    block = printed.index('PALLET PRODUCT DATE ON LABEL COUNT')
+    assert printed.index('PALLETS') < block and '3 cases' in printed[block:] and 'No date on label 40.5 lb' in printed[block:]
+    # The date read from the label is printed once, in the pallet block, never among the lots.
+    assert printed.count(label) == 1 and printed.index(label) > block
+    db_cursor.execute('SELECT lot_code FROM lots WHERE product_id=%s', (order['food'],))
+    assert all(lot['lot_code'] in printed[:block] for lot in db_cursor.fetchall())
+    ship(client, order, shipping, key, 50)
+    after = text(slip(client, order, key))
+    assert '4 cases (100 lb) 2 cases (50 lb)' in after and '100 lb 0 lb' in after
+    assert 'PALLETS STILL ON THE FLOOR, NOT SHIPPED YET' in after and 'PALLETS THAT LEFT WITH A SHIPMENT' in after
+    assert after.count(label) == 2 and after.index(label) > after.index('PALLETS STILL ON THE FLOOR')
+
+
+def test_the_printed_slip_without_pallet_lines_is_the_old_one(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key)
+    before = text(slip(client, order, key))
+    db_cursor.execute('SELECT lot_code FROM lots WHERE product_id=%s', (order['food'],))
+    [lot] = db_cursor.fetchall()
+    for printed in [before]:
+        assert 'DATE ACTIVITY LOT # QTY' in printed and f"{lot['lot_code']} 100 lb \u00b7 4 units" in printed
+        assert not any(word in printed for word in ('ORDERED', 'SHIPPED', 'PALLETS', 'cases'))
+    ship(client, order, shipping, key, 50)
+    shipped = text(slip(client, order, key))
+    assert 'DATE ACTIVITY LOT # QTY' in shipped and f"{lot['lot_code']} 50 lb \u00b7 2 units" in shipped
+    assert not any(word in shipped for word in ('ORDERED', 'SHIPPED', 'PALLETS', 'cases'))
