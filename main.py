@@ -3,7 +3,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, validator, root_validator, StrictStr, StrictBool, Field
+from pydantic import BaseModel, validator, root_validator, StrictStr, StrictBool, Field, PrivateAttr
 from typing import Optional, List, Dict, Union, Literal, Callable, Any
 import json
 import pathlib
@@ -39,6 +39,7 @@ import write_tickets
 import attachments
 import ship_tickets
 import ship_balances
+import packing_day
 import kosher_tiers
 import shift_summary
 import lot_confirmation
@@ -4195,6 +4196,13 @@ class PackLotAllocation(BaseModel):
     quantity_lb: float
 
 class PackRequest(InventoryWriteRequest):
+    # Keep the legacy schema and extra-ignore behavior, but refuse feature fields while off.
+    _packing_day_fields: tuple = PrivateAttr(default=())
+
+    def __init__(self, **data):
+        super().__init__(**data)
+        self._packing_day_fields = tuple(k for k in packing_day.NEW_FIELDS if k in data)
+
     mode: Literal["preview", "commit"] = "preview"
     source_product: str          # Batch product name or code (e.g., "Batch Classic Granola #9" or "90002")
     target_product: str          # Finished good name or code (e.g., "CQ Granola 10 LB" or "1614")
@@ -9630,6 +9638,8 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
 
 
 def _pack_preview_core(cur, req, *, bag_lb=None, source=None, target=None):
+    if req._packing_day_fields and not packing_day.enabled(cur):
+        packing_day.unavailable()
     source = source if source is not None else resolve_product_full(cur, req.source_product)
     target = target if target is not None else resolve_product_full(cur, req.target_product)
     kosher_tiers.refuse_batch_pack(target)
@@ -9728,6 +9738,8 @@ def _pack_preview_core(cur, req, *, bag_lb=None, source=None, target=None):
 
 
 def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, bag_lb=None, source=None, target=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, note=None, kosher_override=None):
+    if req._packing_day_fields and not packing_day.enabled(cur):
+        packing_day.unavailable()
     yashan_season.lock_for_posting(cur)  # same guard for legacy and ticket postings
     source = source if source is not None else resolve_product_full(cur, req.source_product)
     target = target if target is not None else resolve_product_full(cur, req.target_product)

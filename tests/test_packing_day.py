@@ -216,3 +216,28 @@ def test_turning_off_refuses_a_prepared_daily_pack(client, actors, db_cursor, it
     assert_off(refused.json()['detail']['blockers'][0])
     db_cursor.execute('SELECT count(*) AS n FROM transactions WHERE ticket_id=%s', (draft['ticket_id'],))
     assert db_cursor.fetchone()['n'] == 0
+
+
+@pytest.mark.parametrize('path,mode', [('/pack', 'preview'), ('/pack', 'commit'),
+                                       ('/pack/preview', 'preview'), ('/pack/commit', 'commit')])
+@pytest.mark.parametrize('field,value', [('best_by', '2030-06-01'), ('undated', False), ('emptied_bags', None)])
+def test_off_legacy_pack_routes_refuse_daily_fields(client, actors, db_cursor, items, packing_day_off, path, mode, field, value):
+    data = dict(source_product=items['batch']['name'], target_product=items['finished']['name'], cases=2,
+                mode=mode, **{field: value})
+    db_cursor.execute('SELECT count(*) AS n FROM transactions')
+    before = db_cursor.fetchone()['n']
+    response = client.post(path, json=data, headers=headers(actors['owner']['key']))
+    assert response.status_code == 409, response.text
+    assert_off(response.json()['detail'])
+    db_cursor.execute('SELECT count(*) AS n FROM transactions')
+    assert db_cursor.fetchone()['n'] == before
+
+
+@pytest.mark.parametrize('path', ['/pack', '/pack/preview', '/pack/commit'])
+def test_on_legacy_pack_routes_keep_ignoring_extra_daily_fields(client, actors, items, path):
+    data = dict(source_product=items['batch']['name'], target_product=items['finished']['name'], cases=2,
+                best_by='2030-06-01', undated=True, emptied_bags=None)
+    response = client.post(path, json=data, headers=headers(actors['owner']['key']))
+    assert response.status_code == 200, response.text
+    assert response.json()['output_lot_code'] == items['batch']['lot_code']
+    assert 'daily_pack' not in response.json()
