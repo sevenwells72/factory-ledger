@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:49 — B55 Follow staged order and note unstaged Make inputs
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/ledger-ticket.js`, `dashboard/make-formula.js`, `exceptions_enforcement.py`, `formula_entry.py`, `ingredient_staging.py`, `main.py`, `tests/test_batch_lot_balances_round_d.py`, `tests/test_ingredient_staging.py`, `ticket_actions.py`
+- **What changed:** Use staged FIFO and show a draft note when nothing is staged. Flag a short draw when staged pounds run out.
+- **Why:** Decision 404 keeps book shortages separate from missing staging.
+
+---
+
 ## 2026-12-17 22:49 — B26 Record physical staging and returns for Arturo and Michael
 - **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ingredient-staging.js`, `docs/ARCHITECTURE-MAP.md`, `ingredient_staging.py`, `main.py`, `migrations/160_ingredient_staging.sql`, `migrations/down/160_ingredient_staging_down.sql`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_ingredient_staging.py`, `tests/test_ingredient_staging_off.js`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`
 - **What changed:** Show supplier codes and delivery dates. Save over-book and over-return evidence, including zero balance and retries. Hide the panel until its migration is active.
