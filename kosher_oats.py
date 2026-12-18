@@ -109,10 +109,9 @@ def split(cur, violations):
 
 
 def uses_kosher_oats(product):
-    # False is an explicit decision too. Only a pre-126 row has no mark.
-    if product.get('needs_yoshon') is not None:
-        return product['needs_yoshon'] or product.get('customer_needs_yoshon', False)
-    return a12.tier(product) == a12.EXTRA or (product.get('brand') or '').strip() in BRANDS
+    # Keep the existing protection for new products and later tier upgrades.
+    return bool(product.get('needs_yoshon') or product.get('customer_needs_yoshon')
+                or a12.tier(product) == a12.EXTRA or (product.get('brand') or '').strip() in BRANDS)
 
 
 def _full(cur, product):
@@ -141,21 +140,41 @@ def make_customer(cur, customer_id, lock):
     return dict(customer)
 
 
+from contextvars import ContextVar
+
+request_outputs = ContextVar('request_outputs', default=None)
+
+
 def regular_output_ids(cur):
+    cache = request_outputs.get()
+    if cache is None:
+        return _regular_outputs(cur)
+    if 'lots' not in cache:
+        cache['lots'] = _regular_outputs(cur)
+    return cache['lots']
+
+
+def explain_regular():
+    _fail(409, 'YOSHON_REQUIRED',
+          'This customer or product needs Yoshon in season. This lot was made with regular oats. Choose another lot.',
+          'Este cliente o producto requiere avena Yoshon en temporada. Este lote se hizo con avena regular. Elige otro lote.')
+
+
+def _regular_outputs(cur):
     """Positive evidence of regular oats in an in-season Make, including packed descendants.
 
     A stock Make may have no customer until Ship. Do not infer anything from a
     missing recipe or a finished lot's tier. A released oats hold clears its own
     Make only. UNION stops at an already visited lot even for reworked stock.
     """
-    cur.execute("SELECT 1 FROM migration_markers WHERE name='126_yoshon_marks'")
+    cur.execute("SELECT applied_at FROM migration_markers WHERE name='126_yoshon_marks'")
     if not cur.fetchone() or not yashan_season.in_season(cur):
         return []
     import wrong_lot
     import wrong_lot_holds
     corrections = """
             UNION ALL
-            SELECT c.entry_transaction_id, u.lot_id, u.quantity_lb
+            SELECT c.entry_transaction_id, u.lot_id, u.quantity_lb, c.created_at
               FROM wrong_lot_corrections c
               JOIN ledger_current_transactions ct ON ct.id IN (c.transaction_id, c.second_transaction_id)
                    AND ct.effective_status='posted'
@@ -165,15 +184,16 @@ def regular_output_ids(cur):
     # Include both sides of a linked correction. A full correction replaces the
     # wrong input, a partial one leaves both lots in the recorded batch.
     cur.execute(f"""WITH RECURSIVE lines AS MATERIALIZED (
-            SELECT eff.id, {wrong_lot_holds._DAY} AS made_on, i.lot_id, i.quantity_lb
+            SELECT eff.id, {wrong_lot_holds._DAY} AS made_on, i.lot_id, i.quantity_lb, raw.created_at
               FROM ledger_current_transactions eff JOIN transactions raw ON raw.id=eff.id
               JOIN ledger_current_transaction_lines i ON i.transaction_id=eff.id
-             WHERE eff.effective_status='posted' AND eff.type IN ('make','pack') AND i.lot_id IS NOT NULL
+             WHERE raw.created_at >= (SELECT applied_at FROM migration_markers WHERE name='126_yoshon_marks')
+               AND eff.effective_status='posted' AND eff.type IN ('make','pack') AND i.lot_id IS NOT NULL
         ), inputs AS (
-            SELECT id, lot_id, quantity_lb FROM lines WHERE quantity_lb<0
+            SELECT id, lot_id, quantity_lb, created_at FROM lines WHERE quantity_lb<0
             {corrections}
         ), movements AS (
-            SELECT o.id, o.made_on, i.lot_id AS input, o.lot_id AS output
+            SELECT o.id, o.made_on, i.lot_id AS input, o.lot_id AS output, max(i.created_at) AS evidence_at
               FROM lines o JOIN inputs i ON i.id=o.id
              WHERE o.quantity_lb>0
              GROUP BY o.id, o.made_on, i.lot_id, o.lot_id HAVING SUM(i.quantity_lb)<0
@@ -182,10 +202,12 @@ def regular_output_ids(cur):
               JOIN lots l ON l.id=m.input
               JOIN products p ON p.id=l.product_id AND p.kosher_controlled
              WHERE l.kosher_tier='regular'
+               AND l.created_at >= (SELECT applied_at::timestamp FROM migration_markers WHERE name='103_yoshon_receiving')
+               AND l.entry_source='received'
                AND EXISTS (SELECT 1 FROM yashan_seasons s WHERE s.replaced_at IS NULL
                            AND s.starts_on<=m.made_on AND (s.ends_on IS NULL OR m.made_on<s.ends_on))
-               AND NOT EXISTS (SELECT 1 FROM lot_holds h WHERE h.transaction_id=m.id AND h.lot_id=m.output
-                               AND h.reason_code='KOSHER_OATS_NOT_YASHAN' AND h.released_at IS NOT NULL)
+               AND NOT EXISTS (SELECT 1 FROM lot_holds h WHERE h.lot_id=m.output
+                               AND h.reason_code IN ('KOSHER_OATS_NOT_YASHAN','OWNER_REHOLD','WRONG_LOT_CORRECTION') AND h.released_at >= m.evidence_at)
             UNION
             SELECT m.output FROM movements m JOIN regular r ON r.lot_id=m.input
         ) SELECT lot_id FROM regular""")

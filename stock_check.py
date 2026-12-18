@@ -165,7 +165,7 @@ class _Needs:
         """Take up to lb from stock; returns what is missing."""
         kinds = self.stock.setdefault(pid, {})
         only, first = self.rule(batch, pid)
-        for kind in sorted(kinds, key=lambda k: (k != first, k)):
+        for kind in sorted(kinds, key=lambda k: (k != first, k != 'regular_output', k)):
             if yoshon and kind == 'regular_output':
                 continue
             if only and kind != only:
@@ -210,7 +210,7 @@ class _Needs:
         """Cover lb of batch `pid`: stock, then what is left of batches already asked for above,
         then whole batches. Adds each use of an ingredient to `missing` (see total); returns
         the number of batches, or None when FL cannot tell."""
-        yoshon = yoshon or (bool(self.products[pid].get('needs_yoshon')) and yashan_season.in_season(self.cur))
+        yoshon = yoshon or ('needs_yoshon' in self.products[pid] and kosher_oats.uses_kosher_oats(self.products[pid]) and yashan_season.in_season(self.cur))
         lb = self.draw(pid, lb, yoshon=yoshon)
         unknown = False
         # Leftovers from a planned regular batch cannot cover a Yoshon order.
@@ -286,7 +286,7 @@ def to_make(api, cur):
             continue
         item = short.setdefault(pid, {'short_lb': 0.0, 'first_date': None, 'planned_lb': 0.0, 'orders': []})
         item['short_lb'] += numbers['shortage_lb']
-        if order['needs_yoshon'] or products[pid].get('needs_yoshon'):
+        if order['needs_yoshon'] or ('needs_yoshon' in products[pid] and kosher_oats.uses_kosher_oats(products[pid])):
             marked_lb[pid] += numbers['shortage_lb']
         item['planned_lb'] += min(numbers['shortage_lb'], numbers['covered_lb'])
         wanted = order['requested_ship_date']

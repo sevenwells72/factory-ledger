@@ -24,6 +24,7 @@ def marked(db_cursor, seasons_world):
     db_cursor.execute("""INSERT INTO customers(name) VALUES ('Sunshine Granola'), ('Setton Farms'),
                        ('Sunshine'), ('Sunshine Bakery') RETURNING name,id""")
     customers = {r['name']: r['id'] for r in db_cursor.fetchall()}
+    db_cursor.execute("INSERT INTO migration_markers(name,applied_at) VALUES ('103_yoshon_receiving',now()-interval '1 day') ON CONFLICT DO NOTHING")
     db_cursor.execute(UP)
     return seasons_world, customers
 
@@ -31,6 +32,7 @@ def marked(db_cursor, seasons_world):
 def test_seed_is_exact_and_rerunnable(db_cursor, seasons_world):
     w = seasons_world
     db_cursor.execute(HOLDS.read_text())
+    db_cursor.execute((MIG/'103_yoshon_receiving.sql').read_text())
     extra = _product(db_cursor, 'extra', 'batch', w['token'], kosher_tier='extra_kosher')
     db_cursor.execute(UP)
     db_cursor.execute(UP)
@@ -42,7 +44,7 @@ def test_seed_is_exact_and_rerunnable(db_cursor, seasons_world):
     db_cursor.execute(UP)
     db_cursor.execute("UPDATE products SET needs_yoshon=false WHERE id=%s", (w['sunshine']['id'],))
     db_cursor.execute(UP)
-    assert kosher_oats.required_tier(db_cursor, w['sunshine'], w['oats']['id']) is None
+    assert kosher_oats.required_tier(db_cursor, w['sunshine'], w['oats']['id']) == 'extra_kosher'
 
 
 @pytest.mark.parametrize('sku,customer,required', [
@@ -174,7 +176,8 @@ def test_reservations_do_not_steal_yoshon_stock_or_credit_an_ineligible_lot(clie
     with pytest.raises(HTTPException) as error:
         main._validate_allocation_addition(db_cursor, {'product_id': pid, 'line_id': line,
                                            'quantity_lb': 105}, 5, lot_id=lot)
-    assert error.value.detail['error_code'] == 'LOT_NOT_ELIGIBLE'
+    assert error.value.detail['error_code'] == 'YOSHON_REQUIRED'
+    assert 'avena regular' in error.value.detail['message_es']
     other, _ = _seed_order(db_cursor, customers['Sunshine Bakery'], w['token'], ship_date=day(1))
     ordinary = _add_line(db_cursor, other, pid, 5)
     _allocate(db_cursor, other, ordinary, pid, 5, lot_id=lot)
@@ -224,7 +227,86 @@ def test_sku_reservation_cannot_turn_regular_stock_into_yoshon(client, db_cursor
     with pytest.raises(HTTPException) as error:
         main._validate_allocation_addition(db_cursor, {'product_id': pid, 'line_id': line,
                                            'quantity_lb': 110, 'sku': 'oats'}, 110)
-    assert error.value.detail['coverable_lb'] == 100
+    assert error.value.detail['error_code'] == 'YOSHON_REQUIRED'
     _allocate(db_cursor, order, line, pid, 110)
     _, lines = main._load_sales_order_readiness(db_cursor, [{'id': order}])
     assert lines[line]['readiness']['shortage_lb'] == 10
+
+
+def test_new_brand_and_later_tier_are_protected(db_cursor, marked):
+    w, _ = marked
+    p = _product(db_cursor, 'new', 'batch', w['token'], brand='Setton')
+    assert kosher_oats.uses_kosher_oats(p)
+    db_cursor.execute("UPDATE products SET brand=NULL,kosher_tier='extra_kosher' WHERE id=%s RETURNING *", (p['id'],))
+    assert kosher_oats.uses_kosher_oats(db_cursor.fetchone())
+
+
+def test_no_historical_default_restriction(client, db_cursor, marked, actors):
+    w, _ = marked
+    key = actors['floor']['key']
+    made = confirmed_commit(client, prepare(client, '/make/prepare', make_body(w['regular']), key), key).json()
+    assert made['lot_id'] in kosher_oats.regular_output_ids(db_cursor)
+    for marker in ('103_yoshon_receiving','126_yoshon_marks'):
+        db_cursor.execute('SAVEPOINT cutoff')
+        db_cursor.execute('UPDATE migration_markers SET applied_at=clock_timestamp() WHERE name=%s', (marker,))
+        assert made['lot_id'] not in kosher_oats.regular_output_ids(db_cursor)
+        db_cursor.execute('ROLLBACK TO cutoff')
+
+
+def test_ship_explains_regular_oats(client, db_cursor, marked, actors):
+    import main
+    from fastapi import HTTPException
+    w, customers = marked
+    key = actors['floor']['key']
+    confirmed_commit(client, prepare(client, '/make/prepare', make_body(w['regular']), key), key)
+    order, _ = _seed_order(db_cursor, customers['Setton Farms'], w['token'], ship_date=day(1))
+    line = _add_line(db_cursor, order, w['regular']['id'], 110)
+    with pytest.raises(HTTPException) as err:
+        main._sales_order_ship_plan(db_cursor, w['regular']['id'], line, 110, require_full=True)
+    assert 'regular oats' in err.value.detail['message']
+    assert 'avena regular' in err.value.detail['message_es']
+
+
+def test_rehearsal_lists_compare_products(db_cursor, marked):
+    w, _ = marked
+    db_cursor.execute(UP)
+    rows = db_cursor.fetchall()
+    assert all(r['previously_covered'] and r['needs_yoshon'] for r in rows)
+    assert {r['name'] for r in rows} == {w['sunshine']['name'], w['setton']['name']}
+
+
+def test_one_walk_per_request(monkeypatch):
+    walks = []
+    monkeypatch.setattr(kosher_oats, '_regular_outputs', lambda cur: walks.append(cur) or [])
+    for _ in range(2):
+        token = kosher_oats.request_outputs.set({})
+        try:
+            for _ in range(20):
+                kosher_oats.regular_output_ids(None)
+        finally:
+            kosher_oats.request_outputs.reset(token)
+    assert len(walks) == 2
+
+
+def test_timed_stock_walk(db_cursor, marked):
+    """Reproducible synthetic load. No customer or production data."""
+    import time
+    w, _ = marked
+    db_cursor.execute("""WITH made AS (
+        INSERT INTO transactions(type,timestamp) SELECT 'make',now() FROM generate_series(1,10000)
+        RETURNING id)
+        INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb)
+        SELECT id, p,l,q FROM made CROSS JOIN (VALUES (%s,%s,-1),(%s,%s,1)) AS v(p,l,q)""",
+        (w['oats']['id'], w['reg']['id'], w['regular']['id'], w['reg_batch_lot']['id']))
+    db_cursor.execute("ANALYZE transactions, transaction_lines")
+    token = kosher_oats.request_outputs.set({})
+    try:
+        start = time.perf_counter()
+        ids = kosher_oats.regular_output_ids(db_cursor)
+        after = time.perf_counter()
+        assert w['reg_batch_lot']['id'] in ids
+        for _ in range(99):
+            assert kosher_oats.regular_output_ids(db_cursor) is ids
+        print('10,000 Makes, first walk and 99 cache hits in seconds', after-start, time.perf_counter()-after)
+    finally:
+        kosher_oats.request_outputs.reset(token)

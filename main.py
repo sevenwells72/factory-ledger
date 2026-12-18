@@ -247,7 +247,11 @@ def _structured_error(payload: dict, status_code: int) -> dict:
 
 @app.middleware("http")
 async def write_response_envelope(request, call_next):
-    response = await call_next(request)
+    token = kosher_oats.request_outputs.set({})
+    try:
+        response = await call_next(request)
+    finally:
+        kosher_oats.request_outputs.reset(token)
     if request.method not in _WRITE_ENVELOPE_METHODS:
         return response
     if "application/json" not in (response.headers.get("content-type") or ""):
@@ -1061,6 +1065,7 @@ def _sales_order_ship_plan(
     lock: bool = True,
     persist_expired: bool = True,
     lot_allocations: Optional[list] = None,
+    require_full: bool = False,
 ) -> dict:
     """Plan one SO line, preserving explicit physical lots when supplied."""
     lots = available_lots_for_product(
@@ -1071,7 +1076,8 @@ def _sales_order_ship_plan(
         persist_expired=persist_expired,
         released_by=released_by,
     )
-    lots = kosher_tiers.sale_lots(cur, product_id, lots, line_id=line_id)
+    excluded = set()
+    lots = kosher_tiers.sale_lots(cur, product_id, lots, line_id=line_id, excluded=excluded)
     by_lot = {int(lot["lot_id"]): lot for lot in lots}
     allocations = _active_allocation_rows(cur, product_id)
     own_lot_rows = [
@@ -1109,6 +1115,8 @@ def _sales_order_ship_plan(
             raise HTTPException(422, {'error_code': 'INVALID_LOT_ALLOCATIONS',
                                      'message': 'Select each lot once; lot quantities must add up to the shipment quantity.'})
         for selected in lot_allocations:
+            if int(selected['lot_id']) in excluded:
+                kosher_oats.explain_regular()
             lot = by_lot.get(int(selected['lot_id']))
             qty = float(selected['quantity_lb'])
             own_cover = min(float(lot['reserved_this_line_lot'] or 0),
@@ -1153,6 +1161,8 @@ def _sales_order_ship_plan(
             add_lot_take(lot, take)
             remaining -= take
 
+    if require_full and remaining > BALANCE_EPSILON and excluded:
+        kosher_oats.explain_regular()
     actual_ship = max(0.0, float(requested_lb) - remaining)
     lot_allocated_take = sum(item["quantity_lb"] for item in allocation_takes)
     sku_cover_needed = max(0.0, actual_ship - lot_allocated_take)
@@ -1846,6 +1856,8 @@ def _validate_allocation_addition(
         # A reservation by SKU needs the same usable pounds as an explicit lot.
         free = sum(lot["takeable"] for lot in available_lots_for_product(cur, product_id)
                    if lot["lot_id"] not in restricted)
+        if lot_id is None and free + BALANCE_EPSILON < quantity_lb <= coverable:
+            kosher_oats.explain_regular()
         coverable = min(coverable, free)
     lot_coverable = None
     lot_code = None
@@ -1872,7 +1884,7 @@ def _validate_allocation_addition(
             )
         kosher_tiers.require_sources(cur, product, [lot_id])
         if lot_id in restricted:
-            _allocation_error("LOT_NOT_ELIGIBLE", "This lot cannot be reserved for this order.", lot_id=lot_id)
+            kosher_oats.explain_regular()
         lot_code = lot["lot_code"]
         cur.execute(
             """SELECT COALESCE(SUM(quantity_lb), 0) AS allocated
@@ -8417,8 +8429,14 @@ def _ship_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
     # inventory_shipped shrink below).
     if req.lot_code:
         lot_holds.refuse(cur, [lot['lot_id'] for lot in all_lots if lot['lot_code'].lower() == req.lot_code.lower()])
-    all_lots = kosher_tiers.sale_lots(cur, product['id'], all_lots, customer_id=customer_id)
+    excluded = set()
+    all_lots = kosher_tiers.sale_lots(cur, product['id'], all_lots, customer_id=customer_id, excluded=excluded)
     plan_lots = all_lots
+    if req.lot_code and excluded:
+        cur.execute('SELECT id FROM lots WHERE id=ANY(%s) AND lower(lot_code)=lower(%s)', (list(excluded),req.lot_code))
+        if cur.fetchone():
+            kosher_oats.explain_regular()
+        excluded.clear()
     if req.lot_code:
         plan_lots = [
             lot for lot in all_lots
@@ -8432,6 +8450,8 @@ def _ship_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
 
     plan = _takeable_deduction_plan(plan_lots, req.quantity_lb)
     if plan["short_lb"] > BALANCE_EPSILON:
+        if excluded:
+            kosher_oats.explain_regular()
         raise HTTPException(
             status_code=400,
             detail=f"Insufficient total inventory for {product['name']}. "
@@ -14078,7 +14098,9 @@ SALES_ORDER_READINESS_SQL = """
         SELECT sol.id AS line_id, sol.sales_order_id, sol.product_id,
                so.requested_ship_date,
                ((to_jsonb(customer)->>'needs_yoshon')::boolean OR
-                (to_jsonb(product)->>'needs_yoshon')::boolean) AS needs_yoshon,
+                (to_jsonb(product)->>'needs_yoshon')::boolean OR
+                ((to_jsonb(product)->>'needs_yoshon') IS NOT NULL AND
+                 (product.kosher_tier='extra_kosher' OR btrim(product.brand) IN ('Sunshine','Setton')))) AS needs_yoshon,
                COALESCE(sof.ready, false) AS order_ready,
                GREATEST(0, sol.quantity_lb - COALESCE(se.shipped_effective_lb, 0))
                    AS remaining_lb,

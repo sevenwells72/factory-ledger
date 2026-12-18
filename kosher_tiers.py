@@ -272,7 +272,9 @@ def receipt_evidence(cur, transactions, lots):
 
 
 def sale_product(cur, product_id, *, customer_id=None, line_id=None):
-    cur.execute('''SELECT p.kosher_tier, (to_jsonb(p)->>'needs_yoshon')::boolean OR
+    cur.execute('''SELECT p.kosher_tier, ((to_jsonb(p)->>'needs_yoshon') IS NOT NULL AND
+                      (p.kosher_tier='extra_kosher' OR btrim(p.brand) IN ('Sunshine','Setton'))) OR
+                      (to_jsonb(p)->>'needs_yoshon')::boolean OR
                       (to_jsonb(c)->>'needs_yoshon')::boolean AS needs_yoshon
                    FROM products p LEFT JOIN customers c ON c.id=COALESCE(%s, (
                        SELECT so.customer_id FROM sales_order_lines sol
@@ -281,7 +283,7 @@ def sale_product(cur, product_id, *, customer_id=None, line_id=None):
     return cur.fetchone()
 
 
-def sale_lots(cur, product_id, lots, *, customer_id=None, line_id=None):
+def sale_lots(cur, product_id, lots, *, customer_id=None, line_id=None, excluded=None):
     """Allocation/shipping retain only extra lots for an extra finished SKU, and
     never a lot on hold (migration 105, lot_holds)."""
     import lot_holds
@@ -290,6 +292,8 @@ def sale_lots(cur, product_id, lots, *, customer_id=None, line_id=None):
     if product and product['needs_yoshon'] and lots:
         import kosher_oats
         regular = set(kosher_oats.regular_output_ids(cur))
+        if excluded is not None:
+            excluded.update(lot['lot_id'] for lot in lots if lot['lot_id'] in regular)
         lots = [lot for lot in lots if lot['lot_id'] not in regular]
     if not product or tier(product)!=EXTRA:
         return lots

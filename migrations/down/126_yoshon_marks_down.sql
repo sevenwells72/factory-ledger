@@ -6,7 +6,7 @@ BEGIN
            OR EXISTS (SELECT 1 FROM customers WHERE needs_yoshon IS DISTINCT FROM
                       (lower(btrim(name)) IN ('sunshine','sunshine granola','setton farms')))
            OR EXISTS (SELECT 1 FROM products WHERE needs_yoshon IS DISTINCT FROM
-                      (btrim(coalesce(brand,'')) IN ('Sunshine','Setton','Setton Farms') OR kosher_tier='extra_kosher')) THEN
+                      (btrim(coalesce(brand,'')) IN ('Sunshine','Setton') OR kosher_tier='extra_kosher')) THEN
             RAISE EXCEPTION '126 has customer tickets or changed Yoshon marks; keep it';
         END IF;
         DELETE FROM migration_markers WHERE name='126_yoshon_marks';
