@@ -108,7 +108,9 @@ def test_flag_off_disables_selection_and_keeps_the_public_key_read_only(client, 
     assert r.status_code == 403 and code(r) == 'DASHBOARD_KEY_READ_ONLY'
 
 
-def test_flag_on_without_migration_reports_mode_on_but_unavailable_and_blocks(client, actors):
+def test_flag_on_without_migration_reports_mode_on_but_unavailable_and_blocks(client, actors, db_cursor):
+    # Restore the pre-091 schema without committing the shared test transaction.
+    db_cursor.execute(DOWN.read_text().replace('BEGIN;', '').replace('COMMIT;', ''))
     cfg = client.get('/auth/session/config').json()
     # MODE stays on (the UI must show "unavailable", never fall back to key/PIN prompts).
     assert cfg['person_select_enabled'] is True

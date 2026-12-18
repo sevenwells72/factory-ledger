@@ -6,7 +6,7 @@
 //   3. Office → New order and Office → Close order "Recorded — receipt …" screens:
 //      "Back to dashboard" sits right after "Another office action", relabels in ES,
 //      and goes home.
-// Real local FastAPI over a throwaway local PostgreSQL DB (fl_person_browser_home_<pid>),
+// Real local FastAPI over a throwaway local PostgreSQL DB (factory_ledger_test_ui_home_<pid>),
 // seeded by tests/visual/person_selection_fixture.py and dropped afterwards. No route
 // stubs, never staging or production.
 import assert from 'node:assert/strict';
@@ -18,7 +18,7 @@ import {fileURLToPath} from 'node:url';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const port = Number(process.env.HOME_NAV_PORT || 8133), origin = `http://127.0.0.1:${port}`, base = origin + '/dashboard';
-const db = `fl_person_browser_home_${process.pid}`, dbUrl = `postgresql://127.0.0.1:5432/${db}`;
+const db = `factory_ledger_test_ui_home_${process.pid}`, dbUrl = `postgresql://127.0.0.1:5432/${db}`;
 const out = path.join(root, '.venv-test/back-to-dashboard');
 const sh = (cmd, args) => execFileSync(cmd, args, {cwd: root, stdio: 'pipe'});
 const home = '/dashboard/index.html';

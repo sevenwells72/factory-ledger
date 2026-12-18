@@ -353,6 +353,7 @@ ROUTE_ACTIONS = {
     # A3b /exceptions writes (named actors only; kind-specific owner checks in the handler)
     ('POST', '/exceptions/{exception_id}/resolve'): 'resolve_exception',
     ('POST', '/exceptions/{exception_id}/resolve/prepare'): 'resolve_exception',
+    ('POST', '/order-confirmations/{order_id}/check'): 'approve_exception',  # Also verify the named owner in the handler.
     ('POST', '/supplier-joins/preview'): 'approve_exception',
     ('POST', '/supplier-joins/confirm'): 'approve_exception',
     ('POST', '/exceptions/{exception_id}/approve'): 'approve_exception',
@@ -410,6 +411,9 @@ UNGATED_ROUTES = frozenset({
     ('POST', '/purchase-requests/{request_id}/link'),    # 114: Luz or Michael only, checked in the handler
     ('POST', '/purchase-requests/{request_id}/unlink'),  # 114: same
     ('POST', '/purchase-requests/{request_id}/cancel'),  # 114: Luz or Michael; Arturo his own while not ordered
+    ('POST', '/order-drafts'),  # Named office people checked by order_drafts.authorize
+    ('POST', '/order-drafts/{draft_id}/discard'),
+    ('POST', '/order-confirmations/{order_id}/send'),
     ('POST', '/ready-check/{order_id}'),             # 117: Arturo or Michael only, checked in the handler; a record, no stock
 })
 

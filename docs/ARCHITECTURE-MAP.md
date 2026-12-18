@@ -103,6 +103,8 @@ Pointer syntax: file::text means search that file for that exact text (a section
 - Risk: **High**
 
 ### Sales orders and customers
+
+- Saved drafts and outgoing confirmation (121): `order_drafts.py` stores unposted Office forms and original files. `order_tickets.py` checks the version and finishes the draft under the create ticket lock. `order_confirmation.py` reads a narrow order projection and records only staff-requested sends. `scripts/notice_reminders.py` queues weekday staff reminders only. See `dashboard/order-drafts.js`, `dashboard/order-confirmation.js`, `tests/test_order_drafts.py` and `docs/order-drafts.md`.
 - Code:
   - `main.py::@app.post("/customers"`, `main.py::def _create_sales_order_core`
   - Routes `/sales/*` and `/export/*` sit between `main.py::# REASON CODES ENDPOINT` and `main.py::# ADMIN PRODUCT & BOM MANAGEMENT`, with no section banner. Find them with `grep -n '^@app.*"/sales' main.py`.
