@@ -72,6 +72,8 @@ ROUTES = frozenset({
     ('POST', '/notices/{notice_id}/read'),
     ('POST', '/notices/read-all'),
     ('POST', '/notices/test'),
+    ('GET', '/notices/office-contact'),
+    ('POST', '/notices/office-contact'),
 })
 
 _worker = {'lock': threading.Lock(), 'thread': None, 'again': False}
@@ -479,6 +481,40 @@ def run_reminders(api, cur, today, rules=None):
 # ---------------------------------------------------------------------------
 # 5. Routes: each person's own list
 # ---------------------------------------------------------------------------
+class OfficeContact(BaseModel, extra='forbid'):
+    previous: Optional[str]
+    email: str
+
+
+def _office_contact(api, request, change=None):
+    # 109 stores just Luz's address. Michael uses service configuration,
+    # Arturo has list-only notices and Miriam has no notice routing.
+    from order_confirmation import address_ok
+    me = _me(api, request)
+    with api.get_transaction() as cur:
+        if (permissions.role_of(me) != permissions.OWNER
+                or me['id'] != recipient_actor(cur, 'Michael')):
+            _fail(403, 'OWNER_REQUIRED', 'Only Michael can manage contacts.',
+                  'Solo Michael puede administrar los contactos.')
+        if not active(cur):
+            _fail(503, 'NOTICES_UNAVAILABLE', 'Contacts unavailable.', 'Contactos no disponibles.')
+        if change is None:
+            cur.execute("SELECT email FROM notice_people WHERE display_name='Luz' AND NOT use_alert_email_to")
+        else:
+            if not address_ok(change.email):
+                _fail(422, 'INVALID_EMAIL', 'Enter one valid email address.',
+                      'Escribe una sola dirección de correo válida.')
+            cur.execute("""UPDATE notice_people SET email=%s
+                           WHERE display_name='Luz' AND NOT use_alert_email_to
+                             AND email IS NOT DISTINCT FROM %s RETURNING email""",
+                        (change.email, change.previous))
+        row = cur.fetchone()
+        if not row:
+            _fail(409, 'CONTACT_CHANGED', 'Reopen the contact and check the current address.',
+                  'Vuelve a abrir el contacto y revisa el correo actual.')
+        return {'email': row['email']}
+
+
 class TestNotice(BaseModel):
     person: Literal['Michael', 'Luz', 'Arturo']
 
@@ -563,6 +599,14 @@ def register_routes(app, api):
             cur.execute('''UPDATE notices SET read_at=clock_timestamp()
                            WHERE recipient_actor_id=%s AND read_at IS NULL''', (me['id'],))
             return {'marked_read': cur.rowcount}
+
+    @app.get('/notices/office-contact')
+    def office_contact(request: Request, _: bool = Depends(api.verify_api_key)):
+        return _office_contact(api, request)
+
+    @app.post('/notices/office-contact')
+    def update_office_contact(change: OfficeContact, request: Request, _: bool = Depends(api.verify_api_key)):
+        return _office_contact(api, request, change)
 
     @app.post('/notices/test')
     def test_notice(req: TestNotice, request: Request, _: bool = Depends(api.verify_api_key)):
