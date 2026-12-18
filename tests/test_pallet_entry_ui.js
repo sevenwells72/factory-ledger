@@ -93,6 +93,13 @@ test('B11: the page says when FL made the order Ready from these pallets',async(
  assert.equal((await run(page({lines:[entry()],products:[granola(3)],status:'short',ready_from_pallets:true,ready_source:null}))).find('ready'),undefined);
  assert.match(read('pallets.js'),/Este pedido está listo para enviar\./);assert.match(read('pallets.js'),/Listo, sale incompleto\./);
 });
+test('B11: when the Ready mark could not be read the pallets are shown and the page says so in both languages',async()=>{
+ const p=await run(page({lines:[entry()],products:[granola(3)],status:'short',ready_from_pallets:null,ready_source:null,ready_unavailable:true}));
+ assert.equal(p.find('ready'),undefined);assert.equal(p.find('readyUnavailable').textContent,'FL could not read whether this order is Ready. The pallets below are saved. Refresh the page in a moment.');
+ assert.match(p.text(),/Granola 25 LB \| 4 cases \| 3 cases \| short by 1 case/);
+ assert.match(read('pallets.js'),/FL no pudo leer si este pedido está listo\. Las tarimas de abajo están guardadas\. Actualiza la página en un momento\./);
+ assert.equal((await run(page({ready_unavailable:false}))).find('readyUnavailable'),undefined);
+});
 test('people who may not enter see everything and no form or button',async()=>{
  const p=await run(page({can_write:false,products:[granola(3)],lines:[entry()],status:'short'}),()=>{});
  assert.match(p.text(),/Arturo or Michael enter the pallets\. You can look\./);assert.match(p.text(),/Granola 25 LB · 3 cases/);

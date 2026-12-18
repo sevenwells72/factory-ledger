@@ -19,6 +19,8 @@ not Ready any more.
 With migration 130 (card B11) Ready comes from the pallets: `watch` runs `ready_from_pallets.sync`
 after the save and before it compares, so an order whose pallets now match is Ready (Luz is told)
 and an edited order whose pallets no longer match loses that Ready (Arturo is told).
+Each time a Ready from the pallets comes off an order that is still open with something to ship,
+Luz gets one "No longer Ready" notice (`not_ready`; owner, 2026-12-17, issue 387).
 """
 from contextlib import contextmanager
 from datetime import datetime
@@ -213,16 +215,77 @@ def _tell_ready(api, cur, who, before, after):
             link=order_link(after['id']))      # keyed by the moment of the tick: two saves at once tell her once
 
 
-def sync_ready(api, cur, order_id, who):
+def sync_ready(api, cur, order_id, who, cause=None):
     """`ready_from_pallets.sync` outside `watch` (a recorded, voided or restored shipment), with the
     same notice to Luz when it makes a fresh Ready. The caller runs it in a savepoint."""
-    result = ready_from_pallets.sync(cur, order_id, who)
-    if order_id is not None and person_notices.active(cur):
-        # Whether or not this run changed anything: a Ready from the pallets has its notice (see `_tell_ready`).
-        after = snapshot(cur, order_id)
-        if after and after.get('ready_source'):
-            _tell_ready(api, cur, who or 'Factory Ledger', after, after)
+    result = ready_from_pallets.sync(cur, order_id, who, api=api, cause=cause)
+
+    def tell():
+        if order_id is not None and person_notices.active(cur):
+            # Whether or not this run changed anything: a Ready from the pallets has its notice (see `_tell_ready`).
+            after = snapshot(cur, order_id)
+            if after and after.get('ready_source'):
+                _tell_ready(api, cur, who or 'Factory Ledger', after, after)
+    # In its own savepoint: a notice that cannot be prepared never undoes the Ready that was just worked out.
+    # The next save of the order asks for the missed notice again (it is keyed by the Ready moment).
+    _safely(cur, f'ready notice, order {order_id}', tell)
     return result
+
+
+_NOT_READY_CAUSE = {
+    'pallets': ('A pallet entry was changed.', 'Se cambió un registro de tarimas.'),
+    'order': ('The order was changed.', 'Se cambió el pedido.'),
+    'shipment': ('A shipment was recorded.', 'Se registró un envío.'),
+    'shipment_change': ('A shipment entry was voided or restored.', 'Se anuló o se restauró un registro de envío.'),
+}
+_NOT_READY_NOW = {
+    'none': ('No pallet is entered for what is still to ship.', 'No hay tarimas registradas para lo que falta por enviar.'),
+    'short': ('The pallets hold less than the order, and going out short is not confirmed for these pallets.',
+              'Las tarimas tienen menos de lo que pide el pedido, y la salida incompleta no está confirmada para estas tarimas.'),
+    'over': ('The pallets hold more than the order asks for.', 'Las tarimas tienen más de lo que pide el pedido.'),
+}
+
+
+def pallets_link(order_id):
+    """The order's Pallets page."""
+    return f'pallets.html?order={order_id}'
+
+
+def not_ready(api, cur, order_id, who, ended_at, cause=None):
+    """Tell Luz, and only Luz, that an order that was Ready from its pallets is not Ready any more
+    (owner, 2026-12-17, issue 387). `ready_from_pallets.sync` calls this when it takes Ready off, in a savepoint.
+
+    Once for each Ready that ended: the notice is keyed by the moment of that Ready. Nothing is said when
+    nothing is left to ship (the shipment has its own notice to Luz) or the order is not open any more
+    (a closed or cancelled order keeps its mark and Arturo has his own notice)."""
+    if not person_notices.active(cur):
+        return []
+    after = snapshot(cur, order_id)
+    if not after or after['state'] != 'open' or not after['waiting']:
+        return []
+    import pallet_entry                       # pallet_entry imports this module
+    rows, _, _, status, _, _ = pallet_entry.compare(cur, order_id)
+    label = _label(after)
+    who = who or 'Factory Ledger'
+    now = api.get_plant_now() if api is not None else datetime.now(permissions.PLANT_TIMEZONE)
+    cause_en, cause_es = _NOT_READY_CAUSE.get(cause, ('', ''))
+    now_en, now_es = _NOT_READY_NOW.get(status, ('', ''))
+    en = [f'Order {label} is no longer Ready to ship.', ' '.join(w for w in (cause_en, now_en) if w),
+          'What is still to ship, and what is on the pallets:']
+    es = [f'El pedido {label} ya no está listo para enviar.', ' '.join(w for w in (cause_es, now_es) if w),
+          'Lo que falta por enviar, y lo que hay en las tarimas:']
+    for p in sorted(rows, key=lambda p: (p['name'], p['product_id'])):
+        ordered, on = ready_from_pallets._amount(p['ordered'], p['unit']), ready_from_pallets._amount(p['on_pallets'], p['unit'])
+        en.append(f"- {p['name']}: ordered {ordered[0]}, on the pallets {on[0]}")
+        es.append(f"- {p['name']}: pedido {ordered[1]}, en las tarimas {on[1]}")
+    en.append(f'Changed by {who} on {now:%Y-%m-%d %H:%M}. Open Pallets for this order to see it.')
+    es.append(f'Cambio hecho por {who} el {now:%Y-%m-%d %H:%M}. Abre Tarimas en este pedido para verlo.')
+    moment = ended_at.isoformat() if ended_at is not None else 'unknown'
+    return person_notices.notify(
+        api, cur, to=['Luz'], kind='order_not_ready', source_key=f'order_not_ready:{order_id}:{moment}',
+        subject=f'No longer Ready: {label}', subject_es=f'Ya no está listo: {label}',
+        body='\n'.join(line for line in en if line), body_es='\n'.join(line for line in es if line),
+        link=pallets_link(order_id))
 
 
 def _notify_difference(api, cur, request, before, after, key):
@@ -325,7 +388,7 @@ def watch(api, cur, request, *, order_id=None, order_number=None, ticket_id=None
             cur.execute('SELECT id FROM sales_orders WHERE order_number=%s', (order_number,))
             row = cur.fetchone()
             oid = row['id'] if row else None
-        ready_from_pallets.sync(cur, oid, _who(request, api))
+        ready_from_pallets.sync(cur, oid, _who(request, api), api=api, cause='order')
     if order_id is not None or order_number is not None:
         _safely(cur, 'ready from the pallets', ready_from_the_pallets)
     if before is None:

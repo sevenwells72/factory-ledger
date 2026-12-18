@@ -48,6 +48,8 @@
     // Card B11: FL made this order Ready from these pallets.
     const ready={pallets:['This order is Ready to ship.','Este pedido está listo para enviar.'],pallets_short:['Ready, going out short.','Listo, sale incompleto.']}[data.ready_source];
     if(ready){const p=ui.el('p',ui.t(ready[0],ready[1]),box);p.dataset.ready=data.ready_source;}
+    // The pallets below are on record; only the Ready mark could not be read this time.
+    if(data.ready_unavailable){const p=ui.el('p',ui.t('FL could not read whether this order is Ready. The pallets below are saved. Refresh the page in a moment.','FL no pudo leer si este pedido está listo. Las tarimas de abajo están guardadas. Actualiza la página en un momento.'),box);p.dataset.readyUnavailable='';}
     const table=ui.el('table',undefined,box);table.dataset.comparison='';const top=ui.el('tr',undefined,ui.el('thead',undefined,table));
     for(const [en,es] of [['Product','Producto'],['Ordered','Pedido'],['On pallets','En tarimas'],['Difference','Diferencia']])ui.el('th',ui.t(en,es),top);
     const body=ui.el('tbody',undefined,table);
