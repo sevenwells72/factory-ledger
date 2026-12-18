@@ -1,0 +1,118 @@
+"""Packing list made from the pallet entry (card B13; needs migration 125, `pallet_entry.py`).
+
+The packing slip (`main.py::def generate_packing_slip`) asks `build` what to print. `build` answers
+None, and the slip stays exactly as it was, when pallet entry is off or the order has no pallet line
+(neither on the floor nor left with a shipment). Otherwise it answers, as plain text ready to draw:
+
+* `rows`, one per product, with ORDERED and SHIPPED.
+  - ORDERED is the whole quantity on the order's lines of that product (cancelled lines left out).
+  - SHIPPED, while no shipment of the order stands, is what is on the pallets now.
+  - SHIPPED, once a shipment stands, is only what really left with the shipments that stand, all of
+    them together. Pallets still on the floor for a later load are NOT added to it: they have not
+    left. They are listed in `pallets`, and the slip heads that list "not shipped yet".
+  - A service line (a pallet charge, freight) shows its count in both columns, as the slip always did.
+* `pallets`: the pallet lines on the floor (pallet number, product, the date on the label, count).
+* `pallets_left`: the pallet lines, or the part of one, that left with a shipment that stands.
+* `notes`: "going out short" when it was confirmed for this very comparison, and a warning when the
+  pallets hold more than the order.
+
+A label date is a date read from a pallet label. It is never a lot code and is never printed as one;
+the LOT # column stays with the slip's own rule (oldest lots first before shipping, real lots after).
+This module only reads.
+"""
+from datetime import datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+import pallet_entry
+
+PLANT_TIMEZONE = ZoneInfo('America/New_York')
+NO_DATE = 'No date on label'
+NOT_ORDERED = 'Not on the order'
+OVER_NOTE = 'The pallets hold more than the order. Correct the pallet entry before shipping.'
+# The same words the slip uses to spot a charge line on an order from before the unit was stored.
+NON_WEIGHT_KEYWORDS = ('pallet', 'freight', 'delivery', 'surcharge', 'charge', 'fee')
+
+LINES_SQL = '''SELECT sol.product_id, p.name, p.case_size_lb, sol.quantity_lb, sol.ordered_quantity,
+        COALESCE(p.is_service, false) AS is_service
+    FROM sales_order_lines sol JOIN products p ON p.id = sol.product_id
+    WHERE sol.sales_order_id = %s AND sol.line_status != 'cancelled' ORDER BY sol.id'''
+# Pounds of each product that left with the order's shipments that stand (the slip's own shipment records).
+SHIPPED_SQL = '''SELECT tl.product_id, p.name, p.case_size_lb, SUM(ABS(tl.quantity_lb)) AS lb
+    FROM ledger_current_transaction_lines tl
+    JOIN ledger_current_transactions t ON t.id = tl.transaction_id AND t.effective_status = 'posted'
+    JOIN products p ON p.id = tl.product_id
+    WHERE tl.transaction_id IN (SELECT sl.transaction_id FROM shipment_lines sl JOIN shipments s ON s.id = sl.shipment_id
+                                WHERE s.sales_order_id = %s)
+      AND tl.quantity_lb != 0
+    GROUP BY tl.product_id, p.name, p.case_size_lb ORDER BY p.name, tl.product_id'''
+
+
+def _count(number, unit):
+    text = pallet_entry._num(number)
+    return f"{text} {'case' if unit == 'cases' and text == '1' else unit}"
+
+
+def quantity_text(lb, case_size_lb):
+    """Pounds as the slip prints them: cases with the pounds beside them, or pounds alone without a case size."""
+    lb = Decimal(lb)
+    if case_size_lb and case_size_lb > 0:
+        return f"{_count(lb / Decimal(case_size_lb), 'cases')} ({pallet_entry._num(lb)} lb)"
+    return _count(lb, 'lb')
+
+
+def _pallet_row(e, lb):
+    return {'pallet_number': e['pallet_number'], 'product': e['product'],
+            'label_date': e['label_date'].isoformat() if e['label_date'] else NO_DATE,
+            'count': _count(lb / e['each_lb'], e['unit'])}
+
+
+def build(cur, order_id):
+    """What the slip prints from the pallet entry, or None when the slip stays as it was."""
+    if not pallet_entry.active(cur):
+        return None
+    compared, current, _removed, status, snapshot, left = pallet_entry.compare(cur, order_id)
+    if not current and not left:
+        return None
+    cur.execute(LINES_SQL, (order_id,))
+    products = {}
+    for line in cur.fetchall():
+        legacy_charge = line['ordered_quantity'] is None and any(k in line['name'].lower() for k in NON_WEIGHT_KEYWORDS)
+        p = products.setdefault(line['product_id'], {'product_id': line['product_id'], 'product': line['name'], 'case': line['case_size_lb'],
+                                                     'service': False, 'ordered_lb': Decimal(0), 'count': Decimal(0)})
+        p['service'] = p['service'] or line['is_service'] or legacy_charge
+        p['ordered_lb'] += Decimal(line['quantity_lb'])
+        p['count'] += Decimal(line['ordered_quantity'] if line['ordered_quantity'] is not None else line['quantity_lb'])
+    cur.execute(SHIPPED_SQL, (order_id,))
+    shipped = {r['product_id']: r for r in cur.fetchall()}
+    on_pallets = {p['product_id']: p for p in compared if p['pallet_lb'] > pallet_entry.EPS}
+    # A product that shipped, or sits on a pallet, without a line on the order still shows: nothing is hidden.
+    for extra in sorted(list(shipped.values()) + [{'product_id': p['product_id'], 'name': p['name'], 'case_size_lb': p['case']}
+                                                  for p in on_pallets.values()], key=lambda r: (r['name'], r['product_id'])):
+        products.setdefault(extra['product_id'], {'product_id': extra['product_id'], 'product': extra['name'], 'case': extra['case_size_lb'],
+                                                  'service': False, 'ordered_lb': None, 'count': None})
+    after_shipment = bool(shipped)
+    rows = []
+    for p in products.values():
+        if p['service']:
+            ordered = shipped_text = pallet_entry._num(p['count'])
+        else:
+            ordered = NOT_ORDERED if p['ordered_lb'] is None else quantity_text(p['ordered_lb'], p['case'])
+            if after_shipment:
+                lb = shipped[p['product_id']]['lb'] if p['product_id'] in shipped else 0
+            else:
+                lb = on_pallets[p['product_id']]['pallet_lb'] if p['product_id'] in on_pallets else 0
+            shipped_text = quantity_text(lb, p['case'])
+        rows.append({'product_id': p['product_id'], 'product': p['product'], 'ordered': ordered, 'shipped': shipped_text})
+    notes = []
+    confirmed = pallet_entry._confirmed(cur, order_id, status, snapshot)
+    if confirmed:
+        day = datetime.fromisoformat(confirmed['at']).astimezone(PLANT_TIMEZONE).date().isoformat()
+        notes.append(f"Going out short, confirmed by {confirmed['by']} on {day}")
+    if status == 'over':
+        notes.append(OVER_NOTE)
+    place = lambda e: (e['pallet_number'], e['id'])
+    return {'after_shipment': after_shipment, 'status': status, 'rows': rows, 'notes': notes,
+            'pallets': [_pallet_row(e, e['on_floor_lb']) for e in sorted(current, key=place)],
+            'pallets_left': [_pallet_row(e, e['lb'] - e['on_floor_lb']) for e in sorted(current + left, key=place)
+                             if e['lb'] - e['on_floor_lb'] > pallet_entry.EPS]}
