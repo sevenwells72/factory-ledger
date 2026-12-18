@@ -1,9 +1,9 @@
 # Change Log
 
-## 2026-12-18 01:27 — B63 and B64 · Fixes from the first review
-- **File(s) changed:** `packing_day.py`, `ticket_actions.py`, `write_tickets.py`, `dashboard/entry.js`, `dashboard/entry.html`, `tests/test_packing_day.py`, `tests/test_pilot_entry_ui.js`
-- **What changed:** Keep crumb bag packs on the typed Output lot or first delivery lot while pouches keep their packing-date lots; require acknowledgment when cases outweigh emptied bags; prove exact void and restore balances and date lookup; add bilingual manual-entry guidance and pack refusals. Bump entry.js to v50. Targeted checks: 193 Python and 258 JavaScript tests passed; architecture map passed; independent code review clean.
-- **Why:** Address the four December 18 review findings on PR #435 while the crumb stamp decision in issue #448 remains open.
+## 2026-12-18 08:30 — B63 and B64 · Find pouch packs and trace partial crumb bags
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`, `lot_holds.py`, `lot_trace.py`, `lot_trace_backward.py`, `main.py`, `packing_day.py`, `reconciliation.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_packing_day.py`, `tests/test_pilot_entry_ui.js`, `tests/test_update_notice.js`, `ticket_actions.py`, `write_tickets.py`
+- **What changed:** Keep printed and undated pouch searches, typed or first delivery case lots, normal pounds entry and bag-count warnings. Explicit zero bags link a confirmed lot to the pack for recall and holds without deducting stock. Count 50 lb per empty bag. Cover retries, both trace directions, void and restore.
+- **Why:** Apply #432 and #448 to #435 and retain the first review fixes.
 
 ---
 
