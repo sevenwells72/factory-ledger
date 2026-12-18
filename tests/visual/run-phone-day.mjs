@@ -92,6 +92,9 @@ async function open(person,route){
   page.setDefaultTimeout(20000);
   await page.goto(base+'/dashboard/'+route);
   await btn(person).click();
+  // Pack can render twice while the initial background rules read settles.
+  // Start typing in the final form, not the temporary one shown on name change.
+  if (route === 'entry.html?action=pack') await page.waitForLoadState('networkidle');
 }
 async function post(suffix,click){
   const [r]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(suffix)),click()]);
@@ -139,7 +142,7 @@ try{
     items:[f.products.Ingredient.id,extra].map(product=>({product,quantity:'10',unit:'lb'}))}});
   const initial=await stock();
   assert.equal(initial,'');
-  browser=await chromium.launch();
+  browser=await chromium.launch(process.env.PLAYWRIGHT_CHANNEL ? {channel:process.env.PLAYWRIGHT_CHANNEL} : {});
   await open('Arturo','entry.html?action=receive');
   await choose('product','PS-01');
   await choose('supplier','Person Browser Supplier');
