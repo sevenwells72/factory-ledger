@@ -4430,8 +4430,11 @@
     // Card B65: a "Ready, short" order waits for the office's "ship as it is" (migration 131); nothing is printed until then.
     const shortWaiting = data.state === 'open' && data.ready_source === 'pallets_short' && Boolean(data.short_waiting);
     const shortChosen = data.ready_source === 'pallets_short' ? data.short_approval : null;
+    const shortAtDoor = data.state === 'open' && data.ready_source === 'pallets_short' && !shortWaiting && !shortChosen && Boolean(data.short_at_door);
     const shortOffice = shortWaiting ? SOList.paragraph('Waiting for the office: nothing can be printed until Luz or Michael chooses "Ship as it is" on the Pallets page.')
-      : shortChosen ? SOList.paragraph('Ship as it is: chosen by ' + (shortChosen.by || 'the office') + (shortChosen.at ? ', ' + SOList.stamp(shortChosen.at) : '') + '. The papers can be printed.') : '';
+      : shortChosen ? SOList.paragraph('Ship as it is: chosen by ' + (shortChosen.by || 'the office') + (shortChosen.at ? ', ' + SOList.stamp(shortChosen.at) : '') + '. The papers can be printed.')
+      // Owner, 2026-12-18: corrected at the door after the papers were printed. FL says so; nothing waits for the office.
+      : shortAtDoor ? SOList.paragraph('Going out short, corrected at the door. No office step is needed.') : '';
     const readyWord = !readyByPallets || readyOldTick ? (flag.ready ? 'Marked' : 'Not marked') : SOList.isReady(data) ? SOList.statusWord(data) : 'Not ready';
     const readyFacts = !readyByPallets ? SOList.paragraph(flag.ready ? [flag.ready_by ? 'Marked by ' + flag.ready_by : 'Marked', flag.ready_at ? SOList.stamp(flag.ready_at) : ''].filter(Boolean).join(' · ') : 'Not marked')
       : readyOldTick ? SOList.paragraph(['Ticked by hand before Ready came from the pallets', readyStamp].filter(Boolean).join(' · ')) + SOList.paragraph('Untick to take it off. It cannot be ticked again by hand.')

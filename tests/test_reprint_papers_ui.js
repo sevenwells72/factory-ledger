@@ -152,7 +152,7 @@ test('Pallets page: nothing while 133 is off, for an order that is not open, or 
   luz.find('papersBill').onclick(); assert.equal(luz.find('billCarrier').maxLength, 80); assert.ok(luz.find('billPrint'));
   const nobody = await run([page({ can_print_papers: false })]);
   assert.ok(nobody.find('slipPrint')); assert.equal(nobody.find('papersBill'), undefined); assert.equal(nobody.find('bill'), undefined);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=12/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=14/);
 });
 
 test('Ship ticket: a draft blocked by changed papers has "Check again", which prepares the same entry once more', () => {
@@ -167,22 +167,34 @@ test('Ship ticket: a draft blocked by changed papers has "Check again", which pr
   for (const name of ['entry.html', 'office.html', 'exceptions.html', 'receipt.html']) assert.match(read(name), /ledger-ticket\.js\?v=36"/);
 });
 
-test('Pallets page: a slip that opened without its print record says so, in both languages, and not as a success', async () => {
-  // FL could not record the print: the fresh page still says "changed" (or "not printed yet") for a named person.
+test('Pallets page: a slip that opened without its print record says so, from FL\'s own answer, whatever the refresh does', async () => {
+  const unrecorded = () => ({ paperRecorded: 'no' });                         // the file as ui.request hands it over, with FL's header
   const changed = page({ papers: { packing_slip: paper('changed', 1), bill_of_lading: paper('current', 1) } });
-  const p = await run([changed, changed]);
+  const p = await run([changed, changed], { slip: unrecorded });
   await p.find('slipPrint').onclick(); await tick();
   assert.equal(p.opened[0].location.href, 'blob:paper-1');                    // the paper is open
   assert.deepEqual(p.notes, ['The packing slip opened, but FL could not record this print. Print it again in a moment.']); assert.equal(p.good.length, 0);
   assert.deepEqual(p.lines()[0].slice(0, 2), ['packing_slip', 'changed']);    // and the line still asks for it
   assert.equal(p.find('slipPrint').disabled, false);                          // the button is free for the next try
-  const es = await run([page(), page()], { lang: 'es' });
+  const es = await run([page(), page()], { lang: 'es', slip: unrecorded });
   await es.find('slipPrint').onclick(); await tick();
   assert.deepEqual(es.notes, ['La lista de empaque se abrió, pero FL no pudo registrar esta impresión. Imprímela de nuevo en un momento.']);
-  // A key without a person leaves no record by rule: no warning for it.
-  const nobody = await run([page({ can_print_papers: false }), page({ can_print_papers: false })]);
-  await nobody.find('slipPrint').onclick(); await tick();
-  assert.deepEqual(nobody.good, ['Packing slip opened.']); assert.equal(nobody.notes.length, 0);
+  // The refresh after the print fails: the warning is shown all the same, never "Packing slip opened".
+  let reads = 0;
+  const lost = await run({ get length() { return 1; }, get 0() { if (reads++) throw Error('FL is away'); return changed; } }, { slip: unrecorded });
+  await lost.find('slipPrint').onclick(); await tick();
+  assert.equal(reads, 2);
+  assert.deepEqual(lost.notes, ['The packing slip opened, but FL could not record this print. Print it again in a moment.']); assert.equal(lost.good.length, 0);
+  // Recorded, or nothing to record (a key without a person): the plain words, whatever the page says afterwards.
+  for (const header of ['yes', 'not-applicable', null]) {
+    const fine = await run([changed, changed], { slip: () => ({ paperRecorded: header }) });
+    await fine.find('slipPrint').onclick(); await tick();
+    assert.deepEqual(fine.good, ['Packing slip opened.']); assert.equal(fine.notes.length, 0);
+  }
+  // ui.request carries the header on the file it hands back; every other caller gets the file as before.
+  assert.match(read('ledger-ui.js'), /binary&&response\.ok\?response\.blob\(\)\.then\(file=>\{try\{file\.paperRecorded=response\.headers\.get\('X-FL-Paper-Recorded'\);\}catch\(error\)\{[^}]*\}return file;\}\):response\.json\(\)/);
+  assert.match(read('pallets.js'), /if\(file\?\.paperRecorded==='no'\)ui\.notice\(/);
+  assert.match(read('pallets.html'), /ledger-ui\.js\?v=44"/); assert.match(read('pallets.html'), /pallets\.js\?v=14"/);
 });
 
 // ---- Order page ----
@@ -233,7 +245,7 @@ test('order page: nothing without a state, and the lines stand under the two pri
   assert.match(slip, /if \(response\.headers\.get\('X-FL-Paper-Recorded'\) === 'no'\) setOrderDetailMessage\(document\.getElementById\('order-detail-container'\) \|\| container, SLIP_NOT_RECORDED, 'error'\);/);
   assert.ok(slip.indexOf('await refreshOrderDetail(order.order_id)') < slip.indexOf("=== 'no'"));
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=119/); assert.match(index, /so-detail\.css\?v=11/);
+  assert.match(index, /dashboard\.js\?v=120/); assert.match(index, /so-detail\.css\?v=11/);
   const css = read('so-detail.css');
   assert.match(css, /\.so-case-actions \.so-paper-state \{ flex-basis:100%;/); assert.match(css, /\.so-paper-line\[data-state="changed"\]/);
 });

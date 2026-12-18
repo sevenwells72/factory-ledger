@@ -173,14 +173,25 @@ def _lock(cur, order_id, document):
     cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s), %s)', (LOCK_KEYS[document], order_id))
 
 
-def _insert(api, cur, request, order_id, document, actor_id, mark, pallet_version, carrier, copies, request_id, audit=True):
-    """One new row, with the next version of this document for this order. The print lock is held."""
-    cur.execute("""INSERT INTO order_paper_prints(sales_order_id, document, version, pallet_version, order_fingerprint, carrier, copies,
-                                                  printed_by_actor_id, client_request_id)
-                   SELECT %s, %s, COALESCE(MAX(version), 0) + 1, %s, %s, %s, %s, %s, %s FROM order_paper_prints
-                   WHERE sales_order_id = %s AND document = %s
-                   ON CONFLICT (client_request_id) DO NOTHING RETURNING id""",
-                (order_id, document, pallet_version, mark, carrier, copies, actor_id, request_id, order_id, document))
+def _keeps_load(cur):
+    """The `load` column is there (migration 133 as it is now; a database with the first form of 133 lacks it
+    until the file is run again, and prints there keep working without the fact)."""
+    cur.execute("""SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+                   AND table_name = 'order_paper_prints' AND column_name = 'load'""")
+    return cur.fetchone() is not None
+
+
+def _insert(api, cur, request, order_id, document, actor_id, mark, pallet_version, carrier, copies, request_id, audit=True, load=None):
+    """One new row, with the next version of this document for this order. The print lock is held.
+    `load` (a bill of lading): what `ready_short.load_fact` says of the load it lists."""
+    keep = load is not None and _keeps_load(cur)
+    cur.execute(f"""INSERT INTO order_paper_prints(sales_order_id, document, version, pallet_version, order_fingerprint, carrier, copies,
+                                                   printed_by_actor_id, client_request_id{', load' if keep else ''})
+                    SELECT %s, %s, COALESCE(MAX(version), 0) + 1, %s, %s, %s, %s, %s, %s{', %s::jsonb' if keep else ''} FROM order_paper_prints
+                    WHERE sales_order_id = %s AND document = %s
+                    ON CONFLICT (client_request_id) DO NOTHING RETURNING id""",
+                (order_id, document, pallet_version, mark, carrier, copies, actor_id, request_id,
+                 *([json.dumps(load, default=str)] if keep else []), order_id, document))
     saved = cur.fetchone()
     if not saved:
         return None
@@ -433,6 +444,8 @@ def ship_blocker(cur, order_id, ticket=False):
     def work():
         # Card B65: while a "Ready, short" order waits for the office its papers cannot be printed, so a reprint
         # is not in the hands of the person shipping. Ship is never blocked by the office's choice: no refusal then.
+        # A shortage corrected at the door (owner, 2026-12-18; `ready_short.at_door`) locks nothing: the papers can
+        # be printed again, so Ship waits for that reprint like for any other changed paper.
         if not enforced(cur) or ready_short.print_locked(cur, order_id):
             return []
         return changed_papers(cur, order_id)
@@ -718,7 +731,10 @@ def register_routes(app, api):
                     fail(409, 'ORDER_CHANGED_SINCE_PRINT', 'What the bill of lading shows changed since this one was printed. Nothing new was recorded. Press "Bill of lading" again to print the new one.',
                          'Lo que muestra el conocimiento de embarque cambió desde que se imprimió este. No se registró nada nuevo. Pulsa "Conocimiento de embarque" otra vez para imprimir el nuevo.')
             else:
-                row = _insert(api, cur, request, order_id, BILL, me['id'], mark, pallet_version, carrier, len(COPIES), req.client_request_id)
+                # Kept with the record (owner, 2026-12-18): whether this bill covers a load that is ready to go, and
+                # how much of each product, so a later "going out short" can be told from a correction at the door.
+                row = _insert(api, cur, request, order_id, BILL, me['id'], mark, pallet_version, carrier, len(COPIES), req.client_request_id,
+                              load=ready_short.load_fact(cur, order_id, status, snapshot))
                 if not row:
                     pallet_entry._used()
             # The PDF is drawn before the record is saved for good: if the drawing fails, the record is undone

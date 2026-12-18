@@ -82,7 +82,11 @@
   // missing and one button; everyone else sees that nothing can be printed yet, and then that it can.
   function office(){
     if(!data.ready_short_approval||data.ready_source!=='pallets_short')return;
-    const a=data.short_approval;if(!a&&!data.short_waiting)return;
+    const a=data.short_approval;
+    // Owner, 2026-12-18: corrected at the door after the papers were printed (FL says so). No choice is offered to anyone.
+    if(!a&&data.short_at_door){const box=ui.el('section',undefined,content);box.className='notice-item read';box.dataset.office='door';
+      const p=ui.el('p',ui.t('Going out short, corrected at the door. No office step is needed.','Sale incompleto, corregido en la puerta. No hace falta ningún paso de la oficina.'),box);p.dataset.atDoor='';return;}
+    if(!a&&!data.short_waiting)return;
     const box=ui.el('section',undefined,content);box.className='notice-item '+(a?'read':'unread');box.dataset.office=a?'approved':'waiting';
     if(a){const p=ui.el('p',ui.t('Ship as it is: chosen by '+a.by+', '+when(a.at),'Enviar como está: elegido por '+a.by+', '+when(a.at)),box);p.dataset.approved='';
       if(a.note)line(box,a.note,a.note);
@@ -142,11 +146,12 @@
       if(mine!==person){sheet?.close();return;}
       const url=URL.createObjectURL(file);if(sheet)sheet.location.href=url;else window.location.assign(url);setTimeout(()=>URL.revokeObjectURL(url),60000);
       slipBusy=false;render();
-      // The page is read again first: for a named person FL records every slip print, so a slip that still reads
-      // "not printed" or "changed" right after this print opened without its record. Said plainly, not as a success.
-      const fresh=await reread();const after=fresh?.papers?.packing_slip?.state;
-      if(fresh?.can_print_papers&&(after==='never'||after==='changed'))ui.notice(ui.t('The packing slip opened, but FL could not record this print. Print it again in a moment.','La lista de empaque se abrió, pero FL no pudo registrar esta impresión. Imprímela de nuevo en un momento.'));
-      else ui.notice(ui.t('Packing slip opened.','Lista de empaque abierta.'),'good');}
+      // FL's own answer says whether this print is on record (`X-FL-Paper-Recorded`, carried on the file by
+      // ui.request). "no": the slip opened without its record. Said plainly, not as a success, whatever the
+      // fresh read of the page below does.
+      if(file?.paperRecorded==='no')ui.notice(ui.t('The packing slip opened, but FL could not record this print. Print it again in a moment.','La lista de empaque se abrió, pero FL no pudo registrar esta impresión. Imprímela de nuevo en un momento.'));
+      else ui.notice(ui.t('Packing slip opened.','Lista de empaque abierta.'),'good');
+      reread();}
     catch(error){sheet?.close();if(mine!==person)return;slipBusy=false;render();ui.failure(error);}}
   function papers(){
     const state=data.papers;if(!state||!data.bill_of_lading_available)return;

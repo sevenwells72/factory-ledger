@@ -15342,11 +15342,15 @@ def list_sales_orders(
             missing_notices = []
             for order in orders:
                 order.update(ready_short.of_order(cur, order["order_id"], order.get("state"), order.get("ready_source"), later=missing_notices)
-                             if short_approval_on else {"short_waiting": False, "short_approval": None})
+                             if short_approval_on else {"short_waiting": False, "short_approval": None, "short_at_door": False})
                 # Card B27: the one status, with its words. The pages print these and keep no words of their own.
                 order["order_status"] = order_status.of(order)
             # Arturo's notice of an approved order that is missing is made here, the order rows taken in id order.
             ready_short.recover_notices(cur, missing_notices)
+            # A door notice (owner, 2026-12-18) that could not be written when the shortage was confirmed is made
+            # here from the saved confirmation, also for an order that has shipped and closed since.
+            if short_approval_on:
+                ready_short.recover_door_notices(sys.modules[__name__], cur)
             # Card B11: whether Ready comes from the pallets (migration 130).
             result = {"orders": orders, "count": len(orders), "ready_from_pallets": ready_by_pallets,
                       "ready_short_approval": short_approval_on}
@@ -16539,7 +16543,7 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
             # Card B65: a "Ready, short" order waits for the office's "ship as it is" (migration 131).
             order["ready_short_approval"] = ready_by_pallets and ready_short.active(cur)
             order.update(ready_short.of_order(cur, order_id, row["state"], order["ready_source"])
-                         if order["ready_short_approval"] else {"short_waiting": False, "short_approval": None})
+                         if order["ready_short_approval"] else {"short_waiting": False, "short_approval": None, "short_at_door": False})
             # Card B29 (migration 133): whether a bill of lading can be printed, and the papers printed so far.
             order.update(bill_of_lading.for_order(cur, order_id, row["state"]))
             order['confirmation_available']=order_drafts.enabled(cur)

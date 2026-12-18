@@ -113,7 +113,7 @@ test('Pallets page: Spanish through the page helper, and no HTML is built from t
   await p.find('billPrint').onclick(); assert.match(p.notes[0], /^Escribe el nombre del transportista\. No se imprimió nada\.$/);
   type(p, 'Fletes Rápidos'); await p.find('billPrint').onclick();
   assert.match(p.good[0], /^Conocimiento de embarque abierto: dos copias, una para CNS y una para el chofer\.$/);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=12/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=14/);
 });
 
 test('Pallets page: a customer without an address is flagged before the click and after the print, in both languages', async () => {
@@ -180,7 +180,7 @@ test('order page: the print is one POST with the carrier and a number, FL\'s ref
   assert.match(dashboard, /\$\{data\.ship_to_missing \? `<span class="so-bill-warning" role="alert">\$\{escHtml\(SHIP_TO_MISSING\)\}<\/span>` : ''\}<\/form>`;/);
   assert.match(read('so-detail.css'), /\.so-bill-warning/);
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=119/); assert.match(index, /so-detail\.css\?v=11/);
+  assert.match(index, /dashboard\.js\?v=120/); assert.match(index, /so-detail\.css\?v=11/);
   assert.match(read('so-detail.css'), /\.so-bill-form\[hidden\] \{ display:none; \}/); assert.match(read('so-detail.css'), /\.so-papers-list/);
 });
 

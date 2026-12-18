@@ -19,7 +19,8 @@ The first rule that fits wins:
   4  shipped               closed for any other reason, or open with every line shipped in full
   5  ready_short_waiting   open, Ready from the pallets going out short, waiting for the office
   6  ready_short_approved  open, Ready from the pallets going out short, "ship as it is" chosen
-  7  ready_short           open, Ready from the pallets going out short (the office rule is off)
+  7  ready_short           open, Ready from the pallets going out short (the office rule is off, or
+                           the shortage was corrected at the door and waits for nobody)
   8  ready                 open and Ready (pallets that match, or a tick made by hand)
   9  partly_shipped        open, some pounds shipped, something left
  10  open                  everything else
@@ -131,5 +132,6 @@ def read(api, cur, order_id, short=None):
     elif order['state'] == 'open' and order['ready_source'] == SHORT and ready_short.active(cur):
         _, _, _, status, snapshot, _ = pallet_entry.compare(cur, order_id)
         confirmation, approval = ready_short._state(cur, order_id, status, snapshot)
-        order.update(short_waiting=bool(confirmation and not approval), short_approval=approval)
+        # A shortage corrected at the door (`ready_short.at_door`) waits for nobody: plain "Ready short".
+        order.update(short_waiting=ready_short._case(cur, order_id, confirmation, approval)[0], short_approval=approval)
     return of(order)

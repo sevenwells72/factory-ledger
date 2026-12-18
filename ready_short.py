@@ -20,7 +20,17 @@ is Ready with `ready_source='pallets_short'`, and Luz is told what is missing. T
   words come from the numbers stored with the approved confirmation.
 
 "Waiting" means: the order is open, its Ready is `pallets_short`, the confirmation still covers the
-comparison of this moment, and no approval answers that confirmation.
+comparison of this moment, no approval answers that confirmation, and the shortage was not corrected at
+the door.
+
+Corrected at the door (owner's decision of 2026-12-18, issue 419): when the papers of the load were already
+printed and a pallet is then taken out, Arturo corrects the pallet entry, confirms "going out short",
+reprints and ships at once; the truck never waits for the office. The office step applies only to an order
+known to be short before its papers are printed. `at_door` is the one place that decides which case a
+confirmation is; `_case` reads the whole state, and the print rule, the pages, the notices and (through
+`print_locked`) the reprint check of card B69 all ask it. In the door case nothing is locked, no choice is
+needed or offered, and Luz and Michael get one notice afterwards (`order_short_at_door`); a notice that
+could not be written is made later from the saved confirmation (`recover_door_notices`).
 
 Off until the markers of 125 (pallet entry), 130 (Ready from the pallets) and 131 all exist. While
 off, everything behaves as before: no lock, no button, no extra words.
@@ -77,14 +87,120 @@ def _state(cur, order_id, status, snapshot):
     return confirmation, (_approval(cur, confirmation['id']) if confirmation else None)
 
 
+PAPERS_MARKER = '133_shipping_papers'        # bill_of_lading.MARKER (that module imports this one)
+DOOR_EN = 'Going out short, corrected at the door. No office step is needed.'
+DOOR_ES = 'Sale incompleto, corregido en la puerta. No hace falta ningún paso de la oficina.'
+
+
+COVERED = ('complete', 'approved', 'door')    # what a bill of lading must have covered to count (`load_fact`)
+
+
+def _per_product(products):
+    """{product id: (unit, ordered, on the pallets)} of a stored comparison."""
+    return {p['product_id']: (p['unit'], Decimal(str(p['ordered'])), Decimal(str(p['on_pallets']))) for p in products or []}
+
+
+def load_fact(cur, order_id, status, snapshot):
+    """What a bill of lading's print record keeps of the load it lists (`order_paper_prints.load`), so a later
+    "going out short" can be told apart: a correction at the door, or a shortage known before printing.
+
+    {'covered': ..., 'products': [{'product_id', 'unit', 'ordered', 'on_pallets'}]} from the very comparison
+    the bill was printed from. `covered`: 'complete' (the pallets matched the order), 'approved' (short, and
+    the office's "ship as it is" answered the confirmation that stood), 'door' (short, corrected at the door
+    by this rule) or None (anything else: short and not confirmed, waiting for the office, over). None, and
+    the print is no evidence of anything, when this cannot be read."""
+    def work():
+        covered = 'complete' if status == 'matches' else None
+        if status == 'short' and active(cur):
+            confirmation, approval = _state(cur, order_id, status, snapshot)
+            covered = 'approved' if approval else 'door' if _case(cur, order_id, confirmation, approval)[1] else None
+        return {'covered': covered, 'products': [{k: p[k] for k in ('product_id', 'unit', 'ordered', 'on_pallets')}
+                                                 for p in snapshot['products']]}
+    return order_notices._safely(cur, f'load of the bill of lading, order {order_id}', work)
+
+
+def _went_down(printed, confirmed):
+    """The load that was confirmed short is the printed load made smaller, for the same or a smaller order:
+    no product has more on the pallets or more on the order than at the print, at least one has less on the
+    pallets, and every product is counted in the same unit. Anything else is not a correction at the door."""
+    before, now = _per_product(printed), _per_product(confirmed)
+    less = False
+    for product, (unit, ordered, on_pallets) in now.items():
+        was = before.get(product)
+        if was is None:
+            if on_pallets > pallet_entry.EPS or ordered > pallet_entry.EPS:
+                return False                      # a product the printed load did not have: the order or the load grew
+            continue
+        if was[0] != unit or ordered > was[1] + pallet_entry.EPS or on_pallets > was[2] + pallet_entry.EPS:
+            return False
+        less = less or on_pallets < was[2] - pallet_entry.EPS
+    # A product of the printed load that the confirmed comparison no longer lists is off the pallets altogether.
+    return less or any(product not in now and was[2] > pallet_entry.EPS for product, was in before.items())
+
+
+def at_door(cur, order_id, confirmation_id):
+    """The one rule (owner, 2026-12-18): was this "going out short" confirmed at the door, after the papers of
+    the load were printed? True only when a bill of lading of this order is on record that
+
+    * was printed before the confirmation, with no shipment of the order that stands recorded in between (a
+      bill from before a shipment was the paper of the load that left);
+    * is known to have covered a load that was ready to go (`load_fact`, kept with the print): the pallets
+      matched the order, or the office had chosen "ship as it is" for the shortage confirmed then, or that
+      shortage was itself a correction at the door; and
+    * listed more than what was confirmed: the confirmed load is that printed load made smaller, for the same
+      or a smaller order (`_went_down`).
+
+    So a bill printed for a load that was already short and not approved never counts, however the pallet
+    lines are entered again afterwards, and an order made larger after printing is the office's to decide.
+    Only the bill of lading counts (a named person, pallets on the floor, the carrier typed); a packing slip
+    never makes a door case. A print record without the fact (a record from before it was kept) is no
+    evidence. Without migration 133 the answer is always False: card B65 as it was. When in doubt, and on any
+    fault reading the records, the answer is False: the office step as before, never an error on a page or a
+    print. Everything here is read from saved records (the confirmation, the print records, the shipments),
+    so the answer for a confirmation stays the same after the order has shipped and closed."""
+    def work():
+        cur.execute('SELECT 1 FROM migration_markers WHERE name=%s', (PAPERS_MARKER,))
+        if not cur.fetchone():
+            return False
+        cur.execute('SELECT confirmed_at, differences FROM order_pallet_confirmations WHERE id=%s AND sales_order_id=%s',
+                    (confirmation_id, order_id))
+        confirmed = cur.fetchone()
+        if not confirmed:
+            return False
+        was = confirmed['differences'] if not isinstance(confirmed['differences'], str) else json.loads(confirmed['differences'])
+        cur.execute("""SELECT r.load FROM order_paper_prints r
+                       WHERE r.sales_order_id = %s AND r.document = 'bill_of_lading' AND r.printed_at < %s
+                         AND r.load ->> 'covered' = ANY(%s)
+                         AND NOT EXISTS (SELECT 1 FROM shipments s JOIN shipment_lines sl ON sl.shipment_id = s.id
+                                         JOIN ledger_current_transactions t ON t.id = sl.transaction_id AND t.effective_status = 'posted'
+                                         WHERE s.sales_order_id = r.sales_order_id AND s.created_at >= r.printed_at AND s.created_at < %s)
+                       ORDER BY r.version DESC""", (order_id, confirmed['confirmed_at'], list(COVERED), confirmed['confirmed_at']))
+        for row in cur.fetchall():
+            load = row['load'] if not isinstance(row['load'], str) else json.loads(row['load'])
+            if _went_down(load.get('products'), was.get('products')):
+                return True
+        return False
+    return bool(order_notices._safely(cur, f'door case of order {order_id}', work))
+
+
+def _case(cur, order_id, confirmation, approval):
+    """(waiting for the office, corrected at the door) for the confirmation that covers the comparison now.
+    An approval answers it: neither. No approval: the door case when `at_door` says so, else waiting."""
+    if not confirmation or approval:
+        return False, False
+    door = at_door(cur, order_id, confirmation['id'])
+    return not door, door
+
+
 def of_order(cur, order_id, order_state, ready_source, later=None):
-    """For an order FL already knows to be Ready short (the rule is on): {'short_waiting', 'short_approval'}.
+    """For an order FL already knows to be Ready short (the rule is on): {'short_waiting', 'short_approval',
+    'short_at_door'}. `short_at_door`: corrected at the door, no office step (`at_door`).
 
     A missing notice to Arturo for the approval is written on this look. `later`: a list; the orders list
     passes one, so the notices of all its orders are made afterwards with the order rows taken in id
     order (`recover_notices`)."""
     if order_state != 'open' or ready_source != SHORT:
-        return {'short_waiting': False, 'short_approval': None}
+        return {'short_waiting': False, 'short_approval': None, 'short_at_door': False}
     _, _, _, status, snapshot, _ = pallet_entry.compare(cur, order_id)
     confirmation, approval = _state(cur, order_id, status, snapshot)
     if approval:
@@ -92,7 +208,8 @@ def of_order(cur, order_id, order_state, ready_source, later=None):
             recover_notices(cur, [(order_id, approval['id'])])
         else:
             later.append((order_id, approval['id']))
-    return {'short_waiting': bool(confirmation and not approval), 'short_approval': _shown(approval)}
+    waiting, door = _case(cur, order_id, confirmation, approval)
+    return {'short_waiting': waiting, 'short_approval': _shown(approval), 'short_at_door': door}
 
 
 def for_page(cur, order, me, confirmation, ready_source):
@@ -100,17 +217,18 @@ def for_page(cur, order, me, confirmation, ready_source):
     answer: the details shown, the id sent back and the approval looked up here all belong to it.
     `short_approver`: the person looking is one of the two who choose (Luz or Michael).
     `short_confirmation_id`: the "going out short" the page shows; a choice must name it.
-    `short_arturo_told`: Arturo's notice for this choice is on record."""
+    `short_arturo_told`: Arturo's notice for this choice is on record.
+    `short_at_door`: corrected at the door (`at_door`): nothing waits, and no choice is offered."""
     off = {'ready_short_approval': False, 'short_waiting': False, 'short_approval': None, 'short_confirmation_id': None,
-           'short_arturo_told': False, 'short_approver': False, 'can_approve_short': False}
+           'short_arturo_told': False, 'short_approver': False, 'can_approve_short': False, 'short_at_door': False}
     if not active(cur):
         return off
     approver = purchase_requests.who(cur, me) in APPROVERS
     if order['state'] != 'open' or ready_source != SHORT:
         return {**off, 'ready_short_approval': True, 'short_approver': approver}
     approval = _approval(cur, confirmation['id']) if confirmation else None
-    waiting = bool(confirmation and not approval)
-    return {'ready_short_approval': True, 'short_waiting': waiting, 'short_approval': _shown(approval),
+    waiting, door = _case(cur, order['id'], confirmation, approval)
+    return {'ready_short_approval': True, 'short_waiting': waiting, 'short_approval': _shown(approval), 'short_at_door': door,
             'short_confirmation_id': confirmation['id'] if confirmation else None,
             'short_arturo_told': bool(approval) and recover_notices(cur, [(order['id'], approval['id'])]),
             'short_approver': approver, 'can_approve_short': waiting and approver}
@@ -148,7 +266,8 @@ def _standing_shipment(cur, order_id, receipt):
 def print_rule(cur, order_id, signed_receipt=None):
     """What the packing slip may print: (locked, only_shipment).
 
-    * (False, None): print as always (the rule is off, or the order does not wait for the office).
+    * (False, None): print as always (the rule is off, or the order does not wait for the office: also a
+      shortage corrected at the door, `at_door`).
     * (True, None): an open "Ready, short" order waits for the office: nothing is printed.
     * (False, shipment id): the order waits, and the print was opened through the signed link of a
       shipment already recorded that still stands. That shipment left, so its slip prints, but only
@@ -163,7 +282,7 @@ def print_rule(cur, order_id, signed_receipt=None):
         return False, None
     _, _, _, status, snapshot, _ = pallet_entry.compare(cur, order_id)
     confirmation, approval = _state(cur, order_id, status, snapshot)
-    if not confirmation or approval:
+    if not _case(cur, order_id, confirmation, approval)[0]:
         return False, None
     shipment = _standing_shipment(cur, order_id, signed_receipt) if signed_receipt else None
     return (False, shipment) if shipment else (True, None)
@@ -179,8 +298,10 @@ def ready_notice(cur, order_id):
     if not active(cur):
         return None
     _, _, _, status, snapshot, _ = pallet_entry.compare(cur, order_id)
-    _, approval = _state(cur, order_id, status, snapshot)
+    confirmation, approval = _state(cur, order_id, status, snapshot)
     link = f'pallets.html?order={int(order_id)}'
+    if _case(cur, order_id, confirmation, approval)[1]:
+        return (DOOR_EN, DOOR_ES, link)       # (the door case has its own notice, `tell_door`; these words are a fallback)
     if approval:
         # The order was changed and changed back: the earlier choice answers this same confirmation.
         return (f'"Ship as it is" was already chosen for these pallets by {approval["by"]}. The papers can be printed.',
@@ -214,6 +335,120 @@ def ended_choice(cur, order_id, ended_source):
             'a new confirmation needs a new choice.',
             f"{approval['by']} había elegido 'enviar como está' para la salida incompleta que estaba confirmada. Esa elección ya no vale: "
             'una nueva confirmación necesita una nueva elección.')
+
+
+def _door_key(confirmation_id):
+    return f'order_short_at_door:{confirmation_id}'
+
+
+def _door_untold(cur, confirmation_id):
+    """The people (Luz, Michael) who can get a notice and have none yet for this confirmation."""
+    cur.execute("SELECT recipient_name FROM notices WHERE kind='order_short_at_door' AND source_key=%s", (_door_key(confirmation_id),))
+    told = {r['recipient_name'] for r in cur.fetchall()}
+    return [name for name in APPROVERS if name not in told and person_notices.recipient_actor(cur, name) is not None]
+
+
+def _tell_door(api, cur, order_id, confirmation_id):
+    """The notice afterwards of a shortage corrected at the door, to Luz and Michael. Everything in it is what
+    was confirmed: who, when, the note and the shortage stored with the confirmation, never a fresh comparison,
+    so it reads the same when it is written late, after the order has shipped and closed. Once for each
+    confirmation and each person (keyed by the confirmation). Returns the people still without it."""
+    cur.execute(f'''SELECT k.confirmed_at, k.note, k.differences, {pallet_entry._name('a')} AS name FROM order_pallet_confirmations k
+                    JOIN actors a ON a.id=k.confirmed_by_actor_id WHERE k.id=%s AND k.sales_order_id=%s''', (confirmation_id, order_id))
+    k = cur.fetchone()
+    was = k['differences'] if not isinstance(k['differences'], str) else json.loads(k['differences'])
+    short = [p for p in was.get('products', []) if Decimal(str(p['difference'])) < -pallet_entry.EPS]
+    cur.execute('SELECT id, name FROM products WHERE id = ANY(%s)', ([p['product_id'] for p in short],))
+    names = {r['id']: r['name'] for r in cur.fetchall()}
+    lines = sorted((names.get(p['product_id'], f"product {p['product_id']}"), p['product_id'],
+                    *ready_from_pallets._amount(-Decimal(str(p['difference'])), p['unit'])) for p in short)
+    order = order_notices.snapshot(cur, order_id)
+    label, place = order_notices._label(order), order['order_number']
+    when = f"{k['confirmed_at'].astimezone(order_notices.permissions.PLANT_TIMEZONE):%Y-%m-%d %H:%M}"
+    en = [f"Order {label} goes out short. {k['name']} confirmed it on {when}, after correcting the pallets at the door.",
+          'The papers were already printed, so nothing waits for the office. Arturo reprints and ships. '
+          'The part left behind becomes its own open order when the shipment is recorded.']
+    es = [f"El pedido {label} sale incompleto. {k['name']} lo confirmó el {when}, después de corregir las tarimas en la puerta.",
+          'Los papeles ya estaban impresos, así que nada espera a la oficina. Arturo imprime de nuevo y envía. '
+          'La parte que se queda se convierte en su propio pedido abierto cuando se registra el envío.']
+    if k['note']:
+        en.append(f"Note: {k['note']}")
+        es.append(f"Nota: {k['note']}")
+    en += ['Missing on the pallets:'] + [f'- {name}: {a}' for name, _, a, _ in lines]
+    es += ['Falta en las tarimas:'] + [f'- {name}: {b}' for name, _, _, b in lines]
+    person_notices.notify(
+        api, cur, to=list(APPROVERS), kind='order_short_at_door', source_key=_door_key(confirmation_id),
+        subject=f'Order {place} goes out short: corrected at the door',
+        subject_es=f'El pedido {place} sale incompleto: corregido en la puerta',
+        body='\n'.join(en), body_es='\n'.join(es), link=order_notices.order_link(order_id))
+    return _door_untold(cur, confirmation_id)
+
+
+def tell_door(api, cur, order):
+    """For the Ready notice of an order that is Ready short: True when this Ready is the door case. The caller
+    then writes no "nothing can be printed until you choose" notice; the door notice is written here, and one
+    that could not be written is logged and made later by `recover_door_notices` (the next read of the orders
+    list, or the weekday job), also after the order has shipped and closed."""
+    if not active(cur):
+        return False
+    _, _, _, status, snapshot, _ = pallet_entry.compare(cur, order['id'])
+    confirmation, approval = _state(cur, order['id'], status, snapshot)
+    if not _case(cur, order['id'], confirmation, approval)[1]:
+        return False
+    untold = order_notices._safely(cur, f"door notice of order {order['id']}", lambda: _tell_door(api, cur, order['id'], confirmation['id']))
+    if untold or untold is None:
+        logger.warning('DOOR_NOTICE_MISSING order=%s confirmation=%s: it is written on a later read or by the weekday job',
+                       order['id'], confirmation['id'])
+    return True
+
+
+DOOR_RECOVERY_DAYS = 30
+
+
+def recover_door_notices(api, cur):
+    """Write the door notices that are missing, from the saved confirmations. A confirmation is taken when it
+    is its order's last one, not older than DOOR_RECOVERY_DAYS, without an office approval, a door case by
+    `at_door` (read from saved records only), and either still the confirmation of the order's comparison now
+    or followed by a shipment of the order that stands (the order went out on it; it may be closed by now).
+    Nothing but notices is written: no confirmation, Ready mark or lock is touched, and never the "waiting"
+    notice. Each in a savepoint; a read of the orders list never fails because of it. Returns how many
+    confirmations got a notice."""
+    def work():
+        if not active(cur) or not person_notices.active(cur):
+            return 0
+        cur.execute("""SELECT k.id, k.sales_order_id FROM order_pallet_confirmations k
+                       WHERE k.confirmed_at > now() - make_interval(days => %s)
+                         AND k.id = (SELECT max(x.id) FROM order_pallet_confirmations x WHERE x.sales_order_id = k.sales_order_id)
+                         AND NOT EXISTS (SELECT 1 FROM order_short_approvals v WHERE v.confirmation_id = k.id)
+                         AND (SELECT count(*) FROM notices n WHERE n.kind = 'order_short_at_door'
+                                AND n.source_key = 'order_short_at_door:' || k.id) < %s
+                       ORDER BY k.sales_order_id""", (DOOR_RECOVERY_DAYS, len(APPROVERS)))
+        made = 0
+        for k in cur.fetchall():
+            def one(k=k):
+                if not _door_untold(cur, k['id']) or not at_door(cur, k['sales_order_id'], k['id']):
+                    return False
+                _, _, _, status, snapshot, _ = pallet_entry.compare(cur, k['sales_order_id'])
+                current = pallet_entry._confirmation(cur, k['sales_order_id'], status, snapshot)
+                if not (current and current['id'] == k['id']):
+                    cur.execute("""SELECT 1 FROM shipments s JOIN shipment_lines sl ON sl.shipment_id = s.id
+                                   JOIN ledger_current_transactions t ON t.id = sl.transaction_id AND t.effective_status = 'posted'
+                                   JOIN order_pallet_confirmations c ON c.id = %s
+                                   WHERE s.sales_order_id = %s AND s.created_at >= c.confirmed_at LIMIT 1""", (k['id'], k['sales_order_id']))
+                    if not cur.fetchone():
+                        return False              # the pallets moved on and nothing left on this confirmation
+                before = len(_door_untold(cur, k['id']))
+                return len(_tell_door(api, cur, k['sales_order_id'], k['id'])) < before
+            made += bool(order_notices._safely(cur, f"door notice of order {k['sales_order_id']}", one))
+        return made
+    return order_notices._safely(cur, 'door notices', work) or 0
+
+
+def door_reminders(cur, today):
+    """For the weekday job (`scripts/notice_reminders.py`): writes the missing door notices itself (they are
+    keyed by their confirmation, not by the day) and hands the job nothing to add."""
+    recover_door_notices(None, cur)
+    return []
 
 
 def _notice_key(approval_id):
@@ -351,6 +586,9 @@ def register_routes(app, api):
             if req.confirmation_id != confirmation['id']:
                 fail(409, 'SHORT_CONFIRMATION_CHANGED', 'Going out short was confirmed again since this page was opened. Nothing was recorded. Refresh the page, read the new confirmation, and choose only if it is still right.',
                      'La salida incompleta se confirmó otra vez desde que se abrió esta página. No se registró nada. Actualiza la página, lee la nueva confirmación y elige solo si sigue siendo correcto.')
+            if _case(cur, order_id, confirmation, approval)[1]:
+                fail(409, 'SHIP_AS_IS_NOT_NEEDED', 'This order was corrected at the door after its papers were printed: no office step is needed. Nothing was recorded. Arturo reprints and ships.',
+                     'Este pedido se corrigió en la puerta después de imprimir sus papeles: no hace falta ningún paso de la oficina. No se registró nada. Arturo imprime de nuevo y envía.')
             if approval:
                 fail(409, 'SHIP_AS_IS_ALREADY_CHOSEN', f'"Ship as it is" was already chosen for these pallets by {approval["by"]}. Nothing new was recorded. Refresh the page.',
                      f'"Enviar como está" ya fue elegido para estas tarimas por {approval["by"]}. No se registró nada nuevo. Actualiza la página.')
