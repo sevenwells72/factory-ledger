@@ -15,8 +15,20 @@ direct order routes both use it. Prices are never written in a notice.
 "Ready" here is the floor's Ready to ship tick (`sales_order_flags.ready`) on an order that is
 open and still has something to ship. Many old orders keep the tick after shipping: they are
 not Ready any more.
+
+With migration 130 (card B11) Ready comes from the pallets: `watch` runs `ready_from_pallets.sync`
+after the save and before it compares, so an order whose pallets now match is Ready (Luz is told)
+and an edited order whose pallets no longer match loses that Ready (Arturo is told).
+Each time a Ready from the pallets comes off an order that is still open with something to ship,
+Luz gets one "No longer Ready" notice (`not_ready`; owner, 2026-12-17, issue 387).
+
+A shortage corrected at the door (owner, 2026-12-18; `ready_short.tell_door`) has its own notice to Luz and
+Michael in place of the "Ready, going out short" notice.
+With migration 131 (card B65, `ready_short.py`) Luz's "Ready, going out short" notice also says that
+nothing can be printed until she chooses "Ship as it is", and it opens the order's Pallets page.
 """
 from contextlib import contextmanager
+from datetime import datetime
 from decimal import Decimal
 import json
 import logging
@@ -24,8 +36,10 @@ import re
 from urllib.parse import quote
 import uuid
 
+import order_status
 import permissions
 import person_notices
+import ready_from_pallets
 
 logger = logging.getLogger(__name__)
 READY_REMINDER_WORKING_DAYS = 3
@@ -45,14 +59,28 @@ WAITING_SQL = f'''EXISTS (SELECT 1 FROM sales_order_lines l JOIN products lp ON 
                             AND NOT COALESCE(lp.is_service,false)
                             AND l.quantity_lb - {SHIPPED_SQL} > 0.0001)'''
 
+def _one(code):
+    """The words of the one order status (card B27), in lower case for use inside a sentence."""
+    en, es = order_status.WORDS[code]
+    return en.lower(), es.lower()
+
+
+# Words for the stored state and the older status of an order, and for the status of a line. Where the
+# one order status has a word for the same thing, that word is used: there is one table (order_status.WORDS).
 _STATUS_WORDS = {
-    'open': ('open', 'abierto'), 'closed': ('closed', 'cerrado'), 'new': ('new', 'nuevo'),
+    'open': _one('open'), 'closed': ('closed', 'cerrado'), 'new': ('new', 'nuevo'),
     'confirmed': ('confirmed', 'confirmado'), 'in_production': ('in production', 'en producción'),
-    'ready': ('ready', 'listo'), 'partial_ship': ('partly shipped', 'enviado en parte'),
-    'shipped': ('shipped', 'enviado'), 'invoiced': ('invoiced', 'facturado'), 'cancelled': ('cancelled', 'cancelado'),
-    'pending': ('pending', 'pendiente'), 'partial': ('partly shipped', 'enviado en parte'),
+    'ready': _one('ready'), 'partial_ship': _one('partly_shipped'),
+    'shipped': _one('shipped'), 'invoiced': ('invoiced', 'facturado'), 'cancelled': _one('cancelled'),
+    'pending': ('pending', 'pendiente'), 'partial': _one('partly_shipped'),
     'fulfilled': ('fulfilled', 'completado'),
 }
+
+
+# Owner, 2026-12-18 (issue 422): the notices say "Ready" and "Ready short", the words of the one order
+# status, where they used to say "Ready to ship" and "Ready to ship, going out short".
+READY, READY_ES = order_status.WORDS['ready']
+READY_SHORT, READY_SHORT_ES = order_status.WORDS['ready_short']
 
 
 def status_words(status, line=False):
@@ -97,9 +125,11 @@ def order_link(order_id):
 
 def snapshot(cur, order_id):
     """The order as the floor sees it, or None. Read in the caller's transaction."""
+    # Where the Ready came from (migration 130); the column is only read once it exists.
+    source = 'f.ready_source' if ready_from_pallets.active(cur) else 'NULL::text'
     cur.execute(f'''SELECT so.id, so.order_number, so.state, so.state_reason, c.name AS customer, so.customer_po,
                            so.requested_ship_date, so.notes, so.notes_es,
-                           COALESCE(f.ready,false) AS ready, f.ready_at, {WAITING_SQL} AS waiting
+                           COALESCE(f.ready,false) AS ready, f.ready_at, {source} AS ready_source, {WAITING_SQL} AS waiting
                     FROM sales_orders so JOIN customers c ON c.id=so.customer_id
                     LEFT JOIN sales_order_flags f ON f.so_number=so.order_number
                     WHERE so.id=%s''', (order_id,))
@@ -155,34 +185,176 @@ def _who(request, api):
     return api.actor_name(request) or 'Factory Ledger'
 
 
+def _ready_words(cur, after, who, label):
+    """Subject and first lines of the Ready notice: (subject, subject_es, body, body_es)."""
+    wanted = after['requested_ship_date']
+    date_en, date_es = f"Date wanted: {wanted or 'none'}.", f"Fecha pedida: {wanted or 'ninguna'}."
+    place = f"{after['customer']}, {after['order_number']}"
+    if after.get('ready_source') == 'pallets':
+        return (f'{READY}: {place}', f'{READY_ES}: {place}',
+                f'The pallets of order {label} match the order. {READY}. {date_en}',
+                f'Las tarimas del pedido {label} coinciden con el pedido. {READY_ES}. {date_es}')
+    if after.get('ready_source') == 'pallets_short':
+        # Who confirmed and when come from the confirmation on record, never from the person whose
+        # save made the order Ready again (an order edited away and back to the confirmed comparison).
+        short, confirmed = ready_from_pallets.missing(cur, after['id'])
+        note, by, at = confirmed.get('note'), confirmed.get('by'), confirmed.get('at')
+        when = f"{datetime.fromisoformat(at).astimezone(permissions.PLANT_TIMEZONE):%Y-%m-%d %H:%M}" if at else None
+        said_en = f' Confirmed by {by} on {when}.' if by and when else ''
+        said_es = f' Confirmado por {by} el {when}.' if by and when else ''
+        en = [f'Order {label} is {READY_SHORT}.{said_en} {date_en}']
+        es = [f'El pedido {label} está {READY_SHORT_ES.lower()}.{said_es} {date_es}']
+        if note:
+            en.append(f'Note: {note}')
+            es.append(f'Nota: {note}')
+        # Card B65 (migration 131): nothing is printed until the office chooses "ship as it is".
+        import ready_short                    # ready_short imports this module
+        office = ready_short.ready_notice(cur, after['id'])
+        if office:
+            en.append(office[0])
+            es.append(office[1])
+        en += ['Missing on the pallets:'] + [f'- {name}: {a}' for name, a, _ in short] + ['On the order:']
+        es += ['Falta en las tarimas:'] + [f'- {name}: {b}' for name, _, b in short] + ['En el pedido:']
+        return (f'{READY_SHORT}: {place}', f'{READY_SHORT_ES}: {place}',
+                '\n'.join(en), '\n'.join(es))
+    return (f'{READY}: {place}', f'{READY_ES}: {place}',
+            f'{who} marked order {label} {READY}. {date_en}',
+            f'{who} marcó el pedido {label} como {READY_ES.lower()}. {date_es}')
+
+
+def _ready_link(cur, after):
+    """Where Luz's Ready notice opens: the order; for "Ready, short" with card B65 on, its Pallets page,
+    where she chooses "Ship as it is"."""
+    if after.get('ready_source') == 'pallets_short':
+        import ready_short
+        office = ready_short.ready_notice(cur, after['id'])
+        if office:
+            return office[2]
+    return order_link(after['id'])
+
+
+def _tell_ready(api, cur, who, before, after):
+    """Tell Luz once for each fresh Ready moment."""
+    # A fresh tick has a new moment: taken off by someone else and ticked again by this save counts.
+    # A Ready from the pallets is saved apart from its notice, so the notice of its moment is asked for
+    # on every later run too: it is keyed by that moment, so it is written once, and a notice that could
+    # not be prepared the first time is made by the next save of the order.
+    if is_ready(after) and after['ready_at'] is not None and (
+            after.get('ready_source') or after['ready_at'] != (before['ready_at'] if before['ready'] else None)):
+        lines = [(line['name'], *_line_text(line)) for line in after['lines'].values()
+                 if line['line_status'] != 'cancelled']
+        if after.get('ready_source') == 'pallets_short':
+            # Owner, 2026-12-18: a shortage corrected at the door, after the papers were printed, waits for
+            # nobody. Luz and Michael get one notice afterwards, in place of "nothing can be printed until you choose".
+            import ready_short                # ready_short imports this module
+            if ready_short.tell_door(api, cur, after):
+                return
+        subject, subject_es, body, body_es = _ready_words(cur, after, who, _label(after))
+        person_notices.notify(
+            api, cur, to=['Luz'], kind='order_ready', source_key=f"order_ready:{after['id']}:{after['ready_at'].isoformat()}",
+            subject=subject, subject_es=subject_es,
+            body=body + '\n' + '\n'.join(f'- {name}: {en}' for name, en, _ in lines),
+            body_es=body_es + '\n' + '\n'.join(f'- {name}: {es}' for name, _, es in lines),
+            link=_ready_link(cur, after))      # keyed by the moment of the tick: two saves at once tell her once
+
+
+def sync_ready(api, cur, order_id, who, cause=None):
+    """`ready_from_pallets.sync` outside `watch` (a recorded, voided or restored shipment), with the
+    same notice to Luz when it makes a fresh Ready. The caller runs it in a savepoint."""
+    result = ready_from_pallets.sync(cur, order_id, who, api=api, cause=cause)
+
+    def tell():
+        if order_id is not None and person_notices.active(cur):
+            # Whether or not this run changed anything: a Ready from the pallets has its notice (see `_tell_ready`).
+            after = snapshot(cur, order_id)
+            if after and after.get('ready_source'):
+                _tell_ready(api, cur, who or 'Factory Ledger', after, after)
+    # In its own savepoint: a notice that cannot be prepared never undoes the Ready that was just worked out.
+    # The next save of the order asks for the missed notice again (it is keyed by the Ready moment).
+    _safely(cur, f'ready notice, order {order_id}', tell)
+    return result
+
+
+_NOT_READY_CAUSE = {
+    'pallets': ('A pallet entry was changed.', 'Se cambió un registro de tarimas.'),
+    'order': ('The order was changed.', 'Se cambió el pedido.'),
+    'shipment': ('A shipment was recorded.', 'Se registró un envío.'),
+    'shipment_change': ('A shipment entry was voided or restored.', 'Se anuló o se restauró un registro de envío.'),
+}
+_NOT_READY_NOW = {
+    'none': ('No pallet is entered for what is still to ship.', 'No hay tarimas registradas para lo que falta por enviar.'),
+    'short': ('The pallets hold less than the order, and going out short is not confirmed for these pallets.',
+              'Las tarimas tienen menos de lo que pide el pedido, y la salida incompleta no está confirmada para estas tarimas.'),
+    'over': ('The pallets hold more than the order asks for.', 'Las tarimas tienen más de lo que pide el pedido.'),
+}
+
+
+def pallets_link(order_id):
+    """The order's Pallets page."""
+    return f'pallets.html?order={order_id}'
+
+
+def not_ready(api, cur, order_id, who, ended_at, cause=None, source=None):
+    """Tell Luz, and only Luz, that an order that was Ready from its pallets is not Ready any more
+    (owner, 2026-12-17, issue 387). `ready_from_pallets.sync` calls this when it takes Ready off, in a savepoint.
+
+    Once for each Ready that ended: the notice is keyed by the moment of that Ready. Nothing is said when
+    nothing is left to ship (the shipment has its own notice to Luz) or the order is not open any more
+    (a closed or cancelled order keeps its mark and Arturo has his own notice)."""
+    if not person_notices.active(cur):
+        return []
+    after = snapshot(cur, order_id)
+    if not after or after['state'] != 'open' or not after['waiting']:
+        return []
+    import pallet_entry                       # pallet_entry imports this module
+    rows, _, _, status, _, _ = pallet_entry.compare(cur, order_id)
+    label = _label(after)
+    who = who or 'Factory Ledger'
+    now = api.get_plant_now() if api is not None else datetime.now(permissions.PLANT_TIMEZONE)
+    cause_en, cause_es = _NOT_READY_CAUSE.get(cause, ('', ''))
+    now_en, now_es = _NOT_READY_NOW.get(status, ('', ''))
+    en = [f'Order {label} is no longer {READY}.', ' '.join(w for w in (cause_en, now_en) if w),
+          'What is still to ship, and what is on the pallets:']
+    es = [f'El pedido {label} ya no está {READY_ES.lower()}.', ' '.join(w for w in (cause_es, now_es) if w),
+          'Lo que falta por enviar, y lo que hay en las tarimas:']
+    # Card B65: the office had chosen "ship as it is" for the Ready that ended. That choice is over too.
+    import ready_short                        # ready_short imports this module
+    choice = ready_short.ended_choice(cur, order_id, source)
+    if choice:
+        en.insert(2, choice[0])
+        es.insert(2, choice[1])
+    for p in sorted(rows, key=lambda p: (p['name'], p['product_id'])):
+        ordered, on = ready_from_pallets._amount(p['ordered'], p['unit']), ready_from_pallets._amount(p['on_pallets'], p['unit'])
+        en.append(f"- {p['name']}: ordered {ordered[0]}, on the pallets {on[0]}")
+        es.append(f"- {p['name']}: pedido {ordered[1]}, en las tarimas {on[1]}")
+    en.append(f'Changed by {who} on {now:%Y-%m-%d %H:%M}. Open Pallets for this order to see it.')
+    es.append(f'Cambio hecho por {who} el {now:%Y-%m-%d %H:%M}. Abre Tarimas en este pedido para verlo.')
+    moment = ended_at.isoformat() if ended_at is not None else 'unknown'
+    return person_notices.notify(
+        api, cur, to=['Luz'], kind='order_not_ready', source_key=f'order_not_ready:{order_id}:{moment}',
+        subject=f'No longer Ready: {label}', subject_es=f'Ya no está listo: {label}',
+        body='\n'.join(line for line in en if line), body_es='\n'.join(line for line in es if line),
+        link=pallets_link(order_id))
+
+
 def _notify_difference(api, cur, request, before, after, key):
     who, label = _who(request, api), _label(after)
     link = order_link(after['id'])
-    # A fresh tick has a new moment: taken off by someone else and ticked again by this save counts.
-    if is_ready(after) and after['ready_at'] != (before['ready_at'] if before['ready'] else None):
-        lines = [(line['name'], *_line_text(line)) for line in after['lines'].values()
-                 if line['line_status'] != 'cancelled']
-        wanted = after['requested_ship_date']
-        person_notices.notify(
-            api, cur, to=['Luz'], kind='order_ready', source_key=f"order_ready:{after['id']}:{after['ready_at'].isoformat()}",
-            subject=f"Ready to ship: {after['customer']}, {after['order_number']}",
-            subject_es=f"Listo para enviar: {after['customer']}, {after['order_number']}",
-            body=(f"{who} marked order {label} Ready to ship. Date wanted: {wanted or 'none'}.\n"
-                  + '\n'.join(f'- {name}: {en}' for name, en, _ in lines)),
-            body_es=(f"{who} marcó el pedido {label} como listo para enviar. Fecha pedida: {wanted or 'ninguna'}.\n"
-                     + '\n'.join(f'- {name}: {es}' for name, _, es in lines)),
-            link=link)      # keyed by the moment of the tick: two saves at once tell her once
+    _tell_ready(api, cur, who, before, after)
     # The tick as it is after the save: the save holds the order row by then, so a tick saved a moment
     # before this one counts too. Off now: it was not Ready, or this save took the tick off.
-    if not after['ready'] or before['state'] != 'open' or not (before['waiting'] or after['waiting']):
+    # A Ready from the pallets that this save's change took off (the pallets no longer match) still
+    # counts: Arturo must hear that the order changed.
+    unmatched = bool(before['ready'] and before.get('ready_source') and not after['ready'])
+    if not (after['ready'] or unmatched) or before['state'] != 'open' or not (before['waiting'] or after['waiting']):
         return
     if after['state'] == 'cancelled':
         person_notices.notify(
             api, cur, to=['Arturo'], kind='ready_order_cancelled', source_key=f"ready_order_cancelled:{after['id']}:{key}",
             subject=f"Cancelled, do not load: {after['customer']}, {after['order_number']}",
             subject_es=f"Cancelado, no lo cargues: {after['customer']}, {after['order_number']}",
-            body=f"{who} cancelled order {label}. It was marked Ready to ship. Do not load it.",
-            body_es=f"{who} canceló el pedido {label}. Estaba marcado listo para enviar. No lo cargues.",
+            body=f"{who} cancelled order {label}. It was marked {READY}. Do not load it.",
+            body_es=f"{who} canceló el pedido {label}. Estaba marcado {READY_ES.lower()}. No lo cargues.",
             link=link)
         return
     if after['state'] == 'closed':
@@ -190,22 +362,28 @@ def _notify_difference(api, cur, request, before, after, key):
             api, cur, to=['Arturo'], kind='ready_order_closed', source_key=f"ready_order_closed:{after['id']}:{key}",
             subject=f"Closed with product still to ship: {after['customer']}, {after['order_number']}",
             subject_es=f"Cerrado con producto sin enviar: {after['customer']}, {after['order_number']}",
-            body=(f"{who} closed order {label}. It was marked Ready to ship and part of it was not recorded as shipped. "
+            body=(f"{who} closed order {label}. It was marked {READY} and part of it was not recorded as shipped. "
                   'Ask before loading it.'),
-            body_es=(f"{who} cerró el pedido {label}. Estaba marcado listo para enviar y una parte no está registrada "
+            body_es=(f"{who} cerró el pedido {label}. Estaba marcado {READY_ES.lower()} y una parte no está registrada "
                      'como enviada. Pregunta antes de cargarlo.'),
             link=link)
         return
     changed = changes(before, after)
     if changed:
+        if unmatched:
+            was_en = (f'{who} changed order {label}, which was {READY}. The pallets no longer match the order, '
+                      'so it is not Ready any more. Open Pallets for this order and correct the pallets before loading.')
+            was_es = (f'{who} cambió el pedido {label}, que estaba {READY_ES.lower()}. Las tarimas ya no coinciden con el pedido, '
+                      'así que ya no está listo. Abre Tarimas en este pedido y corrige las tarimas antes de cargar.')
+        else:
+            was_en = f'{who} changed order {label}, which is marked {READY}. Check the pallets before loading.'
+            was_es = f'{who} cambió el pedido {label}, que está marcado {READY_ES.lower()}. Revisa las tarimas antes de cargar.'
         person_notices.notify(
             api, cur, to=['Arturo'], kind='ready_order_changed', source_key=f"ready_order_changed:{after['id']}:{key}",
             subject=f"Changed after Ready: {after['customer']}, {after['order_number']}",
             subject_es=f"Cambió después de estar listo: {after['customer']}, {after['order_number']}",
-            body=(f"{who} changed order {label}, which is marked Ready to ship. Check the pallets before loading.\n"
-                  + '\n'.join(f'- {en}' for en, _ in changed)),
-            body_es=(f"{who} cambió el pedido {label}, que está marcado listo para enviar. Revisa las tarimas antes de cargar.\n"
-                     + '\n'.join(f'- {es}' for _, es in changed)),
+            body=was_en + '\n' + '\n'.join(f'- {en}' for en, _ in changed),
+            body_es=was_es + '\n' + '\n'.join(f'- {es}' for _, es in changed),
             link=link)
 
 
@@ -251,6 +429,17 @@ def watch(api, cur, request, *, order_id=None, order_number=None, ticket_id=None
 
     before = _safely(cur, 'before', read)
     yield
+
+    def ready_from_the_pallets():
+        # Card B11: after the save, Ready follows the pallets (a no-op until migration 130).
+        oid = order_id
+        if oid is None:
+            cur.execute('SELECT id FROM sales_orders WHERE order_number=%s', (order_number,))
+            row = cur.fetchone()
+            oid = row['id'] if row else None
+        ready_from_pallets.sync(cur, oid, _who(request, api), api=api, cause='order')
+    if order_id is not None or order_number is not None:
+        _safely(cur, 'ready from the pallets', ready_from_the_pallets)
     if before is None:
         return
     key = f'ticket-{ticket_id}' if ticket_id is not None else uuid.uuid4().hex
@@ -361,6 +550,6 @@ def ready_reminders(cur, today):
     return [{'to': ['Luz'], 'kind': 'ready_waiting', 'source_key': 'ready-waiting',
              'subject': f"{n} {'order has' if n == 1 else 'orders have'} been Ready for more than 3 working days",
              'subject_es': f"{n} {'pedido lleva' if n == 1 else 'pedidos llevan'} más de 3 días hábiles listo{'' if n == 1 else 's'}",
-             'body': 'These orders are marked Ready to ship and nothing more was recorded:\n' + '\n'.join(en),
-             'body_es': 'Estos pedidos están marcados listos para enviar y no se registró nada más:\n' + '\n'.join(es),
+             'body': f'These orders are marked {READY} and nothing more was recorded:\n' + '\n'.join(en),
+             'body_es': f'Estos pedidos están marcados {READY_ES.lower()}s y no se registró nada más:\n' + '\n'.join(es),
              'link': 'index.html?section=orders'}]

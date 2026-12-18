@@ -17,7 +17,7 @@ Groups 3 and 4 were already tested combined on the rehearsal branch, with databa
 
 | Lane | Jobs, in order | Builder | Reviewer | State |
 |---|---|---|---|---|
-| Pallets | B28 pallet entry, then B11, B67, B13, B29, B69, B65, then B27, B66, B54 | Claude Code | Codex | Free |
+| Pallets | B28 pallet entry, then B11, B67, B13, B29, B69, B65, then B27, B66, B54 | Claude Code | Codex | B28 built: pull request 365 (Claude Code, 2026-12-17), three Codex rounds done, needs staging proof for database change 125. B11 built: branch `feat/ready-from-pallets-b11` on top of B28, database change 130, no pull request yet (Claude Code, 2026-12-17). Next: B67 |
 | Staging | B26 staging record, then B55, B43, B56, B57, B40, B41, then B39 (after 353 is live) | Codex | Claude Code | Free |
 | Small items | B36 low-stock levels, B24, B74, B77 (confirm, then build what is missing) | Codex, 2026-12-17 17:17 ET | Claude Code | Checked against main. B77 already works. B36, B24 and B74 need Michael’s decisions (see #362). |
 

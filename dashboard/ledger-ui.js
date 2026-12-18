@@ -244,7 +244,7 @@
     }
     if(body!==undefined&&!form)headers['Content-Type']='application/json';
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);let response,result;
-    try{response=await fetch(api.base+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:form?body:JSON.stringify(body),signal:controller.signal,cache:'no-store'});result=await Promise.resolve().then(()=>binary&&response.ok?response.blob():response.json()).catch(error=>{if([401,403].includes(response.status))return {};throw error;});}
+    try{response=await fetch(api.base+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:form?body:JSON.stringify(body),signal:controller.signal,cache:'no-store'});result=await Promise.resolve().then(()=>binary&&response.ok?response.blob().then(file=>{try{file.paperRecorded=response.headers.get('X-FL-Paper-Recorded');}catch(error){/* the file is still the file */}return file;}):response.json()).catch(error=>{if([401,403].includes(response.status))return {};throw error;});}
     catch(error){const plain=transportText(error,api.lang);if(!plain)throw error;const wrapped=Error(plain);wrapped.transport=true;wrapped.cause=error;throw wrapped;}finally{clearTimeout(timer);}
     if(response.status===401&&result.detail?.error_code==='SESSION_EXPIRED'){api.session.clear();actor=null;paintIdentity();}
     if(revision!==null){

@@ -416,6 +416,11 @@ UNGATED_ROUTES = frozenset({
     ('POST', '/order-drafts/{draft_id}/discard'),
     ('POST', '/order-confirmations/{order_id}/send'),
     ('POST', '/ready-check/{order_id}'),             # 117: Arturo or Michael only, checked in the handler; a record, no stock
+    ('POST', '/sales/orders/{order_id}/pallets'),                    # 125: Arturo or Michael only, checked in the handler; a record, no stock
+    ('POST', '/sales/orders/{order_id}/pallets/{entry_id}/remove'),  # 125: same
+    ('POST', '/sales/orders/{order_id}/pallets/confirm-short'),      # 125: same
+    ('POST', '/sales/orders/{order_id}/pallets/ship-as-is'),         # 131: Luz or Michael only, checked in the handler; a record, no stock
+    ('POST', '/sales/orders/{order_id}/bill-of-lading'),             # 133: any named person; prints the bill of lading and records the print, no stock
 })
 
 

@@ -101,7 +101,9 @@
       const tapLater=make&&prepared.draft.formula_entry,otherBlockers=held?[]:(prepared.blockers||[]).filter(b=>!(tapLater&&b.code==='LOT_NOT_CONFIRMED'));
       if(prepared.can_commit!==true&&(!tapLater||otherBlockers.length)){const state=ui.el('p',ui.t('NOT recorded. Fix the items below and prepare the draft again.','NO se registró. Corrige los puntos de abajo y vuelve a preparar el borrador.'),card);state.className='bad';}
       const blockers=otherBlockers;
-      blockers.forEach(b=>{const p=ui.el('p',ui.t(ui.text(b,'en'),ui.text(b,'es')),card);p.className='bad';p.dataset.blocker=b.code||'';if(b.overridable)kosherOverride(b);if(Array.isArray(b.choices)&&b.code==='RECEIVE_OATS_KIND_REQUIRED')oatsKind(b);if(path==='/receive/prepare'&&b.receive_as_new_lot)newLotButton();});
+      blockers.forEach(b=>{const p=ui.el('p',ui.t(ui.text(b,'en'),ui.text(b,'es')),card);p.className='bad';p.dataset.blocker=b.code||'';if(b.overridable)kosherOverride(b);if(Array.isArray(b.choices)&&b.code==='RECEIVE_OATS_KIND_REQUIRED')oatsKind(b);if(path==='/receive/prepare'&&b.receive_as_new_lot)newLotButton();
+        // Card B69: the papers are printed again on the order or Pallets page; this button asks FL again and, when the papers are current, the draft can be recorded. Photo and entries are kept.
+        if(b.code==='PAPERS_CHANGED'){const again=ui.el('button',ui.t('I printed them again. Check again','Ya los imprimí. Verificar otra vez'),card);again.type='button';again.className='primary';again.dataset.papersAgain='';again.onclick=()=>prepare();}});
       // Found Oats (migration 103) are recorded Regular; the draft says so (owner, 2026-12-09).
       const foundOats=prepared.draft.oats_found_notice;if(foundOats){const note=ui.el('p',ui.t(foundOats.message,foundOats.message_es||foundOats.message),card);note.className='notice';note.dataset.oatsFoundNotice='';}
       // Kosher oats guard (migration 101): an override FL accepted is shown on the draft, with a way back.
@@ -181,6 +183,9 @@
         }catch(error){const refusals=newLotRefusals(error.result);
           // Refused when saving (the lot changed since the draft): the same message and button, Record stays off.
           if(refusals.length){prepared={...prepared,can_commit:false,warnings:[],blockers:refusals};document.getElementById('notice').hidden=true;render();card.scrollIntoView?.({block:'start'});}
+          // Refused when saving because a printed paper changed (card B69): FL's words stand on the ticket with the
+          // "Check again" button they name, so the same entry goes on after the reprint. Nothing was recorded.
+          else if(codeOf(error)==='PAPERS_CHANGED'){const d=error.result?.detail||{};prepared={...prepared,can_commit:false,blockers:[{code:'PAPERS_CHANGED',message:d.message,message_es:d.message_es,papers:d.papers}]};document.getElementById('notice').hidden=true;render();card.scrollIntoView?.({block:'start'});}
           else if(!make){failure(error);}else{onFailure(error);const code=codeOf(error),detail=error.result?.detail||{};
             if(error.transport)status('bad','NOT CONFIRMED — FL did not answer, so this Make may or may not be recorded. Tap Record again: FL will not record the same Make twice.','SIN CONFIRMAR — FL no respondió; esta producción puede o no estar registrada. Toca Registrar otra vez: FL no registrará la misma producción dos veces.');
             else if(code==='MAKE_ALREADY_RECORDED'){finished=true;formulaApi=null;status('good','Already RECORDED as '+(detail.receipt_number||'—')+'. Nothing new was recorded.','Ya REGISTRADO como '+(detail.receipt_number||'—')+'. No se registró nada nuevo.',detail.receipt_number?receiptLink(detail.receipt_number):null);onRecorded({receipt_number:detail.receipt_number,replayed:true});ui.dashboardLink(host);}
