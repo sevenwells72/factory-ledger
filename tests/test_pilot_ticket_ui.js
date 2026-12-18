@@ -11,7 +11,7 @@ class Element{
 }
 const descendants=node=>[node,...node.children.flatMap(descendants)];
 const plain=value=>JSON.parse(JSON.stringify(value));
-async function harness({formula=false,language='en',path='/make/prepare',draft={},canCommit=true,onPrepare,initialAttachment=null,initialPhoto=null,photoKind='correction_photo',payload={},result={receipt_number:'MK-261020-001',success:true}}={}){
+async function harness({formula=false,language='en',path='/make/prepare',draft={},canCommit=true,onPrepare,initialAttachment=null,initialConfirmations=[],initialPhoto=null,photoKind='correction_photo',payload={},result={receipt_number:'MK-261020-001',success:true}}={}){
   const host=new Element('main'),notice=new Element('div'),requests=[],failures=[],uploads=[],busy=[],attachments=[];let cancelled=0,edited=0,newLots=0;
   const labelled=new Set();
   const label=(node,value)=>{node.textContent=String(value??'');if(value?.en!==undefined){node.labels=[value.en,value.es];labelled.add(node);}else{delete node.labels;labelled.delete(node);}return node;};
@@ -19,7 +19,7 @@ async function harness({formula=false,language='en',path='/make/prepare',draft={
     async upload(file,kind){uploads.push({file,kind});return {attachment_id:91,kind};},
     async request(url,body){requests.push({url,body:plain(body)});if(url.includes('/commit'))return plain(result);return {ticket:'ticket-1',payload_hash:'hash-1',draft:plain(draft),actor:{name:'Arturo'},can_commit:canCommit,...(onPrepare?onPrepare(body):{})};}};
   const root={FLLedger:ui,addEventListener(){},matchMedia:()=>({matches:true})};if(formula)vm.runInNewContext(fs.readFileSync('dashboard/make-formula.js','utf8'),{window:root});vm.runInNewContext(source,{window:root,document:{getElementById:()=>notice},FLReceipts:{link:receipt=>'receipt.html?number='+receipt,page:name=>name}});
-  const controller=ui.ticketCard(host,path,{client_source:'dashboard',...plain(payload)},{initialAttachment,initialPhoto,photoKind,onAttachment(attachment){attachments.push(attachment);},onCancel(){cancelled++;},onEdit(){edited++;},onNewLot(){newLots++;},onBusy(value){busy.push(value);}});await flush();
+  const controller=ui.ticketCard(host,path,{client_source:'dashboard',...plain(payload)},{initialAttachment,initialPhoto,initialConfirmations,photoKind,onAttachment(attachment){attachments.push(attachment);},onCancel(){cancelled++;},onEdit(){edited++;},onNewLot(){newLots++;},onBusy(value){busy.push(value);}});await flush();
   const all=predicate=>descendants(host).filter(predicate),find=predicate=>all(predicate)[0],button=text=>find(node=>node.tag==='button'&&node.textContent===text);
   return {host,ui,controller,requests,failures,uploads,busy,attachments,all,find,button,switchLanguage(lang){ui.lang=lang;ui.relabel();},get cancelled(){return cancelled;},get edited(){return edited;},get newLots(){return newLots;}};
 }
@@ -410,6 +410,27 @@ test('the supplier lot number is offered only for the lots the draft marks, and 
   methods[0].value='supplier_lot';values[0].value=' 4471b ';methods[1].value='full_code';values[1].value='26-10-02-ABCD-001';methods[2].value='last4';values[2].value='-001';
   await h.button('Check confirmations → new draft').onclick();await flush();
   assert.deepEqual(h.requests[1].body.lot_confirmations,[{lot_id:11,method:'supplier_lot',value:' 4471b '},{lot_id:12,method:'full_code',value:'26-10-02-ABCD-001'},{lot_id:13,method:'last4',value:'-001'}]);
+});
+test('the words above the box follow the chosen way, in both languages',async()=>{
+  const draft={input_plan:[{product_id:1,product_name:'Crumbs 50 LB',lot_id:11,lot_code:'26-09-24-ABCD-001',supplier_lot_confirm:true},{product_id:1,product_name:'Crumbs 50 LB',lot_id:12,lot_code:'26-10-02-ABCD-001'}]};
+  const h=await harness({path:'/ship/prepare',draft,canCommit:false}),methods=h.all(node=>node.tag==='select'&&node.children.some(o=>o.value==='last4'));
+  const code=['Type the code from the lot label','Escribe el código de la etiqueta'],bag=['Type the supplier lot number from the bag','Escribe el número de lote del proveedor de la bolsa'];
+  const prompts=()=>h.all(node=>node.tag==='span'&&node.labels&&(node.labels[0]===code[0]||node.labels[0]===bag[0])).map(node=>[...node.labels]);
+  assert.deepEqual(prompts(),[code,code]);
+  methods[0].value='supplier_lot';methods[0].oninput();
+  assert.deepEqual(prompts(),[bag,code]);
+  methods[0].value='full_code';methods[0].oninput();
+  assert.deepEqual(prompts(),[code,code]);
+  // A draft that comes back with the supplier number already chosen opens with the right words.
+  const again=await harness({path:'/ship/prepare',draft,canCommit:false,initialConfirmations:[{lot_id:11,method:'supplier_lot',value:'4471B'}]});
+  assert.deepEqual(again.all(node=>node.tag==='span'&&node.labels&&(node.labels[0]===code[0]||node.labels[0]===bag[0])).map(node=>[...node.labels]),[bag,code]);
+});
+test('a receipt says a lot was confirmed by the supplier lot number, what was typed and what is on file',()=>{
+  for(const [language,words,title] of [['en','Confirmed by supplier lot number 4471b (on file: 4471B)','Confirmed by'],['es','Confirmado con el número de lote del proveedor 4471b (registrado: 4471B)','Confirmado con']]){
+    ledger.lang=language;const html=ledger.draftHtml({lot_confirmations:[{method:'supplier_lot',value:'4471b',matched_supplier_lot:'4471B',confirmed_by:'Confirmed by supplier lot number 4471b (on file: 4471B)',confirmed_by_es:'Confirmado con el número de lote del proveedor 4471b (registrado: 4471B)'}]});
+    assert.ok(html.includes('data-en="Confirmed by supplier lot number 4471b (on file: 4471B)" data-es="Confirmado con el número de lote del proveedor 4471b (registrado: 4471B)">'+words+'</span>'),html);
+    assert.ok(html.includes('>'+title+'</dt>'),html);assert.ok(!html.includes('confirmed_by_es'));}
+  ledger.lang='en';
 });
 test('a Make or Pack draft never offers the supplier lot number',async()=>{
   const h=await harness({draft:makeDraft,canCommit:false});
