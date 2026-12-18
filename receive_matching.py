@@ -47,7 +47,7 @@ MIN_NOTE = 5
 EXCEPTION_KIND = 'RECEIVE_PHOTO_MISSING'
 PHOTO_KINDS = ('bol', 'lot_tag', 'truck_photo')       # what can close a photo-missing item
 LINKERS = ('Luz', 'Michael')
-NEW_FIELDS = ('po_number', 'order_id', 'no_order_match', 'no_paperwork_note')
+NEW_FIELDS = ('po_number', 'order_id', 'no_order_match', 'no_paperwork_note', 'photo_wont_upload')
 ROUTES = frozenset({
     ('GET', '/receive/open-orders'),
     ('GET', '/receive/unmatched'),
@@ -220,7 +220,7 @@ def draft_info(cur, payload, er_id, how, *, oats_kind=None, photos=()):
     po = clean(payload.get('po_number'))
     info = {'how': how, 'po_number': po, 'matched': er_id is not None, 'expected_receipt_id': er_id}
     warnings = []
-    notice_id = None if 'delivery_position' in payload else er_id or unmatched_oats(cur, payload, how)
+    notice_id = er_id or unmatched_oats(cur, payload, how)
     if er_id is None:
         if notice_id:
             en = 'No open line has this oats mark. FL will save the delivery unmatched and leave the other line open.'
@@ -240,9 +240,9 @@ def draft_info(cur, payload, er_id, how, *, oats_kind=None, photos=()):
         marked = row and row.get('oats_kind')
         if marked and oats_kind and marked != oats_kind:
             warnings.append({'code': 'ORDER_OATS_DIFFERENT', 'requires_ack': False,
-                             'message': f'The order says {_oats(marked)}; you chose {_oats(oats_kind)}. FL keeps your '
+                             'message': f'The order says {_oats(marked)}; the delivery says {_oats(oats_kind)}. FL keeps the '
                                         'choice and tells Luz and Michael.',
-                             'message_es': f'El pedido dice {_oats(marked)}; elegiste {_oats(oats_kind)}. FL guarda tu '
+                             'message_es': f'El pedido dice {_oats(marked)}; la entrega dice {_oats(oats_kind)}. FL guarda la '
                                            'elección y avisa a Luz y a Michael.'})
     note = clean(payload.get('no_paperwork_note'))
     has_bol = any(_image(p) and p.get('kind') == 'bol' for p in photos)
@@ -278,7 +278,7 @@ def _due(occurred_at, api):
 
 
 def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, product, supplier_id, payload,
-                  er_id, how, photos, actor_id, occurred_at, lot_code=None, shared=False, delivery_match=None):
+                  er_id, how, photos, actor_id, occurred_at, lot_code=None, shared=False, dashboard=False, delivery_match=None):
     """Record the match and paperwork; open the photo-missing item; tell Luz (and Michael).
     Runs in the posting transaction. Notices never undo the save (person_notices.notify)."""
     note = clean(payload.get('no_paperwork_note'))
@@ -286,6 +286,11 @@ def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, produc
     has_photo = any(_image(p) for p in photos)
     paperwork = 'no_paperwork' if note else ('bol_photo' if has_bol else 'photo_missing')
     missing = (not has_photo) if note else (not has_bol)
+    # The dashboard can replace its photo at Record, and an order may have closed since Prepare.
+    if dashboard and er_id is None and missing and not payload.get('photo_wont_upload'):
+        _fail(422, 'RECEIVE_PHOTO_REQUIRED',
+              'Attach the delivery photo or select “The photo will not upload” on the form.',
+              'Adjunta la foto de entrega o marca “La foto no sube” en el formulario.')
     po = clean(payload.get('po_number'))
     oats_kind = payload.get('oats_kind')
     cur.execute('''INSERT INTO receive_matches(transaction_id,ticket_id,product_id,supplier_id,po_number,po_number_norm,
@@ -334,17 +339,19 @@ def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, produc
                               body_es=f'No llegaron papeles con esta entrega: {que}. Qué pasó: {note}',
                               link=receipt_link)
     if er_id is None and delivery_match is None:
+        photo_en = 'Photo due by 23:59.' if missing else 'Open the receipt to see the photo.'
+        photo_es = 'Falta la foto para las 23:59.' if missing else 'Abre el recibo para ver la foto.'
         said = f'PO typed: {po}. ' if po else ''
         dicho = f'PO escrito: {po}. ' if po else ''
         person_notices.notify(api, cur, to=['Luz'], kind='unmatched_delivery',
                               source_key=f'unmatched_delivery:{transaction_id}',
                               subject=f'Delivery not matched to an order: {what}',
                               body=f'{said}This delivery is saved and usable, but not linked to an order. '
-                                   'Link it on the Unmatched deliveries page.',
+                                   f'Lot {lot_code}. {photo_en} Link it on the Unmatched deliveries page.',
                               subject_es=f'Entrega sin pedido: {que}',
                               body_es=f'{dicho}Esta entrega está guardada y se puede usar, pero no está vinculada a '
-                                      'un pedido. Vincúlala en la página Entregas sin pedido.',
-                              link='unmatched-deliveries.html')
+                                      f'un pedido. Lote {lot_code}. {photo_es} Vincúlala en la página Entregas sin pedido.',
+                              link='unmatched-deliveries.html' if missing else receipt_link)
     notice_id = er_id or (delivery_match[2] if delivery_match else unmatched_oats(cur, payload, how))
     if notice_id:
         oats_notice(api, cur, notice_id, oats_kind, transaction_id, what, que)
@@ -364,12 +371,10 @@ def oats_notice(api, cur, er_id, oats_kind, transaction_id, what, que):
                           source_key=f'order_oats_mismatch:{transaction_id}:{er_id}',
                           subject=f'Oats order {ref} says {_oats(row["oats_kind"])}, received as {_oats(oats_kind)}',
                           body=(f'{what}: the order {ref} is marked {_oats(row["oats_kind"])}; at the dock it was '
-                                f'received as {_oats(oats_kind)} from the bill of lading. The delivery keeps the '
-                                'dock choice. Check with the supplier.'),
+                                f'received as {_oats(oats_kind)}. Check with the supplier.'),
                           subject_es=f'El pedido de avena {ref} dice {_oats(row["oats_kind"])}, recibido como {_oats(oats_kind)}',
                           body_es=(f'{que}: el pedido {ref} está marcado {_oats(row["oats_kind"])}; en el muelle se '
-                                   f'recibió como {_oats(oats_kind)} según el BOL. La entrega conserva la elección del '
-                                   'muelle. Verifica con el proveedor.'),
+                                   f'recibió como {_oats(oats_kind)}. Verifica con el proveedor.'),
                           link='unmatched-deliveries.html')
 
 
@@ -391,6 +396,27 @@ def attach_missing_photo(api, cur, row, ref, actor):
         _fail(422, 'ATTACHMENT_WRONG_CONTEXT', 'This photo belongs to another entry. Upload the photo for this delivery.', 'Esta foto pertenece a otra entrada. Sube la foto de esta entrega.')
     attachments.load(api, photo)
     cur.execute('UPDATE attachments SET transaction_id=%s WHERE id=%s', (row['transaction_id'], photo['id']))
+    import receive_delivery
+    transactions = [row['transaction_id']]
+    if receive_delivery.installed(cur):
+        cur.execute('''SELECT sibling.transaction_id FROM receive_delivery_items owner
+                       JOIN receive_delivery_items sibling USING (delivery_id)
+                       WHERE owner.transaction_id=%s''', (row['transaction_id'],))
+        transactions = [item['transaction_id'] for item in cur.fetchall()] or transactions
+    cur.execute('''SELECT 1 FROM receive_matches m JOIN ledger_current_transactions t ON t.id=m.transaction_id
+                   WHERE m.transaction_id=ANY(%s) AND m.expected_receipt_id IS NULL AND t.effective_status='posted'
+                   AND NOT EXISTS (SELECT 1 FROM receive_order_links l
+                                   WHERE l.transaction_id=m.transaction_id AND l.undone_at IS NULL)''',
+                (transactions,))
+    if cur.fetchone() and row.get('receipt_number'):
+        number = row['receipt_number']
+        person_notices.notify(api, cur, to=['Luz'], kind='unmatched_delivery',
+                              source_key=f"unmatched_photo:{row['transaction_id']}",
+                              subject=f'Delivery photo added to {number}',
+                              body='Open the receipt to see the photo. Link the order on Unmatched deliveries.',
+                              subject_es=f'Foto de entrega agregada a {number}',
+                              body_es='Abre el recibo para ver la foto. Vincula el pedido en Entregas sin pedido.',
+                              link=f'receipt.html?number={number}')
     return dict(attachments.public(photo), transaction_id=row['transaction_id'])
 
 

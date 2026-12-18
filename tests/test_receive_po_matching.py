@@ -340,7 +340,7 @@ def test_a_label_photo_alone_is_not_the_bol(client, db_cursor, on, delivery, act
 
 def test_arturo_closes_the_item_with_the_photo(client, db_cursor, on, delivery, actors):
     floor = actors['floor']['key']
-    _, first = receive(client, delivery, floor)
+    _, first = receive(client, delivery, floor, client_source='dashboard', photo_wont_upload=True)
     (item,) = photo_items(db_cursor, first['transaction_id'])
     error(client.post(f"/exceptions/{item['id']}/resolve", json={'resolution_kind': 'photo_attached', 'note': 'x'},
                       headers=headers(floor)), 422, 'PHOTO_REQUIRED')
@@ -353,6 +353,28 @@ def test_arturo_closes_the_item_with_the_photo(client, db_cursor, on, delivery, 
     assert dict(db_cursor.fetchone()) == {'status': 'resolved', 'resolution_kind': 'photo_attached'}
     db_cursor.execute('SELECT transaction_id FROM attachments WHERE id=%s', (photo['id'],))
     assert db_cursor.fetchone()['transaction_id'] == first['transaction_id']
+    assert notices(db_cursor, 'unmatched_delivery')[-1]['link'] == 'receipt.html?number=' + first['receipt_number']
+
+
+@pytest.mark.parametrize('kind', ['bol', 'lot_tag'])
+def test_unmatched_dashboard_requires_photo_or_failed_upload(client, db_cursor, on, delivery, actors, kind):
+    key = actors['floor']['key']
+    data = delivery | {'client_source': 'dashboard'}
+    if kind == 'lot_tag':
+        data['no_paperwork_note'] = 'Driver brought no papers'
+    ticket = prepare(client, data, key)
+    refusal = commit(client, ticket, key)
+    error(refusal, 422, 'RECEIVE_PHOTO_REQUIRED')
+    db_cursor.execute('SELECT count(*) AS n FROM transactions WHERE ticket_id=%s', (ticket['ticket_id'],))
+    assert db_cursor.fetchone()['n'] == 0
+    assert not notices(db_cursor, 'unmatched_delivery')
+    photo = upload(client, key, kind)
+    result = commit(client, ticket, key, attachment_ids=[photo['id']])
+    assert result.status_code == 200, result.text
+    saved = result.json()
+    notice, = notices(db_cursor, 'unmatched_delivery')
+    assert notice['link'] == 'receipt.html?number=' + saved['receipt_number']
+    assert 'photo' in notice['body'] and 'foto' in notice['body_es']
 
 
 def named(name):
@@ -698,3 +720,52 @@ def test_marking_an_order_before_111_is_refused(client, db_cursor, delivery, act
     if r.status_code == 200:
         assert r.json()['can_commit'] is False
         assert 'ORDER_OATS_MARK_UNAVAILABLE' in codes(r.json()['blockers'])
+
+
+@pytest.mark.parametrize('choice', [None, 'regular', 'yoshon'])
+def test_off_season_order_and_receipt_are_yoshon(client, db_cursor, oats, actors, choice):
+    from tests.test_yashan_season import MIGRATION as seasons, _off_season
+    db_cursor.execute(seasons.read_text())
+    _off_season(client, actors)
+    opt = {'oats_kind': choice} if choice else {}
+    key = actors['office']['key']
+    body = {'product_id': oats['product_id'], 'supplier_id': oats['supplier_id'],
+            'expected_qty': 500, 'reference_number': 'AUTO'} | opt
+    ticket = office_ticket(client, '/expected-receipts/prepare', body, key)
+    result = commit(client, ticket, key)
+    assert result.status_code == 200, result.text
+    er = result.json()['expected_receipt_id']
+    assert client.get(f'/expected-receipts/{er}', headers=headers(key)).json()['oats_kind'] == 'yoshon'
+    _, receipt = receive(client, oats, actors['floor']['key'], po_number='AUTO', **opt)
+    assert match_row(db_cursor, receipt['transaction_id'])['oats_kind'] == 'yoshon'
+    db_cursor.execute('SELECT kosher_tier FROM lots WHERE id=%s', (receipt['lot_id'],))
+    assert db_cursor.fetchone()['kosher_tier'] == 'extra_kosher'
+    assert not notices(db_cursor, 'order_oats_mismatch')
+
+
+def test_changed_season_requires_fresh_receipt(client, db_cursor, oats, actors):
+    from tests.test_yashan_season import MIGRATION as seasons, _off_season, _dates
+    db_cursor.execute(seasons.read_text())
+    _off_season(client, actors)
+    key = actors['floor']['key']
+    ticket = prepare(client, oats | {'oats_kind': 'regular'}, key)
+    assert ticket['draft']['automatic_yoshon']
+    _dates(client, actors, [{'starts_on': '2025-09-25'}])
+    response = commit(client, ticket, key, acknowledged_warnings=[w['code'] for w in ticket['warnings'] if w['requires_ack']])
+    assert response.status_code == 409 and 'OATS_SEASON_CHANGED' in response.text
+
+
+def test_order_cannot_change_reviewed_mark(client, db_cursor, oats, actors):
+    from tests.test_yashan_season import MIGRATION as seasons, _off_season, _dates
+    db_cursor.execute(seasons.read_text())
+    _off_season(client, actors)
+    key = actors['office']['key']
+    body = {'product_id': oats['product_id'], 'supplier_id': oats['supplier_id'],
+            'expected_qty': 500, 'reference_number': 'AUTO-STALE', 'oats_kind': 'regular'}
+    ticket = office_ticket(client, '/expected-receipts/prepare', body, key)
+    assert ticket['draft']['expected_receipt']['oats_kind'] == 'yoshon'
+    _dates(client, actors, [{'starts_on': '2025-09-25'}])
+    response = commit(client, ticket, key)
+    assert response.status_code == 409 and 'OATS_SEASON_CHANGED' in response.text
+    db_cursor.execute("SELECT id FROM expected_receipts WHERE reference_number='AUTO-STALE'")
+    assert not db_cursor.fetchall()
