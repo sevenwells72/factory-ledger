@@ -19,6 +19,9 @@ not Ready any more.
 With migration 130 (card B11) Ready comes from the pallets: `watch` runs `ready_from_pallets.sync`
 after the save and before it compares, so an order whose pallets now match is Ready (Luz is told)
 and an edited order whose pallets no longer match loses that Ready (Arturo is told).
+
+With migration 131 (card B65, `ready_short.py`) Luz's "Ready, going out short" notice also says that
+nothing can be printed until she chooses "Ship as it is", and it opens the order's Pallets page.
 """
 from contextlib import contextmanager
 from datetime import datetime
@@ -185,6 +188,12 @@ def _ready_words(cur, after, who, label):
         if note:
             en.append(f'Note: {note}')
             es.append(f'Nota: {note}')
+        # Card B65 (migration 131): nothing is printed until the office chooses "ship as it is".
+        import ready_short                    # ready_short imports this module
+        office = ready_short.ready_notice(cur, after['id'])
+        if office:
+            en.append(office[0])
+            es.append(office[1])
         en += ['Missing on the pallets:'] + [f'- {name}: {a}' for name, a, _ in short] + ['On the order:']
         es += ['Falta en las tarimas:'] + [f'- {name}: {b}' for name, _, b in short] + ['En el pedido:']
         return (f'Ready to ship, going out short: {place}', f'Listo para enviar, sale incompleto: {place}',
@@ -192,6 +201,17 @@ def _ready_words(cur, after, who, label):
     return (f'Ready to ship: {place}', f'Listo para enviar: {place}',
             f'{who} marked order {label} Ready to ship. {date_en}',
             f'{who} marcó el pedido {label} como listo para enviar. {date_es}')
+
+
+def _ready_link(cur, after):
+    """Where Luz's Ready notice opens: the order; for "Ready, short" with card B65 on, its Pallets page,
+    where she chooses "Ship as it is"."""
+    if after.get('ready_source') == 'pallets_short':
+        import ready_short
+        office = ready_short.ready_notice(cur, after['id'])
+        if office:
+            return office[2]
+    return order_link(after['id'])
 
 
 def _tell_ready(api, cur, who, before, after):
@@ -206,7 +226,7 @@ def _tell_ready(api, cur, who, before, after):
             subject=subject, subject_es=subject_es,
             body=body + '\n' + '\n'.join(f'- {name}: {en}' for name, en, _ in lines),
             body_es=body_es + '\n' + '\n'.join(f'- {name}: {es}' for name, _, es in lines),
-            link=order_link(after['id']))      # keyed by the moment of the tick: two saves at once tell her once
+            link=_ready_link(cur, after))      # keyed by the moment of the tick: two saves at once tell her once
 
 
 def sync_ready(api, cur, order_id, who):

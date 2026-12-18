@@ -255,6 +255,8 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         # 125: pallet entry for an order (any named person looks; the handlers let only Arturo and Michael enter).
         ('GET', '/sales/orders/{order_id}/pallets'), ('POST', '/sales/orders/{order_id}/pallets'),
         ('POST', '/sales/orders/{order_id}/pallets/{entry_id}/remove'), ('POST', '/sales/orders/{order_id}/pallets/confirm-short'),
+        # 131: "ship as it is" for a Ready, short order (the handler lets only Luz and Michael choose).
+        ('POST', '/sales/orders/{order_id}/pallets/ship-as-is'),
     }
     assert ('POST', '/products/resolve') not in main.DASHBOARD_KEY_ALLOWLIST
 

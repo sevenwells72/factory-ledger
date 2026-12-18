@@ -19,6 +19,8 @@ the entry, or confirms that the order is going out short.
   is voided, it counts again. Pallet lines entered after a shipment are not touched by it.
 * "Going out short" is kept with the comparison of that moment. Any later change to the pallets
   or to the order makes it old, and the page asks again.
+* With migration 131 (card B65, `ready_short.py`) an order that is Ready and going out short waits for
+  Luz or Michael to choose "ship as it is"; until then its packing slip is not printed.
 * Arturo enters; Michael may too (the same two as the Ready check). The backup floor person is
   not a named person in FL yet. Every signed-in person may look.
 
@@ -37,6 +39,7 @@ import order_notices
 import purchase_requests
 import ready_check
 import ready_from_pallets
+import ready_short
 
 MARKER = '125_order_pallets'
 CHECKERS = ready_check.CHECKERS
@@ -45,7 +48,9 @@ EPS = Decimal('0.0001')
 
 ROUTES = frozenset({('GET', '/sales/orders/{order_id}/pallets'), ('POST', '/sales/orders/{order_id}/pallets'),
                     ('POST', '/sales/orders/{order_id}/pallets/{entry_id}/remove'),
-                    ('POST', '/sales/orders/{order_id}/pallets/confirm-short')})
+                    ('POST', '/sales/orders/{order_id}/pallets/confirm-short'),
+                    # Card B65 (migration 131, ready_short.py): Luz or Michael choose "ship as it is".
+                    ('POST', '/sales/orders/{order_id}/pallets/ship-as-is')})
 
 # Pounds each product of the order still has to ship (lines that count; posted shipments only).
 ORDERED_SQL = f'''SELECT p.id AS product_id, p.name, p.case_size_lb,
@@ -181,17 +186,23 @@ def _entry(e):
             'entered_by': e['entered_by'], 'entered_at': e['entered_at'].isoformat()}
 
 
-def _confirmed(cur, order_id, status, snapshot):
-    """The last "going out short", only while the comparison is still the one that was confirmed."""
+def _confirmation(cur, order_id, status, snapshot):
+    """The last "going out short" (its row id too), only while the comparison is still the one that was confirmed."""
     if status != 'short':
         return None
-    cur.execute(f'''SELECT k.differences, k.note, k.confirmed_at, {_name('a')} AS name FROM order_pallet_confirmations k
+    cur.execute(f'''SELECT k.id, k.differences, k.note, k.confirmed_at, {_name('a')} AS name FROM order_pallet_confirmations k
                    JOIN actors a ON a.id=k.confirmed_by_actor_id WHERE k.sales_order_id=%s ORDER BY k.id DESC LIMIT 1''', (order_id,))
     last = cur.fetchone()
     if not last:
         return None
     was = last['differences'] if not isinstance(last['differences'], str) else json.loads(last['differences'])
-    return {**_who_when(last['name'], last['confirmed_at']), 'note': last['note']} if was == snapshot else None
+    return {'id': last['id'], **_who_when(last['name'], last['confirmed_at']), 'note': last['note']} if was == snapshot else None
+
+
+def _confirmed(cur, order_id, status, snapshot):
+    """Who confirmed "going out short" for this very comparison, when and the note; or None."""
+    found = _confirmation(cur, order_id, status, snapshot)
+    return {k: v for k, v in found.items() if k != 'id'} if found else None
 
 
 def view(cur, order_id, me):
@@ -220,6 +231,8 @@ def view(cur, order_id, me):
             'status': status, 'version': _version(snapshot), 'short_confirmed': _confirmed(cur, order_id, status, snapshot),
             # Card B11: whether Ready comes from the pallets (migration 130) and, if this order is Ready that way, how.
             'ready_from_pallets': ready_on, 'ready_source': ready_source,
+            # Card B65: "Ready, short" waits for the office's "ship as it is" (migration 131).
+            **ready_short.for_page(cur, o, me, status, snapshot, ready_source),
             'next_pallet_number': min(max([e['pallet_number'] for e in current], default=0) + 1, 99)}
 
 
@@ -430,3 +443,5 @@ def register_routes(app, api):
                 _used()
             api._record_actor_write(cur, request, 'order_pallet_removals', saved['id'])
             return _saved(cur, order_id, me)
+
+    ready_short.register_routes(app, api)             # card B65: POST .../pallets/ship-as-is

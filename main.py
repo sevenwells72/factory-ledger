@@ -58,6 +58,7 @@ import stock_check
 import ready_check
 import pallet_entry
 import ready_from_pallets
+import ready_short
 import packing_list
 import supplier_joins
 import weekly_view
@@ -15194,8 +15195,14 @@ def list_sales_orders(
                 orders.append(order)
                 if len(orders) == limit:
                     break
+            # Card B65: a "Ready, short" order waits for the office's "ship as it is" (migration 131).
+            short_approval_on = ready_by_pallets and ready_short.active(cur)
+            for order in orders:
+                order.update(ready_short.of_order(cur, order["order_id"], order.get("state"), order.get("ready_source"))
+                             if short_approval_on else {"short_waiting": False, "short_approval": None})
             # Card B11: whether Ready comes from the pallets (migration 130).
-            return {"orders": orders, "count": len(orders), "ready_from_pallets": ready_by_pallets}
+            return {"orders": orders, "count": len(orders), "ready_from_pallets": ready_by_pallets,
+                    "ready_short_approval": short_approval_on}
     except Exception as e:
         if _is_db_disconnect(e):
             raise
@@ -16441,6 +16448,10 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
             # Card B11: whether Ready comes from the pallets (migration 130) and, if this order is Ready that way, how.
             order["ready_from_pallets"] = ready_by_pallets
             order["ready_source"] = row["ready_source"] if row["ready"] else None
+            # Card B65: a "Ready, short" order waits for the office's "ship as it is" (migration 131).
+            order["ready_short_approval"] = ready_by_pallets and ready_short.active(cur)
+            order.update(ready_short.of_order(cur, order_id, row["state"], order["ready_source"])
+                         if order["ready_short_approval"] else {"short_waiting": False, "short_approval": None})
             return order
     except HTTPException:
         raise
@@ -17890,7 +17901,7 @@ def _floor_packing_slip(request: Request, order_id: int, shipment_id: int) -> di
 # ═══════════════════════════════════════════════════════════════
 
 @app.get("/sales/orders/{order_id}/packing-slip")
-def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = Depends(verify_api_key_flexible)):
+def generate_packing_slip(request: Request, order_id: int = Depends(resolve_order_id), _: bool = Depends(verify_api_key_flexible)):
     """Generate a printable packing slip PDF for a sales order."""
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.units import inch
@@ -17915,6 +17926,11 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
                 raise HTTPException(404, f"Order #{order_id} not found")
             if order['status'] == 'cancelled':
                 raise HTTPException(400, f"Order {order['order_number']} is cancelled. Check the order number and open the active order to print its packing slip. / El pedido {order['order_number']} está cancelado. Verifica el número y abre el pedido activo para imprimir la lista de empaque.")
+            # Card B65 (migration 131): an open order that is "Ready, short" is not printed until the office
+            # chose "ship as it is". The signed link of a shipment already recorded (the Floor GPT slip, a
+            # ticket receipt) is never locked: that shipment has left.
+            if "sig" not in request.query_params and "receipt" not in request.query_params and ready_short.print_locked(cur, order_id):
+                raise HTTPException(409, f"{ready_short.LOCKED_EN} / {ready_short.LOCKED_ES}")
 
             # ── Fetch order lines ──
             cur.execute("""
