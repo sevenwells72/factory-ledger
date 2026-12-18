@@ -91,8 +91,8 @@ def test_matching_pallets_make_the_order_ready_and_luz_is_told_once(client, db_c
     f = flag(db_cursor, order)
     assert (f['ready'], f['ready_source'], f['ready_by']) == (True, 'pallets', 'Arturo') and f['ready_at'] is not None
     [note] = rows(db_cursor, kind='order_ready')
-    assert note['recipient_name'] == 'Luz' and note['subject'].startswith('Ready to ship: ')
-    assert f"The pallets of order {order['number']}" in note['body'] and 'match the order. Ready to ship.' in note['body']
+    assert note['recipient_name'] == 'Luz' and note['subject'].startswith('Ready: ') and note['subject_es'].startswith('Listo: ')
+    assert f"The pallets of order {order['number']}" in note['body'] and 'match the order. Ready. Date wanted' in note['body']
     assert 'Las tarimas del pedido' in note['body_es'] and 'coinciden con el pedido' in note['body_es']
     assert f"- Granola {shipping_suffix(note['body'])}: 100 lb (4 cases)" in note['body']
     # Looking again, or the same Save sent again, tells nobody a second time.
@@ -129,8 +129,8 @@ def test_short_and_confirmed_is_ready_going_out_short(client, db_cursor, both, n
     assert done.status_code == 201 and done.json()['ready_source'] == 'pallets_short'
     assert state(db_cursor, order) == (True, 'pallets_short')
     [note] = rows(db_cursor, kind='order_ready')
-    assert note['subject'].startswith('Ready to ship, going out short: ') and 'sale incompleto' in note['subject_es']
-    assert 'is going out short' in note['body'] and 'Note: Customer agreed to 3 cases' in note['body']
+    assert note['subject'].startswith('Ready short: ') and note['subject_es'].startswith('Listo, incompleto: ')
+    assert f"Order" in note['body'] and ' is Ready short. Confirmed by Arturo on ' in note['body'] and ' está listo, incompleto. Confirmado por Arturo el ' in note['body_es'] and 'Note: Customer agreed to 3 cases' in note['body']
     assert 'Missing on the pallets:\n- Granola ' in note['body'] and ': 1 case\n' in note['body']
     assert 'Falta en las tarimas:\n- Granola ' in note['body_es'] and ': 1 caja\n' in note['body_es']
     # The missing case arrives: still Ready, now because the pallets match; Luz is not told a second time.
@@ -162,7 +162,7 @@ def test_a_notice_that_failed_once_is_made_by_the_next_save_and_only_once(client
     assert r.status_code == 200, r.text
     [note] = rows(db_cursor, kind='order_ready')
     assert note['recipient_name'] == 'Luz' and note['source_key'] == f"order_ready:{order['id']}:{moment.isoformat()}"
-    assert 'match the order. Ready to ship.' in note['body'] and flag(db_cursor, order)['ready_at'] == moment
+    assert 'match the order. Ready. Date wanted' in note['body'] and flag(db_cursor, order)['ready_at'] == moment
     # Later saves, a pallet page save, a part shipment and the rule run again: still that one notice.
     r = client.patch(f"/sales/orders/{order['id']}", headers={'X-API-Key': key}, json={'requested_ship_date': '2027-01-16'})
     assert r.status_code == 200, r.text
@@ -229,7 +229,7 @@ def test_an_order_edit_that_breaks_the_match_takes_ready_off_and_arturo_is_told(
     set_cases(client, order, key, 5)
     assert state(db_cursor, order) == (False, None)
     [changed] = rows(db_cursor, kind='ready_order_changed')
-    assert changed['recipient_name'] == 'Arturo' and 'was Ready to ship. The pallets no longer match the order' in changed['body']
+    assert changed['recipient_name'] == 'Arturo' and 'which was Ready. The pallets no longer match the order' in changed['body']
     assert 'Las tarimas ya no coinciden con el pedido' in changed['body_es'] and '100 lb (4 cases) → 125 lb (5 cases)' in changed['body']
     # Edited back: the pallets match again, a new Ready, and Luz is told again.
     set_cases(client, order, key, 4)
@@ -238,7 +238,7 @@ def test_an_order_edit_that_breaks_the_match_takes_ready_off_and_arturo_is_told(
     r = client.patch(f"/sales/orders/{order['id']}", headers={'X-API-Key': key}, json={'requested_ship_date': '2027-01-15'})
     assert r.status_code == 200, r.text
     assert state(db_cursor, order) == (True, 'pallets') and len(rows(db_cursor, kind='order_ready')) == 2
-    assert 'which is marked Ready to ship' in rows(db_cursor, kind='ready_order_changed')[-1]['body']
+    assert 'which is marked Ready. Check the pallets' in rows(db_cursor, kind='ready_order_changed')[-1]['body']
 
 
 def test_an_old_hand_tick_is_never_changed_by_the_pallets(client, db_cursor, both, notices_on, order, key):
@@ -252,7 +252,7 @@ def test_an_old_hand_tick_is_never_changed_by_the_pallets(client, db_cursor, bot
     after = flag(db_cursor, order)
     assert (after['ready'], after['ready_source'], after['ready_at'], after['ready_by']) == (True, None, before['ready_at'], 'Arturo')
     assert rows(db_cursor, kind='order_ready') == []
-    assert 'which is marked Ready to ship' in rows(db_cursor, kind='ready_order_changed')[-1]['body']
+    assert 'which is marked Ready. Check the pallets' in rows(db_cursor, kind='ready_order_changed')[-1]['body']
 
 
 def test_the_hand_tick_is_refused_and_an_old_tick_can_still_be_taken_off(client, db_cursor, both, order, key):
@@ -355,7 +355,7 @@ def test_a_voided_full_shipment_makes_a_fresh_ready_and_luz_is_told_once(client,
     told = rows(db_cursor, kind='order_ready')
     assert len(told) == 2 and told[-1]['recipient_name'] == 'Luz'
     assert told[-1]['source_key'] == f"order_ready:{order['id']}:{again['ready_at'].isoformat()}"
-    assert 'match the order. Ready to ship.' in told[-1]['body'] and 'coinciden con el pedido' in told[-1]['body_es']
+    assert 'match the order. Ready. Date wanted' in told[-1]['body'] and 'Listo. Fecha pedida' in told[-1]['body_es'] and 'coinciden con el pedido' in told[-1]['body_es']
     # The same check run again changes nothing and tells nobody.
     assert ready_from_pallets.after_shipment_change(main, db_cursor, order['id'], 'Luz') is None
     assert flag(db_cursor, order)['ready_at'] == again['ready_at'] and len(rows(db_cursor, kind='order_ready')) == 2
@@ -573,12 +573,12 @@ def test_luz_is_told_once_when_a_removed_pallet_line_takes_ready_off(client, db_
     assert told['recipient_name'] == 'Luz' and told['subject'] == f'No longer Ready: {label}' and told['subject_es'] == f'Ya no está listo: {label}'
     assert told['source_key'] == f"order_not_ready:{order['id']}:{moment.isoformat()}" and told['link'] == f"pallets.html?order={order['id']}"
     body, body_es = told['body'].split('\n'), told['body_es'].split('\n')
-    assert body[:3] == [f'Order {label} is no longer Ready to ship.',
+    assert body[:3] == [f'Order {label} is no longer Ready.',
                         'A pallet entry was changed. No pallet is entered for what is still to ship.',
                         'What is still to ship, and what is on the pallets:']
     assert body[3].startswith('- ') and body[3].endswith(': ordered 4 cases, on the pallets 0 cases')
     assert re.fullmatch(r'Changed by Arturo on \d{4}-\d\d-\d\d \d\d:\d\d\. Open Pallets for this order to see it\.', body[4]) and len(body) == 5
-    assert body_es[:3] == [f'El pedido {label} ya no está listo para enviar.',
+    assert body_es[:3] == [f'El pedido {label} ya no está listo.',
                            'Se cambió un registro de tarimas. No hay tarimas registradas para lo que falta por enviar.',
                            'Lo que falta por enviar, y lo que hay en las tarimas:']
     assert body_es[3].endswith(': pedido 4 cajas, en las tarimas 0 cajas')

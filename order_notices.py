@@ -75,6 +75,12 @@ _STATUS_WORDS = {
 }
 
 
+# Owner, 2026-12-18 (issue 422): the notices say "Ready" and "Ready short", the words of the one order
+# status, where they used to say "Ready to ship" and "Ready to ship, going out short".
+READY, READY_ES = order_status.WORDS['ready']
+READY_SHORT, READY_SHORT_ES = order_status.WORDS['ready_short']
+
+
 def status_words(status, line=False):
     """(English, Spanish) for the state or status of an order, or of one of its lines, inside a sentence."""
     en, es = _STATUS_WORDS.get(status, (str(status).replace('_', ' '),) * 2)
@@ -183,9 +189,9 @@ def _ready_words(cur, after, who, label):
     date_en, date_es = f"Date wanted: {wanted or 'none'}.", f"Fecha pedida: {wanted or 'ninguna'}."
     place = f"{after['customer']}, {after['order_number']}"
     if after.get('ready_source') == 'pallets':
-        return (f'Ready to ship: {place}', f'Listo para enviar: {place}',
-                f'The pallets of order {label} match the order. Ready to ship. {date_en}',
-                f'Las tarimas del pedido {label} coinciden con el pedido. Listo para enviar. {date_es}')
+        return (f'{READY}: {place}', f'{READY_ES}: {place}',
+                f'The pallets of order {label} match the order. {READY}. {date_en}',
+                f'Las tarimas del pedido {label} coinciden con el pedido. {READY_ES}. {date_es}')
     if after.get('ready_source') == 'pallets_short':
         # Who confirmed and when come from the confirmation on record, never from the person whose
         # save made the order Ready again (an order edited away and back to the confirmed comparison).
@@ -194,8 +200,8 @@ def _ready_words(cur, after, who, label):
         when = f"{datetime.fromisoformat(at).astimezone(permissions.PLANT_TIMEZONE):%Y-%m-%d %H:%M}" if at else None
         said_en = f' Confirmed by {by} on {when}.' if by and when else ''
         said_es = f' Confirmado por {by} el {when}.' if by and when else ''
-        en = [f'Order {label} is Ready to ship and is going out short.{said_en} {date_en}']
-        es = [f'El pedido {label} está listo para enviar y sale incompleto.{said_es} {date_es}']
+        en = [f'Order {label} is {READY_SHORT}.{said_en} {date_en}']
+        es = [f'El pedido {label} está {READY_SHORT_ES.lower()}.{said_es} {date_es}']
         if note:
             en.append(f'Note: {note}')
             es.append(f'Nota: {note}')
@@ -207,11 +213,11 @@ def _ready_words(cur, after, who, label):
             es.append(office[1])
         en += ['Missing on the pallets:'] + [f'- {name}: {a}' for name, a, _ in short] + ['On the order:']
         es += ['Falta en las tarimas:'] + [f'- {name}: {b}' for name, _, b in short] + ['En el pedido:']
-        return (f'Ready to ship, going out short: {place}', f'Listo para enviar, sale incompleto: {place}',
+        return (f'{READY_SHORT}: {place}', f'{READY_SHORT_ES}: {place}',
                 '\n'.join(en), '\n'.join(es))
-    return (f'Ready to ship: {place}', f'Listo para enviar: {place}',
-            f'{who} marked order {label} Ready to ship. {date_en}',
-            f'{who} marcó el pedido {label} como listo para enviar. {date_es}')
+    return (f'{READY}: {place}', f'{READY_ES}: {place}',
+            f'{who} marked order {label} {READY}. {date_en}',
+            f'{who} marcó el pedido {label} como {READY_ES.lower()}. {date_es}')
 
 
 def _ready_link(cur, after):
@@ -299,9 +305,9 @@ def not_ready(api, cur, order_id, who, ended_at, cause=None, source=None):
     now = api.get_plant_now() if api is not None else datetime.now(permissions.PLANT_TIMEZONE)
     cause_en, cause_es = _NOT_READY_CAUSE.get(cause, ('', ''))
     now_en, now_es = _NOT_READY_NOW.get(status, ('', ''))
-    en = [f'Order {label} is no longer Ready to ship.', ' '.join(w for w in (cause_en, now_en) if w),
+    en = [f'Order {label} is no longer {READY}.', ' '.join(w for w in (cause_en, now_en) if w),
           'What is still to ship, and what is on the pallets:']
-    es = [f'El pedido {label} ya no está listo para enviar.', ' '.join(w for w in (cause_es, now_es) if w),
+    es = [f'El pedido {label} ya no está {READY_ES.lower()}.', ' '.join(w for w in (cause_es, now_es) if w),
           'Lo que falta por enviar, y lo que hay en las tarimas:']
     # Card B65: the office had chosen "ship as it is" for the Ready that ended. That choice is over too.
     import ready_short                        # ready_short imports this module
@@ -339,8 +345,8 @@ def _notify_difference(api, cur, request, before, after, key):
             api, cur, to=['Arturo'], kind='ready_order_cancelled', source_key=f"ready_order_cancelled:{after['id']}:{key}",
             subject=f"Cancelled, do not load: {after['customer']}, {after['order_number']}",
             subject_es=f"Cancelado, no lo cargues: {after['customer']}, {after['order_number']}",
-            body=f"{who} cancelled order {label}. It was marked Ready to ship. Do not load it.",
-            body_es=f"{who} canceló el pedido {label}. Estaba marcado listo para enviar. No lo cargues.",
+            body=f"{who} cancelled order {label}. It was marked {READY}. Do not load it.",
+            body_es=f"{who} canceló el pedido {label}. Estaba marcado {READY_ES.lower()}. No lo cargues.",
             link=link)
         return
     if after['state'] == 'closed':
@@ -348,22 +354,22 @@ def _notify_difference(api, cur, request, before, after, key):
             api, cur, to=['Arturo'], kind='ready_order_closed', source_key=f"ready_order_closed:{after['id']}:{key}",
             subject=f"Closed with product still to ship: {after['customer']}, {after['order_number']}",
             subject_es=f"Cerrado con producto sin enviar: {after['customer']}, {after['order_number']}",
-            body=(f"{who} closed order {label}. It was marked Ready to ship and part of it was not recorded as shipped. "
+            body=(f"{who} closed order {label}. It was marked {READY} and part of it was not recorded as shipped. "
                   'Ask before loading it.'),
-            body_es=(f"{who} cerró el pedido {label}. Estaba marcado listo para enviar y una parte no está registrada "
+            body_es=(f"{who} cerró el pedido {label}. Estaba marcado {READY_ES.lower()} y una parte no está registrada "
                      'como enviada. Pregunta antes de cargarlo.'),
             link=link)
         return
     changed = changes(before, after)
     if changed:
         if unmatched:
-            was_en = (f'{who} changed order {label}, which was Ready to ship. The pallets no longer match the order, '
+            was_en = (f'{who} changed order {label}, which was {READY}. The pallets no longer match the order, '
                       'so it is not Ready any more. Open Pallets for this order and correct the pallets before loading.')
-            was_es = (f'{who} cambió el pedido {label}, que estaba listo para enviar. Las tarimas ya no coinciden con el pedido, '
+            was_es = (f'{who} cambió el pedido {label}, que estaba {READY_ES.lower()}. Las tarimas ya no coinciden con el pedido, '
                       'así que ya no está listo. Abre Tarimas en este pedido y corrige las tarimas antes de cargar.')
         else:
-            was_en = f'{who} changed order {label}, which is marked Ready to ship. Check the pallets before loading.'
-            was_es = f'{who} cambió el pedido {label}, que está marcado listo para enviar. Revisa las tarimas antes de cargar.'
+            was_en = f'{who} changed order {label}, which is marked {READY}. Check the pallets before loading.'
+            was_es = f'{who} cambió el pedido {label}, que está marcado {READY_ES.lower()}. Revisa las tarimas antes de cargar.'
         person_notices.notify(
             api, cur, to=['Arturo'], kind='ready_order_changed', source_key=f"ready_order_changed:{after['id']}:{key}",
             subject=f"Changed after Ready: {after['customer']}, {after['order_number']}",
@@ -536,6 +542,6 @@ def ready_reminders(cur, today):
     return [{'to': ['Luz'], 'kind': 'ready_waiting', 'source_key': 'ready-waiting',
              'subject': f"{n} {'order has' if n == 1 else 'orders have'} been Ready for more than 3 working days",
              'subject_es': f"{n} {'pedido lleva' if n == 1 else 'pedidos llevan'} más de 3 días hábiles listo{'' if n == 1 else 's'}",
-             'body': 'These orders are marked Ready to ship and nothing more was recorded:\n' + '\n'.join(en),
-             'body_es': 'Estos pedidos están marcados listos para enviar y no se registró nada más:\n' + '\n'.join(es),
+             'body': f'These orders are marked {READY} and nothing more was recorded:\n' + '\n'.join(en),
+             'body_es': f'Estos pedidos están marcados {READY_ES.lower()}s y no se registró nada más:\n' + '\n'.join(es),
              'link': 'index.html?section=orders'}]
