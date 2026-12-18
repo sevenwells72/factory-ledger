@@ -4,6 +4,10 @@
 - **File(s) changed:** `pallet_entry.py`, `ship_tickets.py`, `main.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `tests/test_ship_from_pallets.py`, `tests/test_reprint_papers.py`, `tests/test_pilot_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** On the combined Pallets branch (pull request 445): when pallets are entered for an order, Fill all remaining quantities on the Ship form fills what is on the pallets, never more than the line has left. A Ship ticket whose pounds per product differ from the pallets is flagged: a warning while the shipment check (database change 134) is off, a refusal SHIP_NOT_AS_PALLETS at prepare and at Record once it is on, cleared by Arturo himself (change the quantity or correct the pallets), no office step. Orders with no pallets entered are untouched. The direct ship routes follow the same rule with 134 on.
 - **Why:** A rehearsal found that after a pallet came off at the door and the papers were reprinted for 5 lb, Ship still filled and recorded the ordered 10 lb, so stock and the order were wrong.
+## 2026-12-18 01:42 — Correct tracker recheck after the first review of PR 447
+- **File(s) changed:** `docs/process/MASTER-TRACKER.md`
+- **What changed:** Correct B08 to #377 and #437; update main to 23565cde and record merged #442 and #451; remove stale Ready to build wording from B59 and B74; record open review faults for #437, #435 and #440, fixes #450 and #454, and the release group 5 wait; merge origin/main. Architecture map: zero problems.
+- **Why:** Address the December 18 Claude Code review of pull request 447 without changing requirement statuses.
 
 ---
 
