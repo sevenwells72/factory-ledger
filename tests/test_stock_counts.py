@@ -379,6 +379,8 @@ def test_count_percentage_compares_pounds(unit, weight, quantity):
     # Weighted cases already have a delta in pounds. Bags need conversion.
     product = {'name': 'Oats', 'uom': unit, 'case_size_lb': weight, 'pack_size_lbs': weight}
     for balance, email in [(499, True), (500, False)]:
+        if unit == 'bags':
+            balance /= weight
         review = rules.correction_review(main, 'adjust', product, quantity, book_balance_before=balance,
                                          reason_code='physical_count', immediate=True)
         assert review['lb_equivalent'] == 50
@@ -408,3 +410,12 @@ def test_small_wrong_lot_never_gets_count_wording(client, db_cursor, items, acto
     assert not db_cursor.fetchone()
     text = alerts.compose(alerts.facts(db_cursor, {'transaction_id': txn, 'lb': -40}))['text']
     assert '10%' not in text and 'over 500' not in text
+
+
+def test_small_bag_count_uses_the_same_unit_for_both_sides(client, db_cursor, items, actors, on):
+    db_cursor.execute("UPDATE products SET uom='bags', pack_size_lbs=25 WHERE id=%s", (items['ingredient']['id'],))
+    draft, done = count(client, items, 102, actors['floor']['key'])
+    review = draft['draft']['correction_review']
+    assert review['pct_of_book'] == .02 and not review.get('owner_email')
+    db_cursor.execute('SELECT 1 FROM adjustment_alerts WHERE transaction_id=%s', (done['transaction_id'],))
+    assert not db_cursor.fetchone()
