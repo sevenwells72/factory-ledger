@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:49 — B41 Save unlisted and excess coconut bags and notify Arturo
+- **File(s) changed:** `coconut_containers.py`, `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `docs/ARCHITECTURE-MAP.md`, `ingredient_staging.py`, `migrations/164_coconut_bag_checks.sql`, `migrations/down/164_coconut_bag_checks_down.sql`, `tests/test_coconut_containers.py`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging.py`
+- **What changed:** Store bag evidence and compare net known bags per supplier label and CNS lot. Keep each warning on replay and notify only Arturo.
+- **Why:** Michael decided work continues when the label or count disagrees with the container.
+
+---
+
 ## 2026-12-17 22:49 — B39 Prepare and confirm coconut containers through Receive
 - **File(s) changed:** `coconut_containers.py`, `dashboard/coconut-containers.js`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/purchase-orders.html`, `dashboard/purchase-orders.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `migrations/163_coconut_containers.sql`, `migrations/down/163_coconut_containers_down.sql`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_coconut_containers.js`, `tests/test_coconut_containers.py`, `tests/test_coconut_containers_off.js`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`, `write_tickets.py`
 - **What changed:** Retain advance labels and optional bag counts in migration 163. Handle supplier joins, late arrivals and replacement receipts. Hide the panel until its migration is active.
