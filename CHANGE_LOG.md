@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:54 — B59 Compare both count weights exactly before promising an email
+- **File(s) changed:** `adjustment_alerts.py`, `exceptions_enforcement.py`, `tests/test_stock_counts.py`
+- **What changed:** Confirm the saved count and compare both amounts in pounds. Keep the 500 lb rule and test cases, bags, decimal boundaries and unrelated corrections.
+- **Why:** Apply Michael’s decisions and address the review.
+
+---
+
 ## 2026-12-17 22:45 — Completion mode: each lane takes database change numbers from its own range
 - **File(s) changed:** `docs/process/COMPLETION-MODE.md`
 - **What changed:** Section 4 now gives each lane its own range of database change numbers (Pallets 140 to 159, Staging 160 to 179, Small gaps 180 to 199, other 200 and up) and makes the release session resolve any clash of numbers before combining. Documents only.
