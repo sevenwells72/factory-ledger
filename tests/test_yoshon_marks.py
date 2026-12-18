@@ -339,3 +339,28 @@ def test_repack_for_marked_customer_excludes_regular_output(client, db_cursor, m
         _add_line(db_cursor, order, small['id'], 5)
     item, = to_make(client)
     assert item['how'] == 'repack' and item['missing'][0]['short_lb'] == 5
+
+
+def test_ordinary_pin_and_fifo_respect_marked_reservation(db_cursor, marked, monkeypatch):
+    import main
+    from fastapi import HTTPException
+    from tests.test_kosher_oats_guard import _lot
+    from tests.test_sales_order_readiness import _allocate
+    w, customers = marked
+    pid = _product(db_cursor, 'mixed', 'finished', w['token'])['id']
+    eligible = _lot(db_cursor, pid, 'OK-' + w['token'], 10, 2)
+    regular = _lot(db_cursor, pid, 'REG-' + w['token'], 10, 1)
+    monkeypatch.setattr(kosher_oats, 'regular_output_ids', lambda cur: [regular['id']])
+    first, _ = _seed_order(db_cursor, customers['Setton Farms'], w['token'], ship_date=day(1))
+    marked_line = _add_line(db_cursor, first, pid, 10)
+    _allocate(db_cursor, first, marked_line, pid, 10)
+    other, _ = _seed_order(db_cursor, customers['Sunshine Bakery'], w['token'], ship_date=day(2))
+    ordinary = _add_line(db_cursor, other, pid, 10)
+    row = {'line_id':ordinary, 'quantity_lb':10, 'product_id':pid, 'sku':'mixed'}
+    with pytest.raises(HTTPException):
+        main._validate_allocation_addition(db_cursor, row, 10, lot_id=eligible['id'])
+    main._validate_allocation_addition(db_cursor, row, 10, lot_id=regular['id'])
+    _allocate(db_cursor, other, ordinary, pid, 10)
+    main._sales_order_ship_plan(db_cursor, pid, marked_line, 10, require_full=True)
+    assert next(l for l in main.available_lots_for_product(db_cursor, pid, ordinary)
+                if l['lot_id'] == eligible['id'])['takeable'] == 0

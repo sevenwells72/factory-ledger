@@ -745,7 +745,7 @@ def available_lots_for_product(
     lot_reserved = {}
     lot_reserved_others = {}
     lot_reserved_this_line = {}
-    foreign_sku = 0.0
+    foreign_sku = own_sku = 0.0
     sku_orders = {}
     for row in allocations:
         qty = float(row["quantity_lb"] or 0)
@@ -755,6 +755,8 @@ def available_lots_for_product(
                 foreign_sku += qty
                 order_id = row["sales_order_id"]
                 sku_orders[order_id] = sku_orders.get(order_id, 0.0) + qty
+            else:
+                own_sku += qty
             continue
         lot_id = int(row["lot_id"])
         lot_reserved[lot_id] = lot_reserved.get(lot_id, 0.0) + qty
@@ -767,7 +769,7 @@ def available_lots_for_product(
     lots = fifo_lot_balances(cur, product_id)
     # Charge marked reservations against eligible stock before ordinary FIFO.
     # Otherwise an older regular lot can hide a reservation on the only usable lot.
-    marked_sku = 0.0
+    marked_sku = own_marked = 0.0
     eligible = set()
     if sku_orders and lots:
         cur.execute("SELECT 1 FROM migration_markers WHERE name='126_yoshon_marks'")
@@ -777,7 +779,9 @@ def available_lots_for_product(
             marked_sku = sum(sku_orders[r['id']] for r in cur.fetchall())
             if kosher_tiers.sale_product(cur, product_id)['needs_yoshon']:
                 marked_sku = foreign_sku
-            if marked_sku:
+            if own_sku and kosher_tiers.sale_product(cur, product_id, line_id=so_line_id)['needs_yoshon']:
+                own_marked = own_sku
+            if marked_sku or own_marked:
                 regular = set(kosher_oats.regular_output_ids(cur))
                 usable = kosher_tiers.sale_lots(cur, product_id, [dict(l, lot_id=l['id']) for l in lots])
                 eligible = {l['id'] for l in usable} - regular
@@ -790,7 +794,11 @@ def available_lots_for_product(
         unpinned = max(0.0, on_hand - reserved_all)
         protected = min(marked_sku, unpinned) if lot_id in eligible else 0.0
         marked_sku -= protected
-        ordinary = min(foreign_sku, unpinned - protected)
+        # This line's own eligible pounds remain takeable by it, but cannot
+        # be shadowed by a different order's ordinary SKU reservation.
+        own = min(own_marked, unpinned - protected) if lot_id in eligible else 0.0
+        own_marked -= own
+        ordinary = min(foreign_sku, unpinned - protected - own)
         foreign_sku -= ordinary
         shadowed = protected + ordinary
         item.update({
@@ -1876,6 +1884,26 @@ def _validate_allocation_addition(
 
     product = kosher_tiers.sale_product(cur, product_id, line_id=line["line_id"])
     restricted = set(kosher_oats.regular_output_ids(cur)) if product and product["needs_yoshon"] else set()
+    # An ordinary pin must still leave enough eligible, unpinned stock for
+    # other customers' marked SKU reservations. They can move between eligible lots.
+    protected_pin_limit = None
+    if lot_id is not None and not restricted and product_allocated > BALANCE_EPSILON:
+        cur.execute("SELECT 1 FROM migration_markers WHERE name='126_yoshon_marks'")
+        if cur.fetchone() and yashan_season.in_season(cur):
+            cur.execute('''SELECT COALESCE(sum(a.quantity_lb),0) AS lb FROM sales_order_allocations a
+                           JOIN sales_orders so ON so.id=a.sales_order_id
+                           JOIN customers c ON c.id=so.customer_id
+                           WHERE a.product_id=%s AND a.lot_id IS NULL AND a.status='active'
+                             AND (a.expires_at IS NULL OR a.expires_at>clock_timestamp())
+                             AND c.needs_yoshon''', (product_id,))
+            reserved = float(cur.fetchone()['lb'])
+            if reserved:
+                regular = set(kosher_oats.regular_output_ids(cur))
+                eligible = {lot['lot_id']: lot['takeable_unpinned'] for lot in
+                            kosher_tiers.sale_lots(cur, product_id, available_lots_for_product(cur, product_id))
+                            if lot['lot_id'] not in regular}
+                if lot_id in eligible:
+                    protected_pin_limit = max(0.0, sum(eligible.values()) - reserved)
     if restricted:
         # A reservation by SKU needs the same usable pounds as an explicit lot.
         usable = kosher_tiers.sale_lots(cur, product_id, available_lots_for_product(cur, product_id),
@@ -1920,6 +1948,8 @@ def _validate_allocation_addition(
         )
         lot_allocated = float(cur.fetchone()["allocated"] or 0)
         lot_coverable = max(0.0, lot_on_hand(cur, lot_id) - lot_allocated)
+        if protected_pin_limit is not None:
+            lot_coverable = min(lot_coverable, protected_pin_limit)
         if restricted:
             lot_coverable = next((lot['takeable'] for lot in usable if lot['lot_id'] == lot_id), 0.0)
         coverable = min(coverable, lot_coverable)
