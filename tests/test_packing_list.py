@@ -222,3 +222,25 @@ def test_an_older_line_with_no_saved_case_weight_never_takes_the_product_of_toda
     result = built(db_cursor, order)
     assert columns(result)[0] == (order['food'], '100 lb', '50 lb')
     assert pallets(result) == [(1, TODAY, '2 cases')] and pallets(result, 'pallets_left') == [(1, TODAY, '2 cases')]
+
+
+def test_forty_shipped_lots_of_one_product_print_over_the_pages(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key)
+    add(client, order, 4)
+    ship(client, order, shipping, key, 50)
+    # The same shipment took from 39 more lots, each with a supplier reference (rows written straight into the test database).
+    db_cursor.execute('SELECT transaction_id FROM sales_order_shipments WHERE sales_order_line_id=%s', (order['line']['id'],))
+    shipment = db_cursor.fetchone()['transaction_id']
+    codes = [shipping['lot_code']]
+    for n in range(39):
+        codes.append(f"B13-{shipping['suffix'].upper()}-{n:02d}")
+        db_cursor.execute('INSERT INTO lots(product_id, lot_code, supplier_lot_code) VALUES (%s,%s,%s) RETURNING id',
+                          (order['food'], codes[-1], f'SUP-{n:02d}'))
+        db_cursor.execute('INSERT INTO transaction_lines(transaction_id, product_id, lot_id, quantity_lb) VALUES (%s,%s,%s,-1)',
+                          (shipment, order['food'], db_cursor.fetchone()['id']))
+    response = slip(client, order, key)                                       # 200, not a layout error
+    printed = text(response)
+    assert len(pypdf.PdfReader(io.BytesIO(response.content)).pages) > 1
+    assert all(lot in printed for lot in codes) and printed.count('(Supplier: SUP-') == 39
+    # The product and its two quantities are printed once, on the first of its rows.
+    assert printed.count('4 cases (100 lb)') == 1 and '3.56 cases (89 lb)' in printed

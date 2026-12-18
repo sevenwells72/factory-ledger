@@ -18252,9 +18252,13 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
                 # One row per product with ORDERED and SHIPPED (packing_list.py holds the rule). The LOT #
                 # cell keeps the slip's lots for that product: oldest first before shipping, the real lots
                 # with their pounds after. A pallet label date is never printed as a lot.
+                # A table row cannot continue on the next page, so a long list of lots goes on following
+                # rows, a few lots per row; the product and its two quantities stay on the first row only.
+                LOTS_PER_ROW = 5
                 lots_by_product = {}
                 for alloc in line_allocations:
-                    cell = lots_by_product.setdefault(alloc['product_name'], [])
+                    cell = []
+                    lots_by_product.setdefault(alloc['product_name'], []).append(cell)
                     cell.append(Paragraph(alloc['lot_code'], style_table_cell_bold if alloc['lot_code'] == 'INSUFFICIENT' else style_table_cell))
                     if alloc['lot_code'] not in ('N/A', 'INSUFFICIENT'):
                         if alloc.get('supplier_lot_code'):
@@ -18265,13 +18269,16 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
                         cell.append(Paragraph(alloc['batch_hint'], style_batch_hint))
                 table_data = [[Paragraph(h, style_table_header) for h in ("DATE", "ACTIVITY", "LOT #", "ORDERED", "SHIPPED")]]
                 for row in pallet_list['rows']:
-                    table_data.append([
-                        Paragraph(order_date_str, style_table_cell),
-                        Paragraph(row['product'], style_table_cell),
-                        lots_by_product.get(row['product']) or Paragraph("N/A", style_table_cell),
-                        Paragraph(row['ordered'], style_table_cell),
-                        Paragraph(row['shipped'], style_table_cell_bold),
-                    ])
+                    lots = lots_by_product.get(row['product']) or [[Paragraph("N/A", style_table_cell)]]
+                    for start in range(0, len(lots), LOTS_PER_ROW):
+                        first = start == 0
+                        table_data.append([
+                            Paragraph(order_date_str if first else "", style_table_cell),
+                            Paragraph(row['product'] if first else "", style_table_cell),
+                            [part for lot in lots[start:start + LOTS_PER_ROW] for part in lot],
+                            Paragraph(row['ordered'] if first else "", style_table_cell),
+                            Paragraph(row['shipped'] if first else "", style_table_cell_bold),
+                        ])
                 items_col_widths = [0.85*inch, 2.4*inch, 1.45*inch, 1.15*inch, 1.15*inch]
 
             items_table = Table(table_data, colWidths=items_col_widths)
