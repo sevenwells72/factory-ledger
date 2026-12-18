@@ -192,6 +192,22 @@ def older_word(cur, pid, client, actors):
     return supplier_marked_lot(cur, pid, 100, 'MULTIPLE'), 'MULTIPLE'
 
 
+def phrase_stored(cur, pid, client, actors):
+    return supplier_marked_lot(cur, pid, 100, 'No lot on label'), 'No lot on label'
+
+
+def phrase_stored_other_spacing(cur, pid, client, actors):
+    return supplier_marked_lot(cur, pid, 100, '  no   LOT on Label. '), 'no lot on label'
+
+
+def phrase_stored_in_spanish(cur, pid, client, actors):
+    return supplier_marked_lot(cur, pid, 100, 'Sin lote en la etiqueta'), 'sin lote en la etiqueta'
+
+
+def receive_box_words_stored(cur, pid, client, actors):
+    return supplier_marked_lot(cur, pid, 100, 'No supplier lot number found'), 'No supplier lot number found'
+
+
 def merged_two_suppliers(cur, pid, client, actors):
     cur.execute('INSERT INTO suppliers(name) VALUES (%s),(%s) RETURNING id', ('B54C mill ' + uuid4().hex[:8], 'B54C trader ' + uuid4().hex[:8]))
     mill, trader = [r['id'] for r in cur.fetchall()]
@@ -203,7 +219,8 @@ def merged_two_suppliers(cur, pid, client, actors):
     return survivor, NUMBER
 
 
-@pytest.mark.parametrize('make', [pooled, one_number_but_pooled, no_lot_on_label, nothing_on_file, placeholder, older_word, merged_two_suppliers])
+@pytest.mark.parametrize('make', [pooled, one_number_but_pooled, no_lot_on_label, nothing_on_file, placeholder, older_word, merged_two_suppliers,
+                                  phrase_stored, phrase_stored_other_spacing, phrase_stored_in_spanish, receive_box_words_stored])
 def test_a_lot_that_is_not_one_supplier_lot_is_never_confirmed_by_a_number(client, db_cursor, shipping, actors, migrated, make):
     key = actors['office']['key']
     lot, typed = make(db_cursor, shipping['products']['food'], client, actors)
@@ -213,6 +230,9 @@ def test_a_lot_that_is_not_one_supplier_lot_is_never_confirmed_by_a_number(clien
     assert 'no single supplier lot number' in r.json()['detail']['message'] and 'no tiene un solo número' in r.json()['detail']['message_es']
     assert ledger(db_cursor) == before
     assert 'supplier_lot_confirm' not in row(prepare(client, db_cursor, shipping, key, lot, None, None).json(), lot)
+    # The pick list of the Ship form never shows such words as a supplier lot number either.
+    listed = client.get('/ship/lots', params={'product_id': shipping['products']['food']}, headers=headers(key)).json()['lots']
+    assert next(l for l in listed if l['lot_id'] == lot['lot_id']).get('supplier_lot', {}).get('kind') in (None, 'pooled', 'no_lot')
 
 
 def test_a_second_lot_that_appears_before_record_stops_the_shipment(client, db_cursor, shipping, actors, migrated, bag):
@@ -295,7 +315,8 @@ def test_database_change_132_reruns_and_its_undo_refuses_once_a_number_confirmed
     db_cursor.execute('ROLLBACK TO SAVEPOINT undo')
     assert lot_confirmation.supplier_lot_live(db_cursor)
     # The table itself keeps the two fields honest.
-    for method, matched in (('full_code', NUMBER), ('supplier_lot', None)):
+    for method, matched in (('full_code', NUMBER), ('full_code', ''), ('full_code', '   '), ('last4', ''),
+                            ('supplier_lot', None), ('supplier_lot', ''), ('supplier_lot', '   ')):
         db_cursor.execute('SAVEPOINT bad')
         with pytest.raises(Exception, match='transaction_lot_confirmations_supplier_lot_check'):
             db_cursor.execute("INSERT INTO transactions(type) VALUES('ship') RETURNING id")

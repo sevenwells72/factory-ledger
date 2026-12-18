@@ -19,7 +19,11 @@ logger = logging.getLogger(__name__)
 PLACEHOLDERS = ('', 'N/A', 'NA', 'UNKNOWN')
 # Words older lots carry in place of a number. Never a supplier lot; a number that only
 # begins with one of them (MULTIPLE-7, N/A-4471B) is a real number.
-WORDS = ('MULTIPLE', 'N/A - FOUND INVENTORY')
+WORDS = ('MULTIPLE', 'N/A - FOUND INVENTORY',
+         # What the screens print when there is no number. Receive stores nothing for that choice
+         # (`no_supplier_lot`), but the words can have been typed into the number box.
+         'NO LOT ON LABEL', 'NO SUPPLIER LOT NUMBER FOUND',
+         'SIN LOTE EN LA ETIQUETA', 'NO SE ENCONTRÓ NÚMERO DE LOTE DEL PROVEEDOR')
 
 
 def missing(code):
@@ -28,7 +32,7 @@ def missing(code):
 
 def no_number(code):
     """Blank, a placeholder or one of the older words, exactly: nothing a screen may show as a supplier lot."""
-    return missing(code) or ' '.join((code or '').split()).upper() in WORDS
+    return missing(code) or ' '.join((code or '').split()).upper().rstrip('. ') in WORDS
 
 
 def by_lot(cur, lot_ids):
