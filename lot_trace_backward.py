@@ -6,6 +6,7 @@ import supplier_joins
 from decimal import Decimal
 from datetime import timezone
 import lot_trace
+import packing_day
 
 TRACE_FOUND_SHIPPERS = frozenset({
     'found', 'found inventory', 'inventory found', 'physical count',
@@ -155,7 +156,7 @@ class BackwardTrace:
         cur.execute("""
             SELECT tl.product_id, tl.lot_id, p.name AS product_name, p.type AS product_type, p.uom,
                    l.lot_code, l.supplier_lot_code, l.entry_source, l.entry_source_notes, l.lot_type,
-                   SUM(tl.quantity_lb) AS quantity
+                   SUM(tl.quantity_lb) AS quantity, bool_or(""" + packing_day.PARTIAL_LINE + """) AS trace_only
             FROM ledger_current_transaction_lines tl
             JOIN products p ON p.id = tl.product_id
             LEFT JOIN lots l ON l.id = tl.lot_id
@@ -177,7 +178,7 @@ class BackwardTrace:
                     if row["lot_id"] == target_lot_id:
                         lot_output_lb += quantity
                 continue
-            if quantity == 0:
+            if quantity == 0 and not row['trace_only']:
                 continue
             quantity = -quantity
             if unit == 'lb':
@@ -193,6 +194,8 @@ class BackwardTrace:
                 node["supplier_lot_entries"] = entries
             if row.get("entry_source_notes"):
                 node["entry_source_notes"] = row["entry_source_notes"]
+            if quantity == 0:
+                node['trace_only'] = True
             inputs.append(node)
         for node in inputs:
             node["origin"] = self._trace_lot_origin(cur, node, depth + 1, path)
