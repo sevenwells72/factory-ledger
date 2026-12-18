@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 00:48 — B08 · Match one purchase per delivery and notify Luz once
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/receive-delivery.js`, `receive_delivery.py`, `receive_matching.py`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`, `write_tickets.py`
+- **What changed:** Resolve one locked purchase for the truck, map its products and oats marks and consolidate unmatched lots in one notice.
+- **Why:** B08 requires one decision per delivery while keeping lots separately voidable.
+
+---
+
 ## 2026-12-18 00:19 — Refresh staff guides for December 17
 - **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`, `docs/operating-model/arturo-december-17.md`, `docs/operating-model/luz-december-17.md`
 - **What changed:** Update staff tasks, access and daily checks. Add separate English change sheets for Arturo and Luz with future work clearly marked.
