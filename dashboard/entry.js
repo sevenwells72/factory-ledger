@@ -164,10 +164,10 @@
         if(bagsMode!==Boolean(crumb&&check.checked)){allocations=[];manualRows.replaceChildren();recentSourceLot=null;}
         bagsMode=Boolean(crumb&&check.checked);
         for(const input of [printed,missing])input.parentElement.hidden=input.disabled=!pouch(product);
-        values.target_lot_code.parentElement.hidden=values.target_lot_code.disabled=!product?false:!!pouch(product)||bagsMode;
+        values.target_lot_code.parentElement.hidden=values.target_lot_code.disabled=!product?false:!!pouch(product)&&!bagsMode;
         values.case_weight_lb.parentElement.hidden=values.case_weight_lb.disabled=bagsMode;
         recent.hidden=splitHint.hidden=bagsMode;
-        hint.hidden=!pouch(product)&&!bagsMode;
+        hint.hidden=!pouch(product)||bagsMode;
       }
       check.onchange=()=>{syncPack(choices.target.value,false);invalidate();};
       // Coconut batch yield rule (110): ticked by default; untick only when more of this batch will be packed later.

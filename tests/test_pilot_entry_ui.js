@@ -180,6 +180,20 @@ test('Pack batch search and recent lot selection pin the chosen lot but add no t
   const h=await harness('pack');h.setStock(async()=>({lots:[{id:21,lot_id:21,lot_code:'BATCH-TODAY',available_lb:323},{id:20,lot_id:20,lot_code:'BATCH-OLD',available_lb:300}]}));await h.pick('source');assert.equal(h.requests.find(r=>r.path==='/resolve').body.context.product_type,'pack_source');const recent=h.all(node=>node.dataset.recentLot);assert.equal(recent[0].dataset.recentLot,'21');recent[0].onclick();await h.pick('target');h.field('cases').value='4';h.submit();assert.deepEqual(h.tickets[0].body.lot_allocations,[{lot_id:21,quantity_lb:100}]);assert.equal('lot_confirmations' in h.tickets[0].body,false);h.tickets[0].options.onEdit();h.button('Use suggested FIFO (oldest first)').onclick();h.submit();assert.equal('lot_allocations' in h.tickets.at(-1).body,false);
 });
 
+for(const language of ['en','es'])test(`Crumb bag mode keeps the Output lot field; pouches use the packing date in ${language}`,async()=>{
+  const h=await harness('pack',language);await h.pick('source');
+  h.setResolver(async()=>({outcome:'match',match:{id:9,label:'Graham Crumbs 10 LB',name:'Graham Crumbs 10 LB',type:'finished',case_size_lb:10}}));await h.pick('target');
+  const output=h.field('target_lot_code'),bags=h.find(node=>node.type==='checkbox'&&node.parent.textContent===({en:'Count emptied 50 lb bags by delivery',es:'Contar bolsas vaciadas de 50 lb por entrega'})[language]);
+  assert.equal(bags.checked,true);assert.equal(output.disabled,false);assert.equal(output.parent.hidden,false);
+  assert.equal(h.find(node=>node.textContent===({en:'The lot is the packing date. List all baking dates or deliveries below.',es:'El lote es la fecha de empaque. Agrega todas las fechas de horneado o entregas abajo.'})[language]).hidden,true);
+  h.button(language==='en'?'Add a source lot (baking date or delivery)':'Agregar un lote de origen (fecha de horneado o entrega)').onclick();await h.pick('allocation-lot');
+  h.find(node=>node.tag==='input'&&node.parent.tag==='label'&&node.parent.textContent===({en:'50 lb bags emptied from this delivery',es:'Bolsas de 50 lb vaciadas de esta entrega'})[language]).value='2';
+  output.value='CASE-STAMP-TEST';h.field('cases').value='9';h.submit();
+  assert.deepEqual(h.failures,[]);assert.equal(h.tickets[0].body.target_lot_code,'CASE-STAMP-TEST');assert.equal(h.tickets[0].body.emptied_bags[0].bags,2);
+  h.setResolver(async()=>({outcome:'match',match:{id:10,label:'Example Pouch 12x10 OZ',name:'Example Pouch 12x10 OZ',type:'finished',case_size_lb:7.5}}));await h.pick('target');
+  assert.equal(output.disabled,true);assert.equal(output.parent.hidden,true);h.submit();assert.equal('target_lot_code' in h.tickets.at(-1).body,false);
+});
+
 test('a form photo upload finishing after changing entry type never leaks into the new form',async()=>{
   const h=await harness('receive');let finish;h.setUpload(()=>new Promise(resolve=>finish=resolve));const photo=h.field('entry_photo');photo.files=[{name:'old-tag.png'}];const pending=photo.onchange();h.byId('entry-action').value='ship';await h.byId('entry-action').onchange();h.byId('entry-action').value='receive';await h.byId('entry-action').onchange();finish({attachment_id:99});await pending;await h.pick('product');await h.pick('supplier');h.submit();assert.equal(h.tickets[0].options.initialAttachment,null);
 });

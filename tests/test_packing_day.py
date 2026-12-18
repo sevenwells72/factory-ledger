@@ -5,8 +5,8 @@ from tests.test_write_tickets_part2 import actors, body, client, commit, headers
 pytestmark = pytest.mark.db
 
 
-@pytest.mark.parametrize("crumb", [True, False])
-def test_daily_pack(client, actors, db_cursor, items, crumb):
+@pytest.mark.parametrize("crumb,typed_lot", [(True, None), (True, "CASE-STAMP-TEST"), (False, None)])
+def test_daily_pack(client, actors, db_cursor, items, crumb, typed_lot):
     key = actors["floor"]["key"]
     source, target = items["batch"], items["finished"]
     if crumb:
@@ -25,13 +25,15 @@ def test_daily_pack(client, actors, db_cursor, items, crumb):
     ids = [source["lot_id"], second]
     if crumb:
         data.update(emptied_bags=[dict(lot_id=i, bags=1) for i in ids], cases=9)
+        if typed_lot:
+            data["target_lot_code"] = typed_lot
     else:
         data.update(source_lot_ids=ids, best_by="2030-06-01", undated=True)
     draft = prepare(client, "pack", data, key)
     assert not any(w['code']=='CASE_LOT_DIFFERS' for w in draft['warnings'])
     assert draft["can_commit"], draft
     result = commit(client, draft, key).json()
-    assert result.get("output_lot_code") == day, result
+    assert result.get("output_lot_code") == ((typed_lot or source["lot_code"]) if crumb else day), result
     assert commit(client, draft, key).json()["replayed"]
     db_cursor.execute("SELECT lot_id,quantity_lb FROM transaction_lines WHERE transaction_id=%s", (result["transaction_id"],))
     lines = {r["lot_id"]: float(r["quantity_lb"]) for r in db_cursor.fetchall()}
