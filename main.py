@@ -40,7 +40,6 @@ import write_tickets
 import attachments
 import ship_tickets
 import ship_balances
-import packing_day
 import kosher_tiers
 import shift_summary
 import lot_confirmation
@@ -4198,11 +4197,11 @@ class PackLotAllocation(BaseModel):
 
 class PackRequest(InventoryWriteRequest):
     # Keep the legacy schema and extra-ignore behavior, but refuse feature fields while off.
-    _packing_day_fields: tuple = PrivateAttr(default=())
+    _packing_day_fields: bool = PrivateAttr(default=False)
 
     def __init__(self, **data):
         super().__init__(**data)
-        self._packing_day_fields = tuple(k for k in packing_day.NEW_FIELDS if k in data)
+        self._packing_day_fields = packing_day.requested(data)
 
     mode: Literal["preview", "commit"] = "preview"
     source_product: str          # Batch product name or code (e.g., "Batch Classic Granola #9" or "90002")
@@ -9639,7 +9638,8 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
 
 
 def _pack_preview_core(cur, req, *, bag_lb=None, source=None, target=None):
-    if req._packing_day_fields and not packing_day.enabled(cur):
+    if (req._packing_day_fields or bag_lb is not None
+            or any(a.quantity_lb == 0 for a in req.lot_allocations or [])) and not packing_day.enabled(cur):
         packing_day.unavailable()
     source = source if source is not None else resolve_product_full(cur, req.source_product)
     target = target if target is not None else resolve_product_full(cur, req.target_product)
@@ -9739,7 +9739,9 @@ def _pack_preview_core(cur, req, *, bag_lb=None, source=None, target=None):
 
 
 def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, bag_lb=None, source=None, target=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, note=None, kosher_override=None):
-    if req._packing_day_fields and not packing_day.enabled(cur):
+    if (req._packing_day_fields or bag_lb is not None
+            or any(a.quantity_lb == 0 for a in req.lot_allocations or [])
+            or any(a.get('quantity_lb') == 0 for a in input_plan or [])) and not packing_day.enabled(cur):
         packing_day.unavailable()
     yashan_season.lock_for_posting(cur)  # same guard for legacy and ticket postings
     source = source if source is not None else resolve_product_full(cur, req.source_product)

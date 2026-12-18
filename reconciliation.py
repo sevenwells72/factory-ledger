@@ -325,7 +325,8 @@ def load_window(cur, start, end, *, opening_run_id=None, reconstruct=False):
                    AND (w.payload ? 'weighed_output_lb' OR w.payload->'specification' ? 'batch_output_lb'))
                    AS weighed_batches,
                (SELECT w.payload#>'{specification,daily_pack,partial_lots}' FROM write_tickets w
-                 WHERE w.id=t.ticket_id AND w.action='pack') AS partial_lots,
+                 WHERE w.id=t.ticket_id AND w.action='pack'
+                   AND EXISTS (SELECT 1 FROM migration_markers WHERE name='181_packing_day')) AS partial_lots,
                """ + _STATUS_AT.format(at='end') + """ = 'posted' AS posted_after
         FROM transactions t LEFT JOIN actors a ON a.id = t.entered_by_actor_id
         WHERE t.id = ANY(%(ids)s::integer[]) ORDER BY t.id""", {**window, 'ids': tx_ids})

@@ -3,10 +3,12 @@ import re
 from fastapi import HTTPException
 
 
-# Only a signed bag-count ticket gives a zero line recall meaning. Other
-# historical zeros (including corrected quantities) remain inert. The caller
-# supplies current ledger lines as tl, or original lines during posting.
-PARTIAL_LINE = """(tl.quantity_lb=0 AND EXISTS (
+# Current-ledger zero lines are inert as on main while off. Switching off never changes the
+# signed ticket or ledger facts; enabling restores their trace-only meaning.
+# The caller supplies current ledger lines as tl, or original lines at posting.
+PARTIAL_LINE = """(tl.quantity_lb=0
+ AND EXISTS (SELECT 1 FROM migration_markers WHERE name='181_packing_day')
+ AND EXISTS (
     SELECT 1 FROM transactions raw JOIN write_tickets w ON w.id=raw.ticket_id
     WHERE raw.id=tl.transaction_id AND raw.type='pack' AND w.action='pack'
       AND w.payload->>'source_product_id'=tl.product_id::text
@@ -14,7 +16,7 @@ PARTIAL_LINE = """(tl.quantity_lb=0 AND EXISTS (
 ))"""
 
 
-NEW_FIELDS = ('emptied_bags', 'best_by', 'undated')
+NEW_FIELDS = ('emptied_bags', 'best_by', 'undated', 'partial_lots')
 
 
 def enabled(cur):
@@ -28,9 +30,17 @@ def unavailable():
                                  message_es="Esto todavía no está activado."))
 
 
+def requested(payload):
+    return (any(k in payload for k in NEW_FIELDS)
+            or (isinstance(payload.get('specification'), dict) and 'daily_pack' in payload['specification'])
+            or any(isinstance(a, dict) and a.get('quantity_lb') == 0
+                   for field in ('lot_allocations', 'input_plan')
+                   for a in (payload.get(field) if isinstance(payload.get(field), list) else [])))
+
+
 def plan(cur, payload, source, target, day):
     if not enabled(cur):
-        if any(k in payload for k in NEW_FIELDS) or payload.get('specification', {}).get('daily_pack'):
+        if requested(payload):
             unavailable()
         return None
     bags = payload.get("emptied_bags")

@@ -29,6 +29,7 @@ from datetime import date, datetime
 from typing import List, Literal, Optional
 
 from fastapi import Depends, HTTPException, Query, Request
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, StrictBool, conint, confloat, constr, field_validator, root_validator
 from psycopg2.extras import Json
 
@@ -1223,7 +1224,21 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             return {"packs": packing_day.lookup(cur, day, undated)}
 
-    @app.post('/pack/prepare')
+    async def require_packing_day(request: Request, _: bool = Depends(api.verify_api_key)):
+        # Check raw feature metadata before model validation, so even a 0-bag
+        # line or signed partial_lots gets the same bilingual off refusal.
+        try:
+            raw = await request.json()
+        except (ValueError, UnicodeError):
+            return  # Leave malformed/non-JSON bodies to normal request validation.
+        if isinstance(raw, dict) and packing_day.requested(raw):
+            def check():
+                with api.get_transaction() as cur:
+                    if not packing_day.enabled(cur):
+                        packing_day.unavailable()
+            await run_in_threadpool(check)
+
+    @app.post('/pack/prepare', dependencies=[Depends(require_packing_day)])
     def prepare_pack(req: PackPrepareRequest, request: Request, _: bool = Depends(api.verify_api_key)):
         return prepare('pack', req, request)
 

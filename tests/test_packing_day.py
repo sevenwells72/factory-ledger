@@ -180,7 +180,8 @@ def test_off_pouch_keeps_main_lot_draft_posting_and_warnings(client, actors, db_
 
 @pytest.mark.parametrize('field,value', [('best_by', '2030-06-01'), ('undated', True), ('undated', False),
                                        ('best_by', None), ('undated', None), ('emptied_bags', None),
-                                       ('emptied_bags', 'bags')])
+                                       ('emptied_bags', 'bags'), ('partial_lots', []),
+                                       ('specification', {'daily_pack': {'partial_lots': []}})])
 def test_off_fields_are_refused_bilingually(client, actors, items, packing_day_off, field, value):
     if value == 'bags':
         value = [dict(lot_id=items['batch']['lot_id'], bags=1)]
@@ -220,7 +221,8 @@ def test_turning_off_refuses_a_prepared_daily_pack(client, actors, db_cursor, it
 
 @pytest.mark.parametrize('path,mode', [('/pack', 'preview'), ('/pack', 'commit'),
                                        ('/pack/preview', 'preview'), ('/pack/commit', 'commit')])
-@pytest.mark.parametrize('field,value', [('best_by', '2030-06-01'), ('undated', False), ('emptied_bags', None)])
+@pytest.mark.parametrize('field,value', [('best_by', '2030-06-01'), ('undated', False), ('emptied_bags', None),
+                                       ('partial_lots', []), ('specification', {'daily_pack': {'partial_lots': []}})])
 def test_off_legacy_pack_routes_refuse_daily_fields(client, actors, db_cursor, items, packing_day_off, path, mode, field, value):
     data = dict(source_product=items['batch']['name'], target_product=items['finished']['name'], cases=2,
                 mode=mode, **{field: value})
@@ -243,7 +245,8 @@ def test_on_legacy_pack_routes_keep_ignoring_extra_daily_fields(client, actors, 
     assert 'daily_pack' not in response.json()
 
 
-def test_open_bag_is_traced_until_finished(client, actors, db_cursor, items):
+@pytest.mark.parametrize('turn_off', [False, True])
+def test_open_bag_is_traced_until_finished(client, actors, db_cursor, items, turn_off):
     import main
     import lot_trace
     from lot_trace_backward import BackwardTrace
@@ -267,7 +270,7 @@ def test_open_bag_is_traced_until_finished(client, actors, db_cursor, items):
         assert commit(client, draft, key, acknowledged_warnings=ack).json()["replayed"]
         return result.json()
 
-    def check(source_lb, cases, links):
+    def check(source_lb, cases, links, *, lookup=True):
         db_cursor.execute("""SELECT l.lot_id,sum(l.quantity_lb) AS balance
             FROM ledger_current_transaction_lines l JOIN ledger_current_transactions t ON t.id=l.transaction_id
             WHERE l.lot_id=ANY(%s) AND t.effective_status='posted' GROUP BY l.lot_id""", ([lot_id, output],))
@@ -275,11 +278,20 @@ def test_open_bag_is_traced_until_finished(client, actors, db_cursor, items):
         assert balances[lot_id] == source_lb and balances.get(output, 0) == cases * 10
         graph = lot_trace.forward(db_cursor, lot_id, main)
         assert {e['transaction_id']: e['quantity_used'] for e in graph['consumption']} == links
+        for txn, qty in links.items():
+            db_cursor.execute('SELECT * FROM ledger_current_transactions WHERE id=%s', (txn,))
+            traced = main._trace_made_transaction(db_cursor, db_cursor.fetchone(), 0, set())
+            assert [(i['lot_id'], i['quantity']) for i in traced['inputs']] == [(lot_id, qty)]
+        if lookup:
+            rows = client.get('/entry/packed?day='+opened['daily_pack']['day'], headers=headers(key)).json()['packs']
+            assert (opened['receipt_number'] in {r['receipt_number'] for r in rows}) == (first in links)
         for tree in [main._trace_input_tree, BackwardTrace(main)._trace_input_tree]:
             origin = tree(db_cursor, dict(id=output))
             txs = origin['transactions'] if origin else []
-            assert {t['transaction_id']: t['inputs'][0]['quantity'] for t in txs} == links
+            assert {t['transaction_id']: t['inputs'][0]['quantity'] for t in txs if t['inputs']} == links
             for t in txs:
+                if not t['inputs']:
+                    continue
                 item, = t['inputs']
                 assert item['lot_id'] == lot_id
                 assert bool(item.get('trace_only')) == (item['quantity'] == 0)
@@ -301,3 +313,108 @@ def test_open_bag_is_traced_until_finished(client, actors, db_cursor, items):
                                json={'event_type': 'restore', 'reason': 'Test bag restored'}, headers=owner)
         assert restored.status_code == 200, restored.text
         check(50, 5, {first: 0, second: 50})
+
+    if turn_off:
+        import reconciliation
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        def recorded_partial():
+            data = reconciliation.load_window(db_cursor, now-timedelta(days=1), now+timedelta(days=1), reconstruct=True)
+            return next(t['partial_lots'] for t in data['transactions'] if t['id'] == first)
+        assert recorded_partial() == [lot_id]
+        db_cursor.execute('SELECT w.payload FROM write_tickets w JOIN transactions t ON t.ticket_id=w.id WHERE t.id=%s', (first,))
+        facts = db_cursor.fetchone()['payload']
+        assert facts['specification']['daily_pack']['partial_lots'] == [lot_id]
+        db_cursor.execute(DOWN.read_text())
+        check(50, 5, {second: 50}, lookup=False)
+        assert recorded_partial() is None
+        refused = client.get('/entry/packed?day='+opened['daily_pack']['day'], headers=headers(key))
+        assert refused.status_code == 409
+        assert_off(refused.json()['detail'])
+        # Main's legacy ingredient-consumption recall already keeps 0 lb facts.
+        db_cursor.execute('SELECT l.*,p.name AS product_name FROM lots l JOIN products p ON p.id=l.product_id WHERE l.id=%s', (lot_id,))
+        legacy = main._trace_ingredient_backward(db_cursor, dict(db_cursor.fetchone()))
+        assert any(r['lot_id'] == output and r['quantity_consumed'] == 0 for r in legacy['downstream_batches'])
+        db_cursor.execute('SELECT w.payload FROM write_tickets w JOIN transactions t ON t.ticket_id=w.id WHERE t.id=%s', (first,))
+        assert db_cursor.fetchone()['payload'] == facts
+        db_cursor.execute(UP.read_text())
+        assert recorded_partial() == [lot_id]
+        check(50, 5, {first: 0, second: 50})
+
+
+@pytest.mark.parametrize('path', ['/pack', '/pack/preview', '/pack/commit', '/pack/prepare'])
+def test_off_refuses_zero_line_without_feature_fields(client, actors, db_cursor, items, packing_day_off, path):
+    source, target = items['batch'], items['finished']
+    if path.endswith('/prepare'):
+        data = body('pack', items) | dict(lot_allocations=[dict(lot_id=source['lot_id'], quantity_lb=0)])
+    else:
+        data = dict(source_product=source['name'], target_product=target['name'], cases=2,
+                    lot_allocations=[dict(lot_code=source['lot_code'], quantity_lb=0)])
+    response = client.post(path, json=data, headers=headers(actors['owner']['key']))
+    assert response.status_code == 409, response.text
+    assert_off(response.json()['detail'])
+
+
+def test_off_refuses_zero_bag_prepare_and_prepared_commit(client, actors, db_cursor, items):
+    source, target = items['batch'], items['finished']
+    for product, size in [(source, 50), (target, 10)]:
+        db_cursor.execute('UPDATE products SET name=%s||name,case_size_lb=%s WHERE id=%s',
+                          (f'Graham Cracker Crumbs {size} LB ', size, product['id']))
+    data = body('pack', items) | dict(emptied_bags=[dict(lot_id=source['lot_id'], bags=0)])
+    key = actors['floor']['key']
+    draft = prepare(client, 'pack', data, key)
+    assert draft['can_commit'], draft
+    assert draft['draft']['daily_pack']['partial_lots'] == [source['lot_id']]
+    db_cursor.execute(DOWN.read_text())
+    tables = ('transactions', 'transaction_lines', 'ingredient_lot_consumption')
+    def counts():
+        result = []
+        for table in tables:
+            db_cursor.execute(f'SELECT count(*) AS n FROM {table}')
+            result.append(db_cursor.fetchone()['n'])
+        return result
+    before = counts()
+    refused = client.post('/pack/prepare', json=data, headers=headers(key))
+    assert refused.status_code == 409, refused.text
+    assert_off(refused.json()['detail'])
+    refused = commit(client, draft, key, acknowledged_warnings=['REPACK_OUTPUT_EXCEEDS_INPUT'])
+    assert refused.status_code == 409, refused.text
+    assert refused.json()['detail']['error_code'] == 'TICKET_STALE'
+    assert_off(refused.json()['detail']['blockers'][0])
+    assert counts() == before
+
+
+@pytest.mark.parametrize('on', [False, True])
+def test_unsigned_zero_lines_stay_inert(client, actors, db_cursor, items, on):
+    import main
+    import lot_trace
+    from lot_trace_backward import BackwardTrace
+    source, target = items['batch'], items['finished']
+    db_cursor.execute((UP if on else DOWN).read_text())
+    db_cursor.execute("INSERT INTO lots(product_id,lot_code,entry_source) VALUES (%s,'UNSIGNED-ZERO','pack') RETURNING id", (target['id'],))
+    output = db_cursor.fetchone()['id']
+    db_cursor.execute("INSERT INTO transactions(type) VALUES ('pack') RETURNING id")
+    txn = db_cursor.fetchone()['id']
+    for product, lot, qty in [(source['id'], source['lot_id'], 0), (target['id'], output, 10)]:
+        db_cursor.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,%s)',
+                          (txn, product, lot, qty))
+    assert not lot_trace.forward(db_cursor, source['lot_id'], main)['consumption']
+    for tree in [main._trace_input_tree, BackwardTrace(main)._trace_input_tree]:
+        assert all(not t['inputs'] for t in tree(db_cursor, dict(id=output))['transactions'])
+    db_cursor.execute('SELECT * FROM ledger_current_transactions WHERE id=%s', (txn,))
+    assert not main._trace_made_transaction(db_cursor, db_cursor.fetchone(), 0, set())['inputs']
+
+
+@pytest.mark.parametrize('on', [False, True])
+def test_switch_precheck_preserves_normal_validation(client, actors, db_cursor, items, on):
+    db_cursor.execute((UP if on else DOWN).read_text())
+    key = headers(actors['owner']['key'])
+    # This is ignored by the legacy model and forbidden by the ticket model on main.
+    data = dict(source_product=items['batch']['name'], target_product=items['finished']['name'], cases=2, specification=1)
+    assert client.post('/pack', json=data, headers=key).status_code == 200
+    data = body('pack', items) | dict(specification=1)
+    assert client.post('/pack/prepare', json=data, headers=key).status_code == 422
+    assert client.post('/pack/prepare', content='not JSON', headers=key | {'Content-Type': 'application/json'}).status_code == 422
+    if on:
+        data = body('pack', items) | dict(partial_lots=[items['batch']['lot_id']])
+        assert client.post('/pack/prepare', json=data, headers=key).status_code == 422
