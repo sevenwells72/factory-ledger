@@ -17966,8 +17966,13 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
             # chose "ship as it is". The signed link of a shipment already recorded (the Floor GPT slip, a
             # ticket receipt) is not locked while that shipment still stands; once it is voided its link
             # waits like every other print.
+            # While the order waits, such a link prints only what left on its own shipment (`only_shipment`):
+            # the lots below and the packing list are read for that one shipment, so the pallets still on the
+            # floor and the "going out short" the office has not answered are not on it.
             signed_link = "sig" in request.query_params or "receipt" in request.query_params
-            if ready_short.print_locked(cur, order_id, signed_receipt=request.query_params.get("receipt") if signed_link else None):
+            print_is_locked, only_shipment = ready_short.print_rule(
+                cur, order_id, signed_receipt=request.query_params.get("receipt") if signed_link else None)
+            if print_is_locked:
                 raise HTTPException(409, f"{ready_short.LOCKED_EN} / {ready_short.LOCKED_ES}")
 
             # ── Fetch order lines ──
@@ -18013,9 +18018,10 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
                     WHERE sl.shipment_id IN (
                         SELECT s.id FROM shipments s WHERE s.sales_order_id = %s
                     )
+                    AND (%s::bigint IS NULL OR sl.shipment_id = %s)
                     AND tl.quantity_lb != 0
                     ORDER BY p.name, l.created_at ASC
-                """, (order_id,))
+                """, (order_id, only_shipment, only_shipment))
                 shipped_lots = cur.fetchall()
 
                 for row in shipped_lots:
@@ -18187,7 +18193,7 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
 
             # Packing list from the pallet entry (B13). None, and the slip stays as it was, when pallet
             # entry is off or the order has no pallet line.
-            pallet_list = packing_list.build(cur, order_id)
+            pallet_list = packing_list.build(cur, order_id, only_shipment=only_shipment)
 
             # ── Build PDF ──
             buffer = io.BytesIO()
