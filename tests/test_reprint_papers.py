@@ -510,16 +510,21 @@ def test_a_pallet_put_back_exactly_as_it_was_needs_no_new_papers(client, db_curs
 def test_while_the_office_has_not_chosen_ship_is_not_refused_for_papers_that_cannot_be_reprinted(client, db_cursor, enforce, order, shipping, key, path):
     """Cards B11 and B65 as they are: the order is no longer Ready, Arturo confirms "going out short", and
     with 131 the papers cannot be printed until Luz or Michael choose "ship as it is". Ship is never blocked
-    by the office's choice: while the prints are locked, changed papers refuse nothing, in every ship path."""
+    by the office's choice: while the prints are locked, changed papers refuse nothing, in every ship path.
+
+    Since the owner's decision of 2026-12-18 this is the case without a bill of lading on record (here only
+    the packing slip was printed before the pallet came off). With the bill printed it is the door case,
+    where nothing is locked and Ship waits for the reprint: tests/test_short_at_door.py."""
     db_cursor.execute(UP_131.read_text())
     add(client, order, 3)
     add(client, order, 1, pallet_number=2)
-    print_both(client, order)
+    assert printed(slip(client, order, headers=named('Arturo')))
     wrong = look(client, order)['pallets'][1]['lines'][0]['id']
-    assert remove(client, order, wrong, reason='Damaged at the door').status_code == 201
+    assert remove(client, order, wrong, reason='Damaged before loading').status_code == 201
     assert confirm(client, order).status_code == 201
     page = look(client, order)
-    assert page['short_waiting'] is True and page['papers_prompt'] is False and states(page) == {SLIP: 'changed', BILL: 'changed'}
+    assert page['short_waiting'] is True and page['short_at_door'] is False and page['papers_prompt'] is False
+    assert states(page) == {SLIP: 'changed', BILL: 'never'}
     assert slip(client, order, headers=named('Arturo')).status_code == 409 and bill(client, order).status_code == 409
     # Nothing is refused and the pages do not say that Ship waits: Arturo cannot reprint here.
     assert page['papers_enforced'] is False and detail(client, order, who='Arturo')['papers_enforced'] is False
@@ -538,9 +543,9 @@ def test_once_the_office_chose_the_papers_can_be_reprinted_and_ship_waits_for_th
     db_cursor.execute(UP_131.read_text())
     add(client, order, 3)
     add(client, order, 1, pallet_number=2)
-    print_both(client, order)
+    assert printed(slip(client, order, headers=named('Arturo')))              # no bill of lading yet: not the door case
     wrong = look(client, order)['pallets'][1]['lines'][0]['id']
-    assert remove(client, order, wrong, reason='Damaged at the door').status_code == 201
+    assert remove(client, order, wrong, reason='Damaged before loading').status_code == 201
     # Not confirmed yet: the order is not "Ready, short", the prints are open, so the reprint is in Arturo's hands.
     assert look(client, order)['papers_enforced'] is True and 'PAPERS_CHANGED' in blockers(prepare(client, order, shipping, key, 75))
     assert confirm(client, order).status_code == 201

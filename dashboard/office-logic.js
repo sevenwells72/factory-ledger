@@ -129,6 +129,7 @@
     const chosen=order&&order.short_approval;
     const words=source==='pallets_short'&&order.short_waiting?[status[0]+'. Nothing can be printed until Luz or Michael chooses "Ship as it is" on the Pallets page.',status[1]+'. No se puede imprimir nada hasta que Luz o Michael elijan "Enviar como está" en la página de Tarimas.']
       :source==='pallets_short'&&chosen?[status[0]+' (chosen by '+(chosen.by||'the office')+'). The papers can be printed.',status[1]+' (elegido por '+(chosen.by||'la oficina')+'). Los papeles se pueden imprimir.']
+      :source==='pallets_short'&&order.short_at_door?['Ready to ship. Going out short, corrected at the door. No office step is needed.','Listo para enviar. Sale incompleto, corregido en la puerta. No hace falta ningún paso de la oficina.']
       :source==='pallets_short'?[status[0]+' (confirmed on the Pallets page).',status[1]+' (confirmado en la página de Tarimas).']
       :ready?[status[0]+': the pallets match the order.',status[1]+': las tarimas coinciden con el pedido.']
       :['Not ready. Ready is set from the pallets: open Pallets for this order and enter what is on each pallet.','No está listo. Listo se marca desde las tarimas: abre Tarimas en este pedido y registra lo que hay en cada tarima.'];
