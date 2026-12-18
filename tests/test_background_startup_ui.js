@@ -161,7 +161,7 @@ for(const language of ['en','es'])test(`receipt lookup puts the CNS code and pal
 });
 
 
-test('stock-rule lookup is a background read only for stock entry screens', async () => {
+test('stock and packing rules load once as background reads, while Make skips the lookup', async () => {
   for (const action of ['receive','adjust','found','make','pack']) {
     const h=harness('?action='+action); h.run('entry.js'); await settle();
     const reads=h.calls.filter(call=>call.pathname==='/entry/lots?rules_only=true');
