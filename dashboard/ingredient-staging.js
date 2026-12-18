@@ -39,13 +39,24 @@ window.ingredientStaging = (ui, parent, invalidate) => {
       const choices = [];
       const lot = field('Ingredient and lot','Ingrediente y lote','select');
       el('option', t('Choose a lot','Elige un lote'), lot).value = '';
+      const sections = new Map();
       for (const row of data.lots) {
-        const text = row.name + ' · ' + row.lot_code + ' · ' +
+        const section = row.oats_section;
+        const label = section === 'Yoshon' ? t('Yoshon oats','Avena Yoshon') :
+          section === 'Regular' ? t('Regular oats','Avena regular') : t('Other ingredients','Otros ingredientes');
+        const text = (section ? label + ' · ' : '') + row.name + ' · ' + row.lot_code + ' · ' +
           t('Supplier lots ','Lotes del proveedor ') + (row.supplier_lots?.join(', ') || t('unknown','desconocidos')) +
           t(' · Delivered ',' · Entregado ') + (row.delivery_date || t('unknown','sin fecha')) + ' · ' + row.staged_lb +
           t(' lb staged',' lb preparadas') + ' / ' + row.book_lb + t(' lb total',' lb en total');
         choices.push({text, id:row.id});
-        if (row.staged_lb > 0) el('p', text, area);
+        if (row.staged_lb > 0) {
+          if (!sections.has(section)) {
+            const group = el('section', undefined, area);
+            el('h3', label, group);
+            sections.set(section, group);
+          }
+          el('p', text, sections.get(section));
+        }
       }
       function findLots() {
         lot.length = 1;

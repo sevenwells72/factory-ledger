@@ -361,6 +361,14 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
                  'confirmed': bool(i.get('confirmed')), 'different_lot': bool(i.get('lot_exception')),
                  'confirmation_method': (i.get('confirmation') or {}).get('method')}
                 for i in input_plan if i['product_id'] in card_pids]
+        if (pid not in entry['line_pids'] and ingredient_staging.active(cur)
+                and kosher_oats.required_tier(cur, product, pid)
+                and not any(c.get('staged_lb') and c['kosher_allowed'] for c in candidates.get(pid, []))):
+            # Preserve the ticket's shortage target, but don't offer an
+            # unstaged lot for one-tap confirmation on the Make screen.
+            for bag in bags:
+                if not bag['confirmed']:
+                    bag['choose_actual'] = True
         ingredients.append({
             'product_id': pid, 'product_name': names.get(pid), 'standard_lb': round(std, 2),
             'entered_lb': round(used, 2), 'checked_lb': round(checked, 2),

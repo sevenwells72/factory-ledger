@@ -167,6 +167,37 @@ def test_legacy_make_flags_excess(client, floor, items, db_cursor):
     assert result.json()['shortages'][0]['short_lb'] == 7
 
 
+from tests.test_kosher_oats_guard import world, make_body, oats_lots
+
+
+def test_keep_yoshon_shortage_in_its_section(client, world, floor):
+    for name, qty in [('reg', 25), ('ek', 2)]:
+        post(client, floor, movement({'ingredient': {'lot_id': world[name]['id']}}, qty))
+    rows = client.get('/ingredient-staging', headers=headers(floor)).json()['lots']
+    sections = {r['id']: r['oats_section'] for r in rows}
+    assert sections[world['reg']['id']] == 'Regular'
+    assert sections[world['ek']['id']] == 'Yoshon'
+    ticket = prepare(client, 'make', make_body(world['sunshine']), floor)
+    assert oats_lots(ticket, world) == {world['ek']['id']}
+    assert ticket['draft']['shortages'][0]['short_lb'] == 3
+    regular = prepare(client, 'make', make_body(world['regular']), floor)
+    assert oats_lots(regular, world) == {world['reg']['id']}
+
+
+def test_regular_only_staged_requires_actual_choice(client, world, floor, db_cursor):
+    from tests.test_kosher_oats_guard import _empty
+    db_cursor.execute(Path('migrations/105_lot_holds.sql').read_text())
+    _empty(db_cursor, world['ek']['id'], world['oats']['id'])
+    post(client, floor, movement({'ingredient': {'lot_id': world['reg']['id']}}, 25))
+    data = make_body(world['sunshine'], formula_entry=True)
+    result = client.post('/make/prepare', json=data, headers=headers(floor))
+    assert result.status_code == 200, result.text
+    rows = result.json()['draft']['formula_entry']['ingredients']
+    oats = next(r for r in rows if r['product_id'] == world['oats']['id'])
+    assert oats['bags'][0]['lot_id'] == world['ek']['id']
+    assert oats['bags'][0]['choose_actual']
+
+
 def test_michael_and_bag_identifiers(client, floor, items, db_cursor):
     lot = items['ingredient']['lot_id']
     db_cursor.execute("""UPDATE lots SET supplier_lot_code='S-01',received_at='2026-12-01 12:00Z'

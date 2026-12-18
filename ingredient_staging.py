@@ -173,13 +173,16 @@ def register_routes(app, api):
                 balances[lot] = balances.get(lot, 0) + row['remaining']
             cur.execute(f"""SELECT l.id,l.lot_code,p.name,l.supplier_lot_code,
                 COALESCE(min(receipt.business_date) FILTER (WHERE receipt.type='receive'),
-                         (l.received_at AT TIME ZONE 'America/New_York')::date) AS delivery_date,COALESCE(sum(t.quantity_lb),0) AS book_lb
+                         (l.received_at AT TIME ZONE 'America/New_York')::date) AS delivery_date,
+                CASE WHEN (to_jsonb(p)->>'kosher_controlled')::boolean THEN
+                    CASE WHEN l.kosher_tier='extra_kosher' THEN 'Yoshon' ELSE 'Regular' END
+                END AS oats_section,COALESCE(sum(t.quantity_lb),0) AS book_lb
                 FROM lots l JOIN products p ON p.id=l.product_id
                 LEFT JOIN {api.POSTED_LINES} t ON t.lot_id=l.id
                 LEFT JOIN transactions receipt ON receipt.id=t.transaction_id
                 WHERE p.type='ingredient' AND l.status IS DISTINCT FROM 'merged'
-                GROUP BY l.id,p.name
-                ORDER BY p.name,l.id""")
+                GROUP BY l.id,p.id
+                ORDER BY oats_section,p.name,l.id""")
             lots = [dict(r, staged_lb=balances.get(r['id'], 0)) for r in cur.fetchall()]
             describe_lots(cur, lots)
             return {'available': True, 'lots': lots, 'differences': differences(cur)}

@@ -112,8 +112,16 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=
                 # Kosher oats guard (101): suggestions use only the lots this batch may use.
                 rows = kosher_oats.pick(cur, batch, pid, rows, override=kosher_override, stock_key='on_hand_lb',
                                         ingredient_name=rows[0]['product_name'] if rows else None)
-            if placements and kosher_oats.preferred_tier(cur, batch, pid) is None:
-                selected = staging.fifo(rows, placements, needed)
+            if placements or (staged and staging.active(cur) and pid in staging.tracked(cur)):
+                required = kosher_oats.required_tier(cur, batch, pid)
+                preferred = kosher_oats.preferred_tier(cur, batch, pid)
+                # Keep the shortage on Yoshon. A regular lot must be an
+                # explicit entry and still passes the existing hold checks.
+                eligible = [r for r in rows if not required or r.get('kosher_tier') == required]
+                if required and pid in staging.tracked(cur) and eligible:
+                    rows = eligible
+                first = [r for r in eligible if r.get('kosher_tier') == preferred] if preferred else eligible
+                selected = staging.fifo(first, placements, needed) or staging.fifo(eligible, placements, needed)
                 if selected:
                     plan.extend(dict(item, product_id=pid) for item in selected)
                     continue

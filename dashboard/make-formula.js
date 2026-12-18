@@ -123,7 +123,12 @@
         remove.onclick=()=>{const index=bags.indexOf(entry),moved=pounds(lb).value;bags.splice(index,1);row.remove();pick.remove();const target=bags[index-1]||bags[index];if(target&&moved&&!pounds(target.lb).invalid)target.lb.value=String(round(pounds(target.lb).value+moved));refreshAll();touch();};
         bags.push(entry);return entry;
       }
-      ing.bags.forEach(addBag);
+      ing.bags.forEach(bag=>{
+        if(!bag.choose_actual){addBag(bag);return;}
+        edit.open=true;
+        ui.el('p',ui.t('No Yoshon oats staged. Choose the lot actually used.','No hay avena Yoshon preparada. Elige el lote usado.'),edit);
+        addBag({quantity_lb:bag.quantity_lb});
+      });
       if(!ing.bags.length&&ing.standard_lb>0)edit.open=true;
       const tools=ui.el('div',undefined,edit);tools.className='formula-tools';
       const add=ui.el('button',ui.t('Add another lot','Agregar otro lote'),tools);add.type='button';add.className='secondary';
