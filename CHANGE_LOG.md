@@ -1,5 +1,9 @@
 # Change Log
 
+## 2026-12-18 08:47 — B36 · Low-stock proposals and switched-off navigation
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/stock-levels.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `migrations/180_stock_levels.sql`, `migrations/down/180_stock_levels_down.sql`, `permissions.py`, `stock_levels.py`, `supplies.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_stock_levels.py`, `tests/test_stock_levels_ui.js`, `tests/test_update_notice.js`
+- **What changed:** Give Arturo proposals and Michael individual approvals. Preserve named actors, bilingual screens, replay protection, locks and repeatable undo. Hide Low stock until 180, including failed reads. Verify dashboard.js is at least v111 so combined releases can advance it.
+- **Why:** Apply the B36 decision, first review and the off switch. Combined release #461 raised the script to v124.
 ## 2026-12-18 08:49 — PR 435 · Daily packing and partial graham crumb bags behind 181
 - **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`, `lot_holds.py`, `lot_trace.py`, `lot_trace_backward.py`, `main.py`, `migrations/181_packing_day.sql`, `migrations/down/181_packing_day_down.sql`, `packing_day.py`, `reconciliation.py`, `resolution.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_background_startup_ui.js`, `tests/test_packing_day.py`, `tests/test_pilot_entry_ui.js`, `tests/test_update_notice.js`, `ticket_actions.py`, `write_tickets.py`
 - **What changed:** Gate daily pouch dates, bag counts, signed zero-pound links and current-ledger tracing on 181. Preserve the case lot rule and saved facts. Cover both states, void, restore, stale tickets and the single background rules read for Pack.
