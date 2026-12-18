@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:49 — B39 Prepare and confirm coconut containers through Receive
+- **File(s) changed:** `coconut_containers.py`, `dashboard/coconut-containers.js`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/purchase-orders.html`, `dashboard/purchase-orders.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `migrations/163_coconut_containers.sql`, `migrations/down/163_coconut_containers_down.sql`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_coconut_containers.js`, `tests/test_coconut_containers.py`, `tests/test_coconut_containers_off.js`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`, `write_tickets.py`
+- **What changed:** Retain advance labels and optional bag counts in migration 163. Handle supplier joins, late arrivals and replacement receipts. Hide the panel until its migration is active.
+- **Why:** Luz can prepare the paperwork once and Arturo can confirm a single receipt.
+
+---
+
 ## 2026-12-17 22:49 — B40 Report assumed FIFO and all possible coconut labels
 - **File(s) changed:** `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `dashboard/lot-history.html`, `dashboard/trace-report.js`, `dashboard/traceability.html`, `docs/ARCHITECTURE-MAP.md`, `ingredient_staging.py`, `lot_trace.py`, `main.py`, `migrations/162_staged_coconut.sql`, `migrations/down/162_staged_coconut_down.sql`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging.py`
 - **What changed:** Keep labels present at production including backdated Makes with no remaining draw. Separate possible exposures from posted totals.
