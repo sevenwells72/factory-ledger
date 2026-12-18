@@ -264,6 +264,8 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/sales/orders/{order_id}/pallets/{entry_id}/remove'), ('POST', '/sales/orders/{order_id}/pallets/confirm-short'),
         # 131: "ship as it is" for a Ready, short order (the handler lets only Luz and Michael choose).
         ('POST', '/sales/orders/{order_id}/pallets/ship-as-is'),
+        # 133: the bill of lading, printed from the pallets (any named person; the print is recorded).
+        ('POST', '/sales/orders/{order_id}/bill-of-lading'),
     }
     assert ('POST', '/products/resolve') not in main.DASHBOARD_KEY_ALLOWLIST
 

@@ -34,6 +34,8 @@ from zoneinfo import ZoneInfo
 import pallet_entry
 
 PLANT_TIMEZONE = ZoneInfo('America/New_York')
+# CNS as printed at the top of the packing slip; the bill of lading (bill_of_lading.py) names the same shipper.
+COMPANY = ('CNS Confectionery Products LLC', '33 Hook Road', 'Bayonne, NJ 07002 US', '(201) 823-1400', 'miriam@cnscoinc.com')
 NO_DATE = 'No date on label'
 NOT_ORDERED = 'Not on the order'
 REMOVED_LABEL = 'Entry removed, label not verified'

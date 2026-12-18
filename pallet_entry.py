@@ -21,6 +21,8 @@ the entry, or confirms that the order is going out short.
   or to the order makes it old, and the page asks again.
 * With migration 131 (card B65, `ready_short.py`) an order that is Ready and going out short waits for
   Luz or Michael to choose "ship as it is"; until then its packing slip is not printed.
+* With migration 133 (card B29, `bill_of_lading.py`) the bill of lading is printed from the pallets on the
+  floor, and each print of it and of the packing slip is kept on record.
 * Arturo enters; Michael may too (the same two as the Ready check). The backup floor person is
   not a named person in FL yet. Every signed-in person may look.
 
@@ -40,6 +42,7 @@ import purchase_requests
 import ready_check
 import ready_from_pallets
 import ready_short
+import bill_of_lading
 
 MARKER = '125_order_pallets'
 CHECKERS = ready_check.CHECKERS
@@ -50,7 +53,9 @@ ROUTES = frozenset({('GET', '/sales/orders/{order_id}/pallets'), ('POST', '/sale
                     ('POST', '/sales/orders/{order_id}/pallets/{entry_id}/remove'),
                     ('POST', '/sales/orders/{order_id}/pallets/confirm-short'),
                     # Card B65 (migration 131, ready_short.py): Luz or Michael choose "ship as it is".
-                    ('POST', '/sales/orders/{order_id}/pallets/ship-as-is')})
+                    ('POST', '/sales/orders/{order_id}/pallets/ship-as-is'),
+                    # Card B29 (migration 133, bill_of_lading.py): the bill of lading, printed from the pallets.
+                    ('POST', '/sales/orders/{order_id}/bill-of-lading')})
 
 # Pounds each product of the order still has to ship (lines that count; posted shipments only).
 ORDERED_SQL = f'''SELECT p.id AS product_id, p.name, p.case_size_lb,
@@ -244,6 +249,8 @@ def view(cur, order_id, me):
             'ready_from_pallets': ready_on, 'ready_source': ready_source, 'ready_unavailable': ready is None,
             # Card B65: "Ready, short" waits for the office's "ship as it is" (migration 131).
             **ready_short.for_page(cur, o, me, confirmation, ready_source),
+            # Card B29: whether the bill of lading can be printed from these pallets (migration 133).
+            **bill_of_lading.for_page(cur),
             'next_pallet_number': min(max([e['pallet_number'] for e in current], default=0) + 1, 99)}
 
 
@@ -459,3 +466,4 @@ def register_routes(app, api):
             return _saved(api, cur, order_id, me)
 
     ready_short.register_routes(app, api)             # card B65: POST .../pallets/ship-as-is
+    bill_of_lading.register_routes(app, api)          # card B29: POST /sales/orders/{order_id}/bill-of-lading
