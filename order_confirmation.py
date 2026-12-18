@@ -6,6 +6,7 @@ marker is a confirmation. The marker stays in the database and is never sent to 
 """
 import hashlib
 import json
+from decimal import Decimal
 import os
 import re
 from email.utils import parseaddr
@@ -34,6 +35,7 @@ PICKUP_BLOCKS = {
                   'Este pedido todavía no está marcado como listo para enviar.'),
     'nothing_left': ('Everything on this order has already shipped.', 'Todo este pedido ya se envió.'),
 }
+LEFT_MIN = Decimal('0.0001')  # Same threshold as ready_check.READY_SQL.
 KIND_SQL = "coalesce(envelope->>'kind','confirmation')=%s"
 
 
@@ -93,7 +95,38 @@ def message(order, lines):
     return subject, '\n'.join(text)
 
 
-def pickup_message(order, lines):
+def pickup_rest(cur, order_id, lines):
+    """What is still to pick up, per product, and whether anything already left.
+
+    Posted shipments only (ready_check.SHIPPED_SQL, the rule the Ready check and the order page
+    use), so a voided shipment counts back. A product with nothing left is left out. The rest is
+    written in the line's own unit when it is a whole number of them, otherwise in pounds.
+    """
+    cur.execute(f"""SELECT l.id, {ready_check.SHIPPED_SQL} AS shipped_lb FROM sales_order_lines l
+                    WHERE l.sales_order_id=%s""", (order_id,))
+    shipped = {row['id']: Decimal(str(row['shipped_lb'] or 0)) for row in cur.fetchall()}
+    rest, partly = [], False
+    for line in lines:
+        total, gone = Decimal(str(line['quantity_lb'] or 0)), shipped.get(line['id'], Decimal(0))
+        if gone <= LEFT_MIN:
+            rest.append(line)
+            continue
+        partly = True
+        left = total - gone
+        if left <= LEFT_MIN:
+            continue
+        pounds = dict(name=line['name'], ordered_quantity=None, ordered_unit='lb', quantity_lb=left.quantize(Decimal('0.01')))
+        amount, unit = line['ordered_quantity'], line['ordered_unit'] or 'lb'
+        if amount is None or unit == 'lb' or not amount or not total:
+            rest.append(pounds)
+            continue
+        units = left * Decimal(str(amount)) / total
+        whole = units.quantize(Decimal(1))
+        rest.append(dict(line, ordered_quantity=int(whole)) if whole > 0 and abs(units - whole) <= LEFT_MIN else pounds)
+    return rest, partly
+
+
+def pickup_message(order, lines, partly=False):
     # Explicit allowlist, as above. No pickup hours or address: the customer replies to arrange it.
     number = clean(order['order_number'])
     subject = 'Your order ' + number + ' is ready for pickup'
@@ -102,6 +135,8 @@ def pickup_message(order, lines):
     if po:
         text.append('Your PO: ' + po)
     text.append('')
+    if partly:
+        text.append('Part of this order was already picked up. Still to pick up:')
     text.extend(products(lines))
     text.extend(['', 'Please reply to this email to arrange the pickup.', 'Thank you.'])
     return subject, '\n'.join(text)
@@ -129,7 +164,7 @@ def review(cur, order_id, actor, *, kind=CONFIRMATION, lock=False):
     order = cur.fetchone()
     if not order:
         fail(404, 'ORDER_MISSING', 'Refresh the orders list.', 'Actualiza la lista de pedidos.')
-    cur.execute("""SELECT l.ordered_quantity,l.ordered_unit,l.quantity_lb,p.name
+    cur.execute("""SELECT l.ordered_quantity,l.ordered_unit,l.quantity_lb,p.name,l.id
                    FROM sales_order_lines l JOIN products p ON p.id=l.product_id
                    WHERE l.sales_order_id=%s AND l.line_status<>'cancelled' AND NOT coalesce(p.is_service,false)
                    AND l.ordered_unit IS DISTINCT FROM 'each' ORDER BY l.id""" + (' FOR SHARE OF l,p' if lock else ''),
@@ -149,8 +184,12 @@ def review(cur, order_id, actor, *, kind=CONFIRMATION, lock=False):
     blocked = None
     if kind == PICKUP:
         blocked = pickup_block(cur, order_id, order, lines, lock)
+        rest, partly = ([], False) if blocked else pickup_rest(cur, order_id, lines)
+        if not blocked and not rest:
+            blocked = 'nothing_left'
         ready = blocked is None
-        subject, text = pickup_message(order, lines) if ready else ('', '')
+        # The text is part of the preview, so a shipment recorded after the review changes it.
+        subject, text = pickup_message(order, rest, partly) if ready else ('', '')
     else:
         ready = bool(order['state'] != 'cancelled' and lines and order['requested_ship_date'])
         subject, text = message(order, lines) if ready else ('', '')

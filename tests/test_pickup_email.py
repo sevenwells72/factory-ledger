@@ -9,7 +9,11 @@ import order_confirmation as mail
 from tests.test_actor_attribution import actors, client  # noqa: F401
 from tests.test_order_drafts import FLOOR, OFFICE, OWNER, SECOND, box, get, ordered, write  # noqa: F401
 from tests.test_order_tickets import catalog  # noqa: F401
+from tests.test_order_tickets import create_body, line_rows
 from tests.test_person_notices import notices_on  # noqa: F401
+from tests.test_ship_tickets import ship_body, shipping, storage  # noqa: F401
+from tests.test_write_tickets import commit, headers
+from tests.test_write_tickets_part2 import items  # noqa: F401
 from tests.test_trusted_browsers import migrated, people  # noqa: F401
 
 pytestmark = pytest.mark.db
@@ -237,3 +241,110 @@ def test_who_may_review_and_send_equals_the_confirmation(pickup, ordered, client
     for person in (SECOND, OWNER):
         write(client, pickup + '/send', body_for(client, pickup, person, confirm_resend=True), person)
     assert len(box) == 2
+
+
+# ---- Only what is still to pick up (owner, issue 395, choice 2b) ----
+
+@pytest.fixture
+def stocked(client, db_cursor, shipping, actors):
+    """A Ready order with stock to ship: 2 cases of Granola (50 lb) and 100 lb of bulk coconut."""
+    key = actors['owner']['key']
+    p = shipping['products']
+    body = create_body(shipping, requested_ship_date='2027-05-14', lines=[
+        {'product_id': p['food'], 'quantity': 2, 'unit': 'cases', 'unit_price': 30, 'amount': 60},
+        {'product_id': p['bulk'], 'quantity': 100, 'unit': 'lb', 'unit_price': 2, 'amount': 200}])
+    r = client.post('/sales/orders/prepare', json=body, headers=headers(key))
+    assert r.status_code == 200, r.text
+    r = commit(client, r.json(), key, acknowledged_warnings=[w['code'] for w in r.json()['warnings'] if w.get('requires_ack')])
+    assert r.status_code == 200, r.text
+    order_id = r.json()['order_id']
+    db_cursor.execute("""INSERT INTO sales_order_flags(so_number,ready,ready_at)
+                         SELECT order_number,true,now() FROM sales_orders WHERE id=%s""", (order_id,))
+    food, bulk = line_rows(db_cursor, order_id)
+    return dict(id=order_id, path='/order-pickup-emails/' + str(order_id), key=key, food=food, bulk=bulk,
+                shipping=shipping, confirmation='/order-confirmations/' + str(order_id))
+
+
+def ship(client, order, lb):
+    r = client.post(f"/sales/orders/{order['id']}/ship/prepare", headers=headers(order['key']),
+                    json=ship_body(order['shipping'], lines=[{'line_id': order['food']['id'], 'quantity_lb': lb}]))
+    assert r.status_code == 200, r.text
+    done = commit(client, r.json(), order['key'],
+                  acknowledged_warnings=[w['code'] for w in r.json()['warnings'] if w.get('requires_ack')])
+    assert done.status_code == 200, done.text
+
+
+def product_lines(view):
+    return [line for line in view['text'].splitlines() if line.startswith('- ')]
+
+
+PART = 'Part of this order was already picked up. Still to pick up:'
+
+
+def test_an_unshipped_order_keeps_the_text_as_it_was(stocked, client):
+    view = get(client, stocked['path'])
+    assert PART not in view['text']
+    lines = product_lines(view)
+    assert len(lines) == 2 and lines[0].endswith(' — 2 cases') and lines[1].endswith(' — 100 lb')
+    number = view['order']
+    assert view['text'] == '\n'.join([
+        'Thank you for your order.', '', 'Order ' + number + ' is ready for pickup.',
+        'Your PO: PO-' + stocked['shipping']['suffix'], '', *lines, '',
+        'Please reply to this email to arrange the pickup.', 'Thank you.'])
+
+
+def test_a_partly_shipped_order_lists_only_the_rest(stocked, client, db_cursor):
+    confirmation = get(client, stocked['confirmation'])
+    ship(client, stocked, 25)  # one of the two cases
+    view = get(client, stocked['path'])
+    lines = product_lines(view)
+    assert len(lines) == 2 and lines[0].endswith(' — 1 cases') and lines[1].endswith(' — 100 lb')
+    text = view['text'].splitlines()
+    assert text[text.index(lines[0]) - 1] == PART and text[text.index(PART) - 1] == ''
+    # Not a whole number of cases left: say pounds.
+    ship(client, stocked, 10)
+    lines = product_lines(get(client, stocked['path']))
+    assert lines[0].endswith(' — 15 lb') and 'Granola' in lines[0]
+    # The confirmation still shows the order as written, byte for byte.
+    after = get(client, stocked['confirmation'])
+    assert (after['subject'], after['text'], after['preview']) == (
+        confirmation['subject'], confirmation['text'], confirmation['preview'])
+    assert ' — 2 cases' in after['text'] and PART not in after['text']
+
+
+def test_a_fully_shipped_product_is_left_out(stocked, client, db_cursor):
+    ship(client, stocked, 50)
+    view = get(client, stocked['path'])
+    lines = product_lines(view)
+    assert len(lines) == 1 and 'coconut' in lines[0] and lines[0].endswith(' — 100 lb')
+    assert 'Granola' not in view['text'] and PART in view['text'] and view['ready']
+    # A line from before shipments were linked only has its counter.
+    db_cursor.execute('UPDATE sales_order_lines SET quantity_shipped_lb=40 WHERE id=%s', (stocked['bulk']['id'],))
+    assert product_lines(get(client, stocked['path'])) == [lines[0].replace('100 lb', '60 lb')]
+    db_cursor.execute('UPDATE sales_order_lines SET quantity_shipped_lb=100 WHERE id=%s', (stocked['bulk']['id'],))
+    view = get(client, stocked['path'])
+    assert view['blocked'] == 'nothing_left' and not view['text']
+
+
+def test_a_voided_shipment_counts_back(stocked, client, db_cursor):
+    before = get(client, stocked['path'])
+    ship(client, stocked, 25)
+    assert get(client, stocked['path'])['text'] != before['text']
+    db_cursor.execute('SELECT transaction_id FROM sales_order_shipments WHERE sales_order_line_id=%s', (stocked['food']['id'],))
+    void = client.post(f"/void/{db_cursor.fetchone()['transaction_id']}", json={'reason': 'TEST wrong truck'},
+                       headers=headers(stocked['key']))
+    assert void.status_code == 200, void.text
+    after = get(client, stocked['path'])
+    assert after['text'] == before['text'] and PART not in after['text']
+
+
+def test_a_shipment_between_review_and_send_needs_a_fresh_review(stocked, client, db_cursor, box, monkeypatch):
+    monkeypatch.setenv(SWITCH, '1')
+    old = get(client, stocked['path'])
+    ship(client, stocked, 25)
+    refused(client, stocked['path'] + '/send', dict(preview=old['preview'], address=TO), 'MAIL_CHANGED')
+    assert not box and not rows(db_cursor)
+    view = get(client, stocked['path'])
+    assert view['preview'] != old['preview']
+    write(client, stocked['path'] + '/send', dict(preview=view['preview'], address=TO))
+    assert len(box) == 1 and PART in box[0][0]['text'] and ' — 1 cases' in box[0][0]['text']
