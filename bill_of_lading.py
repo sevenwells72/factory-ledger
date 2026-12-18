@@ -49,6 +49,7 @@ import hashlib
 import io
 import json
 import logging
+import textwrap
 from datetime import timedelta
 from decimal import Decimal
 from typing import Optional
@@ -75,8 +76,19 @@ COPIES = ('CNS', 'Driver')                      # copy 1 of 2 stays with CNS, co
 SLIP_REPEAT = timedelta(minutes=2)              # the same person opening the same unchanged slip again: one record
 CARRIER_MAX = 80
 NO_PO = 'Not given'
-# The most the header prints of a name, an address and a purchase order number; the rest is cut with "...".
-NAME_WIDTH, ADDRESS_WIDTH, ADDRESS_LINES, PO_WIDTH = 80, 60, 6, 40
+# The ship-to block (owner's decision 383: the bill carries the ship-to address). The customer's name and
+# the whole address are wrapped inside the block, word by word; nothing is cut. Only an absurd length (more
+# than BLOCK_LINES wrapped lines) ends with a visible line that says where the rest is.
+BLOCK_WIDTH, BLOCK_LINES = 34, 12
+NAME_MORE = '... (name continues in Factory Ledger)'
+ADDRESS_MORE = '... (address continues in Factory Ledger)'
+# A customer without an address: the bill says so in the ship-to block, with lines to write on. Never "Address on file".
+NO_ADDRESS = 'NO ADDRESS ON FILE: write the delivery address here'
+WRITE_LINES = 2
+# The pages warn before and after the click (`ship_to_missing` in their answers). No screen changes an existing
+# customer's address today (the Office page only creates a customer with one; PATCH /customers/{id} is the
+# only way), so the warning sends the person to the pen and to the office. Printing is never refused for it.
+PO_WIDTH = 40                                   # the most the header prints of a purchase order number; the rest is cut with "..."
 
 ROUTE = ('POST', '/sales/orders/{order_id}/bill-of-lading')
 
@@ -239,19 +251,25 @@ def printed_papers(cur, order_id):
 def for_order(cur, order_id):
     """What the order page needs: whether the bill of lading is on, whether the order has a pallet on the
     floor to list, and the papers printed so far. In a savepoint: a fault here never stops the order page."""
-    off = {'bill_of_lading_available': False, 'bill_of_lading_pallets': False, 'papers_printed': []}
+    off = {'bill_of_lading_available': False, 'bill_of_lading_pallets': False, 'papers_printed': [], 'ship_to_missing': False}
 
     def work():
         if not active(cur):
             return off
         current = pallet_entry.compare(cur, order_id)[1]
-        return {'bill_of_lading_available': True, 'bill_of_lading_pallets': bool(current), 'papers_printed': printed_papers(cur, order_id)}
+        return {'bill_of_lading_available': True, 'bill_of_lading_pallets': bool(current), 'papers_printed': printed_papers(cur, order_id),
+                'ship_to_missing': ship_to_missing(cur, order_id)}
     return order_notices._safely(cur, f'printed papers of order {order_id}', work) or off
 
 
-def for_page(cur):
-    """What the Pallets page needs: whether the bill of lading is on."""
-    return {'bill_of_lading_available': bool(order_notices._safely(cur, 'bill of lading switch', lambda: active(cur)))}
+def for_page(cur, order_id=None):
+    """What the Pallets page needs: whether the bill of lading is on, and whether the customer has no address
+    on file (the page warns before the click). In a savepoint: a fault here never undoes a pallet save."""
+    off = {'bill_of_lading_available': False, 'ship_to_missing': False}
+
+    def work():
+        return {'bill_of_lading_available': True, 'ship_to_missing': ship_to_missing(cur, order_id)} if active(cur) else off
+    return order_notices._safely(cur, f'bill of lading switch, order {order_id}', work) or off
 
 
 # ───────────────────────── what the bill shows ─────────────────────────
@@ -264,6 +282,26 @@ def _count(cases, loose_lb):
 def _cut(text, width):
     text = ' '.join(str(text).split())
     return text if len(text) <= width else text[:width - 3].rstrip() + '...'
+
+
+def _wrapped(text, more):
+    """`text` as the lines of the ship-to block: every line of it wrapped by words to the block's width (a
+    word longer than the block is broken by characters), nothing cut. More than BLOCK_LINES lines: the first
+    BLOCK_LINES and `more`, which says that the rest is in Factory Ledger."""
+    lines = []
+    for part in str(text or '').splitlines():
+        part = ' '.join(part.split())
+        if part:
+            lines += textwrap.wrap(part, BLOCK_WIDTH, break_long_words=True, break_on_hyphens=False)
+    return lines if len(lines) <= BLOCK_LINES else lines[:BLOCK_LINES] + [more]
+
+
+def ship_to_missing(cur, order_id):
+    """The customer of the order has no address on file: the bill prints a line to write it on."""
+    cur.execute("""SELECT COALESCE(c.address, '') !~ '[^[:space:]]' AS missing
+                   FROM sales_orders so JOIN customers c ON c.id = so.customer_id WHERE so.id = %s""", (order_id,))
+    row = cur.fetchone()
+    return bool(row and row['missing'])
 
 
 def contents(header, current):
@@ -289,12 +327,11 @@ def contents(header, current):
             p['loose_lb'] += lb
         p['lb'] += lb                                            # cases times the case weight saved with the entry; pounds as entered
     weights = sorted(products.values(), key=lambda p: p['product'])
-    # A very long name or address is cut, with "...", so the header always fits its box on the page.
-    address = [_cut(line, ADDRESS_WIDTH) for line in (header['customer_address'] or '').splitlines() if line.strip()] or ['Address on file']
-    if len(address) > ADDRESS_LINES:
-        address = address[:ADDRESS_LINES - 1] + ['...']
+    # The name and the whole address, wrapped to the ship-to block. `address_missing`: nothing is on file, and
+    # the block says so with lines to write the address on.
+    address = _wrapped(header['customer_address'], ADDRESS_MORE)
     return {'order_number': header['order_number'], 'customer_po': _cut((header['customer_po'] or '').strip(), PO_WIDTH) or NO_PO,
-            'customer': _cut(header['customer_name'] or '', NAME_WIDTH), 'address': address, 'lines': lines,
+            'customer': _wrapped(header['customer_name'], NAME_MORE), 'address': address, 'address_missing': not address, 'lines': lines,
             'pallets': len({e['pallet_number'] for e in current}),
             'cases': pallet_entry._num(sum((p['cases'] for p in weights), Decimal(0))),
             'weights': [{'product': p['product'], 'count': _count(p['cases'], p['loose_lb']), 'lb': pallet_entry._num(p['lb'])} for p in weights],
@@ -346,7 +383,11 @@ def pdf(bill, row):
     def one_copy(number):
         out = [para(line, s_company if i == 0 else s_detail) for i, line in enumerate(packing_list.COMPANY[:4])]
         out += [Spacer(1, 0.2 * inch), para('BILL OF LADING', s_title), para(f'Copy {number} of {len(COPIES)}: {COPIES[number - 1]}', s_copy)]
-        consignee = '<b>' + escape(bill['customer']) + '</b><br/>' + '<br/>'.join(escape(line) for line in bill['address'])
+        consignee = '<b>' + '<br/>'.join(escape(line) for line in bill['customer']) + '</b><br/>'
+        if bill['address_missing']:               # flagged, with lines to write the delivery address on
+            consignee += '<b>' + escape(NO_ADDRESS) + '</b>' + ('<br/><br/>' + '_' * 30) * WRITE_LINES
+        else:
+            consignee += '<br/>'.join(escape(line) for line in bill['address'])
         shipper = '<b>' + escape(packing_list.COMPANY[0]) + '</b><br/>' + '<br/>'.join(escape(line) for line in packing_list.COMPANY[1:3])
         info = Table([[
             [para('SHIPPER', s_label), Paragraph(shipper, s_info)],
@@ -479,4 +520,6 @@ def register_routes(app, api):
             body = pdf(bill, row)
         return Response(content=body, media_type='application/pdf', headers={
             'Content-Disposition': f'inline; filename="bill_of_lading_{header["order_number"]}_v{row["version"]}.pdf"',
-            'Cache-Control': 'no-store', 'X-FL-Paper-Version': str(row['version'])})
+            'Cache-Control': 'no-store', 'X-FL-Paper-Version': str(row['version']),
+            # The pages warn from `ship_to_missing` in their own answers; this says the same for this very print.
+            'X-FL-Ship-To-Missing': 'yes' if bill['address_missing'] else 'no'})
