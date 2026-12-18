@@ -92,7 +92,7 @@ DOOR_EN = 'Going out short, corrected at the door. No office step is needed.'
 DOOR_ES = 'Sale incompleto, corregido en la puerta. No hace falta ningún paso de la oficina.'
 
 
-COVERED = ('complete', 'approved', 'door')    # what a bill of lading must have covered to count (`load_fact`)
+COVERED = ('complete', 'approved', 'door')    # what a printed paper must have covered to count (`load_fact`)
 
 
 def _per_product(products):
@@ -101,11 +101,12 @@ def _per_product(products):
 
 
 def load_fact(cur, order_id, status, snapshot):
-    """What a bill of lading's print record keeps of the load it lists (`order_paper_prints.load`), so a later
-    "going out short" can be told apart: a correction at the door, or a shortage known before printing.
+    """What the print record of a paper keeps of the load it lists (`order_paper_prints.load`), so a later
+    "going out short" can be told apart: a correction at the door, or a shortage known before printing. Kept
+    for a bill of lading and (owner, 2026-12-18, issue 429) for the packing slip of the order's load now.
 
     {'covered': ..., 'products': [{'product_id', 'unit', 'ordered', 'on_pallets'}]} from the very comparison
-    the bill was printed from. `covered`: 'complete' (the pallets matched the order), 'approved' (short, and
+    the paper was printed from. `covered`: 'complete' (the pallets matched the order), 'approved' (short, and
     the office's "ship as it is" answered the confirmation that stood), 'door' (short, corrected at the door
     by this rule) or None (anything else: short and not confirmed, waiting for the office, over). None, and
     the print is no evidence of anything, when this cannot be read."""
@@ -116,7 +117,7 @@ def load_fact(cur, order_id, status, snapshot):
             covered = 'approved' if approval else 'door' if _case(cur, order_id, confirmation, approval)[1] else None
         return {'covered': covered, 'products': [{k: p[k] for k in ('product_id', 'unit', 'ordered', 'on_pallets')}
                                                  for p in snapshot['products']]}
-    return order_notices._safely(cur, f'load of the bill of lading, order {order_id}', work)
+    return order_notices._safely(cur, f'load of a printed paper, order {order_id}', work)
 
 
 def _went_down(printed, confirmed):
@@ -140,21 +141,25 @@ def _went_down(printed, confirmed):
 
 def at_door(cur, order_id, confirmation_id):
     """The one rule (owner, 2026-12-18): was this "going out short" confirmed at the door, after the papers of
-    the load were printed? True only when a bill of lading of this order is on record that
+    the load were printed? True only when a paper of this order is on record, a bill of lading or (owner,
+    2026-12-18, issue 429: "A packing slip printed after the order became Ready counts as 'the papers were
+    printed', the same as a bill of lading") a packing slip, that
 
     * was printed before the confirmation, with no shipment of the order that stands recorded in between (a
-      bill from before a shipment was the paper of the load that left);
+      paper from before a shipment was the paper of the load that left);
     * is known to have covered a load that was ready to go (`load_fact`, kept with the print): the pallets
       matched the order, or the office had chosen "ship as it is" for the shortage confirmed then, or that
       shortage was itself a correction at the door; and
     * listed more than what was confirmed: the confirmed load is that printed load made smaller, for the same
       or a smaller order (`_went_down`).
 
-    So a bill printed for a load that was already short and not approved never counts, however the pallet
+    So a paper printed for a load that was already short and not approved never counts, however the pallet
     lines are entered again afterwards, and an order made larger after printing is the office's to decide.
-    Only the bill of lading counts (a named person, pallets on the floor, the carrier typed); a packing slip
-    never makes a door case. A print record without the fact (a record from before it was kept) is no
-    evidence. Without migration 133 the answer is always False: card B65 as it was. When in doubt, and on any
+    A packing slip counts by the same three conditions and no others: "after the order became Ready" is its
+    `covered` fact, so a slip printed while the order was not Ready (short and not confirmed, over, no
+    pallets) never counts, whenever the order became Ready afterwards. Only a recorded slip carries the fact:
+    a named person's print of the open order's load now; never a signed link, and never the slip of one
+    earlier shipment. A print record without the fact (a record from before it was kept) is no evidence. Without migration 133 the answer is always False: card B65 as it was. When in doubt, and on any
     fault reading the records, the answer is False: the office step as before, never an error on a page or a
     print. Everything here is read from saved records (the confirmation, the print records, the shipments),
     so the answer for a confirmation stays the same after the order has shipped and closed."""
@@ -169,12 +174,12 @@ def at_door(cur, order_id, confirmation_id):
             return False
         was = confirmed['differences'] if not isinstance(confirmed['differences'], str) else json.loads(confirmed['differences'])
         cur.execute("""SELECT r.load FROM order_paper_prints r
-                       WHERE r.sales_order_id = %s AND r.document = 'bill_of_lading' AND r.printed_at < %s
+                       WHERE r.sales_order_id = %s AND r.document IN ('bill_of_lading', 'packing_slip') AND r.printed_at < %s
                          AND r.load ->> 'covered' = ANY(%s)
                          AND NOT EXISTS (SELECT 1 FROM shipments s JOIN shipment_lines sl ON sl.shipment_id = s.id
                                          JOIN ledger_current_transactions t ON t.id = sl.transaction_id AND t.effective_status = 'posted'
                                          WHERE s.sales_order_id = r.sales_order_id AND s.created_at >= r.printed_at AND s.created_at < %s)
-                       ORDER BY r.version DESC""", (order_id, confirmed['confirmed_at'], list(COVERED), confirmed['confirmed_at']))
+                       ORDER BY r.printed_at DESC, r.id DESC""", (order_id, confirmed['confirmed_at'], list(COVERED), confirmed['confirmed_at']))
         for row in cur.fetchall():
             load = row['load'] if not isinstance(row['load'], str) else json.loads(row['load'])
             if _went_down(load.get('products'), was.get('products')):

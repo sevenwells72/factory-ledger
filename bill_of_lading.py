@@ -27,7 +27,8 @@ and the version. No lot numbers: lots stay on the packing list. No prices.
     ("part case"); the totals are the sums of the printed lines (`contents`).
 * The packing slip (`main.py::def generate_packing_slip`) asks `hold_for_slip` before its first read and
   `record_slip` after its last, when a named person opens the slip of an open order. A signed link and a
-  key without a person leave no record and print as before. The order row is held, shared, before the
+  key without a person leave no record and print as before. A recorded slip keeps the load it lists
+  (`slip_load`, issue 429), as the bill of lading does. The order row is held, shared, before the
   first read, and the record is made from the very values the slip fetched: nothing is read again. The
   record is written in a savepoint with a short limit on waiting, and the print lock is asked for without
   waiting: if the record cannot be written at once, the slip still prints, with the footer of before.
@@ -183,7 +184,7 @@ def _keeps_load(cur):
 
 def _insert(api, cur, request, order_id, document, actor_id, mark, pallet_version, carrier, copies, request_id, audit=True, load=None):
     """One new row, with the next version of this document for this order. The print lock is held.
-    `load` (a bill of lading): what `ready_short.load_fact` says of the load it lists."""
+    `load` (a bill of lading, and the packing slip of the order's load now): what `ready_short.load_fact` says of the load it lists."""
     keep = load is not None and _keeps_load(cur)
     cur.execute(f"""INSERT INTO order_paper_prints(sales_order_id, document, version, pallet_version, order_fingerprint, carrier, copies,
                                                    printed_by_actor_id, client_request_id{', load' if keep else ''})
@@ -287,6 +288,24 @@ def slip_order_mark(order, lines, lots, pallets, shipped):
     return fingerprint({'slip_order': slip_order_shown(order, lines, lots, pallets, shipped)})
 
 
+def slip_load(cur, order_id, pallet_version):
+    """What a recorded packing slip keeps of the load it lists (`ready_short.load_fact`, as the bill of lading
+    keeps it): owner, 2026-12-18, issue 429, a packing slip printed after the order became Ready counts as
+    "the papers were printed". Only `record_slip` asks, so only for the slip of the order's load now, opened by
+    a named person (never a signed link or the slip of one earlier shipment). The order row is held since
+    before the slip's first read, so this is the comparison the slip was printed from; it is checked against
+    the slip's own `pallet_version`, and anything else (no pallet on the slip, a fault) keeps nothing."""
+    if not pallet_version:
+        return None
+
+    def work():
+        _rows, current, _removed, status, snapshot, _left = pallet_entry.compare(cur, order_id)
+        if not current or pallet_entry._version(snapshot) != pallet_version:
+            return None
+        return ready_short.load_fact(cur, order_id, status, snapshot)
+    return order_notices._safely(cur, f'load of the packing slip, order {order_id}', work)
+
+
 def record_slip(api, cur, request, order_id, recording, order_state, shown, pallet_version, order_mark=None):
     """For the packing slip: the footer words of its print record, or None when the slip prints as before.
 
@@ -318,7 +337,8 @@ def record_slip(api, cur, request, order_id, recording, order_state, shown, pall
             return _printed(recent)              # the same paper opened again: the record of a moment ago
         # The slip is opened with a GET, and actor_write_audit takes no GET (its method check, migration 056):
         # the print row itself names the person, so no audit row is written for a slip.
-        row = _insert(api, cur, request, order_id, SLIP, actor['id'], mark, pallet_version, None, 1, f'slip-{uuid4().hex}', audit=False)
+        row = _insert(api, cur, request, order_id, SLIP, actor['id'], mark, pallet_version, None, 1, f'slip-{uuid4().hex}', audit=False,
+                      load=slip_load(cur, order_id, pallet_version))
         return _printed(row) if row else None
     return _limited(cur, f'print record of the packing slip, order {order_id}', work)
 
