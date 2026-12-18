@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 21:27 — Update Staging queue for the eight builds [skip netlify]
+- **File(s) changed:** `docs/process/WORK-QUEUE.md`
+- **What changed:** Record the decisions applied to the first six builds and the B39 and B41 pull requests.
+- **Why:** The purchase order dependency is on main and the two remaining requirements are built.
+
+---
+
 ## 2026-12-17 20:58 — Record Michael's sixteen decisions of 2026-12-17 on the open question issues
 - **File(s) changed:** `docs/process/DECISIONS-2026-12-17.md`, `docs/process/COMPLETION-MODE.md`
 - **What changed:** New file with Michael's decisions on question issues 383, 386, 387, 395, 399 and 401 to 411 (bill of lading contents, confirming by supplier lot, notices to Luz, staging rules, Yoshon marks, required tests check). The question desk now also reads DECISIONS files. Documents only.
