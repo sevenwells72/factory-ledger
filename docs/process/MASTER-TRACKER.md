@@ -9,8 +9,8 @@ The one list of everything left to finish. The 81 requirements come from the Dec
 | Status | Count |
 |---|---|
 | LIVE | 32 |
-| BUILT, WAITING | 6 |
-| PARTLY BUILT | 22 |
+| BUILT, WAITING | 7 |
+| PARTLY BUILT | 21 |
 | NOT STARTED | 14 |
 | REPLACED | 7 |
 | **All** | **81** |
@@ -76,7 +76,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B51 | Show Enough or Short | LIVE |  | `stock_check.py` recalculates availability in wanted-date order. | B27 |
 | B52 | Show what to make | LIVE |  | `test_stock_check.py` covers partial shipments, ingredient gaps and next deliveries. | B16 |
 | B53 | Print a pick sheet | LIVE |  | `test_pick_sheet.js` checks quantities, pallet blanks and no prices. | B49 |
-| B54 | Pick by supplier lot | PARTLY BUILT | Pallets and shipping papers | `ship_tickets.py` offers internal lots. Supplier-code display and search are missing from picking. | B28 |
+| B54 | Pick by supplier lot | BUILT, WAITING | Pallets and shipping papers | Built (`supplier_codes.py::for_pick_list`, `dashboard/entry.js`): the Ship lot list shows the supplier lot and finds a lot by it. No database change. Needs review and Michael's yes. Confirming a lot by its supplier number is not built (open question). | B28 |
 | B55 | Use oldest staged lots first | NOT STARTED | Staging area | `formula_entry.py` suggests book lots by availability, without staging order. | B26 |
 | B56 | Confirm a detected substitute | PARTLY BUILT | Staging area | `oat_bran_substitution.py` handles a specific swap. No comparison with staged items or general confirmation. | B26 |
 | B57 | Count staging weekly and backdate runs | NOT STARTED | Staging area | `stock_counts.py` counts individual lots. No staged list or past-day staging entry. | B26, B30 |

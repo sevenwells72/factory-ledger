@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 19:44 — Ship lot list shows the supplier lot number and finds a lot by it (B54)
+- **File(s) changed:** `supplier_codes.py`, `ship_tickets.py`, `entry.js`, `entry.html`, `test_ship_tickets.py`, `test_pilot_entry_ui.js`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** On the Ship form each lot choice shows its supplier lot next to the CNS lot code (several numbers marked pooled; No lot on label where recorded), and a search box above the lot rows finds lots by CNS lot code or supplier lot number. GET /ship/lots gets an optional supplier_lot field. Display and search only: the lots offered, their order, the quantities and what a shipment records are unchanged. No database change
+- **Why:** Requirement B54 of the Pallets lane (completion mode, Michael 2026-12-17): Arturo reads the supplier lot off a bag sold as it arrived and picks it from the list
+
+---
+
 ## 2026-12-17 19:34 — Completion mode: questions go to GitHub issues and an hourly question desk; no session waits in chat
 - **File(s) changed:** `docs/process/COMPLETION-MODE.md`
 - **What changed:** Added section 8: a session with a question opens a GitHub issue labelled question, keeps working with the most cautious choice, and checks back. An hourly Claude question desk answers from recorded decisions and labels the rest needs-michael. Releases, production database changes, stock corrections, owner-only buttons, messages and new business rules are never answered by the desk. Documents only.
