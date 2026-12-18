@@ -90,7 +90,28 @@ def store(api, path, content, content_type):
         wt.fail(502, 'STORAGE_FAILED', 'FL could not save the attachment. Keep the original and try uploading it again.',
                 message_es='FL no pudo guardar el archivo. Conserva el original y vuelve a subirlo.')
 
-def load(api, row):
+def _same_file(row):
+    return (row['storage_path'], row['sha256'], row['bytes'])
+
+
+def fetch_ahead(api, cur, refs):
+    """Fetch and check the bytes of these uploads now, before a caller takes locks other people
+    wait on. Plain reads, no row lock and no claim: `verified` still decides later whether each
+    file may be used. Returns the files checked (path, hash, size), never their bytes, for
+    `load(..., checked=...)`: no file is fetched twice and none is kept in memory."""
+    checked = set()
+    for ref in refs or []:
+        cur.execute('SELECT storage_path,sha256,bytes FROM attachments WHERE attachment_ref=%s OR id::text=%s', (str(ref), str(ref)))
+        row = cur.fetchone()
+        if row and _same_file(row) not in checked:
+            load(api, row)
+            checked.add(_same_file(row))
+    return checked
+
+
+def load(api, row, checked=None):
+    if checked and _same_file(row) in checked:
+        return None         # the same stored file was fetched and checked earlier in this request; such a caller needs no bytes
     root = _volume()
     if root:
         try:
@@ -167,7 +188,7 @@ class AttachRequest(BaseModel):
     class Config:
         extra = 'forbid'
 
-def attach_shipment(api, cur, shipment_id, ref, actor):
+def attach_shipment(api, cur, shipment_id, ref, actor, checked=None):
     named(actor)
     cur.execute('SELECT * FROM shipments WHERE id=%s FOR UPDATE', (shipment_id,))
     shipment = cur.fetchone()
@@ -182,7 +203,7 @@ def attach_shipment(api, cur, shipment_id, ref, actor):
         wt.fail(422,'ATTACHMENT_WRONG_CONTEXT','This file belongs to a different shipment. Check the shipment number and upload its signed paper.',
                 message_es='Este archivo pertenece a otro envío. Revisa el número de envío y sube el documento firmado correspondiente.')
     # Verify bytes still exist before a photo can satisfy proof.
-    load(api,row)
+    load(api,row,checked)
     cur.execute('UPDATE attachments SET shipment_id=%s WHERE id=%s',(shipment_id,row['id']))
     # 107 (card 06.2 / 2026-11-26): a signed packing slip or pickup receipt photo is proof too.
     proof_kinds=ship_proof.PROOF_KINDS if ship_proof.active(cur) else ('bol',)

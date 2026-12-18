@@ -33,3 +33,11 @@ def test_customer_and_order_tools_are_strict_prepare_only(name):
     assert tool['parameters']['additionalProperties'] is False
     assert 'client_source' not in tool['parameters']['properties']
     assert not any('commit' in item['name'] or 'record' in item['name'] for item in assistant_tools.tools([]))
+
+
+def test_driver_photo_only_from_dashboard():
+    tools = [tool for tool in assistant_tools.tools([]) if tool['name'].startswith('prepare_ship_')]
+    assert len(tools) == 3
+    for tool in tools:
+        assert 'driver_bol_attachment_id' not in tool['parameters']['properties']
+    assert assistant_tools.has_ui_fields({'driver_bol_attachment_id': 45})

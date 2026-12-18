@@ -16,7 +16,7 @@ class Element{
 }
 const descendants=root=>[root,...root.children.flatMap(descendants)];
 const plain=value=>JSON.parse(JSON.stringify(value));
-async function harness(action='ship',language='en',{role='floor',carry=null,receiveMatching=null}={}){const dispatched=[];
+async function harness(action='ship',language='en',{role='floor',carry=null,receiveMatching=null,packingDayAvailable=false}={}){const dispatched=[];
   const root=new Element('document');root.root=true;
   for(const id of ['content','resolution','notice','language','sign-out']){const node=new Element('div');node.id=id;root.append(node);}
   const find=(predicate,scope=root)=>descendants(scope).find(predicate),all=(predicate,scope=root)=>descendants(scope).filter(predicate),byId=id=>find(node=>node.id===id);
@@ -27,7 +27,7 @@ async function harness(action='ship',language='en',{role='floor',carry=null,rece
   const labelled=new Set(),events={};const label=(node,value)=>{node.textContent=String(value??'');if(value?.en!==undefined){node.labels=[value.en,value.es];labelled.add(node);}else{delete node.labels;labelled.delete(node);}return node;};
   const shared=require('../dashboard/ledger-ui.js');
   const ui={problem:value=>Error(String(value)),lang:language,correctionReasons:shared.correctionReasons,adjustReasons:shared.adjustReasons,adjustNoteRequired:shared.adjustNoteRequired,orderDestination:shared.orderDestination,noteRequiredReasons:shared.noteRequiredReasons,session:{actor:{role}},async upload(file,kind){const attached={attachment_id:88,kind};uploads.push({file,kind,attached});return attached;},formatNumber:require('../dashboard/ledger-ui.js').formatNumber,bind(){},ready:Promise.resolve(true),setText:label,relabel(){for(const node of labelled)if(node.isConnected)node.textContent=node.labels[ui.lang==='es'?1:0];},t:(en,es)=>Object.assign(new String(ui.lang==='es'?es:en),{en,es}),el(tag,text,parent){const node=label(new Element(tag),text);parent?.append(node);return node;},failure(error){failures.push(error.message);},
-    async request(path,body,options){if(path==='/entry/lots?rules_only=true')return {no_stock_by_hand:false};requests.push({path,body,options});if(path==='/entry/lots?'+new URLSearchParams({product_id:'1561'}))return stock(path);if(path.startsWith('/entry/lots?'))return stock(path);if(path.startsWith('/entry/make-products?')){if(resolver)return resolver({kind:'make_product',query:new URLSearchParams(path.split('?')[1]).get('query')});return {products:[{id:1561,name:'make_product',label:'make_product',type:'batch',default_batch_lb:323}],has_more:false};}if(path==='/resolve'){if(resolver)return resolver(body);return {outcome:'match',match:{id:body.kind==='order'?5:body.kind==='customer'?7:body.kind==='supplier'?8:1561,label:body.kind,type:body.kind==='product'?'ingredient':undefined,supplier_lot_required:body.kind==='product',case_size_lb:25}};}if(path.startsWith('/sales/orders/'))return order;if(path.startsWith('/ship/lots?'))return stock(path);throw Error('Unexpected request '+path);},
+    async request(path,body,options){if(path==='/entry/lots?rules_only=true')return {no_stock_by_hand:false,packing_day_available:packingDayAvailable};requests.push({path,body,options});if(path==='/entry/lots?'+new URLSearchParams({product_id:'1561'}))return stock(path);if(path.startsWith('/entry/lots?'))return stock(path);if(path.startsWith('/entry/make-products?')){if(resolver)return resolver({kind:'make_product',query:new URLSearchParams(path.split('?')[1]).get('query')});return {products:[{id:1561,name:'make_product',label:'make_product',type:'batch',default_batch_lb:323}],has_more:false};}if(path==='/resolve'){if(resolver)return resolver(body);return {outcome:'match',match:{id:body.kind==='order'?5:body.kind==='customer'?7:body.kind==='supplier'?8:1561,label:body.kind,type:body.kind==='product'?'ingredient':undefined,supplier_lot_required:body.kind==='product',case_size_lb:25}};}if(path.startsWith('/sales/orders/'))return order;if(path.startsWith('/ship/lots?'))return stock(path);throw Error('Unexpected request '+path);},
     ticketCard(host,path,body,options){const ticket={host,path,body:plain(body),options};tickets.push(ticket);return {invalidate(){ticket.invalidated=true;}};}
   };
   if(receiveMatching)ui.receiveMatching=receiveMatching;
@@ -165,7 +165,7 @@ for(const language of ['en','es'])test(`Regular products are first and extra-kos
 });
 for(const action of ['receive','ship'])test(`${action} form photo passes the existing evidence kind and attachment into the draft`,async()=>{
   const h=await harness(action);if(action==='ship')await h.standalone();else{await h.pick('product');await h.pick('supplier');}
-  const photo=h.field('entry_photo');assert.equal(photo.accept,'image/jpeg,image/png,image/webp');photo.files=[{name:'tag.png'}];await photo.onchange();h.submit();assert.equal(h.uploads[0].kind,action==='ship'?'bol':'lot_tag');assert.deepEqual(plain(h.tickets[0].options.initialAttachment),{attachment_id:88,kind:action==='ship'?'bol':'lot_tag'});assert.equal(h.tickets[0].options.photoKind,action==='ship'?'bol':'lot_tag');assert.equal('entry_photo' in h.tickets[0].body,false);
+  const photo=h.field('entry_photo');assert.equal(photo.accept,'image/jpeg,image/png,image/webp');photo.files=[{name:'tag.png'}];await photo.onchange();h.submit();assert.equal(h.uploads[0].kind,'bol');assert.deepEqual(plain(h.tickets[0].options.initialAttachment),{attachment_id:88,kind:'bol'});assert.equal(h.tickets[0].options.photoKind,'bol');assert.equal('entry_photo' in h.tickets[0].body,false);
 });
 test('Cancel discards the draft and returns an empty entry form',async()=>{
   const h=await harness('receive');await h.pick('product');await h.pick('supplier');h.field('bol_reference').value='OLD-BOL';h.submit();h.tickets[0].options.onCancel();assert.equal(h.tickets[0].invalidated,true);assert.equal(h.field('bol_reference').value,'');assert.equal(h.byId('entry-form').hidden,false);
@@ -181,7 +181,7 @@ test('Pack batch search and recent lot selection pin the chosen lot but add no t
 });
 
 for(const language of ['en','es'])test(`Crumb bag mode keeps the Output lot field; pouches use the packing date in ${language}`,async()=>{
-  const h=await harness('pack',language);await h.pick('source');
+  const h=await harness('pack',language,{packingDayAvailable:true});await h.pick('source');
   h.setResolver(async()=>({outcome:'match',match:{id:9,label:'Graham Crumbs 10 LB',name:'Graham Crumbs 10 LB',type:'finished',case_size_lb:10}}));await h.pick('target');
   const output=h.field('target_lot_code'),bags=h.find(node=>node.type==='checkbox'&&node.parent.textContent===({en:'Count emptied 50 lb bags by delivery',es:'Contar bolsas vaciadas de 50 lb por entrega'})[language]);
   assert.equal(bags.checked,true);assert.equal(output.disabled,false);assert.equal(output.parent.hidden,false);
@@ -283,18 +283,18 @@ test('Pack recent choice uses an explicit case-weight override and clears when t
 
 for(const action of ['receive','ship'])test(`${action} draft replacement photo survives Edit/change/Prepare and Cancel clears it`,async()=>{
   const h=await harness(action);if(action==='ship')await h.standalone();else{await h.pick('product');await h.pick('supplier');}
-  const photo=h.field('entry_photo');photo.files=[{name:'form-A.png'}];await photo.onchange();h.submit();const first=h.tickets[0],kind=action==='ship'?'bol':'lot_tag';assert.deepEqual(plain(first.options.initialAttachment),{attachment_id:88,kind});first.options.onAttachment({attachment_id:89,kind});assert.ok(h.find(node=>node.textContent==='Photo attached'));first.options.onEdit();if(action==='ship')h.field('bol_reference').value='EDITED-BOL';else h.field('note').value='Edited note';h.byId('entry-form').events.input();first.options.onAttachment({attachment_id:99});h.submit();assert.deepEqual(plain(h.tickets[1].options.initialAttachment),{attachment_id:89,kind});assert.equal(h.uploads.length,1);h.tickets[1].options.onCancel();first.options.onAttachment({attachment_id:100});if(action==='ship')await h.standalone();else{await h.pick('product');await h.pick('supplier');}h.submit();assert.equal(h.tickets[2].options.initialAttachment,null);assert.equal(h.uploads.length,1);
+  const photo=h.field('entry_photo');photo.files=[{name:'form-A.png'}];await photo.onchange();h.submit();const first=h.tickets[0],kind='bol';assert.deepEqual(plain(first.options.initialAttachment),{attachment_id:88,kind});first.options.onAttachment({attachment_id:89,kind});assert.ok(h.find(node=>node.textContent==='Photo attached'));first.options.onEdit();if(action==='ship')h.field('bol_reference').value='EDITED-BOL';else h.field('note').value='Edited note';h.byId('entry-form').events.input();first.options.onAttachment({attachment_id:99});h.submit();assert.deepEqual(plain(h.tickets[1].options.initialAttachment),{attachment_id:89,kind});assert.equal(h.uploads.length,1);h.tickets[1].options.onCancel();first.options.onAttachment({attachment_id:100});if(action==='ship')await h.standalone();else{await h.pick('product');await h.pick('supplier');}h.submit();assert.equal(h.tickets[2].options.initialAttachment,null);assert.equal(h.uploads.length,1);
 });
 
 for(const language of ['en','es'])test(`Receive allows BOL or lot-tag form photos and preserves the uploaded kind in ${language}`,async()=>{
-  const h=await harness('receive',language);await h.pick('product');await h.pick('supplier');const type=h.field('entry_photo_kind');assert.equal(type.value,'lot_tag');type.value='bol';type.onchange();const photo=h.field('entry_photo');photo.files=[{name:'delivery.png'}];await photo.onchange();h.submit();assert.equal(h.uploads[0].kind,'bol');assert.deepEqual(plain(h.tickets[0].options.initialAttachment),{attachment_id:88,kind:'bol'});assert.equal(h.tickets[0].options.photoKind,'bol');assert.equal('entry_photo_kind' in h.tickets[0].body,false);h.tickets[0].options.onEdit();h.tickets[0].options.onAttachment({attachment_id:100,kind:'lot_tag'});assert.equal(type.value,'bol','stale callback cannot change the edited form');
+  const h=await harness('receive',language);await h.pick('product');await h.pick('supplier');const type=h.field('entry_photo_kind');assert.equal(type.value,'bol');type.value='bol';type.onchange();const photo=h.field('entry_photo');photo.files=[{name:'delivery.png'}];await photo.onchange();h.submit();assert.equal(h.uploads[0].kind,'bol');assert.deepEqual(plain(h.tickets[0].options.initialAttachment),{attachment_id:88,kind:'bol'});assert.equal(h.tickets[0].options.photoKind,'bol');assert.equal('entry_photo_kind' in h.tickets[0].body,false);h.tickets[0].options.onEdit();h.tickets[0].options.onAttachment({attachment_id:100,kind:'lot_tag'});assert.equal(type.value,'bol','stale callback cannot change the edited form');
 });
 test('Receive reuploads the same attached image when its photo type changes and cannot prepare during upload',async()=>{
-  const h=await harness('receive');await h.pick('product');await h.pick('supplier');let finish;const uploads=[];h.setUpload((file,kind)=>{uploads.push({file,kind});return new Promise(resolve=>finish=resolve);});const type=h.field('entry_photo_kind'),photo=h.field('entry_photo'),file={name:'label.png'};photo.files=[file];const first=photo.onchange();assert.equal(type.disabled,true);finish({attachment_id:89,kind:'lot_tag'});await first;
+  const h=await harness('receive');await h.pick('product');await h.pick('supplier');let finish;const uploads=[];h.setUpload((file,kind)=>{uploads.push({file,kind});return new Promise(resolve=>finish=resolve);});const type=h.field('entry_photo_kind'),photo=h.field('entry_photo'),file={name:'label.png'};type.value='lot_tag';photo.files=[file];const first=photo.onchange();assert.equal(type.disabled,true);finish({attachment_id:89,kind:'lot_tag'});await first;
   assert.equal(type.disabled,false);type.value='bol';const changed=type.onchange();assert.equal(type.disabled,true);h.submit();assert.equal(h.tickets.length,0);assert.equal(uploads[1].file,file);assert.equal(uploads[1].kind,'bol');finish({attachment_id:90,kind:'bol'});await changed;h.submit();assert.deepEqual(plain(h.tickets[0].options.initialAttachment),{attachment_id:90,kind:'bol'});assert.equal(h.tickets[0].options.initialPhoto,file);
 });
 test('failed form photo type change preserves the original attachment and restores its selected type',async()=>{
-  const h=await harness('receive');await h.pick('product');await h.pick('supplier');const photo=h.field('entry_photo'),type=h.field('entry_photo_kind');photo.files=[{name:'label.png'}];await photo.onchange();h.setUpload(async()=>{throw Error('offline');});type.value='bol';await type.onchange();assert.equal(type.value,'lot_tag');h.submit();assert.deepEqual(plain(h.tickets[0].options.initialAttachment),{attachment_id:88,kind:'lot_tag'});assert.equal(h.tickets[0].options.photoKind,'lot_tag');
+  const h=await harness('receive');await h.pick('product');await h.pick('supplier');const photo=h.field('entry_photo'),type=h.field('entry_photo_kind');type.value='lot_tag';photo.files=[{name:'label.png'}];await photo.onchange();h.setUpload(async()=>{throw Error('offline');});type.value='bol';await type.onchange();assert.equal(type.value,'lot_tag');h.submit();assert.deepEqual(plain(h.tickets[0].options.initialAttachment),{attachment_id:88,kind:'lot_tag'});assert.equal(h.tickets[0].options.photoKind,'lot_tag');
 });
 test('changing languages refreshes selected records and attached photo status while keeping form values',async()=>{
   const h=await harness('receive');await h.pick('product');await h.pick('supplier');h.field('note').value='Keep this note';const photo=h.field('entry_photo');photo.files=[{name:'label.png'}];await photo.onchange();h.switchLanguage('es');assert.ok(h.find(node=>node.textContent==='Seleccionado: product · ID 1561'));assert.ok(h.find(node=>node.textContent==='Foto adjunta — incluida con el borrador y el recibo.'));assert.equal(h.field('note').value,'Keep this note');h.switchLanguage('en');assert.ok(h.find(node=>node.textContent==='Selected: product · ID 1561'));assert.ok(h.find(node=>node.textContent==='Photo attached — included with the draft and receipt.'));assert.equal(h.uploads.length,1);
@@ -669,4 +669,129 @@ for(const lang of ['en','es'])test('Ship sends paper choices separately from pro
   const b=h.tickets.at(-1).body;assert.equal(b.no_paper_number,true);
   assert.equal('bol_reference' in b,false);assert.equal('no_signed_copy_note' in b,false);
   none.checked=false;none.onchange();assert.equal(h.field('bol_reference').required,true);
+});
+
+test('driver BOL has its own number and photo and clears on cancel',async()=>{
+  const h=await harness('ship');await h.standalone();
+  h.field('driver_bol_reference').value='D-45';
+  const photo=h.field('driver_bol_photo');photo.files=[{name:'driver.png'}];await photo.onchange();h.submit();
+  assert.equal(h.uploads[0].kind,'truck_photo');
+  assert.equal(h.tickets[0].body.driver_bol_reference,'D-45');
+  assert.equal(h.tickets[0].body.driver_bol_attachment_id,88);
+  assert.equal(h.tickets[0].options.initialAttachment,null);
+  h.tickets[0].options.onCancel();await h.standalone();h.submit();
+  assert.equal(h.tickets[1].body.driver_bol_attachment_id,undefined);
+});
+
+for(const language of ['en','es'])test(`Pack switched off keeps the main controls and sends no daily fields in ${language}`,async()=>{
+  const h=await harness('pack',language);await h.pick('source');
+  for(const product of [
+    {id:9,name:'Graham Crumbs 10 LB',case_size_lb:10},
+    {id:10,name:'Example Pouch 12x10 OZ',case_size_lb:7.5},
+    {id:11,name:'Example Bagged Product',pack_format:'bagged',case_size_lb:5},
+  ]){
+    h.setResolver(async()=>({outcome:'match',match:{...product,label:product.name,type:'finished'}}));await h.pick('target');
+    assert.equal(h.field('best_by'),undefined);assert.equal(h.field('undated'),undefined);
+    for(const text of ['Count emptied 50 lb bags by delivery','Contar bolsas vaciadas de 50 lb por entrega',
+      'Enter 0 for a partly used bag. This links the delivery without taking pounds. Count the bag when empty. Untick for the usual pounds entry.','Escribe 0 si usaste parte de una bolsa. Así se vincula la entrega sin descontar libras. Cuenta la bolsa cuando se vacíe. Quita la marca para ingresar libras como antes.',
+      'The lot is the packing date. List all baking dates or deliveries below.','El lote es la fecha de empaque. Agrega todas las fechas de horneado o entregas abajo.',
+      'Find packs by date','Buscar empaques por fecha'])assert.equal(h.find(node=>node.textContent===text),undefined,text);
+    const output=h.field('target_lot_code');assert.equal(output.disabled,false);assert.equal(output.parent.hidden,false);
+    output.value='STAMP-TEST';h.field('cases').value='1';h.submit();assert.deepEqual(h.failures,[]);
+    const request=h.tickets.at(-1).body;assert.equal(request.target_lot_code,'STAMP-TEST');
+    for(const field of ['best_by','undated','emptied_bags'])assert.equal(field in request,false);
+    h.tickets.at(-1).options.onEdit();
+  }
+  assert.equal(h.requests.some(r=>r.path.startsWith('/entry/packed')),false);
+});
+
+// B54: bags sold as they arrived. The Ship lot list shows the supplier lot beside the CNS lot code and finds a lot by it.
+const b54Lots=()=>[
+  {lot_id:21,lot_code:'26-09-24-ABCD-001',available_lb:1250,supplier_lot:{kind:'supplier',code:'4471B'}},
+  {lot_id:22,lot_code:'26-10-02-ABCD-001',available_lb:500,supplier_lot:{kind:'supplier',code:'4471B'}},
+  {lot_id:23,lot_code:'26-10-09-ABCD-001',available_lb:300,supplier_lot:{kind:'no_lot'}},
+  {lot_id:24,lot_code:'26-10-16-ABCD-001',available_lb:200},
+  {lot_id:25,lot_code:'26-10-23-ABCD-001',available_lb:900,supplier_lot:{kind:'pooled',codes:['77-A','88-B']}}];
+const b54Merged={lot_id:26,lot_code:'26-10-30-ABCD-001',available_lb:700,supplier_lot:{kind:'pooled',codes:['A-100'],others_not_recorded:true}};
+async function b54(){const h=await harness();h.setStock(async()=>({lots:b54Lots()}));await h.standalone();const scope=h.manual(h.find(node=>node.dataset.shipLots));
+  const select=()=>h.field('shipment_lot_id',scope),search=h.field('shipment_lot_search',scope),type=text=>{search.value=text;search.oninput();},note=()=>h.find(node=>node.dataset.shipLotSearch!==undefined,scope).children[0]?.labels;
+  return {h,scope,select,search,type,note,ids:()=>select().children.map(option=>option.value)};}
+test('ship lot list shows the supplier lot beside the CNS lot code, in both languages',async()=>{
+  const {h,scope,select}=await b54(),texts=select().children.map(option=>option.labels);
+  assert.deepEqual(texts[0],['26-09-24-ABCD-001 · supplier lot 4471B · 1,250 lb available','26-09-24-ABCD-001 · lote del proveedor 4471B · 1,250 lb disponibles']);
+  assert.deepEqual(texts[2],['26-10-09-ABCD-001 · No lot on label · 300 lb available','26-10-09-ABCD-001 · Sin lote en la etiqueta · 300 lb disponibles']);
+  assert.deepEqual(texts[3],['26-10-16-ABCD-001 · 200 lb available','26-10-16-ABCD-001 · 200 lb disponibles'],'no supplier lot information: nothing extra, nothing made up');
+  assert.deepEqual(texts[4],['26-10-23-ABCD-001 · supplier lots 77-A, 88-B (pooled) · 900 lb available','26-10-23-ABCD-001 · lotes del proveedor 77-A, 88-B (mezclado) · 900 lb disponibles'],'pooled stock lists every number');
+  assert.deepEqual(select().children.map(option=>option.value),['21','22','23','24','25'],'the order FL sent (oldest first) is kept');
+  assert.deepEqual(h.find(node=>node.dataset.selectedShipLot!==undefined,scope).children[0].labels,texts[0]);
+});
+test('typing a supplier lot number finds every CNS lot that carries it and picks nothing by itself',async()=>{
+  const {h,select,type,note,ids}=await b54();h.selectLot(24,40,h.find(node=>node.dataset.shipLots));
+  type('4471b');assert.deepEqual(ids(),['21','22','24'],'both lots with that number, plus the lot already chosen');assert.equal(select().value,'24','the search never changes the chosen lot');
+  assert.match(note()[0],/^2 lots have that number/);assert.match(note()[1],/^2 lotes tienen ese número/);
+  type('88 b');assert.deepEqual(ids(),['25','24'].sort(),'a number on a pooled lot finds it');assert.match(note()[0],/^1 lot has that number/);
+  type('10-09');assert.deepEqual(ids(),['23','24'],'the CNS lot code still works');
+  type('label');assert.deepEqual(ids(),['21','22','23','24','25'],'"No lot on label" is not a number to search');assert.match(note()[0],/^No available lot/);
+  type('');assert.deepEqual(ids(),['21','22','23','24','25']);assert.equal(note(),undefined);assert.equal(select().value,'24');
+  h.submit();assert.deepEqual(h.failures,[]);assert.deepEqual(h.tickets[0].body.lot_allocations,[{lot_id:24,quantity_lb:40}],'the draft request carries only the lot and pounds, as before');
+});
+test('the lot found by its supplier number is recorded only after the person chooses it',async()=>{
+  const {h,select,type}=await b54(),scope=h.find(node=>node.dataset.shipLots);type('4471B');assert.equal(select().value,'21');
+  h.selectLot(22,40,scope);h.submit();assert.deepEqual(h.failures,[]);assert.deepEqual(h.tickets[0].body.lot_allocations,[{lot_id:22,quantity_lb:40}]);
+  assert.equal(JSON.stringify(h.tickets[0].body).includes('4471B'),false,'the supplier lot is never sent with the shipment');
+});
+test('merged stock with a lot whose supplier number is not on file says so and is still found by the known number',async()=>{
+  const h=await harness();h.setStock(async()=>({lots:[...b54Lots(),b54Merged]}));await h.standalone();const scope=h.manual(h.find(node=>node.dataset.shipLots)),select=h.field('shipment_lot_id',scope),search=h.field('shipment_lot_search',scope);
+  assert.deepEqual(select.children.at(-1).labels,['26-10-30-ABCD-001 · supplier lots A-100 and others not recorded (pooled) · 700 lb available','26-10-30-ABCD-001 · lotes del proveedor A-100 y otros no registrados (mezclado) · 700 lb disponibles']);
+  search.value='a100';search.oninput();assert.deepEqual(select.children.map(option=>option.value),['21','26']);assert.equal(select.value,'21');
+});
+test('one number from two suppliers on merged stock is shown as pooled, and searching it leaves the chosen lot and pounds alone',async()=>{
+  const two={lot_id:27,lot_code:'26-11-06-ABCD-001',available_lb:140,supplier_lot:{kind:'pooled',codes:['4471B'],several_suppliers:true}},part={lot_id:28,lot_code:'26-11-13-ABCD-001',available_lb:90,supplier_lot:{kind:'pooled',codes:['4471B'],supplier_not_recorded:true}};
+  const h=await harness();h.setStock(async()=>({lots:[...b54Lots(),two,part]}));await h.standalone();const scope=h.manual(h.find(node=>node.dataset.shipLots)),select=h.field('shipment_lot_id',scope),search=h.field('shipment_lot_search',scope);
+  assert.deepEqual(select.children.at(-2).labels,['26-11-06-ABCD-001 · supplier lot 4471B from more than one supplier (pooled) · 140 lb available','26-11-06-ABCD-001 · lote del proveedor 4471B de más de un proveedor (mezclado) · 140 lb disponibles']);
+  assert.deepEqual(select.children.at(-1).labels,['26-11-13-ABCD-001 · supplier lot 4471B, supplier not recorded for part of it (pooled) · 90 lb available','26-11-13-ABCD-001 · lote del proveedor 4471B, proveedor no registrado en una parte (mezclado) · 90 lb disponibles']);
+  h.selectLot(24,40,scope);const pounds=h.field('shipment_lot_quantity',scope);
+  search.value='4471B';search.oninput();
+  assert.deepEqual(select.children.map(option=>option.value),['21','22','24','27','28'],'every CNS lot with that number, plus the lot already chosen');
+  assert.equal(select.value,'24');assert.equal(pounds.value,'40');
+  h.submit();assert.deepEqual(h.failures,[]);assert.deepEqual(h.tickets[0].body.lot_allocations,[{lot_id:24,quantity_lb:40}]);
+});
+
+// Ship follows the pallets (rehearsal of 2026-12-18): with pallets on the floor FL says how much of each line is on them.
+test('fill-remaining fills what is on the pallets when FL says the pallets decide, and says so in both languages',async()=>{
+  for(const [language,label,words] of [['en','Classic Granola · remaining lb: 10 · on the pallets: 5 lb','Filled from the pallets: 5 lb. The order has 10 lb left; what is not on the pallets is not on this shipment.'],
+                                         ['es','Classic Granola · lb pendientes: 10 · en las tarimas: 5 lb','Llenado según las tarimas: 5 lb. Al pedido le quedan 10 lb; lo que no está en las tarimas no va en este envío.']]){
+    const h=await harness('ship',language);h.order.ship_from_pallets=true;Object.assign(h.order.lines[0],{remaining_lb:10,case_size_lb:5,on_pallets_lb:5});await h.pick('order');
+    const qty=h.find(node=>node.tag==='input'&&node.dataset.lineId===101),note=h.find(node=>node.dataset.filledFromPallets!==undefined);
+    assert.equal(qty.parentElement.textContent.startsWith(label),true,qty.parentElement.textContent);assert.equal(note.hidden,true);
+    h.find(node=>node.dataset.fillRemaining!==undefined).onclick();
+    assert.equal(qty.value,'5');assert.equal(note.hidden,false);assert.equal(note.textContent,words);
+    assert.deepEqual(note.labels,['Filled from the pallets: 5 lb. The order has 10 lb left; what is not on the pallets is not on this shipment.','Llenado según las tarimas: 5 lb. Al pedido le quedan 10 lb; lo que no está en las tarimas no va en este envío.']);
+    assert.equal(h.find(node=>node.tag==='input'&&node.dataset.lineId===102).value,'0');     // the pallet charge: as before
+    h.submit();assert.deepEqual(h.failures,[]);
+    assert.deepEqual(h.tickets[0].body.lines.find(line=>line.line_id===101).quantity_lb,5);assert.notEqual(h.tickets[0].body.ship_all,true);
+  }
+});
+test('fill-remaining from the pallets: several lines, a line with nothing on the pallets, never above the line, and the whole order',async()=>{
+  const h=await harness();h.order.ship_from_pallets=true;
+  Object.assign(h.order.lines[0],{remaining_lb:50,on_pallets_lb:50});
+  h.order.lines.push({line_id:105,product_id:1561,product:'Classic Granola',remaining_lb:50,on_pallets_lb:25,line_status:'open'},
+                     {line_id:106,product_id:1562,product:'Coconut',remaining_lb:40,on_pallets_lb:0,line_status:'open'},
+                     {line_id:107,product_id:1563,product:'Oats',remaining_lb:30,on_pallets_lb:45,line_status:'open'});
+  await h.pick('order');const box=id=>h.find(node=>node.tag==='input'&&node.dataset.lineId===id),note=h.find(node=>node.dataset.filledFromPallets!==undefined);
+  box(106).value='40';                                                                  // typed before: nothing of it is on a pallet
+  h.find(node=>node.dataset.fillRemaining!==undefined).onclick();
+  assert.deepEqual([101,105,106,107].map(id=>box(id).value),['50','25','','30']);
+  assert.equal(note.textContent,'Filled from the pallets: 105 lb. The order has 170 lb left; what is not on the pallets is not on this shipment.');
+  // Another order whose pallets hold all of it: the short words are gone. Then an order without pallets: as before, no words.
+  const whole=await harness();whole.order.ship_from_pallets=true;whole.order.lines[0].on_pallets_lb=60;await whole.pick('order');
+  whole.find(node=>node.dataset.fillRemaining!==undefined).onclick();
+  assert.equal(whole.find(node=>node.tag==='input'&&node.dataset.lineId===101).value,'60');
+  assert.equal(whole.find(node=>node.dataset.filledFromPallets!==undefined).textContent,'Filled from the pallets: 60 lb.');
+  const plainOrder=await harness();plainOrder.order.lines[0].on_pallets_lb=5;await plainOrder.pick('order');   // no ship_from_pallets: the number is ignored
+  plainOrder.find(node=>node.dataset.fillRemaining!==undefined).onclick();
+  assert.equal(plainOrder.find(node=>node.tag==='input'&&node.dataset.lineId===101).value,'60');
+  assert.equal(plainOrder.find(node=>node.dataset.filledFromPallets!==undefined).hidden,true);
+  assert.equal(plainOrder.find(node=>node.tag==='input'&&node.dataset.lineId===101).parentElement.textContent.includes('on the pallets'),false);
+  const html=fs.readFileSync('dashboard/entry.html','utf8');assert.match(html,/"entry\.js\?v=52"/);assert.match(html,/ledger-ticket\.js\?v=39"/);
 });

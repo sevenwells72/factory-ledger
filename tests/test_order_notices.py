@@ -114,7 +114,7 @@ def test_luz_is_told_once_when_an_order_is_ticked_ready(client, db_cursor, order
     tick(client, order, key)
     note = only(db_cursor, 'order_ready')
     assert note['recipient_name'] == 'Luz' and order['number'] in note['subject']
-    assert '50 lb (2 cases)' in note['body'] and 'Ready to ship' in note['body']
+    assert '50 lb (2 cases)' in note['body'] and 'marked order' in note['body'] and ' Ready. Date wanted' in note['body'] and 'Ready to ship' not in note['body'] + note['subject']
     assert note['link'].startswith('index.html?searchRecord=%7B%22type%22') and ' ' not in note['link']
     tick(client, order, key, note='pallets by the door')          # still Ready: nothing new
     assert len(rows(db_cursor)) == 1
@@ -176,7 +176,7 @@ def test_arturo_is_told_when_a_ready_order_is_cancelled(client, db_cursor, order
     else:
         save(client, f"/sales/orders/{order['id']}/cancel/prepare", {'reason': 'customer_cancelled'}, key)
     note = only(db_cursor, 'ready_order_cancelled')
-    assert note['recipient_name'] == 'Arturo' and 'Do not load it' in note['body'] and 'No lo cargues' in note['body_es']
+    assert note['recipient_name'] == 'Arturo' and 'It was marked Ready. Do not load it.' in note['body'] and 'Estaba marcado listo. No lo cargues.' in note['body_es']
     assert rows(db_cursor, kind='ready_order_changed') == []
 
 
@@ -214,6 +214,8 @@ def test_luz_is_reminded_every_weekday_after_three_working_days(client, db_curso
     assert run(date(2026, 12, 21)) == 1
     note = rows(db_cursor, kind='ready_waiting')[-1]
     assert note['recipient_name'] == 'Luz' and order['number'] in note['body'] and '2026-12-14' in note['body']
+    assert note['body'].startswith('These orders are marked Ready and nothing more was recorded:\n')
+    assert note['body_es'].startswith('Estos pedidos están marcados listos y no se registró nada más:\n')
     ship(client, order, shipping, key, 50)
     assert run(date(2026, 12, 22)) == 0                            # settled: no more reminders
 

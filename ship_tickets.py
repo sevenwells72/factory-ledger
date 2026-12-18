@@ -17,14 +17,18 @@ from psycopg2.extras import Json
 from pydantic import StrictBool, Field, root_validator, validator, confloat
 
 import attachments
+import bill_of_lading
 import kosher_tiers
 import lot_holds
 import lot_confirmation as a5
 import ship_proof
+import supplier_codes
 import order_notices
 import ship_balances
 import order_tickets
+import pallet_entry
 import permissions
+import ready_from_pallets
 import ticket_actions
 import write_tickets as wt
 
@@ -65,11 +69,13 @@ class ShipBase(wt.IdInput):
     backfill: bool=False
     client_source: wt.ClientSource='api'
     bol_reference: str=Field('',max_length=200)
+    driver_bol_reference: str=Field('',max_length=200)
+    driver_bol_attachment_id: Optional[wt.PositiveId]=None
     paper_type: Optional[Literal['bol','pickup_receipt','packing_slip']]=None
     no_paper_number: StrictBool=False
     attachment_ids: List[wt.PositiveId]=Field(default_factory=list,max_length=20)
     no_signed_copy_note: Optional[str]=Field(None,max_length=2000)   # 107: "No signed copy" + what happened
-    lot_confirmations: List[a5.LotConfirmation]=Field(default_factory=list)
+    lot_confirmations: List[a5.ShipLotConfirmation]=Field(default_factory=list)   # 132: also the supplier lot number on the bag
 
     @root_validator(pre=True)
     def aliases(cls,values):
@@ -82,7 +88,7 @@ class ShipBase(wt.IdInput):
                                               message_es='FL necesita un cliente de la lista. Busca por nombre y elige el cliente.')
         return values
 
-    @validator('bol_reference')
+    @validator('bol_reference','driver_bol_reference')
     def trim(cls,value): return value.strip()
 
 class OrderLine(wt.IdInput):
@@ -155,25 +161,51 @@ def stock_shortage(product, available_lb, needed_lb, *, order=False, api=None, c
     if held_lb > 0:
         held_qty = number(held_lb / size if size else held_lb)
         codes = ', '.join(held_codes)
-        held_en = (f" {held_qty} {unit} more is ON HOLD (lot {codes}: made with oats that are not Yoshon)"
+        held_en = (f" {held_qty} {unit} more is ON HOLD (lot {codes})"
                    " and cannot ship until Michael releases it.")
-        held_es = (f" {held_qty} {unit_es} más están RETENIDOS (lote {codes}: hecho con avena que no es Yoshon)"
+        held_es = (f" {held_qty} {unit_es} más están RETENIDOS (lote {codes})"
                    " y no se pueden enviar hasta que Michael los libere.")
-    wt.fail(409, 'INSUFFICIENT_STOCK',
-        f"Only {available} {unit} of {product['name']} available; {subject} needs {needed}.{held_en}",
+    detail = dict(error_code='INSUFFICIENT_STOCK',
+        message=f"Only {available} {unit} of {product['name']} available; {subject} needs {needed}.{held_en}",
         message_es=f"Solo hay {available} {unit_es} de {product['name']}; {subject_es} necesita {needed}.{held_es}",
         product=product['name'], available_lb=float(available_lb), needed_lb=float(needed_lb),
         case_size_lb=size or None, on_hold_lb=float(held_lb) or None, on_hold_lot_codes=held_codes or None)
+    if held_lb > 0:
+        held = lot_holds.held_lots(api, cur, product['id'])
+        raise lot_holds.BlockedShipment(detail, lot_holds.open_holds(cur, [lot['lot_id'] for lot in held]))
+    raise HTTPException(409, detail)
 
 
 def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
+    # 132: at Record only, before any lot or order row lock. Only a shipment confirmed by a supplier lot number
+    # takes anything here. Never at prepare: an identical prepare holding these while it waits for the Record's
+    # ticket row would deadlock with that Record. The prepare check is a first look without locks.
+    # The photos are fetched from storage first (up to 30 seconds each), so the plant locks cover database work only.
+    fetched=set()
+    if lock and a5.wants_supplier_lot_proof(cur,payload.get('lot_confirmations')):
+        fetched=attachments.fetch_ahead(api,cur,list(payload.get('attachment_ids') or [])+([payload['driver_bol_attachment_id']] if payload.get('driver_bol_attachment_id') else []))
+        a5.lock_for_supplier_lot_proof(cur,payload.get('lot_confirmations'))
     day_warnings=same_day(api,payload,actor)
     occurred,source=api.validate_inventory_occurred_at(datetime.fromisoformat(payload['occurred_at']),payload['backfill'])
     order=None
     if action=='ship_order':
         order=order_tickets.load_order(cur,payload['order_id'],lock=lock)
-        api._require_open_state(order['state'],order['order_number'],order['id'],'shipping')
+        api._require_open_state(order['state'],order['order_number'],order['id'],'shipping', cur=cur)
         if order['status'] in ('new','invoiced','cancelled'): wt.fail(409,'ORDER_NOT_SHIPPABLE','Confirm an open order before shipping.')
+        # Card B69 (migration 134): a paper of this order that was printed and has changed since must be
+        # printed again first. At Record the order row is held (load_order above), so the papers read here
+        # are the papers when the shipment is saved. A fault in the check lets the shipment go (ship_blocker).
+        papers_changed=bill_of_lading.ship_blocker(cur,order['id'],ticket=True)
+        # Ship follows the pallets (rehearsal of 2026-12-18): with pallets on the floor, the ticket ships what is on
+        # them. With the shipment check on (134) a difference is a blocker, refused at Record like the papers;
+        # without it the same words are a warning. Read under the same order lock; a fault lets the shipment go.
+        not_as_pallets=pallet_entry.ship_check(cur,order['id'],payload['lines'])
+        pallet_blocker=({k:v for k,v in not_as_pallets.items() if k!='enforced'} if not_as_pallets and not_as_pallets['enforced'] else None)
+        refused=[b for b in (papers_changed,pallet_blocker) if b]
+        if refused and lock:
+            wt.fail(409,refused[0]['code'],refused[0]['message'],message_es=refused[0]['message_es'],
+                    **({'papers':papers_changed['papers']} if papers_changed else {}),**({'products':pallet_blocker['products']} if pallet_blocker else {}),
+                    blockers=refused)
         if lock: api._lock_sales_order_lines(cur,order['id'])
         original=order_tickets.order_lines(cur,order['id'])
         lines=[]
@@ -232,7 +264,8 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
                 if row.get('lot_id') is not None: lots=[l for l in lots if l['lot_id']==row['lot_id']]
                 allocation=api._takeable_deduction_plan(lots,qty)
                 if allocation['short_lb']>api.BALANCE_EPSILON:
-                    stock_shortage(p, qty-float(allocation['short_lb']), qty, api=api, cur=cur)
+                    stock_shortage(p, qty-float(allocation['short_lb']), qty, api=api,
+                                   cur=None if row.get('lot_id') else cur)
                 allocated=[{'lot_id':r['lot']['lot_id'],'lot_code':r['lot']['lot_code'],'quantity_lb':r['quantity_lb']} for r in allocation['lots']]
             kosher_tiers.require_sources(cur,p,[take['lot_id'] for take in allocated])
             for take in allocated:
@@ -246,20 +279,34 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
         display.append({'line_id':row.get('line_id'),'product_id':p['id'],'product':p['name'],'quantity_lb':qty,
                         'cases':qty/float(p['case_size_lb']) if p.get('case_size_lb') else None,'is_service':p['is_service'],'lots':allocated})
     evidence_plan=[{'lot_id':lid,'quantity_lb':qty} for lid,qty in sorted(totals.items())]
-    evidence,blockers=a5.validate_plan(api,cur,evidence_plan,list(states.values()),payload['lot_confirmations'],commit=lock)
+    evidence,blockers=a5.validate_plan(api,cur,evidence_plan,list(states.values()),payload['lot_confirmations'],commit=lock,supplier_lot=True)
+    if a5.supplier_lot_live(cur):
+        # 132: say on the draft which lots the number on the bag can confirm. Proof only: the lots and pounds are set above.
+        by_number=supplier_codes.confirmable(cur,[lot['product_id'] for lot in states.values()])
+        for row in evidence:
+            if row['lot_id'] in by_number: row['supplier_lot_confirm']=True
     reference=paper_reference(payload,order)
     if not reference:
         if lock: wt.fail(422,'BOL_REQUIRED',PAPER_ERROR[0],message_es=PAPER_ERROR[1])
         blockers.append({'code':'BOL_REQUIRED','message':PAPER_ERROR[0],'message_es':PAPER_ERROR[1]})
+    if order: blockers.extend(refused)   # B69 and the pallets: shown on the draft; Record refuses them above
+    # The driver's extra document is truck evidence, separate from the signed copy.
+    driver_photo = payload.get('driver_bol_attachment_id')
+    if driver_photo:
+        att = attachments.verified(cur, driver_photo, actor, ticket_id=ticket_id,
+                                   kinds=('truck_photo',), claim=lock)
+        attachments.load(api, att, fetched)     # 132: fetched ahead of the plant locks, like the other photos
     photo=False; proof_photo=False
     for ref in payload.get('attachment_ids',[]):
         att=attachments.verified(cur,ref,actor,ticket_id=ticket_id,kinds=('bol','truck_photo','signed_packing_slip'),claim=lock)
-        attachments.load(api,att)
+        attachments.load(api,att,fetched)
         photo |= att['kind']=='bol' and att['content_type'].startswith('image/')
         proof_photo |= ship_proof.is_proof(att)
     # 107 (card 06.2): the signed paper photo, or "No signed copy" + note, before Shipped.
     proof_warnings,proof=ship_proof.check(cur,payload,proof_photo,lock=lock)
     warnings=list(day_warnings)+proof_warnings
+    if order and not_as_pallets and not pallet_blocker:   # 134 off: said on the ticket, nothing refuses
+        warnings.append({k:v for k,v in not_as_pallets.items() if k!='enforced'}|{'requires_ack':False})
     if action!='ship_order':
         opened=api.check_open_orders_for_ship(cur,customer['id'],customer['name'])
         if opened:
@@ -273,6 +320,9 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
            # 107: "No signed copy" is its own answer, not a photo still to come (the draft and receipt say so).
            'photo':'attached' if photo or proof=='photo' else 'no_signed_copy' if proof=='no_signed_copy' else 'pending',
            'input_plan':evidence,'blockers':blockers}
+    for field in ('driver_bol_reference', 'driver_bol_attachment_id'):
+        if field in payload:
+            draft[field] = payload[field]
     if payload.get('paper_type'):
         draft.update(paper_type=payload['paper_type'], no_paper_number=payload['no_paper_number'])
     if proof:
@@ -283,7 +333,7 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
         warnings.append(dict(ship_balances.warning(split), balance_hash=wt.canonical_hash(split)))
     warnings+=possible_duplicate(cur,action,payload,customer['id'],draft['total_lb'])
     state={'order':order,'lines':original,'lots':list(states.values()),'plan':plan}
-    return {'balance':split,'draft':draft,'state':state,'lines':lines,'customer':customer,'order':order,'plan':plan,'evidence':evidence,'warnings':warnings,'occurred':occurred,'source':source}
+    return {'balance':split,'draft':draft,'state':state,'lines':lines,'customer':customer,'order':order,'plan':plan,'evidence':evidence,'warnings':warnings,'occurred':occurred,'source':source,'fetched':fetched}
 
 def possible_duplicate(cur,action,payload,customer_id,total_lb):
     clause='AND sl.sales_order_line_id=ANY(%s)' if action=='ship_order' else ''
@@ -406,7 +456,12 @@ def commit(api,cur,row,body,actor,request,entry_timing):
             cur.execute('SELECT DISTINCT lot_id FROM transaction_lines WHERE transaction_id=%s AND quantity_lb<0',(txn,))
             consumed={r['lot_id'] for r in cur.fetchall()}
             a5.record_confirmations(cur,txn,[r for r in ctx['evidence'] if r['lot_id'] in consumed],actor['id'])
-        for att in payload['attachment_ids']: attachments.attach_shipment(api,cur,sid,att,actor)
+        for att in payload['attachment_ids']: attachments.attach_shipment(api,cur,sid,att,actor,ctx.get('fetched'))
+        if payload.get('driver_bol_attachment_id'):
+            attachments.attach_shipment(api, cur, sid, payload['driver_bol_attachment_id'], actor, ctx.get('fetched'))
+        for field in ('driver_bol_reference', 'driver_bol_attachment_id'):
+            if field in payload:
+                result[field] = payload[field]
         proof=ctx['draft'].get('proof')
         if proof=='photo':
             cur.execute("UPDATE shipments SET proof_status='complete',proof_due_at=NULL WHERE id=%s",(sid,))
@@ -437,13 +492,19 @@ def commit(api,cur,row,body,actor,request,entry_timing):
         kosher_tiers.snapshot_response(cur,result,row['action'],ctx['draft'],lot_ids=actual_lots)
         result=wt.json_value(api,result)
         order_notices.shipped_order(api,cur,result,receipt=receipt,who=api.actor_name(request) or 'Factory Ledger')
+        # Card B11: what left no longer counts as on the pallets.
+        ready_from_pallets.after_shipment(api,cur,result.get('shipment_id'),api.actor_name(request) or 'Factory Ledger')
     except HTTPException as exc:
         if exc.status_code>=500: raise
         cur.execute('ROLLBACK TO SAVEPOINT ticket_post')
+        if isinstance(exc, lot_holds.BlockedShipment):
+            lot_holds.queue_blocked(api, cur, exc)
         code=wt.blocker(exc)['code']
-        if code in ('BOL_REQUIRED','SHIP_NOT_SAME_DAY','LOT_NOT_CONFIRMED','LOT_CONFIRMATION_MISMATCH','AMBIGUOUS_SUFFIX','UNUSED_LOT_CONFIRMATION','DUPLICATE_LOT_CONFIRMATION',
+        if code in ('BOL_REQUIRED','SHIP_NOT_SAME_DAY','LOT_NOT_CONFIRMED','LOT_CONFIRMATION_MISMATCH','AMBIGUOUS_SUFFIX','SUPPLIER_LOT_ON_SEVERAL_LOTS','SUPPLIER_LOT_CONFIRMATION_NOT_ALLOWED','SUPPLIER_LOT_OTHER_LOT_UNIDENTIFIED','SUPPLIER_LOT_PLANT_BUSY','UNUSED_LOT_CONFIRMATION','DUPLICATE_LOT_CONFIRMATION',
                     'ATTACHMENT_NOT_FOUND','ATTACHMENT_WRONG_ACTOR','ATTACHMENT_WRONG_CONTEXT','ATTACHMENT_KIND_INVALID','WARNING_NOT_ACKNOWLEDGED',
-                    'SHIP_PROOF_REQUIRED','PROOF_AMBIGUOUS'):   # 107: attach the photo on the same draft and Record again
+                    'SHIP_PROOF_REQUIRED','PROOF_AMBIGUOUS',    # 107: attach the photo on the same draft and Record again
+                    bill_of_lading.CHANGED_CODE,                # B69: print the papers again and Record the same draft
+                    pallet_entry.SHIP_CODE):                    # correct the pallets and Record the same draft
             return api.JSONResponse(status_code=exc.status_code,content=wt.json_value(api,{'detail':exc.detail}))
         cur.execute("UPDATE write_tickets SET status='rejected',reject_reason=%s WHERE id=%s",(Json([wt.blocker(exc)]),row['id']))
         return api.JSONResponse(status_code=409,content={'detail':{'error_code':'TICKET_STALE','message':'Draft no longer valid; prepare again.','blockers':[wt.blocker(exc)]}})
@@ -495,6 +556,13 @@ def open_missing_photos(cur):
     return added
 
 def register_routes(app,api):
+    @app.exception_handler(lot_holds.BlockedShipment)
+    async def blocked_shipment(request, exc):
+        from fastapi.exception_handlers import http_exception_handler
+        from starlette.concurrency import run_in_threadpool
+        await run_in_threadpool(lot_holds.notify_blocked, api, exc)
+        return await http_exception_handler(request, exc)
+
     @app.get('/ship/lots')
     def shipping_lots(request:Request, product_id:int=Query(...,gt=0), line_id:Optional[int]=Query(None,gt=0),
                       quantity_lb:Optional[float]=Query(None,gt=0,allow_inf_nan=False), _:bool=Depends(api.verify_api_key)):
@@ -517,6 +585,11 @@ def register_routes(app,api):
                     float(lot['takeable'] or 0) if api._allocations_enforced() else float(lot['on_hand']))
                 if available>api.BALANCE_EPSILON:
                     choices.append({'lot_id':lot['lot_id'],'lot_code':lot['lot_code'],'available_lb':available})
+            # B54: the supplier lot beside each choice, for display and search only. A lot without
+            # one gets no such field; the choices, their order and their pounds are untouched.
+            marks=supplier_codes.for_pick_list(cur,[c['lot_id'] for c in choices])
+            for choice in choices:
+                if choice['lot_id'] in marks: choice['supplier_lot']=marks[choice['lot_id']]
             suggested=[]
             if quantity_lb is not None:
                 if line_id:
@@ -534,6 +607,9 @@ def register_routes(app,api):
         if occurred.tzinfo is None: occurred=occurred.replace(tzinfo=api.PLANT_TIMEZONE)
         timing=permissions.require_backdating(actor,occurred,now)
         payload=wt.json_value(api,req.dict());payload['occurred_at']=occurred.isoformat()
+        for field in ('driver_bol_reference', 'driver_bol_attachment_id'):
+            if not payload[field]:
+                payload.pop(field)
         if payload['paper_type'] is None and not payload['no_paper_number']:
             # Keep legacy API requests and their hashes intact.
             payload.pop('paper_type')

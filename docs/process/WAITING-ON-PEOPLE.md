@@ -39,8 +39,8 @@ Nothing else waits on Luz. Miriam has no open question.
 | 2 | For the customer Yoshon mark, should the three regular oats lots received before December 10 (64,150 lb) count as regular? | Yes, count them, as the Make screen already does. | Issue 433 |
 | 3 | At the door, does a printed packing slip alone (no bill of lading) also count as "the papers were printed"? | Yes, when the slip was printed after the order became Ready. | Issue 429 |
 | 4 | How is a delivery traced when only part of a crumb bag was used and no bag was emptied? | A trace-only link on the first day, and 50 lb taken off on the day the bag is finished. | Issue 432, requirement B64 |
-| 5 | Does a crumb repack get a repack-date stamp? | Not yet put as a question; it belongs with item 4. | Requirement B64 |
-| 6 | Who is Arturo's backup, for floor entries and for the staging record? | None named so far; the setting stays empty until Michael names one. | Requirement B15, issue 402 |
+| 5 | Should a case of repacked graham crumbs get the packing date as its lot? | Yes, if the cases are stamped or labelled with the packing date; otherwise keep the lot Arturo types. | Issue 448, requirement B64 |
+| 6 | Who may edit staff contact details, and who is Arturo's backup? | Michael alone edits contacts; the four name buttons stay; the backup stays empty until he names someone. | Issues 439 and 402, requirement B15 |
 | 7 | The correction of bulk Classic #9 to Arturo's counted number. | Approve it once Arturo has counted. A stock correction needs Michael's own yes. | Card A36 |
 | 8 | Close the stored records of the 85 old orders that are fully shipped but still open? | They already read as Shipped on the screens. Closing the records is a separate step with its own yes. | Issue 399 |
 | 9 | The wording of the customer emails (order confirmation, ready for pickup), and when to switch customer emails on. | Review the wording when he decides to turn them on. The switch stays off. | Issue 395, requirement B47 |
@@ -48,6 +48,9 @@ Nothing else waits on Luz. Miriam has no open question.
 | 11 | The walnut delivery of November 23: the paper shows supplier lot HW05555, Factory Ledger has HW055555. Which is right? | Check the paper. Supplier lots are recorded exactly. | Practice recall, December 17 |
 | 12 | Five order-intake requirements are deferred until the rest is live (B31, B35, B44, B46, B73). When does that end? | Leave them deferred until the pallet and staging work is released. | Tracker |
 | 13 | The yes for each release group that is ready. | See `WORK-QUEUE.md` for what each group holds and what it still needs. | Work queue |
+| 14 | Can Luz finish a purchase with oats marked "Not confirmed"? | No: leave it a draft until Regular or Yoshon is known. | Issue 438, requirement B16 |
+| 15 | Which contact and commercial details in the public repository should be replaced? | Go through the list of places on the issue; nothing is changed until he says which. | Issue 446 |
+| 16 | The wording of 23 clearer English and Spanish sentences on receipts, purchases and reviews. | Read the table on pull request 444. | Pull requests 444 and 449 |
 
 ## How this list is kept
 

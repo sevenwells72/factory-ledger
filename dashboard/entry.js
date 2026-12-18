@@ -13,10 +13,10 @@
   async function personChanged(){syncOwnerControl();await loadGrants();
     if(refused(action)){render();return;}
     const select=document.getElementById('entry-action');for(const option of [...(select?.options||[])])if(refused(option.value))option.remove();}
-  let stockRules=false,bothSides=false,countsOn=null,stockRulesRequest=null;   // countsOn null: not asked yet on this screen
+  let packingDayAvailable=false,stockRules=false,bothSides=false,countsOn=null,stockRulesRequest=null;   // countsOn null: not asked yet on this screen
   async function loadStockRules(){
-    if(!['receive','count','adjust','found'].includes(action))return;
-    if(!stockRulesRequest)stockRulesRequest=ui.request('/entry/lots?rules_only=true',undefined,{read:true,background:true}).then(data=>{stockRules=!!data.no_stock_by_hand;bothSides=!!data.wrong_lot_both_sides;countsOn=!!data.stock_counts;}).catch(()=>{});
+    if(!['receive','count','adjust','found','pack'].includes(action))return;
+    if(!stockRulesRequest)stockRulesRequest=ui.request('/entry/lots?rules_only=true',undefined,{read:true,background:true}).then(data=>{packingDayAvailable=data.packing_day_available===true;stockRules=!!data.no_stock_by_hand;bothSides=!!data.wrong_lot_both_sides;countsOn=!!data.stock_counts;}).catch(()=>{});
     await stockRulesRequest;
   }
   // Pack "Recent batches": batches with stock first (newest first, as FL sends them), then the empty ones.
@@ -87,7 +87,7 @@
       const fill=list=>{const keep=s.value;s.replaceChildren();ui.el('option',list.length||action==='found'?ui.t('Choose reason','Elige motivo'):ui.t('Enter the change in lb first','Primero escribe el cambio en lb'),s).value='';list.forEach(([v,en,es])=>{const o=ui.el('option',ui.t(en,es),s);o.value=v;});s.value=list.some(([v])=>v===keep)?keep:'';};
       fill(action==='found'?reasonLabels.filter(([v])=>['physical_count','missing_receipt','missing_production','unknown'].includes(v)):ui.adjustReasons(values.delta_lb?.value,stockRules));values.reason_code=s;return fill;}
     let adjustRefused=()=>{};
-    let bakingDate=null,bakingAsked=0,bakingWaiting=false,bakingForget=()=>{},batchesLoaded=true,fifoChosen=false;let changes=[],overrides=[],allocations=[],orderLines=[],standaloneLots=null,wrongLot=null,shipmentLotSelectors=[],recentSourceLot=null,finishBatch=null,formAttachment=null,formPhotoFile=null,formPhotoStatus=null,formPhotoType=null,photoPending=false,syncReceiveLotControl=()=>{},receiveMatching=null,supplierLots=null,delivery=null;
+    let bakingDate=null,bakingAsked=0,bakingWaiting=false,bakingForget=()=>{},batchesLoaded=true,fifoChosen=false;let changes=[],overrides=[],allocations=[],orderLines=[],standaloneLots=null,wrongLot=null,shipmentLotSelectors=[],recentSourceLot=null,finishBatch=null,formAttachment=null,formPhotoFile=null,formPhotoStatus=null,formPhotoType=null,driverPhoto=null,driverFile=null,photoPending=false,syncReceiveLotControl=()=>{},receiveMatching=null,supplierLots=null,delivery=null;
     if(['receive','found','make'].includes(action))choose('product','Product','Producto',action==='make'?'make_product':'product',undefined,()=>{if(action==='found'){choices.known_lot?.clear();if(values.lot_code)values.lot_code.value='';}if(action==='receive'){syncReceiveLotControl();receiveMatching?.reload();}});
     if(action==='receive'){choose('supplier','Supplier','Proveedor','supplier',undefined,()=>receiveMatching?.reload());field('cases','Cases / containers received','Cajones / envases recibidos','number',true).step='1';field('case_size_lb','lb per case / container','lb por cajón / envase','number',true);field('bol_reference','BOL / delivery reference','BOL / referencia de entrega','text',true);const supplierLot=field('supplier_lot_code','Supplier lot','Lote del proveedor'),noLot=field('no_supplier_lot','No supplier lot number found','No se encontró número de lote del proveedor','checkbox');noLot.parentElement.className='check';supplierLots=ui.supplierLotRows?.({fields,first:supplierLot,invalidate});const lotHelp=ui.el('p',ui.t('For ingredients, enter the supplier lot. If you looked and there is none, select No supplier lot number found. That is enough: no task is opened.','Para ingredientes, escribe el lote del proveedor. Si buscaste y no hay, selecciona No se encontró número de lote del proveedor. Con eso basta: no se abre ninguna tarea.'),fields);lotHelp.className='wide muted';syncReceiveLotControl=()=>{const required=choices.product.value?.supplier_lot_required,ingredient=required!==false&&(choices.product.value?.type||'ingredient')==='ingredient';supplierLot.required=required===true&&!noLot.checked;noLot.parentElement.hidden=!ingredient;noLot.disabled=!ingredient;lotHelp.hidden=!ingredient;if(!ingredient)noLot.checked=false;supplierLots?.show(ingredient&&!noLot.checked);};noLot.onchange=()=>{syncReceiveLotControl();invalidate();};syncReceiveLotControl();field('lot_code','FL lot code (optional)','Código de lote FL (opcional)');field('note','Note (optional)','Nota (opcional)','textarea').maxLength=2000;}
     // Count (116): the person types the amount counted; FL works out the change and corrects the stock.
@@ -126,7 +126,7 @@
       // Lots (and a second lot) are chosen per ingredient on the draft (make-formula.js).
     }
     let bagsMode=false;
-    const pouch=product=>product?.pack_format==='bagged'||/\d\s*[x×]\s*\d/i.test(product?.name||product?.label||'');
+    const pouch=product=>(packingDayAvailable&&product?.pack_format==='bagged')||/\d\s*[x×]\s*\d/i.test(product?.name||product?.label||'');
     // Cases keep the lot of the day they were baked (cards 04.1/04.2): the date stamped on the case finds the batch.
     function askBakingDate(source,parent,chosen,useLot,clear){
       ui.setText(chosen,ui.t('No batch chosen yet. For cases, enter the baking date or choose the batch. For pouches, FL uses the oldest batch first unless you choose.','Aún no hay lote elegido. Para cajones, escribe la fecha de horneado o elige el lote. Para bolsas, FL usa primero el lote más antiguo si no eliges.'));
@@ -147,10 +147,12 @@
       };
     }
     if(action==='pack'){
+      let syncPack=()=>{};
       choose('source','Source batch or bulk item','Lote de producción o producto a granel de origen','product',()=>({product_type:'pack_source'}),async selected=>{choices.target?.clear();recentSourceLot=null;fifoChosen=false;bakingDate=null;bakingForget=()=>{};bakingWaiting=false;bakingAsked++;batchesLoaded=!selected||selected.type!=='batch';allocations=[];manualRows.replaceChildren();recent.replaceChildren();finishBatch.box.hidden=true;finishBatch.input.checked=true;if(!selected)return;ui.el('h3',ui.t('Choose the batch on the tag','Elige el lote de la etiqueta'),recent);const fifo=ui.el('button',ui.t('Use suggested FIFO (oldest first)','Usar FIFO sugerido (más antiguo primero)'),recent);fifo.type='button';fifo.onclick=()=>{bakingForget();bakingAsked++;fifoChosen=true;recentSourceLot=null;allocations=[];manualRows.replaceChildren();ui.setText(selectedLot,ui.t('Suggested FIFO selected. Confirm every physical tag on the draft.','FIFO sugerido seleccionado. Confirma cada etiqueta física en el borrador.'));invalidate();};const selectedLot=ui.el('p',ui.t('Suggested FIFO selected. Confirm every physical tag on the draft.','FIFO sugerido seleccionado. Confirma cada etiqueta física en el borrador.'),recent);selectedLot.setAttribute('role','status');
         const useLot=lot=>{bakingForget();bakingAsked++;recentSourceLot=lot;allocations=[];manualRows.replaceChildren();ui.setText(selectedLot,ui.t('Selected batch: '+lot.lot_code,'Lote seleccionado: '+lot.lot_code));invalidate();};
         try{const data=await ui.request('/entry/lots?'+new URLSearchParams({product_id:String(selected.id),pack_source:'true'}),undefined,{background:true});if(choices.source.value?.id!==selected.id)return;batchesLoaded=true;finishBatch.box.hidden=!data.finishes_batch_applies;if(data.baking_date_applies)askBakingDate(selected,recent,selectedLot,useLot,()=>{recentSourceLot=null;allocations=[];manualRows.replaceChildren();invalidate();});const rows=packBatches(data.lots);if(rows.length)ui.el('p',rows.some(finished)?ui.t('Recent batches — open ones first, newest first. Finished ones have 0 lb left. Choose yours, then confirm its physical tag on the draft.','Lotes recientes — primero los abiertos, los más nuevos antes. Los terminados tienen 0 lb. Elige el tuyo y luego confirma su etiqueta física en el borrador.'):ui.t('Recent batches — newest first. Choose yours, then confirm its physical tag on the draft.','Lotes recientes — más nuevos primero. Elige el tuyo y luego confirma su etiqueta física en el borrador.'),recent);rows.forEach(lot=>{const b=ui.el('button',lot.lot_code+' · '+ui.formatNumber(lot.available_lb??lot.on_hand_lb)+' lb',recent);const marks=[];if(finished(lot)){b.dataset.finishedBatch='';marks.push([' · Finished',' · Terminado']);}if(lot.on_hold){b.dataset.onHold='';marks.push([' · ON HOLD',' · RETENIDO']);}if(marks.length){const name=b.textContent;ui.setText(b,ui.t(name+marks.map(m=>m[0]).join(''),name+marks.map(m=>m[1]).join('')));}b.type='button';b.dataset.recentLot=String(lot.lot_id||lot.id);b.onclick=()=>useLot(lot);});}catch(error){if(choices.source.value?.id===selected.id)ui.el('p',ui.t('Recent batches could not be loaded. Use FIFO or choose a source lot below.','No se pudieron cargar los lotes recientes. Usa FIFO o elige un lote abajo.'),recent);}
       });const recent=ui.el('section',undefined,fields);recent.className='wide recent-batches';choose('target','Packed product','Producto empacado','product',()=>({product_id:choices.source.id()}),selected=>{if(pouch(selected))bakingForget();syncPack(selected);});field('cases','Cases to pack','Cajones para empacar','number',true).step='1';field('case_weight_lb','lb per case (optional override)','lb por cajón (opcional)','number');field('target_lot_code','Output lot (optional)','Lote de salida (opcional)');field('note','Note (optional)','Nota (opcional)','textarea').maxLength=2000;
+      if(packingDayAvailable){
       const printed=field('best_by','Best by on pouch (if printed)','Consumir antes de (si está impreso en la bolsa)','date');
       const missing=field('undated','Some pouches have no date','Algunas bolsas no tienen fecha','checkbox');
       const byBags=ui.el('label',ui.t('Count emptied 50 lb bags by delivery','Contar bolsas vaciadas de 50 lb por entrega'),fields);
@@ -159,7 +161,7 @@
       bagHint.className='wide';
       const hint=ui.el('p',ui.t('The lot is the packing date. List all baking dates or deliveries below.','El lote es la fecha de empaque. Agrega todas las fechas de horneado o entregas abajo.'),fields);
       hint.className='wide';
-      function syncPack(product,changed=true){
+      syncPack=(product,changed=true)=>{
         const crumb=/graham.*crumb/i.test(product?.name||product?.label||'')&&Number(product?.case_size_lb)===10;
         if(changed){check.checked=crumb;printed.value='';missing.checked=false;}
         byBags.hidden=bagHint.hidden=!crumb;
@@ -172,12 +174,14 @@
         hint.hidden=!pouch(product)||bagsMode;
       }
       check.onchange=()=>{syncPack(choices.target.value,false);invalidate();};
+      }
       // Coconut batch yield rule (110): ticked by default; untick only when more of this batch will be packed later.
       {const box=ui.el('section',undefined,fields);box.className='wide';box.hidden=true;box.dataset.finishBatch='';const label=ui.el('label',undefined,box),input=ui.el('input',undefined,label);label.className='check';input.type='checkbox';input.name='finishes_batch';input.checked=true;ui.el('span',ui.t('This finishes the batch','Esto termina el lote'),label);ui.el('p',ui.t('Untick only if more of this batch will be packed later. Ticked, whatever is left on the batch is saved as its yield difference and the batch ends at zero.','Desmarca solo si se empacará más de este lote después. Marcado, lo que quede del lote se guarda como diferencia de rendimiento y el lote queda en cero.'),box);input.onchange=()=>invalidate();finishBatch={box,input};}
       const area=ui.el('section',undefined,fields);area.className='wide';const add=ui.el('button',ui.t('Add a source lot (baking date or delivery)','Agregar un lote de origen (fecha de horneado o entrega)'),area);const splitHint=ui.el('p',ui.t('List every lot used today. Leave the pounds blank and FL splits the total from the cases.','Lista cada lote usado hoy. Deja las libras en blanco y FL reparte el total según los cajones.'),area);splitHint.className='muted';add.type='button';const manualRows=ui.el('div',undefined,area);add.onclick=()=>{invalidate();bakingForget();bakingAsked++;recentSourceLot=null;const row=ui.el('fieldset',undefined,manualRows),lot=picker(row,'allocation-lot','Source lot','Lote de origen','lot',()=>({product_id:choices.source.id()}));const label=ui.el('label',ui.t('lb from this lot (optional)','lb de este lote (opcional)'),row),qty=ui.el('input',undefined,label);qty.type='number';qty.step=bagsMode?'1':'any';qty.required=bagsMode;
         if(bagsMode){qty.min='0';ui.setText(label,ui.t('50 lb bags emptied from this delivery','Bolsas de 50 lb vaciadas de esta entrega'));label.append(qty);}
         const item={lot,qty};allocations.push(item);const remove=ui.el('button',ui.t('Remove allocation','Quitar asignación'),row);remove.type='button';remove.onclick=()=>{allocations=allocations.filter(c=>c!==item);row.remove();invalidate();};};
       syncPack(null);
+      if(packingDayAvailable){
       const search=ui.el('details',undefined,content);search.className='panel';
       ui.el('summary',ui.t('Find packs by date','Buscar empaques por fecha'),search);
       const day=ui.el('input',undefined,ui.el('label',ui.t('Printed or packing date','Fecha impresa o de empaque'),search));day.type='date';
@@ -205,10 +209,17 @@
         }catch(error){if(current===generation)ui.el('p',error.message,results);}
       }
       find.onclick=()=>day.value&&lookup('day='+day.value);none.onclick=()=>lookup('undated=true');
+      }
     }
     if(action==='ship'){
       const label=ui.el('label',ui.t('Shipment type','Tipo de envío'),fields),mode=ui.el('select',undefined,label);mode.name='ship_mode';[['order','Sales order / Pedido'],['standalone','Standalone / Sin pedido']].forEach(([v,t])=>{const o=ui.el('option',t,mode);o.value=v;});values.ship_mode=mode;
       const order=ui.el('div',undefined,fields);order.className='wide fields';const standalone=ui.el('div',undefined,fields);standalone.className='wide fields';standalone.hidden=true;
+      // B54: the supplier lot beside the CNS lot code, exactly as FL stores it. Display and search only:
+      // a lot without one shows nothing extra, and pooled stock lists every number, never one as its own.
+      const shipSupplier=lot=>{const s=lot?.supplier_lot;if(!s)return null;if(s.kind==='supplier'&&s.code)return ['supplier lot '+s.code,'lote del proveedor '+s.code];if(s.kind==='pooled'&&s.codes?.length===1&&s.several_suppliers)return ['supplier lot '+s.codes[0]+' from more than one supplier (pooled)','lote del proveedor '+s.codes[0]+' de más de un proveedor (mezclado)'];if(s.kind==='pooled'&&s.codes?.length===1&&s.supplier_not_recorded)return ['supplier lot '+s.codes[0]+', supplier not recorded for part of it (pooled)','lote del proveedor '+s.codes[0]+', proveedor no registrado en una parte (mezclado)'];if(s.kind==='pooled'&&s.codes?.length)return ['supplier lots '+s.codes.join(', ')+(s.others_not_recorded?' and others not recorded':'')+' (pooled)','lotes del proveedor '+s.codes.join(', ')+(s.others_not_recorded?' y otros no registrados':'')+' (mezclado)'];if(s.kind==='no_lot')return ['No lot on label','Sin lote en la etiqueta'];return null;};
+      const shipLotText=lot=>{const sup=shipSupplier(lot),lb=ui.formatNumber(lot.available_lb);return ui.t(lot.lot_code+(sup?' · '+sup[0]:'')+' · '+lb+' lb available',lot.lot_code+(sup?' · '+sup[1]:'')+' · '+lb+' lb disponibles');};
+      const shipLotKey=text=>String(text??'').toLowerCase().replace(/[^a-z0-9]+/g,'');
+      const shipLotMatches=(lot,typed)=>{const key=shipLotKey(typed);if(!key)return true;const s=lot?.supplier_lot;return [lot.lot_code,...(s?.kind==='supplier'?[s.code]:s?.kind==='pooled'?s.codes||[]:[])].some(code=>shipLotKey(code).includes(key));};
       function shippedLots(host,productId,lineId,{background=false}={}){
         const box=ui.el('fieldset',undefined,host);box.className='wide';box.dataset.shipLots=String(productId);if(lineId)box.dataset.shipLineId=String(lineId);
         ui.el('legend',ui.t('Lots being shipped','Lotes que se envían'),box);
@@ -217,19 +228,24 @@
         ui.el('p',ui.t('FIFO is the default. Choose the actual lots if different; the draft shows the quantities from each lot.','FIFO es la opción predeterminada. Elige los lotes reales si son distintos; el borrador muestra la cantidad de cada lote.'),box);
         const status=ui.el('p',undefined,box);status.setAttribute('role','status');
         const heldNote=ui.el('p',undefined,box);heldNote.className='notice bad';heldNote.dataset.heldShipLots='';heldNote.hidden=true;
-        const manual=ui.el('div',undefined,box);manual.hidden=true;const rows=ui.el('div',undefined,manual),add=ui.el('button',ui.t('Add another shipped lot','Agregar otro lote enviado'),manual);add.type='button';
+        const manual=ui.el('div',undefined,box);manual.hidden=true;const searchLabel=ui.el('label',ui.t('Find a lot: type the lot number or the supplier lot number on the bag','Buscar un lote: escribe el número de lote o el lote del proveedor que está en la bolsa'),manual),search=ui.el('input',undefined,searchLabel);search.type='search';search.name='shipment_lot_search';search.autocomplete='off';search.onkeydown=event=>{if(event.key==='Enter')event.preventDefault();};const searchStatus=ui.el('p',undefined,manual);searchStatus.setAttribute('role','status');searchStatus.dataset.shipLotSearch='';const rows=ui.el('div',undefined,manual),add=ui.el('button',ui.t('Add another shipped lot','Agregar otro lote enviado'),manual);add.type='button';
         let lots=[],heldLots=[],items=[],loaded=false;
         function addLot(lotId,amount=''){
           const row=ui.el('fieldset',undefined,rows);row.className='fields';
           const lotLabel=ui.el('label',ui.t('Shipped lot · available lb','Lote enviado · lb disponibles'),row),select=ui.el('select',undefined,lotLabel);select.name='shipment_lot_id';
-          lots.forEach(lot=>{const option=ui.el('option',ui.t(lot.lot_code+' · '+ui.formatNumber(lot.available_lb)+' lb available',lot.lot_code+' · '+ui.formatNumber(lot.available_lb)+' lb disponibles'),select);option.value=String(lot.lot_id);});heldLots.forEach(lot=>{const option=ui.el('option',ui.t(lot.lot_code+' · ON HOLD — cannot ship',lot.lot_code+' · RETENIDO — no se puede enviar'),select);option.value='held-'+lot.lot_id;option.disabled=true;option.dataset.onHold='';});select.value=String(lotId??lots[0]?.lot_id??'');
+          // The list keeps FL's order (oldest first). Typing in the search box only narrows what is listed:
+          // the lot already chosen in this row always stays, so the search never changes a choice.
+          const fill=chosen=>{const found=lots.filter(lot=>shipLotMatches(lot,search.value)),shown=found.length?lots.filter(lot=>found.includes(lot)||String(lot.lot_id)===String(chosen)):lots;select.replaceChildren();shown.forEach(lot=>{const option=ui.el('option',shipLotText(lot),select);option.value=String(lot.lot_id);});heldLots.forEach(lot=>{const option=ui.el('option',ui.t(lot.lot_code+' · ON HOLD — cannot ship',lot.lot_code+' · RETENIDO — no se puede enviar'),select);option.value='held-'+lot.lot_id;option.disabled=true;option.dataset.onHold='';});select.value=String(chosen??'');};
+          fill(lotId??lots[0]?.lot_id??'');
           const selectedInfo=ui.el('span',undefined,lotLabel);selectedInfo.dataset.selectedShipLot='';
           const qtyLabel=ui.el('label',ui.t('lb from this lot','lb de este lote'),row),input=ui.el('input',undefined,qtyLabel);input.type='number';input.name='shipment_lot_quantity';input.step='any';input.min='0';input.value=String(amount);
-          const sync=()=>{const selected=lots.find(lot=>String(lot.lot_id)===select.value);input.dataset.lotId=select.value;input.max=selected?String(selected.available_lb):'';selectedInfo.replaceChildren();if(selected)ui.el('span',ui.t(selected.lot_code+' · '+ui.formatNumber(selected.available_lb)+' lb available',selected.lot_code+' · '+ui.formatNumber(selected.available_lb)+' lb disponibles'),selectedInfo);};sync();select.onchange=()=>{sync();invalidate();};
-          const item={select,input,row};items.push(item);const remove=ui.el('button',ui.t('Remove shipped lot','Quitar lote enviado'),row);remove.type='button';remove.onclick=()=>{items=items.filter(value=>value!==item);row.remove();invalidate();};syncEnabled();
+          const sync=()=>{const selected=lots.find(lot=>String(lot.lot_id)===select.value);input.dataset.lotId=select.value;input.max=selected?String(selected.available_lb):'';selectedInfo.replaceChildren();if(selected)ui.el('span',shipLotText(selected),selectedInfo);};sync();select.onchange=()=>{sync();invalidate();};
+          const item={select,input,row,fill};items.push(item);const remove=ui.el('button',ui.t('Remove shipped lot','Quitar lote enviado'),row);remove.type='button';remove.onclick=()=>{items=items.filter(value=>value!==item);row.remove();invalidate();};syncEnabled();
         }
         function syncEnabled(){const active=values.ship_mode.value===(lineId?'order':'standalone');method.disabled=!active;manual.querySelectorAll('input,select,button').forEach(control=>control.disabled=!active||method.value!=='manual');add.disabled=!active||method.value!=='manual'||!loaded||!lots.length;}
         function startManual(){if(!items.length&&loaded&&lots.length)addLot();}
+        search.oninput=()=>{const typed=search.value.trim(),found=typed?lots.filter(lot=>shipLotMatches(lot,typed)):[];items.forEach(item=>item.fill(item.select.value));searchStatus.replaceChildren();
+          if(typed)ui.el('span',found.length===1?ui.t('1 lot has that number. Choose it in the list below.','1 lote tiene ese número. Elígelo en la lista de abajo.'):found.length?ui.t(found.length+' lots have that number. Check the bag and choose the right one in the list below.',found.length+' lotes tienen ese número. Revisa la bolsa y elige el correcto en la lista de abajo.'):ui.t('No available lot of this product has that number. All lots are listed.','Ningún lote disponible de este producto tiene ese número. Se muestran todos los lotes.'),searchStatus);};
         method.onchange=()=>{manual.hidden=method.value!=='manual';if(!manual.hidden)startManual();syncEnabled();invalidate();};
         add.onclick=()=>{const used=new Set(items.map(item=>item.select.value)),next=lots.find(lot=>!used.has(String(lot.lot_id)));addLot(next?.lot_id);invalidate();};
         async function load(){
@@ -254,16 +270,26 @@
           return result;
         }};shipmentLotSelectors.push(selector);return selector;
       }
-      const lines=ui.el('section');lines.className='wide';
-      choose('order','Sales order','Pedido de venta','order',()=>({}),async(selected,{background=false}={})=>{orderLines=[];lines.replaceChildren();if(!selected)return;try{const detail=await ui.request('/sales/orders/'+selected.id,undefined,{background});if(choices.order.value?.id!==selected.id)return;ui.el('h3',ui.t('Quantities to ship (lb)','Cantidades a enviar (lb)'),lines);(detail.lines||[]).filter(line=>!['cancelled','fulfilled'].includes(line.line_status)).forEach(line=>{
+      const lines=ui.el('section');lines.className='wide';let fromPallets=false,fillNote=null;
+      choose('order','Sales order','Pedido de venta','order',()=>({}),async(selected,{background=false}={})=>{orderLines=[];fromPallets=false;if(fillNote)fillNote.hidden=true;lines.replaceChildren();if(!selected)return;try{const detail=await ui.request('/sales/orders/'+selected.id,undefined,{background});if(choices.order.value?.id!==selected.id)return;
+        // Ship follows the pallets: with pallets on the floor FL says how much of each line is on them (on_pallets_lb).
+        fromPallets=detail.ship_from_pallets===true;ui.el('h3',ui.t('Quantities to ship (lb)','Cantidades a enviar (lb)'),lines);(detail.lines||[]).filter(line=>!['cancelled','fulfilled'].includes(line.line_status)).forEach(line=>{
         const section=ui.el('section',undefined,lines);section.className='wide';section.dataset.shipmentLineId=String(line.line_id);
-        const label=ui.el('label',ui.t((line.product_name||line.product||'')+' · remaining lb: '+(line.remaining_lb??'—'),(line.product_name||line.product||'')+' · lb pendientes: '+(line.remaining_lb??'—')),section),input=ui.el('input',undefined,label);input.type='number';input.step='any';input.min='0';input.dataset.lineId=line.line_id;
-        const item={id:line.line_id,input,remaining:Number(line.remaining_lb||0),service:!!(line.is_service||line.is_non_weight)};orderLines.push(item);
+        const onPallets=fromPallets&&line.on_pallets_lb!==undefined&&line.on_pallets_lb!==null?Number(line.on_pallets_lb):null;
+        const label=ui.el('label',ui.t((line.product_name||line.product||'')+' · remaining lb: '+(line.remaining_lb??'—')+(onPallets===null?'':' · on the pallets: '+ui.formatNumber(onPallets)+' lb'),(line.product_name||line.product||'')+' · lb pendientes: '+(line.remaining_lb??'—')+(onPallets===null?'':' · en las tarimas: '+ui.formatNumber(onPallets)+' lb')),section),input=ui.el('input',undefined,label);input.type='number';input.step='any';input.min='0';input.dataset.lineId=line.line_id;
+        const item={id:line.line_id,input,remaining:Number(line.remaining_lb||0),service:!!(line.is_service||line.is_non_weight),onPallets};orderLines.push(item);
         const caseLb=Number(line.case_size_lb);if(!item.service&&caseLb>0){const cases=ui.el('p',undefined,section);cases.className='muted';cases.dataset.shipCases=String(line.line_id);const sync=()=>{const lb=input.value.trim()===''?null:Number(input.value),remainingCases=item.remaining/caseLb,parts=[ui.formatNumber(remainingCases)+' cases remaining',ui.formatNumber(remainingCases)+' cajas pendientes'];if(lb!==null&&Number.isFinite(lb)){parts[0]+=' · shipping '+ui.formatNumber(lb/caseLb)+' cases';parts[1]+=' · se envían '+ui.formatNumber(lb/caseLb)+' cajas';}ui.setText(cases,ui.t(parts[0]+' ('+ui.formatNumber(caseLb)+' lb each)',parts[1]+' ('+ui.formatNumber(caseLb)+' lb c/u)'));};input.oninput=sync;item.syncCases=sync;sync();}
         if(!item.service&&line.product_id)item.lots=shippedLots(section,line.product_id,line.line_id,{background});
       });}catch(error){ui.failure(error);}},order);
       // Fills every line with what is left; each box stays editable (e.g. 9 of 10 cases on hand).
-      const fillAll=ui.el('button',ui.t('Fill all remaining quantities','Llenar todas las cantidades pendientes'),order);fillAll.type='button';fillAll.className='secondary wide';fillAll.dataset.fillRemaining='';fillAll.onclick=()=>{orderLines.forEach(line=>{if(line.service||line.remaining>0){line.input.value=String(line.remaining);line.syncCases?.();}});invalidate();};order.append(lines);
+      const fillAll=ui.el('button',ui.t('Fill all remaining quantities','Llenar todas las cantidades pendientes'),order);fillAll.type='button';fillAll.className='secondary wide';fillAll.dataset.fillRemaining='';fillAll.onclick=()=>{let filled=0,left=0;orderLines.forEach(line=>{
+        // With pallets on the floor the pallets are the load: each line gets what FL says is on them, never the whole remainder.
+        if(fromPallets&&line.onPallets!==null){const lb=Math.min(line.onPallets,line.remaining);line.input.value=lb>0?String(lb):'';filled+=Math.max(lb,0);left+=line.remaining;line.syncCases?.();}
+        else if(line.service||line.remaining>0){line.input.value=String(line.remaining);line.syncCases?.();}});
+        fillNote.hidden=!fromPallets;
+        if(fromPallets){const lb=ui.formatNumber(filled)+' lb',short=left-filled>0.000001;ui.setText(fillNote,ui.t('Filled from the pallets: '+lb+'.'+(short?' The order has '+ui.formatNumber(left)+' lb left; what is not on the pallets is not on this shipment.':''),'Llenado según las tarimas: '+lb+'.'+(short?' Al pedido le quedan '+ui.formatNumber(left)+' lb; lo que no está en las tarimas no va en este envío.':'')));}
+        invalidate();};
+      fillNote=ui.el('p',undefined,order);fillNote.className='notice wide';fillNote.dataset.filledFromPallets='';fillNote.hidden=true;order.append(lines);
       choose('customer','Customer','Cliente','customer',undefined,undefined,standalone);
       const standaloneLotArea=ui.el('section');standaloneLotArea.className='wide';
       choose('ship_product','Product to ship','Producto a enviar','product',undefined,selected=>{standaloneLots=null;standaloneLotArea.replaceChildren();if(selected)standaloneLots=shippedLots(standaloneLotArea,selected.id,null);},standalone);field('quantity_lb','lb to ship','lb a enviar','number',false,standalone);standalone.append(standaloneLotArea);field('order_reference','Shipment reference','Referencia de envío','text',false,standalone);
@@ -304,9 +330,34 @@
     field('occurred_at','When it happened — New York time (blank = now)','Cuándo ocurrió — hora de Nueva York (vacío = ahora)','datetime-local');const backfill=field('backfill','Owner backfill','Registro histórico por propietario','checkbox');syncOwnerControl=()=>{const owner=ui.session?.actor?.role==='owner';backfill.parentElement.hidden=!owner;backfill.disabled=!owner;if(!owner)backfill.checked=false;};syncOwnerControl();
     let noCopy=null,noCopyNote=null;
     if(['receive','ship'].includes(action)){
-      if(action==='receive'){const typeLabel=ui.el('label',ui.t('Photo shows','La foto muestra'),fields);formPhotoType=ui.el('select',undefined,typeLabel);formPhotoType.name='entry_photo_kind';[['lot_tag','Label / lot tag','Etiqueta / etiqueta de lote'],['bol','BOL / delivery paperwork','BOL / documento de entrega']].forEach(([value,en,es])=>{const option=ui.el('option',ui.t(en,es),formPhotoType);option.value=value;});formPhotoType.value='lot_tag';}
-      const label=ui.el('label',ui.t(action==='ship'?'Photo of the signed BOL, pickup receipt or packing slip':'Attach BOL / label / lot-tag photo (optional)',action==='ship'?'Foto del BOL, recibo de recogida o nota de empaque firmados':'Adjuntar foto del BOL / etiqueta / lote (opcional)'),fields);label.className='wide';const photo=ui.el('input',undefined,label);photo.type='file';photo.name='entry_photo';photo.accept='image/jpeg,image/png,image/webp';photo.setAttribute('capture','environment');const status=ui.el('p','',label);formPhotoStatus=status;status.setAttribute('role','status');
-      async function uploadPhoto(file,kind,{retype=false}={}){if(photoPending||!file)return;invalidate();const previous=formAttachment;photoPending=true;prepare.disabled=true;photo.disabled=true;if(formPhotoType)formPhotoType.disabled=true;ui.setText(status,ui.t('Uploading photo…','Subiendo foto…'));try{const uploaded=await ui.upload(file,kind);if(!form.isConnected)return;formPhotoFile=file;formAttachment={...uploaded,kind:uploaded.kind||kind};ui.setText(status,ui.t('Photo attached — included with the draft and receipt.','Foto adjunta — incluida con el borrador y el recibo.'));}catch(error){if(form.isConnected){if(retype&&previous){formAttachment=previous;formPhotoType.value=previous.kind;ui.setText(status,ui.t('Photo type was not changed. The attached photo keeps its previous type.','No se cambió el tipo de foto. La foto adjunta conserva su tipo anterior.'));}else{formAttachment=null;formPhotoFile=null;ui.setText(status,ui.t('Photo was not attached. Try again.','La foto no se adjuntó. Intenta de nuevo.'));}ui.failure(error);}}finally{photoPending=false;prepare.disabled=false;photo.disabled=false;if(formPhotoType)formPhotoType.disabled=false;}}
+      if(action==='receive'){const typeLabel=ui.el('label',ui.t('Photo shows','La foto muestra'),fields);formPhotoType=ui.el('select',undefined,typeLabel);formPhotoType.name='entry_photo_kind';[['lot_tag','Label / lot tag','Etiqueta / etiqueta de lote'],['bol','BOL / delivery paperwork','BOL / documento de entrega']].forEach(([value,en,es])=>{const option=ui.el('option',ui.t(en,es),formPhotoType);option.value=value;});formPhotoType.value='bol';}
+      const label=ui.el('label',ui.t(action==='ship'?'Photo of the signed BOL, pickup receipt or packing slip':'Attach BOL / label / lot-tag photo',action==='ship'?'Foto del BOL, recibo de recogida o nota de empaque firmados':'Adjuntar foto del BOL / etiqueta / lote'),fields);label.className='wide';const photo=ui.el('input',undefined,label);photo.type='file';photo.name='entry_photo';photo.accept='image/jpeg,image/png,image/webp';photo.setAttribute('capture','environment');const status=ui.el('p','',label);formPhotoStatus=status;status.setAttribute('role','status');
+      async function uploadPhoto(file,kind,{retype=false}={}){if(photoPending||!file)return;invalidate();const previous=formAttachment;photoPending=true;prepare.disabled=true;photo.disabled=true;if(driverFile)driverFile.disabled=true;if(formPhotoType)formPhotoType.disabled=true;ui.setText(status,ui.t('Uploading photo…','Subiendo foto…'));try{const uploaded=await ui.upload(file,kind);if(!form.isConnected)return;formPhotoFile=file;formAttachment={...uploaded,kind:uploaded.kind||kind};ui.setText(status,ui.t('Photo attached — included with the draft and receipt.','Foto adjunta — incluida con el borrador y el recibo.'));}catch(error){if(form.isConnected){if(retype&&previous){formAttachment=previous;formPhotoType.value=previous.kind;ui.setText(status,ui.t('Photo type was not changed. The attached photo keeps its previous type.','No se cambió el tipo de foto. La foto adjunta conserva su tipo anterior.'));}else{formAttachment=null;formPhotoFile=null;ui.setText(status,ui.t('Photo was not attached. Try again.','La foto no se adjuntó. Intenta de nuevo.'));}ui.failure(error);}}finally{photoPending=false;prepare.disabled=false;photo.disabled=false;if(driverFile)driverFile.disabled=false;if(formPhotoType)formPhotoType.disabled=false;}}
+      if(action==='ship'){
+        field('driver_bol_reference','Driver’s own BOL number (optional)','Número del BOL del conductor (opcional)');
+        const extra=ui.el('label',ui.t('Driver’s own BOL photo (optional, separate from the signed copy)',
+          'Foto del BOL del conductor (opcional, aparte de la copia firmada)'),fields);
+        driverFile=ui.el('input',undefined,extra);
+        driverFile.type='file';driverFile.name='driver_bol_photo';driverFile.accept=photo.accept;
+        driverFile.setAttribute('capture','environment');
+        const feedback=ui.el('p','',extra);feedback.setAttribute('role','status');
+        driverFile.onchange=async()=>{
+          if(photoPending)return;
+          invalidate();driverPhoto=null;feedback.textContent='';
+          const file=driverFile.files?.[0];if(!file)return;
+          photoPending=prepare.disabled=photo.disabled=driverFile.disabled=true;
+          ui.setText(feedback,ui.t('Uploading photo…','Subiendo foto…'));
+          try{
+            const uploaded=await ui.upload(file,'truck_photo');
+            if(!form.isConnected)return;
+            driverPhoto=uploaded.attachment_id;
+            ui.setText(feedback,ui.t('Driver’s BOL attached','BOL del conductor adjunto'));
+          }catch(error){
+            driverFile.value='';ui.setText(feedback,ui.t('Photo was not attached. Try again.','La foto no se adjuntó. Intenta de nuevo.'));
+            if(form.isConnected)ui.failure(error);
+          }finally{photoPending=prepare.disabled=photo.disabled=driverFile.disabled=false;}
+        };
+      }
       if(formPhotoType)formPhotoType.onchange=()=>{if(photoPending)return;if(formAttachment&&formPhotoFile)return uploadPhoto(formPhotoFile,formPhotoType.value,{retype:true});invalidate();};
       photo.onchange=()=>{if(photoPending)return;const file=photo.files?.[0];if(!file){invalidate();formAttachment=null;formPhotoFile=null;status.textContent='';return;}return uploadPhoto(file,action==='ship'?'bol':formPhotoType.value);};
       // Card 06.2 (migration 107): with no signed paper at all, choose "No signed copy" and type what happened; Luz is told.
@@ -325,6 +376,7 @@
     form.onsubmit=event=>{event.preventDefault();if(photoPending)return;invalidate();try{
       const body={client_source:'dashboard'};for(const [name,input] of Object.entries(values)){if(input.disabled||['ship_mode','quantity_lb','order_reference'].includes(name))continue;if(input.type==='checkbox'){body[name]=input.checked;}else if(input.value!==''){body[name]=input.type==='number'?Number(input.value):input.value;}}
       if(action==='ship'){
+        if(driverPhoto)body.driver_bol_attachment_id=driverPhoto;
         if(!body.paper_type)throw ui.problem(ui.t('Choose the shipping paper.','Elige el documento de envío.'));
         const number=String(body.bol_reference||'').trim();
         if(!body.no_paper_number&&number&&(!/[\p{L}\d]/u.test(number)||/^(?:no\s*b\.?o\.?l\b|n\s*\/?\s*a$|none$|unknown$|sin n[uú]mero$|no number$)/i.test(number)))
