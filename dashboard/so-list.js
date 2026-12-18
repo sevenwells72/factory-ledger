@@ -66,7 +66,7 @@
     const stampText = `${order.ready_by || 'floor'}${order.ready_at ? ' · ' + stamp(order.ready_at) : ''}`;
     const readyWhy = !byPallets ? paragraph(order.ready ? `Marked by ${stampText}` : 'Not marked')
       : oldTick ? paragraph(`Ticked by hand by ${stampText}, before Ready came from the pallets.`) + paragraph('Untick to take it off. It cannot be ticked again by hand.')
-      : order.ready_source === 'pallets_short' ? paragraph(`Going out short, confirmed by ${stampText}.`)
+      : order.ready_source === 'pallets_short' ? paragraph(`Going out short, confirmed by ${order.ready_by || 'the floor'} on the Pallets page.`) + (order.ready_at ? paragraph('Ready since ' + stamp(order.ready_at)) : '')
       : order.ready ? paragraph(`The pallets match the order · ${stampText}`)
       : paragraph('Not ready: the pallets do not match the order yet. Open Pallets and enter what is on each pallet.');
     const ready = explanation('ready-' + id, byPallets ? 'Ready comes from the pallets: an order is Ready when its pallet entry matches what it still has to ship, or when going out short is confirmed.' : 'Everything on this order is produced, packed, and staged for pickup.', readyWhy);

@@ -144,6 +144,31 @@ def test_short_and_confirmed_is_ready_going_out_short(client, db_cursor, both, n
     assert look(client, order)['status'] == 'short' and state(db_cursor, order) == (False, None)
 
 
+def test_going_out_short_always_names_the_person_who_confirmed_it(client, db_cursor, both, notices_on, order, key):
+    add(client, order, 3)
+    assert confirm(client, order, note='Customer agreed').status_code == 201  # Arturo confirms 3 of 4 cases
+    db_cursor.execute('SELECT confirmed_at FROM order_pallet_confirmations WHERE sales_order_id=%s', (order['id'],))
+    at = db_cursor.fetchone()['confirmed_at'].astimezone(main.PLANT_TIMEZONE)
+    said = f"Confirmed by Arturo on {at:%Y-%m-%d %H:%M}."
+    [first] = rows(db_cursor, kind='order_ready')
+    assert said in first['body'] and f"Confirmado por Arturo el {at:%Y-%m-%d %H:%M}." in first['body_es']
+    assert flag(db_cursor, order)['ready_by'] == 'Arturo'
+    # The owner (not Arturo) changes the order to 5 cases and back to 4: Arturo's confirmation covers the pallets again.
+    set_cases(client, order, key, 5)
+    assert state(db_cursor, order) == (False, None)
+    set_cases(client, order, key, 4)
+    assert state(db_cursor, order) == (True, 'pallets_short')
+    again = rows(db_cursor, kind='order_ready')
+    assert len(again) == 2 and said in again[-1]['body'] and 'Note: Customer agreed' in again[-1]['body']
+    assert 'Confirmed by' not in again[-1]['body'].replace(said, '') and 'Confirmado por Arturo' in again[-1]['body_es']
+    # What the orders list and the order page name as the confirmer is Arturo too, not the person who saved.
+    assert flag(db_cursor, order)['ready_by'] == 'Arturo'
+    listed = client.get('/sales/orders?state=open&limit=200', headers={'X-API-Key': key}).json()
+    mine = next(o for o in listed['orders'] if o['order_id'] == order['id'])
+    assert (mine['ready_source'], mine['ready_by']) == ('pallets_short', 'Arturo')
+    assert look(client, order)['short_confirmed']['by'] == 'Arturo'
+
+
 def test_an_order_edit_that_breaks_the_match_takes_ready_off_and_arturo_is_told(client, db_cursor, both, notices_on, order, key):
     add(client, order, 4)
     assert state(db_cursor, order) == (True, 'pallets')

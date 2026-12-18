@@ -40,13 +40,12 @@ def _fail(code, en, es):
 
 
 def wanted(cur, order_id):
-    """What the pallets say now: 'pallets', 'pallets_short' or None."""
+    """What the pallets say now: ('pallets' | 'pallets_short' | None, who confirmed going out short)."""
     _, _, _, status, snapshot, _ = pallet_entry.compare(cur, order_id)
     if status == 'matches':
-        return 'pallets'
-    if status == 'short' and pallet_entry._confirmed(cur, order_id, status, snapshot):
-        return 'pallets_short'
-    return None
+        return 'pallets', None
+    confirmed = pallet_entry._confirmed(cur, order_id, status, snapshot) if status == 'short' else None
+    return ('pallets_short', confirmed['by']) if confirmed else (None, None)
 
 
 def sync(cur, order_id, who):
@@ -64,10 +63,13 @@ def sync(cur, order_id, who):
     source = flag['ready_source'] if ready else None
     if ready and source is None:
         return None                                   # a tick from before: it stays
-    want = wanted(cur, order_id)
+    want, confirmer = wanted(cur, order_id)
     if want == source:
         return None
     if want:
+        # Going out short is Ready because of the person who confirmed it, whoever's save brought that
+        # comparison back (an order edited away and back): `ready_by` names the confirmer, never the saver.
+        who = confirmer or who
         # A fresh Ready has a new moment (Luz is told once for each); a change between "matches" and
         # "going out short" while Ready keeps the moment.
         cur.execute('''INSERT INTO sales_order_flags (so_number, ready, ready_at, ready_by, ready_source, updated_at)
@@ -166,9 +168,10 @@ def _amount(value, unit):
 
 
 def missing(cur, order_id):
-    """For the "going out short" notice: [(product, English amount, Spanish amount)] and the note of the confirmation."""
+    """For the "going out short" notice: [(product, English amount, Spanish amount)] and the confirmation
+    that covers this comparison ({'by', 'at', 'note'}: who confirmed it and when), or {}."""
     rows, _, _, status, snapshot, _ = pallet_entry.compare(cur, order_id)
     confirmed = pallet_entry._confirmed(cur, order_id, status, snapshot)
     short = [(p['name'], *_amount(-p['difference'], p['unit']))
              for p in sorted(rows, key=lambda p: (p['name'], p['product_id'])) if p['difference'] < -pallet_entry.EPS]
-    return short, (confirmed or {}).get('note')
+    return short, confirmed or {}

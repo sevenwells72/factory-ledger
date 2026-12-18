@@ -21,6 +21,7 @@ after the save and before it compares, so an order whose pallets now match is Re
 and an edited order whose pallets no longer match loses that Ready (Arturo is told).
 """
 from contextlib import contextmanager
+from datetime import datetime
 from decimal import Decimal
 import json
 import logging
@@ -172,9 +173,15 @@ def _ready_words(cur, after, who, label):
                 f'The pallets of order {label} match the order. Ready to ship. {date_en}',
                 f'Las tarimas del pedido {label} coinciden con el pedido. Listo para enviar. {date_es}')
     if after.get('ready_source') == 'pallets_short':
-        short, note = ready_from_pallets.missing(cur, after['id'])
-        en = [f'Order {label} is Ready to ship and is going out short. Confirmed by {who}. {date_en}']
-        es = [f'El pedido {label} está listo para enviar y sale incompleto. Confirmado por {who}. {date_es}']
+        # Who confirmed and when come from the confirmation on record, never from the person whose
+        # save made the order Ready again (an order edited away and back to the confirmed comparison).
+        short, confirmed = ready_from_pallets.missing(cur, after['id'])
+        note, by, at = confirmed.get('note'), confirmed.get('by'), confirmed.get('at')
+        when = f"{datetime.fromisoformat(at).astimezone(permissions.PLANT_TIMEZONE):%Y-%m-%d %H:%M}" if at else None
+        said_en = f' Confirmed by {by} on {when}.' if by and when else ''
+        said_es = f' Confirmado por {by} el {when}.' if by and when else ''
+        en = [f'Order {label} is Ready to ship and is going out short.{said_en} {date_en}']
+        es = [f'El pedido {label} está listo para enviar y sale incompleto.{said_es} {date_es}']
         if note:
             en.append(f'Note: {note}')
             es.append(f'Nota: {note}')

@@ -4202,7 +4202,7 @@
     const readyWord = !readyByPallets || readyOldTick ? (flag.ready ? 'Marked' : 'Not marked') : data.ready_source === 'pallets_short' ? 'Ready, going out short' : flag.ready ? 'Ready' : 'Not ready';
     const readyFacts = !readyByPallets ? SOList.paragraph(flag.ready ? [flag.ready_by ? 'Marked by ' + flag.ready_by : 'Marked', flag.ready_at ? SOList.stamp(flag.ready_at) : ''].filter(Boolean).join(' · ') : 'Not marked')
       : readyOldTick ? SOList.paragraph(['Ticked by hand before Ready came from the pallets', readyStamp].filter(Boolean).join(' · ')) + SOList.paragraph('Untick to take it off. It cannot be ticked again by hand.')
-      : data.ready_source === 'pallets_short' ? SOList.paragraph(['Going out short, confirmed on the Pallets page', readyStamp].filter(Boolean).join(' · '))
+      : data.ready_source === 'pallets_short' ? SOList.paragraph(flag.ready_by ? 'Going out short, confirmed by ' + flag.ready_by + ' on the Pallets page.' : 'Going out short, confirmed on the Pallets page.') + (flag.ready_at ? SOList.paragraph('Ready since ' + SOList.stamp(flag.ready_at)) : '')
       : flag.ready ? SOList.paragraph(['The pallets match the order', readyStamp].filter(Boolean).join(' · '))
       : SOList.paragraph('Not ready: the pallets do not match the order yet. Open Pallets and enter what is on each pallet.');
     const readyContent = readyFacts + (flag.note ? SOList.paragraph(flag.note) : '') + (!flag.metadataKnown ? SOList.paragraph('The recorded mark details could not be loaded. Changing the mark will try to load them again.') : '') + (data.state !== 'open' ? SOList.paragraph(readyByPallets && !readyOldTick ? 'Reopen the order to enter pallets.' : 'Reopen the order to change this mark.') : '');

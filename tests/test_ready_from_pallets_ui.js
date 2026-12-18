@@ -38,7 +38,9 @@ test('Ready from the pallets, and Ready going out short, are words with who and 
   assert.match(match, /The pallets match the order · Arturo/); assert.doesNotMatch(match, /type="checkbox"/);
   const short = cell(row(order({ ready_from_pallets: true, ready: true, ready_source: 'pallets_short', ready_by: 'Arturo' })));
   assert.match(short, /data-ready-source="pallets_short"/); assert.match(short, />Ready, short<\/button>/);
-  assert.match(short, /Going out short, confirmed by Arturo/); assert.match(short, /pallets\.html\?order=412/);
+  assert.match(short, /Going out short, confirmed by Arturo on the Pallets page\./);
+  // The time shown is when the order became Ready, said as such, not passed off as the confirmation time.
+  assert.match(cell(row(order({ ready_from_pallets: true, ready: true, ready_source: 'pallets_short', ready_by: 'Arturo', ready_at: '2026-12-17T20:00:00Z' }))), /Ready since /); assert.match(short, /pallets\.html\?order=412/);
 });
 
 test('a tick made by hand before the rule keeps its box, ticked, so it can be taken off', () => {
@@ -63,11 +65,13 @@ test('the list takes the switch from FL and the order page draws from the order 
   assert.match(dashboard, /readyByPallets && !readyOldTick \? '' : `<label class="so-ready-target"><input type="checkbox" class="order-ready-checkbox so-detail-ready-checkbox"/);
   assert.match(dashboard, /readyByPallets && !readyOldTick && data\.state === 'open' \? `<a class="so-ready-pallets-link" href="pallets\.html\?order=/);
   assert.match(dashboard, /'Ready, going out short'/);
+  // Going out short names the person on the confirmation (ready_by holds the confirmer), with the Ready time apart.
+  assert.match(dashboard, /'Going out short, confirmed by ' \+ flag\.ready_by \+ ' on the Pallets page\.'/);
 });
 
 test('the changed scripts and styles carry new version numbers', () => {
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=109/); assert.match(index, /so-list\.js\?v=13/);
+  assert.match(index, /dashboard\.js\?v=110/); assert.match(index, /so-list\.js\?v=14/);
   assert.match(index, /so-list\.css\?v=11/); assert.match(index, /so-detail\.css\?v=7/);
-  assert.match(read('runs.html'), /so-list\.js\?v=13/); assert.match(read('pallets.html'), /pallets\.js\?v=2/);
+  assert.match(read('runs.html'), /so-list\.js\?v=14/); assert.match(read('pallets.html'), /pallets\.js\?v=2/);
 });
