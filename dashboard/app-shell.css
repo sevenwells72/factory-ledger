@@ -340,13 +340,14 @@ body.fl-app { padding-top: 0; padding-left: var(--fl-side-w); padding-bottom: 0;
   .fl-app .attention-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px 12px 14px; }
   .fl-app .attention-chip {
     grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: "icon count flag" "label label label";
+    grid-template-areas: "icon count flag" "label label label" "stale stale stale";
     row-gap: 4px; padding: 8px 10px 8px 8px; align-content: start;
   }
   .fl-app .attention-chip .att-icon { grid-area: icon; }
   .fl-app .attention-chip .att-count { grid-area: count; }
   .fl-app .attention-chip .att-flag { grid-area: flag; }
   .fl-app .attention-chip .att-label { grid-area: label; overflow-wrap: anywhere; }
+  .fl-app .attention-chip .att-stale { grid-area: stale; }
   .fl-app .tab-bar { padding: 0 4px; }
   /* Production Calendar: ← range → Month View wraps instead of running off. */
   .fl-app #section-production .section-header { flex-wrap: wrap; gap: 8px; }

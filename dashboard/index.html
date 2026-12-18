@@ -4,17 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Factory Dashboard</title>
-  <link rel="stylesheet" href="dashboard.css?v=48">
+  <link rel="stylesheet" href="dashboard.css?v=49">
   <link rel="stylesheet" href="lot-history.css?v=1">
   <link rel="stylesheet" href="mini-calendar.css?v=5">
   <link rel="stylesheet" href="interaction.css?v=2">
-  <link rel="stylesheet" href="shell-layout.css?v=6">
-  <link rel="stylesheet" href="so-list.css?v=12">
+  <link rel="stylesheet" href="shell-layout.css?v=7">
+  <link rel="stylesheet" href="so-list.css?v=13">
   <link rel="stylesheet" href="so-list-actions.css?v=1">
   <link rel="stylesheet" href="so-detail.css?v=8">
   <script src="design-controls.js?v=12"></script>
 <link rel="stylesheet" href="ledger-forms.css?v=18"><script defer src="receipt-shell.js?v=10"></script><link rel="stylesheet" href="wallpaper.css?v=2">
-  <link rel="stylesheet" href="app-shell.css?v=3">
+  <link rel="stylesheet" href="app-shell.css?v=4">
 </head>
 <body class="fl-app">
   <!-- Restore the collapsed sidebar before first paint. Storage can be blocked
@@ -224,6 +224,9 @@
          count below is derived from data refreshAll() already fetches — the
          strip adds no request of its own.
 
+         A count whose own refresh failed shows a "may be out of date" line
+         (data-att-stale) until that refresh succeeds; the chip grows for it.
+
          LAYOUT-020: all seven chips are in the static markup with an em-dash
          placeholder, so the strip occupies its final height on first paint and
          a refresh only rewrites text inside a fixed grid cell. Chips are never
@@ -249,6 +252,7 @@
             <span class="att-label">Overdue receipts</span>
             <svg class="att-flag" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>
             <span class="att-state sr-only" data-att-state>Not loaded yet</span>
+            <span class="att-stale" data-att-stale hidden><span data-en></span><span lang="es" data-es></span></span>
           </a>
         </li>
         <li class="attention-item">
@@ -259,6 +263,7 @@
             <span class="att-label">Overdue orders</span>
             <svg class="att-flag" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>
             <span class="att-state sr-only" data-att-state>Not loaded yet</span>
+            <span class="att-stale" data-att-stale hidden><span data-en></span><span lang="es" data-es></span></span>
           </a>
         </li>
         <li class="attention-item">
@@ -269,6 +274,7 @@
             <span class="att-label">Dispatch review</span>
             <svg class="att-flag" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>
             <span class="att-state sr-only" data-att-state>Not loaded yet</span>
+            <span class="att-stale" data-att-stale hidden><span data-en></span><span lang="es" data-es></span></span>
           </a>
         </li>
         <li class="attention-item">
@@ -279,6 +285,7 @@
             <span class="att-label">Low stock</span>
             <svg class="att-flag" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>
             <span class="att-state sr-only" data-att-state>Not loaded yet</span>
+            <span class="att-stale" data-att-stale hidden><span data-en></span><span lang="es" data-es></span></span>
           </a>
         </li>
         <li class="attention-item">
@@ -289,6 +296,7 @@
             <span class="att-label">Supply requests</span>
             <svg class="att-flag" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>
             <span class="att-state sr-only" data-att-state>Not loaded yet</span>
+            <span class="att-stale" data-att-stale hidden><span data-en></span><span lang="es" data-es></span></span>
           </a>
         </li>
         <li class="attention-item">
@@ -299,6 +307,7 @@
             <span class="att-label">To-dos due</span>
             <svg class="att-flag" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>
             <span class="att-state sr-only" data-att-state>Not loaded yet</span>
+            <span class="att-stale" data-att-stale hidden><span data-en></span><span lang="es" data-es></span></span>
           </a>
         </li>
         <li class="attention-item">
@@ -462,6 +471,7 @@
     <div id="orders-list-view">
       <div class="so-tabs" role="tablist" aria-label="Sales orders">
         <button type="button" role="tab" id="so-tab-all" data-orders-tab="all" aria-controls="section-orders" aria-selected="false" tabindex="-1" hidden>All orders <span class="so-tab-count"></span></button>
+        <button type="button" role="tab" id="so-tab-dispatch_review" data-orders-tab="dispatch_review" aria-controls="section-orders" aria-selected="false" tabindex="-1" hidden>Dispatch review <span class="so-tab-count"></span></button>
         <button type="button" role="tab" id="so-tab-open" data-orders-tab="open" aria-controls="section-orders" aria-selected="true" tabindex="0">Open <span class="so-tab-count"></span></button>
         <button type="button" role="tab" id="so-tab-ready_to_ship" data-orders-tab="ready_to_ship" aria-controls="section-orders" aria-selected="false" tabindex="-1">Ready to ship <span class="so-tab-count"></span></button>
         <button type="button" role="tab" id="so-tab-overdue" data-orders-tab="overdue" aria-controls="section-orders" aria-selected="false" tabindex="-1">Overdue <span class="so-tab-count"></span></button>
@@ -488,6 +498,10 @@
       </div>
 
       <section class="section" id="section-orders" role="tabpanel" aria-labelledby="so-tab-open">
+        <div id="orders-dispatch-note" class="so-dispatch-note" role="status" hidden>
+          <p><strong>Showing only orders that need dispatch review.</strong> <span lang="es">Solo se muestran los pedidos que necesitan revisión de despacho.</span></p>
+          <button type="button" id="orders-dispatch-clear" class="btn-secondary">Show all open orders / <span lang="es">Ver todos los pedidos abiertos</span></button>
+        </div>
         <p id="orders-refinement-summary" class="so-refinement-summary" aria-live="polite"></p>
         <div class="section-header so-table-header"><h2>Sales Orders</h2><div id="orders-table-tools"></div></div>
         <div id="orders-table-container"></div>
@@ -558,7 +572,7 @@
             Packaging <span class="supplies-count-badge" id="supplies-low-packaging" aria-label="0 low-stock packaging items">0</span>
           </button>
           <button class="supplies-subtab" type="button" role="tab" data-supply-tab="all" aria-selected="false">
-            All <span class="supplies-count-badge" id="supplies-low-all" aria-label="0 low-stock supply items">0</span>
+            All <span class="supplies-count-badge" id="supplies-low-all" aria-label="0 low-stock ingredient or supply items">0</span>
           </button>
         </div>
         <label class="supplies-search-label" for="supplies-search">
@@ -830,7 +844,7 @@
   <script src="so-list-actions.js?v=7"></script>
   <script src="archive.js?v=1"></script>
   <script src="pick-sheet.js?v=6"></script>
-  <script src="dashboard.js?v=113"></script>
+  <script src="dashboard.js?v=114"></script>
   <!-- Phone tab bar (<600px only). Short two-line bilingual labels; More
        opens the sidebar drawer. The Exceptions badge stays hidden until a
        page dispatches an `fl-exceptions-count` event with a known count. -->

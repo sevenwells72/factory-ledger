@@ -14,8 +14,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function ready(page) {
   await page.waitForFunction(
     () => {
+      // "Updated" stays empty when a load failed, so a finished refresh counts too.
       const el = document.getElementById('last-refreshed');
-      return el && el.textContent.trim().length > 0;
+      const strip = document.querySelector('[data-attention="refreshFailures"]');
+      const button = document.getElementById('refresh-btn');
+      return (el && el.textContent.trim().length > 0) ||
+        (strip && strip.dataset.state !== 'unknown' && button && !button.classList.contains('loading'));
     },
     { timeout: 20000 },
   ).catch(() => {});
@@ -471,6 +475,27 @@ export const SCREENS = [
     setup: async page => { await page.waitForSelector('#rightpanel', { timeout: 10000 }).catch(() => {}); await sleep(T.med); },
     note: 'Captured before sample orders are loaded — the state a first-time user meets.' },
   { id: 'S-91', name: 'Print view', page: 'scheduler', mobile: 'na', region: null, print: true, setup: schedulerSample },
+
+  // ── Needs Attention counts and the list one of them opens ──
+  { id: 'S-92', name: 'Needs Attention — counts after a failed refresh', page: 'index', mobile: 'yes', region: '.attention-strip-section',
+    setup: async page => {
+      await ready(page);
+      await page.waitForFunction(() => document.getElementById('last-refreshed').textContent, null, { timeout: 10000 }).catch(() => {});
+      for (const p of ['/expected-receipts', '/sales/orders', '/supplies/inventory', '/supply-requests', '/dashboard/api/notes']) {
+        await page.route(url => url.pathname.startsWith(p), route => route.fulfill({ status: 503, json: { error: 'Service Unavailable (visual-audit stub)' } }));
+      }
+      await page.evaluate(() => document.getElementById('refresh-btn').click());
+      await page.waitForSelector('.attention-chip[data-stale="true"]', { timeout: 10000 }).catch(() => {});
+      await sleep(T.med);
+    } },
+  { id: 'S-93', name: 'Orders list — opened from the Dispatch review count', page: 'index', mobile: 'yes', region: '#orders-list-view',
+    setup: async page => {
+      await ready(page);
+      await page.evaluate(() => document.querySelector('[data-attention="dispatchBlocked"]').click());
+      await page.waitForSelector('#orders-dispatch-note:not([hidden])', { timeout: 8000 }).catch(() => {});
+      await page.waitForSelector('.order-row', { timeout: 8000 }).catch(() => {});
+      await sleep(T.med);
+    } },
 ];
 
 export const PAGE_URLS = {

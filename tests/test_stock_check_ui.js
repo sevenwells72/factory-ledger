@@ -77,7 +77,7 @@ test('the order list reloads by itself only when nobody is using it',()=>{
   const ctx=vm.createContext({state:{ordersLoaded:true,orderReadyWrites:new Set(),...over.state},document:{hidden:false,getElementById:()=>view,...over.document},BACKGROUND_READ:{headers:{'X-FL-Background':'1'}},refreshOrders:o=>{n++;assert.equal(o.quiet,true);assert.equal(o.headers['X-FL-Background'],'1');}});
   vm.runInContext(src+'\nrefreshOrdersQuietly()',ctx);return n;};
  assert.equal(run({}),1);assert.equal(run({document:{hidden:true}}),0);assert.equal(run({view:{offsetParent:null}}),0);assert.equal(run({view:{contains:()=>true}}),0);
- assert.equal(run({view:{querySelector:()=>({})}}),0);assert.equal(run({state:{ordersLoaded:false}}),0);assert.equal(run({state:{orderReadyWrites:new Set(['4'])}}),0);
+ assert.equal(run({view:{querySelector:()=>({})}}),0);assert.equal(run({state:{ordersLoaded:false}}),0);assert.equal(run({state:{loads:{'orders-error':{pending:{}}}}}),0,'a load already running is never replaced');assert.equal(run({state:{orderReadyWrites:new Set(['4'])}}),0);
 });
 
 test('a reload nobody asked for is dropped when the list came into use, or a tick was saved, while it loaded',async()=>{
@@ -85,7 +85,7 @@ test('a reload nobody asked for is dropped when the list came into use, or a tic
  const run=async(quiet,during)=>{let drawn=0,busy=false;const state={ordersLoaded:true,ordersTab:'open',ordersScope:'open:',orderReadyWrites:new Set(),ordersData:['old']};
   const node={setAttribute(){},removeAttribute(){},value:''};
   const ctx=vm.createContext({state,URLSearchParams,String,Boolean,Promise,document:{getElementById:()=>node},hideError(){},SOList:{closeExplanation(){}},ordersListInUse:()=>busy,
-   fetchSalesAPI:async()=>{during({state,use:()=>{busy=true;}});return {orders:[{order_id:1}]};},updateOrdersTabs(){},updateShipByCalendarIndicators(){},renderOrdersList(){drawn++;},renderAttentionStrip(){},showError(){},showLoadError(){}});
+   fetchSalesAPI:async()=>{during({state,use:()=>{busy=true;}});return {orders:[{order_id:1}]};},updateOrdersTabs(){},updateShipByCalendarIndicators(){},renderOrdersList(){drawn++;},renderAttentionStrip(){},markRefreshed(){},beginLoad:()=>()=>true,finishLoad(){},setRefreshFailed(){},showError(){},showLoadError(){}});
   vm.runInContext(src,ctx);await ctx.refreshOrders({quiet});return drawn;};
  assert.equal(await run(true,()=>{}),1);assert.equal(await run(true,c=>c.use()),0);assert.equal(await run(true,c=>{c.state.orderReadyWriteCount=1;}),0);
  assert.equal(await run(false,c=>c.use()),1,'a reload the person asked for is always drawn');
