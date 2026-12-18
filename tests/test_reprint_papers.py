@@ -254,9 +254,16 @@ def test_ready_asks_for_the_papers_until_both_are_printed(client, db_cursor, pap
     saved = add(client, order, 1, pallet_number=2).json()                     # the save that makes the order Ready asks at once
     assert saved['ready_source'] == 'pallets' and saved['papers_prompt'] is True
     assert detail(client, order)['papers_prompt'] is True
+    # Who may print is the rule of the bill's route: any named person, Luz and Miriam too, whoever may enter pallets.
+    for who in ('Arturo', 'Michael', 'Luz', 'Miriam'):
+        seen = look(client, order, who=who)
+        assert seen['can_print_papers'] is True and seen['can_write'] is (who in ('Arturo', 'Michael'))
+    assert printed(bill(client, order, who='Luz', carrier='Luz Freight'))
     assert printed(slip(client, order, headers=named('Arturo')))
-    assert look(client, order)['papers_prompt'] is True                       # the bill is still to print
-    assert printed(bill(client, order))
+    assert look(client, order)['papers_prompt'] is False                      # Luz printed the bill above: both are printed
+    note(db_cursor, order, 'First note')
+    assert look(client, order)['papers_prompt'] is True                       # the slip changed: asked again
+    assert printed(slip(client, order, headers=named('Arturo')))
     assert look(client, order)['papers_prompt'] is False and detail(client, order)['papers_prompt'] is False
     note(db_cursor, order, 'Call before delivery')                            # a Ready order changed after printing: asked again
     assert look(client, order)['papers_prompt'] is True
@@ -325,10 +332,15 @@ def test_the_ship_ticket_shows_the_blocker_and_record_refuses_until_the_papers_a
     assert both['message_es'] == ES + ' Cambió: lista de empaque y conocimiento de embarque.'
     entry = look(client, order)['pallets'][-1]['lines'][0]['id']
     assert remove(client, order, entry).status_code == 201
-    # The slip is printed again: the same draft is recorded.
+    # The draft that was prepared while the papers were changed is refused in the same words.
+    assert record(client, draft, key).json()['detail']['error_code'] == 'PAPERS_CHANGED'
+    # The slip is printed again. "Check again" on the ticket prepares the same entry once more: no blocker now.
     assert printed(slip(client, order, headers=named('Arturo')))
     assert bill_of_lading.ship_blocker(db_cursor, order['id']) is None
-    done = record(client, ready, key)
+    again = prepare(client, order, shipping, key, 100)
+    assert again['can_commit'] is True and 'PAPERS_CHANGED' not in blockers(again)
+    # And the blocked draft itself is recorded: Record asks FL again under the order lock, whatever the draft said.
+    done = record(client, draft, key)
     assert done.status_code == 200, done.text
     assert done.json()['receipt_number'].startswith('SHP-')
 
@@ -488,10 +500,11 @@ def test_a_pallet_put_back_exactly_as_it_was_needs_no_new_papers(client, db_curs
     ship(client, order, shipping, key, 100)
 
 
-def test_a_door_correction_that_leaves_the_order_short_waits_for_the_office_before_it_prints(client, db_cursor, enforce, order, shipping, key):
+@pytest.mark.parametrize('path', ['ticket', 'direct'])
+def test_while_the_office_has_not_chosen_ship_is_not_refused_for_papers_that_cannot_be_reprinted(client, db_cursor, enforce, order, shipping, key, path):
     """Cards B11 and B65 as they are: the order is no longer Ready, Arturo confirms "going out short", and
-    with 131 the papers cannot be printed until Luz or Michael choose "ship as it is". With 134 the shipment
-    waits for those papers."""
+    with 131 the papers cannot be printed until Luz or Michael choose "ship as it is". Ship is never blocked
+    by the office's choice: while the prints are locked, changed papers refuse nothing, in every ship path."""
     db_cursor.execute(UP_131.read_text())
     add(client, order, 3)
     add(client, order, 1, pallet_number=2)
@@ -502,7 +515,53 @@ def test_a_door_correction_that_leaves_the_order_short_waits_for_the_office_befo
     page = look(client, order)
     assert page['short_waiting'] is True and page['papers_prompt'] is False and states(page) == {SLIP: 'changed', BILL: 'changed'}
     assert slip(client, order, headers=named('Arturo')).status_code == 409 and bill(client, order).status_code == 409
-    assert 'PAPERS_CHANGED' in blockers(prepare(client, order, shipping, key, 75))
-    assert approve(client, order, who='Michael').json()['papers_prompt'] is True
+    # Nothing is refused and the pages do not say that Ship waits: Arturo cannot reprint here.
+    assert page['papers_enforced'] is False and detail(client, order, who='Arturo')['papers_enforced'] is False
+    assert bill_of_lading.ship_blocker(db_cursor, order['id']) is None
+    draft = prepare(client, order, shipping, key, 25)
+    assert 'PAPERS_CHANGED' not in blockers(draft) and draft['can_commit'] is True
+    if path == 'ticket':
+        assert record(client, draft, key).status_code == 200                  # the ship ticket records, without the office
+    else:
+        direct = client.post(f"/sales/orders/{order['id']}/ship/commit", headers={'X-API-Key': key},
+                             json={'lines': [{'line_id': order['line']['id'], 'quantity_lb': 25}]})
+        assert direct.status_code == 200 and direct.json()['shipment_id'], direct.text
+
+
+def test_once_the_office_chose_the_papers_can_be_reprinted_and_ship_waits_for_them(client, db_cursor, enforce, order, shipping, key):
+    db_cursor.execute(UP_131.read_text())
+    add(client, order, 3)
+    add(client, order, 1, pallet_number=2)
+    print_both(client, order)
+    wrong = look(client, order)['pallets'][1]['lines'][0]['id']
+    assert remove(client, order, wrong, reason='Damaged at the door').status_code == 201
+    # Not confirmed yet: the order is not "Ready, short", the prints are open, so the reprint is in Arturo's hands.
+    assert look(client, order)['papers_enforced'] is True and 'PAPERS_CHANGED' in blockers(prepare(client, order, shipping, key, 75))
+    assert confirm(client, order).status_code == 201
+    assert 'PAPERS_CHANGED' not in blockers(prepare(client, order, shipping, key, 75))       # locked: nothing refused
+    chosen = approve(client, order, who='Michael').json()
+    assert chosen['papers_prompt'] is True and chosen['papers_enforced'] is True
+    assert 'PAPERS_CHANGED' in blockers(prepare(client, order, shipping, key, 75))           # the prints are open again
     print_both(client, order)
     ship(client, order, shipping, key, 75)
+
+
+def test_the_latest_slip_record_is_always_the_slip_printed_last(client, db_cursor, enforce, order, shipping, key):
+    """Notes A are printed, then B, then A again within two minutes: the third print is a new record, not
+    version 1 again, so the slip reads as current and Ship is not left waiting."""
+    note(db_cursor, order, 'A')
+    assert printed(slip(client, order, headers=named('Arturo')))
+    assert printed(slip(client, order, headers=named('Arturo')))              # the same paper opened again: still one record
+    assert [r['version'] for r in prints(db_cursor, order, SLIP)] == [1]
+    note(db_cursor, order, 'B')
+    assert printed(slip(client, order, headers=named('Arturo')))
+    note(db_cursor, order, 'A')
+    assert printed(slip(client, order, headers=named('Arturo')))
+    rows = prints(db_cursor, order, SLIP)
+    assert [r['version'] for r in rows] == [1, 2, 3] and rows[2]['order_fingerprint'] == rows[0]['order_fingerprint']
+    page = look(client, order)
+    assert page['papers'][SLIP]['state'] == 'current' and page['papers'][SLIP]['version'] == 3
+    assert printed(slip(client, order, headers=named('Arturo')))              # and again at once: the latest record is reused
+    assert len(prints(db_cursor, order, SLIP)) == 3
+    assert bill_of_lading.ship_blocker(db_cursor, order['id']) is None
+    ship(client, order, shipping, key, 100)

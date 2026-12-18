@@ -251,7 +251,7 @@ def view(cur, order_id, me):
             **ready_short.for_page(cur, o, me, confirmation, ready_source),
             # Card B29: whether the bill of lading can be printed from these pallets (migration 133).
             # Card B69: the state of each paper (never printed, current, changed since printed) and the prompt to print.
-            **bill_of_lading.for_page(cur, order_id, o['state']),
+            **bill_of_lading.for_page(cur, order_id, o['state'], me),
             'next_pallet_number': min(max([e['pallet_number'] for e in current], default=0) + 1, 99)}
 
 
