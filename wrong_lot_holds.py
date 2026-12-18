@@ -83,12 +83,10 @@ _DAY = """COALESCE(CASE WHEN eff.effective_record->>'business_date' IS DISTINCT 
 _OUTPUTS = """
     SELECT DISTINCT o.lot_id, l.lot_code, p.id AS product_id, p.name AS product_name, p.brand, p.kosher_tier, raw.id AS entry_id,
            (to_jsonb(p)->>'needs_yoshon')::boolean AS needs_yoshon,
-           COALESCE((wt.draft->'make_customer'->>'needs_yoshon')::boolean,false) AS customer_needs_yoshon,
            raw.receipt_number, """ + _DAY + """ AS made_on
     FROM transactions raw JOIN ledger_current_transactions eff ON eff.id=raw.id
     JOIN ledger_current_transaction_lines o ON o.transaction_id=raw.id AND o.quantity_lb>0
     JOIN lots l ON l.id=o.lot_id JOIN products p ON p.id=o.product_id
-    LEFT JOIN write_tickets wt ON wt.id=raw.ticket_id AND wt.action='make'
     WHERE raw.type IN ('make','pack') AND {where}
     ORDER BY made_on, o.lot_id
 """

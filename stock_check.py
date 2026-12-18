@@ -243,7 +243,7 @@ class _Needs:
         for item, need in inner.items():          # first: a batch inside this one draws from the same stock
             known = self.make(item, need, mine, path + (pid,), yoshon=yoshon) is not None and known
         for item, need in self.swaps(product, wanted).items():
-            self.add(mine, item, need, self.draw(item, need, batch=product), self.rule(product, item)[0])
+            self.add(mine, item, need, self.draw(item, need, batch=product, yoshon=yoshon), self.rule(product, item)[0])
         missing.update(mine)
         left = batches * self.output(product) - lb
         if left > EPSILON:
@@ -314,11 +314,11 @@ def to_make(api, cur):
         else:
             how = 'make' if formulas.get(source) or products[source]['type'] == 'batch' else 'repack'
             free_before = needs.free(source) if source != pid else None
+            # Plan marked demand first, including repacks of finished stock.
+            marked = marked_lb[pid]
+            if marked and not yashan_season.in_season(cur):
+                marked = 0
             if how == 'make':
-                # Plan the marked share first, counting any spare pounds only once.
-                marked = marked_lb[pid]
-                if marked and not yashan_season.in_season(cur):
-                    marked = 0
                 counts = [needs.make(source, lbs, missing, yoshon=required)
                           for lbs, required in ((marked, True), (item['short_lb'] - marked, False))
                           if lbs > EPSILON]
@@ -326,7 +326,8 @@ def to_make(api, cur):
                 status = ('unknown' if batches is None else
                           'short' if any(m['short'] > EPSILON for m in missing.values()) else 'enough')
             else:
-                lacking = needs.draw(source, item['short_lb'])
+                lacking = needs.draw(source, marked, yoshon=True)
+                lacking += needs.draw(source, item['short_lb'] - marked)
                 needs.add(missing, source, item['short_lb'], lacking, None)
                 status = 'short' if lacking > EPSILON else 'enough'
         lacking = {i: n for i, n in needs.total(missing).items() if n['short'] > EPSILON}

@@ -46,11 +46,11 @@ Yashan season (migration 106, cards 02.5-06/-08)
 Off until migration 101's marker exists: every function returns "no rule".
 The caller owns the transaction.
 """
-from typing import Optional
+from typing import Optional, Literal
 
 from fastapi import Depends, HTTPException, Request
 from psycopg2.extras import Json
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator
 
 import kosher_tiers as a12
 import permissions
@@ -124,20 +124,6 @@ def _full(cur, product):
     if row.get('needs_yoshon') is None and 'brand' in product and 'kosher_tier' in product:
         return product
     return dict(product, **row)
-
-
-def make_customer(cur, customer_id, lock):
-    # The customer is an actual selected customers.id. products.customer_id is
-    # an unrelated legacy UUID. Never infer a customer from a product name.
-    cur.execute('''SELECT id,name,active,(to_jsonb(c)->>'needs_yoshon')::boolean AS needs_yoshon
-                   FROM customers c WHERE id=%s''' + (' FOR SHARE' if lock else ''), (customer_id,))
-    customer = cur.fetchone()
-    if not customer or customer['active'] is False:
-        _fail(422, 'CUSTOMER_NOT_FOUND', 'Choose an active customer.', 'Elige un cliente activo.')
-    if customer['needs_yoshon'] is None:
-        _fail(409, 'YOSHON_MARKS_UNAVAILABLE', 'Customer checks are not available yet.',
-              'La verificación por cliente aún no está disponible.')
-    return dict(customer)
 
 
 from contextvars import ContextVar
@@ -608,7 +594,78 @@ def upgrade(api, cur, lot_id, reason, identity):
             'message_es': f'{label} ahora es Yoshon (aprobado por {attestation["actor_name"]}).'}
 
 
+class MarkChange(BaseModel):
+    needs_yoshon: StrictBool
+    previous: StrictBool
+
+    class Config:
+        extra = 'forbid'
+
+
+MarkKind = Literal['product', 'customer']
+
+
+def mark_editor(cur, identity):
+    owner = a12.owner(cur, identity)
+    if not owner or not owner.get('id'):
+        return False
+    cur.execute("SELECT to_regclass('public.person_choices') AS installed")
+    if cur.fetchone()['installed']:
+        cur.execute("SELECT actor_id FROM person_choices WHERE display_name='Michael'")
+        ids = [row['actor_id'] for row in cur.fetchall()]
+        if ids:
+            return ids == [owner['id']]
+    return owner['name'] == 'Michael'
+
+
+def can_edit_marks(cur, identity):
+    if not mark_editor(cur, identity):
+        return False
+    cur.execute("SELECT 1 FROM migration_markers WHERE name='126_yoshon_marks'")
+    return bool(cur.fetchone())
+
+
+def yoshon_mark(cur, identity, kind, record_id, change=None):
+    if not can_edit_marks(cur, identity):
+        _fail(403, 'YOSHON_EDITOR_REQUIRED', 'Only Michael can change Yoshon marks.',
+              'Solo Michael puede cambiar las marcas Yoshon.')
+    table = {'product': 'products', 'customer': 'customers'}[kind]
+    fields = ',brand,kosher_tier' if kind == 'product' else ''
+    cur.execute(f'SELECT id,name,needs_yoshon{fields} FROM {table} WHERE id=%s' +
+                (' FOR UPDATE' if change else ''), (record_id,))
+    row = cur.fetchone()
+    if not row:
+        _fail(404, 'YOSHON_RECORD_MISSING', 'Select the record again.', 'Selecciona el registro de nuevo.')
+    if change:
+        if change.previous != row['needs_yoshon']:
+            _fail(409, 'YOSHON_MARK_CHANGED', 'The mark changed. Select the record again.',
+                  'La marca cambió. Selecciona el registro de nuevo.')
+        if change.needs_yoshon != change.previous:
+            cur.execute(f'UPDATE {table} SET needs_yoshon=%s WHERE id=%s', (change.needs_yoshon, record_id))
+            cur.execute('''INSERT INTO yoshon_mark_changes(kind,record_id,needs_yoshon,actor_id)
+                           VALUES (%s,%s,%s,%s)''', (kind, record_id, change.needs_yoshon, identity['id']))
+            row['needs_yoshon'] = change.needs_yoshon
+    return dict(id=record_id, name=row['name'], needs_yoshon=row['needs_yoshon'],
+                protected_by_rule=kind == 'product' and uses_kosher_oats(dict(row, needs_yoshon=False)))
+
+
 def register_routes(app, api):
+    @app.get('/kosher/yoshon-marks')
+    def marks_available(request: Request, _: bool = Depends(api.verify_api_key)):
+        with api.get_transaction() as cur:
+            return {'available': can_edit_marks(cur, api._actor_identity(request))}
+
+    @app.get('/kosher/yoshon-marks/{kind}/{record_id}')
+    def read_mark(kind: MarkKind, record_id: int, request: Request, _: bool = Depends(api.verify_api_key)):
+        with api.get_transaction() as cur:
+            return yoshon_mark(cur, api._actor_identity(request), kind, record_id)
+
+    @app.post('/kosher/yoshon-marks/{kind}/{record_id}')
+    def change_mark(kind: MarkKind, record_id: int, req: MarkChange, request: Request,
+                    _: bool = Depends(api.verify_api_key)):
+        with api.get_transaction() as cur:
+            return yoshon_mark(cur, api._actor_identity(request), kind, record_id, req)
+
     @app.post('/lots/{lot_id}/kosher-upgrade')
     def kosher_upgrade(lot_id: int, req: UpgradeRequest, request: Request, _: bool = Depends(api.verify_api_key)):
         with api.get_transaction() as cur:

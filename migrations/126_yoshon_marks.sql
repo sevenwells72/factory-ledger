@@ -8,6 +8,17 @@ BEGIN
     END IF;
 END $$;
 
+CREATE TABLE IF NOT EXISTS yoshon_mark_changes (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    kind text NOT NULL CHECK (kind IN ('customer','product')),
+    record_id bigint NOT NULL,
+    needs_yoshon boolean NOT NULL,
+    actor_id integer NOT NULL REFERENCES actors(id),
+    changed_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+ALTER TABLE yoshon_mark_changes ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON yoshon_mark_changes FROM PUBLIC;
+
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS needs_yoshon boolean NOT NULL DEFAULT false;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS needs_yoshon boolean NOT NULL DEFAULT false;
 

@@ -8,7 +8,8 @@ from tests.test_actor_attribution import actors, client
 from tests.test_health_v3 import _add_line, _seed_customer, _seed_order
 from tests.test_kosher_oats_guard import (world, _product, make_body, oats_lots, prepare,
                                          confirmed_commit, pack_body, codes)
-from tests.test_lot_holds import _hold_commit
+from tests.test_trusted_browsers import migrated, people
+from tests.test_write_tickets import headers
 from tests.test_stock_check import day, to_make
 from tests.test_yashan_season import HOLDS, _off_season, seasons_world
 
@@ -45,48 +46,6 @@ def test_seed_is_exact_and_rerunnable(db_cursor, seasons_world):
     db_cursor.execute("UPDATE products SET needs_yoshon=false WHERE id=%s", (w['sunshine']['id'],))
     db_cursor.execute(UP)
     assert kosher_oats.required_tier(db_cursor, w['sunshine'], w['oats']['id']) == 'extra_kosher'
-
-
-@pytest.mark.parametrize('sku,customer,required', [
-    ('regular', 'Sunshine Granola', True), ('regular', 'Sunshine', True),
-    ('regular', 'Setton Farms', True), ('sunshine', 'Sunshine Bakery', True),
-    ('sunshine', 'Setton Farms', True), ('regular', 'Sunshine Bakery', False)])
-def test_make_uses_either_mark(client, db_cursor, marked, actors, sku, customer, required):
-    w, customers = marked
-    db_cursor.execute("UPDATE products SET brand='Renamed' WHERE id=%s", (w[sku]['id'],))
-    key = actors['floor']['key']
-    body = make_body(w[sku], make_customer_id=customers[customer], formula_entry=True)
-    draft = prepare(client, '/make/prepare', body, key)
-    assert draft['draft']['make_customer']['name'] == customer
-    assert oats_lots(draft, w) == {w['ek' if required else 'reg']['id']}
-    _off_season(client, actors)
-    body['ingredient_lots'] = [{'ingredient_product_id': w['oats']['id'], 'lot_id': w['reg']['id']}]
-    assert not prepare(client, '/make/prepare', body, key)['draft'].get('kosher_hold')
-
-
-def test_customer_alone_holds_the_actual_batch_and_alerts(client, db_cursor, marked, actors):
-    w, customers = marked
-    key = actors['floor']['key']
-    body = make_body(w['regular'], make_customer_id=customers['Setton Farms'],
-                     ingredient_lots=[{'ingredient_product_id': w['oats']['id'], 'lot_id': w['reg']['id']}])
-    draft = prepare(client, '/make/prepare', body, key)
-    assert draft['draft']['kosher_hold']['violations'][0]['lot_id'] == w['reg']['id']
-    posted = _hold_commit(client, draft, key)
-    assert posted.status_code == 200, posted.text
-    assert posted.json()['lot_hold']['on_hold']
-    db_cursor.execute("SELECT kind FROM adjustment_alerts WHERE transaction_id=%s", (posted.json()['transaction_id'],))
-    assert db_cursor.fetchone()['kind'] == 'kosher_oats_hold'
-
-
-def test_changed_or_invalid_customer_rejected(client, db_cursor, marked, actors):
-    w, customers = marked
-    key = actors['floor']['key']
-    body = make_body(w['regular'], make_customer_id=customers['Sunshine Bakery'])
-    draft = prepare(client, '/make/prepare', body, key)
-    db_cursor.execute('UPDATE customers SET needs_yoshon=true WHERE id=%s', (body['make_customer_id'],))
-    assert confirmed_commit(client, draft, key).status_code == 409
-    db_cursor.execute('UPDATE customers SET active=false WHERE id=%s', (body['make_customer_id'],))
-    assert codes(prepare(client, '/make/prepare', body, key, confirm=False)) == ['CUSTOMER_NOT_FOUND']
 
 
 def test_pack_follows_target_and_source_marks_after_rename(client, db_cursor, marked, actors):
@@ -132,7 +91,7 @@ def test_regular_stock_is_not_available_to_a_marked_customer(client, db_cursor, 
     assert lines[line]['readiness']['shortage_lb'] == 10
     _off_season(client, actors)
     assert kosher_tiers.sale_lots(db_cursor, pid, lots, customer_id=customer) == lots
-    body = make_body(w['regular'], make_customer_id=customer)
+    body = make_body(w['regular'])
     assert oats_lots(prepare(client, '/make/prepare', body, key), w) == {w['reg']['id']}
 
 
@@ -148,11 +107,12 @@ def test_owner_release_still_allows_a_marked_order(client, db_cursor, marked, ac
     assert kosher_tiers.sale_lots(db_cursor, w['sunshine']['id'], lots, customer_id=customer) == lots
 
 
-def test_wrong_lot_check_keeps_the_customer_for_a_stock_product(client, db_cursor, marked, actors):
+def test_wrong_lot_check_uses_marked_product(client, db_cursor, marked, actors):
     import wrong_lot_holds
     w, customers = marked
     key = actors['floor']['key']
-    body = make_body(w['regular'], make_customer_id=customers['Setton Farms'])
+    db_cursor.execute('UPDATE products SET needs_yoshon=true WHERE id=%s', (w['regular']['id'],))
+    body = make_body(w['regular'])
     draft = prepare(client, '/make/prepare', body, key)
     made = confirmed_commit(client, draft, key).json()
     decision = wrong_lot_holds.decide(db_cursor, {
@@ -310,3 +270,72 @@ def test_timed_stock_walk(db_cursor, marked):
         print('10,000 Makes, first walk and 99 cache hits in seconds', after-start, time.perf_counter()-after)
     finally:
         kosher_oats.request_outputs.reset(token)
+
+
+@pytest.mark.parametrize('kind', ['product', 'customer'])
+def test_only_michael_can_set_and_remove_marks(client, db_cursor, marked, actors, people, kind):
+    w, customers = marked
+    target = w['regular']['id'] if kind == 'product' else customers['Sunshine Bakery']
+    path = f'/kosher/yoshon-marks/{kind}/{target}'
+    owner = headers(actors['owner']['key'])
+    change = {'previous': False, 'needs_yoshon': True}
+    for role in ['floor', 'office']:
+        assert client.post(path, headers=headers(actors[role]['key']), json=change).status_code == 403
+    db_cursor.execute("UPDATE actors SET role='owner' WHERE id=%s", (actors['office']['id'],))
+    import main
+    main._reset_actor_cache()
+    assert client.post(path, headers=headers(actors['office']['key']), json=change).status_code == 403
+    assert client.get(path, headers=owner).json()['needs_yoshon'] is False
+    saved = client.post(path, headers=owner, json=change)
+    assert saved.status_code == 200 and saved.json()['needs_yoshon'], saved.text
+    assert client.post(path, headers=owner, json=change).status_code == 409
+    draft = prepare(client, '/make/prepare', make_body(w['regular'], formula_entry=True), actors['floor']['key'])
+    assert oats_lots(draft, w) == {w['ek' if kind == 'product' else 'reg']['id']}
+    assert 'make_customer' not in draft['draft']
+    cleared = client.post(path, headers=owner, json={'previous': True, 'needs_yoshon': False})
+    assert not cleared.json()['needs_yoshon']
+    db_cursor.execute('SELECT actor_id,needs_yoshon FROM yoshon_mark_changes ORDER BY id')
+    assert [(r['actor_id'], r['needs_yoshon']) for r in db_cursor.fetchall()] == [(people['michael'], True), (people['michael'], False)]
+
+
+def test_removing_mark_preserves_brand_requirement(client, marked, actors, people):
+    w, _ = marked
+    path = '/kosher/yoshon-marks/product/' + str(w['sunshine']['id'])
+    response = client.post(path, headers=headers(actors['owner']['key']), json={'previous': True, 'needs_yoshon': False})
+    assert response.json()['protected_by_rule'] and not response.json()['needs_yoshon']
+
+
+def test_marked_reservations_use_eligible_lots_first(db_cursor, marked, monkeypatch):
+    import main
+    from fastapi import HTTPException
+    from tests.test_kosher_oats_guard import _lot
+    from tests.test_sales_order_readiness import _allocate
+    w, customers = marked
+    pid = _product(db_cursor, 'split', 'finished', w['token'])['id']
+    regular = _lot(db_cursor, pid, 'REG-' + w['token'], 10, 2)
+    eligible = _lot(db_cursor, pid, 'OK-' + w['token'], 10, 1)
+    monkeypatch.setattr(kosher_oats, 'regular_output_ids', lambda cur: [regular['id']])
+    first, _ = _seed_order(db_cursor, customers['Setton Farms'], w['token'], ship_date=day(1))
+    _allocate(db_cursor, first, _add_line(db_cursor, first, pid, 10), pid, 10)
+    second, _ = _seed_order(db_cursor, customers['Sunshine Granola'], w['token'], ship_date=day(2))
+    line = _add_line(db_cursor, second, pid, 10)
+    for lot in [None, eligible['id']]:
+        with pytest.raises(HTTPException):
+            main._validate_allocation_addition(db_cursor, {'line_id':line, 'quantity_lb':10, 'product_id':pid,
+                                                           'sku':'split'}, 10, lot_id=lot)
+    with pytest.raises(HTTPException):
+        main._sales_order_ship_plan(db_cursor, pid, line, 10, require_full=True)
+
+
+def test_repack_for_marked_customer_excludes_regular_output(client, db_cursor, marked, monkeypatch):
+    from tests.test_kosher_oats_guard import _lot
+    w, customers = marked
+    parent = _product(db_cursor, 'source', 'finished', w['token'])['id']
+    small = _product(db_cursor, 'small', 'finished', w['token'], parent_batch_product_id=parent)
+    regular = _lot(db_cursor, parent, 'SOURCE-' + w['token'], 15, 1)
+    monkeypatch.setattr(kosher_oats, 'regular_output_ids', lambda cur: [regular['id']])
+    for customer in ('Setton Farms', 'Sunshine Bakery'):
+        order, _ = _seed_order(db_cursor, customers[customer], w['token'], ship_date=day(2))
+        _add_line(db_cursor, order, small['id'], 5)
+    item, = to_make(client)
+    assert item['how'] == 'repack' and item['missing'][0]['short_lb'] == 5

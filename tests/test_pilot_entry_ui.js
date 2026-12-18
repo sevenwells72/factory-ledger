@@ -645,11 +645,3 @@ for(const lang of ['en','es'])test('Ship sends paper choices separately from pro
   assert.equal('bol_reference' in b,false);assert.equal('no_signed_copy_note' in b,false);
   none.checked=false;none.onchange();assert.equal(h.field('bol_reference').required,true);
 });
-
-test('Make binds a selected customer by ID and leaves stock Makes unchanged',async()=>{
-  const h=await harness('make');await h.pick('product');await h.pick('make_customer');
-  h.field('batches').value='2';h.submit();
-  assert.equal(h.tickets[0].body.make_customer_id,7);
-  const stock=await harness('make');await stock.pick('product');stock.field('batches').value='2';stock.submit();
-  assert.equal('make_customer_id' in stock.tickets[0].body,false);
-});
