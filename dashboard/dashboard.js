@@ -4204,6 +4204,10 @@
     if (data.confirmation_available && orderGrant('update_order_header')) {
       html += '<a data-fl-write-ui class="btn-secondary" href="order-confirmation.html?order=' + encodeURIComponent(data.order_id) + '">Confirmation email / Correo de confirmación</a>';
     }
+    // The "ready for pickup" email: only while the order is open, marked Ready and not fully shipped.
+    if (data.confirmation_available && orderGrant('update_order_header') && data.state === 'open' && flag.ready && data.fulfillment !== 'shipped') {
+      html += '<a data-fl-write-ui class="btn-secondary" href="order-confirmation.html?kind=pickup&amp;order=' + encodeURIComponent(data.order_id) + '">Ready for pickup email / Correo de listo para recoger</a>';
+    }
     if (data.state === 'open' && data.fulfillment !== 'shipped') html += '<button type="button" data-fl-write-ui class="btn-secondary so-pick-sheet-btn" title="Opens a sheet to print and tape to the pallet: products and quantities left to ship, no prices.">Pick sheet</button>';
     if (data.state !== 'cancelled') html += `<button type="button" data-fl-write-ui class="btn-secondary so-packing-slip-btn" title="Opens a printable PDF. Before shipping it lists the oldest lots first; after shipping, the lots actually shipped.">Packing slip</button>`;
     for (const action of (data.state === 'open' ? ['close', 'cancel'] : ['reopen']).filter(orderExitGrant)) html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="${action}" data-order-id="${escAttr(data.order_id)}">${action[0].toUpperCase() + action.slice(1)}</button>`;
