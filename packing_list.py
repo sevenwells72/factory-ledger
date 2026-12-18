@@ -25,7 +25,8 @@ None, and the slip stays exactly as it was, when pallet entry is off or the orde
 
 A label date is a date read from a pallet label. It is never a lot code and is never printed as one;
 the LOT # column stays with the slip's own rule (oldest lots first before shipping, real lots after).
-This module only reads.
+That rule and the slip's order header live here too (`slip_order`, `slip_lots`), so the slip and the paper
+state of card B69 (`bill_of_lading.slip_now`) read the same data. This module only reads.
 """
 import math
 from datetime import datetime
