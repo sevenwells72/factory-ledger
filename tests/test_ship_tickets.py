@@ -370,7 +370,8 @@ def test_ship_lot_list_shows_the_supplier_lot_exactly_as_recorded(client,db_curs
     unidentified=supplier_marked_lot(db_cursor,pid,120,None,identity='unidentified')
     unknown=supplier_marked_lot(db_cursor,pid,125,'UNKNOWN',identity='unidentified')
     nothing=supplier_marked_lot(db_cursor,pid,130)
-    words=supplier_marked_lot(db_cursor,pid,140,'N/A - FOUND INVENTORY')
+    words=supplier_marked_lot(db_cursor,pid,140,'n/a')
+    begins=supplier_marked_lot(db_cursor,pid,145,'N/A-4471B')
     blank=supplier_marked_lot(db_cursor,pid,150,'  ')
     pooled=supplier_marked_lot(db_cursor,pid,160,None,lot_type='commingled',listed=('77-A','88-B','77-a','N/A'))
     moved=supplier_marked_lot(db_cursor,pid,170,'OWN-1',listed=('LIST-2',))
@@ -382,7 +383,9 @@ def test_ship_lot_list_shows_the_supplier_lot_exactly_as_recorded(client,db_curs
         same_a|{'supplier_lot':{'kind':'supplier','code':'4471b'}},
         same_b|{'supplier_lot':{'kind':'supplier','code':'4471b'}},       # one supplier lot on two CNS lots: both listed
         unidentified,unknown,                                            # marked unidentified is not proof of "No lot on label"
-        nothing,words,blank,                                             # no supplier lot information: nothing shown, nothing made up
+        nothing,words,                                                   # no supplier lot information: nothing shown, nothing made up
+        begins|{'supplier_lot':{'kind':'supplier','code':'N/A-4471B'}},   # a real number that only begins like a placeholder
+        blank,
         pooled|{'supplier_lot':{'kind':'pooled','codes':['77-A','88-B']}}, # pooled stock: every number, none named as the lot's own
         moved|{'supplier_lot':{'kind':'pooled','codes':['OWN-1','LIST-2']}},
         one_listed|{'supplier_lot':{'kind':'pooled','codes':['ONLY-1']}}]
@@ -442,9 +445,21 @@ def test_no_lot_on_label_shows_only_for_the_explicit_receive_choice(client,db_cu
     # The number is found later (supplier-lot correction): the number wins over the old choice.
     db_cursor.execute("UPDATE lots SET supplier_lot_code='LATER-9',identity_status='identified' WHERE id=%s",(chosen['lot_id'],))
     assert marks()[chosen['lot_id']]=={'kind':'supplier','code':'LATER-9'}
+    # Also a corrected number that begins like a placeholder: shown exactly, never "No lot on label".
+    for code in ('N/A-4471B','MULTIPLE-7'):
+        db_cursor.execute('UPDATE lots SET supplier_lot_code=%s WHERE id=%s',(code,chosen['lot_id']))
+        assert marks()[chosen['lot_id']]=={'kind':'supplier','code':code}
+    # A voided delivery no longer says anything about the label.
+    db_cursor.execute('UPDATE lots SET supplier_lot_code=NULL WHERE id=%s',(chosen['lot_id'],))
+    assert marks()[chosen['lot_id']]=={'kind':'no_lot'}
+    db_cursor.execute("INSERT INTO transactions(type) VALUES('receive') RETURNING id");other=db_cursor.fetchone()['id']
+    db_cursor.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES(%s,%s,%s,5)',(other,pid,chosen['lot_id']))
+    r=client.post(f'/void/{txn}',json={'reason':'B54 test: delivery entered by mistake'},headers=headers());assert r.status_code==200,r.text
+    assert chosen['lot_id'] in marks()
+    assert marks()[chosen['lot_id']] is None
 
 @pytest.mark.parametrize('change',['ALTER TABLE lot_supplier_codes RENAME TO lot_supplier_codes_gone','ALTER TABLE lots RENAME COLUMN lot_type TO lot_type_gone',
-                                   'ALTER TABLE write_tickets RENAME COLUMN result_ref TO result_ref_gone'])
+                                   'ALTER TABLE write_tickets RENAME COLUMN payload TO payload_gone'])
 def test_ship_lot_list_still_answers_when_the_database_lacks_the_supplier_lot_schema(client,db_cursor,shipping,actors,change,caplog):
     pid=shipping['products']['food'];key=actors['floor']['key']
     marked=supplier_marked_lot(db_cursor,pid,100,'4471B');plain=supplier_marked_lot(db_cursor,pid,110)

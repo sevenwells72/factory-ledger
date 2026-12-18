@@ -137,7 +137,8 @@ def for_pick_list(cur, lot_ids):
     {'kind': 'pooled', 'codes': [..]} several numbers on one CNS lot: all listed, none named as the lot's own;
     {'kind': 'no_lot'}                the Receive entry on file says "No lot on label".
     A lot with no supplier lot information is left out: nothing is shown and nothing is made up.
-    A word such as MULTIPLE or N/A is no supplier lot number. A lot marked unidentified is not
+    Only the placeholders in PLACEHOLDERS are no number; anything else is shown exactly as
+    recorded, also a number that begins with N/A. A lot marked unidentified is not
     proof of "No lot on label": a blank or UNKNOWN number and found stock are marked the same way.
     Only the choice itself counts, as the delivery's own committed entry stores it
     (`no_supplier_lot` on the receive ticket), while that delivery still stands.
@@ -163,9 +164,9 @@ def _pick_list(cur, ids):
     lots, several, out = cur.fetchall(), by_lot(cur, ids), {}
     for lot in lots:
         own = (lot['supplier_lot_code'] or '').strip()
-        codes = [own] if _is_number(own) else []
-        for code in several.get(lot['id'], []):
-            if _is_number(code) and code.casefold() not in {c.casefold() for c in codes}:
+        codes = [] if missing(own) else [own]
+        for code in several.get(lot['id'], []):     # by_lot already leaves the placeholders out
+            if code.casefold() not in {c.casefold() for c in codes}:
                 codes.append(code)
         if codes and (len(codes) > 1 or lot['id'] in several or lot['lot_type'] == 'commingled'):
             out[lot['id']] = {'kind': 'pooled', 'codes': codes}
@@ -173,13 +174,14 @@ def _pick_list(cur, ids):
             out[lot['id']] = {'kind': 'supplier', 'code': codes[0]}
     rest = [i for i in ids if i not in out]
     if rest:
+        # From the lots' own receive lines to their tickets: lot_id, transaction id and ticket id are indexed.
         cur.execute("""SELECT DISTINCT tl.lot_id
-            FROM write_tickets w CROSS JOIN LATERAL jsonb_array_elements_text(
-                     COALESCE(w.result_ref->'transaction_ids', '[]'::jsonb)) AS r(id)
-            JOIN ledger_current_transactions t ON t.id=(r.id)::integer AND t.effective_status='posted'
-            JOIN ledger_current_transaction_lines tl ON tl.transaction_id=t.id
-            WHERE w.action='receive' AND w.status='committed' AND w.payload->>'no_supplier_lot'='true'
-              AND tl.lot_id=ANY(%s) AND tl.quantity_lb>0""", (rest,))
+            FROM transaction_lines tl
+            JOIN transactions raw ON raw.id=tl.transaction_id AND raw.type='receive'
+            JOIN ledger_current_transactions t ON t.id=raw.id AND t.effective_status='posted'
+            JOIN write_tickets w ON w.id=raw.ticket_id
+            WHERE tl.lot_id=ANY(%s) AND tl.quantity_lb>0
+              AND w.action='receive' AND w.status='committed' AND w.payload->>'no_supplier_lot'='true'""", (rest,))
         for row in cur.fetchall():
             out[row['lot_id']] = {'kind': 'no_lot'}
     return out
