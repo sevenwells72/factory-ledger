@@ -44,7 +44,9 @@ test('Low stock starts hidden, including when navigation CSS sets display:flex; 
   assert.match(link[0], /\bid="stock-levels-link"/);
   assert.match(link[0], /\bhidden\b/);
   assert.match(link[0], /style="display:none"/);
-  assert.match(html, /dashboard\.js\?v=111/);
+  // 111 introduced the hidden link. Later builds also refresh the cached script.
+  const version = html.match(/<script\b[^>]*\bsrc="dashboard\.js\?v=(\d+)"/);
+  assert.ok(version && Number(version[1]) >= 111, 'load dashboard.js v111 or later');
 });
 
 test('the existing supplies response shows Low stock only with 180, and hides it again after undo', async () => {
