@@ -55,7 +55,7 @@ export async function checkOrderDrafts(page, base) {
   const order = await (await recorded).json();
   assert.ok(order.order_id);
   await page.goto(base + '/dashboard/index.html?searchRecord=' + encodeURIComponent(JSON.stringify({type:'order',id:order.order_id})));
-  await page.locator('#order-detail-view a[href*="order-confirmation.html"]').click();
+  await page.locator('#order-detail-view a[href^="order-confirmation.html?order="]').click();
   await button('Send confirmation').waitFor();
   assert.equal(await button('Send confirmation').isDisabled(), true);
   assert.match(await page.locator('main').innerText(), /Person Browser Cases/);

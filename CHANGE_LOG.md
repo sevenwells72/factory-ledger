@@ -77,6 +77,13 @@
 
 ---
 
+## 2026-12-17 20:12 — Ready for pickup email to the customer, reviewed and sent by Luz with one click (B47)
+- **File(s) changed:** `order_confirmation.py`, `order_drafts.py`, `permissions.py`, `order-confirmation.js`, `order-confirmation.html`, `dashboard.js`, `index.html`, `test_pickup_email.py`, `test_pickup_email_ui.js`, `test_named_actor_writes.py`, `routes.jsonl`, `openapi.jsonl`, `order-drafts.md`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** The order confirmation module now also writes a ready for pickup email: same review screen (kind=pickup), same rules (one reviewed attempt reserved before sending, never automatic, second copy only after confirming, uncertain result checked by the owner), same table with the kind kept inside the stored envelope, and the same off switch ORDER_CONFIRMATION_EMAIL_ENABLED, which stays off. It may be sent only for an open order that is Ready with something left to ship. New routes under /order-pickup-emails. No database change
+- **Why:** The missing part of requirement B47 (Michael, 2026-12-17); no email may reach a customer until Michael turns the switch on
+
+---
+
 ## 2026-12-17 19:51 — Release group 3 live (356, 351, database change 121): changelog row 422, tracker and work queue; group 4 branch updated with main
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `MASTER-TRACKER.md`, `WORK-QUEUE.md`
 - **What changed:** Row 422 records the release of group 3 on 2026-12-17 7:46 PM ET (main fda22007, 121 applied, TEST draft saved and discarded). Tracker rows B20, B22 and B45 are LIVE; B32, B34 and B68 become LIVE with this pull request (release group 4); totals 38 LIVE, 0 waiting. Work queue marks group 3 LIVE. Main was merged into the group 4 release branch.

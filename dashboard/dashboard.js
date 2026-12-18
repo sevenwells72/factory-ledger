@@ -4458,6 +4458,10 @@
     if (data.confirmation_available && orderGrant('update_order_header')) {
       html += '<a data-fl-write-ui class="btn-secondary" href="order-confirmation.html?order=' + encodeURIComponent(data.order_id) + '">Confirmation email / Correo de confirmación</a>';
     }
+    // The "ready for pickup" email: only while the order is open, marked Ready and not fully shipped.
+    if (data.confirmation_available && orderGrant('update_order_header') && data.state === 'open' && flag.ready && data.fulfillment !== 'shipped') {
+      html += '<a data-fl-write-ui class="btn-secondary" href="order-confirmation.html?kind=pickup&amp;order=' + encodeURIComponent(data.order_id) + '">Ready for pickup email / Correo de listo para recoger</a>';
+    }
     if (data.state === 'open' && data.fulfillment !== 'shipped') html += '<button type="button" data-fl-write-ui class="btn-secondary so-pick-sheet-btn" title="Opens a sheet to print and tape to the pallet: products and quantities left to ship, no prices.">Pick sheet</button>';
     // Pallet entry (card B28): its own page; only a record, nothing ships from there.
     if (data.state === 'open') html += `<a data-fl-write-ui class="btn-secondary so-pallets-link" href="pallets.html?order=${encodeURIComponent(data.order_id)}" title="What is on each pallet (product, label date, count), compared with this order.">Pallets</a>`;
