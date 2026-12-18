@@ -98,7 +98,7 @@ Michael wants every job to keep running when he is away. No session waits in its
 2. Keep working. Take the next job in your lane. If the question blocks the only job you have, build the most cautious choice (the one that blocks nobody on the floor, changes no stock, and is easiest to undo) and say so in the pull request, or skip the job.
 3. When you finish each job, look at your open `question` issues for an answer.
 
-**The question desk** is a Claude session that runs every hour. It reads open `question` issues and answers from what Michael has already decided: this file, `docs/process/MASTER-TRACKER.md`, `docs/audits/`, `CLAUDE.md` and the change logs. An answer names the decision it comes from, and the issue gets the label `answered`. An answer from the question desk carries the same weight as the recorded decision it quotes, and no more.
+**The question desk** is a Claude session that runs every hour. It reads open `question` issues and answers from what Michael has already decided: this file, every `docs/process/DECISIONS-*.md` file (newest first; a newer decision wins over an older one), `docs/process/MASTER-TRACKER.md`, `docs/audits/`, `CLAUDE.md` and the change logs. An answer names the decision it comes from, and the issue gets the label `answered`. An answer from the question desk carries the same weight as the recorded decision it quotes, and no more.
 
 **What the question desk never answers.** It labels these `needs-michael`, and they go into his daily report:
 
