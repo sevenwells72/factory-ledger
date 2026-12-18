@@ -16169,8 +16169,8 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                           so.state, so.state_reason, so.state_note,
                           so.state_changed_at, so.state_changed_by, so.related_so_id,
                           so.customer_po, so.external_order_reference,
-                          COALESCE(sof.ready, false) AS ready, sof.ready_at,
-                          __READY_SOURCE__ AS ready_source
+                          COALESCE(sof.ready, false) AS ready, sof.ready_at, sof.ready_by,
+                          sof.note AS ready_note, __READY_SOURCE__ AS ready_source
                    FROM sales_orders so
                    JOIN customers c ON c.id = so.customer_id
                    LEFT JOIN sales_order_flags sof ON sof.so_number = so.order_number
@@ -16438,7 +16438,13 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
             }
             order.update(readiness_by_order[order_id])
             # Card B11: whether Ready comes from the pallets (migration 130) and, if this order is Ready that way, how.
+            # Everything the page says about Ready comes from this one row: the mark, who, when, the note
+            # and where it came from. The page never has to join it with an older list answer.
             order["ready_from_pallets"] = ready_by_pallets
+            order["ready"] = bool(row["ready"])
+            order["ready_at"] = row["ready_at"].isoformat() if row["ready_at"] else None
+            order["ready_by"] = row["ready_by"]
+            order["ready_note"] = row["ready_note"]
             order["ready_source"] = row["ready_source"] if row["ready"] else None
             return order
     except HTTPException:
