@@ -27,6 +27,7 @@ A label date is a date read from a pallet label. It is never a lot code and is n
 the LOT # column stays with the slip's own rule (oldest lots first before shipping, real lots after).
 This module only reads.
 """
+import math
 from datetime import datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -161,3 +162,242 @@ def build(cur, order_id):
             'pallets': [_pallet_row(e, e['on_floor_lb']) for e in sorted(current, key=place)],
             'pallets_left': [_pallet_row(e, e['lb'] - e['on_floor_lb']) for e in sorted(current + left + removed_left, key=place)
                              if e['lb'] - e['on_floor_lb'] > pallet_entry.EPS]}
+
+
+def slip_order(cur, order_id):
+    """The packing slip's order header and customer, or None. `main.py::def generate_packing_slip` and the
+    paper state of card B69 (`bill_of_lading.py::def slip_now`) both read the slip's data here."""
+    cur.execute("""
+        SELECT so.id, so.order_number, so.order_date, so.requested_ship_date,
+               so.status, so.notes, so.state,
+               c.name AS customer_name, c.address AS customer_address
+        FROM sales_orders so
+        JOIN customers c ON c.id = so.customer_id
+        WHERE so.id = %s
+    """, (order_id,))
+    return cur.fetchone()
+
+
+def slip_lots(api, cur, order_id, forecast=True):
+    """(the order's lines, the slip's lot lines, whether a shipment of the order stands).
+
+    The slip's own rule, moved here unchanged from `main.py::def generate_packing_slip` so the paper state of
+    card B69 reads the same data: once a shipment stands, the lots that really left; before that, a forecast
+    of the oldest lots in stock. `forecast=False` leaves the forecast out (no lot lines before a shipment):
+    the paper state does not depend on which lots are in stock today."""
+    # ── Fetch order lines ──
+    cur.execute("""
+        SELECT sol.id, sol.product_id, p.name AS product_name,
+               sol.quantity_lb, sol.quantity_shipped_lb,
+               p.case_size_lb, sol.line_status, sol.ordered_quantity,
+               COALESCE(p.is_service, false) AS is_service
+        FROM sales_order_lines sol
+        JOIN products p ON p.id = sol.product_id
+        WHERE sol.sales_order_id = %s AND sol.line_status != 'cancelled'
+        ORDER BY sol.id
+    """, (order_id,))
+    lines = cur.fetchall()
+
+    # ── Lot allocation: actual shipment data or FIFO preview ──
+    line_allocations = []
+
+    # Check if this order has committed shipment records
+    cur.execute("""
+        SELECT s.id
+        FROM shipments s
+        JOIN shipment_lines sl ON sl.shipment_id = s.id
+        JOIN ledger_current_transactions t ON t.id = sl.transaction_id
+        WHERE s.sales_order_id = %s
+          AND t.effective_status = 'posted'
+        LIMIT 1
+    """, (order_id,))
+    has_shipments = cur.fetchone() is not None
+
+    if has_shipments:
+        # ── Post-shipment: pull actual lot allocations from shipment records ──
+        cur.execute("""
+            SELECT p.name AS product_name, p.case_size_lb,
+                   l.lot_code, l.supplier_lot_code,
+                   ABS(tl.quantity_lb) AS quantity_lb
+            FROM shipment_lines sl
+            JOIN ledger_current_transactions t ON t.id = sl.transaction_id
+                AND t.effective_status = 'posted'
+            JOIN ledger_current_transaction_lines tl ON tl.transaction_id = sl.transaction_id
+            JOIN lots l ON l.id = tl.lot_id
+            JOIN products p ON p.id = tl.product_id
+            WHERE sl.shipment_id IN (
+                SELECT s.id FROM shipments s WHERE s.sales_order_id = %s
+            )
+            AND tl.quantity_lb != 0
+            ORDER BY p.name, l.created_at ASC
+        """, (order_id,))
+        shipped_lots = cur.fetchall()
+
+        for row in shipped_lots:
+            product_name = row['product_name']
+            case_size = float(row['case_size_lb']) if row['case_size_lb'] else None
+            qty = float(row['quantity_lb'])
+
+            product_lower = product_name.lower()
+            non_weight_keywords = ('pallet', 'freight', 'delivery', 'surcharge', 'charge', 'fee')
+            is_non_weight = any(kw in product_lower for kw in non_weight_keywords)
+
+            if is_non_weight:
+                qty_display = str(int(qty)) if qty == int(qty) else str(qty)
+            elif case_size and case_size > 0:
+                cases = round(qty / case_size)
+                qty_display = f"{qty:g} lb \u00b7 {cases} units"
+            else:
+                qty_display = f"{qty:g} lb"
+
+            line_allocations.append({
+                "product_name": product_name,
+                "lot_code": row['lot_code'],
+                "supplier_lot_code": row['supplier_lot_code'],
+                "qty_display": qty_display
+            })
+
+        # Include non-weight order lines that may not have shipment lot records
+        shipped_product_names = {r['product_name'] for r in shipped_lots}
+        for line in lines:
+            product_name = line['product_name']
+            product_lower = product_name.lower()
+            non_weight_keywords = ('pallet', 'freight', 'delivery', 'surcharge', 'charge', 'fee')
+            is_non_weight = (line['is_service'] if line['ordered_quantity'] is not None else
+                             line['is_service'] or any(kw in product_lower for kw in non_weight_keywords))
+            if is_non_weight and product_name not in shipped_product_names:
+                count = float(line['ordered_quantity'] if line['ordered_quantity'] is not None else line['quantity_lb'])
+                qty_display = f"{count:g}"
+                line_allocations.append({
+                    "product_name": product_name,
+                    "lot_code": "N/A",
+                    "qty_display": qty_display
+                })
+
+    elif forecast:
+        # ── Pre-shipment: FIFO lot allocation preview ──
+        for line in lines:
+            product_name = line['product_name']
+            qty_lb = float(line['quantity_lb'])
+            remaining_lb = qty_lb - float(line['quantity_shipped_lb'])
+            case_size = float(line['case_size_lb']) if line['case_size_lb'] else None
+
+            # Detect non-weight items
+            product_lower = product_name.lower()
+            non_weight_keywords = ('pallet', 'freight', 'delivery', 'surcharge', 'charge', 'fee')
+            is_non_weight = (line['is_service'] if line['ordered_quantity'] is not None else
+                             line['is_service'] or any(kw in product_lower for kw in non_weight_keywords))
+
+            if is_non_weight:
+                count = float(line['ordered_quantity'] if line['ordered_quantity'] is not None else line['quantity_lb'])
+                qty_display = f"{count:g}"
+                line_allocations.append({
+                    "product_name": product_name,
+                    "lot_code": "N/A",
+                    "qty_display": qty_display
+                })
+                continue
+
+            # Query FIFO lots
+            cur.execute(f"""
+                SELECT l.id, l.lot_code, l.supplier_lot_code,
+                       COALESCE(SUM(tl.quantity_lb), 0) AS available
+                FROM lots l
+                LEFT JOIN {api.POSTED_LINES} tl ON tl.lot_id = l.id
+                WHERE l.product_id = %s
+                GROUP BY l.id
+                HAVING COALESCE(SUM(tl.quantity_lb), 0) > 0
+                ORDER BY COALESCE(l.received_at, l.created_at) ASC
+            """, (line['product_id'],))
+            lots = cur.fetchall()
+
+            remaining_need = remaining_lb if remaining_lb > 0 else qty_lb
+            allocated = False
+            for lot in lots:
+                if remaining_need <= 0:
+                    break
+                avail = float(lot['available'])
+                take = min(avail, remaining_need)
+                qty_display_val = take
+                if case_size and case_size > 0:
+                    cases = round(take / case_size)
+                    qty_display = f"{take:g} lb \u00b7 {cases} units"
+                else:
+                    qty_display = f"{take:g} lb"
+                line_allocations.append({
+                    "product_name": product_name,
+                    "lot_code": lot['lot_code'],
+                    "supplier_lot_code": lot['supplier_lot_code'],
+                    "qty_display": qty_display
+                })
+                remaining_need -= take
+                allocated = True
+
+            if remaining_need > 0:
+                # Shortfall — show INSUFFICIENT row
+                if case_size and case_size > 0:
+                    short_cases = math.ceil(remaining_need / case_size)
+                    qty_display = f"{remaining_need:g} lb \u00b7 {short_cases} units"
+                else:
+                    qty_display = f"{remaining_need:g} lb"
+                insufficient_entry = {
+                    "product_name": product_name,
+                    "lot_code": "INSUFFICIENT",
+                    "qty_display": qty_display
+                }
+                # Check if unpacked batch inventory exists for this FG product.
+                # If /make was run but /pack was not, batch inventory sits idle
+                # while the FG SKU shows zero on-hand.
+                cur.execute(f"""
+                    SELECT p2.name AS batch_name,
+                           COALESCE(SUM(tl.quantity_lb), 0) AS batch_available
+                    FROM products p
+                    JOIN products p2 ON p2.id = p.parent_batch_product_id
+                    JOIN lots l ON l.product_id = p2.id
+                    JOIN {api.POSTED_LINES} tl ON tl.lot_id = l.id
+                    WHERE p.id = %s AND p.parent_batch_product_id IS NOT NULL
+                    GROUP BY p2.name
+                    HAVING COALESCE(SUM(tl.quantity_lb), 0) > 0
+                """, (line['product_id'],))
+                batch_row = cur.fetchone()
+                if batch_row:
+                    batch_avail = float(batch_row['batch_available'])
+                    insufficient_entry["batch_hint"] = (
+                        f"Note: {batch_avail:g} lb of {batch_row['batch_name']} is available "
+                        f"— run /pack to convert to finished goods."
+                    )
+                line_allocations.append(insufficient_entry)
+            elif not allocated:
+                # No lots at all
+                if case_size and case_size > 0:
+                    cases = round(qty_lb / case_size)
+                    qty_display = f"{qty_lb:g} lb \u00b7 {cases} units"
+                else:
+                    qty_display = f"{qty_lb:g} lb"
+                insufficient_entry = {
+                    "product_name": product_name,
+                    "lot_code": "INSUFFICIENT",
+                    "qty_display": qty_display
+                }
+                # Same batch-inventory cross-reference for zero-lot case
+                cur.execute(f"""
+                    SELECT p2.name AS batch_name,
+                           COALESCE(SUM(tl.quantity_lb), 0) AS batch_available
+                    FROM products p
+                    JOIN products p2 ON p2.id = p.parent_batch_product_id
+                    JOIN lots l ON l.product_id = p2.id
+                    JOIN {api.POSTED_LINES} tl ON tl.lot_id = l.id
+                    WHERE p.id = %s AND p.parent_batch_product_id IS NOT NULL
+                    GROUP BY p2.name
+                    HAVING COALESCE(SUM(tl.quantity_lb), 0) > 0
+                """, (line['product_id'],))
+                batch_row = cur.fetchone()
+                if batch_row:
+                    batch_avail = float(batch_row['batch_available'])
+                    insufficient_entry["batch_hint"] = (
+                        f"Note: {batch_avail:g} lb of {batch_row['batch_name']} is available "
+                        f"— run /pack to convert to finished goods."
+                    )
+                line_allocations.append(insufficient_entry)
+
+    return lines, line_allocations, has_shipments
