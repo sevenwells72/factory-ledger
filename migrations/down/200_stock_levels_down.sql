@@ -4,7 +4,7 @@ DO $$ BEGIN
    RAISE EXCEPTION 'Stock proposals exist. Keep the decisions and roll back the screen only.';
  END IF;
 END $$;
-CREATE OR REPLACE VIEW public.low_stock_alerts AS
+CREATE OR REPLACE VIEW public.low_stock_alerts WITH (security_invoker = true) AS
  SELECT p.id,
     p.name,
     COALESCE(sum(tl.quantity_lb), (0)::numeric) AS on_hand

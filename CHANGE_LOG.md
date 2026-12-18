@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-18 01:01 — Verify caller rights through rollback and reapplication
+- **File(s) changed:** `tests/test_stock_levels.py`
+- **What changed:** Check the actual low stock view options in PostgreSQL in each direction.
+- **Why:** Protect the migration 108 safeguard on rollback too.
+
+---
+
+## 2026-12-18 01:01 — B36 · Keep caller rights on the alert view
+- **File(s) changed:** `migrations/200_stock_levels.sql`, `migrations/down/200_stock_levels_down.sql`, `tests/test_named_actor_writes.py`
+- **What changed:** Retain security_invoker going up and down and list the three named stock-level routes in the permission contract.
+- **Why:** GitHub detected a missing migration safeguard and an outdated list of named routes.
+
+---
+
 ## 2026-12-18 00:49 — B36 · Arturo proposes low-stock amounts and Michael approves each item
 - **File(s) changed:** `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/stock-levels.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `permissions.py`, `migrations/200_stock_levels.sql`, `migrations/down/200_stock_levels_down.sql`, `stock_levels.py`, `tests/test_stock_levels.py`
 - **What changed:** Add bilingual list, Michael-only decisions, duplicate protection and a single notice per submission. Preserve earlier levels until approval.

@@ -25,7 +25,7 @@ DO $$ DECLARE r text; BEGIN
 END $$;
 
 -- The original ingredient view keeps its 100 lb default until a decision.
-CREATE OR REPLACE VIEW public.low_stock_alerts AS
+CREATE OR REPLACE VIEW public.low_stock_alerts WITH (security_invoker = true) AS
  SELECT p.id,
     p.name,
     COALESCE(sum(tl.quantity_lb), (0)::numeric) AS on_hand

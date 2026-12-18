@@ -9,10 +9,10 @@ DOWN = Path('migrations/down/200_stock_levels_down.sql').read_text()
 
 
 def test_list_and_independent_approvals(client, actors, items, notices_on, db_cursor):
-    db_cursor.execute(UP)
-    db_cursor.execute(DOWN)
-    db_cursor.execute(UP)
-    db_cursor.execute(UP)
+    for migration in (UP, DOWN, UP, UP):
+        db_cursor.execute(migration)
+        db_cursor.execute("SELECT reloptions FROM pg_class WHERE oid='public.low_stock_alerts'::regclass")
+        assert "security_invoker=true" in db_cursor.fetchone()["reloptions"]
     key = lambda role: headers(actors[role]['key'])
     pid = items['ingredient']['id']
     db_cursor.execute("UPDATE products SET low_stock_threshold=30 WHERE id=%s", (pid,))
