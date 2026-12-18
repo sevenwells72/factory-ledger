@@ -1,4 +1,9 @@
-"""Manual customer email. Never scheduled, never retry an uncertain provider response."""
+"""Manual customer email. Never scheduled, never retry an uncertain provider response.
+
+Two kinds share one switch, one table and one set of rules: the order confirmation and the
+"ready for pickup" email. A pickup row carries envelope->>'kind'='pickup'; a row without the
+marker is a confirmation. The marker stays in the database and is never sent to the provider.
+"""
 import hashlib
 import json
 import os
@@ -11,8 +16,25 @@ from psycopg2.extras import Json
 from pydantic import Field, StrictBool
 
 import permissions
+import ready_check
 import reconciliation
 from order_drafts import Strict, authorize, fail
+
+
+CONFIRMATION, PICKUP = 'confirmation', 'pickup'
+# kind -> (route prefix, provider idempotency prefix)
+KINDS = {CONFIRMATION: ('/order-confirmations', 'order-confirmation-'),
+         PICKUP: ('/order-pickup-emails', 'order-pickup-')}
+# Why the pickup email cannot be written yet, in the order the checks run.
+PICKUP_BLOCKS = {
+    'cancelled': ('This order is cancelled.', 'Este pedido está cancelado.'),
+    'closed': ('This order is closed.', 'Este pedido está cerrado.'),
+    'no_products': ('This order has no products.', 'Este pedido no tiene productos.'),
+    'not_ready': ('This order is not marked Ready to ship yet.',
+                  'Este pedido todavía no está marcado como listo para enviar.'),
+    'nothing_left': ('Everything on this order has already shipped.', 'Todo este pedido ya se envió.'),
+}
+KIND_SQL = "coalesce(envelope->>'kind','confirmation')=%s"
 
 
 class Check(Strict):
@@ -48,10 +70,8 @@ def clean(value):
     return ' '.join(value.split())
 
 
-def message(order, lines):
-    # Explicit allowlist. Never render a ticket, notes, prices, original documents or availability.
-    subject = 'Order confirmation ' + clean(order['order_number'])
-    text = ['Thank you for your order.', '', subject, 'Date wanted: ' + str(order['requested_ship_date']), '']
+def products(lines):
+    text = []
     for line in lines:
         unit = line['ordered_unit'] or 'lb'
         amount = line['ordered_quantity']
@@ -61,13 +81,49 @@ def message(order, lines):
         if '.' in quantity:
             quantity = quantity.rstrip('0').rstrip('.')
         text.append(f"- {clean(line['name'])} — {quantity} {unit}")
+    return text
+
+
+def message(order, lines):
+    # Explicit allowlist. Never render a ticket, notes, prices, original documents or availability.
+    subject = 'Order confirmation ' + clean(order['order_number'])
+    text = ['Thank you for your order.', '', subject, 'Date wanted: ' + str(order['requested_ship_date']), '']
+    text.extend(products(lines))
     text.extend(['', 'Please reply if any details need to change.', 'Thank you.'])
     return subject, '\n'.join(text)
 
 
-def review(cur, order_id, actor, *, lock=False):
+def pickup_message(order, lines):
+    # Explicit allowlist, as above. No pickup hours or address: the customer replies to arrange it.
+    number = clean(order['order_number'])
+    subject = 'Your order ' + number + ' is ready for pickup'
+    text = ['Thank you for your order.', '', 'Order ' + number + ' is ready for pickup.']
+    po = clean(order['customer_po'] or '')
+    if po:
+        text.append('Your PO: ' + po)
+    text.append('')
+    text.extend(products(lines))
+    text.extend(['', 'Please reply to this email to arrange the pickup.', 'Thank you.'])
+    return subject, '\n'.join(text)
+
+
+def pickup_block(cur, order_id, order, lines, lock):
+    """The first reason the pickup email may not be sent, or None."""
+    if order['state'] != 'open':
+        return 'cancelled' if order['state'] == 'cancelled' else 'closed'
+    if not lines:
+        return 'no_products'
+    cur.execute('SELECT ready FROM sales_order_flags WHERE so_number=%s' + (' FOR SHARE' if lock else ''),
+                (order['order_number'],))
+    if not (cur.fetchone() or {}).get('ready'):
+        return 'not_ready'
+    cur.execute(ready_check.READY_SQL + ' AND so.id=%s', (order_id,))
+    return None if cur.fetchone() else 'nothing_left'
+
+
+def review(cur, order_id, actor, *, kind=CONFIRMATION, lock=False):
     name = authorize(cur, actor)
-    cur.execute("""SELECT so.order_number,so.customer_id,so.requested_ship_date,so.state,c.email
+    cur.execute("""SELECT so.order_number,so.customer_id,so.requested_ship_date,so.state,so.customer_po,c.email
                    FROM sales_orders so JOIN customers c ON c.id=so.customer_id WHERE so.id=%s"""
                 + (' FOR UPDATE OF so FOR SHARE OF c' if lock else ''), (order_id,))
     order = cur.fetchone()
@@ -83,19 +139,30 @@ def review(cur, order_id, actor, *, lock=False):
     reply = ((cur.fetchone() or {}).get('email') or '').strip()
     cur.execute("""SELECT id,actor_name,requested_at,sent_at,status,envelope->>'to' AS address,
                           envelope->'delivery_check' AS delivery_check
-                   FROM order_confirmation_mail WHERE sales_order_id=%s ORDER BY id DESC""", (order_id,))
+                   FROM order_confirmation_mail WHERE sales_order_id=%s AND """ + KIND_SQL + """
+                   ORDER BY id DESC""", (order_id, kind))
     history = [dict(row) for row in cur.fetchall()]
     cur.execute("""SELECT id::text AS id,original_type,original_name,form->>'source_note' AS source_note
                    FROM customer_order_drafts WHERE sales_order_id=%s""", (order_id,))
     source = cur.fetchone()
     address = (order['email'] or '').strip()
-    ready = bool(order['state'] != 'cancelled' and lines and order['requested_ship_date'])
-    subject, text = message(order, lines) if ready else ('', '')
+    blocked = None
+    if kind == PICKUP:
+        blocked = pickup_block(cur, order_id, order, lines, lock)
+        ready = blocked is None
+        subject, text = pickup_message(order, lines) if ready else ('', '')
+    else:
+        ready = bool(order['state'] != 'cancelled' and lines and order['requested_ship_date'])
+        subject, text = message(order, lines) if ready else ('', '')
     sender = os.environ.get('RECONCILIATION_EMAIL_FROM', '').strip()
     # Changing the order, recorded address, sender, viewer or attempt invalidates the old screen.
     snapshot = [order_id, order['customer_id'], order['state'], actor['id'], subject, text, sender,
                 reply, address, [(h['id'],h['status'],h['delivery_check']) for h in history]]
-    return dict(order=order['order_number'], preview=hashlib.sha256(json.dumps(snapshot).encode()).hexdigest(),
+    if kind != CONFIRMATION:
+        snapshot.append(kind)  # The same order never shares a preview between the two kinds.
+    why = PICKUP_BLOCKS.get(blocked)
+    return dict(kind=kind, blocked=blocked, blocked_message=why and why[0], blocked_message_es=why and why[1],
+                order=order['order_number'], preview=hashlib.sha256(json.dumps(snapshot).encode()).hexdigest(),
                 address=address, sender=sender, reply_to=reply, subject=subject, text=text,
                 enabled=configured(reply), ready=ready, source=source, history=history, viewer=name,
                 can_check=name=='Michael' and permissions.role_of(actor)==permissions.OWNER,
@@ -103,11 +170,12 @@ def review(cur, order_id, actor, *, lock=False):
                 already_sent=any(h['status']=='sent' or (h['delivery_check'] or {}).get('arrived') for h in history))
 
 
-def deliver(envelope, attempt):
+def deliver(envelope, key):
     """Use the same mail service as notices, with a single recipient and a separate Reply-To."""
+    envelope = {k: v for k, v in envelope.items() if k != 'kind'}
     response = httpx.post(reconciliation.RESEND_URL, timeout=12,
                           headers={'Authorization': 'Bearer ' + os.environ['RESEND_API_KEY'].strip(),
-                                   'Idempotency-Key': 'order-confirmation-' + attempt},
+                                   'Idempotency-Key': key},
                           json={**envelope, 'to': [envelope['to']]})
     if response.is_success:
         return 'sent', response.json().get('id')
@@ -116,12 +184,14 @@ def deliver(envelope, attempt):
     return 'unknown', None
 
 
-def send(api, actor, order_id, req):
+def send(api, actor, order_id, req, kind=CONFIRMATION):
     with api.get_transaction() as cur:
-        view = review(cur, order_id, actor, lock=True)
+        view = review(cur, order_id, actor, kind=kind, lock=True)
         if not view['enabled']:
             fail(403, 'MAIL_OFF', 'Email is off or incomplete. Ask the owner to check settings.',
                  'El correo está apagado o incompleto. Pide al dueño que revise la configuración.')
+        if kind == PICKUP and view['blocked']:
+            fail(409, 'MAIL_NOT_READY', view['blocked_message'], view['blocked_message_es'])
         if not view['ready'] or view['preview'] != req.preview:
             fail(409, 'MAIL_CHANGED', 'Check the order and open the email again.',
                  'Verifica el pedido y vuelve a abrir el correo.')
@@ -139,11 +209,12 @@ def send(api, actor, order_id, req):
                     'subject': view['subject'], 'text': view['text']}
         cur.execute("""INSERT INTO order_confirmation_mail(sales_order_id,actor_id,actor_name,preview_hash,envelope)
                        VALUES (%s,%s,%s,%s,%s) RETURNING id""",
-                    (order_id, actor['id'], view['viewer'], req.preview, Json(envelope)))
+                    (order_id, actor['id'], view['viewer'], req.preview,
+                     Json(envelope if kind == CONFIRMATION else {**envelope, 'kind': kind})))
         attempt = cur.fetchone()['id']
     # The durable reservation is visible first. A lost response must not trigger a second delivery.
     try:
-        state, provider_id = deliver(envelope, req.preview)
+        state, provider_id = deliver(envelope, KINDS[kind][1] + req.preview)
     except Exception:
         state, provider_id = 'unknown', None
     with api.get_transaction() as cur:
@@ -153,32 +224,43 @@ def send(api, actor, order_id, req):
     return {'delivery': state}
 
 
-def register_routes(app, api):
-    @app.get('/order-confirmations/{order_id}')
+def check(api, actor, order_id, req, kind=CONFIRMATION):
+    with api.get_transaction() as cur:
+        name = authorize(cur, actor)
+        if name != 'Michael' or permissions.role_of(actor) != permissions.OWNER:
+            fail(403, 'MAIL_OWNER', 'Ask Michael to check delivery.', 'Pide a Michael que verifique la entrega.')
+        # Preserve the original envelope and provider outcome. A decision
+        # belongs to one attempt and can never initiate another send.
+        cur.execute("SELECT id FROM sales_orders WHERE id=%s FOR UPDATE", (order_id,))
+        cur.execute("""UPDATE order_confirmation_mail SET envelope=envelope || jsonb_build_object(
+                     'delivery_check',jsonb_build_object('actor_id',%s::int,'name',%s::text,
+                         'at',clock_timestamp(),'arrived',%s::boolean))
+                     WHERE sales_order_id=%s AND id=%s AND status IN ('sending','unknown')
+                     AND NOT (envelope ? 'delivery_check') AND """ + KIND_SQL,
+                    (actor['id'], name, req.arrived, order_id, req.attempt, kind))
+        if cur.rowcount != 1:
+            fail(409, 'MAIL_RECHECK', 'Refresh send history before checking this attempt.',
+                 'Actualiza el historial antes de verificar este intento.')
+        return {'checked': True}
+
+
+def register_kind(app, api, kind):
+    prefix = KINDS[kind][0]
+
+    @app.get(prefix + '/{order_id}')
     def preview(order_id: int, request: Request, _: bool = Depends(api.verify_api_key)):
         with api.get_transaction() as cur:
-            return review(cur, order_id, api._actor_identity(request))
+            return review(cur, order_id, api._actor_identity(request), kind=kind)
 
-    @app.post('/order-confirmations/{order_id}/check')
-    def check_delivery(order_id:int,req:Check,request:Request,_:bool=Depends(api.verify_api_key)):
-        actor=api._actor_identity(request)
-        with api.get_transaction() as cur:
-            name=authorize(cur,actor)
-            if name!='Michael' or permissions.role_of(actor)!=permissions.OWNER:
-                fail(403,'MAIL_OWNER','Ask Michael to check delivery.','Pide a Michael que verifique la entrega.')
-            # Preserve the original envelope and provider outcome. A decision
-            # belongs to one attempt and can never initiate another send.
-            cur.execute("SELECT id FROM sales_orders WHERE id=%s FOR UPDATE",(order_id,))
-            cur.execute("""UPDATE order_confirmation_mail SET envelope=envelope || jsonb_build_object(
-                         'delivery_check',jsonb_build_object('actor_id',%s::int,'name',%s::text,
-                             'at',clock_timestamp(),'arrived',%s::boolean))
-                         WHERE sales_order_id=%s AND id=%s AND status IN ('sending','unknown')
-                         AND NOT (envelope ? 'delivery_check')""",(actor['id'],name,req.arrived,order_id,req.attempt))
-            if cur.rowcount!=1:
-                fail(409,'MAIL_RECHECK','Refresh send history before checking this attempt.',
-                     'Actualiza el historial antes de verificar este intento.')
-            return {'checked':True}
+    @app.post(prefix + '/{order_id}/check')
+    def check_delivery(order_id: int, req: Check, request: Request, _: bool = Depends(api.verify_api_key)):
+        return check(api, api._actor_identity(request), order_id, req, kind)
 
-    @app.post('/order-confirmations/{order_id}/send')
+    @app.post(prefix + '/{order_id}/send')
     def confirm_mail(order_id: int, req: Send, request: Request, _: bool = Depends(api.verify_api_key)):
-        return send(api, api._actor_identity(request), order_id, req)
+        return send(api, api._actor_identity(request), order_id, req, kind)
+
+
+def register_routes(app, api):
+    for kind in KINDS:
+        register_kind(app, api, kind)
