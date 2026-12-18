@@ -6123,7 +6123,7 @@ def _receive_preview_core(cur, req: ReceiveRequest, *, product=None):
     """Read-only receive draft, shared by legacy preview and A1 prepare."""
     product = product if product is not None else resolve_product_full(cur, req.product_name)
     kosher_tiers.refuse_receive(product)
-    receive_tier, oats_chosen = kosher_oats.receive_choice(cur, product, req.oats_kind)
+    receive_tier, oats_chosen = kosher_oats.receive_choice(cur, product, req.oats_kind, req.occurred_at)
     lot_confirmation.require_receive_supplier_lot(cur, req.dict(), product['id'])
 
     # Lot Identity Policy: honor physical lot code if provided
@@ -6187,7 +6187,7 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
     cur.execute("SELECT pg_advisory_xact_lock(1)")
     product = product if product is not None else resolve_product_full(cur, req.product_name)
     kosher_tiers.refuse_receive(product)
-    receive_tier, oats_chosen = kosher_oats.receive_choice(cur, product, req.oats_kind)
+    receive_tier, oats_chosen = kosher_oats.receive_choice(cur, product, req.oats_kind, req.occurred_at)
     lot_confirmation.require_receive_supplier_lot(cur, req.dict(), product['id'])
 
     if req.lot_code:
@@ -6282,7 +6282,7 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
         older_route_match = receive_matching.after_receive(
             sys.modules[__name__], cur, transaction_id=txn_id, ticket_id=None, receipt_number=receipt_number,
             product=product, supplier_id=supplier_id or (known['id'] if known else None),
-            payload={'bol_reference': req.bol_reference, 'oats_kind': req.oats_kind}, er_id=None,
+            payload={'bol_reference': req.bol_reference, 'oats_kind': 'yoshon' if oats_chosen and receive_tier == 'extra_kosher' else req.oats_kind}, er_id=None,
             how='older_route', photos=[], actor_id=_entered_by_actor_id(request), occurred_at=txn_row['occurred_at'],
             lot_code=lot_code)
 
@@ -6787,6 +6787,8 @@ def _create_expected_receipt_core(cur, product_id: int, supplier_id: int, expect
         ),
     )
     new_id = cur.fetchone()["id"]
+    if receive_matching.active(cur) and kosher_oats.automatic_yoshon(cur, product_id):
+        cur.execute("UPDATE expected_receipts SET oats_kind='yoshon' WHERE id=%s", (new_id,))
     return fetch_expected_receipt(cur, new_id)
 
 
@@ -6920,7 +6922,7 @@ def _update_expected_receipt_core(cur, expected_receipt_id, req):
     field_edits = {k: v for k, v in data.items() if k != "status"}
     new_status = data.get("status")
 
-    cur.execute("SELECT id, status FROM expected_receipts WHERE id = %s FOR UPDATE", (expected_receipt_id,))
+    cur.execute("SELECT id, status, product_id FROM expected_receipts WHERE id = %s FOR UPDATE", (expected_receipt_id,))
     er = cur.fetchone()
     if not er:
         raise HTTPException(status_code=404, detail={"error_code": "EXPECTED_RECEIPT_NOT_FOUND", "message": f"Expected receipt {expected_receipt_id} not found"})
@@ -6949,7 +6951,8 @@ def _update_expected_receipt_core(cur, expected_receipt_id, req):
         sets.append("notes = %s"); params.append(v)
     if "oats_kind" in field_edits:
         receive_matching.require_oats_mark(cur)
-        sets.append("oats_kind = %s"); params.append(field_edits["oats_kind"])
+        mark = 'yoshon' if kosher_oats.automatic_yoshon(cur, er['product_id']) else field_edits['oats_kind']
+        sets.append("oats_kind = %s"); params.append(mark)
     if new_status:
         sets.append("status = %s"); params.append(new_status)
     sets.append("updated_at = clock_timestamp()")
