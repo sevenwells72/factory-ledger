@@ -353,3 +353,76 @@ def test_a_fault_in_the_check_never_stops_the_order_page_or_a_shipment(client, d
     draft = prep(client, order, shipping, key, 100)
     assert CODE not in codes(draft) and CODE not in codes(draft, 'warnings')
     assert pallet_entry.ship_check(db_cursor, order['id'], [{'line_id': order['line']['id'], 'quantity_lb': 100}]) is None
+
+
+def take_stock(cur, shipping, lb):
+    """FL's stock of Granola drops (an adjustment on the one lot)."""
+    cur.execute("INSERT INTO transactions(type) VALUES('adjust') RETURNING id")
+    cur.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES(%s,%s,%s,%s)',
+                (cur.fetchone()['id'], shipping['products']['food'], shipping['lot_id'], -lb))
+
+
+STOCK_EN = ('FL has less stock on file than the pallets hold. {name}: on the pallets 100 lb (4 cases), FL can post 50 lb (2 cases). '
+            'Nothing was recorded. Record the stock that is missing in FL first (a receipt, a make or a count), '
+            'or correct the pallets to what FL has, then ship again.')
+STOCK_ES = ('FL tiene menos inventario registrado que lo que hay en las tarimas. {name}: en las tarimas 100 lb (4 cajas), FL puede registrar 50 lb (2 cajas). '
+            'No se registró nada. Registre primero en FL el inventario que falta (un recibo, una producción o un conteo), '
+            'o corrija las tarimas a lo que FL tiene, y envíe de nuevo.')
+
+
+@pytest.mark.parametrize('path, body', [('/ship/commit', {'ship_all': True}), ('/ship', {'mode': 'commit', 'ship_all': True}),
+                                        ('/ship/commit', 'lines')])
+def test_the_direct_routes_never_post_less_than_the_pallets_when_fl_has_less_stock(client, db_cursor, enforce, order, shipping, key, path, body):
+    """The review's example: the order and its pallets hold 100 lb, FL has 50 lb. The pallet check passes for
+    100 lb; the posting loop would post the 50 lb FL has. Refused before anything posts."""
+    granola, food = name(db_cursor, shipping['products']['food']), shipping['products']['food']
+    add(client, order, 4)
+    take_stock(db_cursor, shipping, 1950)
+    assert stock(db_cursor, food) == 50
+    if body == 'lines':
+        body = {'lines': [{'line_id': order['line']['id'], 'quantity_lb': 100}]}
+    refused = client.post(f"/sales/orders/{order['id']}{path}", headers={'X-API-Key': key}, json=body)
+    assert refused.status_code == 409, refused.text
+    said = refused.json()['detail']
+    assert said['error_code'] == 'INSUFFICIENT_STOCK' and said['message'] == f'{STOCK_EN.format(name=granola)} / {STOCK_ES.format(name=granola)}'
+    assert (said['product'], said['needed_lb'], said['available_lb']) == (granola, 100, 50)
+    assert (stock(db_cursor, food), shipments(db_cursor, order)) == (50, 0)   # nothing posted, no shipment header
+    db_cursor.execute('SELECT quantity_shipped_lb FROM sales_order_lines WHERE id=%s', (order['line']['id'],))
+    assert float(db_cursor.fetchone()['quantity_shipped_lb']) == 0
+    # The stock that was missing is recorded: the same shipment posts all of it.
+    take_stock(db_cursor, shipping, -50)
+    done = client.post(f"/sales/orders/{order['id']}{path}", headers={'X-API-Key': key}, json=body)
+    assert done.status_code == 200, done.text
+    assert stock(db_cursor, food) == 0
+
+
+def test_without_pallets_or_without_the_shipment_check_the_direct_route_posts_what_fl_has_as_before(client, db_cursor, papers, shipping, key):
+    food = shipping['products']['food']
+    take_stock(db_cursor, shipping, 1950)
+    with_pallets = make_order(client, db_cursor, shipping, key)               # 134 off: pallets on the floor change nothing here
+    add(client, with_pallets, 4)
+    done = client.post(f"/sales/orders/{with_pallets['id']}/ship/commit", headers={'X-API-Key': key}, json={'ship_all': True})
+    assert done.status_code == 200 and stock(db_cursor, food) == 0, done.text   # the 50 lb FL has, as on main
+    take_stock(db_cursor, shipping, -50)
+    db_cursor.execute((ROOT / 'migrations/134_reprint_papers.sql').read_text())
+    no_pallets = make_order(client, db_cursor, shipping, key)                 # 134 on, no pallets entered: as on main too
+    done = client.post(f"/sales/orders/{no_pallets['id']}/ship/commit", headers={'X-API-Key': key}, json={'ship_all': True})
+    assert done.status_code == 200 and stock(db_cursor, food) == 0, done.text
+
+
+def test_the_ship_ticket_never_posts_less_than_its_pounds(client, db_cursor, enforce, order, shipping, key):
+    """The ticket path has no such hole: its plan must supply the whole quantity at prepare and again, under
+    the locks, at Record (INSUFFICIENT_STOCK from the same plan that posts)."""
+    food = shipping['products']['food']
+    add(client, order, 4)
+    draft = prep(client, order, shipping, key, 100)                           # 2,000 lb in FL: the draft is fine
+    assert codes(draft) == [] and draft['can_commit'] is True
+    take_stock(db_cursor, shipping, 1950)                                     # then FL's stock drops to 50 lb
+    refused = record(client, draft, key)
+    assert refused.status_code == 409, refused.text
+    assert 'INSUFFICIENT_STOCK' in refused.text
+    assert (stock(db_cursor, food), shipments(db_cursor, order)) == (50, 0)
+    again = client.post(f"/sales/orders/{order['id']}/ship/prepare", headers=headers(key),
+                        json=ship_body(shipping, lines=[{'line_id': order['line']['id'], 'quantity_lb': 100}]))
+    assert again.status_code == 409 and again.json()['detail']['error_code'] == 'INSUFFICIENT_STOCK'
+    assert "float(allocation['actual_ship_lb'])+api.BALANCE_EPSILON<qty" in inspect.getsource(ship_tickets.validate)

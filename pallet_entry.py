@@ -285,6 +285,30 @@ def ship_check(cur, order_id, ticket_lines):
     return order_notices._safely(cur, f'SHIP_PALLETS_CHECK_FAILED order {order_id}: the shipment goes on unchecked', work)
 
 
+def ship_enforced(cur, order_id):
+    """Whether a shipment of this order must be what is on the pallets: the shipment check is on (134) and the
+    order has a pallet line on the floor. False on a fault (in a savepoint), like the check itself."""
+    return bool(order_notices._safely(cur, f'SHIP_PALLETS_CHECK_FAILED order {order_id}: the shipment goes on unchecked',
+                                      lambda: bill_of_lading.enforced(cur) and _load(cur, order_id) is not None))
+
+
+def refuse_short_stock(cur, product_id, checked_lb, can_post_lb):
+    """The shipment was checked against the pallets, and FL's stock plan supplies less than that: refused, so
+    FL never posts less than the pallets and the papers say. Nothing is recorded."""
+    cur.execute('SELECT name, case_size_lb FROM products WHERE id=%s', (product_id,))
+    product = cur.fetchone()
+    checked, can_post = Decimal(str(checked_lb)), max(Decimal(str(can_post_lb)), Decimal(0))
+    (pallets_en, pallets_es), (post_en, post_es) = (_ship_amount(lb, product['case_size_lb']) for lb in (checked, can_post))
+    en = (f"FL has less stock on file than the pallets hold. {product['name']}: on the pallets {pallets_en}, FL can post {post_en}. "
+          'Nothing was recorded. Record the stock that is missing in FL first (a receipt, a make or a count), '
+          'or correct the pallets to what FL has, then ship again.')
+    es = (f"FL tiene menos inventario registrado que lo que hay en las tarimas. {product['name']}: en las tarimas {pallets_es}, "
+          f'FL puede registrar {post_es}. No se registró nada. Registre primero en FL el inventario que falta (un recibo, una producción o un conteo), '
+          'o corrija las tarimas a lo que FL tiene, y envíe de nuevo.')
+    raise HTTPException(409, {'error_code': 'INSUFFICIENT_STOCK', 'message': f'{en} / {es}', 'product': product['name'],
+                              'product_id': product_id, 'available_lb': float(can_post), 'needed_lb': float(checked)})
+
+
 def _version(snapshot):
     """A short mark of the comparison a page shows; a confirmation must carry the one it saw."""
     return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()[:20]

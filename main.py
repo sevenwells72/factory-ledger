@@ -8692,6 +8692,29 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
          if not item["is_service"]],
     )
 
+    # Ship follows the pallets (review of 2026-12-18): the pallet check above compared the REQUESTED pounds.
+    # The posting loop below posts what the stock plan supplies, which can be less when FL has less stock on
+    # file than the pallets hold. With the shipment check on (134) and pallets on the floor, such a plan is
+    # refused here, before the shipment header or any posting. A ship ticket's plan was already required to
+    # supply every pound (ship_tickets.validate); orders without pallets, and 134 off, post as before.
+    follows_pallets = pallet_entry.ship_enforced(cur, order_id)
+    if follows_pallets and ticket_id is None:
+        checked, can_post = {}, {}
+        for item in lines_to_ship:
+            if item["is_service"]:
+                continue
+            plan = _sales_order_ship_plan(
+                cur, int(item["product_id"]), int(item["line_id"]), float(item["quantity_lb"]),
+                released_by=caller_source_tag(request), lock=True, persist_expired=False,
+                lot_allocations=(lot_allocations_by_line or {}).get(int(item["line_id"])),
+            )
+            product = int(item["product_id"])
+            checked[product] = checked.get(product, 0.0) + float(item["quantity_lb"])
+            can_post[product] = can_post.get(product, 0.0) + min(float(item["quantity_lb"]), float(plan["actual_ship_lb"]))
+        for product in sorted(checked):
+            if can_post[product] + BALANCE_EPSILON < checked[product]:
+                pallet_entry.refuse_short_stock(cur, product, checked[product], can_post[product])
+
     # PR 5 hard-gate preflight.  Run before the shipment header or
     # any line/service updates.  This is deliberately absent from
     # the flag-off path, whose PR 4 response/write behavior is a
@@ -8787,6 +8810,10 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
             lot_allocations=(lot_allocations_by_line or {}).get(int(item["line_id"])),
         )
         actual_ship = float(plan["actual_ship_lb"])
+        if follows_pallets and actual_ship + BALANCE_EPSILON < float(qty_to_ship):
+            # Never post less than the pallets say (two lines of one product can pass the look above each on
+            # its own). The refusal undoes this whole shipment: the caller's transaction or savepoint rolls back.
+            pallet_entry.refuse_short_stock(cur, int(item["product_id"]), qty_to_ship, actual_ship)
         if actual_ship <= BALANCE_EPSILON:
             results.append({"line_id": item["line_id"], "product": item["product_name"], "requested_lb": qty_to_ship, "shipped_lb": 0, "status": "no_stock"})
             continue
