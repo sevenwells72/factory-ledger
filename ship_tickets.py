@@ -155,15 +155,19 @@ def stock_shortage(product, available_lb, needed_lb, *, order=False, api=None, c
     if held_lb > 0:
         held_qty = number(held_lb / size if size else held_lb)
         codes = ', '.join(held_codes)
-        held_en = (f" {held_qty} {unit} more is ON HOLD (lot {codes}: made with oats that are not Yoshon)"
+        held_en = (f" {held_qty} {unit} more is ON HOLD (lot {codes})"
                    " and cannot ship until Michael releases it.")
-        held_es = (f" {held_qty} {unit_es} más están RETENIDOS (lote {codes}: hecho con avena que no es Yoshon)"
+        held_es = (f" {held_qty} {unit_es} más están RETENIDOS (lote {codes})"
                    " y no se pueden enviar hasta que Michael los libere.")
-    wt.fail(409, 'INSUFFICIENT_STOCK',
-        f"Only {available} {unit} of {product['name']} available; {subject} needs {needed}.{held_en}",
+    detail = dict(error_code='INSUFFICIENT_STOCK',
+        message=f"Only {available} {unit} of {product['name']} available; {subject} needs {needed}.{held_en}",
         message_es=f"Solo hay {available} {unit_es} de {product['name']}; {subject_es} necesita {needed}.{held_es}",
         product=product['name'], available_lb=float(available_lb), needed_lb=float(needed_lb),
         case_size_lb=size or None, on_hold_lb=float(held_lb) or None, on_hold_lot_codes=held_codes or None)
+    if held_lb > 0:
+        held = lot_holds.held_lots(api, cur, product['id'])
+        raise lot_holds.BlockedShipment(detail, lot_holds.open_holds(cur, [lot['lot_id'] for lot in held]))
+    raise HTTPException(409, detail)
 
 
 def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
@@ -232,7 +236,8 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
                 if row.get('lot_id') is not None: lots=[l for l in lots if l['lot_id']==row['lot_id']]
                 allocation=api._takeable_deduction_plan(lots,qty)
                 if allocation['short_lb']>api.BALANCE_EPSILON:
-                    stock_shortage(p, qty-float(allocation['short_lb']), qty, api=api, cur=cur)
+                    stock_shortage(p, qty-float(allocation['short_lb']), qty, api=api,
+                                   cur=None if row.get('lot_id') else cur)
                 allocated=[{'lot_id':r['lot']['lot_id'],'lot_code':r['lot']['lot_code'],'quantity_lb':r['quantity_lb']} for r in allocation['lots']]
             kosher_tiers.require_sources(cur,p,[take['lot_id'] for take in allocated])
             for take in allocated:
@@ -440,6 +445,8 @@ def commit(api,cur,row,body,actor,request,entry_timing):
     except HTTPException as exc:
         if exc.status_code>=500: raise
         cur.execute('ROLLBACK TO SAVEPOINT ticket_post')
+        if isinstance(exc, lot_holds.BlockedShipment):
+            lot_holds.queue_blocked(api, cur, exc)
         code=wt.blocker(exc)['code']
         if code in ('BOL_REQUIRED','SHIP_NOT_SAME_DAY','LOT_NOT_CONFIRMED','LOT_CONFIRMATION_MISMATCH','AMBIGUOUS_SUFFIX','UNUSED_LOT_CONFIRMATION','DUPLICATE_LOT_CONFIRMATION',
                     'ATTACHMENT_NOT_FOUND','ATTACHMENT_WRONG_ACTOR','ATTACHMENT_WRONG_CONTEXT','ATTACHMENT_KIND_INVALID','WARNING_NOT_ACKNOWLEDGED',
@@ -495,6 +502,13 @@ def open_missing_photos(cur):
     return added
 
 def register_routes(app,api):
+    @app.exception_handler(lot_holds.BlockedShipment)
+    async def blocked_shipment(request, exc):
+        from fastapi.exception_handlers import http_exception_handler
+        from starlette.concurrency import run_in_threadpool
+        await run_in_threadpool(lot_holds.notify_blocked, api, exc)
+        return await http_exception_handler(request, exc)
+
     @app.get('/ship/lots')
     def shipping_lots(request:Request, product_id:int=Query(...,gt=0), line_id:Optional[int]=Query(None,gt=0),
                       quantity_lb:Optional[float]=Query(None,gt=0,allow_inf_nan=False), _:bool=Depends(api.verify_api_key)):
