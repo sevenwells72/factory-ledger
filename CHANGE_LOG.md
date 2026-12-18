@@ -1,9 +1,9 @@
 # Change Log
 
-## 2026-12-18 00:49 — B15 and B16 · Check the four names and finishing a purchase draft
-- **File(s) changed:** `tests/test_purchase_contacts.py`
-- **What changed:** Check routing for all four existing names and keeping the buyer, contact method and lines until an oats decision is entered.
-- **Why:** B15 and B16. Leave undecided roles and purchase rules unchanged pending issues 438 and 439.
+## 2026-12-18 08:31 — B15 and B16 · Michael manages the stored office contact and unknown oats stay in drafts
+- **File(s) changed:** `dashboard/notices.html`, `dashboard/notices.js`, `docs/ARCHITECTURE-MAP.md`, `permissions.py`, `person_notices.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_notices_ui.js`, `tests/test_purchase_contacts.py`
+- **What changed:** Restrict the existing office address to Michael for reading and editing from My notices. Keep the four names, Miriam’s office role and existing notice routing. Test drafts, both known oats types, failed finishes, contact access and stale edits.
+- **Why:** Apply Michael’s decisions #438 and #439 to #441.
 
 ---
 
