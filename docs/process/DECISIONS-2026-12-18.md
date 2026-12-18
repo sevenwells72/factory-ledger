@@ -19,3 +19,19 @@ Michael was shown these as recommendations by Claude and approved them. They are
 | #424 | Staging lane, a fault while saving the staging record | The Make still saves. Factory Ledger keeps a durable record of the staging work it could not save and flags it for review (answered from the principle of 2026-11-02 and the decision of 2026-12-09). |
 
 Also decided on 2026-12-18: Claude (cloud session) may merge documents-only pull requests written by Codex or Claude Code as well as its own, and tells Michael afterwards.
+
+## Later on December 18 (8:55 AM)
+
+Michael was shown these as recommendations by Claude (cloud coordinator chat) and answered "All yes".
+
+| Issue or pull request | About | Decision |
+|---|---|---|
+| #473 | Hide the two Pallets links while pallet entry is off | Yes: release it as its release request says (no database change). |
+| #470 | Database change 126 (Yoshon marks) | Release the code of 434 first; apply 126 this evening after 6 PM, once the code is live and checked. |
+| #468 | Database changes 160 to 164 (staging area) | Leave them off today. Each switch-on waits for Michael's separate yes, after Arturo has been shown. |
+| #463, #465 | Voiding an entry that later entries still use | Build a warning on the void screen (pounds that would go below zero, the later entries with links, the order Ship, Pack, Make). Never refuse; no automatic undo. Own pull request, a different reviewer, staging proof first. |
+| #461 | Codex's overnight group | Evening slot, after 434 and 126. Leave out 444 unless Michael approves its 23 sentences first. |
+| Tracker | B31, B35, B44, B46, B73 | Stay deferred (not dropped) until the pallet and staging steps are switched on. |
+| WAITING-ON-PEOPLE.md | Message to Arturo | Send it today. Michael sends it. |
+
+Also decided: the rule in `COMPLETION-MODE.md` section 3 to re-read every review comment before merging (after pull request 445 was merged eight minutes after a review said not to release).
