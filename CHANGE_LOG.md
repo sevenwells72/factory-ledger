@@ -1,9 +1,9 @@
 # Change Log
 
-## 2026-12-18 08:31 — B15 and B16 · Michael manages the stored office contact and unknown oats stay in drafts
-- **File(s) changed:** `dashboard/notices.html`, `dashboard/notices.js`, `docs/ARCHITECTURE-MAP.md`, `permissions.py`, `person_notices.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_notices_ui.js`, `tests/test_purchase_contacts.py`
-- **What changed:** Restrict the existing office address to Michael for reading and editing from My notices. Keep the four names, Miriam’s office role and existing notice routing. Test drafts, both known oats types, failed finishes, contact access and stale edits.
-- **Why:** Apply Michael’s decisions #438 and #439 to #441.
+## 2026-12-18 08:38 — B15 and B16 · Audit Michael’s office contact changes and test unconfirmed oats drafts
+- **File(s) changed:** `dashboard/notices.html`, `dashboard/notices.js`, `docs/ARCHITECTURE-MAP.md`, `migrations/182_contact_audit.sql`, `migrations/down/182_contact_audit_down.sql`, `permissions.py`, `person_notices.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_notices_ui.js`, `tests/test_purchase_contacts.py`
+- **What changed:** Enable the editor with 182 and record the old and new address, actor and time atomically. Preserve the four names, Miriam’s office role and notice routing. Test refusals, undo, stale edits and both oats marks.
+- **Why:** Apply #438 and #439 and resolve the audit finding on #441.
 
 ---
 
