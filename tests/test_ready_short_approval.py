@@ -14,7 +14,7 @@ from tests.test_order_notices import save
 from tests.test_pallet_entry import add, code, confirm, key, look, make_order, on, remove  # noqa: F401
 from tests.test_person_notices import notices_on, rows  # noqa: F401
 from tests.test_ready_check import named, ship
-from tests.test_ready_from_pallets import UP as UP_130, order, set_cases, state  # noqa: F401
+from tests.test_ready_from_pallets import UP as UP_130, order, set_cases, short_shipment, state, void_short  # noqa: F401
 from tests.test_ship_tickets import shipping, storage  # noqa: F401
 from tests.test_trusted_browsers import migrated, people  # noqa: F401
 from tests.test_write_tickets import commit, headers  # noqa: F401
@@ -399,6 +399,19 @@ def test_a_voided_shipments_link_waits_for_the_office_like_every_other_print(cli
     assert slip(client, order, key).status_code == 409
     assert approve(client, order).status_code == 201
     assert printed(client.get(link)) and printed(slip(client, order, key))
+
+
+@pytest.mark.parametrize('chosen', [False, True])
+def test_a_voided_short_shipment_leaves_the_print_lock_as_an_ordinary_void_does(client, db_cursor, all_on, order, shipping, key, chosen):
+    short(client, order)                                                      # 3 of 4 cases, confirmed
+    if chosen:
+        assert approve(client, order).status_code == 201
+    child, txn = short_shipment(client, db_cursor, order, shipping, key)      # a reviewed short shipment (124): a balance order
+    void_short(client, db_cursor, order, child, txn, key, shipping['lot_id'])
+    # The original order is open again, short and confirmed as before: it waits for the office unless the office had chosen.
+    assert state(db_cursor, order) == (True, 'pallets_short') and look(client, order)['short_waiting'] is not chosen
+    assert detail(client, order)['short_waiting'] is not chosen
+    assert printed(slip(client, order, key)) if chosen else slip(client, order, key).status_code == 409
 
 
 class Recorded:

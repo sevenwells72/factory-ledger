@@ -433,3 +433,71 @@ def test_migration_reruns_and_the_way_back_refuses_once_pallets_made_an_order_re
     with pytest.raises(Exception, match='keep it'):
         db_cursor.execute(DOWN.read_text())
     db_cursor.execute('ROLLBACK TO SAVEPOINT back')
+
+
+def short_shipment(client, cur, order, shipping, key, lb=75):
+    """A reviewed short shipment (migration 124): the order closes and what is left goes to a balance order."""
+    cur.execute((ROOT / 'migrations/124_ship_balances.sql').read_text())
+    done = ship(client, order, shipping, key, lb)
+    child = done['balance_order']['id']
+    cur.execute('SELECT state FROM sales_orders WHERE id=%s', (order['id'],))
+    assert cur.fetchone()['state'] == 'closed'
+    cur.execute('SELECT transaction_id FROM shipment_lines WHERE shipment_id=%s', (done['shipment_id'],))
+    return child, cur.fetchone()['transaction_id']
+
+
+def void_short(client, cur, order, child, txn, key, lot):
+    """The void answers as it always did: the balance order is withdrawn, the original is open, the stock is back."""
+    review = client.post(f'/void/{txn}/prepare', json={'reason': 'TEST wrong truck'}, headers=headers(key))
+    assert review.status_code == 200, review.text
+    done = commit(client, review.json(), key)
+    assert done.status_code == 200, done.text
+    assert done.json()['success'] is True and done.json()['voided_transaction_id'] == txn
+    cur.execute('SELECT id, state FROM sales_orders WHERE id IN (%s, %s)', (order['id'], child))
+    assert {r['id']: r['state'] for r in cur.fetchall()} == {order['id']: 'open', child: 'cancelled'}
+    cur.execute('SELECT sum(quantity_shipped_lb) lb FROM sales_order_lines WHERE sales_order_id=%s', (order['id'],))
+    assert cur.fetchone()['lb'] == 0 and main.lot_on_hand(cur, lot) == 2000
+    return done.json()
+
+
+def test_a_voided_short_shipment_opens_the_order_again_and_ready_follows_its_pallets(client, db_cursor, both, notices_on, order, shipping, key):
+    add(client, order, 4)
+    assert state(db_cursor, order) == (True, 'pallets') and len(rows(db_cursor, kind='order_ready')) == 1
+    child, txn = short_shipment(client, db_cursor, order, shipping, key)      # three of the four cases leave
+    assert main.lot_on_hand(db_cursor, shipping['lot_id']) == 1925
+    # The closed order is left alone. Its mark is not on record any more when the void arrives.
+    db_cursor.execute('UPDATE sales_order_flags SET ready=false, ready_at=NULL, ready_source=NULL WHERE so_number=%s', (order['number'],))
+    void_short(client, db_cursor, order, child, txn, key, shipping['lot_id'])
+    # Four cases to ship again and four on the pallets: Ready from the pallets, a fresh moment, Luz is told.
+    assert look(client, order)['status'] == 'matches'
+    again = flag(db_cursor, order)
+    assert (again['ready'], again['ready_source']) == (True, 'pallets') and again['ready_at'] is not None
+    told = rows(db_cursor, kind='order_ready')
+    assert len(told) == 2 and told[-1]['source_key'] == f"order_ready:{order['id']}:{again['ready_at'].isoformat()}"
+    # The balance order was never touched by the rule.
+    db_cursor.execute('SELECT count(*) n FROM sales_order_flags f JOIN sales_orders s ON s.order_number=f.so_number WHERE s.id=%s', (child,))
+    assert db_cursor.fetchone()['n'] == 0
+
+
+def test_a_voided_short_shipment_takes_ready_off_when_the_pallets_no_longer_cover_the_order(client, db_cursor, both, order, shipping, key):
+    add(client, order, 3)                                                     # three cases on the pallets, not confirmed
+    child, txn = short_shipment(client, db_cursor, order, shipping, key)
+    old_mark = "UPDATE sales_order_flags SET ready=true, ready_at=NOW(), ready_by='Arturo', ready_source='pallets' WHERE so_number=%s"
+    db_cursor.execute('INSERT INTO sales_order_flags (so_number) VALUES (%s) ON CONFLICT (so_number) DO NOTHING', (order['number'],))
+    db_cursor.execute(old_mark, (order['number'],))
+    void_short(client, db_cursor, order, child, txn, key, shipping['lot_id'])
+    assert look(client, order)['status'] == 'short' and state(db_cursor, order) == (False, None)
+
+
+def test_a_fault_in_the_rule_never_stops_the_void_of_a_short_shipment(client, db_cursor, both, order, shipping, key, monkeypatch):
+    add(client, order, 4)
+    child, txn = short_shipment(client, db_cursor, order, shipping, key)
+    calls = []
+
+    def broken(cur, order_id):
+        calls.append(order_id)
+        raise RuntimeError('TEST fault')
+    monkeypatch.setattr(ready_from_pallets, 'wanted', broken)
+    void_short(client, db_cursor, order, child, txn, key, shipping['lot_id'])
+    assert calls == [order['id']]                                             # the rule ran for the original order, and only for it
+    assert state(db_cursor, order) == (True, 'pallets')                       # what was on record stays

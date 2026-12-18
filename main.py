@@ -10748,8 +10748,11 @@ def _append_transaction_correction(
 
     if ship_context and not split:
         order_shipment_sync.apply(sys.modules[__name__], cur, ship_context, result)
-        # Card B11: a voided shipment's pallets count again, a restored one's left again.
-        ready_from_pallets.after_shipment_change(sys.modules[__name__], cur, ship_context['sales_order_id'], (actor_identity or {}).get('name') or operator_id)
+    if ship_context:
+        # Card B11: a voided shipment's pallets count again, a restored one's left again. After a voided short
+        # shipment (`split`) this is the original order, which `ship_balances.undo` has just opened again.
+        ready_from_pallets.after_shipment_change(sys.modules[__name__], cur, split['original_id'] if split else ship_context['sales_order_id'],
+                                                 (actor_identity or {}).get('name') or operator_id)
 
     # Trace emission (§3.4, §10): append the audit marker AFTER every
     # allocation side-write above. Marker only — correction_id set, no lot
