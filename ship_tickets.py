@@ -179,7 +179,7 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
         # Card B69 (migration 134): a paper of this order that was printed and has changed since must be
         # printed again first. At Record the order row is held (load_order above), so the papers read here
         # are the papers when the shipment is saved. A fault in the check lets the shipment go (ship_blocker).
-        papers_changed=bill_of_lading.ship_blocker(cur,order['id'])
+        papers_changed=bill_of_lading.ship_blocker(cur,order['id'],ticket=True)
         if papers_changed and lock:
             wt.fail(409,papers_changed['code'],papers_changed['message'],message_es=papers_changed['message_es'],papers=papers_changed['papers'])
         if lock: api._lock_sales_order_lines(cur,order['id'])

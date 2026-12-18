@@ -207,6 +207,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Card B69: the order page reads this header of the packing slip's answer ("FL could not record this print").
+    expose_headers=["X-FL-Paper-Recorded"],
 )
 
 # ═══════════════════════════════════════════════════════════════
@@ -17995,27 +17997,39 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
             # chose "ship as it is". The signed link of a shipment already recorded (the Floor GPT slip, a
             # ticket receipt) is not locked while that shipment still stands; once it is voided its link
             # waits like every other print.
+            # While the order waits, such a link prints only what left on its own shipment (`only_shipment`):
+            # the lots below and the packing list are read for that one shipment, so the pallets still on the
+            # floor and the "going out short" the office has not answered are not on it.
             signed_link = "sig" in request.query_params or "receipt" in request.query_params
-            if ready_short.print_locked(cur, order_id, signed_receipt=request.query_params.get("receipt") if signed_link else None):
+            print_is_locked, only_shipment = ready_short.print_rule(
+                cur, order_id, signed_receipt=request.query_params.get("receipt") if signed_link else None)
+            if print_is_locked:
                 raise HTTPException(409, f"{ready_short.LOCKED_EN} / {ready_short.LOCKED_ES}")
 
             # The lines and the lot lines: the actual shipment data or the forecast of the oldest lots first.
             # packing_list.py holds the rule; the paper state of card B69 reads the same function.
-            lines, line_allocations, has_shipments = packing_list.slip_lots(sys.modules[__name__], cur, order_id)
+            # `only_shipment` (card B65): the lots of that one shipment; the paper state always reads the whole order.
+            lines, line_allocations, has_shipments = packing_list.slip_lots(
+                sys.modules[__name__], cur, order_id, only_shipment=only_shipment)
 
             # Packing list from the pallet entry (B13). None, and the slip stays as it was, when pallet
             # entry is off or the order has no pallet line.
-            pallet_list = packing_list.build(cur, order_id)
+            pallet_list = packing_list.build(cur, order_id, only_shipment=only_shipment)
             # Card B29 (migration 133): a named person opening the slip of an open order leaves a print
             # record (version, who, when). Its fingerprint is made from the very values fetched above for
             # printing; nothing is read again. None for a signed link, a key without a person, or while 133
             # is off: then the slip prints exactly as before. A record that cannot be written is None too.
+            # The slip of one shipment (card B65, `only_shipment`) is opened only through a signed link, so it is
+            # never recorded; `only_shipment is None` says so here too, whatever the rule above becomes.
             print_record = bill_of_lading.record_slip(
-                sys.modules[__name__], cur, request, order_id, slip_recording, order['state'],
+                sys.modules[__name__], cur, request, order_id, slip_recording and only_shipment is None, order['state'],
                 bill_of_lading.slip_shown(order, line_allocations, pallet_list),
                 pallet_list['pallet_version'] if pallet_list else None,
                 # Card B69: the part of the slip that belongs to the order, without the lots forecast from today's stock.
                 order_mark=bill_of_lading.slip_order_mark(order, lines, line_allocations, pallet_list, has_shipments))
+            # A slip that should have left a record and did not must not look like a recorded reprint: it keeps
+            # the old footer below, and its answer says so, so the page tells the person to print it again.
+            paper_recorded = bill_of_lading.slip_recorded(sys.modules[__name__], cur, request, order['state'], print_record)
 
             # ── Build PDF ──
             buffer = io.BytesIO()
@@ -18309,7 +18323,8 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
                 buffer,
                 media_type="application/pdf",
                 headers={
-                    "Content-Disposition": f'inline; filename="packing_slip_{order_number}.pdf"'
+                    "Content-Disposition": f'inline; filename="packing_slip_{order_number}.pdf"',
+                    "X-FL-Paper-Recorded": paper_recorded,
                 }
             )
 

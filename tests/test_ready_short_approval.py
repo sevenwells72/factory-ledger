@@ -1,12 +1,15 @@
 """"Ready, short": the office chooses "ship as it is" (migration 131, ready_short.py; B65), LOCAL test database only."""
+import io
 import time
 from pathlib import Path
 from urllib.parse import urlencode
 from uuid import uuid4
 
+import pypdf
 import pytest
 
 import main
+import packing_list
 import ready_short
 import ship_tickets
 from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
@@ -56,6 +59,12 @@ def approve(client, order, who='Luz', note=None, request_id=None, version=None, 
 
 def slip(client, order, key):
     return client.get(f"/sales/orders/{order['id']}/packing-slip", headers={'X-API-Key': key})
+
+
+def slip_text(response):
+    """The words printed on the slip, one string."""
+    assert printed(response), response.text
+    return ' '.join(' '.join(page.extract_text() for page in pypdf.PdfReader(io.BytesIO(response.content)).pages).split())
 
 
 def printed(response):
@@ -323,7 +332,24 @@ def test_recording_the_shipment_is_never_blocked_and_the_slip_of_a_recorded_ship
     expires, receipt = int(time.time()) + 300, f'shipment-{shipment}'
     link = f"/sales/orders/{order['id']}/packing-slip?" + urlencode(
         {'receipt': receipt, 'expires': expires, 'sig': ship_tickets._sign(order['id'], receipt, expires)})
-    assert printed(client.get(link))
+    opened = client.get(link)
+    assert printed(opened)
+    # It prints only what left on that shipment: the 50 lb with their lot. The case still on the pallet and
+    # the "going out short" the office has not answered are not on it; the ordinary print stays locked.
+    words = slip_text(opened)
+    assert '50 lb' in words and packing_list.ONE_SHIPMENT_NOTE in words
+    assert 'PALLETS' not in words and 'Going out short' not in words and 'confirmed by' not in words and ' 1 case' not in words
+    assert slip(client, order, key).status_code == 409
+    assert client.get(f"/sales/orders/{order['id']}/packing-slip", headers=named('Arturo')).status_code == 409
+    # Once the office chose, every print is the whole order again, this link too.
+    assert approve(client, order).status_code == 201
+    whole = slip_text(client.get(link))
+    assert 'PALLETS STILL ON THE FLOOR' in whole and 'Going out short, confirmed by' in whole and packing_list.ONE_SHIPMENT_NOTE not in whole
+    assert slip_text(slip(client, order, key)) == whole
+    # A later shipment is not counted on the first shipment's own slip.
+    assert ship(client, order, shipping, key, 25)
+    granola = lambda only: [r['shipped'] for r in packing_list.build(db_cursor, order['id'], only_shipment=only)['rows']][0]
+    assert '(75 lb)' in granola(None) and '(50 lb)' in granola(shipment)
     # A made-up signature is still refused, and "receipt" alone opens nothing.
     assert client.get(link[:-4] + '0000').status_code == 401
     assert client.get(f"/sales/orders/{order['id']}/packing-slip?receipt={receipt}", headers={'X-API-Key': key}).status_code == 401

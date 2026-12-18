@@ -119,7 +119,10 @@
     try{const file=await ui.request('/sales/orders/'+orderId+'/bill-of-lading',{carrier,client_request_id:holder.key},{binary:true});
       if(mine!==person){sheet?.close();return;}
       const url=URL.createObjectURL(file);if(sheet)sheet.location.href=url;else window.location.assign(url);setTimeout(()=>URL.revokeObjectURL(url),60000);
-      bill=noBill();render();ui.notice(ui.t('Bill of lading opened: two copies, one for CNS and one for the driver.','Conocimiento de embarque abierto: dos copias, una para CNS y una para el chofer.'),'good');
+      bill=noBill();render();
+      // No address on file: the bill printed with a line to write it on. Said again here, as a warning, not as a success.
+      if(data?.ship_to_missing)ui.notice(ui.t('Bill of lading opened: two copies. '+noAddress[0],'Conocimiento de embarque abierto: dos copias. '+noAddress[1]));
+      else ui.notice(ui.t('Bill of lading opened: two copies, one for CNS and one for the driver.','Conocimiento de embarque abierto: dos copias, una para CNS y una para el chofer.'),'good');
       reread();}   // card B69: the line of this paper now says it is printed
     catch(error){sheet?.close();if(mine!==person)return;if(error?.status>=400&&error.status<500)holder.key=null;holder.busy=false;render();ui.failure(error);}}
   // Card B69: one line for each paper (never printed, printed when and by whom, or changed since printing),
@@ -132,13 +135,18 @@
     if(paper.state==='changed')return [en+': the order changed after printing. Print it again.',es+': el pedido cambió después de imprimir. Imprime de nuevo.'];
     return [en+': printed '+when(paper.printed_at)+' by '+paper.printed_by+', version '+paper.version+'.',es+': se imprimió '+when(paper.printed_at)+' por '+paper.printed_by+', versión '+paper.version+'.'];}
   // The page is read again after a print, quietly: the paper is open whatever this read does.
-  async function reread(){const mine=++revision;try{const r=await ui.request(path);if(mine!==revision)return;data=r;render();}catch(error){/* the next Refresh shows it */}}
+  async function reread(){const mine=++revision;try{const r=await ui.request(path);if(mine!==revision)return;data=r;render();return r;}catch(error){/* the next Refresh shows it */}}
   async function printSlip(){
     if(slipBusy)return;const mine=person;slipBusy=true;const sheet=window.open('','_blank');render();
     try{const file=await ui.request('/sales/orders/'+orderId+'/packing-slip',undefined,{binary:true});
       if(mine!==person){sheet?.close();return;}
       const url=URL.createObjectURL(file);if(sheet)sheet.location.href=url;else window.location.assign(url);setTimeout(()=>URL.revokeObjectURL(url),60000);
-      slipBusy=false;render();ui.notice(ui.t('Packing slip opened.','Lista de empaque abierta.'),'good');reread();}
+      slipBusy=false;render();
+      // The page is read again first: for a named person FL records every slip print, so a slip that still reads
+      // "not printed" or "changed" right after this print opened without its record. Said plainly, not as a success.
+      const fresh=await reread();const after=fresh?.papers?.packing_slip?.state;
+      if(fresh?.can_print_papers&&(after==='never'||after==='changed'))ui.notice(ui.t('The packing slip opened, but FL could not record this print. Print it again in a moment.','La lista de empaque se abrió, pero FL no pudo registrar esta impresión. Imprímela de nuevo en un momento.'));
+      else ui.notice(ui.t('Packing slip opened.','Lista de empaque abierta.'),'good');}
     catch(error){sheet?.close();if(mine!==person)return;slipBusy=false;render();ui.failure(error);}}
   function papers(){
     const state=data.papers;if(!state||!data.bill_of_lading_available)return;
@@ -158,7 +166,8 @@
     // The bill of lading asks for the carrier's name first: this button opens that form, just below.
     if(data.can_print_papers&&data.pallets.length){const b=button(actions,'Print bill of lading','Imprimir conocimiento de embarque',data.papers_prompt&&state.bill_of_lading?.state!=='current');
       b.dataset.papersBill='';b.disabled=bill.busy;b.onclick=()=>{bill.open=true;render();content.querySelector('[data-bill-carrier]')?.focus();};}}
-
+  // The customer has no address on file (FL says so): the bill still prints, with a line to write the address on.
+  const noAddress=['This customer has no address on file. Write the delivery address on both copies by hand, and tell the office to add the address to the customer\u2019s record. Then print again.','Este cliente no tiene dirección registrada. Escribe a mano la dirección de entrega en las dos copias y avisa a la oficina para que la agregue al registro del cliente. Luego imprime de nuevo.'];
   function billOfLading(){
     // Who may print is FL's answer (any named person, the rule of the bill's own route), not the right to enter pallets.
     if(!data.bill_of_lading_available||!data.can_print_papers||!data.pallets.length)return;
@@ -167,6 +176,7 @@
     // While a "Ready, short" order waits for the office nothing prints: the button is off, with the reason (FL refuses it anyway).
     if(data.short_waiting){const b=button(box,'Bill of lading','Conocimiento de embarque');b.disabled=true;b.dataset.billOpen='';
       const p=ui.el('p',ui.t('This order goes out short and the office has not chosen "Ship as it is" yet. Nothing can be printed until then.','Este pedido sale incompleto y la oficina aún no ha elegido "Enviar como está". No se puede imprimir nada hasta entonces.'),box);p.dataset.billLocked='';return;}
+    if(data.ship_to_missing){const p=ui.el('p',ui.t(noAddress[0],noAddress[1]),box);p.className='notice';p.dataset.shipToMissing='';}
     line(box,'Lists these pallets: product, count and the date on the label. No lot numbers. Two copies print: one for CNS, one for the driver.','Lista estas tarimas: producto, cantidad y la fecha de la etiqueta. Sin números de lote. Se imprimen dos copias: una para CNS y una para el chofer.');
     if(!bill.open){const b=button(box,'Bill of lading','Conocimiento de embarque');b.dataset.billOpen='';b.onclick=()=>{bill.open=true;render();};return;}
     const carrier=field(box,'Carrier\u2019s name','Nombre del transportista');carrier.maxLength=80;carrier.value=bill.carrier;carrier.disabled=bill.busy;carrier.dataset.billCarrier='';

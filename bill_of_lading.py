@@ -69,6 +69,7 @@ import hashlib
 import io
 import json
 import logging
+import textwrap
 from datetime import timedelta
 from decimal import Decimal
 from typing import Optional
@@ -96,8 +97,19 @@ COPIES = ('CNS', 'Driver')                      # copy 1 of 2 stays with CNS, co
 SLIP_REPEAT = timedelta(minutes=2)              # the same person opening the same unchanged slip again: one record
 CARRIER_MAX = 80
 NO_PO = 'Not given'
-# The most the header prints of a name, an address and a purchase order number; the rest is cut with "...".
-NAME_WIDTH, ADDRESS_WIDTH, ADDRESS_LINES, PO_WIDTH = 80, 60, 6, 40
+# The ship-to block (owner's decision 383: the bill carries the ship-to address). The customer's name and
+# the whole address are wrapped inside the block, word by word; nothing is cut. Only an absurd length (more
+# than BLOCK_LINES wrapped lines) ends with a visible line that says where the rest is.
+BLOCK_WIDTH, BLOCK_LINES = 34, 12
+NAME_MORE = '... (name continues in Factory Ledger)'
+ADDRESS_MORE = '... (address continues in Factory Ledger)'
+# A customer without an address: the bill says so in the ship-to block, with lines to write on. Never "Address on file".
+NO_ADDRESS = 'NO ADDRESS ON FILE: write the delivery address here'
+WRITE_LINES = 2
+# The pages warn before and after the click (`ship_to_missing` in their answers). No screen changes an existing
+# customer's address today (the Office page only creates a customer with one; PATCH /customers/{id} is the
+# only way), so the warning sends the person to the pen and to the office. Printing is never refused for it.
+PO_WIDTH = 40                                   # the most the header prints of a purchase order number; the rest is cut with "..."
 
 ROUTE = ('POST', '/sales/orders/{order_id}/bill-of-lading')
 
@@ -111,6 +123,9 @@ PAPER_NAMES = {SLIP: ('packing slip', 'lista de empaque'), BILL: ('bill of ladin
 CHANGED_CODE = 'PAPERS_CHANGED'
 CHANGED_EN = 'The order changed after its papers were printed. Print them again, then ship.'
 CHANGED_ES = 'El pedido cambió después de imprimir los papeles. Imprímalos de nuevo y luego envíe.'
+# On a ship ticket the way on is the button beside the blocker (dashboard/ledger-ticket.js): the words name it.
+CHANGED_TICKET_EN = "The order changed after its papers were printed. Print them again, then tap 'I printed them again. Check again'."
+CHANGED_TICKET_ES = "El pedido cambió después de imprimir los papeles. Imprímalos de nuevo y luego toque 'Ya los imprimí. Verificar otra vez'."
 NEVER, CURRENT, CHANGED, SHIPPED, NOTHING = 'never', 'current', 'changed', 'shipped', 'none'
 _API = None                                     # main.py, kept by register_routes: the slip's forecast needs it for a row from before B69
 
@@ -144,15 +159,18 @@ def _row(cur, where, params):
     return cur.fetchone()
 
 
-def _lock(cur, order_id, wait=True):
-    """The print lock of one order: prints take their turn here, so each gets its own version and a
-    repeated click finds the record of the first. Only prints take it; it is released when the
-    transaction ends. `wait=False` (the packing slip): never waits, answers whether it was free."""
-    if wait:
-        cur.execute("SELECT pg_advisory_xact_lock(hashtext('order_paper_prints'), %s)", (order_id,))
-        return True
-    cur.execute("SELECT pg_try_advisory_xact_lock(hashtext('order_paper_prints'), %s) AS free", (order_id,))
-    return cur.fetchone()['free']
+# The print lock, one for each paper of an order: versions are counted for each order and each paper
+# (UNIQUE (sales_order_id, document, version)), so a bill of lading being printed never stands in the way of
+# the packing slip's record, nor the other way round. The bill keeps the key it always had.
+LOCK_KEYS = {BILL: 'order_paper_prints', SLIP: 'order_paper_prints:packing_slip'}
+
+
+def _lock(cur, order_id, document):
+    """The print lock of one paper of one order: prints of that paper take their turn here, so each gets its
+    own version and a repeated click finds the record of the first. Only prints take it; it is released when
+    the transaction ends. It waits: the packing slip asks inside `_limited`, so its wait is short and a wait
+    that is too long leaves the slip without a record, which the slip's answer then says (`slip_recorded`)."""
+    cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s), %s)', (LOCK_KEYS[document], order_id))
 
 
 def _insert(api, cur, request, order_id, document, actor_id, mark, pallet_version, carrier, copies, request_id, audit=True):
@@ -265,15 +283,15 @@ def record_slip(api, cur, request, order_id, recording, order_state, shown, pall
     values the slip fetched and prints; the record's fingerprint is made from them and nothing is read again.
     `pallet_version` is kept beside it, in its own column, and is not part of the fingerprint. `order_mark`
     (`slip_order_mark`, card B69) is stored in front of it, `<order part>:<whole paper>`. Only for an open order. The same person opening the same slip again within
-    two minutes gets the record of before, whoever printed in between. The print lock is asked for without
-    waiting: when another print of this order holds it, this slip leaves no record."""
+    two minutes gets the record of before, whoever printed in between. The slip has its own print lock (a bill
+    of lading being printed does not hold it); it waits for another slip of this order for at most SLIP_LOCK_WAIT.
+    A slip that could not be recorded says so: `slip_recorded`."""
     if not recording or order_state != 'open':
         return None
     actor = api.request_actor(request)
 
     def work():
-        if not _lock(cur, order_id, wait=False):
-            return None
+        _lock(cur, order_id, SLIP)
         mark = (f'{order_mark}:' if order_mark else '') + fingerprint({'slip': shown})
         # A record is reused only while no other paper was printed after it: an older print that shows the same
         # again (A, then B, then A) gets a new record, so the latest record always carries the mark of the slip
@@ -292,6 +310,21 @@ def record_slip(api, cur, request, order_id, recording, order_state, shown, pall
         row = _insert(api, cur, request, order_id, SLIP, actor['id'], mark, pallet_version, None, 1, f'slip-{uuid4().hex}', audit=False)
         return _printed(row) if row else None
     return _limited(cur, f'print record of the packing slip, order {order_id}', work)
+
+
+def slip_recorded(api, cur, request, order_state, print_record):
+    """What the packing slip's answer says in `X-FL-Paper-Recorded`: `yes` (this print is on record), `no` (a
+    named person printed the slip of an open order and FL could not record it: the slip carries the old footer,
+    the pages say "print it again", and the paper state still asks for it) or `not-applicable` (nothing is
+    recorded for this slip: a signed link, a key without a person, an order that is not open, 133 off)."""
+    if print_record:
+        return 'yes'
+    if 'sig' in request.query_params or 'receipt' in request.query_params or api.request_actor(request) is None or order_state != 'open':
+        return 'not-applicable'
+    if order_notices._safely(cur, 'print record switch of the packing slip', lambda: active(cur)) is False:
+        return 'not-applicable'
+    logger.warning('PAPER_NOT_RECORDED packing slip: the slip opened without a print record; the person is told to print it again')
+    return 'no'
 
 
 def printed_papers(cur, order_id):
@@ -392,9 +425,9 @@ def changed_papers(cur, order_id):
     return [name for name, paper in paper_state(cur, order_id).items() if paper['state'] == CHANGED]
 
 
-def ship_blocker(cur, order_id):
+def ship_blocker(cur, order_id, ticket=False):
     """Before a shipment of the order is recorded: None, or the blocker `PAPERS_CHANGED` naming the papers
-    to print again. Only with migration 134. The caller holds the order row (the shipment's own lock), so
+    to print again and what to do next (`ticket`: the words name the ticket's "Check again" button). Only with migration 134. The caller holds the order row (the shipment's own lock), so
     no print, pallet save or order save can change the answer before the shipment is saved. Reads only, in
     a savepoint: a fault here is logged and answers None, so the check itself never stops a shipment."""
     def work():
@@ -409,7 +442,8 @@ def ship_blocker(cur, order_id):
     en = ' and '.join(PAPER_NAMES[name][0] for name in changed)
     es = ' y '.join(PAPER_NAMES[name][1] for name in changed)
     return {'code': CHANGED_CODE, 'papers': changed,
-            'message': f'{CHANGED_EN} Changed: {en}.', 'message_es': f'{CHANGED_ES} Cambió: {es}.'}
+            'message': f'{CHANGED_TICKET_EN if ticket else CHANGED_EN} Changed: {en}.',
+            'message_es': f'{CHANGED_TICKET_ES if ticket else CHANGED_ES} Cambió: {es}.'}
 
 
 def for_order(cur, order_id, order_state=None):
@@ -417,27 +451,28 @@ def for_order(cur, order_id, order_state=None):
     floor to list, the papers printed so far and (card B69) the state of each paper. In a savepoint: a fault
     here never stops the order page."""
     off = {'bill_of_lading_available': False, 'bill_of_lading_pallets': False, 'papers_printed': [],
-           'papers': None, 'papers_prompt': False, 'papers_enforced': False}
+           'papers': None, 'papers_prompt': False, 'papers_enforced': False, 'ship_to_missing': False}
 
     def work():
         if not active(cur):
             return off
         current = pallet_entry.compare(cur, order_id)[1]
         return {'bill_of_lading_available': True, 'bill_of_lading_pallets': bool(current), 'papers_printed': printed_papers(cur, order_id),
-                **papers(cur, order_id, order_state)}
+                'ship_to_missing': ship_to_missing(cur, order_id), **papers(cur, order_id, order_state)}
     return order_notices._safely(cur, f'printed papers of order {order_id}', work) or off
 
 
 def for_page(cur, order_id=None, order_state=None, me=None):
-    """What the Pallets page needs: whether the bill of lading is on and (card B69) the state of each paper.
+    """What the Pallets page needs: whether the bill of lading is on, whether the customer has no address on
+    file (the page warns before the click) and (card B69) the state of each paper.
     In a savepoint: this page is also the answer of a pallet save, and a fault here must not undo it."""
-    off = {'bill_of_lading_available': False, 'can_print_papers': False, 'papers': None, 'papers_prompt': False, 'papers_enforced': False}
+    off = {'bill_of_lading_available': False, 'ship_to_missing': False, 'can_print_papers': False, 'papers': None, 'papers_prompt': False, 'papers_enforced': False}
 
     def work():
         if not active(cur):
             return off
         # `can_print_papers`: the rule of the bill's own route (`purchase_requests._me`): any named person.
-        return {'bill_of_lading_available': True, 'can_print_papers': bool(me and me.get('id') is not None),
+        return {'bill_of_lading_available': True, 'ship_to_missing': ship_to_missing(cur, order_id), 'can_print_papers': bool(me and me.get('id') is not None),
                 **papers(cur, order_id, order_state)}
     return order_notices._safely(cur, f'paper state of order {order_id}', work) or off
 
@@ -452,6 +487,26 @@ def _count(cases, loose_lb):
 def _cut(text, width):
     text = ' '.join(str(text).split())
     return text if len(text) <= width else text[:width - 3].rstrip() + '...'
+
+
+def _wrapped(text, more):
+    """`text` as the lines of the ship-to block: every line of it wrapped by words to the block's width (a
+    word longer than the block is broken by characters), nothing cut. More than BLOCK_LINES lines: the first
+    BLOCK_LINES and `more`, which says that the rest is in Factory Ledger."""
+    lines = []
+    for part in str(text or '').splitlines():
+        part = ' '.join(part.split())
+        if part:
+            lines += textwrap.wrap(part, BLOCK_WIDTH, break_long_words=True, break_on_hyphens=False)
+    return lines if len(lines) <= BLOCK_LINES else lines[:BLOCK_LINES] + [more]
+
+
+def ship_to_missing(cur, order_id):
+    """The customer of the order has no address on file: the bill prints a line to write it on."""
+    cur.execute("""SELECT COALESCE(c.address, '') !~ '[^[:space:]]' AS missing
+                   FROM sales_orders so JOIN customers c ON c.id = so.customer_id WHERE so.id = %s""", (order_id,))
+    row = cur.fetchone()
+    return bool(row and row['missing'])
 
 
 def contents(header, current):
@@ -477,12 +532,11 @@ def contents(header, current):
             p['loose_lb'] += lb
         p['lb'] += lb                                            # cases times the case weight saved with the entry; pounds as entered
     weights = sorted(products.values(), key=lambda p: p['product'])
-    # A very long name or address is cut, with "...", so the header always fits its box on the page.
-    address = [_cut(line, ADDRESS_WIDTH) for line in (header['customer_address'] or '').splitlines() if line.strip()] or ['Address on file']
-    if len(address) > ADDRESS_LINES:
-        address = address[:ADDRESS_LINES - 1] + ['...']
+    # The name and the whole address, wrapped to the ship-to block. `address_missing`: nothing is on file, and
+    # the block says so with lines to write the address on.
+    address = _wrapped(header['customer_address'], ADDRESS_MORE)
     return {'order_number': header['order_number'], 'customer_po': _cut((header['customer_po'] or '').strip(), PO_WIDTH) or NO_PO,
-            'customer': _cut(header['customer_name'] or '', NAME_WIDTH), 'address': address, 'lines': lines,
+            'customer': _wrapped(header['customer_name'], NAME_MORE), 'address': address, 'address_missing': not address, 'lines': lines,
             'pallets': len({e['pallet_number'] for e in current}),
             'cases': pallet_entry._num(sum((p['cases'] for p in weights), Decimal(0))),
             'weights': [{'product': p['product'], 'count': _count(p['cases'], p['loose_lb']), 'lb': pallet_entry._num(p['lb'])} for p in weights],
@@ -534,7 +588,11 @@ def pdf(bill, row):
     def one_copy(number):
         out = [para(line, s_company if i == 0 else s_detail) for i, line in enumerate(packing_list.COMPANY[:4])]
         out += [Spacer(1, 0.2 * inch), para('BILL OF LADING', s_title), para(f'Copy {number} of {len(COPIES)}: {COPIES[number - 1]}', s_copy)]
-        consignee = '<b>' + escape(bill['customer']) + '</b><br/>' + '<br/>'.join(escape(line) for line in bill['address'])
+        consignee = '<b>' + '<br/>'.join(escape(line) for line in bill['customer']) + '</b><br/>'
+        if bill['address_missing']:               # flagged, with lines to write the delivery address on
+            consignee += '<b>' + escape(NO_ADDRESS) + '</b>' + ('<br/><br/>' + '_' * 30) * WRITE_LINES
+        else:
+            consignee += '<br/>'.join(escape(line) for line in bill['address'])
         shipper = '<b>' + escape(packing_list.COMPANY[0]) + '</b><br/>' + '<br/>'.join(escape(line) for line in packing_list.COMPANY[1:3])
         info = Table([[
             [para('SHIPPER', s_label), Paragraph(shipper, s_info)],
@@ -651,7 +709,7 @@ def register_routes(app, api):
             mark, pallet_version = bill_fingerprint(bill, carrier), pallet_entry._version(snapshot)
             # The print lock first, the look for this click's record after it: the same click delivered twice at
             # the same moment waits here, then finds the record of the first and is one row and one version.
-            _lock(cur, order_id)
+            _lock(cur, order_id, BILL)
             row = _row(cur, 'r.client_request_id = %s', (req.client_request_id,))
             if row:
                 if (row['sales_order_id'], row['document'], row['printed_by_actor_id'], row['carrier']) != (order_id, BILL, me['id'], carrier):
@@ -669,4 +727,6 @@ def register_routes(app, api):
             body = pdf(bill, row)
         return Response(content=body, media_type='application/pdf', headers={
             'Content-Disposition': f'inline; filename="bill_of_lading_{header["order_number"]}_v{row["version"]}.pdf"',
-            'Cache-Control': 'no-store', 'X-FL-Paper-Version': str(row['version'])})
+            'Cache-Control': 'no-store', 'X-FL-Paper-Version': str(row['version']),
+            # The pages warn from `ship_to_missing` in their own answers; this says the same for this very print.
+            'X-FL-Ship-To-Missing': 'yes' if bill['address_missing'] else 'no'})

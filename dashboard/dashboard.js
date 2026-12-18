@@ -4098,6 +4098,7 @@
   const PACKING_SLIP_LOCKED = 'This order goes out short and the office has not chosen "Ship as it is" yet. Nothing can be printed until then. Luz or Michael choose it on the Pallets page.';
   // The slip needs the signed-in person's session, which FL.fetchWithTimeout
   // attaches to GET requests; the PDF is opened from memory, never via a key in a URL.
+  const SLIP_NOT_RECORDED = 'The packing slip opened, but FL could not record this print. Print it again in a moment.';
   async function openPackingSlip(order, button, container) {
     const slipWindow = window.open('', '_blank');
     button.disabled = true;
@@ -4113,6 +4114,9 @@
       // Card B69: FL recorded this print, so the page is read again and the slip's line says it is printed.
       // Not while the order is being edited (a fresh read would drop what was typed). The slip is open whatever this read does.
       if (order.papers && !state.orderDetailEditMode) await refreshOrderDetail(order.order_id).catch(() => {});
+      // FL says when the slip opened without its print record (`X-FL-Paper-Recorded: no`): it is not a reprint on
+      // record, so the page says so and the slip's line above still asks for it. Said after the fresh read.
+      if (response.headers.get('X-FL-Paper-Recorded') === 'no') setOrderDetailMessage(document.getElementById('order-detail-container') || container, SLIP_NOT_RECORDED, 'error');
     } catch (error) {
       slipWindow?.close();
       setOrderDetailMessage(container, error.locked ? PACKING_SLIP_LOCKED : 'Couldn’t open the packing slip. Please try again.', 'error');
@@ -4126,6 +4130,8 @@
   // The same click sent again after a lost answer (also one whose PDF did not finish arriving) keeps its number,
   // so it is one print on record; a refusal, another carrier or another order gets a new number.
   let billRequest = null;
+  // The customer has no address on file (FL says so in `ship_to_missing`): the bill still prints, with a line to write it on.
+  const SHIP_TO_MISSING = 'This customer has no address on file. Write the delivery address on both copies by hand, and tell the office to add the address to the customer’s record. Then print again.';
   async function printBillOfLading(order, form, container) {
     const input = form.querySelector('.so-bill-carrier'), button = form.querySelector('.so-bill-print');
     const carrier = input.value.trim().replace(/\s+/g, ' ');
@@ -4156,9 +4162,11 @@
       billRequest = null;
       setTimeout(() => URL.revokeObjectURL(url), 60000);
       // The page is read again, so "Papers printed" shows this print. The bill is open whatever that read does.
-      await refreshOrderDetail(order.order_id, 'Bill of lading opened: two copies, one for CNS and one for the driver.').catch(() => {
+      // No address on file: the bill printed with a line to write it on, and the page says so again after the print.
+      const opened = order.ship_to_missing ? 'Bill of lading opened: two copies. ' + SHIP_TO_MISSING : 'Bill of lading opened: two copies, one for CNS and one for the driver.';
+      await refreshOrderDetail(order.order_id, opened).catch(() => {
         form.hidden = true;
-        setOrderDetailMessage(container, 'Bill of lading opened: two copies, one for CNS and one for the driver.', 'success');
+        setOrderDetailMessage(container, opened, order.ship_to_missing ? 'error' : 'success');
       });
     } catch (error) {
       sheet?.close();
@@ -4351,7 +4359,7 @@
     for (const action of (data.state === 'open' ? ['close', 'cancel'] : ['reopen']).filter(orderExitGrant)) html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="${action}" data-order-id="${escAttr(data.order_id)}">${action[0].toUpperCase() + action.slice(1)}</button>`;
     if (data.state === 'open' && data.fulfillment === 'unshipped' && orderExitGrant('cancel')) html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="cancel_duplicate" data-order-id="${escAttr(data.order_id)}">Cancel as duplicate</button>`;
     // The carrier's name is typed here, on the page (never in a browser prompt).
-    if (billOffered && !shortWaiting) html += `<form class="so-bill-form" data-fl-write-ui hidden novalidate><label class="order-edit-field">Carrier’s name <input type="text" class="order-edit-input so-bill-carrier" maxlength="80" autocomplete="off" required></label><button type="submit" class="btn-secondary so-bill-print">Print bill of lading</button><button type="button" class="btn-secondary so-bill-cancel">Not now</button><span class="so-bill-note">Two copies print: one for CNS, one for the driver. FL keeps a record of the print.</span></form>`;
+    if (billOffered && !shortWaiting) html += `<form class="so-bill-form" data-fl-write-ui hidden novalidate><label class="order-edit-field">Carrier’s name <input type="text" class="order-edit-input so-bill-carrier" maxlength="80" autocomplete="off" required></label><button type="submit" class="btn-secondary so-bill-print">Print bill of lading</button><button type="button" class="btn-secondary so-bill-cancel">Not now</button><span class="so-bill-note">Two copies print: one for CNS, one for the driver. FL keeps a record of the print.</span>${data.ship_to_missing ? `<span class="so-bill-warning" role="alert">${escHtml(SHIP_TO_MISSING)}</span>` : ''}</form>`;
     html += renderPaperState(data);
     html += '</div></div><div class="so-case-facts">';
     html += `<span class="so-ordered-total">${SOList.number(ordered)} lb ordered</span>`;

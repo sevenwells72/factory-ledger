@@ -1,5 +1,6 @@
 """The CNS bill of lading and the record of printed papers (migration 133, bill_of_lading.py; B29), LOCAL test database only."""
 import inspect
+import re
 import io
 import time
 from pathlib import Path
@@ -160,8 +161,51 @@ def test_without_a_purchase_order_number_or_an_address_the_bill_says_so(client, 
     db_cursor.execute("UPDATE sales_orders SET customer_po=NULL WHERE id=%s RETURNING customer_id", (order['id'],))
     db_cursor.execute("UPDATE customers SET address=NULL WHERE id=%s", (db_cursor.fetchone()['customer_id'],))
     add(client, order, 4)
-    sheet = pages(bill(client, order))[0]
-    assert 'CUSTOMER PO Not given' in sheet and 'Address on file' in sheet     # the address words of the packing slip
+    assert look(client, order)['ship_to_missing'] is True and detail(client, order)['ship_to_missing'] is True   # the pages warn before the click
+    done = bill(client, order)
+    assert printed(done) and done.headers['x-fl-ship-to-missing'] == 'yes'     # printing is never refused for it
+    sheets = pages(done)
+    assert len(sheets) == 2
+    for sheet in sheets:                                                      # both copies: flagged, with lines to write on
+        assert 'CUSTOMER PO Not given' in sheet and 'Address on file' not in sheet
+        assert 'NO ADDRESS ON FILE: write the delivery address here' in sheet
+        assert len(re.findall('(?<!_)_{30}(?!_)', sheet)) == 2
+    # Blank is blank: spaces and empty lines are no address either.
+    db_cursor.execute("UPDATE customers SET address=' \n  ' WHERE id=(SELECT customer_id FROM sales_orders WHERE id=%s)", (order['id'],))
+    assert look(client, order)['ship_to_missing'] is True
+    assert 'NO ADDRESS ON FILE' in pages(bill(client, order))[1]
+    # The flag is part of what the bill shows: an address added later is another paper, without the flag.
+    before = prints(db_cursor, order)[-1]['order_fingerprint']
+    db_cursor.execute("UPDATE customers SET address='9 New Road' WHERE id=(SELECT customer_id FROM sales_orders WHERE id=%s)", (order['id'],))
+    assert look(client, order)['ship_to_missing'] is False and detail(client, order)['ship_to_missing'] is False
+    fixed = bill(client, order)
+    assert fixed.headers['x-fl-ship-to-missing'] == 'no' and prints(db_cursor, order)[-1]['order_fingerprint'] != before
+    assert all('9 New Road' in sheet and 'NO ADDRESS ON FILE' not in sheet and not re.search('(?<!_)_{30}(?!_)', sheet) for sheet in pages(fixed))
+
+
+def test_a_one_line_address_prints_in_full_on_both_copies(client, db_cursor, papers, order):
+    address = 'Receiving Dock 4, Building C, 1250 Industrial Parkway West, Suite 300, Springfield, NJ 07081-4417'
+    assert address.index('07081') > 60                                        # the ZIP lies beyond character 60
+    db_cursor.execute('UPDATE customers SET name=%s, address=%s WHERE id=(SELECT customer_id FROM sales_orders WHERE id=%s)',
+                      ('Sample Wholesale Foods and Bakery Supply of Northern New Jersey', address, order['id']))
+    add(client, order, 4)
+    done = bill(client, order)
+    assert printed(done) and done.headers['x-fl-ship-to-missing'] == 'no'
+    sheets = pages(done)
+    assert len(sheets) == 2
+    for sheet in sheets:                                                      # wrapped by words, nothing cut, on both copies
+        assert address in sheet and 'Sample Wholesale Foods and Bakery Supply of Northern New Jersey' in sheet
+        assert '...' not in sheet and '…' not in sheet and 'Page 1 of 1' in sheet
+    db_cursor.execute(bill_of_lading.HEADER_SQL, (order['id'],))
+    shown = bill_of_lading.contents(db_cursor.fetchone(), pallet_entry.compare(db_cursor, order['id'])[1])
+    assert ' '.join(shown['address']) == address and all(len(line) <= bill_of_lading.BLOCK_WIDTH for line in shown['address'])
+    assert shown['address_missing'] is False and len(shown['customer']) == 2
+    # A word longer than the block is broken by characters, not dropped.
+    assert bill_of_lading._wrapped('Suite ' + 'A' * 80, '...') == ['Suite ' + 'A' * 28, 'A' * 34, 'A' * 18]
+    # The fingerprint follows what is printed: the end of the line counts now.
+    one = prints(db_cursor, order)[-1]['order_fingerprint']
+    db_cursor.execute('UPDATE customers SET address=%s WHERE id=(SELECT customer_id FROM sales_orders WHERE id=%s)', (address[:-4] + '9999', order['id']))
+    assert '07081-9999' in pages(bill(client, order))[0] and prints(db_cursor, order)[-1]['order_fingerprint'] != one
 
 
 def test_a_long_bill_runs_over_pages_and_each_copy_counts_its_own(client, db_cursor, papers, shipping, key):
@@ -339,21 +383,21 @@ def test_the_same_click_delivered_twice_at_the_same_moment_is_one_record(client,
     # find that record and answer with it, never "this number was used for something else".
     real, other = bill_of_lading._lock, []
 
-    def lock_after_the_other_delivery(cur, order_id, wait=True):
+    def lock_after_the_other_delivery(cur, order_id, document):
         if not other:
             cur.execute("""INSERT INTO order_paper_prints(sales_order_id, document, version, pallet_version, order_fingerprint, carrier, copies,
                                                           printed_by_actor_id, client_request_id)
                            VALUES (%s,'bill_of_lading',2,%s,%s,%s,2,%s,'twin-click-0002') RETURNING id""",
                         (order_id, first['pallet_version'], first['order_fingerprint'], first['carrier'], first['printed_by_actor_id']))
             other.append(cur.fetchone()['id'])
-        return real(cur, order_id, wait)
+        return real(cur, order_id, document)
     monkeypatch.setattr(bill_of_lading, '_lock', lock_after_the_other_delivery)
     twin = bill(client, order, request_id='twin-click-0002')
     assert printed(twin) and twin.headers['x-fl-paper-version'] == '2' and ' · version 2' in text(twin)
     assert [r['id'] for r in prints(db_cursor, order)] == [first['id'], other[0]]
     # The lock is asked for before the click's record is looked for, and held until the record is saved.
     source = inspect.getsource(bill_of_lading.register_routes)
-    assert source.index('_lock(cur, order_id)') < source.index("'r.client_request_id = %s'") < source.index('_insert(')
+    assert source.index('_lock(cur, order_id, BILL)') < source.index("'r.client_request_id = %s'") < source.index('_insert(')
     assert 'pg_advisory_xact_lock' in inspect.getsource(real)
     # The PDF is drawn inside the transaction, after the record is written: a drawing that fails undoes the record.
     indent = lambda line: len(line) - len(line.lstrip())
@@ -397,23 +441,27 @@ def test_a_drawing_that_fails_leaves_no_record(client, db_cursor, papers, order,
     assert printed(again) and again.headers['x-fl-paper-version'] == '1' and len(prints(db_cursor, order)) == 1
 
 
-def test_a_very_long_name_or_address_is_cut_and_the_bill_still_prints(client, db_cursor, papers, order):
+def test_an_absurdly_long_name_or_address_says_where_the_rest_is_and_the_bill_still_prints(client, db_cursor, papers, order):
     add(client, order, 4)
     db_cursor.execute("UPDATE sales_orders SET customer_po=%s WHERE id=%s RETURNING customer_id", ('PO-' + '7' * 90, order['id']))
     db_cursor.execute('UPDATE customers SET name=%s, address=%s WHERE id=%s', (
-        'Sample Wholesale ' + 'and Partners ' * 20, '\n'.join(f'Line {n} of a very long address ' + 'x' * 100 for n in range(1, 101)),
+        'Sample Wholesale ' + 'and Partners ' * 60, '\n'.join(f'Line {n} of a very long address ' + 'x' * 100 for n in range(1, 101)),
         db_cursor.fetchone()['customer_id']))
     done = bill(client, order)
     assert printed(done), done.text[:300]
     sheets = pages(done)
-    assert len(sheets) == 2 and all('Page 1 of 1' in sheet and 'Pallets: 1 · Cases: 4' in sheet for sheet in sheets)
-    sheet = sheets[0]
-    assert 'Line 1 of a very long address' in sheet and 'Line 5 of a very long address' in sheet and 'Line 6 of' not in sheet
-    assert 'x' * 58 not in sheet and '7' * 38 not in sheet and sheet.count('and Partners') < 20 and '...' in sheet
+    assert len(sheets) == 2 and all('Pallets: 1 · Cases: 4' in sheet for sheet in sheets)
+    for sheet in sheets:
+        # The first lines are whole (wrapped, not cut), and a visible line says the rest is in Factory Ledger.
+        assert 'Line 1 of a very long address ' + 'x' * 4 in sheet and 'Line 3 of a very long address' in sheet and 'Line 9 of' not in sheet
+        assert '... (address continues in Factory Ledger)' in sheet and '... (name continues in Factory Ledger)' in sheet
+        assert '7' * 38 not in sheet and sheet.count('and Partners') < 60
     db_cursor.execute(bill_of_lading.HEADER_SQL, (order['id'],))
     shown = bill_of_lading.contents(db_cursor.fetchone(), pallet_entry.compare(db_cursor, order['id'])[1])
-    assert len(shown['address']) == 6 and shown['address'][-1] == '...' and all(len(line) <= 60 for line in shown['address'])
-    assert len(shown['customer']) == 80 and shown['customer'].endswith('...') and len(shown['customer_po']) == 40
+    assert len(shown['address']) == 13 and shown['address'][-1] == '... (address continues in Factory Ledger)'
+    assert all(len(line) <= 34 for line in shown['address'][:-1])
+    assert ''.join(shown['address'][:4]).replace(' ', '') == ('Line 1 of a very long address ' + 'x' * 100).replace(' ', '')     # line 1 of the address, whole
+    assert len(shown['customer']) == 13 and shown['customer'][-1] == '... (name continues in Factory Ledger)' and len(shown['customer_po']) == 40
     assert len(prints(db_cursor, order)) == 1
 
 
@@ -577,7 +625,7 @@ def test_the_slip_holds_the_order_before_its_first_read_and_records_what_it_fetc
     # fetched for printing: the record reads no order line, no lot and no pallet again.
     route = inspect.getsource(main.generate_packing_slip)
     assert route.index('ready_short.hold_for_print(cur, order_id)') < route.index('bill_of_lading.hold_for_slip(') < route.index('Fetch order header')
-    assert route.index('packing_list.build(cur, order_id)') < route.index('bill_of_lading.record_slip(')
+    assert route.index('packing_list.build(cur, order_id, only_shipment=only_shipment)') < route.index('bill_of_lading.record_slip(')
     assert 'bill_of_lading.slip_shown(order, line_allocations, pallet_list)' in route
     record = inspect.getsource(bill_of_lading.record_slip)
     assert 'compare(' not in record and 'sales_orders' not in record and "fingerprint({'slip': shown})" in record
@@ -589,23 +637,45 @@ def test_the_slip_holds_the_order_before_its_first_read_and_records_what_it_fetc
     assert row['order_fingerprint'] == bill_of_lading.fingerprint({'slip': {'order': ['SO-1'], 'lots': [], 'pallets': None}})
 
 
-def test_the_slip_never_waits_for_another_print_of_the_order(client, db_cursor, papers, order):
+def test_a_bill_being_printed_never_stops_the_slips_record_and_another_slip_is_waited_for_briefly(client, db_cursor, papers, order, monkeypatch):
     add(client, order, 4)
-    # Another print of this order (a bill of lading being recorded on another connection) holds the print lock.
+    lock = "SELECT pg_advisory_lock(hashtext(%s), %s)"
+    # (This test's own transaction keeps a print lock it took until the test ends, so the part where the slip's
+    # lock is held elsewhere comes first.)
+    # Another packing slip of this order being recorded on another connection holds the slip's lock: this one
+    # waits a short time, then opens without a record, with the old footer, and its answer says it is not on record.
+    monkeypatch.setattr(bill_of_lading, 'SLIP_LOCK_WAIT', '300ms')
     other = psycopg2.connect(conftest._TEST_URL)
     try:
         with other.cursor() as held:
-            held.execute("SELECT pg_advisory_lock(hashtext('order_paper_prints'), %s)", (order['id'],))
+            held.execute(lock, (bill_of_lading.LOCK_KEYS[bill_of_lading.SLIP], order['id']))
         started = time.monotonic()
         opened = slip(client, order, headers=named('Arturo'))
         assert time.monotonic() - started < 5
-        assert printed(opened) and 'Generated by Factory Ledger |' in text(opened) and prints(db_cursor, order) == []
+        assert printed(opened) and 'Generated by Factory Ledger |' in text(opened) and 'version' not in text(opened)
+        assert opened.headers['x-fl-paper-recorded'] == 'no' and prints(db_cursor, order) == []
     finally:
         other.close()                                                         # the lock goes with the connection
-    assert ' ET by Arturo · version 1' in text(slip(client, order, headers=named('Arturo')))
+    # A bill of lading of this order being recorded holds the bill's print lock: the slip has its own, so it is
+    # recorded all the same, at once, and says so.
+    other = psycopg2.connect(conftest._TEST_URL)
+    try:
+        with other.cursor() as held:
+            held.execute(lock, (bill_of_lading.LOCK_KEYS[bill_of_lading.BILL], order['id']))
+        started = time.monotonic()
+        opened = slip(client, order, headers=named('Arturo'))
+        assert time.monotonic() - started < 2
+        assert printed(opened) and ' ET by Arturo · version 1' in text(opened) and opened.headers['x-fl-paper-recorded'] == 'yes'
+        assert len(prints(db_cursor, order)) == 1
+    finally:
+        other.close()
+    # Nothing is recorded for a key without a person or a signed link: that is said too, and is no fault.
+    assert slip(client, order, headers={'X-API-Key': main.API_KEY}).headers['x-fl-paper-recorded'] == 'not-applicable'
+    assert bill_of_lading.LOCK_KEYS == {'bill_of_lading': 'order_paper_prints', 'packing_slip': 'order_paper_prints:packing_slip'}
     record = inspect.getsource(bill_of_lading.record_slip)
-    assert '_lock(cur, order_id, wait=False)' in record and '_limited(' in record
-    assert 'pg_try_advisory_xact_lock' in inspect.getsource(bill_of_lading._lock)
+    assert '_lock(cur, order_id, SLIP)' in record and '_limited(' in record
+    assert '_lock(cur, order_id, BILL)' in inspect.getsource(bill_of_lading.register_routes)
+    assert 'pg_advisory_xact_lock(hashtext(%s), %s)' in inspect.getsource(bill_of_lading._lock)
     assert "set_config('lock_timeout'" in inspect.getsource(bill_of_lading._limited)
 
 
@@ -618,10 +688,12 @@ def test_no_slip_record_for_a_signed_link_a_shared_key_or_an_order_that_is_not_o
         {'receipt': receipt, 'expires': expires, 'sig': ship_tickets._sign(order['id'], receipt, expires)})
     for opened in (client.get(link), client.get(link, headers=named('Arturo')), slip(client, order, headers={'X-API-Key': main.API_KEY})):
         assert printed(opened) and 'Generated by Factory Ledger |' in text(opened) and 'version' not in text(opened)
+        assert opened.headers['x-fl-paper-recorded'] == 'not-applicable'      # nothing to record here: no fault, no "print again"
     assert prints(db_cursor, order) == []
     db_cursor.execute("UPDATE sales_orders SET state='closed', state_reason='short_closed' WHERE id=%s", (order['id'],))
     closed = slip(client, order, headers=named('Arturo'))
     assert printed(closed) and 'Generated by Factory Ledger |' in text(closed) and prints(db_cursor, order) == []
+    assert closed.headers['x-fl-paper-recorded'] == 'not-applicable'
 
 
 def test_the_slip_still_prints_when_the_record_cannot_be_written(client, db_cursor, papers, order, monkeypatch):
@@ -639,6 +711,7 @@ def test_the_slip_still_prints_when_the_record_cannot_be_written(client, db_curs
     db_cursor.execute('ALTER TABLE order_paper_prints ADD CONSTRAINT refuse_all CHECK (version < 0) NOT VALID')
     opened = slip(client, order, headers=named('Arturo'))
     assert printed(opened) and 'Generated by Factory Ledger |' in text(opened) and prints(db_cursor, order) == []
+    assert opened.headers['x-fl-paper-recorded'] == 'no'                      # the answer says the print is not on record
     db_cursor.execute('ALTER TABLE order_paper_prints DROP CONSTRAINT refuse_all')
     assert ' ET by Arturo · version 1' in text(slip(client, order, headers=named('Arturo')))
     # The bill of lading is different: without its record there is no bill.
@@ -684,3 +757,42 @@ def test_migration_reruns_rows_are_only_added_and_the_way_back_refuses_once_used
         db_cursor.execute(DOWN.read_text())
     db_cursor.execute('ROLLBACK TO SAVEPOINT back')
     assert len(prints(db_cursor, order)) == 1
+
+
+def test_the_slip_of_one_shipment_while_the_order_waits_is_never_recorded_and_prints_only_that_shipment(client, db_cursor, papers, order, shipping, key):
+    """Card B65 (`ready_short.print_rule`): while a "Ready, short" order waits for the office, the signed link of
+    a shipment already recorded prints only what left on it. Such a slip is never a print on record."""
+    import packing_list
+    db_cursor.execute(UP_130.read_text())
+    db_cursor.execute(UP_131.read_text())
+    add(client, order, 3)
+    assert confirm(client, order).status_code == 201
+    assert ship(client, order, shipping, key, 50)
+    assert confirm(client, order).status_code == 201                          # the rest goes out short too: the order waits again
+    assert slip(client, order, headers=named('Arturo')).status_code == 409
+    db_cursor.execute('SELECT id FROM shipments WHERE sales_order_id=%s', (order['id'],))
+    expires, receipt = int(time.time()) + 300, f"shipment-{db_cursor.fetchone()['id']}"
+    link = f"/sales/orders/{order['id']}/packing-slip?" + urlencode(
+        {'receipt': receipt, 'expires': expires, 'sig': ship_tickets._sign(order['id'], receipt, expires)})
+    for opened in (client.get(link), client.get(link, headers=named('Arturo'))):   # also with a named person's key beside the link
+        words = text(opened)
+        assert printed(opened) and packing_list.ONE_SHIPMENT_NOTE in words and '50 lb' in words
+        assert 'PALLETS' not in words and 'Going out short' not in words
+        assert 'Generated by Factory Ledger |' in words and 'version' not in words
+    assert prints(db_cursor, order) == []                                     # nothing on record, and nothing to compare later
+    # The check, the lock and the data are one rule: the route asks print_rule once, holds the order row before
+    # it, and hands the same shipment to the lots and to the packing list; a record needs `only_shipment is None`.
+    route = inspect.getsource(main.generate_packing_slip)
+    assert route.index('ready_short.hold_for_print(cur, order_id)') < route.index('ready_short.print_rule(') < route.index('packing_list.build(cur, order_id, only_shipment=only_shipment)')
+    # Card B69: the lots come from the same function the paper state reads, with the same shipment; the paper
+    # state itself always reads the whole order.
+    assert 'cur, order_id, only_shipment=only_shipment)' in route and route.count('only_shipment=only_shipment') == 2
+    assert 'only_shipment' not in inspect.getsource(bill_of_lading.slip_now) + inspect.getsource(bill_of_lading.paper_state)
+    lots = lambda only: [(a['product_name'], a['qty_display']) for a in packing_list.slip_lots(main, db_cursor, order['id'], only_shipment=only)[1]]
+    assert ship(client, order, shipping, key, 25)                             # a later shipment is not on the first one's slip
+    db_cursor.execute('SELECT min(id) AS first FROM shipments WHERE sales_order_id=%s', (order['id'],))
+    first = db_cursor.fetchone()['first']
+    pounds = lambda only: sum(float(q.split(' lb')[0]) for _, q in lots(only) if ' lb' in q)
+    assert pounds(first) == 50 and pounds(None) == 75
+    assert route.count('ready_short.print_rule(') == 1 and 'ready_short.print_locked(' not in route
+    assert 'slip_recording and only_shipment is None' in route

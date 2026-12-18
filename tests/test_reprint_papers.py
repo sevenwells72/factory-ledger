@@ -4,8 +4,10 @@ The state of each paper (never printed, current, changed since printed), the pro
 Ready, and, only with migration 134, the refusal at Ship while a printed paper has changed."""
 import inspect
 import logging
+import time
 from pathlib import Path
 
+import psycopg2
 import pytest
 
 import bill_of_lading
@@ -13,7 +15,8 @@ import main
 import packing_list
 import ship_tickets
 from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
-from tests.test_bill_of_lading import UP as UP_133, bill, detail, printed, prints, slip
+from tests import conftest
+from tests.test_bill_of_lading import UP as UP_133, bill, detail, printed, prints, slip, text
 from tests.test_pallet_entry import add, code, confirm, key, look, make_order, on, order, remove  # noqa: F401
 from tests.test_ready_check import named, ship
 from tests.test_ready_from_pallets import UP as UP_130
@@ -29,6 +32,9 @@ DOWN = ROOT / 'migrations/down/134_reprint_papers_down.sql'
 SLIP, BILL = 'packing_slip', 'bill_of_lading'
 EN = 'The order changed after its papers were printed. Print them again, then ship.'
 ES = 'El pedido cambió después de imprimir los papeles. Imprímalos de nuevo y luego envíe.'
+# On a ship ticket the words name the ticket's own button.
+TICKET_EN = "The order changed after its papers were printed. Print them again, then tap 'I printed them again. Check again'."
+TICKET_ES = "El pedido cambió después de imprimir los papeles. Imprímalos de nuevo y luego toque 'Ya los imprimí. Verificar otra vez'."
 
 
 @pytest.fixture
@@ -216,7 +222,7 @@ def test_a_print_record_from_before_this_card_is_compared_as_a_whole(client, db_
 def test_the_slip_route_and_the_state_read_the_same_functions():
     route = inspect.getsource(main.generate_packing_slip)
     assert 'order = packing_list.slip_order(cur, order_id)' in route
-    assert 'lines, line_allocations, has_shipments = packing_list.slip_lots(sys.modules[__name__], cur, order_id)' in route
+    assert 'lines, line_allocations, has_shipments = packing_list.slip_lots(\n                sys.modules[__name__], cur, order_id, only_shipment=only_shipment)' in route
     assert 'order_mark=bill_of_lading.slip_order_mark(order, lines, line_allocations, pallet_list, has_shipments)' in route
     assert 'FROM sales_order_lines' not in route and 'POSTED_LINES' not in route          # the route keeps no copy of the rule
     now = inspect.getsource(bill_of_lading.slip_now)
@@ -313,14 +319,14 @@ def test_the_ship_ticket_shows_the_blocker_and_record_refuses_until_the_papers_a
     draft = prepare(client, order, shipping, key, 100)
     assert draft['can_commit'] is False
     blocker = next(b for b in draft['blockers'] if b['code'] == 'PAPERS_CHANGED')
-    assert blocker == {'code': 'PAPERS_CHANGED', 'papers': [SLIP], 'message': EN + ' Changed: packing slip.',
-                       'message_es': ES + ' Cambió: lista de empaque.'}
+    assert blocker == {'code': 'PAPERS_CHANGED', 'papers': [SLIP], 'message': TICKET_EN + ' Changed: packing slip.',
+                       'message_es': TICKET_ES + ' Cambió: lista de empaque.'}
     # Record of the draft prepared before the change: refused, nothing shipped, and the draft stays usable.
     refused = record(client, ready, key)
     assert refused.status_code == 409, refused.text
     detail_ = refused.json()['detail']
     assert (detail_['error_code'], detail_['papers'], detail_['message'], detail_['message_es']) == (
-        'PAPERS_CHANGED', [SLIP], EN + ' Changed: packing slip.', ES + ' Cambió: lista de empaque.')
+        'PAPERS_CHANGED', [SLIP], TICKET_EN + ' Changed: packing slip.', TICKET_ES + ' Cambió: lista de empaque.')
     db_cursor.execute('SELECT count(*) AS n FROM shipments WHERE sales_order_id=%s', (order['id'],))
     assert db_cursor.fetchone()['n'] == 0
     db_cursor.execute('SELECT status FROM write_tickets WHERE id=%s', (ready['ticket_id'],))
@@ -362,7 +368,7 @@ def test_the_direct_ship_routes_are_refused_too(client, db_cursor, enforce, orde
     assert done.status_code == 200 and done.json()['shipment_id']
     # Every shipment of a sales order goes through one of these two places.
     assert 'bill_of_lading.ship_blocker(cur, order_id)' in inspect.getsource(main._ship_order_commit_core)
-    assert "bill_of_lading.ship_blocker(cur,order['id'])" in inspect.getsource(ship_tickets.validate)
+    assert "bill_of_lading.ship_blocker(cur,order['id'],ticket=True)" in inspect.getsource(ship_tickets.validate)
     assert 'ship_blocker' not in inspect.getsource(main._ship_commit_core)    # a shipment without a sales order has no papers of an order
 
 
@@ -565,3 +571,119 @@ def test_the_latest_slip_record_is_always_the_slip_printed_last(client, db_curso
     assert len(prints(db_cursor, order, SLIP)) == 3
     assert bill_of_lading.ship_blocker(db_cursor, order['id']) is None
     ship(client, order, shipping, key, 100)
+
+
+# ───────────────────────── two prints at the same moment never leave Ship blocked ─────────────────────────
+
+def shipped_once(cur, order):
+    """The shipments of the order and the pounds they took from stock."""
+    cur.execute("""SELECT count(DISTINCT s.id) AS shipments, COALESCE(sum(tl.quantity_lb), 0) AS lb
+                   FROM shipments s
+                   JOIN (SELECT DISTINCT shipment_id, transaction_id FROM shipment_lines) sl ON sl.shipment_id = s.id
+                   JOIN transaction_lines tl ON tl.transaction_id = sl.transaction_id
+                   WHERE s.sales_order_id = %s""", (order['id'],))
+    row = cur.fetchone()
+    return row['shipments'], float(row['lb'])
+
+
+def held_lock(order, document):
+    """Another connection in the middle of printing `document` of the order: it holds that paper's print lock."""
+    other = psycopg2.connect(conftest._TEST_URL)
+    with other.cursor() as cur:
+        cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s), %s)', (bill_of_lading.LOCK_KEYS[document], order['id']))
+    return other
+
+
+def print_first(client, order, monkeypatch):
+    """The first prints of both papers, without the print lock: every test here runs in one transaction that
+    never ends, so a lock taken for these would still be held when another connection asks for it below."""
+    real = bill_of_lading._lock
+    monkeypatch.setattr(bill_of_lading, '_lock', lambda cur, order_id, document: None)
+    print_both(client, order)
+    monkeypatch.setattr(bill_of_lading, '_lock', real)
+
+
+def test_a_slip_reprinted_while_a_bill_is_being_printed_is_recorded_and_the_same_draft_ships_once(client, db_cursor, enforce, order, shipping, key, monkeypatch):
+    add(client, order, 4)
+    print_first(client, order, monkeypatch)
+    draft = prepare(client, order, shipping, key, 100)
+    note(db_cursor, order, 'Changed after printing')                          # the notes print on the slip: it must be printed again
+    assert record(client, draft, key).json()['detail']['error_code'] == 'PAPERS_CHANGED'
+    other = held_lock(order, BILL)                                            # the bill's reprint is in progress on another connection
+    try:
+        started = time.monotonic()
+        again = slip(client, order, headers=named('Arturo'))                  # the slip's reprint at the same moment
+        assert time.monotonic() - started < 2                                 # it does not wait for the bill
+        assert printed(again) and again.headers['x-fl-paper-recorded'] == 'yes' and ' ET by Arturo · version 2' in text(again)
+        assert [row['version'] for row in prints(db_cursor, order) if row['document'] == SLIP] == [1, 2]
+        assert states(look(client, order))[SLIP] == 'current'
+        # The same Ship draft is retried while the other print still holds its lock: it records.
+        done = record(client, draft, key)
+        assert done.status_code == 200, done.text
+    finally:
+        other.rollback(); other.close()
+    receipt = done.json()['receipt_number']
+    assert receipt.startswith('SHP-') and shipped_once(db_cursor, order) == (1, -100.0)
+    # Tapped once more (a lost answer): the same receipt, and stock is posted exactly once.
+    replay = record(client, draft, key)
+    assert replay.status_code == 200 and replay.json()['receipt_number'] == receipt and replay.json()['replayed'] is True
+    assert shipped_once(db_cursor, order) == (1, -100.0)
+
+
+def test_a_slip_that_could_not_be_recorded_says_so_and_ship_goes_on_after_the_next_print(client, db_cursor, enforce, order, shipping, key, monkeypatch):
+    monkeypatch.setattr(bill_of_lading, 'SLIP_LOCK_WAIT', '300ms')
+    add(client, order, 4)
+    print_first(client, order, monkeypatch)
+    draft = prepare(client, order, shipping, key, 100)
+    note(db_cursor, order, 'Changed after printing')
+    other = held_lock(order, SLIP)                                            # another slip of this order is being recorded
+    try:
+        opened = slip(client, order, headers=named('Arturo'))
+        # The paper opens, but it does not pass for a recorded reprint: old footer, and the answer says so.
+        assert printed(opened) and opened.headers['x-fl-paper-recorded'] == 'no'
+        assert 'Generated by Factory Ledger |' in text(opened) and 'version' not in text(opened)
+        assert [row['version'] for row in prints(db_cursor, order) if row['document'] == SLIP] == [1]
+        page = look(client, order)
+        assert states(page)[SLIP] == 'changed' and page['can_print_papers'] is True   # the Pallets page says "print it again" from this
+        # Ship still waits, and its words say what to do.
+        refused = record(client, draft, key)
+        assert refused.status_code == 409 and refused.json()['detail']['message'] == TICKET_EN + ' Changed: packing slip.'
+        assert refused.json()['detail']['message_es'] == TICKET_ES + ' Cambió: lista de empaque.'
+        assert shipped_once(db_cursor, order) == (0, 0.0)
+    finally:
+        other.rollback(); other.close()
+    # A moment later the slip is printed again and recorded; the same draft records, once.
+    again = slip(client, order, headers=named('Arturo'))
+    assert again.headers['x-fl-paper-recorded'] == 'yes' and ' ET by Arturo · version 2' in text(again)
+    done = record(client, draft, key)
+    assert done.status_code == 200, done.text
+    assert shipped_once(db_cursor, order) == (1, -100.0)
+    assert record(client, draft, key).json()['receipt_number'] == done.json()['receipt_number']
+    assert shipped_once(db_cursor, order) == (1, -100.0)
+
+
+def test_any_fault_in_the_slips_record_is_said_and_never_passes_for_a_reprint(client, db_cursor, enforce, order, monkeypatch, caplog):
+    add(client, order, 4)
+    print_both(client, order)
+    note(db_cursor, order, 'Changed after printing')
+
+    def broken(*args, **kwargs):
+        raise RuntimeError('no record today')
+    monkeypatch.setattr(bill_of_lading, '_insert', broken)
+    with caplog.at_level(logging.WARNING):
+        opened = slip(client, order, headers=named('Arturo'))
+    assert printed(opened) and opened.headers['x-fl-paper-recorded'] == 'no' and 'Generated by Factory Ledger |' in text(opened)
+    assert 'PAPER_NOT_RECORDED' in caplog.text
+    assert states(look(client, order))[SLIP] == 'changed'
+    # The header can be read by the order page from another origin.
+    cors = client.get(f"/sales/orders/{order['id']}/packing-slip", headers={**named('Arturo'), 'Origin': 'https://example.test'})
+    assert 'x-fl-paper-recorded' in cors.headers['access-control-expose-headers'].lower()
+
+
+def test_the_refusal_always_says_what_to_do(db_cursor, enforce):
+    assert bill_of_lading.CHANGED_EN.endswith('Print them again, then ship.')
+    assert bill_of_lading.CHANGED_TICKET_EN.endswith("Print them again, then tap 'I printed them again. Check again'.")
+    assert bill_of_lading.CHANGED_TICKET_ES.endswith("Imprímalos de nuevo y luego toque 'Ya los imprimí. Verificar otra vez'.")
+    # The button the words name is the one on the ticket.
+    ticket = (ROOT / 'dashboard/ledger-ticket.js').read_text()
+    assert "ui.t('I printed them again. Check again','Ya los imprimí. Verificar otra vez')" in ticket

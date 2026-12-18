@@ -152,7 +152,7 @@ test('Pallets page: nothing while 133 is off, for an order that is not open, or 
   luz.find('papersBill').onclick(); assert.equal(luz.find('billCarrier').maxLength, 80); assert.ok(luz.find('billPrint'));
   const nobody = await run([page({ can_print_papers: false })]);
   assert.ok(nobody.find('slipPrint')); assert.equal(nobody.find('papersBill'), undefined); assert.equal(nobody.find('bill'), undefined);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=11/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=12/);
 });
 
 test('Ship ticket: a draft blocked by changed papers has "Check again", which prepares the same entry once more', () => {
@@ -160,7 +160,29 @@ test('Ship ticket: a draft blocked by changed papers has "Check again", which pr
   assert.match(ticket, /if\(b\.code==='PAPERS_CHANGED'\)\{const again=ui\.el\('button',ui\.t\('I printed them again\. Check again','Ya los imprimí\. Verificar otra vez'\),card\);again\.type='button';again\.className='primary';again\.dataset\.papersAgain='';again\.onclick=\(\)=>prepare\(\);\}/);
   // It stands with the blocker's own words, inside the list of blockers of the draft.
   assert.ok(ticket.indexOf("p.dataset.blocker=b.code||''") < ticket.indexOf("b.code==='PAPERS_CHANGED'"));
-  for (const name of ['entry.html', 'office.html', 'exceptions.html', 'receipt.html']) assert.match(read(name), /ledger-ticket\.js\?v=35"/);
+  // Record refused because a paper changed after the draft was prepared: FL's words go on the ticket as that
+  // blocker, so the button they name ("I printed them again. Check again") is there. Nothing was recorded.
+  assert.match(ticket, /else if\(codeOf\(error\)==='PAPERS_CHANGED'\)\{const d=error\.result\?\.detail\|\|\{\};prepared=\{\.\.\.prepared,can_commit:false,blockers:\[\{code:'PAPERS_CHANGED',message:d\.message,message_es:d\.message_es,papers:d\.papers\}\]\};document\.getElementById\('notice'\)\.hidden=true;render\(\);/);
+  assert.ok(ticket.indexOf("else if(codeOf(error)==='PAPERS_CHANGED')") < ticket.indexOf('else if(!make){failure(error);}'));
+  for (const name of ['entry.html', 'office.html', 'exceptions.html', 'receipt.html']) assert.match(read(name), /ledger-ticket\.js\?v=36"/);
+});
+
+test('Pallets page: a slip that opened without its print record says so, in both languages, and not as a success', async () => {
+  // FL could not record the print: the fresh page still says "changed" (or "not printed yet") for a named person.
+  const changed = page({ papers: { packing_slip: paper('changed', 1), bill_of_lading: paper('current', 1) } });
+  const p = await run([changed, changed]);
+  await p.find('slipPrint').onclick(); await tick();
+  assert.equal(p.opened[0].location.href, 'blob:paper-1');                    // the paper is open
+  assert.deepEqual(p.notes, ['The packing slip opened, but FL could not record this print. Print it again in a moment.']); assert.equal(p.good.length, 0);
+  assert.deepEqual(p.lines()[0].slice(0, 2), ['packing_slip', 'changed']);    // and the line still asks for it
+  assert.equal(p.find('slipPrint').disabled, false);                          // the button is free for the next try
+  const es = await run([page(), page()], { lang: 'es' });
+  await es.find('slipPrint').onclick(); await tick();
+  assert.deepEqual(es.notes, ['La lista de empaque se abrió, pero FL no pudo registrar esta impresión. Imprímela de nuevo en un momento.']);
+  // A key without a person leaves no record by rule: no warning for it.
+  const nobody = await run([page({ can_print_papers: false }), page({ can_print_papers: false })]);
+  await nobody.find('slipPrint').onclick(); await tick();
+  assert.deepEqual(nobody.good, ['Packing slip opened.']); assert.equal(nobody.notes.length, 0);
 });
 
 // ---- Order page ----
@@ -206,8 +228,12 @@ test('order page: nothing without a state, and the lines stand under the two pri
   // After the slip is opened the page is read again (FL recorded the print), but never while the order is being edited.
   const slip = dashboard.slice(dashboard.indexOf('async function openPackingSlip'), dashboard.indexOf('let billRequest'));
   assert.match(slip, /if \(order\.papers && !state\.orderDetailEditMode\) await refreshOrderDetail\(order\.order_id\)\.catch\(\(\) => \{\}\);/);
+  // FL's answer says when the slip opened without its print record: the page says so, after the fresh read, as an error.
+  assert.match(dashboard, /const SLIP_NOT_RECORDED = 'The packing slip opened, but FL could not record this print\. Print it again in a moment\.';/);
+  assert.match(slip, /if \(response\.headers\.get\('X-FL-Paper-Recorded'\) === 'no'\) setOrderDetailMessage\(document\.getElementById\('order-detail-container'\) \|\| container, SLIP_NOT_RECORDED, 'error'\);/);
+  assert.ok(slip.indexOf('await refreshOrderDetail(order.order_id)') < slip.indexOf("=== 'no'"));
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=117/); assert.match(index, /so-detail\.css\?v=10/);
+  assert.match(index, /dashboard\.js\?v=118/); assert.match(index, /so-detail\.css\?v=11/);
   const css = read('so-detail.css');
   assert.match(css, /\.so-case-actions \.so-paper-state \{ flex-basis:100%;/); assert.match(css, /\.so-paper-line\[data-state="changed"\]/);
 });
