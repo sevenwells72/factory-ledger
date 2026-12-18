@@ -46,7 +46,7 @@
         FLOrderDrafts.original(details, data.source);
       }
       const states = {
-        sent:['Sent', 'Enviado'], failed:['Not sent. Check the address and settings.', 'No se envió. Revisa la dirección y la configuración.'],
+        sent:['Sent', 'Enviado'], failed:['Not sent. Check the address and settings.', 'No enviado. Revisa dirección y configuración.'],
         unknown:['Delivery uncertain. Check with the owner.', 'Envío incierto. Consulta al dueño.'],
         sending:['Sending or awaiting verification', 'Enviando o esperando verificación']
       };

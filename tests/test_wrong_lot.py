@@ -153,7 +153,7 @@ def test_both_sides_in_one_entry_from_either_lot(client, db_cursor, actors, worl
         assert said['wrong_lot']['entry']['transaction_id'] == world.entry and said['wrong_lot']['review'] == []
     assert done['lot_id'] == world.r[1] and done['receipt_number']
     note = prepared['warnings'][0]
-    assert 'Do not enter a separate correction for the other lot' in note['message'] and 'No registres otra corrección para el otro lote' in note['message_es']
+    assert 'Do not enter the second side again' in note['message'] and 'No registres el segundo lado' in note['message_es']
     db_cursor.execute('SELECT * FROM wrong_lot_corrections WHERE transaction_id=%s', (done['transaction_id'],))
     row = db_cursor.fetchone()
     assert (row['recorded_lot_id'], row['used_lot_id'], float(row['quantity_lb']), row['entry_transaction_id']) == (

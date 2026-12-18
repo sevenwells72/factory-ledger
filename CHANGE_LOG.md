@@ -2,7 +2,7 @@
 
 ## 2026-12-18 10:02 — Release group Codex night combined on main; changelog rows 428 and 429 for pull request 434 and database change 126
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/entry.html`, `dashboard/entry.js`, `main.py`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_update_notice.js`
-- **What changed:** Pull request 461 combines 435 (with 467), 437, 440 (with 466), 441, 443, 444 (with 449) and 462 (staff email addresses in test files replaced by made-up ones, issue 446) on main f18ffdd8: allowlists and permissions keep both sides, script versions raised where two sides changed a script, the Low stock page loads the current shared scripts, route fixture regenerated, pinned versions in tests follow the pages. Added row 428 (pull request 434 live 2026-12-18 9:41 AM as main f18ffdd8) and row 429 (migration 126 applied on production 9:44:55 AM; 2 customers and 37 products marked).
+- **What changed:** Pull request 461 combines 435 (with 467), 437, 440 (with 466), 441, 443 and 462; 444 (with 449, the 23 wording sentences) was taken out again at 10:30 AM because Michael's approval of the sentences is not recorded (issue 479) (staff email addresses in test files replaced by made-up ones, issue 446) on main f18ffdd8: allowlists and permissions keep both sides, script versions raised where two sides changed a script, the Low stock page loads the current shared scripts, route fixture regenerated, pinned versions in tests follow the pages. Added row 428 (pull request 434 live 2026-12-18 9:41 AM as main f18ffdd8) and row 429 (migration 126 applied on production 9:44:55 AM; 2 customers and 37 products marked).
 - **Why:** Michael's instruction of 2026-12-18 to release Codex's overnight pull requests as one group, code only, with 180, 181 and 182 not applied; a row for every deploy and production database change without a record-only pull request.
 
 ---
@@ -39,13 +39,6 @@
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/receive-delivery.js`, `receive_delivery.py`, `receive_matching.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`, `write_tickets.py`
 - **What changed:** Match the whole delivery to one purchase at Record, preserving separate lots and one retry-safe unmatched notice; merge release group 5 and retain both after_receive arguments; load receive-delivery.js v5; keep the English/Spanish photo guidance, BOL-only receipt-link rule, supplier and product names; restore draft oats/unmatched warnings without fixing a match; cover picked purchases without PO numbers and closed picked orders. Targeted verification: 109 Python tests, 10 Node tests and architecture map pass.
 - **Why:** Complete B08 and address the six findings in Claude Code’s December 18 first review of pull request 437 without changing postings, voids or deployment state.
-
----
-
-## 2026-12-18 01:25 — Wording: fixes from the first review of PR #444
-- **File(s) changed:** `dashboard/counts.html`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/index.html`, `dashboard/notices.html`, `dashboard/office.html`, `dashboard/order-confirmation.html`, `dashboard/purchase-orders.html`, `dashboard/purchase-requests.html`, `dashboard/ready-check.html`, `dashboard/receipt.html`, `dashboard/supplier-joins.html`, `dashboard/to-make.html`, `dashboard/unmatched-deliveries.html`, `dashboard/weekly.html`, `dashboard/ready-check.js`, `dashboard/supplier-joins.js`, `pack_lot_list.py`
-- **What changed:** Bumped all loaders for the ten changed dashboard scripts (ledger-ui to 44 on all 14 pages), corrected five Spanish phrases, added the 23-row bilingual wording table to PR #444, and merged origin/main. Targeted tests: Pack 17, Ready-check UI 12, supplier-joins UI 1 passed; architecture map: 0 problems.
-- **Why:** Address Claude Code's December 18 first review of PR #444 on the separate codex/bilingual-copy-fixes branch, based on codex/bilingual-copy.
 
 ---
 

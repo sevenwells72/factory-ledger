@@ -43,9 +43,9 @@
         if(now!==side){side=now;shown=undefined;}
         const code=lot().lot_code,lb=ui.formatNumber(Math.abs(delta()))+' lb';
         if(now>0){ui.setText(question,ui.t('Which lot was really used?','¿Qué lote se usó realmente?'));
-          ui.setText(help,ui.t('Lot '+code+' was recorded by mistake and gets '+lb+' back. FL takes the same '+lb+' from the lot that was really used, in this same entry. Do not enter a separate correction for the other lot.','El lote '+code+' se registró por error y recupera '+lb+'. FL toma las mismas '+lb+' del lote que se usó realmente, en esta misma entrada. No registres otra corrección para el otro lote.'));
+          ui.setText(help,ui.t('Lot '+code+' was recorded by mistake and gets '+lb+' back. FL takes the same '+lb+' from the lot that was really used, in this same entry. Do not enter the second side again.','El lote '+code+' se registró por error y recupera '+lb+'. FL toma las mismas '+lb+' del lote que se usó realmente, en esta misma entrada. No registres el segundo lado otra vez.'));
         }else{ui.setText(question,ui.t('Lot '+code+' was really used. Which lot was recorded by mistake?','El lote '+code+' se usó realmente. ¿Qué lote se registró por error?'));
-          ui.setText(help,ui.t('Lot '+code+' loses '+lb+'. FL gives the same '+lb+' back to the lot recorded by mistake, in this same entry. Do not enter a separate correction for the other lot.','El lote '+code+' pierde '+lb+'. FL devuelve las mismas '+lb+' al lote registrado por error, en esta misma entrada. No registres otra corrección para el otro lote.'));}
+          ui.setText(help,ui.t('Lot '+code+' loses '+lb+'. FL gives the same '+lb+' back to the lot recorded by mistake, in this same entry. Do not enter the second side again.','El lote '+code+' pierde '+lb+'. FL devuelve las mismas '+lb+' al lote registrado por error, en esta misma entrada. No registres el segundo lado otra vez.'));}
         loadEntries();
       },
       apply(body){
@@ -67,8 +67,8 @@
       ui.el('dt',ui.t('Really used: lot '+move.used_lot_code,'Realmente usado: lote '+move.used_lot_code),list);
       ui.el('dd',lb(move.used_before_lb)+' → '+lb(move.used_after_lb)+' (−'+lb(move.lb)+')',list);
       const p=ui.el('p',voided?ui.t('Voided: both sides and the link were undone together.','Anulado: los dos lados y el enlace se deshicieron juntos.')
-        :draft?ui.t('Total stock does not change. Do not enter a separate correction for the other lot.','El inventario total no cambia. No registres otra corrección para el otro lote.')
-        :ui.t('Both sides are recorded. Do not enter a separate correction for the other lot.','Los dos lados están registrados. No registres otra corrección para el otro lote.'),box);p.className='notice';
+        :draft?ui.t('Total stock does not change. The second side must not be entered again.','El inventario total no cambia. El segundo lado no se debe registrar otra vez.')
+        :ui.t('Both sides are recorded. Do not enter the second side again.','Los dos lados están registrados. No registres el segundo lado otra vez.'),box);p.className='notice';
     }else ui.el('p',ui.t('The other lot is not known. Only lot '+(info.recorded_lot_code||info.used_lot_code)+' changes.','No se sabe cuál es el otro lote. Solo cambia el lote '+(info.recorded_lot_code||info.used_lot_code)+'.'),box);
     ui.el('p',info.entry?ui.t('Corrected entry: '+info.entry.label,'Entrada corregida: '+info.entry.label_es):ui.t('Batch or shipment: not sure','Tanda o envío: no es seguro'),box);
   };

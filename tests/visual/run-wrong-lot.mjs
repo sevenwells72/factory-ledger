@@ -91,12 +91,12 @@ try {
   assert.ok(await box.isHidden());
   await reason.selectOption('wrong_lot');
   assert.equal(await box.locator('h3').textContent(), 'Which lot was really used?');
-  assert.match(await box.innerText(), /Do not enter a separate correction for the other lot/);
+  assert.match(await box.innerText(), /Do not enter the second side again/);
   await box.locator('[name=wrong_entry][value="' + shipment + '"]').waitFor();
   assert.match(await box.innerText(), /Shipment #\d+ · Harbor Bakery · 300 lb/);
   await page.locator('#language').click();
   assert.equal(await box.locator('h3').textContent(), '¿Qué lote se usó realmente?');
-  assert.match(await box.innerText(), /No estoy seguro/); assert.match(await box.innerText(), /No registres otra corrección para el otro lote/);
+  assert.match(await box.innerText(), /No estoy seguro/); assert.match(await box.innerText(), /No registres el segundo lado otra vez/);
   await page.locator('#language').click();
   await page.locator('#entry-form [name=note]').fill('Wrong tag was read at the dock');
   await prepare(); await page.locator('#notice').getByText(/Choose the other lot/).waitFor();
@@ -106,13 +106,13 @@ try {
   // 2. One entry, both sides.
   await prepare(); await draft.locator('[data-wrong-lot-sides]').waitFor();
   const said = await draft.innerText();
-  for (const text of ['Both sides in one entry', 'Really used: lot ' + other, '1,000 lb → 700 lb', 'Harbor Bakery', 'Do not enter a separate correction for the other lot']) assert.ok(said.includes(text), text + ' in ' + said);
+  for (const text of ['Both sides in one entry', 'Really used: lot ' + other, '1,000 lb → 700 lb', 'Harbor Bakery', 'must not be entered again']) assert.ok(said.includes(text), text + ' in ' + said);
   assert.equal(await draft.locator('[data-warning]').count(), 0, 'nothing to tick');
   await page.screenshot({path: out + '/draft-390.png', fullPage: true});
   const receipt = await record();
   assert.deepEqual([stock(lot.id), stock(usedId)], [first + 300, 700]);
   await page.goto(origin + '/dashboard/receipt.html?number=' + receipt.receipt_number);
-  await page.locator('[data-wrong-lot-sides]').getByText('Both sides are recorded. Do not enter a separate correction for the other lot.').waitFor();
+  await page.locator('[data-wrong-lot-sides]').getByText('Both sides are recorded. Do not enter the second side again.').waitFor();
   await page.screenshot({path: out + '/receipt-390.png', fullPage: true});
   // 3. The recall page, from the lot really used.
   await page.goto(origin + '/dashboard/traceability.html?' + new URLSearchParams({lot: other, product_id: product, direction: 'forward'}));

@@ -58,14 +58,14 @@
             ui.el('li',[when,r.product_name,lb(r.remaining),r.supplier_name,r.reference_number?'PO '+r.reference_number:''].filter(Boolean).join(' · '),comingList);}
           ui.setText(comingStatus,(list.length?'':ui.t('Nothing expected in the next 7 days. ','Nada esperado en los próximos 7 días. '))+(later?ui.t(later===1?'1 more is expected later.':later+' more are expected later.',later===1?'Se espera 1 más después.':'Se esperan '+later+' más después.'):''));
         }catch(_){ui.setText(comingStatus,ui.t('Could not load the expected deliveries.','No se pudieron cargar las entregas esperadas.'));}})();
-      const find=ui.el('details',undefined,box);ui.el('summary',ui.t('Find a delivery by its paperwork number','Buscar una entrega por el número del documento'),find);
+      const find=ui.el('details',undefined,box);ui.el('summary',ui.t('Find a delivery by its paperwork number','Buscar una entrega por el número de sus papeles'),find);
       const label=ui.el('label',ui.t('BOL, delivery or PO number','Número de BOL, entrega o PO'),find),input=ui.el('input',undefined,label);input.type='search';input.autocomplete='off';input.dataset.findDelivery='';
       const go=ui.el('button',ui.t('Find','Buscar'),find);go.type='button';const status=ui.el('p','',find);status.setAttribute('role','status');const results=ui.el('ul',undefined,find);let asked=0;
       async function search(){const number=input.value.trim(),mine=++asked;results.replaceChildren();
         if(number.replace(/[^\p{L}\p{N}]/gu,'').length<MIN_SEARCH){ui.setText(status,ui.t('Type at least 3 letters or numbers.','Escribe al menos 3 letras o números.'));return;}
         ui.setText(status,ui.t('Searching…','Buscando…'));
         try{const data=await ui.request('/receive/by-paperwork?'+new URLSearchParams({number}),undefined,{read:true});if(mine!==asked)return;
-          const found=data.deliveries||[];ui.setText(status,found.length?data.more?ui.t('The newest '+found.length+' are shown. Enter more digits or letters.','Se muestran las '+found.length+' más recientes. Escribe más dígitos o letras.'):'':ui.t('No delivery has that number.','Ninguna entrega tiene ese número.'));
+          const found=data.deliveries||[];ui.setText(status,found.length?data.more?ui.t('The newest '+found.length+' are shown. Type more of the number.','Se muestran las '+found.length+' más recientes. Escribe más del número.'):'':ui.t('No delivery has that number.','Ninguna entrega tiene ese número.'));
           for(const d of found){const li=ui.el('li',undefined,results),lot=d.supplier_lots.length?ui.t(d.supplier_lots.length>1?'supplier lots ':'supplier lot ',d.supplier_lots.length>1?'lotes del proveedor ':'lote del proveedor ')+d.supplier_lots.join(', '):ui.t('no supplier lot recorded','sin lote del proveedor registrado');
             const title=ui.el(d.receipt_number?'a':'strong',[day(d.received_on),d.product_name,lb(d.quantity_lb)].join(' · '),li);if(d.receipt_number)title.href=root.FLReceipts.link(d.receipt_number);
             ui.el('small',' · '+[d.supplier_name,'BOL '+(d.bol_reference||'—'),d.po_number?'PO '+d.po_number:'',ui.t('CNS lot ','lote CNS ')+(d.lot_code||'—'),lot].filter(Boolean).join(' · '),li).className='muted';}

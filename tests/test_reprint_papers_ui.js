@@ -195,7 +195,7 @@ test('Pallets page: a slip that opened without its print record says so, from FL
   // ui.request carries the header on the file it hands back; every other caller gets the file as before.
   assert.match(read('ledger-ui.js'), /binary&&response\.ok\?response\.blob\(\)\.then\(file=>\{try\{file\.paperRecorded=response\.headers\.get\('X-FL-Paper-Recorded'\);\}catch\(error\)\{[^}]*\}return file;\}\):response\.json\(\)/);
   assert.match(read('pallets.js'), /if\(file\?\.paperRecorded==='no'\)ui\.notice\(/);
-  assert.match(read('pallets.html'), /ledger-ui\.js\?v=47"/); assert.match(read('pallets.html'), /pallets\.js\?v=14"/);
+  assert.match(read('pallets.html'), /ledger-ui\.js\?v=46"/); assert.match(read('pallets.html'), /pallets\.js\?v=14"/);
 });
 
 // ---- Order page ----

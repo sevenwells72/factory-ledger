@@ -44,10 +44,10 @@
     select.onchange=()=>{keep();draft.product=select.value;draft.found=null;draft.key=key();render();};
     amount.oninput=keep;note.oninput=keep;
     save.onclick=()=>{keep();if(!draft.product)return ui.notice(ui.t('Choose the item first.','Primero elige el artículo.'));
-      const n=draft.qty===''?null:Number(draft.qty);if(n!==null&&!(n>0))return ui.notice(ui.t('Enter an amount greater than 0 or leave it blank.','Escribe una cantidad mayor que 0 o deja el campo en blanco.'));
+      const n=draft.qty===''?null:Number(draft.qty);if(n!==null&&!(n>0))return ui.notice(ui.t('How much must be more than 0, or leave it empty.','La cantidad debe ser mayor que 0, o déjala vacía.'));
       const body={product_id:Number(draft.product),client_request_id:draft.key,acknowledged_existing:!!draft.found,client_source:'purchase-requests'};
       if(n!==null)body.qty=n;if(draft.note.trim())body.note=draft.note.trim();
-      const done=r=>{draft=null;ui.notice(ui.t('Saved. Luz and Michael were told.','Guardado. Se avisó a Luz y a Michael.'),'good');};
+      const done=r=>{draft=null;ui.notice(ui.t('Saved. Luz and Michael were told.','Guardado. Se avisó a Luz y Michael.'),'good');};
       done.refused=error=>{const d=error&&error.result&&error.result.detail;if(error.status!==409||!d||d.error_code!=='PURCHASE_REQUEST_EXISTS')return false;
         draft.found=d.existing;render();ui.notice(ui.t(d.message,d.message_es));return true;};
       send('/purchase-requests',body,done);};}
@@ -80,7 +80,7 @@
         const go=ui.el('button',ui.t('Link to this order','Vincular a este pedido'),actions);go.type='button';go.dataset.linkRequest='';
         go.onclick=()=>{if(!select.value)return ui.notice(ui.t('Choose the order first.','Primero elige el pedido.'));
           send('/purchase-requests/'+r.id+'/link',{order_id:Number(select.value),...(note.value.trim()?{note:note.value.trim()}:{})});};
-      }else line(actions,'No open order for this item yet. When you enter the order, Factory Ledger automatically marks this request as Ordered.','Aún no hay pedido abierto de este artículo. Cuando registres el pedido, Factory Ledger marcará esta solicitud como «Pedido» automáticamente.');}
+      }else line(actions,'No open order for this item yet. Enter the order in Factory Ledger and this request shows Ordered by itself.','Aún no hay pedido abierto de este artículo. Registra el pedido en Factory Ledger y esta solicitud aparecerá como Pedido sola.');}
     const reasonLabel=ui.el('label',ui.t('Reason','Motivo'),actions),reason=ui.el('input',undefined,reasonLabel);reason.maxLength=1000;reason.dataset.reason='';
     const ask=(path,button)=>()=>{if(reason.value.trim().length<5)return ui.notice(ui.t('Type the reason (at least 5 characters).','Escribe el motivo (al menos 5 caracteres).'));send(path,{note:reason.value.trim()});};
     if(hasLink){

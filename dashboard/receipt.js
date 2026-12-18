@@ -110,7 +110,7 @@
     if(ui.session.token&&FLDashboard.writesEnabled&&receipt.action==='receive'&&state.state==='recorded'&&['arturo','michael'].includes(String(ui.session.actor?.name||'').toLowerCase()))
       for(const lot of (receipt.lots||[]).filter(l=>l.identity_status==='unidentified')){
         const form=ui.el('form',undefined,card);form.className='fields';form.dataset.flWriteUi='';form.dataset.supplierLotLater=lot.id;
-        ui.el('p',ui.t('Found the supplier’s lot number for lot '+lot.lot_code+' later? Enter it here.','¿Encontraste después el número de lote del proveedor para el lote '+lot.lot_code+'? Escríbelo aquí.'),form);
+        ui.el('p',ui.t('Found the supplier’s lot number for lot '+lot.lot_code+' later? Enter it here.','¿Encontró después el número de lote del proveedor del lote '+lot.lot_code+'? Escríbalo aquí.'),form);
         const label=ui.el('label',ui.t('Supplier lot number','Número de lote del proveedor'),form),code=ui.el('input',undefined,label);code.name='supplier_lot_code';code.required=true;code.maxLength=200;code.disabled=busy;
         const go=ui.el('button',ui.t('Review the number','Revisar el número'),form);go.type='submit';go.disabled=busy;
         form.onsubmit=event=>{event.preventDefault();if(busy||!code.value.trim())return;
