@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:49 — B26 Record physical staging and returns for Arturo and Michael
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ingredient-staging.js`, `docs/ARCHITECTURE-MAP.md`, `ingredient_staging.py`, `main.py`, `migrations/160_ingredient_staging.sql`, `migrations/down/160_ingredient_staging_down.sql`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_ingredient_staging.py`, `tests/test_ingredient_staging_off.js`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`
+- **What changed:** Show supplier codes and delivery dates. Save over-book and over-return evidence, including zero balance and retries. Hide the panel until its migration is active.
+- **Why:** Decisions 401 to 403 keep inventory errors from blocking work.
+
+---
+
 ## 2026-12-17 22:45 — Completion mode: each lane takes database change numbers from its own range
 - **File(s) changed:** `docs/process/COMPLETION-MODE.md`
 - **What changed:** Section 4 now gives each lane its own range of database change numbers (Pallets 140 to 159, Staging 160 to 179, Small gaps 180 to 199, other 200 and up) and makes the release session resolve any clash of numbers before combining. Documents only.
