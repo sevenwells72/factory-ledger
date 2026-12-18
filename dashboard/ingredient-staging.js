@@ -21,6 +21,10 @@ window.ingredientStaging = (ui, parent, invalidate) => {
         status.textContent = t('Staging is not enabled yet.', 'La preparación aún no está activa.');
         return;
       }
+      for (const fault of data.faults || []) {
+        el('p', t('Staging record not saved for Make #', 'Preparación no guardada para Producción #') +
+          fault.transaction_id + t(': enter it by hand', ': regístrala a mano'), area);
+      }
       const review = data.differences || [];
       if (review.length) {
         el('h3', t('Differences to review','Diferencias para revisar'),area);

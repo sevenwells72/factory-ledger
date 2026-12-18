@@ -64,7 +64,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
 - Risk: **High** for commit or lot rules; Medium for preview or UI
 
 ### Production (make), BOM, kosher, shift reports
-- Ingredient staging: `ingredient_staging.py`, migrations `migrations/160_ingredient_staging.sql`, `migrations/161_staging_counts.sql` and `migrations/162_staged_coconut.sql`, `dashboard/ingredient-staging.js`, `tests/test_ingredient_staging.py`. Staging and returns move no book stock. Weekly counts correct inventory. Coconut batch attribution assumes FIFO.
+- Ingredient staging: `ingredient_staging.py`, migrations `migrations/160_ingredient_staging.sql`, `migrations/161_staging_counts.sql` and `migrations/162_staged_coconut.sql`, `dashboard/ingredient-staging.js`, `tests/test_ingredient_staging.py`. Staging and returns move no book stock. Weekly counts correct inventory. Coconut batch attribution assumes FIFO. `_make_commit_core` isolates staging consumption in a savepoint; `ingredient_staging.record_fault` keeps failed work in `staging_faults` (160), without blocking the Make even if that insert fails. `GET /ingredient-staging` lists unresolved faults for effectively posted Makes above the panel's differences.
 - Coconut paperwork: `coconut_containers.py`, `migrations/163_coconut_containers.sql`, `dashboard/coconut-containers.js`, `tests/test_coconut_containers.py`. Confirmations use Receive tickets. Migration `migrations/164_coconut_bag_checks.sql` keeps the movement and warning together, with notices to Arturo only.
 - Code:
   - `main.py::# MAKE (PRODUCTION) ENDPOINTS`, `main.py::def _make_commit_core`

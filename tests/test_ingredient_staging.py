@@ -303,7 +303,7 @@ def test_staging_migrations_repeat_and_preserve_history(client, floor, db_cursor
         for _ in range(2):
             db_cursor.execute(Path('migrations/down', name + '_down.sql').read_text())
     assert not stage.active(db_cursor)
-    for table in ('ingredient_staging', 'staging_counts', 'staging_exposure', 'coconut_containers', 'coconut_bag_checks'):
+    for table in ('ingredient_staging', 'staging_faults', 'staging_counts', 'staging_exposure', 'coconut_containers', 'coconut_bag_checks'):
         db_cursor.execute('SELECT to_regclass(%s) AS relation', (table,))
         assert db_cursor.fetchone()['relation'] is None
     for name in migrations:
@@ -519,6 +519,161 @@ def staging_count(client, floor, items, db_cursor, actual, label=None):
     assert response.status_code == 200, response.text
     assert client.post('/ingredient-staging/count', headers=headers(floor), json=data).json()['replayed']
     return response.json()['id']
+
+
+def faulty_make(client, floor, items, legacy=False):
+    data = body('make', items)
+    if legacy:
+        data.pop('product_id')
+        return client.post('/make/commit', headers=headers(),
+                           json=data | {'product_name': items['batch']['name']})
+    return commit(client, prepare(client, 'make', data, floor), floor)
+
+
+def break_staging_draw(monkeypatch, *, database_error=True, lot=None):
+    original = stage.draw
+    def fail(cur, *args, **kwargs):
+        original(cur, *args, **kwargs)  # Fail after a partial use/exposure write.
+        if lot is not None and args[0] != lot:
+            return
+        if database_error:
+            cur.execute('SELECT 1/0')
+        raise RuntimeError('staging draw failed')
+    monkeypatch.setattr(stage, 'draw', fail)
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+@pytest.mark.parametrize('database_error', [False, True])
+def test_make_survives_staging_fault(client, floor, items, db_cursor, monkeypatch,
+                                    actors, legacy, database_error):
+    from decimal import Decimal
+    for name in ('161_staging_counts', '162_staged_coconut'):
+        db_cursor.execute(Path('migrations', name+'.sql').read_text())
+    db_cursor.execute("UPDATE products SET name='Coconut '||name WHERE id=%s", (items['ingredient']['id'],))
+    post(client, floor, movement(items, 18) | {'bag_label': 'EXACT bag Label'})
+    # Include a second ingredient, even though its draw is never reached.
+    from tests.test_formula_entry import product, bag
+    other = bag(db_cursor, product(db_cursor, 'Other ingredient', 'ingredient'), 100, 1)
+    db_cursor.execute('SELECT product_id FROM lots WHERE id=%s', (other['id'],))
+    other_product = db_cursor.fetchone()['product_id']
+    db_cursor.execute('INSERT INTO batch_formulas(product_id,ingredient_product_id,quantity_lb) VALUES (%s,%s,5)',
+                      (items['batch']['id'], other_product))
+    break_staging_draw(monkeypatch, database_error=database_error, lot=items['ingredient']['lot_id'])
+    done = faulty_make(client, floor, items, legacy)
+    assert done.status_code == 200, done.text
+    txn = done.json()['transaction_id']
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == 90
+    assert main.lot_on_hand(db_cursor, other['id']) == 95
+    db_cursor.execute('SELECT ingredient_lot_id,quantity_lb FROM ingredient_lot_consumption WHERE transaction_id=%s', (txn,))
+    expected = {items['ingredient']['lot_id']: Decimal('10'), other['id']: Decimal('5')}
+    assert {r['ingredient_lot_id']: r['quantity_lb'] for r in db_cursor.fetchall()} == expected
+    db_cursor.execute('SELECT lot_id,quantity_lb FROM transaction_lines WHERE transaction_id=%s', (txn,))
+    ledger = {r['lot_id']: r['quantity_lb'] for r in db_cursor.fetchall()}
+    assert ledger == {**{lot: -lb for lot, lb in expected.items()}, done.json()['lot_id']: Decimal('10')}
+    db_cursor.execute('SELECT l.lot_id,l.quantity_lb FROM trace_event_lots l JOIN trace_events e ON e.id=l.trace_event_id WHERE e.transaction_id=%s', (txn,))
+    assert {r['lot_id']: r['quantity_lb'] for r in db_cursor.fetchall()} == ledger
+    db_cursor.execute('SELECT * FROM staging_faults WHERE transaction_id=%s', (txn,))
+    fault, = db_cursor.fetchall()
+    assert {r['lot_id']: Decimal(r['pounds']) for r in fault['inputs']} == expected
+    assert fault['possible_labels'] == {str(items['ingredient']['lot_id']): ['EXACT bag Label'], str(other['id']): []}
+    assert ('division by zero' if database_error else 'staging draw failed') in fault['error']
+    db_cursor.execute('SELECT occurred_at FROM transactions WHERE id=%s', (txn,))
+    assert fault['make_at'] == db_cursor.fetchone()['occurred_at']
+    for table in ('ingredient_staging', 'staging_exposure', 'staging_differences'):
+        db_cursor.execute(f'SELECT 1 FROM {table} WHERE transaction_id=%s', (txn,))
+        assert not db_cursor.fetchone()
+    assert stage.layers(db_cursor)[0]['remaining'] == 18
+    listed = client.get('/ingredient-staging', headers=headers(floor)).json()['faults']
+    assert [r['transaction_id'] for r in listed] == [txn]
+    void = client.post(f'/void/{txn}', json={'reason': 'Wrong batch recorded'},
+                       headers=headers(actors['owner']['key']))
+    assert void.status_code == 200, void.text
+    assert not client.get('/ingredient-staging', headers=headers(floor)).json()['faults']
+    db_cursor.execute('SELECT count(*) AS n FROM staging_faults WHERE transaction_id=%s', (txn,))
+    assert db_cursor.fetchone()['n'] == 1
+
+
+def test_staging_fault_keeps_null_when_labels_cannot_be_read(client, floor, items, db_cursor, monkeypatch):
+    for name in ('161_staging_counts', '162_staged_coconut'):
+        db_cursor.execute(Path('migrations', name+'.sql').read_text())
+    ticket = prepare(client, 'make', body('make', items), floor)
+    def fail_labels(cur, *args, **kwargs):
+        cur.execute('SELECT 1/0')
+    def fail_draw(cur, *args, **kwargs):
+        patch.setattr(stage, 'layers', fail_labels)
+        raise RuntimeError('staging draw failed')
+    with monkeypatch.context() as patch:
+        patch.setattr(stage, 'draw', fail_draw)
+        done = commit(client, ticket, floor)
+    assert done.status_code == 200, done.text
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == 90
+    db_cursor.execute('SELECT possible_labels IS NULL AS unknown,inputs FROM staging_faults WHERE transaction_id=%s',
+                      (done.json()['transaction_id'],))
+    fault, = db_cursor.fetchall()
+    assert fault['unknown']
+    assert fault['inputs'][0]['lot_id'] == items['ingredient']['lot_id']
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+def test_make_survives_fault_insert_failure(client, floor, items, db_cursor, monkeypatch, legacy):
+    post(client, floor, movement(items, 18))
+    break_staging_draw(monkeypatch)
+    db_cursor.execute("""CREATE FUNCTION pg_temp.reject_staging_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'fault insert failed'; END $$;
+        CREATE TRIGGER reject_staging_fault BEFORE INSERT ON staging_faults
+        FOR EACH ROW EXECUTE FUNCTION pg_temp.reject_staging_fault()""")
+    done = faulty_make(client, floor, items, legacy)
+    assert done.status_code == 200, done.text
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == 90
+    db_cursor.execute('SELECT 1 FROM staging_faults')
+    assert not db_cursor.fetchone()
+    assert stage.layers(db_cursor)[0]['remaining'] == 18
+
+
+def test_staging_fault_make_is_undrawn_for_weekly_count(client, floor, items, db_cursor, monkeypatch):
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    post(client, floor, movement(items, 18))
+    with monkeypatch.context() as patch:
+        break_staging_draw(patch)
+        done = faulty_make(client, floor, items)
+    assert done.status_code == 200, done.text
+    txn = done.json()['transaction_id']
+    lot = items['ingredient']['lot_id']
+    assert stage.undrawn_makes(db_cursor, stage.layers(db_cursor), lot) == [
+        {'transaction_id': txn, 'undrawn_lb': 10}]
+    staging_count(client, floor, items, db_cursor, 8)
+    assert main.lot_on_hand(db_cursor, lot) == 90
+    assert sum(r['remaining'] for r in stage.layers(db_cursor)) == 8
+    db_cursor.execute('SELECT 1 FROM staging_corrections WHERE lot_id=%s', (lot,))
+    assert not db_cursor.fetchone()
+    # A weekly count does not claim that the failed staging record was repaired.
+    assert client.get('/ingredient-staging', headers=headers(floor)).json()['faults'][0]['transaction_id'] == txn
+
+
+def test_160_undo_reapply_preserves_fault_only_history(client, floor, items, db_cursor, monkeypatch):
+    break_staging_draw(monkeypatch)
+    done = faulty_make(client, floor, items)
+    assert done.status_code == 200, done.text
+    db_cursor.execute('SELECT * FROM staging_faults')
+    original, = db_cursor.fetchall()
+    assert original['possible_labels'] is None
+    db_cursor.execute("SELECT relrowsecurity FROM pg_class WHERE oid='staging_faults'::regclass")
+    assert db_cursor.fetchone()['relrowsecurity']
+    db_cursor.execute("""SELECT 1 FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+        LEFT JOIN pg_roles r ON r.oid=a.grantee
+        WHERE c.oid='staging_faults'::regclass
+          AND (a.grantee=0 OR r.rolname IN ('anon','authenticated'))""")
+    assert not db_cursor.fetchone()
+    for _ in range(2):
+        db_cursor.execute(Path('migrations/down/160_ingredient_staging_down.sql').read_text())
+        assert not stage.active(db_cursor)
+        db_cursor.execute('SELECT * FROM staging_faults')
+        assert db_cursor.fetchall() == [original]
+    for _ in range(2):
+        db_cursor.execute(Path('migrations/160_ingredient_staging.sql').read_text())
+        assert stage.active(db_cursor)
+        db_cursor.execute('SELECT * FROM staging_faults')
+        assert db_cursor.fetchall() == [original]
 
 
 @pytest.mark.parametrize('make_first', [False, True])

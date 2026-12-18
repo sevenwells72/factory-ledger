@@ -9547,7 +9547,20 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
         output_lot_id=output_lot_id, override=kosher_override, request=request, ticket_id=ticket_id,
         receipt_number=receipt_number, exclude_product_ids=[product['id']])
 
-    ingredient_staging.consume(cur, txn_id, trace_inputs, occurred_at)
+    # Staging evidence must never undo the Make's stock or canonical trace.
+    cur.execute('SAVEPOINT make_staging_sp')
+    try:
+        ingredient_staging.consume(cur, txn_id, trace_inputs, occurred_at)
+    except Exception as exc:
+        cur.execute('ROLLBACK TO SAVEPOINT make_staging_sp')
+        logger.exception('STAGING_CONSUME_FAILED Make #%s', txn_id)
+        try:
+            ingredient_staging.record_fault(cur, txn_id, txn_row['occurred_at'], exc, logger)
+        except Exception:
+            cur.execute('ROLLBACK TO SAVEPOINT make_staging_sp')
+            logger.exception('STAGING_FAULT_RECORD_FAILED Make #%s', txn_id)
+    finally:
+        cur.execute('RELEASE SAVEPOINT make_staging_sp')
 
     # Trace emission (§4): after every transaction_lines/ILC
     # write, fail-hard. /make has no allocation side-writes.
