@@ -17,6 +17,12 @@ Before enabling, test using a fake transport. Review an order, check the custome
 
 An attempt stores its reviewed envelope, actor and time before making the provider call. A successful result records the provider reference and time of acceptance. A previous success needs explicit repeat confirmation. A definitive failure allows a fresh preview. A timeout or interrupted request remains uncertain and blocks retries. Check the provider by attempt and time before considering any further action. There is no automated resend or operator override for uncertain delivery.
 
+## The "ready for pickup" email
+
+The second customer email uses the same module, the same switch (`ORDER_CONFIRMATION_EMAIL_ENABLED` and the other settings above), the same table and the same rules: a named office person or the owner reviews the text and clicks Send; nothing is scheduled, automatic or retried. There is no separate switch. Rows of this kind carry `"kind": "pickup"` inside the stored envelope; rows without it are confirmations. The marker is never sent to the mail provider. Send history, "already sent" and "uncertain" are kept apart for the two emails.
+
+It may be sent only while the order is open, has a product line, is marked Ready to ship and still has something to ship. Otherwise the review screen gives the reason and the server refuses (`MAIL_NOT_READY`). The text holds the order number, the customer's PO if there is one, and the products with quantities. It names no pickup hours or address; the customer replies to the office to arrange the pickup.
+
 ## Rollback
 
 Turn off the customer switch, pause access to the new actions, allow pending sends to finish and check for unfinished work. In one transaction use `migrations/down/121_order_drafts_down.sql`. It removes the marker, dropping only empty tables. If either table contains evidence, both are retained under their existing restrictions. Roll back the UI and API together. Reapply the up file to restore access. No new order, shipment or stock record is reversed by this rollback.
