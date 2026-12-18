@@ -256,7 +256,7 @@ class LotAllocation(IdInput):
 
 class BagCount(IdInput):
     lot_id: PositiveId
-    bags: conint(strict=True, gt=0, le=100000)
+    bags: conint(strict=True, ge=0, le=100000)
 
 
 class PackPrepareRequest(ActionPrepareRequest):
@@ -1165,15 +1165,20 @@ def register_routes(app, api):
                                                   event_time.astimezone(api.PLANT_TIMEZONE).date()))
             if action == 'pack':
                 daily = draft.get("daily_pack") or {}
+                if daily.get("partial_lots"):
+                    warnings.append(dict(code="PARTIAL_CRUMB_BAG", requires_ack=False,
+                        message="Zero bags means trace only. Count each bag once when it is empty. The weight difference includes open bags.",
+                        message_es="Cero bolsas solo registra la entrega para rastreo. Cuenta cada bolsa una vez cuando se vacíe. La diferencia de peso incluye las bolsas abiertas."))
                 if "loss_lb" in daily:
                     amount = daily["loss_lb"]
                     if amount < 0:
                         warnings.append(dict(code="REPACK_OUTPUT_EXCEEDS_INPUT", requires_ack=True,
                                              message="The cases weigh more than the bags emptied. Check the bag and case counts.",
                                              message_es="Las cajas pesan más que las bolsas vaciadas. Revisa las cantidades de bolsas y cajas."))
-                    warnings.append(dict(code="REPACK_LOSS", requires_ack=False,
-                                         message=f"Repacking loss: {amount} lb.",
-                                         message_es=f"Merma al reempacar: {amount} lb."))
+                    if not daily.get("partial_lots"):
+                        warnings.append(dict(code="REPACK_LOSS", requires_ack=False,
+                                             message=f"Repacking loss: {amount} lb.",
+                                             message_es=f"Merma al reempacar: {amount} lb."))
                 warnings.extend(batch_yield.warnings(draft))     # coconut batch yield rule (110)
             draft['entry_timing'] = entry_timing
             return issue_ticket(api, cur, actor=actor, action=action, payload=payload, draft=draft,

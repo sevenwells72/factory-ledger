@@ -56,6 +56,7 @@ import psycopg2.errors
 from psycopg2.extras import Json
 
 import owner_press
+import packing_day
 import permissions
 
 MARKER = '105_lot_holds'
@@ -374,7 +375,7 @@ def _carry(cur, transaction_id, output_lot_id, actor_id):
     query = '''SELECT DISTINCT h.lot_id,COALESCE(h.root_hold_id,h.id) AS root_id,root.reason_code
                    FROM transaction_lines tl JOIN lot_holds h ON h.lot_id=tl.lot_id AND h.released_at IS NULL
                    JOIN lot_holds root ON root.id=COALESCE(h.root_hold_id,h.id) AND root.released_at IS NULL
-                   WHERE tl.transaction_id=%s AND tl.quantity_lb<0 AND tl.lot_id<>%s
+                   WHERE tl.transaction_id=%s AND (tl.quantity_lb<0 OR ''' + packing_day.PARTIAL_LINE + ''') AND tl.lot_id<>%s
                    ORDER BY root_id,h.lot_id'''
     args = (transaction_id, output_lot_id)
     cur.execute(query, args)

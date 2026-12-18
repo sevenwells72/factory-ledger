@@ -305,7 +305,7 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
             target_lot_code=daily['day'] if daily and bag_lb is None else payload.get('target_lot_code'),
             lot_allocations=legacy_allocations or None)
         draft = response_dict(api._pack_preview_core(cur, req, source=source, target=target, bag_lb=bag_lb))
-        source_lb = bag_lb or draft['total_lb']
+        source_lb = draft['total_lb'] if bag_lb is None else bag_lb
         draft.update(target_product=target['name'], target_product_id=target['id'])
         if lot_split:
             draft['lot_split'] = lot_split
@@ -340,7 +340,7 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                          'case_weight_lb': draft['case_weight_lb']}
         if daily:
             draft['daily_pack'] = specification['daily_pack'] = daily
-            if bag_lb:
+            if bag_lb is not None:
                 options['bag_lb'] = bag_lb
     elif action == 'adjust':
         closing = payload.get('resolves_shortage_ids') or []

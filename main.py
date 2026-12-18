@@ -15,6 +15,7 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 import calendar
 import lot_trace
+import packing_day
 from psycopg2 import pool
 import os
 import re
@@ -9663,7 +9664,7 @@ def _pack_preview_core(cur, req, *, bag_lb=None, source=None, target=None):
             )
             allocations.append({"lot_id": matched['lot_id'], "lot_code": matched['lot_code'], "available_lb": physical, "takeable_lb": takeable, "allocated_lb": alloc.quantity_lb, "sufficient": physical >= alloc.quantity_lb})
         alloc_total = sum(a['allocated_lb'] for a in allocations)
-        if abs(alloc_total - (bag_lb or total_lb)) > 0.01:
+        if abs(alloc_total - (total_lb if bag_lb is None else bag_lb)) > 0.01:
             return JSONResponse(status_code=400, content={"error": f"Lot allocations sum to {_fmt_quantity(alloc_total)} lb but {_fmt_quantity(total_lb)} lb needed ({req.cases} cases x {_fmt_quantity(case_weight)} lb)"})
     else:
         plan = _takeable_deduction_plan(available_lots, total_lb)
@@ -9691,7 +9692,7 @@ def _pack_preview_core(cur, req, *, bag_lb=None, source=None, target=None):
 
     allocation_warning = _allocation_observe_warning(
         "Pack",
-        bag_lb or total_lb,
+        total_lb if bag_lb is None else bag_lb,
         can_pack,
         reserved_taken,
         reservation_summary,
@@ -9787,7 +9788,7 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, bag_
             )
             alloc_plan.append((lot, alloc.quantity_lb))
         alloc_total = sum(qty for _, qty in alloc_plan)
-        if abs(alloc_total - (bag_lb or total_lb)) > 0.01:
+        if abs(alloc_total - (total_lb if bag_lb is None else bag_lb)) > 0.01:
             raise HTTPException(400, f"Allocations sum to {_fmt_quantity(alloc_total)} lb, need {_fmt_quantity(total_lb)} lb ({req.cases} cases x {_fmt_quantity(case_weight)} lb)")
     else:
         plan = _takeable_deduction_plan(lots, total_lb)
@@ -9802,14 +9803,14 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, bag_
 
     allocation_warning = _allocation_observe_warning(
         "Pack",
-        bag_lb or total_lb,
+        total_lb if bag_lb is None else bag_lb,
         can_pack,
         reserved_taken,
         reservation_summary,
     )
     _enforce_allocation_takeable(
         "Pack",
-        bag_lb or total_lb,
+        total_lb if bag_lb is None else bag_lb,
         can_pack,
         reserved_taken,
         reservation_summary,
@@ -9845,7 +9846,9 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, bag_
     """, (
         now,
         f"Pack {req.cases} cases of {target['name']} from {source['name']} lots: {source_lot_summary}"
-        + (f"\nGraham crumb repack loss: {bag_lb - total_lb:g} lb" if bag_lb else "")
+        + ("\nPartial crumb bag: 0 lb links the delivery for recall. Count the bag when empty."
+           if bag_lb is not None and any(qty == 0 for _, qty in alloc_plan)
+           else f"\nGraham crumb repack loss: {bag_lb - total_lb:g} lb" if bag_lb else "")
         + ("\n" + note if note else ""),
         occurred_at, created_at_source, _operator_id(request), ticket_id, receipt_number,
         _entered_by_actor_id(request), kosher_tiers.tier(target), is_downgrade,
@@ -11095,7 +11098,7 @@ def _trace_made_transaction(cur, txn, depth, path):
     cur.execute("""
         SELECT tl.product_id, tl.lot_id, p.name AS product_name, p.type AS product_type, p.uom,
                l.lot_code, l.supplier_lot_code, l.entry_source,
-               SUM(tl.quantity_lb) AS quantity
+               SUM(tl.quantity_lb) AS quantity, bool_or(""" + packing_day.PARTIAL_LINE + """) AS trace_only
         FROM ledger_current_transaction_lines tl
         JOIN products p ON p.id = tl.product_id
         JOIN lots l ON l.id = tl.lot_id
@@ -11114,7 +11117,7 @@ def _trace_made_transaction(cur, txn, depth, path):
             if unit == 'lb':
                 output_lb += quantity
             continue
-        if quantity == 0:
+        if quantity == 0 and not row['trace_only']:
             continue
         quantity = -quantity
         if unit == 'lb':
@@ -11123,6 +11126,8 @@ def _trace_made_transaction(cur, txn, depth, path):
             'lot_id', 'lot_code', 'product_id', 'product_name', 'product_type',
             'entry_source', 'supplier_lot_code')}
         node.update(quantity=float(quantity), unit=unit)
+        if quantity == 0:
+            node['trace_only'] = True
         inputs.append(node)
     for node in inputs:
         node["origin"] = _trace_lot_origin(cur, node, depth + 1, path)
