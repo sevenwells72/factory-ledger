@@ -29,4 +29,4 @@ CREATE OR REPLACE VIEW public.low_stock_alerts WITH (security_invoker = true) AS
  HAVING (COALESCE(sum(tl.quantity_lb), (0)::numeric) < (100)::numeric)
   ORDER BY COALESCE(sum(tl.quantity_lb), (0)::numeric);
 DROP TABLE IF EXISTS stock_level_proposals;
-DELETE FROM migration_markers WHERE name='200_stock_levels';
+DELETE FROM migration_markers WHERE name='180_stock_levels';

@@ -33,7 +33,7 @@ def person(api, cur, request, required=None):
             or (name == 'Michael' and permissions.role_of(me) not in (permissions.OWNER, permissions.SELECTED_OWNER))):
         raise HTTPException(403, dict(message='Arturo proposes levels. Only Michael approves them.',
                                       message_es='Arturo propone los niveles. Solo Michael los aprueba.'))
-    cur.execute("SELECT 1 FROM migration_markers WHERE name='200_stock_levels'")
+    cur.execute("SELECT 1 FROM migration_markers WHERE name='180_stock_levels'")
     if not cur.fetchone():
         raise HTTPException(409, dict(message='Low stock review is not available yet.',
                                       message_es='La revisión de existencias bajas aún no está disponible.'))
@@ -66,7 +66,7 @@ def register_routes(app, api):
             amounts = {i.product_id: i.amount for i in body.items}
             if len(amounts) != len(body.items):
                 conflict()
-            cur.execute("SELECT pg_advisory_xact_lock(200,1)")
+            cur.execute("SELECT pg_advisory_xact_lock(180,1)")
             cur.execute("SELECT product_id,proposed FROM stock_level_proposals WHERE list_id=%s", (key,))
             previous = {r['product_id']: r['proposed'] for r in cur.fetchall()}
             if previous:

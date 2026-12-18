@@ -4,8 +4,8 @@ import pytest
 from tests.test_person_notices import actors, client, headers, items, migrated, notices_on, people, rows
 
 pytestmark = pytest.mark.db
-UP = Path('migrations/200_stock_levels.sql').read_text()
-DOWN = Path('migrations/down/200_stock_levels_down.sql').read_text()
+UP = Path('migrations/180_stock_levels.sql').read_text()
+DOWN = Path('migrations/down/180_stock_levels_down.sql').read_text()
 
 
 def test_list_and_independent_approvals(client, actors, items, notices_on, db_cursor):

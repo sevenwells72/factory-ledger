@@ -51,4 +51,4 @@ CREATE OR REPLACE VIEW public.low_stock_alerts WITH (security_invoker = true) AS
            WHERE s.product_id=p.id AND s.approved_at IS NOT NULL
            ORDER BY s.id DESC LIMIT 1), 100))
   ORDER BY COALESCE(sum(tl.quantity_lb), (0)::numeric);
-INSERT INTO migration_markers(name) VALUES ('200_stock_levels') ON CONFLICT DO NOTHING;
+INSERT INTO migration_markers(name) VALUES ('180_stock_levels') ON CONFLICT DO NOTHING;
