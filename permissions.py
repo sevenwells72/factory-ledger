@@ -406,6 +406,8 @@ UNGATED_ROUTES = frozenset({
     ('POST', '/notices/test'),                     # 109: owner only, checked in the handler
     ('POST', '/receive/{transaction_id}/link'),     # 111: Luz or Michael only, checked in the handler
     ('POST', '/receive/links/{link_id}/undo'),       # 111: same
+    ('POST', '/stock-levels'),  # Arturo proposes, checked by name in the handler
+    ('POST', '/stock-levels/{proposal_id}/approve'),  # Michael only
     ('POST', '/stock-counts'),                       # 116: a count that matches the books; who may adjust, checked in the handler
     ('POST', '/stock-counts/{count_id}/review'),     # 116: Arturo or Michael only, checked in the handler
     ('POST', '/purchase-requests'),                  # 114: Arturo only, checked in the handler

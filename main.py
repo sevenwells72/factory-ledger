@@ -68,6 +68,7 @@ import trial_recall
 import exceptions_enforcement
 import stock_by_hand
 import stock_counts
+import stock_levels
 import wrong_lot
 import wrong_lot_holds
 import adjustment_alerts
@@ -3212,7 +3213,7 @@ ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | purchase_requests.ROUTES
 # To-make list (card B52): read-only, any named person.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_check.ROUTES
 # 116: counts. The handlers let only Arturo and Michael see and review the differences.
-ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_counts.ROUTES
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_counts.ROUTES | stock_levels.ROUTES
 # 117: the end-of-day check of Ready orders. The handlers let only Arturo and Michael in.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | purchase_orders.ROUTES
 
@@ -3233,7 +3234,7 @@ SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_ti
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
                        | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES
-                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | purchase_orders.ROUTES)
+                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES | stock_levels.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | purchase_orders.ROUTES)
 # A person tapped on an approved browser may open the BOL photo linked to a receipt.
 SELECTION_ALLOWLIST = SELECTION_ALLOWLIST | receiving_form.PHOTO_ROUTES
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
@@ -22603,6 +22604,7 @@ purchase_requests.register_routes(app, sys.modules[__name__])
 stock_check.register_routes(app, sys.modules[__name__])
 # Counts: /stock-counts list, batches since the count before, matching count, review (migration 116).
 stock_counts.register_routes(app, sys.modules[__name__])
+stock_levels.register_routes(app, sys.modules[__name__])
 ready_check.register_routes(app, sys.modules[__name__])
 supplier_joins.register_routes(app, sys.modules[__name__])
 order_drafts.register_routes(app, sys.modules[__name__])
