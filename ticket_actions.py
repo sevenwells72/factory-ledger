@@ -17,6 +17,7 @@ import batch_yield
 import lot_holds
 import yashan_season
 import pack_lot_list
+import packing_day
 import wrong_lot
 import wrong_lot_holds
 
@@ -300,6 +301,11 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                  message_es='El origen y el producto empacado son iguales. Revisa la tanda y elige el producto que empacaste.')
         products.extend([source, target])
         allocations = payload.get('lot_allocations')
+        daily = packing_day.plan(cur, payload, source, target, api._plant_day(occurred_at))
+        bag_lb = None
+        if daily and "emptied_bags" in daily:
+            bag_lb = daily["input_lb"]
+            allocations = [dict(lot_id=b["lot_id"], quantity_lb=50 * b["bags"]) for b in daily["emptied_bags"]]
         lot_split = None
         if payload.get('source_lot_ids') and input_plan is None:
             # Cards 04.3/04.5 (B07): a list of lots with no pounds; FL splits the total by book stock.
@@ -317,8 +323,10 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                               'quantity_lb': a['quantity_lb']} for a in allocations or []]
         req = api.PackRequest(**common, source_product=source['name'], target_product=target['name'],
             cases=payload['cases'], case_weight_lb=payload.get('case_weight_lb'),
-            target_lot_code=payload.get('target_lot_code'), lot_allocations=legacy_allocations or None)
-        draft = response_dict(api._pack_preview_core(cur, req, source=source, target=target))
+            target_lot_code=daily['day'] if daily and bag_lb is None else payload.get('target_lot_code'),
+            lot_allocations=legacy_allocations or None)
+        draft = response_dict(api._pack_preview_core(cur, req, source=source, target=target, bag_lb=bag_lb))
+        source_lb = draft['total_lb'] if bag_lb is None else bag_lb
         draft.update(target_product=target['name'], target_product_id=target['id'])
         if lot_split:
             draft['lot_split'] = lot_split
@@ -329,18 +337,18 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
             # the preview cannot see a pinned lot that is at or below zero.
             primary = [{'product_id': source['id'], 'lot_id': a['lot_id'], 'quantity_lb': a['quantity_lb']} for a in allocations]
         elif (not draft['all_lots_sufficient'] or
-                abs(sum(a['quantity_lb'] for a in primary) - draft['total_lb']) > api.BALANCE_EPSILON):
+                abs(sum(a['quantity_lb'] for a in primary) - source_lb) > api.BALANCE_EPSILON):
             # A3b hook (R3): insufficient batch stock is not a blocker — the uncovered
             # pounds are pinned on a lot (explicit allocation, the FIFO lot that ran
             # out, or the newest lot) and flagged at commit.
             primary = a3b.pack_shortfall(cur, source, draft, bool(allocations), primary, kosher_tier=a12.tier(target) if a12.tier(target)==a12.EXTRA else None)
-        if abs(sum(a['quantity_lb'] for a in primary) - draft['total_lb']) > api.BALANCE_EPSILON:
+        if abs(sum(a['quantity_lb'] for a in primary) - source_lb) > api.BALANCE_EPSILON:
             fail('INPUT_PLAN_CHANGED', f'{source["name"]} allocations do not add up to {api._fmt_quantity(draft["total_lb"])} lb; prepare again.')
         for ingredient in draft.get('add_in_ingredients', []):
             requirements[ingredient['ingredient_id']] = ingredient['needed_lb']
         if input_plan is None:
             input_plan = primary + choose_inputs(api, cur, requirements, {}, batch=target, kosher_override=kosher_override)
-        requirements[source['id']] = draft['total_lb']
+        requirements[source['id']] = source_lb
         a12.require_sources(cur, target, [i['lot_id'] for i in primary])
         draft['transaction_kosher_downgrade'] = a12.downgrade(cur, target, [i['lot_id'] for i in primary])
         req.case_weight_lb = draft['case_weight_lb']
@@ -351,6 +359,10 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         options = {'source': source, 'target': target, 'input_plan': input_plan}
         specification = {'requirements': requirements, 'output_lb': draft['total_lb'],
                          'case_weight_lb': draft['case_weight_lb']}
+        if daily:
+            draft['daily_pack'] = specification['daily_pack'] = daily
+            if bag_lb is not None:
+                options['bag_lb'] = bag_lb
     elif action == 'adjust':
         closing = payload.get('resolves_shortage_ids') or []
         if closing:
@@ -631,6 +643,8 @@ def post(api, cur, action, validated, payload, request, ticket_id, receipt_numbe
         options['require_new_lot'] = require_new_lot
     response = response_dict(getattr(api, f'_{action}_commit_core')(
         cur, req, request, occurred_at, source, ticket_id=ticket_id, receipt_number=receipt_number, **options))
+    if draft.get('daily_pack'):
+        response['daily_pack'] = draft['daily_pack']
     # A5 hook: evidence is atomic with the ledger and saved receipt.
     if action in ('make', 'pack'):
         actor = api.request_actor(request)

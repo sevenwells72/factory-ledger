@@ -164,5 +164,5 @@ test('B27: the order page shows one Status in place of State and Fulfillment, an
   assert.match(dashboard, /if \(data\.state !== 'open' \|\| workLeft\) html \+= `<div class="so-dimension" data-dimension="ready">/);
   assert.match(dashboard, /if \(SOList\.workLeft\(summary\)\) html \+= `<div class="order-ready-drawer">/);
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=122/); assert.match(index, /so-list\.js\?v=16/); assert.match(read('runs.html'), /so-list\.js\?v=16/);
+  assert.match(index, /dashboard\.js\?v=124/); assert.match(index, /so-list\.js\?v=16/); assert.match(read('runs.html'), /so-list\.js\?v=16/);
 });

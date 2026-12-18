@@ -1077,7 +1077,8 @@ def build_router(transaction, authenticate):
                 import stock_by_hand
                 import stock_counts
                 import wrong_lot
-                return {'no_stock_by_hand': bool(stock_by_hand.live_at(cur)), 'stock_counts': stock_counts.active(cur),
+                import packing_day
+                return {'packing_day_available': packing_day.enabled(cur), 'no_stock_by_hand': bool(stock_by_hand.live_at(cur)), 'stock_counts': stock_counts.active(cur),
                         'wrong_lot_both_sides': wrong_lot.active(cur)}
             if used_lot_id is not None:
                 # 118: the Adjust form asks which Make, Pack or Ship was recorded with the wrong lot.

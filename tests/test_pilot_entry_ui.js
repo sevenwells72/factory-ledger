@@ -16,7 +16,7 @@ class Element{
 }
 const descendants=root=>[root,...root.children.flatMap(descendants)];
 const plain=value=>JSON.parse(JSON.stringify(value));
-async function harness(action='ship',language='en',{role='floor',carry=null,receiveMatching=null}={}){const dispatched=[];
+async function harness(action='ship',language='en',{role='floor',carry=null,receiveMatching=null,packingDayAvailable=false}={}){const dispatched=[];
   const root=new Element('document');root.root=true;
   for(const id of ['content','resolution','notice','language','sign-out']){const node=new Element('div');node.id=id;root.append(node);}
   const find=(predicate,scope=root)=>descendants(scope).find(predicate),all=(predicate,scope=root)=>descendants(scope).filter(predicate),byId=id=>find(node=>node.id===id);
@@ -27,7 +27,7 @@ async function harness(action='ship',language='en',{role='floor',carry=null,rece
   const labelled=new Set(),events={};const label=(node,value)=>{node.textContent=String(value??'');if(value?.en!==undefined){node.labels=[value.en,value.es];labelled.add(node);}else{delete node.labels;labelled.delete(node);}return node;};
   const shared=require('../dashboard/ledger-ui.js');
   const ui={problem:value=>Error(String(value)),lang:language,correctionReasons:shared.correctionReasons,adjustReasons:shared.adjustReasons,adjustNoteRequired:shared.adjustNoteRequired,orderDestination:shared.orderDestination,noteRequiredReasons:shared.noteRequiredReasons,session:{actor:{role}},async upload(file,kind){const attached={attachment_id:88,kind};uploads.push({file,kind,attached});return attached;},formatNumber:require('../dashboard/ledger-ui.js').formatNumber,bind(){},ready:Promise.resolve(true),setText:label,relabel(){for(const node of labelled)if(node.isConnected)node.textContent=node.labels[ui.lang==='es'?1:0];},t:(en,es)=>Object.assign(new String(ui.lang==='es'?es:en),{en,es}),el(tag,text,parent){const node=label(new Element(tag),text);parent?.append(node);return node;},failure(error){failures.push(error.message);},
-    async request(path,body,options){if(path==='/entry/lots?rules_only=true')return {no_stock_by_hand:false};requests.push({path,body,options});if(path==='/entry/lots?'+new URLSearchParams({product_id:'1561'}))return stock(path);if(path.startsWith('/entry/lots?'))return stock(path);if(path.startsWith('/entry/make-products?')){if(resolver)return resolver({kind:'make_product',query:new URLSearchParams(path.split('?')[1]).get('query')});return {products:[{id:1561,name:'make_product',label:'make_product',type:'batch',default_batch_lb:323}],has_more:false};}if(path==='/resolve'){if(resolver)return resolver(body);return {outcome:'match',match:{id:body.kind==='order'?5:body.kind==='customer'?7:body.kind==='supplier'?8:1561,label:body.kind,type:body.kind==='product'?'ingredient':undefined,supplier_lot_required:body.kind==='product',case_size_lb:25}};}if(path.startsWith('/sales/orders/'))return order;if(path.startsWith('/ship/lots?'))return stock(path);throw Error('Unexpected request '+path);},
+    async request(path,body,options){if(path==='/entry/lots?rules_only=true')return {no_stock_by_hand:false,packing_day_available:packingDayAvailable};requests.push({path,body,options});if(path==='/entry/lots?'+new URLSearchParams({product_id:'1561'}))return stock(path);if(path.startsWith('/entry/lots?'))return stock(path);if(path.startsWith('/entry/make-products?')){if(resolver)return resolver({kind:'make_product',query:new URLSearchParams(path.split('?')[1]).get('query')});return {products:[{id:1561,name:'make_product',label:'make_product',type:'batch',default_batch_lb:323}],has_more:false};}if(path==='/resolve'){if(resolver)return resolver(body);return {outcome:'match',match:{id:body.kind==='order'?5:body.kind==='customer'?7:body.kind==='supplier'?8:1561,label:body.kind,type:body.kind==='product'?'ingredient':undefined,supplier_lot_required:body.kind==='product',case_size_lb:25}};}if(path.startsWith('/sales/orders/'))return order;if(path.startsWith('/ship/lots?'))return stock(path);throw Error('Unexpected request '+path);},
     ticketCard(host,path,body,options){const ticket={host,path,body:plain(body),options};tickets.push(ticket);return {invalidate(){ticket.invalidated=true;}};}
   };
   if(receiveMatching)ui.receiveMatching=receiveMatching;
@@ -178,6 +178,31 @@ test('Adjust product-name search shows exact full lots; Found known lot fills on
 });
 test('Pack batch search and recent lot selection pin the chosen lot but add no tag confirmation',async()=>{
   const h=await harness('pack');h.setStock(async()=>({lots:[{id:21,lot_id:21,lot_code:'BATCH-TODAY',available_lb:323},{id:20,lot_id:20,lot_code:'BATCH-OLD',available_lb:300}]}));await h.pick('source');assert.equal(h.requests.find(r=>r.path==='/resolve').body.context.product_type,'pack_source');const recent=h.all(node=>node.dataset.recentLot);assert.equal(recent[0].dataset.recentLot,'21');recent[0].onclick();await h.pick('target');h.field('cases').value='4';h.submit();assert.deepEqual(h.tickets[0].body.lot_allocations,[{lot_id:21,quantity_lb:100}]);assert.equal('lot_confirmations' in h.tickets[0].body,false);h.tickets[0].options.onEdit();h.button('Use suggested FIFO (oldest first)').onclick();h.submit();assert.equal('lot_allocations' in h.tickets.at(-1).body,false);
+});
+
+for(const language of ['en','es'])test(`Crumb bag mode keeps the Output lot field; pouches use the packing date in ${language}`,async()=>{
+  const h=await harness('pack',language,{packingDayAvailable:true});await h.pick('source');
+  h.setResolver(async()=>({outcome:'match',match:{id:9,label:'Graham Crumbs 10 LB',name:'Graham Crumbs 10 LB',type:'finished',case_size_lb:10}}));await h.pick('target');
+  const output=h.field('target_lot_code'),bags=h.find(node=>node.type==='checkbox'&&node.parent.textContent===({en:'Count emptied 50 lb bags by delivery',es:'Contar bolsas vaciadas de 50 lb por entrega'})[language]);
+  assert.equal(bags.checked,true);assert.equal(output.disabled,false);assert.equal(output.parent.hidden,false);
+  assert.equal(h.find(node=>node.textContent===({en:'The lot is the packing date. List all baking dates or deliveries below.',es:'El lote es la fecha de empaque. Agrega todas las fechas de horneado o entregas abajo.'})[language]).hidden,true);
+  h.button(language==='en'?'Add a source lot (baking date or delivery)':'Agregar un lote de origen (fecha de horneado o entrega)').onclick();await h.pick('allocation-lot');
+  h.find(node=>node.tag==='input'&&node.parent.tag==='label'&&node.parent.textContent===({en:'50 lb bags emptied from this delivery',es:'Bolsas de 50 lb vaciadas de esta entrega'})[language]).value='2';
+  output.value='CASE-STAMP-TEST';h.field('cases').value='9';h.submit();
+  assert.deepEqual(h.failures,[]);assert.equal(h.tickets[0].body.target_lot_code,'CASE-STAMP-TEST');assert.equal(h.tickets[0].body.emptied_bags[0].bags,2);
+  const hint=h.find(node=>node.textContent===({en:'Enter 0 for a partly used bag. This links the delivery without taking pounds. Count the bag when empty. Untick for the usual pounds entry.',es:'Escribe 0 si usaste parte de una bolsa. Así se vincula la entrega sin descontar libras. Cuenta la bolsa cuando se vacíe. Quita la marca para ingresar libras como antes.'})[language]);
+  assert.equal(hint.hidden,false);const siblings=bags.parent.parent.children;assert.equal(siblings.indexOf(hint),siblings.indexOf(bags.parent)+1);
+  h.tickets[0].options.onEdit();
+  const count=h.find(node=>node.tag==='input'&&node.min==='0'&&node.required&&node.value==='2');
+  count.value='0';h.submit();assert.equal(h.tickets.at(-1).body.emptied_bags[0].bags,0);
+  h.tickets.at(-1).options.onEdit();bags.checked=false;bags.onchange();
+  assert.equal(hint.hidden,false);assert.equal(output.disabled,false);
+  h.button(language==='en'?'Add a source lot (baking date or delivery)':'Agregar un lote de origen (fecha de horneado o entrega)').onclick();await h.pick('allocation-lot');
+  h.find(node=>node.tag==='input'&&node.parent.tag==='label'&&node.parent.textContent===({en:'lb from this lot (optional)',es:'lb de este lote (opcional)'})[language]).value='10';
+  h.field('cases').value='1';h.submit();assert.equal('emptied_bags' in h.tickets.at(-1).body,false);assert.equal(h.tickets.at(-1).body.lot_allocations[0].quantity_lb,10);
+  h.tickets.at(-1).options.onEdit();
+  h.setResolver(async()=>({outcome:'match',match:{id:10,label:'Example Pouch 12x10 OZ',name:'Example Pouch 12x10 OZ',type:'finished',case_size_lb:7.5}}));await h.pick('target');
+  assert.equal(output.disabled,true);assert.equal(output.parent.hidden,true);assert.equal(hint.hidden,true);h.submit();assert.equal('target_lot_code' in h.tickets.at(-1).body,false);
 });
 
 test('a form photo upload finishing after changing entry type never leaks into the new form',async()=>{
@@ -657,6 +682,29 @@ test('driver BOL has its own number and photo and clears on cancel',async()=>{
   h.tickets[0].options.onCancel();await h.standalone();h.submit();
   assert.equal(h.tickets[1].body.driver_bol_attachment_id,undefined);
 });
+
+for(const language of ['en','es'])test(`Pack switched off keeps the main controls and sends no daily fields in ${language}`,async()=>{
+  const h=await harness('pack',language);await h.pick('source');
+  for(const product of [
+    {id:9,name:'Graham Crumbs 10 LB',case_size_lb:10},
+    {id:10,name:'Example Pouch 12x10 OZ',case_size_lb:7.5},
+    {id:11,name:'Example Bagged Product',pack_format:'bagged',case_size_lb:5},
+  ]){
+    h.setResolver(async()=>({outcome:'match',match:{...product,label:product.name,type:'finished'}}));await h.pick('target');
+    assert.equal(h.field('best_by'),undefined);assert.equal(h.field('undated'),undefined);
+    for(const text of ['Count emptied 50 lb bags by delivery','Contar bolsas vaciadas de 50 lb por entrega',
+      'Enter 0 for a partly used bag. This links the delivery without taking pounds. Count the bag when empty. Untick for the usual pounds entry.','Escribe 0 si usaste parte de una bolsa. Así se vincula la entrega sin descontar libras. Cuenta la bolsa cuando se vacíe. Quita la marca para ingresar libras como antes.',
+      'The lot is the packing date. List all baking dates or deliveries below.','El lote es la fecha de empaque. Agrega todas las fechas de horneado o entregas abajo.',
+      'Find packs by date','Buscar empaques por fecha'])assert.equal(h.find(node=>node.textContent===text),undefined,text);
+    const output=h.field('target_lot_code');assert.equal(output.disabled,false);assert.equal(output.parent.hidden,false);
+    output.value='STAMP-TEST';h.field('cases').value='1';h.submit();assert.deepEqual(h.failures,[]);
+    const request=h.tickets.at(-1).body;assert.equal(request.target_lot_code,'STAMP-TEST');
+    for(const field of ['best_by','undated','emptied_bags'])assert.equal(field in request,false);
+    h.tickets.at(-1).options.onEdit();
+  }
+  assert.equal(h.requests.some(r=>r.path.startsWith('/entry/packed')),false);
+});
+
 // B54: bags sold as they arrived. The Ship lot list shows the supplier lot beside the CNS lot code and finds a lot by it.
 const b54Lots=()=>[
   {lot_id:21,lot_code:'26-09-24-ABCD-001',available_lb:1250,supplier_lot:{kind:'supplier',code:'4471B'}},
@@ -745,5 +793,5 @@ test('fill-remaining from the pallets: several lines, a line with nothing on the
   assert.equal(plainOrder.find(node=>node.tag==='input'&&node.dataset.lineId===101).value,'60');
   assert.equal(plainOrder.find(node=>node.dataset.filledFromPallets!==undefined).hidden,true);
   assert.equal(plainOrder.find(node=>node.tag==='input'&&node.dataset.lineId===101).parentElement.textContent.includes('on the pallets'),false);
-  const html=fs.readFileSync('dashboard/entry.html','utf8');assert.match(html,/"entry\.js\?v=52"/);assert.match(html,/ledger-ticket\.js\?v=40"/);
+  const html=fs.readFileSync('dashboard/entry.html','utf8');assert.match(html,/"entry\.js\?v=53"/);assert.match(html,/ledger-ticket\.js\?v=40"/);
 });

@@ -8,6 +8,7 @@ import supplier_joins
 from collections import deque
 
 import wrong_lot
+import packing_day
 
 
 def supplier_entries(cur, lot_id):
@@ -46,13 +47,14 @@ def forward(cur, lot_id, api, corrections=None):
         links+=[(c['used_lot']['lot_id'],o['lot_id'],'corrected') for o in c['entry']['outputs'] if o['lot_id'] is not None]
     cur.execute("""
         WITH RECURSIVE posted AS MATERIALIZED (
-            SELECT t.id, t.type, t.timestamp, i.lot_id, i.product_id, i.quantity_lb
+            SELECT t.id, t.type, t.timestamp, tl.lot_id, tl.product_id, tl.quantity_lb,
+                   """ + packing_day.PARTIAL_LINE + """ AS trace_only
             FROM ledger_current_transactions t
-            JOIN ledger_current_transaction_lines i ON i.transaction_id=t.id
+            JOIN ledger_current_transaction_lines tl ON tl.transaction_id=t.id
             WHERE t.effective_status='posted' AND t.type IN ('make','pack')
         ), consumed AS MATERIALIZED (
             SELECT id, type, timestamp, lot_id, -SUM(quantity_lb) AS quantity_used
-            FROM posted WHERE quantity_lb<0 GROUP BY id,type,timestamp,lot_id
+            FROM posted WHERE quantity_lb<0 OR trace_only GROUP BY id,type,timestamp,lot_id
         ), produced AS MATERIALIZED (
             SELECT id, lot_id, product_id, SUM(quantity_lb) AS output_quantity
             FROM posted WHERE quantity_lb>0 GROUP BY id,lot_id,product_id
@@ -202,6 +204,8 @@ def forward(cur, lot_id, api, corrections=None):
         for e in adjacency.get(current,[]):
             e.update(quantity_used=float(e['quantity_used']),output_quantity=float(e['output_quantity'] or 0),
                      unit=by_id[current]['unit'],**api._trace_stamp('produced',e.pop('timestamp')))
+            if e['quantity_used'] == 0:
+                e['trace_only'] = True
             result_edges.append(e)
             if e['lot_id'] is None:
                 gaps.append({'transaction_id':e['transaction_id'],'lot_id':current,'reason':'Consumed lot has no identified output lot'})

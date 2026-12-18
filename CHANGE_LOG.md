@@ -1,5 +1,54 @@
 # Change Log
 
+## 2026-12-18 09:26 — Record Michael's standing yes of 2026-12-18 9:25 AM
+- **File(s) changed:** `docs/process/STANDING-YES.md`
+- **What changed:** New file with Michael's standing yes, word for word.
+- **Why:** Michael will not be available and wants everything built released as fast as possible.
+
+---
+
+## 2026-12-18 10:02 — Release group Codex night combined on main; changelog rows 428 and 429 for pull request 434 and database change 126
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/entry.html`, `dashboard/entry.js`, `main.py`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_update_notice.js`
+- **What changed:** Pull request 461 combines 435 (with 467), 437, 440 (with 466), 441, 443 and 462; 444 (with 449, the 23 wording sentences) was taken out again at 10:30 AM because Michael's approval of the sentences is not recorded (issue 479) (staff email addresses in test files replaced by made-up ones, issue 446) on main f18ffdd8: allowlists and permissions keep both sides, script versions raised where two sides changed a script, the Low stock page loads the current shared scripts, route fixture regenerated, pinned versions in tests follow the pages. Added row 428 (pull request 434 live 2026-12-18 9:41 AM as main f18ffdd8) and row 429 (migration 126 applied on production 9:44:55 AM; 2 customers and 37 products marked).
+- **Why:** Michael's instruction of 2026-12-18 to release Codex's overnight pull requests as one group, code only, with 180, 181 and 182 not applied; a row for every deploy and production database change without a record-only pull request.
+
+---
+
+## 2026-12-18 08:49 — PR 435 · Daily packing and partial graham crumb bags behind 181
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`, `lot_holds.py`, `lot_trace.py`, `lot_trace_backward.py`, `main.py`, `migrations/181_packing_day.sql`, `migrations/down/181_packing_day_down.sql`, `packing_day.py`, `reconciliation.py`, `resolution.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_background_startup_ui.js`, `tests/test_packing_day.py`, `tests/test_pilot_entry_ui.js`, `tests/test_update_notice.js`, `ticket_actions.py`, `write_tickets.py`
+- **What changed:** Gate daily pouch dates, bag counts, signed zero-pound links and current-ledger tracing on 181. Preserve the case lot rule and saved facts. Cover both states, void, restore, stale tickets and the single background rules read for Pack.
+- **Why:** Apply #432, #448 and the #467 test review. Make still performs no rules lookup.
+
+---
+
+## 2026-12-18 08:49 — PR 443 · Walk a phone day in English and Spanish through Pack startup
+- **File(s) changed:** `tests/test_phone_day.js`, `tests/visual/person_selection_fixture.py`, `tests/visual/run-phone-day.mjs`
+- **What changed:** Exercise the full local phone workflow and reverse its transactions. Let the first Pack rules read finish before typing and support the same optional local Chrome channel as the other browser tests.
+- **Why:** The combined release added an asynchronous Pack rules read. Both languages could type into the initial form just before it was replaced.
+
+---
+
+## 2026-12-18 08:47 — B36 · Low-stock proposals and switched-off navigation
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/stock-levels.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `migrations/180_stock_levels.sql`, `migrations/down/180_stock_levels_down.sql`, `permissions.py`, `stock_levels.py`, `supplies.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_stock_levels.py`, `tests/test_stock_levels_ui.js`, `tests/test_update_notice.js`
+- **What changed:** Give Arturo proposals and Michael individual approvals. Preserve named actors, bilingual screens, replay protection, locks and repeatable undo. Hide Low stock until 180, including failed reads. Verify dashboard.js is at least v111 so combined releases can advance it.
+- **Why:** Apply the B36 decision, first review and the off switch. Combined release #461 raised the script to v124.
+
+---
+
+## 2026-12-18 08:38 — B15 and B16 · Audit Michael’s office contact changes and test unconfirmed oats drafts
+- **File(s) changed:** `dashboard/notices.html`, `dashboard/notices.js`, `docs/ARCHITECTURE-MAP.md`, `migrations/182_contact_audit.sql`, `migrations/down/182_contact_audit_down.sql`, `permissions.py`, `person_notices.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_notices_ui.js`, `tests/test_purchase_contacts.py`
+- **What changed:** Enable the editor with 182 and record the old and new address, actor and time atomically. Preserve the four names, Miriam’s office role and notice routing. Test refusals, undo, stale edits and both oats marks.
+- **Why:** Apply #438 and #439 and resolve the audit finding on #441.
+
+---
+
+## 2026-12-18 05:36 — B08 · One purchase match and one notice per delivery; first-review fixes for #437
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/receive-delivery.js`, `receive_delivery.py`, `receive_matching.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`, `write_tickets.py`
+- **What changed:** Match the whole delivery to one purchase at Record, preserving separate lots and one retry-safe unmatched notice; merge release group 5 and retain both after_receive arguments; load receive-delivery.js v5; keep the English/Spanish photo guidance, BOL-only receipt-link rule, supplier and product names; restore draft oats/unmatched warnings without fixing a match; cover picked purchases without PO numbers and closed picked orders. Targeted verification: 109 Python tests, 10 Node tests and architecture map pass.
+- **Why:** Complete B08 and address the six findings in Claude Code’s December 18 first review of pull request 437 without changing postings, voids or deployment state.
+
+---
+
 ## 2026-12-18 08:51 — A packing slip printed for a Ready load counts as the papers were printed (door rule, issue 429)
 - **File(s) changed:** `ready_short.py`, `bill_of_lading.py`, `ARCHITECTURE-MAP.md`, `test_short_at_door.py`, `test_reprint_papers.py`
 - **What changed:** A recorded packing slip (a named person's print of the open order's load now) keeps the same load fact a bill of lading keeps in order_paper_prints.load (bill_of_lading.slip_load, ready_short.load_fact). ready_short.at_door accepts such a slip exactly as a bill: printed before the confirmation, no standing shipment between, covered complete, approved or door, and the confirmed load is that printed load made smaller. A slip printed while the order was not Ready, a signed link, the slip of one shipment and records without the fact never count. No database change. Tests rewritten and added.
