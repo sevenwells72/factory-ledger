@@ -13,14 +13,18 @@ def plan(payload, source, target, day):
                 or not re.search(r"\b50\s*lb", source["name"], re.I)
                 or payload.get("case_weight_lb") not in (None, 10)
                 or any(payload.get(k) for k in ("lot_allocations", "source_lot_ids", "best_by", "undated"))):
-            raise HTTPException(422, "Use emptied bags only for 50 lb graham crumbs packed into 10 lb cases.")
+            raise HTTPException(422, dict(error_code="INVALID_PACK",
+                                         message="Use emptied bags only for 50 lb graham crumbs packed into 10 lb cases.",
+                                         message_es="Usa bolsas vaciadas solo para migas de galleta graham de 50 lb empacadas en cajas de 10 lb."))
         pounds = sum(b["bags"] for b in bags) * 50
         return dict(day=day.isoformat(), emptied_bags=bags, input_lb=pounds,
                     loss_lb=pounds - payload["cases"] * 10)
     if pouch:
         return dict(day=day.isoformat(), best_by=payload.get("best_by"), undated=bool(payload.get("undated")))
     if payload.get("best_by") or payload.get("undated"):
-        raise HTTPException(422, "Choose a pouch product to record the printed date.")
+        raise HTTPException(422, dict(error_code="INVALID_PACK",
+                                     message="Choose a pouch product to record the printed date.",
+                                     message_es="Elige un producto en bolsa para registrar la fecha impresa."))
 
 
 def lookup(cur, day, undated):

@@ -302,7 +302,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                               'quantity_lb': a['quantity_lb']} for a in allocations or []]
         req = api.PackRequest(**common, source_product=source['name'], target_product=target['name'],
             cases=payload['cases'], case_weight_lb=payload.get('case_weight_lb'),
-            target_lot_code=daily['day'] if daily else payload.get('target_lot_code'), lot_allocations=legacy_allocations or None)
+            target_lot_code=daily['day'] if daily and bag_lb is None else payload.get('target_lot_code'),
+            lot_allocations=legacy_allocations or None)
         draft = response_dict(api._pack_preview_core(cur, req, source=source, target=target, bag_lb=bag_lb))
         source_lb = bag_lb or draft['total_lb']
         draft.update(target_product=target['name'], target_product_id=target['id'])

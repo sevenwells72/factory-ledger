@@ -1167,6 +1167,10 @@ def register_routes(app, api):
                 daily = draft.get("daily_pack") or {}
                 if "loss_lb" in daily:
                     amount = daily["loss_lb"]
+                    if amount < 0:
+                        warnings.append(dict(code="REPACK_OUTPUT_EXCEEDS_INPUT", requires_ack=True,
+                                             message="The cases weigh more than the bags emptied. Check the bag and case counts.",
+                                             message_es="Las cajas pesan más que las bolsas vaciadas. Revisa las cantidades de bolsas y cajas."))
                     warnings.append(dict(code="REPACK_LOSS", requires_ack=False,
                                          message=f"Repacking loss: {amount} lb.",
                                          message_es=f"Merma al reempacar: {amount} lb."))

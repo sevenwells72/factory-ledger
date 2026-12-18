@@ -155,19 +155,21 @@
       const missing=field('undated','Some pouches have no date','Algunas bolsas no tienen fecha','checkbox');
       const byBags=ui.el('label',ui.t('Count emptied 50 lb bags by delivery','Contar bolsas vaciadas de 50 lb por entrega'),fields);
       const check=ui.el('input',undefined,byBags);check.type='checkbox';
+      const bagHint=ui.el('p',ui.t('If no bag was emptied today, untick this and enter the pounds as before.','Si hoy no se vació ninguna bolsa, quita la marca y escribe las libras como antes.'),fields);
+      bagHint.className='wide';
       const hint=ui.el('p',ui.t('The lot is the packing date. List all baking dates or deliveries below.','El lote es la fecha de empaque. Agrega todas las fechas de horneado o entregas abajo.'),fields);
       hint.className='wide';
       function syncPack(product,changed=true){
         const crumb=/graham.*crumb/i.test(product?.name||product?.label||'')&&Number(product?.case_size_lb)===10;
         if(changed){check.checked=crumb;printed.value='';missing.checked=false;}
-        byBags.hidden=!crumb;
+        byBags.hidden=bagHint.hidden=!crumb;
         if(bagsMode!==Boolean(crumb&&check.checked)){allocations=[];manualRows.replaceChildren();recentSourceLot=null;}
         bagsMode=Boolean(crumb&&check.checked);
         for(const input of [printed,missing])input.parentElement.hidden=input.disabled=!pouch(product);
-        values.target_lot_code.parentElement.hidden=values.target_lot_code.disabled=!product?false:!!pouch(product)||bagsMode;
+        values.target_lot_code.parentElement.hidden=values.target_lot_code.disabled=!product?false:!!pouch(product)&&!bagsMode;
         values.case_weight_lb.parentElement.hidden=values.case_weight_lb.disabled=bagsMode;
         recent.hidden=splitHint.hidden=bagsMode;
-        hint.hidden=!pouch(product)&&!bagsMode;
+        hint.hidden=!pouch(product)||bagsMode;
       }
       check.onchange=()=>{syncPack(choices.target.value,false);invalidate();};
       // Coconut batch yield rule (110): ticked by default; untick only when more of this batch will be packed later.
