@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 08:24 — Use a made-up email in the notices test description (issue 446)
+- **File(s) changed:** `tests/test_person_notices.py`
+- **What changed:** Replaced 1 staff email occurrence in the module docstring with a role-based example.com address; kept 5 occurrences in 4 migration-dependent tests unchanged. Targeted test file: 38 passed.
+- **Why:** Michael approved test-file email cleanup on 2026-12-18; assertions supplied by unchanged migrations must keep passing.
+
+---
+
 ## 2026-12-18 08:15 — Record Michael's nine decisions of the morning of 2026-12-18
 - **File(s) changed:** `docs/process/DECISIONS-2026-12-18.md`
 - **What changed:** Added his decisions on question issues 429, 432, 433, 436, 438, 439, 446, 448 and 457. Documents only.
