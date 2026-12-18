@@ -17,10 +17,18 @@ import supplier_joins
 
 logger = logging.getLogger(__name__)
 PLACEHOLDERS = ('', 'N/A', 'NA', 'UNKNOWN')
+# Words older lots carry in place of a number. Never a supplier lot; a number that only
+# begins with one of them (MULTIPLE-7, N/A-4471B) is a real number.
+WORDS = ('MULTIPLE', 'N/A - FOUND INVENTORY')
 
 
 def missing(code):
     return (code or '').strip().upper() in PLACEHOLDERS
+
+
+def no_number(code):
+    """Blank, a placeholder or one of the older words, exactly: nothing a screen may show as a supplier lot."""
+    return missing(code) or ' '.join((code or '').split()).upper() in WORDS
 
 
 def by_lot(cur, lot_ids):
@@ -137,8 +145,12 @@ def for_pick_list(cur, lot_ids):
     {'kind': 'pooled', 'codes': [..]} several numbers on one CNS lot: all listed, none named as the lot's own;
     {'kind': 'no_lot'}                the Receive entry on file says "No lot on label".
     A lot with no supplier lot information is left out: nothing is shown and nothing is made up.
-    Only the placeholders in PLACEHOLDERS are no number; anything else is shown exactly as
-    recorded, also a number that begins with N/A. A lot marked unidentified is not
+    Only PLACEHOLDERS and WORDS, exactly, are no number; anything else is shown as recorded,
+    also a number that begins with N/A or MULTIPLE.
+    A lot that other lots were merged into (`lots.merged_into_lot_id`) holds their stock too:
+    their supplier lots count as well. One label is shown only when every lot in the merge has
+    the same single number; otherwise all known numbers as pooled, with `others_not_recorded`
+    when one of the merged lots has no number on file. A lot marked unidentified is not
     proof of "No lot on label": a blank or UNKNOWN number and found stock are marked the same way.
     Only the choice itself counts, as the delivery's own committed entry stores it
     (`no_supplier_lot` on the receive ticket), while that delivery still stands.
@@ -160,19 +172,40 @@ def for_pick_list(cur, lot_ids):
 
 
 def _pick_list(cur, ids):
-    cur.execute('SELECT id, supplier_lot_code, lot_type FROM lots WHERE id=ANY(%s)', (ids,))
-    lots, several, out = cur.fetchall(), by_lot(cur, ids), {}
-    for lot in lots:
+    # Each requested lot with every lot merged into it, directly or through another merge.
+    cur.execute("""WITH RECURSIVE m AS (
+            SELECT id AS survivor, id AS member FROM lots WHERE id=ANY(%s)
+            UNION SELECT m.survivor, l.id FROM lots l JOIN m ON l.merged_into_lot_id=m.member)
+        SELECT m.survivor, l.id, l.supplier_lot_code, l.lot_type FROM m JOIN lots l ON l.id=m.member
+        ORDER BY m.survivor, l.id<>m.survivor, l.id""", (ids,))
+    groups = {}
+    for row in cur.fetchall():
+        groups.setdefault(row['survivor'], []).append(row)
+    several, out, merged = by_lot(cur, [r['id'] for rows in groups.values() for r in rows]), {}, set()
+
+    def numbers(lot):
         own = (lot['supplier_lot_code'] or '').strip()
-        codes = [] if missing(own) else [own]
+        codes = [] if no_number(own) else [own]
         for code in several.get(lot['id'], []):     # by_lot already leaves the placeholders out
-            if code.casefold() not in {c.casefold() for c in codes}:
+            if not no_number(code) and code.casefold() not in {c.casefold() for c in codes}:
                 codes.append(code)
-        if codes and (len(codes) > 1 or lot['id'] in several or lot['lot_type'] == 'commingled'):
-            out[lot['id']] = {'kind': 'pooled', 'codes': codes}
-        elif codes:
-            out[lot['id']] = {'kind': 'supplier', 'code': codes[0]}
-    rest = [i for i in ids if i not in out]
+        return codes, len(codes) > 1 or lot['id'] in several or lot['lot_type'] == 'commingled'
+
+    for survivor, members in groups.items():
+        found = [numbers(lot) for lot in members]
+        codes = []
+        for mine, _ in found:
+            codes += [c for c in mine if c.casefold() not in {k.casefold() for k in codes}]
+        unknown = len(members) > 1 and any(not mine for mine, _ in found)
+        if len(members) > 1:
+            merged.add(survivor)     # never "No lot on label" for stock of several lots
+        if not codes:
+            continue
+        if len(codes) > 1 or unknown or any(pooled for _, pooled in found):
+            out[survivor] = {'kind': 'pooled', 'codes': codes, **({'others_not_recorded': True} if unknown else {})}
+        else:
+            out[survivor] = {'kind': 'supplier', 'code': codes[0]}
+    rest = [i for i in ids if i not in out and i not in merged]
     if rest:
         # From the lots' own receive lines to their tickets: lot_id, transaction id and ticket id are indexed.
         cur.execute("""SELECT DISTINCT tl.lot_id

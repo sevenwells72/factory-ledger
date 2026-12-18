@@ -370,7 +370,10 @@ def test_ship_lot_list_shows_the_supplier_lot_exactly_as_recorded(client,db_curs
     unidentified=supplier_marked_lot(db_cursor,pid,120,None,identity='unidentified')
     unknown=supplier_marked_lot(db_cursor,pid,125,'UNKNOWN',identity='unidentified')
     nothing=supplier_marked_lot(db_cursor,pid,130)
-    words=supplier_marked_lot(db_cursor,pid,140,'n/a')
+    words=supplier_marked_lot(db_cursor,pid,140,'N/A - FOUND INVENTORY')
+    multiple=supplier_marked_lot(db_cursor,pid,141,'multiple')
+    na=supplier_marked_lot(db_cursor,pid,142,'n/a')
+    real=supplier_marked_lot(db_cursor,pid,143,'MULTIPLE-7')
     begins=supplier_marked_lot(db_cursor,pid,145,'N/A-4471B')
     blank=supplier_marked_lot(db_cursor,pid,150,'  ')
     pooled=supplier_marked_lot(db_cursor,pid,160,None,lot_type='commingled',listed=('77-A','88-B','77-a','N/A'))
@@ -383,7 +386,8 @@ def test_ship_lot_list_shows_the_supplier_lot_exactly_as_recorded(client,db_curs
         same_a|{'supplier_lot':{'kind':'supplier','code':'4471b'}},
         same_b|{'supplier_lot':{'kind':'supplier','code':'4471b'}},       # one supplier lot on two CNS lots: both listed
         unidentified,unknown,                                            # marked unidentified is not proof of "No lot on label"
-        nothing,words,                                                   # no supplier lot information: nothing shown, nothing made up
+        nothing,words,multiple,na,                                       # no supplier lot information or an older word: nothing shown, nothing made up
+        real|{'supplier_lot':{'kind':'supplier','code':'MULTIPLE-7'}},
         begins|{'supplier_lot':{'kind':'supplier','code':'N/A-4471B'}},   # a real number that only begins like a placeholder
         blank,
         pooled|{'supplier_lot':{'kind':'pooled','codes':['77-A','88-B']}}, # pooled stock: every number, none named as the lot's own
@@ -471,3 +475,42 @@ def test_ship_lot_list_still_answers_when_the_database_lacks_the_supplier_lot_sc
     assert r.json()==full|{'lots':[{k:v for k,v in lot.items() if k!='supplier_lot'} for lot in full['lots']]}
     assert r.json()['lots'][-2:]==[marked,plain]
     assert 'Supplier lots left off the pick list' in caplog.text
+
+def test_merged_stock_is_never_shown_as_one_supplier_lot(client,db_cursor,shipping,actors):
+    pid=shipping['products']['food'];key=actors['floor']['key']
+    def lot(qty,code=None,**more): return supplier_marked_lot(db_cursor,pid,qty,code,**more)
+    def merge(source,target):
+        r=client.post('/admin/lots/merge',json={'source_lot_id':source['lot_id'],'target_lot_id':target['lot_id'],'reason':'B54 test: same pallet, two labels'},headers=headers())
+        assert r.status_code==200,r.text
+    def listed():
+        r=client.get('/ship/lots',params={'product_id':pid},headers=headers(key));assert r.status_code==200,r.text
+        return {l['lot_id']:l for l in r.json()['lots']}
+    differ,a100=lot(100,'B-200'),lot(40,'A-100')
+    same,again=lot(100,'C-300'),lot(40,'c-300')
+    partly,blank=lot(100,'D-400'),lot(40)
+    nothing,none=lot(100),lot(40,'UNKNOWN')
+    onto_blank,e500=lot(100),lot(40,'E-500')
+    chain,middle,first=lot(100,'F-600'),lot(40,'F-600'),lot(20,'G-700')
+    with_list,pooled=lot(100,'H-800'),lot(40,None,lot_type='commingled',listed=('H-800','I-900'))
+    alone=lot(100,'J-1000')
+    assert listed()[differ['lot_id']]['supplier_lot']=={'kind':'supplier','code':'B-200'}
+    merge(a100,differ);merge(again,same);merge(blank,partly);merge(none,nothing);merge(e500,onto_blank);merge(first,middle);merge(middle,chain);merge(pooled,with_list)
+    after=listed()
+    def mark(l): return after[l['lot_id']].get('supplier_lot')
+    assert after[differ['lot_id']]['available_lb']==140 and a100['lot_id'] not in after     # the merge itself is as before
+    assert mark(differ)=={'kind':'pooled','codes':['B-200','A-100']}                          # two supplier lots: both, never one
+    assert mark(same)=={'kind':'supplier','code':'C-300'}                                     # the same number on both: still that one number
+    assert mark(partly)=={'kind':'pooled','codes':['D-400'],'others_not_recorded':True}       # an unknown part is said, not hidden
+    assert mark(nothing) is None                                                              # nothing known at all: nothing shown
+    assert mark(onto_blank)=={'kind':'pooled','codes':['E-500'],'others_not_recorded':True}
+    assert mark(chain)=={'kind':'pooled','codes':['F-600','G-700']}                           # a merge of a merge counts too
+    assert mark(with_list)=={'kind':'pooled','codes':['H-800','I-900']}
+    assert mark(alone)=={'kind':'supplier','code':'J-1000'}
+
+def test_merged_stock_never_says_no_lot_on_label(client,db_cursor,shipping,actors):
+    pid=shipping['products']['food'];key=actors['floor']['key']
+    chosen,_=received(client,db_cursor,pid,actors['owner']['key'],no_supplier_lot=True)
+    other=supplier_marked_lot(db_cursor,pid,40)
+    r=client.post('/admin/lots/merge',json={'source_lot_id':other['lot_id'],'target_lot_id':chosen['lot_id'],'reason':'B54 test: same pallet, two labels'},headers=headers());assert r.status_code==200,r.text
+    r=client.get('/ship/lots',params={'product_id':pid},headers=headers(key));assert r.status_code==200,r.text
+    assert 'supplier_lot' not in next(l for l in r.json()['lots'] if l['lot_id']==chosen['lot_id'])
