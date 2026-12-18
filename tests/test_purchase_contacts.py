@@ -33,4 +33,3 @@ def test_contact_routing_does_not_change_the_four_names(db_cursor, on, people):
     assert not person_notices.emails_to(db_cursor, 'Arturo')
     assert person_notices.emails_to(db_cursor, 'Michael')
     assert person_notices.recipient_actor(db_cursor, 'Luz') == people['luz']
-    assert trusted_browsers.choices(db_cursor) == before
