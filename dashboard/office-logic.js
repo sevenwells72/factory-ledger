@@ -107,6 +107,19 @@
     else for(const p of original.problems||[])if(p.blocks)out.push(p);
     return out;
   }
-  const api={actions,shippedLines,shippedPounds,dropsRest,permission,permitted,build,exactOrder,duplicateNote,duplicateBlockers,resolvedLine,customerChoice,existingCustomer,productChoices,expectedPounds};
+  // Card B11: when FL says Ready comes from the pallets (migration 130), the Ready form shows the state as
+  // words with a Pallets link. The box stays only for a tick made by hand before the rule, to take it off.
+  // `order` is the answer of GET /sales/orders/{id}.
+  function readyView(order){
+    const on=Boolean(order&&order.ready_from_pallets),ready=Boolean(order&&(order.ready??order.floor_ready)),source=order&&order.ready_source||null;
+    if(!on)return {byPallets:false,showBox:true,ready,words:null,link:null};
+    if(ready&&!source)return {byPallets:true,showBox:true,ready,link:null,
+      words:['This Ready was ticked by hand before Ready came from the pallets. Untick it to take it off. It cannot be ticked again by hand.','Este Listo se marcó a mano antes de que Listo viniera de las tarimas. Quita la marca para retirarlo. No se puede volver a marcar a mano.']};
+    const words=source==='pallets_short'?['Ready to ship, going out short (confirmed on the Pallets page).','Listo para enviar, sale incompleto (confirmado en la página de Tarimas).']
+      :ready?['Ready to ship: the pallets match the order.','Listo para enviar: las tarimas coinciden con el pedido.']
+      :['Not ready. Ready is set from the pallets: open Pallets for this order and enter what is on each pallet.','No está listo. Listo se marca desde las tarimas: abre Tarimas en este pedido y registra lo que hay en cada tarima.'];
+    return {byPallets:true,showBox:false,ready,words,link:order.state==='open'?'pallets.html?order='+encodeURIComponent(order.order_id):null};
+  }
+  const api={readyView,actions,shippedLines,shippedPounds,dropsRest,permission,permitted,build,exactOrder,duplicateNote,duplicateBlockers,resolvedLine,customerChoice,existingCustomer,productChoices,expectedPounds};
   if(typeof module!=='undefined')module.exports=api;root.FLOffice=api;
 })(typeof window==='undefined'?globalThis:window);

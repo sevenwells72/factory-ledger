@@ -98,7 +98,7 @@ test('cancel order line sends the typed reason, trimmed; the form asks for it (r
   const source=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.js'),'utf8');
   assert.match(source,/if\(action==='cancel_order_line'\)field\('reason','Why is this line cancelled\? \(required\)','¿Por qué se cancela esta línea\? \(requerido\)','textarea',true\);/);
   const html=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.html'),'utf8');
-  assert.match(html,/office-logic\.js\?v=12"/);assert.match(html,/office\.js\?v=20"/);
+  assert.match(html,/office-logic\.js\?v=13"/);assert.match(html,/office\.js\?v=21"/);
 });
 
 test('update order header sends only what the person changed; a cleared field goes as null', () => {
@@ -139,8 +139,8 @@ test('office form loads the header it compares against and refuses before the or
   assert.match(source, /headerLoaded=\{order_id:selected\.id,no_po:controls\.no_po\.checked\};for\(const name of \['customer_po','requested_ship_date','notes','notes_es'\]\)headerLoaded\[name\]=controls\[name\]\.value;/);
   assert.match(source, /headerLoaded=null;\n\s*\/\/ A new customer chosen for one order never carries over to the next order picked\.\n\s*if\(action==='update_order_header'&&choices\.customer\)\{choices\.customer\.input\.value='';choices\.customer\.clear\(\);\}\n\s*if\(!selected\)return;/);
   assert.match(source, /action==='update_order_header'\)\{if\(!headerLoaded\|\|headerLoaded\.order_id!==v\.order_id\)throw/);
-  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=12"/);
-  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=20"/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=13"/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=21"/);
 });
 
 test('correct a quantity after shipping: only shipped physical lines, and the photo and reason go with it', () => {
@@ -158,4 +158,27 @@ test('correct a quantity after shipping: only shipped physical lines, and the ph
   assert.deepEqual(office.build('correct_shipped_quantity', { order_id: 10, line_id: 5, quantity_lb: 75, attachment_id: 9, reason: '  PO says 75 lb ' }),
     { path: '/sales/orders/10/lines/5/correct-shipped/prepare', prefix: 'ORD', body: { client_source: 'dashboard', quantity_lb: 75, attachment_id: 9, reason: 'PO says 75 lb' } });
   assert.equal(office.actions.filter(a => a[0] === 'correct_shipped_quantity').length, 1);
+});
+test('B11: the Ready form shows words and a Pallets link when Ready comes from the pallets; the box stays only for an old hand tick',()=>{
+  const order=over=>({order_id:7,state:'open',floor_ready:false,ready_from_pallets:true,ready_source:null,...over});
+  // Rule off: the box, as before.
+  assert.deepEqual(office.readyView(order({ready_from_pallets:false,floor_ready:true})),{byPallets:false,showBox:true,ready:true,words:null,link:null});
+  const not=office.readyView(order());
+  assert.equal(not.showBox,false);assert.equal(not.ready,false);assert.equal(not.link,'pallets.html?order=7');
+  assert.match(not.words[0],/^Not ready\. Ready is set from the pallets/);assert.match(not.words[1],/abre Tarimas en este pedido/);
+  const match=office.readyView(order({floor_ready:true,ready_source:'pallets'}));
+  assert.equal(match.showBox,false);assert.equal(match.ready,true);assert.match(match.words[0],/the pallets match the order/);assert.match(match.words[1],/las tarimas coinciden/);
+  const short=office.readyView(order({floor_ready:true,ready_source:'pallets_short'}));
+  assert.equal(short.showBox,false);assert.match(short.words[0],/going out short/);assert.match(short.words[1],/sale incompleto/);
+  // A tick made by hand before the rule keeps its box, so it can be taken off.
+  const old=office.readyView(order({floor_ready:true}));
+  assert.equal(old.showBox,true);assert.equal(old.link,null);assert.match(old.words[0],/ticked by hand before Ready came from the pallets/);assert.match(old.words[1],/No se puede volver a marcar a mano/);
+  // A closed order gets no link; the list answer's `ready` works like the detail's `floor_ready`.
+  assert.equal(office.readyView(order({state:'closed'})).link,null);assert.equal(office.readyView({order_id:7,state:'open',ready:true,ready_from_pallets:true}).showBox,true);
+  // A hidden box is sent as Ready is now, so only the note changes.
+  assert.deepEqual(office.build('mark_order_ready',{order_id:7,ready:match.ready,note:'Dock 2'}).body,{client_source:'dashboard',ready:true,note:'Dock 2'});
+  const source=fs.readFileSync('dashboard/office.js','utf8');
+  assert.match(source,/const view=logic\.readyView\(order\)/);assert.match(source,/controls\.ready\.parentElement\.hidden=!view\.showBox/);
+  assert.match(source,/if\(!view\.showBox\)controls\.ready\.checked=view\.ready/);assert.match(source,/ui\.t\('Pallets','Tarimas'\)/);
+  const html=fs.readFileSync('dashboard/office.html','utf8');assert.match(html,/office\.js\?v=21/);assert.match(html,/office-logic\.js\?v=13/);
 });
