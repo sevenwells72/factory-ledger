@@ -465,6 +465,7 @@ def validate_receive(api, cur, payload, *, lock=False):
         if not kosher_oats.receive_choice(cur, product, payload.get('oats_kind'), occurred_at)[1]:
             kosher_tiers.output_matches(cur, lot['id'], product)    # saving refuses it: say so on the draft
     api._validate_lot_code_twin(cur, product['id'], draft['lot_code'])
+    match_payload = dict(payload, oats_kind=req.oats_kind) if automatic else payload
     er_id = payload.get('expected_receipt_id')
     matching = receive_matching.active(cur)
     receive_matching.refuse_before(cur, payload)
@@ -472,7 +473,7 @@ def validate_receive(api, cur, payload, *, lock=False):
         if matching:
             # 111: the PO number or a picked order, never the oldest open order.
             receive_matching.check_note(payload)
-            er_id, payload['order_match'] = receive_matching.choose(cur, payload, product['id'], shipper['id'])
+            er_id, payload['order_match'] = receive_matching.choose(cur, match_payload, product['id'], shipper['id'])
         else:
             match = draft.get('expected_receipt_match')
             er_id = match['id'] if match else None
@@ -480,10 +481,10 @@ def validate_receive(api, cur, payload, *, lock=False):
         # 111, at commit: a PO match must still be the one open order with that PO. If the office
         # changed the PO or opened a second order with it since the draft, save the delivery
         # unmatched (Luz is told and links it) rather than guess.
-        er_id = receive_matching.recheck_po_match(cur, payload, er_id, shipper['id'], product['id'])
-    if matching and lock and er_id and payload.get('oats_kind') and payload.get('order_match') == 'picked':
+        er_id = receive_matching.recheck_po_match(cur, match_payload, er_id, shipper['id'], product['id'])
+    if matching and lock and er_id and req.oats_kind and payload.get('order_match') == 'picked':
         cur.execute('SELECT id FROM expected_receipts WHERE id=%s FOR UPDATE', (er_id,))
-        ids, _ = receive_matching.purchase_oats(cur, [er_id], payload['oats_kind'], picked=True)
+        ids, _ = receive_matching.purchase_oats(cur, [er_id], req.oats_kind, picked=True)
         if ids != [er_id]:
             er_id = None
     expected = None
@@ -1138,7 +1139,8 @@ def register_routes(app, api):
             if action == 'receive' and payload.get('order_match') and not blockers:
                 # 111: which order (or unmatched), the photo, and an order marked the other oats kind.
                 draft['order_match'], notes = receive_matching.draft_info(
-                    cur, payload, payload.get('expected_receipt_id'), payload['order_match'],
+                    cur, dict(payload, oats_kind='yoshon') if draft.get('automatic_yoshon') else payload,
+                    payload.get('expected_receipt_id'), payload['order_match'],
                     oats_kind='yoshon' if draft.get('automatic_yoshon') else payload.get('oats_kind'), photos=draft.get('attachments') or [])
                 warnings.extend(notes)
             if action == 'adjust' and draft and not blockers:
