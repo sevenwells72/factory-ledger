@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 19:26 — Master tracker: Michael's decision on B41 (only Arturo is notified)
+- **File(s) changed:** `docs/process/MASTER-TRACKER.md`
+- **What changed:** B41 note: coconut bags not on the container list, or more than arrived, are saved with a warning; only Arturo gets the note, Luz is not notified. Documents only.
+- **Why:** Michael decided this on 2026-12-17. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
+
+---
+
 ## 2026-12-17 19:23 — Bring the requirements audits and the 81-item build list into main
 - **File(s) changed:** `docs/audits/build-list.md`, `docs/audits/audit-1-purchasing.md to audit-8-repeating.md`
 - **What changed:** Copied the eight requirements audits and build-list.md from closed pull request 256 into docs/audits/. They define requirements B01 to B81 that docs/process/MASTER-TRACKER.md tracks. Documents only.
