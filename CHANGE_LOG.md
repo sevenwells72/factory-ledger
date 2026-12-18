@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 00:38 — PR 425: keep Makes saving after staging faults (decision 424)
+- **File(s) changed:** `main.py`, `ingredient_staging.py`, `migrations/160_ingredient_staging.sql`, `migrations/down/160_ingredient_staging_down.sql`, `dashboard/ingredient-staging.js`, `tests/test_ingredient_staging.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Savepoint-isolate staging consumption and retain a durable staging_faults record with ingredient pounds, Make time, safe labels and error. A failed fault insert also cannot undo the Make. List unresolved effectively posted Make faults for manual entry; preserve fault-only history on 160 undo. Nine new regression cases; both requested files pass (67 tests) on a disposable localhost database; independent review clean.
+- **Why:** Michael decision 424: staging faults must never block a Make or change its stock and canonical trace. The logging script appends entries and cannot update the earlier PR entry; this follow-up entry is the last commit. No merge, deployment or hosted database access.
+
+---
+
 ## 2026-12-18 00:08 — Staging lane second-review fixes
 - **File(s) changed:** `ingredient_staging.py`, `formula_entry.py`, `ticket_actions.py`, `dashboard/ingredient-staging.js`, `migrations/down/160_ingredient_staging_down.sql`, `migrations/down/161_staging_counts_down.sql`, `migrations/down/162_staged_coconut_down.sql`, `migrations/down/163_coconut_containers_down.sql`, `migrations/down/164_coconut_bag_checks_down.sql`, `tests/test_ingredient_staging.py`, `tests/test_coconut_containers.py`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging_off.js`
 - **What changed:** Fix FIFO excess allocation, skip rounded-zero draws, reconcile undrawn posted Make use before weekly stock corrections, keep whole-lot book balances in count review, preserve history while disabling migrations 160–164, retain two-decimal bags while staging is off, restrict replacement-lot validation to staging-confirmed swaps, and hide the staging form from people without recording permission. Reconciliation uses the oldest open placement plant day for ambiguous late staging and does not invent coconut batch labels. Local targeted Python: 58 passed; unchanged dd0e0696: 22 failed / 36 passed. Two browser-free JavaScript guards passed; three Chrome tests could not launch in the sandbox. Architecture map clean; second-agent review found no additional defect.
