@@ -4224,8 +4224,16 @@
     let html = '<article id="so-detail-content">';
     html += '<header class="order-detail-header so-case-summary"><div class="so-case-heading"><div>';
     html += `<h2 class="order-number">${escHtml(data.order_number || 'Sales order')}</h2>`;
+    for (const link of data.balance_links || []) {
+      const label = link.is_balance ? 'Balance order / Pedido del saldo' : 'Original order / Pedido original';
+      const undone = link.undone ? ' · Split reversed / División anulada' : '';
+      html += `<p class="order-customer">${label} · <a href="${escHtml(link.href)}">${escHtml(link.order_number)}</a>${link.external_order_reference?' · '+escHtml(link.external_order_reference):''}${undone}</p>`;
+    }
     if (data.customer) html += `<p class="order-customer">${escHtml(SOList.orderName(data))}</p>`;
     html += '</div><div class="so-case-actions">';
+    if (data.confirmation_available && orderGrant('update_order_header')) {
+      html += '<a data-fl-write-ui class="btn-secondary" href="order-confirmation.html?order=' + encodeURIComponent(data.order_id) + '">Confirmation email / Correo de confirmación</a>';
+    }
     if (data.state === 'open' && data.fulfillment !== 'shipped') html += '<button type="button" data-fl-write-ui class="btn-secondary so-pick-sheet-btn" title="Opens a sheet to print and tape to the pallet: products and quantities left to ship, no prices.">Pick sheet</button>';
     // Pallet entry (card B28): its own page; only a record, nothing ships from there.
     if (data.state === 'open') html += `<a data-fl-write-ui class="btn-secondary so-pallets-link" href="pallets.html?order=${encodeURIComponent(data.order_id)}" title="What is on each pallet (product, label date, count), compared with this order.">Pallets</a>`;

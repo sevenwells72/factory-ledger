@@ -266,12 +266,25 @@ def load_receipts(cur, since):
     receipts = _dicts(cur)
     for line in receipts:
         line['quantity'] = float(line['quantity'])
+    import receive_delivery
+    groups = receive_delivery.installed(cur)
+    if groups:
+        cur.execute("""SELECT d.transaction_id, d.delivery_id::text AS delivery_id,
+                              first.transaction_id AS photo_owner
+                       FROM receive_delivery_items d JOIN receive_delivery_items first USING(delivery_id)
+                       WHERE first.position=0 AND d.transaction_id=ANY(%s)""",
+                    ([line['transaction_id'] for line in receipts],))
+        mapping = {item['transaction_id']: item for item in _dicts(cur)}
+        for line in receipts:
+            line.update(mapping.get(line['transaction_id'], {}))
     # Check uniqueness across ALL posted deliveries, including earlier dates and
     # deliveries without a usable lot line. Never use an older receipt as the match.
-    cur.execute("""SELECT upper(trim(t.bol_reference)) AS reference
-                   FROM ledger_current_transactions t
+    join = 'LEFT JOIN receive_delivery_items d ON d.transaction_id=t.id' if groups else ''
+    key = 'coalesce(d.delivery_id::text,t.id::text)' if groups else 't.id'
+    cur.execute(f"""SELECT upper(trim(t.bol_reference)) AS reference
+                   FROM ledger_current_transactions t {join}
                    WHERE t.effective_status = 'posted' AND t.type = 'receive'
-                   GROUP BY 1 HAVING count(DISTINCT t.id) > 1""")
+                   GROUP BY 1 HAVING count(DISTINCT {key}) > 1""")
     repeated = {r['reference'] for r in _dicts(cur)}
     for line in receipts:
         line['repeated_bol'] = _bol_key(line['bol_reference']) in repeated
@@ -540,10 +553,21 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
             else:
                 unresolved.append(f'No FL receipt uses lot {lot}.')
     via_bol = False
+    # One sheet lot sometimes labels the whole truck. Permit its *own* other
+    # products only with a unique paper and explicit product matches.
+    if near and len(row['products']) > 1 and len(row['lots']) == 1:
+        group = near[0][0].get('delivery_id')
+        truck = index.by_bol.get(_bol_key(row.get('bol_number')), [])
+        if (group and truck and all(c.get('delivery_id') == group and not c.get('repeated_bol')
+                                   for c in truck) and all(c.get('delivery_id') == group for c, _ in near)
+                and all(abs((c['business_date'] - row['submitted_date']).days) <= min(tolerance, 1)
+                        for c in truck)):
+            near = [(c, (c['business_date'] - row['submitted_date']).days) for c in truck]
+            via_bol = True
     if not near and len(row['lots']) <= 1:
         candidates = index.by_bol.get(_bol_key(row.get('bol_number')), [])
         if candidates and (any(c.get('repeated_bol') for c in candidates)
-                           or len({c['transaction_id'] for c in candidates}) != 1):
+                           or len({c.get('delivery_id', c['transaction_id']) for c in candidates}) != 1):
             return result([], ['More than one FL delivery has that BOL number. Not linked.'])
         for line in candidates:
             days = (line['business_date'] - row['submitted_date']).days
@@ -841,6 +865,18 @@ def photos_for_receipt(cur, receipt_number):
     """
     if not migration_applied(cur):
         return []
+    import receive_delivery
+    if receive_delivery.installed(cur):
+        cur.execute("""SELECT 1 FROM ledger_current_transactions t
+                      JOIN transactions tx ON tx.id = t.id
+                      JOIN receive_delivery_items me ON me.transaction_id=t.id
+                      JOIN receive_delivery_items first USING(delivery_id)
+                      JOIN attachments a ON a.transaction_id=first.transaction_id
+                      WHERE first.position=0 AND t.effective_status = 'posted'
+                        AND tx.receipt_number=%s AND a.kind=ANY(%s)""",
+                    (receipt_number, list(DELIVERY_PHOTO_KINDS)))
+        if cur.fetchone():
+            return []
     cur.execute("""
         SELECT l.id, l.drive_file_id, r.row_number, r.bol_number, r.submitted_date, r.carrier
         FROM receipt_bol_links l
