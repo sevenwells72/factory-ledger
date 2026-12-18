@@ -1,5 +1,8 @@
 # Change Log
 
+## 2026-12-18 08:49 — PR 443 · Walk a phone day in English and Spanish through Pack startup
+- **What changed:** Exercise the full local phone workflow and reverse its transactions. Let the first Pack rules read finish before typing and support the same optional local Chrome channel as the other browser tests.
+- **Why:** The combined release added an asynchronous Pack rules read. Both languages could type into the initial form just before it was replaced.
 ## 2026-12-18 08:47 — B36 · Low-stock proposals and switched-off navigation
 - **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/stock-levels.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `migrations/180_stock_levels.sql`, `migrations/down/180_stock_levels_down.sql`, `permissions.py`, `stock_levels.py`, `supplies.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_stock_levels.py`, `tests/test_stock_levels_ui.js`, `tests/test_update_notice.js`
 - **What changed:** Give Arturo proposals and Michael individual approvals. Preserve named actors, bilingual screens, replay protection, locks and repeatable undo. Hide Low stock until 180, including failed reads. Verify dashboard.js is at least v111 so combined releases can advance it.
