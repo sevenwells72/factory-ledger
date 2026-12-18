@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 01:37 — Record phone-day walkthrough coverage for PR 443
+- **File(s) changed:** `tests/test_phone_day.js`, `tests/visual/person_selection_fixture.py`, `tests/visual/run-phone-day.mjs`
+- **What changed:** Documented the isolated English and Spanish phone-day walkthrough already built in PR 443 and merged current main into its review-fix branch; no test code changed.
+- **Why:** Address the December 18 Claude Code review by adding the missing single change-log entry as the final commit.
+
+---
+
 ## 2026-12-17 22:51 — Changelog row 424: pull request 360 (Needs Attention counts) live
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added row 424 recording the release of pull request 360 on 2026-12-17 10:48 PM ET (main a3c28be8, no database change, backup 2026-12-17-pre-360-a, live checks passed). Written by the releasing session on branch records/release-360 to ride in the next pull request into main.
