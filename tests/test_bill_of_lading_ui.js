@@ -17,7 +17,7 @@ const entry = { id: 5, pallet_number: 1, product_id: 11, product: 'Granola 25 LB
 const page = over => ({ available: true, order: { id: 7, order_number: 'SO-261210-001', customer: 'Sun & Stone', customer_po: '4471', ship_date: '2026-12-18', state: 'open' }, can_write: true,
   products: [{ product_id: 11, name: 'Granola 25 LB', unit: 'cases', case_size_lb: 25, ordered: 4, on_pallets: 4, difference: 0 }],
   pallets: [{ pallet_number: 1, lines: [entry] }], removed: [], status: 'matches', version: 'v-seen', short_confirmed: null, next_pallet_number: 2,
-  ready_from_pallets: true, ready_source: 'pallets', ready_short_approval: true, short_waiting: false, short_approval: null, bill_of_lading_available: true, ...over });
+  ready_from_pallets: true, ready_source: 'pallets', ready_short_approval: true, short_waiting: false, short_approval: null, bill_of_lading_available: true, can_print_papers: true, ...over });
 async function run(first, answer, lang = 'en') {
   const content = el('div'), notice = el('div'), sent = [], notes = [], good = [], opened = [], urls = []; let next = 0;
   const ui = { bind() {}, el, t: (en, es) => lang === 'es' ? es : en, lang, ready: Promise.resolve(true), formatNumber: n => String(n), failure(e) { notes.push(e.message); }, notice(m, kind) { (kind === 'good' ? good : notes).push(String(m)); },
@@ -89,7 +89,8 @@ test('Pallets page: while the answer is on its way the form is locked and a seco
 test('Pallets page: no button unless FL says it is on, the person may enter and a pallet is entered', async () => {
   assert.equal((await run(page({ bill_of_lading_available: false }), () => {})).find('bill'), undefined);
   assert.equal((await run({ ...page(), bill_of_lading_available: undefined }, () => {})).find('bill'), undefined);   // an answer from before 133
-  assert.equal((await run(page({ can_write: false }), () => {})).find('bill'), undefined);                            // Luz looks: Arturo or Michael print here
+  assert.ok((await run(page({ can_write: false }), () => {})).find('bill'));                                          // Luz may not enter pallets, but FL lets her print
+  assert.equal((await run(page({ can_print_papers: false }), () => {})).find('bill'), undefined);                     // FL says who may print
   assert.equal((await run(page({ pallets: [], status: 'none' }), () => {})).find('bill'), undefined);
   assert.ok((await run(page(), () => {})).find('bill'));
 });
@@ -112,7 +113,7 @@ test('Pallets page: Spanish through the page helper, and no HTML is built from t
   await p.find('billPrint').onclick(); assert.match(p.notes[0], /^Escribe el nombre del transportista\. No se imprimió nada\.$/);
   type(p, 'Fletes Rápidos'); await p.find('billPrint').onclick();
   assert.match(p.good[0], /^Conocimiento de embarque abierto: dos copias, una para CNS y una para el chofer\.$/);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=10/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=11/);
 });
 
 // ---- Order page ----

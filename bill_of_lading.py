@@ -60,7 +60,8 @@ Card B69 (prompt, log and enforce reprints) reads the record:
   (card B65) and a paper is `never` or `changed`. No notice and no email is sent.
 * `ship_blocker` (migration 134, marker `134_reprint_papers`, on only together with 125 and 133): a
   shipment of the order is refused (`PAPERS_CHANGED`) while a paper that was printed at least once is
-  `changed`. A paper never printed does not block. It reads under the order row lock the shipment already
+  `changed`. A paper never printed does not block, and nothing is refused while the prints of the order
+  are locked (card B65, `ready_short.print_locked`): Ship never waits for the office. It reads under the order row lock the shipment already
   holds (prints hold that row shared, pallet saves and order saves hold it too), takes no lock of its own,
   and a fault in it is logged and lets the shipment go. Voids and corrections never ask it.
 """
@@ -274,8 +275,15 @@ def record_slip(api, cur, request, order_id, recording, order_state, shown, pall
         if not _lock(cur, order_id, wait=False):
             return None
         mark = (f'{order_mark}:' if order_mark else '') + fingerprint({'slip': shown})
+        # A record is reused only while no other paper was printed after it: an older print that shows the same
+        # again (A, then B, then A) gets a new record, so the latest record always carries the mark of the slip
+        # printed last (card B69 compares with it). A later print of the very same paper by someone else is no
+        # other paper: the person's own record of a moment ago still stands.
         recent = _row(cur, """r.sales_order_id = %s AND r.document = %s AND r.printed_by_actor_id = %s AND r.order_fingerprint = %s
-                              AND r.printed_at > clock_timestamp() - %s ORDER BY r.version DESC LIMIT 1""",
+                              AND r.printed_at > clock_timestamp() - %s
+                              AND NOT EXISTS (SELECT 1 FROM order_paper_prints v WHERE v.sales_order_id = r.sales_order_id AND v.document = r.document
+                                              AND v.version > r.version AND v.order_fingerprint <> r.order_fingerprint)
+                              ORDER BY r.version DESC LIMIT 1""",
                       (order_id, SLIP, actor['id'], mark, SLIP_REPEAT))
         if recent:
             return _printed(recent)              # the same paper opened again: the record of a moment ago
@@ -365,16 +373,18 @@ def papers(cur, order_id, order_state):
     """For the pages: {'papers', 'papers_prompt', 'papers_enforced'}. `papers` is `paper_state` of an open
     order, else None. `papers_prompt`: the order is Ready, its prints are not locked (card B65: a "Ready,
     short" order waits for the office) and a paper was never printed or has changed: the page says "Ready.
-    Print the packing slip and the bill of lading." `papers_enforced`: migration 134 is applied."""
+    Print the packing slip and the bill of lading." `papers_enforced`: Ship is refused for a changed paper
+    of this order now (migration 134 is applied and the prints are not locked)."""
     if order_state != 'open':
-        return {'papers': None, 'papers_prompt': False, 'papers_enforced': enforced(cur)}
+        return {'papers': None, 'papers_prompt': False, 'papers_enforced': False}
     state = paper_state(cur, order_id)
     cur.execute("""SELECT 1 FROM sales_orders so JOIN sales_order_flags f ON f.so_number = so.order_number AND f.ready
                    WHERE so.id = %s""", (order_id,))
     ready = cur.fetchone() is not None
     waiting = any(p['state'] in (NEVER, CHANGED) for p in state.values())
-    return {'papers': state, 'papers_enforced': enforced(cur),
-            'papers_prompt': ready and waiting and not ready_short.print_locked(cur, order_id)}
+    # While the prints are locked (card B65) nothing is asked for and Ship is not refused (`ship_blocker`).
+    locked = ready_short.print_locked(cur, order_id)
+    return {'papers': state, 'papers_enforced': enforced(cur) and not locked, 'papers_prompt': ready and waiting and not locked}
 
 
 def changed_papers(cur, order_id):
@@ -388,7 +398,11 @@ def ship_blocker(cur, order_id):
     no print, pallet save or order save can change the answer before the shipment is saved. Reads only, in
     a savepoint: a fault here is logged and answers None, so the check itself never stops a shipment."""
     def work():
-        return changed_papers(cur, order_id) if enforced(cur) else []
+        # Card B65: while a "Ready, short" order waits for the office its papers cannot be printed, so a reprint
+        # is not in the hands of the person shipping. Ship is never blocked by the office's choice: no refusal then.
+        if not enforced(cur) or ready_short.print_locked(cur, order_id):
+            return []
+        return changed_papers(cur, order_id)
     changed = order_notices._safely(cur, f'PAPERS_CHECK_FAILED order {order_id}: the shipment goes on unchecked', work)
     if not changed:
         return None
@@ -414,15 +428,17 @@ def for_order(cur, order_id, order_state=None):
     return order_notices._safely(cur, f'printed papers of order {order_id}', work) or off
 
 
-def for_page(cur, order_id=None, order_state=None):
+def for_page(cur, order_id=None, order_state=None, me=None):
     """What the Pallets page needs: whether the bill of lading is on and (card B69) the state of each paper.
     In a savepoint: this page is also the answer of a pallet save, and a fault here must not undo it."""
-    off = {'bill_of_lading_available': False, 'papers': None, 'papers_prompt': False, 'papers_enforced': False}
+    off = {'bill_of_lading_available': False, 'can_print_papers': False, 'papers': None, 'papers_prompt': False, 'papers_enforced': False}
 
     def work():
         if not active(cur):
             return off
-        return {'bill_of_lading_available': True, **papers(cur, order_id, order_state)}
+        # `can_print_papers`: the rule of the bill's own route (`purchase_requests._me`): any named person.
+        return {'bill_of_lading_available': True, 'can_print_papers': bool(me and me.get('id') is not None),
+                **papers(cur, order_id, order_state)}
     return order_notices._safely(cur, f'paper state of order {order_id}', work) or off
 
 
