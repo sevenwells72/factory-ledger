@@ -34,7 +34,15 @@ PICKUP_BLOCKS = {
     'not_ready': ('This order is not marked Ready to ship yet.',
                   'Este pedido todavía no está marcado como listo para enviar.'),
     'nothing_left': ('Everything on this order has already shipped.', 'Todo este pedido ya se envió.'),
+    # "Ready short: waiting for the office" (order_status.py): nothing goes out until the office chooses.
+    'short_waiting': ('This order goes out short and the office has not chosen yet. '
+                      'The pickup email can be written after that.',
+                      'Este pedido sale incompleto y la oficina aún no ha elegido. '
+                      'El correo de listo para recoger se puede escribir después de eso.'),
 }
+# Ready from pallets that hold less than the order (order_status.py): the email lists the pallets.
+SHORT_CODES = ('ready_short', 'ready_short_approved')
+_API = None  # The main module, kept by register_routes: order_status.read needs it for the pounds shipped.
 LEFT_MIN = Decimal('0.0001')  # Same threshold as ready_check.READY_SQL.
 KIND_SQL = "coalesce(envelope->>'kind','confirmation')=%s"
 
@@ -126,6 +134,34 @@ def pickup_rest(cur, order_id, lines):
     return rest, partly
 
 
+def pallet_status(cur, order_id):
+    """The order's one status (order_status.py) when the Pallets changes are in the database, else None.
+    Read-only. Without marker 125 nothing here is asked and the email behaves as before."""
+    import order_status
+    import pallet_entry
+    if _API is None or not pallet_entry.active(cur):
+        return None
+    return (order_status.read(_API, cur, order_id) or {}).get('code')
+
+
+def pickup_pallets(cur, order_id):
+    """For an order that goes out short: what is on its pallets now, per product (pallet_entry.compare,
+    after posted shipments). Whole cases stay cases, otherwise pounds; a product with nothing on a
+    pallet is left out, so the email never promises more than is going out."""
+    import pallet_entry
+    lines = []
+    for p in pallet_entry.compare(cur, order_id)[0]:
+        if p['pallet_lb'] <= LEFT_MIN:
+            continue
+        whole = p['on_pallets'].quantize(Decimal(1))
+        if p['unit'] == 'cases' and whole > 0 and abs(p['on_pallets'] - whole) <= LEFT_MIN:
+            lines.append(dict(name=p['name'], ordered_quantity=int(whole), ordered_unit='cases', quantity_lb=p['pallet_lb']))
+        else:
+            lines.append(dict(name=p['name'], ordered_quantity=None, ordered_unit='lb',
+                              quantity_lb=p['pallet_lb'].quantize(Decimal('0.01'))))
+    return lines
+
+
 def pickup_message(order, lines, partly=False):
     # Explicit allowlist, as above. No pickup hours or address: the customer replies to arrange it.
     number = clean(order['order_number'])
@@ -184,7 +220,12 @@ def review(cur, order_id, actor, *, kind=CONFIRMATION, lock=False):
     blocked = None
     if kind == PICKUP:
         blocked = pickup_block(cur, order_id, order, lines, lock)
+        status = None if blocked else pallet_status(cur, order_id)
+        if status == 'ready_short_waiting':
+            blocked = 'short_waiting'
         rest, partly = ([], False) if blocked else pickup_rest(cur, order_id, lines)
+        if not blocked and status in SHORT_CODES:
+            rest = pickup_pallets(cur, order_id)
         if not blocked and not rest:
             blocked = 'nothing_left'
         ready = blocked is None
@@ -301,5 +342,7 @@ def register_kind(app, api, kind):
 
 
 def register_routes(app, api):
+    global _API
+    _API = api
     for kind in KINDS:
         register_kind(app, api, kind)
