@@ -251,7 +251,7 @@ def view(cur, order_id, me):
             # Card B27: the order's one status and its words, from the same reads as the rest of this answer;
             # None if it could not be read just now.
             'order_status': ready_from_pallets.quietly(cur, f'reading the status of order {order_id}',
-                                                       lambda: order_status.read(None, cur, order_id, short=office)),
+                                                       lambda: order_status.read(_API, cur, order_id, short=office)),
             # Card B11: whether Ready comes from the pallets (migration 130) and, if this order is Ready that way, how.
             'ready_from_pallets': ready_on, 'ready_source': ready_source, 'ready_unavailable': ready is None,
             **office,
@@ -318,7 +318,12 @@ def _open(order):
              'Este pedido está cerrado o cancelado. No se registró nada. Avisa a la oficina si todavía debe salir.')
 
 
+_API = None        # the main module, kept when the routes are registered: `view` hands it to order_status.read
+
+
 def register_routes(app, api):
+    global _API
+    _API = api
     # Left out of the published API description on purpose: no GPT or connector may offer them.
     @app.get('/sales/orders/{order_id}/pallets', include_in_schema=False)
     def order_pallets(order_id: int, request: Request, _: bool = Depends(api.verify_api_key)):

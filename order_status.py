@@ -109,13 +109,12 @@ def read(api, cur, order_id, short=None):
     """The status of one order by its id, for an answer that does not build the whole order (the
     Pallets page, the duplicate panel). Read-only: unlike the orders list it writes no notice.
     None when the order does not exist.
+    `api`: the main module, as `register_routes(app, api)` hands it over (for the pounds shipped).
     `short`: {'short_waiting', 'short_approval'} when the caller has already read the office's answer
     to "Ready short" for this very answer (the Pallets page reads it once); it is then not read again."""
-    import sys
     import pallet_entry
     import ready_from_pallets
     import ready_short
-    api = api or sys.modules['main']
     cur.execute('''SELECT so.id, so.state, so.state_reason, COALESCE(sof.ready, false) AS ready,
                           to_jsonb(sof)->>'ready_source' AS ready_source
                    FROM sales_orders so LEFT JOIN sales_order_flags sof ON sof.so_number=so.order_number
