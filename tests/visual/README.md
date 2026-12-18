@@ -52,7 +52,7 @@ It reports findings. It fixes nothing and changes no application file.
 | Path | What it is |
 |---|---|
 | `run-visual-audit.mjs` | Entry point: variants, job list, verdict thresholds |
-| `lib/screens.mjs` | The 91 screens and the recipe that drives the app into each state |
+| `lib/screens.mjs` | The 93 screens and the recipe that drives the app into each state |
 | `lib/checks.mjs` | The in-page measurements |
 | `lib/stub.mjs` | Endpoint → fixture routing, and the `{{TODAY}}` date tokens |
 | `lib/server.mjs` | Static server over `dashboard/` |
