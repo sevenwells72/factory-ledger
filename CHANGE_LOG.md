@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:49 — B43 Separate Yoshon and regular staged oats
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `dashboard/make-formula.js`, `formula_entry.py`, `ingredient_staging.py`, `main.py`, `tests/test_ingredient_staging.py`, `ticket_actions.py`
+- **What changed:** Keep oat sections and eligible FIFO selections separate, retaining staging notes.
+- **Why:** Avoid silently substituting regular oats.
+
+---
+
 ## 2026-12-17 22:49 — B55 Follow staged order and note unstaged Make inputs
 - **File(s) changed:** `dashboard/entry.html`, `dashboard/ledger-ticket.js`, `dashboard/make-formula.js`, `exceptions_enforcement.py`, `formula_entry.py`, `ingredient_staging.py`, `main.py`, `tests/test_batch_lot_balances_round_d.py`, `tests/test_ingredient_staging.py`, `ticket_actions.py`
 - **What changed:** Use staged FIFO and show a draft note when nothing is staged. Flag a short draw when staged pounds run out.
