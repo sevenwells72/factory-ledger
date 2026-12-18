@@ -192,10 +192,15 @@ def register_routes(app, api):
             if not restore and state['effective_status'] == 'voided':
                 exceptions.fail(409, 'TRANSACTION_VOIDED', 'This entry has already been voided. Check the receipt history before making another correction.',
                                 message_es='Esta entrada ya se anuló. Revisa el historial del recibo antes de hacer otra corrección.')
+            import ship_balances
+            split = ship_balances.check_void(cur, transaction_id)
             import batch_yield
             batch_yield.refuse_direct_correction(cur, transaction_id, 'void')   # it follows its pack (110)
             import order_shipment_sync as sync
-            ctx = sync.context(api, cur, transaction_id, actor=actor, preview=True, event=body.event_type)
+            if split and restore:
+                ship_balances.stop('SPLIT_RESTORE','This shipment changed two orders. Review both orders before recording another shipment.',
+                                   'Este envío cambió dos pedidos. Revisa ambos antes de registrar otro envío.')
+            ctx = sync.context(api, cur, transaction_id, actor=actor, split=split, preview=True, event=body.event_type)
             checked = (ctx or {}).get('review_hash')
             if restore and not checked:
                 exceptions.fail(403,'OWNER_SHIPMENT_ONLY','Michael can restore an order shipment here.',
@@ -205,6 +210,9 @@ def register_routes(app, api):
             remaining = None if restore else sync.others(cur,ctx)
             draft = {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note,
                      'source_receipt_number': state['receipt_number']}
+            if split and not split['undone_at']:
+                draft['balance_effect'] = ('Withdraw the open balance and return outstanding work to the original short-closed order. Other closures and cancellations stay in place. / '
+                                           'Se retirará el saldo abierto y el trabajo pendiente volverá al pedido original cerrado por faltante. Se respetarán otros cierres y cancelaciones.')
             payload = {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note}
             warnings = [remaining] if remaining else []
             if checked:

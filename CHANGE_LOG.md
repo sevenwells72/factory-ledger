@@ -98,6 +98,24 @@
 ## 2026-12-17 12:52 — Integrate corrected purchase orders into truck receiving
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/purchase-orders.js`, `purchase_orders.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_purchase_orders.py`
 - **What changed:** Rebuilt the route fixtures from both updates and retained both project logs.
+
+## 2026-12-17 12:48 — Recover short shipments through shared owner review
+- **File(s) changed:** `ship_balances.py`, `dashboard/dashboard.js`, `main.py`, `resolution_receipts.py`, `tests/test_ship_balances.py`, `order_shipment_sync.py`
+- **What changed:** Check standing shipments and demand, show retained details, omit penny balances and keep unknown old prices empty.
+- **Why:** Protect both linked orders without treating administrative edits as shipments.
+
+---
+
+## 2026-12-17 12:46 — Exercise split recovery and details left on the original order
+- **File(s) changed:** `tests/test_ship_balances.py`
+- **What changed:** Add independent checks of cancellation, subsequent shipping, review, tolerance, units and notices.
+- **Why:** Reproduce the short shipment review cases.
+
+---
+
+## 2026-12-17 12:46 — Integrate reviewed shipment voids from 358
+- **File(s) changed:** `CHANGE_LOG.md`, `main.py`, `order_shipment_sync.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_order_shipment_sync.py`, `write_tickets.py`
+- **What changed:** Retain the split safeguards and update the shared owner review.
 - **Why:** Verify the requested branch order and keep both sets of changes.
 
 ---
@@ -384,6 +402,20 @@
 
 ---
 
+## 2026-12-17 12:22 — Exercise safe and unsafe staff attempts on a split shipment
+- **File(s) changed:** `write_tickets.py`, `ship_balances.py`, `tests/test_ship_balances.py`
+- **What changed:** Assert safe voids call the common recalculation once. Refuse changed balances before any stock, notice or order change. Hide the unsupported split restore action.
+- **Why:** Do not extend the new owner exception across two orders.
+
+---
+
+## 2026-12-17 12:22 — Integrate owner shipment reviews after the split checks
+- **File(s) changed:** `CHANGE_LOG.md`, `main.py`, `resolution_receipts.py`, `order_shipment_sync.py`, `dashboard/ledger-ticket.js`, `dashboard/receipt.html`, `dashboard/receipt.js`, `docs/ARCHITECTURE-MAP.md`, `tests/test_order_shipment_sync.py`, `tests/fixtures/route_contract/openapi.jsonl`, `write_tickets.py`
+- **What changed:** Combine the latest #358 with the guarded two-order correction path in #355.
+- **Why:** Keep changed or shipped balance orders protected during owner review.
+
+---
+
 ## 2026-12-17 12:21 — Record the shipment correction API fields
 - **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`
 - **What changed:** Refresh the schemas for the review operation and owner reason.
@@ -419,10 +451,24 @@
 
 ---
 
+## 2026-12-17 11:19 — Integrate current and historical void cases into ship-balance
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
 ## 2026-12-17 11:19 — Retain historical void and order edit coverage
 - **File(s) changed:** `tests/test_sales_order_state_model.py`, `tests/test_order_exit_people.py`
 - **What changed:** Assert synchronized amounts or a protected edit before seeding legacy divergence. Keep the original backfill, list, fulfillment and note checks.
 - **Why:** A current void can no longer generate stale historical data.
+
+---
+
+## 2026-12-17 11:04 — Integrate the shared shipment correction into #355
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/ledger-ticket.js`, `dashboard/office.html`, `dashboard/receipt.html`, `dashboard/receipt.js`, `main.py`, `order_shipment_sync.py`, `resolution_receipts.py`, `ship_balances.py`, `tests/test_order_shipment_sync.py`, `tests/test_sales_order_readiness.py`, `tests/test_ship_balances.py`, `tests/test_trial_recall.py`, `tests/trial_recall_kit.py`, `trial_recall.py`
+- **What changed:** Keep both-order safety checks. Reconcile from standing shipment entries before refreshing the split snapshots and test each product notice.
+- **Why:** Verify the requested branch order and keep both sets of changes.
 
 ---
 
@@ -641,6 +687,11 @@
 - **What changed:** Updated the browser launchers, server guards and fixtures. Validate overrides before creating a database and honor the installed Chrome channel.
 - **Why:** Only approved local test database names may be used.
 
+## 2026-12-17 08:02 — Integrate rehearsal 62ce7f5 into ship-balance
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
 ---
 
 ## 2026-12-17 07:57 — Practice recall test: found stock on another day (pull request 227)
@@ -685,6 +736,10 @@
 
 ---
 
+## 2026-12-17 08:02 — Check missing products and multi-entry shipment reversals
+- **File(s) changed:** `ship_balances.py`, `resolution_receipts.py`, `tests/test_ship_balances.py`
+- **What changed:** Added independent void tests and explained what voiding an untouched balance does. Preserved existing partial and fulfilled activity.
+
 ## 2026-12-17 08:01 — Find the test supplier by full name
 - **File(s) changed:** `tests/visual/run-no-stock-by-hand.mjs`
 - **What changed:** Used the fixture name in the existing supplier search.
@@ -727,6 +782,10 @@
 
 ---
 
+## 2026-12-17 07:59 — Test short shipment confirmation and protected voids
+- **File(s) changed:** `tests/test_ship_balances.py`
+- **What changed:** Checked retries, price and quantity, notice delivery, references, changed balances and older partial shipments.
+
 ## 2026-12-17 07:52 — Exercise receiving isolation and explain multi-product receipts
 - **File(s) changed:** `tests/test_receive_delivery.py`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`
 - **What changed:** Covered a failed second ticket, one shared photo, independent voids, retries and grouped practice matching. Updated both guides.
@@ -734,12 +793,20 @@
 
 ---
 
+## 2026-12-17 07:58 — Confirm short shipments and show both orders
+- **File(s) changed:** `ship_tickets.py`, `main.py`, `resolution_receipts.py`, `dashboard/dashboard.js`, `dashboard/index.html`, `docs/ARCHITECTURE-MAP.md`, `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`
+- **What changed:** Connected the same reviewed ticket to shipping, notices, order links and safe void checks. Added bilingual guidance.
+
 ## 2026-12-17 07:51 — Review and record a truck together on Receive
 - **File(s) changed:** `dashboard/receive-delivery.js`, `dashboard/entry.js`, `dashboard/receive-matching.js`, `dashboard/ledger-ticket.js`, `dashboard/receipt.js`, `dashboard/receipt.html`, `dashboard/entry.html`, `tests/test_update_notice.js`
 - **What changed:** Reused ticket cards for per-product messages and actions, kept shared fields once and linked each product from the complete receipt.
 - **Why:** Protect the existing workflows while adding the requested feature.
 
 ---
+
+## 2026-12-17 07:57 — Plan, link and safely reverse confirmed short shipments
+- **File(s) changed:** `migrations/124_ship_balances.sql`, `migrations/down/124_ship_balances_down.sql`, `ship_balances.py`
+- **What changed:** Added migration 124 and undo, exact balance calculation, linked order history and checks against later changes.
 
 ## 2026-12-17 07:49 — Recognize one grouped delivery during practice recalls
 - **File(s) changed:** `receiving_form.py`, `trial_recall.py`

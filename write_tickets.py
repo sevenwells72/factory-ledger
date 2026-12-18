@@ -591,7 +591,8 @@ def receipt_detail(api, cur, number, actor=None):
         txn['allowed_actions'] = []
         if actor and txn['effective_status']=='voided' and txn['type']=='ship':
             import order_shipment_sync as sync
-            if sync.michael(cur, actor):
+            import ship_balances
+            if sync.michael(cur, actor) and not ship_balances.is_split(cur,txn['id']):
                 cur.execute('SELECT 1 FROM sales_order_shipments WHERE transaction_id=%s UNION ALL '
                             'SELECT 1 FROM shipment_lines WHERE transaction_id=%s AND sales_order_line_id IS NOT NULL',
                             (txn['id'],txn['id']))
