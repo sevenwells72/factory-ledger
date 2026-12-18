@@ -1,6 +1,6 @@
 # G. Standard operating procedures — Factory Ledger
 
-*Checked against the live system on December 15, 2026. The steps for each person are in the guides: [Arturo](03-guide-arturo.md), [Luz and Miriam](04-guide-luz.md), [Michael](05-guide-michael.md).*
+*Updated for the December 17, 2026 releases. The steps for each person are in the guides: [Arturo](03-guide-arturo.md), [Luz and Miriam](04-guide-luz.md), [Michael](05-guide-michael.md).*
 
 ## SOP-1: One person, one account, one primary tool
 
@@ -22,12 +22,12 @@ Each kind of entry has **one owner**. Nobody else records it, so nothing is reco
 | Ingredient / supply receipt | **Arturo**, at the dock, with the BOL photo and the PO number | Luz, against the paperwork |
 | Granola / coconut batch (make) | **Arturo** | Michael (daily review) |
 | Packing | **Arturo** | Michael |
-| Shipment | **Arturo**, against the sales order, with a photo of the signed paper or "No signed copy" and what happened | Luz (order shows Shipped, invoice raised) |
+| Shipment | **Arturo**, against the sales order, with a photo of the signed paper or "No signed copy" and what happened | Luz checks what left and invoices it |
 | Found / Adjust (discrepancies, counts) | **Arturo** | Michael: an email over 500 lb, and the Week page |
 | Sales orders, customers, expected receipts | **Luz or Miriam** | Michael (weekly) |
 | Ordered quantity wrong after shipping | **Luz** (or Michael), with a photo of the paperwork and a reason | Michael, by email |
 | Delivery that matched no order | **Luz** (or Michael), on Unmatched deliveries | — |
-| Voids | Same-day own mistakes: **the person who made them**. Everything else: **Michael**. | — |
+| Voids | The person who made the entry on the same day. Michael handles changed or closed orders and all other cases. | — |
 | Approvals, kosher attestations, write-offs | **Michael** only | — |
 
 If the owner of an entry is absent, Michael names a stand-in for the day. The stand-in uses **their own** account.
@@ -36,13 +36,29 @@ If the owner of an entry is absent, Michael names a stand-in for the day. The st
 
 - Record within the hour, and always the same day.
 - Entries 2–14 days late automatically open an exception for Michael. Entries more than 14 days late need Michael.
-- **A receipt number (RCV-, MK-, PK-, SHP-, ADJ-, FND-…) is the only proof something was recorded.** No number means it did not happen: check "Today's entries" before trying again.
+- **A receipt number (RCV-, MK-, PK-, SHP-, ADJ-, FND-…) is the only proof something was recorded.** If no number appeared, check "Today's entries" before trying again.
 
 ## SOP-4: Read the draft before Record
 
-- Check the product, quantity, lot and supplier lot.
+- Check the product, quantity, lot and supplier lot. Type numbers without commas. Use a period for decimals. Read any refusal before closing it.
 - Look at the physical tag of every lot before you confirm it. On Make you tap the lot; where FL asks for the code, type it from the tag, never from the screen.
 - **"Possible duplicate"** warning: stop, look at "Today's entries", and only tick and Record if it really is a second event.
+
+### Finish a customer order
+
+Save incomplete requests as drafts. Return through **Needs details**, check for duplicates and record once. Reviewing a confirmation sends no email. Sending is off.
+
+### Receive a purchase
+
+Finish the purchase once for all products from one supplier. Each product gets an expected delivery. At the dock use one receipt and photo per delivery. Add each product, check its lots and record the whole delivery once. Open the individual product before correcting it.
+
+### Record what left
+
+Choose an open order. Select the shipping paper type and enter its number or tick **No number on the paper**. Attach the signed copy or explain why it is missing. For a short first shipment confirm what leaves and stays. Use the linked order for the remainder.
+
+### Undo a shipment
+
+Check the receipt and any balance order. If the original changed or closed, Michael reviews the changes, confirms and types a reason. An untouched balance can be cancelled by the void. If a change blocks the void, stop and check both orders with Michael.
 
 ## SOP-5: Supplier lots and traceability
 
@@ -69,14 +85,15 @@ If the owner of an entry is absent, Michael names a stand-in for the day. The st
 1. **Arturo, end of shift:**
    - check "Today's entries" against the paperwork;
    - close his exceptions;
-   - **Shift Summary → Confirm** (or **Confirm with notes**, or **Something is missing**).
+   - review **Shift Summary** and report missing entries to Michael. No sign-off is required.
 2. **Luz, end of day:**
-   - every shipped order shows Shipped;
-   - every new PO is entered;
+   - check each shipment receipt and any linked balance order;
+   - check purchases and saved orders in **Needs details**;
    - **Unmatched deliveries** is empty, or she knows why not;
    - her "No signed copy" items are closed or waiting for a paper.
 3. **Michael, next morning (15 minutes):**
-   - Needs Attention;
+   - refresh stale numbers in **Needs Attention** and open **Dispatch review**;
+   - check the nightly practice recall email and follow up on missing links;
    - yesterday's Shift Summary;
    - the Exceptions queue.
 

@@ -49,18 +49,23 @@ The staging server refuses to start if it is ever pointed at the production data
 
 ### What each person may do with the name buttons
 
-Read from the server's own permission list on December 15, 2026 (`permissions.py`).
+Use your own name. These tasks include the December 17 changes.
 
 | | Michael | Luz | Miriam | Arturo |
 |---|---|---|---|---|
 | Receive, Make, Pack, Ship | Yes | Yes | Yes | Yes |
 | Adjust, Found, shortages, lots with no supplier code | Yes | No | No | Yes |
-| Create an order or a customer; cancel or close an order; mark it ready | Yes | Yes | Yes | Yes |
+| Create an order or a customer, or mark an order ready | Yes | Yes | Yes | Yes |
+| Cancel or close a whole order | Yes | Yes | Yes | No |
+| Save or finish customer drafts and purchases | Yes | Yes | Yes | No |
+| View finished purchases | Yes | Yes | Yes | Yes |
+| Join suppliers or undo a join | Yes | No | No | No |
+| Review a shipment void after the order changed or closed | Yes | No | No | No |
 | Change an order's lines or header | Yes | Yes | Yes | No |
 | Correct an ordered quantity after shipping | Yes | Yes | No | No |
 | Reopen an order; close one as "shipped, not recorded" | Yes | No | No | No |
 | Expected deliveries | Yes | Yes | Yes | Yes |
-| Void | Any entry | Own, same day | Own, same day | Own, same day |
+| Request other voids | Any day | Own, same day | Own, same day | Own, same day |
 | Approve extra-kosher entries; release a hold; put a batch back on hold | Yes | No | No | No |
 | Enter something more than 14 days back | Yes | No | No | No |
 

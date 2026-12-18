@@ -1,8 +1,18 @@
 # Factory Ledger operating model
 
-> **Updated December 15, 2026.** The staff guides ([Arturo](03-guide-arturo.md), [Luz and Miriam](04-guide-luz.md), [Michael](05-guide-michael.md)), the [access page](06-access-reference.md) and the [procedures](08-standard-operating-procedures.md) match what is live now.
->
-> Everything else here (this page below, 01, 02, 07 and 09) is the **review of October 28, 2026**, kept as history. Much of it is no longer true: people now record under their own names, the FL Assistant is on, and the two ChatGPT assistants can no longer record.
+## Staff guides after December 17, 2026
+
+| Who | What changed on December 17 | Daily guide |
+|---|---|---|
+| Arturo | [Floor changes](arturo-december-17.md) | [Receive, make, pack and ship](03-guide-arturo.md) |
+| Luz | [Office changes](luz-december-17.md) | [Orders and deliveries with Miriam](04-guide-luz.md) |
+| Michael | [Owner checks](05-guide-michael.md#check-the-nightly-practice-recall) | [Owner guide](05-guide-michael.md) |
+
+[Who can do each task](06-access-reference.md) · [Shared procedures](08-standard-operating-procedures.md)
+
+The last section of each December 17 page describes future work. Keep using the current guides for today's work.
+
+> **Historical review.** The rest of this page and documents 01, 02, 07 and 09 describe October 28. For current instructions use the links above.
 
 ## The review of 2026-10-28
 
