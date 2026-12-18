@@ -22,6 +22,9 @@ None, and the slip stays exactly as it was, when pallet entry is off or the orde
     label, because the line was removed as wrong: the block says the entry was removed instead.
 * `notes`: "going out short" when it was confirmed for this very comparison, and a warning when the
   pallets hold more than the order.
+* With `only_shipment` (card B65, `ready_short.print_rule`): the slip of one recorded shipment while the
+  order waits for the office. SHIPPED is only what left on that shipment; `pallets`, `pallets_left` and
+  the notes about the load on the floor are left out, and one note says so.
 
 A label date is a date read from a pallet label. It is never a lot code and is never printed as one;
 the LOT # column stays with the slip's own rule (oldest lots first before shipping, real lots after).
@@ -61,8 +64,10 @@ SHIPPED_SQL = '''SELECT tl.product_id, p.name, SUM(ABS(tl.quantity_lb)) AS lb
     JOIN products p ON p.id = tl.product_id
     WHERE tl.transaction_id IN (SELECT sl.transaction_id FROM shipment_lines sl JOIN shipments s ON s.id = sl.shipment_id
                                 WHERE s.sales_order_id = %s)
+      AND (%s::bigint IS NULL OR tl.transaction_id IN (SELECT sl.transaction_id FROM shipment_lines sl WHERE sl.shipment_id = %s))
       AND tl.quantity_lb != 0
     GROUP BY tl.product_id, p.name ORDER BY p.name, tl.product_id'''
+ONE_SHIPMENT_NOTE = 'This slip shows only what left with this shipment.'
 
 
 def _count(number, unit):
@@ -101,8 +106,12 @@ def lots_by_product(line_allocations):
     return grouped
 
 
-def build(cur, order_id):
-    """What the slip prints from the pallet entry, or None when the slip stays as it was."""
+def build(cur, order_id, only_shipment=None):
+    """What the slip prints from the pallet entry, or None when the slip stays as it was.
+
+    `only_shipment` (card B65): the slip of one recorded shipment, opened through its signed link while
+    the order waits for the office's "ship as it is". SHIPPED is then only what left on that shipment,
+    and nothing of the load still on the floor is printed: no pallet block, no "going out short"."""
     if not pallet_entry.active(cur):
         return None
     _compared, current, removed, status, snapshot, left = pallet_entry.compare(cur, order_id)
@@ -120,10 +129,12 @@ def build(cur, order_id):
         p['cases'].append(line['case_size_lb'])
         p['ordered_lb'] += Decimal(line['quantity_lb'])
         p['count'] += Decimal(line['ordered_quantity'] if line['ordered_quantity'] is not None else line['quantity_lb'])
-    cur.execute(SHIPPED_SQL, (order_id,))
+    cur.execute(SHIPPED_SQL, (order_id, only_shipment, only_shipment))
     shipped = {r['product_id']: r for r in cur.fetchall()}
     # On the pallets now, per product: the pounds on the floor and the case weight saved on each pallet line.
     on_pallets = {}
+    if only_shipment is not None:
+        current = []                          # what is on the floor now is not on this shipment's slip
     for e in current:
         p = on_pallets.setdefault(e['product_id'], {'product_id': e['product_id'], 'name': e['product'], 'lb': Decimal(0), 'cases': []})
         p['lb'] += e['on_floor_lb']
@@ -132,7 +143,7 @@ def build(cur, order_id):
     for extra in sorted(list(shipped.values()) + list(on_pallets.values()), key=lambda r: (r['name'], r['product_id'])):
         products.setdefault(extra['product_id'], {'product_id': extra['product_id'], 'product': extra['name'], 'cases': [None],
                                                   'service': False, 'ordered_lb': None, 'count': None})
-    after_shipment = bool(shipped)
+    after_shipment = bool(shipped) or only_shipment is not None
     rows = []
     for p in products.values():
         order_case = _one(p['cases'])
@@ -155,6 +166,10 @@ def build(cur, order_id):
     if status == 'over':
         notes.append(OVER_NOTE)
     place = lambda e: (e['pallet_number'], e['id'])
+    if only_shipment is not None:
+        # Which pallet lines left on which shipment is not kept apart, so no pallet block is printed either.
+        return {'after_shipment': True, 'status': status, 'rows': rows, 'notes': [ONE_SHIPMENT_NOTE], 'pallets': [], 'pallets_left': [],
+                'pallet_version': None}             # no pallet is on this slip, and it is never recorded
     return {'after_shipment': after_shipment, 'status': status, 'rows': rows, 'notes': notes,
             # The comparison these numbers come from, for the print record (bill_of_lading.py); None with no pallet on the floor.
             'pallet_version': pallet_entry._version(snapshot) if status != 'none' else None,

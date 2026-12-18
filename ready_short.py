@@ -9,9 +9,10 @@ is Ready with `ready_source='pallets_short'`, and Luz is told what is missing. T
   covers them, so the approval no longer applies; a new confirmation needs a new approval. Nothing is
   ever edited or deleted.
 * The print lock: while such an order waits for the office, its packing slip is refused
-  (`main.py::generate_packing_slip` asks `print_locked`). Only printing is locked. Recording the
+  (`main.py::generate_packing_slip` asks `print_rule`). Only printing is locked. Recording the
   shipment stays possible: the floor is never blocked by a missing office click. The signed slip
-  link of a shipment already recorded is not locked either, while that shipment still stands. The
+  link of a shipment already recorded is not locked either, while that shipment still stands; while
+  the order waits, that link prints only what left on its own shipment. The
   print holds the order row (shared) from the check to the last read, so both are one state.
 * The notice to Arturo when the office has chosen: print the papers now. It is written in the same save
   as the choice (both or neither), keyed by the approval, and a later look at the order writes it if it
@@ -126,8 +127,8 @@ def hold_for_print(cur, order_id):
     return cur.fetchone() is not None
 
 
-def _shipment_stands(cur, order_id, receipt):
-    """True when the signed link's shipment is one of this order and still stands (not voided)."""
+def _standing_shipment(cur, order_id, receipt):
+    """The id of the signed link's shipment when it is one of this order and still stands (not voided), else None."""
     named = ship_tickets._SHIPMENT_RECEIPT.fullmatch(receipt or '')
     if named:
         cur.execute('SELECT id FROM shipments WHERE id=%s AND sales_order_id=%s', (int(named.group(1)), order_id))
@@ -136,31 +137,40 @@ def _shipment_stands(cur, order_id, receipt):
                        WHERE s.sales_order_id=%s AND t.receipt_number=%s AND t.status='committed' ''', (order_id, receipt))
     shipment = cur.fetchone()
     if not shipment:
-        return False
+        return None
     cur.execute('''SELECT 1 FROM shipment_lines sl
                    JOIN ledger_current_transactions t ON t.id=sl.transaction_id AND t.effective_status='posted'
                    WHERE sl.shipment_id=%s LIMIT 1''', (shipment['id'],))
-    return cur.fetchone() is not None
+    return shipment['id'] if cur.fetchone() else None
 
 
-def print_locked(cur, order_id, signed_receipt=None):
-    """True while an open "Ready, short" order waits for the office: its packing slip is not printed.
+def print_rule(cur, order_id, signed_receipt=None):
+    """What the packing slip may print: (locked, only_shipment).
 
-    `signed_receipt`: the receipt of a signed slip link. Such a link is for a shipment already recorded and
-    is not locked, but only while that shipment still stands: a voided shipment's pallets are on the floor
-    again, so its link waits for the office like every other print."""
+    * (False, None): print as always (the rule is off, or the order does not wait for the office).
+    * (True, None): an open "Ready, short" order waits for the office: nothing is printed.
+    * (False, shipment id): the order waits, and the print was opened through the signed link of a
+      shipment already recorded that still stands. That shipment left, so its slip prints, but only
+      with what left on it: not the pallets still on the floor, not the "going out short" the office
+      has not answered, not other shipments. A voided shipment's link waits like every other print."""
     if not active(cur):
-        return False
+        return False, None
     cur.execute('''SELECT so.state, f.ready_source FROM sales_orders so
                    JOIN sales_order_flags f ON f.so_number=so.order_number AND f.ready WHERE so.id=%s''', (order_id,))
     row = cur.fetchone()
     if not row or row['state'] != 'open' or row['ready_source'] != SHORT:
-        return False
+        return False, None
     _, _, _, status, snapshot, _ = pallet_entry.compare(cur, order_id)
     confirmation, approval = _state(cur, order_id, status, snapshot)
     if not confirmation or approval:
-        return False
-    return not (signed_receipt and _shipment_stands(cur, order_id, signed_receipt))
+        return False, None
+    shipment = _standing_shipment(cur, order_id, signed_receipt) if signed_receipt else None
+    return (False, shipment) if shipment else (True, None)
+
+
+def print_locked(cur, order_id, signed_receipt=None):
+    """True while the packing slip of this order is not printed at all (see `print_rule`)."""
+    return print_rule(cur, order_id, signed_receipt)[0]
 
 
 def ready_notice(cur, order_id):
