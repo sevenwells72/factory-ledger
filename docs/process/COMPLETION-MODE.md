@@ -66,6 +66,7 @@ Decisions are collected and brought to him together, each with a recommendation 
 - Every new build starts from `main`. No pull request is built on top of another unreleased one.
 - If two builds must touch the same code, the second waits for the first to be released, or both go into one pull request.
 - Pull requests that are already stacked (351 to 361) are released in their existing order and not restacked.
+- **Database change numbers (owner-approved process, 2026-12-17).** Lanes were picking the same numbers. From now on each lane takes new numbers only from its own range: Pallets and shipping papers 140 to 159, Staging area 160 to 179, Small gaps 180 to 199, anything else 200 and up. Numbers already used in open pull requests stay as they are until release. The session that prepares a release group checks for two database changes with the same number before it builds the combined branch, renumbers the later one (file name, the name it records itself under, its undo file and its tests together), and says so in the release request.
 
 ## 5. Records
 
@@ -98,7 +99,7 @@ Michael wants every job to keep running when he is away. No session waits in its
 2. Keep working. Take the next job in your lane. If the question blocks the only job you have, build the most cautious choice (the one that blocks nobody on the floor, changes no stock, and is easiest to undo) and say so in the pull request, or skip the job.
 3. When you finish each job, look at your open `question` issues for an answer.
 
-**The question desk** is a Claude session that runs every hour. It reads open `question` issues and answers from what Michael has already decided: this file, `docs/process/MASTER-TRACKER.md`, `docs/audits/`, `CLAUDE.md` and the change logs. An answer names the decision it comes from, and the issue gets the label `answered`. An answer from the question desk carries the same weight as the recorded decision it quotes, and no more.
+**The question desk** is a Claude session that runs every hour. It reads open `question` issues and answers from what Michael has already decided: this file, every `docs/process/DECISIONS-*.md` file (newest first; a newer decision wins over an older one), `docs/process/MASTER-TRACKER.md`, `docs/audits/`, `CLAUDE.md` and the change logs. An answer names the decision it comes from, and the issue gets the label `answered`. An answer from the question desk carries the same weight as the recorded decision it quotes, and no more.
 
 **What the question desk never answers.** It labels these `needs-michael`, and they go into his daily report:
 

@@ -55,7 +55,7 @@ function harness({ enabled = true } = {}) {
   const backgroundDeclaration = dashboard.match(/^  const BACKGROUND_READ = .*;$/m);
   assert.ok(backgroundDeclaration, 'the dashboard must declare its automatic-read options');
   vm.runInContext(backgroundDeclaration[0] + '\n' +
-    ['fetchSalesAPI', 'refreshRecentEntries', 'startRecentEntriesPolling', 'stopRecentEntriesPolling', 'openRecentEntries'].map(name => fn(dashboard, name)).join('\n'), context);
+    ['bodyInTime', 'fetchSalesAPI', 'refreshRecentEntries', 'startRecentEntriesPolling', 'stopRecentEntriesPolling', 'openRecentEntries'].map(name => fn(dashboard, name)).join('\n'), context);
   return { context, calls, intervals, data, get, setNow: value => { now = value; }, expiry: () => expiresAt, lastSeen: () => lastSeen };
 }
 
@@ -99,9 +99,9 @@ test('flag-off polling and manual Refresh retain the shared read credential and 
 test('initial Refresh All passes the background marker to every loader while a manual Refresh passes none', async () => {
   const calls = [], get = () => element('refresh');
   const names = ['refreshTodayTile','refreshProductionCalendar','refreshFinishedGoods','refreshBatchInventory','refreshIngredients','refreshShipments','refreshReceipts','refreshDailyEntries','refreshNotes','refreshOrders','refreshExpectedReceipts','refreshSuppliesInventory','refreshSupplyRequests','refreshRecentEntries','refreshHealthBadge','refreshDispatchAttention'];
-  const globals = { document: { getElementById: get }, state: { currentTab: 'recent' }, Date, Promise };
+  const globals = { document: { getElementById: get }, state: { currentTab: 'recent', attention: { failures: new Set() }, supplies: { expectedReceiptsLoaded: true } }, Date, Promise };
   for (const name of names) globals[name] = options => { calls.push({ name, options }); };
-  const context = vm.createContext(globals); vm.runInContext(fn(dashboard, 'refreshAll'), context);
+  const context = vm.createContext(globals); vm.runInContext(['allLoadsFinished', 'refreshAll'].map(name => fn(dashboard, name)).join('\n'), context);
   await context.refreshAll({ headers: { 'X-FL-Background': '1' } });
   assert.equal(calls.length, names.length); assert.ok(calls.every(c => new Headers(c.options.headers).get('X-FL-Background') === '1'));
   calls.length = 0; await context.refreshAll(); assert.equal(calls.length, names.length);

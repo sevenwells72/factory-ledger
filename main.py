@@ -15014,6 +15014,89 @@ def _sales_order_search_sql(search, product, date_from, date_to):
     return where, values
 
 
+DISPATCH_QUEUE_STATUSES = ('confirmed', 'in_production', 'ready', 'partial_ship')
+
+
+def _dispatch_queue_orders(cur, customer_name=None, status=None, order_id=None) -> list:
+    """The orders the dispatch check looks at: open work, plus any order whose
+    recorded and effective shipped pounds disagree. Shared by the fulfillment
+    check (the "Dispatch review" count) and GET /sales/orders?dispatch_review=true
+    (the list that count opens), so the two can never cover different orders."""
+    query = """
+        WITH matching_orders AS (
+            SELECT so.id, so.order_number, so.status, so.requested_ship_date,
+                   c.name AS customer, COALESCE(sof.ready, false) AS ready
+            FROM sales_orders so
+            JOIN customers c ON c.id = so.customer_id
+            LEFT JOIN sales_order_flags sof ON sof.so_number = so.order_number
+            WHERE 1=1
+    """
+    params: list = []
+
+    if order_id is not None:
+        query += " AND so.id = %s"
+        params.append(order_id)
+
+    if customer_name:
+        query += """ AND (
+            LOWER(c.name) LIKE LOWER(%s)
+            OR EXISTS (
+                SELECT 1 FROM customer_aliases ca
+                WHERE ca.customer_id = c.id
+                  AND LOWER(ca.alias) LIKE LOWER(%s)
+            )
+        )"""
+        params.append(f"%{customer_name}%")
+        params.append(f"%{customer_name}%")
+
+    if status:
+        query += " AND so.status = %s"
+        params.append(status)
+
+    query += """
+        ),
+        physical_lines AS (
+            SELECT sol.id AS line_id, sol.sales_order_id, sol.product_id,
+                   sol.quantity_shipped_lb AS shipped_recorded_lb
+            FROM matching_orders mo
+            JOIN sales_order_lines sol ON sol.sales_order_id = mo.id
+            JOIN products p ON p.id = sol.product_id
+            WHERE sol.line_status <> 'cancelled'
+              AND NOT COALESCE(p.is_service, false)
+        ),
+        shipped_eff AS (
+            SELECT pl.line_id,
+                   SUM(ABS(tl.quantity_lb)) AS shipped_effective_lb
+            FROM physical_lines pl
+            JOIN sales_order_shipments sos ON sos.sales_order_line_id = pl.line_id
+            JOIN ledger_current_transactions ct ON ct.id = sos.transaction_id
+            JOIN ledger_current_transaction_lines tl
+              ON tl.transaction_id = sos.transaction_id
+             AND tl.product_id = pl.product_id
+            WHERE ct.effective_status = 'posted'
+              AND ct.type = 'ship'
+            GROUP BY pl.line_id
+        ),
+        divergent_orders AS (
+            SELECT pl.sales_order_id
+            FROM physical_lines pl
+            LEFT JOIN shipped_eff se ON se.line_id = pl.line_id
+            GROUP BY pl.sales_order_id
+            HAVING BOOL_OR(
+                ABS(pl.shipped_recorded_lb - COALESCE(se.shipped_effective_lb, 0)) > %s
+            )
+        )
+        SELECT mo.*
+        FROM matching_orders mo
+        LEFT JOIN divergent_orders d ON d.sales_order_id = mo.id
+        WHERE mo.status = ANY(%s) OR d.sales_order_id IS NOT NULL
+        ORDER BY mo.requested_ship_date ASC NULLS LAST, mo.id ASC
+    """
+    params.extend([BALANCE_EPSILON, list(DISPATCH_QUEUE_STATUSES)])
+    cur.execute(query, tuple(params))
+    return cur.fetchall()
+
+
 @app.get("/sales/orders")
 @retry_database_read
 def list_sales_orders(
@@ -15025,6 +15108,7 @@ def list_sales_orders(
     product: Optional[str] = Query(default=None, max_length=200, description="Product name or code on a line that is not cancelled"),
     date_from: Optional[date] = Query(default=None, description="Date wanted on or after"),
     date_to: Optional[date] = Query(default=None, description="Date wanted on or before"),
+    dispatch_review: bool = Query(default=False, description="Only orders the dispatch check finds not ready to dispatch; limit does not apply"),
     limit: int = Query(default=50, ge=1, le=200),
     _: bool = Depends(verify_api_key)
 ):
@@ -15112,6 +15196,11 @@ def list_sales_orders(
                 # response then reports as "overdue": false.
                 query += " AND so.requested_ship_date < %s AND so.state = 'open'"
                 params.append(today)
+            if dispatch_review:
+                # Same orders as the fulfillment check; which of them are not
+                # ready to dispatch is decided below from the same readiness.
+                query += " AND so.id = ANY(%s)"
+                params.append([row['id'] for row in _dispatch_queue_orders(cur)])
 
             query += " GROUP BY so.id, c.name, sof.ready, sof.ready_at, sof.ready_by, sof.note ORDER BY "
             # A search goes through every order: open ones first as always, then the newest of the rest.
@@ -15121,7 +15210,8 @@ def list_sales_orders(
             # Fulfillment is derived from effective ledger rows, not status.
             # Apply the overdue limit after that shared derivation so already
             # shipped orders cannot consume slots in the overdue result.
-            if not overdue_only:
+            # The dispatch list is the whole counted set, so it has no limit at all.
+            if not overdue_only and not dispatch_review:
                 query += " LIMIT %s"
                 params.append(limit)
             cur.execute(query, params)
@@ -15139,6 +15229,8 @@ def list_sales_orders(
                 overdue = (ship_date is not None and ship_date < today
                            and is_open and not derived['nothing_to_ship'])
                 if overdue_only and not overdue:
+                    continue
+                if dispatch_review and readiness["dispatch_ready"]:
                     continue
 
                 # Proactive warnings for open orders
@@ -15197,9 +15289,14 @@ def list_sales_orders(
                 if order_warnings:
                     order["warnings"] = order_warnings
                 orders.append(order)
-                if len(orders) == limit:
+                if len(orders) == limit and not dispatch_review:
                     break
-            return {"orders": orders, "count": len(orders)}
+            result = {"orders": orders, "count": len(orders)}
+            if dispatch_review:
+                # The page checks this, so an older server that ignores the
+                # filter can never pass its ordinary list off as this one.
+                result["dispatch_review"] = True
+            return result
     except Exception as e:
         if _is_db_disconnect(e):
             raise
@@ -15287,88 +15384,14 @@ def fulfillment_check(
     _: bool = Depends(verify_api_key)
 ):
     """Read-only dispatch queue for open and fulfillment-diverged orders."""
-    OPEN_STATUSES = ('confirmed', 'in_production', 'ready', 'partial_ship')
-
-    if status and status not in OPEN_STATUSES:
+    if status and status not in DISPATCH_QUEUE_STATUSES:
         raise HTTPException(400,
-            f"Invalid status filter '{status}'. Must be one of: {list(OPEN_STATUSES)}"
+            f"Invalid status filter '{status}'. Must be one of: {list(DISPATCH_QUEUE_STATUSES)}"
         )
 
     try:
         with get_transaction() as cur:
-            query = """
-                WITH matching_orders AS (
-                    SELECT so.id, so.order_number, so.status, so.requested_ship_date,
-                           c.name AS customer, COALESCE(sof.ready, false) AS ready
-                    FROM sales_orders so
-                    JOIN customers c ON c.id = so.customer_id
-                    LEFT JOIN sales_order_flags sof ON sof.so_number = so.order_number
-                    WHERE 1=1
-            """
-            params: list = []
-
-            if order_id is not None:
-                query += " AND so.id = %s"
-                params.append(order_id)
-
-            if customer_name:
-                query += """ AND (
-                    LOWER(c.name) LIKE LOWER(%s)
-                    OR EXISTS (
-                        SELECT 1 FROM customer_aliases ca
-                        WHERE ca.customer_id = c.id
-                          AND LOWER(ca.alias) LIKE LOWER(%s)
-                    )
-                )"""
-                params.append(f"%{customer_name}%")
-                params.append(f"%{customer_name}%")
-
-            if status:
-                query += " AND so.status = %s"
-                params.append(status)
-
-            query += """
-                ),
-                physical_lines AS (
-                    SELECT sol.id AS line_id, sol.sales_order_id, sol.product_id,
-                           sol.quantity_shipped_lb AS shipped_recorded_lb
-                    FROM matching_orders mo
-                    JOIN sales_order_lines sol ON sol.sales_order_id = mo.id
-                    JOIN products p ON p.id = sol.product_id
-                    WHERE sol.line_status <> 'cancelled'
-                      AND NOT COALESCE(p.is_service, false)
-                ),
-                shipped_eff AS (
-                    SELECT pl.line_id,
-                           SUM(ABS(tl.quantity_lb)) AS shipped_effective_lb
-                    FROM physical_lines pl
-                    JOIN sales_order_shipments sos ON sos.sales_order_line_id = pl.line_id
-                    JOIN ledger_current_transactions ct ON ct.id = sos.transaction_id
-                    JOIN ledger_current_transaction_lines tl
-                      ON tl.transaction_id = sos.transaction_id
-                     AND tl.product_id = pl.product_id
-                    WHERE ct.effective_status = 'posted'
-                      AND ct.type = 'ship'
-                    GROUP BY pl.line_id
-                ),
-                divergent_orders AS (
-                    SELECT pl.sales_order_id
-                    FROM physical_lines pl
-                    LEFT JOIN shipped_eff se ON se.line_id = pl.line_id
-                    GROUP BY pl.sales_order_id
-                    HAVING BOOL_OR(
-                        ABS(pl.shipped_recorded_lb - COALESCE(se.shipped_effective_lb, 0)) > %s
-                    )
-                )
-                SELECT mo.*
-                FROM matching_orders mo
-                LEFT JOIN divergent_orders d ON d.sales_order_id = mo.id
-                WHERE mo.status = ANY(%s) OR d.sales_order_id IS NOT NULL
-                ORDER BY mo.requested_ship_date ASC NULLS LAST, mo.id ASC
-            """
-            params.extend([BALANCE_EPSILON, list(OPEN_STATUSES)])
-            cur.execute(query, tuple(params))
-            orders = cur.fetchall()
+            orders = _dispatch_queue_orders(cur, customer_name, status, order_id)
             readiness_by_order, readiness_by_line = _load_sales_order_readiness(cur, orders)
 
             results = []

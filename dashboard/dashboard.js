@@ -49,6 +49,12 @@
     attention: {
       failures: new Set(),
       last: Object.create(null),
+      // When each refresh last loaded everything its count needs, keyed like
+      // `failures`. Printed beside a count whose own refresh has failed since.
+      asOf: Object.create(null),
+      // Loads whose count is old because of a failure. Outlives `failures` when
+      // the next good load was narrowed and could not refresh the count.
+      stale: new Set(),
     },
   };
 
@@ -389,15 +395,18 @@
   }
 
   async function refreshTodayTile({ headers } = {}) {
+    const latest = beginLoad('today-tile');
     const container = document.getElementById('today-tile');
     const dateLabel = document.getElementById('today-tile-date');
     container.innerHTML = '<div class="today-tile-state loading-indicator">Loading today’s production…</div>';
     dateLabel.textContent = 'Loading plant date…';
     try {
       const data = await fetchSalesAPI('/production/today-tile', { headers });
-      setRefreshFailed('today-tile', false);
+      if (!latest()) return;
+      markRefreshed('today-tile');
       renderTodayTile(data);
     } catch (e) {
+      if (!latest()) return;
       setRefreshFailed('today-tile', true);
       dateLabel.textContent = 'Plant date unavailable';
       container.innerHTML = `<div class="today-tile-state today-tile-error">${e.accessUnavailable?'':'<strong>Today’s production could not be loaded.</strong>'}<span>${escHtml(e.message)}</span><button type="button" class="btn-sm today-tile-retry">Retry</button></div>`;
@@ -578,19 +587,17 @@
   }
 
   function hideError(elementId) {
+    // Hiding a message is not a successful refresh: only markRefreshed ends a
+    // failure, so an export or a row action cannot make an old count look new.
     const el = document.getElementById(elementId);
     if (el) el.classList.add('hidden');
-    // Every refresh clears its own error element before fetching, so this is
-    // also the point at which a previously failed refresh stops being failed.
-    setRefreshFailed(elementId, false);
   }
 
   // ── Background-refresh failure registry (IMP-030) ──────────────────────
   // NOTIFY-011: a refresh that fails silently is the one attention item the
   // user cannot discover anywhere, because Promise.allSettled in refreshAll
-  // swallows it and each loader catches its own error. The registry mirrors
-  // exactly the set of load-error elements currently on screen, so the strip's
-  // count is true by construction rather than separately maintained.
+  // swallows it and each loader catches its own error. A failed load adds its
+  // key here and only the next successful load of the same data removes it.
   //
   // Keyed on the error element id, and deliberately allowlisted: modal and
   // per-action error elements (order-detail, the two modals, and the
@@ -610,15 +617,52 @@
     'supplies-inventory-error',
     'supply-requests-error',
     'today-tile',
+    'dispatchAttention',
   ]);
 
   function setRefreshFailed(key, failed) {
     if (!REFRESH_ERROR_IDS.has(key)) return;
     const failures = state.attention.failures;
     const had = failures.has(key);
-    if (failed) failures.add(key);
+    if (failed) { failures.add(key); state.attention.stale.add(key); }
     else failures.delete(key);
+    finishLoad(key);
     if (had !== failures.has(key)) renderAttentionStrip();
+  }
+
+  // Call once the fresh data is in `state`. `complete` is false when the load
+  // was narrowed by the tab's own filter and so cannot refresh the count.
+  function markRefreshed(key, complete = true) {
+    if (complete) {
+      state.attention.asOf[key] = new Date();
+      state.attention.stale.delete(key);
+    }
+    setRefreshFailed(key, false);
+  }
+
+  // Two loads of the same data can overlap. Only the newest may draw, clear a
+  // failure or record one; the returned check says whether this is still it.
+  function beginLoad(key) {
+    const loads = state.loads ||= Object.create(null);
+    const load = loads[key] ||= { newest: 0, pending: null };
+    const mine = ++load.newest;
+    // One promise per stretch of loading: it ends when the newest load ends.
+    load.pending ||= new Promise(resolve => { load.finish = resolve; });
+    return () => load.newest === mine;
+  }
+
+  function finishLoad(key) {
+    const load = state.loads?.[key];
+    if (!load?.pending) return;
+    load.pending = null;
+    load.finish();
+  }
+
+  // A refresh whose load was replaced by a newer one (a filter tapped meanwhile)
+  // is only over when that newer one is.
+  async function allLoadsFinished() {
+    const pending = () => Object.values(state.loads || {}).map(load => load.pending).filter(Boolean);
+    while (pending().length) await Promise.all(pending());
   }
 
   // ── Stall reporting (IMP-005) ──
@@ -838,10 +882,12 @@
       state.recentEntries.loaded = true;
       status.textContent = events.length ? `Showing ${events.length} most recently entered ledger events.` : 'No ledger entries have been recorded.';
       renderRecentEntries(events);
+      return true;
     } catch (e) {
       status.textContent = 'Recent entries could not be loaded.';
       feed.innerHTML = `<div class="recent-entries-error">${e.accessUnavailable?'':'<strong>Unable to load recent entries.</strong>'}<span>${escHtml(e.message)}</span><button class="btn-refresh recent-entries-retry" type="button">Try again</button></div>`;
       feed.querySelector('.recent-entries-retry').addEventListener('click', refreshRecentEntries);
+      return false;
     } finally {
       button.classList.remove('loading');
       button.disabled = false;
@@ -910,6 +956,7 @@
   }
 
   async function refreshProductionCalendar({ headers } = {}) {
+    const latest = beginLoad('production-error');
     hideError('production-error');
     const container = document.getElementById('production-calendar');
     const detail = document.getElementById('production-calendar-detail');
@@ -920,8 +967,11 @@
     try {
       const params = getCalendarParams();
       const data = await fetchAPI('/production?' + params, { headers });
+      if (!latest()) return;
       renderProductionCalendar(data, container);
+      markRefreshed('production-error');
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('production-error', 'Failed to load production calendar', e, refreshProductionCalendar);
     }
@@ -1351,13 +1401,17 @@
 
   // ── Finished Goods Inventory ──
   async function refreshFinishedGoods({ headers } = {}) {
+    const latest = beginLoad('finished-goods-error');
     hideError('finished-goods-error');
     const container = document.getElementById('finished-goods-panels');
     container.innerHTML = '<div class="loading-indicator">Loading finished goods...</div>';
     try {
       const data = await fetchAPI(FLArchive.withArchivedQuery('/inventory/finished-goods', FLArchive.showArchived('finished-goods')), { headers });
+      if (!latest()) return;
       renderFinishedGoodsPanels(data, container);
+      markRefreshed('finished-goods-error');
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('finished-goods-error', 'Failed to load finished goods', e, refreshFinishedGoods);
     }
@@ -1438,13 +1492,17 @@
 
   // ── Batch Inventory ──
   async function refreshBatchInventory({ headers } = {}) {
+    const latest = beginLoad('batches-error');
     hideError('batches-error');
     const container = document.getElementById('batch-inventory');
     container.innerHTML = '<div class="loading-indicator">Loading batch inventory...</div>';
     try {
       const data = await fetchAPI(FLArchive.withArchivedQuery('/inventory/batches', FLArchive.showArchived('batches')), { headers });
+      if (!latest()) return;
       renderBatchInventory(data, container);
+      markRefreshed('batches-error');
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('batches-error', 'Failed to load batch inventory', e, refreshBatchInventory);
     }
@@ -1557,13 +1615,17 @@
 
   // ── Ingredients ──
   async function refreshIngredients({ headers } = {}) {
+    const latest = beginLoad('ingredients-error');
     hideError('ingredients-error');
     const container = document.getElementById('ingredients-panels');
     container.innerHTML = '<div class="loading-indicator">Loading ingredients...</div>';
     try {
       const data = await fetchAPI(FLArchive.withArchivedQuery('/inventory/ingredients', FLArchive.showArchived('ingredients')), { headers });
+      if (!latest()) return;
       renderIngredients(data, container);
+      markRefreshed('ingredients-error');
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('ingredients-error', 'Failed to load ingredients', e, refreshIngredients);
     }
@@ -1655,13 +1717,17 @@
 
   // ── Activity: Shipments ──
   async function refreshShipments({ headers } = {}) {
+    const latest = beginLoad('shipments-error');
     hideError('shipments-error');
     const container = document.getElementById('shipments-table');
     container.innerHTML = '<div class="loading-indicator">Loading shipments...</div>';
     try {
       const data = await fetchAPI('/activity/shipments?limit=100', { headers });
+      if (!latest()) return;
       renderShipments(data, container);
+      markRefreshed('shipments-error');
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('shipments-error', 'Failed to load shipments', e, refreshShipments);
     }
@@ -1713,13 +1779,17 @@
 
   // ── Activity: Receipts ──
   async function refreshReceipts({ headers } = {}) {
+    const latest = beginLoad('receipts-error');
     hideError('receipts-error');
     const container = document.getElementById('receipts-table');
     container.innerHTML = '<div class="loading-indicator">Loading receipts...</div>';
     try {
       const data = await fetchAPI('/activity/receipts?limit=100', { headers });
+      if (!latest()) return;
       renderReceipts(data, container);
+      markRefreshed('receipts-error');
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('receipts-error', 'Failed to load receipts', e, refreshReceipts);
     }
@@ -1776,6 +1846,7 @@
   }
 
   async function refreshDailyEntries({ headers } = {}) {
+    const latest = beginLoad('daily-entries-error');
     hideError('daily-entries-error');
     const container = document.getElementById('daily-entries-table');
     container.innerHTML = '<div class="loading-indicator">Loading entries...</div>';
@@ -1783,8 +1854,11 @@
     const mode = document.getElementById('daily-entries-mode').value;
     try {
       const data = await fetchAPI('/activity/daily-entries?date=' + encodeURIComponent(day) + '&date_mode=' + encodeURIComponent(mode), { headers });
+      if (!latest()) return;
       renderDailyEntries(data, container);
+      markRefreshed('daily-entries-error');
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('daily-entries-error', 'Failed to load daily entries', e, refreshDailyEntries);
     }
@@ -2060,22 +2134,28 @@
   state.editingNoteId = null;
 
   async function refreshNotes({ headers } = {}) {
+    const latest = beginLoad('notes-error');
     hideError('notes-error');
     const container = document.getElementById('notes-list');
     container.innerHTML = '<div class="loading-indicator">Loading notes...</div>';
     try {
       let url = '/notes';
       const params = [];
+      const scope = state.notesFilter;
       if (state.notesFilter !== 'all') params.push('category=' + state.notesFilter);
       if (!state.notesShowDone) params.push('status=open');
       if (params.length) url += '?' + params.join('&');
       // The list needs the dashboard key (or the signed-in session, which
       // fetch-timeout.js swaps in), the same as the Notes writes.
       const data = await fetchAPI(url, { headers: { 'X-API-Key': await FLDashboard.key(), ...(headers || {}) } });
+      if (!latest()) return;
       state.notesData = data.notes || [];
+      state.notesScope = scope;
       state.notesLoaded = true;
+      markRefreshed('notes-error', scope === 'all' || scope === 'todo');
       renderNotes(container);
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('notes-error', 'Failed to load notes', e, refreshNotes);
     }
@@ -2370,18 +2450,27 @@
   state.allocationInventoryPromise = null;
   state.allocationCountdownTimer = null;
 
-  async function fetchSalesAPI(path, options = {}) {
+  // FL.fetchWithTimeout stops counting when the answer starts. This limits reading the
+  // rest of it, so an answer that freezes halfway ends as a failed load.
+  function bodyInTime(body, ms) {
+    if (!ms) return body;
+    let timer;
+    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The answer stopped partway')), ms); });
+    return Promise.race([body, late]).finally(() => clearTimeout(timer));
+  }
+
+  async function fetchSalesAPI(path, { bodyTimeoutMs, ...options } = {}) {
     const headers = { 'X-API-Key': await FLDashboard.key(), ...(options.headers || {}) };
     const res = await FL.fetchWithTimeout(SALES_API_BASE + path, { ...options, headers });
     if (!res.ok) {
-      const body = await res.text();
+      const body = await bodyInTime(res.text(), bodyTimeoutMs);
       const error = new Error(res.status >= 500 ? "Couldn’t reach the ledger. Please try again." : res.status === 403 ? (['GET','HEAD'].includes((options.method||'GET').toUpperCase())?FLDashboard.accessMessage():"You don’t have permission to make this change.") : res.status === 404 ? "This record could not be found. Refresh and try again." : "This change could not be saved. Check the details and try again.");
       error.status = res.status;
       try { error.payload = JSON.parse(body); } catch (_) { error.payload = null; }
       error.detail = error.payload?.detail || error.payload;
       throw error;
     }
-    return res.json();
+    return bodyInTime(res.json(), bodyTimeoutMs);
   }
 
   function apiErrorDetail(error) {
@@ -2434,7 +2523,8 @@
 
   function getFilteredOrders() {
     return state.ordersData.filter(order => {
-      if (state.ordersTab === 'all') return true;
+      // The server already picked exactly the orders behind the Dispatch review count.
+      if (['all', 'dispatch_review'].includes(state.ordersTab)) return true;
       if (order.state !== (['closed', 'cancelled'].includes(state.ordersTab) ? state.ordersTab : 'open')) return false;
       // State and Fulfillment are separate: a fully shipped order stays
       // state 'open' until someone closes it, but it belongs on Shipped only.
@@ -2587,17 +2677,21 @@
   function refreshOrdersQuietly() {
     const list = document.getElementById('orders-list-view');
     if (document.hidden || !state.ordersLoaded || !list || !list.offsetParent || ordersListInUse()) return;
+    // Never replace a load already running: this one may be dropped, and then neither would count.
+    if (state.loads?.['orders-error']?.pending) return;
     refreshOrders({ ...BACKGROUND_READ, quiet: true });
   }
 
   async function refreshOrders({ headers, quiet = false } = {}) {
-    const generation = state.ordersGeneration = (state.ordersGeneration || 0) + 1, writes = state.orderReadyWriteCount || 0;
+    const latest = beginLoad('orders-error'), writes = state.orderReadyWriteCount || 0;
     hideError('orders-error');
     const container = document.getElementById('orders-table-container');
     container.setAttribute('aria-busy', 'true');
     if (!state.ordersLoaded) container.innerHTML = '<div class="loading-indicator">Loading sales orders…</div>';
     const params = new URLSearchParams({ limit: '200' });
-    if (state.ordersTab !== 'all') params.set('state', ['closed', 'cancelled'].includes(state.ordersTab) ? state.ordersTab : 'open');
+    const dispatchReview = state.ordersTab === 'dispatch_review';
+    if (dispatchReview) params.set('dispatch_review', 'true');
+    else if (state.ordersTab !== 'all') params.set('state', ['closed', 'cancelled'].includes(state.ordersTab) ? state.ordersTab : 'open');
     if (state.ordersTab === 'overdue') params.set('overdue_only', 'true');
     for (const [name, value] of Object.entries(ordersFilters())) if (value) params.set(name, value);
     const scope = state.ordersTab + ':' + params;
@@ -2609,13 +2703,22 @@
       container.innerHTML = '<div class="loading-indicator">Loading sales orders…</div>';
     }
     try {
-      const [data, counts] = await Promise.all([fetchSalesAPI('/sales/orders?' + params, { headers }), fetchSalesAPI('/sales/orders/counts', { headers })]);
-      if (generation !== state.ordersGeneration) return;
+      const [data, counts] = await Promise.all([fetchSalesAPI('/sales/orders?' + params, { headers, bodyTimeoutMs: 15000 }), fetchSalesAPI('/sales/orders/counts', { headers, bodyTimeoutMs: 15000 })]);
+      if (!latest()) return;
       // A reload nobody asked for is dropped when the list came into use, or a tick was saved, while it loaded.
-      if (quiet && (ordersListInUse() || writes !== (state.orderReadyWriteCount || 0))) return;
+      if (quiet && (ordersListInUse() || writes !== (state.orderReadyWriteCount || 0))) { finishLoad('orders-error'); return; }
+      // A server that does not know this filter would answer with its ordinary list.
+      if (dispatchReview && data.dispatch_review !== true) throw new Error('Dispatch review list unavailable');
       state.ordersData = (data.orders || []).map(order => ({ ...order, readyInFlight: state.orderReadyWrites.has(String(order.order_id)) }));
       state.ordersCounts = counts;
       state.ordersLoaded = true;
+      markRefreshed('orders-error');
+      // The whole dispatch list is the newest count there is, so the count always equals the rows.
+      if (dispatchReview && !Object.values(ordersFilters()).some(Boolean)) {
+        beginLoad('dispatchAttention');
+        state.dispatchAttention = state.ordersData.length;
+        markRefreshed('dispatchAttention');
+      }
       state.orderLinesCache = {};
       rememberOrderProducts();
       updateOrdersTabs();
@@ -2623,13 +2726,15 @@
       renderOrdersList();
       renderAttentionStrip();
     } catch (e) {
-      if (generation !== state.ordersGeneration || quiet) return;
+      if (!latest()) return;
+      setRefreshFailed('orders-error', true);
+      if (quiet) return;
       container.innerHTML = '';
       state.ordersData = [];
       state.ordersLoaded = false;
       if(e.accessUnavailable)showLoadError('orders-error','',e,refreshOrders);else showError('orders-error', 'Couldn’t load sales orders. Please try Refresh.');
     } finally {
-      if (generation === state.ordersGeneration) container.removeAttribute('aria-busy');
+      if (latest()) container.removeAttribute('aria-busy');
     }
   }
 
@@ -2674,12 +2779,15 @@
 
   function updateOrdersTabs() {
     document.getElementById('so-tab-all').hidden = !state.ordersSearching;
+    const dispatchReview = state.ordersTab === 'dispatch_review';
+    document.getElementById('so-tab-dispatch_review').hidden = !dispatchReview;
+    document.getElementById('orders-dispatch-note').hidden = !dispatchReview;
     document.getElementById('orders-clear-filters').classList.toggle('hidden', !Object.values(ordersFilters()).some(Boolean));
     document.querySelectorAll('[data-orders-tab]').forEach(button => {
       const selected = button.dataset.ordersTab === state.ordersTab;
       button.setAttribute('aria-selected', String(selected));
       button.tabIndex = selected ? 0 : -1;
-      const count = state.ordersCounts?.[button.dataset.ordersTab];
+      const count = button.dataset.ordersTab === 'dispatch_review' ? attnDispatchBlocked() : state.ordersCounts?.[button.dataset.ordersTab];
       button.querySelector('.so-tab-count').textContent = count == null ? '' : SOList.number(count);
     });
     document.getElementById('section-orders').setAttribute('aria-labelledby', 'so-tab-' + state.ordersTab);
@@ -2706,7 +2814,7 @@
     const container = document.getElementById('orders-table-container');
     const orders = getFilteredOrders();
     document.getElementById('orders-table-tools').replaceChildren();
-    const cap = state.ordersData.length >= 200;
+    const cap = state.ordersTab !== 'dispatch_review' && state.ordersData.length >= 200;
     const refined = Object.values(ordersFilters()).some(Boolean);
     const summary = cap ? `Showing ${SOList.number(orders.length)} from the first 200 loaded orders. Search or filter to find more; tab counts include all orders.` : refined ? `Showing ${SOList.number(orders.length)} matching orders. Tab counts include all orders.` : '';
     document.getElementById('orders-refinement-summary').textContent = summary;
@@ -2714,7 +2822,7 @@
       container.innerHTML = '<div class="orders-empty">No orders match this view.</div>';
       return;
     }
-    let html = `<div class="table-scroll"><table class="orders-table so-list-table${state.ordersTab === 'all' ? ' so-mixed' : ''}"><thead><tr>`;
+    let html = `<div class="table-scroll"><table class="orders-table so-list-table${['all', 'dispatch_review'].includes(state.ordersTab) ? ' so-mixed' : ''}"><thead><tr>`;
     html += '<th class="order-ready-col">Ready to ship</th><th>Order</th><th>Customer</th><th>Ship by</th><th>Fulfillment</th><th>Health</th><th class="num">Left to ship</th><th class="num">Pallets</th></tr></thead><tbody>';
     for (const order of orders) {
       html += SOList.row(order);
@@ -4343,9 +4451,16 @@
     });
     for (const id of ['orders-date-from', 'orders-date-to']) document.getElementById(id).addEventListener('change', ordersSearchChanged);
     document.getElementById('orders-clear-filters').addEventListener('click', () => {
+      const filtered = Object.values(ordersFilters()).some(Boolean);
       clearOrdersFilters();
-      selectOrdersTab(state.ordersTab);
+      // With nothing typed, the only thing left to clear is the dispatch list itself.
+      selectOrdersTab(state.ordersTab === 'dispatch_review' && !filtered ? 'open' : state.ordersTab);
       document.getElementById('orders-customer-search').focus();
+    });
+    document.getElementById('orders-dispatch-clear').addEventListener('click', () => {
+      clearOrdersFilters();
+      selectOrdersTab('open');
+      document.getElementById('so-tab-open').focus();
     });
     document.getElementById('orders-export-btn').addEventListener('click', exportOrdersCsv);
     document.getElementById('orders-matrix-export-btn').addEventListener('click', exportOrdersMatrix);
@@ -4365,16 +4480,21 @@
 
   async function refreshExpectedReceipts({ headers } = {}) {
     hideError('er-error');
+    const latest = beginLoad('er-error');
     const container = document.getElementById('er-table-container');
-    if (!state.erLoaded) container.innerHTML = '<div class="loading-indicator">Loading expected receipts...</div>';
+    const status = document.getElementById('er-status-filter').value;
+    if (!state.erLoaded || status !== state.erScope) container.innerHTML = '<div class="loading-indicator">Loading expected receipts...</div>';
     try {
-      const status = document.getElementById('er-status-filter').value;
       const params = new URLSearchParams({ status, limit: '500' });
       const data = await fetchSalesAPI('/expected-receipts?' + params.toString(), { headers });
+      if (!latest()) return;
       state.erData = data.expected_receipts || [];
+      state.erScope = status;
       state.erLoaded = true;
+      markRefreshed('er-error', status === 'open' || status === 'all');
       renderExpectedReceipts();
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       showLoadError('er-error', 'Failed to load expected receipts', e, refreshExpectedReceipts);
     }
@@ -5855,7 +5975,7 @@
     const definitions = [
       ['ingredients', 'supplies-low-ingredients', 'low-stock ingredients'],
       ['packaging', 'supplies-low-packaging', 'low-stock packaging items'],
-      ['all', 'supplies-low-all', 'low-stock supply items'],
+      ['all', 'supplies-low-all', 'low-stock ingredient or supply items'],
     ];
     definitions.forEach(([tab, id, label]) => {
       const count = supplyItemsForTab(tab).filter(item => item.is_low).length;
@@ -5879,6 +5999,7 @@
   }
 
   async function refreshSuppliesInventory({ headers } = {}) {
+    const latest = beginLoad('supplies-inventory-error');
     hideError('supplies-inventory-error');
     const container = document.getElementById('supplies-inventory-table');
     if (!state.supplies.inventoryLoaded) {
@@ -5889,6 +6010,7 @@
         fetchSalesAPI('/supplies/inventory', { headers }),
         fetchSalesAPI('/expected-receipts?status=open&limit=500', { headers }),
       ]);
+      if (!latest()) return;
       if (inventoryResult.status === 'rejected') throw inventoryResult.reason;
       const data = inventoryResult.value;
       state.supplies.inventory = (data.items || [])
@@ -5905,10 +6027,12 @@
         state.supplies.expectedReceiptsError = supplyApiErrorMessage(expectedReceiptsResult.reason);
       }
       state.supplies.inventoryLoaded = true;
+      markRefreshed('supplies-inventory-error');
       populateSupplyProductSelector();
       updateSupplyLowStockBadges();
       renderSuppliesInventory();
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       if (e.accessUnavailable || (window.FL && window.FL.isStall(e))) showLoadError('supplies-inventory-error', '', e, refreshSuppliesInventory);
       else {
@@ -6104,6 +6228,7 @@
   }
 
   async function refreshSupplyRequests({ headers } = {}) {
+    const latest = beginLoad('supply-requests-error');
     hideError('supply-requests-error');
     const container = document.getElementById('supply-requests-list');
     if (!state.supplies.requestsLoaded) {
@@ -6111,14 +6236,17 @@
     }
     try {
       const data = await fetchSalesAPI('/supply-requests?status=all&limit=500', { headers });
+      if (!latest()) return;
       // Migration 114: the list moved to Purchase requests, which only Arturo, Luz and Michael see.
       state.supplies.movedTo = typeof data.moved_to === 'string' ? data.moved_to : '';
       state.supplies.requests = (data.supply_requests || []).sort((a, b) =>
         Date.parse(b.created_at || '') - Date.parse(a.created_at || '') || Number(b.id) - Number(a.id)
       );
       state.supplies.requestsLoaded = true;
+      markRefreshed('supply-requests-error');
       renderSupplyRequests();
     } catch (e) {
+      if (!latest()) return;
       container.innerHTML = '';
       if (e.accessUnavailable || (window.FL && window.FL.isStall(e))) showLoadError('supply-requests-error', '', e, refreshSupplyRequests);
       else {
@@ -6380,6 +6508,7 @@
       badge.title = 'Open health details to retry';
       badge.setAttribute('aria-label', 'Health check unavailable. Open details to retry.');
       body.textContent = 'Health checks could not be loaded. Retry to check the ledger; no score is available.';
+      return false;
     } finally {
       retry.disabled = false;
     }
@@ -6417,10 +6546,10 @@
   }
 
   // Overdue expected receipts. `is_overdue` is computed by the API.
-  // The list is complete for this purpose while the status filter includes
-  // open records, which is its default.
+  // The loaded list is complete for this purpose when it was loaded with a
+  // status that includes open records, which is the default.
   function attnOverdueReceipts() {
-    const scope = document.getElementById('er-status-filter').value;
+    const scope = state.erScope;
     if (!state.erLoaded || (scope !== 'open' && scope !== 'all')) return null;
     return state.erData.filter(r => r.is_overdue && r.status === 'open').length;
   }
@@ -6432,16 +6561,20 @@
 
   // Independent of list filters: always count the complete fulfillment-check set.
   async function refreshDispatchAttention({ headers } = {}) {
+    const latest = beginLoad('dispatchAttention');
     try {
       const data = await fetchSalesAPI('/sales/orders/fulfillment-check', { headers });
       if (!Array.isArray(data.orders) || data.orders.some(o => typeof o.dispatch_ready !== 'boolean')) {
         throw new Error('Dispatch checks missing');
       }
+      // The dispatch list opened meanwhile and is newer than this answer.
+      if (!latest()) return;
       state.dispatchAttention = data.orders.filter(o => !o.dispatch_ready).length;
-      state.attention.failures.delete('dispatchAttention');
+      markRefreshed('dispatchAttention');
     } catch (_) {
+      if (!latest()) return;
       state.dispatchAttention = null;
-      state.attention.failures.add('dispatchAttention');
+      setRefreshFailed('dispatchAttention', true);
     }
     renderAttentionStrip();
   }
@@ -6466,7 +6599,7 @@
   // current category filter, so the set covers every open to-do only while
   // that filter is "all" or "todo".
   function attnTodosDue() {
-    const scope = state.notesFilter;
+    const scope = state.notesScope; // what the loaded notes cover, not what was just picked
     if (!state.notesLoaded || (scope !== 'all' && scope !== 'todo')) return null;
     const today = plantToday();
     return state.notesData.filter(n =>
@@ -6476,18 +6609,42 @@
     ).length;
   }
 
+  // `refresh` is the key of the load each count comes from (REFRESH_ERROR_IDS).
   const ATTENTION_METRICS = [
-    { key: 'erOverdue',       compute: attnOverdueReceipts, noun: 'overdue expected receipt' },
-    { key: 'ordersOverdue',   compute: attnOverdueOrders,   noun: 'overdue sales order' },
-    { key: 'dispatchBlocked', compute: attnDispatchBlocked, noun: 'order needing dispatch review' },
-    { key: 'lowStock',        compute: attnLowStock,        noun: 'low-stock supply item' },
-    { key: 'supplyRequests',  compute: attnSupplyRequests,  noun: 'open supply request' },
-    { key: 'todosDue',        compute: attnTodosDue,        noun: 'to-do due today or overdue' },
+    { key: 'erOverdue',       refresh: 'er-error',                 compute: attnOverdueReceipts, noun: 'overdue expected receipt' },
+    { key: 'ordersOverdue',   refresh: 'orders-error',             compute: attnOverdueOrders,   noun: 'overdue sales order' },
+    { key: 'dispatchBlocked', refresh: 'dispatchAttention',        compute: attnDispatchBlocked, noun: 'order needing dispatch review' },
+    { key: 'lowStock',        refresh: 'supplies-inventory-error', compute: attnLowStock,        noun: 'low-stock ingredient or supply item' },
+    { key: 'supplyRequests',  refresh: 'supply-requests-error',    compute: attnSupplyRequests,  noun: 'open supply request' },
+    { key: 'todosDue',        refresh: 'notes-error',              compute: attnTodosDue,        noun: 'to-do due today or overdue' },
     { key: 'refreshFailures', compute: () => state.attention.failures.size, noun: 'failed background refresh' },
   ];
 
   function pluralise(count, noun) {
     return count === 1 ? noun : noun + 's';
+  }
+
+  // "2:14 PM" today, "Dec 16, 2:14 PM" when the number is from another day.
+  function attentionTime(when, locale) {
+    const day = date => date.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+    const options = { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', hour12: true };
+    if (day(when) !== plantToday()) Object.assign(options, { month: 'short', day: 'numeric' });
+    return when.toLocaleString(locale, options);
+  }
+
+  // A count whose own refresh failed keeps its last number, so it says so on
+  // screen, in both languages, and drops the note at the next good refresh.
+  function renderStaleNote(chip, when) {
+    chip.dataset.stale = String(Boolean(when));
+    const note = chip.querySelector('[data-att-stale]');
+    if (!note) return '';
+    note.hidden = !when;
+    const en = when ? `May be out of date, as of ${attentionTime(when, 'en-US')}` : '';
+    // Short on purpose: it can stand beside several counts at once (STATUS-011).
+    const es = when ? `Puede no estar al día, dato: ${attentionTime(when, 'es-US')}` : '';
+    note.querySelector('[data-en]').textContent = en;
+    note.querySelector('[data-es]').textContent = es;
+    return when ? `. ${en} / ${es}` : '';
   }
 
   function renderAttentionStrip() {
@@ -6514,6 +6671,9 @@
       const stateEl = chip.querySelector('[data-att-state]');
       const label = chip.querySelector('.att-label').textContent.trim();
 
+      const old = value !== null && state.attention.stale.has(metric.refresh);
+      const staleNote = renderStaleNote(chip, old ? state.attention.asOf[metric.refresh] : null);
+
       if (value === null) {
         chip.dataset.state = 'unknown';
         countEl.textContent = metric.key === 'dispatchBlocked' ? 'Check' : '—';
@@ -6530,7 +6690,7 @@
       // accessible name and the tooltip, so nothing is lost.
       countEl.textContent = value > 999 ? '999+' : String(value);
       const phrase = `${value} ${pluralise(value, metric.noun)}`;
-      const suffix = stale ? ' (as of the last full load)' : '';
+      const suffix = staleNote || (stale ? ' (as of the last full load)' : '');
       stateEl.textContent = phrase + suffix;
       chip.setAttribute('aria-label', `${phrase}${suffix}. Open the view.`);
       chip.title = `${phrase}${suffix}`;
@@ -6542,8 +6702,13 @@
   const ATTENTION_TARGETS = {
     erOverdue() {
       activateTab('expected');
+      const status = document.getElementById('er-status-filter');
+      status.value = 'open';
+      document.getElementById('er-text-filter').value = '';
       document.getElementById('er-overdue-only').checked = true;
-      if (state.erLoaded) renderExpectedReceipts();
+      if (state.erLoaded && state.erScope === 'open') renderExpectedReceipts();
+      // The change event reloads the list and moves the visible status buttons with it.
+      status.dispatchEvent(new Event('change', { bubbles: true }));
       return 'tab-expected';
     },
     ordersOverdue() {
@@ -6555,11 +6720,12 @@
     dispatchBlocked() {
       activateTab('orders');
       clearOrdersFilters();
-      selectOrdersTab('open');
+      selectOrdersTab('dispatch_review');
       return 'section-orders';
     },
     lowStock() {
       activateTab('supplies');
+      document.getElementById('supplies-search').value = '';
       const allTab = document.querySelector('.supplies-subtab[data-supply-tab="all"]');
       if (allTab) allTab.click();
       return 'section-supplies-inventory';
@@ -6608,6 +6774,7 @@
   }
 
   async function refreshAll(options = {}) {
+    const run = state.refreshRun = (state.refreshRun || 0) + 1;
     const btn = document.getElementById('refresh-btn');
     btn.classList.add('loading');
     btn.textContent = 'Refreshing...';
@@ -6633,15 +6800,22 @@
     ops.push(refreshHealthBadge(options));
     ops.push(refreshDispatchAttention(options));
 
-    await Promise.allSettled(ops);
+    const results = await Promise.allSettled(ops);
+    await allLoadsFinished();
+    if (run !== state.refreshRun) return; // a newer Refresh speaks for the page now
 
-    state.lastRefresh = new Date();
-    const ts = state.lastRefresh.toLocaleString('en-US', {
-      timeZone: 'America/New_York',
-      hour: 'numeric', minute: '2-digit', second: '2-digit',
-      hour12: true
-    }) + ' ET';
-    document.getElementById('last-refreshed').textContent = 'Updated: ' + ts;
+    // "Updated" is the time everything on the page was last good, so one failed
+    // load leaves the earlier time standing.
+    // Supplies can load without its incoming deliveries; that is not all of it.
+    if (!state.attention.failures.size && state.supplies.expectedReceiptsLoaded && results.every(r => r.status === 'fulfilled' && r.value !== false)) {
+      state.lastRefresh = new Date();
+      const ts = state.lastRefresh.toLocaleString('en-US', {
+        timeZone: 'America/New_York',
+        hour: 'numeric', minute: '2-digit', second: '2-digit',
+        hour12: true
+      }) + ' ET';
+      document.getElementById('last-refreshed').textContent = 'Updated: ' + ts;
+    }
     btn.classList.remove('loading');
     btn.textContent = 'Refresh';
   }
