@@ -36,7 +36,7 @@ Order: 5 first. The other three touch different screens; whichever is ready next
 | Pallets and shipping papers | B28 (365), B11 (384), B13 (380), B65 (398), B29 (416), B69 (418), B27 (421), B54 (385, 414), B47 (394), B66 (400). All in group 445 | The two door faults; release. Nothing released yet | Claude Code / Codex |
 | Staging | B26, B55, B43, B56, B57, B40, B39, B41 (370 to 375, 413, 415, fixes 425). All in group 431 | Last review item on 425; release | Codex / Claude Code |
 | Small gaps | B23, B25, B70, B37 (group 5). B24, B59, B74 (group 434) | See "Built tonight by Codex" | Codex / Claude Code |
-| Packing | B63 and B64 (435) | Review faults open; Michael's answers to issues 432 and 448; staging proof | Codex / Claude Code |
+| Packing | B63 and B64 (435), built by Codex 2026-12-18 00:41 ET | Review faults open; Michael's answers to issues 432 and 448; staging proof | Codex / Claude Code |
 
 ### Built tonight by Codex, reviewed by Claude Code on December 18, not in any group yet
 

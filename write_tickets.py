@@ -18,6 +18,7 @@ import kosher_oats
 import baking_date
 import batch_yield
 import pack_lot_list
+import packing_day
 import receive_matching
 import receive_new_lot
 import receive_delivery
@@ -28,6 +29,7 @@ from datetime import date, datetime
 from typing import List, Literal, Optional
 
 from fastapi import Depends, HTTPException, Query, Request
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, StrictBool, conint, confloat, constr, field_validator, root_validator
 from psycopg2.extras import Json
 
@@ -254,7 +256,15 @@ class LotAllocation(IdInput):
     quantity_lb: confloat(gt=0)
 
 
+class BagCount(IdInput):
+    lot_id: PositiveId
+    bags: conint(strict=True, ge=0, le=100000)
+
+
 class PackPrepareRequest(ActionPrepareRequest):
+    best_by: Optional[date] = None
+    undated: Optional[StrictBool] = None
+    emptied_bags: Optional[List[BagCount]] = Field(None, min_length=1, max_length=20)
     note: Optional[str] = Field(None, max_length=2000)
     lot_confirmations: List[a5.LotConfirmation] = Field(default_factory=list)
     source_product_id: PositiveId
@@ -1061,6 +1071,10 @@ def register_routes(app, api):
             payload.pop('weighed_output_lb', None)  # unchanged payload/hash for unweighed makes
         if action == 'make' and payload.get('coconut_product_id') is None:
             payload.pop('coconut_product_id', None)  # unchanged payload/hash for makes that do not name one
+        if action == 'pack':
+            for field in ('best_by', 'undated', 'emptied_bags'):
+                if payload.get(field) is None:
+                    payload.pop(field, None)
         if action == 'pack' and payload.get('finishes_batch') is None:
             payload.pop('finishes_batch', None)      # unchanged payload/hash for other pack callers
         if action in ('make', 'pack'):
@@ -1096,6 +1110,9 @@ def register_routes(app, api):
             if not payload.get('no_supplier_lot'):
                 payload.pop('no_supplier_lot', None)  # unchanged hashes for ordinary identified receipts
         with api.get_transaction() as cur:
+            if action == 'pack' and any(k in req.model_fields_set for k in packing_day.NEW_FIELDS):
+                if not packing_day.enabled(cur):
+                    packing_day.unavailable()
             if action == 'update_supplier_lot':
                 supplier_lots.require_identifier(cur, actor, lot_id)
             blockers = []
@@ -1176,10 +1193,25 @@ def register_routes(app, api):
                 warnings.append(draft['kosher_hold'])        # card 02.5 (105): saved, held, Michael emailed
             if action == 'pack' and draft.get('pack_hold'):
                 warnings.append(draft['pack_hold'])          # 105: the packed lot inherits the batch's hold
-            if action in ('make', 'pack') and draft:
+            if action in ('make', 'pack') and draft and not draft.get('daily_pack'):
                 warnings.extend(baking_date.notes(cur, action, payload, draft,   # B61/B62: notes only, never a block
                                                   event_time.astimezone(api.PLANT_TIMEZONE).date()))
             if action == 'pack':
+                daily = draft.get("daily_pack") or {}
+                if daily.get("partial_lots"):
+                    warnings.append(dict(code="PARTIAL_CRUMB_BAG", requires_ack=False,
+                        message="Zero bags means trace only. Count each bag once when it is empty. The weight difference includes open bags.",
+                        message_es="Cero bolsas solo registra la entrega para rastreo. Cuenta cada bolsa una vez cuando se vacíe. La diferencia de peso incluye las bolsas abiertas."))
+                if "loss_lb" in daily:
+                    amount = daily["loss_lb"]
+                    if amount < 0:
+                        warnings.append(dict(code="REPACK_OUTPUT_EXCEEDS_INPUT", requires_ack=True,
+                                             message="The cases weigh more than the bags emptied. Check the bag and case counts.",
+                                             message_es="Las cajas pesan más que las bolsas vaciadas. Revisa las cantidades de bolsas y cajas."))
+                    if not daily.get("partial_lots"):
+                        warnings.append(dict(code="REPACK_LOSS", requires_ack=False,
+                                             message=f"Repacking loss: {amount} lb.",
+                                             message_es=f"Merma al reempacar: {amount} lb."))
                 warnings.extend(batch_yield.warnings(draft))     # coconut batch yield rule (110)
             draft['entry_timing'] = entry_timing
             return issue_ticket(api, cur, actor=actor, action=action, payload=payload, draft=draft,
@@ -1202,7 +1234,26 @@ def register_routes(app, api):
     def prepare_make(req: MakePrepareRequest, request: Request, _: bool = Depends(api.verify_api_key)):
         return prepare('make', req, request)
 
-    @app.post('/pack/prepare')
+    @app.get('/entry/packed')
+    def packed(day: Optional[date] = None, undated: bool = False, _: bool = Depends(api.verify_api_key)):
+        with api.get_transaction() as cur:
+            return {"packs": packing_day.lookup(cur, day, undated)}
+
+    async def require_packing_day(request: Request, _: bool = Depends(api.verify_api_key)):
+        # Check raw feature metadata before model validation, so even a 0-bag
+        # line or signed partial_lots gets the same bilingual off refusal.
+        try:
+            raw = await request.json()
+        except (ValueError, UnicodeError):
+            return  # Leave malformed/non-JSON bodies to normal request validation.
+        if isinstance(raw, dict) and packing_day.requested(raw):
+            def check():
+                with api.get_transaction() as cur:
+                    if not packing_day.enabled(cur):
+                        packing_day.unavailable()
+            await run_in_threadpool(check)
+
+    @app.post('/pack/prepare', dependencies=[Depends(require_packing_day)])
     def prepare_pack(req: PackPrepareRequest, request: Request, _: bool = Depends(api.verify_api_key)):
         return prepare('pack', req, request)
 
