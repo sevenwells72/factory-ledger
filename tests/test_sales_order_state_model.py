@@ -384,6 +384,16 @@ def test_backfill_shipped_not_recorded_when_pounds_remain(db_cursor):
     assert row["state_reason"] == "shipped_not_recorded"
 
 
+def _legacy_void_counter(cur, order_id, line_id, expected):
+    """Check the new write first. Recreate a stale pre-fix order for the original read tests."""
+    cur.execute('SELECT line_status,quantity_shipped_lb FROM sales_order_lines WHERE id=%s',(line_id,))
+    line = cur.fetchone()
+    assert line['quantity_shipped_lb'] == expected
+    assert line['line_status'] == ('partial' if expected else 'pending')
+    cur.execute("UPDATE sales_order_lines SET quantity_shipped_lb=100,line_status='fulfilled' WHERE id=%s",(line_id,))
+    cur.execute("UPDATE sales_orders SET status='shipped' WHERE id=%s",(order_id,))
+
+
 @pytest.mark.db
 def test_backfill_uses_the_ledger_as_tiebreaker_not_recorded_pounds(db_cursor, client):
     """The recorded column says 100 shipped; the void means the ledger says 0.
@@ -396,6 +406,7 @@ def test_backfill_uses_the_ledger_as_tiebreaker_not_recorded_pounds(db_cursor, c
     line_id = _add_line(db_cursor, order_id, product_id, 100, shipped=100, status="fulfilled")
     txn = _post_ship(db_cursor, line_id, product_id, lot_id, 100, recorded=100)
     _void_shipment(client, txn, "backfill tiebreaker test")
+    _legacy_void_counter(db_cursor, order_id, line_id, 0)
     db_cursor.execute(
         "UPDATE sales_orders SET state_changed_at = NULL, state_changed_by = NULL WHERE id = %s",
         (order_id,),
@@ -820,6 +831,7 @@ def test_fulfillment_tracks_the_ledger_not_the_recorded_column(db_cursor, client
     assert client.get(f"/sales/orders/{order_id}").json()["fulfillment"] == "shipped"
 
     _void_shipment(client, txn, "fulfillment void test")
+    _legacy_void_counter(db_cursor, order_id, line_id, 0)
     body = client.get(f"/sales/orders/{order_id}").json()
     assert body["fulfillment"] == "unshipped", "a voided shipment un-ships the order"
     assert body["shipped_recorded_lb"] == pytest.approx(100), "recorded pounds are untouched"
@@ -1967,6 +1979,7 @@ def test_list_exposes_effective_quantities_without_cancelled_or_voided_pounds(
     voided_txn = _post_ship(db_cursor, active_line, product_id, lot_id, 60,
                             recorded=100)
     _void_shipment(client, voided_txn, "list must exclude voided shipment")
+    _legacy_void_counter(db_cursor, order_id, active_line, 40)
     cancelled_line = _add_line(db_cursor, order_id, product_id, 900,
                                shipped=200, status="cancelled")
     _post_ship(db_cursor, cancelled_line, product_id, lot_id, 200)
@@ -3583,6 +3596,8 @@ def _cleanup_order(seed_cur, order_id, order_number):
             WHERE sales_order_line_id IN (SELECT id FROM sales_order_lines
                                            WHERE sales_order_id = %s)""",
         (order_id,))
+    # 088 retry receipts reference this test shipment and its order.
+    seed_cur.execute("DELETE FROM ship_order_commit_receipts WHERE sales_order_id = %s", (order_id,))
     seed_cur.execute("DELETE FROM shipments WHERE sales_order_id = %s", (order_id,))
     seed_cur.execute("DELETE FROM sales_order_allocations WHERE sales_order_id = %s",
                      (order_id,))

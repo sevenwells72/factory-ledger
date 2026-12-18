@@ -6,7 +6,7 @@
 //   3. Office → New order and Office → Close order "Recorded — receipt …" screens:
 //      "Back to dashboard" sits right after "Another office action", relabels in ES,
 //      and goes home.
-// Real local FastAPI over a throwaway local PostgreSQL DB (fl_person_browser_home_<pid>),
+// Real local FastAPI over a throwaway local PostgreSQL DB (factory_ledger_test_ui_home_<pid>),
 // seeded by tests/visual/person_selection_fixture.py and dropped afterwards. No route
 // stubs, never staging or production.
 import assert from 'node:assert/strict';
@@ -18,7 +18,7 @@ import {fileURLToPath} from 'node:url';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const port = Number(process.env.HOME_NAV_PORT || 8133), origin = `http://127.0.0.1:${port}`, base = origin + '/dashboard';
-const db = `fl_person_browser_home_${process.pid}`, dbUrl = `postgresql://127.0.0.1:5432/${db}`;
+const db = `factory_ledger_test_ui_home_${process.pid}`, dbUrl = `postgresql://127.0.0.1:5432/${db}`;
 const out = path.join(root, '.venv-test/back-to-dashboard');
 const sh = (cmd, args) => execFileSync(cmd, args, {cwd: root, stdio: 'pipe'});
 const home = '/dashboard/index.html';
@@ -153,6 +153,53 @@ try {
   await assistantHome.click();
   await atHome();
 
+  // The quantity must never turn 12,5 into 125, even before a request.
+  await page.goto(base+'/entry.html?action=receive');
+  const weight=page.locator('[name=case_size_lb]');
+  await weight.or(page.locator('.fl-person-option').first()).first().waitFor();
+  if(!await weight.isVisible())await page.locator('.fl-person-option',{hasText:'Arturo'}).click();
+  await weight.click();await page.keyboard.type('12,5');
+  assert.equal(await weight.inputValue(),'12,5');
+  assert.equal(await weight.evaluate(el=>el.checkValidity()),false);
+  const alert=page.locator('#fl-save-alert [role=alert]');
+  await alert.waitFor();
+  assert.match(await alert.textContent(),/point for decimals|punto para decimales/);
+  await weight.fill('');
+  await weight.evaluate(el=>{
+    const data=new DataTransfer();data.setData('text/plain','61,50');
+    el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
+  });
+  assert.equal(await weight.inputValue(),'61,50');
+  await weight.fill('12.5');
+  assert.equal(await weight.inputValue(),'12.5');
+  await page.locator('[name=cases]').fill('2');
+  await page.locator('[name=bol_reference]').fill('LAKE-223');
+  await page.locator('#entry-form button[type=submit]').last().click();
+  await alert.waitFor();
+  assert.ok(await alert.evaluate(el=>el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight));
+  assert.equal(await weight.inputValue(),'12.5');
+  await page.keyboard.press('Escape');
+  const more=page.getByRole('button',{name:/Add product to delivery|Agregar producto a la entrega/});
+  const selectSupplier=async()=>{
+    const lookup=page.waitForResponse(r=>r.url().includes('/receive/open-orders?'));
+    const box=page.locator('[data-picker=supplier]');
+    await box.locator('input').fill('Person Browser Supplier');
+    await box.locator('button').first().click();
+    await box.locator('.picker-options button').first().click();
+    return (await lookup).json();
+  };
+  assert.equal((await selectSupplier()).delivery_available,false);
+  assert.equal(await more.isVisible(),false);
+  for(const file of ['109_person_notices','111_receive_po_matching','123_receive_delivery']){
+    sh('psql',['-h','127.0.0.1','-d',db,'-v','ON_ERROR_STOP=1','-q','-1','-f','migrations/'+file+'.sql']);
+  }
+  assert.equal((await selectSupplier()).delivery_available,true);
+  await more.click();
+  const nextWeight=page.getByLabel(/lb per container|lb por envase/).last();
+  await nextWeight.click();await page.keyboard.type('12,5');
+  await alert.waitFor();
+  assert.equal(await nextWeight.inputValue(),'12,5');
+  assert.equal(await weight.inputValue(),'12.5');
   assert.deepEqual(errors, []);
   console.log('PASS: Office Dashboard button, Assistant header, New order and Close order "Back to dashboard" all reach ' + home);
 } catch (error) {

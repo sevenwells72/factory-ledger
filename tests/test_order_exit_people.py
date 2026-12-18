@@ -182,6 +182,10 @@ def test_dropping_the_rest_needs_a_reason_and_shows_it(client, db_cursor, partly
     assert line['dropped_rest'] == {'by': name, 'reason': 'Customer took two cases', 'dropped_lb': 25,
                                     'receipt_number': receipt['receipt_number'], 'at': line['dropped_rest']['at']}
     assert line['dropped_rest']['at']
+    week = client.get('/reports/weekly', headers=by_name('Michael')).json()
+    change = next(r for r in week['rows'] if r['receipt_number']==receipt['receipt_number'])
+    assert change['highlighted'] and change['why'][0]['code']=='DROPPED_REST'
+    assert change['note']=='Customer took two cases'
 
 
 def test_other_quantity_changes_ask_for_nothing_and_keep_no_reason(client, db_cursor, partly):
@@ -287,7 +291,18 @@ def test_a_direct_change_after_the_drop_never_brings_the_old_note_back(client, d
     assert 'dropped_rest' not in shown(client, partly['oid'], partly['line'], luz)
     db_cursor.execute('SELECT transaction_id FROM sales_order_shipments WHERE sales_order_line_id=%s', (partly['line'],))
     void = client.post(f"/void/{db_cursor.fetchone()['transaction_id']}", headers=headers(actors['owner']['key']), json={'reason': 'Wrong lot on the truck'})
-    assert void.status_code == 200, void.text
+    assert void.status_code == 409, void.text
+    assert void.json()['detail']['error_code'] == 'SHIP_ORDER_REVIEW'
+    assert 'dropped_rest' not in shown(client, partly['oid'], partly['line'], luz)
+    # Historical data can already contain a void after a direct edit.
+    # Seed that past event to retain the original note regression check.
+    db_cursor.execute("""INSERT INTO ledger_corrections
+        (target_table,target_id,event_type,previous_values,replacement_values,reason,operator_id)
+        SELECT 'transactions',t.id,'void',t.effective_record,
+               t.effective_record || '{"status":"voided"}'::jsonb,'Legacy correction','Test owner'
+        FROM ledger_current_transactions t JOIN sales_order_shipments s ON s.transaction_id=t.id
+        WHERE s.sales_order_line_id=%s AND t.effective_status='posted'""",(partly['line'],))
+    assert db_cursor.rowcount == 1
     r = post(client, partly['path'], {'quantity_lb': 50}, luz)     # nothing is shipped now: an ordinary change
     assert r.status_code == 200 and r.json()['can_commit'] and 'dropped_rest' not in r.json()['draft'], r.text
     commit_as(client, r.json(), luz)

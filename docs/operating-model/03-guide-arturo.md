@@ -94,7 +94,7 @@ You get a receipt number (RCV-…, MK-…, PK-…, SHP-…, ADJ-…, FND-…). *
 
 ### Ship
 
-1. Choose the sales order, the quantities, the lots and the BOL number.
+1. Choose the sales order, quantities and lots. Choose **Bill of lading**, **Pickup receipt** or **Packing slip**. Type the number printed on the paper. If there is none, tick **No number on the paper**. Factory Ledger uses our order number or, without an order, our receipt number. Leave placeholders such as “N/A” out.
 2. **A photo of the signed paper is required**: the signed bill of lading, pickup receipt or packing slip. A photo of the truck alone does not count.
 3. No signed paper? Tick **No signed copy** and type what happened. It goes on Luz's list. Attach the photo **or** tick the box, never both.
 4. A lot that is **ON HOLD** cannot ship. Ask Michael.
@@ -147,7 +147,7 @@ Open the receipt → **Prepare void** → Record. Then enter it again correctly.
    - **Unidentified lot:** enter the supplier code.
    - **Photo missing:** add the photo, or type why there is none.
    - **How this works** and **Explain** on the page tell you more.
-3. **Shift Summary → today → Confirm**, or **Confirm with notes**, or **Something is missing**. Michael reads this.
+3. **Shift Summary → today** shows the day’s receipts. Review them and tell the owner about any missing entries. No sign-off is needed.
 
 ## If it does not work
 
@@ -166,9 +166,9 @@ Open the receipt → **Prepare void** → Record. Then enter it again correctly.
 - **Coco en la granola:** FL empieza con el coco de la última producción. Si abriste el otro, toca **MACAROON** o **MEDIUM** y luego el lote.
 - **Empacar:** agrega todos los lotes usados y deja las libras en blanco; FL las reparte. En coco, deja marcado "termina la tanda" si ya no queda nada.
 - **Hoja de surtido:** en la página del pedido, botón **Pick sheet**. Imprime una por tarima, escribe "Tarima 1 de 3" y pégala.
-- **Enviar:** foto del papel firmado, o "Sin copia firmada" con lo que pasó.
+- **Enviar:** Elige **Conocimiento de embarque (BOL)**, **Recibo de recogida** o **Lista de empaque**. Escribe el número impreso. Si no hay, marca **El documento no tiene número**. Factory Ledger usa nuestro número de pedido o, sin pedido, nuestro número de recibo. Adjunta una foto del papel firmado, o "Sin copia firmada" con lo que pasó.
 - **Ajustar:** escribe la razón con tus palabras.
-- **Al final del día:** revisa las entradas de hoy, tus excepciones y confirma el turno.
+- **Al final del día:** revisa las entradas de hoy, tus excepciones y el resumen del turno. Avisa al dueño si falta algo. No necesitas confirmar el turno.
 - **Por hacer:** en el menú, lo que falta por producto, la primera fecha y si alcanzan los ingredientes.
 - **Sin número de recibo, no quedó registrado.**
 
@@ -181,3 +181,21 @@ Every delivery gets its own Receive before you use it. Never add a delivery to a
 If FL says a delivery does not match the FL lot you typed, tap **Receive as a new lot**. FL keeps everything you typed and the photo. Check the draft, then tap **Record**.
 
 Cada entrega tiene su propio Recibir antes de usarla. Nunca agregues una entrega a un lote viejo. Si FL dice que falta inventario pero tienes producto, pregunta: ¿se recibió esta entrega? Si no, Recíbela. Sin documentos, usa Encontrado como lote nuevo. Usa Ajustar solo al contar las mismas bolsas que FL ya tiene. Si falta menos de una bolsa, cierra en Excepciones como Contado en cero. Si falta una bolsa o más, se usó otro lote: dile a FL cuál.
+
+## Purchase orders / Pedidos de compra
+
+Open **Purchase orders** for finished orders. Check each product separately. On Receive, use the PO number and the actual mark on the paperwork. Receiving Regular leaves Yoshon open and vice versa. A different mark saves without closing the other line and alerts the office.
+
+Abre **Pedidos de compra** para ver compras terminadas. Revisa cada producto por separado. En Recibir, usa el número de pedido y la marca real del documento. Recibir avena Regular deja abierta la línea Yoshon y viceversa. Si la marca no coincide, se guarda la entrega sin cerrar la otra línea y se avisa a la oficina.
+
+## Several products on one truck / Varios productos en un camión
+
+On Receive, enter the first product and shared supplier, paper number, photo and PO. Choose **Add product to delivery** for each other item. Give each product its own cases, pounds per case and supplier lots. Choose the actual oats mark when asked. Review all cards, then **Record whole delivery** once. Fix a problem with Edit entry. Open the product link on the receipt before voiding only that item.
+
+En Recibir, anota el primer producto y los datos comunes de proveedor, documento, foto y pedido. Usa **Agregar producto a la entrega** para cada artículo adicional. Escribe envases, libras por envase y lotes de proveedor por producto. Elige la marca real de avena. Revisa todas las tarjetas y pulsa **Registrar toda la entrega** una vez. Corrige con Editar entrada. Abre el enlace del producto en el recibo antes de anular solo ese artículo.
+
+## Shipping short / Envío parcial
+
+Enter only the pounds that leave. Check the list of products leaving and staying, then confirm before Record. The original order closes. The remaining products have their own open order. Check both order links before voiding. If someone changed or shipped the balance, stop and ask the owner to review both orders.
+
+Escribe solo las libras que salen. Revisa lo que sale y lo que queda y confirma antes de Registrar. Se cierra el pedido original. Lo pendiente pasa a otro pedido abierto. Revisa ambos enlaces antes de anular. Si alguien cambió o envió el saldo, pide al dueño revisar ambos pedidos.

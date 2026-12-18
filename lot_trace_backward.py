@@ -2,6 +2,7 @@
 
 The existing GPT trace helpers remain exactly as on origin/main.
 """
+import supplier_joins
 from decimal import Decimal
 from datetime import timezone
 import lot_trace
@@ -45,13 +46,13 @@ class BackwardTrace:
 
     def _trace_lot_receipts(self, cur, lot_id):
         """Posted receipts onto one lot, newest first, each with its shipper kind."""
-        cur.execute("""
+        supplier_joins.query(cur, """
             SELECT t.id, t.timestamp, t.shipper_name, s.name AS supplier_name,
                    t.bol_reference, tx.receipt_number, SUM(tl.quantity_lb) AS quantity
             FROM ledger_current_transactions t
             JOIN ledger_current_transaction_lines tl ON tl.transaction_id = t.id
             JOIN transactions tx ON tx.id = t.id
-            LEFT JOIN suppliers s ON s.id = tx.supplier_id
+            LEFT JOIN suppliers s ON s.id=fl_supplier_id((t.effective_record->>'supplier_id')::integer)
             WHERE t.type = 'receive' AND t.effective_status = 'posted'
               AND tl.lot_id = %s AND tl.quantity_lb > 0
             GROUP BY t.id, t.timestamp, t.shipper_name, s.name, t.bol_reference, tx.receipt_number

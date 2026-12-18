@@ -4,6 +4,7 @@
 //   node tests/visual/run-order-page-save.mjs
 // Needs local PostgreSQL, .venv-test and Playwright (PLAYWRIGHT_CHANNEL=chrome uses the installed
 // Chrome). No hosted database, no other origin: every other address is aborted.
+import { checkOrderDrafts } from './order-drafts.mjs';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -22,7 +23,9 @@ const server = /^postgres(?:ql)?:\/\/((?:[\w.-]+(?::[\w.-]*)?@)?(?:localhost|127
 assert.ok(server, 'TEST_DATABASE_URL must be a plain local address: postgresql://localhost:5432/name');
 // PGHOST, PGHOSTADDR, PGSERVICE and the like can also send a connection elsewhere: none is passed on.
 const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('PG')));
-const dbName = `fl_person_browser_save_${process.pid}_${Date.now()}`;
+delete clean.RESEND_API_KEY;
+delete clean.ORDER_CONFIRMATION_EMAIL_ENABLED;
+const dbName = `factory_ledger_test_ui_save_${process.pid}_${Date.now()}`;
 const dbUrl = name => `postgresql://${server}/${name}`;
 const psql = async (name, ...args) => (await run('psql', [dbUrl(name), '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', ...args], { env: clean, maxBuffer: 16 * 1024 * 1024 })).stdout.trim();
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'fl-order-page-save-'));
@@ -323,6 +326,21 @@ try {
     assert.deepEqual(luzOffice.filter(a => ends.includes(a)), ['close_order', 'cancel_order', 'cancel_duplicate']);
   });
 
+  await psql(dbName, '-f', path.join(root, 'migrations/109_person_notices.sql'), '-f', path.join(root, 'migrations/121_order_drafts.sql'));
+  await checkOrderDrafts(page, base);
+  for(const name of ['101_kosher_oats_guard','103_yoshon_receiving','111_receive_po_matching','122_purchase_orders']){
+    await psql(dbName,'-1','-f',path.join(root,'migrations',name+'.sql'));
+  }
+  await page.goto(base+'/dashboard/purchase-orders.html');
+  await page.getByRole('button',{name:/New purchase|Nueva compra/}).click();
+  const qty=page.locator('input[inputmode=decimal]').first();
+  await qty.click();await page.keyboard.type('12,5');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:/Save draft|Guardar borrador/}).click();
+  const warning=page.locator('#fl-save-alert [role=alert]');
+  await warning.waitFor();
+  assert.match(await warning.textContent(),/point for decimals|punto para decimales/);
+  assert.equal(await qty.inputValue(),'12,5');
   assert.deepEqual(errors, []);
   for (const name of parts) console.log('  ok: ' + name);
   console.log(`PASS: order page save, ${parts.length} of 9 parts`);

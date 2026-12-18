@@ -36,6 +36,11 @@
   // signed-out worker still sees choices. A search never stays on "Searching…": errors and the
   // 25 s limit end in the field's own status with Try again (D2 fix, PR #173 staging test).
   const SEARCH_LIMIT_MS=25000;
+  function shipOrderLabel(c){
+    return [c.order_number||c.label,c.customer_name||c.customer,
+      (ui.lang==='es'?'Fecha solicitada ':'Wanted ')+(c.requested_ship_date||'—'),
+      'PO '+(c.customer_po||'—')].filter(Boolean).join(' · ');
+  }
   function picker(host,name,en,es,kind,context=()=>({}),changed=()=>{}){
     const make=kind==='make_product',minimum=make?1:2;
     const field=ui.el('fieldset',undefined,host);field.dataset.picker=name;ui.el('legend',ui.t(en,es),field);
@@ -57,6 +62,7 @@
           try{data=await ask(ctx);}catch(error){if(ctx.product_type!=='pack_source'||error?.status!==422)throw error;data=await ask({...ctx,product_type:'batch'});}
           candidates=data.outcome==='match'?[data.match]:data.candidates||[];}
         if(token!==generation||!input.isConnected)return;const list=[];ui.setText(status,data.ask||data.note?ui.t(data.ask||data.note,data.ask_es||data.note_es||data.ask||data.note):make?ui.t('Tap the product you are making.','Toca el producto que estás haciendo.'):ui.t('Choose the exact record.','Elige el registro exacto.'));
+        if(kind==='order' && action==='ship')candidates=candidates.map(c=>({...c,label:shipOrderLabel(c)}));
         candidates=candidates.filter(Boolean);const extra=candidate=>candidate.kosher_tier==='extra_kosher'||/EXTRA.KOSHER/i.test(candidate.label||'');const trial=candidate=>/\bTRIAL\b/i.test(candidate.name||candidate.label||'');if(kind==='product')candidates.sort((a,b)=>Number(extra(a))-Number(extra(b)));
         candidates.forEach(candidate=>{const product=kind==='product'||make,named=product&&candidate.id?(candidate.label||candidate.name)+' · ID '+candidate.id:candidate.label||candidate.name||candidate.lot_code;const pan=make&&Number(candidate.default_batch_lb)>0?ui.t(' · '+ui.formatNumber(Number(candidate.default_batch_lb))+' lb per pan',' · '+ui.formatNumber(Number(candidate.default_batch_lb))+' lb por bandeja'):'';const b=ui.el('button',pan?ui.t(named+pan.en,named+pan.es):named);b.type='button';if(make)b.setAttribute('role','option');if(product&&extra(candidate)){b.className='extra-kosher-choice';const tag=ui.el('span','EXTRA-KOSHER',b);tag.className='tier-tag';}if(product&&trial(candidate)){b.className=(b.className?b.className+' ':'')+'trial-choice';const tag=ui.el('span',ui.t('TRIAL','PRUEBA'),b);tag.className='trial-tag';}b.onclick=()=>{value=candidate;input.value=named;ui.setText(status,ui.t('Selected: '+input.value,'Seleccionado: '+input.value));show([]);invalidate();changed(candidate);};list.push(b);});
         if(candidates.length===8){const next=ui.el('button',ui.t('More matches','Más resultados'));next.type='button';next.onclick=()=>find(offset+8);list.push(next);}
@@ -81,7 +87,7 @@
       const fill=list=>{const keep=s.value;s.replaceChildren();ui.el('option',list.length||action==='found'?ui.t('Choose reason','Elige motivo'):ui.t('Enter the change in lb first','Primero escribe el cambio en lb'),s).value='';list.forEach(([v,en,es])=>{const o=ui.el('option',ui.t(en,es),s);o.value=v;});s.value=list.some(([v])=>v===keep)?keep:'';};
       fill(action==='found'?reasonLabels.filter(([v])=>['physical_count','missing_receipt','missing_production','unknown'].includes(v)):ui.adjustReasons(values.delta_lb?.value,stockRules));values.reason_code=s;return fill;}
     let adjustRefused=()=>{};
-    let bakingDate=null,bakingAsked=0,bakingWaiting=false,bakingForget=()=>{},batchesLoaded=true,fifoChosen=false;let changes=[],overrides=[],allocations=[],orderLines=[],standaloneLots=null,wrongLot=null,shipmentLotSelectors=[],recentSourceLot=null,finishBatch=null,formAttachment=null,formPhotoFile=null,formPhotoStatus=null,formPhotoType=null,photoPending=false,syncReceiveLotControl=()=>{},receiveMatching=null,supplierLots=null;
+    let bakingDate=null,bakingAsked=0,bakingWaiting=false,bakingForget=()=>{},batchesLoaded=true,fifoChosen=false;let changes=[],overrides=[],allocations=[],orderLines=[],standaloneLots=null,wrongLot=null,shipmentLotSelectors=[],recentSourceLot=null,finishBatch=null,formAttachment=null,formPhotoFile=null,formPhotoStatus=null,formPhotoType=null,photoPending=false,syncReceiveLotControl=()=>{},receiveMatching=null,supplierLots=null,delivery=null;
     if(['receive','found','make'].includes(action))choose('product','Product','Producto',action==='make'?'make_product':'product',undefined,()=>{if(action==='found'){choices.known_lot?.clear();if(values.lot_code)values.lot_code.value='';}if(action==='receive'){syncReceiveLotControl();receiveMatching?.reload();}});
     if(action==='receive'){choose('supplier','Supplier','Proveedor','supplier',undefined,()=>receiveMatching?.reload());field('cases','Cases / containers received','Cajones / envases recibidos','number',true).step='1';field('case_size_lb','lb per case / container','lb por cajón / envase','number',true);field('bol_reference','BOL / delivery reference','BOL / referencia de entrega','text',true);const supplierLot=field('supplier_lot_code','Supplier lot','Lote del proveedor'),noLot=field('no_supplier_lot','No supplier lot number found','No se encontró número de lote del proveedor','checkbox');noLot.parentElement.className='check';supplierLots=ui.supplierLotRows?.({fields,first:supplierLot,invalidate});const lotHelp=ui.el('p',ui.t('For ingredients, enter the supplier lot. If you looked and there is none, select No supplier lot number found. That is enough: no task is opened.','Para ingredientes, escribe el lote del proveedor. Si buscaste y no hay, selecciona No se encontró número de lote del proveedor. Con eso basta: no se abre ninguna tarea.'),fields);lotHelp.className='wide muted';syncReceiveLotControl=()=>{const required=choices.product.value?.supplier_lot_required,ingredient=required!==false&&(choices.product.value?.type||'ingredient')==='ingredient';supplierLot.required=required===true&&!noLot.checked;noLot.parentElement.hidden=!ingredient;noLot.disabled=!ingredient;lotHelp.hidden=!ingredient;if(!ingredient)noLot.checked=false;supplierLots?.show(ingredient&&!noLot.checked);};noLot.onchange=()=>{syncReceiveLotControl();invalidate();};syncReceiveLotControl();field('lot_code','FL lot code (optional)','Código de lote FL (opcional)');field('note','Note (optional)','Nota (opcional)','textarea').maxLength=2000;}
     // Count (116): the person types the amount counted; FL works out the change and corrects the stock.
@@ -191,7 +197,7 @@
           const result=filled.map(({select,input})=>({lot_id:Number(select.value),quantity_lb:Number(input.value)}));
           if(!result.length||result.some(row=>!row.lot_id||!Number.isFinite(row.quantity_lb)||row.quantity_lb<=0))throw ui.problem(ui.t('Enter positive lb for each shipped lot.','Escribe lb positivas para cada lote enviado.'));
           if(new Set(result.map(row=>row.lot_id)).size!==result.length)throw ui.problem(ui.t('Choose each shipped lot once.','Elige cada lote enviado una sola vez.'));
-          if(result.some(row=>row.quantity_lb>Number(lots.find(lot=>Number(lot.lot_id)===row.lot_id)?.available_lb??0)+0.000001))throw ui.problem(ui.t('A shipped lot exceeds its available lb.','Un lote enviado supera sus lb disponibles.'));
+          if(result.some(row=>row.quantity_lb>Number(lots.find(lot=>Number(lot.lot_id)===row.lot_id)?.available_lb??0)+0.000001))throw ui.problem(ui.t('One lot has fewer pounds available than you entered. Check the lot label and the pounds shipped from it.','Un lote tiene menos libras disponibles de las que indicaste. Revisa la etiqueta y las libras enviadas de ese lote.'));
           const sum=result.reduce((acc,row)=>acc+row.quantity_lb,0);if(!Number.isFinite(total)||Math.abs(sum-total)>0.000001)throw ui.problem(ui.t('The shipped lot quantities must add up to the lb being shipped: lots add up to '+ui.formatNumber(sum)+' lb, shipping '+(Number.isFinite(total)?ui.formatNumber(total):'—')+' lb.','Las cantidades de los lotes deben sumar las lb del envío: los lotes suman '+ui.formatNumber(sum)+' lb, se envían '+(Number.isFinite(total)?ui.formatNumber(total):'—')+' lb.'));
           return result;
         }};shipmentLotSelectors.push(selector);return selector;
@@ -209,8 +215,22 @@
       choose('customer','Customer','Cliente','customer',undefined,undefined,standalone);
       const standaloneLotArea=ui.el('section');standaloneLotArea.className='wide';
       choose('ship_product','Product to ship','Producto a enviar','product',undefined,selected=>{standaloneLots=null;standaloneLotArea.replaceChildren();if(selected)standaloneLots=shippedLots(standaloneLotArea,selected.id,null);},standalone);field('quantity_lb','lb to ship','lb a enviar','number',false,standalone);standalone.append(standaloneLotArea);field('order_reference','Shipment reference','Referencia de envío','text',false,standalone);
-      mode.onchange=()=>{order.hidden=mode.value!=='order';standalone.hidden=mode.value!=='standalone';shipmentLotSelectors.forEach(selector=>selector.syncEnabled());invalidate();};field('bol_reference','BOL number','Número BOL','text',true);
-      ui.el('p',ui.t('Attach the signed BOL photo here or on the draft. FL shows any pending-photo deadline.','Adjunta la foto del BOL firmado aquí o en el borrador. FL muestra el plazo de la foto pendiente.'),fields).className='wide';
+      mode.onchange=()=>{order.hidden=mode.value!=='order';standalone.hidden=mode.value!=='standalone';shipmentLotSelectors.forEach(selector=>selector.syncEnabled());invalidate();};
+      const kind=ui.el('select',undefined,ui.el('label',ui.t('Shipping paper','Documento de envío'),fields));
+      kind.name='paper_type';kind.required=true;values.paper_type=kind;
+      for(const [value,en,es] of [['','Choose the paper','Elige el documento'],['bol','Bill of lading','Conocimiento de embarque (BOL)'],
+        ['pickup_receipt','Pickup receipt','Recibo de recogida'],['packing_slip','Packing slip','Lista de empaque']]){
+        ui.el('option',ui.t(en,es),kind).value=value;
+      }
+      kind.value='';kind.onchange=invalidate;
+      const number=field('bol_reference','Number on the paper','Número del documento','text',true);
+      const none=field('no_paper_number','No number on the paper','El documento no tiene número','checkbox');
+      const hint=ui.el('p',ui.t('Factory Ledger will use our order number. Without an order, it will use our receipt number when you record.',
+        'Factory Ledger usará nuestro número de pedido. Sin pedido, usará nuestro número de recibo al registrar.'),fields);
+      hint.className='wide';hint.hidden=true;
+      none.onchange=()=>{number.disabled=none.checked;number.required=!none.checked;hint.hidden=!none.checked;invalidate();};
+      ui.el('p',ui.t('Attach the signed paper photo or choose No signed copy and explain why.',
+        'Adjunta la foto del documento firmado o elige Sin copia firmada y explica por qué.'),fields).className='wide';
     }
     if(action==='receive'){
       let carry;try{carry=JSON.parse(sessionStorage.getItem('fl-receive-carry')||'null');sessionStorage.removeItem('fl-receive-carry');}catch(_){}
@@ -228,7 +248,7 @@
         document.dispatchEvent(new Event('change'));
       }
     }
-    if(action==='ship'&&initial.get('order')){const id=initial.get('order');initial.delete('order');ui.request('/sales/orders/'+encodeURIComponent(id),undefined,{background:true}).then(order=>choices.order.set({id:order.order_id,label:order.order_number},{background:true})).catch(ui.failure);}
+    if(action==='ship'&&initial.get('order')){const id=initial.get('order');initial.delete('order');ui.request('/sales/orders/'+encodeURIComponent(id),undefined,{background:true}).then(order=>choices.order.set({id:order.order_id,label:shipOrderLabel(order)},{background:true})).catch(ui.failure);}
     field('occurred_at','When it happened — New York time (blank = now)','Cuándo ocurrió — hora de Nueva York (vacío = ahora)','datetime-local');const backfill=field('backfill','Owner backfill','Registro histórico por propietario','checkbox');syncOwnerControl=()=>{const owner=ui.session?.actor?.role==='owner';backfill.parentElement.hidden=!owner;backfill.disabled=!owner;if(!owner)backfill.checked=false;};syncOwnerControl();
     let noCopy=null,noCopyNote=null;
     if(['receive','ship'].includes(action)){
@@ -242,15 +262,22 @@
       // Migration 111 (owner 2026-12-10/11): the PO number from the BOL or an open order of this supplier
       // ("None of these" saves it unmatched and Luz links it); a BOL photo on every delivery, or
       // "No paperwork came" with a pallet/label photo and a note. Hidden until FL says it is switched on.
-      if(action==='receive'&&ui.receiveMatching)receiveMatching=ui.receiveMatching({fields,field,invalidate,supplier:()=>choices.supplier?.value,product:()=>choices.product?.value})
+      if(action==='receive'&&ui.receiveMatching)receiveMatching=ui.receiveMatching({fields,field,invalidate,deliveryAvailable:on=>delivery?.available(on),supplier:()=>choices.supplier?.value,product:()=>choices.product?.value})
       // A carried product/supplier ("Receive again") was set before this block existed: load its orders now.
       receiveMatching?.reload();
     }
 
+    delivery=action==='receive' && ui.deliveryLines?.({fields,picker,invalidate});
     const prepare=ui.el('button',action==='make'?ui.t('Show ingredients and lots','Ver ingredientes y lotes'):ui.t('Prepare draft','Preparar borrador'),form);prepare.type='submit';prepare.className='primary';
     form.addEventListener('input',invalidate);
     form.onsubmit=event=>{event.preventDefault();if(photoPending)return;invalidate();try{
       const body={client_source:'dashboard'};for(const [name,input] of Object.entries(values)){if(input.disabled||['ship_mode','quantity_lb','order_reference'].includes(name))continue;if(input.type==='checkbox'){body[name]=input.checked;}else if(input.value!==''){body[name]=input.type==='number'?Number(input.value):input.value;}}
+      if(action==='ship'){
+        if(!body.paper_type)throw ui.problem(ui.t('Choose the shipping paper.','Elige el documento de envío.'));
+        const number=String(body.bol_reference||'').trim();
+        if(!body.no_paper_number&&number&&(!/[\p{L}\d]/u.test(number)||/^(?:no\s*b\.?o\.?l\b|n\s*\/?\s*a$|none$|unknown$|sin n[uú]mero$|no number$)/i.test(number)))
+          throw ui.problem(ui.t('Type the printed number or tick No number on the paper.','Escribe el número impreso o marca El documento no tiene número.'));
+      }
       let path='/'+action+'/prepare';
       if(['receive','found','make'].includes(action))body.product_id=choices.product.id();if(action==='receive'){body.supplier_id=choices.supplier.id();supplierLots?.apply(body);if(values.supplier_lot_code.required&&!String(body.supplier_lot_code||'').trim()&&!body.supplier_lot_entries)throw ui.problem(ui.t('Enter the supplier lot, or select No supplier lot number found.','Escribe el lote del proveedor o selecciona No se encontró número de lote del proveedor.'));receiveMatching?.apply(body,formAttachment);}
       if(action==='adjust'){body.lot_id=choices.lot.id();wrongLot?.apply(body);if(!bothSides&&Number(body.delta_lb)>0&&body.reason_code==='wrong_lot'&&choices.lot.value?.purchased_ingredient)body.paired_lot_id=choices.paired_lot.id();if(Number(body.delta_lb)<0&&body.reason_code===ui.orderDestination)body.sales_order_id=choices.destination_order.id();}if(action==='count'){path='/adjust/prepare';body.lot_id=choices.lot.id();}if(action==='found')path='/inventory/found/prepare';
@@ -266,6 +293,11 @@
         const open=orderLines.filter(line=>line.service||line.remaining>0),all=open.length>0&&open.every(line=>line.input.value.trim()!==''&&Math.abs(Number(line.input.value)-line.remaining)<0.000001);body.ship_all=all&&!orderLines.some(line=>line.lots?.manual);
         if(!body.ship_all)body.lines=orderLines.filter(line=>line.input.value.trim()!=='').map(line=>{const row={line_id:line.id,quantity_lb:Number(line.input.value)},selected=line.lots?.read(row.quantity_lb);if(selected)row.lot_allocations=selected;return row;});
       }else{body.customer_id=choices.customer.id();body.product_id=choices.ship_product.id();body.quantity_lb=Number(values.quantity_lb.value);body.order_reference=values.order_reference.value;const selected=standaloneLots?.read(body.quantity_lb);if(selected)body.lot_allocations=selected;}}
+      if(delivery?.multiple){
+        if(body.order_id && !body.po_number && receiveMatching?.pickedReference)body.po_number=receiveMatching.pickedReference;
+        controller=delivery.review({first:body,form,draft,photo:formAttachment,clearFirst:()=>{values.lot_code.value='';},selector:select,again:render});
+        return;
+      }
       const draftRevision=revision;form.hidden=true;controller=ui.ticketCard(draft,path,body,{onFailure:error=>adjustRefused(error),allowPhoto:!['make','pack'].includes(action),initialConfirmations:carried,onCancel:['make','pack'].includes(action)?()=>{invalidate();form.hidden=false;form.scrollIntoView({block:'start'});}:render,initialAttachment:formAttachment,initialPhoto:formPhotoFile,onAttachment:(attachment,file)=>{if(revision!==draftRevision||!form.isConnected)return;formAttachment=attachment;formPhotoFile=file;if(formPhotoType&&['bol','lot_tag'].includes(attachment.kind))formPhotoType.value=attachment.kind;if(formPhotoStatus)ui.setText(formPhotoStatus,ui.t('Photo attached','Foto adjunta'));},onEdit:()=>{invalidate();form.hidden=false;form.scrollIntoView({block:'start'});},onNewLot:()=>{if(values.lot_code)values.lot_code.value='';},photoKind:formAttachment?.kind||(action==='ship'?'bol':action==='receive'?formPhotoType.value:'correction_photo'),onBusy:busy=>{form.querySelectorAll('input,select,textarea,button').forEach(c=>c.disabled=busy);select.disabled=busy;document.getElementById('language').disabled=busy;document.getElementById('sign-out').disabled=busy;if(!busy){shipmentLotSelectors.forEach(selector=>selector.syncEnabled());syncOwnerControl();syncReceiveLotControl();}},onRecorded:()=>{form.querySelectorAll('input,select,textarea,button').forEach(c=>c.disabled=true);select.disabled=false;const another=ui.el('button',ui.t('Record another entry','Registrar otra entrada'),draft);another.type='button';another.onclick=render;}});draft.scrollIntoView({block:'start'});
     }catch(error){ui.failure(error);}};
   }

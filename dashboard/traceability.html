@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
-<head><script src="dashboard-runtime.js?v=8"></script><script defer src="update-notice.js?v=1"></script>
+<head><script src="dashboard-runtime.js?v=8"></script><script defer src="save-feedback.js?v=2"></script><script defer src="update-notice.js?v=1"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Factory Ledger — Lot Traceability</title>
@@ -327,7 +327,7 @@ svg text { font-family: var(--font); }
 <link rel="stylesheet" href="interaction.css?v=2">
   <link rel="stylesheet" href="shell-layout.css?v=7">
 <script src="design-controls.js?v=12"></script>
-<script src="trace-report.js?v=11"></script>
+<script src="trace-report.js?v=12"></script>
 <link rel="stylesheet" href="lot-history.css?v=1">
 <link rel="stylesheet" href="ledger-forms.css?v=18"><script defer src="receipt-shell.js?v=10"></script><link rel="stylesheet" href="wallpaper.css?v=2">
 </head>
@@ -385,6 +385,7 @@ svg text { font-family: var(--font); }
 </div>
 
 <!-- Status -->
+<div role="status" id="supplierNote"></div>
 <div class="status-bar" id="statusBar">Enter a lot code above to trace its supply chain.</div>
 
 <!-- Graph -->
@@ -527,7 +528,7 @@ let debounceTimer = null;
 searchInput.addEventListener('input', () => {
   clearTimeout(debounceTimer);
   const q = searchInput.value.trim();
-  if (q.length < 2) { selectedLotCode=null;selectedProductId=null;closeDropdown(); document.getElementById('traceBtn').disabled = true; return; }
+  if (!q.length) { selectedLotCode=null;selectedProductId=null;closeDropdown(); document.getElementById('traceBtn').disabled = true; return; }
   debounceTimer = setTimeout(() => filterLots(q), 200);
   selectedLotCode = q;
   selectedProductId = null;  // clear — user is typing manually
@@ -540,7 +541,27 @@ searchInput.addEventListener('keydown', (e) => {
 
 function escAttr(s) { return (s || '').replace(/&/g,'&amp;').replace(/'/g,'&#39;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
 
-function filterLots(q) {
+let lookupGeneration=0;
+async function supplierOptions(q) {
+  return api('/trace/lot-options?'+new URLSearchParams({query:q}));
+}
+function showSupplierOptions(result) {
+  if(!result.lots.length)return;
+  const list=document.createDocumentFragment();
+  const label=document.createElement('div');label.className='search-group-label';
+  label.textContent='Matching lots / Lotes que coinciden';list.append(label);
+  for(const lot of result.lots){
+    const option=document.createElement('button');option.type='button';option.className='search-item';
+    option.style.cssText='width:100%;color:inherit;text-align:left;background:transparent;white-space:normal';
+    option.textContent=(lot.internal?'':lot.supplier_lot_code+' → ')+lot.lot_code+' · '+lot.product_name;
+    option.onclick=()=>selectLot(lot.lot_code,lot.product_id);list.append(option);
+  }
+  if(result.more)list.append('Narrow your search / Precisa la búsqueda');
+  if(!dropdown.querySelector('.lot-code'))dropdown.replaceChildren();
+  dropdown.prepend(list);dropdown.classList.add('open');
+}
+async function filterLots(q) {
+  const generation=++lookupGeneration;
   const lower = q.toLowerCase();
   const groups = { receive: [], make: [], pack: [], ship: [] };
   for (const lot of lotIndex) {
@@ -564,6 +585,12 @@ function filterLots(q) {
   if (!html) html = '<div class="search-item" style="color:var(--text-dimmed)">No matches</div>';
   dropdown.innerHTML = html;
   dropdown.classList.add('open');
+  try {
+    const result=await supplierOptions(q);
+    if(generation===lookupGeneration && searchInput.value.trim()===q)showSupplierOptions(result);
+  }catch{
+    if(generation===lookupGeneration)dropdown.append(' Supplier search unavailable. Retry. / Búsqueda de proveedor no disponible. Intenta de nuevo.');
+  }
 }
 
 function highlight(text, q) {
@@ -580,7 +607,7 @@ function selectLot(code, productId) {
   closeDropdown();
 }
 
-function closeDropdown() { dropdown.classList.remove('open'); }
+function closeDropdown() { ++lookupGeneration;dropdown.classList.remove('open'); }
 document.addEventListener('click', (e) => {
   if (!e.target.closest('.search-input-wrap')) closeDropdown();
 });
@@ -598,8 +625,27 @@ function setDirection(dir) {
 // TRACE ENGINE
 // ═══════════════════════════════════════════════════════
 async function runTrace() {
-  const lotCode = selectedLotCode || searchInput.value.trim();
+  let lotCode = selectedLotCode || searchInput.value.trim();
   if (!lotCode) return;
+  clearTimeout(debounceTimer);
+  const note=document.getElementById('supplierNote');note.textContent='';
+  if(!selectedProductId){
+    const original=lotCode;
+    let result;
+    try{result=await supplierOptions(original);}catch{
+      if(searchInput.value.trim()!==original||selectedProductId)return;
+      note.textContent='Supplier search unavailable. Checking our lot number only. / Búsqueda del proveedor no disponible. Solo se busca nuestro número de lote.';
+      result={lots:[]};
+    }
+    if(searchInput.value.trim()!==original||selectedProductId)return;
+    const exact=result.lots.filter(l=>l.exact);
+    const choices=new Map(exact.map(l=>[l.lot_id,l]));
+    if(choices.size>1 || (result.more && exact.length===result.lots.length)){
+      ++lookupGeneration;dropdown.replaceChildren();
+      showSupplierOptions({lots:[...choices.values()],more:result.more});setStatus('error','Choose the correct lot. / Elige el lote correcto.');return;
+    }
+    if(exact.length){lotCode=exact[0].lot_code;selectLot(lotCode,exact[0].product_id);}
+  }
   selectedLotCode = lotCode;
 
   setStatus('loading', `Building complete report for ${lotCode}… Large reports may take up to two minutes. Every recorded lot will be included.`);

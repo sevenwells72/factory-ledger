@@ -30,6 +30,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
   - `main.py::# ADJUST ENDPOINTS`, `main.py::# VOID TRANSACTION ENDPOINT`
   - `main.py::# TRANSACTION HISTORY ENDPOINTS`, `main.py::# LOT REASSIGNMENT ENDPOINTS`, `main.py::# FOUND INVENTORY ENDPOINTS`
   - `main.py::def void_transaction`
+  - `order_shipment_sync.py` projects and reconciles order shipments. `resolution_receipts.py` binds changed orders and restores to the named owner’s VD review, confirmation and typed reason. `tests/test_order_shipment_sync.py` covers status, charges and alerts.
   - `lot_confirmation.py`, `supplier_lot_tickets.py`
 - Rules: inventory sums only `transactions.status='posted'`. Never edit or delete transactions (see `VOID_SEMANTICS_RUNBOOK.md`). Never give pooled lots a single supplier lot.
 - Hand additions: `stock_by_hand.py` (`live_at`, `receive`, `addition`, `require_paired_move`, `validate_pair`), migration `migrations/098_no_stock_by_hand.sql` and its down file. **098: Retired December 16, 2026. Do not apply without a new written decision from Michael. It blocks real counts and deliveries.** Shared posting cores and `ticket_actions.py` call the guards under lot locks. Lifetime allowance usage and paired-move identity use dedicated tables. Tests: `tests/test_no_stock_by_hand.py`; rollout: `docs/deployments/no-stock-by-hand.md`.
@@ -45,6 +46,8 @@ Pointer syntax: file::text means search that file for that exact text (a section
 - Risk: **High**
 
 ### Receiving and expected receipts
+- Multiple products on one receipt: `receive_delivery.py`, `write_tickets.py`, `migrations/123_receive_delivery.sql`, `dashboard/receive-delivery.js`, `tests/test_receive_delivery.py`. Shared evidence belongs to the first line. All ticket checks run inside the same transaction.
+- Purchasing form and draft list: `purchase_orders.py`, `dashboard/purchase-orders.js`, `migrations/122_purchase_orders.sql`, `tests/test_purchase_orders.py`. Each finished item uses the normal expected receipt core.
 - Code:
   - `main.py::# RECEIVE ENDPOINTS`, `main.py::def _receive_preview_core`, `main.py::def _receive_commit_core`
   - `expected_receipt_tickets.py`, `extraction.py`, `attachments.py`, `assistant_receive.py`
@@ -96,12 +99,15 @@ Pointer syntax: file::text means search that file for that exact text (a section
 - Code:
   - `main.py::# SHIP ENDPOINTS`, `main.py::def _ship_order_commit_core`
   - Retry guard: `main.py::def _ship_order_retry_guard` (migration `migrations/088_ship_order_idempotency.sql`)
-  - `ship_tickets.py`
+  - `ship_balances.py`, `migrations/124_ship_balances.sql`, `tests/test_ship_balances.py` — short first shipment confirmation, linked remainder and protected void.
+  - `ship_tickets.py` — shipping paper type, number and explicitly unnumbered papers. The order or allocated receipt supplies the internal reference. Existing BOL text fields carry the label through shipping and recall.
   - `ship_proof.py` (migration `migrations/107_ship_proof_required.sql`): with the 107 marker a ship ticket records only with a photo of the signed BOL, pickup receipt or packing slip, or "No signed copy" plus a typed note (shipment `proof_status='no_signed_copy'`, NO_SIGNED_COPY exception owned by Luz). `main.py::def ship` and `main.py::def ship_order` refuse commit mode (`ship_proof.refuse_legacy`). UI: No signed copy choice in `dashboard/entry.js`. Off until the 107 marker exists.
 - Tests: `tests/test_ship_*`
 - Risk: **High**
 
 ### Sales orders and customers
+
+- Saved drafts and outgoing confirmation (121): `order_drafts.py` stores unposted Office forms and original files. `order_tickets.py` checks the version and finishes the draft under the create ticket lock. `order_confirmation.py` reads a narrow order projection and records only staff-requested sends. `scripts/notice_reminders.py` queues weekday staff reminders only. See `dashboard/order-drafts.js`, `dashboard/order-confirmation.js`, `tests/test_order_drafts.py` and `docs/order-drafts.md`.
 - Code:
   - `main.py::@app.post("/customers"`, `main.py::def _create_sales_order_core`
   - Routes `/sales/*` and `/export/*` sit between `main.py::# REASON CODES ENDPOINT` and `main.py::# ADMIN PRODUCT & BOM MANAGEMENT`, with no section banner. Find them with `grep -n '^@app.*"/sales' main.py`.
@@ -196,6 +202,20 @@ Pointer syntax: file::text means search that file for that exact text (a section
 - End-of-day check of Ready orders (`ready_check.py`, migration `migrations/117_ready_order_checks.sql`, marker `117_ready_order_checks`; card B71): `GET /ready-check` lists open orders with the Ready tick and something left to ship; `POST /ready-check/{order_id}` records "in_ready_area" or "shipped" (Arturo or Michael). An answer is only a record: nothing ships, closes or moves. Registered at `main.py::ready_check.register_routes(app`. Page `dashboard/ready-check.html` / `dashboard/ready-check.js`. Tests: `tests/test_ready_check.py`, `tests/test_ready_check_ui.js`.
 - Risk: Medium (no ledger table is read or written). Off until the 109 marker exists.
 
+### Trial recall and BOL photo links (receiving Form + Google Drive evidence)
+- Code:
+  - `google_evidence.py` (read-only Google client: OAuth refresh, Sheets tab, Drive metadata and photo stream; only GETs, refuses a sign-in wider than `drive.readonly` + `spreadsheets.readonly`; no database)
+  - `receiving_form.py` (parse the Form tab by heading; match a row to its FL receipt by date, product and internal lot (unique BOL fallback, packaging listed separately) in `receiving_form.py::def match_row`; nightly `receiving_form.py::def sync`; routes `GET /receipts/{receipt_number}/bol-photos`, `…/bol-photos/{photo_id}/file` for a named person, `GET /verification/receiving-form/unmatched` for owner/office). Its only writes are INSERTs into `receiving_form_sync_runs`, `receiving_form_rows`, `receipt_bol_links`.
+  - `trial_recall.py` (the Mon/Wed/Fri drill: `trial_recall.py::def load` reads the books, `trial_recall.py::def gather_evidence` reads Drive and the BOL photo, `trial_recall.py::def analyse` is pure, `trial_recall.py::def render_email`; flags in `trial_recall.py::def chain_facts`; routes `GET /verification/trial-recall/runs`, `/runs/{run_id}`). Reuses `lot_trace.py::def forward` and `lot_trace_backward.py::class BackwardTrace`; `trial_recall.py::class TraceApi` stands in for the few `main` helpers they call. Corrections use `wrong_lot.py::def annotate_tree` and holds use `lot_holds.py::def history`. Its only write is one INSERT into `trial_recall_runs`.
+  - `extraction.py::def extract_bol` (the BOL reader; separate from `extract_purchase_document` so document intake cannot reach it); `extraction.py::def heic_to_jpeg` converts phone HEIC photos in memory first (`pillow-heif` in `requirements.txt`)
+  - Commands: `scripts/receiving_form_sync.py`, `scripts/trial_recall_drill.py` (`--dry-run`, `--scheduled`), hooked from `scripts/exceptions_sweep.py::def run_receiving_form_sync` and `scripts/exceptions_sweep.py::def run_trial_recall` behind `RECEIVING_FORM_SYNC_ENABLED` / `TRIAL_RECALL_ENABLED`. One-time Google sign-in: `scripts/google_oauth_setup.py`.
+  - Registered at `main.py::receiving_form.register_routes(app`; allowlists at `main.py::# Trial recall and BOL photo links (migration 097)`.
+  - Migration: `migrations/097_trial_recall.sql` (four append-only tables, no foreign key to a ledger table).
+- UI: the "BOL photo" button on a receive receipt, `dashboard/receipt.js` (`loadBolPhotos`).
+- Docs: `docs/deployments/trial-recall.md` (rules, variables, the Google steps, rollout, open questions)
+- Tests: `tests/test_receiving_form.py`, `tests/test_trial_recall.py`, `tests/test_receipt_bol_photo_ui.js`, helper `tests/trial_recall_kit.py`
+- Risk: Medium for the email wording and the page button; **High** for the matching rule, the photo routes' authorization, the read-only guarantees and the migration. Not in either GPT schema.
+
 ### Database and migrations
 - Code: `migrations/` (numbered, idempotent, never edit an applied file), `migrations/down/`, `migrations/dry-runs/`
 - Test schema: `tests/schema/schema.sql` (refresh with `scripts/dump_prod_schema.sh`)
@@ -241,3 +261,11 @@ These hold evidence and history, not code. Exclude them from routine searches an
 - `FACTORY_LEDGER_CHANGELOG.md` (about 450 KB; search it, don't read it whole)
 
 Example: `git grep -n 'supplier_lot' -- ':!docs' ':!audits' ':!archive' ':!*.md'`
+
+### Supplier joins (A51)
+- `supplier_joins.py` and `dashboard/supplier-joins.html`, `dashboard/supplier-joins.js`: active owner, preview then reason and press choice. `migrations/120_supplier_joins.sql` overlays supplier identity on current reads only. Undo on the page before using `migrations/down/120_supplier_joins_down.sql`. The event log survives rollback. Never repoint ledger foreign keys or historical receipt evidence.
+
+### Floor and office input feedback
+
+- `dashboard/save-feedback.js` keeps refusal messages visible and checks decimal input on dynamically added forms. `number_input.py` checks numeric strings before write requests reach the handlers.
+- Ship order matching uses `resolution.py`. Supplier marks use the read-only `/trace/lot-options` lookup in `main.py` from `dashboard/traceability.html`. Check with `tests/test_screen_input.py`.

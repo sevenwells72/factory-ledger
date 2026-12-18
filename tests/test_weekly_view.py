@@ -456,7 +456,9 @@ def test_a_quantity_corrected_after_shipping_is_listed_with_old_new_shipped_and_
     assert done.status_code == 200, done.text
     line = row(weekly(client), kind='order_quantity_corrected')
     assert (line['who_en'], line['note'], line['receipt_number'], line['highlighted']) == (
-        'Luz', 'The customer PO says another quantity', done.json()['receipt_number'], False)
+        'Luz', 'The customer PO says another quantity', done.json()['receipt_number'], True)
+    assert line['why'] == [{'code':'AFTER_SHIPPING','en':'Ordered quantity corrected after shipping',
+                            'es':'Cantidad pedida corregida después del envío'}]
     assert texts(line)[0].endswith(': 50 lb → 75 lb ordered') and texts(line, 'es')[0].endswith(': 50 lb → 75 lb pedidas')
     assert texts(line)[1] == '50 lb shipped; the shipment and the stock did not change'
     assert not [r for r in weekly(client)['rows'] if r['kind'] == 'order_changed']                  # listed once
@@ -613,5 +615,5 @@ def test_the_script_runs_the_weekly_rule_with_the_others(monkeypatch, capsys):
     monkeypatch.setattr(person_notices, 'deliver', lambda transaction: {'status': next(passes), 'count': 1})
     assert notice_reminders.main([], sleep=naps.append) == 0
     assert seen == [(MONDAY, [*person_notices.REMINDER_RULES, notice_reminders.WEEKLY_RULE, notice_reminders.PURCHASE_RULE,
-                              notice_reminders.READY_RULE])]
+                              notice_reminders.READY_RULE, notice_reminders.DRAFT_RULE])]
     assert naps == [0, 45]                                                       # tried again once, then done

@@ -19,7 +19,7 @@ await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 
 const page = await context.newPage();
 // Read-only ledger counts from the LOCAL fixture database (never staging/prod).
 const dbUrl = process.env.TEST_DATABASE_URL || '';
-assert.ok(/^postgresql:\/\/(localhost|127\.0\.0\.1)[:/].*fl_make_simplify_/.test(dbUrl), 'TEST_DATABASE_URL must be the local fl_make_simplify_ DB');
+assert.ok(/^postgresql:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/factory_ledger_test_make_simplify_\w*$/.test(dbUrl), 'TEST_DATABASE_URL must be the local factory_ledger_test_make_simplify_ DB');
 const sql = q => execFileSync('psql', [dbUrl, '-X', '-A', '-t', '-c', q], { encoding: 'utf8' }).trim();
 const makesFor = attempt => Number(sql(`SELECT count(*) FROM transactions t JOIN write_tickets wt ON wt.id=t.ticket_id WHERE t.type='make' AND wt.payload->>'entry_attempt_id'='${attempt}'`));
 const errors = [], posts = [];

@@ -1,14 +1,14 @@
 """Seed synthetic BS / CNS catalog data and serve the real app for the archive screenshots.
 
 Local only: refuses any host but localhost and any database not named
-fl_archive_browser_*. Never reads production credentials. Product names come
+factory_ledger_test_archive_browser_*. Never reads production credentials. Product names come
 from dashboard/dashboard_config.json so the real on-hand panels fill in; the
 BS quantities mirror the production read-only dry run of 2026-11-09, and
 Sunflower Seeds carries 2,114 lb. The four 6x8 OZ cases start archived, as in
 production (row 152). One old Made record (2026-07-29) consumes BS items so the
 history view can be checked after archiving.
 
-Run with TEST_DATABASE_URL=postgresql://localhost:5432/fl_archive_browser_<x>
+Run with TEST_DATABASE_URL=postgresql://localhost:5432/factory_ledger_test_archive_browser_<x>
 and the pinned test interpreter; then tests/visual/run-archive-screenshots.mjs.
 """
 import json
@@ -25,7 +25,9 @@ sys.path.insert(0, str(ROOT))
 url = os.environ['TEST_DATABASE_URL']
 parsed = urlsplit(url)
 assert parsed.hostname in ('localhost', '127.0.0.1')
-assert parsed.path.startswith('/fl_archive_browser_'), 'Dedicated browser database required'
+if parsed.query or not parsed.path.startswith('/factory_ledger_test') or not parsed.path[1:].isidentifier():
+    raise ValueError('Use a dedicated local factory_ledger_test database')
+assert parsed.path.startswith('/factory_ledger_test_archive_browser_'), 'Dedicated browser database required'
 os.environ.update(DATABASE_URL=url, API_KEY='archive-browser-machine', DASHBOARD_API_KEY='archive-browser-read',
                   PERSON_SELECT_ENABLED='0', KEY_SESSIONS_ENABLED='0', PIN_SIGNIN_ENABLED='0',
                   PACKING_SLIP_SIGNING_KEY='archive-browser-signing')

@@ -331,6 +331,14 @@ def test_service_line_excluded_and_voided_physical_ship_diverges(db_cursor, clie
         json={"event_type": "void", "reason": "readiness divergence test"},
     )
     assert voided.status_code == 200, voided.text
+    current = client.get(f"/sales/orders/{order_id}").json()
+    assert current['status'] == 'confirmed'
+    assert current['shipped_recorded_lb'] == current['shipped_effective_lb'] == 0
+    assert current['fulfillment_diverged'] is False
+
+    # Simulate a pre-fix void so the historical divergence warning remains covered.
+    db_cursor.execute("UPDATE sales_order_lines SET quantity_shipped_lb=100, line_status='fulfilled' WHERE id=%s", (physical_line,))
+    db_cursor.execute("UPDATE sales_orders SET status='shipped' WHERE id=%s", (order_id,))
     dispatch = client.get("/sales/orders/fulfillment-check", params={"order_id": order_id})
     assert dispatch.status_code == 200, dispatch.text
     order = next(row for row in dispatch.json()["orders"] if row["order_id"] == order_id)

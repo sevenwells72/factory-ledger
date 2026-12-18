@@ -99,7 +99,7 @@ await page.waitForFunction(() => !document.querySelector('#batch-inventory').inn
 
 // ── The rest of the BS items with the one-off data script (as for production) ──
 const db = process.env.TEST_DATABASE_URL;
-assert.match(db, /^postgresql:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/fl_archive_browser_/);
+assert.match(db, /^postgresql:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/factory_ledger_test_archive_browser_\w*$/);
 const dry = execFileSync('.venv-test/bin/python', ['scripts/archive_bs_items.py'], { env: { ...process.env, DATABASE_URL: db }, encoding: 'utf8' });
 const count = Number(/(\d+) to archive/.exec(dry)[1]);
 assert.equal(count, 26, dry);
