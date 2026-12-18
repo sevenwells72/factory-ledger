@@ -83,13 +83,12 @@ def register_routes(app, api):
                             (key, product_id, amount, actor))
                 if not cur.fetchone():
                     conflict()
-            if not person_notices.notify(api, cur, to=['Michael'], kind='stock_levels',
+            person_notices.notify(api, cur, to=['Michael'], kind='stock_levels',
                     source_key='stock_levels:'+key, subject='Low stock amounts are ready for review',
                     body='Arturo sent a list. Review each amount and approve or change it.',
                     subject_es='Hay niveles de existencias bajas para revisar',
                     body_es='Arturo envió una lista. Revisa cada cantidad y apruébala o cámbiala.',
-                    link='stock-levels.html'):
-                conflict()
+                    link='stock-levels.html')
             return dict(saved=len(amounts))
 
     @app.post('/stock-levels/{proposal_id}/approve')
