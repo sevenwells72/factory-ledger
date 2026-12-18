@@ -401,3 +401,17 @@ test('a refusal that comes back as an error of the draft itself has the button; 
 for(const path of ['/adjust/prepare','/inventory/found/prepare','/pack/prepare'])test(`${path} never offers the delivery button`,async()=>{
   const h=await harness({path,canCommit:false,onPrepare:()=>({blockers:[refusal('LOT_CODE_TAKEN')]})});assert.equal(h.button('Receive as a new lot'),undefined);
 });
+// 132 (owner, 2026-12-17): a shipped lot may be confirmed by the supplier lot number on the bag, only where the draft allows it.
+test('the supplier lot number is offered only for the lots the draft marks, and is sent as typed',async()=>{
+  const draft={input_plan:[{product_id:1,product_name:'Crumbs 50 LB',lot_id:11,lot_code:'26-09-24-ABCD-001',supplier_lot_confirm:true},{product_id:1,product_name:'Crumbs 50 LB',lot_id:12,lot_code:'26-10-02-ABCD-001'},{product_id:1,product_name:'Crumbs 50 LB',lot_id:13,lot_code:'26-10-09-ABCD-001',supplier_lot_confirm:false}]};
+  const h=await harness({path:'/ship/prepare',draft,canCommit:false}),methods=h.all(node=>node.tag==='select'&&node.children.some(o=>o.value==='last4')),values=h.all(node=>node.tag==='input'&&node.autocomplete==='off');
+  assert.deepEqual(methods.map(m=>m.children.map(o=>o.value)),[['last4','full_code','pallet','supplier_lot'],['last4','full_code','pallet'],['last4','full_code','pallet']]);
+  assert.deepEqual(methods[0].children.at(-1).labels,['Supplier lot number on the bag','Número de lote del proveedor en la bolsa']);
+  methods[0].value='supplier_lot';values[0].value=' 4471b ';methods[1].value='full_code';values[1].value='26-10-02-ABCD-001';methods[2].value='last4';values[2].value='-001';
+  await h.button('Check confirmations → new draft').onclick();await flush();
+  assert.deepEqual(h.requests[1].body.lot_confirmations,[{lot_id:11,method:'supplier_lot',value:' 4471b '},{lot_id:12,method:'full_code',value:'26-10-02-ABCD-001'},{lot_id:13,method:'last4',value:'-001'}]);
+});
+test('a Make or Pack draft never offers the supplier lot number',async()=>{
+  const h=await harness({draft:makeDraft,canCommit:false});
+  assert.equal(h.all(node=>node.tag==='option'&&node.value==='supplier_lot').length,0);
+});
