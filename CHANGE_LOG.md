@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 20:12 — Ready for pickup email to the customer, reviewed and sent by Luz with one click (B47)
+- **File(s) changed:** `order_confirmation.py`, `order_drafts.py`, `permissions.py`, `order-confirmation.js`, `order-confirmation.html`, `dashboard.js`, `index.html`, `test_pickup_email.py`, `test_pickup_email_ui.js`, `test_named_actor_writes.py`, `routes.jsonl`, `openapi.jsonl`, `order-drafts.md`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** The order confirmation module now also writes a ready for pickup email: same review screen (kind=pickup), same rules (one reviewed attempt reserved before sending, never automatic, second copy only after confirming, uncertain result checked by the owner), same table with the kind kept inside the stored envelope, and the same off switch ORDER_CONFIRMATION_EMAIL_ENABLED, which stays off. It may be sent only for an open order that is Ready with something left to ship. New routes under /order-pickup-emails. No database change
+- **Why:** The missing part of requirement B47 (Michael, 2026-12-17); no email may reach a customer until Michael turns the switch on
+
+---
+
 ## 2026-12-17 19:34 — Completion mode: questions go to GitHub issues and an hourly question desk; no session waits in chat
 - **File(s) changed:** `docs/process/COMPLETION-MODE.md`
 - **What changed:** Added section 8: a session with a question opens a GitHub issue labelled question, keeps working with the most cautious choice, and checks back. An hourly Claude question desk answers from recorded decisions and labels the rest needs-michael. Releases, production database changes, stock corrections, owner-only buttons, messages and new business rules are never answered by the desk. Documents only.

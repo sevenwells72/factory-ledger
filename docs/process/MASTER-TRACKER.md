@@ -9,8 +9,8 @@ The one list of everything left to finish. The 81 requirements come from the Dec
 | Status | Count |
 |---|---|
 | LIVE | 32 |
-| BUILT, WAITING | 6 |
-| PARTLY BUILT | 22 |
+| BUILT, WAITING | 7 |
+| PARTLY BUILT | 21 |
 | NOT STARTED | 14 |
 | REPLACED | 7 |
 | **All** | **81** |
@@ -69,7 +69,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B44 | Save dictated sales orders as drafts | PARTLY BUILT | Order intake | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). `fl_assistant.py` prepares a real order. PR #351 `order_drafts.py` has no dictation handoff. | B22 |
 | B45 | Remind Luz then Michael | BUILT, WAITING in pull request 351 |  | `order_drafts.py` counts one and two full working days. | B22, B18, B20 |
 | B46 | Take orders by email or phone | PARTLY BUILT | Order intake | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). PR #351 `order_drafts.py` keeps a note and file. Forwarding, automatic reading and unclear-field flags are missing. | B22, inbound email |
-| B47 | Send customer emails | PARTLY BUILT | Small gaps | PR #351 `order_confirmation.py` sends reviewed confirmations. Pickup email is missing. | B18 |
+| B47 | Send customer emails | BUILT, WAITING | Small gaps | Order confirmation is live (pull request 351). The "ready for pickup" email is built (`order_confirmation.py`, same off switch, stays off; no database change) and waits for review, Michael's yes on the wording and the release. | B18 |
 | B48 | Warn about similar orders | LIVE |  | `test_similar_order_warning.py` covers matching products within three days. | None |
 | B49 | Show short order names and PO | LIVE |  | `so-list.js` shows customer, wanted date, short number and PO. | None |
 | B50 | Search and filter all orders | LIVE |  | `test_orders_list_search.py` and `so-list.js` cover shipped orders, filters and late rows. | None |
