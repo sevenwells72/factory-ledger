@@ -222,16 +222,20 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
             # 105: a lot the worker named that is on hold is refused in plain words.
             lot_holds.refuse(cur,[row.get('lot_id')]+[c.get('lot_id') for c in row.get('lot_allocations') or []])
             if action=='ship_order':
-                allocation=api._sales_order_ship_plan(cur,p['id'],row['line_id'],qty,lock=lock,persist_expired=False,lot_allocations=row.get('lot_allocations'))
+                allocation=api._sales_order_ship_plan(cur,p['id'],row['line_id'],qty,lock=lock,persist_expired=False,lot_allocations=row.get('lot_allocations'),require_full=True)
                 allocated=allocation['lots']
                 if float(allocation['actual_ship_lb'])+api.BALANCE_EPSILON<qty:
                     stock_shortage(p, float(allocation['actual_ship_lb']), qty, order=True, api=api, cur=cur)
             else:
                 lots=api.available_lots_for_product(cur,p['id'],lock=lock,persist_expired=False)
-                lots=kosher_tiers.sale_lots(cur,p['id'],lots)
+                excluded=set()
+                lots=kosher_tiers.sale_lots(cur,p['id'],lots,customer_id=customer['id'],excluded=excluded)
                 if row.get('lot_id') is not None: lots=[l for l in lots if l['lot_id']==row['lot_id']]
                 allocation=api._takeable_deduction_plan(lots,qty)
                 if allocation['short_lb']>api.BALANCE_EPSILON:
+                    if excluded and (not row.get('lot_id') or row['lot_id'] in excluded):
+                        import kosher_oats
+                        kosher_oats.explain_regular()
                     stock_shortage(p, qty-float(allocation['short_lb']), qty, api=api, cur=cur)
                 allocated=[{'lot_id':r['lot']['lot_id'],'lot_code':r['lot']['lot_code'],'quantity_lb':r['quantity_lb']} for r in allocation['lots']]
             kosher_tiers.require_sources(cur,p,[take['lot_id'] for take in allocated])
@@ -508,7 +512,7 @@ def register_routes(app,api):
                 if not row or row['product_id']!=product_id:
                     wt.fail(404,'LINE_NOT_FOUND','This product does not match the shipment line. Check the order and choose the matching product.',
                             message_es='El producto no coincide con la línea del envío. Revisa el pedido y elige el producto correspondiente.')
-            lots=kosher_tiers.sale_lots(cur,product_id,api.available_lots_for_product(cur,product_id,line_id))
+            lots=kosher_tiers.sale_lots(cur,product_id,api.available_lots_for_product(cur,product_id,line_id),line_id=line_id)
             choices=[]
             for lot in lots:
                 own=min(float(lot['reserved_this_line_lot'] or 0),

@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:54 — B24 Let only Michael change Yoshon marks and leave Make unchanged
+- **File(s) changed:** `dashboard/office.html`, `dashboard/office.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`, `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `migrations/126_yoshon_marks.sql`, `migrations/down/126_yoshon_marks_down.sql`, `ship_tickets.py`, `stock_check.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_office_customer_ui.js`, `tests/test_office_ui.js`, `tests/test_sales_order_readiness.py`, `tests/test_update_notice.js`, `tests/test_yoshon_marks.py`, `wrong_lot_holds.py`
+- **What changed:** Audit marks under 126 in Office, preserve brand and tier protection and check repacks and competing marked and ordinary reservations. No Make customer choice or allowance button.
+- **Why:** Apply Michael’s decisions and address the review.
+
+---
+
 ## 2026-12-17 22:54 — B59 Compare both count weights exactly before promising an email
 - **File(s) changed:** `adjustment_alerts.py`, `exceptions_enforcement.py`, `tests/test_stock_counts.py`
 - **What changed:** Confirm the saved count and compare both amounts in pounds. Keep the 500 lb rule and test cases, bags, decimal boundaries and unrelated corrections.

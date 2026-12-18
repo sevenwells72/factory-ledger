@@ -247,7 +247,11 @@ def _structured_error(payload: dict, status_code: int) -> dict:
 
 @app.middleware("http")
 async def write_response_envelope(request, call_next):
-    response = await call_next(request)
+    token = kosher_oats.request_outputs.set({})
+    try:
+        response = await call_next(request)
+    finally:
+        kosher_oats.request_outputs.reset(token)
     if request.method not in _WRITE_ENVELOPE_METHODS:
         return response
     if "application/json" not in (response.headers.get("content-type") or ""):
@@ -741,13 +745,18 @@ def available_lots_for_product(
     lot_reserved = {}
     lot_reserved_others = {}
     lot_reserved_this_line = {}
-    foreign_sku = 0.0
+    foreign_sku = own_sku = 0.0
+    sku_orders = {}
     for row in allocations:
         qty = float(row["quantity_lb"] or 0)
         line_id = int(row["sales_order_line_id"])
         if row["lot_id"] is None:
             if so_line_id is None or line_id != int(so_line_id):
                 foreign_sku += qty
+                order_id = row["sales_order_id"]
+                sku_orders[order_id] = sku_orders.get(order_id, 0.0) + qty
+            else:
+                own_sku += qty
             continue
         lot_id = int(row["lot_id"])
         lot_reserved[lot_id] = lot_reserved.get(lot_id, 0.0) + qty
@@ -757,14 +766,41 @@ def available_lots_for_product(
             lot_reserved_others[lot_id] = lot_reserved_others.get(lot_id, 0.0) + qty
 
     result = []
-    for lot in fifo_lot_balances(cur, product_id):
+    lots = fifo_lot_balances(cur, product_id)
+    # Charge marked reservations against eligible stock before ordinary FIFO.
+    # Otherwise an older regular lot can hide a reservation on the only usable lot.
+    marked_sku = own_marked = 0.0
+    eligible = set()
+    if sku_orders and lots:
+        cur.execute("SELECT 1 FROM migration_markers WHERE name='126_yoshon_marks'")
+        if cur.fetchone() and yashan_season.in_season(cur):
+            cur.execute('''SELECT so.id FROM sales_orders so JOIN customers c ON c.id=so.customer_id
+                           WHERE so.id=ANY(%s) AND c.needs_yoshon''', (list(sku_orders),))
+            marked_sku = sum(sku_orders[r['id']] for r in cur.fetchall())
+            if kosher_tiers.sale_product(cur, product_id)['needs_yoshon']:
+                marked_sku = foreign_sku
+            if own_sku and kosher_tiers.sale_product(cur, product_id, line_id=so_line_id)['needs_yoshon']:
+                own_marked = own_sku
+            if marked_sku or own_marked:
+                regular = set(kosher_oats.regular_output_ids(cur))
+                usable = kosher_tiers.sale_lots(cur, product_id, [dict(l, lot_id=l['id']) for l in lots])
+                eligible = {l['id'] for l in usable} - regular
+                foreign_sku = max(0.0, foreign_sku - marked_sku)
+    for lot in lots:
         item = dict(lot)
         lot_id = int(item["id"])
         on_hand = float(item["available"] or 0)
         reserved_all = lot_reserved.get(lot_id, 0.0)
         unpinned = max(0.0, on_hand - reserved_all)
-        shadowed = min(foreign_sku, unpinned)
-        foreign_sku -= shadowed
+        protected = min(marked_sku, unpinned) if lot_id in eligible else 0.0
+        marked_sku -= protected
+        # This line's own eligible pounds remain takeable by it, but cannot
+        # be shadowed by a different order's ordinary SKU reservation.
+        own = min(own_marked, unpinned - protected) if lot_id in eligible else 0.0
+        own_marked -= own
+        ordinary = min(foreign_sku, unpinned - protected - own)
+        foreign_sku -= ordinary
+        shadowed = protected + ordinary
         item.update({
             "lot_id": lot_id,
             "on_hand": on_hand,
@@ -1061,6 +1097,7 @@ def _sales_order_ship_plan(
     lock: bool = True,
     persist_expired: bool = True,
     lot_allocations: Optional[list] = None,
+    require_full: bool = False,
 ) -> dict:
     """Plan one SO line, preserving explicit physical lots when supplied."""
     lots = available_lots_for_product(
@@ -1071,7 +1108,8 @@ def _sales_order_ship_plan(
         persist_expired=persist_expired,
         released_by=released_by,
     )
-    lots = kosher_tiers.sale_lots(cur, product_id, lots)
+    excluded = set()
+    lots = kosher_tiers.sale_lots(cur, product_id, lots, line_id=line_id, excluded=excluded)
     by_lot = {int(lot["lot_id"]): lot for lot in lots}
     allocations = _active_allocation_rows(cur, product_id)
     own_lot_rows = [
@@ -1109,6 +1147,8 @@ def _sales_order_ship_plan(
             raise HTTPException(422, {'error_code': 'INVALID_LOT_ALLOCATIONS',
                                      'message': 'Select each lot once; lot quantities must add up to the shipment quantity.'})
         for selected in lot_allocations:
+            if int(selected['lot_id']) in excluded:
+                kosher_oats.explain_regular()
             lot = by_lot.get(int(selected['lot_id']))
             qty = float(selected['quantity_lb'])
             own_cover = min(float(lot['reserved_this_line_lot'] or 0),
@@ -1153,6 +1193,8 @@ def _sales_order_ship_plan(
             add_lot_take(lot, take)
             remaining -= take
 
+    if require_full and remaining > BALANCE_EPSILON and excluded:
+        kosher_oats.explain_regular()
     actual_ship = max(0.0, float(requested_lb) - remaining)
     lot_allocated_take = sum(item["quantity_lb"] for item in allocation_takes)
     sku_cover_needed = max(0.0, actual_ship - lot_allocated_take)
@@ -1840,6 +1882,36 @@ def _validate_allocation_addition(
     product_coverable = max(0.0, on_hand - product_allocated)
     coverable = min(line_coverable, product_coverable)
 
+    product = kosher_tiers.sale_product(cur, product_id, line_id=line["line_id"])
+    restricted = set(kosher_oats.regular_output_ids(cur)) if product and product["needs_yoshon"] else set()
+    # An ordinary pin must still leave enough eligible, unpinned stock for
+    # other customers' marked SKU reservations. They can move between eligible lots.
+    protected_pin_limit = None
+    if lot_id is not None and not restricted and product_allocated > BALANCE_EPSILON:
+        cur.execute("SELECT 1 FROM migration_markers WHERE name='126_yoshon_marks'")
+        if cur.fetchone() and yashan_season.in_season(cur):
+            cur.execute('''SELECT COALESCE(sum(a.quantity_lb),0) AS lb FROM sales_order_allocations a
+                           JOIN sales_orders so ON so.id=a.sales_order_id
+                           JOIN customers c ON c.id=so.customer_id
+                           WHERE a.product_id=%s AND a.lot_id IS NULL AND a.status='active'
+                             AND (a.expires_at IS NULL OR a.expires_at>clock_timestamp())
+                             AND c.needs_yoshon''', (product_id,))
+            reserved = float(cur.fetchone()['lb'])
+            if reserved:
+                regular = set(kosher_oats.regular_output_ids(cur))
+                eligible = {lot['lot_id']: lot['takeable_unpinned'] for lot in
+                            kosher_tiers.sale_lots(cur, product_id, available_lots_for_product(cur, product_id))
+                            if lot['lot_id'] not in regular}
+                if lot_id in eligible:
+                    protected_pin_limit = max(0.0, sum(eligible.values()) - reserved)
+    if restricted:
+        # A reservation by SKU needs the same usable pounds as an explicit lot.
+        usable = kosher_tiers.sale_lots(cur, product_id, available_lots_for_product(cur, product_id),
+                                        line_id=line['line_id'])
+        free = sum(lot["takeable"] for lot in usable)
+        if lot_id is None and free + BALANCE_EPSILON < quantity_lb <= coverable:
+            kosher_oats.explain_regular()
+        coverable = min(coverable, free)
     lot_coverable = None
     lot_code = None
     if lot_id is not None:
@@ -1863,8 +1935,9 @@ def _validate_allocation_addition(
                 lot_id=lot_id,
                 product_id=product_id,
             )
-        cur.execute('SELECT kosher_tier FROM products WHERE id=%s',(product_id,))
-        kosher_tiers.require_sources(cur,cur.fetchone(),[lot_id])
+        kosher_tiers.require_sources(cur, product, [lot_id])
+        if lot_id in restricted:
+            kosher_oats.explain_regular()
         lot_code = lot["lot_code"]
         cur.execute(
             """SELECT COALESCE(SUM(quantity_lb), 0) AS allocated
@@ -1875,6 +1948,10 @@ def _validate_allocation_addition(
         )
         lot_allocated = float(cur.fetchone()["allocated"] or 0)
         lot_coverable = max(0.0, lot_on_hand(cur, lot_id) - lot_allocated)
+        if protected_pin_limit is not None:
+            lot_coverable = min(lot_coverable, protected_pin_limit)
+        if restricted:
+            lot_coverable = next((lot['takeable'] for lot in usable if lot['lot_id'] == lot_id), 0.0)
         coverable = min(coverable, lot_coverable)
 
     if quantity_lb > coverable + BALANCE_EPSILON:
@@ -8409,8 +8486,14 @@ def _ship_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
     # inventory_shipped shrink below).
     if req.lot_code:
         lot_holds.refuse(cur, [lot['lot_id'] for lot in all_lots if lot['lot_code'].lower() == req.lot_code.lower()])
-    all_lots = kosher_tiers.sale_lots(cur, product['id'], all_lots)
+    excluded = set()
+    all_lots = kosher_tiers.sale_lots(cur, product['id'], all_lots, customer_id=customer_id, excluded=excluded)
     plan_lots = all_lots
+    if req.lot_code and excluded:
+        cur.execute('SELECT id FROM lots WHERE id=ANY(%s) AND lower(lot_code)=lower(%s)', (list(excluded),req.lot_code))
+        if cur.fetchone():
+            kosher_oats.explain_regular()
+        excluded.clear()
     if req.lot_code:
         plan_lots = [
             lot for lot in all_lots
@@ -8424,6 +8507,8 @@ def _ship_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
 
     plan = _takeable_deduction_plan(plan_lots, req.quantity_lb)
     if plan["short_lb"] > BALANCE_EPSILON:
+        if excluded:
+            kosher_oats.explain_regular()
         raise HTTPException(
             status_code=400,
             detail=f"Insufficient total inventory for {product['name']}. "
@@ -13970,11 +14055,16 @@ SALES_ORDER_READINESS_SQL = """
         GROUP BY l.id, l.product_id, l.lot_code, l.entry_source,
                  l.received_at, l.created_at
     ),
+    regular_outputs AS (
+        SELECT unnest(%s::integer[]) AS lot_id
+    ),
     on_hand_sku AS (
         -- A batch on hold cannot ship to anyone, so its stock does not count
         -- as enough (card B51). A held lot below zero still counts.
         SELECT product_id, COALESCE(SUM(on_hand_lb) FILTER (
-                   WHERE NOT (lot_id = ANY(%s::integer[]) AND on_hand_lb > 0)), 0) AS on_hand_lb
+                   WHERE NOT (lot_id = ANY(%s::integer[]) AND on_hand_lb > 0)), 0) AS on_hand_lb,
+               COALESCE(SUM(on_hand_lb) FILTER (
+                   WHERE lot_id IN (SELECT lot_id FROM regular_outputs) AND on_hand_lb > 0), 0) AS regular_only_lb
         FROM lot_balances
         GROUP BY product_id
     ),
@@ -13996,7 +14086,7 @@ SALES_ORDER_READINESS_SQL = """
     ),
     live_alloc AS (
         SELECT soa.sales_order_line_id AS line_id, soa.product_id, soa.lot_id,
-               soa.quantity_lb
+               soa.quantity_lb, soa.lot_id IN (SELECT lot_id FROM regular_outputs) AS regular_only
         FROM sales_order_allocations soa
         JOIN relevant_products rp ON rp.product_id = soa.product_id
         WHERE soa.status = 'active'
@@ -14005,6 +14095,7 @@ SALES_ORDER_READINESS_SQL = """
     alloc_by_line AS (
         SELECT line_id, product_id,
                SUM(quantity_lb) AS allocated_lb,
+               COALESCE(SUM(quantity_lb) FILTER (WHERE regular_only), 0) AS regular_reserved_lb,
                SUM(quantity_lb) FILTER (WHERE lot_id IS NULL) AS allocated_sku_lb,
                SUM(quantity_lb) FILTER (WHERE lot_id IS NOT NULL) AS allocated_lot_lb
         FROM live_alloc
@@ -14013,6 +14104,7 @@ SALES_ORDER_READINESS_SQL = """
     alloc_by_product AS (
         SELECT product_id,
                SUM(quantity_lb) AS allocated_product_lb,
+               COALESCE(SUM(quantity_lb) FILTER (WHERE regular_only), 0) AS regular_reserved_lb,
                SUM(quantity_lb) FILTER (WHERE lot_id IS NULL) AS allocated_product_sku_lb
         FROM live_alloc
         GROUP BY product_id
@@ -14062,13 +14154,21 @@ SALES_ORDER_READINESS_SQL = """
         -- Remaining is EFFECTIVE (ledger-posted shipments), as everywhere.
         SELECT sol.id AS line_id, sol.sales_order_id, sol.product_id,
                so.requested_ship_date,
+               ((to_jsonb(customer)->>'needs_yoshon')::boolean OR
+                (to_jsonb(product)->>'needs_yoshon')::boolean OR
+                ((to_jsonb(product)->>'needs_yoshon') IS NOT NULL AND
+                 (product.kosher_tier='extra_kosher' OR btrim(product.brand) IN ('Sunshine','Setton')))) AS needs_yoshon,
                COALESCE(sof.ready, false) AS order_ready,
                GREATEST(0, sol.quantity_lb - COALESCE(se.shipped_effective_lb, 0))
                    AS remaining_lb,
-               COALESCE(abl.allocated_lb, 0) AS allocated_lb
+               COALESCE(abl.allocated_lb, 0) AS allocated_lb,
+               COALESCE(abl.allocated_sku_lb, 0) AS sku_reserved_lb,
+               COALESCE(abl.regular_reserved_lb, 0) AS regular_reserved_lb
         FROM relevant_products rp
         JOIN sales_order_lines sol ON sol.product_id = rp.product_id
         JOIN sales_orders so ON so.id = sol.sales_order_id
+        JOIN customers customer ON customer.id = so.customer_id
+        JOIN products product ON product.id = sol.product_id
         LEFT JOIN sales_order_flags sof ON sof.so_number = so.order_number
         LEFT JOIN shipped_eff se ON se.line_id = sol.id
         LEFT JOIN alloc_by_line abl
@@ -14085,7 +14185,12 @@ SALES_ORDER_READINESS_SQL = """
         -- arithmetic; undated orders go last; ties break on creation order.
         SELECT c.*,
                COALESCE(oh.on_hand_lb, 0) AS on_hand_lb,
+               GREATEST(0, oh.regular_only_lb - COALESCE(abp.regular_reserved_lb, 0)) AS regular_only_lb,
                COALESCE(abp.allocated_product_lb, 0) AS allocated_product_lb,
+               COALESCE(abp.allocated_product_sku_lb, 0) AS all_sku_reserved_lb,
+               COALESCE(SUM(c.sku_reserved_lb) OVER (
+                   by_priority ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+               ), 0) AS prior_sku_reserved_lb,
                SUM(c.allocated_lb) OVER (PARTITION BY c.product_id)
                    AS competing_alloc_lb,
                COALESCE(SUM(c.allocated_lb) OVER (
@@ -14109,7 +14214,11 @@ SALES_ORDER_READINESS_SQL = """
         -- everyone after ALL active reservations, the same subtraction v2.1's
         -- coverable made (another order's reservation reduces this order's pool).
         SELECT w.*,
-               LEAST(w.allocated_lb, GREATEST(0,
+               LEAST(CASE WHEN w.needs_yoshon THEN
+                   w.allocated_lb - w.regular_reserved_lb - w.sku_reserved_lb
+                   + LEAST(w.sku_reserved_lb, GREATEST(0, w.on_hand_lb - w.allocated_product_lb
+                       + w.all_sku_reserved_lb - w.regular_only_lb - w.prior_sku_reserved_lb))
+                   ELSE w.allocated_lb END, GREATEST(0,
                    w.on_hand_lb
                    - (w.allocated_product_lb - w.competing_alloc_lb)
                    - w.prior_alloc_lb)) AS alloc_avail_lb,
@@ -14121,14 +14230,25 @@ SALES_ORDER_READINESS_SQL = """
                GREATEST(0, wa.remaining_lb - wa.alloc_avail_lb) AS need_lb
         FROM waterfall_alloc wa
     ),
+    eligible_need AS (
+        -- A customer-only requirement can first be known after a stock Make.
+        -- Limit marked demand to eligible stock before sharing the total pool.
+        SELECT wn.*, CASE WHEN needs_yoshon AND regular_only_lb > 0 THEN
+            LEAST(need_lb, GREATEST(0, pool_lb - regular_only_lb -
+                COALESCE(SUM(need_lb) FILTER (WHERE needs_yoshon) OVER (
+                    PARTITION BY product_id ORDER BY order_ready DESC, requested_ship_date ASC NULLS LAST,
+                    sales_order_id ASC, line_id ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0)))
+            ELSE need_lb END AS eligible_lb
+        FROM waterfall_need wn
+    ),
     availability AS (
         -- The unallocated pool is handed out in priority order; each line takes
         -- min(its need, what is left). The same pound is never given twice.
         SELECT wn.line_id, wn.priority_rank, wn.alloc_avail_lb,
-               LEAST(wn.need_lb, GREATEST(0, wn.pool_lb - COALESCE(SUM(wn.need_lb) OVER (
+               LEAST(wn.eligible_lb, GREATEST(0, wn.pool_lb - COALESCE(SUM(wn.eligible_lb) OVER (
                    by_priority ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
                ), 0))) AS share_lb
-        FROM waterfall_need wn
+        FROM eligible_need wn
         WINDOW by_priority AS (
             PARTITION BY wn.product_id
             ORDER BY wn.order_ready DESC, wn.requested_ship_date ASC NULLS LAST,
@@ -14345,7 +14465,9 @@ def _load_sales_order_readiness(cur, order_rows: list) -> tuple[dict, dict]:
     if not order_rows:
         return {}, {}
     order_ids = [int(row["id"]) for row in order_rows]
-    cur.execute(SALES_ORDER_READINESS_SQL, (order_ids, stock_check.held_lot_ids(cur), BALANCE_EPSILON))
+    held = stock_check.held_lot_ids(cur)
+    regular_only = sorted(set(kosher_oats.regular_output_ids(cur)) - set(held))
+    cur.execute(SALES_ORDER_READINESS_SQL, (order_ids, regular_only, held, BALANCE_EPSILON))
     inputs = cur.fetchall()
 
     order_meta = {int(row["id"]): row for row in order_rows}
@@ -16549,7 +16671,7 @@ def create_sales_order_allocation(
                 quantity = unallocated_need if req.quantity_lb is None else float(req.quantity_lb)
                 _validate_allocation_addition(cur, line, quantity)
                 to_allocate = quantity
-                for lot in kosher_tiers.sale_lots(cur, product_id, available_lots_for_product(cur, product_id, req.line_id)):
+                for lot in kosher_tiers.sale_lots(cur, product_id, available_lots_for_product(cur, product_id, req.line_id), line_id=req.line_id):
                     if to_allocate <= BALANCE_EPSILON:
                         break
                     take = min(to_allocate, float(lot["takeable"] or 0))

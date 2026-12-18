@@ -19,7 +19,7 @@ Groups 3 and 4 were already tested combined on the rehearsal branch, with databa
 |---|---|---|---|---|
 | Pallets | B28 pallet entry, then B11, B67, B13, B29, B69, B65, then B27, B66, B54 | Claude Code | Codex | Free |
 | Staging | B26 staging record, then B55, B43, B56, B57, B40, B41, then B39 (after 353 is live) | Codex | Claude Code | Free |
-| Small items | B36 low-stock levels, B24, B74, B77 (confirm, then build what is missing) | Codex, 2026-12-17 17:17 ET | Claude Code | Checked against main. B77 already works. B36, B24 and B74 need Michael’s decisions (see #362). |
+| Small items | B36 low-stock levels, B24, B74, B77 (confirm, then build what is missing) | Codex, 2026-12-17 17:17 ET | Claude Code | B24 review fixes in #367, B74 in #366, browser test in #363. Small gaps built from main on December 17 by Codex, ready for review. B59 #390, B23 #392, B25 #393, B37 #397 and B70 #396. Questions #388, #389 and #391. B77 already works. B36 waits for Arturo’s list of low-stock amounts. |
 
 ## Process jobs
 
@@ -37,4 +37,4 @@ Groups 3 and 4 were already tested combined on the rehearsal branch, with databa
 |---|---|
 | Board cards A31, A36, A39, A56; requirements B15, B63, B64 | Arturo's answers (Michael sends the messages) |
 | Board card A50 | Luz confirms the emails arrive |
-| B01, B59, B60, and whether to defer B31, B35, B44, B46, B73 | Michael's decisions |
+| B01, B60, and whether to defer B31, B35, B44, B46, B73 | Michael's decisions |
