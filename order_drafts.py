@@ -21,7 +21,10 @@ ROUTES = frozenset({
     ('GET', '/order-drafts/{draft_id}'), ('GET', '/order-drafts/{draft_id}/original'),
     ('POST', '/order-drafts/{draft_id}/discard'),
     ('GET', '/order-confirmations/{order_id}'), ('POST', '/order-confirmations/{order_id}/send'),
-    ('POST', '/order-confirmations/{order_id}/check')
+    ('POST', '/order-confirmations/{order_id}/check'),
+    # The "ready for pickup" email: same rules, same switch (order_confirmation.py).
+    ('GET', '/order-pickup-emails/{order_id}'), ('POST', '/order-pickup-emails/{order_id}/send'),
+    ('POST', '/order-pickup-emails/{order_id}/check')
 })
 
 

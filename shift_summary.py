@@ -555,6 +555,13 @@ def receipt_row(api, cur, catalog, number, day, *, receipt=None, ticket=None):
                          'lines': [{k: v for k, v in l.items() if k != 'is_service'} for l in lines],
                          'bol_reference': shipment.get('bol_reference') or payload.get('bol_reference'),
                          'proof_status': shipment.get('proof_status'), 'bins': [] if action == 'ship_bulk' else None}
+        # 132: lots confirmed by the supplier lot number on the bag. The key is there only when one was.
+        by_number = [{'lot': catalog.lot_ref(c['lot_id']), 'method': c['method'], 'value': c['value'],
+                      'matched_supplier_lot': c['matched_supplier_lot'],
+                      'confirmed_by': c['confirmed_by'], 'confirmed_by_es': c['confirmed_by_es']}
+                     for t in receipt['transactions'] for c in t.get('lot_confirmations') or [] if c.get('confirmed_by')]
+        if by_number:
+            row['detail']['lot_confirmations'] = by_number
         who = f'{order["so_number"]} {order["customer_name"]}' if order else (draft.get('customer') or '')
         photo_en = 'photo ✓' if shipment.get('proof_status') == 'complete' else 'photo pending'
         photo_es = 'foto ✓' if shipment.get('proof_status') == 'complete' else 'foto pendiente'

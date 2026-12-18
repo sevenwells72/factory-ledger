@@ -4,8 +4,23 @@
   const ui = FLLedger;
   ui.bind();
   const host = document.getElementById('content');
-  const id = Number(new URLSearchParams(location.search).get('order'));
-  const path = '/order-confirmations/' + id;
+  const query = new URLSearchParams(location.search);
+  const id = Number(query.get('order'));
+  // One screen for both customer emails. Anything but kind=pickup is the order confirmation.
+  const pickup = query.get('kind') === 'pickup';
+  const path = (pickup ? '/order-pickup-emails/' : '/order-confirmations/') + id;
+  const words = pickup
+    ? {title:['Ready for pickup email', 'Correo de listo para recoger'], send:['Send ready for pickup email', 'Enviar correo de listo para recoger'],
+       blocked:['This email can be sent when the order is open and marked Ready to ship.', 'Este correo se puede enviar cuando el pedido está abierto y marcado como listo para enviar.']}
+    : {title:['Confirmation email', 'Correo de confirmación'], send:['Send confirmation', 'Enviar confirmación'],
+       blocked:['Check that the order is not cancelled and has products and a date wanted.', 'Verifica que el pedido no esté cancelado y tenga productos y fecha deseada.']};
+  const heading = document.querySelector('h1');
+  if (heading) {
+    heading.dataset.en = words.title[0];
+    heading.dataset.es = words.title[1];
+    heading.textContent = words.title[ui.lang === 'es' ? 1 : 0];
+  }
+  document.title = words.title[0] + ' · Factory Ledger';
   let version = 0;
   function clear() {
     version++;
@@ -64,8 +79,9 @@
         }
       }
       if (!data.ready) {
-        ui.el('p', ui.t('Check that the order is not cancelled and has products and a date wanted.',
-          'Verifica que el pedido no esté cancelado y tenga productos y fecha deseada.'), panel);
+        // The pickup email says exactly which condition is missing; the server refuses for the same reason.
+        ui.el('p', data.blocked_message ? ui.t(data.blocked_message, data.blocked_message_es || data.blocked_message)
+          : ui.t(...words.blocked), panel);
         return;
       }
       const address = ui.el('input', undefined, ui.el('label', ui.t('To · check this address', 'Para · verifica la dirección'), panel));
@@ -91,7 +107,7 @@
         'El envío está desactivado. Pide al dueño que revise la configuración.'), panel);
       if (data.uncertain) ui.el('p', ui.t('Do not resend. Ask the owner to verify the previous attempt.',
         'No vuelvas a enviar. Pide al dueño que verifique el intento anterior.'), panel);
-      const send = ui.el('button', ui.t('Send confirmation', 'Enviar confirmación'), panel);
+      const send = ui.el('button', ui.t(...words.send), panel);
       send.type = 'button';
       send.className = 'primary';
       const check = () => { send.disabled = !data.enabled || data.uncertain || (repeat && !repeat.checked) || !address.value.trim(); };

@@ -7,6 +7,7 @@ from collections import defaultdict
 from datetime import datetime
 
 import kosher_tiers
+import lot_confirmation as a5
 
 
 def _times(row, *keys):
@@ -64,8 +65,9 @@ def load(api, cur, numbers, catalog):
             COALESCE((SELECT jsonb_agg(to_jsonb(l) ORDER BY l.id) FROM lot_rows l),'[]') AS lots,
             COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM shipment_rows s),'[]') AS shipments,
             COALESCE((SELECT jsonb_agg(to_jsonb(c) ORDER BY c.lot_id) FROM (
-                SELECT transaction_id,lot_id,method,value,actor_id,move_id,created_at
-                FROM transaction_lot_confirmations WHERE transaction_id IN (SELECT id FROM tx)) c),'[]') AS confirmations,
+                SELECT transaction_id,lot_id,method,value,actor_id,move_id,created_at,
+                       to_jsonb(tlc)->>'matched_supplier_lot' AS matched_supplier_lot   -- 132's column; NULL where it does not exist
+                FROM transaction_lot_confirmations tlc WHERE transaction_id IN (SELECT id FROM tx)) c),'[]') AS confirmations,
             COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.ingredient_product_id) FROM (
                 SELECT transaction_id,ingredient_product_id,substitute_product_id,lot_id,reason_code,note,actor_id
                 FROM transaction_substitutions WHERE transaction_id IN (SELECT id FROM tx)) s),'[]') AS substitutions,
@@ -90,7 +92,7 @@ def load(api, cur, numbers, catalog):
     shipments = {r['ticket_id']: _times(r, 'proof_due_at') for r in data['shipments']}
     lines, confirmations, substitutions, transactions = (defaultdict(list) for _ in range(4))
     for r in data['lines']: lines[r['transaction_id']].append(r)
-    for r in data['confirmations']: confirmations[r['transaction_id']].append(_times(r, 'created_at'))
+    for r in data['confirmations']: confirmations[r['transaction_id']].append(a5.described(_times(r, 'created_at')))
     for r in data['substitutions']: substitutions[r['transaction_id']].append(r)
     for t in data['transactions']:
         _times(t, 'kosher_attested_at')

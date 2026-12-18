@@ -175,7 +175,7 @@
       const item={row,inputs,product,conversion};rows.push(item);
       const remove=ui.el('button',ui.t('Remove line','Quitar línea'),row);remove.type='button';remove.onclick=()=>{rows=rows.filter(r=>r!==item);row.remove();invalidate();};
     }
-    let lineHost,orderLines=[],askWhyDropped=null;
+    let lineHost,orderLines=[],askWhyDropped=null,readyState=null;
     const orderAction=['add_order_lines','update_order_line','cancel_order_line','correct_shipped_quantity','update_order_header','update_order_status','mark_order_ready','close_order','cancel_order','reopen_order'].includes(action);
     if(orderAction){
       choices.order=picker(fields,'order','Sales order','Pedido de venta','order',async (selected,requestOptions={})=>{
@@ -186,14 +186,26 @@
         try{const [order,options]=await Promise.all([ui.request('/sales/orders/'+selected.id,undefined,requestOptions),ui.request('/sales/orders/'+selected.id+'/office-options',undefined,requestOptions)]);
           if(generation!==orderGeneration||!form.isConnected)return;
           if(action==='mark_order_ready'){
-            let mark=String(readyIntent?.order_id)===String(selected.id)?readyIntent:null;
+            // Card B11: the box's visibility and its value come from one answer, the latest one. The order answer
+            // carries the mark, its note and where it came from; only an older server needs the list for the note,
+            // and then that list row is the one answer.
+            let mark=String(readyIntent?.order_id)===String(selected.id)?readyIntent:null,latest=order;
+            if(!mark&&Object.prototype.hasOwnProperty.call(order,'ready_note'))mark={ready:Boolean(order.ready),note:order.ready_note};
             if(!mark){
               const params=new URLSearchParams({state:order.state,limit:'200'});if(order.customer)params.set('customer',order.customer);
               const result=await ui.request('/sales/orders?'+params,undefined,requestOptions);if(generation!==orderGeneration||!form.isConnected)return;
               mark=(result.orders||[]).find(row=>String(row.order_id)===String(selected.id));
               if(!mark||!Object.prototype.hasOwnProperty.call(mark,'note'))throw ui.problem(ui.t('The ready-to-ship note could not be loaded. Choose the order again.','No se pudo cargar la nota de listo para enviar. Elige el pedido otra vez.'));
+              latest={...mark,ready_from_pallets:Boolean(result.ready_from_pallets)};
             }
-            controls.ready.checked=Boolean(mark.ready);controls.note.value=mark.note||'';readyLoaded=selected.id;readyIntent=null;
+            controls.note.value=mark.note||'';readyLoaded=selected.id;readyIntent=null;
+            // Card B11: Ready comes from the pallets. No box to tick; the state in words and a Pallets link.
+            // The box stays only for an old tick made by hand, to take it off. The note saves either way.
+            const view=logic.readyView(latest);readyState.replaceChildren();readyState.hidden=!view.words;
+            if(view.words)ui.el('span',ui.t(view.words[0],view.words[1]),readyState);
+            if(view.link){const link=ui.el('a',ui.t('Pallets','Tarimas'),readyState);link.href=view.link;link.className='nav-button';link.dataset.readyPallets='';}
+            if(controls.ready.parentElement)controls.ready.parentElement.hidden=!view.showBox;
+            controls.ready.checked=view.showBox?Boolean(mark.ready):view.ready;   // a hidden box is sent as Ready is: only the note changes
           }
           if(controls.line_id){orderLines=order.lines||[];controls.line_id.replaceChildren();ui.el('option',ui.t('Choose line','Elige línea'),controls.line_id).value='';if(action==='correct_shipped_quantity')shippedLineChoices(order.lines);else for(const line of order.lines||[])ui.el('option','#'+line.line_id+' · '+line.product+' · '+line.quantity_lb+' lb · '+line.line_status,controls.line_id).value=line.line_id;askWhyDropped?.();}
           if(controls.status&&action==='update_order_status'){controls.status.replaceChildren();for(const status of options.statuses||[])ui.el('option',ui.t(...(reasonText[status]||[status,status])),controls.status).value=status;}
@@ -232,7 +244,7 @@
       const why=field('reason','Why does it change? (required)','¿Por qué cambia? (requerido)','textarea',true);why.minLength=5;why.maxLength=500;
       const photo=field('paperwork_photo','Photo of the paperwork (required)','Foto del papel (requerida)','file',true);photo.accept='image/jpeg,image/png,image/webp';
     }
-    if(action==='mark_order_ready'){field('ready','Ready to ship','Listo para enviar','checkbox');field('note','Ready to ship note','Nota de listo para enviar','textarea');}
+    if(action==='mark_order_ready'){readyState=ui.el('p',undefined,fields);readyState.className='notice-meta';readyState.dataset.readyState='';readyState.hidden=true;field('ready','Ready to ship','Listo para enviar','checkbox');field('note','Ready to ship note','Nota de listo para enviar','textarea');}
     if(action==='update_order_status')select('status','New status — FL choices','Estado nuevo — opciones FL',[]).required=true;
     if(['close_order','cancel_order'].includes(action)){
       const reasons=action==='close_order'?[]:['customer_cancelled','cns_declined','duplicate','superseded','other'];
@@ -421,7 +433,7 @@
       row('Customer PO','PO del cliente',order.customer_po||ui.t('No PO','Sin PO'));
       const when=[order.created_date,order.created_time].filter(Boolean).join(' ');
       row('Created','Creado',ui.t(when+' · by '+(order.created_by||'(not recorded)'),when+' · por '+(order.created_by||'(no registrado)')));
-      row('State','Estado',ui.codeText(order.state,'en')+(order.state_reason?' ('+ui.codeText(order.state_reason,'en')+')':''));
+      const status=logic.statusWords(order),why=order.state==='cancelled'?reasonText[order.state_reason]:null;row('Status','Estado',ui.t(status[0]+(why?' ('+why[0]+')':''),status[1]+(why?' ('+why[1]+')':'')));   // card B27: the one status, in FL's words
       const lines=ui.el('ul',undefined,box);lines.className='duplicate-lines';
       for(const line of order.lines||[]){const qty=line.quantity!=null?line.quantity+' '+(line.unit||'')+' · ':'';ui.el('li',line.product+' — '+qty+lb(line.quantity_lb)+(line.line_status==='cancelled'?' (cancelled line)':''),lines);}
       if(!(order.lines||[]).length)ui.el('li',ui.t('No lines','Sin líneas'),lines);

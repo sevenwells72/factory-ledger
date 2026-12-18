@@ -107,6 +107,34 @@
     else for(const p of original.problems||[])if(p.blocks)out.push(p);
     return out;
   }
-  const api={actions,shippedLines,shippedPounds,dropsRest,permission,permitted,build,exactOrder,duplicateNote,duplicateBlockers,resolvedLine,customerChoice,existingCustomer,productChoices,expectedPounds};
+  // Card B11: when FL says Ready comes from the pallets (migration 130), the Ready form shows the state as
+  // words with a Pallets link. The box stays only for a tick made by hand before the rule, to take it off.
+  // `order` is the answer of GET /sales/orders/{id}.
+  // Card B27: the order's one status comes from FL with its words (`order_status: {code, en, es}`). This page
+  // prints them and keeps no status words of its own.
+  function statusWords(order){
+    const s=order&&order.order_status;
+    return s&&s.en?[s.en,s.es||s.en]:['Status not loaded','Estado no cargado'];
+  }
+  function readyView(order){
+    const on=Boolean(order&&order.ready_from_pallets),ready=Boolean(order&&(order.ready??order.floor_ready)),source=order&&order.ready_source||null;
+    const code=order&&order.order_status?order.order_status.code:null,status=statusWords(order);
+    // An open order with every line shipped in full reads Shipped: there is nothing to mark Ready, so no box.
+    if(order&&order.state==='open'&&code==='shipped')return {byPallets:on,showBox:false,ready,link:null,
+      words:[status[0]+'. Nothing is left to ship on this order, so it cannot be marked Ready.',status[1]+'. No queda nada por enviar en este pedido, así que no se puede marcar como listo.']};
+    if(!on)return {byPallets:false,showBox:true,ready,words:null,link:null};
+    if(ready&&!source)return {byPallets:true,showBox:true,ready,link:null,
+      words:['This Ready was ticked by hand before Ready came from the pallets. Untick it to take it off. It cannot be ticked again by hand.','Este Listo se marcó a mano antes de que Listo viniera de las tarimas. Quita la marca para retirarlo. No se puede volver a marcar a mano.']};
+    // Card B65: "Ready short" waits for the office; nothing can be printed until "Ship as it is" is chosen on the Pallets page.
+    const chosen=order&&order.short_approval;
+    const words=source==='pallets_short'&&order.short_waiting?[status[0]+'. Nothing can be printed until Luz or Michael chooses "Ship as it is" on the Pallets page.',status[1]+'. No se puede imprimir nada hasta que Luz o Michael elijan "Enviar como está" en la página de Tarimas.']
+      :source==='pallets_short'&&chosen?[status[0]+' (chosen by '+(chosen.by||'the office')+'). The papers can be printed.',status[1]+' (elegido por '+(chosen.by||'la oficina')+'). Los papeles se pueden imprimir.']
+      :source==='pallets_short'&&order.short_at_door?[status[0]+'. Going out short, corrected at the door. No office step is needed.',status[1]+'. Sale incompleto, corregido en la puerta. No hace falta ningún paso de la oficina.']
+      :source==='pallets_short'?[status[0]+' (confirmed on the Pallets page).',status[1]+' (confirmado en la página de Tarimas).']
+      :ready?[status[0]+': the pallets match the order.',status[1]+': las tarimas coinciden con el pedido.']
+      :['Not ready. Ready is set from the pallets: open Pallets for this order and enter what is on each pallet.','No está listo. Listo se marca desde las tarimas: abre Tarimas en este pedido y registra lo que hay en cada tarima.'];
+    return {byPallets:true,showBox:false,ready,words,link:order.state==='open'?'pallets.html?order='+encodeURIComponent(order.order_id):null};
+  }
+  const api={statusWords,readyView,actions,shippedLines,shippedPounds,dropsRest,permission,permitted,build,exactOrder,duplicateNote,duplicateBlockers,resolvedLine,customerChoice,existingCustomer,productChoices,expectedPounds};
   if(typeof module!=='undefined')module.exports=api;root.FLOffice=api;
 })(typeof window==='undefined'?globalThis:window);

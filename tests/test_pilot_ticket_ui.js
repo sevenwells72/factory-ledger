@@ -11,7 +11,7 @@ class Element{
 }
 const descendants=node=>[node,...node.children.flatMap(descendants)];
 const plain=value=>JSON.parse(JSON.stringify(value));
-async function harness({formula=false,language='en',path='/make/prepare',draft={},canCommit=true,onPrepare,initialAttachment=null,initialPhoto=null,photoKind='correction_photo',payload={},result={receipt_number:'MK-261020-001',success:true}}={}){
+async function harness({formula=false,language='en',path='/make/prepare',draft={},canCommit=true,onPrepare,initialAttachment=null,initialConfirmations=[],initialPhoto=null,photoKind='correction_photo',payload={},result={receipt_number:'MK-261020-001',success:true}}={}){
   const host=new Element('main'),notice=new Element('div'),requests=[],failures=[],uploads=[],busy=[],attachments=[];let cancelled=0,edited=0,newLots=0;
   const labelled=new Set();
   const label=(node,value)=>{node.textContent=String(value??'');if(value?.en!==undefined){node.labels=[value.en,value.es];labelled.add(node);}else{delete node.labels;labelled.delete(node);}return node;};
@@ -19,7 +19,7 @@ async function harness({formula=false,language='en',path='/make/prepare',draft={
     async upload(file,kind){uploads.push({file,kind});return {attachment_id:91,kind};},
     async request(url,body){requests.push({url,body:plain(body)});if(url.includes('/commit'))return plain(result);return {ticket:'ticket-1',payload_hash:'hash-1',draft:plain(draft),actor:{name:'Arturo'},can_commit:canCommit,...(onPrepare?onPrepare(body):{})};}};
   const root={FLLedger:ui,addEventListener(){},matchMedia:()=>({matches:true})};if(formula)vm.runInNewContext(fs.readFileSync('dashboard/make-formula.js','utf8'),{window:root});vm.runInNewContext(source,{window:root,document:{getElementById:()=>notice},FLReceipts:{link:receipt=>'receipt.html?number='+receipt,page:name=>name}});
-  const controller=ui.ticketCard(host,path,{client_source:'dashboard',...plain(payload)},{initialAttachment,initialPhoto,photoKind,onAttachment(attachment){attachments.push(attachment);},onCancel(){cancelled++;},onEdit(){edited++;},onNewLot(){newLots++;},onBusy(value){busy.push(value);}});await flush();
+  const controller=ui.ticketCard(host,path,{client_source:'dashboard',...plain(payload)},{initialAttachment,initialPhoto,initialConfirmations,photoKind,onAttachment(attachment){attachments.push(attachment);},onCancel(){cancelled++;},onEdit(){edited++;},onNewLot(){newLots++;},onBusy(value){busy.push(value);}});await flush();
   const all=predicate=>descendants(host).filter(predicate),find=predicate=>all(predicate)[0],button=text=>find(node=>node.tag==='button'&&node.textContent===text);
   return {host,ui,controller,requests,failures,uploads,busy,attachments,all,find,button,switchLanguage(lang){ui.lang=lang;ui.relabel();},get cancelled(){return cancelled;},get edited(){return edited;},get newLots(){return newLots;}};
 }
@@ -461,4 +461,114 @@ test('B74 an empty row does not inherit Yoshon pounds before a regular lot is ch
   assert.equal(h.find(n=>n.name==='bag_lb').value,'');
   assert.ok(h.controller.entries().issue);
   assert.deepEqual(plain(h.controller.entries().lines[0].bags),[]);
+});
+// 132 (owner, 2026-12-17): a shipped lot may be confirmed by the supplier lot number on the bag, only where the draft allows it.
+test('the supplier lot number is offered only for the lots the draft marks, and is sent as typed',async()=>{
+  const draft={input_plan:[{product_id:1,product_name:'Crumbs 50 LB',lot_id:11,lot_code:'26-09-24-ABCD-001',supplier_lot_confirm:true},{product_id:1,product_name:'Crumbs 50 LB',lot_id:12,lot_code:'26-10-02-ABCD-001'},{product_id:1,product_name:'Crumbs 50 LB',lot_id:13,lot_code:'26-10-09-ABCD-001',supplier_lot_confirm:false}]};
+  const h=await harness({path:'/ship/prepare',draft,canCommit:false}),methods=h.all(node=>node.tag==='select'&&node.children.some(o=>o.value==='last4')),values=h.all(node=>node.tag==='input'&&node.autocomplete==='off');
+  assert.deepEqual(methods.map(m=>m.children.map(o=>o.value)),[['last4','full_code','pallet','supplier_lot'],['last4','full_code','pallet'],['last4','full_code','pallet']]);
+  assert.deepEqual(methods[0].children.at(-1).labels,['Supplier lot number on the bag','Número de lote del proveedor en la bolsa']);
+  methods[0].value='supplier_lot';values[0].value=' 4471b ';methods[1].value='full_code';values[1].value='26-10-02-ABCD-001';methods[2].value='last4';values[2].value='-001';
+  await h.button('Check confirmations → new draft').onclick();await flush();
+  assert.deepEqual(h.requests[1].body.lot_confirmations,[{lot_id:11,method:'supplier_lot',value:' 4471b '},{lot_id:12,method:'full_code',value:'26-10-02-ABCD-001'},{lot_id:13,method:'last4',value:'-001'}]);
+});
+test('the words above the box follow the chosen way, in both languages',async()=>{
+  const draft={input_plan:[{product_id:1,product_name:'Crumbs 50 LB',lot_id:11,lot_code:'26-09-24-ABCD-001',supplier_lot_confirm:true},{product_id:1,product_name:'Crumbs 50 LB',lot_id:12,lot_code:'26-10-02-ABCD-001'}]};
+  const h=await harness({path:'/ship/prepare',draft,canCommit:false}),methods=h.all(node=>node.tag==='select'&&node.children.some(o=>o.value==='last4'));
+  const code=['Type the code from the lot label','Escribe el código de la etiqueta'],bag=['Type the supplier lot number from the bag','Escribe el número de lote del proveedor de la bolsa'];
+  const prompts=()=>h.all(node=>node.tag==='span'&&node.labels&&(node.labels[0]===code[0]||node.labels[0]===bag[0])).map(node=>[...node.labels]);
+  assert.deepEqual(prompts(),[code,code]);
+  methods[0].value='supplier_lot';methods[0].oninput();
+  assert.deepEqual(prompts(),[bag,code]);
+  methods[0].value='full_code';methods[0].oninput();
+  assert.deepEqual(prompts(),[code,code]);
+  // A draft that comes back with the supplier number already chosen opens with the right words.
+  const again=await harness({path:'/ship/prepare',draft,canCommit:false,initialConfirmations:[{lot_id:11,method:'supplier_lot',value:'4471B'}]});
+  assert.deepEqual(again.all(node=>node.tag==='span'&&node.labels&&(node.labels[0]===code[0]||node.labels[0]===bag[0])).map(node=>[...node.labels]),[bag,code]);
+});
+// Seam of B69 (papers recheck) and 132 (supplier lot number): "Check again" keeps the ticket when FL refuses.
+async function papersTicket(){
+  const draft={input_plan:[{product_id:1,product_name:'Crumbs 50 LB',lot_id:11,lot_code:'26-09-24-ABCD-001',supplier_lot_confirm:true}]};
+  const papers={blockers:[{code:'PAPERS_CHANGED',message:'The papers changed. Print them again.',message_es:'Los papeles cambiaron. Imprímelos otra vez.'}]};
+  const h=await harness({path:'/ship/prepare',draft,canCommit:false,initialConfirmations:[{lot_id:11,method:'supplier_lot',value:'4471B'}],onPrepare:()=>papers});
+  const answer=h.ui.request,again=()=>h.find(node=>node.dataset.papersAgain!==undefined);
+  const refuse=(code,message)=>{h.ui.request=async(url,body)=>{h.requests.push({url,body:plain(body)});throw Object.assign(Error(message),{result:{detail:{error_code:code,message}}});};};
+  const method=()=>h.find(node=>node.tag==='select'&&node.children.some(o=>o.value==='last4')),value=()=>h.find(node=>node.tag==='input'&&node.autocomplete==='off');
+  return {h,answer,again,refuse,method,value,papers};
+}
+test('"Check again" refused for the supplier lot number keeps the lot controls, so the worker can switch to the CNS code',async()=>{
+  const {h,answer,again,refuse,method,value}=await papersTicket();
+  assert.ok(again());assert.equal(method().value,'supplier_lot');assert.equal(h.button('Record').disabled,true);
+  refuse('SUPPLIER_LOT_ON_SEVERAL_LOTS','This supplier lot number is on more than one lot. Type the full CNS code.');
+  await again().onclick();await flush();
+  assert.deepEqual(h.requests.at(-1).body.lot_confirmations,[{lot_id:11,method:'supplier_lot',value:'4471B'}]);
+  assert.deepEqual(h.failures,['This supplier lot number is on more than one lot. Type the full CNS code.']);
+  // The ticket stands: the lot controls, their check button, Cancel and Edit; no dead-end "Try prepare again"; Record stays off.
+  assert.ok(method()&&value()&&h.button('Check confirmations → new draft')&&h.button('Cancel')&&h.button('Edit entry'));
+  assert.equal(h.button('Try prepare again'),undefined);assert.equal(h.button('Record').disabled,true);assert.equal(h.host.children[0]['aria-busy'],'false');
+  // The worker switches to the full CNS code and prepares again: FL gets the new confirmation.
+  h.ui.request=answer;method().value='full_code';value().value='26-09-24-ABCD-001';method().oninput();
+  await h.button('Check confirmations → new draft').onclick();await flush();
+  assert.deepEqual(h.requests.at(-1).body.lot_confirmations,[{lot_id:11,method:'full_code',value:'26-09-24-ABCD-001'}]);
+  assert.equal(method().value,'full_code');assert.ok(again());
+});
+test('"Check again" with the papers printed leads to Record; with the papers still changed it keeps its button',async()=>{
+  const {h,again,papers}=await papersTicket();
+  await again().onclick();await flush();
+  assert.equal(h.requests.length,2);assert.equal(h.requests[1].url,'/ship/prepare');assert.ok(again());assert.equal(h.button('Record').disabled,true);
+  assert.deepEqual(again().labels,['I printed them again. Check again','Ya los imprimí. Verificar otra vez']);
+  delete papers.blockers;papers.can_commit=true;
+  await again().onclick();await flush();
+  assert.equal(again(),undefined);assert.equal(h.button('Record').disabled,false);
+  await h.button('Record').onclick();assert.match(h.requests.at(-1).url,/\/commit$/);
+});
+test('a receipt says a lot was confirmed by the supplier lot number, what was typed and what is on file',()=>{
+  for(const [language,words,title] of [['en','Confirmed by supplier lot number 4471b (on file: 4471B)','Confirmed by'],['es','Confirmado con el número de lote del proveedor 4471b (registrado: 4471B)','Confirmado con']]){
+    ledger.lang=language;const html=ledger.draftHtml({lot_confirmations:[{method:'supplier_lot',value:'4471b',matched_supplier_lot:'4471B',confirmed_by:'Confirmed by supplier lot number 4471b (on file: 4471B)',confirmed_by_es:'Confirmado con el número de lote del proveedor 4471b (registrado: 4471B)'}]});
+    assert.ok(html.includes('data-en="Confirmed by supplier lot number 4471b (on file: 4471B)" data-es="Confirmado con el número de lote del proveedor 4471b (registrado: 4471B)">'+words+'</span>'),html);
+    assert.ok(html.includes('>'+title+'</dt>'),html);assert.ok(!html.includes('confirmed_by_es'));}
+  ledger.lang='en';
+});
+test('a Make or Pack draft never offers the supplier lot number',async()=>{
+  const h=await harness({draft:makeDraft,canCommit:false});
+  assert.equal(h.all(node=>node.tag==='option'&&node.value==='supplier_lot').length,0);
+});
+
+// Ship follows the pallets (rehearsal of 2026-12-18): the ticket says when it is not what is on the pallets.
+const NOT_AS_PALLETS={code:'SHIP_NOT_AS_PALLETS',message:'This ticket does not ship what is on the pallets. Granola: on the pallets 5 lb (1 case), on this ticket 10 lb (2 cases).',message_es:'Este envío no lleva lo que está en las tarimas. Granola: en las tarimas 5 lb (1 caja), en este envío 10 lb (2 cajas).'};
+test('a ticket that is not what is on the pallets: the blocker in both languages with its own "Check again", and Record stays off',async()=>{
+  for(const [language,words] of [['en',NOT_AS_PALLETS.message],['es',NOT_AS_PALLETS.message_es]]){
+    const answer={blockers:[NOT_AS_PALLETS]},h=await harness({language,path:'/ship/prepare',draft:{},canCommit:false,onPrepare:()=>answer});
+    const record=()=>h.find(node=>node.tag==='button'&&node.labels?.[0]==='Record'),blocker=h.find(node=>node.dataset.blocker==='SHIP_NOT_AS_PALLETS'),again=()=>h.find(node=>node.dataset.palletsAgain!==undefined);
+    assert.equal(blocker.textContent,words);assert.equal(blocker.className,'bad');assert.equal(record().disabled,true);
+    assert.deepEqual(again().labels,['I corrected the pallets. Check again','Ya corregí las tarimas. Verificar otra vez']);
+    assert.equal(h.find(node=>node.dataset.papersAgain!==undefined),undefined);
+    // The pallets are corrected on the Pallets page: FL is asked again with the same entry, and the draft can be recorded.
+    delete answer.blockers;answer.can_commit=true;
+    await again().onclick();await flush();
+    assert.equal(h.requests.at(-1).url,'/ship/prepare');assert.equal(again(),undefined);assert.equal(record().disabled,false);
+  }
+});
+test('Record refused because a pallet came off after the draft: FL\'s blockers stand on the ticket, the papers and the load together',async()=>{
+  const h=await harness({path:'/ship/prepare',draft:{},canCommit:true});
+  const papers={code:'PAPERS_CHANGED',message:'The papers changed. Print them again.',message_es:'Los papeles cambiaron. Imprímelos otra vez.',papers:['packing_slip']};
+  const refuse=detail=>{h.ui.request=async(url,body)=>{h.requests.push({url,body:plain(body)});throw Object.assign(Error(detail.message),{status:409,result:{detail}});};};
+  refuse({error_code:'PAPERS_CHANGED',message:papers.message,message_es:papers.message_es,papers:papers.papers,blockers:[papers,NOT_AS_PALLETS]});
+  await h.button('Record').onclick();await flush();
+  assert.deepEqual(h.all(node=>node.dataset.blocker!==undefined&&node.dataset.blocker!=='').map(node=>node.dataset.blocker),['PAPERS_CHANGED','SHIP_NOT_AS_PALLETS']);
+  assert.ok(h.find(node=>node.dataset.papersAgain!==undefined));assert.ok(h.find(node=>node.dataset.palletsAgain!==undefined));
+  assert.equal(h.button('Record').disabled,true);assert.deepEqual(h.failures,[]);
+  // Only the load differs (a server answer without the list still shows its words).
+  const only=await harness({path:'/ship/prepare',draft:{},canCommit:true});
+  only.ui.request=async(url,body)=>{only.requests.push({url,body:plain(body)});throw Object.assign(Error(NOT_AS_PALLETS.message),{status:409,result:{detail:{error_code:'SHIP_NOT_AS_PALLETS',message:NOT_AS_PALLETS.message,message_es:NOT_AS_PALLETS.message_es}}});};
+  await only.button('Record').onclick();await flush();
+  assert.equal(only.find(node=>node.dataset.blocker==='SHIP_NOT_AS_PALLETS').textContent,NOT_AS_PALLETS.message);
+  assert.ok(only.find(node=>node.dataset.palletsAgain!==undefined));assert.equal(only.find(node=>node.dataset.papersAgain!==undefined),undefined);
+});
+test('without the shipment check the same words are a plain note on the ticket: no tick box, Record stays on',async()=>{
+  const h=await harness({path:'/ship/prepare',draft:{},canCommit:true,onPrepare:()=>({warnings:[{...NOT_AS_PALLETS,requires_ack:false}]})});
+  const note=h.find(node=>node.dataset.warningInfo==='SHIP_NOT_AS_PALLETS');
+  assert.equal(note.textContent,NOT_AS_PALLETS.message);assert.equal(note.className,'notice');
+  assert.equal(h.find(node=>node.dataset.warning==='SHIP_NOT_AS_PALLETS'),undefined);assert.equal(h.button('Record').disabled,false);
+  assert.equal(h.find(node=>node.dataset.palletsAgain!==undefined),undefined);
 });

@@ -7,6 +7,10 @@ import supplier_joins
 from datetime import datetime
 from typing import Literal
 
+import time
+
+import psycopg2
+import psycopg2.errors
 from fastapi import HTTPException
 from pydantic import BaseModel, conint, constr
 
@@ -24,6 +28,122 @@ class LotConfirmation(BaseModel):
         extra = 'forbid'
 
 
+class ShipLotConfirmation(LotConfirmation):
+    """Shipments only (owner, 2026-12-17): also the supplier lot number printed on the bag."""
+    method: Literal['last4', 'full_code', 'scan', 'pallet', 'different_lot', 'selected', 'supplier_lot']
+
+
+# Migration 132 lets transaction_lot_confirmations store method 'supplier_lot'.
+SUPPLIER_LOT_MARKER = '132_confirm_by_supplier_lot'
+
+
+def supplier_lot_live(cur):
+    cur.execute('SELECT 1 FROM migration_markers WHERE name=%s', (SUPPLIER_LOT_MARKER,))
+    return cur.fetchone() is not None
+
+
+# ── Locks for a shipment confirmed by a supplier lot number (132) ────────────
+# "Exactly one lot of the product carries this number" must still be true when the shipment
+# posts. A ship Record already locks every EXISTING lot row of its products, so nothing can
+# change a number on those meanwhile. What it could not see is a number arriving on ANOTHER lot:
+#   - a new lot from a receipt       -> every receipt takes pg_advisory_xact_lock(1)
+#   - a new lot from a found entry   -> every found entry takes pg_advisory_xact_lock(2)
+#   - a lot moved in from another product, or a number written by a supplier lot correction
+#                                    -> those take NUMBER_WRITES_LOCK (only with marker 132)
+# A shipment that uses the method takes all three at Record, after its own ticket row and before
+# any lot or order row lock, and holds them to the end of its transaction
+# (`lock_for_supplier_lot_proof`). Prepare takes none: its check is a first look, and an identical
+# prepare that held them while waiting for the Record's ticket row would deadlock with the Record. The writers take theirs before
+# their row locks too, so the order is the same on both sides and cannot deadlock.
+# Shipments confirmed any other way take none of them.
+# Still open, by decision: a supplier join (two suppliers declared one) or its undo recorded
+# during such a Record can change whether merged stock counts as one supplier lot. It changes no
+# number, and the next check sees it.
+NUMBER_WRITES_LOCK = "SELECT pg_advisory_xact_lock(hashtextextended('supplier-lot-number-writes', 132))"
+RECORD_LOCKS = ('SELECT pg_advisory_xact_lock(1)', 'SELECT pg_advisory_xact_lock(2)', NUMBER_WRITES_LOCK)
+
+
+PLANT_LOCK_WAIT = 4.0       # seconds such a Record waits, in all, for a receipt or found entry in progress
+
+
+def wants_supplier_lot_proof(cur, confirmations):
+    return any(c.get('method') == 'supplier_lot' for c in confirmations or []) and supplier_lot_live(cur)
+
+
+def lock_for_supplier_lot_proof(cur, confirmations):
+    """First database work of a ship Record after its ticket row and after its photos were fetched.
+    Nothing unless a lot is confirmed by its supplier number. Waits at most PLANT_LOCK_WAIT in all for a
+    receipt or found entry in progress; then the person gets a refusal they can retry, the draft stays
+    prepared and nothing is recorded (the caller rolls back to its savepoint)."""
+    if not wants_supplier_lot_proof(cur, confirmations):
+        return False
+    cur.execute("SELECT current_setting('lock_timeout') AS was")
+    was = cur.fetchone()['was']
+    until = time.monotonic() + float(PLANT_LOCK_WAIT)
+    try:
+        for statement in RECORD_LOCKS:
+            # One limit for the three locks together: each waits only for what is left of it.
+            left = int((until - time.monotonic()) * 1000)
+            if left < 1:
+                raise psycopg2.errors.LockNotAvailable('the plant locks took longer than the limit')
+            cur.execute("SELECT set_config('lock_timeout',%s,true)", (f'{left}ms',))
+            cur.execute(statement)
+    except psycopg2.errors.LockNotAvailable:
+        raise HTTPException(409, {'error_code': 'SUPPLIER_LOT_PLANT_BUSY',
+            'message': 'A delivery or found entry is being recorded right now, so FL could not check the supplier lot number. Nothing was recorded. Tap Record again in a moment.',
+            'message_es': 'En este momento se está registrando una entrega o un hallazgo, así que FL no pudo revisar el número de lote del proveedor. No se registró nada. Toca Registrar otra vez en un momento.'})
+    cur.execute("SELECT set_config('lock_timeout',%s,true)", (was,))      # row locks later wait as they always did
+    return True
+
+
+def lock_number_writes(cur):
+    """For a route that puts a supplier lot number on a lot, or a lot into another product.
+    Call it before any row lock. Without marker 132 it does nothing: the route is as before."""
+    if supplier_lot_live(cur):
+        cur.execute(NUMBER_WRITES_LOCK)
+
+
+def verify_supplier_lot(cur, lot, evidence, allowed):
+    """The number on the bag proves the lot only on a shipment, only for a lot that is one
+    supplier lot, and only while no other lot of the product carries that number."""
+    label = f"{lot['product_name']} lot {lot['lot_code']}"
+    if not allowed:
+        fail('SUPPLIER_LOT_CONFIRMATION_SHIP_ONLY',
+             'The supplier lot number confirms a lot only on a shipment. Type or scan the lot code from the label.',
+             'El número de lote del proveedor confirma un lote solo en un envío. Escribe o escanea el código de la etiqueta.')
+    if not supplier_lot_live(cur):
+        raise HTTPException(503, {'error_code': 'SUPPLIER_LOT_CONFIRMATION_UNAVAILABLE',
+            'message': 'Confirming by the supplier lot number is not switched on yet (migration 132); nothing was recorded. Confirm with the lot code shown on the screen.',
+            'message_es': 'Confirmar con el número de lote del proveedor aún no está activado (migración 132); no se registró nada. Confirma con el código de lote que aparece en la pantalla.'})
+    typed = evidence['value'].strip().casefold()
+    number = supplier_codes.for_pick_list(cur, [lot['id']]).get(lot['id'])
+    if not number or number['kind'] != 'supplier' or supplier_codes.not_a_number(number['code']):
+        fail('SUPPLIER_LOT_CONFIRMATION_NOT_ALLOWED',
+             f'{label} cannot be confirmed by a supplier lot number: FL has no single supplier lot number for it. Confirm with the lot code shown on the screen.',
+             f'El lote {lot["lot_code"]} de {lot["product_name"]} no se puede confirmar con un número de lote del proveedor: FL no tiene un solo número de proveedor para ese lote. Confirma con el código de lote que aparece en la pantalla.')
+    # What the person typed is compared strictly (trimmed, case ignored): 4471-B does not confirm 4471B.
+    # Only the question "is this number on another lot?" folds (`supplier_codes.forms`).
+    if supplier_codes.not_a_number(evidence['value']) or typed != number['code'].strip().casefold():
+        fail('LOT_CONFIRMATION_MISMATCH',
+             f'The supplier lot number does not match {label}. Check the bag and type the number again, or confirm with the lot code shown on the screen.',
+             f'El número de lote del proveedor no coincide con el lote {lot["lot_code"]} de {lot["product_name"]}. Revisa la bolsa y escribe el número otra vez, o confirma con el código de lote que aparece en la pantalla.')
+    if supplier_codes.lots_carrying(cur, lot['product_id'], number['code']) != 1:
+        fail('SUPPLIER_LOT_ON_SEVERAL_LOTS',
+             f'Supplier lot number {number["code"]} is on more than one lot of {lot["product_name"]}. Confirm with the lot code shown on the screen instead.',
+             f'El número de lote del proveedor {number["code"]} está en más de un lote de {lot["product_name"]}. Confirma con el código de lote que aparece en la pantalla.')
+    without = supplier_codes.unidentified_lots(cur, lot['product_id'], except_lot=lot['id'])
+    if without:
+        # Cautious choice pending the owner's answer; switched in supplier_codes.BLOCK_ON_UNIDENTIFIED.
+        en, es = supplier_codes.unidentified_words(cur, without)
+        one = len(without) == 1
+        fail('SUPPLIER_LOT_OTHER_LOT_UNIDENTIFIED',
+             (f'Another lot of {lot["product_name"]} has' if one else f'Other lots of {lot["product_name"]} have')
+             + f' no supplier lot number on file yet ({en}), so this number cannot prove which lot this is. Confirm with the lot code shown on the screen.',
+             (f'Otro lote de {lot["product_name"]} todavía no tiene' if one else f'Otros lotes de {lot["product_name"]} todavía no tienen')
+             + f' número de lote del proveedor registrado ({es}), así que este número no puede probar cuál lote es. Confirma con el código de lote que aparece en la pantalla.')
+    return dict(evidence, matched_supplier_lot=number['code'])
+
+
 def fail(code, message, message_es=None):
     detail = {'error_code': code, 'message': message}
     if message_es:
@@ -31,7 +151,9 @@ def fail(code, message, message_es=None):
     raise HTTPException(422, detail)
 
 
-def verify(api, cur, lot, evidence):
+def verify(api, cur, lot, evidence, *, supplier_lot=False):
+    if evidence['method'] == 'supplier_lot':
+        return verify_supplier_lot(cur, lot, evidence, supplier_lot)
     value = evidence['value'].strip().upper()
     code = lot['lot_code'].upper()
     method = evidence['method']
@@ -71,7 +193,7 @@ def verify(api, cur, lot, evidence):
 
 
 def validate_plan(api, cur, plan, states, confirmations, *, commit=False, allow_different_lot=False,
-                  different_lot_product_ids=None):
+                  different_lot_product_ids=None, supplier_lot=False):
     """Return annotated plan/blockers; prepare never pre-confirms a suggestion."""
     selected = {item['lot_id'] for item in plan}
     evidence = {}
@@ -85,6 +207,14 @@ def validate_plan(api, cur, plan, states, confirmations, *, commit=False, allow_
         evidence[entry['lot_id']] = entry
     lots = {lot['id']: lot for lot in states}
     result, blockers = [], []
+    offer = {}
+
+    def on_offer():
+        # 132: the lots of this shipment the number on the bag can confirm. Asked only for an unconfirmed lot.
+        if 'ids' not in offer:
+            offer['ids'] = (set(supplier_codes.confirmable(cur, [l['product_id'] for l in states]))
+                            if supplier_lot and supplier_lot_live(cur) else set())
+        return offer['ids']
     for item in plan:
         lot = lots[item['lot_id']]
         entry = evidence.get(lot['id'])
@@ -96,7 +226,7 @@ def validate_plan(api, cur, plan, states, confirmations, *, commit=False, allow_
                      'This physical lot needs review before it can be used for this product. / Este lote físico necesita revisión antes de usarse para este producto.')
             exception = {'physical_tag': entry['value'].strip(), 'suggested_lot_id': lot['id'],
                          'suggested_lot_code': lot['lot_code'], 'kind': 'SHIFT_DISCREPANCY'}
-        confirmed = verify(api, cur, lot, entry) if entry and not exception else None
+        confirmed = verify(api, cur, lot, entry, supplier_lot=supplier_lot) if entry and not exception else None
         row = dict(item, product_name=lot['product_name'], lot_code=lot['lot_code'], confirmed=confirmed is not None,
                    suggested_lot={'lot_id': lot['id'], 'lot_code': lot['lot_code'], 'confirmed': False})
         row.pop('lot_exception', None)
@@ -107,11 +237,15 @@ def validate_plan(api, cur, plan, states, confirmations, *, commit=False, allow_
             row['confirmation'] = confirmed
         else:
             row.pop('confirmation', None)
+            by_number = lot['id'] in on_offer()
             blockers.append({'code': 'LOT_NOT_CONFIRMED',
-                'message': f'Confirm {lot["product_name"]} lot {lot["lot_code"]}: type last four characters, full code, or record a pallet move.'})
+                'message': f'Confirm {lot["product_name"]} lot {lot["lot_code"]}: type last four characters, full code, or record a pallet move'
+                           + (', or type the supplier lot number from the bag.' if by_number else '.'),
+                'message_es': f'Confirma el lote {lot["lot_code"]} de {lot["product_name"]}: escribe los últimos cuatro caracteres, el código completo, o registra un traslado de tarima'
+                              + (', o escribe el número de lote del proveedor de la bolsa.' if by_number else '.')})
         result.append(row)
     if commit and blockers:
-        fail('LOT_NOT_CONFIRMED', blockers[0]['message'])
+        fail('LOT_NOT_CONFIRMED', blockers[0]['message'], blockers[0].get('message_es'))
     return result, blockers
 
 
@@ -133,6 +267,13 @@ def record_confirmations(cur, transaction_id, plan, actor_id):
         if item.get('lot_exception'):
             continue  # An explicitly unknown physical lot is never a normal confirmation.
         evidence = item['confirmation']
+        if evidence['method'] == 'supplier_lot':
+            # 132: what the person typed, and the supplier lot number on file it matched.
+            cur.execute('''INSERT INTO transaction_lot_confirmations
+                (transaction_id,lot_id,method,value,actor_id,matched_supplier_lot)
+                VALUES (%s,%s,%s,%s,%s,%s)''',
+                (transaction_id,item['lot_id'],evidence['method'],evidence['value'],actor_id,evidence['matched_supplier_lot']))
+            continue
         cur.execute('''INSERT INTO transaction_lot_confirmations
             (transaction_id,lot_id,method,value,actor_id,move_id)
             VALUES (%s,%s,%s,%s,%s,%s)''',
@@ -476,14 +617,27 @@ def supplier_receipt(cur, response):
     response.update(dict(cur.fetchone()))
 
 
+def described(row):
+    """A stored confirmation as receipts and the shift summary read it. Only a confirmation by the
+    supplier lot number gains anything: the words for it, with what was typed and what is on file."""
+    if row.get('method') == 'supplier_lot' and row.get('matched_supplier_lot'):
+        row['confirmed_by'] = f'Confirmed by supplier lot number {row["value"]} (on file: {row["matched_supplier_lot"]})'
+        row['confirmed_by_es'] = f'Confirmado con el número de lote del proveedor {row["value"]} (registrado: {row["matched_supplier_lot"]})'
+    elif 'matched_supplier_lot' in row:
+        del row['matched_supplier_lot']          # other methods read exactly as before
+    return row
+
+
 def receipt_evidence(cur, transactions, lots):
     """Read identities from FK columns, never from a lot label prefix."""
     for transaction in transactions:
         cur.execute('''SELECT t.supplier_id,s.name AS supplier_name,t.bol_reference FROM transactions t
             LEFT JOIN suppliers s ON s.id=t.supplier_id WHERE t.id=%s''', (transaction['id'],))
         transaction.update(dict(cur.fetchone()))
-        cur.execute('SELECT lot_id,method,value,actor_id,move_id,created_at FROM transaction_lot_confirmations WHERE transaction_id=%s ORDER BY lot_id', (transaction['id'],))
-        transaction['lot_confirmations'] = [dict(row) for row in cur.fetchall()]
+        # 132's column is read through to_jsonb, so the same statement runs on a database without it (NULL there).
+        cur.execute('''SELECT lot_id,method,value,actor_id,move_id,created_at,to_jsonb(c)->>'matched_supplier_lot' AS matched_supplier_lot
+                       FROM transaction_lot_confirmations c WHERE transaction_id=%s ORDER BY lot_id''', (transaction['id'],))
+        transaction['lot_confirmations'] = [described(dict(row)) for row in cur.fetchall()]
         cur.execute('SELECT ingredient_product_id,substitute_product_id,lot_id,reason_code,note,actor_id FROM transaction_substitutions WHERE transaction_id=%s ORDER BY ingredient_product_id', (transaction['id'],))
         transaction['substitutions'] = [dict(row) for row in cur.fetchall()]
     for lot in lots:
