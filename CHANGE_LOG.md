@@ -1,5 +1,75 @@
 # Change Log
 
+## 2026-12-18 00:38 — PR 425: keep Makes saving after staging faults (decision 424)
+- **File(s) changed:** `main.py`, `ingredient_staging.py`, `migrations/160_ingredient_staging.sql`, `migrations/down/160_ingredient_staging_down.sql`, `dashboard/ingredient-staging.js`, `tests/test_ingredient_staging.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Savepoint-isolate staging consumption and retain a durable staging_faults record with ingredient pounds, Make time, safe labels and error. A failed fault insert also cannot undo the Make. List unresolved effectively posted Make faults for manual entry; preserve fault-only history on 160 undo. Nine new regression cases; both requested files pass (67 tests) on a disposable localhost database; independent review clean.
+- **Why:** Michael decision 424: staging faults must never block a Make or change its stock and canonical trace. The logging script appends entries and cannot update the earlier PR entry; this follow-up entry is the last commit. No merge, deployment or hosted database access.
+
+---
+
+## 2026-12-18 00:08 — Staging lane second-review fixes
+- **File(s) changed:** `ingredient_staging.py`, `formula_entry.py`, `ticket_actions.py`, `dashboard/ingredient-staging.js`, `migrations/down/160_ingredient_staging_down.sql`, `migrations/down/161_staging_counts_down.sql`, `migrations/down/162_staged_coconut_down.sql`, `migrations/down/163_coconut_containers_down.sql`, `migrations/down/164_coconut_bag_checks_down.sql`, `tests/test_ingredient_staging.py`, `tests/test_coconut_containers.py`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging_off.js`
+- **What changed:** Fix FIFO excess allocation, skip rounded-zero draws, reconcile undrawn posted Make use before weekly stock corrections, keep whole-lot book balances in count review, preserve history while disabling migrations 160–164, retain two-decimal bags while staging is off, restrict replacement-lot validation to staging-confirmed swaps, and hide the staging form from people without recording permission. Reconciliation uses the oldest open placement plant day for ambiguous late staging and does not invent coconut batch labels. Local targeted Python: 58 passed; unchanged dd0e0696: 22 failed / 36 passed. Two browser-free JavaScript guards passed; three Chrome tests could not launch in the sandbox. Architecture map clean; second-agent review found no additional defect.
+- **Why:** Address the eight remaining second-review findings on PRs 370–375, 413 and 415 without merging, deploying, changing live data or altering the GPT schema.
+
+---
+
+## 2026-12-17 22:49 — B41 Save unlisted and excess coconut bags and notify Arturo
+- **File(s) changed:** `coconut_containers.py`, `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `docs/ARCHITECTURE-MAP.md`, `ingredient_staging.py`, `migrations/164_coconut_bag_checks.sql`, `migrations/down/164_coconut_bag_checks_down.sql`, `tests/test_coconut_containers.py`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging.py`
+- **What changed:** Store bag evidence and compare net known bags per supplier label and CNS lot. Keep each warning on replay and notify only Arturo.
+- **Why:** Michael decided work continues when the label or count disagrees with the container.
+
+---
+
+## 2026-12-17 22:49 — B39 Prepare and confirm coconut containers through Receive
+- **File(s) changed:** `coconut_containers.py`, `dashboard/coconut-containers.js`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/purchase-orders.html`, `dashboard/purchase-orders.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `migrations/163_coconut_containers.sql`, `migrations/down/163_coconut_containers_down.sql`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_coconut_containers.js`, `tests/test_coconut_containers.py`, `tests/test_coconut_containers_off.js`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`, `write_tickets.py`
+- **What changed:** Retain advance labels and optional bag counts in migration 163. Handle supplier joins, late arrivals and replacement receipts. Hide the panel until its migration is active.
+- **Why:** Luz can prepare the paperwork once and Arturo can confirm a single receipt.
+
+---
+
+## 2026-12-17 22:49 — B40 Report assumed FIFO and all possible coconut labels
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `dashboard/lot-history.html`, `dashboard/trace-report.js`, `dashboard/traceability.html`, `docs/ARCHITECTURE-MAP.md`, `ingredient_staging.py`, `lot_trace.py`, `main.py`, `migrations/162_staged_coconut.sql`, `migrations/down/162_staged_coconut_down.sql`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging.py`
+- **What changed:** Keep labels present at production including backdated Makes with no remaining draw. Separate possible exposures from posted totals.
+- **Why:** Decision 406 covers every batch potentially affected.
+
+---
+
+## 2026-12-17 22:49 — B57 Correct stock from weekly staging differences
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `docs/ARCHITECTURE-MAP.md`, `formula_entry.py`, `ingredient_staging.py`, `main.py`, `migrations/161_staging_counts.sql`, `migrations/down/161_staging_counts_down.sql`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_ingredient_staging.py`, `tests/test_named_actor_writes.py`, `ticket_actions.py`, `weekly_view.py`
+- **What changed:** Post each net lot difference once, preserve the counted quantities for review, apply weekly thresholds and allow backdating. Link count voids to staging.
+- **Why:** Decision 405 makes the weekly physical count correct inventory.
+
+---
+
+## 2026-12-17 22:49 — B56 Confirm actual staged substitutes on Make
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `formula_entry.py`, `ingredient_staging.py`, `tests/test_ingredient_staging.py`, `tests/test_update_notice.js`, `ticket_actions.py`
+- **What changed:** Offer staged substitutes with explicit confirmation and show empty staging as a note.
+- **Why:** Keep actual lot evidence.
+
+---
+
+## 2026-12-17 22:49 — B43 Separate Yoshon and regular staged oats
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `dashboard/make-formula.js`, `formula_entry.py`, `ingredient_staging.py`, `main.py`, `tests/test_ingredient_staging.py`, `ticket_actions.py`
+- **What changed:** Keep oat sections and eligible FIFO selections separate, retaining staging notes.
+- **Why:** Avoid silently substituting regular oats.
+
+---
+
+## 2026-12-17 22:49 — B55 Follow staged order and note unstaged Make inputs
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/ledger-ticket.js`, `dashboard/make-formula.js`, `exceptions_enforcement.py`, `formula_entry.py`, `ingredient_staging.py`, `main.py`, `tests/test_batch_lot_balances_round_d.py`, `tests/test_ingredient_staging.py`, `ticket_actions.py`
+- **What changed:** Use staged FIFO and show a draft note when nothing is staged. Flag a short draw when staged pounds run out.
+- **Why:** Decision 404 keeps book shortages separate from missing staging.
+
+---
+
+## 2026-12-17 22:49 — B26 Record physical staging and returns for Arturo and Michael
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ingredient-staging.js`, `docs/ARCHITECTURE-MAP.md`, `ingredient_staging.py`, `main.py`, `migrations/160_ingredient_staging.sql`, `migrations/down/160_ingredient_staging_down.sql`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_ingredient_staging.py`, `tests/test_ingredient_staging_off.js`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`
+- **What changed:** Show supplier codes and delivery dates. Save over-book and over-return evidence, including zero balance and retries. Hide the panel until its migration is active.
+- **Why:** Decisions 401 to 403 keep inventory errors from blocking work.
+
+---
+
 ## 2026-12-18 00:19 — Refresh staff guides for December 17
 - **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`, `docs/operating-model/arturo-december-17.md`, `docs/operating-model/luz-december-17.md`
 - **What changed:** Update staff tasks, access and daily checks. Add separate English change sheets for Arturo and Luz with future work clearly marked.

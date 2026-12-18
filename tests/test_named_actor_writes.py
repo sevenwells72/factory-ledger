@@ -193,6 +193,7 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('GET', '/verification/trial-recall/runs'), ('GET', '/verification/trial-recall/runs/{run_id}'),
         # A49: the weekly view, read-only; the handler allows Michael only.
         ('GET', '/reports/weekly'),
+        ('GET', '/coconut-containers'), ('POST', '/coconut-containers'), ('POST', '/coconut-containers/{container_id}/prepare'),
         ('GET', '/purchase-orders'), ('POST', '/purchase-orders'),
         ('GET', '/supplier-joins'), ('POST', '/supplier-joins/preview'), ('POST', '/supplier-joins/confirm'),
         # A3b: the exceptions queue is named-actor only (shared keys get nothing new).
@@ -254,6 +255,8 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('GET', '/purchase-requests'), ('GET', '/purchase-requests/check'), ('POST', '/purchase-requests'),
         ('POST', '/purchase-requests/{request_id}/link'), ('POST', '/purchase-requests/{request_id}/unlink'),
         ('POST', '/purchase-requests/{request_id}/cancel'),
+        ('GET', '/ingredient-staging'), ('POST', '/ingredient-staging'),
+        ('POST', '/ingredient-staging/count'),
         # 116: counts and their review (the handlers let only Arturo and Michael in).
         ('GET', '/stock-counts'), ('GET', '/stock-counts/{count_id}/batches'), ('POST', '/stock-counts'),
         ('POST', '/stock-counts/{count_id}/review'),

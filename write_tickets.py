@@ -21,6 +21,7 @@ import pack_lot_list
 import receive_matching
 import receive_new_lot
 import receive_delivery
+import coconut_containers
 import stock_counts
 import supplier_codes
 import supplier_lot_tickets as supplier_lots
@@ -427,7 +428,7 @@ def validate_receive(api, cur, payload, *, lock=False):
                        {'supplier_name': party['name'], 'supplier_id': party['id']})
     entries = supplier_codes.once(entries)
     fields = {k: v for k, v in payload.items()
-              if k not in ('product_id', 'supplier_id', 'expected_receipt_id', 'attachment_ids', 'order_match', 'delivery_position')
+              if k not in ('product_id', 'supplier_id', 'expected_receipt_id', 'attachment_ids', 'order_match', 'delivery_position', 'container_id')
               and k not in receive_matching.NEW_FIELDS}
     fields.update(product_name=product['name'], shipper_name=shipper['name'] if shipper else '',
                   supplier_lot_entries=entries or None, mode='preview')
@@ -809,6 +810,8 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
             fail(403, 'ACTOR_INACTIVE', 'The person who prepared this draft is no longer active. Ask the owner to check access.',
                  message_es='La persona que preparó este borrador ya no está activa. Pide al dueño que revise el acceso.')
         if row['action'] == 'receive':
+            if row['payload'].get('container_id'):
+                coconut_containers.validate(cur, row['payload'], actor, lock=True)
             draft, state, req, product, occurred_at, source, er_id = validate_receive(
                 api, cur, row['payload'], lock=True)
         else:
@@ -873,6 +876,9 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
             req.mode = 'commit'
             response = api._receive_commit_core(cur, req, request, occurred_at, source,
                 product=product, ticket_id=row['id'], receipt_number=receipt, expected_receipt_id=er_id, supplier_id=row['payload']['supplier_id'], note=effective_payload.get('note'))
+            if row['payload'].get('container_id'):
+                cur.execute('INSERT INTO coconut_arrivals(transaction_id,lot_id,container_id) VALUES (%s,%s,%s)',
+                            (response['transaction_id'],response['lot_id'],row['payload']['container_id']))
             a5.record_identity(cur, row['payload'], response, row['id'], receipt)
             a5.supplier_receipt(cur, response)
             import attachments
@@ -1006,7 +1012,7 @@ def issue_ticket(api, cur, *, actor, action, payload, draft, state, warnings, bl
 
 
 def register_routes(app, api):
-    def prepare(action, req, request, *, lot_id=None):
+    def prepare(action, req, request, *, lot_id=None, container_id=None):
         actor = identity(api, request)
         # A2 hook: role matrix on the ticket action (not the route), then the
         # back-dating rule — both 403 before any ticket row exists.
@@ -1016,6 +1022,8 @@ def register_routes(app, api):
         if getattr(req, 'resolves_shortage_ids', None):
             a3b.require_shortage_closer(actor)
         payload = json.loads(req.json(exclude={'client_source'}))
+        if container_id is not None:
+            payload['container_id'] = container_id
         if action == 'adjust' and not payload.get('resolves_shortage_ids'):
             payload.pop('resolves_shortage_ids', None)   # unchanged payload/hash for ordinary adjusts
         if action == 'adjust' and payload.get('counted_lb') is None:
@@ -1083,6 +1091,8 @@ def register_routes(app, api):
             try:
                 if action == 'receive':
                     draft, state, _, _, _, _, er_id = validate_receive(api, cur, payload)
+                    if container_id is not None and (draft.get('lot_exists') or er_id != payload.get('order_id')):
+                        fail(409, 'CONTAINER_CHANGED', 'Prepare a new lot for this container.')
                     payload['expected_receipt_id'] = er_id
                     payload['lot_code'] = draft['lot_code']
                     import attachments
@@ -1156,6 +1166,8 @@ def register_routes(app, api):
             return issue_ticket(api, cur, actor=actor, action=action, payload=payload, draft=draft,
                                 state=state, warnings=warnings, blockers=blockers,
                                 client_source=req.client_source, event_time=event_time)
+
+    coconut_containers.register_routes(app, api, prepare, ReceivePrepareRequest)
 
     @app.post('/receive/prepare')
     def prepare_receive(req: ReceivePrepareRequest, request: Request, _: bool = Depends(api.verify_api_key)):
