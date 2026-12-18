@@ -28,6 +28,13 @@
 
 ---
 
+## 2026-12-18 08:15 — Record Michael's nine decisions of the morning of 2026-12-18
+- **File(s) changed:** `docs/process/DECISIONS-2026-12-18.md`
+- **What changed:** Added his decisions on question issues 429, 432, 433, 436, 438, 439, 446, 448 and 457. Documents only.
+- **Why:** Michael approved these on 2026-12-18. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
+
+---
+
 ## 2026-12-17 20:28 — B37 Give Luz the unmatched delivery photo
 - **File(s) changed:** `assistant_tools.py`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/receive-delivery.js`, `dashboard/receive-matching.js`, `receive_matching.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_pilot_entry_ui.js`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`, `tests/test_receive_matching_ui.js`, `tests/test_receive_po_matching.py`, `tests/test_update_notice.js`, `write_tickets.py`
 - **What changed:** Link Luz directly to the private receipt with the photo, including a follow-up if it arrives later. Require the BOL or a label photo with a no-paperwork note on unmatched dashboard deliveries. Preserve the explicit upload failure option and the 23:59 follow-up per December 11. Older clients retain the missing-photo task. See #388. Preserve shared paperwork for multi-product deliveries. Notify Luz about late shared photos when any posted delivery line is still unmatched.

@@ -426,9 +426,49 @@ def test_ticket_writes_record_entered_by(client, db_cursor, items, actors, actio
     assert timing['entered_at'] and timing['happened_at']
 
 
+@pytest.fixture(params=[(0, 30), (4, 59), (5, 1)], ids=['0030', '0459', '0501'])
+def plant_morning(request, monkeypatch):
+    now = datetime(2026, 12, 18, *request.param, tzinfo=main.PLANT_TIMEZONE)
+    monkeypatch.setattr(main, 'get_plant_now', lambda: now)
+    return now
+
+
+@pytest.mark.db
+@pytest.mark.parametrize('action,session_zone', [
+    ('adjust', 'UTC'), ('adjust', 'America/New_York'), ('make', 'UTC'),
+])
+def test_record_now_uses_new_york_day(
+        client, db_cursor, items, actors, plant_morning, action, session_zone):
+    """A staff draft with no time supplied must keep the instant through Record."""
+    db_cursor.execute('SET LOCAL TIME ZONE %s', (session_zone,))
+    key = key_for('floor', actors)
+    payload = body(action, items)
+    del payload['occurred_at']
+    prepared = prepare(client, action, payload, key)
+    posted = commit(client, prepared, key)
+    assert posted.status_code == 200, posted.text
+    db_cursor.execute('SELECT occurred_at, business_date FROM transactions WHERE ticket_id=%s',
+                      (prepared['ticket_id'],))
+    row = db_cursor.fetchone()
+    assert row['occurred_at'] == plant_morning
+    assert row['business_date'] == plant_morning.date()
+    if action == 'make':
+        calendar = client.get('/dashboard/api/production', params={'days': 1}, headers=headers(key))
+        assert calendar.status_code == 200, calendar.text
+        dates = [
+            day['date'] for day in calendar.json()['days']
+            if any(b['product_id'] == items['batch']['id'] for b in day['batches'])
+        ]
+        assert dates == [plant_morning.date().isoformat()]
+
+
 @pytest.mark.usefixtures("legacy_shared_key_compat")
 @pytest.mark.parametrize('which', ['floor', 'legacy_ledger'])
-def test_direct_routes_record_entered_by_and_keep_legacy_placeholder(client, db_cursor, items, actors, which):
+def test_direct_routes_record_entered_by_and_keep_legacy_placeholder(
+        client, db_cursor, items, actors, which, plant_morning):
+    # This older caller omits occurred_at. Migration 039 interprets the
+    # zone-less timestamp as UTC, so use the documented UTC session here only.
+    db_cursor.execute("SET LOCAL TIME ZONE 'UTC'")
     key = key_for(which, actors)
     legacy = {'product_name': items['ingredient']['name'], 'lot_code': items['ingredient']['lot_code'],
               'adjustment_lb': -1, 'reason': 'physical_count', 'reason_es': 'Corrección de conteo',
@@ -436,6 +476,10 @@ def test_direct_routes_record_entered_by_and_keep_legacy_placeholder(client, db_
     response = client.post('/adjust', json=legacy, headers=headers(key))
     assert response.status_code == 200, response.text
     txn = response.json()['transaction_id']
+    db_cursor.execute('SELECT occurred_at, business_date FROM transactions WHERE id=%s', (txn,))
+    row = db_cursor.fetchone()
+    assert row['occurred_at'] == plant_morning
+    assert row['business_date'] == plant_morning.date()
     db_cursor.execute('SELECT operator_id, entered_by_actor_id FROM transactions WHERE id=%s', (txn,))
     expected = ('legacy-shared-key', None) if which == 'legacy_ledger' else (actors['floor']['name'], actors['floor']['id'])
     assert tuple(db_cursor.fetchone().values()) == expected
