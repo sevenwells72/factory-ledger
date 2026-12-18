@@ -157,14 +157,14 @@ test('Pallets page: nothing while 133 is off, for an order that is not open, or 
 
 test('Ship ticket: a draft blocked by changed papers has "Check again", which prepares the same entry once more', () => {
   const ticket = read('ledger-ticket.js');
-  assert.match(ticket, /if\(b\.code==='PAPERS_CHANGED'\)\{const again=ui\.el\('button',ui\.t\('I printed them again\. Check again','Ya los imprimí\. Verificar otra vez'\),card\);again\.type='button';again\.className='primary';again\.dataset\.papersAgain='';again\.onclick=\(\)=>prepare\(\);\}/);
+  assert.match(ticket, /if\(b\.code==='PAPERS_CHANGED'\)\{const again=ui\.el\('button',ui\.t\('I printed them again\. Check again','Ya los imprimí\. Verificar otra vez'\),card\);again\.type='button';again\.className='primary';again\.dataset\.papersAgain='';again\.onclick=\(\)=>prepare\(\{refresh:true\}\);\}/);
   // It stands with the blocker's own words, inside the list of blockers of the draft.
   assert.ok(ticket.indexOf("p.dataset.blocker=b.code||''") < ticket.indexOf("b.code==='PAPERS_CHANGED'"));
   // Record refused because a paper changed after the draft was prepared: FL's words go on the ticket as that
   // blocker, so the button they name ("I printed them again. Check again") is there. Nothing was recorded.
   assert.match(ticket, /else if\(codeOf\(error\)==='PAPERS_CHANGED'\)\{const d=error\.result\?\.detail\|\|\{\};prepared=\{\.\.\.prepared,can_commit:false,blockers:\[\{code:'PAPERS_CHANGED',message:d\.message,message_es:d\.message_es,papers:d\.papers\}\]\};document\.getElementById\('notice'\)\.hidden=true;render\(\);/);
   assert.ok(ticket.indexOf("else if(codeOf(error)==='PAPERS_CHANGED')") < ticket.indexOf('else if(!make){failure(error);}'));
-  for (const name of ['entry.html', 'office.html', 'exceptions.html', 'receipt.html']) assert.match(read(name), /ledger-ticket\.js\?v=37"/);
+  for (const name of ['entry.html', 'office.html', 'exceptions.html', 'receipt.html']) assert.match(read(name), /ledger-ticket\.js\?v=38"/);
 });
 
 test('Pallets page: a slip that opened without its print record says so, from FL\'s own answer, whatever the refresh does', async () => {

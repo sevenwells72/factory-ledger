@@ -425,6 +425,42 @@ test('the words above the box follow the chosen way, in both languages',async()=
   const again=await harness({path:'/ship/prepare',draft,canCommit:false,initialConfirmations:[{lot_id:11,method:'supplier_lot',value:'4471B'}]});
   assert.deepEqual(again.all(node=>node.tag==='span'&&node.labels&&(node.labels[0]===code[0]||node.labels[0]===bag[0])).map(node=>[...node.labels]),[bag,code]);
 });
+// Seam of B69 (papers recheck) and 132 (supplier lot number): "Check again" keeps the ticket when FL refuses.
+async function papersTicket(){
+  const draft={input_plan:[{product_id:1,product_name:'Crumbs 50 LB',lot_id:11,lot_code:'26-09-24-ABCD-001',supplier_lot_confirm:true}]};
+  const papers={blockers:[{code:'PAPERS_CHANGED',message:'The papers changed. Print them again.',message_es:'Los papeles cambiaron. Imprímelos otra vez.'}]};
+  const h=await harness({path:'/ship/prepare',draft,canCommit:false,initialConfirmations:[{lot_id:11,method:'supplier_lot',value:'4471B'}],onPrepare:()=>papers});
+  const answer=h.ui.request,again=()=>h.find(node=>node.dataset.papersAgain!==undefined);
+  const refuse=(code,message)=>{h.ui.request=async(url,body)=>{h.requests.push({url,body:plain(body)});throw Object.assign(Error(message),{result:{detail:{error_code:code,message}}});};};
+  const method=()=>h.find(node=>node.tag==='select'&&node.children.some(o=>o.value==='last4')),value=()=>h.find(node=>node.tag==='input'&&node.autocomplete==='off');
+  return {h,answer,again,refuse,method,value,papers};
+}
+test('"Check again" refused for the supplier lot number keeps the lot controls, so the worker can switch to the CNS code',async()=>{
+  const {h,answer,again,refuse,method,value}=await papersTicket();
+  assert.ok(again());assert.equal(method().value,'supplier_lot');assert.equal(h.button('Record').disabled,true);
+  refuse('SUPPLIER_LOT_ON_SEVERAL_LOTS','This supplier lot number is on more than one lot. Type the full CNS code.');
+  await again().onclick();await flush();
+  assert.deepEqual(h.requests.at(-1).body.lot_confirmations,[{lot_id:11,method:'supplier_lot',value:'4471B'}]);
+  assert.deepEqual(h.failures,['This supplier lot number is on more than one lot. Type the full CNS code.']);
+  // The ticket stands: the lot controls, their check button, Cancel and Edit; no dead-end "Try prepare again"; Record stays off.
+  assert.ok(method()&&value()&&h.button('Check confirmations → new draft')&&h.button('Cancel')&&h.button('Edit entry'));
+  assert.equal(h.button('Try prepare again'),undefined);assert.equal(h.button('Record').disabled,true);assert.equal(h.host.children[0]['aria-busy'],'false');
+  // The worker switches to the full CNS code and prepares again: FL gets the new confirmation.
+  h.ui.request=answer;method().value='full_code';value().value='26-09-24-ABCD-001';method().oninput();
+  await h.button('Check confirmations → new draft').onclick();await flush();
+  assert.deepEqual(h.requests.at(-1).body.lot_confirmations,[{lot_id:11,method:'full_code',value:'26-09-24-ABCD-001'}]);
+  assert.equal(method().value,'full_code');assert.ok(again());
+});
+test('"Check again" with the papers printed leads to Record; with the papers still changed it keeps its button',async()=>{
+  const {h,again,papers}=await papersTicket();
+  await again().onclick();await flush();
+  assert.equal(h.requests.length,2);assert.equal(h.requests[1].url,'/ship/prepare');assert.ok(again());assert.equal(h.button('Record').disabled,true);
+  assert.deepEqual(again().labels,['I printed them again. Check again','Ya los imprimí. Verificar otra vez']);
+  delete papers.blockers;papers.can_commit=true;
+  await again().onclick();await flush();
+  assert.equal(again(),undefined);assert.equal(h.button('Record').disabled,false);
+  await h.button('Record').onclick();assert.match(h.requests.at(-1).url,/\/commit$/);
+});
 test('a receipt says a lot was confirmed by the supplier lot number, what was typed and what is on file',()=>{
   for(const [language,words,title] of [['en','Confirmed by supplier lot number 4471b (on file: 4471B)','Confirmed by'],['es','Confirmado con el número de lote del proveedor 4471b (registrado: 4471B)','Confirmado con']]){
     ledger.lang=language;const html=ledger.draftHtml({lot_confirmations:[{method:'supplier_lot',value:'4471b',matched_supplier_lot:'4471B',confirmed_by:'Confirmed by supplier lot number 4471b (on file: 4471B)',confirmed_by_es:'Confirmado con el número de lote del proveedor 4471b (registrado: 4471B)'}]});
