@@ -33,6 +33,7 @@ from fastapi import Depends, Request
 from pydantic import BaseModel, Field
 
 import order_notices
+import order_status
 import pallet_entry
 import person_notices
 import purchase_requests
@@ -332,8 +333,9 @@ def register_routes(app, api):
                      'Las tarimas o el pedido cambiaron desde que se abrió esta página. No se registró nada. Actualiza la página, revisa otra vez lo que falta y elige solo si sigue siendo correcto.')
             confirmation, approval = _state(cur, order_id, status, snapshot)
             if ready_from_pallets.source_of(cur, order['order_number'])[1] != SHORT or not confirmation:
-                fail(409, 'ORDER_NOT_READY_SHORT', 'This order is not "Ready, short": there is nothing to decide. Nothing was recorded. Refresh the page.',
-                     'Este pedido no está "Listo, incompleto": no hay nada que decidir. No se registró nada. Actualiza la página.')
+                said = order_status.WORDS['ready_short']         # the words of the one order status (card B27)
+                fail(409, 'ORDER_NOT_READY_SHORT', f'This order is not "{said[0]}": there is nothing to decide. Nothing was recorded. Refresh the page.',
+                     f'Este pedido no está "{said[1]}": no hay nada que decidir. No se registró nada. Actualiza la página.')
             # The same numbers can be confirmed again later, by someone else or with another note: the choice
             # answers the very confirmation the page showed.
             if req.confirmation_id != confirmation['id']:

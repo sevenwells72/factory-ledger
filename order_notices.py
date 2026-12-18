@@ -34,6 +34,7 @@ import re
 from urllib.parse import quote
 import uuid
 
+import order_status
 import permissions
 import person_notices
 import ready_from_pallets
@@ -56,12 +57,20 @@ WAITING_SQL = f'''EXISTS (SELECT 1 FROM sales_order_lines l JOIN products lp ON 
                             AND NOT COALESCE(lp.is_service,false)
                             AND l.quantity_lb - {SHIPPED_SQL} > 0.0001)'''
 
+def _one(code):
+    """The words of the one order status (card B27), in lower case for use inside a sentence."""
+    en, es = order_status.WORDS[code]
+    return en.lower(), es.lower()
+
+
+# Words for the stored state and the older status of an order, and for the status of a line. Where the
+# one order status has a word for the same thing, that word is used: there is one table (order_status.WORDS).
 _STATUS_WORDS = {
-    'open': ('open', 'abierto'), 'closed': ('closed', 'cerrado'), 'new': ('new', 'nuevo'),
+    'open': _one('open'), 'closed': ('closed', 'cerrado'), 'new': ('new', 'nuevo'),
     'confirmed': ('confirmed', 'confirmado'), 'in_production': ('in production', 'en producción'),
-    'ready': ('ready', 'listo'), 'partial_ship': ('partly shipped', 'enviado en parte'),
-    'shipped': ('shipped', 'enviado'), 'invoiced': ('invoiced', 'facturado'), 'cancelled': ('cancelled', 'cancelado'),
-    'pending': ('pending', 'pendiente'), 'partial': ('partly shipped', 'enviado en parte'),
+    'ready': _one('ready'), 'partial_ship': _one('partly_shipped'),
+    'shipped': _one('shipped'), 'invoiced': ('invoiced', 'facturado'), 'cancelled': _one('cancelled'),
+    'pending': ('pending', 'pendiente'), 'partial': _one('partly_shipped'),
     'fulfilled': ('fulfilled', 'completado'),
 }
 

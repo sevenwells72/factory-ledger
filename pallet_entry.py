@@ -38,6 +38,7 @@ from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import order_notices
+import order_status
 import purchase_requests
 import ready_check
 import ready_from_pallets
@@ -233,6 +234,8 @@ def view(cur, order_id, me):
     pallets = {}
     for e in current:
         pallets.setdefault(e['pallet_number'], []).append(_entry(e))
+    # Card B65: "Ready, short" waits for the office's "ship as it is" (migration 131). Read once, here.
+    office = ready_short.for_page(cur, o, me, confirmation, ready_source)
     return {'available': True,
             'order': {'id': o['id'], 'order_number': o['order_number'], 'customer': o['customer'], 'customer_po': o['customer_po'],
                       'ship_date': o['requested_ship_date'].isoformat() if o['requested_ship_date'] else None, 'state': o['state']},
@@ -245,10 +248,13 @@ def view(cur, order_id, me):
                         for e in removed],
             'shipped': [_entry(e) for e in left],
             'status': status, 'version': _version(snapshot), 'short_confirmed': _public(confirmation),
+            # Card B27: the order's one status and its words, from the same reads as the rest of this answer;
+            # None if it could not be read just now.
+            'order_status': ready_from_pallets.quietly(cur, f'reading the status of order {order_id}',
+                                                       lambda: order_status.read(None, cur, order_id, short=office)),
             # Card B11: whether Ready comes from the pallets (migration 130) and, if this order is Ready that way, how.
             'ready_from_pallets': ready_on, 'ready_source': ready_source, 'ready_unavailable': ready is None,
-            # Card B65: "Ready, short" waits for the office's "ship as it is" (migration 131).
-            **ready_short.for_page(cur, o, me, confirmation, ready_source),
+            **office,
             # Card B29: whether the bill of lading can be printed from these pallets (migration 133).
             # Card B69: the state of each paper (never printed, current, changed since printed) and the prompt to print.
             **bill_of_lading.for_page(cur, order_id, o['state']),

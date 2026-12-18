@@ -174,7 +174,7 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
     order=None
     if action=='ship_order':
         order=order_tickets.load_order(cur,payload['order_id'],lock=lock)
-        api._require_open_state(order['state'],order['order_number'],order['id'],'shipping')
+        api._require_open_state(order['state'],order['order_number'],order['id'],'shipping', cur=cur)
         if order['status'] in ('new','invoiced','cancelled'): wt.fail(409,'ORDER_NOT_SHIPPABLE','Confirm an open order before shipping.')
         # Card B69 (migration 134): a paper of this order that was printed and has changed since must be
         # printed again first. At Record the order row is held (load_order above), so the papers read here

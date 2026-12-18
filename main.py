@@ -51,6 +51,7 @@ import lot_holds
 import yashan_season
 import person_notices
 import order_notices
+import order_status
 import receive_matching
 import receive_new_lot
 import supplier_codes as supplier_lot_list
@@ -1735,7 +1736,7 @@ def _load_allocatable_line(cur, order_id: int, line_id: int) -> dict:
     # reservation onto an order that has just left the board. The legacy
     # status checks below stay exactly as they were.
     _require_open_state(line["order_state"], line["order_number"], order_id,
-                        "allocating")
+                        "allocating", cur=cur)
     if line["is_service"]:
         _allocation_error(
             "SERVICE_LINE_NOT_ALLOCATABLE",
@@ -8587,7 +8588,7 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
         if prior:
             return _ship_order_replay(prior)
     _require_open_state(order_row['state'], order_row['order_number'],
-                        order_id, "shipping")
+                        order_id, "shipping", cur=cur)
     # Step 2 of the normative lock order: the order's line rows,
     # ascending id — before any product/lot lock below.
     _lock_sales_order_lines(cur, order_id)
@@ -14483,15 +14484,18 @@ def _load_sales_order_readiness(cur, order_rows: list) -> tuple[dict, dict]:
 SO_ADVANCING_WRITE_STATES = ("closed", "cancelled")
 
 
-def _require_open_state(state, order_number, order_id, action: str):
-    """409 unless the order is open. Names the state and points at reopen."""
+def _require_open_state(state, order_number, order_id, action: str, cur=None):
+    """409 unless the order is open. Names the order's status and points at reopen.
+    `cur`: lets the refusal say how a closed order was closed, in the words of the one status (B27);
+    it is read only when the order is refused."""
     if state in SO_ADVANCING_WRITE_STATES:
+        said = order_status.stored_words(cur, order_id, state)
         raise HTTPException(
             status_code=409,
             detail={
                 "error_code": "ORDER_NOT_OPEN",
-                "message": f"Order {order_number} is {order_notices.status_words(state)[0]}. Ask the owner to check whether to reopen it before continuing.",
-                "message_es": f"El pedido {order_number} está {order_notices.status_words(state)[1]}. Esta acción requiere un pedido abierto. Pide al dueño que lo revise y lo reabra si corresponde.",
+                "message": f"Order {order_number} is {said[0]}. Ask the owner to check whether to reopen it before continuing.",
+                "message_es": f"El pedido {order_number} está {said[1]}. Esta acción requiere un pedido abierto. Pide al dueño que lo revise y lo reabra si corresponde.",
                 "input": str(order_id),
                 "suggestions": [],
                 "order_id": order_id,
@@ -15228,6 +15232,14 @@ def list_sales_orders(
             for order in orders:
                 order.update(ready_short.of_order(cur, order["order_id"], order.get("state"), order.get("ready_source"), later=missing_notices)
                              if short_approval_on else {"short_waiting": False, "short_approval": None})
+                # Card B27: the one status, with its words. The pages print these and keep no words of their own.
+                order["order_status"] = order_status.of(order)
+            if search and search.strip():
+                # A search goes through every order: the ones with work left first, then the newest of the
+                # rest. An open order that is fully shipped reads Shipped (B27) and goes with the rest. The
+                # sort is stable, so the orders with work left keep the order the query gave them.
+                done = lambda o: o["order_status"]["code"] not in order_status.LIVE
+                orders.sort(key=lambda o: (done(o), -o["order_id"] if done(o) else 0))
             # Arturo's notice of an approved order that is missing is made here, the order rows taken in id order.
             ready_short.recover_notices(cur, missing_notices)
             # Card B11: whether Ready comes from the pallets (migration 130).
@@ -15946,8 +15958,8 @@ def _close_sales_order_core(cur, request, order_id: int, req):
     if order["state"] != "open":
         _so_state_error(
             "ORDER_NOT_OPEN",
-            f"Order {order['order_number']} is already {order_notices.status_words(order['state'])[0]}. Refresh the list and choose an open order to close.",
-            message_es=f"El pedido {order['order_number']} ya está {order_notices.status_words(order['state'])[1]}. Actualiza la lista y elige un pedido abierto para cerrar.",
+            f"Order {order['order_number']} is already {order_status.stored_words(cur, order_id, order['state'])[0]}. Refresh the list and choose an open order to close.",
+            message_es=f"El pedido {order['order_number']} ya está {order_status.stored_words(cur, order_id, order['state'])[1]}. Actualiza la lista y elige un pedido abierto para cerrar.",
             status_code=409, order_id=order_id,
             state=order["state"], state_reason=order["state_reason"],
         )
@@ -16030,8 +16042,8 @@ def _cancel_sales_order_core(cur, request, order_id: int, req):
     if order["state"] != "open":
         _so_state_error(
             "ORDER_NOT_OPEN",
-            f"Order {order['order_number']} is already {order_notices.status_words(order['state'])[0]}. Refresh the list and choose an open order to cancel.",
-            message_es=f"El pedido {order['order_number']} ya está {order_notices.status_words(order['state'])[1]}. Actualiza la lista y elige un pedido abierto para cancelar.",
+            f"Order {order['order_number']} is already {order_status.stored_words(cur, order_id, order['state'])[0]}. Refresh the list and choose an open order to cancel.",
+            message_es=f"El pedido {order['order_number']} ya está {order_status.stored_words(cur, order_id, order['state'])[1]}. Actualiza la lista y elige un pedido abierto para cancelar.",
             status_code=409, order_id=order_id,
             state=order["state"], state_reason=order["state_reason"],
         )
@@ -16495,6 +16507,7 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
             # Card B29 (migration 133): whether a bill of lading can be printed, and the papers printed so far.
             order.update(bill_of_lading.for_order(cur, order_id, row["state"]))
             order['confirmation_available']=order_drafts.enabled(cur)
+            order["order_status"] = order_status.of(order)      # card B27: the one status and its words
             return order
     except HTTPException:
         raise
@@ -16893,7 +16906,7 @@ def _update_order_status_core(cur, request, order_id: int, req: "OrderStatusUpda
     # specific, actionable answer has to win over the generic one.
     if req.status in ('cancelled', 'invoiced'):
         _require_open_state(order['state'], order['order_number'],
-                            order_id, f"setting status '{req.status}'")
+                            order_id, f"setting status '{req.status}'", cur=cur)
         if req.status == 'cancelled' and order['fulfillment'] != 'unshipped':
             _so_state_error(
                 "ORDER_ALREADY_SHIPPED",
@@ -17174,7 +17187,7 @@ def add_order_lines(order_id: int = Depends(resolve_order_id), req: AddOrderLine
                 # concurrent close or cancel had already taken off the board.
                 locked = _lock_sales_order(cur, order_id)
                 _require_open_state(locked['state'], locked['order_number'],
-                                    order_id, "adding lines")
+                                    order_id, "adding lines", cur=cur)
                 row = locked
                 if row['status'] in ('shipped', 'invoiced', 'cancelled'):
                     raise HTTPException(
@@ -17271,7 +17284,7 @@ def _order_line_edit_guard(cur, order, line, action: str, unit_price=None):
     below what shipped (the update core refuses that), and its price and the line
     itself stay, because they also describe the pounds already shipped."""
     _require_open_state(order['state'], order['order_number'], order['id'],
-                        'changing lines' if action == 'update_order_line' else 'cancelling a line')
+                        'changing lines' if action == 'update_order_line' else 'cancelling a line', cur=cur)
     shipped = _line_shipped_effective(cur, line['id'], int(line['product_id']))
     if shipped <= BALANCE_EPSILON:
         return
@@ -17714,7 +17727,7 @@ def ship_order(
                 # answer "can I ship this", and answering yes to something the
                 # commit will refuse is worse than refusing early.
                 _require_open_state(order_row['state'], order_row['order_number'],
-                                    order_id, "shipping")
+                                    order_id, "shipping", cur=cur)
                 if order_row['status'] == 'new':
                     raise HTTPException(400, f"Cannot ship order {order_row['order_number']} — status is 'new'. Confirm the order first.")
                 if order_row['status'] in ('invoiced', 'cancelled'):
@@ -21431,7 +21444,7 @@ def put_production_run_coverage(run_id: int, req: RunCoverageReplace, request: R
         for order_id in sorted(lines_by_order):
             order = _lock_sales_order(cur, order_id)
             _require_open_state(order["state"], order["order_number"], order_id,
-                                "scheduling coverage")
+                                "scheduling coverage", cur=cur)
         # (2) lines, per order in the same ascending order, ascending id.
         for order_id in sorted(lines_by_order):
             locked = _lock_sales_order_lines(cur, order_id, sorted(lines_by_order[order_id]))
