@@ -190,7 +190,7 @@ def warning(note):
         en = (f'FL split {note["total_lb"]:g} lb over the listed batches oldest first: each older batch gives its full '
               f'recorded amount and the newest takes the rest: {parts}. These amounts are an estimate, not weighed.')
         es = (f'FL repartió {note["total_lb"]:g} lb entre los lotes listados del más viejo al más nuevo: cada lote anterior '
-              f'aporta toda la cantidad registrada y el más nuevo aporta el resto: {parts}. Estas cantidades son un estimado, no se pesaron.')
+              f'aporta toda su cantidad registrada y el más nuevo aporta el resto: {parts}. Estas cantidades son un estimado, no se pesaron.')
     else:
         en = (f'FL split {note["total_lb"]:g} lb over the listed lots based on the stock recorded for each lot: {parts}. '
               'These amounts are an estimate, not weighed.')
@@ -199,5 +199,5 @@ def warning(note):
     if note['no_stock_lot_codes']:
         names = ', '.join(note['no_stock_lot_codes'])
         en += f' No stock is recorded for {names}. FL still assigns a share to keep the lot traceable and shows a shortage.'
-        es += f' No hay existencias registradas para {names}. FL asigna una parte para poder rastrear el lote y muestra un faltante.'
+        es += f' No hay existencias registradas para {names}. FL de todos modos asigna una parte para poder rastrear el lote y muestra un faltante.'
     return {'code': 'PACK_LOT_SPLIT', 'requires_ack': False, 'message': en, 'message_es': es}
