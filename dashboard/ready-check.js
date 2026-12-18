@@ -39,7 +39,7 @@
   function render(){content.replaceChildren();if(!data)return;
     if(!data.available){ui.el('p',ui.t(data.message,data.message_es),content);return;}
     const bar=ui.el('div',undefined,content);bar.className='notice-actions';const refresh=ui.el('button',ui.t('Refresh','Actualizar'),bar);refresh.type='button';refresh.onclick=load;
-    const left=ui.el('h2',!data.orders.length?ui.t('No order is waiting as Ready.','Ningún pedido está en espera como Listo.'):data.to_check?ui.t('Still to check today: '+data.to_check+' of '+data.orders.length,'Faltan por revisar hoy: '+data.to_check+' de '+data.orders.length):ui.t('Every Ready order is checked today.','Todos los pedidos listos están revisados hoy.'),content);left.dataset.left=String(data.to_check);
+    const left=ui.el('h2',!data.orders.length?ui.t('No orders are marked Ready.','No hay pedidos marcados como Listos.'):data.to_check?ui.t('Still to check today: '+data.to_check+' of '+data.orders.length,'Faltan por revisar hoy: '+data.to_check+' de '+data.orders.length):ui.t('All Ready orders have been checked today.','Ya se revisaron todos los pedidos listos de hoy.'),content);left.dataset.left=String(data.to_check);
     [...data.orders].sort((a,b)=>Number(!!a.today)-Number(!!b.today)).forEach(order);history();}
   async function load(){if(saving===person)return;const mine=++revision;try{const r=await ui.request('/ready-check');if(mine!==revision)return;data=r;keys.clear();   // the list shows what is on record: lost taps are over
       document.getElementById('notice').hidden=true;render();}

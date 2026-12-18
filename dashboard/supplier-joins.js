@@ -27,7 +27,7 @@
       ui.el('p',(undo?t('Restore','Restaurar'):t('Duplicate','Duplicado'))+' · '+p.duplicate.name,root);
       const labels={transactions:['Posted deliveries','Entregas registradas'],lots:['Lots','Lotes'],
         lot_supplier_codes:['Supplier lot entries','Números de lote del proveedor'],receive_matches:['Delivery matches','Vínculos de entregas'],
-        expected_receipts:['Purchase orders','Órdenes de compra'],supplier_product_aliases:['Product names','Nombres de producto'],
+        expected_receipts:['Purchase orders','Pedidos de compra'],supplier_product_aliases:['Product names','Nombres de producto'],
         search_aliases:['Search aliases','Alias de búsqueda']};
       const list=ui.el('ul',undefined,root);
       for(const [k,label] of Object.entries(labels))ui.el('li',t(...label)+' · '+p.counts[k],list);
@@ -38,11 +38,11 @@
       const form=ui.el('form',undefined,root);
       const reason=ui.el('textarea',undefined,ui.el('label',t('Reason','Motivo'),form));
       reason.required=true;reason.maxLength=1000;
-      const who=select(form,t('Who is pressing?','¿Quién presiona?'),[['michael','Michael'],['assistant',t('Assistant on owner instruction','Asistente autorizado por el dueño')]]);
+      const who=select(form,t('Who is pressing the button?','¿Quién pulsa el botón?'),[['michael','Michael'],['assistant',t('Assistant on owner instruction','Asistente autorizado por el dueño')]]);
       const label=ui.el('label',t('Exact words of approval','Palabras exactas de autorización'),form);
       const words=ui.el('textarea',undefined,label);words.maxLength=2000;label.hidden=true;
       who.onchange=()=>{label.hidden=who.value!=='assistant';words.required=!label.hidden;};
-      const send=ui.el('button',undo?t('Confirm undo','Confirmar deshacer'):t('Confirm join','Confirmar unión'),form);
+      const send=ui.el('button',undo?t('Confirm undo','Confirmar que se deshace la unión'):t('Confirm join','Confirmar unión'),form);
       form.onsubmit=async e=>{
         e.preventDefault();if(send.disabled)return;
         if(!reason.value.trim())return ui.notice(t('Enter the reason.','Escribe el motivo.'),'error');

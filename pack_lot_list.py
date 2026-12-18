@@ -187,17 +187,17 @@ def warning(note):
     """A plain draft note naming the split as an estimate (and any listed lot with nothing on the books)."""
     parts = ', '.join(f"{r['lot_code']} {r['quantity_lb']:g} lb" for r in note['split'])
     if note.get('rule') == 'oldest_first':
-        en = (f'FL split {note["total_lb"]:g} lb over the listed batches oldest first: each older batch gives all it has '
-              f'on the books and the newest takes the rest: {parts}. These amounts are an estimate, not weighed.')
+        en = (f'FL split {note["total_lb"]:g} lb over the listed batches oldest first: each older batch gives its full '
+              f'recorded amount and the newest takes the rest: {parts}. These amounts are an estimate, not weighed.')
         es = (f'FL repartió {note["total_lb"]:g} lb entre los lotes listados del más viejo al más nuevo: cada lote anterior '
-              f'da todo lo que tiene en libros y el más nuevo el resto: {parts}. Estas cantidades son un estimado, no se pesaron.')
+              f'aporta toda la cantidad registrada y el más nuevo aporta el resto: {parts}. Estas cantidades son un estimado, no se pesaron.')
     else:
-        en = (f'FL split {note["total_lb"]:g} lb over the listed lots by what each has on the books: {parts}. '
+        en = (f'FL split {note["total_lb"]:g} lb over the listed lots based on the stock recorded for each lot: {parts}. '
               'These amounts are an estimate, not weighed.')
-        es = (f'FL repartió {note["total_lb"]:g} lb entre los lotes listados según lo que cada uno tiene en libros: {parts}. '
+        es = (f'FL repartió {note["total_lb"]:g} lb entre los lotes listados según las existencias registradas de cada lote: {parts}. '
               'Estas cantidades son un estimado, no se pesaron.')
     if note['no_stock_lot_codes']:
         names = ', '.join(note['no_stock_lot_codes'])
-        en += f' Nothing on the books for {names}; it still gets a share so it stays traced, and it will show as short.'
-        es += f' No hay nada en libros para {names}; igual recibe una parte para que quede rastreado, y saldrá como faltante.'
+        en += f' No stock is recorded for {names}. FL still assigns a share to keep the lot traceable and shows a shortage.'
+        es += f' No hay existencias registradas para {names}. FL asigna una parte para poder rastrear el lote y muestra un faltante.'
     return {'code': 'PACK_LOT_SPLIT', 'requires_ack': False, 'message': en, 'message_es': es}
