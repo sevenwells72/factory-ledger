@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 00:49 — B15 and B16 · Check the four names and finishing a purchase draft
+- **File(s) changed:** `tests/test_purchase_contacts.py`
+- **What changed:** Check routing for all four existing names and keeping the buyer, contact method and lines until an oats decision is entered.
+- **Why:** B15 and B16. Leave undecided roles and purchase rules unchanged pending issues 438 and 439.
+
+---
+
 ## 2026-12-18 00:51 — List of everything waiting on Arturo, Luz and Michael
 - **File(s) changed:** `docs/process/WAITING-ON-PEOPLE.md`
 - **What changed:** New file docs/process/WAITING-ON-PEOPLE.md: ten short questions for Arturo in order of importance, one for Luz, and thirteen open decisions for Michael with a recommendation each. Taken from the master tracker, the open question issues and board cards A31, A36, A39, A50 and A56. Nothing was sent to anyone.
