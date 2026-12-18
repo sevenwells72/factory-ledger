@@ -38,6 +38,7 @@ import extraction
 import write_tickets
 import attachments
 import ship_tickets
+import ship_balances
 import kosher_tiers
 import shift_summary
 import lot_confirmation
@@ -58,6 +59,7 @@ import stock_check
 import ready_check
 import supplier_joins
 import order_drafts
+import purchase_orders
 import weekly_view
 import ship_proof
 import reconciliation
@@ -3212,7 +3214,7 @@ ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_check.ROUTES
 # 116: counts. The handlers let only Arturo and Michael see and review the differences.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_counts.ROUTES
 # 117: the end-of-day check of Ready orders. The handlers let only Arturo and Michael in.
-ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | purchase_orders.ROUTES
 
 
 # Simple user selection (migration 091): what a person tapped on an
@@ -3231,7 +3233,7 @@ SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_ti
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
                        | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES
-                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES)
+                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | purchase_orders.ROUTES)
 # A person tapped on an approved browser may open the BOL photo linked to a receipt.
 SELECTION_ALLOWLIST = SELECTION_ALLOWLIST | receiving_form.PHOTO_ROUTES
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
@@ -8871,6 +8873,11 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
 
     if all_fully_shipped:
         _require_order_close_policy(cur, request, order_row, "shipped_recorded")
+    if (not all_fully_shipped and ticket_id is None and order_row['status'] != 'partial_ship'
+            and ship_balances.enabled(cur)):
+        ship_balances.stop('SHORT_REVIEW_REQUIRED',
+            'Open Ship and review the remaining products before recording a short shipment.',
+            'Abre Enviar y revisa los productos pendientes antes de registrar un envío parcial.')
     new_order_status = 'shipped' if all_fully_shipped else 'partial_ship'
     cur.execute("UPDATE sales_orders SET status = %s WHERE id = %s", (new_order_status, order_id))
     logger.info(f"Ship order {order_row['order_number']}: {'fully' if all_fully_shipped else 'partially'} shipped")
@@ -10625,12 +10632,18 @@ def _append_transaction_correction(
         receipt_actor = actor_identity or resolution_receipts.correction_actor(cur, entered_by_actor_id, operator_id)
         resolution_receipts.require_void(sys.modules[__name__], cur, receipt_actor, transaction_id)
 
-    ship_context = None
-    if transaction['type'] == 'ship' and event_type in ('void', 'restore'):
+    split = ship_context = None
+    if transaction["type"] == "ship" and event_type in ('void','restore'):
+        split = ship_balances.check_void(cur, transaction_id, lock=True)
+        if split and event_type == 'restore':
+            ship_balances.stop('SPLIT_RESTORE', 'This shipment changed two orders. Review both orders before recording another shipment.',
+                               'Este envío cambió dos pedidos. Revisa ambos antes de registrar otro envío.')
         import order_shipment_sync
         ship_context = order_shipment_sync.context(
-            sys.modules[__name__], cur, transaction_id, lock=True, actor=actor_identity, event=event_type,
+            sys.modules[__name__], cur, transaction_id, lock=True, split=split, actor=actor_identity, event=event_type,
             approved=(receipt_ticket or {}).get('payload', {}).get('order_review'))
+        if split and not ship_context:
+            ship_balances.changed()
 
     restore_product_ids = []
     prepared_restore = None
@@ -10696,6 +10709,8 @@ def _append_transaction_correction(
                 cur, transaction_id, correction_id, allocations_restored
             )
             result["allocations_restored"] = allocations_restored
+            if split:
+                ship_balances.undo(sys.modules[__name__],cur,split,operator_id,reason,ship_context,result)
         else:
             cur.execute(
                 "SELECT DISTINCT product_id FROM ledger_current_transaction_lines "
@@ -10722,7 +10737,7 @@ def _append_transaction_correction(
             result["allocation_reactivation_unknown"] = True
             result["allocation_reactivation_unknown_line_ids"] = unknown_line_ids
 
-    if ship_context:
+    if ship_context and not split:
         order_shipment_sync.apply(sys.modules[__name__], cur, ship_context, result)
 
     # Trace emission (§3.4, §10): append the audit marker AFTER every
@@ -16041,6 +16056,7 @@ def _reopen_sales_order_core(cur, request, order_id: int, req):
     the caller's cursor — shared by the direct route and the matching order
     ticket. The reason-specific owner/note/cutover policy is checked here too."""
     order = _load_so_for_state_change(cur, order_id)
+    ship_balances.require_reopen(cur,order_id)
     if order["state"] not in ("closed", "cancelled"):
         _so_state_error(
             "ORDER_NOT_CLOSED",
@@ -16377,6 +16393,9 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
 
             order["lines"] = lines
             order["shipments"] = shipments
+            balance_links = ship_balances.links(cur,order_id)
+            if balance_links:
+                order['balance_links'] = balance_links
             order["totals"] = {
                 "total_ordered_lb": total_ordered,
                 "total_shipped_lb": total_shipped,
@@ -22564,3 +22583,4 @@ stock_counts.register_routes(app, sys.modules[__name__])
 ready_check.register_routes(app, sys.modules[__name__])
 supplier_joins.register_routes(app, sys.modules[__name__])
 order_drafts.register_routes(app, sys.modules[__name__])
+purchase_orders.register_routes(app, sys.modules[__name__])

@@ -46,6 +46,8 @@ Pointer syntax: file::text means search that file for that exact text (a section
 - Risk: **High**
 
 ### Receiving and expected receipts
+- Multiple products on one receipt: `receive_delivery.py`, `write_tickets.py`, `migrations/123_receive_delivery.sql`, `dashboard/receive-delivery.js`, `tests/test_receive_delivery.py`. Shared evidence belongs to the first line. All ticket checks run inside the same transaction.
+- Purchasing form and draft list: `purchase_orders.py`, `dashboard/purchase-orders.js`, `migrations/122_purchase_orders.sql`, `tests/test_purchase_orders.py`. Each finished item uses the normal expected receipt core.
 - Code:
   - `main.py::# RECEIVE ENDPOINTS`, `main.py::def _receive_preview_core`, `main.py::def _receive_commit_core`
   - `expected_receipt_tickets.py`, `extraction.py`, `attachments.py`, `assistant_receive.py`
@@ -97,6 +99,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
 - Code:
   - `main.py::# SHIP ENDPOINTS`, `main.py::def _ship_order_commit_core`
   - Retry guard: `main.py::def _ship_order_retry_guard` (migration `migrations/088_ship_order_idempotency.sql`)
+  - `ship_balances.py`, `migrations/124_ship_balances.sql`, `tests/test_ship_balances.py` — short first shipment confirmation, linked remainder and protected void.
   - `ship_tickets.py` — shipping paper type, number and explicitly unnumbered papers. The order or allocated receipt supplies the internal reference. Existing BOL text fields carry the label through shipping and recall.
   - `ship_proof.py` (migration `migrations/107_ship_proof_required.sql`): with the 107 marker a ship ticket records only with a photo of the signed BOL, pickup receipt or packing slip, or "No signed copy" plus a typed note (shipment `proof_status='no_signed_copy'`, NO_SIGNED_COPY exception owned by Luz). `main.py::def ship` and `main.py::def ship_order` refuse commit mode (`ship_proof.refuse_legacy`). UI: No signed copy choice in `dashboard/entry.js`. Off until the 107 marker exists.
 - Tests: `tests/test_ship_*`

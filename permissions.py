@@ -345,6 +345,7 @@ ROUTE_ACTIONS = {
     ('POST', '/sales/orders/{order_id}/cancel'): 'cancel_order',
     ('POST', '/sales/orders/{order_id}/close'): 'close_order',    # legacy exception policy also enforced in the shared core
     ('POST', '/sales/orders/{order_id}/reopen'): 'reopen_order',
+    ('POST', '/purchase-orders'): 'create_expected_receipt',
     ('POST', '/expected-receipts'): 'create_expected_receipt',
     ('PATCH', '/expected-receipts/{expected_receipt_id}'): 'create_expected_receipt',
     ('POST', '/expected-receipts/extract/approve'): 'create_expected_receipt',
