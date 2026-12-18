@@ -355,6 +355,7 @@ ROUTE_ACTIONS = {
     ('POST', '/exceptions/{exception_id}/resolve'): 'resolve_exception',
     ('POST', '/exceptions/{exception_id}/resolve/prepare'): 'resolve_exception',
     ('POST', '/order-confirmations/{order_id}/check'): 'approve_exception',  # Also verify the named owner in the handler.
+    ('POST', '/order-pickup-emails/{order_id}/check'): 'approve_exception',  # Same rule as the line above.
     ('POST', '/supplier-joins/preview'): 'approve_exception',
     ('POST', '/supplier-joins/confirm'): 'approve_exception',
     ('POST', '/exceptions/{exception_id}/approve'): 'approve_exception',
@@ -415,7 +416,13 @@ UNGATED_ROUTES = frozenset({
     ('POST', '/order-drafts'),  # Named office people checked by order_drafts.authorize
     ('POST', '/order-drafts/{draft_id}/discard'),
     ('POST', '/order-confirmations/{order_id}/send'),
+    ('POST', '/order-pickup-emails/{order_id}/send'),    # Same people as the confirmation email
     ('POST', '/ready-check/{order_id}'),             # 117: Arturo or Michael only, checked in the handler; a record, no stock
+    ('POST', '/sales/orders/{order_id}/pallets'),                    # 125: Arturo or Michael only, checked in the handler; a record, no stock
+    ('POST', '/sales/orders/{order_id}/pallets/{entry_id}/remove'),  # 125: same
+    ('POST', '/sales/orders/{order_id}/pallets/confirm-short'),      # 125: same
+    ('POST', '/sales/orders/{order_id}/pallets/ship-as-is'),         # 131: Luz or Michael only, checked in the handler; a record, no stock
+    ('POST', '/sales/orders/{order_id}/bill-of-lading'),             # 133: any named person; prints the bill of lading and records the print, no stock
 })
 
 

@@ -16,6 +16,7 @@ from psycopg2.extras import RealDictCursor
 from starlette.routing import Match
 
 import main
+import packing_list
 from tests.named_key import KEY as NAMED_OWNER_KEY
 
 
@@ -249,7 +250,7 @@ def test_critical_read_sql_uses_effective_views():
         main.trace_ingredient,
         main.trace_supplier_lot,
         main.get_sales_order,
-        main.generate_packing_slip,
+        packing_list.slip_lots,          # the packing slip's reads (main.generate_packing_slip calls it; card B69 moved them)
         main.sales_dashboard,
         main.audit_integrity,
     ):
@@ -262,11 +263,14 @@ def test_critical_read_sql_uses_effective_views():
         main._trace_ingredient_backward,
         main.trace_ingredient,
         main.trace_supplier_lot,
-        main.generate_packing_slip,
+        packing_list.slip_lots,          # the packing slip's reads (main.generate_packing_slip calls it; card B69 moved them)
         main.audit_integrity,
     ):
         source = inspect.getsource(line_sensitive_path)
         assert "ledger_current_transaction_lines" in source, line_sensitive_path.__name__
+
+    # The slip still gets its lines and lots from that one function.
+    assert "packing_list.slip_lots(\n                sys.modules[__name__], cur, order_id, only_shipment=only_shipment)" in inspect.getsource(main.generate_packing_slip)
 
     integrity_source = inspect.getsource(main.audit_integrity)
     assert "WHERE effective_status = 'voided'" in integrity_source

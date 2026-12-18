@@ -51,12 +51,18 @@ import lot_holds
 import yashan_season
 import person_notices
 import order_notices
+import order_status
 import receive_matching
 import receive_new_lot
 import supplier_codes as supplier_lot_list
 import purchase_requests
 import stock_check
 import ready_check
+import pallet_entry
+import ready_from_pallets
+import ready_short
+import packing_list
+import bill_of_lading
 import supplier_joins
 import order_drafts
 import purchase_orders
@@ -201,6 +207,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Card B69: the order page reads this header of the packing slip's answer ("FL could not record this print").
+    expose_headers=["X-FL-Paper-Recorded"],
 )
 
 # ═══════════════════════════════════════════════════════════════
@@ -1730,7 +1738,7 @@ def _load_allocatable_line(cur, order_id: int, line_id: int) -> dict:
     # reservation onto an order that has just left the board. The legacy
     # status checks below stay exactly as they were.
     _require_open_state(line["order_state"], line["order_number"], order_id,
-                        "allocating")
+                        "allocating", cur=cur)
     if line["is_service"]:
         _allocation_error(
             "SERVICE_LINE_NOT_ALLOCATABLE",
@@ -3215,6 +3223,8 @@ ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_check.ROUTES
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_counts.ROUTES
 # 117: the end-of-day check of Ready orders. The handlers let only Arturo and Michael in.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | purchase_orders.ROUTES
+# 125: pallet entry for an order (card B28). Any named person may look; the handlers let only Arturo and Michael enter.
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | pallet_entry.ROUTES
 
 
 # Simple user selection (migration 091): what a person tapped on an
@@ -3233,7 +3243,8 @@ SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_ti
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
                        | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES
-                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | purchase_orders.ROUTES)
+                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | purchase_orders.ROUTES
+                       | pallet_entry.ROUTES)
 # A person tapped on an approved browser may open the BOL photo linked to a receipt.
 SELECTION_ALLOWLIST = SELECTION_ALLOWLIST | receiving_form.PHOTO_ROUTES
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
@@ -5611,6 +5622,7 @@ def update_supplier_lot(lot_code: str, req: SupplierLotUpdate, product_id: Optio
     """
     try:
         with get_transaction() as cur:
+            lot_confirmation.lock_number_writes(cur)     # 132: before the lot row lock; nothing without the marker
             # Find the lot
             query = """
                 SELECT l.id, l.lot_code, l.supplier_lot_code, l.lot_type,
@@ -6318,6 +6330,8 @@ def receive(req: ReceiveRequest, _: bool = Depends(verify_api_key), request: Req
                 receive_new_lot.check_code(normalize_lot_code_input(req.lot_code or ''))
                 draft = _receive_preview_core(cur, req, product=product)
                 if req.mode == 'commit' and draft.get('existing_lot_id'):
+                    # The lock _receive_commit_core takes first, now before this row lock (132: one order everywhere).
+                    cur.execute("SELECT pg_advisory_xact_lock(1)")
                     cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (draft['existing_lot_id'],))
                 lot_confirmation.identity_draft(sys.modules[__name__], cur, payload, draft)
                 if req.mode == "preview":
@@ -8582,7 +8596,7 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
         if prior:
             return _ship_order_replay(prior)
     _require_open_state(order_row['state'], order_row['order_number'],
-                        order_id, "shipping")
+                        order_id, "shipping", cur=cur)
     # Step 2 of the normative lock order: the order's line rows,
     # ascending id — before any product/lot lock below.
     _lock_sales_order_lines(cur, order_id)
@@ -8590,6 +8604,13 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
         raise HTTPException(400, f"Cannot ship order {order_row['order_number']} — status is 'new'. Confirm the order first.")
     if order_row['status'] in ('invoiced', 'cancelled'):
         raise HTTPException(400, f"Cannot ship {order_row['status']} order")
+    if ticket_id is None:
+        # Card B69 (migration 134): the direct ship routes ask what a ship ticket asks in
+        # ship_tickets.validate. The order row is held above. A fault in the check lets the shipment go.
+        papers_changed = bill_of_lading.ship_blocker(cur, order_id)
+        if papers_changed:
+            raise HTTPException(409, {"error_code": papers_changed["code"], "papers": papers_changed["papers"],
+                                      "message": f"{papers_changed['message']} / {papers_changed['message_es']}"})
     ship_all = (req is None) or (req.ship_all)
 
     if ship_all:
@@ -8642,6 +8663,15 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
                     "message": f"Order {order_row['order_number']} completed — no quantities remain to ship"}
         raise HTTPException(status_code=409, detail={"error_code": "ORDER_ALREADY_FULFILLED", "message": f"Order {order_row['order_number']} has no remaining lines to ship.", "order_id": order_id, "order_number": order_row['order_number'], "status": order_row['status']})
 
+    if ticket_id is None:
+        # Ship follows the pallets: the direct ship routes ask what a ship ticket asks in ship_tickets.validate.
+        # With pallets on the floor and the shipment check on (134), a shipment that is not what is on the
+        # pallets is refused; "ship all" here is the whole remainder. A fault in the check lets the shipment go.
+        not_as_pallets = pallet_entry.ship_check(cur, order_id, lines_to_ship)
+        if not_as_pallets and not_as_pallets["enforced"]:
+            raise HTTPException(409, {"error_code": not_as_pallets["code"], "products": not_as_pallets["products"],
+                                      "message": f"{not_as_pallets['message']} / {not_as_pallets['message_es']}"})
+
     if all(item['is_service'] for item in lines_to_ship) and _pending_order_ship_counts(cur, order_id)['pending_physical']:
         raise HTTPException(status_code=409, detail={
             "error_code": "PHYSICAL_LINES_PENDING",
@@ -8664,6 +8694,29 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
         [item["product_id"] for item in lines_to_ship
          if not item["is_service"]],
     )
+
+    # Ship follows the pallets (review of 2026-12-18): the pallet check above compared the REQUESTED pounds.
+    # The posting loop below posts what the stock plan supplies, which can be less when FL has less stock on
+    # file than the pallets hold. With the shipment check on (134) and pallets on the floor, such a plan is
+    # refused here, before the shipment header or any posting. A ship ticket's plan was already required to
+    # supply every pound (ship_tickets.validate); orders without pallets, and 134 off, post as before.
+    follows_pallets = pallet_entry.ship_enforced(cur, order_id)
+    if follows_pallets and ticket_id is None:
+        checked, can_post = {}, {}
+        for item in lines_to_ship:
+            if item["is_service"]:
+                continue
+            plan = _sales_order_ship_plan(
+                cur, int(item["product_id"]), int(item["line_id"]), float(item["quantity_lb"]),
+                released_by=caller_source_tag(request), lock=True, persist_expired=False,
+                lot_allocations=(lot_allocations_by_line or {}).get(int(item["line_id"])),
+            )
+            product = int(item["product_id"])
+            checked[product] = checked.get(product, 0.0) + float(item["quantity_lb"])
+            can_post[product] = can_post.get(product, 0.0) + min(float(item["quantity_lb"]), float(plan["actual_ship_lb"]))
+        for product in sorted(checked):
+            if can_post[product] + BALANCE_EPSILON < checked[product]:
+                pallet_entry.refuse_short_stock(cur, product, checked[product], can_post[product])
 
     # PR 5 hard-gate preflight.  Run before the shipment header or
     # any line/service updates.  This is deliberately absent from
@@ -8760,6 +8813,10 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
             lot_allocations=(lot_allocations_by_line or {}).get(int(item["line_id"])),
         )
         actual_ship = float(plan["actual_ship_lb"])
+        if follows_pallets and actual_ship + BALANCE_EPSILON < float(qty_to_ship):
+            # Never post less than the pallets say (two lines of one product can pass the look above each on
+            # its own). The refusal undoes this whole shipment: the caller's transaction or savepoint rolls back.
+            pallet_entry.refuse_short_stock(cur, int(item["product_id"]), qty_to_ship, actual_ship)
         if actual_ship <= BALANCE_EPSILON:
             results.append({"line_id": item["line_id"], "product": item["product_name"], "requested_lb": qty_to_ship, "shipped_lb": 0, "status": "no_stock"})
             continue
@@ -9017,6 +9074,8 @@ def ship(req: ShipRequest, _: bool = Depends(verify_api_key), request: Request =
                     result = _ship_commit_core(cur, req, request, occurred_at, created_at_source)
                     order_notices.shipped(sys.modules[__name__], cur, shipment_id=result["shipment_id"], receipt=None,
                                           who=actor_name(request) or "Factory Ledger")
+                    # Card B11: what left no longer counts as on the pallets.
+                    ready_from_pallets.after_shipment(sys.modules[__name__], cur, result["shipment_id"], actor_name(request) or "Factory Ledger")
                     return result
         except HTTPException:
             raise
@@ -10742,6 +10801,11 @@ def _append_transaction_correction(
 
     if ship_context and not split:
         order_shipment_sync.apply(sys.modules[__name__], cur, ship_context, result)
+    if ship_context:
+        # Card B11: a voided shipment's pallets count again, a restored one's left again. After a voided short
+        # shipment (`split`) this is the original order, which `ship_balances.undo` has just opened again.
+        ready_from_pallets.after_shipment_change(sys.modules[__name__], cur, split['original_id'] if split else ship_context['sales_order_id'],
+                                                 (actor_identity or {}).get('name') or operator_id)
 
     # Trace emission (§3.4, §10): append the audit marker AFTER every
     # allocation side-write above. Marker only — correction_id set, no lot
@@ -12497,6 +12561,7 @@ def reassign_lot(lot_id: int, req: LotReassignmentRequest, _: bool = Depends(ver
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                lot_confirmation.lock_number_writes(cur)     # 132: before the lot row lock; nothing without the marker
                 # Postgres forbids FOR UPDATE with GROUP BY (same bug fixed in
                 # the ship paths in 89e15ae): lock the lot row first, then
                 # aggregate on-hand in a separate query.
@@ -14464,15 +14529,18 @@ def _load_sales_order_readiness(cur, order_rows: list) -> tuple[dict, dict]:
 SO_ADVANCING_WRITE_STATES = ("closed", "cancelled")
 
 
-def _require_open_state(state, order_number, order_id, action: str):
-    """409 unless the order is open. Names the state and points at reopen."""
+def _require_open_state(state, order_number, order_id, action: str, cur=None):
+    """409 unless the order is open. Names the order's status and points at reopen.
+    `cur`: lets the refusal say how a closed order was closed, in the words of the one status (B27);
+    it is read only when the order is refused."""
     if state in SO_ADVANCING_WRITE_STATES:
+        said = order_status.stored_words(cur, order_id, state)
         raise HTTPException(
             status_code=409,
             detail={
                 "error_code": "ORDER_NOT_OPEN",
-                "message": f"Order {order_number} is {order_notices.status_words(state)[0]}. Ask the owner to check whether to reopen it before continuing.",
-                "message_es": f"El pedido {order_number} está {order_notices.status_words(state)[1]}. Esta acción requiere un pedido abierto. Pide al dueño que lo revise y lo reabra si corresponde.",
+                "message": f"Order {order_number} is {said[0]}. Ask the owner to check whether to reopen it before continuing.",
+                "message_es": f"El pedido {order_number} está {said[1]}. Esta acción requiere un pedido abierto. Pide al dueño que lo revise y lo reabra si corresponde.",
                 "input": str(order_id),
                 "suggestions": [],
                 "order_id": order_id,
@@ -15131,7 +15199,7 @@ def list_sales_orders(
                        so.state_changed_at, so.state_changed_by, so.related_so_id,
                        so.customer_po, so.source_document_id,
                        COALESCE(sof.ready, false) AS ready,
-                       sof.ready_at, sof.ready_by, sof.note AS ready_note,
+                       sof.ready_at, sof.ready_by, sof.note AS ready_note, __READY_SOURCE__ AS ready_source,
                        COUNT(sol.id) AS line_count,
                        COALESCE(SUM(sol.quantity_lb) FILTER (WHERE NOT COALESCE(p.is_service, false)), 0) AS total_lb,
                        COALESCE(SUM(sol.quantity_shipped_lb) FILTER (WHERE NOT COALESCE(p.is_service, false)), 0) AS shipped_lb,
@@ -15200,7 +15268,12 @@ def list_sales_orders(
                 query += " AND so.id = ANY(%s)"
                 params.append([row['id'] for row in _dispatch_queue_orders(cur)])
 
-            query += " GROUP BY so.id, c.name, sof.ready, sof.ready_at, sof.ready_by, sof.note ORDER BY "
+            # Card B11: where a Ready came from is read in this same query, with ready and ready_at, so one
+            # answer never mixes two moments. The column exists only with migration 130.
+            ready_by_pallets = ready_from_pallets.active(cur)
+            query = query.replace("__READY_SOURCE__", "sof.ready_source" if ready_by_pallets else "NULL::text")
+            query += (" GROUP BY so.id, c.name, sof.ready, sof.ready_at, sof.ready_by, sof.note"
+                      + (", sof.ready_source" if ready_by_pallets else "") + " ORDER BY ")
             # A search goes through every order: open ones first as always, then the newest of the rest.
             query += ("(so.state <> 'open'), CASE WHEN so.state = 'open' THEN so.requested_ship_date END ASC NULLS LAST, "
                       "CASE WHEN so.state <> 'open' THEN so.id END DESC, so.id ASC" if search and search.strip() else
@@ -15208,10 +15281,20 @@ def list_sales_orders(
             # Fulfillment is derived from effective ledger rows, not status.
             # Apply the overdue limit after that shared derivation so already
             # shipped orders cannot consume slots in the overdue result.
+            searching = bool(search and search.strip())
             # The dispatch list is the whole counted set, so it has no limit at all.
             if not overdue_only and not dispatch_review:
+                fetch = limit
+                if searching:
+                    # Card B27: a search puts the orders with work left first, and an open order that is fully
+                    # shipped counts as finished. That is known only after the pounds are read below, so the
+                    # cut to `limit` is made after sorting, not here. The query puts state-open orders first, so
+                    # fetching `limit` rows plus the number of open orders in FL brings every open match and
+                    # the newest `limit` of the rest: enough for an exact answer, and bounded.
+                    cur.execute("SELECT count(*) AS n FROM sales_orders WHERE state = 'open'")
+                    fetch = limit + cur.fetchone()["n"]
                 query += " LIMIT %s"
-                params.append(limit)
+                params.append(fetch)
             cur.execute(query, params)
             rows = cur.fetchall()
             readiness_by_order, readiness_by_line = _load_sales_order_readiness(cur, rows)
@@ -15265,6 +15348,7 @@ def list_sales_orders(
                     "ready": bool(r['ready']),
                     "ready_at": r['ready_at'].isoformat() if r['ready_at'] else None,
                     "ready_by": r['ready_by'],
+                    "ready_source": r['ready_source'] if r['ready'] else None,
                     "note": r['ready_note'],
                     "overdue": overdue
                 }
@@ -15287,9 +15371,32 @@ def list_sales_orders(
                 if order_warnings:
                     order["warnings"] = order_warnings
                 orders.append(order)
-                if len(orders) == limit and not dispatch_review:
+                if len(orders) == limit and not searching and not dispatch_review:
                     break
-            result = {"orders": orders, "count": len(orders)}
+            if searching:
+                # Work left first (in the order the query gave: by the date wanted), then the newest of the rest;
+                # then the cut. Ready short or not does not matter for this, so it is read only for the rows kept.
+                done = lambda o: order_status.code_of(o) not in order_status.LIVE
+                orders.sort(key=lambda o: (done(o), -o["order_id"] if done(o) else 0))
+                if not dispatch_review:           # the dispatch list is the whole counted set: never cut
+                    del orders[limit:]
+            # Card B65: a "Ready, short" order waits for the office's "ship as it is" (migration 131).
+            short_approval_on = ready_by_pallets and ready_short.active(cur)
+            missing_notices = []
+            for order in orders:
+                order.update(ready_short.of_order(cur, order["order_id"], order.get("state"), order.get("ready_source"), later=missing_notices)
+                             if short_approval_on else {"short_waiting": False, "short_approval": None, "short_at_door": False})
+                # Card B27: the one status, with its words. The pages print these and keep no words of their own.
+                order["order_status"] = order_status.of(order)
+            # Arturo's notice of an approved order that is missing is made here, the order rows taken in id order.
+            ready_short.recover_notices(cur, missing_notices)
+            # A door notice (owner, 2026-12-18) that could not be written when the shortage was confirmed is made
+            # here from the saved confirmation, also for an order that has shipped and closed since.
+            if short_approval_on:
+                ready_short.recover_door_notices(sys.modules[__name__], cur)
+            # Card B11: whether Ready comes from the pallets (migration 130).
+            result = {"orders": orders, "count": len(orders), "ready_from_pallets": ready_by_pallets,
+                      "ready_short_approval": short_approval_on}
             if dispatch_review:
                 # The page checks this, so an older server that ignores the
                 # filter can never pass its ordinary list off as this one.
@@ -15340,6 +15447,21 @@ def _set_sales_order_ready_flag_core(cur, request, so_number: str, req: "SalesOr
     ready_by = actor_name(request) or (req.by or "floor").strip() or "floor"
     note = req.note.strip() if isinstance(req.note, str) else req.note
 
+    # Card B11 (migration 130): Ready comes from the pallets. A new tick by hand is refused, and so
+    # is taking off a Ready the pallets made; an old tick may still be taken off, and the note saved.
+    by_pallets = ready_from_pallets.hand_tick(cur, order["order_number"], req.ready)
+    if by_pallets == 'note':
+        cur.execute(
+            """
+            INSERT INTO sales_order_flags (so_number, ready, note, updated_at)
+            VALUES (%s, false, %s, NOW())
+            ON CONFLICT (so_number) DO UPDATE SET note = EXCLUDED.note, updated_at = NOW()
+            RETURNING so_number, ready, ready_at, ready_by, note, updated_at, ready_source
+            """,
+            (order["order_number"], note)
+        )
+        return _sales_order_flag_row_to_dict(cur.fetchone())
+
     cur.execute(
         """
         INSERT INTO sales_order_flags (so_number, ready, ready_at, ready_by, note, updated_at)
@@ -15357,6 +15479,14 @@ def _set_sales_order_ready_flag_core(cur, request, so_number: str, req: "SalesOr
         """,
         (order["order_number"], req.ready, req.ready, ready_by, note)
     )
+    if by_pallets == 'untick':
+        # The old tick is off. If the pallets match, the order is Ready again at once, from the pallets.
+        # In a savepoint: a fault in the rule is logged and the untick stands. The answer is read after it.
+        cur.execute("SELECT id FROM sales_orders WHERE order_number = %s", (order["order_number"],))
+        order_id = cur.fetchone()["id"]
+        ready_from_pallets.quietly(cur, f"order {order_id}", lambda: ready_from_pallets.sync(cur, order_id, ready_by))
+        cur.execute("SELECT so_number, ready, ready_at, ready_by, note, updated_at, ready_source "
+                    "FROM sales_order_flags WHERE so_number = %s", (order["order_number"],))
     return _sales_order_flag_row_to_dict(cur.fetchone())
 
 
@@ -15368,6 +15498,8 @@ def set_sales_order_ready_flag(so_number: str, req: SalesOrderReadyFlagRequest,
         with get_transaction() as cur,\
                 order_notices.watch(sys.modules[__name__], cur, request, order_number=so_number):
             return _set_sales_order_ready_flag_core(cur, request, so_number, req)
+    except HTTPException:
+        raise
     except Exception as e:
         if _is_readonly_error(e): raise
         logger.error(f"Sales order ready flag update failed: {e}")
@@ -15909,8 +16041,8 @@ def _close_sales_order_core(cur, request, order_id: int, req):
     if order["state"] != "open":
         _so_state_error(
             "ORDER_NOT_OPEN",
-            f"Order {order['order_number']} is already {order_notices.status_words(order['state'])[0]}. Refresh the list and choose an open order to close.",
-            message_es=f"El pedido {order['order_number']} ya está {order_notices.status_words(order['state'])[1]}. Actualiza la lista y elige un pedido abierto para cerrar.",
+            f"Order {order['order_number']} is already {order_status.stored_words(cur, order_id, order['state'])[0]}. Refresh the list and choose an open order to close.",
+            message_es=f"El pedido {order['order_number']} ya está {order_status.stored_words(cur, order_id, order['state'])[1]}. Actualiza la lista y elige un pedido abierto para cerrar.",
             status_code=409, order_id=order_id,
             state=order["state"], state_reason=order["state_reason"],
         )
@@ -15993,8 +16125,8 @@ def _cancel_sales_order_core(cur, request, order_id: int, req):
     if order["state"] != "open":
         _so_state_error(
             "ORDER_NOT_OPEN",
-            f"Order {order['order_number']} is already {order_notices.status_words(order['state'])[0]}. Refresh the list and choose an open order to cancel.",
-            message_es=f"El pedido {order['order_number']} ya está {order_notices.status_words(order['state'])[1]}. Actualiza la lista y elige un pedido abierto para cancelar.",
+            f"Order {order['order_number']} is already {order_status.stored_words(cur, order_id, order['state'])[0]}. Refresh the list and choose an open order to cancel.",
+            message_es=f"El pedido {order['order_number']} ya está {order_status.stored_words(cur, order_id, order['state'])[1]}. Actualiza la lista y elige un pedido abierto para cancelar.",
             status_code=409, order_id=order_id,
             state=order["state"], state_reason=order["state_reason"],
         )
@@ -16143,7 +16275,10 @@ def reopen_sales_order(
     deliberately after reopening.
     """
     try:
-        with get_transaction() as cur:
+        # Watched like every other order save: a reopened order's Ready follows its pallets again (card B11).
+        with get_transaction() as cur,\
+                order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id,
+                                    saves=req.mode == 'commit'):
             return _reopen_sales_order_core(cur, request, order_id, req)
     except HTTPException:
         raise
@@ -16159,17 +16294,21 @@ def reopen_sales_order(
 def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends(verify_api_key)):
     try:
         with get_transaction() as cur:
+            # Card B11: ready, ready_at and where the Ready came from are read together in this one
+            # query. The column exists only with migration 130.
+            ready_by_pallets = ready_from_pallets.active(cur)
             cur.execute(
                 """SELECT so.id, so.order_number, c.name AS customer, so.order_date,
                           so.requested_ship_date, so.status, so.notes, so.notes_es, so.created_at,
                           so.state, so.state_reason, so.state_note,
                           so.state_changed_at, so.state_changed_by, so.related_so_id,
                           so.customer_po, so.external_order_reference,
-                          COALESCE(sof.ready, false) AS ready
+                          COALESCE(sof.ready, false) AS ready, sof.ready_at, sof.ready_by,
+                          sof.note AS ready_note, __READY_SOURCE__ AS ready_source
                    FROM sales_orders so
                    JOIN customers c ON c.id = so.customer_id
                    LEFT JOIN sales_order_flags sof ON sof.so_number = so.order_number
-                   WHERE so.id = %s""",
+                   WHERE so.id = %s""".replace("__READY_SOURCE__", "sof.ready_source" if ready_by_pallets else "NULL::text"),
                 (order_id,)
             )
             row = cur.fetchone()
@@ -16418,6 +16557,9 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 })
 
             order["lines"] = lines
+            # Ship follows the pallets: with pallets on the floor (migration 125) each line says how much of it is
+            # on them, and the Ship form's "Fill all remaining quantities" fills that instead of the remainder.
+            order["ship_from_pallets"] = pallet_entry.ship_fill(cur, order_id, lines)
             order["shipments"] = shipments
             balance_links = ship_balances.links(cur,order_id)
             if balance_links:
@@ -16435,7 +16577,23 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 ) else None
             }
             order.update(readiness_by_order[order_id])
+            # Card B11: whether Ready comes from the pallets (migration 130) and, if this order is Ready that way, how.
+            # Everything the page says about Ready comes from this one row: the mark, who, when, the note
+            # and where it came from. The page never has to join it with an older list answer.
+            order["ready_from_pallets"] = ready_by_pallets
+            order["ready"] = bool(row["ready"])
+            order["ready_at"] = row["ready_at"].isoformat() if row["ready_at"] else None
+            order["ready_by"] = row["ready_by"]
+            order["ready_note"] = row["ready_note"]
+            order["ready_source"] = row["ready_source"] if row["ready"] else None
+            # Card B65: a "Ready, short" order waits for the office's "ship as it is" (migration 131).
+            order["ready_short_approval"] = ready_by_pallets and ready_short.active(cur)
+            order.update(ready_short.of_order(cur, order_id, row["state"], order["ready_source"])
+                         if order["ready_short_approval"] else {"short_waiting": False, "short_approval": None, "short_at_door": False})
+            # Card B29 (migration 133): whether a bill of lading can be printed, and the papers printed so far.
+            order.update(bill_of_lading.for_order(cur, order_id, row["state"]))
             order['confirmation_available']=order_drafts.enabled(cur)
+            order["order_status"] = order_status.of(order)      # card B27: the one status and its words
             return order
     except HTTPException:
         raise
@@ -16834,7 +16992,7 @@ def _update_order_status_core(cur, request, order_id: int, req: "OrderStatusUpda
     # specific, actionable answer has to win over the generic one.
     if req.status in ('cancelled', 'invoiced'):
         _require_open_state(order['state'], order['order_number'],
-                            order_id, f"setting status '{req.status}'")
+                            order_id, f"setting status '{req.status}'", cur=cur)
         if req.status == 'cancelled' and order['fulfillment'] != 'unshipped':
             _so_state_error(
                 "ORDER_ALREADY_SHIPPED",
@@ -17115,7 +17273,7 @@ def add_order_lines(order_id: int = Depends(resolve_order_id), req: AddOrderLine
                 # concurrent close or cancel had already taken off the board.
                 locked = _lock_sales_order(cur, order_id)
                 _require_open_state(locked['state'], locked['order_number'],
-                                    order_id, "adding lines")
+                                    order_id, "adding lines", cur=cur)
                 row = locked
                 if row['status'] in ('shipped', 'invoiced', 'cancelled'):
                     raise HTTPException(
@@ -17212,7 +17370,7 @@ def _order_line_edit_guard(cur, order, line, action: str, unit_price=None):
     below what shipped (the update core refuses that), and its price and the line
     itself stay, because they also describe the pounds already shipped."""
     _require_open_state(order['state'], order['order_number'], order['id'],
-                        'changing lines' if action == 'update_order_line' else 'cancelling a line')
+                        'changing lines' if action == 'update_order_line' else 'cancelling a line', cur=cur)
     shipped = _line_shipped_effective(cur, line['id'], int(line['product_id']))
     if shipped <= BALANCE_EPSILON:
         return
@@ -17655,7 +17813,7 @@ def ship_order(
                 # answer "can I ship this", and answering yes to something the
                 # commit will refuse is worse than refusing early.
                 _require_open_state(order_row['state'], order_row['order_number'],
-                                    order_id, "shipping")
+                                    order_id, "shipping", cur=cur)
                 if order_row['status'] == 'new':
                     raise HTTPException(400, f"Cannot ship order {order_row['order_number']} — status is 'new'. Confirm the order first.")
                 if order_row['status'] in ('invoiced', 'cancelled'):
@@ -17752,6 +17910,8 @@ def ship_order(
                     if result.get("shipment_id") and not result.get("idempotent_replay"):
                         order_notices.shipped_order(sys.modules[__name__], cur, result, receipt=None,
                                                     who=actor_name(request) or "Factory Ledger")
+                        # Card B11: what left no longer counts as on the pallets.
+                        ready_from_pallets.after_shipment(sys.modules[__name__], cur, result["shipment_id"], actor_name(request) or "Factory Ledger")
                     return result
         except HTTPException:
             raise
@@ -17883,7 +18043,7 @@ def _floor_packing_slip(request: Request, order_id: int, shipment_id: int) -> di
 # ═══════════════════════════════════════════════════════════════
 
 @app.get("/sales/orders/{order_id}/packing-slip")
-def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = Depends(verify_api_key_flexible)):
+def generate_packing_slip(request: Request, order_id: int = Depends(resolve_order_id), _: bool = Depends(verify_api_key_flexible)):
     """Generate a printable packing slip PDF for a sales order."""
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.units import inch
@@ -17894,235 +18054,56 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
 
     try:
         with get_transaction() as cur:
+            # Card B65: the order row is held (shared) from here to the last read of this print, so the
+            # "ship as it is" check below and everything printed describe one state of the order.
+            held_for_print = ready_short.hold_for_print(cur, order_id)
+            # Card B29 (migration 133): when this print is to be recorded (a named person, not a signed
+            # link), the order row is held the same way before the first read, also while card B65 is off,
+            # so the record describes exactly what is printed. False: nothing is recorded.
+            slip_recording = bill_of_lading.hold_for_slip(sys.modules[__name__], cur, request, order_id, held_for_print)
             # ── Fetch order header + customer ──
-            cur.execute("""
-                SELECT so.id, so.order_number, so.order_date, so.requested_ship_date,
-                       so.status, so.notes,
-                       c.name AS customer_name, c.address AS customer_address
-                FROM sales_orders so
-                JOIN customers c ON c.id = so.customer_id
-                WHERE so.id = %s
-            """, (order_id,))
-            order = cur.fetchone()
+            order = packing_list.slip_order(cur, order_id)
             if not order:
                 raise HTTPException(404, f"Order #{order_id} not found")
             if order['status'] == 'cancelled':
                 raise HTTPException(400, f"Order {order['order_number']} is cancelled. Check the order number and open the active order to print its packing slip. / El pedido {order['order_number']} está cancelado. Verifica el número y abre el pedido activo para imprimir la lista de empaque.")
+            # Card B65 (migration 131): an open order that is "Ready, short" is not printed until the office
+            # chose "ship as it is". The signed link of a shipment already recorded (the Floor GPT slip, a
+            # ticket receipt) is not locked while that shipment still stands; once it is voided its link
+            # waits like every other print.
+            # While the order waits, such a link prints only what left on its own shipment (`only_shipment`):
+            # the lots below and the packing list are read for that one shipment, so the pallets still on the
+            # floor and the "going out short" the office has not answered are not on it.
+            signed_link = "sig" in request.query_params or "receipt" in request.query_params
+            print_is_locked, only_shipment = ready_short.print_rule(
+                cur, order_id, signed_receipt=request.query_params.get("receipt") if signed_link else None)
+            if print_is_locked:
+                raise HTTPException(409, f"{ready_short.LOCKED_EN} / {ready_short.LOCKED_ES}")
 
-            # ── Fetch order lines ──
-            cur.execute("""
-                SELECT sol.id, sol.product_id, p.name AS product_name,
-                       sol.quantity_lb, sol.quantity_shipped_lb,
-                       p.case_size_lb, sol.line_status, sol.ordered_quantity,
-                       COALESCE(p.is_service, false) AS is_service
-                FROM sales_order_lines sol
-                JOIN products p ON p.id = sol.product_id
-                WHERE sol.sales_order_id = %s AND sol.line_status != 'cancelled'
-                ORDER BY sol.id
-            """, (order_id,))
-            lines = cur.fetchall()
+            # The lines and the lot lines: the actual shipment data or the forecast of the oldest lots first.
+            # packing_list.py holds the rule; the paper state of card B69 reads the same function.
+            # `only_shipment` (card B65): the lots of that one shipment; the paper state always reads the whole order.
+            lines, line_allocations, has_shipments = packing_list.slip_lots(
+                sys.modules[__name__], cur, order_id, only_shipment=only_shipment)
 
-            # ── Lot allocation: actual shipment data or FIFO preview ──
-            line_allocations = []
-
-            # Check if this order has committed shipment records
-            cur.execute("""
-                SELECT s.id
-                FROM shipments s
-                JOIN shipment_lines sl ON sl.shipment_id = s.id
-                JOIN ledger_current_transactions t ON t.id = sl.transaction_id
-                WHERE s.sales_order_id = %s
-                  AND t.effective_status = 'posted'
-                LIMIT 1
-            """, (order_id,))
-            has_shipments = cur.fetchone() is not None
-
-            if has_shipments:
-                # ── Post-shipment: pull actual lot allocations from shipment records ──
-                cur.execute("""
-                    SELECT p.name AS product_name, p.case_size_lb,
-                           l.lot_code, l.supplier_lot_code,
-                           ABS(tl.quantity_lb) AS quantity_lb
-                    FROM shipment_lines sl
-                    JOIN ledger_current_transactions t ON t.id = sl.transaction_id
-                        AND t.effective_status = 'posted'
-                    JOIN ledger_current_transaction_lines tl ON tl.transaction_id = sl.transaction_id
-                    JOIN lots l ON l.id = tl.lot_id
-                    JOIN products p ON p.id = tl.product_id
-                    WHERE sl.shipment_id IN (
-                        SELECT s.id FROM shipments s WHERE s.sales_order_id = %s
-                    )
-                    AND tl.quantity_lb != 0
-                    ORDER BY p.name, l.created_at ASC
-                """, (order_id,))
-                shipped_lots = cur.fetchall()
-
-                for row in shipped_lots:
-                    product_name = row['product_name']
-                    case_size = float(row['case_size_lb']) if row['case_size_lb'] else None
-                    qty = float(row['quantity_lb'])
-
-                    product_lower = product_name.lower()
-                    non_weight_keywords = ('pallet', 'freight', 'delivery', 'surcharge', 'charge', 'fee')
-                    is_non_weight = any(kw in product_lower for kw in non_weight_keywords)
-
-                    if is_non_weight:
-                        qty_display = str(int(qty)) if qty == int(qty) else str(qty)
-                    elif case_size and case_size > 0:
-                        cases = round(qty / case_size)
-                        qty_display = f"{qty:g} lb \u00b7 {cases} units"
-                    else:
-                        qty_display = f"{qty:g} lb"
-
-                    line_allocations.append({
-                        "product_name": product_name,
-                        "lot_code": row['lot_code'],
-                        "supplier_lot_code": row['supplier_lot_code'],
-                        "qty_display": qty_display
-                    })
-
-                # Include non-weight order lines that may not have shipment lot records
-                shipped_product_names = {r['product_name'] for r in shipped_lots}
-                for line in lines:
-                    product_name = line['product_name']
-                    product_lower = product_name.lower()
-                    non_weight_keywords = ('pallet', 'freight', 'delivery', 'surcharge', 'charge', 'fee')
-                    is_non_weight = (line['is_service'] if line['ordered_quantity'] is not None else
-                                     line['is_service'] or any(kw in product_lower for kw in non_weight_keywords))
-                    if is_non_weight and product_name not in shipped_product_names:
-                        count = float(line['ordered_quantity'] if line['ordered_quantity'] is not None else line['quantity_lb'])
-                        qty_display = f"{count:g}"
-                        line_allocations.append({
-                            "product_name": product_name,
-                            "lot_code": "N/A",
-                            "qty_display": qty_display
-                        })
-
-            else:
-                # ── Pre-shipment: FIFO lot allocation preview ──
-                for line in lines:
-                    product_name = line['product_name']
-                    qty_lb = float(line['quantity_lb'])
-                    remaining_lb = qty_lb - float(line['quantity_shipped_lb'])
-                    case_size = float(line['case_size_lb']) if line['case_size_lb'] else None
-
-                    # Detect non-weight items
-                    product_lower = product_name.lower()
-                    non_weight_keywords = ('pallet', 'freight', 'delivery', 'surcharge', 'charge', 'fee')
-                    is_non_weight = (line['is_service'] if line['ordered_quantity'] is not None else
-                                     line['is_service'] or any(kw in product_lower for kw in non_weight_keywords))
-
-                    if is_non_weight:
-                        count = float(line['ordered_quantity'] if line['ordered_quantity'] is not None else line['quantity_lb'])
-                        qty_display = f"{count:g}"
-                        line_allocations.append({
-                            "product_name": product_name,
-                            "lot_code": "N/A",
-                            "qty_display": qty_display
-                        })
-                        continue
-
-                    # Query FIFO lots
-                    cur.execute(f"""
-                        SELECT l.id, l.lot_code, l.supplier_lot_code,
-                               COALESCE(SUM(tl.quantity_lb), 0) AS available
-                        FROM lots l
-                        LEFT JOIN {POSTED_LINES} tl ON tl.lot_id = l.id
-                        WHERE l.product_id = %s
-                        GROUP BY l.id
-                        HAVING COALESCE(SUM(tl.quantity_lb), 0) > 0
-                        ORDER BY COALESCE(l.received_at, l.created_at) ASC
-                    """, (line['product_id'],))
-                    lots = cur.fetchall()
-
-                    remaining_need = remaining_lb if remaining_lb > 0 else qty_lb
-                    allocated = False
-                    for lot in lots:
-                        if remaining_need <= 0:
-                            break
-                        avail = float(lot['available'])
-                        take = min(avail, remaining_need)
-                        qty_display_val = take
-                        if case_size and case_size > 0:
-                            cases = round(take / case_size)
-                            qty_display = f"{take:g} lb \u00b7 {cases} units"
-                        else:
-                            qty_display = f"{take:g} lb"
-                        line_allocations.append({
-                            "product_name": product_name,
-                            "lot_code": lot['lot_code'],
-                            "supplier_lot_code": lot['supplier_lot_code'],
-                            "qty_display": qty_display
-                        })
-                        remaining_need -= take
-                        allocated = True
-
-                    if remaining_need > 0:
-                        # Shortfall — show INSUFFICIENT row
-                        if case_size and case_size > 0:
-                            short_cases = math.ceil(remaining_need / case_size)
-                            qty_display = f"{remaining_need:g} lb \u00b7 {short_cases} units"
-                        else:
-                            qty_display = f"{remaining_need:g} lb"
-                        insufficient_entry = {
-                            "product_name": product_name,
-                            "lot_code": "INSUFFICIENT",
-                            "qty_display": qty_display
-                        }
-                        # Check if unpacked batch inventory exists for this FG product.
-                        # If /make was run but /pack was not, batch inventory sits idle
-                        # while the FG SKU shows zero on-hand.
-                        cur.execute(f"""
-                            SELECT p2.name AS batch_name,
-                                   COALESCE(SUM(tl.quantity_lb), 0) AS batch_available
-                            FROM products p
-                            JOIN products p2 ON p2.id = p.parent_batch_product_id
-                            JOIN lots l ON l.product_id = p2.id
-                            JOIN {POSTED_LINES} tl ON tl.lot_id = l.id
-                            WHERE p.id = %s AND p.parent_batch_product_id IS NOT NULL
-                            GROUP BY p2.name
-                            HAVING COALESCE(SUM(tl.quantity_lb), 0) > 0
-                        """, (line['product_id'],))
-                        batch_row = cur.fetchone()
-                        if batch_row:
-                            batch_avail = float(batch_row['batch_available'])
-                            insufficient_entry["batch_hint"] = (
-                                f"Note: {batch_avail:g} lb of {batch_row['batch_name']} is available "
-                                f"— run /pack to convert to finished goods."
-                            )
-                        line_allocations.append(insufficient_entry)
-                    elif not allocated:
-                        # No lots at all
-                        if case_size and case_size > 0:
-                            cases = round(qty_lb / case_size)
-                            qty_display = f"{qty_lb:g} lb \u00b7 {cases} units"
-                        else:
-                            qty_display = f"{qty_lb:g} lb"
-                        insufficient_entry = {
-                            "product_name": product_name,
-                            "lot_code": "INSUFFICIENT",
-                            "qty_display": qty_display
-                        }
-                        # Same batch-inventory cross-reference for zero-lot case
-                        cur.execute(f"""
-                            SELECT p2.name AS batch_name,
-                                   COALESCE(SUM(tl.quantity_lb), 0) AS batch_available
-                            FROM products p
-                            JOIN products p2 ON p2.id = p.parent_batch_product_id
-                            JOIN lots l ON l.product_id = p2.id
-                            JOIN {POSTED_LINES} tl ON tl.lot_id = l.id
-                            WHERE p.id = %s AND p.parent_batch_product_id IS NOT NULL
-                            GROUP BY p2.name
-                            HAVING COALESCE(SUM(tl.quantity_lb), 0) > 0
-                        """, (line['product_id'],))
-                        batch_row = cur.fetchone()
-                        if batch_row:
-                            batch_avail = float(batch_row['batch_available'])
-                            insufficient_entry["batch_hint"] = (
-                                f"Note: {batch_avail:g} lb of {batch_row['batch_name']} is available "
-                                f"— run /pack to convert to finished goods."
-                            )
-                        line_allocations.append(insufficient_entry)
+            # Packing list from the pallet entry (B13). None, and the slip stays as it was, when pallet
+            # entry is off or the order has no pallet line.
+            pallet_list = packing_list.build(cur, order_id, only_shipment=only_shipment)
+            # Card B29 (migration 133): a named person opening the slip of an open order leaves a print
+            # record (version, who, when). Its fingerprint is made from the very values fetched above for
+            # printing; nothing is read again. None for a signed link, a key without a person, or while 133
+            # is off: then the slip prints exactly as before. A record that cannot be written is None too.
+            # The slip of one shipment (card B65, `only_shipment`) is opened only through a signed link, so it is
+            # never recorded; `only_shipment is None` says so here too, whatever the rule above becomes.
+            print_record = bill_of_lading.record_slip(
+                sys.modules[__name__], cur, request, order_id, slip_recording and only_shipment is None, order['state'],
+                bill_of_lading.slip_shown(order, line_allocations, pallet_list),
+                pallet_list['pallet_version'] if pallet_list else None,
+                # Card B69: the part of the slip that belongs to the order, without the lots forecast from today's stock.
+                order_mark=bill_of_lading.slip_order_mark(order, lines, line_allocations, pallet_list, has_shipments))
+            # A slip that should have left a record and did not must not look like a recorded reprint: it keeps
+            # the old footer below, and its answer says so, so the page tells the person to print it again.
+            paper_recorded = bill_of_lading.slip_recorded(sys.modules[__name__], cur, request, order['state'], print_record)
 
             # ── Build PDF ──
             buffer = io.BytesIO()
@@ -18170,13 +18151,8 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
                                             fontSize=9, leading=18, textColor=dark_gray)
 
             # ── HEADER: Company info ──
-            company_block = [
-                Paragraph("CNS Confectionery Products LLC", style_company),
-                Paragraph("33 Hook Road", style_company_detail),
-                Paragraph("Bayonne, NJ 07002 US", style_company_detail),
-                Paragraph("(201) 823-1400", style_company_detail),
-                Paragraph("miriam@cnscoinc.com", style_company_detail),
-            ]
+            company_block = [Paragraph(text, style_company if i == 0 else style_company_detail)
+                             for i, text in enumerate(packing_list.COMPANY)]   # the bill of lading names the same shipper
             for p in company_block:
                 elements.append(p)
 
@@ -18285,7 +18261,42 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
                         Paragraph("", style_table_cell),
                     ])
 
-            items_table = Table(table_data, colWidths=[1.0*inch, 3.2*inch, 1.5*inch, 1.3*inch])
+            items_col_widths = [1.0*inch, 3.2*inch, 1.5*inch, 1.3*inch]
+            if pallet_list:
+                # One row per product with ORDERED and SHIPPED (packing_list.py holds the rule). The LOT #
+                # cell keeps the slip's lots for that product: oldest first before shipping, the real lots
+                # with their pounds after. A pallet label date is never printed as a lot.
+                # A table row cannot continue on the next page, so a long list of lots goes on following
+                # rows, a few lots per row; the product and its two quantities stay on the first row only.
+                LOTS_PER_ROW = 5
+                lots_by_product = {}
+                # Grouped by product by packing_list.lots_by_product, which the print record's fingerprint reads too.
+                for alloc in (a for group in packing_list.lots_by_product(line_allocations).values() for a in group):
+                    cell = []
+                    lots_by_product.setdefault(alloc['product_name'], []).append(cell)
+                    cell.append(Paragraph(alloc['lot_code'], style_table_cell_bold if alloc['lot_code'] == 'INSUFFICIENT' else style_table_cell))
+                    if alloc['lot_code'] not in ('N/A', 'INSUFFICIENT'):
+                        if alloc.get('supplier_lot_code'):
+                            cell.append(Paragraph(f"(Supplier: {alloc['supplier_lot_code']})", style_supplier_ref))
+                        if pallet_list['after_shipment']:
+                            cell.append(Paragraph(alloc['qty_display'].split(' \u00b7 ')[0], style_supplier_ref))
+                    if alloc.get('batch_hint'):
+                        cell.append(Paragraph(alloc['batch_hint'], style_batch_hint))
+                table_data = [[Paragraph(h, style_table_header) for h in ("DATE", "ACTIVITY", "LOT #", "ORDERED", "SHIPPED")]]
+                for row in pallet_list['rows']:
+                    lots = lots_by_product.get(row['product']) or [[Paragraph("N/A", style_table_cell)]]
+                    for start in range(0, len(lots), LOTS_PER_ROW):
+                        first = start == 0
+                        table_data.append([
+                            Paragraph(order_date_str if first else "", style_table_cell),
+                            Paragraph(row['product'] if first else "", style_table_cell),
+                            [part for lot in lots[start:start + LOTS_PER_ROW] for part in lot],
+                            Paragraph(row['ordered'] if first else "", style_table_cell),
+                            Paragraph(row['shipped'] if first else "", style_table_cell_bold),
+                        ])
+                items_col_widths = [0.85*inch, 2.4*inch, 1.45*inch, 1.15*inch, 1.15*inch]
+
+            items_table = Table(table_data, colWidths=items_col_widths)
 
             # Build table style with alternating rows
             table_style_cmds = [
@@ -18297,7 +18308,7 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
                 ('TOPPADDING', (0, 0), (-1, 0), 6),
                 ('LEFTPADDING', (0, 0), (-1, -1), 6),
                 ('RIGHTPADDING', (0, 0), (-1, -1), 6),
-                ('ALIGN', (3, 0), (3, -1), 'RIGHT'),
+                ('ALIGN', (3, 0), (-1, -1), 'RIGHT'),
                 ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
                 ('LINEBELOW', (0, 0), (-1, 0), 0.5, dark_gray),
                 ('LINEBELOW', (0, -1), (-1, -1), 0.5, light_gray),
@@ -18309,6 +18320,36 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
 
             items_table.setStyle(TableStyle(table_style_cmds))
             elements.append(items_table)
+
+            if pallet_list:
+                # ── Notes and PALLETS: what the driver and the customer check against the pallets ──
+                for note in pallet_list['notes']:
+                    elements.append(Spacer(1, 0.08*inch))
+                    elements.append(Paragraph(note, style_value_bold))
+                floor_title = "PALLETS STILL ON THE FLOOR, NOT SHIPPED YET" if pallet_list['after_shipment'] else "PALLETS"
+                for title, pallet_rows in ((floor_title, pallet_list['pallets']),
+                                           ("PALLETS THAT LEFT WITH A SHIPMENT", pallet_list['pallets_left'])):
+                    if not pallet_rows:
+                        continue
+                    elements.append(Paragraph(title, style_section_label))
+                    pallet_data = [[Paragraph(h, style_table_header) for h in ("PALLET", "PRODUCT", "DATE ON LABEL", "COUNT")]]
+                    for pallet_row in pallet_rows:
+                        pallet_data.append([Paragraph(str(pallet_row['pallet_number']), style_table_cell),
+                                            Paragraph(pallet_row['product'], style_table_cell),
+                                            Paragraph(pallet_row['label_date'], style_table_cell),
+                                            Paragraph(pallet_row['count'], style_table_cell)])
+                    pallet_table = Table(pallet_data, colWidths=[0.85*inch, 3.35*inch, 1.5*inch, 1.3*inch])
+                    pallet_table.setStyle(TableStyle([
+                        ('BACKGROUND', (0, 0), (-1, 0), header_bg),
+                        ('BOTTOMPADDING', (0, 0), (-1, 0), 6),
+                        ('TOPPADDING', (0, 0), (-1, 0), 6),
+                        ('LEFTPADDING', (0, 0), (-1, -1), 6),
+                        ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+                        ('ALIGN', (3, 0), (3, -1), 'RIGHT'),
+                        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                        ('LINEBELOW', (0, -1), (-1, -1), 0.5, light_gray),
+                    ] + [('BACKGROUND', (0, i), (-1, i), row_alt) for i in range(2, len(pallet_data), 2)]))
+                    elements.append(pallet_table)
 
             # ── Dashed separator ──
             elements.append(Spacer(1, 0.2*inch))
@@ -18337,7 +18378,7 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
             now_et = get_plant_now()
             footer_ts = now_et.strftime("%Y-%m-%d %I:%M %p ET")
             footer_table_data = [[
-                Paragraph(f"Generated by Factory Ledger | {footer_ts}", style_footer),
+                Paragraph(bill_of_lading.escape(print_record) if print_record else f"Generated by Factory Ledger | {footer_ts}", style_footer),
                 Paragraph("Page 1 of 1", ParagraphStyle('FooterRight', parent=style_footer, alignment=TA_RIGHT))
             ]]
             footer_table = Table(footer_table_data, colWidths=[5.0*inch, 2.0*inch])
@@ -18356,7 +18397,8 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
                 buffer,
                 media_type="application/pdf",
                 headers={
-                    "Content-Disposition": f'inline; filename="packing_slip_{order_number}.pdf"'
+                    "Content-Disposition": f'inline; filename="packing_slip_{order_number}.pdf"',
+                    "X-FL-Paper-Recorded": paper_recorded,
                 }
             )
 
@@ -21501,7 +21543,7 @@ def put_production_run_coverage(run_id: int, req: RunCoverageReplace, request: R
         for order_id in sorted(lines_by_order):
             order = _lock_sales_order(cur, order_id)
             _require_open_state(order["state"], order["order_number"], order_id,
-                                "scheduling coverage")
+                                "scheduling coverage", cur=cur)
         # (2) lines, per order in the same ascending order, ascending id.
         for order_id in sorted(lines_by_order):
             locked = _lock_sales_order_lines(cur, order_id, sorted(lines_by_order[order_id]))
@@ -22610,3 +22652,5 @@ ready_check.register_routes(app, sys.modules[__name__])
 supplier_joins.register_routes(app, sys.modules[__name__])
 order_drafts.register_routes(app, sys.modules[__name__])
 purchase_orders.register_routes(app, sys.modules[__name__])
+# Pallet entry for an order: /sales/orders/{id}/pallets list, add, remove, confirm going out short (migration 125; card B28).
+pallet_entry.register_routes(app, sys.modules[__name__])

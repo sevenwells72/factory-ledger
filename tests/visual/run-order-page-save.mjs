@@ -306,9 +306,23 @@ try {
     const open = async name => {
       const own = await browser.newContext({ viewport: { width: 1440, height: 1000 } }), page = await own.newPage();
       page.setDefaultTimeout(15000); page.on('pageerror', e => errors.push(e.message));
+      // The order page is drawn before a name is chosen (nothing to end an order is offered then) and drawn
+      // again once FL has said what the chosen person may do. The page asks that more than once (the page
+      // frame and the order page each ask), and the buttons become visible on the first answer: reading them
+      // then would read the page of before whenever the order page's own answer comes second. So wait until
+      // every such question asked for this person has been answered, and a moment more for the drawing.
+      const asks = { named: 0, open: 0 };
+      const about = r => r.url().includes('/auth/whoami');
+      page.on('request', r => { if (about(r)) { asks.open += 1; if (r.headers()['x-fl-person']) asks.named += 1; } });
+      for (const done of ['requestfinished', 'requestfailed']) page.on(done, r => { if (about(r)) asks.open -= 1; });
       await page.goto(base + '/dashboard/index.html?searchRecord=' + encodeURIComponent(JSON.stringify({ type: 'order', id: order.id })));
       await page.getByRole('button', { name, exact: true }).click();
       await page.locator('.so-packing-slip-btn').waitFor();
+      for (let quiet = 0, waited = 0; quiet < 3; waited += 1) {
+        assert.ok(waited < 80, 'FL never finished saying what ' + name + ' may do');
+        await page.waitForTimeout(150);
+        quiet = asks.named > 0 && asks.open === 0 ? quiet + 1 : 0;
+      }
       const actions = () => page.locator('#order-detail-view .so-exit-action').evaluateAll(all => all.map(b => b.dataset.action));
       const detail = await actions();
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/order-${name}.png`, fullPage: true });

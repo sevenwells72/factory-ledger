@@ -59,7 +59,7 @@ try {
    const rows=[...table.querySelectorAll('.order-row')];
    const cells=rows.flatMap(row=>[...row.children]).filter(e=>e.tagName==='TD'&&e.getBoundingClientRect().width);
    const headers=[...table.querySelectorAll('thead th')].map(e=>e.textContent.replace(/[↑↓↕]/g,'').trim().replace(/\s+/g,' '));
-   const expected=['Ready to ship','SO #','Customer','Ship by','Fulfillment','Health','Left to ship','Pallets'];
+   const expected=['Ready to ship','SO #','Customer','Ship by','Status','Health','Left to ship','Pallets'];
    const expanded=rows.filter(row=>!row.classList.contains('expanded'));
    const farCells=rows.map(row=>row.children[7]).filter(Boolean);
    const controlsVisible=!desktop||r.top>=stack-1;
