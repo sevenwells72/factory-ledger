@@ -20,6 +20,7 @@ import batch_yield
 import pack_lot_list
 import receive_matching
 import receive_new_lot
+import receive_delivery
 import stock_counts
 import supplier_codes
 import supplier_lot_tickets as supplier_lots
@@ -73,6 +74,7 @@ DASHBOARD_ROUTES = frozenset({
     ('GET', '/receipts/by-transaction/{transaction_id}'),
 })
 ACTOR_ROUTES = DASHBOARD_ROUTES | frozenset({
+    ('POST', '/receive/delivery'),
     ('POST', '/customers/prepare'),
     ('GET', '/sales/orders/{order_id}/office-options'),
     ('GET', '/sales/orders/{order_id}/duplicate-check'),
@@ -123,6 +125,7 @@ class SupplierLotEntry(IdInput):
 
 
 class ReceivePrepareRequest(IdInput):
+    delivery_position: conint(strict=True, ge=0, le=9999) = 0
     note: Optional[str] = Field(None, max_length=2000)
     product_id: PositiveId
     supplier_id: Optional[PositiveId] = None
@@ -424,12 +427,18 @@ def validate_receive(api, cur, payload, *, lock=False):
                        {'supplier_name': party['name'], 'supplier_id': party['id']})
     entries = supplier_codes.once(entries)
     fields = {k: v for k, v in payload.items()
-              if k not in ('product_id', 'supplier_id', 'expected_receipt_id', 'attachment_ids', 'order_match')
+              if k not in ('product_id', 'supplier_id', 'expected_receipt_id', 'attachment_ids', 'order_match', 'delivery_position')
               and k not in receive_matching.NEW_FIELDS}
     fields.update(product_name=product['name'], shipper_name=shipper['name'] if shipper else '',
                   supplier_lot_entries=entries or None, mode='preview')
     # A5 hook: labels come from the resolved supplier; labels never select IDs.
     fields['shipper_code_override'] = shipper['short_code']
+    # Simultaneous previews see the same lot counter. Offset additional
+    # products on the truck before pinning each displayed code to its ticket.
+    if payload.get('delivery_position') and not fields.get('lot_code'):
+        code, _, _ = api.generate_lot_code(cur, shipper['name'], shipper['short_code'])
+        prefix, seq = code.rsplit('-', 1)
+        fields['lot_code'] = f"{prefix}-{int(seq) + payload['delivery_position']:03d}"
     req = api.ReceiveRequest(**fields)
     # The preview sets kosher_tier/kosher_label from the Regular/Yoshon choice (103).
     draft = api._receive_preview_core(cur, req, product=product)
@@ -464,6 +473,11 @@ def validate_receive(api, cur, payload, *, lock=False):
         # changed the PO or opened a second order with it since the draft, save the delivery
         # unmatched (Luz is told and links it) rather than guess.
         er_id = receive_matching.recheck_po_match(cur, payload, er_id, shipper['id'], product['id'])
+    if matching and lock and er_id and payload.get('oats_kind') and payload.get('order_match') == 'picked':
+        cur.execute('SELECT id FROM expected_receipts WHERE id=%s FOR UPDATE', (er_id,))
+        ids, _ = receive_matching.purchase_oats(cur, [er_id], payload['oats_kind'], picked=True)
+        if ids != [er_id]:
+            er_id = None
     expected = None
     if er_id is not None:
         supplier_joins.query(cur, 'SELECT id, status, product_id, fl_supplier_id(supplier_id) AS supplier_id FROM expected_receipts WHERE id=%s' +
@@ -667,6 +681,7 @@ def receipt_detail(api, cur, number, actor=None):
         receipt['owner_press'] = press
     if holds:
         receipt['lot_holds'] = holds   # only when a lot here has ever been held; other receipts keep their shape
+    receive_delivery.include(api, cur, ticket, receipt)
     return receipt
 
 
@@ -767,7 +782,7 @@ def receipt_summaries(api, cur, day, *, actor_terms=None, action=None, status=No
 
 
 def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowledged, attachment_ref=None,
-                   approval=None, preparer_inactive=False):
+                   approval=None, preparer_inactive=False, shared_photos=None):
     """Re-validate under lock and post the stored payload; the one commit path.
 
     Shared by `POST /tickets/{ticket}/commit` and by A3b's owner approval of a
@@ -860,7 +875,7 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
             a5.record_identity(cur, row['payload'], response, row['id'], receipt)
             a5.supplier_receipt(cur, response)
             import attachments
-            response['attachments'] = attachments.attach_receive(api, cur,
+            response['attachments'] = shared_photos if shared_photos is not None else attachments.attach_receive(api, cur,
                 effective_payload.get('attachment_ids', []), actor,
                 ticket_id=row['id'], transaction_id=response['transaction_id'])
             if row['payload'].get('order_match'):
@@ -869,7 +884,7 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
                     ticket_id=row['id'], receipt_number=receipt, product=product,
                     supplier_id=row['payload']['supplier_id'], payload=row['payload'], er_id=er_id,
                     how=row['payload']['order_match'], photos=response['attachments'], actor_id=actor['id'],
-                    occurred_at=occurred_at, lot_code=response.get('lot_code')))
+                    occurred_at=occurred_at, lot_code=response.get('lot_code'), shared=shared_photos is not None))
         else:
             response = actions.post(api, cur, row['action'], validated, effective_payload, request,
                 row['id'], receipt, require_new_lot=not row['draft'].get('lot_exists'))
@@ -1047,6 +1062,8 @@ def register_routes(app, api):
                 payload['supplier_lot_code'], payload['supplier_lot_entries'] = supplier_codes.gather(
                     None if payload.get('no_supplier_lot') else payload['supplier_lot_code'], payload['supplier_lot_entries'],
                     payload.get('supplier_id'))
+            if not payload.get('delivery_position'):
+                payload.pop('delivery_position', None)
             for field in receive_matching.NEW_FIELDS:
                 if payload.get(field) in (None, False, ''):
                     payload.pop(field, None)     # unchanged payload/hash for receipts without them
@@ -1175,122 +1192,131 @@ def register_routes(app, api):
     def commit_checked(ticket, body, request, direct_void=None):
         actor = identity(api, request)
         with api.get_transaction() as cur:
-            cur.execute('SELECT * FROM write_tickets WHERE ticket_hash=%s FOR UPDATE', (token_hash(ticket),))
-            row = cur.fetchone()
-            if not row:
-                fail(404, 'TICKET_NOT_FOUND', 'FL cannot find this draft. Check Today’s entries for a receipt before preparing another.',
-                     message_es='FL no encuentra este borrador. Busca un recibo en las entradas de hoy antes de preparar otro.')
-            if direct_void is not None and (
-                row['action']!='void' or row['payload'].get('transaction_id')!=direct_void
-                or row['payload'].get('event_type')!='void' or not row['payload'].get('order_review')
-            ):
-                fail(409,'WRONG_VOID_REVIEW','Review this shipment before voiding it.',
-                     message_es='Revisa este envío antes de anularlo.')
-            if row['actor_id'] is not None:
-                # Same person AND same assurance: a selected name cannot commit a
-                # credential-prepared draft (or the reverse).
-                matches = (actor['key_kind'] == 'actor' and row['actor_id'] == actor['id']
-                           and assurance(actor) == assurance(row))
-            else:
-                matches = (actor['id'] is None and row['operator_id'] == actor['name'] and
-                           row['key_kind'] == actor['key_kind'])
-            if not matches:
-                fail(403, 'TICKET_WRONG_USER', 'Someone else prepared this draft. Ask that person to review and record it under their own name.',
-                     message_es='Otra persona preparó este borrador. Pídele que lo revise y lo registre con su propio nombre.')
-            if body.payload_hash != row['payload_hash'] or canonical_hash(row['payload']) != row['payload_hash']:
-                fail(409, 'TICKET_PAYLOAD_MISMATCH', 'This confirmation does not match the saved draft. Reopen the current draft and check the details.',
-                     message_es='Esta confirmación no coincide con el borrador guardado. Abre el borrador actual y revisa los datos.')
-            if row['status'] == 'committed':
-                return {**row['response'], 'replayed': True}
-            # A2 hook: enforce again at commit on the stored action, with the
-            # role and active flag as they are NOW, read FOR SHARE so the row
-            # cannot change between this check and the post (the lock is held
-            # to the end of the transaction; a concurrent UPDATE actors waits).
-            current_actor = None
-            if permissions.name_only(actor):
-                current_actor = {'role': actor['role'], 'active': True}
-            elif actor['id'] is not None:
-                cur.execute('SELECT role, active FROM actors WHERE id=%s FOR SHARE', (actor['id'],))
-                current_actor = cur.fetchone()
-                if current_actor:
-                    actor['role'] = current_actor['role']
-            if row['action'] == 'resolve_exception':
-                a3b.require_resolver(actor)   # row check re-runs under the lock (resolution_state)
-            else:
-                permissions.require(row['action'], actor)
-            if row['action'] == 'update_supplier_lot':
-                supplier_lots.require_identifier(cur, actor, row['payload']['lot_id'])
-            entry_timing = permissions.require_backdating(
-                actor, datetime.fromisoformat(row['payload']['occurred_at']), api.get_plant_now())
-            # A3b: a held correction (awaiting_approval) is committable again — with a
-            # photo it posts, without one it stays held; it never expires.
-            if row['status'] not in ('prepared', a3b.HELD):
-                fail(409, 'TICKET_NOT_COMMITTABLE', 'This draft can no longer be recorded. Check for a receipt before preparing another.',
-                     message_es='Este borrador ya no se puede registrar. Busca un recibo antes de preparar otro.', status=row['status'])
-            if row['action'] == 'make' and row['payload'].get('entry_attempt_id'):
-                # Same lock as the make post (execute_commit), so two drafts of one Make
-                # cannot both pass this check.
-                cur.execute('SELECT pg_advisory_xact_lock(3)')
-                prior = formula.attempt_recorded(cur, row['payload']['entry_attempt_id'], exclude_ticket_id=row['id'])
-                if prior:
-                    detail = formula.already_recorded(prior)
-                    cur.execute("UPDATE write_tickets SET status='rejected',reject_reason=%s WHERE id=%s",
-                                (json.dumps([detail]), row['id']))
-                    return api.JSONResponse(status_code=409, content={'detail': {
-                        **detail, 'error_code': detail['code'], 'blockers': [detail]}})
-            if row['status'] == a3b.HELD and (row['response'] or {}).get('error_code') == 'KOSHER_ATTESTATION_REQUIRED':
-                cur.execute('SELECT clock_timestamp()>%s AS expired',(row['expires_at'],))
-                if cur.fetchone()['expired']:
-                    fail(409, 'TICKET_EXPIRED', 'The seven-day kosher hold expired; the owner must reject it and prepare again.')
-                return api.JSONResponse(status_code=202,content=row['response'])
-            if row['status'] == 'prepared':
-                cur.execute('SELECT clock_timestamp() > %s AS expired', (row['expires_at'],))
-                if cur.fetchone()['expired']:
-                    cur.execute("UPDATE write_tickets SET status='expired' WHERE id=%s", (row['id'],))
-                    # Return, rather than raise: the terminal state must COMMIT.
-                    return api.JSONResponse(status_code=409, content={'detail': {
-                        'error_code': 'TICKET_EXPIRED', 'message': 'Ticket expired; prepare again.'}})
-            missing = sorted({w['code'] for w in row['warnings'] if w.get('requires_ack')} -
-                             set(body.acknowledged_warnings))
-            if missing:
-                fail(409, 'WARNING_NOT_ACKNOWLEDGED', 'Some warnings are unchecked. Read and confirm each one before recording.',
-                     message_es='Falta confirmar avisos. Lee y confirma cada uno antes de registrar.', missing=missing)
-            if row['action'] in ('resolve_exception', 'void'):
-                import resolution_receipts
-                return resolution_receipts.commit(api, cur, row, body, actor, request)
-            if row['action'] in SHIP_ACTIONS:
-                import ship_tickets
-                return ship_tickets.commit(api, cur, row, body, actor, request, entry_timing)
-            if body.attachment_ids and row['action'] != 'receive':
-                fail(422, 'UNUSED_ATTACHMENT', 'The photo was attached in the wrong place. Return to the form and attach it there.',
-                     message_es='La foto se adjuntó en el lugar equivocado. Vuelve al formulario y adjúntala allí.')
-            # A7 hook: order tickets post through their own module (metadata
-            # writes, no ledger lines); every lifecycle check above is shared.
-            if row['action'] == 'create_customer':
-                import customer_tickets
-                return customer_tickets.commit(api, cur, row, body, actor, request, entry_timing)
-            if row['action'] in ORDER_ACTIONS + EXPECTED_RECEIPT_ACTIONS:
-                import order_tickets
-                return order_tickets.commit(api, cur, row, body, actor, request, entry_timing)
-            if row['action'] not in PREFIXES:
-                fail(409, 'TICKET_ACTION_UNAVAILABLE', 'FL cannot record this action from this draft. Return to the form and check the entry type.',
-                     message_es='FL no puede registrar esta acción desde este borrador. Vuelve al formulario y revisa el tipo de entrada.')
-            # A5 hook: late evidence never mutates the signed draft payload.
-            if body.lot_confirmations and row['action'] not in ('make', 'pack'):
-                fail(422, 'UNUSED_LOT_CONFIRMATION', 'This entry does not use ingredients. Remove the lot confirmations and prepare it again.',
-                     message_es='Esta entrada no usa ingredientes. Quita las confirmaciones de lotes y vuelve a prepararla.')
-            if body.attachment_ref and row['action'] not in ('adjust', 'found'):
-                fail(422, 'UNUSED_ATTACHMENT', 'This entry cannot take a correction photo. Remove the attachment and check the entry type.',
-                     message_es='Esta entrada no admite una foto de corrección. Quita el archivo y revisa el tipo de entrada.')
-            effective_payload = a5.merge_confirmations(row['payload'], [e.dict() for e in body.lot_confirmations])
-            if row['action'] == 'make':
-                formula.check_selections(cur, effective_payload, actor)
-            if row['action'] == 'receive':
-                effective_payload['attachment_ids'] = list(dict.fromkeys(
-                    row['payload'].get('attachment_ids', []) + body.attachment_ids))
-            return execute_commit(api, cur, row, actor, request, effective_payload=effective_payload,
-                                  acknowledged=body.acknowledged_warnings, attachment_ref=body.attachment_ref,
-                                  preparer_inactive=actor['id'] is not None and not (current_actor and current_actor['active']))
+            return commit_one(cur, ticket, body, request, actor, direct_void=direct_void)
+
+    @app.post('/receive/delivery')
+    def commit_delivery(body: receive_delivery.Delivery, request: Request, _: bool = Depends(api.verify_api_key)):
+        with api.get_transaction() as cur:
+            return receive_delivery.commit(api, cur, request, body, identity(api, request), commit_one)
+
+    def commit_one(cur, ticket, body, request, actor, shared_photos=None, direct_void=None):
+        cur.execute('SELECT * FROM write_tickets WHERE ticket_hash=%s FOR UPDATE', (token_hash(ticket),))
+        row = cur.fetchone()
+        if not row:
+            fail(404, 'TICKET_NOT_FOUND', 'FL cannot find this draft. Check Today’s entries for a receipt before preparing another.',
+                 message_es='FL no encuentra este borrador. Busca un recibo en las entradas de hoy antes de preparar otro.')
+        if direct_void is not None and (
+            row['action']!='void' or row['payload'].get('transaction_id')!=direct_void
+            or row['payload'].get('event_type')!='void' or not row['payload'].get('order_review')
+        ):
+            fail(409,'WRONG_VOID_REVIEW','Review this shipment before voiding it.',
+                 message_es='Revisa este envío antes de anularlo.')
+        if row['actor_id'] is not None:
+            # Same person AND same assurance: a selected name cannot commit a
+            # credential-prepared draft (or the reverse).
+            matches = (actor['key_kind'] == 'actor' and row['actor_id'] == actor['id']
+                       and assurance(actor) == assurance(row))
+        else:
+            matches = (actor['id'] is None and row['operator_id'] == actor['name'] and
+                       row['key_kind'] == actor['key_kind'])
+        if not matches:
+            fail(403, 'TICKET_WRONG_USER', 'Someone else prepared this draft. Ask that person to review and record it under their own name.',
+                 message_es='Otra persona preparó este borrador. Pídele que lo revise y lo registre con su propio nombre.')
+        if body.payload_hash != row['payload_hash'] or canonical_hash(row['payload']) != row['payload_hash']:
+            fail(409, 'TICKET_PAYLOAD_MISMATCH', 'This confirmation does not match the saved draft. Reopen the current draft and check the details.',
+                 message_es='Esta confirmación no coincide con el borrador guardado. Abre el borrador actual y revisa los datos.')
+        if row['status'] == 'committed':
+            return {**row['response'], 'replayed': True}
+        # A2 hook: enforce again at commit on the stored action, with the
+        # role and active flag as they are NOW, read FOR SHARE so the row
+        # cannot change between this check and the post (the lock is held
+        # to the end of the transaction; a concurrent UPDATE actors waits).
+        current_actor = None
+        if permissions.name_only(actor):
+            current_actor = {'role': actor['role'], 'active': True}
+        elif actor['id'] is not None:
+            cur.execute('SELECT role, active FROM actors WHERE id=%s FOR SHARE', (actor['id'],))
+            current_actor = cur.fetchone()
+            if current_actor:
+                actor['role'] = current_actor['role']
+        if row['action'] == 'resolve_exception':
+            a3b.require_resolver(actor)   # row check re-runs under the lock (resolution_state)
+        else:
+            permissions.require(row['action'], actor)
+        if row['action'] == 'update_supplier_lot':
+            supplier_lots.require_identifier(cur, actor, row['payload']['lot_id'])
+        entry_timing = permissions.require_backdating(
+            actor, datetime.fromisoformat(row['payload']['occurred_at']), api.get_plant_now())
+        # A3b: a held correction (awaiting_approval) is committable again — with a
+        # photo it posts, without one it stays held; it never expires.
+        if row['status'] not in ('prepared', a3b.HELD):
+            fail(409, 'TICKET_NOT_COMMITTABLE', 'This draft can no longer be recorded. Check for a receipt before preparing another.',
+                 message_es='Este borrador ya no se puede registrar. Busca un recibo antes de preparar otro.', status=row['status'])
+        if row['action'] == 'make' and row['payload'].get('entry_attempt_id'):
+            # Same lock as the make post (execute_commit), so two drafts of one Make
+            # cannot both pass this check.
+            cur.execute('SELECT pg_advisory_xact_lock(3)')
+            prior = formula.attempt_recorded(cur, row['payload']['entry_attempt_id'], exclude_ticket_id=row['id'])
+            if prior:
+                detail = formula.already_recorded(prior)
+                cur.execute("UPDATE write_tickets SET status='rejected',reject_reason=%s WHERE id=%s",
+                            (json.dumps([detail]), row['id']))
+                return api.JSONResponse(status_code=409, content={'detail': {
+                    **detail, 'error_code': detail['code'], 'blockers': [detail]}})
+        if row['status'] == a3b.HELD and (row['response'] or {}).get('error_code') == 'KOSHER_ATTESTATION_REQUIRED':
+            cur.execute('SELECT clock_timestamp()>%s AS expired',(row['expires_at'],))
+            if cur.fetchone()['expired']:
+                fail(409, 'TICKET_EXPIRED', 'The seven-day kosher hold expired; the owner must reject it and prepare again.')
+            return api.JSONResponse(status_code=202,content=row['response'])
+        if row['status'] == 'prepared':
+            cur.execute('SELECT clock_timestamp() > %s AS expired', (row['expires_at'],))
+            if cur.fetchone()['expired']:
+                cur.execute("UPDATE write_tickets SET status='expired' WHERE id=%s", (row['id'],))
+                # Return, rather than raise: the terminal state must COMMIT.
+                return api.JSONResponse(status_code=409, content={'detail': {
+                    'error_code': 'TICKET_EXPIRED', 'message': 'Ticket expired; prepare again.'}})
+        missing = sorted({w['code'] for w in row['warnings'] if w.get('requires_ack')} -
+                         set(body.acknowledged_warnings))
+        if missing:
+            fail(409, 'WARNING_NOT_ACKNOWLEDGED', 'Some warnings are unchecked. Read and confirm each one before recording.',
+                 message_es='Falta confirmar avisos. Lee y confirma cada uno antes de registrar.', missing=missing)
+        if row['action'] in ('resolve_exception', 'void'):
+            import resolution_receipts
+            return resolution_receipts.commit(api, cur, row, body, actor, request)
+        if row['action'] in SHIP_ACTIONS:
+            import ship_tickets
+            return ship_tickets.commit(api, cur, row, body, actor, request, entry_timing)
+        if body.attachment_ids and row['action'] != 'receive':
+            fail(422, 'UNUSED_ATTACHMENT', 'The photo was attached in the wrong place. Return to the form and attach it there.',
+                 message_es='La foto se adjuntó en el lugar equivocado. Vuelve al formulario y adjúntala allí.')
+        # A7 hook: order tickets post through their own module (metadata
+        # writes, no ledger lines); every lifecycle check above is shared.
+        if row['action'] == 'create_customer':
+            import customer_tickets
+            return customer_tickets.commit(api, cur, row, body, actor, request, entry_timing)
+        if row['action'] in ORDER_ACTIONS + EXPECTED_RECEIPT_ACTIONS:
+            import order_tickets
+            return order_tickets.commit(api, cur, row, body, actor, request, entry_timing)
+        if row['action'] not in PREFIXES:
+            fail(409, 'TICKET_ACTION_UNAVAILABLE', 'FL cannot record this action from this draft. Return to the form and check the entry type.',
+                 message_es='FL no puede registrar esta acción desde este borrador. Vuelve al formulario y revisa el tipo de entrada.')
+        # A5 hook: late evidence never mutates the signed draft payload.
+        if body.lot_confirmations and row['action'] not in ('make', 'pack'):
+            fail(422, 'UNUSED_LOT_CONFIRMATION', 'This entry does not use ingredients. Remove the lot confirmations and prepare it again.',
+                 message_es='Esta entrada no usa ingredientes. Quita las confirmaciones de lotes y vuelve a prepararla.')
+        if body.attachment_ref and row['action'] not in ('adjust', 'found'):
+            fail(422, 'UNUSED_ATTACHMENT', 'This entry cannot take a correction photo. Remove the attachment and check the entry type.',
+                 message_es='Esta entrada no admite una foto de corrección. Quita el archivo y revisa el tipo de entrada.')
+        effective_payload = a5.merge_confirmations(row['payload'], [e.dict() for e in body.lot_confirmations])
+        if row['action'] == 'make':
+            formula.check_selections(cur, effective_payload, actor)
+        if row['action'] == 'receive':
+            effective_payload['attachment_ids'] = list(dict.fromkeys(
+                row['payload'].get('attachment_ids', []) + body.attachment_ids))
+        return execute_commit(api, cur, row, actor, request, effective_payload=effective_payload,
+                              acknowledged=body.acknowledged_warnings, attachment_ref=body.attachment_ref,
+                              shared_photos=shared_photos,
+                              preparer_inactive=actor['id'] is not None and not (current_actor and current_actor['active']))
 
     @app.get('/receipts')
     def list_receipts(request: Request, date: Optional[date] = Query(None), actor: Optional[str] = None,

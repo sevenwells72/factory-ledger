@@ -136,3 +136,15 @@ Sales Orders → **Shipped** → **Export CSV** or **Export Matrix**, compared w
 - **No answer after saving:** reload the order and look before you save again.
 - **"Another name was chosen":** choose your own name again and save what is left.
 - **Factory Ledger is down:** write it on paper and enter it the same day.
+
+## Purchase orders / Pedidos de compra
+
+Open **Purchase orders → New purchase**. Save anything incomplete with **Save draft**. Reopen it in **Drafts to finish**. Select a supplier, enter who placed it and add each product with quantity and unit. Use separate lines for Regular and Yoshon oats. Finishing combines oats with the same mark, using pounds if the units differ. Add the PO number, channel, expected date and note when known. Review before pressing **Finish purchase**. Each line becomes its own expected delivery. Open the finished purchase to print without prices. Older expected deliveries still work.
+
+En **Pedidos de compra → Nueva compra**, pulsa **Guardar borrador** aunque falten datos. Vuelve a **Borradores por terminar**. Elige proveedor, indica quién pidió y agrega cada producto con cantidad y unidad. Separa la avena Regular de la Yoshon. Al finalizar, se suma la avena de la misma marca en una línea, en libras si las unidades difieren. Añade número, medio, fecha prevista y nota si los sabes. Revisa antes de pulsar **Finalizar compra**. Cada línea crea una entrega prevista. Abre la compra terminada para imprimir sin precios. Las entregas anteriores siguen funcionando.
+
+## Mixed deliveries / Entregas con varios productos
+
+Open a receipt to see the whole delivery. Review unmatched items and link each to its own expected product. One paperwork photo covers all the lines. Check the product before correcting or voiding.
+
+Abre un recibo para ver la entrega completa. Revisa los productos sin vincular y vincula cada uno con su propia entrega prevista. La misma foto cubre todas las líneas. Comprueba el producto antes de corregir o anular.

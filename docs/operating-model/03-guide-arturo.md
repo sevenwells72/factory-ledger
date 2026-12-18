@@ -181,3 +181,15 @@ Every delivery gets its own Receive before you use it. Never add a delivery to a
 If FL says a delivery does not match the FL lot you typed, tap **Receive as a new lot**. FL keeps everything you typed and the photo. Check the draft, then tap **Record**.
 
 Cada entrega tiene su propio Recibir antes de usarla. Nunca agregues una entrega a un lote viejo. Si FL dice que falta inventario pero tienes producto, pregunta: ¿se recibió esta entrega? Si no, Recíbela. Sin documentos, usa Encontrado como lote nuevo. Usa Ajustar solo al contar las mismas bolsas que FL ya tiene. Si falta menos de una bolsa, cierra en Excepciones como Contado en cero. Si falta una bolsa o más, se usó otro lote: dile a FL cuál.
+
+## Purchase orders / Pedidos de compra
+
+Open **Purchase orders** for finished orders. Check each product separately. On Receive, use the PO number and the actual mark on the paperwork. Receiving Regular leaves Yoshon open and vice versa. A different mark saves without closing the other line and alerts the office.
+
+Abre **Pedidos de compra** para ver compras terminadas. Revisa cada producto por separado. En Recibir, usa el número de pedido y la marca real del documento. Recibir avena Regular deja abierta la línea Yoshon y viceversa. Si la marca no coincide, se guarda la entrega sin cerrar la otra línea y se avisa a la oficina.
+
+## Several products on one truck / Varios productos en un camión
+
+On Receive, enter the first product and shared supplier, paper number, photo and PO. Choose **Add product to delivery** for each other item. Give each product its own cases, pounds per case and supplier lots. Choose the actual oats mark when asked. Review all cards, then **Record whole delivery** once. Fix a problem with Edit entry. Open the product link on the receipt before voiding only that item.
+
+En Recibir, anota el primer producto y los datos comunes de proveedor, documento, foto y pedido. Usa **Agregar producto a la entrega** para cada artículo adicional. Escribe envases, libras por envase y lotes de proveedor por producto. Elige la marca real de avena. Revisa todas las tarjetas y pulsa **Registrar toda la entrega** una vez. Corrige con Editar entrada. Abre el enlace del producto en el recibo antes de anular solo ese artículo.
