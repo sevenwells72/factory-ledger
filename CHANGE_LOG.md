@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 00:08 — Staging lane second-review fixes
+- **File(s) changed:** `ingredient_staging.py`, `formula_entry.py`, `ticket_actions.py`, `dashboard/ingredient-staging.js`, `migrations/down/160_ingredient_staging_down.sql`, `migrations/down/161_staging_counts_down.sql`, `migrations/down/162_staged_coconut_down.sql`, `migrations/down/163_coconut_containers_down.sql`, `migrations/down/164_coconut_bag_checks_down.sql`, `tests/test_ingredient_staging.py`, `tests/test_coconut_containers.py`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging_off.js`
+- **What changed:** Fix FIFO excess allocation, skip rounded-zero draws, reconcile undrawn posted Make use before weekly stock corrections, keep whole-lot book balances in count review, preserve history while disabling migrations 160–164, retain two-decimal bags while staging is off, restrict replacement-lot validation to staging-confirmed swaps, and hide the staging form from people without recording permission. Reconciliation uses the oldest open placement plant day for ambiguous late staging and does not invent coconut batch labels. Local targeted Python: 58 passed; unchanged dd0e0696: 22 failed / 36 passed. Two browser-free JavaScript guards passed; three Chrome tests could not launch in the sandbox. Architecture map clean; second-agent review found no additional defect.
+- **Why:** Address the eight remaining second-review findings on PRs 370–375, 413 and 415 without merging, deploying, changing live data or altering the GPT schema.
+
+---
+
 ## 2026-12-17 22:49 — B41 Save unlisted and excess coconut bags and notify Arturo
 - **File(s) changed:** `coconut_containers.py`, `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `docs/ARCHITECTURE-MAP.md`, `ingredient_staging.py`, `migrations/164_coconut_bag_checks.sql`, `migrations/down/164_coconut_bag_checks_down.sql`, `tests/test_coconut_containers.py`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging.py`
 - **What changed:** Store bag evidence and compare net known bags per supplier label and CNS lot. Keep each warning on replay and notify only Arturo.
