@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 08:15 — Record Michael's nine decisions of the morning of 2026-12-18
+- **File(s) changed:** `docs/process/DECISIONS-2026-12-18.md`
+- **What changed:** Added his decisions on question issues 429, 432, 433, 436, 438, 439, 446, 448 and 457. Documents only.
+- **Why:** Michael approved these on 2026-12-18. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
+
+---
+
 ## 2026-12-18 02:16 — Pallets release branch: older ship routes refuse when Factory Ledger has less stock than the pallets; pickup email counts cases as the papers do
 - **File(s) changed:** `main.py`, `pallet_entry.py`, `bill_of_lading.py`, `order_confirmation.py`, `tests/test_ship_from_pallets.py`, `tests/test_pickup_email_pallets.py`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** With the shipment check on and pallets entered, the direct ship routes refuse before posting when the stock on file is less than the pallets hold (before, they posted the smaller amount). The ready-for-pickup email counts cases from the weight saved with each pallet entry, the same figures the bill of lading prints, and shows pounds when the saved weights differ.
