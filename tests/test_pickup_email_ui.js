@@ -42,7 +42,8 @@ test('the page loads the raised script version and the order page links both ema
   const link = dash.split('\n').findIndex(line => line.includes('order-confirmation.html?kind=pickup&amp;order='));
   assert.ok(link > 0, 'pickup link');
   const rule = dash.split('\n')[link - 1];
-  for (const part of ['data.confirmation_available', "orderGrant('update_order_header')", "data.state === 'open'", 'flag.ready', "data.fulfillment !== 'shipped'"]) assert.ok(rule.includes(part), part);
+  assert.ok(dash.indexOf('const shortWaiting =') < dash.indexOf(rule), 'the waiting mark is read before the link');
+  for (const part of ['data.confirmation_available', "orderGrant('update_order_header')", "data.state === 'open'", 'flag.ready', "data.fulfillment !== 'shipped'", '!shortWaiting']) assert.ok(rule.includes(part), part);
   assert.doesNotMatch(read('order-confirmation.js'), /innerHTML|setInterval|setTimeout/);
 });
 

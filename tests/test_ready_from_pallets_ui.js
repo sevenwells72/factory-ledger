@@ -75,7 +75,7 @@ test('the list takes the switch from FL and the order page draws from the order 
 
 test('the changed scripts and styles carry new version numbers', () => {
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=121/); assert.match(index, /so-list\.js\?v=16/);
+  assert.match(index, /dashboard\.js\?v=122/); assert.match(index, /so-list\.js\?v=16/);
   assert.match(index, /so-list\.css\?v=13/); assert.match(index, /so-detail\.css\?v=11/);
   assert.match(read('runs.html'), /so-list\.js\?v=16/); assert.match(read('pallets.html'), /pallets\.js\?v=14/);
 });
