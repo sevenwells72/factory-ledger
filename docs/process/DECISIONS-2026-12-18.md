@@ -19,3 +19,32 @@ Michael was shown these as recommendations by Claude and approved them. They are
 | #424 | Staging lane, a fault while saving the staging record | The Make still saves. Factory Ledger keeps a durable record of the staging work it could not save and flags it for review (answered from the principle of 2026-11-02 and the decision of 2026-12-09). |
 
 Also decided on 2026-12-18: Claude (cloud session) may merge documents-only pull requests written by Codex or Claude Code as well as its own, and tells Michael afterwards.
+
+## Later on December 18 (8:55 AM)
+
+Michael was shown these as recommendations by Claude (cloud coordinator chat) and answered "All yes".
+
+| Issue or pull request | About | Decision |
+|---|---|---|
+| #473 | Hide the two Pallets links while pallet entry is off | Yes: release it as its release request says (no database change). |
+| #470 | Database change 126 (Yoshon marks) | Release the code of 434 first; apply 126 this evening after 6 PM, once the code is live and checked. |
+| #468 | Database changes 160 to 164 (staging area) | Leave them off today. Each switch-on waits for Michael's separate yes, after Arturo has been shown. |
+| #463, #465 | Voiding an entry that later entries still use | Build a warning on the void screen (pounds that would go below zero, the later entries with links, the order Ship, Pack, Make). Never refuse; no automatic undo. Own pull request, a different reviewer, staging proof first. |
+| #461 | Codex's overnight group | Evening slot, after 434 and 126. Leave out 444 unless Michael approves its 23 sentences first. |
+| Tracker | B31, B35, B44, B46, B73 | Stay deferred (not dropped) until the pallet and staging steps are switched on. |
+| WAITING-ON-PEOPLE.md | Message to Arturo | Send it today. Michael sends it. |
+
+Also decided: the rule in `COMPLETION-MODE.md` section 3 to re-read every review comment before merging (after pull request 445 was merged eight minutes after a review said not to release).
+
+
+## Stock and lot corrections approved by Michael, December 18, 9:35 AM
+
+From Arturo's answers and Claude's best guesses (see `WAITING-ON-PEOPLE.md`). Michael answered "yes to all". Each is recorded as a new correction carrying Michael's name and the reason; no transaction is edited.
+
+1. Monk Fruit: 26-10-28-FOUND-002 from 55 lb to 0; 26-08-26-HONI-001 (Honix, supplier lot 20260305001W) from 0 to 80 lb.
+2. Flax Seed 26-10-12-DUTC-003: from 50 lb to 69 lb.
+3. Dried Cranberries 101726: from 49 lb to 75 lb; supplier lot "LOT-MFG May 21 26" (best guess on the count).
+4. Rice Flour 26-10-30-DUTC-001: from 40 lb to 75 lb.
+5. Coconut Macaroon 6086: from 10,191 lb to 10,000 lb (400 full 25 lb bags); supplier lot "6086" corrected to "6086L".
+6. Pumpkin Seeds 26-06-29-DUTC-002: from -136 lb to 13.6 lb; supplier lot "55472" corrected to "SW25066/04" (best guess that the photographed box is this lot); closes shortage 25 of December 14.
+
