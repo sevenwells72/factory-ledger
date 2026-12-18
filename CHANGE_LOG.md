@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 00:49 — B15 and B16 · Check the four names and finishing a purchase draft
+- **File(s) changed:** `tests/test_purchase_contacts.py`
+- **What changed:** Check routing for all four existing names and keeping the buyer, contact method and lines until an oats decision is entered.
+- **Why:** B15 and B16. Leave undecided roles and purchase rules unchanged pending issues 438 and 439.
+
+---
+
 ## 2026-12-18 00:19 — Refresh staff guides for December 17
 - **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`, `docs/operating-model/arturo-december-17.md`, `docs/operating-model/luz-december-17.md`
 - **What changed:** Update staff tasks, access and daily checks. Add separate English change sheets for Arturo and Luz with future work clearly marked.
