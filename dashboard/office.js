@@ -65,20 +65,60 @@
     related:['Choose the related order: tap a search result, or type its full code.','Elige el pedido relacionado: toca un resultado o escribe su código completo.'],
     customer:['Choose the customer: tap a search result.','Elige el cliente: toca un resultado.'],supplier:['Choose the supplier: tap a search result.','Elige el proveedor: toca un resultado.'],product:['Choose the product: tap a search result.','Elige el producto: toca un resultado.']};
   function missingChoice(choice,name){const message=ui.t(...missingText[name]);choice.flag(message);throw ui.problem(message);}
+  const markScreens=[['mark_product','Products · Needs Yoshon','Productos · Requiere Yoshon'],
+    ['mark_customer','Customers · Needs Yoshon','Clientes · Requiere Yoshon']];
+  function markScreen(kind){
+    const pane=ui.el('section',undefined,content);
+    const product=kind==='product';
+    ui.el('h2',ui.t(product?'Product':'Customer',product?'Producto':'Cliente'),pane);
+    const choice=picker(pane,kind,product?'Product':'Customer',product?'Producto':'Cliente',kind,load);
+    const details=ui.el('div',undefined,pane);details.setAttribute('aria-live','polite');
+    let sequence=0;
+    async function load(item){
+      const version=++sequence;
+      details.replaceChildren();
+      if(!item)return;
+      const path='/kosher/yoshon-marks/'+kind+'/'+item.id;
+      function show(data,saved){
+        if(version!==sequence||!pane.isConnected)return;
+        details.replaceChildren();
+        ui.el('h3',data.name,details);
+        const label=ui.el('label',ui.t('Needs Yoshon in season','Requiere Yoshon en temporada'),details);
+        const box=ui.el('input',undefined,label);box.type='checkbox';box.checked=data.needs_yoshon;
+        if(data.protected_by_rule)ui.el('p',ui.t('The brand or kosher tier requires Yoshon even if you clear this mark.',
+          'La marca comercial o el nivel kosher requiere Yoshon aunque quites esta selección.'),details);
+        const save=ui.el('button',ui.t('Save mark','Guardar marca'),details);
+        save.type='button';save.disabled=true;
+        const status=ui.el('p',saved?ui.t('Mark saved','Marca guardada'):'',details);
+        box.onchange=()=>{save.disabled=box.checked===data.needs_yoshon;status.textContent='';};
+        save.onclick=async()=>{
+          if(save.disabled||version!==sequence||!pane.isConnected)return;
+          choice.setDisabled(true);save.disabled=box.disabled=true;
+          try{show(await ui.request(path,{previous:data.needs_yoshon,needs_yoshon:box.checked}),true);}
+          catch(error){if(version===sequence&&pane.isConnected){details.replaceChildren();ui.failure(error);}}
+          finally{choice.setDisabled(false);}
+        };
+      }
+      try{show(await ui.request(path),false);}
+      catch(error){if(version===sequence&&pane.isConnected)ui.failure(error);}
+    }
+  }
   function render({background=false,selected=null}={}){
     invalidate();content.replaceChildren();
     if(!FLDashboard.writesEnabled)return;
     const available=logic.permitted(grants,true);
+    if(grants.editMarks)available.push(...markScreens);
     if(!available.length){ui.el('p',ui.t('Sign in with permission for this action.','Inicia sesión con permiso para esta acción.'),content);return;}
     if(!available.some(([key])=>key===action))action=available[0][0];
     const starts=ui.el('nav',undefined,content);starts.className='office-start toolbar';starts.setAttribute('aria-label',ui.t('Start here','Empieza aquí'));
-    for(const [key,en,es] of [['create_order','New order','Pedido nuevo'],['create_customer','New customer','Cliente nuevo'],['create_expected_receipt','Expected delivery','Entrega esperada']]){
+    for(const [key,en,es] of [['create_order','New order','Pedido nuevo'],['create_customer','New customer','Cliente nuevo'],['create_expected_receipt','Expected delivery','Entrega esperada'],...markScreens]){
       if(!available.some(([value])=>value===key))continue;
       const start=ui.el('button',ui.t(en,es),starts);start.type='button';start.dataset.officeStart=key;if(action===key){start.className='primary';start.setAttribute('aria-current','true');}start.onclick=()=>{action=key;render();};
     }
     const label=ui.el('label',ui.t('Office action','Acción de oficina'),content),selector=ui.el('select',undefined,label);selector.id='office-action';
     for(const [key,en,es] of available){ui.el('option',ui.t(en,es),selector).value=key;}
     selector.value=action;selector.onchange=()=>{action=selector.value;render();};
+    if(action==='mark_product'||action==='mark_customer'){markScreen(action.slice(5));return;}
     if(action==='cancel_duplicate'){duplicatePanel(content,{background},flag=>{for(const start of starts.children)start.disabled=flag;selector.disabled=flag;document.getElementById('language').disabled=flag;document.getElementById('sign-out').disabled=flag;});return;}
     const form=ui.el('form',undefined,content);form.id='office-form';form.className='panel';
     const fields=ui.el('div',undefined,form);fields.className='fields';let controls={},choices={},rows=[],orderGeneration=0,documentLoaded=null,expectedLoaded=null,readyLoaded=null,headerLoaded=null,paperwork=null,customerHost,customerController=null,customerGeneration=0,customerOpen=false,customerClose=null;
@@ -482,7 +522,13 @@
     if(id){initial.delete('order');ui.request('/sales/orders/'+encodeURIComponent(id),undefined,initialRead).then(o=>{if(panel.isConnected)duplicate.select({id:o.order_id,label:o.order_number},initialRead);}).catch(ui.failure);}
   }
   async function refresh({background=false}={}){const version=++authRevision;grants={};render({background});if(!FLDashboard.writesEnabled||!ui.session.token)return;
-    try{const who=await ui.request('/auth/whoami',undefined,{background});if(version!==authRevision)return;grants=who.permissions||{};render({background});}catch(error){ui.failure(error);}
+    try{const who=await ui.request('/auth/whoami',undefined,{background});if(version!==authRevision)return;let editMarks=false;
+      if(who.actor?.role==='owner'){
+        try{editMarks=(await ui.request('/kosher/yoshon-marks',undefined,{background:true})).available===true;}
+        catch(error){if(version===authRevision)ui.failure(error);}
+      }
+      if(version!==authRevision)return;
+      grants={...who.permissions,editMarks};render({background});}catch(error){ui.failure(error);}
   }
   window.addEventListener('ledger-language',()=>{ui.relabel();todayLink();});
   window.addEventListener('ledger-auth',refresh);window.addEventListener('ledger-signout',refresh);

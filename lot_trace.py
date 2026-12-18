@@ -274,6 +274,19 @@ def report(cur, lot, direction, api):
     holds=lot_holds.history(cur,[n['lot_id'] for n in graph['lots']])
     if holds:
         result['lot_holds']=holds
+    # Include each batch once, even when multiple trace paths reach it.
+    import ingredient_staging
+    transactions = {e['transaction_id'] for e in graph['consumption'] if e['type'] == 'make'}
+    def collect(node):
+        for entry in (node or {}).get('transactions', []):
+            if entry.get('type') == 'make':
+                transactions.add(entry['transaction_id'])
+            for line in entry.get('inputs', []):
+                collect(line.get('origin'))
+    collect(result.get('origin'))
+    labels = ingredient_staging.batch_labels(cur, transactions)
+    if labels:
+        result['staged_coconut'] = labels
     return result
 
 

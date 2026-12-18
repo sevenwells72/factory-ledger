@@ -1,5 +1,19 @@
 # Factory Ledger operating model
 
+## Next shift · December 2026
+
+Michael will switch on the new steps one at a time. Keep using the current routine until each step appears. The examples use made-up orders and products.
+
+| At the station | Print or read now | Download and open in a browser |
+|---|---|---|
+| Arturo · Everything you need to know | [Guide](arturo-shift.pdf) | [Phone and print page](arturo-shift.html) |
+| Arturo · Ten rules | [One page](arturo-station.pdf) | [Station sheet](arturo-station.html) |
+| Luz · Everything you need to know | [Guide](luz-shift.pdf) | [Phone and print page](luz-shift.html) |
+| Luz · Ten rules | [One page](luz-station.pdf) | [Station sheet](luz-station.html) |
+| Michael · Two fifteen-minute lessons and five checks | [One page](michael-show-and-check.pdf) | [Teaching sheet](michael-show-and-check.html) |
+
+The guides open with a list of tasks. Tap a task to go straight to it. For paper copies, use Letter size. When printing from a browser, turn off the browser headers and footers. Pictures are included in the page.
+
 ## Staff guides after December 17, 2026
 
 | Who | What changed on December 17 | Daily guide |

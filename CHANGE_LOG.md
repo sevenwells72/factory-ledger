@@ -1,12 +1,5 @@
 # Change Log
 
-## 2026-12-18 08:49 — PR 443 · Walk a phone day in English and Spanish through Pack startup
-- **What changed:** Exercise the full local phone workflow and reverse its transactions. Let the first Pack rules read finish before typing and support the same optional local Chrome channel as the other browser tests.
-- **Why:** The combined release added an asynchronous Pack rules read. Both languages could type into the initial form just before it was replaced.
-## 2026-12-18 08:47 — B36 · Low-stock proposals and switched-off navigation
-- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/stock-levels.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `migrations/180_stock_levels.sql`, `migrations/down/180_stock_levels_down.sql`, `permissions.py`, `stock_levels.py`, `supplies.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_stock_levels.py`, `tests/test_stock_levels_ui.js`, `tests/test_update_notice.js`
-- **What changed:** Give Arturo proposals and Michael individual approvals. Preserve named actors, bilingual screens, replay protection, locks and repeatable undo. Hide Low stock until 180, including failed reads. Verify dashboard.js is at least v111 so combined releases can advance it.
-- **Why:** Apply the B36 decision, first review and the off switch. Combined release #461 raised the script to v124.
 ## 2026-12-18 08:49 — PR 435 · Daily packing and partial graham crumb bags behind 181
 - **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`, `lot_holds.py`, `lot_trace.py`, `lot_trace_backward.py`, `main.py`, `migrations/181_packing_day.sql`, `migrations/down/181_packing_day_down.sql`, `packing_day.py`, `reconciliation.py`, `resolution.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_background_startup_ui.js`, `tests/test_packing_day.py`, `tests/test_pilot_entry_ui.js`, `tests/test_update_notice.js`, `ticket_actions.py`, `write_tickets.py`
 - **What changed:** Gate daily pouch dates, bag counts, signed zero-pound links and current-ledger tracing on 181. Preserve the case lot rule and saved facts. Cover both states, void, restore, stale tickets and the single background rules read for Pack.
@@ -14,10 +7,17 @@
 
 ---
 
-## 2026-12-18 08:28 — B36 · Pull request 440: low-stock proposals, review fixes and switched-off navigation
-- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/stock-levels.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `migrations/180_stock_levels.sql`, `migrations/down/180_stock_levels_down.sql`, `permissions.py`, `stock_levels.py`, `supplies.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_stock_levels.py`, `tests/test_stock_levels_ui.js`, `tests/test_update_notice.js`
-- **What changed:** Add low-stock proposals and individual owner approvals with named-person permissions, bilingual screens, replay protection and caller-rights views. Fold in the first-review fixes: migration and lock 180, proposals saved when notices return nothing, shared product locks, one bulk insert and repeatable undo. Merge current main. Hide the dashboard Low stock link for everyone until the 180 marker exists, using one boolean on the existing supplies inventory response; hide it on read failure, preserve the direct-page unavailable message, and raise dashboard.js to v111. Add both-state Python and JavaScript coverage and update the architecture map and route fixtures.
-- **Why:** Pull request 440 (B36) and Michael’s December 18 decision that changes to Arturo’s routine ship switched off. Consolidate all earlier B36 entries into this single entry above main’s unchanged log. Five stock-level Python tests and 14 focused JavaScript tests passed; architecture map: zero problems. Browser tests omitted as instructed.
+## 2026-12-18 08:49 — PR 443 · Walk a phone day in English and Spanish through Pack startup
+- **File(s) changed:** `tests/test_phone_day.js`, `tests/visual/person_selection_fixture.py`, `tests/visual/run-phone-day.mjs`
+- **What changed:** Exercise the full local phone workflow and reverse its transactions. Let the first Pack rules read finish before typing and support the same optional local Chrome channel as the other browser tests.
+- **Why:** The combined release added an asynchronous Pack rules read. Both languages could type into the initial form just before it was replaced.
+
+---
+
+## 2026-12-18 08:47 — B36 · Low-stock proposals and switched-off navigation
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/stock-levels.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `migrations/180_stock_levels.sql`, `migrations/down/180_stock_levels_down.sql`, `permissions.py`, `stock_levels.py`, `supplies.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_stock_levels.py`, `tests/test_stock_levels_ui.js`, `tests/test_update_notice.js`
+- **What changed:** Give Arturo proposals and Michael individual approvals. Preserve named actors, bilingual screens, replay protection, locks and repeatable undo. Hide Low stock until 180, including failed reads. Verify dashboard.js is at least v111 so combined releases can advance it.
+- **Why:** Apply the B36 decision, first review and the off switch. Combined release #461 raised the script to v124.
 
 ---
 
@@ -42,10 +42,115 @@
 
 ---
 
-## 2026-12-18 01:37 — Record phone-day walkthrough coverage for PR 443
-- **File(s) changed:** `tests/test_phone_day.js`, `tests/visual/person_selection_fixture.py`, `tests/visual/run-phone-day.mjs`
-- **What changed:** Documented the isolated English and Spanish phone-day walkthrough already built in PR 443 and merged current main into its review-fix branch; no test code changed.
-- **Why:** Address the December 18 Claude Code review by adding the missing single change-log entry as the final commit.
+## 2026-12-18 08:22 — Yoshon customer mark: every received oats lot recorded as Regular counts, whatever its date (issue 433)
+- **File(s) changed:** `kosher_oats.py`, `test_yoshon_marks.py`
+- **What changed:** Removed the condition that only oats lots created after the December 10 receiving change count as regular for the customer and product Yoshon marks at Ship; batches made after database change 126 from any received Regular oats lot can no longer ship to a marked customer in season. Test for the old date limit rewritten; new test for an oats lot that predates the receiving change.
+- **Why:** Michael's decision of 2026-12-18 on issue 433 (choice 2), required before releasing pull request 434
+
+---
+
+## 2026-12-17 22:54 — B24 Let only Michael change Yoshon marks and leave Make unchanged
+- **File(s) changed:** `dashboard/office.html`, `dashboard/office.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`, `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `migrations/126_yoshon_marks.sql`, `migrations/down/126_yoshon_marks_down.sql`, `ship_tickets.py`, `stock_check.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_office_customer_ui.js`, `tests/test_office_ui.js`, `tests/test_sales_order_readiness.py`, `tests/test_update_notice.js`, `tests/test_yoshon_marks.py`, `wrong_lot_holds.py`
+- **What changed:** Audit marks under 126 in Office, preserve brand and tier protection and check repacks and competing marked and ordinary reservations. No Make customer choice or allowance button.
+- **Why:** Apply Michael’s decisions and address the review.
+
+---
+
+## 2026-12-17 22:54 — B59 Compare both count weights exactly before promising an email
+- **File(s) changed:** `adjustment_alerts.py`, `exceptions_enforcement.py`, `tests/test_stock_counts.py`
+- **What changed:** Confirm the saved count and compare both amounts in pounds. Keep the 500 lb rule and test cases, bags, decimal boundaries and unrelated corrections.
+- **Why:** Apply Michael’s decisions and address the review.
+
+---
+
+## 2026-12-17 19:37 — B74 Keep short Yoshon oats on their lot until regular pounds are confirmed
+- **File(s) changed:** `dashboard/make-formula.js`, `dashboard/entry.html`, `tests/test_pilot_ticket_ui.js`, `tests/test_yashan_season.py`
+- **What changed:** Added a bilingual choice of the actual regular lot and pounds. Tests cover the split, unchanged shortage, hold, alert and safe replay.
+- **Why:** Michael decided on December 17 that a book shortage alone is no evidence of regular oats.
+
+---
+
+## 2026-12-18 05:15 — Release group 5 recorded: changelog row 425, tracker and work queue (rides in pull request 431)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `MASTER-TRACKER.md`, `WORK-QUEUE.md`
+- **What changed:** Added changelog row 425 for release group 5 (pull request 428: 392, 393, 396, 397, live 2026-12-18 5:12 AM ET as main 8548a521, no database change); marked B23, B25, B37 and B70 LIVE in the master tracker (LIVE 42, BUILT, WAITING 25); work queue shows group 5 as live. Also brought this branch up to date with main (entry.html keeps both sides' scripts, entry.js version 51).
+- **Why:** Michael's yes in advance of 2026-12-18 was met and group 5 was released; the completion rules forbid a record-only pull request, so the record rides here.
+
+---
+
+## 2026-12-18 00:38 — PR 425: keep Makes saving after staging faults (decision 424)
+- **File(s) changed:** `main.py`, `ingredient_staging.py`, `migrations/160_ingredient_staging.sql`, `migrations/down/160_ingredient_staging_down.sql`, `dashboard/ingredient-staging.js`, `tests/test_ingredient_staging.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Savepoint-isolate staging consumption and retain a durable staging_faults record with ingredient pounds, Make time, safe labels and error. A failed fault insert also cannot undo the Make. List unresolved effectively posted Make faults for manual entry; preserve fault-only history on 160 undo. Nine new regression cases; both requested files pass (67 tests) on a disposable localhost database; independent review clean.
+- **Why:** Michael decision 424: staging faults must never block a Make or change its stock and canonical trace. The logging script appends entries and cannot update the earlier PR entry; this follow-up entry is the last commit. No merge, deployment or hosted database access.
+
+---
+
+## 2026-12-18 00:08 — Staging lane second-review fixes
+- **File(s) changed:** `ingredient_staging.py`, `formula_entry.py`, `ticket_actions.py`, `dashboard/ingredient-staging.js`, `migrations/down/160_ingredient_staging_down.sql`, `migrations/down/161_staging_counts_down.sql`, `migrations/down/162_staged_coconut_down.sql`, `migrations/down/163_coconut_containers_down.sql`, `migrations/down/164_coconut_bag_checks_down.sql`, `tests/test_ingredient_staging.py`, `tests/test_coconut_containers.py`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging_off.js`
+- **What changed:** Fix FIFO excess allocation, skip rounded-zero draws, reconcile undrawn posted Make use before weekly stock corrections, keep whole-lot book balances in count review, preserve history while disabling migrations 160–164, retain two-decimal bags while staging is off, restrict replacement-lot validation to staging-confirmed swaps, and hide the staging form from people without recording permission. Reconciliation uses the oldest open placement plant day for ambiguous late staging and does not invent coconut batch labels. Local targeted Python: 58 passed; unchanged dd0e0696: 22 failed / 36 passed. Two browser-free JavaScript guards passed; three Chrome tests could not launch in the sandbox. Architecture map clean; second-agent review found no additional defect.
+- **Why:** Address the eight remaining second-review findings on PRs 370–375, 413 and 415 without merging, deploying, changing live data or altering the GPT schema.
+
+---
+
+## 2026-12-17 22:49 — B41 Save unlisted and excess coconut bags and notify Arturo
+- **File(s) changed:** `coconut_containers.py`, `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `docs/ARCHITECTURE-MAP.md`, `ingredient_staging.py`, `migrations/164_coconut_bag_checks.sql`, `migrations/down/164_coconut_bag_checks_down.sql`, `tests/test_coconut_containers.py`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging.py`
+- **What changed:** Store bag evidence and compare net known bags per supplier label and CNS lot. Keep each warning on replay and notify only Arturo.
+- **Why:** Michael decided work continues when the label or count disagrees with the container.
+
+---
+
+## 2026-12-17 22:49 — B39 Prepare and confirm coconut containers through Receive
+- **File(s) changed:** `coconut_containers.py`, `dashboard/coconut-containers.js`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/purchase-orders.html`, `dashboard/purchase-orders.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `migrations/163_coconut_containers.sql`, `migrations/down/163_coconut_containers_down.sql`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_coconut_containers.js`, `tests/test_coconut_containers.py`, `tests/test_coconut_containers_off.js`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`, `write_tickets.py`
+- **What changed:** Retain advance labels and optional bag counts in migration 163. Handle supplier joins, late arrivals and replacement receipts. Hide the panel until its migration is active.
+- **Why:** Luz can prepare the paperwork once and Arturo can confirm a single receipt.
+
+---
+
+## 2026-12-17 22:49 — B40 Report assumed FIFO and all possible coconut labels
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `dashboard/lot-history.html`, `dashboard/trace-report.js`, `dashboard/traceability.html`, `docs/ARCHITECTURE-MAP.md`, `ingredient_staging.py`, `lot_trace.py`, `main.py`, `migrations/162_staged_coconut.sql`, `migrations/down/162_staged_coconut_down.sql`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging.py`
+- **What changed:** Keep labels present at production including backdated Makes with no remaining draw. Separate possible exposures from posted totals.
+- **Why:** Decision 406 covers every batch potentially affected.
+
+---
+
+## 2026-12-17 22:49 — B57 Correct stock from weekly staging differences
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `docs/ARCHITECTURE-MAP.md`, `formula_entry.py`, `ingredient_staging.py`, `main.py`, `migrations/161_staging_counts.sql`, `migrations/down/161_staging_counts_down.sql`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_ingredient_staging.py`, `tests/test_named_actor_writes.py`, `ticket_actions.py`, `weekly_view.py`
+- **What changed:** Post each net lot difference once, preserve the counted quantities for review, apply weekly thresholds and allow backdating. Link count voids to staging.
+- **Why:** Decision 405 makes the weekly physical count correct inventory.
+
+---
+
+## 2026-12-17 22:49 — B56 Confirm actual staged substitutes on Make
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `formula_entry.py`, `ingredient_staging.py`, `tests/test_ingredient_staging.py`, `tests/test_update_notice.js`, `ticket_actions.py`
+- **What changed:** Offer staged substitutes with explicit confirmation and show empty staging as a note.
+- **Why:** Keep actual lot evidence.
+
+---
+
+## 2026-12-17 22:49 — B43 Separate Yoshon and regular staged oats
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `dashboard/make-formula.js`, `formula_entry.py`, `ingredient_staging.py`, `main.py`, `tests/test_ingredient_staging.py`, `ticket_actions.py`
+- **What changed:** Keep oat sections and eligible FIFO selections separate, retaining staging notes.
+- **Why:** Avoid silently substituting regular oats.
+
+---
+
+## 2026-12-17 22:49 — B55 Follow staged order and note unstaged Make inputs
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/ledger-ticket.js`, `dashboard/make-formula.js`, `exceptions_enforcement.py`, `formula_entry.py`, `ingredient_staging.py`, `main.py`, `tests/test_batch_lot_balances_round_d.py`, `tests/test_ingredient_staging.py`, `ticket_actions.py`
+- **What changed:** Use staged FIFO and show a draft note when nothing is staged. Flag a short draw when staged pounds run out.
+- **Why:** Decision 404 keeps book shortages separate from missing staging.
+
+---
+
+## 2026-12-17 22:49 — B26 Record physical staging and returns for Arturo and Michael
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ingredient-staging.js`, `docs/ARCHITECTURE-MAP.md`, `ingredient_staging.py`, `main.py`, `migrations/160_ingredient_staging.sql`, `migrations/down/160_ingredient_staging_down.sql`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_ingredient_staging.py`, `tests/test_ingredient_staging_off.js`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`
+- **What changed:** Show supplier codes and delivery dates. Save over-book and over-return evidence, including zero balance and retries. Hide the panel until its migration is active.
+- **Why:** Decisions 401 to 403 keep inventory errors from blocking work.
+
+---
+
+## 2026-12-18 08:53 — Next-shift phone guides, station rules and teaching sheet
+- **File(s) changed:** `docs/operating-model/arturo-shift.html`, `docs/operating-model/arturo-shift.pdf`, `docs/operating-model/luz-shift.html`, `docs/operating-model/luz-shift.pdf`, `docs/operating-model/arturo-station.html`, `docs/operating-model/arturo-station.pdf`, `docs/operating-model/luz-station.html`, `docs/operating-model/luz-station.pdf`, `docs/operating-model/michael-show-and-check.html`, `docs/operating-model/michael-show-and-check.pdf`, `docs/operating-model/README.md`
+- **What changed:** Add English task pages and PDFs using fictional phone examples and link them from the operating model.
+- **Why:** Support the gradual switch-on next week with step-by-step floor and office instructions.
 
 ---
 

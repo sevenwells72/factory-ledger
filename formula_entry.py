@@ -13,6 +13,7 @@ import lot_confirmation as a5
 import coconut_choice
 import kosher_oats
 import supplier_codes
+import ingredient_staging
 
 # Blubber, 2026-11-01 (spec D3). The note is required only for 'other'.
 REASONS = (
@@ -290,7 +291,7 @@ def _short_lot(api, cur, pid, needed):
 
 
 def draft_block(api, cur, product, batches, entry, requirements, input_plan, substitutions, auto_substitutions,
-                weighed_output_lb=None, batch_output_lb=None, coconut=None):
+                weighed_output_lb=None, batch_output_lb=None, coconut=None, at=None):
     """Renderer-neutral ingredient cards; bags are suggestions until confirmed."""
     standard, swap = entry['standard'], entry.get('swap')
     names = {}
@@ -301,6 +302,13 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
     # Lots to choose from: book stock > 0. A lot already in this draft keeps its full
     # identity even at zero or negative book stock (shortage policy), never "available".
     candidates, planned_lots = {}, {}
+    staged = {}
+    staging_active = ingredient_staging.active(cur)
+    if staging_active:
+        for layer in ingredient_staging.layers(cur, at):
+            lot = layer['lot_id']
+            staged[lot] = staged.get(lot, 0) + layer['remaining']
+    rank = {lot: i for i, lot in enumerate(staged)}
     planned = sorted({item['lot_id'] for item in input_plan})
     if pids:
         cur.execute(f'''SELECT l.product_id,l.id AS lot_id,l.lot_code,l.supplier_lot_code,l.lot_type,l.kosher_tier,
@@ -324,6 +332,8 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
                       'kosher_allowed': kosher_oats.lot_allowed(cur, product, row['product_id'], row['kosher_tier']),
                       # 105: a kosher-oats batch may still use it; the batch is then saved ON HOLD.
                       'kosher_hold': kosher_oats.lot_holds_batch(cur, product, row['product_id'], row['kosher_tier'])}
+            if row['lot_id'] in staged:
+                detail['staged_lb'] = float(staged[row['lot_id']])
             if book > 0:
                 if book < DUST_LB:
                     detail['dust'] = True     # under 0.01 lb: shown rounded, never called a leftover
@@ -333,7 +343,8 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
     for pid, rows_ in candidates.items():
         # Allowed lots first; among them the batch's own kind of oats first (owner 2026-12-08).
         preferred = kosher_oats.preferred_tier(cur, product, pid)
-        rows_.sort(key=lambda c: (not c['kosher_allowed'], preferred is not None and c['kosher_tier'] != preferred))
+        rows_.sort(key=lambda c: (not c['kosher_allowed'], preferred is not None and c['kosher_tier'] != preferred,
+                                  rank.get(c['lot_id'], len(rank))))
     substituted = {s['substitute_product_id']: s for s in substitutions}
     rows = review(standard, requirements, substitutions, entry['reasons'], names, swap, coconut)
     flagged = {r['product_id']: r for r in rows if r['kind'] != 'coconut'}
@@ -347,10 +358,18 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
         role = ('from' if swap and pid == swap['from'] else 'to' if swap and pid == swap['to'] else None)
         checked = used + swap_lb if role == 'from' else used - swap_lb if role == 'to' else used
         reason = entry['reasons'].get(pid) or {}
-        bags = [{'lot_id': i['lot_id'], 'lot_code': i['lot_code'], 'quantity_lb': round(float(i['quantity_lb']), 2),
+        bags = [{'lot_id': i['lot_id'], 'lot_code': i['lot_code'], 'quantity_lb': round(float(i['quantity_lb']), 4 if staging_active else 2),
                  'confirmed': bool(i.get('confirmed')), 'different_lot': bool(i.get('lot_exception')),
                  'confirmation_method': (i.get('confirmation') or {}).get('method')}
                 for i in input_plan if i['product_id'] in card_pids]
+        if (pid not in entry['line_pids'] and ingredient_staging.active(cur)
+                and kosher_oats.required_tier(cur, product, pid)
+                and not any(c.get('staged_lb') and c['kosher_allowed'] for c in candidates.get(pid, []))):
+            # Preserve the ticket's shortage target, but don't offer an
+            # unstaged lot for one-tap confirmation on the Make screen.
+            for bag in bags:
+                if not bag['confirmed']:
+                    bag['choose_actual'] = True
         ingredients.append({
             'product_id': pid, 'product_name': names.get(pid), 'standard_lb': round(std, 2),
             'entered_lb': round(used, 2), 'checked_lb': round(checked, 2),
@@ -374,6 +393,15 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
                 'options': [{'product_id': i, 'type': coconut['types'][i], 'product_name': names.get(i),
                              'short_lot_id': None if candidates.get(i) else _short_lot(api, cur, i, std)}
                             for i in sorted(coconut['ids'])]}
+    if staged:
+        extra = ingredient_staging.outside_recipe(cur, set(pids) | {
+            s['ingredient_product_id'] for s in substitutions}, at)
+        for card in ingredients:
+            if (extra and not card.get('coconut') and not card['substituted_for']
+                    and not card['swap_role'] and card['standard_lb'] > 0
+                    and not any(c.get('staged_lb') for c in card['candidates'])
+                    and kosher_oats.preferred_tier(cur, product, card['product_id']) is None):
+                card['other_staged_lots'] = extra
     pan_lb = float(product.get('default_batch_lb') or 0)
     if batch_output_lb is not None:
         pan_lb = float(batch_output_lb)    # coconut batch yield rule (110): booked lb per batch

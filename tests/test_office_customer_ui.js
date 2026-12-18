@@ -17,7 +17,7 @@ class Element{
  scrollIntoView(){}
 }
 function descendants(root){return [root,...root.children.flatMap(descendants)];}
-async function harness({on=true,create=true,language='en',permissions={}}={}){
+async function harness({on=true,create=true,language='en',permissions={},owner=false}={}){
  const documentRoot=new Element('document');documentRoot.root=true;
  for(const id of ['content','resolution','notice','language','sign-out']){const node=new Element('div');node.id=id;documentRoot.append(node);}
  let nextTimer=0;const timers=new Map();
@@ -29,7 +29,7 @@ async function harness({on=true,create=true,language='en',permissions={}}={}){
  const ui={problem:value=>Error(String(value)),setText(node,value){node.textContent=String(value??'');if(value?.en!==undefined){node.labels=[value.en,value.es];labelled.add(node);}else{delete node.labels;labelled.delete(node);}return node;},bind(){},session:{token:'session'},ready:Promise.resolve(on),lang:language,codeText:require('../dashboard/ledger-ui.js').codeText,t:(en,es)=>Object.assign(new String(ui.lang==='es'?es:en),{en,es}),relabel(){for(const element of labelled){if(!element.isConnected){labelled.delete(element);continue;}element.textContent=element.labels[ui.lang==='es'?1:0];}},
   el(tag,text,parent){const element=new Element(tag,text);if(text?.en!==undefined){element.labels=[text.en,text.es];labelled.add(element);}parent?.append(element);return element;},
   notice(message){byId('notice').textContent=message;},failure(error){failures.push(error);},
-  async request(path,body){requests.push({path,body});return path==='/auth/whoami'?{permissions:{create_order:true,create_expected_receipt:true,...(create?{create_customer:true}:{}),...permissions}}:resolveRequest(body);},
+  async request(path,body){requests.push({path,body});if(path==='/kosher/yoshon-marks')return {available:owner};return path==='/auth/whoami'?{actor:{role:owner?'owner':'office'},permissions:{create_order:true,create_expected_receipt:true,...(create?{create_customer:true}:{}),...permissions}}:resolveRequest(body);},
   ticketCard(host,path,body,options){const ticket={host,path,body,options,invalidated:false};tickets.push(ticket);return {invalidate(){ticket.invalidated=true;host.replaceChildren();}};}
  };
  const context={setTimeout(fn,ms){const key=++nextTimer;timers.set(key,{fn,ms});return key;},clearTimeout(key){timers.delete(key);},FLLedger:ui,FLOffice:office,FLDashboard:{writesEnabled:on},URLSearchParams,location:{search:''},sessionStorage:{getItem(){return null;},removeItem(){}},document:{getElementById:byId},window:{addEventListener(name,callback){events[name]=callback;}}};
@@ -433,4 +433,22 @@ test('typed related order text that was never matched is flagged, not silently d
  // Clearing the text lets the cancel prepare with the reason alone.
  const cleared=await cancelWithRelated('   ');
  assert.equal(cleared.tickets.length,1);assert.equal('related_so_id' in cleared.tickets[0].body,false);
+});
+
+for(const kind of ['product','customer'])test('Michael can set and clear the '+kind+' mark in Office',async()=>{
+ const name=kind==='product'?'Products · Needs Yoshon':'Customers · Needs Yoshon';
+ assert.equal((await harness()).button(name),undefined);
+ const h=await harness({owner:true});
+ const item={id:21,name:'Chosen record'};
+ h.setResolver(body=>body?.kind?{match:item}:{...item,needs_yoshon:body?.needs_yoshon??false,protected_by_rule:kind==='product'});
+ h.button(name).onclick();
+ await h.search(kind,'Chosen');h.button(item.name).onclick();await flush();
+ for(const state of [true,false]){
+   const box=h.find(n=>n.type==='checkbox');assert.equal(box.checked,!state);
+   box.checked=state;box.onchange();await h.button('Save mark').onclick();
+   const request=h.requests.at(-1);
+   assert.equal(request.path,'/kosher/yoshon-marks/'+kind+'/21');
+   assert.equal(request.body.needs_yoshon,state);assert.equal(request.body.previous,!state);
+ }
+ if(kind==='product')assert.ok(h.find(n=>n.textContent.includes('even if you clear')));
 });

@@ -410,6 +410,9 @@ UNGATED_ROUTES = frozenset({
     ('POST', '/receive/links/{link_id}/undo'),       # 111: same
     ('POST', '/stock-levels'),  # Arturo proposes, checked by name in the handler
     ('POST', '/stock-levels/{proposal_id}/approve'),  # Michael only
+    ('POST', '/coconut-containers'), ('POST', '/coconut-containers/{container_id}/prepare'),
+    ('POST', '/ingredient-staging'),  # named Make permission in handler
+    ('POST', '/ingredient-staging/count'),  # named count permission in handler
     ('POST', '/stock-counts'),                       # 116: a count that matches the books; who may adjust, checked in the handler
     ('POST', '/stock-counts/{count_id}/review'),     # 116: Arturo or Michael only, checked in the handler
     ('POST', '/purchase-requests'),                  # 114: Arturo only, checked in the handler

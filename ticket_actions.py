@@ -8,6 +8,7 @@ import lot_confirmation as a5
 import exceptions_enforcement as a3b
 import stock_by_hand
 import stock_counts
+import ingredient_staging as staging
 import coconut_choice
 import formula_entry as formula
 import oat_bran_substitution as oat_bran
@@ -62,7 +63,7 @@ def response_dict(response):
     return response
 
 
-def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=None, kosher_override=None, single_lot_pids=()):
+def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=None, kosher_override=None, single_lot_pids=(), staged=False, at=None):
     # single_lot (Make screen): suggest ONE lot per ingredient for the whole amount —
     # the oldest whose book stock covers it, or, when none does, the oldest with
     # book stock. An older lot showing a small leftover is passed over (the Make
@@ -92,6 +93,7 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=
             if row['product_id'] in automatic and row['status'] != 'merged':
                 by_product.setdefault(row['product_id'], []).append(row)
     plan = []
+    placements = staging.layers(cur, at) if staged and staging.active(cur) else []
     for pid, needed in sorted(requirements.items()):
         if pid in overrides:
             row = by_id.get(overrides[pid])
@@ -111,6 +113,19 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=
                 # Kosher oats guard (101): suggestions use only the lots this batch may use.
                 rows = kosher_oats.pick(cur, batch, pid, rows, override=kosher_override, stock_key='on_hand_lb',
                                         ingredient_name=rows[0]['product_name'] if rows else None)
+            if placements or (staged and staging.active(cur) and pid in staging.tracked(cur)):
+                required = kosher_oats.required_tier(cur, batch, pid)
+                preferred = kosher_oats.preferred_tier(cur, batch, pid)
+                # Keep the shortage on Yoshon. A regular lot must be an
+                # explicit entry and still passes the existing hold checks.
+                eligible = [r for r in rows if not required or r.get('kosher_tier') == required]
+                if required and pid in staging.tracked(cur) and eligible:
+                    rows = eligible
+                first = [r for r in eligible if r.get('kosher_tier') == preferred] if preferred else eligible
+                selected = staging.fifo(first, placements, needed) or staging.fifo(eligible, placements, needed)
+                if selected:
+                    plan.extend(dict(item, product_id=pid) for item in selected)
+                    continue
         remaining = needed
         if (single_lot or pid in single_lot_pids) and pid not in overrides:
             stocked = [r for r in rows if float(r['on_hand_lb']) > api.BALANCE_EPSILON]
@@ -228,15 +243,21 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         if input_plan is None:
             automatic = {pid: qty for pid, qty in requirements.items() if not formula_state or pid not in formula_state['line_pids']}
             # Make screen only: one suggested lot per ingredient; every other caller is unchanged.
-            input_plan = (choose_inputs(api, cur, automatic, overrides, single_lot=True, batch=p,
+            input_plan = (choose_inputs(api, cur, automatic, overrides, single_lot=True, staged=True, at=occurred_at, batch=p,
                                         kosher_override=kosher_override) + formula_state['plan']
-                          if formula_state else choose_inputs(api, cur, automatic, overrides, batch=p,
+                          if formula_state else choose_inputs(api, cur, automatic, overrides, staged=True, at=occurred_at, batch=p,
                                                               kosher_override=kosher_override,
                                                               single_lot_pids={coconut['chosen']} if coconut else ()))
             if formula_state:
                 # Ingredients whose lot FL suggested (not the worker's lines or a chosen lot):
                 # only these get the "older lot passed over" note.
                 draft['suggested_lot_pids'] = sorted(pid for pid in automatic if pid not in overrides)
+        if staging.active(cur):
+            used = {(i["product_id"], i["lot_id"]) for i in input_plan if i["quantity_lb"] > 0}
+            for swap in substitutions:
+                if swap.get('note') == 'Confirmed from staging' and (swap["substitute_product_id"], swap["lot_id"]) not in used:
+                    fail("SUBSTITUTE_LOT_CHANGED", "Confirm the replacement lot again before saving.",
+                         message_es="Confirma de nuevo el lote sustituto antes de guardar.")
         output_product, output_code = p, draft['lot_code']
         options = {'product': p, 'input_plan': input_plan,
                    'substitutions': substitutions + (coconut_choice.swap(coconut) if coconut else []),
@@ -493,7 +514,13 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
     # A3b hook (R3): the shortfall is measured against the balances just read —
     # at commit under FOR UPDATE — and posted + flagged instead of blocking.
     if action in ('make', 'pack'):
-        draft['shortages'] = a3b.shortfalls(input_plan, states)
+        if action == 'make' and staging.active(cur):
+            draft['shortages'] = staging.shortages(cur, input_plan, states, a3b, occurred_at)
+            present = {r["lot_id"] for r in staging.layers(cur, occurred_at)}
+            draft["unstaged_lots"] = [s["lot_code"] for s in states if s["id"] not in present]
+            draft['suggested_lot_pids'] = sorted(set(draft.get('suggested_lot_pids', [])) - staging.tracked(cur))
+        else:
+            draft['shortages'] = a3b.shortfalls(input_plan, states)
         if action == 'make' and lock and oat_bran.eligible(p, cur):
             pair = oat_bran.identities(cur, p)
             manually_changed = {s['ingredient_product_id'] for s in substitutions}
@@ -502,7 +529,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
             # shortage like any other ingredient (Blubber, 2026-11-02).
             entered = formula_state is not None and pair is not None and pair[0]['id'] in formula_state['line_pids']
             if pair and not entered and pair[0]['id'] not in manually_changed and pair[1]['id'] not in excluded_inputs and any(
-                    shortage['product_id'] == pair[0]['id'] for shortage in draft['shortages']):
+                    shortage['product_id'] == pair[0]['id'] and shortage['needed_lb'] > shortage['on_hand_lb'] + api.BALANCE_EPSILON
+                    for shortage in draft['shortages']):
                 fail('INPUT_PLAN_CHANGED', 'The reviewed oat bran is no longer available; prepare again to use extra oats.')
     if action == 'adjust':
         states.append(current)
@@ -552,7 +580,7 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
             draft['formula_entry'] = formula.draft_block(api, cur, p, req.batches, formula_state, requirements, input_plan,
                                                          substitutions, auto_substitutions,
                                                          weighed_output_lb=draft.get('weighed_output_lb'),
-                                                         batch_output_lb=draft.get('batch_output_lb'), coconut=coconut)
+                                                         batch_output_lb=draft.get('batch_output_lb'), coconut=coconut, at=occurred_at)
             draft['blockers'] = formula_state['blockers'] + draft['blockers']
         # Kosher oats guard (101): the worker's own picks and the pack source. A refusal
         # is a draft blocker (Override offered); at commit it is raised.

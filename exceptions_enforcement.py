@@ -466,13 +466,20 @@ def correction_review(api, action, product, quantity, *, book_balance_before=Non
               'book_balance_before': None if book_balance_before is None else float(book_balance_before),
               'pct_of_book': None, 'rules': [], 'lb_rule': 'applied' if lb is not None else 'not_applicable',
               'highlighted': False, 'photo_required': False, 'weekly_view': True}
+    over_ten = False
     if action == 'adjust':
-        book = float(book_balance_before or 0.0)
+        from decimal import Decimal
+        # Match the saved NUMERIC count exactly. Weighted case balances are
+        # already pounds. Apply the same factor to counted bags on both sides.
+        factor = Decimal(str(to_lb(product, 1, unit))) if lb is not None else Decimal(1)
+        change = abs(Decimal(str(quantity))) * factor
+        book = Decimal(str(book_balance_before or 0)) * factor
+        over_ten = book_balance_before is not None and change > Decimal(str(LARGE_CORRECTION_PCT)) * abs(book)
         if book <= EPSILON:
             review['rules'].append('BOOK_BALANCE_NOT_POSITIVE')
         else:
-            review['pct_of_book'] = round(abs(float(quantity)) / book, 4)
-            if abs(float(quantity)) > LARGE_CORRECTION_PCT * book + EPSILON:
+            review['pct_of_book'] = float(round(change / book, 4))
+            if over_ten:
                 review['rules'].append('OVER_10_PERCENT_OF_BOOK')
     if is_large(lb):
         review['rules'].append('OVER_500_LB')
@@ -485,7 +492,14 @@ def correction_review(api, action, product, quantity, *, book_balance_before=Non
     review['reason_code'] = reason_code
     review['highlighted'] = bool(review['rules'])
     review['message'] = None
-    if review.get('owner_email'):
+    import stock_counts
+    if (immediate and action == 'adjust' and reason_code in stock_counts.COUNT_REASONS
+            and lb is not None and change >= 25 and not is_large(lb)
+            and over_ten):
+        review['owner_email'] = True
+        review['message'] = 'This count changes the lot by at least 25 lb and more than 10%. Michael gets an email.'
+        review['message_es'] = 'Este conteo cambia el lote en al menos 25 lb y más del 10%. Michael recibe un correo.'
+    elif review.get('owner_email'):
         review['message'] = (f'{product["name"]}: this correction is over {int(LARGE_CORRECTION_LB)} lb. It is recorded '
                              'right away and the owner gets an email. A photo is optional.')
         review['message_es'] = (f'{product["name"]}: esta corrección es de más de {int(LARGE_CORRECTION_LB)} lb. Se registra '
@@ -684,7 +698,11 @@ def shortage_warnings(draft):
         before, used, short = (quantity(s[k]) for k in ('on_hand_lb', 'needed_lb', 'short_lb'))
         after = quantity(s.get('balance_after_lb', float(s['on_hand_lb']) - float(s['needed_lb'])))
         name, code = s['product_name'], s['lot_code']
-        if float(s['on_hand_lb']) > 0:
+        if 'staged_lb' in s:
+            staged = quantity(s['staged_lb'])
+            en = f'{name} lot {code} has {staged} lb staged. This entry uses {used} lb, {short} lb over.'
+            es = f'{name} lote {code} tiene {staged} lb preparadas. Se usan {used} lb, {short} lb de más.'
+        elif float(s['on_hand_lb']) > 0:
             en = (f'{name} lot {code} has {before} lb on the books; this entry uses {used} lb, '
                   f'{short} lb more than the lot has.')
             es = (f'{name} lote {code} tiene {before} lb en el sistema; esta entrada usa {used} lb, '
@@ -716,6 +734,8 @@ def record_shortages(cur, transaction_id, shortages, *, ticket_id, receipt_numbe
         detail = {'short_lb': s['short_lb'], 'needed_lb': s['needed_lb'], 'on_hand_before_lb': s['on_hand_lb'],
                   'balance_after_lb': s['balance_after_lb'], 'action': action, 'entered_by_actor_id': actor_id,
                   'clock': f'{BUSINESS_DAYS["SHORTAGE"]} business days; Mon–Fri; entry date excluded; 23:59 America/New_York'}
+        if 'staged_lb' in s:
+            detail['staged_lb'] = s['staged_lb']
         cur.execute('''INSERT INTO exceptions(kind,status,severity,product_id,lot_id,transaction_id,receipt_number,
                            ticket_id,detail,owner_actor_id,opened_at,due_at)
                        VALUES ('SHORTAGE','open','warn',%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id''',

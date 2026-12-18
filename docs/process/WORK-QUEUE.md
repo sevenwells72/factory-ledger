@@ -22,7 +22,7 @@ Undo proof for 121 to 124: run on staging on December 18 (3 seconds to undo, 4 t
 
 | Group | Release pull request | Holds | Still needs | Who prepares it |
 |---|---|---|---|---|
-| 5 | 428 | 392 (held-lot notice), 393 (Yoshon mark off season), 396 (driver's bill of lading), 397 (unmatched delivery photo). No database change | Release planned about 5 AM on December 18. GitHub's Python tests are red before 5 AM for a reason outside the group (see 430) | "Release groups 3/4" conversation (Claude Code) |
+| 5 | 428 | 392 (held-lot notice), 393 (Yoshon mark off season), 396 (driver's bill of lading), 397 (unmatched delivery photo). No database change | LIVE since December 18, 5:12 AM (main `8548a521`). 366 (B74) was left out; it is in the Yoshon and counts group | "Release groups 3/4" conversation (Claude Code) |
 | Yoshon and counts | 434 (draft) | 366 (B74), 367 (B24), 390 (B59). Database change 126 | Reviews done, staging proof done, release request posted. Open: Michael's answer to issue 433; one more test run after 5 AM; bring up to date with main after group 5. Then Michael's yes | Night-jobs conversation (Claude Code) |
 | 6 | 431 (draft) | Staging lane: 370 to 375, 413, 415 and the review fixes 425. Database changes 160 to 164 | Review of 425's last open item, GitHub's tests, staging proof for 160 to 164, release request | "Release groups 3/4" conversation |
 | Pallets | 445 (draft) | 365, 384, 380, 398, 416, 418, 421 (the stack) and 385, 414, 394, 400. Database changes 125, 130 to 134 | Combined rehearsal found two faults at the door (398 with 418); fixes, GitHub's tests, staging proof, release request. Michael's answer to issue 429 | "Factory Ledger PR review" conversation (Claude Code) |
@@ -64,7 +64,6 @@ Order: 5 first. The other three touch different screens; whichever is ready next
 
 | Waiting | On | For |
 |---|---|---|
-| Group 5 | The clock (5 AM) or a merge of 430 | Green tests |
 | Group "Yoshon and counts" | Michael | Issue 433, then his yes |
 | Pallets group | Michael | Issue 429 |
 | 437 | Group 5 | To be live first |

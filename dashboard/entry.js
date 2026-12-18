@@ -77,6 +77,16 @@
     const l=ui.el('label',ui.t('Entry type','Tipo de entrada'),toolbar),select=ui.el('select',undefined,l);select.id='entry-action';actions.filter(([v])=>v===action||(!refused(v)&&(v!=='count'||countsOn!==false))).forEach(([v,en,es])=>{const o=ui.el('option',ui.t(en,es),select);o.value=v;});select.value=action;select.onchange=async()=>{action=select.value;invalidate();content.replaceChildren();const url=new URL(location.href);url.searchParams.set('action',action);history.replaceState({},'',url);await loadStockRules();render();};
     if(refused(action)){const p=ui.el('p',ui.t('Arturo or Michael records counts and found stock. Choose another entry type, or tell one of them what you found.','Arturo o Michael registran los conteos y el inventario encontrado. Elige otro tipo de entrada, o dile a uno de ellos lo que encontraste.'),content);p.className='panel neutral';p.id='inventory-people';return;}
     if(action==='receive')ui.deliveries?.(content);
+    if(action==='receive')window.coconutContainers?.(ui,content,(path,panel)=>{
+      invalidate();form.hidden=true;panel.hidden=true;
+      controller=ui.ticketCard(draft,path,{},{allowPhoto:true,photoKind:'bol',onCancel:render,onEdit:render,
+        onBusy:busy=>{select.disabled=busy;},onRecorded:()=>{
+          const again=ui.el('button',ui.t('Record another entry','Registrar otra entrada'),draft);
+          again.type='button';again.onclick=render;
+        }});
+      draft.scrollIntoView({block:'start'});
+    });
+    if(action==='make')window.ingredientStaging?.(ui,content,()=>{invalidate();makeCarry=null;form.hidden=false;});
     const form=ui.el('form',undefined,content);form.id='entry-form';form.className='panel';const fields=ui.el('div',undefined,form);fields.className='fields';const values={},choices={};
     function field(name,en,es,type='text',required=false,parent=fields){const label=ui.el('label',ui.t(en,es),parent),input=ui.el(type==='textarea'?'textarea':'input',undefined,label);input.name=name;if(type!=='textarea')input.type=type;input.required=required;if(type==='number')input.step='any';values[name]=input;return input;}
     function choose(name,en,es,kind='product',context,changed,parent=fields){return choices[name]=picker(parent,name,en,es,kind,context,changed);}
@@ -388,7 +398,8 @@
       let carried=[];if(action==='make'){body.formula_entry=true;body.entry_attempt_id=attemptId;makeKey={product_id:body.product_id,batches:body.batches};body.ingredient_lines=[];
         if(makeCarry&&makeCarry.product_id===body.product_id&&makeCarry.batches===body.batches){body.ingredient_lines=makeCarry.lines;carried=makeCarry.confirmations||[];}
         // The coconut the worker saw or switched to stays when only the pans change (card A03).
-        if(makeCarry?.coconut&&makeCarry.product_id===body.product_id)body.coconut_product_id=makeCarry.coconut;body.substitutions=changes.map(c=>{if(!c.reason.value)throw ui.problem(ui.t('Choose a reason for every substitution.','Elige un motivo para cada sustitución.'));if(c.reason.value==='other'&&!c.note.value.trim())throw ui.problem(ui.t('Write a note for a substitution with reason Other.','Escribe una nota para una sustitución con motivo Otro.'));return {ingredient_product_id:c.original.id(),substitute_product_id:c.replacement.id(),lot_id:c.lot.id(),reason_code:c.reason.value,...(c.note.value.trim()?{note:c.note.value.trim()}:{})};});}
+        if(makeCarry?.coconut&&makeCarry.product_id===body.product_id)body.coconut_product_id=makeCarry.coconut;body.substitutions=changes.map(c=>{if(!c.reason.value)throw ui.problem(ui.t('Choose a reason for every substitution.','Elige un motivo para cada sustitución.'));if(c.reason.value==='other'&&!c.note.value.trim())throw ui.problem(ui.t('Write a note for a substitution with reason Other.','Escribe una nota para una sustitución con motivo Otro.'));return {ingredient_product_id:c.original.id(),substitute_product_id:c.replacement.id(),lot_id:c.lot.id(),reason_code:c.reason.value,...(c.note.value.trim()?{note:c.note.value.trim()}:{})};});
+        if(body.ingredient_lines.length && makeCarry?.stagedSwaps)body.substitutions.push(...makeCarry.stagedSwaps);}
       if(action==='pack'){body.source_product_id=choices.source.id();body.target_product_id=choices.target.id();if(bagsMode){
         if(!allocations.length)throw ui.problem(ui.t('Add the deliveries used.','Agrega las entregas usadas.'));
         if(allocations.some(c=>!c.qty.value.trim()))throw ui.problem(ui.t('Enter a bag count for each delivery.','Escribe la cantidad de bolsas de cada entrega.'));

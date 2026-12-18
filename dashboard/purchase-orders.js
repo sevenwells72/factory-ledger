@@ -119,6 +119,7 @@
     try {
       const data = await ui.request(offset?path+'?offset='+offset:path);
       if (current !== epoch) return;
+      if (data.edit) window.coconutContainers?.(ui,root);
       if (data.edit) button(root,t('New purchase','Nueva compra'),()=>show({id:crypto.randomUUID(),revision:0,form:{items:[{}]}})).className = 'primary';
       for (const done of data.edit ? [false,true] : [true]) {
         el('h2',done ? t('Finished purchases','Compras terminadas') : t('Drafts to finish','Borradores por terminar'),root);
