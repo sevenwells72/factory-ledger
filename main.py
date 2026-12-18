@@ -15324,6 +15324,10 @@ def list_sales_orders(
                              if short_approval_on else {"short_waiting": False, "short_approval": None, "short_at_door": False})
             # Arturo's notice of an approved order that is missing is made here, the order rows taken in id order.
             ready_short.recover_notices(cur, missing_notices)
+            # A door notice (owner, 2026-12-18) that could not be written when the shortage was confirmed is made
+            # here from the saved confirmation, also for an order that has shipped and closed since.
+            if short_approval_on:
+                ready_short.recover_door_notices(sys.modules[__name__], cur)
             # Card B11: whether Ready comes from the pallets (migration 130).
             result = {"orders": orders, "count": len(orders), "ready_from_pallets": ready_by_pallets,
                       "ready_short_approval": short_approval_on}

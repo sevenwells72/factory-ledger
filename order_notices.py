@@ -232,7 +232,7 @@ def _tell_ready(api, cur, who, before, after):
             # Owner, 2026-12-18: a shortage corrected at the door, after the papers were printed, waits for
             # nobody. Luz and Michael get one notice afterwards, in place of "nothing can be printed until you choose".
             import ready_short                # ready_short imports this module
-            if ready_short.tell_door(api, cur, after, lines):
+            if ready_short.tell_door(api, cur, after):
                 return
         subject, subject_es, body, body_es = _ready_words(cur, after, who, _label(after))
         person_notices.notify(

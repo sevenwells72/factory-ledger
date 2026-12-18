@@ -38,6 +38,7 @@ import order_drafts  # noqa: E402
 import permissions  # noqa: E402
 import person_notices  # noqa: E402
 import purchase_requests  # noqa: E402
+import ready_short  # noqa: E402
 import weekly_view  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exceptions_sweep import guarded_database_url  # noqa: E402
@@ -49,6 +50,8 @@ PURCHASE_RULE = ('purchase_requests', purchase_requests.reminders)
 # Orders still Ready after 3 working days: kept here for the same reason.
 DRAFT_RULE = ('unfinished_orders', order_drafts.reminders)
 READY_RULE = ('ready_waiting', order_notices.ready_reminders)
+# Door notices (owner, 2026-12-18) that could not be written when the shortage was confirmed.
+DOOR_RULE = ('short_at_door', ready_short.door_reminders)
 
 
 def main(argv=None, pauses=(0, 45, 90), sleep=time.sleep):
@@ -75,7 +78,7 @@ def main(argv=None, pauses=(0, 45, 90), sleep=time.sleep):
     today = now.astimezone(permissions.PLANT_TIMEZONE).date()
     with transaction() as cur:
         counts = person_notices.run_reminders(None, cur, today,   # None: no web sender; sent below
-                                              [*person_notices.REMINDER_RULES, WEEKLY_RULE, PURCHASE_RULE, READY_RULE, DRAFT_RULE])
+                                              [*person_notices.REMINDER_RULES, WEEKLY_RULE, PURCHASE_RULE, READY_RULE, DRAFT_RULE, DOOR_RULE])
     print(f'Reminders for {today}: ' + (', '.join(f'{k} {v}' for k, v in counts.items()) or 'no rules'))
     for pause in pauses:            # an email the service did not take is tried again this morning; after
         sleep(pause)                # that the nightly job (scripts/exceptions_sweep.py) keeps trying
