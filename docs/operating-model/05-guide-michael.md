@@ -1,11 +1,6 @@
-# D3. Michael — Owner guide
+# Michael — Owner guide
 
-*Checked against the live system on December 15, 2026 (changelog rows up to 377).*
-
-**Main tool: the dashboard.** Tap **Michael**. Your name button is enough for every owner button; there is no key or password to type.
-**Aim: no routine entries.** Your work here is approvals, decisions and the rare correction.
-
-On older receipts and in some lists your account is shown as **"Blubber"**. That is you.
+Tap **Michael** on the dashboard. Older receipts may show your account as “Blubber”. Start with the checks below.
 
 ## Daily, about 15 minutes
 
@@ -17,14 +12,40 @@ On older receipts and in some lists your account is shown as **"Blubber"**. That
 | **Orders at risk** | **Sales Orders** → Overdue, Ready to ship | |
 | **Nightly check** | The reconciliation email | Lots below zero, makes that do not match the recipe, coconut batches left unfinished |
 
-## Weekly, about 45 minutes
+## Check Needs Attention
 
-| What | Where |
-|---|---|
-| **What changed and why** | **Week** (menu; only you can open it). Monday to Sunday, New York time: corrections, found stock, voids, changed entries, review items opened, resolved and waived, differences from the recipe or the coconut yield, unfinished batches, changes to orders already entered, quantities corrected after shipping, closed, cancelled and reopened orders, shift reports with notes. Each line says who, when, what and the typed reason. Read the highlighted lines first. Every ordered quantity corrected after shipping is highlighted, even for a small change. Dropping the rest of a partly shipped line has its own highlight. **Week before** goes back. The page changes nothing |
-| **The same problem again** | **Week**, week by week: the same product short, the same supplier with no lot code, late entries by the same person. The Exceptions page shows mainly open items |
-| **Traceability spot check** | **Traceability** → one finished lot → back to the supplier lots. Coconut Flake FOUND-011 is a **pooled** lot from at least 10 supplier lots; a recall of any of them covers the whole pool |
-| **QuickBooks** | With Luz: shipped orders against invoices |
+1. Refresh any number marked **May be out of date**, even a zero. Check **Refresh failures** if it stays old. **Updated** changes only after everything loads.
+2. Open **Dispatch review** for the orders behind that count. A shipped order can appear if its records disagree. Check its receipts before taking action. Choose **Show all open orders** to leave this list.
+3. **Overdue receipts** clears the search and shows open late deliveries. **Low stock** clears the Supplies search so you can see all flagged ingredients and supplies.
+
+## Check the nightly practice recall
+
+1. Read the email sent only to you. It compares the receiving sheet with deliveries and checks whether you can trace the selected lots to shipments and customers. It covers deliveries from November 11 and products made here from November 20, 2026. Older lots appear separately.
+2. For **NO**, follow the broken link to the receipt, batch or shipment. Ask the person who recorded it to check the paper. For **UNVERIFIED**, the evidence could not be read. Keep that check open.
+3. Check receiving differences and missing paper numbers or photos even on a **YES**. If a recall search offers two lots, compare the product and receipt before choosing. A pooled lot includes every supplier lot in it.
+
+## Check unfinished customer orders
+
+Open **Office** and **Needs details**. Luz gets the first reminder after one full working day and you after two. Check who saved the request and what is missing. Review a confirmation on the order if needed. Customer email sending is off.
+
+## Join duplicate suppliers
+
+1. Only you can open **Join suppliers**. Pick the supplier to keep and the duplicate. Check both names, products and record counts in the preview.
+2. Stop if they are different businesses. Otherwise give a reason, identify who is pressing the button and choose **Confirm join**. Searches and practice recalls now use the kept supplier.
+3. For a mistake, review **Undo join**, give the reason and confirm. Later work stays with the supplier used at the time.
+
+## Undo a shipment after an order changed or closed
+
+1. Open the shipment receipt and compare it with the order. Only you can approve this void. Read what changed, tick the acknowledgement and type the reason.
+2. For a short first shipment check both linked orders. If either changed or shipped again and the void is blocked, stop and review both histories. A safe void cancels the untouched balance and restores demand to the original.
+3. Check the receipt after recording. Only the products voided return to stock. Later changes to the order stay in place. Luz gets a notice and email. Check the remaining quantities before shipping again. If all shipments were voided, you can reopen a closed order from the order page.
+
+## Review the week
+
+1. Open **Week**. Read highlighted changes first. Every ordered quantity corrected after shipping stands out, even a small change. Dropping the rest of a partly shipped line has a separate explanation.
+2. Check names and reasons for corrections, voids, orders changed or closed, found stock and differences in batch yield. Use **Week before** to spot repeated problems.
+3. Trace one finished lot back to its suppliers. Coconut Flake FOUND-011 includes at least ten supplier lots. A recall of any one covers the whole pool.
+4. Compare shipments with QuickBooks invoices with Luz.
 
 ## What only you can do
 
@@ -34,10 +55,10 @@ On older receipts and in some lists your account is shown as **"Blubber"**. That
 | **Release a wrong-oats batch** | A Sunshine or Setton batch was made with oats that are not Yoshon. It is saved but ON HOLD, with everything packed from it. Releasing lets it ship |
 | **Put a released batch back on hold** | Exceptions → **Released holds**. First you see every lot that would be held and what has already shipped. Nothing already shipped is called back |
 | **Release that hold again** | The same page |
-| Void any entry, of any day and person | On the receipt |
+| Review a void for any person or day | On the receipt |
 | Enter something more than 14 days back; move a received date more than 14 days back | |
 | Reopen an order; close one as "shipped, not recorded" | Order page or Office |
-| Close a missing signed-BOL photo of a shipment, a late entry, or an unidentified lot without a code | Exceptions |
+| Close a missing signed shipping paper, a late entry, or an unidentified lot without a code | Exceptions |
 
 **Who is pressing this button?** Approving an extra-kosher entry, releasing a hold, putting a batch back on hold and releasing that hold ask this every time (rejecting does not):
 - **I am pressing this myself**, or
@@ -70,7 +91,7 @@ The name buttons say **who did it**. They do not prove it: anyone who can open t
 - an ordered quantity corrected after shipping;
 - the nightly check.
 
-They come from `notices@cnscoinc.com`. There is no text message. **The Monday email** with the link to the week does not exist yet: its scheduled job has not been created. Steps: [weekly-view.md](../deployments/weekly-view.md).
+They come from `notices@cnscoinc.com`. There is no text message. Open **Week** from the menu for the weekly review.
 
 ## Rules that run by themselves
 
@@ -79,7 +100,7 @@ They come from `notices@cnscoinc.com`. There is no text message. **The Monday em
 | **Yoshon season** | From September 25, 2026 to April 19, 2027, Sunshine and Setton batches need Yoshon oats. The next season starts September 25, 2027 and **has no end date yet** |
 | **Regular batches** | May use any oats |
 | **Ship** | Needs a photo of the signed paper, or "No signed copy" with a typed explanation, which goes to Luz |
-| **Receive** | Asks for the BOL photo and the PO number. A missing photo never stops the delivery; it opens an item |
+| **Receive** | Use one paper and photo per truck. Check each product separately. Failed uploads open a missing photo item |
 | **Coconut batches** | Booked at the set yield (364.18 lb or 312 lb per batch) unless a weight is typed. The Pack that finishes the batch writes the difference, up to 10% |
 | **Stock corrections** | Need a reason typed in the person's own words |
 | **The two ChatGPT assistants** | Can read, but can no longer record |
