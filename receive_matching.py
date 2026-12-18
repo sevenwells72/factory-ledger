@@ -220,7 +220,7 @@ def draft_info(cur, payload, er_id, how, *, oats_kind=None, photos=()):
     po = clean(payload.get('po_number'))
     info = {'how': how, 'po_number': po, 'matched': er_id is not None, 'expected_receipt_id': er_id}
     warnings = []
-    notice_id = None if 'delivery_position' in payload else er_id or unmatched_oats(cur, payload, how)
+    notice_id = er_id or unmatched_oats(cur, payload, how)
     if er_id is None:
         if notice_id:
             en = 'No open line has this oats mark. FL will save the delivery unmatched and leave the other line open.'
@@ -239,11 +239,13 @@ def draft_info(cur, payload, er_id, how, *, oats_kind=None, photos=()):
         row = cur.fetchone()
         marked = row and row.get('oats_kind')
         if marked and oats_kind and marked != oats_kind:
+            choice_en = (f'you chose {_oats(oats_kind)}. FL keeps your choice' if 'delivery_position' in payload
+                         else f'the delivery says {_oats(oats_kind)}. FL keeps the choice')
+            choice_es = (f'elegiste {_oats(oats_kind)}. FL guarda tu elección' if 'delivery_position' in payload
+                         else f'la entrega dice {_oats(oats_kind)}. FL guarda la elección')
             warnings.append({'code': 'ORDER_OATS_DIFFERENT', 'requires_ack': False,
-                             'message': f'The order says {_oats(marked)}; the delivery says {_oats(oats_kind)}. FL keeps the '
-                                        'choice and tells Luz and Michael.',
-                             'message_es': f'El pedido dice {_oats(marked)}; la entrega dice {_oats(oats_kind)}. FL guarda la '
-                                           'elección y avisa a Luz y a Michael.'})
+                             'message': f'The order says {_oats(marked)}; {choice_en} and tells Luz and Michael.',
+                             'message_es': f'El pedido dice {_oats(marked)}; {choice_es} y avisa a Luz y a Michael.'})
     note = clean(payload.get('no_paperwork_note'))
     has_bol = any(_image(p) and p.get('kind') == 'bol' for p in photos)
     has_photo = any(_image(p) for p in photos)

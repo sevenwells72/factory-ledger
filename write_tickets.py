@@ -1156,7 +1156,9 @@ def register_routes(app, api):
                     oats_kind='yoshon' if draft.get('automatic_yoshon') else payload.get('oats_kind'), photos=draft.get('attachments') or [])
                 if 'delivery_position' in payload:
                     draft.pop('order_match', None)
-                    notes = [w for w in notes if w['code'] == 'RECEIVE_PHOTO_REQUIRED']
+                    oats_warning = any(w['code'] == 'ORDER_OATS_DIFFERENT' for w in notes)
+                    notes = [w for w in notes if w['code'] in ('RECEIVE_PHOTO_REQUIRED', 'ORDER_OATS_DIFFERENT')
+                             or (oats_warning and w['code'] == 'DELIVERY_UNMATCHED')]
                 warnings.extend(notes)
             if action == 'adjust' and draft and not blockers:
                 warnings = actions.wrong_lot_warnings(cur, payload, draft, warnings)     # 118: notes only, never a block

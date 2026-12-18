@@ -202,6 +202,45 @@ def test_two_lots_one_line_closes_on_first(client, actors, delivery, on, db_curs
     assert [r['order_match']['expected_receipt_id'] for r in result['items']] == [expected, expected]
 
 
+@pytest.mark.parametrize('marked,chosen', [('regular','yoshon'), ('yoshon','regular')])
+@pytest.mark.parametrize('picked', [False, True])
+def test_delivery_draft_keeps_oats_warning_without_pinning_match(
+        client, actors, delivery, oats, db_cursor, marked, chosen, picked):
+    db_cursor.execute(Path('migrations/122_purchase_orders.sql').read_text())
+    db_cursor.execute(UP)
+    form = dict(supplier=delivery['supplier_id'], buyer='River Vale', number='' if picked else 'OATS-204',
+                items=[dict(product=oats['product_id'], quantity='50', unit='lb', oats=marked),
+                       dict(product=delivery['product_id'], quantity='50', unit='lb')])
+    response = client.post('/purchase-orders', headers=headers(actors['office']['key']),
+                           json=dict(id=str(uuid4()), revision=0, form=form, finish=True))
+    assert response.status_code == 200, response.text
+    expected = response.json()['expected']
+    truck = dict(id=str(uuid4()), items=[])
+    for i, product in enumerate([dict(oats, oats_kind=chosen), delivery]):
+        data = dict(product, supplier_id=delivery['supplier_id'], delivery_position=i,
+                    bol_reference='OATS-204', po_number=form['number'])
+        if picked and i == 0:
+            data['order_id'] = expected[0]
+        p = prepare(client, data, actors['floor']['key'])
+        assert p['can_commit'], p['blockers']
+        if i == 0:
+            warnings = {w['code']: w for w in p['warnings']}
+            warning = warnings['ORDER_OATS_DIFFERENT']
+            assert warning['message'] == (f'The order says {marked.title()}; you chose {chosen.title()}. '
+                                          'FL keeps your choice and tells Luz and Michael.')
+            assert 'FL guardará la entrega sin vincular' in warnings['DELIVERY_UNMATCHED']['message_es']
+            assert 'FL will save the delivery unmatched' in warnings['DELIVERY_UNMATCHED']['message']
+            assert not warning['requires_ack']
+            assert 'order_match' not in p['draft']
+            db_cursor.execute("SELECT payload->>'expected_receipt_id' AS matched FROM write_tickets WHERE id=%s",
+                              (p['ticket_id'],))
+            assert db_cursor.fetchone()['matched'] is None
+        truck['items'].append(dict(ticket=p['ticket'], payload_hash=p['payload_hash'],
+                                   acknowledged_warnings=[w['code'] for w in p['warnings'] if w['requires_ack']]))
+    result = post(client, actors, truck)
+    assert [r['order_match']['expected_receipt_id'] for r in result['items']] == [None, expected[1]]
+
+
 def test_late_shared_photo_for_unmatched_second_line(client, actors, truck, oats, db_cursor):
     from tests.test_receive_po_matching import notices
     db_cursor.execute("UPDATE expected_receipts SET status='closed' WHERE reference_number='QP-741' AND product_id=%s",
