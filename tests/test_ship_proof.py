@@ -358,3 +358,31 @@ def test_numbered_packing_slip_with_no_signed_copy(client, shipping, actors, pro
     assert r.status_code==200,r.text
     assert r.json()['bol_reference']=='Packing slip · PS-702'
     assert r.json()['proof_status']=='no_signed_copy'
+
+
+@pytest.mark.parametrize('action', ACTIONS)
+def test_driver_bol_is_extra_evidence_only(client, db_cursor, shipping, actors, proof_on, action):
+    key = actors['office']['key']
+    driver = upload(client, key, 'truck_photo')['id']
+    p = prepared(client, shipping, key, action, driver_bol_reference='  D-45 ', driver_bol_attachment_id=driver)
+    assert p['draft']['driver_bol_reference'] == 'D-45' and 'SHIP_PROOF_REQUIRED' in codes(p)
+    error(commit(client, p, key), 422, 'SHIP_PROOF_REQUIRED')
+    signed = upload(client, key, ticket_id=p['ticket_id'])['id']
+    r = commit(client, p, key, attachment_ids=[signed])
+    assert r.status_code == 200, r.text
+    result = r.json()
+    assert result['bol_reference'] == 'BOL-A6' and result['driver_bol_reference'] == 'D-45'
+    assert result['driver_bol_attachment_id'] == driver and result['proof_status'] == 'complete'
+    assert {a['id'] for a in result['attachments'] if a['shipment_id'] == result['shipment_id']} == {signed, driver}
+
+
+def test_driver_paper_keeps_luz_review_open(client, db_cursor, shipping, actors, proof_on):
+    key = actors['office']['key']
+    driver = upload(client, key, 'truck_photo')['id']
+    p = prepared(client, shipping, key, driver_bol_attachment_id=driver, no_signed_copy_note='Driver kept the copy')
+    r = commit(client, p, key)
+    assert r.status_code == 200, r.text
+    assert r.json()['proof_status'] == 'no_signed_copy'
+    db_cursor.execute("SELECT status FROM exceptions WHERE shipment_id=%s AND kind='NO_SIGNED_COPY'",
+                      (r.json()['shipment_id'],))
+    assert db_cursor.fetchone()['status'] == 'open'

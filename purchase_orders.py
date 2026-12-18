@@ -128,6 +128,9 @@ def finish_lines(api, cur, actor, form):
     if form.number.strip() and in_use(api,cur,sid,form.number.strip()):
         fail('That supplier already has this PO. Check expected deliveries first.',
              'Ese proveedor ya tiene este pedido. Revisa las entregas previstas primero.', 409)
+    import kosher_oats
+    import yashan_season
+    yashan_season.lock_for_posting(cur)
     grouped = {}
     ids = []
     for pos, item in enumerate(form.items, 1):
@@ -139,6 +142,8 @@ def finish_lines(api, cur, actor, form):
             fail(f'Line {pos}: choose an active product.', f'Línea {pos}: elige un producto activo.')
         item.name = product['name']
         controlled = product['type'] == 'ingredient' and product['kosher_controlled']
+        if controlled and kosher_oats.automatic_yoshon(cur, item.product):
+            item.oats = 'yoshon'
         if (controlled and item.oats not in ('regular','yoshon')) or (not controlled and item.oats):
             fail(f'Line {pos}: mark controlled oats Regular or Yoshon. Clear the mark on other products.',
                  f'Línea {pos}: marca la avena controlada Regular o Yoshon. Quita la marca en otros productos.')
