@@ -1,9 +1,9 @@
 # Change Log
 
-## 2026-12-18 00:47 — Daily pouch dates and crumb bag counts
-- **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`, `main.py`, `packing_day.py`, `tests/test_packing_day.py`, `tests/test_update_notice.js`, `ticket_actions.py`, `write_tickets.py`
-- **What changed:** Group daily packing lots, store printer and delivery details, and show repacking loss with posted-only lookup.
-- **Why:** B63 and B64, cards 04.3 to 04.5, pull request 435.
+## 2026-12-18 00:51 — List of everything waiting on Arturo, Luz and Michael
+- **File(s) changed:** `docs/process/WAITING-ON-PEOPLE.md`
+- **What changed:** New file docs/process/WAITING-ON-PEOPLE.md: ten short questions for Arturo in order of importance, one for Luz, and thirteen open decisions for Michael with a recommendation each. Taken from the master tracker, the open question issues and board cards A31, A36, A39, A50 and A56. Nothing was sent to anyone.
+- **Why:** Michael asked on 2026-12-18 for one list of everything that waits on people
 
 ---
 
