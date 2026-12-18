@@ -340,7 +340,7 @@ def test_a_label_photo_alone_is_not_the_bol(client, db_cursor, on, delivery, act
 
 def test_arturo_closes_the_item_with_the_photo(client, db_cursor, on, delivery, actors):
     floor = actors['floor']['key']
-    _, first = receive(client, delivery, floor)
+    _, first = receive(client, delivery, floor, client_source='dashboard', photo_wont_upload=True)
     (item,) = photo_items(db_cursor, first['transaction_id'])
     error(client.post(f"/exceptions/{item['id']}/resolve", json={'resolution_kind': 'photo_attached', 'note': 'x'},
                       headers=headers(floor)), 422, 'PHOTO_REQUIRED')
@@ -353,6 +353,28 @@ def test_arturo_closes_the_item_with_the_photo(client, db_cursor, on, delivery, 
     assert dict(db_cursor.fetchone()) == {'status': 'resolved', 'resolution_kind': 'photo_attached'}
     db_cursor.execute('SELECT transaction_id FROM attachments WHERE id=%s', (photo['id'],))
     assert db_cursor.fetchone()['transaction_id'] == first['transaction_id']
+    assert notices(db_cursor, 'unmatched_delivery')[-1]['link'] == 'receipt.html?number=' + first['receipt_number']
+
+
+@pytest.mark.parametrize('kind', ['bol', 'lot_tag'])
+def test_unmatched_dashboard_requires_photo_or_failed_upload(client, db_cursor, on, delivery, actors, kind):
+    key = actors['floor']['key']
+    data = delivery | {'client_source': 'dashboard'}
+    if kind == 'lot_tag':
+        data['no_paperwork_note'] = 'Driver brought no papers'
+    ticket = prepare(client, data, key)
+    refusal = commit(client, ticket, key)
+    error(refusal, 422, 'RECEIVE_PHOTO_REQUIRED')
+    db_cursor.execute('SELECT count(*) AS n FROM transactions WHERE ticket_id=%s', (ticket['ticket_id'],))
+    assert db_cursor.fetchone()['n'] == 0
+    assert not notices(db_cursor, 'unmatched_delivery')
+    photo = upload(client, key, kind)
+    result = commit(client, ticket, key, attachment_ids=[photo['id']])
+    assert result.status_code == 200, result.text
+    saved = result.json()
+    notice, = notices(db_cursor, 'unmatched_delivery')
+    assert notice['link'] == 'receipt.html?number=' + saved['receipt_number']
+    assert 'photo' in notice['body'] and 'foto' in notice['body_es']
 
 
 def named(name):

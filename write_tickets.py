@@ -146,6 +146,7 @@ class ReceivePrepareRequest(IdInput):
     po_number: Optional[str] = Field(None, max_length=100)
     order_id: Optional[PositiveId] = None
     no_order_match: StrictBool = False
+    photo_wont_upload: bool = False
     no_paperwork_note: Optional[str] = Field(None, max_length=1000)
     occurred_at: Optional[datetime] = None
     backfill: bool = False
@@ -884,6 +885,7 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
                 response.update(receive_matching.after_receive(api, cur, transaction_id=response['transaction_id'],
                     ticket_id=row['id'], receipt_number=receipt, product=product,
                     supplier_id=row['payload']['supplier_id'], payload=row['payload'], er_id=er_id,
+                    dashboard=row['client_source'] == 'dashboard',
                     how=row['payload']['order_match'], photos=response['attachments'], actor_id=actor['id'],
                     occurred_at=occurred_at, lot_code=response.get('lot_code'), shared=shared_photos is not None))
         else:
@@ -943,7 +945,7 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
         errors = errors or [blocker(exc)]
         if errors[0]['code'] == 'ATTACHMENT_WRONG_ACTOR':
             return api.JSONResponse(status_code=403, content={'detail': exc.detail})
-        if exc.status_code == 422 and errors[0]['code'] in ('LOT_NOT_CONFIRMED', 'LOT_CONFIRMATION_MISMATCH', 'AMBIGUOUS_SUFFIX', 'PALLET_MOVE_REQUIRED', 'UNUSED_LOT_CONFIRMATION', 'DUPLICATE_LOT_CONFIRMATION', 'ATTACHMENT_NOT_FOUND', 'ATTACHMENT_WRONG_CONTEXT', 'ATTACHMENT_KIND_INVALID'):
+        if exc.status_code == 422 and errors[0]['code'] in ('RECEIVE_PHOTO_REQUIRED', 'LOT_NOT_CONFIRMED', 'LOT_CONFIRMATION_MISMATCH', 'AMBIGUOUS_SUFFIX', 'PALLET_MOVE_REQUIRED', 'UNUSED_LOT_CONFIRMATION', 'DUPLICATE_LOT_CONFIRMATION', 'ATTACHMENT_NOT_FOUND', 'ATTACHMENT_WRONG_CONTEXT', 'ATTACHMENT_KIND_INVALID'):
             return api.JSONResponse(status_code=422, content={'detail': {
                 **errors[0], 'error_code': errors[0]['code'], 'message': errors[0]['message'], 'blockers': errors}})
         if not approval:
