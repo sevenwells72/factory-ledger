@@ -1,9 +1,9 @@
 # Change Log
 
-## 2026-12-18 01:37 — Record phone-day walkthrough coverage for PR 443
+## 2026-12-18 08:49 — PR 443 · Walk a phone day in English and Spanish through Pack startup
 - **File(s) changed:** `tests/test_phone_day.js`, `tests/visual/person_selection_fixture.py`, `tests/visual/run-phone-day.mjs`
-- **What changed:** Documented the isolated English and Spanish phone-day walkthrough already built in PR 443 and merged current main into its review-fix branch; no test code changed.
-- **Why:** Address the December 18 Claude Code review by adding the missing single change-log entry as the final commit.
+- **What changed:** Exercise the full local phone workflow and reverse its transactions. Let the first Pack rules read finish before typing and support the same optional local Chrome channel as the other browser tests.
+- **Why:** The combined release added an asynchronous Pack rules read. Both languages could type into the initial form just before it was replaced.
 
 ---
 
