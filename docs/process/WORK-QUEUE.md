@@ -18,7 +18,7 @@ Groups 3 and 4 were already tested combined on the rehearsal branch, with databa
 | Lane | Jobs, in order | Builder | Reviewer | State |
 |---|---|---|---|---|
 | Pallets | B28 pallet entry, then B11, B67, B13, B29, B69, B65, then B27, B66, B54 | Claude Code | Codex | Free |
-| Staging | B26 staging record, then B55, B43, B56, B57, B40, B41, then B39 (after 353 is live) | Codex | Claude Code | Free |
+| Staging | B26, B55, B43, B56, B57, B40, B39, B41 | Codex, 2026-12-17 18:42 ET | Claude Code | Built, awaiting review and staging proof. B26 #370, B55 #371, B43 #372, B56 #373, B57 #374, B40 #375 updated for decisions #401–406. After #353 landed, B39 #413 and B41 #415. Only Arturo gets coconut bag discrepancy notices. |
 | Small items | B36 low-stock levels, B24, B74, B77 (confirm, then build what is missing) | Codex, 2026-12-17 17:17 ET | Claude Code | Checked against main. B77 already works. B36, B24 and B74 need Michael’s decisions (see #362). |
 
 ## Process jobs
