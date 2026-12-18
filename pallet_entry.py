@@ -93,6 +93,13 @@ def active(cur):
     return cur.fetchone() is not None
 
 
+def entry_on(cur):
+    """For the pages that link to the Pallets page (the Ready check list and the order answer): whether pallet
+    entry is switched on (migration 125). The link shows only then. False on any fault, in a savepoint, so
+    neither answer ever fails because of it."""
+    return order_notices._safely(cur, 'whether pallet entry is on', lambda: active(cur)) is True
+
+
 def fail(status, code, en, es):
     raise HTTPException(status, {'error_code': code, 'message': en, 'message_es': es})
 

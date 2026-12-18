@@ -539,3 +539,24 @@ test('the dropped rest is shown on the line with who, when and why', () => {
     dropped_rest: { by: 'Luz', at: '2026-12-16T20:00:00Z', reason: 'Customer took two cases', dropped_lb: 25, receipt_number: 'ORD-261216-009' } }] }, container, false);
   assert.match(rowHtml(container.innerHTML, 31), /Rest not shipped: 25 lb dropped by Luz · at 2026-12-16T20:00:00Z · Reason: Customer took two cases/);
 });
+
+// The order page's Pallets button (card B28) shows only when FL says pallet entry is on (`pallet_entry`, migration 125).
+test('order page: the Pallets button is absent when FL does not say or says off, and there for an open order when on', () => {
+  const page = over => { const container = { innerHTML: '' };
+    renderContext().renderOrderDetail({ order_id: 412, state: 'open', lines: [{ line_id: 11, product: 'Granola', quantity_lb: 50, case_size_lb: 25, unit: 'cases', line_status: 'pending' }], ...over }, container, false);
+    return container.innerHTML; };
+  const link = '<a data-fl-write-ui class="btn-secondary so-pallets-link" href="pallets.html?order=412" title="What is on each pallet (product, label date, count), compared with this order.">Pallets</a>';
+  for (const over of [{}, { pallet_entry: false }, { pallet_entry: null }, { pallet_entry: 'true' }, { pallet_entry: 1 }]) {
+    const html = page(over);
+    assert.doesNotMatch(html, /pallets\.html|so-pallets-link/, JSON.stringify(over));
+    assert.match(html, /so-packing-slip-btn/);                                // the rest of the buttons are there
+  }
+  assert.ok(page({ pallet_entry: true }).includes(link));
+  for (const state of ['closed', 'cancelled']) assert.doesNotMatch(page({ pallet_entry: true, state }), /so-pallets-link/);
+  // Markers absent (the live system on 2026-12-18): nothing of the lane's buttons shows on the order page.
+  const off = page({ pallet_entry: false, ready_from_pallets: false, ready_short_approval: false, bill_of_lading_available: false, ship_from_pallets: false });
+  assert.doesNotMatch(off, /pallets\.html|so-bill-btn|so-bill-form|Ship as it is|so-ready-pallets-link/);
+  const dashboard = fs.readFileSync(path.join(__dirname, '../dashboard/dashboard.js'), 'utf8');
+  assert.match(dashboard, /if \(data\.state === 'open' && data\.pallet_entry === true\) html \+= `<a data-fl-write-ui class="btn-secondary so-pallets-link"/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../dashboard/index.html'), 'utf8'), /"dashboard\.js\?v=125"/);
+});

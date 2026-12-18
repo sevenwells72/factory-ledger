@@ -1,4 +1,5 @@
 """Pallet entry for an order (migration 125, pallet_entry.py; B28), LOCAL test database only."""
+import inspect
 from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -486,3 +487,39 @@ def test_a_repeated_save_with_another_unit_is_not_the_same_save(client, db_curso
     assert other.status_code == 409 and code(other) == 'REQUEST_ID_USED'
     same = add(client, order, 3, request_id='lost-answer-b28')
     assert same.status_code == 201 and same.json()['replayed'] is True
+
+
+def test_the_pages_are_told_whether_pallet_entry_is_on(client, db_cursor, people, order, key, monkeypatch):
+    """The Ready check list and the order answer carry `pallet_entry`: false without migration 125 (the pages
+    then show no link to the Pallets page), true with it, false on a fault."""
+    import pallet_entry
+    import ready_check
+    from tests.test_ready_check import UP as UP_117, look as ready_list
+    db_cursor.execute(UP_117.read_text())                                   # the Ready check page is on; pallet entry is not
+    r = client.post(f"/sales-orders/{look_number(db_cursor, order)}/ready", headers={'X-API-Key': key}, json={'ready': True})
+    assert r.status_code == 200, r.text
+    detail = lambda: client.get(f"/sales/orders/{order['id']}", headers=named('Luz')).json()
+    answer = lambda: client.post(f"/ready-check/{order['id']}", headers=named('Arturo'),
+                                 json={'answer': 'in_ready_area', 'client_request_id': uuid4().hex})
+    assert pallet_entry.entry_on(db_cursor) is False
+    listed = ready_list(client)
+    assert listed['available'] is True and len(listed['orders']) == 1 and listed['pallet_entry'] is False
+    assert detail()['pallet_entry'] is False and answer().json()['pallet_entry'] is False
+    db_cursor.execute(UP.read_text())                                        # 125
+    assert pallet_entry.entry_on(db_cursor) is True
+    assert ready_list(client)['pallet_entry'] is True and detail()['pallet_entry'] is True
+    saved = answer()
+    assert saved.status_code == 201 and saved.json()['pallet_entry'] is True
+    # A fault while asking never fails either answer: the flag is false and the rest is there.
+    monkeypatch.setattr(pallet_entry, 'active', lambda cur: 1 / 0)
+    listed = ready_list(client)
+    assert listed['pallet_entry'] is False and len(listed['orders']) == 1
+    assert detail()['pallet_entry'] is False and detail()['order_id'] == order['id']
+    # Asked through `api`: ready_check never imports pallet_entry (pallet_entry imports ready_check).
+    assert 'api.pallet_entry.entry_on(cur)' in inspect.getsource(ready_check.register_routes)
+    assert 'import pallet_entry' not in inspect.getsource(ready_check)
+
+
+def look_number(cur, order):
+    cur.execute('SELECT order_number FROM sales_orders WHERE id=%s', (order['id'],))
+    return cur.fetchone()['order_number']

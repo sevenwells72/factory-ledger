@@ -100,6 +100,11 @@ class Answer(BaseModel):
 
 
 def register_routes(app, api):
+    def page(cur, today):
+        # `pallet_entry`: whether pallet entry (migration 125) is on. The page links each order to the Pallets
+        # page only then. Asked through `api` (pallet_entry imports this module); false on any fault.
+        return {**listing(cur, today), 'pallet_entry': api.pallet_entry.entry_on(cur)}
+
     # Left out of the published API description on purpose: no GPT or connector may offer them.
     @app.get('/ready-check', include_in_schema=False)
     def ready_check_list(request: Request, _: bool = Depends(api.verify_api_key)):
@@ -109,7 +114,7 @@ def register_routes(app, api):
             if not active(cur):
                 return {'available': False, 'orders': [], 'history': [], 'message': 'The Ready check is not switched on yet.',
                         'message_es': 'La revisión de pedidos listos aún no está activada.'}
-            return listing(cur, api.get_plant_now().date())
+            return page(cur, api.get_plant_now().date())
 
     @app.post('/ready-check/{order_id}', status_code=201, include_in_schema=False)
     def ready_check_answer(order_id: int, req: Answer, request: Request, _: bool = Depends(api.verify_api_key)):
@@ -130,7 +135,7 @@ def register_routes(app, api):
                 if (before['sales_order_id'], before['answer'], before['checked_by_actor_id']) != (order_id, req.answer, me['id']):
                     fail(409, 'REQUEST_ID_USED', 'This answer was already sent for something else. Refresh the page.',
                          'Esta respuesta ya se envió para otra cosa. Actualiza la página.')
-                return {'replayed': True, **listing(cur, api.get_plant_now().date())}
+                return {'replayed': True, **page(cur, api.get_plant_now().date())}
             cur.execute(READY_SQL + ' AND so.id=%s', (order_id,))
             if not cur.fetchone():
                 fail(409, 'ORDER_NOT_READY', 'This order is not waiting as Ready any more. Refresh the list. Nothing was recorded.',
@@ -144,4 +149,4 @@ def register_routes(app, api):
                 fail(409, 'REQUEST_ID_USED', 'This answer was already sent for something else. Refresh the page.',
                      'Esta respuesta ya se envió para otra cosa. Actualiza la página.')
             api._record_actor_write(cur, request, 'ready_order_checks', saved['id'])
-            return {'replayed': False, **listing(cur, today)}
+            return {'replayed': False, **page(cur, today)}
