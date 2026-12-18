@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:54 — B24 Let only Michael change Yoshon marks and leave Make unchanged
+- **File(s) changed:** `dashboard/office.html`, `dashboard/office.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`, `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `migrations/126_yoshon_marks.sql`, `migrations/down/126_yoshon_marks_down.sql`, `ship_tickets.py`, `stock_check.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_office_customer_ui.js`, `tests/test_office_ui.js`, `tests/test_sales_order_readiness.py`, `tests/test_update_notice.js`, `tests/test_yoshon_marks.py`, `wrong_lot_holds.py`
+- **What changed:** Audit marks under 126 in Office, preserve brand and tier protection and check repacks and competing marked and ordinary reservations. No Make customer choice or allowance button.
+- **Why:** Apply Michael’s decisions and address the review.
+
+---
+
 ## 2026-12-17 22:45 — Completion mode: each lane takes database change numbers from its own range
 - **File(s) changed:** `docs/process/COMPLETION-MODE.md`
 - **What changed:** Section 4 now gives each lane its own range of database change numbers (Pallets 140 to 159, Staging 160 to 179, Small gaps 180 to 199, other 200 and up) and makes the release session resolve any clash of numbers before combining. Documents only.
