@@ -7,6 +7,8 @@ import supplier_joins
 from datetime import datetime
 from typing import Literal
 
+import time
+
 import psycopg2
 import psycopg2.errors
 from fastapi import HTTPException
@@ -61,7 +63,7 @@ NUMBER_WRITES_LOCK = "SELECT pg_advisory_xact_lock(hashtextextended('supplier-lo
 RECORD_LOCKS = ('SELECT pg_advisory_xact_lock(1)', 'SELECT pg_advisory_xact_lock(2)', NUMBER_WRITES_LOCK)
 
 
-PLANT_LOCK_WAIT = '4s'      # how long such a Record waits for a receipt or found entry in progress
+PLANT_LOCK_WAIT = 4.0       # seconds such a Record waits, in all, for a receipt or found entry in progress
 
 
 def wants_supplier_lot_proof(cur, confirmations):
@@ -70,16 +72,21 @@ def wants_supplier_lot_proof(cur, confirmations):
 
 def lock_for_supplier_lot_proof(cur, confirmations):
     """First database work of a ship Record after its ticket row and after its photos were fetched.
-    Nothing unless a lot is confirmed by its supplier number. Waits at most PLANT_LOCK_WAIT for a
+    Nothing unless a lot is confirmed by its supplier number. Waits at most PLANT_LOCK_WAIT in all for a
     receipt or found entry in progress; then the person gets a refusal they can retry, the draft stays
     prepared and nothing is recorded (the caller rolls back to its savepoint)."""
     if not wants_supplier_lot_proof(cur, confirmations):
         return False
     cur.execute("SELECT current_setting('lock_timeout') AS was")
     was = cur.fetchone()['was']
-    cur.execute("SELECT set_config('lock_timeout',%s,true)", (PLANT_LOCK_WAIT,))
+    until = time.monotonic() + float(PLANT_LOCK_WAIT)
     try:
         for statement in RECORD_LOCKS:
+            # One limit for the three locks together: each waits only for what is left of it.
+            left = int((until - time.monotonic()) * 1000)
+            if left < 1:
+                raise psycopg2.errors.LockNotAvailable('the plant locks took longer than the limit')
+            cur.execute("SELECT set_config('lock_timeout',%s,true)", (f'{left}ms',))
             cur.execute(statement)
     except psycopg2.errors.LockNotAvailable:
         raise HTTPException(409, {'error_code': 'SUPPLIER_LOT_PLANT_BUSY',
@@ -124,11 +131,16 @@ def verify_supplier_lot(cur, lot, evidence, allowed):
         fail('SUPPLIER_LOT_ON_SEVERAL_LOTS',
              f'Supplier lot number {number["code"]} is on more than one lot of {lot["product_name"]}. Confirm with the lot code shown on the screen instead.',
              f'El número de lote del proveedor {number["code"]} está en más de un lote de {lot["product_name"]}. Confirma con el código de lote que aparece en la pantalla.')
-    if supplier_codes.unidentified_lots(cur, lot['product_id'], except_lot=lot['id']):
+    without = supplier_codes.unidentified_lots(cur, lot['product_id'], except_lot=lot['id'])
+    if without:
         # Cautious choice pending the owner's answer; switched in supplier_codes.BLOCK_ON_UNIDENTIFIED.
+        en, es = supplier_codes.unidentified_words(cur, without)
+        one = len(without) == 1
         fail('SUPPLIER_LOT_OTHER_LOT_UNIDENTIFIED',
-             f'Another lot of {lot["product_name"]} has no supplier lot number on file yet, so this number cannot prove which lot this is. Confirm with the lot code shown on the screen.',
-             f'Otro lote de {lot["product_name"]} todavía no tiene número de lote del proveedor registrado, así que este número no puede probar cuál lote es. Confirma con el código de lote que aparece en la pantalla.')
+             (f'Another lot of {lot["product_name"]} has' if one else f'Other lots of {lot["product_name"]} have')
+             + f' no supplier lot number on file yet ({en}), so this number cannot prove which lot this is. Confirm with the lot code shown on the screen.',
+             (f'Otro lote de {lot["product_name"]} todavía no tiene' if one else f'Otros lotes de {lot["product_name"]} todavía no tienen')
+             + f' número de lote del proveedor registrado ({es}), así que este número no puede probar cuál lote es. Confirma con el código de lote que aparece en la pantalla.')
     return dict(evidence, matched_supplier_lot=number['code'])
 
 

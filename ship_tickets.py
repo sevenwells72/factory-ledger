@@ -172,7 +172,7 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
     # takes anything here. Never at prepare: an identical prepare holding these while it waits for the Record's
     # ticket row would deadlock with that Record. The prepare check is a first look without locks.
     # The photos are fetched from storage first (up to 30 seconds each), so the plant locks cover database work only.
-    fetched={}
+    fetched=set()
     if lock and a5.wants_supplier_lot_proof(cur,payload.get('lot_confirmations')):
         fetched=attachments.fetch_ahead(api,cur,payload.get('attachment_ids'))
         a5.lock_for_supplier_lot_proof(cur,payload.get('lot_confirmations'))

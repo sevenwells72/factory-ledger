@@ -10,6 +10,7 @@ once, and a delivery on a lot that is already there adds the numbers the lot did
 
 import logging
 import re
+from functools import lru_cache
 import unicodedata
 
 import psycopg2
@@ -50,25 +51,22 @@ def _plain(code):
 
 
 def not_a_number(code):
-    """Nothing that can prove a lot (132): what `no_number` refuses, a value with no letter or digit
-    (`?`, `-`), or a placeholder word (TBD, NONE, PENDING ...). The pick list keeps `no_number`:
-    it shows what is on file."""
+    """Nothing that can prove a lot (132): what `no_number` refuses, a placeholder word (TBD, NONE,
+    PENDING ...), or a value whose letters-and-digits form has no digit from 1 to 9: `?`, `-`,
+    `0`, `000`, and every word without a digit (LOT, LOT NO, N, X, SEE BOL, NO LOT, SIN LOTE, SAME,
+    NINGUNO). A supplier lot number made of letters only is refused too: FL cannot tell it from a
+    word, and refusing only means the lot is confirmed by its CNS code.
+    The pick list keeps `no_number` (it shows what is on file), and the supplier lot correction
+    ticket keeps its own rule (`PLACEHOLDER_CODES`): neither changes with this."""
     plain = _plain(code)
-    return no_number(code) or not plain or plain in PLACEHOLDER_CODES
+    return no_number(code) or plain in PLACEHOLDER_CODES or not re.search(r'[1-9]', plain)
 
 
-def forms(code):
-    """Every folded form of a supplier lot number, for the question "could these two be the same
-    number on two bags?" (132). Two numbers count as the same when they share ANY form. Folding
-    more is the cautious direction: it only makes the number refuse to prove a lot.
-      1. letters and digits only, case and accents ignored      4471-B, 4471 b, 4471B.  -> 4471B
-      2. a leading LOT or LOTE is also tried without it          LOT 4471B, Lote: 4471B  -> 4471B
-      3. after LOT/LOTE, a leading NUMBER, NUMERO, NUM, NO or N is also tried without it
-                                                                 LOT NO 4471B, LOTE NUM. 4471B
-      4. a leading L before a digit is also tried without it     L#4471B, L4471B         -> 4471B
-      5. leading zeros are dropped from every form               04471B, LOT 004471B     -> 4471B
-    A different letter or digit anywhere else is a different number: 4471B, 4471C, 4471, 44710B
-    and B4471 share no form."""
+_LOOK_ALIKE = str.maketrans('OIL', '011')
+
+
+@lru_cache(maxsize=8192)
+def _forms(code):
     plain = _plain(code)
     found = {plain}
     for word in ('LOTE', 'LOT'):
@@ -80,11 +78,31 @@ def forms(code):
                     found.add(rest[len(more):])
     if re.match(r'L\d', plain):
         found.add(plain[1:])
-    return {form.lstrip('0') or '0' for form in found if form}
+    # Prefixes are read before the look-alike letters are folded, so LOT and L still mean what they say.
+    return frozenset(form.translate(_LOOK_ALIKE).lstrip('0') or '0' for form in found if form)
+
+
+def forms(code):
+    """Every folded form of a supplier lot number, for the question "could these two be the same
+    number on two bags?" (132). Two numbers count as the same when they share ANY form. Folding
+    more is the cautious direction: it only makes the number refuse to prove a lot.
+      1. letters and digits only, case and accents ignored      4471-B, 4471 b, 4471B.  -> 4471B
+      2. a leading LOT or LOTE is also tried without it          LOT 4471B, Lote: 4471B  -> 4471B
+      3. after LOT/LOTE, a leading NUMBER, NUMERO, NUM, NO or N is also tried without it
+                                                                 LOT NO 4471B, LOTE NUM. 4471B
+      4. a leading L before a digit is also tried without it     L#4471B, L4471B         -> 4471B
+      5. the letter O reads as zero, the letters I and L as one  447IB, 447lB -> 4471B; 44O1 -> 4401
+      6. leading zeros are dropped from every form               04471B, O4471B          -> 4471B
+    A different letter or digit anywhere else is a different number: 4471B, 4471C, 4471, 44710B
+    and B4471 share no form.
+    Known limits, NOT recognised as the same number: other prefixes (BATCH, LT, S/L), a word after
+    the number, a pallet suffix (4471B/2), zeros inside the number (4471B and 44071B), and
+    look-alike letters of other alphabets."""
+    return set(_forms(code or ''))
 
 
 def same_number(a, b):
-    return bool(forms(a) & forms(b))
+    return bool(_forms(a or '') & _forms(b or ''))
 
 
 def by_lot(cur, lot_ids):
@@ -332,6 +350,14 @@ def unidentified_lots(cur, product_id, *, except_lot=None, lots=None):
     return {lot_id for lot_id, mark in lots.items() if lot_id != except_lot and _unidentified(mark)}
 
 
+def unidentified_words(cur, lot_ids, limit=3):
+    """('A, B, C and 2 more', 'A, B, C y 2 más'): the CNS codes of the lots that stop the method, for the refusal."""
+    cur.execute('SELECT lot_code FROM lots WHERE id=ANY(%s) ORDER BY lot_code, id', (sorted(lot_ids),))
+    codes = [row['lot_code'] for row in cur.fetchall()]
+    shown, more = ', '.join(codes[:limit]), len(codes) - limit
+    return (shown + (f' and {more} more' if more > 0 else ''), shown + (f' y {more} más' if more > 0 else ''))
+
+
 def confirmable(cur, product_ids):
     """{lot_id: number} for the lots a person may confirm by the supplier lot number on the bag
     (owner, 2026-12-17): the lot is one supplier lot by the `for_pick_list` rule (never pooled,
@@ -342,22 +368,29 @@ def confirmable(cur, product_ids):
     Every lot of the product that still exists counts, also one with no stock left: a bag of
     an emptied lot can still stand in the warehouse, so its number is never proof of another lot.
     A lot merged into another is counted through the lot that holds its stock.
+    Each number is folded once, into one map from form to the lots that carry it (this runs under
+    the plant locks at Record).
     Read-only. On a database without the supplier lot tables the answer is {} (nothing confirmable)."""
     out = {}
     for product_id, lots in _survey(cur, product_ids).items():
+        carriers = {}
+        for lot_id, mark in lots.items():
+            for code in _numbers(mark) if mark else ():
+                for form in _forms(code):
+                    carriers.setdefault(form, set()).add(lot_id)
+        without = unidentified_lots(cur, product_id, lots=lots)
         for lot_id, mark in lots.items():
             if not mark or mark['kind'] != 'supplier' or not_a_number(mark['code']):
                 continue
-            if any(same_number(mark['code'], code) for other, theirs in lots.items() if other != lot_id and theirs
-                   for code in _numbers(theirs)):
+            if without - {lot_id}:
                 continue
-            if unidentified_lots(cur, product_id, except_lot=lot_id, lots=lots):
-                continue
-            out[lot_id] = mark['code']
+            if all(carriers[form] == {lot_id} for form in _forms(mark['code'])):
+                out[lot_id] = mark['code']
     return out
 
 
 def lots_carrying(cur, product_id, number):
     """How many lots of the product carry this supplier lot number in any folded form (see `forms`)."""
     lots = _survey(cur, [product_id]).get(product_id, {})
-    return sum(any(same_number(number, code) for code in _numbers(mark)) for mark in lots.values() if mark)
+    wanted = _forms(number or '')
+    return sum(any(wanted & _forms(code) for code in _numbers(mark)) for mark in lots.values() if mark)

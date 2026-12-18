@@ -217,9 +217,13 @@ the methods above and answer 422.
 - the lot is one supplier lot by `supplier_codes.for_pick_list` (kind `supplier`): never a
   pooled lot, merged stock from different supplier lots, "No lot on label" or a placeholder
   (422 `SUPPLIER_LOT_CONFIRMATION_NOT_ALLOWED`). A placeholder is anything
-  `supplier_codes.not_a_number` refuses: blank, the older words, a value with no letter or
-  digit (`?`, `-`), or a word of `supplier_codes.PLACEHOLDER_CODES` (TBD, NONE, PENDING ...;
-  the one list the supplier lot correction ticket also uses);
+  `supplier_codes.not_a_number` refuses: blank, the older words, a word of
+  `supplier_codes.PLACEHOLDER_CODES` (TBD, NONE, PENDING ...; the one list the supplier lot
+  correction ticket also uses), or a value whose letters-and-digits form has no digit from 1 to
+  9 (`?`, `-`, `0`, `000`, LOT, LOT NO, N, X, SEE BOL, NO LOT, SIN LOTE, SAME, NINGUNO). A
+  supplier lot number made of letters only is refused as well. This rule is for the
+  confirmation only: the pick list and the correction ticket accept and show what they did
+  before;
 - the typed value equals that number, trimmed and ignoring case (422
   `LOT_CONFIRMATION_MISMATCH`, as for a wrong lot code). This comparison is strict on purpose:
   typing `4471-B` does not confirm a lot with `4471B` on file;
@@ -238,22 +242,29 @@ when they share any form. Folding more only makes the method refuse.
 3. After `LOT`/`LOTE`, a leading `NUMBER`, `NUMERO`, `NUM`, `NO` or `N` is also tried without
    it: `LOT NO 4471B`, `Lote Núm. 4471B`.
 4. A leading `L` before a digit is also tried without it: `L#4471B`, `L4471B`.
-5. Leading zeros are dropped from every form: `04471B`.
+5. The letter O reads as zero and the letters I and L as one: `447IB`, `447lB`, `O4471B`.
+   Prefixes (rules 2 to 4) are read first.
+6. Leading zeros are dropped from every form: `04471B`.
 
 A different letter or digit anywhere else is a different number: `4471C`, `4471`, `44710B`,
 `B4471` and `14471B` do not fold with `4471B`. The Ship pick list is not folded: it shows
 each number as it is on file.
 
+Known limits. These are NOT recognised as the same number, so the method can still be offered
+when two lots carry them: other prefixes (`BATCH 4471B`, `LT 4471B`, `S/L 4471B`); a word after
+the number (`4471B PALLET`); a pallet suffix (`4471B/2`); zeros inside the number (`4471B` and
+`44071B`); look-alike letters of other alphabets (a Cyrillic or Greek B).
+
 **Another lot without a number** (`supplier_codes.unidentified_lots`). This is the cautious
 choice, built while the owner's answer is pending. While another lot of the product that
 still exists has no supplier lot number on file, the method is neither offered nor accepted
 for any lot of that product: the bag could be from that lot. A lot counts as without a number
-when nothing is on file for it (blank, UNKNOWN, TBD and the like, with or without stock, also
-a lot made by Make or Pack), or when it is merged stock whose other numbers were not recorded.
+when nothing is on file for it (blank, UNKNOWN, TBD and the like, a word or zeros that
+`not_a_number` refuses, with or without stock, also a lot made by Make or Pack), or when it is merged stock whose other numbers were not recorded.
 A lot received as "No lot on label" does not count, nor does a pooled lot with all its
 numbers recorded. The person reads: "Another lot of {product} has no supplier lot number on
-file yet, so this number cannot prove which lot this is. Confirm with the lot code shown on
-the screen." To switch the rule off, set `supplier_codes.BLOCK_ON_UNIDENTIFIED = False`;
+file yet ({CNS lot codes}), so this number cannot prove which lot this is. Confirm with the
+lot code shown on the screen." Up to three codes are named, then "and N more". To switch the rule off, set `supplier_codes.BLOCK_ON_UNIDENTIFIED = False`;
 nothing else decides it.
 
 The check runs at prepare and again at Record. A refusal at Record leaves the draft
@@ -274,6 +285,12 @@ is removed to switch the choice off.) Nothing about which lot is
 taken, the pounds or the posting changes. Undo: `migrations/down/132_confirm_by_supplier_lot_down.sql`
 (refuses once such a confirmation exists; removing the marker alone switches the choice off).
 
+**Without 132.** A code deploy without migration 132 changes one thing: the "lot not confirmed"
+blocker (`LOT_NOT_CONFIRMED`) now carries Spanish (`message_es`) on every draft, Make and Pack
+included. Its English words are the same as before. Everything else waits for the marker: the
+method is refused (503), no draft offers it, the bag is not named in that message, no plant
+lock is taken, the three writer routes take no new lock, and the reads return what they did.
+
 ### Locks: the number is still on one lot when the shipment posts
 
 A ship Record already locks every existing lot row of its products before the check, so a
@@ -293,10 +310,11 @@ correction ticket likewise takes its lock only at Record.
 | `lot_confirmation.NUMBER_WRITES_LOCK` | supplier lot correction ticket, `PATCH /lots/{lot_code}/supplier-lot`, `POST /lots/{lot_id}/reassign` (only with marker 132) | a corrected number, or a lot moved in from another product |
 
 The photos of such a shipment are fetched from storage and checked before the locks are
-taken (`attachments.fetch_ahead`; the bytes are reused later), so the locks cover database
+taken (`attachments.fetch_ahead`; it remembers which files were checked, not their bytes, and
+the later checks skip those files), so the locks cover database
 work only: a receipt can wait for one ship Record's database work, never for storage. The
-Record itself waits at most `lot_confirmation.PLANT_LOCK_WAIT` (4 seconds) for a receipt or
-found entry in progress. After that the person reads "A delivery or found entry is being
+Record itself waits at most `lot_confirmation.PLANT_LOCK_WAIT` (4 seconds for the three locks
+together, not each) for a receipt or found entry in progress. After that the person reads "A delivery or found entry is being
 recorded right now, so FL could not check the supplier lot number. Nothing was recorded. Tap
 Record again in a moment." (409 `SUPPLIER_LOT_PLANT_BUSY`); the draft stays prepared.
 

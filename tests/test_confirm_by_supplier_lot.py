@@ -618,7 +618,8 @@ def test_an_identical_prepare_during_record_waits_and_nobody_is_aborted(two_conn
 
 
 # ── Second review: folded numbers, unidentified lots, placeholder words, photos, lock wait, reads ──
-VARIANTS = ['4471-B', '4471 B', '04471B', 'LOT 4471B', '4471B.', 'lot no. 4471b', 'Lote Núm 004471B', 'L#4471B', 'L4471B', 'LOT# 4471-B', '4471/b']
+VARIANTS = ['4471-B', '4471 B', '04471B', 'LOT 4471B', '4471B.', 'lot no. 4471b', 'Lote Núm 004471B', 'L#4471B', 'L4471B', 'LOT# 4471-B', '4471/b',
+            '447IB', '447lb', 'O4471B', '447l-B']
 
 
 @pytest.mark.parametrize('variant', VARIANTS)
@@ -649,11 +650,17 @@ def test_the_folding_rule_in_examples():
     assert forms('4471-B') == forms('4471 b') == forms('4471B.') == forms('04471B') == {'4471B'}
     assert '4471B' in forms('LOT 4471B') and '4471B' in forms('Lote Núm. 4471B') and '4471B' in forms('LOT NO 004471B')
     assert '4471B' in forms('L#4471B') and '4471B' in forms('L4471B')
-    assert forms('LB-12') == {'LB12'} and not supplier_codes.same_number('LB-12', 'B-12')      # L before a letter stays
+    assert not supplier_codes.same_number('LB-12', 'B-12')                                     # L before a letter stays
+    # The letter O reads as zero, I and L as one; prefixes are read first.
+    assert forms('447IB') == forms('447lB') == forms('4471B') and forms('O4471B') == {'4471B'} and forms('44O1') == forms('4401')
+    for other in ('4471B/2', 'BATCH 4471B', 'LT 4471B', 'S/L 4471B', '4471B PALLET', '44071B', '4471В'):   # known limits (the last B is Cyrillic)
+        assert not supplier_codes.same_number('4471B', other), other
     assert forms('000') == {'0'} and forms('?') == set() and forms('') == set()
     for word in ('TBD', 'none', 'Pending', '?', '-', ' ', 'N/A', 'unknown', 'not available', 'NULL', 'Unidentified', 'not applicable', 'MULTIPLE'):
         assert supplier_codes.not_a_number(word), word
-    for real in ('N/A-4471B', 'MULTIPLE-7', 'TBD-1', '0', 'NONE7'):
+    for word in ('LOT', 'LOTE', 'LOT NO', '0', '000', 'N', 'X', 'SEE BOL', 'NO LOT', 'SIN LOTE', 'SAME', 'NINGUNO', 'ABCD', 'Lote Núm.'):
+        assert supplier_codes.not_a_number(word), word       # no digit from 1 to 9: a word or zeros, never proof
+    for real in ('N/A-4471B', 'MULTIPLE-7', 'TBD-1', 'NONE7', 'LOT 1', 'A0B1', '0010'):
         assert not supplier_codes.not_a_number(real), real
     import supplier_lot_tickets
     assert supplier_lot_tickets.PLACEHOLDER_CODES is supplier_codes.PLACEHOLDER_CODES       # one list
@@ -664,7 +671,8 @@ def test_what_the_person_types_is_still_compared_strictly(client, db_cursor, shi
     error(prepare(client, db_cursor, shipping, actors['office']['key'], bag, 'supplier_lot', typed), 422, 'LOT_CONFIRMATION_MISMATCH')
 
 
-@pytest.mark.parametrize('word', ['TBD', 'NONE', 'PENDING', '?', '-', 'null', 'Not available', 'unidentified'])
+@pytest.mark.parametrize('word', ['TBD', 'NONE', 'PENDING', '?', '-', 'null', 'Not available', 'unidentified',
+                                  'LOT', 'LOTE', 'LOT NO', '0', '000', 'N', 'X', 'SEE BOL', 'NO LOT', 'SIN LOTE', 'SAME', 'NINGUNO'])
 def test_a_placeholder_word_on_file_is_never_a_number(client, db_cursor, shipping, actors, migrated, word):
     key, pid = actors['office']['key'], shipping['products']['food']
     identify_the_rest(db_cursor, pid)
@@ -714,9 +722,13 @@ def test_another_lot_without_a_supplier_number_stops_the_method(client, db_curso
     error(r, 422, 'SUPPLIER_LOT_OTHER_LOT_UNIDENTIFIED')
     db_cursor.execute('SELECT name FROM products WHERE id=%s', (pid,))
     name = db_cursor.fetchone()['name']
-    assert r.json()['detail']['message'] == (f'Another lot of {name} has no supplier lot number on file yet, so this number cannot '
+    [blocking] = supplier_codes.unidentified_lots(db_cursor, pid, except_lot=bag['lot_id'])
+    db_cursor.execute('SELECT lot_code FROM lots WHERE id=%s', (blocking,))
+    code = db_cursor.fetchone()['lot_code']
+    assert r.json()['detail']['message'] == (f'Another lot of {name} has no supplier lot number on file yet ({code}), so this number cannot '
                                              'prove which lot this is. Confirm with the lot code shown on the screen.')
-    assert r.json()['detail']['message_es'].startswith(f'Otro lote de {name} todavía no tiene número de lote del proveedor')
+    assert r.json()['detail']['message_es'] == (f'Otro lote de {name} todavía no tiene número de lote del proveedor registrado ({code}), así que este '
+                                                'número no puede probar cuál lote es. Confirma con el código de lote que aparece en la pantalla.')
     # At Record the draft made earlier is refused the same way, stays prepared, and the lot code still records it.
     before = ledger(db_cursor)
     p = p.json()
@@ -895,7 +907,7 @@ def test_a_supplier_lot_correction_ticket_waits_for_the_record(two_connections, 
     import psycopg2
     world = two_connections
     http, pid = world['http'], world['data']['products']['food']
-    stray = stray_lot(world, 'ZZ-' + uuid4().hex[:6].upper())
+    stray = stray_lot(world, 'ZZ-9' + uuid4().hex[:6].upper())
 
     def product_type(value):
         with psycopg2.connect(world['url']) as conn, conn.cursor() as cur:
@@ -921,7 +933,7 @@ def test_a_supplier_lot_correction_ticket_waits_for_the_record(two_connections, 
 def test_the_old_supplier_lot_route_waits_for_the_record(two_connections, monkeypatch):
     world = two_connections
     http = world['http']
-    stray = stray_lot(world, 'ZZ-' + uuid4().hex[:6].upper())
+    stray = stray_lot(world, 'ZZ-9' + uuid4().hex[:6].upper())
     shipped, patched, body = held_record(world, monkeypatch, lambda: http.patch(
         f"/lots/{stray['lot_code']}/supplier-lot", json={'supplier_lot_code': NUMBER}, headers=headers()))
     assert shipped.status_code == 200, shipped.text
@@ -936,7 +948,7 @@ def test_when_a_receipt_holds_the_plant_lock_the_record_is_refused_and_can_be_tr
     r = http.post('/ship/prepare', json=ship_body(data), headers=headers(key))
     assert r.status_code == 200, r.text
     p = r.json()
-    monkeypatch.setattr(lot_confirmation, 'PLANT_LOCK_WAIT', '300ms')
+    monkeypatch.setattr(lot_confirmation, 'PLANT_LOCK_WAIT', 0.3)
     holder = psycopg2.connect(world['url'])
     try:
         with holder.cursor() as cur:
@@ -956,3 +968,82 @@ def test_when_a_receipt_holds_the_plant_lock_the_record_is_refused_and_can_be_tr
         holder.close()
     done = commit(http, p, key, acknowledged_warnings=[w['code'] for w in p.get('warnings') or []])
     assert done.status_code == 200, done.text                         # the same draft, once the receipt is through
+
+
+# ── Second reviewer, low points ───────────────────────────────────────────────
+def test_the_refusal_names_up_to_three_lots_without_a_number_and_counts_the_rest(client, db_cursor, shipping, actors, migrated, bag):
+    key, pid = actors['office']['key'], shipping['products']['food']
+    db_cursor.execute('SELECT name FROM products WHERE id=%s', (pid,))
+    name = db_cursor.fetchone()['name']
+    codes = sorted(supplier_marked_lot(db_cursor, pid, 10, word)['lot_code'] for word in (None, 'SEE BOL', '000', 'TBD', 'LOT'))
+    r = prepare(client, db_cursor, shipping, key, bag, 'supplier_lot', NUMBER)
+    error(r, 422, 'SUPPLIER_LOT_OTHER_LOT_UNIDENTIFIED')
+    shown = ', '.join(codes[:3])
+    assert r.json()['detail']['message'] == (f'Other lots of {name} have no supplier lot number on file yet ({shown} and 2 more), so this number '
+                                             'cannot prove which lot this is. Confirm with the lot code shown on the screen.')
+    assert r.json()['detail']['message_es'] == (f'Otros lotes de {name} todavía no tienen número de lote del proveedor registrado ({shown} y 2 más), así que '
+                                                'este número no puede probar cuál lote es. Confirma con el código de lote que aparece en la pantalla.')
+    assert supplier_codes.unidentified_words(db_cursor, [bag['lot_id']]) == (bag['lot_code'], bag['lot_code'])
+
+
+def test_many_lots_are_folded_once_each(db_cursor, shipping, migrated, bag, monkeypatch):
+    import time
+    pid = shipping['products']['food']
+    db_cursor.execute("""INSERT INTO lots(product_id,lot_code,supplier_lot_code)
+                         SELECT %s, 'MANY-'||g, 'SUP-9'||g FROM generate_series(1,400) g""", (pid,))
+    supplier_codes._forms.cache_clear()
+    calls, real = [], supplier_codes._plain
+    monkeypatch.setattr(supplier_codes, '_plain', lambda code: calls.append(code) or real(code))
+    started = time.monotonic()
+    offered = supplier_codes.confirmable(db_cursor, [pid])
+    took = time.monotonic() - started
+    assert bag['lot_id'] in offered and len(offered) >= 401
+    folded = [c for c in calls if str(c).startswith('SUP-9')]
+    # Each number is folded for the map once (the cache keeps it); the rest are the placeholder checks, a few per lot.
+    assert supplier_codes._forms.cache_info().misses <= 420 and len(folded) <= 400 * 6
+    assert took < 1.0, took
+    assert supplier_codes.lots_carrying(db_cursor, pid, 'sup 9-17') == 1 and supplier_codes.lots_carrying(db_cursor, pid, NUMBER) == 1
+
+
+def test_the_bytes_of_a_checked_photo_are_not_kept(client, db_cursor, shipping, actors, migrated, bag):
+    import attachments, main
+    key = actors['office']['key']
+    photo = upload(client, key)
+    checked = attachments.fetch_ahead(main, db_cursor, [photo['id'], photo['id'], 'no-such-file'])
+    db_cursor.execute('SELECT storage_path,sha256,bytes FROM attachments WHERE id=%s', (photo['id'],))
+    stored = db_cursor.fetchone()
+    assert checked == {(stored['storage_path'], stored['sha256'], stored['bytes'])}          # what was checked, never the bytes
+    assert attachments.load(main, stored, checked) is None                                   # no second fetch
+    assert len(attachments.load(main, stored)) == stored['bytes']                            # callers that need bytes still get them
+
+
+def test_the_three_plant_locks_share_one_wait_limit(db_cursor, migrated, monkeypatch):
+    class Slow:
+        """Each lock statement uses up `each` seconds of the limit."""
+        def __init__(self, cur, each): self.cur, self.each, self.limits, self.now = cur, each, [], 100.0
+        def execute(self, statement, *args):
+            if 'lock_timeout' in str(statement) and args and str(args[0][0]).endswith('ms'):
+                self.limits.append(int(args[0][0][:-2]))
+            if 'pg_advisory_xact_lock' in str(statement):
+                self.now += self.each
+            return self.cur.execute(statement, *args)
+        def __getattr__(self, name): return getattr(self.cur, name)
+    assert float(lot_confirmation.PLANT_LOCK_WAIT) == 4.0
+    slow = Slow(db_cursor, 1.5)
+    monkeypatch.setattr(lot_confirmation.time, 'monotonic', lambda: slow.now)
+    db_cursor.execute("SELECT set_config('lock_timeout','7s',true)")
+    assert lot_confirmation.lock_for_supplier_lot_proof(slow, [{'method': 'supplier_lot'}]) is True
+    assert slow.limits == [4000, 2500, 1000]             # each lock waits only for what is left of the four seconds
+    db_cursor.execute("SELECT current_setting('lock_timeout') AS now")
+    assert db_cursor.fetchone()['now'] == '7s'           # and the setting from before is back
+    slow = Slow(db_cursor, 2.0)
+    with pytest.raises(Exception) as refused:
+        lot_confirmation.lock_for_supplier_lot_proof(slow, [{'method': 'supplier_lot'}])
+    assert refused.value.status_code == 409 and refused.value.detail['error_code'] == 'SUPPLIER_LOT_PLANT_BUSY'
+    assert slow.limits == [4000, 2000]                   # nothing is left for the third: refused, never a twelve-second wait
+
+
+def test_without_132_the_not_confirmed_message_has_spanish_for_make_and_pack_too(db_cursor):
+    import inspect
+    source = inspect.getsource(lot_confirmation.validate_plan)
+    assert "'message_es': f'Confirma el lote" in source and "blockers[0].get('message_es')" in source
