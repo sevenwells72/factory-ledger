@@ -24,6 +24,7 @@ import ship_proof
 import order_notices
 import order_tickets
 import permissions
+import ready_from_pallets
 import ticket_actions
 import write_tickets as wt
 
@@ -427,6 +428,8 @@ def commit(api,cur,row,body,actor,request,entry_timing):
         kosher_tiers.snapshot_response(cur,result,row['action'],ctx['draft'],lot_ids=actual_lots)
         result=wt.json_value(api,result)
         order_notices.shipped_order(api,cur,result,receipt=receipt,who=api.actor_name(request) or 'Factory Ledger')
+        # Card B11: what left no longer counts as on the pallets.
+        ready_from_pallets.after_shipment(cur,result.get('shipment_id'),api.actor_name(request) or 'Factory Ledger')
     except HTTPException as exc:
         if exc.status_code>=500: raise
         cur.execute('ROLLBACK TO SAVEPOINT ticket_post')

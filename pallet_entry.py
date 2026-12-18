@@ -5,8 +5,11 @@ for each pallet: the product, the date read from the label and how many cases. F
 is on the pallets with what the order still has to ship and shows every difference. Arturo fixes
 the entry, or confirms that the order is going out short.
 
-* A pallet entry is only a record. It never ships or closes the order, never sets the Ready tick,
-  never moves stock and prints nothing. Only the Ship entry records what left.
+* A pallet entry is only a record. It never ships or closes the order, never moves stock and
+  prints nothing. Only the Ship entry records what left.
+* Until migration 130 it never sets the Ready tick. With 130 (card B11, `ready_from_pallets.py`)
+  the order is Ready when its pallets match, or when "going out short" is confirmed for them, and
+  every save here runs inside `order_notices.watch` so Luz is told.
 * "Ordered" is what the order still has to ship: its lines that are not cancelled and not a
   service charge, minus posted shipments. Cases where the product has a case size, pounds otherwise.
 * Entries are only added. A wrong one is taken out with a reason and stays on record.
@@ -30,8 +33,10 @@ from typing import Optional
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+import order_notices
 import purchase_requests
 import ready_check
+import ready_from_pallets
 
 MARKER = '125_order_pallets'
 CHECKERS = ready_check.CHECKERS
@@ -197,6 +202,7 @@ def view(cur, order_id, me):
         fail(404, 'ORDER_NOT_FOUND', 'FL cannot find this order. Go back to the orders list and open it again.',
              'FL no encuentra este pedido. Vuelve a la lista de pedidos y ábrelo otra vez.')
     rows, current, removed, status, snapshot, left = compare(cur, order_id)
+    ready_on, ready_source = ready_from_pallets.source_of(cur, o['order_number'])
     pallets = {}
     for e in current:
         pallets.setdefault(e['pallet_number'], []).append(_entry(e))
@@ -212,6 +218,8 @@ def view(cur, order_id, me):
                         for e in removed],
             'shipped': [_entry(e) for e in left],
             'status': status, 'version': _version(snapshot), 'short_confirmed': _confirmed(cur, order_id, status, snapshot),
+            # Card B11: whether Ready comes from the pallets (migration 130) and, if this order is Ready that way, how.
+            'ready_from_pallets': ready_on, 'ready_source': ready_source,
             'next_pallet_number': min(max([e['pallet_number'] for e in current], default=0) + 1, 99)}
 
 
@@ -257,6 +265,12 @@ def _start(api, request, cur, order_id):
     return me, order
 
 
+def _saved(cur, order_id, me):
+    """After a pallet save: Ready follows the pallets (card B11; nothing until migration 130), then the page."""
+    ready_from_pallets.sync(cur, order_id, purchase_requests.who(cur, me))
+    return {'replayed': False, **view(cur, order_id, me)}
+
+
 def _open(order):
     if order['state'] != 'open':
         fail(409, 'ORDER_NOT_OPEN', 'This order is closed or cancelled. Nothing was recorded. Tell the office if it should still ship.',
@@ -276,7 +290,7 @@ def register_routes(app, api):
 
     @app.post('/sales/orders/{order_id}/pallets', status_code=201, include_in_schema=False)
     def order_pallet_add(order_id: int, req: Entry, request: Request, _: bool = Depends(api.verify_api_key)):
-        with api.get_transaction() as cur:
+        with api.get_transaction() as cur, order_notices.watch(api, cur, request, order_id=order_id):
             me, order = _start(api, request, cur, order_id)
             # The same Save sent twice is one entry.
             cur.execute('''SELECT sales_order_id, pallet_number, product_id, label_date, no_label_date, quantity, entered_by_actor_id,
@@ -334,12 +348,12 @@ def register_routes(app, api):
             if not saved:
                 _used()
             api._record_actor_write(cur, request, 'order_pallet_entries', saved['id'])
-            return {'replayed': False, **view(cur, order_id, me)}
+            return _saved(cur, order_id, me)
 
     @app.post('/sales/orders/{order_id}/pallets/confirm-short', status_code=201, include_in_schema=False)
     def order_pallet_confirm_short(order_id: int, req: ShortConfirmation, request: Request, _: bool = Depends(api.verify_api_key)):
         note = (req.note or '').strip() or None
-        with api.get_transaction() as cur:
+        with api.get_transaction() as cur, order_notices.watch(api, cur, request, order_id=order_id):
             me, order = _start(api, request, cur, order_id)
             cur.execute('SELECT sales_order_id, note, confirmed_by_actor_id FROM order_pallet_confirmations WHERE client_request_id=%s',
                         (req.client_request_id,))
@@ -375,12 +389,12 @@ def register_routes(app, api):
             if not saved:
                 _used()
             api._record_actor_write(cur, request, 'order_pallet_confirmations', saved['id'])
-            return {'replayed': False, **view(cur, order_id, me)}
+            return _saved(cur, order_id, me)
 
     @app.post('/sales/orders/{order_id}/pallets/{entry_id}/remove', status_code=201, include_in_schema=False)
     def order_pallet_remove(order_id: int, entry_id: int, req: Removal, request: Request, _: bool = Depends(api.verify_api_key)):
         reason = req.reason.strip()
-        with api.get_transaction() as cur:
+        with api.get_transaction() as cur, order_notices.watch(api, cur, request, order_id=order_id):
             me, order = _start(api, request, cur, order_id)
             cur.execute('SELECT entry_id, reason, removed_by_actor_id FROM order_pallet_removals WHERE client_request_id=%s',
                         (req.client_request_id,))
@@ -412,4 +426,4 @@ def register_routes(app, api):
             if not saved:
                 _used()
             api._record_actor_write(cur, request, 'order_pallet_removals', saved['id'])
-            return {'replayed': False, **view(cur, order_id, me)}
+            return _saved(cur, order_id, me)

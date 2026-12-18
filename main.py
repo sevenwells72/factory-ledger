@@ -57,6 +57,7 @@ import purchase_requests
 import stock_check
 import ready_check
 import pallet_entry
+import ready_from_pallets
 import supplier_joins
 import weekly_view
 import ship_proof
@@ -9010,6 +9011,8 @@ def ship(req: ShipRequest, _: bool = Depends(verify_api_key), request: Request =
                     result = _ship_commit_core(cur, req, request, occurred_at, created_at_source)
                     order_notices.shipped(sys.modules[__name__], cur, shipment_id=result["shipment_id"], receipt=None,
                                           who=actor_name(request) or "Factory Ledger")
+                    # Card B11: what left no longer counts as on the pallets.
+                    ready_from_pallets.after_shipment(cur, result["shipment_id"], actor_name(request) or "Factory Ledger")
                     return result
         except HTTPException:
             raise
@@ -10727,6 +10730,8 @@ def _append_transaction_correction(
 
     if ship_context:
         order_shipment_sync.apply(sys.modules[__name__], cur, ship_context, result)
+        # Card B11: a voided shipment's pallets count again, a restored one's left again.
+        ready_from_pallets.after_shipment_change(cur, ship_context['sales_order_id'], (actor_identity or {}).get('name') or operator_id)
 
     # Trace emission (§3.4, §10): append the audit marker AFTER every
     # allocation side-write above. Marker only — correction_id set, no lot
@@ -15182,7 +15187,11 @@ def list_sales_orders(
                 orders.append(order)
                 if len(orders) == limit:
                     break
-            return {"orders": orders, "count": len(orders)}
+            # Card B11: whether Ready comes from the pallets (migration 130), and for which orders it did.
+            ready_sources = ready_from_pallets.sources(cur)
+            for order in orders:
+                order["ready_source"] = (ready_sources or {}).get(order["order_number"])
+            return {"orders": orders, "count": len(orders), "ready_from_pallets": ready_sources is not None}
     except Exception as e:
         if _is_db_disconnect(e):
             raise
@@ -15228,6 +15237,21 @@ def _set_sales_order_ready_flag_core(cur, request, so_number: str, req: "SalesOr
     ready_by = actor_name(request) or (req.by or "floor").strip() or "floor"
     note = req.note.strip() if isinstance(req.note, str) else req.note
 
+    # Card B11 (migration 130): Ready comes from the pallets. A new tick by hand is refused, and so
+    # is taking off a Ready the pallets made; an old tick may still be taken off, and the note saved.
+    by_pallets = ready_from_pallets.hand_tick(cur, order["order_number"], req.ready)
+    if by_pallets == 'note':
+        cur.execute(
+            """
+            INSERT INTO sales_order_flags (so_number, ready, note, updated_at)
+            VALUES (%s, false, %s, NOW())
+            ON CONFLICT (so_number) DO UPDATE SET note = EXCLUDED.note, updated_at = NOW()
+            RETURNING so_number, ready, ready_at, ready_by, note, updated_at, ready_source
+            """,
+            (order["order_number"], note)
+        )
+        return _sales_order_flag_row_to_dict(cur.fetchone())
+
     cur.execute(
         """
         INSERT INTO sales_order_flags (so_number, ready, ready_at, ready_by, note, updated_at)
@@ -15245,6 +15269,12 @@ def _set_sales_order_ready_flag_core(cur, request, so_number: str, req: "SalesOr
         """,
         (order["order_number"], req.ready, req.ready, ready_by, note)
     )
+    if by_pallets == 'untick':
+        # The old tick is off. If the pallets match, the order is Ready again at once, from the pallets.
+        cur.execute("SELECT id FROM sales_orders WHERE order_number = %s", (order["order_number"],))
+        ready_from_pallets.sync(cur, cur.fetchone()["id"], ready_by)
+        cur.execute("SELECT so_number, ready, ready_at, ready_by, note, updated_at, ready_source "
+                    "FROM sales_order_flags WHERE so_number = %s", (order["order_number"],))
     return _sales_order_flag_row_to_dict(cur.fetchone())
 
 
@@ -15256,6 +15286,8 @@ def set_sales_order_ready_flag(so_number: str, req: SalesOrderReadyFlagRequest,
         with get_transaction() as cur,\
                 order_notices.watch(sys.modules[__name__], cur, request, order_number=so_number):
             return _set_sales_order_ready_flag_core(cur, request, so_number, req)
+    except HTTPException:
+        raise
     except Exception as e:
         if _is_readonly_error(e): raise
         logger.error(f"Sales order ready flag update failed: {e}")
@@ -16104,7 +16136,10 @@ def reopen_sales_order(
     deliberately after reopening.
     """
     try:
-        with get_transaction() as cur:
+        # Watched like every other order save: a reopened order's Ready follows its pallets again (card B11).
+        with get_transaction() as cur,\
+                order_notices.watch(sys.modules[__name__], cur, request, order_id=order_id,
+                                    saves=req.mode == 'commit'):
             return _reopen_sales_order_core(cur, request, order_id, req)
     except HTTPException:
         raise
@@ -16393,6 +16428,8 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 ) else None
             }
             order.update(readiness_by_order[order_id])
+            # Card B11: whether Ready comes from the pallets (migration 130) and, if this order is Ready that way, how.
+            order["ready_from_pallets"], order["ready_source"] = ready_from_pallets.source_of(cur, row["order_number"])
             return order
     except HTTPException:
         raise
@@ -17709,6 +17746,8 @@ def ship_order(
                     if result.get("shipment_id") and not result.get("idempotent_replay"):
                         order_notices.shipped_order(sys.modules[__name__], cur, result, receipt=None,
                                                     who=actor_name(request) or "Factory Ledger")
+                        # Card B11: what left no longer counts as on the pallets.
+                        ready_from_pallets.after_shipment(cur, result["shipment_id"], actor_name(request) or "Factory Ledger")
                     return result
         except HTTPException:
             raise

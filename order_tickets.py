@@ -27,6 +27,7 @@ from pydantic import Field, confloat, root_validator, validator
 import order_notices
 import permissions
 import person_notices
+import ready_from_pallets
 import ship_proof
 import ticket_actions
 import write_tickets as wt
@@ -499,6 +500,8 @@ def validate(api, cur, action, payload, *, lock=False):
         if order['state'] != 'open':
             fail(409, 'ORDER_NOT_OPEN', f"Order {order['order_number']} is {order_notices.status_words(order['state'])[0]}. Only open orders can be marked ready. Refresh the list and check the order.",
                  message_es=f"El pedido {order['order_number']} está {order_notices.status_words(order['state'])[1]}. Solo puedes marcar como listos los pedidos abiertos. Actualiza la lista y revisa el pedido.")
+        # Card B11 (migration 130): refused when the draft is prepared, not only when it is recorded.
+        ready_from_pallets.hand_tick(cur, order['order_number'], payload['ready'])
     elif action == 'close_order':
         ctx['blockers'] = shipment_gate(api, cur, order, payload['reason'])
     return ctx

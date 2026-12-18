@@ -15,6 +15,10 @@ direct order routes both use it. Prices are never written in a notice.
 "Ready" here is the floor's Ready to ship tick (`sales_order_flags.ready`) on an order that is
 open and still has something to ship. Many old orders keep the tick after shipping: they are
 not Ready any more.
+
+With migration 130 (card B11) Ready comes from the pallets: `watch` runs `ready_from_pallets.sync`
+after the save and before it compares, so an order whose pallets now match is Ready (Luz is told)
+and an edited order whose pallets no longer match loses that Ready (Arturo is told).
 """
 from contextlib import contextmanager
 from decimal import Decimal
@@ -26,6 +30,7 @@ import uuid
 
 import permissions
 import person_notices
+import ready_from_pallets
 
 logger = logging.getLogger(__name__)
 READY_REMINDER_WORKING_DAYS = 3
@@ -97,9 +102,11 @@ def order_link(order_id):
 
 def snapshot(cur, order_id):
     """The order as the floor sees it, or None. Read in the caller's transaction."""
+    # Where the Ready came from (migration 130); the column is only read once it exists.
+    source = 'f.ready_source' if ready_from_pallets.active(cur) else 'NULL::text'
     cur.execute(f'''SELECT so.id, so.order_number, so.state, so.state_reason, c.name AS customer, so.customer_po,
                            so.requested_ship_date, so.notes, so.notes_es,
-                           COALESCE(f.ready,false) AS ready, f.ready_at, {WAITING_SQL} AS waiting
+                           COALESCE(f.ready,false) AS ready, f.ready_at, {source} AS ready_source, {WAITING_SQL} AS waiting
                     FROM sales_orders so JOIN customers c ON c.id=so.customer_id
                     LEFT JOIN sales_order_flags f ON f.so_number=so.order_number
                     WHERE so.id=%s''', (order_id,))
@@ -155,6 +162,31 @@ def _who(request, api):
     return api.actor_name(request) or 'Factory Ledger'
 
 
+def _ready_words(cur, after, who, label):
+    """Subject and first lines of the Ready notice: (subject, subject_es, body, body_es)."""
+    wanted = after['requested_ship_date']
+    date_en, date_es = f"Date wanted: {wanted or 'none'}.", f"Fecha pedida: {wanted or 'ninguna'}."
+    place = f"{after['customer']}, {after['order_number']}"
+    if after.get('ready_source') == 'pallets':
+        return (f'Ready to ship: {place}', f'Listo para enviar: {place}',
+                f'The pallets of order {label} match the order. Ready to ship. {date_en}',
+                f'Las tarimas del pedido {label} coinciden con el pedido. Listo para enviar. {date_es}')
+    if after.get('ready_source') == 'pallets_short':
+        short, note = ready_from_pallets.missing(cur, after['id'])
+        en = [f'Order {label} is Ready to ship and is going out short. Confirmed by {who}. {date_en}']
+        es = [f'El pedido {label} está listo para enviar y sale incompleto. Confirmado por {who}. {date_es}']
+        if note:
+            en.append(f'Note: {note}')
+            es.append(f'Nota: {note}')
+        en += ['Missing on the pallets:'] + [f'- {name}: {a}' for name, a, _ in short] + ['On the order:']
+        es += ['Falta en las tarimas:'] + [f'- {name}: {b}' for name, _, b in short] + ['En el pedido:']
+        return (f'Ready to ship, going out short: {place}', f'Listo para enviar, sale incompleto: {place}',
+                '\n'.join(en), '\n'.join(es))
+    return (f'Ready to ship: {place}', f'Listo para enviar: {place}',
+            f'{who} marked order {label} Ready to ship. {date_en}',
+            f'{who} marcó el pedido {label} como listo para enviar. {date_es}')
+
+
 def _notify_difference(api, cur, request, before, after, key):
     who, label = _who(request, api), _label(after)
     link = order_link(after['id'])
@@ -162,19 +194,19 @@ def _notify_difference(api, cur, request, before, after, key):
     if is_ready(after) and after['ready_at'] != (before['ready_at'] if before['ready'] else None):
         lines = [(line['name'], *_line_text(line)) for line in after['lines'].values()
                  if line['line_status'] != 'cancelled']
-        wanted = after['requested_ship_date']
+        subject, subject_es, body, body_es = _ready_words(cur, after, who, label)
         person_notices.notify(
             api, cur, to=['Luz'], kind='order_ready', source_key=f"order_ready:{after['id']}:{after['ready_at'].isoformat()}",
-            subject=f"Ready to ship: {after['customer']}, {after['order_number']}",
-            subject_es=f"Listo para enviar: {after['customer']}, {after['order_number']}",
-            body=(f"{who} marked order {label} Ready to ship. Date wanted: {wanted or 'none'}.\n"
-                  + '\n'.join(f'- {name}: {en}' for name, en, _ in lines)),
-            body_es=(f"{who} marcó el pedido {label} como listo para enviar. Fecha pedida: {wanted or 'ninguna'}.\n"
-                     + '\n'.join(f'- {name}: {es}' for name, _, es in lines)),
+            subject=subject, subject_es=subject_es,
+            body=body + '\n' + '\n'.join(f'- {name}: {en}' for name, en, _ in lines),
+            body_es=body_es + '\n' + '\n'.join(f'- {name}: {es}' for name, _, es in lines),
             link=link)      # keyed by the moment of the tick: two saves at once tell her once
     # The tick as it is after the save: the save holds the order row by then, so a tick saved a moment
     # before this one counts too. Off now: it was not Ready, or this save took the tick off.
-    if not after['ready'] or before['state'] != 'open' or not (before['waiting'] or after['waiting']):
+    # A Ready from the pallets that this save's change took off (the pallets no longer match) still
+    # counts: Arturo must hear that the order changed.
+    unmatched = bool(before['ready'] and before.get('ready_source') and not after['ready'])
+    if not (after['ready'] or unmatched) or before['state'] != 'open' or not (before['waiting'] or after['waiting']):
         return
     if after['state'] == 'cancelled':
         person_notices.notify(
@@ -198,14 +230,20 @@ def _notify_difference(api, cur, request, before, after, key):
         return
     changed = changes(before, after)
     if changed:
+        if unmatched:
+            was_en = (f'{who} changed order {label}, which was Ready to ship. The pallets no longer match the order, '
+                      'so it is not Ready any more. Open Pallets for this order and correct the pallets before loading.')
+            was_es = (f'{who} cambió el pedido {label}, que estaba listo para enviar. Las tarimas ya no coinciden con el pedido, '
+                      'así que ya no está listo. Abre Tarimas en este pedido y corrige las tarimas antes de cargar.')
+        else:
+            was_en = f'{who} changed order {label}, which is marked Ready to ship. Check the pallets before loading.'
+            was_es = f'{who} cambió el pedido {label}, que está marcado listo para enviar. Revisa las tarimas antes de cargar.'
         person_notices.notify(
             api, cur, to=['Arturo'], kind='ready_order_changed', source_key=f"ready_order_changed:{after['id']}:{key}",
             subject=f"Changed after Ready: {after['customer']}, {after['order_number']}",
             subject_es=f"Cambió después de estar listo: {after['customer']}, {after['order_number']}",
-            body=(f"{who} changed order {label}, which is marked Ready to ship. Check the pallets before loading.\n"
-                  + '\n'.join(f'- {en}' for en, _ in changed)),
-            body_es=(f"{who} cambió el pedido {label}, que está marcado listo para enviar. Revisa las tarimas antes de cargar.\n"
-                     + '\n'.join(f'- {es}' for _, es in changed)),
+            body=was_en + '\n' + '\n'.join(f'- {en}' for en, _ in changed),
+            body_es=was_es + '\n' + '\n'.join(f'- {es}' for _, es in changed),
             link=link)
 
 
@@ -251,6 +289,17 @@ def watch(api, cur, request, *, order_id=None, order_number=None, ticket_id=None
 
     before = _safely(cur, 'before', read)
     yield
+
+    def ready_from_the_pallets():
+        # Card B11: after the save, Ready follows the pallets (a no-op until migration 130).
+        oid = order_id
+        if oid is None:
+            cur.execute('SELECT id FROM sales_orders WHERE order_number=%s', (order_number,))
+            row = cur.fetchone()
+            oid = row['id'] if row else None
+        ready_from_pallets.sync(cur, oid, _who(request, api))
+    if order_id is not None or order_number is not None:
+        _safely(cur, 'ready from the pallets', ready_from_the_pallets)
     if before is None:
         return
     key = f'ticket-{ticket_id}' if ticket_id is not None else uuid.uuid4().hex
