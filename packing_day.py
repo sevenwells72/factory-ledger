@@ -3,6 +3,17 @@ import re
 from fastapi import HTTPException
 
 
+# Only a signed bag-count ticket gives a zero line recall meaning. Other
+# historical zeros (including corrected quantities) remain inert. The caller
+# supplies current ledger lines as tl, or original lines during posting.
+PARTIAL_LINE = """(tl.quantity_lb=0 AND EXISTS (
+    SELECT 1 FROM transactions raw JOIN write_tickets w ON w.id=raw.ticket_id
+    WHERE raw.id=tl.transaction_id AND raw.type='pack' AND w.action='pack'
+      AND w.payload->>'source_product_id'=tl.product_id::text
+      AND w.payload#>'{specification,daily_pack,partial_lots}' @> jsonb_build_array(tl.lot_id)
+))"""
+
+
 NEW_FIELDS = ('emptied_bags', 'best_by', 'undated')
 
 
@@ -35,8 +46,12 @@ def plan(cur, payload, source, target, day):
                                          message="Use emptied bags only for 50 lb graham crumbs packed into 10 lb cases.",
                                          message_es="Usa bolsas vaciadas solo para migas de galleta graham de 50 lb empacadas en cajas de 10 lb."))
         pounds = sum(b["bags"] for b in bags) * 50
-        return dict(day=day.isoformat(), emptied_bags=bags, input_lb=pounds,
-                    loss_lb=pounds - payload["cases"] * 10)
+        details = dict(day=day.isoformat(), emptied_bags=bags, input_lb=pounds,
+                       loss_lb=pounds - payload["cases"] * 10)
+        partial = [b["lot_id"] for b in bags if b["bags"] == 0]
+        if partial:
+            details["partial_lots"] = partial
+        return details
     if pouch:
         return dict(day=day.isoformat(), best_by=payload.get("best_by"), undated=bool(payload.get("undated")))
     if payload.get("best_by") or payload.get("undated"):
@@ -53,7 +68,7 @@ def lookup(cur, day, undated):
         SELECT t.receipt_number, p.id AS product_id, p.name, l.lot_code, w.payload->'cases' AS cases,
                w.payload->'specification'->'daily_pack' AS details,
                ARRAY(SELECT src.lot_code FROM ledger_current_transaction_lines i JOIN lots src ON src.id=i.lot_id
-                     WHERE i.transaction_id=t.id AND i.quantity_lb<0
+                     WHERE i.transaction_id=t.id AND i.quantity_lb<=0
                        AND i.product_id=(w.payload->>'source_product_id')::int ORDER BY src.id) AS sources,
                ARRAY(SELECT DISTINCT m.business_date FROM ledger_current_transaction_lines i
                      JOIN ledger_current_transaction_lines made ON made.lot_id=i.lot_id AND made.quantity_lb>0

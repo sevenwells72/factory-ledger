@@ -190,9 +190,12 @@ for(const language of ['en','es'])test(`Crumb bag mode keeps the Output lot fiel
   h.find(node=>node.tag==='input'&&node.parent.tag==='label'&&node.parent.textContent===({en:'50 lb bags emptied from this delivery',es:'Bolsas de 50 lb vaciadas de esta entrega'})[language]).value='2';
   output.value='CASE-STAMP-TEST';h.field('cases').value='9';h.submit();
   assert.deepEqual(h.failures,[]);assert.equal(h.tickets[0].body.target_lot_code,'CASE-STAMP-TEST');assert.equal(h.tickets[0].body.emptied_bags[0].bags,2);
-  const hint=h.find(node=>node.textContent===({en:'If no bag was emptied today, untick this and enter the pounds as before.',es:'Si hoy no se vació ninguna bolsa, quita la marca y escribe las libras como antes.'})[language]);
+  const hint=h.find(node=>node.textContent===({en:'Enter 0 for a partly used bag. This links the delivery without taking pounds. Count the bag when empty. Untick for the usual pounds entry.',es:'Escribe 0 si usaste parte de una bolsa. Así se vincula la entrega sin descontar libras. Cuenta la bolsa cuando se vacíe. Quita la marca para ingresar libras como antes.'})[language]);
   assert.equal(hint.hidden,false);const siblings=bags.parent.parent.children;assert.equal(siblings.indexOf(hint),siblings.indexOf(bags.parent)+1);
-  h.tickets[0].options.onEdit();bags.checked=false;bags.onchange();
+  h.tickets[0].options.onEdit();
+  const count=h.find(node=>node.tag==='input'&&node.min==='0'&&node.required&&node.value==='2');
+  count.value='0';h.submit();assert.equal(h.tickets.at(-1).body.emptied_bags[0].bags,0);
+  h.tickets.at(-1).options.onEdit();bags.checked=false;bags.onchange();
   assert.equal(hint.hidden,false);assert.equal(output.disabled,false);
   h.button(language==='en'?'Add a source lot (baking date or delivery)':'Agregar un lote de origen (fecha de horneado o entrega)').onclick();await h.pick('allocation-lot');
   h.find(node=>node.tag==='input'&&node.parent.tag==='label'&&node.parent.textContent===({en:'lb from this lot (optional)',es:'lb de este lote (opcional)'})[language]).value='10';

@@ -241,3 +241,63 @@ def test_on_legacy_pack_routes_keep_ignoring_extra_daily_fields(client, actors, 
     assert response.status_code == 200, response.text
     assert response.json()['output_lot_code'] == items['batch']['lot_code']
     assert 'daily_pack' not in response.json()
+
+
+def test_open_bag_is_traced_until_finished(client, actors, db_cursor, items):
+    import main
+    import lot_trace
+    from lot_trace_backward import BackwardTrace
+
+    key = actors["floor"]["key"]
+    source, target = items["batch"], items["finished"]
+    for product, size in [(source, 50), (target, 10)]:
+        db_cursor.execute("UPDATE products SET name=%s||name, case_size_lb=%s WHERE id=%s",
+                          (f"Graham Cracker Crumbs {size} LB ", size, product["id"]))
+    lot_id = source["lot_id"]
+
+    def pack(bags, cases):
+        data = body("pack", items) | dict(cases=cases, emptied_bags=[dict(lot_id=lot_id, bags=bags)])
+        draft = prepare(client, "pack", data, key)
+        assert draft["can_commit"], draft
+        codes = [w["code"] for w in draft["warnings"]]
+        assert ("PARTIAL_CRUMB_BAG" in codes) == (bags == 0)
+        ack = [w["code"] for w in draft["warnings"] if w.get("requires_ack")]
+        result = commit(client, draft, key, acknowledged_warnings=ack)
+        assert result.status_code == 200, result.text
+        assert commit(client, draft, key, acknowledged_warnings=ack).json()["replayed"]
+        return result.json()
+
+    def check(source_lb, cases, links):
+        db_cursor.execute("""SELECT l.lot_id,sum(l.quantity_lb) AS balance
+            FROM ledger_current_transaction_lines l JOIN ledger_current_transactions t ON t.id=l.transaction_id
+            WHERE l.lot_id=ANY(%s) AND t.effective_status='posted' GROUP BY l.lot_id""", ([lot_id, output],))
+        balances = {r['lot_id']: float(r['balance']) for r in db_cursor.fetchall()}
+        assert balances[lot_id] == source_lb and balances.get(output, 0) == cases * 10
+        graph = lot_trace.forward(db_cursor, lot_id, main)
+        assert {e['transaction_id']: e['quantity_used'] for e in graph['consumption']} == links
+        for tree in [main._trace_input_tree, BackwardTrace(main)._trace_input_tree]:
+            origin = tree(db_cursor, dict(id=output))
+            txs = origin['transactions'] if origin else []
+            assert {t['transaction_id']: t['inputs'][0]['quantity'] for t in txs} == links
+            for t in txs:
+                item, = t['inputs']
+                assert item['lot_id'] == lot_id
+                assert bool(item.get('trace_only')) == (item['quantity'] == 0)
+
+    opened = pack(0, 2)
+    assert opened['output_lot_code'] == source['lot_code']
+    first, output = opened['transaction_id'], opened['output_lot_id']
+    row, = [r for r in client.get('/entry/packed?day='+opened['daily_pack']['day'], headers=headers(key)).json()['packs']
+            if r['receipt_number'] == opened['receipt_number']]
+    assert row['sources'] == [source['lot_code']]
+    check(100, 2, {first: 0})
+    second = pack(1, 3)['transaction_id']
+    check(50, 5, {first: 0, second: 50})
+    owner = headers(actors['owner']['key'])
+    for txn, remaining, cases, links in [(first, 50, 3, {second: 50}), (second, 100, 2, {first: 0})]:
+        assert client.post(f'/void/{txn}', json={'reason': 'Test bag correction'}, headers=owner).status_code == 200
+        check(remaining, cases, links)
+        restored = client.post(f'/records/transactions/{txn}/corrections',
+                               json={'event_type': 'restore', 'reason': 'Test bag restored'}, headers=owner)
+        assert restored.status_code == 200, restored.text
+        check(50, 5, {first: 0, second: 50})
