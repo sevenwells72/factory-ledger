@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 import main
+import order_notices
 import ready_from_pallets
 from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
 from tests.test_order_notices import save
@@ -142,6 +143,57 @@ def test_short_and_confirmed_is_ready_going_out_short(client, db_cursor, both, n
     remove(client, order, look(client, order)['pallets'][0]['lines'][0]['id'])
     add(client, order, 3, pallet_number=4)
     assert look(client, order)['status'] == 'short' and state(db_cursor, order) == (False, None)
+
+
+def test_a_notice_that_failed_once_is_made_by_the_next_save_and_only_once(client, db_cursor, both, notices_on, order, shipping, key, monkeypatch):
+    working = order_notices._ready_words
+
+    def broken(*a, **k):
+        raise RuntimeError('TEST fault')
+    monkeypatch.setattr(order_notices, '_ready_words', broken)
+    assert add(client, order, 4).json()['ready_source'] == 'pallets'          # Ready is saved, its notice could not be prepared
+    moment = flag(db_cursor, order)['ready_at']
+    assert rows(db_cursor, kind='order_ready') == []
+    monkeypatch.setattr(order_notices, '_ready_words', working)
+    # The next save of the same order, with the same Ready moment, makes the notice.
+    r = client.patch(f"/sales/orders/{order['id']}", headers={'X-API-Key': key}, json={'requested_ship_date': '2027-01-15'})
+    assert r.status_code == 200, r.text
+    [note] = rows(db_cursor, kind='order_ready')
+    assert note['recipient_name'] == 'Luz' and note['source_key'] == f"order_ready:{order['id']}:{moment.isoformat()}"
+    assert 'match the order. Ready to ship.' in note['body'] and flag(db_cursor, order)['ready_at'] == moment
+    # Later saves, a pallet page save, a part shipment and the rule run again: still that one notice.
+    r = client.patch(f"/sales/orders/{order['id']}", headers={'X-API-Key': key}, json={'requested_ship_date': '2027-01-16'})
+    assert r.status_code == 200, r.text
+    ship(client, order, shipping, key, 25)
+    assert order_notices.sync_ready(main, db_cursor, order['id'], 'Luz') is None
+    assert state(db_cursor, order) == (True, 'pallets') and len(rows(db_cursor, kind='order_ready')) == 1
+
+
+def test_a_failed_notice_is_also_made_by_the_next_shipment_entry(client, db_cursor, both, notices_on, order, shipping, key, monkeypatch):
+    working = order_notices._ready_words
+    monkeypatch.setattr(order_notices, '_ready_words', lambda *a, **k: (_ for _ in ()).throw(RuntimeError('TEST fault')))
+    add(client, order, 4)
+    assert rows(db_cursor, kind='order_ready') == []
+    monkeypatch.setattr(order_notices, '_ready_words', working)
+    ship(client, order, shipping, key, 25)                                    # three cases left on the pallets, three to ship
+    assert state(db_cursor, order) == (True, 'pallets') and len(rows(db_cursor, kind='order_ready')) == 1
+
+
+def test_the_order_answer_carries_the_whole_ready_block_together(client, db_cursor, both, order, key):
+    old_tick(db_cursor, order)
+    db_cursor.execute("UPDATE sales_order_flags SET ready_by='Luz', note='Dock 2' WHERE so_number=%s", (order['number'],))
+    path = f"/sales/orders/{order['id']}"
+    was = client.get(path, headers={'X-API-Key': key}).json()
+    assert (was['ready'], was['ready_by'], was['ready_note'], was['ready_source'], was['ready_from_pallets']) == (True, 'Luz', 'Dock 2', None, True)
+    assert was['ready_at'] is not None
+    # The old tick comes off; Arturo confirms going out short: name, time and source change together.
+    assert tick(client, order, key, ready=False, note='Dock 2').status_code == 200
+    add(client, order, 3)
+    confirm(client, order)
+    now = client.get(path, headers={'X-API-Key': key}).json()
+    f = flag(db_cursor, order)
+    assert (now['ready'], now['ready_by'], now['ready_note'], now['ready_source']) == (True, 'Arturo', 'Dock 2', 'pallets_short')
+    assert now['ready_at'] == f['ready_at'].isoformat() and now['ready_at'] != was['ready_at']
 
 
 def test_going_out_short_always_names_the_person_who_confirmed_it(client, db_cursor, both, notices_on, order, key):

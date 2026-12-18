@@ -217,7 +217,11 @@ def _ready_link(cur, after):
 def _tell_ready(api, cur, who, before, after):
     """Tell Luz once for each fresh Ready moment."""
     # A fresh tick has a new moment: taken off by someone else and ticked again by this save counts.
-    if is_ready(after) and after['ready_at'] != (before['ready_at'] if before['ready'] else None):
+    # A Ready from the pallets is saved apart from its notice, so the notice of its moment is asked for
+    # on every later run too: it is keyed by that moment, so it is written once, and a notice that could
+    # not be prepared the first time is made by the next save of the order.
+    if is_ready(after) and after['ready_at'] is not None and (
+            after.get('ready_source') or after['ready_at'] != (before['ready_at'] if before['ready'] else None)):
         lines = [(line['name'], *_line_text(line)) for line in after['lines'].values()
                  if line['line_status'] != 'cancelled']
         subject, subject_es, body, body_es = _ready_words(cur, after, who, _label(after))
@@ -232,12 +236,12 @@ def _tell_ready(api, cur, who, before, after):
 def sync_ready(api, cur, order_id, who):
     """`ready_from_pallets.sync` outside `watch` (a recorded, voided or restored shipment), with the
     same notice to Luz when it makes a fresh Ready. The caller runs it in a savepoint."""
-    before = snapshot(cur, order_id) if order_id is not None and person_notices.active(cur) else None
     result = ready_from_pallets.sync(cur, order_id, who)
-    if before is not None and result == 'on':
+    if order_id is not None and person_notices.active(cur):
+        # Whether or not this run changed anything: a Ready from the pallets has its notice (see `_tell_ready`).
         after = snapshot(cur, order_id)
-        if after:
-            _tell_ready(api, cur, who or 'Factory Ledger', before, after)
+        if after and after.get('ready_source'):
+            _tell_ready(api, cur, who or 'Factory Ledger', after, after)
     return result
 
 

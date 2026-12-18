@@ -4193,7 +4193,11 @@
     const physical = lines.filter(line => line.line_status !== 'cancelled' && !orderLineQuantities(line).service);
     const ordered = data.ordered_lb ?? physical.reduce((sum, line) => sum + orderLineQuantities(line).ordered, 0);
     const shipped = data.shipped_effective_lb ?? physical.reduce((sum, line) => sum + orderLineQuantities(line).shipped, 0);
-    const flag = orderDetailFlag(data);
+    // The order answer carries the Ready mark with who, when, the note and where it came from (card B11), all
+    // read together. This block uses only those; an older list answer is the fallback for an older server.
+    const flag = Object.prototype.hasOwnProperty.call(data, 'ready_note')
+      ? { ready: Boolean(data.ready), ready_at: data.ready_at, ready_by: data.ready_by, note: data.ready_note, metadataKnown: true }
+      : orderDetailFlag(data);
     const stateLabel = { open: 'Open', closed: 'Closed', cancelled: 'Cancelled' }[data.state] || 'State unavailable';
     const fulfillmentLabel = { unshipped: 'Unshipped', partial: 'Partial', shipped: 'Shipped' }[data.fulfillment] || 'Fulfillment unavailable';
     const stateContent = (data.state_reason ? SOList.paragraph('Reason: ' + (SOList.reasons[data.state_reason] || data.state_reason.replaceAll('_', ' '))) : '') + SOList.paragraph(data.state_note || 'No note recorded.');

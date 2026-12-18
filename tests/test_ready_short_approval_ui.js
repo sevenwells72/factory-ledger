@@ -143,6 +143,6 @@ test('order page: the words, and the packing slip button switched off with the r
   assert.match(dashboard, /if \(response\.status === 409\) throw Object\.assign\(new Error\('Packing slip locked'\), \{ status: 409, locked: true \}\)/);
   assert.match(dashboard, /error\.locked \? PACKING_SLIP_LOCKED : 'Couldn’t open the packing slip\. Please try again\.'/);
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=111/); assert.match(index, /so-list\.js\?v=15/); assert.match(index, /so-list\.css\?v=12/); assert.match(index, /so-detail\.css\?v=8/);
+  assert.match(index, /dashboard\.js\?v=112/); assert.match(index, /so-list\.js\?v=15/); assert.match(index, /so-list\.css\?v=12/); assert.match(index, /so-detail\.css\?v=8/);
   assert.match(read('so-detail.css'), /\.so-slip-locked/);
 });
