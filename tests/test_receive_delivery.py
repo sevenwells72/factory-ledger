@@ -186,3 +186,22 @@ def test_two_lots_one_line_closes_on_first(client, actors, delivery, on, db_curs
                           acknowledged_warnings=[w['code'] for w in p['warnings'] if w['requires_ack']]))
     result = post(client, actors, dict(id=str(uuid4()), items=items))
     assert [r['order_match']['expected_receipt_id'] for r in result['items']] == [expected, expected]
+
+
+def test_late_shared_photo_for_unmatched_second_line(client, actors, truck, oats, db_cursor):
+    from tests.test_receive_po_matching import notices
+    db_cursor.execute("UPDATE expected_receipts SET status='closed' WHERE reference_number='QP-741' AND product_id=%s",
+                      (oats['product_id'],))
+    result = post(client, actors, truck)
+    first, other = result['items']
+    assert first['order_match']['matched'] and not other['order_match']['matched']
+    item, = photo_items(db_cursor, first['transaction_id'])
+    floor = actors['floor']['key']
+    photo = upload(client, floor)
+    response = client.post(f"/exceptions/{item['id']}/resolve",
+                           json={'resolution_kind': 'photo_attached', 'note': 'photo now',
+                                 'attachment_ref': photo['attachment_ref']}, headers=headers(floor))
+    assert response.status_code == 200, response.text
+    messages = notices(db_cursor, 'unmatched_delivery')
+    assert len(messages) == 2
+    assert messages[-1]['link'] == 'receipt.html?number=' + first['receipt_number']

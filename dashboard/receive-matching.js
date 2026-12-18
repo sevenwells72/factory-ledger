@@ -10,7 +10,7 @@
   // Pure: what the form adds to the receive body, or a refusal {en,es} before anything is sent.
   function plan({on,po,pick,noPaperwork,note,photoWontUpload,attachment}){
     if(!on)return {};
-    const body={};const typed=String(po||'').trim();if(typed)body.po_number=typed.slice(0,100);
+    const body=photoWontUpload?{photo_wont_upload:true}:{};const typed=String(po||'').trim();if(typed)body.po_number=typed.slice(0,100);
     if(pick==='none')body.no_order_match=true;else if(pick)body.order_id=Number(pick);
     const image=attachment&&String(attachment.content_type||'image/').startsWith('image/');
     if(noPaperwork){const words=String(note||'').trim().replace(/\s+/g,' ');
@@ -48,7 +48,7 @@
           const result=await ui.request('/receive/open-orders?'+params,undefined,{background:true,read:true});if(mine!==generation)return;
           deliveryAvailable(result.delivery_available===true);
           on=result.available===true;box.hidden=!on;if(on)fill(result.orders||[]);}
-        catch(error){if(mine===generation&&on)ui.setText(pickStatus,ui.t('Could not load the open orders. You can still type the PO number.','No se pudieron cargar los pedidos abiertos. Aún puedes escribir el número de PO.'));}}
+        catch(error){if(mine!==generation)return;on=true;box.hidden=false;ui.setText(pickStatus,ui.t('Could not load the open orders. You can still type the PO number.','No se pudieron cargar los pedidos abiertos. Aún puedes escribir el número de PO.'));}}
       return {reload,get pickedReference(){return available.find(o=>String(o.id)===pick.value)?.reference_number;},get on(){return on;},apply(body,attachment){
         try{Object.assign(body,plan({on,po:po.value,pick:pick.value,noPaperwork:np.checked,note:note.value,photoWontUpload:wont.checked,attachment}));}
         catch(refusal){if(refusal&&refusal.en)throw ui.problem(ui.t(refusal.en,refusal.es));throw refusal;}}};

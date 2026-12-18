@@ -27,7 +27,7 @@ test('refresh only the rejected product without losing the others',async()=>{
   const {api,buttons,calls,ui}=screen();
   api.available?.(true);
   buttons[0].onclick();
-  api.review({first:{supplier_id:55,product_id:1,note:'keep'},form:{},draft:ui.el(),selector:{}});
+  api.review({first:{supplier_id:55,product_id:1,note:'keep',photo_wont_upload:true},form:{},draft:ui.el(),selector:{}});
   await buttons.find(b=>b.text==='Record whole delivery').onclick();
   const refresh=buttons.find(b=>!b.hidden&&b.text==='Refresh this product');
   assert.ok(refresh);
@@ -35,6 +35,7 @@ test('refresh only the rejected product without losing the others',async()=>{
   assert.deepEqual(calls.map(c=>c.product_id),[1,2,2]);
   assert.deepEqual(calls.map(c=>c.delivery_position),[0,1,1]);
   assert.equal(calls[2].note,'keep');
+  assert.ok(calls.every(c=>c.photo_wont_upload===true));
 });
 
 test('the bill photo is available to every product review and refresh',async()=>{
