@@ -201,3 +201,33 @@ column/value/parameter counts together; resolving only the columns will fail
 at runtime. Preserve both attribution and supplier provenance.
 A2 permission/backdating hooks must remain before A5 validation/posting.
 A2's cbe9668 role map already includes `move_lot` for named roles/master; preserve it when integrated. No A2 checkout was edited and no A2 code was merged into this PR.
+
+## Supplier lot number on the bag (shipments only; migration 132)
+
+Owner's decision of 2026-12-17 (issue 386): CNS lot codes are not written on bags sold as
+they arrived, so a shipped lot may also be confirmed by the supplier lot number printed on
+the bag. Method `supplier_lot`, accepted only by the three ship prepare routes
+(`lot_confirmation.ShipLotConfirmation`); Make, Pack, lot moves and proof added at Record keep
+the methods above and answer 422.
+
+`lot_confirmation.verify_supplier_lot` accepts it only when all of these hold:
+
+- migration `132_confirm_by_supplier_lot` is applied (otherwise 503
+  `SUPPLIER_LOT_CONFIRMATION_UNAVAILABLE`, and no draft offers the choice);
+- the lot is one supplier lot by `supplier_codes.for_pick_list` (kind `supplier`): never a
+  pooled lot, merged stock from different supplier lots, "No lot on label" or a placeholder
+  (422 `SUPPLIER_LOT_CONFIRMATION_NOT_ALLOWED`);
+- the typed value equals that number, trimmed and ignoring case (422
+  `LOT_CONFIRMATION_MISMATCH`, as for a wrong lot code);
+- no other lot of the same product carries the number (`supplier_codes.lots_carrying`; 422
+  `SUPPLIER_LOT_ON_SEVERAL_LOTS`). Every lot of the product that still exists counts, also
+  one with no stock left, and a merged lot through the lot that holds its stock.
+
+The check runs at prepare and again at Record. A refusal at Record leaves the draft
+prepared, so the lot code from the screen can still confirm it. The draft marks each lot
+that qualifies (`input_plan[].supplier_lot_confirm: true`) and `dashboard/ledger-ticket.js`
+offers "Supplier lot number on the bag" only for those. Stored in
+`transaction_lot_confirmations`: `method='supplier_lot'`, `value` as typed,
+`matched_supplier_lot` (the number on file) and `actor_id`. Nothing about which lot is
+taken, the pounds or the posting changes. Undo: `migrations/down/132_confirm_by_supplier_lot_down.sql`
+(refuses once such a confirmation exists; removing the marker alone switches the choice off).
