@@ -112,3 +112,18 @@ def test_crumb_cases_heavier_than_bags_need_acknowledgment(client, actors, db_cu
     db_cursor.execute("SELECT quantity_lb FROM transaction_lines WHERE transaction_id=%s ORDER BY quantity_lb",
                       (recorded.json()["transaction_id"],))
     assert [float(r["quantity_lb"]) for r in db_cursor.fetchall()] == [-50, cases * 10]
+
+
+@pytest.mark.parametrize("fields,en,es", [
+    (dict(emptied_bags=[dict(lot_id=0, bags=1)]),
+     "Use emptied bags only for 50 lb graham crumbs packed into 10 lb cases.",
+     "Usa bolsas vaciadas solo para migas de galleta graham de 50 lb empacadas en cajas de 10 lb."),
+    (dict(best_by="2030-06-01"), "Choose a pouch product to record the printed date.",
+     "Elige un producto en bolsa para registrar la fecha impresa."),
+])
+def test_pack_mode_refusals_are_bilingual(client, actors, items, fields, en, es):
+    if "emptied_bags" in fields:
+        fields = dict(emptied_bags=[dict(lot_id=items["batch"]["lot_id"], bags=1)])
+    draft = prepare(client, "pack", body("pack", items) | fields, actors["floor"]["key"])
+    assert not draft["can_commit"]
+    assert draft["blockers"] == [dict(error_code="INVALID_PACK", code="INVALID_PACK", message=en, message_es=es)]

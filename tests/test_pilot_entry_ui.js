@@ -190,8 +190,16 @@ for(const language of ['en','es'])test(`Crumb bag mode keeps the Output lot fiel
   h.find(node=>node.tag==='input'&&node.parent.tag==='label'&&node.parent.textContent===({en:'50 lb bags emptied from this delivery',es:'Bolsas de 50 lb vaciadas de esta entrega'})[language]).value='2';
   output.value='CASE-STAMP-TEST';h.field('cases').value='9';h.submit();
   assert.deepEqual(h.failures,[]);assert.equal(h.tickets[0].body.target_lot_code,'CASE-STAMP-TEST');assert.equal(h.tickets[0].body.emptied_bags[0].bags,2);
+  const hint=h.find(node=>node.textContent===({en:'If no bag was emptied today, untick this and enter the pounds as before.',es:'Si hoy no se vació ninguna bolsa, quita la marca y escribe las libras como antes.'})[language]);
+  assert.equal(hint.hidden,false);const siblings=bags.parent.parent.children;assert.equal(siblings.indexOf(hint),siblings.indexOf(bags.parent)+1);
+  h.tickets[0].options.onEdit();bags.checked=false;bags.onchange();
+  assert.equal(hint.hidden,false);assert.equal(output.disabled,false);
+  h.button(language==='en'?'Add a source lot (baking date or delivery)':'Agregar un lote de origen (fecha de horneado o entrega)').onclick();await h.pick('allocation-lot');
+  h.find(node=>node.tag==='input'&&node.parent.tag==='label'&&node.parent.textContent===({en:'lb from this lot (optional)',es:'lb de este lote (opcional)'})[language]).value='10';
+  h.field('cases').value='1';h.submit();assert.equal('emptied_bags' in h.tickets.at(-1).body,false);assert.equal(h.tickets.at(-1).body.lot_allocations[0].quantity_lb,10);
+  h.tickets.at(-1).options.onEdit();
   h.setResolver(async()=>({outcome:'match',match:{id:10,label:'Example Pouch 12x10 OZ',name:'Example Pouch 12x10 OZ',type:'finished',case_size_lb:7.5}}));await h.pick('target');
-  assert.equal(output.disabled,true);assert.equal(output.parent.hidden,true);h.submit();assert.equal('target_lot_code' in h.tickets.at(-1).body,false);
+  assert.equal(output.disabled,true);assert.equal(output.parent.hidden,true);assert.equal(hint.hidden,true);h.submit();assert.equal('target_lot_code' in h.tickets.at(-1).body,false);
 });
 
 test('a form photo upload finishing after changing entry type never leaks into the new form',async()=>{
