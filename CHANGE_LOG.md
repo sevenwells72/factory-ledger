@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 20:28 — B37 Give Luz the unmatched delivery photo
+- **File(s) changed:** `assistant_tools.py`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/receive-delivery.js`, `dashboard/receive-matching.js`, `receive_matching.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_pilot_entry_ui.js`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`, `tests/test_receive_matching_ui.js`, `tests/test_receive_po_matching.py`, `tests/test_update_notice.js`, `write_tickets.py`
+- **What changed:** Link Luz directly to the private receipt with the photo, including a follow-up if it arrives later. Require the BOL or a label photo with a no-paperwork note on unmatched dashboard deliveries. Preserve the explicit upload failure option and the 23:59 follow-up per December 11. Older clients retain the missing-photo task. See #388. Preserve shared paperwork for multi-product deliveries. Notify Luz about late shared photos when any posted delivery line is still unmatched.
+- **Why:** Complete the remaining B37 requirement in the master tracker.
+
+---
+
 ## 2026-12-17 20:24 — B70 Keep the driver’s bill of lading separate
 - **File(s) changed:** `assistant_tools.py`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `dashboard/receipt.html`, `dashboard/receipt.js`, `ship_tickets.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_assistant_tools_schema.py`, `tests/test_pilot_display.js`, `tests/test_pilot_entry_ui.js`, `tests/test_ship_proof.py`, `tests/test_update_notice.js`
 - **What changed:** After #348 the signed document choices, number fallback and no-copy review already work. Add an optional driver number and photo on the Ship form, draft and receipt. The extra photo cannot satisfy proof or close the review. See #389. Keep release group 4 delivery and shipping features.
