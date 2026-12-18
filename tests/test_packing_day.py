@@ -1,0 +1,47 @@
+"""Posted tickets, real stock and date lookup, including a failed printer."""
+import pytest
+from tests.test_write_tickets_part2 import actors, body, client, commit, headers, items, prepare
+
+pytestmark = pytest.mark.db
+
+
+@pytest.mark.parametrize("crumb", [True, False])
+def test_daily_pack(client, actors, db_cursor, items, crumb):
+    key = actors["floor"]["key"]
+    source, target = items["batch"], items["finished"]
+    if crumb:
+        for product, size in [(source, 50), (target, 10)]:
+            db_cursor.execute("UPDATE products SET name=%s||name, case_size_lb=%s WHERE id=%s",
+                              (f"Graham Cracker Crumbs {size} LB ", size, product["id"]))
+    else:
+        db_cursor.execute("UPDATE products SET pack_format='bagged' WHERE id=%s", (target["id"],))
+    db_cursor.execute("INSERT INTO lots(product_id,lot_code) VALUES (%s,'SECOND') RETURNING id", (source["id"],))
+    second = db_cursor.fetchone()["id"]
+    db_cursor.execute("INSERT INTO transactions(type) VALUES ('receive') RETURNING id")
+    db_cursor.execute("INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,100)",
+                      (db_cursor.fetchone()["id"], source["id"], second))
+    data = body("pack", items)
+    day = data["occurred_at"][:10]
+    ids = [source["lot_id"], second]
+    if crumb:
+        data.update(emptied_bags=[dict(lot_id=i, bags=1) for i in ids], cases=9)
+    else:
+        data.update(source_lot_ids=ids, best_by="2030-06-01", undated=True)
+    draft = prepare(client, "pack", data, key)
+    assert not any(w['code']=='CASE_LOT_DIFFERS' for w in draft['warnings'])
+    assert draft["can_commit"], draft
+    result = commit(client, draft, key).json()
+    assert result.get("output_lot_code") == day, result
+    assert commit(client, draft, key).json()["replayed"]
+    db_cursor.execute("SELECT lot_id,quantity_lb FROM transaction_lines WHERE transaction_id=%s", (result["transaction_id"],))
+    lines = {r["lot_id"]: float(r["quantity_lb"]) for r in db_cursor.fetchall()}
+    assert lines == {ids[0]: -50 if crumb else -5, second: -50 if crumb else -5,
+                     result["output_lot_id"]: 90 if crumb else 10}
+    for query in (["day="+day] if crumb else ["day=2030-06-01", "undated=true"]):
+        found = client.get("/entry/packed?"+query, headers=headers(key))
+        assert found.status_code == 200, found.text
+        row, = [r for r in found.json()["packs"] if r["receipt_number"] == result["receipt_number"]]
+        assert row["sources"] == [source["lot_code"], "SECOND"]
+        assert row["details"] == result["daily_pack"]
+        if crumb:
+            assert row["details"]["loss_lb"] == 10

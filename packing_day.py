@@ -1,0 +1,49 @@
+"""Daily packs use the signed ticket and the product + lot identity."""
+import re
+from fastapi import HTTPException
+
+
+def plan(payload, source, target, day):
+    bags = payload.get("emptied_bags")
+    pouch = target.get("pack_format") == "bagged" or re.search(r"\d\s*[x×X]\s*\d", target["name"])
+    if bags:
+        if (not all(re.search(r"graham.*crumb", p["name"], re.I) for p in (source, target))
+                or target.get("parent_batch_product_id") != source["id"]
+                or float(target.get("case_size_lb") or 0) != 10
+                or not re.search(r"\b50\s*lb", source["name"], re.I)
+                or payload.get("case_weight_lb") not in (None, 10)
+                or any(payload.get(k) for k in ("lot_allocations", "source_lot_ids", "best_by", "undated"))):
+            raise HTTPException(422, "Use emptied bags only for 50 lb graham crumbs packed into 10 lb cases.")
+        pounds = sum(b["bags"] for b in bags) * 50
+        return dict(day=day.isoformat(), emptied_bags=bags, input_lb=pounds,
+                    loss_lb=pounds - payload["cases"] * 10)
+    if pouch:
+        return dict(day=day.isoformat(), best_by=payload.get("best_by"), undated=bool(payload.get("undated")))
+    if payload.get("best_by") or payload.get("undated"):
+        raise HTTPException(422, "Choose a pouch product to record the printed date.")
+
+
+def lookup(cur, day, undated):
+    # Use the frozen specification, never infer a date from the current catalog.
+    cur.execute("""
+        SELECT t.receipt_number, p.id AS product_id, p.name, l.lot_code, w.payload->'cases' AS cases,
+               w.payload->'specification'->'daily_pack' AS details,
+               ARRAY(SELECT src.lot_code FROM ledger_current_transaction_lines i JOIN lots src ON src.id=i.lot_id
+                     WHERE i.transaction_id=t.id AND i.quantity_lb<0
+                       AND i.product_id=(w.payload->>'source_product_id')::int ORDER BY src.id) AS sources,
+               ARRAY(SELECT DISTINCT m.business_date FROM ledger_current_transaction_lines i
+                     JOIN ledger_current_transaction_lines made ON made.lot_id=i.lot_id AND made.quantity_lb>0
+                     JOIN ledger_current_transactions m ON m.id=made.transaction_id
+                     WHERE i.transaction_id=t.id AND i.quantity_lb<0
+                       AND i.product_id=(w.payload->>'source_product_id')::int
+                       AND m.type='make' AND m.effective_status='posted' ORDER BY 1) AS baked
+        FROM transactions t JOIN ledger_current_transactions c ON c.id=t.id
+        JOIN write_tickets w ON w.id=t.ticket_id
+        JOIN ledger_current_transaction_lines o ON o.transaction_id=t.id AND o.quantity_lb>0
+        JOIN lots l ON l.id=o.lot_id JOIN products p ON p.id=o.product_id
+        WHERE t.type='pack' AND t.status='posted' AND c.effective_status='posted'
+          AND ((%s AND w.payload#>>'{specification,daily_pack,undated}'='true')
+            OR %s IN (w.payload#>>'{specification,daily_pack,day}',w.payload#>>'{specification,daily_pack,best_by}'))
+        ORDER BY t.occurred_at DESC,t.id DESC
+    """, (undated, day.isoformat() if day and not undated else None))
+    return cur.fetchall()

@@ -18,6 +18,7 @@ import kosher_oats
 import baking_date
 import batch_yield
 import pack_lot_list
+import packing_day
 import receive_matching
 import receive_new_lot
 import receive_delivery
@@ -253,7 +254,15 @@ class LotAllocation(IdInput):
     quantity_lb: confloat(gt=0)
 
 
+class BagCount(IdInput):
+    lot_id: PositiveId
+    bags: conint(strict=True, gt=0, le=100000)
+
+
 class PackPrepareRequest(ActionPrepareRequest):
+    best_by: Optional[date] = None
+    undated: Optional[StrictBool] = None
+    emptied_bags: Optional[List[BagCount]] = Field(None, min_length=1, max_length=20)
     note: Optional[str] = Field(None, max_length=2000)
     lot_confirmations: List[a5.LotConfirmation] = Field(default_factory=list)
     source_product_id: PositiveId
@@ -1038,6 +1047,10 @@ def register_routes(app, api):
             payload.pop('weighed_output_lb', None)  # unchanged payload/hash for unweighed makes
         if action == 'make' and payload.get('coconut_product_id') is None:
             payload.pop('coconut_product_id', None)  # unchanged payload/hash for makes that do not name one
+        if action == 'pack':
+            for field in ('best_by', 'undated', 'emptied_bags'):
+                if payload.get(field) is None:
+                    payload.pop(field, None)
         if action == 'pack' and payload.get('finishes_batch') is None:
             payload.pop('finishes_batch', None)      # unchanged payload/hash for other pack callers
         if action in ('make', 'pack'):
@@ -1147,10 +1160,16 @@ def register_routes(app, api):
                 warnings.append(draft['kosher_hold'])        # card 02.5 (105): saved, held, Michael emailed
             if action == 'pack' and draft.get('pack_hold'):
                 warnings.append(draft['pack_hold'])          # 105: the packed lot inherits the batch's hold
-            if action in ('make', 'pack') and draft:
+            if action in ('make', 'pack') and draft and not draft.get('daily_pack'):
                 warnings.extend(baking_date.notes(cur, action, payload, draft,   # B61/B62: notes only, never a block
                                                   event_time.astimezone(api.PLANT_TIMEZONE).date()))
             if action == 'pack':
+                daily = draft.get("daily_pack") or {}
+                if "loss_lb" in daily:
+                    amount = daily["loss_lb"]
+                    warnings.append(dict(code="REPACK_LOSS", requires_ack=False,
+                                         message=f"Repacking loss: {amount} lb.",
+                                         message_es=f"Merma al reempacar: {amount} lb."))
                 warnings.extend(batch_yield.warnings(draft))     # coconut batch yield rule (110)
             draft['entry_timing'] = entry_timing
             return issue_ticket(api, cur, actor=actor, action=action, payload=payload, draft=draft,
@@ -1172,6 +1191,11 @@ def register_routes(app, api):
     @app.post('/make/prepare')
     def prepare_make(req: MakePrepareRequest, request: Request, _: bool = Depends(api.verify_api_key)):
         return prepare('make', req, request)
+
+    @app.get('/entry/packed')
+    def packed(day: Optional[date] = None, undated: bool = False, _: bool = Depends(api.verify_api_key)):
+        with api.get_transaction() as cur:
+            return {"packs": packing_day.lookup(cur, day, undated)}
 
     @app.post('/pack/prepare')
     def prepare_pack(req: PackPrepareRequest, request: Request, _: bool = Depends(api.verify_api_key)):

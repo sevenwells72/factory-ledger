@@ -2993,6 +2993,7 @@ def _capture_readonly_diagnostics() -> dict:
 DASHBOARD_KEY_ALLOWLIST = frozenset({
     ("POST", "/resolve"),  # A4: read-only resolution, shared by every client.
     ("GET", "/aliases"),
+    ("GET", "/entry/packed"),
     ("GET", "/entry/lots"),  # Pilot lot choices; SELECT-only, no confirmation.
     ("GET", "/entry/make-products"),  # Make screen autocomplete; SELECT-only.
     # Who am I (FR-15). Read-only, returns nothing but the caller's own
@@ -9625,7 +9626,7 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
     return response
 
 
-def _pack_preview_core(cur, req, *, source=None, target=None):
+def _pack_preview_core(cur, req, *, bag_lb=None, source=None, target=None):
     source = source if source is not None else resolve_product_full(cur, req.source_product)
     target = target if target is not None else resolve_product_full(cur, req.target_product)
     kosher_tiers.refuse_batch_pack(target)
@@ -9662,7 +9663,7 @@ def _pack_preview_core(cur, req, *, source=None, target=None):
             )
             allocations.append({"lot_id": matched['lot_id'], "lot_code": matched['lot_code'], "available_lb": physical, "takeable_lb": takeable, "allocated_lb": alloc.quantity_lb, "sufficient": physical >= alloc.quantity_lb})
         alloc_total = sum(a['allocated_lb'] for a in allocations)
-        if abs(alloc_total - total_lb) > 0.01:
+        if abs(alloc_total - (bag_lb or total_lb)) > 0.01:
             return JSONResponse(status_code=400, content={"error": f"Lot allocations sum to {_fmt_quantity(alloc_total)} lb but {_fmt_quantity(total_lb)} lb needed ({req.cases} cases x {_fmt_quantity(case_weight)} lb)"})
     else:
         plan = _takeable_deduction_plan(available_lots, total_lb)
@@ -9690,7 +9691,7 @@ def _pack_preview_core(cur, req, *, source=None, target=None):
 
     allocation_warning = _allocation_observe_warning(
         "Pack",
-        total_lb,
+        bag_lb or total_lb,
         can_pack,
         reserved_taken,
         reservation_summary,
@@ -9723,7 +9724,7 @@ def _pack_preview_core(cur, req, *, source=None, target=None):
     return result
 
 
-def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, source=None, target=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, note=None, kosher_override=None):
+def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, bag_lb=None, source=None, target=None, ticket_id=None, receipt_number=None, require_new_lot=False, input_plan=None, note=None, kosher_override=None):
     yashan_season.lock_for_posting(cur)  # same guard for legacy and ticket postings
     source = source if source is not None else resolve_product_full(cur, req.source_product)
     target = target if target is not None else resolve_product_full(cur, req.target_product)
@@ -9786,7 +9787,7 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
             )
             alloc_plan.append((lot, alloc.quantity_lb))
         alloc_total = sum(qty for _, qty in alloc_plan)
-        if abs(alloc_total - total_lb) > 0.01:
+        if abs(alloc_total - (bag_lb or total_lb)) > 0.01:
             raise HTTPException(400, f"Allocations sum to {_fmt_quantity(alloc_total)} lb, need {_fmt_quantity(total_lb)} lb ({req.cases} cases x {_fmt_quantity(case_weight)} lb)")
     else:
         plan = _takeable_deduction_plan(lots, total_lb)
@@ -9801,14 +9802,14 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
 
     allocation_warning = _allocation_observe_warning(
         "Pack",
-        total_lb,
+        bag_lb or total_lb,
         can_pack,
         reserved_taken,
         reservation_summary,
     )
     _enforce_allocation_takeable(
         "Pack",
-        total_lb,
+        bag_lb or total_lb,
         can_pack,
         reserved_taken,
         reservation_summary,
@@ -9843,7 +9844,9 @@ def _pack_commit_core(cur, req, request, occurred_at, created_at_source, *, sour
         RETURNING id, occurred_at, business_date
     """, (
         now,
-        f"Pack {req.cases} cases of {target['name']} from {source['name']} lots: {source_lot_summary}" + ("\n" + note if note else ""),
+        f"Pack {req.cases} cases of {target['name']} from {source['name']} lots: {source_lot_summary}"
+        + (f"\nGraham crumb repack loss: {bag_lb - total_lb:g} lb" if bag_lb else "")
+        + ("\n" + note if note else ""),
         occurred_at, created_at_source, _operator_id(request), ticket_id, receipt_number,
         _entered_by_actor_id(request), kosher_tiers.tier(target), is_downgrade,
     ))
