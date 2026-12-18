@@ -4,8 +4,17 @@ import pytest
 from tests.test_person_notices import actors, client, headers, items, migrated, notices_on, people, rows
 
 pytestmark = pytest.mark.db
-UP = Path('migrations/200_stock_levels.sql').read_text()
-DOWN = Path('migrations/down/200_stock_levels_down.sql').read_text()
+UP = Path('migrations/180_stock_levels.sql').read_text()
+DOWN = Path('migrations/down/180_stock_levels_down.sql').read_text()
+
+
+def test_migration_can_run_down_twice(db_cursor):
+    for migration in (UP, DOWN, DOWN, UP):
+        db_cursor.execute(migration)
+    db_cursor.execute("SELECT to_regclass('public.stock_level_proposals') AS table_name")
+    assert db_cursor.fetchone()['table_name'] == 'stock_level_proposals'
+    db_cursor.execute("SELECT 1 FROM migration_markers WHERE name='180_stock_levels'")
+    assert db_cursor.fetchone()
 
 
 def test_list_and_independent_approvals(client, actors, items, notices_on, db_cursor):
@@ -50,6 +59,21 @@ def test_list_and_independent_approvals(client, actors, items, notices_on, db_cu
     db_cursor.execute("SELECT 1 FROM low_stock_alerts WHERE id=%s", (pid,))
     assert db_cursor.fetchone()
     assert len(rows(db_cursor,kind='stock_levels')) == 1
+
+
+def test_proposal_saves_when_notices_are_off(client, actors, people, items, db_cursor):
+    db_cursor.execute(UP)
+    db_cursor.execute("SELECT 1 FROM migration_markers WHERE name='109_person_notices'")
+    assert not db_cursor.fetchone()
+    list_id = str(uuid4())
+    product_id = items['ingredient']['id']
+    response = client.post('/stock-levels', headers=headers(actors['floor']['key']), json={
+        'list_id': list_id, 'items': [dict(product_id=product_id, amount=150)]})
+    assert response.status_code == 200, response.text
+    assert response.json()['saved'] == 1
+    db_cursor.execute("SELECT product_id,proposed,submitted_by FROM stock_level_proposals WHERE list_id=%s",
+                      (list_id,))
+    assert db_cursor.fetchall() == [dict(product_id=product_id, proposed=150, submitted_by=actors['floor']['id'])]
 
 
 def test_unavailable_and_invalid_lists(client, actors, notices_on, db_cursor, items):

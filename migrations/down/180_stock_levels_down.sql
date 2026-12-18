@@ -1,7 +1,9 @@
 -- Preserve all reviewed and pending lists. Never silently undo a decision.
 DO $$ BEGIN
- IF EXISTS (SELECT 1 FROM stock_level_proposals) THEN
-   RAISE EXCEPTION 'Stock proposals exist. Keep the decisions and roll back the screen only.';
+ IF to_regclass('public.stock_level_proposals') IS NOT NULL THEN
+   IF EXISTS (SELECT 1 FROM stock_level_proposals) THEN
+     RAISE EXCEPTION 'Stock proposals exist. Keep the decisions and roll back the screen only.';
+   END IF;
  END IF;
 END $$;
 CREATE OR REPLACE VIEW public.low_stock_alerts WITH (security_invoker = true) AS
@@ -29,4 +31,4 @@ CREATE OR REPLACE VIEW public.low_stock_alerts WITH (security_invoker = true) AS
  HAVING (COALESCE(sum(tl.quantity_lb), (0)::numeric) < (100)::numeric)
   ORDER BY COALESCE(sum(tl.quantity_lb), (0)::numeric);
 DROP TABLE IF EXISTS stock_level_proposals;
-DELETE FROM migration_markers WHERE name='200_stock_levels';
+DELETE FROM migration_markers WHERE name='180_stock_levels';

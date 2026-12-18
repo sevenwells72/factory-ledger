@@ -3,6 +3,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
+from psycopg2.extras import execute_values
 from pydantic import BaseModel, Field
 
 import permissions
@@ -33,7 +34,7 @@ def person(api, cur, request, required=None):
             or (name == 'Michael' and permissions.role_of(me) not in (permissions.OWNER, permissions.SELECTED_OWNER))):
         raise HTTPException(403, dict(message='Arturo proposes levels. Only Michael approves them.',
                                       message_es='Arturo propone los niveles. Solo Michael los aprueba.'))
-    cur.execute("SELECT 1 FROM migration_markers WHERE name='200_stock_levels'")
+    cur.execute("SELECT 1 FROM migration_markers WHERE name='180_stock_levels'")
     if not cur.fetchone():
         raise HTTPException(409, dict(message='Low stock review is not available yet.',
                                       message_es='La revisión de existencias bajas aún no está disponible.'))
@@ -66,7 +67,7 @@ def register_routes(app, api):
             amounts = {i.product_id: i.amount for i in body.items}
             if len(amounts) != len(body.items):
                 conflict()
-            cur.execute("SELECT pg_advisory_xact_lock(200,1)")
+            cur.execute("SELECT pg_advisory_xact_lock(180,1)")
             cur.execute("SELECT product_id,proposed FROM stock_level_proposals WHERE list_id=%s", (key,))
             previous = {r['product_id']: r['proposed'] for r in cur.fetchall()}
             if previous:
@@ -74,22 +75,21 @@ def register_routes(app, api):
                     conflict()
                 return dict(saved=len(previous))
             cur.execute("""SELECT id FROM products WHERE id=ANY(%s) AND COALESCE(active,true)
-                           AND type IN %s ORDER BY id FOR UPDATE""", (list(amounts), PRODUCT_CATEGORIES))
+                           AND type IN %s ORDER BY id FOR SHARE""", (list(amounts), PRODUCT_CATEGORIES))
             if len(cur.fetchall()) != len(amounts):
                 conflict()
-            for product_id, amount in amounts.items():
-                cur.execute("""INSERT INTO stock_level_proposals(list_id,product_id,proposed,submitted_by)
-                               VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id""",
-                            (key, product_id, amount, actor))
-                if not cur.fetchone():
-                    conflict()
-            if not person_notices.notify(api, cur, to=['Michael'], kind='stock_levels',
+            execute_values(cur, """INSERT INTO stock_level_proposals(list_id,product_id,proposed,submitted_by)
+                                   VALUES %s ON CONFLICT DO NOTHING RETURNING id""",
+                           [(key, product_id, amount, actor) for product_id, amount in amounts.items()],
+                           page_size=len(amounts))
+            if len(cur.fetchall()) != len(amounts):
+                conflict()
+            person_notices.notify(api, cur, to=['Michael'], kind='stock_levels',
                     source_key='stock_levels:'+key, subject='Low stock amounts are ready for review',
                     body='Arturo sent a list. Review each amount and approve or change it.',
                     subject_es='Hay niveles de existencias bajas para revisar',
                     body_es='Arturo envió una lista. Revisa cada cantidad y apruébala o cámbiala.',
-                    link='stock-levels.html'):
-                conflict()
+                    link='stock-levels.html')
             return dict(saved=len(amounts))
 
     @app.post('/stock-levels/{proposal_id}/approve')
