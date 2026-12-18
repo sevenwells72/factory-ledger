@@ -19,7 +19,9 @@ ROOT = Path.cwd()
 sys.path.insert(0, str(ROOT))
 URL = os.environ['TEST_DATABASE_URL']
 parsed = urlsplit(URL)
-assert parsed.hostname == '127.0.0.1' and parsed.path.startswith('/fl_pilotux_')
+if parsed.query or not parsed.path.startswith('/factory_ledger_test') or not parsed.path[1:].isidentifier():
+    raise ValueError('Use a dedicated local factory_ledger_test database')
+assert parsed.hostname == '127.0.0.1' and parsed.path.startswith('/factory_ledger_test_pilotux_')
 os.environ.update(DATABASE_URL=URL, API_KEY='pilotux-master', DASHBOARD_API_KEY='pilotux-read', ASSISTANT_ENABLED='0', ENVIRONMENT='test', EVIDENCE_STORAGE_DIR=tempfile.mkdtemp(prefix='fl_pilotux_evidence_'))
 for name in ('OPENAI_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'):
     os.environ.pop(name, None)

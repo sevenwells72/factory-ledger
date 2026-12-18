@@ -1,0 +1,22 @@
+# Saved customer orders and manual confirmation
+
+Use migration 121 in a single transaction after the person choices (091), notices (109) and the usual order ticket schema. The application database owner reads the two private tables. No anonymous or authenticated web grants are needed. The protected source file is stored inside the database. Include the two tables in backup and retention planning. No bucket or inbound email configuration is needed.
+
+## Before use
+
+- Test the migration and the existing Office permission flow in an isolated environment. The dashboard needs its usual writes setting and a recognized office or owner identity. A name button has the same identity assurance as other Office writes. These actions do not add a PIN.
+- Apply the marker before exposing the UI. The marker enables drafts independently of customer mail. The old New order path without a draft or source file still uses the existing rules.
+- The existing weekday job runs `scripts/notice_reminders.py` at 8 AM New York time. It uses the existing notice people, email delivery and dashboard link settings. Keep the job and web application on the same release. Draft reminders count from the first save, with the first full working day ending at 11:59 PM. A Friday save appears Tuesday for the office and Wednesday for the owner. Editing does not restart the clock.
+- The reminders contain a count and a link. They never contain an original, customer message, prices or a link that bypasses sign-in.
+
+## Customer email is off by default
+
+Set `ORDER_CONFIRMATION_EMAIL_ENABLED` to exactly `1` on the web application only after separate approval. Use the existing `RESEND_API_KEY` and `RECONCILIATION_EMAIL_FROM` for a verified sender. The reply address comes from the office lead's row in `notice_people`. The address must be valid and different from the sender. The existing staff sender also uses `ALERT_EMAIL_TO` for the owner and `DASHBOARD_URL` for links. Customer mail never falls back to those recipients. No additional scheduler is needed.
+
+Before enabling, test using a fake transport. Review an order, check the customer and address, and check the English text against the ordered goods. Recording an order, loading the screen, reloading it and running the reminder job never send customer mail.
+
+An attempt stores its reviewed envelope, actor and time before making the provider call. A successful result records the provider reference and time of acceptance. A previous success needs explicit repeat confirmation. A definitive failure allows a fresh preview. A timeout or interrupted request remains uncertain and blocks retries. Check the provider by attempt and time before considering any further action. There is no automated resend or operator override for uncertain delivery.
+
+## Rollback
+
+Turn off the customer switch, pause access to the new actions, allow pending sends to finish and check for unfinished work. In one transaction use `migrations/down/121_order_drafts_down.sql`. It removes the marker, dropping only empty tables. If either table contains evidence, both are retained under their existing restrictions. Roll back the UI and API together. Reapply the up file to restore access. No new order, shipment or stock record is reversed by this rollback.

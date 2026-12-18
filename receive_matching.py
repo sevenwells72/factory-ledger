@@ -128,6 +128,46 @@ def po_matches(cur, po, supplier_id, product_id):
     return [r['id'] for r in cur.fetchall()]
 
 
+def purchase_oats(cur, ids, mark, *, picked=False):
+    """Return candidates and an optional mismatched row for the notice only.
+
+    Narrow within a single purchase, never across unrelated orders. Keep the
+    original notice-only policy for legacy, independent expected receipts.
+    """
+    if not mark or not ids:
+        return ids, None
+    cur.execute("SELECT to_regclass('public.purchase_order_items') AS installed")
+    if not cur.fetchone()['installed']:
+        return ids, None
+    cur.execute("""SELECT purchase_id FROM purchase_order_items
+                   WHERE expected_id=ANY(%s)""", (ids,))
+    purchases = [r['purchase_id'] for r in cur.fetchall()]
+    if len(purchases) != len(ids) or len(set(purchases)) != 1:
+        return ids, None
+    # For a manual choice even a purchase without a number has a stable identity.
+    supplier_joins.query(cur, """SELECT er.id,er.oats_kind FROM purchase_order_items i
+        JOIN expected_receipts er ON er.id=i.expected_id
+        JOIN expected_receipts chosen ON chosen.id=%s
+        WHERE i.purchase_id=%s AND er.product_id=chosen.product_id AND er.status='open'
+          AND fl_supplier_id(er.supplier_id)=fl_supplier_id(chosen.supplier_id)
+          AND (%s OR er.id=ANY(%s)) ORDER BY er.id""", (ids[0], purchases[0], picked, ids))
+    rows = cur.fetchall()
+    exact = [r['id'] for r in rows if r['oats_kind'] == mark]
+    if exact:
+        return exact, None
+    if rows and all(r['oats_kind'] for r in rows):
+        return [], rows[0]['id']
+    return ids, None
+
+
+def unmatched_oats(cur, payload, how):
+    if not payload.get('oats_kind') or how not in ('picked', 'po_number'):
+        return None
+    ids = ([payload['order_id']] if how == 'picked' else
+           po_matches(cur, payload['po_number'], payload['supplier_id'], payload['product_id']))
+    return purchase_oats(cur, ids, payload['oats_kind'], picked=how=='picked')[1]
+
+
 def recheck_po_match(cur, payload, er_id, supplier_id, product_id):
     """At commit: keep a PO match only if it still holds; else the delivery is saved unmatched.
 
@@ -140,7 +180,8 @@ def recheck_po_match(cur, payload, er_id, supplier_id, product_id):
     cur.execute('SELECT id FROM expected_receipts WHERE id=%s FOR UPDATE', (er_id,))
     if not cur.fetchone():
         return None
-    return er_id if po_matches(cur, payload.get('po_number'), supplier_id, product_id) == [er_id] else None
+    ids = po_matches(cur, payload.get('po_number'), supplier_id, product_id)
+    return er_id if purchase_oats(cur, ids, payload.get('oats_kind'))[0] == [er_id] else None
 
 
 def choose(cur, payload, product_id, supplier_id):
@@ -162,12 +203,14 @@ def choose(cur, payload, product_id, supplier_id):
             _fail(422, 'ORDER_PRODUCT_MISMATCH',
                   'That order is for another item. Pick the order line for this item, or "None of these". Nothing was recorded.',
                   'Ese pedido es de otro artículo. Elige la línea de este artículo, o "Ninguno de estos". No se registró nada.')
-        return row['id'], 'picked'
+        ids, _ = purchase_oats(cur, [row['id']], payload.get('oats_kind'), picked=True)
+        return (ids[0] if len(ids)==1 else None), 'picked'
     # "None of these" is Arturo's explicit choice: it wins over a typed PO (kept as evidence).
     if payload.get('no_order_match'):
         return None, 'none_of_these'
     if clean(payload.get('po_number')):
         found = po_matches(cur, payload['po_number'], supplier_id, product_id)
+        found, _ = purchase_oats(cur, found, payload.get('oats_kind'))
         return (found[0] if len(found) == 1 else None), 'po_number'
     return None, 'no_po'
 
@@ -177,8 +220,12 @@ def draft_info(cur, payload, er_id, how, *, oats_kind=None, photos=()):
     po = clean(payload.get('po_number'))
     info = {'how': how, 'po_number': po, 'matched': er_id is not None, 'expected_receipt_id': er_id}
     warnings = []
+    notice_id = er_id or unmatched_oats(cur, payload, how)
     if er_id is None:
-        if how == 'po_number':
+        if notice_id:
+            en = 'No open line has this oats mark. FL will save the delivery unmatched and leave the other line open.'
+            es = 'Ninguna línea abierta tiene esta marca de avena. FL guardará la entrega sin vincular y dejará abierta la otra línea.'
+        elif how == 'po_number':
             en = (f'No open order of this supplier for this item has PO {po}. FL will save the delivery as '
                   'unmatched and tell Luz; she links it to its order.')
             es = (f'Ningún pedido abierto de este proveedor para este artículo tiene el PO {po}. FL guardará la '
@@ -187,8 +234,8 @@ def draft_info(cur, payload, er_id, how, *, oats_kind=None, photos=()):
             en = 'No order chosen. FL will save the delivery as unmatched and tell Luz; she links it to its order.'
             es = 'No se eligió pedido. FL guardará la entrega sin pedido y avisará a Luz; ella la vinculará a su pedido.'
         warnings.append({'code': 'DELIVERY_UNMATCHED', 'message': en, 'message_es': es, 'requires_ack': False})
-    else:
-        cur.execute('SELECT oats_kind FROM expected_receipts WHERE id=%s', (er_id,))
+    if notice_id:
+        cur.execute('SELECT oats_kind FROM expected_receipts WHERE id=%s', (notice_id,))
         row = cur.fetchone()
         marked = row and row.get('oats_kind')
         if marked and oats_kind and marked != oats_kind:
@@ -231,7 +278,7 @@ def _due(occurred_at, api):
 
 
 def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, product, supplier_id, payload,
-                  er_id, how, photos, actor_id, occurred_at, lot_code=None):
+                  er_id, how, photos, actor_id, occurred_at, lot_code=None, shared=False):
     """Record the match and paperwork; open the photo-missing item; tell Luz (and Michael).
     Runs in the posting transaction. Notices never undo the save (person_notices.notify)."""
     note = clean(payload.get('no_paperwork_note'))
@@ -254,7 +301,7 @@ def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, produc
     result = {'order_match': {'how': how, 'po_number': po, 'matched': er_id is not None, 'expected_receipt_id': er_id},
               'paperwork': paperwork, 'no_paperwork_note': note, 'photo_missing_exception_id': None}
     receipt_link = f'receipt.html?number={receipt_number}' if receipt_number else 'unmatched-deliveries.html'
-    if missing:
+    if missing and not shared:
         owner = actor_id if person_notices.name_of(cur, actor_id) else (
             person_notices.recipient_actor(cur, 'Arturo') or actor_id)
         due = _due(occurred_at, api)
@@ -279,7 +326,7 @@ def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, produc
                               body_es=(f'Se guardó una entrega sin su foto: {que}. La foto debe adjuntarse antes de '
                                        'las 23:59 de hoy; queda en la lista de revisión hasta que se adjunte.'),
                               link='exceptions.html')
-    if note:
+    if note and not shared:
         person_notices.notify(api, cur, to=['Luz'], kind='no_paperwork', source_key=f'no_paperwork:{transaction_id}',
                               subject=f'No paperwork came with a delivery: {what}',
                               body=f'No paperwork came with this delivery: {what}. What happened: {note}',
@@ -298,8 +345,9 @@ def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, produc
                               body_es=f'{dicho}Esta entrega está guardada y se puede usar, pero no está vinculada a '
                                       'un pedido. Vincúlala en la página Entregas sin pedido.',
                               link='unmatched-deliveries.html')
-    else:
-        oats_notice(api, cur, er_id, oats_kind, transaction_id, what, que)
+    notice_id = er_id or unmatched_oats(cur, payload, how)
+    if notice_id:
+        oats_notice(api, cur, notice_id, oats_kind, transaction_id, what, que)
     return result
 
 
@@ -631,9 +679,12 @@ def register_routes(app, api):
                             product_id: Optional[int] = Query(None, gt=0), _: bool = Depends(api.verify_api_key)):
         _me(api, request)
         with api.get_transaction() as cur:
+            import receive_delivery
+            delivery_available=receive_delivery.active(cur)
             if not active(cur):
-                return dict(_off(), orders=[])
-            return {'available': True, 'orders': open_orders(cur, supplier_id, product_id)}
+                return dict(_off(), orders=[],delivery_available=delivery_available)
+            return {'available': True, 'orders': open_orders(cur, supplier_id, product_id),
+                    'delivery_available':delivery_available}
 
     # Left out of the published API description: the Receive screen is its only reader.
     @app.get('/receive/by-paperwork', include_in_schema=False)
