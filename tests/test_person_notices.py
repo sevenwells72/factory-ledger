@@ -1,7 +1,7 @@
 """Notices for each person (migration 109, person_notices.py), LOCAL test database only.
 
 Owner decisions: notices are emailed to each person right away at any hour and kept
-in a list inside FL (2026-12-09, 2026-12-11); Luz = luz@cnscoinc.com, Michael = the
+in a list inside FL (2026-12-09, 2026-12-11); Luz = office@example.com (example), Michael = the
 address that gets his hold emails today (ALERT_EMAIL_TO), Arturo has no email: his
 notices are in his list only (2026-12-14). Michael's existing emails keep coming as
 now and also appear in his list (2026-12-11). Daily reminders at 8 AM New York,
