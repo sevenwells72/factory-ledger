@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:49 — B56 Confirm actual staged substitutes on Make
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `formula_entry.py`, `ingredient_staging.py`, `tests/test_ingredient_staging.py`, `tests/test_update_notice.js`, `ticket_actions.py`
+- **What changed:** Offer staged substitutes with explicit confirmation and show empty staging as a note.
+- **Why:** Keep actual lot evidence.
+
+---
+
 ## 2026-12-17 22:49 — B43 Separate Yoshon and regular staged oats
 - **File(s) changed:** `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `dashboard/make-formula.js`, `formula_entry.py`, `ingredient_staging.py`, `main.py`, `tests/test_ingredient_staging.py`, `ticket_actions.py`
 - **What changed:** Keep oat sections and eligible FIFO selections separate, retaining staging notes.
