@@ -4,7 +4,7 @@
    nothing ships and no stock moves. With migration 130 (card B11) the order is Ready when its pallets match
    or going out short is confirmed; FL decides that and the page says so. With migration 131 (card B65) an order
    that is Ready and going out short waits for the office: Luz or Michael choose "Ship as it is" here, and
-   nothing can be printed until then. With migration 133 (card B29) Arturo or Michael print the bill of lading
+   nothing can be printed until then. With migration 133 (card B29) any named person prints the bill of lading
    from here: the carrier's name is typed on the page and FL keeps a record of the print. Card B69: FL says
    for each paper whether it was printed and whether the order changed since; the page shows one line per
    paper, asks to print when the order is Ready, and has both print buttons. FL decides who may
@@ -157,11 +157,12 @@
     const actions=ui.el('div',undefined,box);actions.className='notice-actions';
     const slip=button(actions,'Print packing slip','Imprimir lista de empaque',data.papers_prompt&&state.packing_slip?.state!=='current');slip.dataset.slipPrint='';slip.disabled=slipBusy;slip.onclick=printSlip;
     // The bill of lading asks for the carrier's name first: this button opens that form, just below.
-    if(data.can_write&&data.pallets.length){const b=button(actions,'Print bill of lading','Imprimir conocimiento de embarque',data.papers_prompt&&state.bill_of_lading?.state!=='current');
+    if(data.can_print_papers&&data.pallets.length){const b=button(actions,'Print bill of lading','Imprimir conocimiento de embarque',data.papers_prompt&&state.bill_of_lading?.state!=='current');
       b.dataset.papersBill='';b.disabled=bill.busy;b.onclick=()=>{bill.open=true;render();content.querySelector('[data-bill-carrier]')?.focus();};}}
 
   function billOfLading(){
-    if(!data.bill_of_lading_available||!data.can_write||!data.pallets.length)return;
+    // Who may print is FL's answer (any named person, the rule of the bill's own route), not the right to enter pallets.
+    if(!data.bill_of_lading_available||!data.can_print_papers||!data.pallets.length)return;
     const box=ui.el('section',undefined,content);box.className='notice-item';box.dataset.bill='';
     ui.el('h2',ui.t('Bill of lading','Conocimiento de embarque'),box);
     // While a "Ready, short" order waits for the office nothing prints: the button is off, with the reason (FL refuses it anyway).

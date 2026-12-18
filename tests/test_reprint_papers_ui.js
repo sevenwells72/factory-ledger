@@ -18,7 +18,7 @@ const paper = (state, version = 2, by = 'Arturo') => ({ state, version, printed_
 const page = over => ({ available: true, order: { id: 7, order_number: 'SO-261210-001', customer: 'Sun & Stone', customer_po: '4471', ship_date: '2026-12-18', state: 'open' }, can_write: true,
   products: [{ product_id: 11, name: 'Granola 25 LB', unit: 'cases', case_size_lb: 25, ordered: 4, on_pallets: 4, difference: 0 }],
   pallets: [{ pallet_number: 1, lines: [entry] }], removed: [], shipped: [], status: 'matches', version: 'v-seen', short_confirmed: null, next_pallet_number: 2,
-  ready_from_pallets: true, ready_source: 'pallets', ready_short_approval: true, short_waiting: false, short_approval: null, bill_of_lading_available: true,
+  ready_from_pallets: true, ready_source: 'pallets', ready_short_approval: true, short_waiting: false, short_approval: null, bill_of_lading_available: true, can_print_papers: true,
   papers: { packing_slip: never, bill_of_lading: never }, papers_prompt: true, papers_enforced: false, ...over });
 async function run(pages, { lang = 'en', slip = () => 'the-slip', post = () => 'the-bill' } = {}) {
   const content = el('div'), notice = el('div'), gets = [], sent = [], notes = [], good = [], opened = [], urls = []; let next = 0, shown = 0;
@@ -142,10 +142,25 @@ test('Pallets page: nothing while 133 is off, for an order that is not open, or 
   const waiting = await run([page({ ready_source: 'pallets_short', short_waiting: true, status: 'short', papers_prompt: false })]);
   assert.equal(waiting.lines().length, 2); assert.equal(waiting.find('slipPrint'), undefined); assert.equal(waiting.find('papersBill'), undefined);
   assert.equal(waiting.find('papersLocked').textContent, 'Waiting for the office. Nothing can be printed yet.');
-  // Someone who may only look (Luz) can print the slip; the bill stays with Arturo or Michael, as before.
+  // "Ready, short", waiting, with changed papers: FL does not refuse Ship then, so the page does not say that it will.
+  const stuck = await run([page({ ready_source: 'pallets_short', short_waiting: true, status: 'short', papers_prompt: false, papers_enforced: false,
+    papers: { packing_slip: paper('changed'), bill_of_lading: paper('changed', 1) } })]);
+  assert.equal(stuck.find('papersEnforced'), undefined); assert.ok(stuck.find('papersLocked'));
+  // Luz may not enter pallets but may print both papers: FL says who may print, and the button and the carrier form follow it.
   const luz = await run([page({ can_write: false })]);
-  assert.ok(luz.find('slipPrint')); assert.equal(luz.find('papersBill'), undefined);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=9/);
+  assert.ok(luz.find('slipPrint') && luz.find('papersBill'));
+  luz.find('papersBill').onclick(); assert.equal(luz.find('billCarrier').maxLength, 80); assert.ok(luz.find('billPrint'));
+  const nobody = await run([page({ can_print_papers: false })]);
+  assert.ok(nobody.find('slipPrint')); assert.equal(nobody.find('papersBill'), undefined); assert.equal(nobody.find('bill'), undefined);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=10/);
+});
+
+test('Ship ticket: a draft blocked by changed papers has "Check again", which prepares the same entry once more', () => {
+  const ticket = read('ledger-ticket.js');
+  assert.match(ticket, /if\(b\.code==='PAPERS_CHANGED'\)\{const again=ui\.el\('button',ui\.t\('I printed them again\. Check again','Ya los imprimí\. Verificar otra vez'\),card\);again\.type='button';again\.className='primary';again\.dataset\.papersAgain='';again\.onclick=\(\)=>prepare\(\);\}/);
+  // It stands with the blocker's own words, inside the list of blockers of the draft.
+  assert.ok(ticket.indexOf("p.dataset.blocker=b.code||''") < ticket.indexOf("b.code==='PAPERS_CHANGED'"));
+  for (const name of ['entry.html', 'office.html', 'exceptions.html', 'receipt.html']) assert.match(read(name), /ledger-ticket\.js\?v=35"/);
 });
 
 // ---- Order page ----
