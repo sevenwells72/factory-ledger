@@ -8,8 +8,8 @@ Read `docs/process/COMPLETION-MODE.md` first. Take the first free job in your la
 |---|---|---|---|
 | 1 | 352 (six builds: practice recalls, clearer messages, join suppliers, paper type, week page) | Done | LIVE since 2026-12-17 (`ceceba12`, changelog row 418) |
 | 2 | 361 (three urgent fixes: 357, 358, 359) | Done | LIVE since 2026-12-17 7:14 PM (`b05a0a1f`, changelog row 421) |
-| 3 | 356 (test repairs), 351 (order drafts, database change 121) | Staging proof for 121, then Michael's one yes | Reviewed, ready |
-| 4 | 353 (purchase orders, 122), 354 (one receipt per delivery, 123), 355 (short shipments, 124) | Staging proof for 122 to 124, then Michael's one yes | Reviewed, ready |
+| 3 | 356 (test repairs), 351 (order drafts, database change 121) | Staging proof for 121, then Michael's one yes | LIVE 2026-12-17 7:46 PM ET (main `fda22007`, 121 applied) |
+| 4 | 353 (purchase orders, 122), 354 (one receipt per delivery, 123), 355 (short shipments, 124) | Staging proof for 122 to 124, then Michael's one yes | Released through pull request 377 (this change) |
 
 Groups 3 and 4 were already tested combined on the rehearsal branch, with database changes 121 to 124 run forward and back.
 
