@@ -229,6 +229,10 @@ def summarize_forward(cur, graph):
     order_ids = {order['sales_order_id'] for node in graph['lots'] for shipment in node['shipments']
                  for order in (shipment.get('sales_orders') or [])}
     orders = _order_customers(cur, order_ids)
+    cur.execute("""SELECT t.id, tx.business_date FROM ledger_current_transactions t JOIN transactions tx ON tx.id = t.id
+                   WHERE t.effective_status = 'posted' AND t.id = ANY(%s)""",
+                (sorted({shipment['transaction_id'] for node in graph['lots'] for shipment in node['shipments']}),))
+    left_on = {row['id']: row['business_date'] for row in _dicts(cur)}
     shipments = []
     for node in graph['lots']:
         for shipment in node['shipments']:
@@ -238,6 +242,7 @@ def summarize_forward(cur, graph):
                  if order['sales_order_id'] in orders), None)
             shipments.append({
                 'transaction_id': shipment['transaction_id'], 'shipped_date': shipment.get('shipped_date'),
+                'business_date': left_on.get(shipment['transaction_id']),     # shipped_date is the day it was typed in
                 'customer': customer, 'order_numbers': numbers or ([shipment['order_reference']]
                                                                    if shipment.get('order_reference') else []),
                 'lot_id': node['lot_id'], 'lot_code': node['lot_code'], 'product_id': node['product_id'],
@@ -310,8 +315,9 @@ def _new_deliveries(cur, lot_ids, cutoff):
 
 
 def _older_shipment(shipment, delivered):
-    """A shipment from an older lot is not tested, unless a new delivery had gone into that lot by then."""
-    day = shipment.get('shipped_date')
+    """A shipment from an older lot is not tested, unless a new delivery had gone into that lot by then.
+    Its own day decides, not the day it was typed in."""
+    day = shipment.get('business_date')
     return delivered is None or (day is not None and str(day) < str(delivered))
 
 

@@ -329,6 +329,7 @@ class FoundPrepareRequest(ActionPrepareRequest):
 
 
 class CommitRequest(BaseModel):
+    correction_reason: Optional[str] = Field(None, max_length=2000)
     attachment_id: Optional[PositiveId] = None
     attachment_ids: List[PositiveId] = Field(default_factory=list)
 
@@ -588,6 +589,14 @@ def receipt_detail(api, cur, number, actor=None):
         # The same live authorization used by prepare/commit drives UI buttons.
         # Anonymous/shared-key readers never gain a named-person write control.
         txn['allowed_actions'] = []
+        if actor and txn['effective_status']=='voided' and txn['type']=='ship':
+            import order_shipment_sync as sync
+            if sync.michael(cur, actor):
+                cur.execute('SELECT 1 FROM sales_order_shipments WHERE transaction_id=%s UNION ALL '
+                            'SELECT 1 FROM shipment_lines WHERE transaction_id=%s AND sales_order_line_id IS NOT NULL',
+                            (txn['id'],txn['id']))
+                if cur.fetchone():
+                    txn['allowed_actions'] = ['restore']
         if actor and actor.get('id') is not None and txn['effective_status'] == 'posted':
             import resolution_receipts
             try:
@@ -658,6 +667,8 @@ def receipt_detail(api, cur, number, actor=None):
             'draft': draft, 'response': response,
             'warnings': ticket['warnings'], 'acknowledged': ticket['acknowledged'],
             'transactions': transactions, 'lots': lots}
+    if (response or {}).get('restored_transaction_id'):
+        receipt['action']='restore'
     statuses = {t['effective_status'] for t in transactions}
     receipt['effective_status'] = ('voided' if statuses == {'voided'} else
                                    'partially_voided' if 'voided' in statuses else
@@ -724,6 +735,8 @@ def receipt_summaries(api, cur, day, *, actor_terms=None, action=None, status=No
     by_ticket = {row['id']: row for row in rows}
     for row in rows:
         row['actor'] = (row['draft'] or {}).get('actor')
+        if (row['response'] or {}).get('restored_transaction_id'):
+            row['action']='restore'
         row['transactions'] = []
         row['late_entry'] = bool(row['entered_at'] and row['happened_at'].astimezone(api.PLANT_TIMEZONE).date()
                                  != row['entered_at'].astimezone(api.PLANT_TIMEZONE).date())
@@ -1174,21 +1187,30 @@ def register_routes(app, api):
     @app.post('/tickets/{ticket}/commit')
     def commit_ticket(ticket: str, body: CommitRequest, request: Request,
                       _: bool = Depends(api.verify_api_key)):
+        return commit_checked(ticket,body,request)
+
+    def commit_checked(ticket, body, request, direct_void=None):
         actor = identity(api, request)
         with api.get_transaction() as cur:
-            return commit_one(cur, ticket, body, request, actor)
+            return commit_one(cur, ticket, body, request, actor, direct_void=direct_void)
 
     @app.post('/receive/delivery')
     def commit_delivery(body: receive_delivery.Delivery, request: Request, _: bool = Depends(api.verify_api_key)):
         with api.get_transaction() as cur:
             return receive_delivery.commit(api, cur, request, body, identity(api, request), commit_one)
 
-    def commit_one(cur, ticket, body, request, actor, shared_photos=None):
+    def commit_one(cur, ticket, body, request, actor, shared_photos=None, direct_void=None):
         cur.execute('SELECT * FROM write_tickets WHERE ticket_hash=%s FOR UPDATE', (token_hash(ticket),))
         row = cur.fetchone()
         if not row:
             fail(404, 'TICKET_NOT_FOUND', 'FL cannot find this draft. Check Today’s entries for a receipt before preparing another.',
                  message_es='FL no encuentra este borrador. Busca un recibo en las entradas de hoy antes de preparar otro.')
+        if direct_void is not None and (
+            row['action']!='void' or row['payload'].get('transaction_id')!=direct_void
+            or row['payload'].get('event_type')!='void' or not row['payload'].get('order_review')
+        ):
+            fail(409,'WRONG_VOID_REVIEW','Review this shipment before voiding it.',
+                 message_es='Revisa este envío antes de anularlo.')
         if row['actor_id'] is not None:
             # Same person AND same assurance: a selected name cannot commit a
             # credential-prepared draft (or the reverse).
@@ -1329,6 +1351,7 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             return receipt_detail(api, cur, receipt_number, identity(api, request))
 
+    app.state.commit_reviewed_void = commit_checked
     # A7 hook: the order prepares (ORDER_PREPARE_ROUTES) live in order_tickets.
     import order_tickets
     order_tickets.register_routes(app, api)
