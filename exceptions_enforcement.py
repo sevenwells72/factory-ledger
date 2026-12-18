@@ -494,7 +494,7 @@ def correction_review(api, action, product, quantity, *, book_balance_before=Non
     import stock_counts
     if (immediate and action == 'adjust' and reason_code in stock_counts.COUNT_REASONS
             and lb is not None and abs(lb) >= 25 and not is_large(lb)
-            and book_balance_before is not None and book_lb is not None and abs(lb)*10 > abs(book_lb)):
+            and book_balance_before is not None and book_lb is not None and abs(lb)*10 > abs(book_lb) + EPSILON):
         review['owner_email'] = True
         review['message'] = 'This count changes the lot by at least 25 lb and more than 10%. Michael gets an email.'
         review['message_es'] = 'Este conteo cambia el lote en al menos 25 lb y más del 10%. Michael recibe un correo.'
