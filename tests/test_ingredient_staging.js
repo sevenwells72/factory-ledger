@@ -20,8 +20,8 @@ test('staging requires a coconut label and submits only weekly differences', asy
         },
         t:en=>en,
         async request(path,body){
-          if(body){posts.push({path,body});return {id:posts.length,over_book_lb:3};}
-          return {available:true,labels:true,counting:true,snapshot:'shown',differences:[{name:'Oats',lot_code:'YY',transaction_id:12,difference_lb:4}],lots:[
+          if(body){posts.push({path,body});return {id:posts.length,over_book_lb:3,bag_warning:'excess'};}
+          return {available:true,bag_checks:true,labels:true,counting:true,snapshot:'shown',differences:[{name:'Oats',lot_code:'YY',transaction_id:12,difference_lb:4}],lots:[
             {name:'Coconut',id:5,lot_code:'CO',staged_lb:18,book_lb:25,coconut:true,labels:{A:10,B:8}},
             {name:'Oats',id:6,lot_code:'YY',staged_lb:7,book_lb:80,oats_section:'Yoshon'}
           ]};
@@ -37,10 +37,13 @@ test('staging requires a coconut label and submits only weekly differences', asy
     await page.getByText('Record movement').click();
     assert.equal(await page.evaluate(()=>posts.length),0);
     await page.getByLabel('Coconut supplier lot on bag').fill('00-ABC');
+    await page.getByLabel('Bags moved (if known)').fill('3');
     await page.getByText('Record movement').click();
     await page.getByText('Saved movement #1').waitFor();
     await page.getByText('3 lb over book stock. Flagged for review.').waitFor();
     assert.equal(await page.evaluate(()=>posts[0].body.bag_label),'00-ABC');
+    assert.equal(await page.evaluate(()=>posts[0].body.bags),3);
+    await page.getByText('More bags than arrived. Saved for Arturo to check.').waitFor();
     await page.getByText('Weekly count',{exact:true}).click();
     const second = page.locator('fieldset').filter({hasText:'· B ·'});
     await second.getByLabel('Actual lb').fill('0');

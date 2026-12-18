@@ -103,3 +103,37 @@ def test_void_keeps_prior_link_and_allows_replacement(client, paperwork, actors,
     from fastapi import HTTPException
     with pytest.raises(HTTPException,match='replacement receipt'):
         main._append_transaction_correction(db_cursor,first['transaction_id'],'restore','Restore',None,'Tester')
+
+
+def test_staging_warns_arturo_only_and_keeps_work_moving(client, actors, paperwork, db_cursor):
+    import ingredient_staging
+    for name in ('096_adjust_destinations','116_stock_counts','160_ingredient_staging','161_staging_counts','162_staged_coconut','164_coconut_bag_checks'):
+        db_cursor.execute(Path('migrations',name+'.sql').read_text())
+    done = arrival(client,actors,paperwork)
+    db_cursor.execute('SELECT lot_id FROM coconut_arrivals WHERE transaction_id=%s',(done['transaction_id'],))
+    lot = db_cursor.fetchone()['lot_id']
+    def move(label,bags,kind='stage'):
+        data = dict(lot_id=lot,kind=kind,pounds=3,bag_label=label,request_id=str(uuid4()),bags=bags)
+        def send(data):
+            return client.post('/ingredient-staging',headers=headers(actors['floor']['key']),json=data)
+        saved = send(data)
+        assert saved.status_code == 200, saved.text
+        assert send(data).json() == saved.json() | {'replayed':True}
+        assert send(data|dict(bags=(bags or 0)+1)).status_code == 409
+        return saved.json()['bag_warning']
+    assert not move('ABC01',2)
+    assert not move(' abc01 ',None,'return')
+    assert not ingredient_staging.layers(db_cursor,lot_id=lot)
+    assert not move('ABC01',2)
+    assert not move('ABC01',1,'return')
+    assert not move('ABC01',1)
+    assert not move('009',30)
+    assert move('abc01',1) == 'excess'
+    assert move('NOT-LISTED',None) == 'unlisted'
+    assert main.lot_on_hand(db_cursor,lot) == 50
+    assert sum(r['remaining'] for r in ingredient_staging.layers(db_cursor,lot_id=lot)) == 12
+    db_cursor.execute("SELECT recipient_name,body FROM notices WHERE kind='coconut_bag_check' ORDER BY id")
+    warnings = db_cursor.fetchall()
+    assert [r['recipient_name'] for r in warnings] == ['Arturo','Arturo']
+    assert '3 bags staged, 2 arrived' in warnings[0]['body']
+    assert 'NOT-LISTED' in warnings[1]['body']

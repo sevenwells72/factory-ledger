@@ -132,15 +132,18 @@ window.ingredientStaging = (ui, parent, invalidate) => {
         kind.onchange=()=>{when.disabled=kind.value!=='stage';};
       }
       const bag=field('Coconut supplier lot on bag','Lote del proveedor en la bolsa de coco','input');
+      const bags=field('Bags moved (if known)','Sacos movidos (si se sabe)','input');
+      Object.assign(bags,{type:'number',min:'1',step:'1'});
       const missing=field('No lot on label','Sin lote en la etiqueta','input');
       missing.type='checkbox';
       function labels(){
         const coconut=data.labels && data.lots.some(r=>r.id===Number(lot.value)&&r.coconut);
         bag.parentElement.hidden=missing.parentElement.hidden=!coconut;
+        bags.parentElement.hidden=bags.disabled=!coconut||!data.bag_checks;
         bag.required=coconut&&!missing.checked;
         bag.disabled=!bag.required;
       }
-      lot.onchange=()=>{bag.value='';missing.checked=false;labels();};
+      lot.onchange=()=>{bags.value=bag.value='';missing.checked=false;labels();};
       missing.onchange=labels;
       labels();
       const save = el('button', t('Record movement','Registrar movimiento'), form);
@@ -153,12 +156,19 @@ window.ingredientStaging = (ui, parent, invalidate) => {
         try {
           const result = await ui.request('/ingredient-staging', {
             ...(when && !when.disabled && when.value ? {happened_at:when.value}:{}),
+            ...(!bags.disabled && bags.value?{bags:Number(bags.value)}:{}),
             ...(!bag.parentElement.hidden?{bag_label:missing.checked?'No lot on label':bag.value}:{}),
             request_id:key, lot_id:Number(lot.value), kind:kind.value, pounds:pounds.value
           });
           if (!panel.isConnected) return;
           invalidate();
           status.textContent = t('Saved movement #','Movimiento guardado #') + result.id;
+          if(result.bag_warning==='unlisted') status.textContent+=t(
+            ' · Bag lot missing from the container list. Saved for Arturo to check.',
+            ' · El lote no figura en la lista. Guardado para que Arturo lo revise.');
+          if(result.bag_warning==='excess') status.textContent+=t(
+            ' · More bags than arrived. Saved for Arturo to check.',
+            ' · Hay más sacos de los recibidos. Guardado para que Arturo lo revise.');
           if (result.excess_return_lb) status.textContent += ' · ' + result.excess_return_lb +
             t(' lb returned above staging. Flagged for review.',' lb devueltas de más. Marcado para revisar.');
           if (result.over_book_lb) status.textContent += ' · ' + result.over_book_lb +

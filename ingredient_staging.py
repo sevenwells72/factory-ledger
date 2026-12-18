@@ -8,6 +8,7 @@ from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import permissions
+import coconut_containers
 
 ROUTES = frozenset({('POST', '/ingredient-staging/count'), ('GET', '/ingredient-staging'), ('POST', '/ingredient-staging')})
 
@@ -15,6 +16,7 @@ ROUTES = frozenset({('POST', '/ingredient-staging/count'), ('GET', '/ingredient-
 class Move(BaseModel, extra='forbid'):
     request_id: UUID
     lot_id: int = Field(gt=0)
+    bags: int | None = Field(default=None, strict=True, gt=0, le=9999999)
     bag_label: str | None = Field(default=None, min_length=1, max_length=200, pattern=r"\S")
     happened_at: datetime | None = None
     kind: Literal['stage', 'return']
@@ -66,7 +68,10 @@ def draw(cur, lot_id, pounds, *, txn=None, actor=None, key=None, count=None, at=
             cur.execute("""INSERT INTO staging_exposure(transaction_id,lot_id,possible_labels)
                 VALUES (%s,%s,%s) ON CONFLICT DO NOTHING""", (txn,lot_id,possible))
     for row in placements:
-        if row['lot_id'] != lot_id or (label and (row.get('bag_label') or 'Unidentified') != label):
+        code = row.get('bag_label') or 'Unidentified'
+        # Weekly counts identify an exact displayed row. A return may be
+        # typed from the same bag with different capitalization or spaces.
+        if label and (code != label if count else code.strip().casefold() != label.strip().casefold()):
             continue
         take = min(row['remaining'], remaining)
         if count:
@@ -143,7 +148,7 @@ def move(api, cur, req, actor):
     coconut = selected['coconut'] and labels_enabled(cur)
     if coconut and not req.bag_label:
         raise HTTPException(422, 'Read the supplier lot from the coconut bag or select No lot on label.')
-    if req.bag_label and not coconut:
+    if (req.bag_label or req.bags) and not coconut:
         raise HTTPException(422, 'Choose a coconut lot for this label.')
     if req.kind == 'return':
         receipt = draw(cur, req.lot_id, req.pounds, actor=actor, key=key, label=req.bag_label)
@@ -389,7 +394,8 @@ def register_routes(app, api):
                          labels=codes.get(r['id'], {}) if labels and r['coconut'] else {})
                     for r in cur.fetchall()]
             describe_lots(cur, lots)
-            return {'differences': differences(cur, since), 'snapshot': snapshot(current), 'available': True, 'labels': labels,
+            return {'bag_checks': labels and coconut_containers.checks_enabled(cur),
+                    'differences': differences(cur, since), 'snapshot': snapshot(current), 'available': True, 'labels': labels,
                     'counting': enabled, 'last_count': last, 'lots': lots}
 
     @app.post('/ingredient-staging', include_in_schema=False)
@@ -408,10 +414,11 @@ def register_routes(app, api):
             if not can_stage(cur, actor):
                 raise HTTPException(403, 'Only Arturo or Michael may record staging.')
             receipt, replay, over = record_movement(api, cur, req, actor['id'])
+            warning = coconut_containers.check_bags(api, cur, req, receipt, replay)
             if not replay:
                 api._record_actor_write(cur, request, 'ingredient_staging', receipt)
             return {'id': receipt, 'replayed': replay, 'over_book_lb': over if req.kind == 'stage' else None,
-                    'excess_return_lb': over if req.kind == 'return' else None}
+                    'bag_warning': warning, 'excess_return_lb': over if req.kind == 'return' else None}
 
 
 def tracked(cur):

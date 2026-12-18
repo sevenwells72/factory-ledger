@@ -384,3 +384,42 @@ def test_return_after_make_date_keeps_historical_label(client, floor, items, db_
     assert stage.recall_batches(db_cursor,'LATE',None)[0]['transaction_id'] == txn
     exposure, = stage.batch_labels(db_cursor,[txn])
     assert exposure['possible_labels'] == ['LATE'] and exposure['quantity_lb'] is None
+
+
+@pytest.mark.parametrize('staged', [0, 3, 10, 18, 110])
+def test_whole_staging_lane_make_and_void(client, actors, people, db_cursor, items, staged):
+    key = actors['floor']['key']
+    auth = headers(key)
+    for route in ('/ingredient-staging', '/coconut-containers'):
+        assert client.get(route+'?availability_only=1', headers=auth).json() == {'available': False}
+    for name in ('096_adjust_destinations', '116_stock_counts'):
+        db_cursor.execute(Path('migrations', name+'.sql').read_text())
+    before = prepare(client, 'make', body('make', items), key)
+    for name in ('160_ingredient_staging', '161_staging_counts', '162_staged_coconut',
+                 '163_coconut_containers', '164_coconut_bag_checks'):
+        db_cursor.execute(Path('migrations', name+'.sql').read_text())
+    if staged:
+        post(client, key, movement(items, staged))
+    lot = items['ingredient']['lot_id']
+    book = main.lot_on_hand(db_cursor, lot)
+    assert book == 100
+    def remaining():
+        return sum(row['remaining'] for row in stage.layers(db_cursor) if row['lot_id'] == lot)
+    assert remaining() == staged
+    ticket = prepare(client, 'make', body('make', items), key)
+    assert not ticket['blockers']
+    if not staged:
+        assert not before['draft'].get('unstaged_lots')
+        assert ticket['draft']['unstaged_lots']
+        for field in ('input_plan', 'shortages', 'total_output_lb'):
+            assert ticket['draft'][field] == before['draft'][field]
+    result = commit(client, ticket, key)
+    assert result.status_code == 200, result.text
+    assert remaining() == max(0, staged-10)
+    assert main.lot_on_hand(db_cursor, lot) == book-10
+    txn = result.json()['transaction_id']
+    void = client.post(f'/void/{txn}', json={'reason':'Wrong batch recorded'},
+                       headers=headers(actors['owner']['key']))
+    assert void.status_code == 200, void.text
+    assert remaining() == staged
+    assert main.lot_on_hand(db_cursor, lot) == book

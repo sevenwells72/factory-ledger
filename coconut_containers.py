@@ -163,3 +163,67 @@ def check_restore(cur, txn):
                    WHERE a.container_id=%s AND t.effective_status='posted'""",(row['container_id'],))
     if cur.fetchone():
         raise HTTPException(409,'This container already has a posted replacement receipt.')
+
+
+def checks_enabled(cur):
+    cur.execute("SELECT 1 FROM migration_markers WHERE name='164_coconut_bag_checks'")
+    return bool(cur.fetchone()) and enabled(cur)
+
+
+def check_bags(api, cur, move, movement_id, replay):
+    """The caller holds the lot lock. Count each physical movement once, never infer bags from lb."""
+    import person_notices
+    if not move.bag_label or not checks_enabled(cur):
+        return None
+    if replay:
+        cur.execute('SELECT bags,warning FROM coconut_bag_checks WHERE movement_id=%s',(movement_id,))
+        saved = cur.fetchone()
+        if saved and saved['bags'] != move.bags:
+            raise HTTPException(409,'That request already recorded a different bag count.')
+        return saved['warning'] if saved else None
+
+    code = move.bag_label.strip()
+    cur.execute("""SELECT l.lot_code,l.supplier_lot_code,c.reference,c.labels FROM lots l
+        LEFT JOIN coconut_arrivals a ON a.lot_id=l.id
+        LEFT JOIN ledger_current_transactions t ON t.id=a.transaction_id
+        LEFT JOIN coconut_containers c ON c.id=a.container_id AND t.effective_status='posted'
+        WHERE l.id=%s""",(move.lot_id,))
+    lot = cur.fetchone()
+    if lot['labels']:
+        labels = {r['code'].casefold():r['bags'] for r in lot['labels']}
+    else:
+        # Earlier receipts have numbers but no count per supplier lot.
+        codes = supplier_codes.by_lot(cur,[move.lot_id]).get(move.lot_id,[])
+        labels = {s.strip().casefold():None for s in [lot['supplier_lot_code'],*codes]
+                  if not supplier_codes.missing(s)}
+    cur.execute("""SELECT net_bags FROM coconut_bag_checks WHERE lot_id=%s AND lower(code)=lower(%s)
+                   ORDER BY movement_id DESC LIMIT 1""",(move.lot_id,code))
+    prior = cur.fetchone()
+    net = prior['net_bags'] if prior else 0
+    bags = move.bags or 0
+    # Track only the lower bound we can prove. An unknown return may have
+    # brought back all previously counted bags. Do not manufacture an excess.
+    if move.kind == 'stage':
+        net += bags
+    else:
+        net = max(0,net-bags) if move.bags is not None else 0
+    arrived = labels.get(code.casefold())
+    warning = None
+    if move.kind == 'stage':
+        if code.casefold() not in labels:
+            warning = 'unlisted'
+        elif arrived is not None and net > arrived:
+            warning = 'excess'
+    cur.execute("""INSERT INTO coconut_bag_checks(movement_id,lot_id,code,bags,net_bags,arrived_bags,warning)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                (movement_id,move.lot_id,code,move.bags,net,arrived,warning))
+    if warning:
+        ref = lot['reference'] or lot['lot_code']
+        detail = (f'{net} bags staged, {arrived} arrived' if warning=='excess' else 'not on the container list')
+        es = (f'{net} sacos preparados, llegaron {arrived}' if warning=='excess' else 'no figura en la lista')
+        person_notices.notify(api,cur,to=['Arturo'],kind='coconut_bag_check',
+            source_key=f'coconut_bag_check:{movement_id}',link='entry.html?action=make',
+            subject=f'Check coconut lot {code} on {ref}', subject_es=f'Revisa el lote de coco {code} de {ref}',
+            body=f'Saved movement #{movement_id} · {ref} · {lot["lot_code"]} · {code} · {detail}. Check the bags.',
+            body_es=f'Movimiento #{movement_id} guardado · {ref} · {lot["lot_code"]} · {code} · {es}. Revisa los sacos.')
+    return warning
