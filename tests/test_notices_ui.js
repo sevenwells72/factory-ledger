@@ -71,13 +71,15 @@ test('a slow answer for the previous person is never shown after choosing anothe
 });
 
 function pageHarness(){
+ const session={actor:null};
  const pending=[];const listeners=new Set();
  const el=(tag,text,parent)=>{const n={tag,textContent:text||'',children:[],dataset:{},hidden:false,append(c){n.children.push(c);},replaceChildren(){n.children=[];}};if(parent)parent.children.push(n);return n;};
  const content=el('div');const notice=el('div');
- const ui={bind(){},el,t:(en)=>en,lang:'en',ready:Promise.resolve(false),notice(){},request:(path,body)=>new Promise(resolve=>pending.push({path,body,resolve}))};
+ const ui={session,bind(){},el,t:(en)=>en,lang:'en',ready:Promise.resolve(false),notice(){},request:(path,body)=>new Promise(resolve=>pending.push({path,body,resolve}))};
  vm.runInNewContext(read('notices.js'),{FLLedger:ui,document:{getElementById:id=>id==='content'?content:notice},
   window:{addEventListener(){},FLPersonSelect:{on:fn=>{listeners.add(fn);}}},Date,Promise});
- const choose=name=>listeners.forEach(fn=>fn({name}));
+ const choose=name=>{session.actor={id:name};listeners.forEach(fn=>fn({name}));};
+ content.contains=node=>content.children.includes(node);
  const find=(node,pred)=>{if(pred(node))return node;for(const c of node.children){const f=find(c,pred);if(f)return f;}return null;};
  return {pending,choose,content,find,tick:()=>new Promise(r=>setImmediate(r))};
 }
@@ -162,4 +164,30 @@ test('the badge sends the dashboard key with the chosen name, like every other d
  assert.ok(seen.length>0);
  for(const h of seen)assert.deepEqual(h,{'X-FL-Person':'Luz','X-API-Key':'dash-key'});
  assert.equal(spans[0].textContent,'3');
+});
+
+test('only Michael sees the office email form and a name change drops the pending address',async()=>{
+ const h=pageHarness(),find=text=>h.find(h.content,n=>n.textContent===text);
+ const choose=async (name,edit_contact=true)=>{
+   h.choose(name);h.pending.at(-1).resolve({available:true,unread:0,notices:[],edit_contact});await h.tick();
+ };
+ await choose('Michael',false);assert.equal(find('Edit Luz’s email'),null);
+ for(const name of ['Luz','Miriam','Arturo']){
+   await choose(name);assert.equal(find('Edit Luz’s email'),null);
+ }
+ await choose('Michael');find('Edit Luz’s email').onclick();
+ const slow=h.pending.at(-1);assert.equal(slow.path,'/notices/office-contact');
+ await choose('Miriam');slow.resolve({email:'desk@example.test'});await h.tick();
+ assert.equal(h.find(h.content,n=>n.tag==='input'),null);
+ await choose('Michael');find('Edit Luz’s email').onclick();
+ h.pending.at(-1).resolve({email:'desk@example.test'});await h.tick();
+ const email=h.find(h.content,n=>n.tag==='input');
+ assert.equal(email.value,'desk@example.test');email.value='new@example.test';
+ const form=h.find(h.content,n=>n.tag==='form');
+ form.onsubmit({preventDefault(){}});
+ const save=h.pending.at(-1);
+ assert.equal(save.path,'/notices/office-contact');
+ assert.deepEqual({...save.body},{previous:'desk@example.test',email:'new@example.test'});
+ save.resolve({email:'new@example.test'});await h.tick();
+ assert.ok(find('Edit Luz’s email'));
 });

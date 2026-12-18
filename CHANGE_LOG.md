@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 08:38 — B15 and B16 · Audit Michael’s office contact changes and test unconfirmed oats drafts
+- **File(s) changed:** `dashboard/notices.html`, `dashboard/notices.js`, `docs/ARCHITECTURE-MAP.md`, `migrations/182_contact_audit.sql`, `migrations/down/182_contact_audit_down.sql`, `permissions.py`, `person_notices.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_notices_ui.js`, `tests/test_purchase_contacts.py`
+- **What changed:** Enable the editor with 182 and record the old and new address, actor and time atomically. Preserve the four names, Miriam’s office role and notice routing. Test refusals, undo, stale edits and both oats marks.
+- **Why:** Apply #438 and #439 and resolve the audit finding on #441.
+
+---
+
 ## 2026-12-18 05:36 — B08 · One purchase match and one notice per delivery; first-review fixes for #437
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/receive-delivery.js`, `receive_delivery.py`, `receive_matching.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`, `write_tickets.py`
 - **What changed:** Match the whole delivery to one purchase at Record, preserving separate lots and one retry-safe unmatched notice; merge release group 5 and retain both after_receive arguments; load receive-delivery.js v5; keep the English/Spanish photo guidance, BOL-only receipt-link rule, supplier and product names; restore draft oats/unmatched warnings without fixing a match; cover picked purchases without PO numbers and closed picked orders. Targeted verification: 109 Python tests, 10 Node tests and architecture map pass.
