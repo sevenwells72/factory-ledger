@@ -28,6 +28,66 @@ def active(cur):
     return bool(cur.fetchone()) and installed(cur)
 
 
+def match_delivery(cur, payloads):
+    """Choose one purchase under the same lock as Receive, then map its lines.
+
+    Before 122, a supplier and PO were the only shared identity. Never combine
+    those independent lines with another purchase that has the same number.
+    """
+    import receive_matching as matching
+    import supplier_joins
+
+    first = payloads[0]
+    if any(p.get("no_order_match") for p in payloads):
+        return [(None, "none_of_these", None)] * len(payloads)
+    picked = {p["order_id"] for p in payloads if p.get("order_id")}
+    number = matching.norm_po(first.get("po_number"))
+    how = "picked" if picked else "po_number" if number else "no_po"
+    unmatched = [(None, how, None)] * len(payloads)
+    if not picked and not number:
+        return unmatched
+    cur.execute("SELECT pg_advisory_xact_lock(1)")
+    cur.execute("SELECT to_regclass('purchase_order_items') AS items")
+    installed = cur.fetchone()["items"]
+    join = "LEFT JOIN purchase_order_items i ON i.expected_id=e.id" if installed else ""
+    group = "i.purchase_id" if installed else "NULL::uuid"
+    condition = matching.NORM_SQL.format(col="e.reference_number")
+    supplier_joins.query(cur, f"""SELECT e.id,e.product_id,e.oats_kind,{group} AS purchase,
+                                  {condition} AS number
+                           FROM expected_receipts e {join}
+                           WHERE e.status='open' AND fl_supplier_id(e.supplier_id)=%s
+                             AND ({condition}=%s OR %s)
+                           ORDER BY e.id FOR UPDATE OF e""",
+                         (first["supplier_id"], number, bool(picked)))
+    rows = cur.fetchall()
+    choices = [r for r in rows if not picked or r["id"] in picked]
+    if picked and len(choices) != len(picked):
+        return unmatched
+    identities = {r["purchase"] or ("legacy", r["number"] or r["id"]) for r in choices}
+    if len(identities) != 1:
+        return unmatched
+    identity = identities.pop()
+    lines = [r for r in rows if (r["purchase"] or ("legacy", r["number"] or r["id"])) == identity]
+    result = []
+    for p in payloads:
+        options = [r for r in lines if r["product_id"] == p["product_id"]]
+        mismatch = None
+        if p.get("oats_kind") and options and options[0]["purchase"]:
+            exact = [r for r in options if r["oats_kind"] == p["oats_kind"]]
+            if exact or all(r["oats_kind"] for r in options):
+                if not exact:
+                    mismatch = options[0]["id"]
+                options = exact
+        if len(options) > 1 and p.get("order_id"):
+            options = [r for r in options if r["id"] == p["order_id"]]
+        chosen = options[0]["id"] if len(options) == 1 else None
+        # A changed number must never silently redirect an already reviewed line.
+        if "delivery_position" not in p and p.get("expected_receipt_id") != chosen:
+            chosen = None
+        result.append((chosen, how, mismatch))
+    return result
+
+
 def commit(api, cur, request, delivery, actor, commit_one):
     import write_tickets as wt
     if actor['id'] is None:
@@ -61,13 +121,16 @@ def commit(api, cur, request, delivery, actor, commit_one):
     if len(shared) != 1:
         wt.fail(422, 'DELIVERY_HEADER', 'Use one supplier, paper and PO for this delivery.',
                 message_es='Usa un proveedor, documento y pedido por entrega.')
+    payloads = [tickets[h]['payload'] for h in hashes]
+    matches = match_delivery(cur, payloads) if not previous and all(
+        p.get('order_match') for p in payloads) else [None] * len(payloads)
     results = []
     for pos, line in enumerate(delivery.items):
         body = wt.CommitRequest(payload_hash=line.payload_hash, acknowledged_warnings=line.acknowledged_warnings,
                                 attachment_ids=delivery.attachment_ids if not pos else [])
         try:
             row = commit_one(cur, line.ticket, body, request, actor,
-                             shared_photos=results[0]['attachments'] if pos else None)
+                             delivery_match=matches[pos], shared_photos=results[0]['attachments'] if pos else None)
             if not isinstance(row, dict):
                 data = json.loads(row.body)
                 raise HTTPException(row.status_code, data.get('detail', data))
@@ -81,6 +144,20 @@ def commit(api, cur, request, delivery, actor, commit_one):
             cur.execute('INSERT INTO receive_delivery_items VALUES (%s,%s,%s,%s,%s)',
                         (key, pos, row['ticket_id'], row['transaction_id'], fingerprint))
         results.append(row)
+    if not previous:
+        missing = [r for r in results if r.get("order_match", {}).get("matched") is False]
+        if missing:
+            import person_notices
+            receipt = results[0]["receipt_number"]
+            lots = ", ".join(r["lot_code"] for r in missing)
+            po = payloads[0].get("po_number") or "—"
+            person_notices.notify(api, cur, to=["Luz"], kind="unmatched_delivery",
+                source_key=f"unmatched_delivery:{results[0]['transaction_id']}",
+                subject=f"Delivery {receipt} needs an order match",
+                subject_es=f"Falta vincular la entrega {receipt} a un pedido",
+                body=f"PO {po}. Saved and available. Link these lots on Unmatched deliveries: {lots}.",
+                body_es=f"PO {po}. La entrega se guardó y está disponible. Vincula estos lotes en Entregas sin pedido: {lots}.",
+                link=f"receipt.html?number={receipt}" if results[0].get("attachments") else "unmatched-deliveries.html")
     return {'receipt_number': results[0]['receipt_number'], 'items': results, 'replayed': bool(previous)}
 
 

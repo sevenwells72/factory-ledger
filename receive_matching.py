@@ -220,7 +220,7 @@ def draft_info(cur, payload, er_id, how, *, oats_kind=None, photos=()):
     po = clean(payload.get('po_number'))
     info = {'how': how, 'po_number': po, 'matched': er_id is not None, 'expected_receipt_id': er_id}
     warnings = []
-    notice_id = er_id or unmatched_oats(cur, payload, how)
+    notice_id = None if 'delivery_position' in payload else er_id or unmatched_oats(cur, payload, how)
     if er_id is None:
         if notice_id:
             en = 'No open line has this oats mark. FL will save the delivery unmatched and leave the other line open.'
@@ -278,7 +278,7 @@ def _due(occurred_at, api):
 
 
 def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, product, supplier_id, payload,
-                  er_id, how, photos, actor_id, occurred_at, lot_code=None, shared=False):
+                  er_id, how, photos, actor_id, occurred_at, lot_code=None, shared=False, delivery_match=None):
     """Record the match and paperwork; open the photo-missing item; tell Luz (and Michael).
     Runs in the posting transaction. Notices never undo the save (person_notices.notify)."""
     note = clean(payload.get('no_paperwork_note'))
@@ -333,7 +333,7 @@ def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, produc
                               subject_es=f'No llegaron papeles con una entrega: {que}',
                               body_es=f'No llegaron papeles con esta entrega: {que}. Qué pasó: {note}',
                               link=receipt_link)
-    if er_id is None:
+    if er_id is None and delivery_match is None:
         said = f'PO typed: {po}. ' if po else ''
         dicho = f'PO escrito: {po}. ' if po else ''
         person_notices.notify(api, cur, to=['Luz'], kind='unmatched_delivery',
@@ -345,7 +345,7 @@ def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, produc
                               body_es=f'{dicho}Esta entrega está guardada y se puede usar, pero no está vinculada a '
                                       'un pedido. Vincúlala en la página Entregas sin pedido.',
                               link='unmatched-deliveries.html')
-    notice_id = er_id or unmatched_oats(cur, payload, how)
+    notice_id = er_id or (delivery_match[2] if delivery_match else unmatched_oats(cur, payload, how))
     if notice_id:
         oats_notice(api, cur, notice_id, oats_kind, transaction_id, what, que)
     return result

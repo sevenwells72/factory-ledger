@@ -33,6 +33,7 @@ test('refresh only the rejected product without losing the others',async()=>{
   assert.ok(refresh);
   refresh.onclick();
   assert.deepEqual(calls.map(c=>c.product_id),[1,2,2]);
+  assert.deepEqual(calls.map(c=>c.delivery_position),[0,1,1]);
   assert.equal(calls[2].note,'keep');
 });
 

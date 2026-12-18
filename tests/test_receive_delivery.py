@@ -151,7 +151,38 @@ def test_review_uses_the_actual_shared_delivery_photo(client,actors,db_cursor,de
         post(client,actors,dict(truck,attachment_ids=[]),409)
     result=post(client,actors,truck)
     assert post(client,actors,truck)['replayed']
+    from tests.test_receive_po_matching import notices
+    notice, = notices(db_cursor, 'unmatched_delivery')
+    assert all(item['lot_code'] in notice['body'] for item in result['items'])
+    assert notice['recipient_name'] == 'Luz'
     assert sum(len(photo_items(db_cursor,item['transaction_id'])) for item in result['items'])==int(kind!='bol')
     if refs:
         db_cursor.execute('SELECT transaction_id FROM attachments WHERE id=%s',(refs[0],))
         assert db_cursor.fetchone()['transaction_id']==result['items'][0]['transaction_id']
+
+
+def test_same_number_on_distinct_purchases_does_not_split_truck(client, actors, truck, db_cursor):
+    from tests.test_receive_po_matching import notices
+    db_cursor.execute(Path('migrations/122_purchase_orders.sql').read_text())
+    db_cursor.execute("SELECT id FROM expected_receipts WHERE reference_number='QP-741'")
+    for line in db_cursor.fetchall():
+        purchase = str(uuid4())
+        db_cursor.execute("INSERT INTO purchase_orders(id,revision,form,saved_by) VALUES (%s,1,'{}',%s)",
+                          (purchase, actors['office']['id']))
+        db_cursor.execute("INSERT INTO purchase_order_items VALUES (%s,0,%s)", (purchase,line['id']))
+    result = post(client, actors, truck)
+    assert not any(row['order_match']['matched'] for row in result['items'])
+    assert len(notices(db_cursor,'unmatched_delivery')) == 1
+
+
+def test_two_lots_one_line_closes_on_first(client, actors, delivery, on, db_cursor):
+    db_cursor.execute(UP)
+    expected = order(db_cursor, delivery, 'TWO', qty=1)
+    items = []
+    for i in range(2):
+        data = dict(delivery, delivery_position=i, po_number='TWO', lot_code=f'DEL-{i+1}')
+        p = prepare(client, data, actors['floor']['key'])
+        items.append(dict(ticket=p['ticket'], payload_hash=p['payload_hash'],
+                          acknowledged_warnings=[w['code'] for w in p['warnings'] if w['requires_ack']]))
+    result = post(client, actors, dict(id=str(uuid4()), items=items))
+    assert [r['order_match']['expected_receipt_id'] for r in result['items']] == [expected, expected]
