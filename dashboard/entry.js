@@ -13,10 +13,10 @@
   async function personChanged(){syncOwnerControl();await loadGrants();
     if(refused(action)){render();return;}
     const select=document.getElementById('entry-action');for(const option of [...(select?.options||[])])if(refused(option.value))option.remove();}
-  let stockRules=false,bothSides=false,countsOn=null,stockRulesRequest=null;   // countsOn null: not asked yet on this screen
+  let packingDayAvailable=false,stockRules=false,bothSides=false,countsOn=null,stockRulesRequest=null;   // countsOn null: not asked yet on this screen
   async function loadStockRules(){
-    if(!['receive','count','adjust','found'].includes(action))return;
-    if(!stockRulesRequest)stockRulesRequest=ui.request('/entry/lots?rules_only=true',undefined,{read:true,background:true}).then(data=>{stockRules=!!data.no_stock_by_hand;bothSides=!!data.wrong_lot_both_sides;countsOn=!!data.stock_counts;}).catch(()=>{});
+    if(!['receive','count','adjust','found','pack'].includes(action))return;
+    if(!stockRulesRequest)stockRulesRequest=ui.request('/entry/lots?rules_only=true',undefined,{read:true,background:true}).then(data=>{packingDayAvailable=data.packing_day_available===true;stockRules=!!data.no_stock_by_hand;bothSides=!!data.wrong_lot_both_sides;countsOn=!!data.stock_counts;}).catch(()=>{});
     await stockRulesRequest;
   }
   // Pack "Recent batches": batches with stock first (newest first, as FL sends them), then the empty ones.
@@ -135,7 +135,8 @@
         const reason=ui.makeReasonSelect(row,'substitution_reason','substituted');reason.required=true;const noteLabel=ui.el('label',ui.t('Note (required for Other)','Nota (obligatoria para Otro)'),row),note=ui.el('input',undefined,noteLabel);note.name='substitution_note';note.maxLength=2000;const item={original,replacement,lot,reason,note};changes.push(item);const remove=ui.el('button',ui.t('Remove substitution','Quitar sustitución'),row);remove.type='button';remove.onclick=()=>{changes=changes.filter(c=>c!==item);row.remove();invalidate();};};
       // Lots (and a second lot) are chosen per ingredient on the draft (make-formula.js).
     }
-    const pouch=product=>/\d\s*[x×]\s*\d/i.test(product?.name||product?.label||'');
+    let bagsMode=false;
+    const pouch=product=>(packingDayAvailable&&product?.pack_format==='bagged')||/\d\s*[x×]\s*\d/i.test(product?.name||product?.label||'');
     // Cases keep the lot of the day they were baked (cards 04.1/04.2): the date stamped on the case finds the batch.
     function askBakingDate(source,parent,chosen,useLot,clear){
       ui.setText(chosen,ui.t('No batch chosen yet. For cases, enter the baking date or choose the batch. For pouches, FL uses the oldest batch first unless you choose.','Aún no hay lote elegido. Para cajones, escribe la fecha de horneado o elige el lote. Para bolsas, FL usa primero el lote más antiguo si no eliges.'));
@@ -156,13 +157,69 @@
       };
     }
     if(action==='pack'){
+      let syncPack=()=>{};
       choose('source','Source batch or bulk item','Lote de producción o producto a granel de origen','product',()=>({product_type:'pack_source'}),async selected=>{choices.target?.clear();recentSourceLot=null;fifoChosen=false;bakingDate=null;bakingForget=()=>{};bakingWaiting=false;bakingAsked++;batchesLoaded=!selected||selected.type!=='batch';allocations=[];manualRows.replaceChildren();recent.replaceChildren();finishBatch.box.hidden=true;finishBatch.input.checked=true;if(!selected)return;ui.el('h3',ui.t('Choose the batch on the tag','Elige el lote de la etiqueta'),recent);const fifo=ui.el('button',ui.t('Use suggested FIFO (oldest first)','Usar FIFO sugerido (más antiguo primero)'),recent);fifo.type='button';fifo.onclick=()=>{bakingForget();bakingAsked++;fifoChosen=true;recentSourceLot=null;allocations=[];manualRows.replaceChildren();ui.setText(selectedLot,ui.t('Suggested FIFO selected. Confirm every physical tag on the draft.','FIFO sugerido seleccionado. Confirma cada etiqueta física en el borrador.'));invalidate();};const selectedLot=ui.el('p',ui.t('Suggested FIFO selected. Confirm every physical tag on the draft.','FIFO sugerido seleccionado. Confirma cada etiqueta física en el borrador.'),recent);selectedLot.setAttribute('role','status');
         const useLot=lot=>{bakingForget();bakingAsked++;recentSourceLot=lot;allocations=[];manualRows.replaceChildren();ui.setText(selectedLot,ui.t('Selected batch: '+lot.lot_code,'Lote seleccionado: '+lot.lot_code));invalidate();};
         try{const data=await ui.request('/entry/lots?'+new URLSearchParams({product_id:String(selected.id),pack_source:'true'}),undefined,{background:true});if(choices.source.value?.id!==selected.id)return;batchesLoaded=true;finishBatch.box.hidden=!data.finishes_batch_applies;if(data.baking_date_applies)askBakingDate(selected,recent,selectedLot,useLot,()=>{recentSourceLot=null;allocations=[];manualRows.replaceChildren();invalidate();});const rows=packBatches(data.lots);if(rows.length)ui.el('p',rows.some(finished)?ui.t('Recent batches — open ones first, newest first. Finished ones have 0 lb left. Choose yours, then confirm its physical tag on the draft.','Lotes recientes — primero los abiertos, los más nuevos antes. Los terminados tienen 0 lb. Elige el tuyo y luego confirma su etiqueta física en el borrador.'):ui.t('Recent batches — newest first. Choose yours, then confirm its physical tag on the draft.','Lotes recientes — más nuevos primero. Elige el tuyo y luego confirma su etiqueta física en el borrador.'),recent);rows.forEach(lot=>{const b=ui.el('button',lot.lot_code+' · '+ui.formatNumber(lot.available_lb??lot.on_hand_lb)+' lb',recent);const marks=[];if(finished(lot)){b.dataset.finishedBatch='';marks.push([' · Finished',' · Terminado']);}if(lot.on_hold){b.dataset.onHold='';marks.push([' · ON HOLD',' · RETENIDO']);}if(marks.length){const name=b.textContent;ui.setText(b,ui.t(name+marks.map(m=>m[0]).join(''),name+marks.map(m=>m[1]).join('')));}b.type='button';b.dataset.recentLot=String(lot.lot_id||lot.id);b.onclick=()=>useLot(lot);});}catch(error){if(choices.source.value?.id===selected.id)ui.el('p',ui.t('Recent batches could not be loaded. Use FIFO or choose a source lot below.','No se pudieron cargar los lotes recientes. Usa FIFO o elige un lote abajo.'),recent);}
-      });const recent=ui.el('section',undefined,fields);recent.className='wide recent-batches';choose('target','Packed product','Producto empacado','product',()=>({product_id:choices.source.id()}),selected=>{if(pouch(selected))bakingForget();});field('cases','Cases to pack','Cajones para empacar','number',true).step='1';field('case_weight_lb','lb per case (optional override)','lb por cajón (opcional)','number');field('target_lot_code','Output lot (optional)','Lote de salida (opcional)');field('note','Note (optional)','Nota (opcional)','textarea').maxLength=2000;
+      });const recent=ui.el('section',undefined,fields);recent.className='wide recent-batches';choose('target','Packed product','Producto empacado','product',()=>({product_id:choices.source.id()}),selected=>{if(pouch(selected))bakingForget();syncPack(selected);});field('cases','Cases to pack','Cajones para empacar','number',true).step='1';field('case_weight_lb','lb per case (optional override)','lb por cajón (opcional)','number');field('target_lot_code','Output lot (optional)','Lote de salida (opcional)');field('note','Note (optional)','Nota (opcional)','textarea').maxLength=2000;
+      if(packingDayAvailable){
+      const printed=field('best_by','Best by on pouch (if printed)','Consumir antes de (si está impreso en la bolsa)','date');
+      const missing=field('undated','Some pouches have no date','Algunas bolsas no tienen fecha','checkbox');
+      const byBags=ui.el('label',ui.t('Count emptied 50 lb bags by delivery','Contar bolsas vaciadas de 50 lb por entrega'),fields);
+      const check=ui.el('input',undefined,byBags);check.type='checkbox';
+      const bagHint=ui.el('p',ui.t('Enter 0 for a partly used bag. This links the delivery without taking pounds. Count the bag when empty. Untick for the usual pounds entry.','Escribe 0 si usaste parte de una bolsa. Así se vincula la entrega sin descontar libras. Cuenta la bolsa cuando se vacíe. Quita la marca para ingresar libras como antes.'),fields);
+      bagHint.className='wide';
+      const hint=ui.el('p',ui.t('The lot is the packing date. List all baking dates or deliveries below.','El lote es la fecha de empaque. Agrega todas las fechas de horneado o entregas abajo.'),fields);
+      hint.className='wide';
+      syncPack=(product,changed=true)=>{
+        const crumb=/graham.*crumb/i.test(product?.name||product?.label||'')&&Number(product?.case_size_lb)===10;
+        if(changed){check.checked=crumb;printed.value='';missing.checked=false;}
+        byBags.hidden=bagHint.hidden=!crumb;
+        if(bagsMode!==Boolean(crumb&&check.checked)){allocations=[];manualRows.replaceChildren();recentSourceLot=null;}
+        bagsMode=Boolean(crumb&&check.checked);
+        for(const input of [printed,missing])input.parentElement.hidden=input.disabled=!pouch(product);
+        values.target_lot_code.parentElement.hidden=values.target_lot_code.disabled=!product?false:!!pouch(product)&&!bagsMode;
+        values.case_weight_lb.parentElement.hidden=values.case_weight_lb.disabled=bagsMode;
+        recent.hidden=splitHint.hidden=bagsMode;
+        hint.hidden=!pouch(product)||bagsMode;
+      }
+      check.onchange=()=>{syncPack(choices.target.value,false);invalidate();};
+      }
       // Coconut batch yield rule (110): ticked by default; untick only when more of this batch will be packed later.
       {const box=ui.el('section',undefined,fields);box.className='wide';box.hidden=true;box.dataset.finishBatch='';const label=ui.el('label',undefined,box),input=ui.el('input',undefined,label);label.className='check';input.type='checkbox';input.name='finishes_batch';input.checked=true;ui.el('span',ui.t('This finishes the batch','Esto termina el lote'),label);ui.el('p',ui.t('Untick only if more of this batch will be packed later. Ticked, whatever is left on the batch is saved as its yield difference and the batch ends at zero.','Desmarca solo si se empacará más de este lote después. Marcado, lo que quede del lote se guarda como diferencia de rendimiento y el lote queda en cero.'),box);input.onchange=()=>invalidate();finishBatch={box,input};}
-      const area=ui.el('section',undefined,fields);area.className='wide';const add=ui.el('button',ui.t('Add a source lot (baking date or delivery)','Agregar un lote de origen (fecha de horneado o entrega)'),area);const splitHint=ui.el('p',ui.t('List every lot used today. Leave the pounds blank and FL splits the total from the cases.','Lista cada lote usado hoy. Deja las libras en blanco y FL reparte el total según los cajones.'),area);splitHint.className='muted';add.type='button';const manualRows=ui.el('div',undefined,area);add.onclick=()=>{invalidate();bakingForget();bakingAsked++;recentSourceLot=null;const row=ui.el('fieldset',undefined,manualRows),lot=picker(row,'allocation-lot','Source lot','Lote de origen','lot',()=>({product_id:choices.source.id()}));const label=ui.el('label',ui.t('lb from this lot (optional)','lb de este lote (opcional)'),row),qty=ui.el('input',undefined,label);qty.type='number';qty.step='any';qty.required=false;const item={lot,qty};allocations.push(item);const remove=ui.el('button',ui.t('Remove allocation','Quitar asignación'),row);remove.type='button';remove.onclick=()=>{allocations=allocations.filter(c=>c!==item);row.remove();invalidate();};};
+      const area=ui.el('section',undefined,fields);area.className='wide';const add=ui.el('button',ui.t('Add a source lot (baking date or delivery)','Agregar un lote de origen (fecha de horneado o entrega)'),area);const splitHint=ui.el('p',ui.t('List every lot used today. Leave the pounds blank and FL splits the total from the cases.','Lista cada lote usado hoy. Deja las libras en blanco y FL reparte el total según los cajones.'),area);splitHint.className='muted';add.type='button';const manualRows=ui.el('div',undefined,area);add.onclick=()=>{invalidate();bakingForget();bakingAsked++;recentSourceLot=null;const row=ui.el('fieldset',undefined,manualRows),lot=picker(row,'allocation-lot','Source lot','Lote de origen','lot',()=>({product_id:choices.source.id()}));const label=ui.el('label',ui.t('lb from this lot (optional)','lb de este lote (opcional)'),row),qty=ui.el('input',undefined,label);qty.type='number';qty.step=bagsMode?'1':'any';qty.required=bagsMode;
+        if(bagsMode){qty.min='0';ui.setText(label,ui.t('50 lb bags emptied from this delivery','Bolsas de 50 lb vaciadas de esta entrega'));label.append(qty);}
+        const item={lot,qty};allocations.push(item);const remove=ui.el('button',ui.t('Remove allocation','Quitar asignación'),row);remove.type='button';remove.onclick=()=>{allocations=allocations.filter(c=>c!==item);row.remove();invalidate();};};
+      syncPack(null);
+      if(packingDayAvailable){
+      const search=ui.el('details',undefined,content);search.className='panel';
+      ui.el('summary',ui.t('Find packs by date','Buscar empaques por fecha'),search);
+      const day=ui.el('input',undefined,ui.el('label',ui.t('Printed or packing date','Fecha impresa o de empaque'),search));day.type='date';
+      const find=ui.el('button',ui.t('Find packs','Buscar empaques'),search);
+      const none=ui.el('button',ui.t('Show packs with undated pouches','Ver empaques con bolsas sin fecha'),search);
+      const results=ui.el('div',undefined,search);results.setAttribute('role','status');
+      let generation=0;
+      async function lookup(query){
+        const current=++generation;
+        results.replaceChildren();
+        try{
+          const data=await ui.request('/entry/packed?'+query,undefined,{read:true});
+          if(current!==generation)return;
+          let loss=0,crumbs=false,partial=false;
+          for(const r of data.packs){
+            const d=r.details,parts=[r.name,d.day,r.cases+ui.t(' cases',' cajones'),r.sources.join(', '),...r.baked];
+            if(d.best_by)parts.push(ui.t('Best by ','Consumir antes de ')+d.best_by);
+            if(d.undated)parts.push(ui.t('Some undated','Algunas sin fecha'));
+            if(d.emptied_bags){crumbs=true;loss+=d.loss_lb;partial||=!!d.partial_lots;parts.push(d.partial_lots?ui.t('Open bag · trace only','Bolsa abierta · solo rastreo'):ui.t('Loss ','Merma ')+d.loss_lb+' lb');}
+            const link=ui.el('a',r.receipt_number,ui.el('p',parts.join(' · ')+' ',results));link.href=FLReceipts.link(r.receipt_number);
+            ui.el('a',ui.t(' Lot history',' Historial de lotes'),link.parentElement).href='lot-history.html?product_id='+r.product_id;
+          }
+          if(crumbs)ui.el('p',(partial?ui.t('Difference including open bags ','Diferencia con bolsas abiertas '):ui.t('Total loss ','Merma total '))+loss+' lb',results);
+          if(!data.packs.length)ui.el('p',ui.t('No packs found.','No se encontraron empaques.'),results);
+        }catch(error){if(current===generation)ui.el('p',error.message,results);}
+      }
+      find.onclick=()=>day.value&&lookup('day='+day.value);none.onclick=()=>lookup('undated=true');
+      }
     }
     if(action==='ship'){
       const label=ui.el('label',ui.t('Shipment type','Tipo de envío'),fields),mode=ui.el('select',undefined,label);mode.name='ship_mode';[['order','Sales order / Pedido'],['standalone','Standalone / Sin pedido']].forEach(([v,t])=>{const o=ui.el('option',t,mode);o.value=v;});values.ship_mode=mode;
@@ -343,7 +400,11 @@
         // The coconut the worker saw or switched to stays when only the pans change (card A03).
         if(makeCarry?.coconut&&makeCarry.product_id===body.product_id)body.coconut_product_id=makeCarry.coconut;body.substitutions=changes.map(c=>{if(!c.reason.value)throw ui.problem(ui.t('Choose a reason for every substitution.','Elige un motivo para cada sustitución.'));if(c.reason.value==='other'&&!c.note.value.trim())throw ui.problem(ui.t('Write a note for a substitution with reason Other.','Escribe una nota para una sustitución con motivo Otro.'));return {ingredient_product_id:c.original.id(),substitute_product_id:c.replacement.id(),lot_id:c.lot.id(),reason_code:c.reason.value,...(c.note.value.trim()?{note:c.note.value.trim()}:{})};});
         if(body.ingredient_lines.length && makeCarry?.stagedSwaps)body.substitutions.push(...makeCarry.stagedSwaps);}
-      if(action==='pack'){body.source_product_id=choices.source.id();body.target_product_id=choices.target.id();if(recentSourceLot){const weight=Number(values.case_weight_lb.value||choices.target.value?.case_size_lb);if(!(weight>0))throw ui.problem(ui.t('Enter lb per case to use the selected batch.','Escribe lb por cajón para usar el lote seleccionado.'));body.lot_allocations=[{lot_id:recentSourceLot.lot_id||recentSourceLot.id,quantity_lb:Number(values.cases.value)*weight}];}else if(allocations.length){const typed=allocations.filter(c=>c.qty.value.trim()!=='');if(!typed.length)body.source_lot_ids=allocations.map(c=>c.lot.id());else if(typed.length===allocations.length)body.lot_allocations=allocations.map(c=>({lot_id:c.lot.id(),quantity_lb:Number(c.qty.value)}));else throw ui.problem(ui.t('Type pounds for every listed lot, or leave them all blank so FL splits the total.','Escribe las libras de cada lote listado, o déjalas todas en blanco para que FL reparta el total.'));}else if(bakingDate&&bakingWaiting&&!fifoChosen)throw ui.problem(ui.t('Still looking for that baking date. Wait a moment and try again, or clear the date.','Todavía se busca esa fecha de horneado. Espera un momento e intenta otra vez, o borra la fecha.'));else if((bakingDate||!batchesLoaded)&&!fifoChosen&&!pouch(choices.target.value))throw ui.problem(ui.t('Enter the baking date on the cases, choose the batch, or tap Use suggested FIFO.','Escribe la fecha de horneado de los cajones, elige el lote o toca Usar FIFO sugerido.'));if(finishBatch&&!finishBatch.box.hidden)body.finishes_batch=finishBatch.input.checked;}
+      if(action==='pack'){body.source_product_id=choices.source.id();body.target_product_id=choices.target.id();if(bagsMode){
+        if(!allocations.length)throw ui.problem(ui.t('Add the deliveries used.','Agrega las entregas usadas.'));
+        if(allocations.some(c=>!c.qty.value.trim()))throw ui.problem(ui.t('Enter a bag count for each delivery.','Escribe la cantidad de bolsas de cada entrega.'));
+        body.emptied_bags=allocations.map(c=>({lot_id:c.lot.id(),bags:Number(c.qty.value)}));
+      }else if(recentSourceLot){const weight=Number(values.case_weight_lb.value||choices.target.value?.case_size_lb);if(!(weight>0))throw ui.problem(ui.t('Enter lb per case to use the selected batch.','Escribe lb por cajón para usar el lote seleccionado.'));body.lot_allocations=[{lot_id:recentSourceLot.lot_id||recentSourceLot.id,quantity_lb:Number(values.cases.value)*weight}];}else if(allocations.length){const typed=allocations.filter(c=>c.qty.value.trim()!=='');if(!typed.length)body.source_lot_ids=allocations.map(c=>c.lot.id());else if(typed.length===allocations.length)body.lot_allocations=allocations.map(c=>({lot_id:c.lot.id(),quantity_lb:Number(c.qty.value)}));else throw ui.problem(ui.t('Type pounds for every listed lot, or leave them all blank so FL splits the total.','Escribe las libras de cada lote listado, o déjalas todas en blanco para que FL reparta el total.'));}else if(bakingDate&&bakingWaiting&&!fifoChosen)throw ui.problem(ui.t('Still looking for that baking date. Wait a moment and try again, or clear the date.','Todavía se busca esa fecha de horneado. Espera un momento e intenta otra vez, o borra la fecha.'));else if((bakingDate||!batchesLoaded)&&!fifoChosen&&!pouch(choices.target.value))throw ui.problem(ui.t('Enter the baking date on the cases, choose the batch, or tap Use suggested FIFO.','Escribe la fecha de horneado de los cajones, elige el lote o toca Usar FIFO sugerido.'));if(finishBatch&&!finishBatch.box.hidden)body.finishes_batch=finishBatch.input.checked;}
       if(action==='ship'&&noCopy?.checked){const note=noCopyNote.value.trim();if(note.length<5)throw ui.problem(ui.t('Type what happened (at least 5 characters), or attach the signed paper photo.','Escribe qué pasó (al menos 5 caracteres) o adjunta la foto del papel firmado.'));if(formAttachment)throw ui.problem(ui.t('Attach the photo OR choose No signed copy, not both.','Adjunta la foto O elige Sin copia firmada, no ambos.'));body.no_signed_copy_note=note;}
       if(action==='ship'){if(values.ship_mode.value==='order'){
         path='/sales/orders/'+choices.order.id()+'/ship/prepare';

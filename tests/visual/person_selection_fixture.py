@@ -65,7 +65,8 @@ with psycopg2.connect(url) as conn, conn.cursor(cursor_factory=RealDictCursor) a
     cur.execute("INSERT INTO customers(name) VALUES('Person Browser Customer') RETURNING id")
     customer = cur.fetchone()['id']
     lots = {}
-    for name, product in products.items():
+    # Whole-day tests start with no lots. Every pound must come from their truck.
+    for name, product in ([] if os.environ.get('EMPTY_PHONE_DAY') == '1' else products.items()):
         code = 'PS-' + name.upper() + '-001'
         cur.execute('INSERT INTO lots(product_id,lot_code) VALUES(%s,%s) RETURNING id', (product['id'], code))
         lot = cur.fetchone()['id']

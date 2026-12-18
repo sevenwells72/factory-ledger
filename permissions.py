@@ -404,9 +404,12 @@ UNGATED_ROUTES = frozenset({
     ('PATCH', '/supply-requests/{supply_request_id}'),
     ('POST', '/notices/{notice_id}/read'),         # 109: a named person marks their OWN notice read (handler checks)
     ('POST', '/notices/read-all'),
+    ('POST', '/notices/office-contact'),           # 109: Michael only, checked in the handler
     ('POST', '/notices/test'),                     # 109: owner only, checked in the handler
     ('POST', '/receive/{transaction_id}/link'),     # 111: Luz or Michael only, checked in the handler
     ('POST', '/receive/links/{link_id}/undo'),       # 111: same
+    ('POST', '/stock-levels'),  # Arturo proposes, checked by name in the handler
+    ('POST', '/stock-levels/{proposal_id}/approve'),  # Michael only
     ('POST', '/coconut-containers'), ('POST', '/coconut-containers/{container_id}/prepare'),
     ('POST', '/ingredient-staging'),  # named Make permission in handler
     ('POST', '/ingredient-staging/count'),  # named count permission in handler

@@ -72,7 +72,7 @@
         form.hidden=true;
         all.forEach((body,i)=>{
           ui.el('h2',t('Product ','Producto ')+(i+1)+' / '+all.length,controls);
-          if(i)body.delivery_position=i;
+          body.delivery_position=i; // Include zero so even the first preview waits for the shared match.
           // Let the server verify the same upload on every card, including refreshes.
           if(photo)body.attachment_ids=[photo.attachment_id];
           const card=ui.ticketCard(controls,'/receive/prepare',body,{
@@ -103,6 +103,9 @@
             ui.el('h2',t('Delivery recorded','Entrega registrada')+' · '+result.receipt_number,draft);
             const link=ui.el('a',t('Open whole receipt','Abrir recibo completo'),draft);
             link.href=FLReceipts.link(result.receipt_number);
+            if(result.items.some(item=>item.order_match?.matched===false))
+              ui.el('p',t('Some or all items still need an order match. Luz can link them.',
+                'Falta vincular uno o más artículos a un pedido. Luz puede hacerlo.'),draft);
             for(const item of result.items){
               const p=ui.el('p',t(item.receipt_text,item.receipt_text_es),draft);
               p.style.whiteSpace='pre-line';p.className='panel';

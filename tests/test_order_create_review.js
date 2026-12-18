@@ -558,5 +558,5 @@ test('order page: the Pallets button is absent when FL does not say or says off,
   assert.doesNotMatch(off, /pallets\.html|so-bill-btn|so-bill-form|Ship as it is|so-ready-pallets-link/);
   const dashboard = fs.readFileSync(path.join(__dirname, '../dashboard/dashboard.js'), 'utf8');
   assert.match(dashboard, /if \(data\.state === 'open' && data\.pallet_entry === true\) html \+= `<a data-fl-write-ui class="btn-secondary so-pallets-link"/);
-  assert.match(fs.readFileSync(path.join(__dirname, '../dashboard/index.html'), 'utf8'), /"dashboard\.js\?v=123"/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../dashboard/index.html'), 'utf8'), /"dashboard\.js\?v=125"/);
 });

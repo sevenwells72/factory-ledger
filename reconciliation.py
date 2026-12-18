@@ -324,6 +324,9 @@ def load_window(cur, start, end, *, opening_run_id=None, reconstruct=False):
                  WHERE w.id = t.ticket_id AND w.action = 'make'
                    AND (w.payload ? 'weighed_output_lb' OR w.payload->'specification' ? 'batch_output_lb'))
                    AS weighed_batches,
+               (SELECT w.payload#>'{specification,daily_pack,partial_lots}' FROM write_tickets w
+                 WHERE w.id=t.ticket_id AND w.action='pack'
+                   AND EXISTS (SELECT 1 FROM migration_markers WHERE name='181_packing_day')) AS partial_lots,
                """ + _STATUS_AT.format(at='end') + """ = 'posted' AS posted_after
         FROM transactions t LEFT JOIN actors a ON a.id = t.entered_by_actor_id
         WHERE t.id = ANY(%(ids)s::integer[]) ORDER BY t.id""", {**window, 'ids': tx_ids})
@@ -1083,7 +1086,13 @@ def _check_records(data, after, transactions, lots, product_name, lot_parts, fla
             counts['makes_and_packs'] += 1
             taken, put = defaultdict(float), defaultdict(float)
             for line in lines:
-                (taken if line['quantity_lb'] < 0 else put)[line['lot_id']] += abs(line['quantity_lb'])
+                # A signed zero-bag Pack line links a delivery for recall without
+                # taking pounds. It can never count as packed output.
+                if (tx['type'] == 'pack' and line['quantity_lb'] == 0
+                        and line['lot_id'] in (tx.get('partial_lots') or [])):
+                    taken[line['lot_id']] += 0
+                else:
+                    (taken if line['quantity_lb'] < 0 else put)[line['lot_id']] += abs(line['quantity_lb'])
 
             # --- shape: something out, something in, each line on its own product's lot
             problems = []
@@ -1142,7 +1151,7 @@ def _check_records(data, after, transactions, lots, product_name, lot_parts, fla
                      transaction_id=tx['id'], lot_id=lot_id, actual=book, tolerance_lb=EXACT_LB, trace_lb=trace)
 
             # --- pack yield: pounds packed out against pounds taken in
-            if tx['type'] == 'pack' and taken and put:
+            if tx['type'] == 'pack' and sum(taken.values()) > 0 and put:
                 total_in, total_out = sum(taken.values()), sum(put.values())
                 over = total_out - total_in
                 allowed = tolerance(total_in)

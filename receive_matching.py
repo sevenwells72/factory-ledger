@@ -278,7 +278,7 @@ def _due(occurred_at, api):
 
 
 def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, product, supplier_id, payload,
-                  er_id, how, photos, actor_id, occurred_at, lot_code=None, shared=False, dashboard=False):
+                  er_id, how, photos, actor_id, occurred_at, lot_code=None, shared=False, dashboard=False, delivery_match=None):
     """Record the match and paperwork; open the photo-missing item; tell Luz (and Michael).
     Runs in the posting transaction. Notices never undo the save (person_notices.notify)."""
     note = clean(payload.get('no_paperwork_note'))
@@ -338,7 +338,7 @@ def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, produc
                               subject_es=f'No llegaron papeles con una entrega: {que}',
                               body_es=f'No llegaron papeles con esta entrega: {que}. Qué pasó: {note}',
                               link=receipt_link)
-    if er_id is None:
+    if er_id is None and delivery_match is None:
         photo_en = 'Photo due by 23:59.' if missing else 'Open the receipt to see the photo.'
         photo_es = 'Falta la foto para las 23:59.' if missing else 'Abre el recibo para ver la foto.'
         said = f'PO typed: {po}. ' if po else ''
@@ -352,7 +352,7 @@ def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, produc
                               body_es=f'{dicho}Esta entrega está guardada y se puede usar, pero no está vinculada a '
                                       f'un pedido. Lote {lot_code}. {photo_es} Vincúlala en la página Entregas sin pedido.',
                               link='unmatched-deliveries.html' if missing else receipt_link)
-    notice_id = er_id or unmatched_oats(cur, payload, how)
+    notice_id = er_id or (delivery_match[2] if delivery_match else unmatched_oats(cur, payload, how))
     if notice_id:
         oats_notice(api, cur, notice_id, oats_kind, transaction_id, what, que)
     return result
