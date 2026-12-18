@@ -26,6 +26,27 @@ DO $$ DECLARE r text; BEGIN
   END IF;
  END LOOP;
 END $$;
+
+-- Failed staging work is evidence only. The Make's stock and trace still commit.
+CREATE TABLE IF NOT EXISTS staging_faults (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ transaction_id integer NOT NULL UNIQUE REFERENCES transactions(id),
+ inputs jsonb NOT NULL,
+ make_at timestamptz NOT NULL,
+ possible_labels jsonb,
+ error text NOT NULL,
+ recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ resolved_at timestamptz
+);
+ALTER TABLE staging_faults ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON staging_faults FROM PUBLIC;
+DO $$ DECLARE r text; BEGIN
+ FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+  IF EXISTS(SELECT FROM pg_roles WHERE rolname=r) THEN
+   EXECUTE format('REVOKE ALL ON staging_faults FROM %I',r);
+  END IF;
+ END LOOP;
+END $$;
 INSERT INTO migration_markers(name) VALUES ('160_ingredient_staging') ON CONFLICT DO NOTHING;
 DO $$ DECLARE definition text; BEGIN
     SELECT pg_get_constraintdef(oid) INTO definition FROM pg_constraint

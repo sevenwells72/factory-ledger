@@ -119,7 +119,7 @@ test('Pallets page: corrected at the door, no office step, for everyone and in b
   // An office choice made earlier for this very confirmation still reads as chosen.
   const chosenBefore = await run(page({ ...door, short_at_door: false, short_approval: chosen }), () => {});
   assert.equal(chosenBefore.find('atDoor'), undefined); assert.ok(chosenBefore.find('approved'));
-  assert.match(read('pallets.html'), /pallets\.js\?v=12/);
+  assert.match(read('pallets.html'), /pallets\.js\?v=13/);
 });
 
 test('Pallets page: no block while the rule is off, or when the order is not Ready short', async () => {
@@ -131,7 +131,7 @@ test('Pallets page: no block while the rule is off, or when the order is not Rea
   assert.equal(match.find('office'), undefined); assert.equal(match.find('ready').textContent, 'Order status: Ready.');
   // Short and confirmed under an old hand tick (no ready_source): nothing to decide.
   assert.equal((await run(page({ ready_source: null, short_waiting: false, short_approver: true }), () => {})).find('office'), undefined);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML/); assert.match(read('pallets.html'), /pallets\.js\?v=12/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML/); assert.match(read('pallets.html'), /pallets\.js\?v=13/);
 });
 
 // ---- Orders list ----

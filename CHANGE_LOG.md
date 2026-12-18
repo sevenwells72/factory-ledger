@@ -1,5 +1,17 @@
 # Change Log
 
+## 2026-12-18 00:38 — PR 425: keep Makes saving after staging faults (decision 424)
+- **File(s) changed:** `main.py`, `ingredient_staging.py`, `migrations/160_ingredient_staging.sql`, `migrations/down/160_ingredient_staging_down.sql`, `dashboard/ingredient-staging.js`, `tests/test_ingredient_staging.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Savepoint-isolate staging consumption and retain a durable staging_faults record with ingredient pounds, Make time, safe labels and error. A failed fault insert also cannot undo the Make. List unresolved effectively posted Make faults for manual entry; preserve fault-only history on 160 undo. Nine new regression cases; both requested files pass (67 tests) on a disposable localhost database; independent review clean.
+- **Why:** Michael decision 424: staging faults must never block a Make or change its stock and canonical trace. The logging script appends entries and cannot update the earlier PR entry; this follow-up entry is the last commit. No merge, deployment or hosted database access.
+
+---
+## 2026-12-18 00:19 — Refresh staff guides for December 17
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`, `docs/operating-model/arturo-december-17.md`, `docs/operating-model/luz-december-17.md`
+- **What changed:** Update staff tasks, access and daily checks. Add separate English change sheets for Arturo and Luz with future work clearly marked.
+- **Why:** Keep staff instructions consistent with live receiving, orders, shipping, recall and dashboard changes.
+
+---
 ## 2026-12-17 22:25 — Prompt to print the shipping papers, and Ship waits for reprinted papers after a change (B69)
 - **File(s) changed:** `bill_of_lading.py`, `packing_list.py`, `main.py`, `pallet_entry.py`, `ship_tickets.py`, `134_reprint_papers.sql`, `134_reprint_papers_down.sql`, `dashboard.js`, `pallets.js`, `so-detail.css`, `index.html`, `pallets.html`, `test_reprint_papers.py`, `test_reprint_papers_ui.js`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
 - **What changed:** Each shipping paper of an order (packing slip, bill of lading) now reads not printed yet, printed (time, person, version) or changed since printing, on the order page and the Pallets page. A Ready order whose papers are not printed or have changed shows a prompt with both print buttons. Database change 134 adds only a switch: with it, recording a shipment is refused (PAPERS_CHANGED) while a paper that was printed has changed, until it is printed again; papers never printed do not block; a fault in the check never blocks a shipment; voids are never blocked. The packing slip's data collection moved to packing_list.py unchanged. Without 133 nothing of this exists; without 134 nothing is refused

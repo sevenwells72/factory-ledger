@@ -113,7 +113,7 @@ test('Pallets page: Spanish through the page helper, and no HTML is built from t
   await p.find('billPrint').onclick(); assert.match(p.notes[0], /^Escribe el nombre del transportista\. No se imprimió nada\.$/);
   type(p, 'Fletes Rápidos'); await p.find('billPrint').onclick();
   assert.match(p.good[0], /^Conocimiento de embarque abierto: dos copias, una para CNS y una para el chofer\.$/);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=12/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=13/);
 });
 
 test('Pallets page: a customer without an address is flagged before the click and after the print, in both languages', async () => {

@@ -42,6 +42,14 @@ CREATE TABLE IF NOT EXISTS order_paper_prints (
     CONSTRAINT order_paper_prints_version_key UNIQUE (sales_order_id, document, version)
 );
 
+-- What a bill of lading's record keeps of the load it lists (owner's decision of 2026-12-18, issue 419):
+-- {"covered": "complete" | "approved" | "door" | null, "products": [{product_id, unit, ordered, on_pallets}]}.
+-- A later "going out short" is a correction at the door only when a bill is on record that covered a load
+-- ready to go and listed more than what was confirmed (ready_short.at_door). NULL (a packing slip, or a
+-- record from before this column) is no evidence. Added here so that a database that already ran the
+-- first form of this file gets it when the file is run again.
+ALTER TABLE order_paper_prints ADD COLUMN IF NOT EXISTS load jsonb;
+
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='order_paper_prints'::regclass
                      AND tgname='order_paper_prints_append_only') THEN

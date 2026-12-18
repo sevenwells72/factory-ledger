@@ -141,6 +141,43 @@ def consume(cur, txn, inputs, at=None):
             draw(cur, lot, -quantity, txn=txn, at=at)
 
 
+def record_fault(cur, txn, at, error, logger):
+    """Keep failed staging work with the Make; this writes no movements or stock."""
+    from psycopg2.extras import Json
+
+    cur.execute("""SELECT l.lot_id,-sum(l.quantity_lb) AS pounds
+        FROM transaction_lines l JOIN products p ON p.id=l.product_id
+        WHERE l.transaction_id=%s AND l.quantity_lb<0 AND p.type='ingredient'
+        GROUP BY l.lot_id ORDER BY l.lot_id""", (txn,))
+    inputs = [dict(lot_id=r['lot_id'], pounds=str(r['pounds'])) for r in cur.fetchall()]
+    possible = None
+    # Even a failed label read must leave the transaction usable for the fault row.
+    cur.execute('SAVEPOINT staging_fault_labels_sp')
+    try:
+        if labels_enabled(cur):
+            possible = {}
+            for row in inputs:
+                lot = row['lot_id']
+                present = layers(cur, at, lot_id=lot) + layers(cur, at, lot_id=lot, historical=True)
+                possible[str(lot)] = sorted({r['bag_label'] for r in present if r.get('bag_label')})
+    except Exception:
+        cur.execute('ROLLBACK TO SAVEPOINT staging_fault_labels_sp')
+        logger.exception('STAGING_FAULT_LABELS_FAILED Make #%s', txn)
+        possible = None
+    finally:
+        cur.execute('RELEASE SAVEPOINT staging_fault_labels_sp')
+    cur.execute("""INSERT INTO staging_faults(transaction_id,inputs,make_at,possible_labels,error)
+        VALUES (%s,%s,%s,%s,%s)""", (txn, Json(inputs), at, Json(possible) if possible is not None else None, str(error)))
+
+
+def faults(cur):
+    cur.execute("""SELECT f.* FROM staging_faults f
+        JOIN ledger_current_transactions t ON t.id=f.transaction_id
+        WHERE t.type='make' AND t.effective_status='posted' AND f.resolved_at IS NULL
+        ORDER BY f.id DESC""")
+    return cur.fetchall()
+
+
 def move(api, cur, req, actor):
     key = str(req.request_id)
     cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', (key,))
@@ -448,6 +485,7 @@ def register_routes(app, api):
                     for r in cur.fetchall()]
             describe_lots(cur, lots)
             return {'bag_checks': labels and coconut_containers.checks_enabled(cur),
+                    'faults': faults(cur),
                     'differences': differences(cur, since), 'snapshot': snapshot(current), 'available': True, 'labels': labels,
                     'can_stage': allowed, 'counting': enabled, 'last_count': last, 'lots': lots}
 
