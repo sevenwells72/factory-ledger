@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 00:49 — B36 · Arturo proposes low-stock amounts and Michael approves each item
+- **File(s) changed:** `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/stock-levels.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `permissions.py`, `migrations/200_stock_levels.sql`, `migrations/down/200_stock_levels_down.sql`, `stock_levels.py`, `tests/test_stock_levels.py`
+- **What changed:** Add bilingual list, Michael-only decisions, duplicate protection and a single notice per submission. Preserve earlier levels until approval.
+- **Why:** B36. The supply screen uses the product threshold and the legacy ingredient alert uses 100 lb until approved.
+
+---
+
 ## 2026-12-18 00:19 — Refresh staff guides for December 17
 - **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`, `docs/operating-model/arturo-december-17.md`, `docs/operating-model/luz-december-17.md`
 - **What changed:** Update staff tasks, access and daily checks. Add separate English change sheets for Arturo and Luz with future work clearly marked.
