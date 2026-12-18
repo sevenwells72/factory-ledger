@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:45 — Completion mode: each lane takes database change numbers from its own range
+- **File(s) changed:** `docs/process/COMPLETION-MODE.md`
+- **What changed:** Section 4 now gives each lane its own range of database change numbers (Pallets 140 to 159, Staging 160 to 179, Small gaps 180 to 199, other 200 and up) and makes the release session resolve any clash of numbers before combining. Documents only.
+- **Why:** Codex's review found the Pallets and Staging lanes had chosen the same database change numbers. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
+
+---
+
 ## 2026-12-17 20:58 — Record Michael's sixteen decisions of 2026-12-17 on the open question issues
 - **File(s) changed:** `docs/process/DECISIONS-2026-12-17.md`, `docs/process/COMPLETION-MODE.md`
 - **What changed:** New file with Michael's decisions on question issues 383, 386, 387, 395, 399 and 401 to 411 (bill of lading contents, confirming by supplier lot, notices to Luz, staging rules, Yoshon marks, required tests check). The question desk now also reads DECISIONS files. Documents only.
