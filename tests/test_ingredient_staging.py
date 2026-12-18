@@ -48,8 +48,10 @@ def test_only_designated_floor_backup(client, db_cursor, floor, items, actors, m
     main._reset_actor_cache()
     monkeypatch.delenv('STAGING_BACKUP_ACTOR_ID', raising=False)
     post(client, key, movement(items, 1), 403)
+    assert not client.get('/ingredient-staging?availability_only=1', headers=headers(key)).json()['can_stage']
     monkeypatch.setenv('STAGING_BACKUP_ACTOR_ID', str(backup))
     post(client, key, movement(items, 1))
+    assert client.get('/ingredient-staging?availability_only=1', headers=headers(key)).json()['can_stage']
     monkeypatch.setenv('STAGING_BACKUP_ACTOR_ID', str(actors['office']['id']))
     post(client, actors['office']['key'], movement(items, 1), 403)
 
@@ -172,8 +174,9 @@ def test_legacy_make_flags_excess(client, floor, items, db_cursor):
 from tests.test_kosher_oats_guard import world, make_body, oats_lots
 
 
-def test_keep_yoshon_shortage_in_its_section(client, world, floor):
-    for name, qty in [('reg', 25), ('ek', 2)]:
+@pytest.mark.parametrize('order', [[('reg', 25), ('ek', 2)], [('ek', 2), ('reg', 25)]])
+def test_keep_yoshon_shortage_in_its_section(client, world, floor, order):
+    for name, qty in order:
         post(client, floor, movement({'ingredient': {'lot_id': world[name]['id']}}, qty))
     rows = client.get('/ingredient-staging', headers=headers(floor)).json()['lots']
     sections = {r['id']: r['oats_section'] for r in rows}
@@ -210,7 +213,7 @@ def test_outside_recipe_needs_explicit_confirmation(client, actors, floor, grano
     assert card(draft, granola['honey'])['other_staged_lots'][0]['lot_id'] == syrup
     assert draft['draft']['substitutions'] == []
     swap = dict(ingredient_product_id=granola['honey'], substitute_product_id=granola['syrup'],
-                lot_id=syrup, reason_code='substituted')
+                lot_id=syrup, reason_code='substituted', note='Confirmed from staging')
     from tests.test_formula_entry import bag
     other = bag(db_cursor, granola["syrup"], 50, 1)
     altered = recipe(granola, substitutions=[swap], ingredient_lines=[dict(
@@ -249,10 +252,10 @@ def test_weekly_differences_and_backdate(client, floor, items, db_cursor, people
         assert client.post(path, headers=headers(floor), json=data).json()['replayed']
         assert client.get('/ingredient-staging', headers=headers(floor)).json()['differences'] == []
         assert sum(r['remaining'] for r in stage.layers(db_cursor)) == (9 if actual is None else actual)
-    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == 103
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == 107
     import stock_counts
     rows = stock_counts.listing(db_cursor, 'open')
-    assert sorted(r['difference_lb'] for r in rows if r['lot_id'] == items['ingredient']['lot_id']) == [-9,22]
+    assert sorted(r['difference_lb'] for r in rows if r['lot_id'] == items['ingredient']['lot_id']) == [-5,22]
 from tests.test_coconut_choice import coco
 
 
@@ -291,21 +294,28 @@ def test_coconut_trace_keeps_labels_separate(client, floor, actors, db_cursor, c
 
 
 def test_staging_migrations_repeat_and_preserve_history(client, floor, db_cursor, items):
-    import psycopg2
-    migrations = ['160_ingredient_staging', '161_staging_counts', '162_staged_coconut']
+    migrations = ['160_ingredient_staging', '161_staging_counts', '162_staged_coconut',
+                  '163_coconut_containers', '164_coconut_bag_checks']
     for _ in range(2):
         for name in migrations:
             db_cursor.execute(Path('migrations', name + '.sql').read_text())
     for name in reversed(migrations):
-        db_cursor.execute(Path('migrations/down', name + '_down.sql').read_text())
+        for _ in range(2):
+            db_cursor.execute(Path('migrations/down', name + '_down.sql').read_text())
     assert not stage.active(db_cursor)
+    for table in ('ingredient_staging', 'staging_counts', 'staging_exposure', 'coconut_containers', 'coconut_bag_checks'):
+        db_cursor.execute('SELECT to_regclass(%s) AS relation', (table,))
+        assert db_cursor.fetchone()['relation'] is None
     for name in migrations:
         db_cursor.execute(Path('migrations', name + '.sql').read_text())
     post(client, floor, movement(items, 5))
-    db_cursor.execute('SAVEPOINT before_down')
-    with pytest.raises(psycopg2.errors.RaiseException, match='history must be preserved'):
-        db_cursor.execute(Path('migrations/down/160_ingredient_staging_down.sql').read_text())
-    db_cursor.execute('ROLLBACK TO SAVEPOINT before_down')
+    for name in reversed(migrations):
+        db_cursor.execute(Path('migrations/down', name + '_down.sql').read_text())
+    assert not stage.active(db_cursor)
+    assert stage.layers(db_cursor)[0]['remaining'] == 5
+    for name in migrations:
+        db_cursor.execute(Path('migrations', name + '.sql').read_text())
+    assert stage.active(db_cursor)
     assert stage.layers(db_cursor)[0]['remaining'] == 5
 
 
@@ -423,3 +433,191 @@ def test_whole_staging_lane_make_and_void(client, actors, people, db_cursor, ite
     assert void.status_code == 200, void.text
     assert remaining() == staged
     assert main.lot_on_hand(db_cursor, lot) == book
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+def test_shortage_with_another_product_staged_later(client, floor, items, db_cursor, legacy):
+    from tests.test_formula_entry import product, bag
+    other = bag(db_cursor, product(db_cursor, 'Other ingredient', 'ingredient'), 100, 1)
+    post(client, floor, movement(items, 4))
+    post(client, floor, movement(items, 5) | {'lot_id': other['id']})
+    data = body('make', items)
+    if legacy:
+        data.pop('product_id')
+        response = client.post('/make/commit', headers=headers(), json=data | {'product_name': items['batch']['name']})
+    else:
+        ticket = prepare(client, 'make', data, floor)
+        assert [(r['lot_id'], r['quantity_lb']) for r in ticket['draft']['input_plan']] == [(items['ingredient']['lot_id'], 10)]
+        response = commit(client, ticket, floor)
+    assert response.status_code == 200, response.text
+    assert response.json()['shortages'][0]['short_lb'] == 6
+
+
+@pytest.mark.parametrize('pounds', ['0', '0.00004'])
+def test_zero_rounded_make_draw_is_skipped(client, floor, items, db_cursor, pounds):
+    from decimal import Decimal
+    post(client, floor, movement(items, 18))
+    db_cursor.execute("INSERT INTO transactions(type) VALUES ('make') RETURNING id")
+    txn = db_cursor.fetchone()['id']
+    stage.consume(db_cursor, txn, [(items['ingredient']['lot_id'], 'input', -Decimal(pounds))])
+    db_cursor.execute('SELECT count(*) AS n FROM ingredient_staging WHERE transaction_id=%s', (txn,))
+    assert db_cursor.fetchone()['n'] == 0
+    assert stage.layers(db_cursor)[0]['remaining'] == 18
+    assert not stage.differences(db_cursor)
+
+
+@pytest.mark.parametrize('enabled', [False, True])
+def test_formula_bag_precision_follows_staging_marker(client, floor, items, db_cursor, enabled):
+    db_cursor.execute('UPDATE batch_formulas SET quantity_lb=33.3333 WHERE product_id=%s', (items['batch']['id'],))
+    if not enabled:
+        db_cursor.execute("DELETE FROM migration_markers WHERE name='160_ingredient_staging'")
+    ticket = prepare(client, 'make', body('make', items) | {'formula_entry': True}, floor)
+    bag, = ticket['draft']['formula_entry']['ingredients'][0]['bags']
+    assert bag['quantity_lb'] == (33.3333 if enabled else 33.33)
+
+
+@pytest.mark.parametrize('enabled', [False, True])
+def test_ordinary_substitution_keeps_main_behavior(client, floor, actors, granola, db_cursor, enabled):
+    from tests.test_formula_entry import bag
+    if not enabled:
+        db_cursor.execute("DELETE FROM migration_markers WHERE name='160_ingredient_staging'")
+    other = bag(db_cursor, granola['syrup'], 50, 1)
+    swap = dict(ingredient_product_id=granola['honey'], substitute_product_id=granola['syrup'],
+                lot_id=granola['syrup_bag']['id'], reason_code='substituted', note='Bag used on floor')
+    data = recipe(granola, substitutions=[swap], ingredient_lines=[dict(
+        ingredient_product_id=granola['syrup'], bags=[dict(lot_id=other['id'], quantity_lb=40)])])
+    ticket = confirmed(client, actors, data)
+    assert record(client, actors, ticket).status_code == 200
+
+
+@pytest.mark.parametrize('name,allowed', [('Arturo', True), ('Michael', True), ('Luz', False), ('Miriam', False)])
+def test_staging_listing_reports_record_permission(client, floor, name, allowed):
+    for suffix in ('', '?availability_only=1'):
+        response = client.get('/ingredient-staging'+suffix, headers={'X-FL-Person': name})
+        assert response.status_code == 200, response.text
+        assert response.json()['available'] is True
+        assert response.json()['can_stage'] is allowed
+
+
+def test_make_saves_after_staging_undo_with_history(client, floor, items, db_cursor):
+    post(client, floor, movement(items, 4))
+    db_cursor.execute(Path('migrations/down/160_ingredient_staging_down.sql').read_text())
+    assert client.get('/ingredient-staging?availability_only=1', headers=headers(floor)).json() == {'available': False}
+    ticket = prepare(client, 'make', body('make', items), floor)
+    assert not ticket['draft'].get('unstaged_lots')
+    done = commit(client, ticket, floor)
+    assert done.status_code == 200, done.text
+    assert stage.layers(db_cursor)[0]['remaining'] == 4
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == 90
+
+
+def staging_count(client, floor, items, db_cursor, actual, label=None):
+    data = dict(request_id=str(uuid4()), snapshot=stage.snapshot(stage.layers(db_cursor)),
+                differences=[dict(lot_id=items['ingredient']['lot_id'], bag_label=label,
+                                  counted_lb=actual, reason='Open bags recounted')])
+    response = client.post('/ingredient-staging/count', headers=headers(floor), json=data)
+    assert response.status_code == 200, response.text
+    assert client.post('/ingredient-staging/count', headers=headers(floor), json=data).json()['replayed']
+    return response.json()['id']
+
+
+@pytest.mark.parametrize('make_first', [False, True])
+def test_weekly_count_explains_backdated_undrawn_make(client, floor, items, db_cursor, make_first):
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    data = body('make', items) | {'occurred_at': (main.get_plant_now()-timedelta(hours=3)).isoformat()}
+    def make():
+        done = commit(client, prepare(client, 'make', data, floor), floor)
+        assert done.status_code == 200, done.text
+    if make_first:
+        make()
+    post(client, floor, movement(items, 18))
+    if not make_first:
+        make()
+    lot = items['ingredient']['lot_id']
+    assert main.lot_on_hand(db_cursor, lot) == 90
+    assert stage.layers(db_cursor)[0]['remaining'] == 18
+    staging_count(client, floor, items, db_cursor, 8)
+    assert main.lot_on_hand(db_cursor, lot) == 90
+    assert sum(r['remaining'] for r in stage.layers(db_cursor)) == 8
+    db_cursor.execute('SELECT 1 FROM staging_corrections WHERE lot_id=%s', (lot,))
+    assert not db_cursor.fetchone()
+    # The same Make cannot explain a second discrepancy.
+    staging_count(client, floor, items, db_cursor, 6)
+    assert main.lot_on_hand(db_cursor, lot) == 88
+
+
+def test_explained_count_void_restores_staging_and_stock(client, floor, actors, items, db_cursor):
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    post(client, floor, movement(items, 18))
+    data = body('make', items) | {'occurred_at': (main.get_plant_now()-timedelta(hours=3)).isoformat()}
+    done = commit(client, prepare(client, 'make', data, floor), floor)
+    assert done.status_code == 200, done.text
+    lot = items['ingredient']['lot_id']
+    count = staging_count(client, floor, items, db_cursor, 6)
+    assert main.lot_on_hand(db_cursor, lot) == 88
+    assert sum(r['remaining'] for r in stage.layers(db_cursor)) == 6
+    db_cursor.execute('SELECT transaction_id FROM staging_corrections WHERE count_id=%s', (count,))
+    correction = db_cursor.fetchone()['transaction_id']
+    response = client.post(f'/void/{correction}', json={'reason': 'Wrong bags counted'}, headers=headers(actors['owner']['key']))
+    assert response.status_code == 200, response.text
+    assert main.lot_on_hand(db_cursor, lot) == 90
+    assert sum(r['remaining'] for r in stage.layers(db_cursor)) == 18
+    staging_count(client, floor, items, db_cursor, 8)
+    assert main.lot_on_hand(db_cursor, lot) == 90
+
+
+def test_staging_count_keeps_whole_lot_book_balances(client, floor, items, db_cursor):
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    post(client, floor, movement(items, 28))
+    assert commit(client, prepare(client, 'make', body('make', items), floor), floor).status_code == 200
+    staging_count(client, floor, items, db_cursor, 8)
+    lot = items['ingredient']['lot_id']
+    db_cursor.execute('SELECT expected_lb,counted_lb,reason FROM stock_counts WHERE lot_id=%s', (lot,))
+    row, = db_cursor.fetchall()
+    assert (row['expected_lb'], row['counted_lb']) == (90, 80)
+    assert row['reason'].startswith('Staging count')
+
+
+def test_count_explanation_follows_make_void_and_reentry(client, floor, actors, items, db_cursor):
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    post(client, floor, movement(items, 18))
+    data = body('make', items) | {'occurred_at': (main.get_plant_now()-timedelta(hours=3)).isoformat()}
+    first = commit(client, prepare(client, 'make', data, floor), floor).json()['transaction_id']
+    staging_count(client, floor, items, db_cursor, 8)
+    response = client.post(f'/void/{first}', json={'reason': 'Wrong run recorded'}, headers=headers(actors['owner']['key']))
+    assert response.status_code == 200, response.text
+    assert sum(r['remaining'] for r in stage.layers(db_cursor)) == 18
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == 100
+    staging_count(client, floor, items, db_cursor, 18)
+    assert commit(client, prepare(client, 'make', data, floor), floor).status_code == 200
+    staging_count(client, floor, items, db_cursor, 8)
+    assert sum(r['remaining'] for r in stage.layers(db_cursor)) == 8
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == 90
+
+
+def test_prior_days_make_does_not_explain_new_placement(client, floor, items, db_cursor):
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    earlier = main.get_plant_now()-timedelta(days=2)
+    db_cursor.execute("INSERT INTO transactions(type,timestamp,occurred_at) VALUES ('make',%s,%s) RETURNING id", (earlier,earlier))
+    txn = db_cursor.fetchone()['id']
+    lot = items['ingredient']['lot_id']
+    db_cursor.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,-10)',
+                      (txn,items['ingredient']['id'],lot))
+    post(client, floor, movement(items, 18))
+    staging_count(client, floor, items, db_cursor, 8)
+    assert main.lot_on_hand(db_cursor, lot) == 80
+
+
+def test_count_explanation_does_not_invent_coconut_batch_label(client, floor, items, db_cursor):
+    for name in ('161_staging_counts', '162_staged_coconut'):
+        db_cursor.execute(Path('migrations', name+'.sql').read_text())
+    db_cursor.execute("UPDATE products SET name='Coconut '||name WHERE id=%s", (items['ingredient']['id'],))
+    post(client, floor, movement(items, 18) | {'bag_label': 'READ-ON-BAG'})
+    data = body('make', items) | {'occurred_at': (main.get_plant_now()-timedelta(hours=3)).isoformat()}
+    done = commit(client, prepare(client, 'make', data, floor), floor)
+    assert done.status_code == 200, done.text
+    txn = done.json()['transaction_id']
+    assert not stage.batch_labels(db_cursor, [txn])
+    staging_count(client, floor, items, db_cursor, 8, label='READ-ON-BAG')
+    assert not stage.batch_labels(db_cursor, [txn])
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == 90

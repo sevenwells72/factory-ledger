@@ -6,7 +6,7 @@ window.ingredientStaging = (ui, parent, invalidate) => {
   panel.hidden = true;
   // Keep the ordinary entry screen usable even if the availability check fails.
   ui.request('/ingredient-staging?availability_only=1', undefined, {read:true})
-    .then(data => { panel.hidden = !data.available; })
+    .then(data => { panel.hidden = !(data.available && data.can_stage === true); })
     .catch(() => { panel.hidden = true; });
   el('summary', t('Ingredient staging','Preparación de ingredientes'), panel);
   const status = el('p', '', panel);
@@ -16,7 +16,8 @@ window.ingredientStaging = (ui, parent, invalidate) => {
     area.replaceChildren();
     try {
       const data = await ui.request('/ingredient-staging', undefined, {read:true});
-      if (!data.available) {
+      if (!data.available || data.can_stage !== true) {
+        panel.hidden = true;
         status.textContent = t('Staging is not enabled yet.', 'La preparación aún no está activa.');
         return;
       }

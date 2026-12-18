@@ -21,7 +21,7 @@ test('staging requires a coconut label and submits only weekly differences', asy
         t:en=>en,
         async request(path,body){
           if(body){posts.push({path,body});return {id:posts.length,over_book_lb:3,bag_warning:'excess'};}
-          return {available:true,bag_checks:true,labels:true,counting:true,snapshot:'shown',differences:[{name:'Oats',lot_code:'YY',transaction_id:12,difference_lb:4}],lots:[
+          return {available:true,can_stage:true,bag_checks:true,labels:true,counting:true,snapshot:'shown',differences:[{name:'Oats',lot_code:'YY',transaction_id:12,difference_lb:4}],lots:[
             {name:'Coconut',id:5,lot_code:'CO',staged_lb:18,book_lb:25,coconut:true,labels:{A:10,B:8}},
             {name:'Oats',id:6,lot_code:'YY',staged_lb:7,book_lb:80,oats_section:'Yoshon'}
           ]};

@@ -303,7 +303,8 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
     # identity even at zero or negative book stock (shortage policy), never "available".
     candidates, planned_lots = {}, {}
     staged = {}
-    if ingredient_staging.active(cur):
+    staging_active = ingredient_staging.active(cur)
+    if staging_active:
         for layer in ingredient_staging.layers(cur, at):
             lot = layer['lot_id']
             staged[lot] = staged.get(lot, 0) + layer['remaining']
@@ -357,7 +358,7 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
         role = ('from' if swap and pid == swap['from'] else 'to' if swap and pid == swap['to'] else None)
         checked = used + swap_lb if role == 'from' else used - swap_lb if role == 'to' else used
         reason = entry['reasons'].get(pid) or {}
-        bags = [{'lot_id': i['lot_id'], 'lot_code': i['lot_code'], 'quantity_lb': round(float(i['quantity_lb']), 4),
+        bags = [{'lot_id': i['lot_id'], 'lot_code': i['lot_code'], 'quantity_lb': round(float(i['quantity_lb']), 4 if staging_active else 2),
                  'confirmed': bool(i.get('confirmed')), 'different_lot': bool(i.get('lot_exception')),
                  'confirmation_method': (i.get('confirmation') or {}).get('method')}
                 for i in input_plan if i['product_id'] in card_pids]

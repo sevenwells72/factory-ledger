@@ -28,15 +28,21 @@ def active(cur):
     return bool(cur.fetchone())
 
 
-def layers(cur, at=None, *, lot_id=None, historical=False):
-    where = " AND s.lot_id=%s" if lot_id is not None else ""
+def effective_movements(cur):
     # Voiding a count correction reverses both the ledger and its staging changes.
-    source = 'ingredient_staging'
-    if counting(cur):
-        source = """(SELECT m.* FROM ingredient_staging m
+    # Retained history still follows voids when weekly counts have been disabled.
+    cur.execute("SELECT to_regclass('staging_corrections') AS relation")
+    if cur.fetchone()['relation']:
+        return """(SELECT m.* FROM ingredient_staging m
             LEFT JOIN staging_corrections c USING(count_id,lot_id)
             LEFT JOIN ledger_current_transactions ct ON ct.id=c.transaction_id
             WHERE c.transaction_id IS NULL OR ct.effective_status='posted')"""
+    return 'ingredient_staging'
+
+
+def layers(cur, at=None, *, lot_id=None, historical=False):
+    where = " AND s.lot_id=%s" if lot_id is not None else ""
+    source = effective_movements(cur)
     params = []
     cutoff = ""
     if historical and at:
@@ -58,9 +64,11 @@ def layers(cur, at=None, *, lot_id=None, historical=False):
 
 def draw(cur, lot_id, pounds, *, txn=None, actor=None, key=None, count=None, at=None, label=None):
     remaining = Decimal(str(pounds)).quantize(Decimal('0.0001'))
+    if not remaining:
+        return
     placements = layers(cur, at, lot_id=lot_id)
     possible = []
-    if txn and labels_enabled(cur):
+    if txn and not count and labels_enabled(cur):
         # A later return cannot erase a label present at a backdated Make.
         historical = layers(cur, at, lot_id=lot_id, historical=True) if at else []
         possible = sorted({r['bag_label'] for r in placements + historical if r.get('bag_label')})
@@ -74,7 +82,12 @@ def draw(cur, lot_id, pounds, *, txn=None, actor=None, key=None, count=None, at=
         if label and (code != label if count else code.strip().casefold() != label.strip().casefold()):
             continue
         take = min(row['remaining'], remaining)
-        if count:
+        if count and txn:
+            # Count reconciliation: these pounds already left stock in this Make.
+            # Both the Make and the count correction govern this draw's status.
+            cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,placement,transaction_id,actor_id,count_id)
+                VALUES ('use',%s,%s,%s,%s,%s,%s) RETURNING id""", (lot_id,take,row['id'],txn,actor,count))
+        elif count:
             cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,placement,actor_id,count_id)
                 VALUES ('return',%s,%s,%s,%s,%s) RETURNING id""", (lot_id, take, row['id'], actor, count))
         elif label:
@@ -92,7 +105,7 @@ def draw(cur, lot_id, pounds, *, txn=None, actor=None, key=None, count=None, at=
         remaining -= take
         if not remaining:
             break
-    if txn and remaining and remaining < Decimal(str(pounds)):
+    if txn and not count and remaining and remaining < Decimal(str(pounds)):
         used = Decimal(str(pounds)).quantize(Decimal('0.0001'))
         cur.execute("""INSERT INTO staging_differences(lot_id,transaction_id,expected_lb,actual_lb)
             VALUES (%s,%s,%s,%s)""", (lot_id,txn,used-remaining,used))
@@ -194,7 +207,7 @@ def counting(cur):
     return bool(cur.fetchone())
 
 
-def count_adjustment(api, cur, request, actor, count, lot, expected, delta, reasons):
+def count_adjustment(api, cur, request, actor, count, lot, delta, reasons):
     """Post one net lot difference. The physical count covers staging, not the rest of storage."""
     import stock_counts
     import adjustment_alerts
@@ -202,6 +215,7 @@ def count_adjustment(api, cur, request, actor, count, lot, expected, delta, reas
     cur.execute("""SELECT p.id,p.name,p.type,p.uom,l.lot_code FROM products p
                    JOIN lots l ON l.product_id=p.id WHERE l.id=%s""", (lot,))
     product = cur.fetchone()
+    book = Decimal(str(api.lot_on_hand(cur, lot)))
     note = f"Staging count #{count} — " + " / ".join(reasons)
     cur.execute("""INSERT INTO transactions(type, timestamp, occurred_at, adjust_reason, adjust_reason_es,
                    notes, operator_id, entered_by_actor_id, reason_code)
@@ -214,12 +228,36 @@ def count_adjustment(api, cur, request, actor, count, lot, expected, delta, reas
     cur.execute("""INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb)
                    VALUES (%s,%s,%s,%s)""", (txn['id'], product['id'], lot, delta))
     stock_counts.keep(cur, transaction_id=txn['id'], product_id=product['id'], lot_id=lot,
-                      counted_at=txn['occurred_at'], after_lb=expected+delta, change_lb=delta,
+                      counted_at=txn['occurred_at'], after_lb=book+delta, change_lb=delta,
                       reason_code=stock_counts.REASON, reason=note, actor_id=actor)
     if api.trace_emit_enabled():
         api.emit_trace_event(cur, txn['id'], 'adjust', 'object', [(lot, 'adjusted', float(delta))],
                              txn['occurred_at'], txn['business_date'], operator_id=api.actor_name(request))
     adjustment_alerts.queue_if_large(api, cur, txn['id'], 'adjust', dict(product, lot_id=lot), float(delta))
+
+
+def undrawn_makes(cur, current, lot):
+    """Posted Make pounds not yet assigned to staging, including earlier count explanations."""
+    opened = [r.get('happened_at') or r['recorded_at'] for r in current if r['lot_id'] == lot]
+    if not opened:
+        return []
+    # A placement typed after a Make cannot tell us its actual time. Conservatively
+    # include that plant day's Makes, as well as later entries backdated before it.
+    # Earlier days' historical use must not explain a new placement's discrepancy.
+    source = effective_movements(cur)
+    cur.execute(f"""WITH start AS (
+        SELECT date_trunc('day',%s::timestamptz AT TIME ZONE 'America/New_York')
+               AT TIME ZONE 'America/New_York' AS stamp)
+        SELECT t.id AS transaction_id, -sum(l.quantity_lb) - COALESCE((
+            SELECT sum(s.pounds) FROM {source} s
+            WHERE s.transaction_id=t.id AND s.lot_id=%s AND s.kind='use'),0) AS undrawn_lb
+        FROM ledger_current_transactions t
+        JOIN ledger_current_transaction_lines l ON l.transaction_id=t.id
+        CROSS JOIN start
+        WHERE t.type='make' AND t.effective_status='posted' AND l.lot_id=%s AND l.quantity_lb<0
+          AND (t.occurred_at>=start.stamp OR t.timestamp>=start.stamp)
+        GROUP BY t.id,t.timestamp ORDER BY t.timestamp,t.id""", (min(opened),lot,lot))
+    return [dict(r) for r in cur.fetchall() if r['undrawn_lb'] > 0]
 
 
 def weekly(api, cur, request, req, actor):
@@ -266,22 +304,36 @@ def weekly(api, cur, request, req, actor):
                 (key, actor, Json(evidence), Json(data)))
     count = cur.fetchone()['id']
     changes = {lot: Decimal(0) for lot in ids}
+    undrawn = {lot: undrawn_makes(cur, current, lot) for lot in ids}
     for diff in req.differences:
         before = (by_label.get((diff.lot_id, diff.bag_label), 0) if diff.bag_label
                   else expected.get(diff.lot_id, 0))
         delta = diff.counted_lb - before
-        changes[diff.lot_id] += delta
         if delta < 0:
-            draw(cur, diff.lot_id, -delta, actor=actor, count=count, label=diff.bag_label)
+            missing = -delta
+            for make in undrawn[diff.lot_id]:
+                explained = min(missing, make['undrawn_lb'])
+                if not explained:
+                    continue
+                draw(cur, diff.lot_id, explained, txn=make['transaction_id'], actor=actor,
+                     count=count, label=diff.bag_label)
+                make['undrawn_lb'] -= explained
+                missing -= explained
+            # Only the unexplained difference changes book stock.
+            changes[diff.lot_id] -= missing
+            if missing:
+                draw(cur, diff.lot_id, missing, actor=actor, count=count, label=diff.bag_label)
         elif delta > 0 and diff.bag_label:
             cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,actor_id,count_id,bag_label)
                 VALUES ('stage',%s,%s,%s,%s,%s)""", (diff.lot_id, delta, actor, count, diff.bag_label))
         elif delta > 0:
             cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,actor_id,count_id)
                 VALUES ('stage',%s,%s,%s,%s)""", (diff.lot_id, delta, actor, count))
+        if delta > 0:
+            changes[diff.lot_id] += delta
     for lot, delta in changes.items():
         if delta:
-            count_adjustment(api, cur, request, actor, count, lot, expected.get(lot, 0), delta,
+            count_adjustment(api, cur, request, actor, count, lot, delta,
                              [d.reason for d in req.differences if d.lot_id == lot])
     return {'id': count, 'replayed': False}
 
@@ -359,8 +411,9 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             if not active(cur):
                 return {'available': False}
+            allowed = can_stage(cur, api._actor_identity(request))
             if request.query_params.get('availability_only') == '1':
-                return {'available': True}
+                return {'available': True, 'can_stage': allowed}
             labels = labels_enabled(cur)
             enabled = counting(cur)
             last = since = None
@@ -396,7 +449,7 @@ def register_routes(app, api):
             describe_lots(cur, lots)
             return {'bag_checks': labels and coconut_containers.checks_enabled(cur),
                     'differences': differences(cur, since), 'snapshot': snapshot(current), 'available': True, 'labels': labels,
-                    'counting': enabled, 'last_count': last, 'lots': lots}
+                    'can_stage': allowed, 'counting': enabled, 'last_count': last, 'lots': lots}
 
     @app.post('/ingredient-staging', include_in_schema=False)
     def record(req: Move, request: Request, _: bool = Depends(api.verify_api_key)):
@@ -438,11 +491,12 @@ def fifo(rows, placements, needed):
             continue
         take = min(left, placement['remaining'])
         quantities[lot] = quantities.get(lot, 0) + take
+        last = lot
         left -= take
         if left <= 0:
             break
     if left and quantities:
-        quantities[lot] += left  # shortage on the lot that ran out
+        quantities[last] += left  # shortage on the lot that ran out
     return [{'lot_id': key, 'quantity_lb': float(lb)} for key, lb in quantities.items()]
 
 
@@ -498,6 +552,7 @@ def batch_labels(cur, transactions):
         JOIN ledger_current_transactions t ON t.id=d.transaction_id
         JOIN lots l ON l.id=d.lot_id JOIN products p ON p.id=l.product_id
         WHERE d.transaction_id=ANY(%s) AND t.effective_status='posted'
+          AND to_jsonb(d)->>'count_id' IS NULL
           AND (s.bag_label IS NOT NULL OR p.name ILIKE '%%coconut%%' OR p.odoo_code IN ('11013','11014'))
         ORDER BY d.transaction_id,d.id""", (sorted(transactions),))
     draws = [dict(r, quantity_lb=float(r['quantity_lb'])) for r in cur.fetchall()]
@@ -507,7 +562,8 @@ def batch_labels(cur, transactions):
         JOIN lots l ON l.id=e.lot_id
         WHERE e.transaction_id=ANY(%s) AND t.effective_status='posted'
           AND NOT EXISTS (SELECT FROM ingredient_staging d WHERE d.transaction_id=e.transaction_id
-                          AND d.lot_id=e.lot_id) ORDER BY e.transaction_id,e.lot_id""", (sorted(transactions),))
+                          AND d.lot_id=e.lot_id AND to_jsonb(d)->>'count_id' IS NULL)
+        ORDER BY e.transaction_id,e.lot_id""", (sorted(transactions),))
     return draws + [dict(r, quantity_lb=None, placement=None, bag_label=None,
                          attribution='Possible exposure only') for r in cur.fetchall()]
 

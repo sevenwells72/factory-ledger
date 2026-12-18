@@ -254,7 +254,7 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         if staging.active(cur):
             used = {(i["product_id"], i["lot_id"]) for i in input_plan if i["quantity_lb"] > 0}
             for swap in substitutions:
-                if (swap["substitute_product_id"], swap["lot_id"]) not in used:
+                if swap.get('note') == 'Confirmed from staging' and (swap["substitute_product_id"], swap["lot_id"]) not in used:
                     fail("SUBSTITUTE_LOT_CHANGED", "Confirm the replacement lot again before saving.",
                          message_es="Confirma de nuevo el lote sustituto antes de guardar.")
         output_product, output_code = p, draft['lot_code']

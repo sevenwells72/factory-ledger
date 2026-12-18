@@ -1,17 +1,18 @@
-DO $$ BEGIN
+-- Disable without erasing evidence. Run the lane's undos in reverse order.
+DELETE FROM migration_markers WHERE name='160_ingredient_staging';
+DO $$ DECLARE has_history boolean := false; BEGIN
  IF to_regclass('ingredient_staging') IS NOT NULL THEN
   LOCK TABLE ingredient_staging IN ACCESS EXCLUSIVE MODE;
-  IF EXISTS (SELECT FROM ingredient_staging) THEN
-   RAISE EXCEPTION 'Staging history must be preserved';
-  END IF;
   IF to_regclass('staging_differences') IS NOT NULL THEN
    LOCK TABLE staging_differences IN ACCESS EXCLUSIVE MODE;
-   IF EXISTS (SELECT FROM staging_differences) THEN
-    RAISE EXCEPTION 'Staging history must be preserved';
-   END IF;
-   DROP TABLE staging_differences;
+   SELECT EXISTS (SELECT FROM staging_differences) INTO has_history;
   END IF;
-  DROP TABLE ingredient_staging;
+  IF EXISTS (SELECT FROM ingredient_staging)
+     OR has_history THEN
+   RAISE NOTICE '160 disabled. Retaining staging history and tables.';
+  ELSE
+   DROP TABLE IF EXISTS staging_differences;
+   DROP TABLE ingredient_staging;
+  END IF;
  END IF;
 END $$;
-DELETE FROM migration_markers WHERE name='160_ingredient_staging';

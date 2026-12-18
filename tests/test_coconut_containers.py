@@ -137,3 +137,42 @@ def test_staging_warns_arturo_only_and_keeps_work_moving(client, actors, paperwo
     assert [r['recipient_name'] for r in warnings] == ['Arturo','Arturo']
     assert '3 bags staged, 2 arrived' in warnings[0]['body']
     assert 'NOT-LISTED' in warnings[1]['body']
+
+
+def test_all_staging_undos_disable_and_preserve_populated_history(client, actors, paperwork, db_cursor):
+    import ingredient_staging as stage
+    names = ['160_ingredient_staging', '161_staging_counts', '162_staged_coconut',
+             '163_coconut_containers', '164_coconut_bag_checks']
+    for name in ['096_adjust_destinations', '116_stock_counts', *names]:
+        db_cursor.execute(Path('migrations', name+'.sql').read_text())
+    done = arrival(client, actors, paperwork)
+    db_cursor.execute('SELECT lot_id FROM coconut_arrivals WHERE transaction_id=%s', (done['transaction_id'],))
+    lot = db_cursor.fetchone()['lot_id']
+    auth = headers(actors['floor']['key'])
+    data = dict(lot_id=lot, kind='stage', pounds=60, bag_label='ABC01', bags=3, request_id=str(uuid4()))
+    assert client.post('/ingredient-staging', headers=auth, json=data).status_code == 200
+    db_cursor.execute("INSERT INTO transactions(type) VALUES ('make') RETURNING id")
+    stage.consume(db_cursor, db_cursor.fetchone()['id'], [(lot, 'input', -2)])
+    count = dict(request_id=str(uuid4()), snapshot=stage.snapshot(stage.layers(db_cursor)),
+                 differences=[dict(lot_id=lot, bag_label='ABC01', counted_lb=8, reason='Open bag counted')])
+    result = client.post('/ingredient-staging/count', headers=auth, json=count)
+    assert result.status_code == 200, result.text
+    tables = ['ingredient_staging', 'staging_differences', 'staging_counts', 'staging_corrections',
+              'staging_exposure', 'coconut_containers', 'coconut_arrivals', 'coconut_bag_checks']
+    def history():
+        rows = {}
+        for table in tables:
+            db_cursor.execute(f'SELECT * FROM {table}')
+            rows[table] = db_cursor.fetchall()
+        return rows
+    before = history()
+    assert all(before.values())
+    for name in reversed(names):
+        for _ in range(2):
+            db_cursor.execute(Path('migrations/down', name+'_down.sql').read_text())
+        db_cursor.execute('SELECT 1 FROM migration_markers WHERE name=%s', (name,))
+        assert not db_cursor.fetchone()
+        assert history() == before
+    for name in names:
+        db_cursor.execute(Path('migrations', name+'.sql').read_text())
+    assert history() == before
