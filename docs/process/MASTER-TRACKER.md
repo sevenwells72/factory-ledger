@@ -35,7 +35,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B10 | Require a written count reason | LIVE |  | `exceptions_enforcement.py` requires five typed characters. | None |
 | B11 | Set Ready from actual pallets | BUILT, WAITING | Pallets and shipping papers | Built on top of pull request 365 (`ready_from_pallets.py`, database change 130): Ready follows the pallets, a new hand tick is refused, old ticks stay. Needs review, staging proof and Michael's yes. | B27, B28 |
 | B12 | Hide manual reservations | LIVE |  | `test_orders_list_ui.js` hides the card except for existing reservations. | None |
-| B13 | Print ordered and shipped quantities | PARTLY BUILT | Pallets and shipping papers | `main.py` prints an order slip. Actual pallet quantities and the matching bill of lading are missing. | B28, B29 |
+| B13 | Print ordered and shipped quantities | PARTLY BUILT | Pallets and shipping papers | Packing list from the pallet entry with ORDERED and SHIPPED columns is built (`packing_list.py`, on top of pull request 365), waiting for review and release. The matching bill of lading is missing (B29, needs Michael's decision on its layout). | B28, B29 |
 | B14 | Close purchase requests on delivery | LIVE |  | `purchase_requests.py` shows Ordered and closes on first receipt. | B16, B17 |
 | B15 | Editable staff and contacts | PARTLY BUILT | Small gaps | `person_notices.py` stores contacts, but names remain fixed and there is no configurable backup. | Backup and roles |
 | B16 | Multi-product purchase orders | PARTLY BUILT | Small gaps | PR #353 `purchase_orders.py` adds buyer, method, units and lines. Finished oats lines lack Not confirmed. | Buyer and order fields |

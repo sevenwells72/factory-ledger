@@ -58,6 +58,7 @@ import stock_check
 import ready_check
 import pallet_entry
 import ready_from_pallets
+import packing_list
 import supplier_joins
 import weekly_view
 import ship_proof
@@ -18130,6 +18131,10 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
                             )
                         line_allocations.append(insufficient_entry)
 
+            # Packing list from the pallet entry (B13). None, and the slip stays as it was, when pallet
+            # entry is off or the order has no pallet line.
+            pallet_list = packing_list.build(cur, order_id)
+
             # ── Build PDF ──
             buffer = io.BytesIO()
             doc = SimpleDocTemplate(buffer, pagesize=letter,
@@ -18291,7 +18296,41 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
                         Paragraph("", style_table_cell),
                     ])
 
-            items_table = Table(table_data, colWidths=[1.0*inch, 3.2*inch, 1.5*inch, 1.3*inch])
+            items_col_widths = [1.0*inch, 3.2*inch, 1.5*inch, 1.3*inch]
+            if pallet_list:
+                # One row per product with ORDERED and SHIPPED (packing_list.py holds the rule). The LOT #
+                # cell keeps the slip's lots for that product: oldest first before shipping, the real lots
+                # with their pounds after. A pallet label date is never printed as a lot.
+                # A table row cannot continue on the next page, so a long list of lots goes on following
+                # rows, a few lots per row; the product and its two quantities stay on the first row only.
+                LOTS_PER_ROW = 5
+                lots_by_product = {}
+                for alloc in line_allocations:
+                    cell = []
+                    lots_by_product.setdefault(alloc['product_name'], []).append(cell)
+                    cell.append(Paragraph(alloc['lot_code'], style_table_cell_bold if alloc['lot_code'] == 'INSUFFICIENT' else style_table_cell))
+                    if alloc['lot_code'] not in ('N/A', 'INSUFFICIENT'):
+                        if alloc.get('supplier_lot_code'):
+                            cell.append(Paragraph(f"(Supplier: {alloc['supplier_lot_code']})", style_supplier_ref))
+                        if pallet_list['after_shipment']:
+                            cell.append(Paragraph(alloc['qty_display'].split(' \u00b7 ')[0], style_supplier_ref))
+                    if alloc.get('batch_hint'):
+                        cell.append(Paragraph(alloc['batch_hint'], style_batch_hint))
+                table_data = [[Paragraph(h, style_table_header) for h in ("DATE", "ACTIVITY", "LOT #", "ORDERED", "SHIPPED")]]
+                for row in pallet_list['rows']:
+                    lots = lots_by_product.get(row['product']) or [[Paragraph("N/A", style_table_cell)]]
+                    for start in range(0, len(lots), LOTS_PER_ROW):
+                        first = start == 0
+                        table_data.append([
+                            Paragraph(order_date_str if first else "", style_table_cell),
+                            Paragraph(row['product'] if first else "", style_table_cell),
+                            [part for lot in lots[start:start + LOTS_PER_ROW] for part in lot],
+                            Paragraph(row['ordered'] if first else "", style_table_cell),
+                            Paragraph(row['shipped'] if first else "", style_table_cell_bold),
+                        ])
+                items_col_widths = [0.85*inch, 2.4*inch, 1.45*inch, 1.15*inch, 1.15*inch]
+
+            items_table = Table(table_data, colWidths=items_col_widths)
 
             # Build table style with alternating rows
             table_style_cmds = [
@@ -18303,7 +18342,7 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
                 ('TOPPADDING', (0, 0), (-1, 0), 6),
                 ('LEFTPADDING', (0, 0), (-1, -1), 6),
                 ('RIGHTPADDING', (0, 0), (-1, -1), 6),
-                ('ALIGN', (3, 0), (3, -1), 'RIGHT'),
+                ('ALIGN', (3, 0), (-1, -1), 'RIGHT'),
                 ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
                 ('LINEBELOW', (0, 0), (-1, 0), 0.5, dark_gray),
                 ('LINEBELOW', (0, -1), (-1, -1), 0.5, light_gray),
@@ -18315,6 +18354,36 @@ def generate_packing_slip(order_id: int = Depends(resolve_order_id), _: bool = D
 
             items_table.setStyle(TableStyle(table_style_cmds))
             elements.append(items_table)
+
+            if pallet_list:
+                # ── Notes and PALLETS: what the driver and the customer check against the pallets ──
+                for note in pallet_list['notes']:
+                    elements.append(Spacer(1, 0.08*inch))
+                    elements.append(Paragraph(note, style_value_bold))
+                floor_title = "PALLETS STILL ON THE FLOOR, NOT SHIPPED YET" if pallet_list['after_shipment'] else "PALLETS"
+                for title, pallet_rows in ((floor_title, pallet_list['pallets']),
+                                           ("PALLETS THAT LEFT WITH A SHIPMENT", pallet_list['pallets_left'])):
+                    if not pallet_rows:
+                        continue
+                    elements.append(Paragraph(title, style_section_label))
+                    pallet_data = [[Paragraph(h, style_table_header) for h in ("PALLET", "PRODUCT", "DATE ON LABEL", "COUNT")]]
+                    for pallet_row in pallet_rows:
+                        pallet_data.append([Paragraph(str(pallet_row['pallet_number']), style_table_cell),
+                                            Paragraph(pallet_row['product'], style_table_cell),
+                                            Paragraph(pallet_row['label_date'], style_table_cell),
+                                            Paragraph(pallet_row['count'], style_table_cell)])
+                    pallet_table = Table(pallet_data, colWidths=[0.85*inch, 3.35*inch, 1.5*inch, 1.3*inch])
+                    pallet_table.setStyle(TableStyle([
+                        ('BACKGROUND', (0, 0), (-1, 0), header_bg),
+                        ('BOTTOMPADDING', (0, 0), (-1, 0), 6),
+                        ('TOPPADDING', (0, 0), (-1, 0), 6),
+                        ('LEFTPADDING', (0, 0), (-1, -1), 6),
+                        ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+                        ('ALIGN', (3, 0), (3, -1), 'RIGHT'),
+                        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                        ('LINEBELOW', (0, -1), (-1, -1), 0.5, light_gray),
+                    ] + [('BACKGROUND', (0, i), (-1, i), row_alt) for i in range(2, len(pallet_data), 2)]))
+                    elements.append(pallet_table)
 
             # ── Dashed separator ──
             elements.append(Spacer(1, 0.2*inch))
