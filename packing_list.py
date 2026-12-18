@@ -9,7 +9,7 @@ None, and the slip stays exactly as it was, when pallet entry is off or the orde
   - A case count is printed only with the case weight that was saved at the time, never with the
     product's case size of today: ORDERED and what left use the weight saved on the order line,
     the pallets use the weight saved on each pallet line. Where the lines of a product do not agree
-    on one case weight (or were entered in pounds), the slip prints pounds only.
+    on one case weight, saved none, or were entered in pounds, the slip prints pounds only.
   - SHIPPED, while no shipment of the order stands, is what is on the pallets now.
   - SHIPPED, once a shipment stands, is only what really left with the shipments that stand, all of
     them together. Pallets still on the floor for a later load are NOT added to it: they have not
@@ -37,9 +37,14 @@ OVER_NOTE = 'The pallets hold more than the order. Correct the pallet entry befo
 # The same words the slip uses to spot a charge line on an order from before the unit was stored.
 NON_WEIGHT_KEYWORDS = ('pallet', 'freight', 'delivery', 'surcharge', 'charge', 'fee')
 
-# The case weight the order line saved (as order_notices.snapshot reads it); a line ordered by the pound has none.
+# The case weight the order line itself saved, never the product's case size of today. A line ordered by the
+# pound has none. An older line with no saved weight (migration 057 allows it) but with its own count of cases
+# gives pounds per case from its own two numbers; without that count the slip prints pounds only.
 LINES_SQL = '''SELECT sol.product_id, p.name, sol.quantity_lb, sol.ordered_quantity,
-        CASE WHEN sol.ordered_unit = 'lb' THEN NULL ELSE COALESCE(sol.ordered_case_weight_lb, p.case_size_lb) END AS case_size_lb,
+        CASE WHEN sol.ordered_unit = 'lb' THEN NULL
+             WHEN sol.ordered_case_weight_lb > 0 THEN sol.ordered_case_weight_lb
+             WHEN sol.ordered_unit IN ('case', 'cases') AND sol.ordered_quantity > 0 THEN sol.quantity_lb / sol.ordered_quantity
+        END AS case_size_lb,
         COALESCE(p.is_service, false) AS is_service
     FROM sales_order_lines sol JOIN products p ON p.id = sol.product_id
     WHERE sol.sales_order_id = %s AND sol.line_status != 'cancelled' ORDER BY sol.id'''

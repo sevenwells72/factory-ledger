@@ -204,3 +204,21 @@ def test_the_printed_slip_without_pallet_lines_is_the_old_one(client, db_cursor,
     shipped = text(slip(client, order, key))
     assert 'DATE ACTIVITY LOT # QTY' in shipped and f"{lot['lot_code']} 50 lb \u00b7 2 units" in shipped
     assert not any(word in shipped for word in ('ORDERED', 'SHIPPED', 'PALLETS', 'cases'))
+
+
+def test_an_older_line_with_no_saved_case_weight_never_takes_the_product_of_today(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key)                      # 100 lb as four 25 lb cases
+    add(client, order, 4)
+    db_cursor.execute('UPDATE sales_order_lines SET ordered_case_weight_lb=NULL WHERE id=%s', (order['line']['id'],))
+    db_cursor.execute('UPDATE products SET case_size_lb=50 WHERE id=%s', (order['food'],))
+    # The line still says four cases itself: that count prints, with the pounds beside it.
+    assert columns(built(db_cursor, order))[0] == (order['food'], '4 cases (100 lb)', '4 cases (100 lb)')
+    # No count of cases on the line at all: pounds only, never "2 cases".
+    db_cursor.execute('UPDATE sales_order_lines SET ordered_quantity=NULL, ordered_unit=NULL WHERE id=%s', (order['line']['id'],))
+    assert columns(built(db_cursor, order))[0] == (order['food'], '100 lb', '4 cases (100 lb)')
+    printed = text(slip(client, order, key))
+    assert '100 lb 4 cases (100 lb)' in printed and '2 cases' not in printed
+    ship(client, order, shipping, key, 50)
+    result = built(db_cursor, order)
+    assert columns(result)[0] == (order['food'], '100 lb', '50 lb')
+    assert pallets(result) == [(1, TODAY, '2 cases')] and pallets(result, 'pallets_left') == [(1, TODAY, '2 cases')]
