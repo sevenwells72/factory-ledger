@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 00:15 — Record Michael's decisions of 2026-12-18 on questions 417, 419, 422 and 424
+- **File(s) changed:** `docs/process/DECISIONS-2026-12-18.md`
+- **What changed:** New decisions file: at the door Arturo reprints and ships a short order at once; supplier-number confirmation is refused while another lot is unidentified; order status wordings; a staging fault never undoes a Make. Documents only.
+- **Why:** Michael approved these on 2026-12-18. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
+
+---
+
 ## 2026-12-17 22:45 — Completion mode: each lane takes database change numbers from its own range
 - **File(s) changed:** `docs/process/COMPLETION-MODE.md`
 - **What changed:** Section 4 now gives each lane its own range of database change numbers (Pallets 140 to 159, Staging 160 to 179, Small gaps 180 to 199, other 200 and up) and makes the release session resolve any clash of numbers before combining. Documents only.
