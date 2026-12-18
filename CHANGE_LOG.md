@@ -1,5 +1,126 @@
 # Change Log
 
+## 2026-12-17 18:35 — Master tracker: Michael's decisions on B59, B60 and the five deferred order intake items
+- **File(s) changed:** `docs/process/MASTER-TRACKER.md`
+- **What changed:** B59: email when a count correction is over 10 percent of the lot, not under 25 lb. B60: replaced, the late mark stays on every late entry. B31, B35, B44, B46 and B73 are deferred until the rest is live, not dropped. Documents only.
+- **Why:** Michael decided these on 2026-12-17. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
+
+---
+
+## 2026-12-17 18:31 — Master tracker: line-by-line statuses for all 81 requirements
+- **File(s) changed:** `docs/process/MASTER-TRACKER.md`
+- **What changed:** Replaced Claude's first-pass statuses with Codex's line-by-line check against main and pull requests 351 to 361, plus Michael's decisions of 2026-12-17 (B74, B36) and earlier decisions that replaced B06 and B81. Totals: 32 live, 6 built and waiting, 22 partly built, 15 not started, 6 replaced. Documents only.
+- **Why:** Completion mode needs one accurate list; the first pass counted several partly built requirements as live. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
+
+---
+
+## 2026-12-17 17:42 — Record the December 17 release (pull request 352), the staging deploy setting and the December 17 production entries (changelog rows 418 to 420)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `docs/deployments/trial-recall.md`
+- **What changed:** Row 418: release of 345, 227, 347, 348, 349, 350 with database changes 097 and 120, settings and switches; row 419: automatic staging deploys from main on again, with the undo; row 420: wrong-lot links to shipment transaction 2649 and six coconut batch closings ADJ-261217-001 to 006; the practice recall note now says live
+- **Why:** Michael's instructions of December 17, 2026
+
+---
+
+## 2026-12-17 15:51 — Completion mode: automatic tests on GitHub, master tracker, work queue and approval rules
+- **File(s) changed:** `.github/workflows/tests.yml`, `docs/process/COMPLETION-MODE.md`, `docs/process/MASTER-TRACKER.md`, `docs/process/WORK-QUEUE.md`, `docs/process/PARKED-IDEAS.md`, `CLAUDE.md`, `AGENTS.md`
+- **What changed:** Added a GitHub workflow that runs the full Python suite against a throwaway Postgres 17 and the JavaScript tests on every pull request. Added the completion-mode rules Michael approved on 2026-12-17, one master tracker for the 81 requirements, a shared work queue for Claude Code and Codex, and a parked-ideas list. CLAUDE.md and AGENTS.md point to them. No application code, screen or database change.
+- **Why:** Michael approved eight process changes on 2026-12-17 to finish the existing requirements faster: scope freeze, one tracker, grouped release approvals, a midday release slot, automatic tests, one change-log entry per release, no stacked branches, fewer approval stops. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
+
+---
+
+## 2026-12-17 14:01 — Add pull request 359 to release/2026-12-18-urgent
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`
+- **What changed:** Merged 598978da. Kept every change log entry once and the higher page version numbers.
+- **Why:** Owner asked for the reopening and phone message fixes in the combined draft.
+
+---
+
+## 2026-12-17 13:40 — Combine pull requests 358 and 357 on release/2026-12-18-urgent
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/office.html`, `dashboard/receipt.html`
+- **What changed:** Merged 938645a7 and a0e82e71 on e236ceab. Kept both logs, kept save-feedback.js on the four pages, and raised ledger-ticket.js to v30 (v32 on receipt.html) and receipt.js to v37.
+- **Why:** Owner asked for one combined branch to test; draft only.
+
+---
+
+## 2026-12-17 13:44 — Bind reopening to the reviewed status
+- **File(s) changed:** `order_tickets.py`
+- **What changed:** Reject a stale ticket when a changed shipment or exit reason produces a different outcome.
+- **Why:** Retain the legacy exception protections across concurrent edits.
+
+---
+
+## 2026-12-17 13:43 — Display the reviewed reopening outcome
+- **File(s) changed:** `order_tickets.py`
+- **What changed:** Use the dry run result for both order summaries.
+- **Why:** A void can make the saved pre-close status out of date.
+
+---
+
+## 2026-12-17 13:43 — Check both reopening summaries
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Assert that the office ticket states the new confirmed status in both languages.
+- **Why:** Show the same result at review and record.
+
+---
+
+## 2026-12-17 13:42 — Reopen fully voided recorded orders and reserve room for phone feedback
+- **File(s) changed:** `main.py`, `order_shipment_sync.py`, `dashboard/save-feedback.js`, `dashboard/entry.html`, `dashboard/lot-history.html`, `dashboard/index.html`, `dashboard/fl-assistant.html`, `dashboard/notices.html`, `dashboard/exceptions.html`, `dashboard/counts.html`, `dashboard/history.html`, `dashboard/receipt.html`, `dashboard/runs.html`, `dashboard/purchase-requests.html`, `dashboard/office.html`, `dashboard/ready-check.html`, `dashboard/process-flow.html`, `dashboard/unmatched-deliveries.html`, `dashboard/weekly.html`, `dashboard/to-make.html`, `dashboard/supplier-joins.html`, `dashboard/shift-summary.html`, `dashboard/sankey.html`, `dashboard/traceability.html`
+- **What changed:** Derive the confirmed status from voided records, avoid a duplicate closing event and allow the last control to scroll above the notice.
+- **Why:** Make the approved correction path usable after closing and on small screens.
+
+---
+
+## 2026-12-17 13:42 — Reproduce post-void reopening and obstructed phone actions
+- **File(s) changed:** `tests/test_order_shipment_sync.py`, `tests/test_screen_input.js`
+- **What changed:** Test the real close and void sequence, duplicate review lines and a 390 pixel viewport.
+- **Why:** Establish the failure before adjusting reopening or alert spacing.
+
+---
+
+## 2026-12-17 13:41 — Integrate approved screen and void commits on a separate branch
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/counts.html`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/notices.html`, `dashboard/office.html`, `dashboard/process-flow.html`, `dashboard/purchase-requests.html`, `dashboard/ready-check.html`, `dashboard/receipt.html`, `dashboard/receipt.js`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/save-feedback.js`, `dashboard/shift-summary.html`, `dashboard/supplier-joins.html`, `dashboard/to-make.html`, `dashboard/traceability.html`, `dashboard/unmatched-deliveries.html`, `dashboard/weekly.html`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `number_input.py`, `resolution.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_background_startup_ui.js`, `tests/test_screen_input.js`, `tests/test_screen_input.py`, `tests/test_update_notice.js`, `tests/visual/run-back-to-dashboard.mjs`
+- **What changed:** Retain the shared feedback script and raise ticket and receipt asset versions above both parents.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 12:45 — Require deliberate ship and trace choices and check visible numbers on save
+- **File(s) changed:** `resolution.py`, `main.py`, `dashboard/traceability.html`, `dashboard/save-feedback.js`
+- **What changed:** Filter orders by state, include exact internal lots in the lookup, continue on lookup failure and revalidate visible fields at review.
+- **Why:** Prevent silent selections and allow corrected entries and navigation.
+
+---
+
+## 2026-12-17 12:44 — Match the primary review button
+- **File(s) changed:** `tests/test_screen_input.js`
+- **What changed:** Exercise the same primary class used by Ship.
+- **Why:** Reproduce hidden line refusal.
+
+---
+
+## 2026-12-17 12:44 — Reproduce ship and trace ambiguity and stale comma marks
+- **File(s) changed:** `tests/test_screen_input.py`, `tests/test_screen_input.js`
+- **What changed:** Cover explicit order states, older lots and phone interactions in Chrome.
+- **Why:** Test the screen review findings before changing the implementation.
+
+---
+
+## 2026-12-17 11:03 — Include pounds per unit and Office order feedback
+- **File(s) changed:** `number_input.py`, `tests/test_screen_input.py`, `dashboard/save-feedback.js`
+- **What changed:** Guard pounds per unit on the server. Surface changed order and allocation feedback, including updates to an existing warning.
+- **Why:** Cover older Office screens and numeric aliases.
+
+---
+
+## 2026-12-17 10:56 — Keep receipt warnings local to the receipt page
+- **File(s) changed:** `dashboard/receipt.js`, `dashboard/save-feedback.js`, `tests/test_screen_input.js`, `tests/test_background_startup_ui.js`
+- **What changed:** Make receipt rendering independent of the alert script and check the full ship picker label in the startup test.
+- **Why:** Support independently loaded receipt pages and current labels.
+
+---
+
+## 2026-12-17 10:49 — Integrate release recall fix e236cea into floor-screen-fixes
+
 ## 2026-12-17 12:51 — Record the reviewed API contract for po-lines
 - **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
 - **What changed:** Regenerated the local API regression fixtures.
@@ -46,6 +167,160 @@
 - **File(s) changed:** `CHANGE_LOG.md`
 - **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
 - **Why:** Reduce conflicts with the office reviews.
+
+---
+
+## 2026-12-17 10:49 — Exercise Ship with dashboard read access
+- **File(s) changed:** `tests/test_screen_input.py`
+- **What changed:** Authenticate the read-only order search like the screen.
+- **Why:** Use the same access check as the real lookup.
+
+---
+
+## 2026-12-17 10:48 — Refresh the recall lookup registration snapshot
+- **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Registered the additional read-only supplier lookup and updated subsequent route positions.
+- **Why:** Catch a missing or shadowed search route.
+
+---
+
+## 2026-12-17 10:48 — Exercise refused numbers, warnings, order searches and lot searches
+- **File(s) changed:** `dashboard/save-feedback.js`, `dashboard/receipt.js`, `tests/test_screen_input.js`, `tests/visual/run-back-to-dashboard.mjs`, `tests/test_screen_input.py`
+- **What changed:** Check the server, the live mobile alert, typing and pasting, and both receipt outcomes.
+- **Why:** Prevent silent changes to amounts and entry outcomes.
+
+---
+
+## 2026-12-17 10:47 — Keep the shared number check on the cached JSON request
+- **File(s) changed:** `main.py`, `number_input.py`
+- **What changed:** Use the FastAPI route request to avoid reading a body twice across middleware and authorize the read-only dashboard lot lookup.
+- **Why:** The local browser showed a blocked lookup and a stalled request.
+
+---
+
+## 2026-12-17 10:46 — Keep refusals visible and distinguish purchase references and supplier marks
+- **File(s) changed:** `dashboard/save-feedback.js`, `dashboard/receipt.js`, `dashboard/entry.js`, `resolution.py`, `main.py`, `number_input.py`, `dashboard/receipt.html`, `dashboard/runs.html`, `dashboard/weekly.html`, `dashboard/index.html`, `dashboard/unmatched-deliveries.html`, `dashboard/process-flow.html`, `dashboard/counts.html`, `dashboard/fl-assistant.html`, `dashboard/purchase-requests.html`, `dashboard/traceability.html`, `dashboard/exceptions.html`, `dashboard/shift-summary.html`, `dashboard/lot-history.html`, `dashboard/sankey.html`, `dashboard/history.html`, `dashboard/notices.html`, `dashboard/to-make.html`, `dashboard/ready-check.html`, `dashboard/office.html`, `dashboard/supplier-joins.html`, `dashboard/entry.html`, `tests/test_update_notice.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Guard comma entry before Chrome parses it, validate numeric strings on the server, show a shared live alert, filter obsolete proof warnings on recorded receipts, add ship order context and find supplier codes outside recent entries.
+- **Why:** Prevent mistaken amounts and false refusals on recorded shipments.
+
+---
+
+## 2026-12-17 12:43 — Check all three stock returns
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Assert starting pounds after each complete correction sequence.
+- **Why:** Verify the inventory effect as well as the order.
+
+---
+
+## 2026-12-17 12:41 — Record the reviewed API contract for shipment-void
+- **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Regenerated the local API regression fixtures.
+- **Why:** Keep the request shapes and route tests in sync.
+
+---
+
+## 2026-12-17 12:41 — Scope line edits to the correction being reviewed
+- **File(s) changed:** `order_shipment_sync.py`, `tests/test_order_shipment_sync.py`
+- **What changed:** Require owner review on the changed line and preserve whole-order gates. Keep unrelated products independently correctable.
+- **Why:** Avoid blocking the rest of the shipment for one corrected quantity.
+
+---
+
+## 2026-12-17 12:41 — Cover a corrected overage on another product
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Verify an office reduction on one product cannot block another product at the dock.
+- **Why:** Separate line-level decisions from whole-order edits.
+
+---
+
+## 2026-12-17 12:41 — Limit correction writes to linked products and reviewed direct voids
+- **File(s) changed:** `main.py`, `write_tickets.py`, `order_shipment_sync.py`
+- **What changed:** Use the same signed ticket and confirmation on both paths, recalculate only linked lines and shipment charges and report unrelated discrepancies.
+- **Why:** Prevent unrelated historical rows from being changed or blocking stock corrections.
+
+---
+
+## 2026-12-17 12:40 — Reproduce direct shipment correction and unrelated line failures
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Exercise prior-day name selection, reopened orders, overages, cancelled lines, missing stock links and other charges.
+- **Why:** Cover the independent review before correcting the code.
+
+---
+
+## 2026-12-17 12:21 — Record the shipment correction API fields
+- **File(s) changed:** `tests/fixtures/route_contract/openapi.jsonl`
+- **What changed:** Refresh the schemas for the review operation and owner reason.
+- **Why:** Keep the API regression fixtures aligned with the request bodies.
+
+---
+
+## 2026-12-17 12:21 — Check a stale owner review and repeated Ready markings
+- **File(s) changed:** `order_shipment_sync.py`, `tests/test_order_shipment_sync.py`
+- **What changed:** Show translated exit reasons and current header details. Exercise Ready on, off and on again, then prove an intervening change invalidates a reviewed action.
+- **Why:** A decision must only apply to the exact order Michael saw.
+
+---
+
+## 2026-12-17 12:19 — Exercise changed orders and all three shipment entries
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Test each void, office edits, late photos, Ready flags, preserved order exits, excess pounds, confirmation and replay using the fake notice sender.
+- **Why:** Prove each correction stays independent.
+
+---
+
+## 2026-12-17 12:18 — Show reviewed shipment changes on receipts in both languages
+- **File(s) changed:** `dashboard/receipt.js`, `dashboard/ledger-ticket.js`, `dashboard/receipt.html`, `write_tickets.py`
+- **What changed:** Add the named restore control, a projected order review, mandatory owner explanation and explicit confirmation. Identify restored receipts in history.
+- **Why:** Require an informed choice before changing stock.
+
+---
+
+## 2026-12-17 12:17 — Review changed shipment orders under the owner lock
+- **File(s) changed:** `order_shipment_sync.py`, `main.py`, `resolution_receipts.py`, `write_tickets.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Project standing pounds, explain recorded edits, bind owner approval to the reviewed state, preserve deliberate exits and queue a single email with each void notice.
+- **Why:** An edited order needs a safe owner correction path and a durable decision.
+
+---
+
+## 2026-12-17 11:19 — Retain historical void and order edit coverage
+- **File(s) changed:** `tests/test_sales_order_state_model.py`, `tests/test_order_exit_people.py`
+- **What changed:** Assert synchronized amounts or a protected edit before seeding legacy divergence. Keep the original backfill, list, fulfillment and note checks.
+- **Why:** A current void can no longer generate stale historical data.
+
+---
+
+## 2026-12-17 10:59 — Verify concurrent corrections and show standing products as information
+- **File(s) changed:** `tests/test_order_shipment_sync.py`, `dashboard/ledger-ticket.js`, `dashboard/receipt.html`, `dashboard/office.html`, `dashboard/entry.html`, `dashboard/exceptions.html`
+- **What changed:** Race two committed connections on void and restore. Do not ask for an extra acknowledgement of unchanged products.
+- **Why:** A second operator must not apply a correction twice.
+
+---
+
+## 2026-12-17 10:57 — Track per-unit charges and historical shipment links
+- **File(s) changed:** `order_shipment_sync.py`, `tests/test_order_shipment_sync.py`
+- **What changed:** Use receipt membership for zero-pound charges and support several linked lines on one historical stock entry. Validate real state changes.
+- **Why:** Unit charges have a count but no weight.
+
+---
+
+## 2026-12-17 10:55 — Exercise void and restore through shipment tickets
+- **File(s) changed:** `tests/test_order_shipment_sync.py`
+- **What changed:** Check replay, charges, exact standing pounds, changed orders, notices and actual re-shipment.
+- **Why:** Protect independent shipment lines.
+
+---
+
+## 2026-12-17 10:55 — Reconcile orders on ship void and restore
+- **File(s) changed:** `order_shipment_sync.py`, `main.py`, `resolution_receipts.py`, `dashboard/receipt.js`, `dashboard/receipt.html`, `tests/test_sales_order_readiness.py`
+- **What changed:** Use the posted ledger and charge receipts under order locks. Warn about standing products and later edits, notify the office and exclude voided entries from ship retries.
+- **Why:** Restore safe re-shipment without changing the stock or allocation paths.
+
+---
+
+## 2026-12-17 10:41 — Practice recall: a shipment counts by the day it left, not the day it was typed in (pull request 227)
+- **File(s) changed:** `trial_recall.py`, `tests/test_trial_recall.py`, `tests/trial_recall_kit.py`
+- **What changed:** The check whether a shipment from an older lot came before a new delivery into that lot now uses the shipment's business date; two late-entry test cases added
+- **Why:** Third Codex check of December 17: a late-typed old shipment gave a wrong NO
 
 ---
 
