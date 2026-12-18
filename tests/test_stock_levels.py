@@ -8,6 +8,15 @@ UP = Path('migrations/180_stock_levels.sql').read_text()
 DOWN = Path('migrations/down/180_stock_levels_down.sql').read_text()
 
 
+def test_migration_can_run_down_twice(db_cursor):
+    for migration in (UP, DOWN, DOWN, UP):
+        db_cursor.execute(migration)
+    db_cursor.execute("SELECT to_regclass('public.stock_level_proposals') AS table_name")
+    assert db_cursor.fetchone()['table_name'] == 'stock_level_proposals'
+    db_cursor.execute("SELECT 1 FROM migration_markers WHERE name='180_stock_levels'")
+    assert db_cursor.fetchone()
+
+
 def test_list_and_independent_approvals(client, actors, items, notices_on, db_cursor):
     for migration in (UP, DOWN, UP, UP):
         db_cursor.execute(migration)
