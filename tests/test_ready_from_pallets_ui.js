@@ -75,5 +75,5 @@ test('the changed scripts and styles carry new version numbers', () => {
   const index = read('index.html');
   assert.match(index, /dashboard\.js\?v=112/); assert.match(index, /so-list\.js\?v=15/);
   assert.match(index, /so-list\.css\?v=12/); assert.match(index, /so-detail\.css\?v=8/);
-  assert.match(read('runs.html'), /so-list\.js\?v=15/); assert.match(read('pallets.html'), /pallets\.js\?v=4/);
+  assert.match(read('runs.html'), /so-list\.js\?v=15/); assert.match(read('pallets.html'), /pallets\.js\?v=5/);
 });

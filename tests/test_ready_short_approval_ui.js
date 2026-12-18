@@ -66,6 +66,23 @@ test('Pallets page, a lost answer is sent again with the same number; a refusal 
   assert.equal(p.sent[1][1].client_request_id, p.sent[2][1].client_request_id); assert.notEqual(p.sent[2][1].client_request_id, p.sent[3][1].client_request_id);
 });
 
+test('Pallets page: a click answered as a replay for an order that has moved on gives no print words', async () => {
+  const waiting = page({ short_approver: true, can_approve_short: true });
+  // The first answer was lost; meanwhile the order changed and a new shortage was confirmed. The same click, sent
+  // again, comes back as a replay with the order waiting and no current choice.
+  const p = await run(waiting, () => ({ replayed: true, ...waiting, version: 'v-new', short_confirmation_id: 32, short_approval: null, short_arturo_told: false }));
+  await p.find('shipAsIs').onclick();
+  assert.equal(p.good.length, 0); assert.equal(p.notes.length, 1);
+  assert.match(p.notes[0], /^Your earlier "Ship as it is" no longer applies: the pallets or the order changed since\. Nothing can be printed\. Look at what is missing now and choose again\.$/);
+  assert.doesNotMatch(p.notes[0], /print the papers|Saved/);
+  // The page shows the order as it is now: waiting, with the button, and nothing that says print.
+  assert.equal(p.find('office').dataset.office, 'waiting'); assert.ok(p.find('shipAsIs')); assert.equal(p.find('approved'), undefined); assert.equal(p.find('print'), undefined);
+  assert.match(read('pallets.js'), /Tu "Enviar como está" anterior ya no aplica/);
+  // The next click names what the page shows now.
+  await p.find('shipAsIs').onclick();
+  assert.equal(p.sent[1][1].version, 'v-new'); assert.equal(p.sent[1][1].confirmation_id, 32);
+});
+
 test('Pallets page, Arturo: waiting for the office, then told to print; never a button', async () => {
   const waiting = await run(page({ can_write: true }), () => {});
   assert.equal(waiting.find('waiting').textContent, 'Waiting for the office. Nothing can be printed yet.');
@@ -90,7 +107,7 @@ test('Pallets page: no block while the rule is off, or when the order is not Rea
   assert.equal(match.find('office'), undefined); assert.equal(match.find('ready').textContent, 'This order is Ready to ship.');
   // Short and confirmed under an old hand tick (no ready_source): nothing to decide.
   assert.equal((await run(page({ ready_source: null, short_waiting: false, short_approver: true }), () => {})).find('office'), undefined);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML/); assert.match(read('pallets.html'), /pallets\.js\?v=4/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML/); assert.match(read('pallets.html'), /pallets\.js\?v=5/);
 });
 
 // ---- Orders list ----

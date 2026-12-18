@@ -201,8 +201,12 @@ def _confirmation(cur, order_id, status, snapshot):
 
 def _confirmed(cur, order_id, status, snapshot):
     """Who confirmed "going out short" for this very comparison, when and the note; or None."""
-    found = _confirmation(cur, order_id, status, snapshot)
-    return {k: v for k, v in found.items() if k != 'id'} if found else None
+    return _public(_confirmation(cur, order_id, status, snapshot))
+
+
+def _public(confirmation):
+    """A confirmation as the pages and notices get it: who, when and the note (no row id)."""
+    return {k: v for k, v in confirmation.items() if k != 'id'} if confirmation else None
 
 
 def view(cur, order_id, me):
@@ -214,6 +218,9 @@ def view(cur, order_id, me):
              'FL no encuentra este pedido. Vuelve a la lista de pedidos y ábrelo otra vez.')
     rows, current, removed, status, snapshot, left = compare(cur, order_id)
     ready_on, ready_source = ready_from_pallets.source_of(cur, o['order_number'])
+    # Read once: what the page shows of "going out short" (who, when, note), the id a "ship as it is"
+    # must name, and the approval looked up for it all come from this one record (card B65).
+    confirmation = _confirmation(cur, order_id, status, snapshot)
     pallets = {}
     for e in current:
         pallets.setdefault(e['pallet_number'], []).append(_entry(e))
@@ -228,11 +235,11 @@ def view(cur, order_id, me):
             'removed': [{**_entry(e), 'reason': e['reason'], 'removed_by': e['removed_by'], 'removed_at': e['removed_at'].isoformat()}
                         for e in removed],
             'shipped': [_entry(e) for e in left],
-            'status': status, 'version': _version(snapshot), 'short_confirmed': _confirmed(cur, order_id, status, snapshot),
+            'status': status, 'version': _version(snapshot), 'short_confirmed': _public(confirmation),
             # Card B11: whether Ready comes from the pallets (migration 130) and, if this order is Ready that way, how.
             'ready_from_pallets': ready_on, 'ready_source': ready_source,
             # Card B65: "Ready, short" waits for the office's "ship as it is" (migration 131).
-            **ready_short.for_page(cur, o, me, status, snapshot, ready_source),
+            **ready_short.for_page(cur, o, me, confirmation, ready_source),
             'next_pallet_number': min(max([e['pallet_number'] for e in current], default=0) + 1, 99)}
 
 

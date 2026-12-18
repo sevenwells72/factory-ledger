@@ -95,8 +95,11 @@
     const b=button(actions,'Ship as it is','Enviar como está',true);b.dataset.shipAsIs='';
     // The choice names the comparison and the very confirmation this page shows; FL refuses it if either is old.
     b.onclick=()=>send(path+'/ship-as-is',{note:asIs.note.trim()||null,version:data.version,confirmation_id:data.short_confirmation_id},asIs,r=>{asIs={note:'',key:null};
+      // Print words only when the answer carries the choice as the current one. A click sent again after a lost
+      // answer can come back when the order has moved on: then the earlier choice no longer applies.
+      if(!r.short_approval)ui.notice(ui.t('Your earlier "Ship as it is" no longer applies: the pallets or the order changed since. Nothing can be printed. Look at what is missing now and choose again.','Tu "Enviar como está" anterior ya no aplica: las tarimas o el pedido cambiaron después. No se puede imprimir nada. Revisa lo que falta ahora y elige otra vez.'));
       // "Arturo is told" only when FL says his notice is on record.
-      if(r.short_arturo_told)ui.notice(ui.t('Saved: ship as it is. Arturo is told to print the papers.','Guardado: enviar como está. Se avisa a Arturo que imprima los papeles.'),'good');
+      else if(r.short_arturo_told)ui.notice(ui.t('Saved: ship as it is. Arturo is told to print the papers.','Guardado: enviar como está. Se avisa a Arturo que imprima los papeles.'),'good');
       else ui.notice(ui.t('Saved: ship as it is. FL could not send Arturo a notice. Tell him to print the papers.','Guardado: enviar como está. FL no pudo enviar un aviso a Arturo. Dile que imprima los papeles.'));});}
 
   function entryText(e,es){return e.product+' · '+amount(e.quantity,e.unit,es)+(e.on_floor>0&&e.on_floor<e.quantity-0.00005?' ('+amount(e.on_floor,e.unit,es)+(es?' aquí todavía, el resto salió':' still here, the rest left')+')':'')+' · '+(e.no_label_date?(es?'Sin fecha en la etiqueta':'No date on label'):(es?'etiqueta ':'label ')+day(e.label_date))+' · '+e.entered_by+' · '+when(e.entered_at);}

@@ -15,7 +15,8 @@ is Ready with `ready_source='pallets_short'`, and Luz is told what is missing. T
   print holds the order row (shared) from the check to the last read, so both are one state.
 * The notice to Arturo when the office has chosen: print the papers now. It is written in the same save
   as the choice (both or neither), keyed by the approval, and a later look at the order writes it if it
-  is missing.
+  is missing, holding the order row while it checks that the approval is still the current one. Its
+  words come from the numbers stored with the approved confirmation.
 
 "Waiting" means: the order is open, its Ready is `pallets_short`, the confirmation still covers the
 comparison of this moment, and no approval answers that confirmation.
@@ -23,7 +24,9 @@ comparison of this moment, and no approval answers that confirmation.
 Off until the markers of 125 (pallet entry), 130 (Ready from the pallets) and 131 all exist. While
 off, everything behaves as before: no lock, no button, no extra words.
 """
+import json
 import logging
+from decimal import Decimal
 from typing import Optional
 
 from fastapi import Depends, Request
@@ -72,19 +75,27 @@ def _state(cur, order_id, status, snapshot):
     return confirmation, (_approval(cur, confirmation['id']) if confirmation else None)
 
 
-def of_order(cur, order_id, order_state, ready_source):
-    """For an order FL already knows to be Ready short (the rule is on): {'short_waiting', 'short_approval'}."""
+def of_order(cur, order_id, order_state, ready_source, later=None):
+    """For an order FL already knows to be Ready short (the rule is on): {'short_waiting', 'short_approval'}.
+
+    A missing notice to Arturo for the approval is written on this look. `later`: a list; the orders list
+    passes one, so the notices of all its orders are made afterwards with the order rows taken in id
+    order (`recover_notices`)."""
     if order_state != 'open' or ready_source != SHORT:
         return {'short_waiting': False, 'short_approval': None}
     _, _, _, status, snapshot, _ = pallet_entry.compare(cur, order_id)
     confirmation, approval = _state(cur, order_id, status, snapshot)
     if approval:
-        told_on_a_look(cur, order_id, approval)
+        if later is None:
+            recover_notices(cur, [(order_id, approval['id'])])
+        else:
+            later.append((order_id, approval['id']))
     return {'short_waiting': bool(confirmation and not approval), 'short_approval': _shown(approval)}
 
 
-def for_page(cur, order, me, status, snapshot, ready_source):
-    """What the Pallets page needs, from the comparison `pallet_entry.view` already made.
+def for_page(cur, order, me, confirmation, ready_source):
+    """What the Pallets page needs. `confirmation` is the one record `pallet_entry.view` read for this
+    answer: the details shown, the id sent back and the approval looked up here all belong to it.
     `short_approver`: the person looking is one of the two who choose (Luz or Michael).
     `short_confirmation_id`: the "going out short" the page shows; a choice must name it.
     `short_arturo_told`: Arturo's notice for this choice is on record."""
@@ -95,11 +106,11 @@ def for_page(cur, order, me, status, snapshot, ready_source):
     approver = purchase_requests.who(cur, me) in APPROVERS
     if order['state'] != 'open' or ready_source != SHORT:
         return {**off, 'ready_short_approval': True, 'short_approver': approver}
-    confirmation, approval = _state(cur, order['id'], status, snapshot)
+    approval = _approval(cur, confirmation['id']) if confirmation else None
     waiting = bool(confirmation and not approval)
     return {'ready_short_approval': True, 'short_waiting': waiting, 'short_approval': _shown(approval),
             'short_confirmation_id': confirmation['id'] if confirmation else None,
-            'short_arturo_told': bool(approval) and told_on_a_look(cur, order['id'], approval),
+            'short_arturo_told': bool(approval) and recover_notices(cur, [(order['id'], approval['id'])]),
             'short_approver': approver, 'can_approve_short': waiting and approver}
 
 
@@ -191,12 +202,29 @@ def _told(cur, approval_id):
     return cur.fetchone() is not None
 
 
-def _tell_arturo(api, cur, order_id, approval_id, who, note):
+def _approved_shortage(cur, approval_id):
+    """Who chose, the note, and what was missing in the comparison that was confirmed and approved:
+    the numbers stored with the confirmation, never a fresh comparison. [(product, English, Spanish)]."""
+    cur.execute(f'''SELECT v.note, {pallet_entry._name('a')} AS name, k.differences FROM order_short_approvals v
+                    JOIN actors a ON a.id=v.approved_by_actor_id
+                    JOIN order_pallet_confirmations k ON k.id=v.confirmation_id WHERE v.id=%s''', (approval_id,))
+    row = cur.fetchone()
+    was = row['differences'] if not isinstance(row['differences'], str) else json.loads(row['differences'])
+    short = [p for p in was.get('products', []) if Decimal(p['difference']) < -pallet_entry.EPS]
+    cur.execute('SELECT id, name FROM products WHERE id = ANY(%s)', ([p['product_id'] for p in short],))
+    names = {r['id']: r['name'] for r in cur.fetchall()}
+    lines = sorted((names.get(p['product_id'], f"product {p['product_id']}"), p['product_id'],
+                    *ready_from_pallets._amount(-Decimal(p['difference']), p['unit'])) for p in short)
+    return row['name'], row['note'], [(name, en, es) for name, _, en, es in lines]
+
+
+def _tell_arturo(api, cur, order_id, approval_id):
     """One notice for each approval, keyed by it: the office chose, print the papers now.
-    The notice row is the queue; the email goes out afterwards, as for every notice."""
+    Everything in it is what was approved: the person, the note and the shortage stored with the
+    confirmation. The notice row is the queue; the email goes out afterwards, as for every notice."""
     order = order_notices.snapshot(cur, order_id)
     label, place = order_notices._label(order), f"{order['customer']}, {order['order_number']}"
-    short, _ = ready_from_pallets.missing(cur, order_id)
+    who, note, short = _approved_shortage(cur, approval_id)
     en = [f'{who} chose ship as it is for order {label}. Print the papers now.']
     es = [f'{who} eligió enviar como está el pedido {label}. Imprime los papeles ahora.']
     if note:
@@ -210,16 +238,39 @@ def _tell_arturo(api, cur, order_id, approval_id, who, note):
         body='\n'.join(en), body_es='\n'.join(es), link=order_notices.order_link(order_id))
 
 
-def told_on_a_look(cur, order_id, approval):
-    """Whether Arturo's notice for this approval is on record; a missing one is written now (once: it is
-    keyed by the approval). In a savepoint: a look at an order never fails because of a notice."""
-    def work():
+def _recover(cur, order_id, approval_id):
+    """Write the missing notice of one approval, only if that approval is still the current answer.
+    The order row is held (shared) from the recheck to the notice, so no pallet save, order save or
+    shipment can change the order in between; nothing is locked when the notice is already there."""
+    if _told(cur, approval_id):
+        return True
+    cur.execute('SELECT order_number, state FROM sales_orders WHERE id=%s FOR SHARE', (order_id,))
+    order = cur.fetchone()
+    if not order or order['state'] != 'open' or ready_from_pallets.source_of(cur, order['order_number'])[1] != SHORT:
+        return False
+    _, _, _, status, snapshot, _ = pallet_entry.compare(cur, order_id)
+    _, approval = _state(cur, order_id, status, snapshot)
+    if not approval or approval['id'] != approval_id:
+        return False                          # the order moved on: "print the papers" is no longer true
+    if not _told(cur, approval_id):
+        _tell_arturo(_API, cur, order_id, approval_id)
+    return _told(cur, approval_id)
+
+
+def recover_notices(cur, found):
+    """`found`: [(order id, approval id)] seen on a look. Makes sure Arturo's notice exists for each
+    (once: keyed by the approval). Orders are taken in id order, so two looks never wait on each other.
+    Each in a savepoint: a look at an order never fails because of a notice. Returns True when every
+    notice is on record (for one order: whether Arturo was told)."""
+    if not found:
+        return True
+
+    def all_of_them():
         if not _can_tell(cur):
             return False
-        if not _told(cur, approval['id']):
-            _tell_arturo(_API, cur, order_id, approval['id'], approval['by'], approval['note'])
-        return _told(cur, approval['id'])
-    return bool(order_notices._safely(cur, f'ship as it is {order_id}', work))
+        return all([bool(order_notices._safely(cur, f'ship as it is {order_id}', lambda o=order_id, a=approval_id: _recover(cur, o, a)))
+                    for order_id, approval_id in sorted(set(found))])
+    return bool(order_notices._safely(cur, 'ship as it is notices', all_of_them))
 
 
 def register_routes(app, api):
@@ -285,7 +336,7 @@ def register_routes(app, api):
             # cannot be written refuses the choice, so it can be sent again.
             if _can_tell(cur):
                 try:
-                    _tell_arturo(api, cur, order_id, saved['id'], who, note)
+                    _tell_arturo(api, cur, order_id, saved['id'])
                     told = _told(cur, saved['id'])
                 except Exception:
                     logger.exception('SHIP_AS_IS_NOTICE_FAILED order=%s (nothing recorded)', order_id)

@@ -409,6 +409,7 @@ class Recorded:
 
     def execute(self, sql, params=None):
         self._log.append(' '.join(str(sql).split()))
+        self.params = getattr(self, 'params', []) + [params]
         return self._cur.execute(sql, params)
 
     def __getattr__(self, name):
@@ -456,6 +457,88 @@ def test_the_print_holds_the_order_row_from_the_check_to_the_last_read(client, d
     db_cursor.execute("DELETE FROM migration_markers WHERE name='131_ready_short_approvals'")
     runs.clear()
     assert printed(slip(client, order, key)) and not any('FOR SHARE' in sql for sql in runs[0])
+
+
+def test_the_page_shows_and_sends_one_confirmation_read_once(client, db_cursor, all_on, order, key, monkeypatch):
+    import pallet_entry
+    short(client, order, note='Customer agreed to 3 cases')                   # confirmation A
+    a = look(client, order, 'Luz')
+    real, calls = pallet_entry._confirmation, []
+
+    def moving(cur, order_id, status, snapshot):
+        """The first read finds A; any later read in the same answer would find another confirmation (C)."""
+        calls.append(1)
+        found = real(cur, order_id, status, snapshot)
+        return found if len(calls) == 1 else {**found, 'id': found['id'] + 1000, 'by': 'Michael', 'note': 'Truck is full'}
+    monkeypatch.setattr(pallet_entry, '_confirmation', moving)
+    seen = look(client, order, 'Luz')
+    assert len(calls) == 1                                                    # one read for the whole answer
+    assert (seen['short_confirmed']['by'], seen['short_confirmed']['note']) == ('Arturo', 'Customer agreed to 3 cases')
+    assert seen['short_confirmation_id'] == a['short_confirmation_id'] and seen['short_waiting'] is True
+    assert 'id' not in seen['short_confirmed']
+
+
+def test_a_missing_notice_is_recovered_under_the_order_lock_from_the_approved_numbers(client, db_cursor, all_on, notices_on, order, shipping, key, monkeypatch):
+    import ready_from_pallets
+    short(client, order)
+    assert approve(client, order, note='Rest next week').status_code == 201
+    [row] = approvals(db_cursor, order)
+    wanted = (order['id'], row['id'])
+    # The notice is there: a look locks nothing.
+    seen = Recorded(db_cursor, [])
+    assert ready_short.recover_notices(seen, [wanted]) is True and not any('FOR SHARE' in sql for sql in seen._log)
+    # The notice is missing: the order row is held before the approval is rechecked and the notice written,
+    # and its words come from the numbers stored with the approved confirmation, not from a fresh comparison.
+    db_cursor.execute("DELETE FROM notices WHERE kind='order_short_approved'")
+    monkeypatch.setattr(ready_from_pallets, 'missing', lambda *a, **k: (_ for _ in ()).throw(RuntimeError('TEST a fresh comparison is not used')))
+    seen = Recorded(db_cursor, [])
+    assert ready_short.recover_notices(seen, [wanted]) is True
+    lock = next(n for n, sql in enumerate(seen._log) if 'FROM sales_orders WHERE id=%s FOR SHARE' in sql)
+    recheck = next(n for n, sql in enumerate(seen._log) if 'order_short_approvals' in sql)
+    written = next(n for n, sql in enumerate(seen._log) if 'INSERT INTO notices' in sql)
+    assert lock < recheck < written
+    [note] = rows(db_cursor, kind='order_short_approved')
+    assert 'Luz chose ship as it is for order' in note['body'] and 'Note: Rest next week' in note['body']
+    assert 'Missing on the pallets:\n- Granola ' in note['body'] and note['body'].endswith(': 1 case') and note['body_es'].endswith(': 1 caja')
+    # The order moved on while the notice was missing (6 cases now): nothing is written for the old approval.
+    db_cursor.execute("DELETE FROM notices WHERE kind='order_short_approved'")
+    set_cases(client, order, key, 6)
+    assert ready_short.recover_notices(db_cursor, [wanted]) is False and rows(db_cursor, kind='order_short_approved') == []
+    # A new shortage confirmed and not yet chosen: still nothing for the old approval, on any look.
+    assert confirm(client, order).status_code == 201
+    assert ready_short.recover_notices(db_cursor, [wanted]) is False
+    look(client, order, 'Luz'), detail(client, order), listed(client, order)
+    assert rows(db_cursor, kind='order_short_approved') == []
+    # Several orders in one request: the rows are taken in id order, whatever order they were found in.
+    second = make_order(client, db_cursor, shipping, key)
+    db_cursor.execute('SELECT order_number FROM sales_orders WHERE id=%s', (second['id'],))
+    second['number'] = db_cursor.fetchone()['order_number']
+    assert approve(client, order).status_code == 201
+    short(client, second)
+    assert approve(client, second).status_code == 201
+    db_cursor.execute("DELETE FROM notices WHERE kind='order_short_approved'")
+    db_cursor.execute('SELECT sales_order_id, max(id) AS id FROM order_short_approvals GROUP BY 1')
+    found = sorted(((r['sales_order_id'], r['id']) for r in db_cursor.fetchall()), reverse=True)
+    seen = Recorded(db_cursor, [])
+    assert ready_short.recover_notices(seen, found) is True
+    held = [params[0] for sql, params in zip(seen._log, seen.params) if 'FOR SHARE' in sql]
+    assert held == sorted([order['id'], second['id']]) and len(rows(db_cursor, kind='order_short_approved')) == 2
+    # The orders list makes them the same way.
+    db_cursor.execute("DELETE FROM notices WHERE kind='order_short_approved'")
+    listed(client, order)
+    assert len(rows(db_cursor, kind='order_short_approved')) == 2
+
+
+def test_a_replayed_click_after_the_order_moved_on_carries_no_current_choice(client, db_cursor, all_on, notices_on, order, key):
+    short(client, order)
+    assert approve(client, order, request_id='lost-answer-0001').status_code == 201      # saved; the answer is lost
+    set_cases(client, order, key, 6)
+    assert confirm(client, order).status_code == 201                          # a new shortage, confirmed, not chosen
+    again = approve(client, order, request_id='lost-answer-0001', version='old', confirmation=1)
+    assert again.status_code == 201
+    page = again.json()
+    assert (page['replayed'], page['short_waiting'], page['short_approval'], page['short_arturo_told']) == (True, True, None, False)
+    assert slip(client, order, key).status_code == 409 and len(rows(db_cursor, kind='order_short_approved')) == 1
 
 
 def test_the_pallet_saves_and_the_order_saves_take_a_lock_that_waits_for_the_print():

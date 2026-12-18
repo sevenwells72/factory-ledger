@@ -15197,9 +15197,12 @@ def list_sales_orders(
                     break
             # Card B65: a "Ready, short" order waits for the office's "ship as it is" (migration 131).
             short_approval_on = ready_by_pallets and ready_short.active(cur)
+            missing_notices = []
             for order in orders:
-                order.update(ready_short.of_order(cur, order["order_id"], order.get("state"), order.get("ready_source"))
+                order.update(ready_short.of_order(cur, order["order_id"], order.get("state"), order.get("ready_source"), later=missing_notices)
                              if short_approval_on else {"short_waiting": False, "short_approval": None})
+            # Arturo's notice of an approved order that is missing is made here, the order rows taken in id order.
+            ready_short.recover_notices(cur, missing_notices)
             # Card B11: whether Ready comes from the pallets (migration 130).
             return {"orders": orders, "count": len(orders), "ready_from_pallets": ready_by_pallets,
                     "ready_short_approval": short_approval_on}
