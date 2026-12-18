@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:54 — B59 Compare both count weights exactly before promising an email
+- **File(s) changed:** `adjustment_alerts.py`, `exceptions_enforcement.py`, `tests/test_stock_counts.py`
+- **What changed:** Confirm the saved count and compare both amounts in pounds. Keep the 500 lb rule and test cases, bags, decimal boundaries and unrelated corrections.
+- **Why:** Apply Michael’s decisions and address the review.
+
+---
+
 ## 2026-12-17 19:37 — B74 Keep short Yoshon oats on their lot until regular pounds are confirmed
 - **File(s) changed:** `dashboard/make-formula.js`, `dashboard/entry.html`, `tests/test_pilot_ticket_ui.js`, `tests/test_yashan_season.py`
 - **What changed:** Added a bilingual choice of the actual regular lot and pounds. Tests cover the split, unchanged shortage, hold, alert and safe replay.
