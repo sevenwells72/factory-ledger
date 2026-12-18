@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-18 01:37 — Record phone-day walkthrough coverage for PR 443
+- **File(s) changed:** `tests/test_phone_day.js`, `tests/visual/person_selection_fixture.py`, `tests/visual/run-phone-day.mjs`
+- **What changed:** Documented the isolated English and Spanish phone-day walkthrough already built in PR 443 and merged current main into its review-fix branch; no test code changed.
+- **Why:** Address the December 18 Claude Code review by adding the missing single change-log entry as the final commit.
+
+---
+
+## 2026-12-18 00:51 — List of everything waiting on Arturo, Luz and Michael
+- **File(s) changed:** `docs/process/WAITING-ON-PEOPLE.md`
+- **What changed:** New file docs/process/WAITING-ON-PEOPLE.md: ten short questions for Arturo in order of importance, one for Luz, and thirteen open decisions for Michael with a recommendation each. Taken from the master tracker, the open question issues and board cards A31, A36, A39, A50 and A56. Nothing was sent to anyone.
+- **Why:** Michael asked on 2026-12-18 for one list of everything that waits on people
+
+---
+
 ## 2026-12-18 00:19 — Refresh staff guides for December 17
 - **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`, `docs/operating-model/arturo-december-17.md`, `docs/operating-model/luz-december-17.md`
 - **What changed:** Update staff tasks, access and daily checks. Add separate English change sheets for Arturo and Luz with future work clearly marked.
