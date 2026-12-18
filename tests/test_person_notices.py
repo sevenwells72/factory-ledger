@@ -1,7 +1,7 @@
 """Notices for each person (migration 109, person_notices.py), LOCAL test database only.
 
 Owner decisions: notices are emailed to each person right away at any hour and kept
-in a list inside FL (2026-12-09, 2026-12-11); Luz = office@example.com (example), Michael = the
+in a list inside FL (2026-12-09, 2026-12-11); Luz = dispatch@example.test, Michael = the
 address that gets his hold emails today (ALERT_EMAIL_TO), Arturo has no email: his
 notices are in his list only (2026-12-14). Michael's existing emails keep coming as
 now and also appear in his list (2026-12-11). Daily reminders at 8 AM New York,
@@ -41,6 +41,10 @@ def named(name):
 @pytest.fixture
 def notices_on(db_cursor, people):
     db_cursor.execute(MIGRATION.read_text())
+    # Verify the seed before substituting a fictional mailbox for all delivery tests.
+    db_cursor.execute("""UPDATE notice_people SET email='dispatch@example.test'
+                         WHERE display_name='Luz' AND email IS NOT NULL""")
+    assert db_cursor.rowcount == 1
     return people
 
 
@@ -89,11 +93,11 @@ def test_migration_seeds_the_three_people_and_reruns_cleanly(db_cursor, notices_
     db_cursor.execute(MIGRATION.read_text())          # rerun
     db_cursor.execute('SELECT display_name,email,use_alert_email_to FROM notice_people ORDER BY display_name')
     assert [tuple(r.values()) for r in db_cursor.fetchall()] == [
-        ('Arturo', None, False), ('Luz', 'luz@cnscoinc.com', False), ('Michael', None, True)]
+        ('Arturo', None, False), ('Luz', 'dispatch@example.test', False), ('Michael', None, True)]
     db_cursor.execute("SELECT relrowsecurity FROM pg_class WHERE relname IN ('notices','notice_people')")
     assert all(r['relrowsecurity'] for r in db_cursor.fetchall())
     for bad in ("INSERT INTO notice_people VALUES ('Miriam',NULL,false)",
-                "UPDATE notice_people SET email='x@y.z' WHERE display_name='Michael'"):
+                "UPDATE notice_people SET email='invalid-owner@example.test' WHERE display_name='Michael'"):
         db_cursor.execute('SAVEPOINT bad')
         with pytest.raises(Exception):
             db_cursor.execute(bad)
@@ -228,8 +232,8 @@ def test_email_goes_to_luz_and_to_michaels_alert_address(db_cursor, notices_on):
     result = person_notices.deliver(cursor_transaction(db_cursor), env=ENV, send=box)
     assert result['status'] == 'sent' and result['count'] == 2
     by_to = {tuple(m['to']): m for m in box.sent}
-    assert set(by_to) == {('luz@cnscoinc.com',), ('owner@example.test', 'second@example.test')}
-    luz = by_to[('luz@cnscoinc.com',)]
+    assert set(by_to) == {('dispatch@example.test',), ('owner@example.test', 'second@example.test')}
+    luz = by_to[('dispatch@example.test',)]
     assert luz['subject'] == 'Delivery saved unmatched'
     assert 'https://fl.example.test/receipt.html?number=RCV-9' in luz['text'] and 'notices list' in luz['text']
     assert '<a href="https://fl.example.test/receipt.html?number=RCV-9">' in luz['html']
@@ -249,7 +253,7 @@ def test_production_callers_pass_no_env_and_michael_still_gets_his_email(db_curs
     box = Mailbox()
     result = person_notices.deliver(cursor_transaction(db_cursor), send=box)
     assert result['status'] == 'sent' and result['count'] == 2
-    assert {tuple(m['to']) for m in box.sent} == {('luz@cnscoinc.com',), ('owner@example.test', 'second@example.test')}
+    assert {tuple(m['to']) for m in box.sent} == {('dispatch@example.test',), ('owner@example.test', 'second@example.test')}
 
 
 def test_staging_subject_is_tagged(db_cursor, notices_on):
@@ -289,7 +293,7 @@ def test_a_failed_send_is_retried_with_the_same_key_and_the_same_email(db_cursor
     up = Mailbox()
     assert person_notices.deliver(cursor_transaction(db_cursor), env=ENV, send=up)['status'] == 'sent'
     assert up.keys == down.keys and up.sent == down.sent                     # same key, same fixed email
-    assert up.sent[0]['to'] == ['luz@cnscoinc.com']
+    assert up.sent[0]['to'] == ['dispatch@example.test']
 
 
 def test_an_email_unconfirmed_for_23_hours_is_left_for_a_person(db_cursor, notices_on):
