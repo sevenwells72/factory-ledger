@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 02:16 — Pallets release branch: older ship routes refuse when Factory Ledger has less stock than the pallets; pickup email counts cases as the papers do
+- **File(s) changed:** `main.py`, `pallet_entry.py`, `bill_of_lading.py`, `order_confirmation.py`, `tests/test_ship_from_pallets.py`, `tests/test_pickup_email_pallets.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** With the shipment check on and pallets entered, the direct ship routes refuse before posting when the stock on file is less than the pallets hold (before, they posted the smaller amount). The ready-for-pickup email counts cases from the weight saved with each pallet entry, the same figures the bill of lading prints, and shows pounds when the saved weights differ.
+- **Why:** Codex's second review of the combined branch (pull request 445).
+
+---
+
 ## 2026-12-18 02:03 — Ship follows the pallets: fill from the pallets, and a ticket that differs from them is flagged
 - **File(s) changed:** `pallet_entry.py`, `ship_tickets.py`, `main.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `tests/test_ship_from_pallets.py`, `tests/test_reprint_papers.py`, `tests/test_pilot_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** On the combined Pallets branch (pull request 445): when pallets are entered for an order, Fill all remaining quantities on the Ship form fills what is on the pallets, never more than the line has left. A Ship ticket whose pounds per product differ from the pallets is flagged: a warning while the shipment check (database change 134) is off, a refusal SHIP_NOT_AS_PALLETS at prepare and at Record once it is on, cleared by Arturo himself (change the quantity or correct the pallets), no office step. Orders with no pallets entered are untouched. The direct ship routes follow the same rule with 134 on.
