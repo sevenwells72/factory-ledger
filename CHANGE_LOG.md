@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:51 — Changelog row 424: pull request 360 (Needs Attention counts) live
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 424 recording the release of pull request 360 on 2026-12-17 10:48 PM ET (main a3c28be8, no database change, backup 2026-12-17-pre-360-a, live checks passed). Written by the releasing session on branch records/release-360 to ride in the next pull request into main.
+- **Why:** Completion mode: the releasing session writes one changelog row per release; record-only pull requests are not allowed
+
+---
+
 ## 2026-12-18 08:15 — Record Michael's nine decisions of the morning of 2026-12-18
 - **File(s) changed:** `docs/process/DECISIONS-2026-12-18.md`
 - **What changed:** Added his decisions on question issues 429, 432, 433, 436, 438, 439, 446, 448 and 457. Documents only.
