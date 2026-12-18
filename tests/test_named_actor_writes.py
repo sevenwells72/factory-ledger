@@ -255,6 +255,7 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/purchase-requests/{request_id}/link'), ('POST', '/purchase-requests/{request_id}/unlink'),
         ('POST', '/purchase-requests/{request_id}/cancel'),
         ('GET', '/ingredient-staging'), ('POST', '/ingredient-staging'),
+        ('POST', '/ingredient-staging/count'),
         # 116: counts and their review (the handlers let only Arturo and Michael in).
         ('GET', '/stock-counts'), ('GET', '/stock-counts/{count_id}/batches'), ('POST', '/stock-counts'),
         ('POST', '/stock-counts/{count_id}/review'),

@@ -291,7 +291,7 @@ def _short_lot(api, cur, pid, needed):
 
 
 def draft_block(api, cur, product, batches, entry, requirements, input_plan, substitutions, auto_substitutions,
-                weighed_output_lb=None, batch_output_lb=None, coconut=None):
+                weighed_output_lb=None, batch_output_lb=None, coconut=None, at=None):
     """Renderer-neutral ingredient cards; bags are suggestions until confirmed."""
     standard, swap = entry['standard'], entry.get('swap')
     names = {}
@@ -304,7 +304,7 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
     candidates, planned_lots = {}, {}
     staged = {}
     if ingredient_staging.active(cur):
-        for layer in ingredient_staging.layers(cur):
+        for layer in ingredient_staging.layers(cur, at):
             lot = layer['lot_id']
             staged[lot] = staged.get(lot, 0) + layer['remaining']
     rank = {lot: i for i, lot in enumerate(staged)}
@@ -394,7 +394,7 @@ def draft_block(api, cur, product, batches, entry, requirements, input_plan, sub
                             for i in sorted(coconut['ids'])]}
     if staged:
         extra = ingredient_staging.outside_recipe(cur, set(pids) | {
-            s['ingredient_product_id'] for s in substitutions})
+            s['ingredient_product_id'] for s in substitutions}, at)
         for card in ingredients:
             if (extra and not card.get('coconut') and not card['substituted_for']
                     and not card['swap_role'] and card['standard_lb'] > 0

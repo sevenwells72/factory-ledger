@@ -1,4 +1,5 @@
 """One staging area. Movements never change book inventory. Lots lock before draws."""
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -8,12 +9,13 @@ from pydantic import BaseModel, Field
 
 import permissions
 
-ROUTES = frozenset({('GET', '/ingredient-staging'), ('POST', '/ingredient-staging')})
+ROUTES = frozenset({('POST', '/ingredient-staging/count'), ('GET', '/ingredient-staging'), ('POST', '/ingredient-staging')})
 
 
 class Move(BaseModel, extra='forbid'):
     request_id: UUID
     lot_id: int = Field(gt=0)
+    happened_at: datetime | None = None
     kind: Literal['stage', 'return']
     pounds: Decimal = Field(gt=0, max_digits=14, decimal_places=4)
 
@@ -23,29 +25,43 @@ def active(cur):
     return bool(cur.fetchone())
 
 
-def layers(cur, *, lot_id=None):
+def layers(cur, at=None, *, lot_id=None):
     where = " AND s.lot_id=%s" if lot_id is not None else ""
-    cur.execute(f"""SELECT s.*, l.product_id, s.pounds - COALESCE(sum(d.pounds)
-                FILTER (WHERE d.transaction_id IS NULL OR t.effective_status='posted'),0) AS remaining
-        FROM ingredient_staging s JOIN lots l ON l.id=s.lot_id
-        LEFT JOIN ingredient_staging d ON d.placement=s.id
+    # Voiding a count correction reverses both the ledger and its staging changes.
+    source = 'ingredient_staging'
+    if counting(cur):
+        source = """(SELECT m.* FROM ingredient_staging m
+            LEFT JOIN staging_corrections c USING(count_id,lot_id)
+            LEFT JOIN ledger_current_transactions ct ON ct.id=c.transaction_id
+            WHERE c.transaction_id IS NULL OR ct.effective_status='posted')"""
+    cur.execute(f"""SELECT s.*, l.product_id, s.pounds - COALESCE((
+        SELECT sum(d.pounds) FROM {source} d
         LEFT JOIN ledger_current_transactions t ON t.id=d.transaction_id
-        WHERE s.kind='stage'{where} GROUP BY s.id,l.product_id ORDER BY s.recorded_at,s.id""", (lot_id,) if lot_id is not None else ())
-    return [r for r in cur.fetchall() if r['remaining'] > 0]
+        WHERE d.placement=s.id AND (d.transaction_id IS NULL OR t.effective_status='posted')),0) AS remaining
+        FROM {source} s JOIN lots l ON l.id=s.lot_id
+        WHERE s.kind='stage'{where}""", (lot_id,) if lot_id is not None else ())
+    def when(row):
+        return row.get('happened_at') or row['recorded_at']
+    rows = sorted(cur.fetchall(), key=lambda r: (when(r), r['id']))
+    return [r for r in rows if r['remaining'] > 0 and (at is None or when(r) <= at)]
 
 
-def draw(cur, lot_id, pounds, *, txn=None, actor=None, key=None):
+def draw(cur, lot_id, pounds, *, txn=None, actor=None, key=None, count=None, at=None):
     remaining = Decimal(str(pounds)).quantize(Decimal('0.0001'))
-    for row in layers(cur, lot_id=lot_id):
+    for row in layers(cur, at, lot_id=lot_id):
         if row['lot_id'] != lot_id:
             continue
         take = min(row['remaining'], remaining)
-        cur.execute("""INSERT INTO ingredient_staging
+        if count:
+            cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,placement,actor_id,count_id)
+                VALUES ('return',%s,%s,%s,%s,%s) RETURNING id""", (lot_id, take, row['id'], actor, count))
+        else:
+            cur.execute("""INSERT INTO ingredient_staging
             (kind,lot_id,pounds,placement,transaction_id,actor_id,request_id,requested_lb)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                     ('use' if txn else 'return', lot_id, take, row['id'], txn, actor, key, pounds if key else None))
         first = cur.fetchone()['id']
-        if key:
+        if key or count:
             receipt, key = first, None
         remaining -= take
         if not remaining:
@@ -68,7 +84,7 @@ def draw(cur, lot_id, pounds, *, txn=None, actor=None, key=None):
         return receipt
 
 
-def consume(cur, txn, inputs):
+def consume(cur, txn, inputs, at=None):
     if active(cur):
         # Make can also use batch substitutes, which cannot be staged.
         inputs = list(inputs)
@@ -78,7 +94,7 @@ def consume(cur, txn, inputs):
         for lot, _, quantity in inputs:
             if lot not in eligible:
                 continue
-            draw(cur, lot, -quantity, txn=txn)
+            draw(cur, lot, -quantity, txn=txn, at=at)
 
 
 def move(api, cur, req, actor):
@@ -87,8 +103,8 @@ def move(api, cur, req, actor):
     cur.execute('SELECT * FROM ingredient_staging WHERE request_id=%s', (key,))
     prior = cur.fetchone()
     if prior:
-        if (prior['lot_id'], prior['kind'], prior['actor_id'], prior['requested_lb']) != (
-                req.lot_id, req.kind, actor, req.pounds):
+        if (prior.get('happened_at'), prior['lot_id'], prior['kind'], prior['actor_id'], prior['requested_lb']) != (
+                req.happened_at, req.lot_id, req.kind, actor, req.pounds):
             raise HTTPException(409, 'That request was already used.')
         return prior['id'], True
     cur.execute("""SELECT l.id FROM lots l JOIN products p ON p.id=l.product_id
@@ -98,9 +114,112 @@ def move(api, cur, req, actor):
         raise HTTPException(409, 'Choose an ingredient lot.')
     if req.kind == 'return':
         return draw(cur, req.lot_id, req.pounds, actor=actor, key=key), False
+    if req.happened_at:
+        cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,actor_id,request_id,requested_lb,happened_at)
+            VALUES ('stage',%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (req.lot_id,req.pounds,actor,key,req.pounds,req.happened_at))
+        return cur.fetchone()['id'], False
     cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,actor_id,request_id,requested_lb)
         VALUES ('stage',%s,%s,%s,%s,%s) RETURNING id""", (req.lot_id, req.pounds, actor, key, req.pounds))
     return cur.fetchone()['id'], False
+
+
+
+
+class Difference(BaseModel, extra='forbid'):
+    lot_id: int = Field(gt=0)
+    counted_lb: Decimal = Field(ge=0, max_digits=14, decimal_places=4)
+    reason: str = Field(min_length=1, max_length=500, pattern=r'\S')
+
+
+class Count(BaseModel, extra='forbid'):
+    request_id: UUID
+    snapshot: str
+    differences: list[Difference]
+
+
+def snapshot(rows):
+    from hashlib import sha256
+    text = '|'.join(f"{r['id']}={r['remaining']}" for r in rows)
+    return sha256(text.encode()).hexdigest()
+
+
+def counting(cur):
+    cur.execute("SELECT 1 FROM migration_markers WHERE name='161_staging_counts'")
+    return bool(cur.fetchone())
+
+
+def count_adjustment(api, cur, request, actor, count, lot, expected, delta, reasons):
+    """Post one net lot difference. The physical count covers staging, not the rest of storage."""
+    import stock_counts
+    import adjustment_alerts
+
+    cur.execute("""SELECT p.id,p.name,p.type,p.uom,l.lot_code FROM products p
+                   JOIN lots l ON l.product_id=p.id WHERE l.id=%s""", (lot,))
+    product = cur.fetchone()
+    note = f"Staging count #{count} — " + " / ".join(reasons)
+    cur.execute("""INSERT INTO transactions(type, timestamp, occurred_at, adjust_reason, adjust_reason_es,
+                   notes, operator_id, entered_by_actor_id, reason_code)
+                   VALUES ('adjust',clock_timestamp(),clock_timestamp(),'Weekly staging count',
+                   'Conteo semanal de preparación',%s,%s,%s,'stock_count')
+                   RETURNING id,occurred_at,business_date""", (note, api._operator_id(request), actor))
+    txn = cur.fetchone()
+    cur.execute('INSERT INTO staging_corrections(count_id,lot_id,transaction_id) VALUES (%s,%s,%s)',
+                (count, lot, txn['id']))
+    cur.execute("""INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb)
+                   VALUES (%s,%s,%s,%s)""", (txn['id'], product['id'], lot, delta))
+    stock_counts.keep(cur, transaction_id=txn['id'], product_id=product['id'], lot_id=lot,
+                      counted_at=txn['occurred_at'], after_lb=expected+delta, change_lb=delta,
+                      reason_code=stock_counts.REASON, reason=note, actor_id=actor)
+    if api.trace_emit_enabled():
+        api.emit_trace_event(cur, txn['id'], 'adjust', 'object', [(lot, 'adjusted', float(delta))],
+                             txn['occurred_at'], txn['business_date'], operator_id=api.actor_name(request))
+    adjustment_alerts.queue_if_large(api, cur, txn['id'], 'adjust', dict(product, lot_id=lot), float(delta))
+
+
+def weekly(api, cur, request, req, actor):
+    from psycopg2.extras import Json
+    key = str(req.request_id)
+    cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', (key,))
+    cur.execute('SELECT * FROM staging_counts WHERE request_id=%s', (key,))
+    old = cur.fetchone()
+    data = req.model_dump(mode='json')
+    if old:
+        if old['actor_id'] != actor or old['submission'] != data:
+            raise HTTPException(409, 'Count request already used.')
+        return {'id': old['id'], 'replayed': True}
+    ids = sorted({r.lot_id for r in req.differences})
+    if len(ids) != len(req.differences):
+        raise HTTPException(422, 'Count each lot once.')
+    cur.execute("""SELECT id FROM lots WHERE id=ANY(%s::int[]) AND status IS DISTINCT FROM 'merged'
+        AND product_id IN (SELECT id FROM products WHERE type='ingredient') ORDER BY id FOR UPDATE""", (ids,))
+    if len(cur.fetchall()) != len(ids):
+        raise HTTPException(409, 'Choose an ingredient lot.')
+    current = layers(cur)
+    if req.snapshot != snapshot(current):
+        raise HTTPException(409, 'Staging changed during the count. Refresh and check the differences.')
+    expected = {}
+    for row in current:
+        lot = row['lot_id']
+        expected[lot] = expected.get(lot, 0) + row['remaining']
+    cur.execute("""INSERT INTO staging_counts(request_id,actor_id,expected,submission)
+        VALUES (%s,%s,%s,%s) RETURNING id""",
+                (key, actor, Json({k: str(v) for k,v in expected.items()}), Json(data)))
+    count = cur.fetchone()['id']
+    changes = {lot: Decimal(0) for lot in ids}
+    for diff in req.differences:
+        delta = diff.counted_lb - expected.get(diff.lot_id, 0)
+        changes[diff.lot_id] += delta
+        if delta < 0:
+            draw(cur, diff.lot_id, -delta, actor=actor, count=count)
+        elif delta > 0:
+            cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,actor_id,count_id)
+                VALUES ('stage',%s,%s,%s,%s)""", (diff.lot_id, delta, actor, count))
+    for lot, delta in changes.items():
+        if delta:
+            count_adjustment(api, cur, request, actor, count, lot, expected.get(lot, 0), delta,
+                             [d.reason for d in req.differences if d.lot_id == lot])
+    return {'id': count, 'replayed': False}
 
 
 
@@ -160,6 +279,17 @@ def describe_lots(cur, lots):
 
 
 def register_routes(app, api):
+    @app.post('/ingredient-staging/count', include_in_schema=False)
+    def count(req: Count, request: Request, _: bool = Depends(api.verify_api_key)):
+        import stock_counts
+        actor = api._actor_identity(request)
+        permissions.require('adjust', actor)
+        with api.get_transaction() as cur:
+            if not counting(cur) or not actor.get('id'):
+                raise HTTPException(403, 'Named count required.')
+            stock_counts.require_reviewer(cur, actor)
+            return weekly(api, cur, request, req, actor['id'])
+
     @app.get('/ingredient-staging', include_in_schema=False)
     def listing(request: Request, _: bool = Depends(api.verify_api_key)):
         with api.get_transaction() as cur:
@@ -167,8 +297,15 @@ def register_routes(app, api):
                 return {'available': False}
             if request.query_params.get('availability_only') == '1':
                 return {'available': True}
+            enabled = counting(cur)
+            last = since = None
+            if enabled:
+                cur.execute("""SELECT max(recorded_at AT TIME ZONE 'America/New_York')::date AS day, max(recorded_at) AS stamp FROM staging_counts""")
+                latest = cur.fetchone()
+                last, since = latest['day'], latest['stamp']
+            current = layers(cur)
             balances = {}
-            for row in layers(cur):
+            for row in current:
                 lot = row['lot_id']
                 balances[lot] = balances.get(lot, 0) + row['remaining']
             cur.execute(f"""SELECT l.id,l.lot_code,p.name,l.supplier_lot_code,
@@ -185,7 +322,8 @@ def register_routes(app, api):
                 ORDER BY oats_section,p.name,l.id""")
             lots = [dict(r, staged_lb=balances.get(r['id'], 0)) for r in cur.fetchall()]
             describe_lots(cur, lots)
-            return {'available': True, 'lots': lots, 'differences': differences(cur)}
+            return {'differences': differences(cur, since), 'snapshot': snapshot(current), 'available': True,
+                    'counting': enabled, 'last_count': last, 'lots': lots}
 
     @app.post('/ingredient-staging', include_in_schema=False)
     def record(req: Move, request: Request, _: bool = Depends(api.verify_api_key)):
@@ -196,6 +334,10 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             if not active(cur):
                 raise HTTPException(409, 'Staging is not enabled.')
+            if req.happened_at:
+                if req.kind != 'stage' or not counting(cur):
+                    raise HTTPException(422, 'Only staging placements can be backdated.')
+                req.happened_at, _ = api.validate_inventory_occurred_at(req.happened_at, False, request)
             if not can_stage(cur, actor):
                 raise HTTPException(403, 'Only Arturo or Michael may record staging.')
             receipt, replay, over = record_movement(api, cur, req, actor['id'])
@@ -230,10 +372,10 @@ def fifo(rows, placements, needed):
     return [{'lot_id': key, 'quantity_lb': float(lb)} for key, lb in quantities.items()]
 
 
-def shortages(cur, plan, states, rules):
+def shortages(cur, plan, states, rules, at=None):
     """One flag per lot. Keep the real book balance in the exception."""
     available = {}
-    for row in layers(cur):
+    for row in layers(cur, at):
         lot = row['lot_id']
         available[lot] = available.get(lot, 0) + row['remaining']
     limits = {s['id']: float(available.get(s['id'], 0)) for s in states if s['id'] in available}
@@ -248,10 +390,10 @@ def shortages(cur, plan, states, rules):
     return flags
 
 
-def outside_recipe(cur, excluded):
+def outside_recipe(cur, excluded, at=None):
     """Actual staged lots outside this recipe. No inferred equivalence."""
     balances = {}
-    for placement in layers(cur):
+    for placement in layers(cur, at):
         if placement['product_id'] not in excluded:
             lot = placement['lot_id']
             balances[lot] = balances.get(lot, 0) + placement['remaining']

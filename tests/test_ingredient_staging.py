@@ -15,6 +15,8 @@ pytestmark = pytest.mark.db
 
 @pytest.fixture
 def floor(db_cursor, actors, people):
+    for migration in ('096_adjust_destinations', '116_stock_counts'):
+        db_cursor.execute(Path('migrations', migration+'.sql').read_text())
     db_cursor.execute(Path('migrations/160_ingredient_staging.sql').read_text())
     return actors['floor']['key']
 
@@ -221,6 +223,38 @@ def test_outside_recipe_needs_explicit_confirmation(client, actors, floor, grano
     assert not stage.layers(db_cursor)
 
 
+from datetime import timedelta
+
+
+def test_weekly_differences_and_backdate(client, floor, items, db_cursor, people, actors):
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    now = main.get_plant_now()
+    post(client, floor, movement(items, 9))
+    post(client, floor, movement(items, 6) | {'happened_at': (now-timedelta(days=2)).isoformat()})
+    ticket = prepare(client, 'make', body('make', items) | {'occurred_at': (now-timedelta(days=1)).isoformat()}, floor)
+    assert ticket['draft']['shortages'][0]['short_lb'] == 4
+    assert commit(client, ticket, floor).status_code == 200
+    assert [r['remaining'] for r in stage.layers(db_cursor)] == [9]
+    path = '/ingredient-staging/count'
+    warning, = client.get('/ingredient-staging', headers=headers(floor)).json()['differences']
+    assert warning['difference_lb'] == 4
+    for actual in [None, 0, 22]:
+        changes = [] if actual is None else [dict(lot_id=items['ingredient']['lot_id'], counted_lb=actual, reason='Recount')]
+        data = dict(request_id=str(uuid4()), differences=changes, snapshot=stage.snapshot(stage.layers(db_cursor)))
+        stale = data | {'snapshot': 'old'}
+        assert client.post(path, headers=headers(floor), json=stale).status_code == 409
+        assert client.post(path, headers=headers(actors['office']['key']), json=data).status_code == 403
+        result = client.post(path, headers=headers(floor), json=data)
+        assert result.status_code == 200, result.text
+        assert client.post(path, headers=headers(floor), json=data).json()['replayed']
+        assert client.get('/ingredient-staging', headers=headers(floor)).json()['differences'] == []
+        assert sum(r['remaining'] for r in stage.layers(db_cursor)) == (9 if actual is None else actual)
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == 103
+    import stock_counts
+    rows = stock_counts.listing(db_cursor, 'open')
+    assert sorted(r['difference_lb'] for r in rows if r['lot_id'] == items['ingredient']['lot_id']) == [-9,22]
+
+
 def test_michael_and_bag_identifiers(client, floor, items, db_cursor):
     lot = items['ingredient']['lot_id']
     db_cursor.execute("""UPDATE lots SET supplier_lot_code='S-01',received_at='2026-12-01 12:00Z'
@@ -248,3 +282,34 @@ def test_nothing_staged_is_only_a_draft_note(client, floor, items, db_cursor):
     assert not stage.differences(db_cursor)
     db_cursor.execute('SELECT 1 FROM shortage_flags WHERE transaction_id=%s', (done.json()['transaction_id'],))
     assert not db_cursor.fetchone()
+
+
+@pytest.mark.parametrize('delta,highlight', [(24,False),(25,True),(501,True)])
+def test_weekly_correction_posts_and_highlights(client, floor, items, db_cursor, delta, highlight):
+    import weekly_view
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    lot = items['ingredient']['lot_id']
+    data = dict(request_id=str(uuid4()), snapshot=stage.snapshot(stage.layers(db_cursor)),
+                differences=[dict(lot_id=lot,counted_lb=delta,reason='Unrecorded bags')])
+    for _ in range(2):
+        saved = client.post('/ingredient-staging/count',headers=headers(floor),json=data)
+        assert saved.status_code == 200, saved.text
+    assert main.lot_on_hand(db_cursor, lot) == 100 + delta
+    assert weekly_view.staging_highlight(delta, 100) == highlight
+    assert not weekly_view.staging_highlight(25,250)
+
+
+@pytest.mark.parametrize('actual',[7,12])
+def test_void_weekly_delta_restores_staging(client, floor, actors, items, db_cursor, actual):
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    post(client, floor, movement(items, 10))
+    lot = items['ingredient']['lot_id']
+    data = dict(request_id=str(uuid4()), snapshot=stage.snapshot(stage.layers(db_cursor)),
+                differences=[dict(lot_id=lot,counted_lb=actual,reason='Open bags recounted')])
+    assert client.post('/ingredient-staging/count',headers=headers(floor),json=data).status_code == 200
+    db_cursor.execute('SELECT transaction_id FROM staging_corrections WHERE lot_id=%s',(lot,))
+    txn = db_cursor.fetchone()['transaction_id']
+    assert client.post(f'/void/{txn}',json={'reason':'Counted wrong section'},
+                       headers=headers(actors['owner']['key'])).status_code == 200
+    assert sum(r['remaining'] for r in stage.layers(db_cursor)) == 10
+    assert main.lot_on_hand(db_cursor,lot) == 100

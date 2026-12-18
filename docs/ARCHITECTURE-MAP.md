@@ -64,7 +64,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
 - Risk: **High** for commit or lot rules; Medium for preview or UI
 
 ### Production (make), BOM, kosher, shift reports
-- Ingredient staging: `ingredient_staging.py`, migration `migrations/160_ingredient_staging.sql`, `dashboard/ingredient-staging.js`, `tests/test_ingredient_staging.py`. Staging and returns move no book stock.
+- Ingredient staging: `ingredient_staging.py`, migrations `migrations/160_ingredient_staging.sql` and `migrations/161_staging_counts.sql`, `dashboard/ingredient-staging.js`, `tests/test_ingredient_staging.py`. Staging and returns move no book stock. Weekly count differences post one stock correction per lot and enter count review.
 - Code:
   - `main.py::# MAKE (PRODUCTION) ENDPOINTS`, `main.py::def _make_commit_core`
   - `main.py::# BOM ENDPOINTS`, `main.py::# PRODUCTION REQUIREMENTS`, `main.py::# PRODUCTION DAY SUMMARY`

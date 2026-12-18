@@ -9478,12 +9478,12 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
             cur.execute("SELECT id FROM lots WHERE product_id=%s ORDER BY id FOR UPDATE", (ing_id,))
             cur.fetchall()
             pins = {ing_id: override_lot['id']} if override_lot else {}
-            plan = ticket_actions.choose_inputs(api, cur, {ing_id: needed}, pins, staged=True, batch=product)
+            plan = ticket_actions.choose_inputs(api, cur, {ing_id: needed}, pins, staged=True, at=occurred_at, batch=product)
             states = [ticket_actions.lot(api, cur, i['lot_id']) for i in plan]
             required = kosher_oats.required_tier(cur, product, ing_id)
             if not pins and required and any(s['kosher_tier'] != required for s in states):
                 raise HTTPException(409, 'Choose the actual oats lot on Make so the hold can be recorded.')
-            legacy_shortages.extend(ingredient_staging.shortages(cur, plan, states, exceptions_enforcement))
+            legacy_shortages.extend(ingredient_staging.shortages(cur, plan, states, exceptions_enforcement, occurred_at))
             consumed = _post_prepared_inputs(cur, txn_id, ing_id, needed, plan)
             trace_inputs.extend((r['lot_id'], 'input', -r['consumed_lb']) for r in consumed)
             consumed_by_ingredient[ing_id].update(total_consumed_lb=needed, lots=consumed)
@@ -9546,7 +9546,7 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
         output_lot_id=output_lot_id, override=kosher_override, request=request, ticket_id=ticket_id,
         receipt_number=receipt_number, exclude_product_ids=[product['id']])
 
-    ingredient_staging.consume(cur, txn_id, trace_inputs)
+    ingredient_staging.consume(cur, txn_id, trace_inputs, occurred_at)
 
     # Trace emission (§4): after every transaction_lines/ILC
     # write, fail-hard. /make has no allocation side-writes.

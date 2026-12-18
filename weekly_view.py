@@ -300,6 +300,8 @@ def _other_adjustments(cur, catalog, people, start, end):
                 rules.append('OVER_500_LB')
             if is_found:
                 continue                        # a new lot starts empty: the size of the lot says nothing
+            if txn['adjust_reason'] == 'Weekly staging count' and not staging_highlight(delta, book):
+                continue
             if line['lot_code'] and book <= review_items.EPSILON:
                 rules.append('BOOK_BALANCE_NOT_POSITIVE')
             elif line['lot_code'] and abs(delta) > review_items.LARGE_CORRECTION_PCT * book + review_items.EPSILON:
@@ -756,3 +758,8 @@ def register_routes(app, api):
                   'Factory Ledger no tiene entradas tan antiguas.')
         with api.get_transaction() as cur:
             return build(api, cur, monday, now)
+
+
+def staging_highlight(delta, book):
+    size = abs(delta)
+    return size > 500 or (size >= 25 and size > 0.10 * max(0, book))

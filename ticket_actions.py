@@ -62,7 +62,7 @@ def response_dict(response):
     return response
 
 
-def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=None, kosher_override=None, single_lot_pids=(), staged=False):
+def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=None, kosher_override=None, single_lot_pids=(), staged=False, at=None):
     # single_lot (Make screen): suggest ONE lot per ingredient for the whole amount —
     # the oldest whose book stock covers it, or, when none does, the oldest with
     # book stock. An older lot showing a small leftover is passed over (the Make
@@ -92,7 +92,7 @@ def choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=
             if row['product_id'] in automatic and row['status'] != 'merged':
                 by_product.setdefault(row['product_id'], []).append(row)
     plan = []
-    placements = staging.layers(cur) if staged and staging.active(cur) else []
+    placements = staging.layers(cur, at) if staged and staging.active(cur) else []
     for pid, needed in sorted(requirements.items()):
         if pid in overrides:
             row = by_id.get(overrides[pid])
@@ -242,9 +242,9 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
         if input_plan is None:
             automatic = {pid: qty for pid, qty in requirements.items() if not formula_state or pid not in formula_state['line_pids']}
             # Make screen only: one suggested lot per ingredient; every other caller is unchanged.
-            input_plan = (choose_inputs(api, cur, automatic, overrides, single_lot=True, staged=True, batch=p,
+            input_plan = (choose_inputs(api, cur, automatic, overrides, single_lot=True, staged=True, at=occurred_at, batch=p,
                                         kosher_override=kosher_override) + formula_state['plan']
-                          if formula_state else choose_inputs(api, cur, automatic, overrides, staged=True, batch=p,
+                          if formula_state else choose_inputs(api, cur, automatic, overrides, staged=True, at=occurred_at, batch=p,
                                                               kosher_override=kosher_override,
                                                               single_lot_pids={coconut['chosen']} if coconut else ()))
             if formula_state:
@@ -503,8 +503,8 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
     # at commit under FOR UPDATE — and posted + flagged instead of blocking.
     if action in ('make', 'pack'):
         if action == 'make' and staging.active(cur):
-            draft['shortages'] = staging.shortages(cur, input_plan, states, a3b)
-            present = {r["lot_id"] for r in staging.layers(cur)}
+            draft['shortages'] = staging.shortages(cur, input_plan, states, a3b, occurred_at)
+            present = {r["lot_id"] for r in staging.layers(cur, occurred_at)}
             draft["unstaged_lots"] = [s["lot_code"] for s in states if s["id"] not in present]
             draft['suggested_lot_pids'] = sorted(set(draft.get('suggested_lot_pids', [])) - staging.tracked(cur))
         else:
@@ -568,7 +568,7 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
             draft['formula_entry'] = formula.draft_block(api, cur, p, req.batches, formula_state, requirements, input_plan,
                                                          substitutions, auto_substitutions,
                                                          weighed_output_lb=draft.get('weighed_output_lb'),
-                                                         batch_output_lb=draft.get('batch_output_lb'), coconut=coconut)
+                                                         batch_output_lb=draft.get('batch_output_lb'), coconut=coconut, at=occurred_at)
             draft['blockers'] = formula_state['blockers'] + draft['blockers']
         # Kosher oats guard (101): the worker's own picks and the pack source. A refusal
         # is a draft blocker (Override offered); at commit it is raised.

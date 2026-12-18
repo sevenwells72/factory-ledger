@@ -74,6 +74,54 @@ window.ingredientStaging = (ui, parent, invalidate) => {
       el('option', t('Return to storage','Devolver al almacén'), kind).value = 'return';
       const pounds = field('Pounds','Libras','input');
       Object.assign(pounds, {type:'number', min:'0.0001', step:'0.0001', required:true});
+      if (data.counting) {
+        const weekly = el('details',undefined,area);
+        el('summary', t('Weekly count','Conteo semanal'),weekly);
+        el('p', data.last_count ? t('Last count ','Último conteo ')+data.last_count :
+          t('No previous count','Sin conteo anterior'),weekly);
+        el('p',t('Differences correct stock. Enter actual pounds only where different. Leave matches blank.',
+          'Las diferencias corrigen el inventario. Escribe las libras reales solo si hay diferencias. Deja en blanco si coincide.'),weekly);
+        const countForm = el('form',undefined,weekly);
+        const fields = [];
+        function add(row) {
+          const box = el('fieldset',undefined,countForm);
+          el('legend',row.name+' · '+row.lot_code+' · '+row.staged_lb+' lb',box);
+          const lb = el('input',undefined,el('label',t('Actual lb','Libras reales'),box));
+          Object.assign(lb,{type:'number',min:'0',step:'0.0001'});
+          const reason = el('input',undefined,el('label',t('Reason for difference','Motivo de diferencia'),box));
+          lb.oninput = () => {reason.required=lb.value!=='' && Number(lb.value)!==row.staged_lb;};
+          fields.push({row,lb,reason});
+        }
+        data.lots.filter(r=>r.staged_lb>0).forEach(add);
+        const other=el('button',t('Add the lot selected above','Agregar el lote seleccionado arriba'),countForm);
+        other.type='button';
+        other.onclick=()=>{
+          const row=data.lots.find(r=>r.id===Number(lot.value));
+          if(row && !fields.some(f=>f.row===row))add(row);
+        };
+        const submit=el('button',t('Save weekly count','Guardar conteo semanal'),countForm);
+        let request=crypto.randomUUID();
+        countForm.oninput=()=>{request=crypto.randomUUID();};
+        countForm.onsubmit=async e=>{
+          e.preventDefault();
+          if(submit.disabled)return;
+          submit.disabled=true;
+          const differences=fields.filter(f=>f.lb.value!=='' && Number(f.lb.value)!==f.row.staged_lb)
+            .map(f=>({lot_id:f.row.id,counted_lb:f.lb.value,reason:f.reason.value}));
+          try {
+            const done=await ui.request('/ingredient-staging/count',{request_id:request,snapshot:data.snapshot,differences});
+            if(!panel.isConnected)return;
+            invalidate();
+            status.textContent=t('Saved count #','Conteo guardado #')+done.id;
+            await load();
+          } catch(error){status.textContent=error.message;submit.disabled=false;}
+        };
+      }
+      const when = data.counting && field('Staged at (New York, blank for now)','Preparado a las (Nueva York, vacío para ahora)','input');
+      if (when) {
+        when.type='datetime-local';
+        kind.onchange=()=>{when.disabled=kind.value!=='stage';};
+      }
       const save = el('button', t('Record movement','Registrar movimiento'), form);
       let key = crypto.randomUUID();
       form.oninput = () => { key = crypto.randomUUID(); };
@@ -83,6 +131,7 @@ window.ingredientStaging = (ui, parent, invalidate) => {
         save.disabled = true;
         try {
           const result = await ui.request('/ingredient-staging', {
+            ...(when && !when.disabled && when.value ? {happened_at:when.value}:{}),
             request_id:key, lot_id:Number(lot.value), kind:kind.value, pounds:pounds.value
           });
           if (!panel.isConnected) return;
