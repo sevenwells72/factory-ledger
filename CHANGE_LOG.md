@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 20:24 — B70 Keep the driver’s bill of lading separate
+- **File(s) changed:** `assistant_tools.py`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `dashboard/receipt.html`, `dashboard/receipt.js`, `ship_tickets.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_assistant_tools_schema.py`, `tests/test_pilot_display.js`, `tests/test_pilot_entry_ui.js`, `tests/test_ship_proof.py`, `tests/test_update_notice.js`
+- **What changed:** After #348 the signed document choices, number fallback and no-copy review already work. Add an optional driver number and photo on the Ship form, draft and receipt. The extra photo cannot satisfy proof or close the review. See #389. Keep release group 4 delivery and shipping features.
+- **Why:** Complete the remaining B70 requirement in the master tracker.
+
+---
+
 ## 2026-12-17 20:28 — B25 Mark oats orders and receipts Yoshon off season
 - **File(s) changed:** `expected_receipt_tickets.py`, `kosher_oats.py`, `main.py`, `order_tickets.py`, `purchase_orders.py`, `receive_matching.py`, `tests/test_purchase_orders.py`, `tests/test_receive_po_matching.py`, `write_tickets.py`
 - **What changed:** Use the owner season dates and the delivery date to mark controlled oats automatically. Require a fresh receipt draft if the season changes. Keep the existing in-season choices. Handle the new purchase form and order matching in release group 4. Require review again if the season changes the oats mark on an order.

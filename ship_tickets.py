@@ -65,6 +65,8 @@ class ShipBase(wt.IdInput):
     backfill: bool=False
     client_source: wt.ClientSource='api'
     bol_reference: str=Field('',max_length=200)
+    driver_bol_reference: str=Field('',max_length=200)
+    driver_bol_attachment_id: Optional[wt.PositiveId]=None
     paper_type: Optional[Literal['bol','pickup_receipt','packing_slip']]=None
     no_paper_number: StrictBool=False
     attachment_ids: List[wt.PositiveId]=Field(default_factory=list,max_length=20)
@@ -82,7 +84,7 @@ class ShipBase(wt.IdInput):
                                               message_es='FL necesita un cliente de la lista. Busca por nombre y elige el cliente.')
         return values
 
-    @validator('bol_reference')
+    @validator('bol_reference','driver_bol_reference')
     def trim(cls,value): return value.strip()
 
 class OrderLine(wt.IdInput):
@@ -256,6 +258,12 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
     if not reference:
         if lock: wt.fail(422,'BOL_REQUIRED',PAPER_ERROR[0],message_es=PAPER_ERROR[1])
         blockers.append({'code':'BOL_REQUIRED','message':PAPER_ERROR[0],'message_es':PAPER_ERROR[1]})
+    # The driver's extra document is truck evidence, separate from the signed copy.
+    driver_photo = payload.get('driver_bol_attachment_id')
+    if driver_photo:
+        att = attachments.verified(cur, driver_photo, actor, ticket_id=ticket_id,
+                                   kinds=('truck_photo',), claim=lock)
+        attachments.load(api, att)
     photo=False; proof_photo=False
     for ref in payload.get('attachment_ids',[]):
         att=attachments.verified(cur,ref,actor,ticket_id=ticket_id,kinds=('bol','truck_photo','signed_packing_slip'),claim=lock)
@@ -278,6 +286,9 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
            # 107: "No signed copy" is its own answer, not a photo still to come (the draft and receipt say so).
            'photo':'attached' if photo or proof=='photo' else 'no_signed_copy' if proof=='no_signed_copy' else 'pending',
            'input_plan':evidence,'blockers':blockers}
+    for field in ('driver_bol_reference', 'driver_bol_attachment_id'):
+        if field in payload:
+            draft[field] = payload[field]
     if payload.get('paper_type'):
         draft.update(paper_type=payload['paper_type'], no_paper_number=payload['no_paper_number'])
     if proof:
@@ -412,6 +423,11 @@ def commit(api,cur,row,body,actor,request,entry_timing):
             consumed={r['lot_id'] for r in cur.fetchall()}
             a5.record_confirmations(cur,txn,[r for r in ctx['evidence'] if r['lot_id'] in consumed],actor['id'])
         for att in payload['attachment_ids']: attachments.attach_shipment(api,cur,sid,att,actor)
+        if payload.get('driver_bol_attachment_id'):
+            attachments.attach_shipment(api, cur, sid, payload['driver_bol_attachment_id'], actor)
+        for field in ('driver_bol_reference', 'driver_bol_attachment_id'):
+            if field in payload:
+                result[field] = payload[field]
         proof=ctx['draft'].get('proof')
         if proof=='photo':
             cur.execute("UPDATE shipments SET proof_status='complete',proof_due_at=NULL WHERE id=%s",(sid,))
@@ -548,6 +564,9 @@ def register_routes(app,api):
         if occurred.tzinfo is None: occurred=occurred.replace(tzinfo=api.PLANT_TIMEZONE)
         timing=permissions.require_backdating(actor,occurred,now)
         payload=wt.json_value(api,req.dict());payload['occurred_at']=occurred.isoformat()
+        for field in ('driver_bol_reference', 'driver_bol_attachment_id'):
+            if not payload[field]:
+                payload.pop(field)
         if payload['paper_type'] is None and not payload['no_paper_number']:
             # Keep legacy API requests and their hashes intact.
             payload.pop('paper_type')

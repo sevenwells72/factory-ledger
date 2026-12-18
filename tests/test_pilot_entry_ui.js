@@ -645,3 +645,15 @@ for(const lang of ['en','es'])test('Ship sends paper choices separately from pro
   assert.equal('bol_reference' in b,false);assert.equal('no_signed_copy_note' in b,false);
   none.checked=false;none.onchange();assert.equal(h.field('bol_reference').required,true);
 });
+
+test('driver BOL has its own number and photo and clears on cancel',async()=>{
+  const h=await harness('ship');await h.standalone();
+  h.field('driver_bol_reference').value='D-45';
+  const photo=h.field('driver_bol_photo');photo.files=[{name:'driver.png'}];await photo.onchange();h.submit();
+  assert.equal(h.uploads[0].kind,'truck_photo');
+  assert.equal(h.tickets[0].body.driver_bol_reference,'D-45');
+  assert.equal(h.tickets[0].body.driver_bol_attachment_id,88);
+  assert.equal(h.tickets[0].options.initialAttachment,null);
+  h.tickets[0].options.onCancel();await h.standalone();h.submit();
+  assert.equal(h.tickets[1].body.driver_bol_attachment_id,undefined);
+});
