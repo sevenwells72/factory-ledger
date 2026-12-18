@@ -25,7 +25,7 @@ class CountCursor:
         return getattr(self.cursor, name)
 
 
-def prior_choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=None, kosher_override=None, single_lot_pids=()):
+def prior_choose_inputs(api, cur, requirements, overrides, *, single_lot=False, batch=None, kosher_override=None, single_lot_pids=(), staged=False, at=None):
     """Frozen before implementation: same reads and policy as reviewed C head.
     The keyword arguments are accepted and ignored: the kosher oats guard (101) is off
     in this test (no marker), where choose_inputs behaves exactly as before."""
