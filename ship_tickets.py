@@ -23,6 +23,7 @@ import lot_confirmation as a5
 import ship_proof
 import supplier_codes
 import order_notices
+import ship_balances
 import order_tickets
 import permissions
 import ticket_actions
@@ -278,9 +279,12 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
     if proof:
         draft['proof']=proof
         if proof=='no_signed_copy': draft['no_signed_copy_note']=ship_proof.note_of(payload)
+    split=ship_balances.review(cur,order,original,lines) if order else None
+    if split:
+        warnings.append(dict(ship_balances.warning(split), balance_hash=wt.canonical_hash(split)))
     warnings+=possible_duplicate(cur,action,payload,customer['id'],draft['total_lb'])
     state={'order':order,'lines':original,'lots':list(states.values()),'plan':plan}
-    return {'draft':draft,'state':state,'lines':lines,'customer':customer,'order':order,'plan':plan,'evidence':evidence,'warnings':warnings,'occurred':occurred,'source':source}
+    return {'balance':split,'draft':draft,'state':state,'lines':lines,'customer':customer,'order':order,'plan':plan,'evidence':evidence,'warnings':warnings,'occurred':occurred,'source':source}
 
 def possible_duplicate(cur,action,payload,customer_id,total_lb):
     clause='AND sl.sales_order_line_id=ANY(%s)' if action=='ship_order' else ''
@@ -362,6 +366,10 @@ def commit(api,cur,row,body,actor,request,entry_timing):
     cur.execute('SAVEPOINT ticket_post')
     try:
         ctx=validate(api,cur,row['action'],payload,actor,lock=True,ticket_id=row['id'])
+        def balance_hash(warnings):
+            return next((w.get('balance_hash') for w in warnings if w['code']=='SHIP_SHORT_SPLIT'),None)
+        if balance_hash(row['warnings']) != balance_hash(ctx['warnings']):
+            ship_balances.changed()
         missing={w['code'] for w in ctx['warnings'] if w.get('requires_ack')}-set(body.acknowledged_warnings)
         if missing: wt.fail(409,'WARNING_NOT_ACKNOWLEDGED','Shipment warnings are still unchecked. Read and confirm each warning on the draft.',
                             message_es='Falta confirmar avisos del envío. Lee y confirma cada aviso del borrador.',missing=sorted(missing))
@@ -424,6 +432,8 @@ def commit(api,cur,row,body,actor,request,entry_timing):
         if day_warning:
             result['policy_acknowledgements']=[{'code':'SHIP_NOT_SAME_DAY','actor':dict(actor),
                 'acknowledged_at':shipment['created_at'],**day_warning['refs']}]
+        if ctx['balance']:
+            ship_balances.finish(api,cur,request,actor,ctx['order'],result,ctx['balance'],receipt)
         if row['action']=='ship_order': result['packing_slip_url']=packing_link(payload['order_id'],receipt)
         kosher_tiers.snapshot_response(cur,result,row['action'],ctx['draft'],lot_ids=actual_lots)
         result=wt.json_value(api,result)

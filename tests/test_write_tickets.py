@@ -494,6 +494,8 @@ def test_migration_up_down_up_and_marker_stability(isolated_database):
     down_067 = (ROOT/'migrations/down/067_order_tickets_down.sql').read_text()
     with psycopg2.connect(isolated_database) as conn, conn.cursor() as cur:
         cur.execute('SET LOCAL search_path TO public')
+        # 083 adds a customer FK to tickets. Use the actual rollback before 058.
+        cur.execute((ROOT/'migrations/down/083_customer_tickets_down.sql').read_text())
         # Empty A12 evidence tables depend on tickets; this test dismantles A1.
         cur.execute('DROP TABLE ticket_attestations,lot_events')
         # A9: 076 references exceptions (061), so it comes off first and goes back on last.
@@ -537,6 +539,10 @@ def test_migration_up_down_up_and_marker_stability(isolated_database):
         cur.execute(up_067)   # rerunnable
         cur.execute((ROOT/'migrations/072_order_ticket_review_fixes.sql').read_text())
         cur.execute((ROOT/'migrations/076_shift_confirmations.sql').read_text())
+        cur.execute((ROOT/'migrations/083_customer_tickets.sql').read_text())
+        cur.execute("SELECT count(*) FROM pg_constraint WHERE conname='customers_ticket_id_fkey' "
+                    "AND confrelid='write_tickets'::regclass")
+        assert cur.fetchone()[0] == 1
         cur.execute("SELECT count(*) FROM migration_markers WHERE name='076_shift_confirmations'")
         assert cur.fetchone()[0] == 1
         cur.execute("SELECT count(*) FROM migration_markers WHERE name='067_order_tickets'")

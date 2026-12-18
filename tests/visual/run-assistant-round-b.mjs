@@ -1,3 +1,4 @@
+import { browserPrefix } from './browser-database.mjs';
 // Real browser -> HTTP -> TestClient -> real branch handlers/PostgreSQL.
 // Only OpenAI's tool selection is stubbed. Creates and drops its own local DBs.
 // This validates the B data contract; Session A owns the dashboard renderer.
@@ -25,7 +26,9 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 ROOT=Path.cwd();sys.path.insert(0,str(ROOT))
 url=os.environ['TEST_DATABASE_URL'];parsed=urlsplit(url)
-assert parsed.hostname=='127.0.0.1' and parsed.path.startswith('/' + os.environ.get('TEST_DB_PREFIX', 'fl_fixB3_') + 'browser_')
+if parsed.query or not parsed.path.startswith('/factory_ledger_test') or not parsed.path[1:].isidentifier():
+    raise ValueError('Use a dedicated local factory_ledger_test database')
+assert parsed.hostname=='127.0.0.1' and parsed.path.startswith('/' + os.environ.get('TEST_DB_PREFIX', 'factory_ledger_test_b3_') + 'browser_')
 os.environ.update(DATABASE_URL=url,API_KEY='fixb-local-master',DASHBOARD_API_KEY='fixb-local-read',ASSISTANT_ENABLED='1')
 os.environ.pop('OPENAI_API_KEY',None)
 logging.disable(logging.CRITICAL)
@@ -97,7 +100,7 @@ const evidence = { runner: 'tests/visual/run-assistant-round-b.mjs', local_only:
 const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) });
 try {
   for (const mode of [0, 1]) {
-    const db = `${process.env.TEST_DB_PREFIX || 'fl_fixB3_'}browser_${process.pid}_${mode}`;
+    const db = `${browserPrefix('factory_ledger_test_b3_')}browser_${process.pid}_${mode}`;
     let child;
     const run = (command, args) => execFileSync(path.join(pg, command), args, { cwd: root, env: localEnv, stdio: 'pipe' });
     run('createdb', ['-h', '127.0.0.1', db]);

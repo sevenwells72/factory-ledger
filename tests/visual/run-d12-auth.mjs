@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import {spawnSync} from 'node:child_process';import fs from 'node:fs/promises';import {chromium} from 'playwright';
-const base=process.env.D12_BASE||'http://127.0.0.1:8124',db=process.env.TEST_DATABASE_URL;assert.equal(new URL(base).hostname,'127.0.0.1');assert.ok(db&&new URL(db).hostname==='localhost'&&['/fl_d12_browser','/fl_oatbran_browser_'].some(prefix=>new URL(db).pathname.startsWith(prefix)));
+const base=process.env.D12_BASE||'http://127.0.0.1:8124',db=process.env.TEST_DATABASE_URL;assert.equal(new URL(base).hostname,'127.0.0.1');assert.ok(db&&new URL(db).hostname==='localhost'&&['/factory_ledger_test_d12_browser','/factory_ledger_test_oatbran_browser_'].some(prefix=>new URL(db).pathname.startsWith(prefix)));
 const f=JSON.parse(await fs.readFile('.venv-test/d12-fixture.json','utf8')),browser=await chromium.launch({channel:'chrome',headless:true}),context=await browser.newContext({viewport:{width:390,height:844}}),page=await context.newPage();
 await page.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
 async function signin(){await page.locator('#actor-key').fill('d12-local-floor');await page.locator('#sign-in-form button').click();await page.getByText('Signed in as Arturo D12',{exact:true}).waitFor();}

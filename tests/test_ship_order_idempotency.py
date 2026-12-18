@@ -126,6 +126,8 @@ def test_mode_commit_route_is_guarded_too(db_cursor, client, receipts):
 
 @pytest.mark.db
 def test_before_migration_088_the_commit_runs_unguarded(db_cursor, client):
+    # The current schema includes 088. Undo it inside this test's savepoint.
+    db_cursor.execute(DOWN.read_text())
     db_cursor.execute("SELECT to_regclass('public.ship_order_commit_receipts') IS NULL AS absent")
     assert db_cursor.fetchone()["absent"]
     order_id, line_id = _order(db_cursor)

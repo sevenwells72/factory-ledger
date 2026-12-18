@@ -1,3 +1,4 @@
+import { browserPrefix } from './browser-database.mjs';
 // Real dashboard -> HTTP -> branch TestClient -> disposable PostgreSQL.
 // FIXB_REAL_MODEL=1 uses actual OpenAI selection; default queues only selection.
 // No endpoint response, display data, or page asset is intercepted in Chromium.
@@ -28,7 +29,7 @@ let failed = 0;
 try {
   for (const mode of modes) {
     const modeName = `sessions-${mode ? 'on' : 'off'}`;
-    const db = `${process.env.TEST_DB_PREFIX || 'fl_fixB3_'}page_${process.pid}_${mode}_${realModel ? 'real' : 'queued'}`;
+    const db = `${browserPrefix('factory_ledger_test_b3_')}page_${process.pid}_${mode}_${realModel ? 'real' : 'queued'}`;
     const run = (command, args) => execFileSync(path.join(pg, command), args, { cwd: root, env: localEnv, stdio: 'pipe' });
     let child;
     run('createdb', ['-h', '127.0.0.1', db]);

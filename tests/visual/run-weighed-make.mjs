@@ -4,7 +4,7 @@
 //      ingredients leave at recipe × 12 (2,400 / 60 / 84 / 30 / 1,320 lb; water skipped).
 //   2. 1 pan with the field blank: 360 lb, exactly as before, no weighed key sent.
 //   3. A typo (43,650 lb for 12 pans) is refused before anything is recorded.
-// Real local FastAPI over a throwaway local PostgreSQL DB (fl_person_browser_weighed_<pid>),
+// Real local FastAPI over a throwaway local PostgreSQL DB (factory_ledger_test_ui_weighed_<pid>),
 // seeded by tests/visual/person_selection_fixture.py with COCONUT_BROWSER=1 and dropped
 // afterwards. No route stubs, never staging or production.
 import assert from 'node:assert/strict';
@@ -16,7 +16,7 @@ import {fileURLToPath} from 'node:url';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const port = Number(process.env.WEIGHED_MAKE_PORT || 8151), origin = `http://127.0.0.1:${port}`;
-const db = `fl_person_browser_weighed_${process.pid}`;
+const db = `factory_ledger_test_ui_weighed_${process.pid}`;
 const pgUser = process.env.PGUSER ? process.env.PGUSER + '@' : '';
 const dbUrl = `postgresql://${pgUser}127.0.0.1:5432/${db}`;
 const out = path.join(root, '.venv-test/weighed-make-browser');
@@ -24,6 +24,9 @@ const sh = (cmd, args) => execFileSync(cmd, args, {cwd: root, stdio: 'pipe'});
 const sql = q => execFileSync('psql', ['-h', '127.0.0.1', '-d', db, '-X', '-A', '-t', '-c', q], {encoding: 'utf8'}).trim();
 await fs.mkdir(out, {recursive: true});
 
+// Other browser tests seed the same app without coconut products. Keep this
+// run's fixture and evidence private even when node --test starts them together.
+const fixtureDir = await fs.mkdtemp(path.join(out, 'fixture-'));
 let server, browser, page;
 const errors = [], posts = [], results = {};
 try {
@@ -31,7 +34,8 @@ try {
   sh('psql', ['-h', '127.0.0.1', '-d', db, '-v', 'ON_ERROR_STOP=1', '-q', '-c', 'CREATE EXTENSION IF NOT EXISTS pg_trgm']);
   sh('psql', ['-h', '127.0.0.1', '-d', db, '-q', '-f', 'tests/schema/schema.sql']);
   let log = '';
-  const env = {...process.env, TEST_DATABASE_URL: dbUrl, PERSON_BROWSER_PORT: String(port), COCONUT_BROWSER: '1'};
+  const env = {...process.env, TEST_DATABASE_URL: dbUrl, PERSON_BROWSER_PORT: String(port),
+    PERSON_BROWSER_FIXTURE_DIR: fixtureDir, COCONUT_BROWSER: '1'};
   server = spawn(path.join(root, '.venv-test/bin/python'), ['tests/visual/person_selection_fixture.py'], {cwd: root, env, stdio: ['ignore', 'pipe', 'pipe']});
   server.stdout.on('data', c => { log += c; });
   server.stderr.on('data', c => { log += c; });
@@ -41,7 +45,7 @@ try {
     if (i > 120) throw new Error('Local API did not start: ' + log);
     await new Promise(r => setTimeout(r, 500));
   }
-  const fixture = JSON.parse(await fs.readFile(path.join(root, '.venv-test/person-selection/fixture.json'), 'utf8'));
+  const fixture = JSON.parse(await fs.readFile(path.join(fixtureDir, 'fixture.json'), 'utf8'));
   const P = fixture.coconut.products;
 
   browser = await chromium.launch({headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? {channel: process.env.PLAYWRIGHT_CHANNEL} : {})});
@@ -128,4 +132,5 @@ try {
   await browser?.close().catch(() => {});
   if (server && server.exitCode === null) { server.kill(); await new Promise(r => server.once('exit', r)); }
   try { sh('dropdb', ['-h', '127.0.0.1', '--if-exists', db]); } catch (e) { console.error('dropdb failed for ' + db + ': ' + e.message); }
+  await fs.rm(fixtureDir, {recursive: true, force: true});
 }
