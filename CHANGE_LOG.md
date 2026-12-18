@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 19:37 — B74 Keep short Yoshon oats on their lot until regular pounds are confirmed
+- **File(s) changed:** `dashboard/make-formula.js`, `dashboard/entry.html`, `tests/test_pilot_ticket_ui.js`, `tests/test_yashan_season.py`
+- **What changed:** Added a bilingual choice of the actual regular lot and pounds. Tests cover the split, unchanged shortage, hold, alert and safe replay.
+- **Why:** Michael decided on December 17 that a book shortage alone is no evidence of regular oats.
+
+---
+
 ## 2026-12-17 19:34 — Completion mode: questions go to GitHub issues and an hourly question desk; no session waits in chat
 - **File(s) changed:** `docs/process/COMPLETION-MODE.md`
 - **What changed:** Added section 8: a session with a question opens a GitHub issue labelled question, keeps working with the most cautious choice, and checks back. An hourly Claude question desk answers from recorded decisions and labels the rest needs-michael. Releases, production database changes, stock corrections, owner-only buttons, messages and new business rules are never answered by the desk. Documents only.
