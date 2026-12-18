@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 11:00 — Record Arturo's answers of 2026-12-18 and the six corrections Michael approved
+- **File(s) changed:** `docs/process/WAITING-ON-PEOPLE.md`, `docs/process/DECISIONS-2026-12-18.md`
+- **What changed:** Arturo's answers (pumpkin seeds, monk fruit, flax, cranberries, rice flour, Sunshine paper, coconut 6086, bulk Classic #9, crumb case stamp) with what Factory Ledger shows; Michael's answers and best guesses; the six corrections he approved at 9:35 AM. Removed the questions these settle.
+- **Why:** Michael forwarded Arturo's answers and photos. The six corrections were recorded by Claude Code at 10:02 AM (comment on pull request 478).
+
+---
+
 ## 2026-12-18 09:00 — Record Michael's 8:55 AM decisions of 2026-12-18 and the re-read-reviews rule
 - **File(s) changed:** `docs/process/COMPLETION-MODE.md`, `docs/process/DECISIONS-2026-12-18.md`
 - **What changed:** Section 3 of COMPLETION-MODE.md: re-read every review comment before merging into main. DECISIONS-2026-12-18.md: answers on 473, 470, 468, 463, 465, 461, the five deferred requirements and the message to Arturo.
