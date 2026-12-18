@@ -22,6 +22,8 @@ and an edited order whose pallets no longer match loses that Ready (Arturo is to
 Each time a Ready from the pallets comes off an order that is still open with something to ship,
 Luz gets one "No longer Ready" notice (`not_ready`; owner, 2026-12-17, issue 387).
 
+A shortage corrected at the door (owner, 2026-12-18; `ready_short.tell_door`) has its own notice to Luz and
+Michael in place of the "Ready, going out short" notice.
 With migration 131 (card B65, `ready_short.py`) Luz's "Ready, going out short" notice also says that
 nothing can be printed until she chooses "Ship as it is", and it opens the order's Pallets page.
 """
@@ -226,6 +228,12 @@ def _tell_ready(api, cur, who, before, after):
             after.get('ready_source') or after['ready_at'] != (before['ready_at'] if before['ready'] else None)):
         lines = [(line['name'], *_line_text(line)) for line in after['lines'].values()
                  if line['line_status'] != 'cancelled']
+        if after.get('ready_source') == 'pallets_short':
+            # Owner, 2026-12-18: a shortage corrected at the door, after the papers were printed, waits for
+            # nobody. Luz and Michael get one notice afterwards, in place of "nothing can be printed until you choose".
+            import ready_short                # ready_short imports this module
+            if ready_short.tell_door(api, cur, after, lines):
+                return
         subject, subject_es, body, body_es = _ready_words(cur, after, who, _label(after))
         person_notices.notify(
             api, cur, to=['Luz'], kind='order_ready', source_key=f"order_ready:{after['id']}:{after['ready_at'].isoformat()}",

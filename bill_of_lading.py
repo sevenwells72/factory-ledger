@@ -433,6 +433,8 @@ def ship_blocker(cur, order_id, ticket=False):
     def work():
         # Card B65: while a "Ready, short" order waits for the office its papers cannot be printed, so a reprint
         # is not in the hands of the person shipping. Ship is never blocked by the office's choice: no refusal then.
+        # A shortage corrected at the door (owner, 2026-12-18; `ready_short.at_door`) locks nothing: the papers can
+        # be printed again, so Ship waits for that reprint like for any other changed paper.
         if not enforced(cur) or ready_short.print_locked(cur, order_id):
             return []
         return changed_papers(cur, order_id)
