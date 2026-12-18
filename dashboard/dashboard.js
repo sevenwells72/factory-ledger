@@ -4119,8 +4119,8 @@
 
   // The bill of lading (card B29, migration 133): the carrier's name is typed in a small form on the page, FL
   // records the print (version, who, when) and answers with the PDF: two copies, one line per pallet, no lots.
-  // The same click sent again after a lost answer keeps its number, so it is one print on record; a refusal,
-  // another carrier or another order gets a new number.
+  // The same click sent again after a lost answer (also one whose PDF did not finish arriving) keeps its number,
+  // so it is one print on record; a refusal, another carrier or another order gets a new number.
   let billRequest = null;
   async function printBillOfLading(order, form, container) {
     const input = form.querySelector('.so-bill-carrier'), button = form.querySelector('.so-bill-print');
@@ -4145,9 +4145,11 @@
         if (response.status < 500) billRequest = null;
         throw Object.assign(new Error('Bill of lading refused'), { status: response.status, refusal: payload?.detail?.message });
       }
-      billRequest = null;
+      // The number is kept until the PDF itself has arrived and is open: if the body is lost on the way, the
+      // next click sends the same number and FL answers with the same record, not with another version.
       const url = URL.createObjectURL(await response.blob());
       if (sheet) sheet.location.href = url; else location.assign(url);
+      billRequest = null;
       setTimeout(() => URL.revokeObjectURL(url), 60000);
       // The page is read again, so "Papers printed" shows this print. The bill is open whatever that read does.
       await refreshOrderDetail(order.order_id, 'Bill of lading opened: two copies, one for CNS and one for the driver.').catch(() => {

@@ -66,6 +66,17 @@ test('Pallets page: a lost answer is sent again with the same number; a refusal 
   assert.equal(p.sent[3][1].client_request_id, p.sent[2][1].client_request_id); assert.notEqual(p.sent[4][1].client_request_id, p.sent[3][1].client_request_id);
 });
 
+test('Pallets page: a PDF whose body is lost on the way keeps the number, so the retry is the same record', async () => {
+  // ui.request reads the whole body before it answers: a body that fails arrives here as an error with no status.
+  let n = 0; const p = await run(page(), () => { if (++n === 1) throw new TypeError('network error while reading the body'); return 'the-pdf'; });
+  p.find('billOpen').onclick(); type(p, 'Fast Freight');
+  await p.find('billPrint').onclick();
+  assert.equal(p.urls.length, 0); assert.equal(p.opened[0].closed, true); assert.equal(p.good.length, 0);
+  await p.find('billPrint').onclick();
+  assert.equal(p.sent[1][1].client_request_id, p.sent[0][1].client_request_id);
+  assert.deepEqual(p.urls, ['the-pdf']); assert.equal(p.opened[1].location.href, 'blob:bill-1'); assert.equal(p.good.length, 1);
+});
+
 test('Pallets page: while the answer is on its way the form is locked and a second click sends nothing', async () => {
   let release; const p = await run(page(), () => new Promise(r => { release = r; }));
   p.find('billOpen').onclick(); type(p, 'Fast Freight');
@@ -101,7 +112,7 @@ test('Pallets page: Spanish through the page helper, and no HTML is built from t
   await p.find('billPrint').onclick(); assert.match(p.notes[0], /^Escribe el nombre del transportista\. No se imprimió nada\.$/);
   type(p, 'Fletes Rápidos'); await p.find('billPrint').onclick();
   assert.match(p.good[0], /^Conocimiento de embarque abierto: dos copias, una para CNS y una para el chofer\.$/);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=7/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=8/);
 });
 
 // ---- Order page ----
@@ -149,6 +160,53 @@ test('order page: the print is one POST with the carrier and a number, FL\'s ref
   // The page is read again afterwards, so the print shows under "Papers printed".
   assert.match(print, /await refreshOrderDetail\(order\.order_id, 'Bill of lading opened: two copies, one for CNS and one for the driver\.'\)/);
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=114/); assert.match(index, /so-detail\.css\?v=9/);
+  assert.match(index, /dashboard\.js\?v=115/); assert.match(index, /so-detail\.css\?v=9/);
   assert.match(read('so-detail.css'), /\.so-bill-form\[hidden\] \{ display:none; \}/); assert.match(read('so-detail.css'), /\.so-papers-list/);
+});
+
+// The order page's own print function, taken from the source and run with a made-up network.
+async function orderPagePrint(answers) {
+  const source = dashboard.slice(dashboard.indexOf('  let billRequest = null;'), dashboard.indexOf('  function bindBillOfLading('));
+  const sent = [], messages = [], sheets = [], urls = []; let next = 0, refreshed = 0;
+  const context = { SALES_API_BASE: 'https://api.test', FLDashboard: { key: async () => 'page-key' }, encodeURIComponent, JSON, Object, Error, Date, Math, String,
+    FL: { fetchWithTimeout: async (url, options) => { sent.push([url, options.method, JSON.parse(options.body)]); return answers(sent.length); } },
+    URL: { createObjectURL: file => { urls.push(file); return 'blob:bill-' + urls.length; }, revokeObjectURL() {} }, setTimeout: () => 0, location: { assign() {} },
+    window: { open: () => { const w = { location: {}, closed: false, close() { w.closed = true; } }; sheets.push(w); return w; }, crypto: { randomUUID: () => 'click-' + (++next) } },
+    setOrderDetailMessage: (container, message, kind) => { if (message) messages.push([kind, message]); },
+    refreshOrderDetail: async () => { refreshed++; } };
+  const print = vm.runInNewContext(source + '; printBillOfLading', context);
+  const input = { value: 'Fast Freight', focus() {} }, button = { disabled: false };
+  const form = { hidden: false, querySelector: q => q === '.so-bill-carrier' ? input : button };
+  return { sent, messages, sheets, urls, input, button, refreshed: () => refreshed, click: () => print({ order_id: 7 }, form, {}) };
+}
+const pdfAnswer = { ok: true, status: 200, blob: async () => 'the-pdf' };
+
+test('order page: the number is kept until the PDF body has arrived and is open', async () => {
+  // The headers arrive (200) but the body fails while it downloads: nothing opened, so the next click must be
+  // the same click for FL (the same number, the same record), not a new version.
+  const p = await orderPagePrint(n => n === 1 ? { ok: true, status: 200, blob: async () => { throw new TypeError('network error'); } } : pdfAnswer);
+  await p.click();
+  assert.deepEqual(p.sent[0], ['https://api.test/sales/orders/7/bill-of-lading', 'POST', { carrier: 'Fast Freight', client_request_id: 'click-1' }]);
+  assert.equal(p.urls.length, 0); assert.equal(p.sheets[0].closed, true); assert.equal(p.refreshed(), 0);
+  assert.deepEqual(p.messages, [['error', 'Couldn’t open the bill of lading. Nothing was printed. Please try again.']]);
+  assert.equal(p.button.disabled, false);
+  await p.click();
+  assert.equal(p.sent[1][2].client_request_id, 'click-1');
+  assert.deepEqual(p.urls, ['the-pdf']); assert.equal(p.sheets[1].location.href, 'blob:bill-1'); assert.equal(p.refreshed(), 1);
+  // Opened: the next print is a new click.
+  await p.click(); assert.equal(p.sent[2][2].client_request_id, 'click-2');
+});
+
+test('order page: a lost answer keeps the number; a refusal, another carrier or a server fault are told apart', async () => {
+  const refusal = { ok: false, status: 409, json: async () => ({ detail: { error_code: 'PRINT_LOCKED', message: 'Nothing can be printed until then.', message_es: 'x' } }) };
+  const p = await orderPagePrint(n => { if (n === 1) throw new Error('offline'); if (n === 2) return { ok: false, status: 503, json: async () => ({}) }; if (n === 3) return refusal; return pdfAnswer; });
+  await p.click(); await p.click(); await p.click();
+  assert.deepEqual(p.sent.map(x => x[2].client_request_id), ['click-1', 'click-1', 'click-1']);     // lost, then a server fault: the same click
+  assert.deepEqual(p.messages[2], ['error', 'Nothing can be printed until then.']);                  // FL's refusal in its own words
+  await p.click(); assert.equal(p.sent[3][2].client_request_id, 'click-2');                          // after a refusal: a new click
+  p.input.value = '  Other   Lines '; await p.click();
+  assert.deepEqual(p.sent[4][2], { carrier: 'Other Lines', client_request_id: 'click-3' });
+  // No carrier: nothing is sent and no window opens.
+  p.input.value = '   '; await p.click();
+  assert.equal(p.sent.length, 5); assert.equal(p.sheets.length, 5); assert.deepEqual(p.messages.at(-1), ['error', 'Type the carrier’s name. Nothing was printed.']);
 });

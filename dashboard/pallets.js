@@ -108,7 +108,8 @@
 
   // Card B29: the bill of lading, printed from the pallets on this page. The carrier's name is typed here. FL
   // records the print and answers with the PDF (two copies). The same click sent again after a lost answer keeps
-  // its number, so it is one print on record; a refusal, or another carrier, gets a new number.
+  // its number, so it is one print on record; a refusal, or another carrier, gets a new number. The number is
+  // dropped only after the PDF has arrived whole and is open (ui.request reads the body before it answers).
   async function printBill(){
     const carrier=bill.carrier.trim().replace(/\s+/g,' ');
     if(!carrier){ui.notice(ui.t('Type the carrier\u2019s name. Nothing was printed.','Escribe el nombre del transportista. No se imprimió nada.'));return;}

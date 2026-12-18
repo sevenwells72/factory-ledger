@@ -107,7 +107,7 @@ test('Pallets page: no block while the rule is off, or when the order is not Rea
   assert.equal(match.find('office'), undefined); assert.equal(match.find('ready').textContent, 'This order is Ready to ship.');
   // Short and confirmed under an old hand tick (no ready_source): nothing to decide.
   assert.equal((await run(page({ ready_source: null, short_waiting: false, short_approver: true }), () => {})).find('office'), undefined);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML/); assert.match(read('pallets.html'), /pallets\.js\?v=7/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML/); assert.match(read('pallets.html'), /pallets\.js\?v=8/);
 });
 
 // ---- Orders list ----
@@ -167,6 +167,6 @@ test('order page: the words, and the packing slip button switched off with the r
   assert.match(dashboard, /if \(response\.status === 409\) throw Object\.assign\(new Error\('Packing slip locked'\), \{ status: 409, locked: true \}\)/);
   assert.match(dashboard, /error\.locked \? PACKING_SLIP_LOCKED : 'Couldn’t open the packing slip\. Please try again\.'/);
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=114/); assert.match(index, /so-list\.js\?v=15/); assert.match(index, /so-list\.css\?v=12/); assert.match(index, /so-detail\.css\?v=9/);
+  assert.match(index, /dashboard\.js\?v=115/); assert.match(index, /so-list\.js\?v=15/); assert.match(index, /so-list\.css\?v=12/); assert.match(index, /so-detail\.css\?v=9/);
   assert.match(read('so-detail.css'), /\.so-slip-locked/);
 });
