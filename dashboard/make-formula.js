@@ -96,6 +96,7 @@
         // A lot already chosen keeps its full identity even at 0 or negative book stock (FL sends it).
         const options=[...ing.candidates];if(bag?.lot_id&&!options.some(c=>c.lot_id===bag.lot_id)){const known=(ing.unstocked_lots||[]).find(l=>l.lot_id===bag.lot_id);options.unshift({...(known||{lot_id:bag.lot_id,lot_code:bag.lot_code,available_lb:null}),zero:true});}
         const choices=options.map((c,index)=>{const b=ui.el('button',lotText(c),list);b.type='button';b.setAttribute('role','radio');b.dataset.lotId=String(c.lot_id);
+          if(c.staged_lb)ui.el('span',c.staged_lb+ui.t(' lb staged',' lb preparadas'),b);
           if((ing.coconut?options.find(x=>x.product_id===c.product_id&&!x.zero)===c:index===0)&&!c.zero&&c.kosher_allowed!==false)ui.el('span',ui.t(' · oldest',' · más antiguo'),b).className='muted';if(c.kosher_allowed===false)b.dataset.kosherBlocked='';
           b.onclick=()=>choose(c);return b;});
         function candidate(){return options.find(c=>String(c.lot_id)===entry.lot.value);}
@@ -122,7 +123,12 @@
         remove.onclick=()=>{const index=bags.indexOf(entry),moved=pounds(lb).value;bags.splice(index,1);row.remove();pick.remove();const target=bags[index-1]||bags[index];if(target&&moved&&!pounds(target.lb).invalid)target.lb.value=String(round(pounds(target.lb).value+moved));refreshAll();touch();};
         bags.push(entry);return entry;
       }
-      ing.bags.forEach(addBag);
+      ing.bags.forEach(bag=>{
+        if(!bag.choose_actual){addBag(bag);return;}
+        edit.open=true;
+        ui.el('p',ui.t('No Yoshon oats staged. Choose the lot actually used.','No hay avena Yoshon preparada. Elige el lote usado.'),edit);
+        addBag({quantity_lb:bag.quantity_lb});
+      });
       if(!ing.bags.length&&ing.standard_lb>0)edit.open=true;
       const tools=ui.el('div',undefined,edit);tools.className='formula-tools';
       const add=ui.el('button',ui.t('Add another lot','Agregar otro lote'),tools);add.type='button';add.className='secondary';
