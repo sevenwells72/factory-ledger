@@ -329,8 +329,10 @@ def test_each_write_persists_the_authenticated_operator(
         client, db_cursor, named_actors, prepared, method, route, identity, monkeypatch):
     # A2 floor voids require an own, same-day posting. The generic seed is legacy.
     if route.startswith('/void/') and identity != 'shared' and ROLES[identity] == 'floor':
-        db_cursor.execute("INSERT INTO transactions(type,entered_by_actor_id,operator_id) VALUES ('adjust',%s,%s) RETURNING id",
-                          (named_actors[identity]['id'], identity))
+        db_cursor.execute(
+            "INSERT INTO transactions(type, occurred_at, entered_by_actor_id, operator_id) "
+            "VALUES ('adjust', %s, %s, %s) RETURNING id",
+            (main.get_plant_now(), named_actors[identity]['id'], identity))
         prepared = {**prepared, 'transaction_id': db_cursor.fetchone()['id']}
     body = _payload(db_cursor, route, prepared)
     allocation_id = None

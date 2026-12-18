@@ -407,7 +407,14 @@ def yoshon_receiving(cur):
     return cur.fetchone() is not None
 
 
-def receive_choice(cur, product, choice):
+def automatic_yoshon(cur, product_id, occurred_at=None):
+    if not yashan_season.active(cur) or not is_controlled(cur, product_id):
+        return False
+    day = yashan_season.plant_date(occurred_at) if occurred_at else yashan_season.today(cur)
+    return not yashan_season.in_season(cur, day)
+
+
+def receive_choice(cur, product, choice, occurred_at=None):
     """(tier, chosen) for a receipt of `product`. `tier` is the product's own, or
     for a kosher-controlled ingredient the receiver's explicit choice (no default);
     `chosen` is True when that choice decided the tier (Regular or Yoshon), so the
@@ -421,6 +428,8 @@ def receive_choice(cur, product, choice):
                   f'{product["name"]} has no Regular/Yoshon choice; leave it out. Nothing was recorded.',
                   f'{product["name"]} no tiene la opción Regular/Yoshon; déjala vacía. No se registró nada.')
         return a12.tier(product), False
+    if automatic_yoshon(cur, product['id'], occurred_at):
+        return a12.EXTRA, True
     if choice not in OATS_KINDS:
         _fail(409, KIND_REQUIRED,
               f'Choose Regular or Yoshon for this {product["name"]} delivery (check the BOL: Semican 10KGFLOA50 '

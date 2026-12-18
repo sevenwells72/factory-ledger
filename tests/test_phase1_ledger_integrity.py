@@ -266,7 +266,8 @@ def test_production_summaries_use_corrected_lines_and_effective_status(
     _db_connection, phase1_client
 ):
     product_name = "PHASE1-GRAHAM-PRODUCTION"
-    target_date = main.get_plant_now().date()
+    event_time = main.get_plant_now()
+    target_date = event_time.date()
     with _db_connection.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
             """INSERT INTO products (name, type, active, default_batch_lb)
@@ -282,10 +283,14 @@ def test_production_summaries_use_corrected_lines_and_effective_status(
             (product_id,),
         )
         lot_id = cur.fetchone()["id"]
+        # Both production reports read the legacy timestamp as UTC.
+        # Use the same instant for the calendar, daily summary and trigger.
+        cur.execute("SET LOCAL TIME ZONE 'UTC'")
         cur.execute(
             """INSERT INTO transactions (type, timestamp, status)
-               VALUES ('make', NOW(), 'posted')
+               VALUES ('make', %s, 'posted')
                RETURNING id""",
+            (event_time,),
         )
         transaction_id = cur.fetchone()["id"]
         cur.execute(
