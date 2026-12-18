@@ -1,0 +1,199 @@
+"""Luz is told when an open order cannot be filled in full by its date (order_notices.py; card B66,
+audit lines A6-05.3-04 and A8-05.3-01), LOCAL test database only.
+
+The weekday job (scripts/notice_reminders.py) asks stock_check, the same count as "Short N lb"
+beside the order, and tells Luz once per order and shortage picture.
+"""
+from datetime import date, timedelta
+
+import pytest
+
+import main
+import order_notices
+import person_notices
+import stock_check
+from scripts import notice_reminders
+from tests.test_actor_attribution import actors, client  # noqa: F401  (fixtures)
+from tests.test_health_v3 import _add_line
+from tests.test_kosher_oats_guard import world  # noqa: F401
+from tests.test_order_notices import key, order as ready_order, ready_since, tick  # noqa: F401
+from tests.test_person_notices import notices_on, rows  # noqa: F401
+from tests.test_ship_tickets import shipping, storage  # noqa: F401
+from tests.test_stock_check import day, listed, order, ready, shop, stock  # noqa: F401
+from tests.test_trusted_browsers import migrated, people  # noqa: F401
+from tests.test_write_tickets_part2 import items  # noqa: F401
+
+pytestmark = pytest.mark.db
+KIND = 'order_short_by_date'
+MONDAY = date(2026, 12, 21)
+
+
+def run(cur, when=MONDAY):
+    return person_notices.run_reminders(None, cur, when, [notice_reminders.SHORT_RULE])[KIND]
+
+
+def number(cur, order_id):
+    cur.execute('SELECT order_number FROM sales_orders WHERE id=%s', (order_id,))
+    return cur.fetchone()['order_number']
+
+
+def test_a_short_order_tells_luz_once_in_both_languages(client, db_cursor, notices_on, shop):
+    stock(shop, 'chips', 100)
+    soon, _ = order(shop, 'chips', 70, day(2))
+    late, _ = order(shop, 'chips', 80, day(9))
+    db_cursor.execute("UPDATE sales_orders SET customer_po='4471' WHERE id=%s", (late,))
+    assert run(db_cursor) == 1
+    [note] = rows(db_cursor, kind=KIND)
+    label, name = f"{number(db_cursor, late)} ({shop['name']}, PO 4471)", shop['chips']['name']
+    assert note['recipient_name'] == 'Luz'
+    assert note['subject'] == f"Short for its date: {shop['name']}, {number(db_cursor, late)}"
+    assert note['subject_es'] == f"No alcanza para su fecha: {shop['name']}, {number(db_cursor, late)}"
+    assert note['body'] == (f'Order {label} cannot be filled in full by {day(9)}.\n'
+                            f'- {name}: 80 lb to ship, short 50 lb\n'
+                            'Decide: wait, ship short, or change the date.')
+    assert note['body_es'] == (f'El pedido {label} no se puede completar para el {day(9)}.\n'
+                               f'- {name}: 80 lb por enviar, faltan 50 lb\n'
+                               'Decide: esperar, enviar incompleto o cambiar la fecha.')
+    assert note['link'] == order_notices.order_link(late) and note['email_status'] in ('pending', 'none')
+    # The same number as beside the order on the orders screen.
+    assert listed(client, shop)[late]['shortage_lb'] == 50 and listed(client, shop)[soon]['shortage_lb'] == 0
+
+
+def test_only_luz_is_told(db_cursor, notices_on, shop):
+    order(shop, 'chips', 80, day(3))
+    run(db_cursor)
+    assert {n['recipient_name'] for n in rows(db_cursor)} == {'Luz'}
+
+
+def test_enough_stock_tells_nobody(db_cursor, notices_on, shop):
+    stock(shop, 'chips', 100)
+    order(shop, 'chips', 100, day(2))
+    assert run(db_cursor) == 0 and rows(db_cursor) == []
+
+
+def test_the_same_picture_is_told_once_whatever_the_pounds(db_cursor, notices_on, shop):
+    stock(shop, 'chips', 30)
+    _, line = order(shop, 'chips', 80, day(9))
+    assert [run(db_cursor), run(db_cursor)] == [1, 0]                       # twice the same morning
+    assert run(db_cursor, MONDAY + timedelta(days=1)) == 0                  # the next day
+    db_cursor.execute('UPDATE sales_order_lines SET quantity_lb=95 WHERE id=%s', (line,))
+    assert run(db_cursor, MONDAY + timedelta(days=2)) == 0                  # short by more: nothing new
+    assert len(rows(db_cursor, kind=KIND)) == 1
+
+
+def test_a_newly_short_product_tells_her_again_at_most_once_a_day(db_cursor, notices_on, shop):
+    stock(shop, 'bar', 100)
+    oid, _ = order(shop, 'chips', 80, day(9))
+    assert run(db_cursor) == 1
+    _add_line(db_cursor, oid, shop['bar']['id'], 130)
+    assert run(db_cursor) == 1                                              # a new picture, even the same day
+    assert run(db_cursor) == 0
+    body = rows(db_cursor, kind=KIND)[-1]['body']
+    assert f"- {shop['bar']['name']}: 130 lb to ship, short 30 lb" in body
+    assert f"- {shop['chips']['name']}: 80 lb to ship, short 80 lb" in body
+    assert len(rows(db_cursor, kind=KIND)) == 2
+
+
+def test_a_shortage_that_goes_away_says_nothing_and_the_same_one_coming_back_is_not_repeated(db_cursor, notices_on, shop):
+    oid, _ = order(shop, 'chips', 80, day(9))
+    assert run(db_cursor) == 1
+    stock(shop, 'chips', 80)
+    assert run(db_cursor, MONDAY + timedelta(days=1)) == 0                  # enough now: nothing sent
+    order(shop, 'chips', 80, day(1))                          # takes the stock first
+    assert run(db_cursor, MONDAY + timedelta(days=2)) == 0                  # the picture Luz already has
+    assert len(rows(db_cursor, kind=KIND)) == 1
+
+
+def test_another_date_that_is_still_short_tells_her_again(db_cursor, notices_on, shop):
+    oid, _ = order(shop, 'chips', 80, day(9))
+    assert run(db_cursor) == 1
+    db_cursor.execute('UPDATE sales_orders SET requested_ship_date=%s WHERE id=%s', (day(20), oid))
+    assert run(db_cursor, MONDAY + timedelta(days=1)) == 1
+    assert f'by {day(20)}.' in rows(db_cursor, kind=KIND)[-1]['body']
+
+
+def test_a_date_in_the_past_counts(db_cursor, notices_on, shop):
+    order(shop, 'chips', 80, day(-3))
+    assert run(db_cursor) == 1
+    assert f'cannot be filled in full by {day(-3)}.' in rows(db_cursor, kind=KIND)[0]['body']
+
+
+def test_cancelled_closed_shipped_undated_and_ready_orders_tell_nobody(db_cursor, notices_on, shop):
+    cur = db_cursor
+    order(shop, 'chips', 80, None)                                          # no date wanted
+    cancelled, _ = order(shop, 'chips', 80, day(2))
+    closed, _ = order(shop, 'chips', 80, day(2))
+    cur.execute("UPDATE sales_orders SET state='cancelled', state_reason='customer_cancelled' WHERE id=%s", (cancelled,))
+    cur.execute("UPDATE sales_orders SET state='closed', state_reason='short_closed' WHERE id=%s", (closed,))
+    _, line = order(shop, 'chips', 80, day(2))                              # all of it shipped
+    lot = stock(shop, 'chips', 80)
+    cur.execute("INSERT INTO transactions(type,notes) VALUES ('ship','SBD') RETURNING id")
+    txn = cur.fetchone()['id']
+    cur.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,-80)',
+                (txn, shop['chips']['id'], lot['id']))
+    cur.execute('INSERT INTO sales_order_shipments(sales_order_line_id,transaction_id,quantity_lb) VALUES (%s,%s,80)', (line, txn))
+    _, line = order(shop, 'chips', 80, day(2))                              # its only line cancelled
+    cur.execute("UPDATE sales_order_lines SET line_status='cancelled' WHERE id=%s", (line,))
+    pallet, _ = order(shop, 'chips', 80, day(2))                            # Ready: Luz has the Ready notice
+    ready(shop, pallet)
+    assert run(cur) == 0 and rows(cur) == []
+    ready(shop, pallet, on=False)
+    assert run(cur) == 1
+
+
+def test_the_next_expected_delivery_is_the_one_stock_check_gives(db_cursor, notices_on, shop):
+    cur = db_cursor
+    order(shop, 'chips', 80, day(2))
+    cur.execute("INSERT INTO suppliers(name) VALUES (%s) RETURNING id", ('Mill ' + shop['token'],))
+    supplier = cur.fetchone()['id']
+    cur.execute('''INSERT INTO expected_receipts(product_id,supplier_id,expected_qty,expected_date,reference_number,status)
+                   VALUES (%s,%s,500,%s,'PO-500','open')''', (shop['chips']['id'], supplier, day(6)))
+    assert run(cur) == 1
+    note = rows(cur, kind=KIND)[0]
+    tail = f"500 lb (Mill {shop['token']}, PO-500), {day(6)}"
+    assert f'short 80 lb. Next delivery expected: {tail}\n' in note['body']
+    assert f'faltan 80 lb. Próxima entrega esperada: {tail}\n' in note['body_es']
+    cur.execute('UPDATE expected_receipts SET expected_date=NULL WHERE product_id=%s', (shop['chips']['id'],))
+    cur.execute('DELETE FROM notices')
+    [found] = order_notices.short_by_date_reminders(main, cur, MONDAY)
+    assert 'PO-500), no date yet\n' in found['body'] and 'PO-500), aún sin fecha\n' in found['body_es']
+
+
+def test_the_numbers_are_stock_checks_answer_for_each_order(client, db_cursor, notices_on, shop):
+    """Every order told, and every pound in it, is what the orders screen and the To make list say."""
+    stock(shop, 'chips', 100)
+    stock(shop, 'bar', 20)
+    a, _ = order(shop, 'chips', 70, day(2))
+    b, _ = order(shop, 'chips', 80, day(9))
+    _add_line(db_cursor, b, shop['bar']['id'], 45.4)
+    c, _ = order(shop, 'bar', 12, day(1))
+    notes = {n['source_key'].split(':')[1]: n for n in order_notices.short_by_date_reminders(main, db_cursor, MONDAY)}
+    screen = listed(client, shop)
+    assert set(notes) == {str(o) for o in (a, b, c) if screen[o]['shortage_lb'] > 0.01} == {str(b)}
+    answer = stock_check.short_orders(main, db_cursor)[b]
+    assert sum(p['short_lb'] for p in answer) == pytest.approx(screen[b]['shortage_lb'])
+    assert {p['product']: p['short_lb'] for p in answer} == {
+        line['product']: line['shortage_lb'] for line in screen[b]['pallet_lines'] if line['shortage_lb'] > 0.01}
+    for p in answer:
+        assert f"- {p['product']}: {round(p['to_ship_lb']):,} lb to ship, short {round(p['short_lb']):,} lb" in notes[str(b)]['body']
+    to_make = {i['product_id']: i for i in stock_check.to_make(main, db_cursor)['items']}
+    for p in answer:
+        assert p['short_lb'] in [o['short_lb'] for o in to_make[p['product_id']]['orders'] if o['order_id'] == b]
+
+
+def test_nothing_before_the_notices_exist(db_cursor, people, shop):
+    order(shop, 'chips', 80, day(2))
+    assert order_notices.short_by_date_reminders(main, db_cursor, MONDAY) == []
+    assert person_notices.run_reminders(None, db_cursor, MONDAY, [notice_reminders.SHORT_RULE]) == {}
+
+
+def test_a_fault_in_this_rule_leaves_the_other_reminders_alone(client, db_cursor, notices_on, ready_order, key, monkeypatch, capsys):
+    tick(client, ready_order, key)
+    ready_since(db_cursor, ready_order, main.get_plant_now().replace(year=2026, month=12, day=14, hour=10))
+    def broken(api, cur):
+        cur.execute('SELECT no_such_column FROM sales_orders')
+    monkeypatch.setattr(stock_check, 'short_orders', broken)
+    counts = person_notices.run_reminders(None, db_cursor, MONDAY, [notice_reminders.SHORT_RULE, notice_reminders.READY_RULE])
+    assert counts == {KIND: 0, 'ready_waiting': 1}
+    assert 'Short-by-date reminders failed (UndefinedColumn)' in capsys.readouterr().err
+
