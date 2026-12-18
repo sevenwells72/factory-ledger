@@ -9,9 +9,9 @@ The one list of everything left to finish. The 81 requirements come from the Dec
 | Status | Count |
 |---|---|
 | LIVE | 32 |
-| BUILT, WAITING | 8 |
+| BUILT, WAITING | 9 |
 | PARTLY BUILT | 22 |
-| NOT STARTED | 12 |
+| NOT STARTED | 11 |
 | REPLACED | 7 |
 | **All** | **81** |
 
@@ -87,7 +87,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B62 | Pack bulk cases by baking date | LIVE |  | `test_baking_date.py` covers finding the batch and retaining its code. | B61 |
 | B63 | Trace pouches by printed date | PARTLY BUILT | Packing | `pack_lot_list.py` links source lots. Packing-day grouping, best-by search and undated flag are missing. | B07, Arturo’s print details |
 | B64 | Track crumb repack loss | PARTLY BUILT | Packing | `pack_lot_list.py` links deliveries to cases. Bag counts, loss and repack-date stamp are missing. | B07, Michael’s stamp decision |
-| B65 | Approve Ready short before printing | NOT STARTED | Pallets and shipping papers | `order_notices.py` handles Ready only. No Luz approval or print lock. | B27, B28, B18 |
+| B65 | Approve Ready short before printing | BUILT, WAITING | Pallets and shipping papers | Built on top of B11 and B13 (`ready_short.py`, database change 131): the office chooses "Ship as it is" on the Pallets page, the packing slip is locked until then, Arturo is told to print. Needs review, staging proof and Michael's yes (new messages to staff). | B27, B28, B18 |
 | B66 | Notify people about order changes | PARTLY BUILT | Pallets and shipping papers | `order_notices.py` covers Ready, changes, cancellations and reminders. Ready short and missed-date risks are missing. | B27, B18, B20 |
 | B67 | Remove Ready cases from free stock | LIVE |  | `test_stock_check.py` reserves Ready quantities first using order amounts. | B11, B28 for actual counts |
 | B68 | Open a linked order for the balance | BUILT, WAITING in pull request 355 |  | `ship_balances.py` splits a confirmed short first shipment and tells Luz. Older partial orders stay unchanged. | B27, B18, #358 |

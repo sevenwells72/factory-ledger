@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 20:13 — Going out short needs the office's Ship as it is before the packing slip prints (B65)
+- **File(s) changed:** `ready_short.py`, `131_ready_short_approvals.sql`, `131_ready_short_approvals_down.sql`, `pallet_entry.py`, `order_notices.py`, `main.py`, `permissions.py`, `pallets.js`, `so-list.js`, `dashboard.js`, `office-logic.js`, `test_ready_short_approval.py`, `test_ready_short_approval_ui.js`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** With database changes 125, 130 and 131 an order that is Ready and going out short waits for the office: Luz or Michael choose Ship as it is on the Pallets page (new add-only table order_short_approvals, one approval per confirmation). Until then the packing slip refuses to print; recording a shipment is never blocked. Arturo gets a notice to print when the office has chosen; Luz's Ready short notice says nothing prints until she chooses. Orders list, order page, Office and Pallets page show waiting or ship as it is. Without 131 nothing changes
+- **Why:** Requirement B65 of the Pallets lane (completion mode, Michael 2026-12-17); builds on B11 and B13
+
+---
+
 ## 2026-12-17 19:38 — Ready to ship is set by the pallets, not by a tick (B11)
 - **File(s) changed:** `ready_from_pallets.py`, `130_ready_from_pallets.sql`, `130_ready_from_pallets_down.sql`, `main.py`, `order_notices.py`, `pallet_entry.py`, `order_tickets.py`, `ship_tickets.py`, `dashboard.js`, `so-list.js`, `pallets.js`, `test_ready_from_pallets.py`, `test_ready_from_pallets_ui.js`, `ARCHITECTURE-MAP.md`, `WORK-QUEUE.md`, `MASTER-TRACKER.md`
 - **What changed:** With database changes 125 and 130 an open order is Ready when its pallets match what it still has to ship, or when going out short was confirmed for exactly that comparison; Ready comes off when the pallets no longer match (a line removed, the order changed, a shipment). A new tick by hand is refused with a message that points to Pallets; ticks from before stay and can only be taken off. Luz's Ready notice says the pallets match, or lists what is missing when going out short. Orders list, order page and Pallets page show Ready as text with a Pallets link. New column sales_order_flags.ready_source. Without 130 nothing changes
