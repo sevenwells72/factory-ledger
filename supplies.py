@@ -169,6 +169,8 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             cur.execute(sql, params)
             rows = cur.fetchall()
+            cur.execute("SELECT EXISTS (SELECT 1 FROM migration_markers WHERE name='180_stock_levels') AS installed")
+            stock_levels_available = cur.fetchone()["installed"]
         items = [_serialize_supplies_item(dict(r)) for r in rows]
         if low_only:
             items = [i for i in items if i["is_low"]]
@@ -177,6 +179,7 @@ def register_routes(app, api):
             "count": len(items),
             "low_count": sum(1 for i in items if i["is_low"]),
             "category": category.strip().lower() if category else None,
+            "stock_levels_available": stock_levels_available,
         }
 
 

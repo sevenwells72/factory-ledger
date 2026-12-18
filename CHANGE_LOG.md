@@ -1,9 +1,58 @@
 # Change Log
 
-## 2026-12-18 01:33 — B36 · Low-stock proposals and first-review fixes
-- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/stock-levels.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `migrations/180_stock_levels.sql`, `migrations/down/180_stock_levels_down.sql`, `permissions.py`, `stock_levels.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_stock_levels.py`, `tests/test_update_notice.js`
-- **What changed:** Add low-stock proposals and individual owner approvals with named-person permissions, bilingual screens, replay protection and caller-rights views. Address the first review: use migration and lock 180, preserve proposals when notices return nothing, share product locks, insert each list in one statement, make undo repeatable, and consolidate the three B36 entries on the merged main log. Add notices-off and up/down/down/up regression coverage.
-- **Why:** B36 and the December 18 review of pull request 440. The four stock-level tests pass; the requested test run reached 33 passes before the known pre-5-AM New York void failure. Architecture map: zero problems.
+## 2026-12-18 08:28 — B36 · Pull request 440: low-stock proposals, review fixes and switched-off navigation
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/stock-levels.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `migrations/180_stock_levels.sql`, `migrations/down/180_stock_levels_down.sql`, `permissions.py`, `stock_levels.py`, `supplies.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_stock_levels.py`, `tests/test_stock_levels_ui.js`, `tests/test_update_notice.js`
+- **What changed:** Add low-stock proposals and individual owner approvals with named-person permissions, bilingual screens, replay protection and caller-rights views. Fold in the first-review fixes: migration and lock 180, proposals saved when notices return nothing, shared product locks, one bulk insert and repeatable undo. Merge current main. Hide the dashboard Low stock link for everyone until the 180 marker exists, using one boolean on the existing supplies inventory response; hide it on read failure, preserve the direct-page unavailable message, and raise dashboard.js to v111. Add both-state Python and JavaScript coverage and update the architecture map and route fixtures.
+- **Why:** Pull request 440 (B36) and Michael’s December 18 decision that changes to Arturo’s routine ship switched off. Consolidate all earlier B36 entries into this single entry above main’s unchanged log. Five stock-level Python tests and 14 focused JavaScript tests passed; architecture map: zero problems. Browser tests omitted as instructed.
+
+---
+
+## 2026-12-18 08:15 — Record Michael's nine decisions of the morning of 2026-12-18
+- **File(s) changed:** `docs/process/DECISIONS-2026-12-18.md`
+- **What changed:** Added his decisions on question issues 429, 432, 433, 436, 438, 439, 446, 448 and 457. Documents only.
+- **Why:** Michael approved these on 2026-12-18. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
+
+---
+
+## 2026-12-17 20:28 — B37 Give Luz the unmatched delivery photo
+- **File(s) changed:** `assistant_tools.py`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/receive-delivery.js`, `dashboard/receive-matching.js`, `receive_matching.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_pilot_entry_ui.js`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`, `tests/test_receive_matching_ui.js`, `tests/test_receive_po_matching.py`, `tests/test_update_notice.js`, `write_tickets.py`
+- **What changed:** Link Luz directly to the private receipt with the photo, including a follow-up if it arrives later. Require the BOL or a label photo with a no-paperwork note on unmatched dashboard deliveries. Preserve the explicit upload failure option and the 23:59 follow-up per December 11. Older clients retain the missing-photo task. See #388. Preserve shared paperwork for multi-product deliveries. Notify Luz about late shared photos when any posted delivery line is still unmatched.
+- **Why:** Complete the remaining B37 requirement in the master tracker.
+
+---
+
+## 2026-12-17 20:24 — B70 Keep the driver’s bill of lading separate
+- **File(s) changed:** `assistant_tools.py`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `dashboard/receipt.html`, `dashboard/receipt.js`, `ship_tickets.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_assistant_tools_schema.py`, `tests/test_pilot_display.js`, `tests/test_pilot_entry_ui.js`, `tests/test_ship_proof.py`, `tests/test_update_notice.js`
+- **What changed:** After #348 the signed document choices, number fallback and no-copy review already work. Add an optional driver number and photo on the Ship form, draft and receipt. The extra photo cannot satisfy proof or close the review. See #389. Keep release group 4 delivery and shipping features.
+- **Why:** Complete the remaining B70 requirement in the master tracker.
+
+---
+
+## 2026-12-17 20:28 — B25 Mark oats orders and receipts Yoshon off season
+- **File(s) changed:** `expected_receipt_tickets.py`, `kosher_oats.py`, `main.py`, `order_tickets.py`, `purchase_orders.py`, `receive_matching.py`, `tests/test_purchase_orders.py`, `tests/test_receive_po_matching.py`, `write_tickets.py`
+- **What changed:** Use the owner season dates and the delivery date to mark controlled oats automatically. Require a fresh receipt draft if the season changes. Keep the existing in-season choices. Handle the new purchase form and order matching in release group 4. Require review again if the season changes the oats mark on an order.
+- **Why:** Complete the remaining B25 requirement in the master tracker.
+
+---
+
+## 2026-12-17 22:46 — B23 Tell Michael when a held lot stops shipping
+- **File(s) changed:** `lot_holds.py`, `ship_tickets.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_lot_holds.py`
+- **What changed:** Keep one notice on the first blocked shipping attempt per hold, including between draft and Record, with no repeats on later days. Refresh against main without changing the reviewed code.
+- **Why:** Apply Michael’s decisions and address the review.
+
+---
+
+## 2026-12-18 01:42 — Correct tracker recheck after the first review of PR 447
+- **File(s) changed:** `docs/process/MASTER-TRACKER.md`
+- **What changed:** Correct B08 to #377 and #437; update main to 23565cde and record merged #442 and #451; remove stale Ready to build wording from B59 and B74; record open review faults for #437, #435 and #440, fixes #450 and #454, and the release group 5 wait; merge origin/main. Architecture map: zero problems.
+- **Why:** Address the December 18 Claude Code review of pull request 447 without changing requirement statuses.
+
+---
+
+## 2026-12-18 01:29 — Work queue brought up to date after six releases; four new questions on the waiting list
+- **File(s) changed:** `docs/process/WORK-QUEUE.md`, `docs/process/WAITING-ON-PEOPLE.md`
+- **What changed:** WORK-QUEUE.md rewritten as of 2026-12-18 1:30 AM: the five live releases, the four release groups being prepared (428, 434, 431, 445) with what each holds, what it still needs and who prepares it; every lane with what is built and what is left; the seven pull requests Codex built tonight with their review state; process jobs; who waits on whom. WAITING-ON-PEOPLE.md gains the questions of issues 438, 439, 446 and 448 and the wording of pull request 444. Replaces the draft update in pull request 376.
+- **Why:** Michael's job 5 of 2026-12-18
 
 ---
 
