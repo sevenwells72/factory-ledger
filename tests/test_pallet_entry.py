@@ -370,6 +370,16 @@ def test_migration_reruns_and_the_way_back_refuses_with_entries(client, db_curso
     assert [r['relrowsecurity'] for r in db_cursor.fetchall()] == [True, True, True]
 
 
+def test_the_way_back_locks_the_pallet_tables_before_the_audit_table_and_checks_after():
+    """A pallet save writes its own row first and the audit row second; the way back must lock in that order."""
+    sql = DOWN.read_text()
+    code = '\n'.join(line for line in sql.splitlines() if not line.lstrip().startswith('--'))
+    own, audit = code.index("LOCK TABLE %I IN ACCESS EXCLUSIVE MODE"), code.index('LOCK TABLE actor_write_audit IN ACCESS EXCLUSIVE MODE')
+    assert code.count('LOCK TABLE') == 2 and own < audit < code.index('SELECT EXISTS') < code.index('RAISE EXCEPTION')
+    assert code.count("ARRAY['order_pallet_entries', 'order_pallet_removals', 'order_pallet_confirmations']") == 2
+    assert audit < code.index('FROM actor_write_audit') < code.index('DELETE FROM migration_markers')
+
+
 def test_pallet_lines_from_before_a_shipment_that_stands_no_longer_count(client, db_cursor, on, shipping, key):
     order = make_order(client, db_cursor, shipping, key)                      # 4 cases
     assert add(client, order, 2).json()['status'] == 'short'
