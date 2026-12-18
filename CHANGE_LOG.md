@@ -1,5 +1,33 @@
 # Change Log
 
+## 2026-12-17 19:37 — B74 Keep short Yoshon oats on their lot until regular pounds are confirmed
+- **File(s) changed:** `dashboard/make-formula.js`, `dashboard/entry.html`, `tests/test_pilot_ticket_ui.js`, `tests/test_yashan_season.py`
+- **What changed:** Added a bilingual choice of the actual regular lot and pounds. Tests cover the split, unchanged shortage, hold, alert and safe replay.
+- **Why:** Michael decided on December 17 that a book shortage alone is no evidence of regular oats.
+
+---
+
+## 2026-12-17 13:41 — Integrate approved screen and void commits on a separate branch
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/counts.html`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/exceptions.html`, `dashboard/fl-assistant.html`, `dashboard/history.html`, `dashboard/index.html`, `dashboard/lot-history.html`, `dashboard/notices.html`, `dashboard/office.html`, `dashboard/process-flow.html`, `dashboard/purchase-requests.html`, `dashboard/ready-check.html`, `dashboard/receipt.html`, `dashboard/receipt.js`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/save-feedback.js`, `dashboard/shift-summary.html`, `dashboard/supplier-joins.html`, `dashboard/to-make.html`, `dashboard/traceability.html`, `dashboard/unmatched-deliveries.html`, `dashboard/weekly.html`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `number_input.py`, `resolution.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_background_startup_ui.js`, `tests/test_screen_input.js`, `tests/test_screen_input.py`, `tests/test_update_notice.js`, `tests/visual/run-back-to-dashboard.mjs`
+- **What changed:** Retain the shared feedback script and raise ticket and receipt asset versions above both parents.
+- **Why:** Verify the requested branch order and keep both sets of changes.
+
+---
+
+## 2026-12-17 10:49 — Integrate release recall fix e236cea into floor-screen-fixes
+- **File(s) changed:** `CHANGE_LOG.md`
+- **What changed:** Preserved both sets of project log entries and integrated the latest upstream work.
+- **Why:** Reduce conflicts with the office reviews.
+
+---
+
+## 2026-12-17 08:03 — Keep all browser databases in the local test namespace
+- **File(s) changed:** `tests/visual/browser-database.mjs`, `tests/visual/archive_fixture.py`, `tests/visual/assistant_round_b_page_bridge.py`, `tests/visual/assistant_round_c_page_bridge.py`, `tests/visual/d12_fixture.py`, `tests/visual/lot_history_server.py`, `tests/visual/person_selection_fixture.py`, `tests/visual/pilot_ux_page_bridge.py`, `tests/visual/run-adjust-destinations.mjs`, `tests/visual/run-archive-screenshots.mjs`, `tests/visual/run-assistant-round-b.mjs`, `tests/visual/run-back-to-dashboard.mjs`, `tests/visual/run-coconut-choice.mjs`, `tests/visual/run-d12-auth.mjs`, `tests/visual/run-fl-assistant-round-b-page.mjs`, `tests/visual/run-fl-assistant-round-c.mjs`, `tests/visual/run-lot-history.mjs`, `tests/visual/run-luz-limits.mjs`, `tests/visual/run-make-simplify.mjs`, `tests/visual/run-no-stock-by-hand.mjs`, `tests/visual/run-order-page-save.mjs`, `tests/visual/run-pilot-photo-language.mjs`, `tests/visual/run-pilot-ux-review.mjs`, `tests/visual/run-pilot-ux-round.mjs`, `tests/visual/run-weighed-make.mjs`, `tests/visual/run-wrong-lot-hold.mjs`, `tests/visual/run-wrong-lot.mjs`
+- **What changed:** Updated the browser launchers, server guards and fixtures. Validate overrides before creating a database and honor the installed Chrome channel.
+- **Why:** Only approved local test database names may be used.
+
+---
+
 ## 2026-12-18 00:19 — Refresh staff guides for December 17
 - **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`, `docs/operating-model/arturo-december-17.md`, `docs/operating-model/luz-december-17.md`
 - **What changed:** Update staff tasks, access and daily checks. Add separate English change sheets for Arturo and Luz with future work clearly marked.
