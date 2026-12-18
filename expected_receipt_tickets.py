@@ -63,6 +63,9 @@ class IntakeRequest(ExpectedRequest):
 
 
 def validate(api, cur, action, payload, *, lock=False):
+    if lock:
+        import yashan_season
+        yashan_season.lock_for_posting(cur)
     ctx = {'blockers': [], 'state': {}}
     if action == 'create_expected_receipt':
         supplier_joins.query(cur, 'SELECT id, name, active FROM suppliers WHERE id=%s AND id=fl_supplier_id(id)' + (' FOR SHARE' if lock else ''),
@@ -135,6 +138,11 @@ def result_ids(response):
     if response.get('expected_receipt_id'):
         return [response['expected_receipt_id']]
     return [r['id'] for r in response.get('created', [])]
+
+
+def reviewed_marks(data):
+    rows = [data['expected_receipt']] if 'expected_receipt' in data else data.get('created', [])
+    return [row.get('oats_kind') for row in rows]
 
 
 def draft_from(action, response):

@@ -731,3 +731,19 @@ def test_changed_season_requires_fresh_receipt(client, db_cursor, oats, actors):
     _dates(client, actors, [{'starts_on': '2025-09-25'}])
     response = commit(client, ticket, key, acknowledged_warnings=[w['code'] for w in ticket['warnings'] if w['requires_ack']])
     assert response.status_code == 409 and 'OATS_SEASON_CHANGED' in response.text
+
+
+def test_order_cannot_change_reviewed_mark(client, db_cursor, oats, actors):
+    from tests.test_yashan_season import MIGRATION as seasons, _off_season, _dates
+    db_cursor.execute(seasons.read_text())
+    _off_season(client, actors)
+    key = actors['office']['key']
+    body = {'product_id': oats['product_id'], 'supplier_id': oats['supplier_id'],
+            'expected_qty': 500, 'reference_number': 'AUTO-STALE', 'oats_kind': 'regular'}
+    ticket = office_ticket(client, '/expected-receipts/prepare', body, key)
+    assert ticket['draft']['expected_receipt']['oats_kind'] == 'yoshon'
+    _dates(client, actors, [{'starts_on': '2025-09-25'}])
+    response = commit(client, ticket, key)
+    assert response.status_code == 409 and 'OATS_SEASON_CHANGED' in response.text
+    db_cursor.execute("SELECT id FROM expected_receipts WHERE reference_number='AUTO-STALE'")
+    assert not db_cursor.fetchall()
