@@ -165,7 +165,7 @@ for(const language of ['en','es'])test(`Regular products are first and extra-kos
 });
 for(const action of ['receive','ship'])test(`${action} form photo passes the existing evidence kind and attachment into the draft`,async()=>{
   const h=await harness(action);if(action==='ship')await h.standalone();else{await h.pick('product');await h.pick('supplier');}
-  const photo=h.field('entry_photo');assert.equal(photo.accept,'image/jpeg,image/png,image/webp');photo.files=[{name:'tag.png'}];await photo.onchange();h.submit();assert.equal(h.uploads[0].kind,action==='ship'?'bol':'lot_tag');assert.deepEqual(plain(h.tickets[0].options.initialAttachment),{attachment_id:88,kind:action==='ship'?'bol':'lot_tag'});assert.equal(h.tickets[0].options.photoKind,action==='ship'?'bol':'lot_tag');assert.equal('entry_photo' in h.tickets[0].body,false);
+  const photo=h.field('entry_photo');assert.equal(photo.accept,'image/jpeg,image/png,image/webp');photo.files=[{name:'tag.png'}];await photo.onchange();h.submit();assert.equal(h.uploads[0].kind,'bol');assert.deepEqual(plain(h.tickets[0].options.initialAttachment),{attachment_id:88,kind:'bol'});assert.equal(h.tickets[0].options.photoKind,'bol');assert.equal('entry_photo' in h.tickets[0].body,false);
 });
 test('Cancel discards the draft and returns an empty entry form',async()=>{
   const h=await harness('receive');await h.pick('product');await h.pick('supplier');h.field('bol_reference').value='OLD-BOL';h.submit();h.tickets[0].options.onCancel();assert.equal(h.tickets[0].invalidated,true);assert.equal(h.field('bol_reference').value,'');assert.equal(h.byId('entry-form').hidden,false);
@@ -258,18 +258,18 @@ test('Pack recent choice uses an explicit case-weight override and clears when t
 
 for(const action of ['receive','ship'])test(`${action} draft replacement photo survives Edit/change/Prepare and Cancel clears it`,async()=>{
   const h=await harness(action);if(action==='ship')await h.standalone();else{await h.pick('product');await h.pick('supplier');}
-  const photo=h.field('entry_photo');photo.files=[{name:'form-A.png'}];await photo.onchange();h.submit();const first=h.tickets[0],kind=action==='ship'?'bol':'lot_tag';assert.deepEqual(plain(first.options.initialAttachment),{attachment_id:88,kind});first.options.onAttachment({attachment_id:89,kind});assert.ok(h.find(node=>node.textContent==='Photo attached'));first.options.onEdit();if(action==='ship')h.field('bol_reference').value='EDITED-BOL';else h.field('note').value='Edited note';h.byId('entry-form').events.input();first.options.onAttachment({attachment_id:99});h.submit();assert.deepEqual(plain(h.tickets[1].options.initialAttachment),{attachment_id:89,kind});assert.equal(h.uploads.length,1);h.tickets[1].options.onCancel();first.options.onAttachment({attachment_id:100});if(action==='ship')await h.standalone();else{await h.pick('product');await h.pick('supplier');}h.submit();assert.equal(h.tickets[2].options.initialAttachment,null);assert.equal(h.uploads.length,1);
+  const photo=h.field('entry_photo');photo.files=[{name:'form-A.png'}];await photo.onchange();h.submit();const first=h.tickets[0],kind='bol';assert.deepEqual(plain(first.options.initialAttachment),{attachment_id:88,kind});first.options.onAttachment({attachment_id:89,kind});assert.ok(h.find(node=>node.textContent==='Photo attached'));first.options.onEdit();if(action==='ship')h.field('bol_reference').value='EDITED-BOL';else h.field('note').value='Edited note';h.byId('entry-form').events.input();first.options.onAttachment({attachment_id:99});h.submit();assert.deepEqual(plain(h.tickets[1].options.initialAttachment),{attachment_id:89,kind});assert.equal(h.uploads.length,1);h.tickets[1].options.onCancel();first.options.onAttachment({attachment_id:100});if(action==='ship')await h.standalone();else{await h.pick('product');await h.pick('supplier');}h.submit();assert.equal(h.tickets[2].options.initialAttachment,null);assert.equal(h.uploads.length,1);
 });
 
 for(const language of ['en','es'])test(`Receive allows BOL or lot-tag form photos and preserves the uploaded kind in ${language}`,async()=>{
-  const h=await harness('receive',language);await h.pick('product');await h.pick('supplier');const type=h.field('entry_photo_kind');assert.equal(type.value,'lot_tag');type.value='bol';type.onchange();const photo=h.field('entry_photo');photo.files=[{name:'delivery.png'}];await photo.onchange();h.submit();assert.equal(h.uploads[0].kind,'bol');assert.deepEqual(plain(h.tickets[0].options.initialAttachment),{attachment_id:88,kind:'bol'});assert.equal(h.tickets[0].options.photoKind,'bol');assert.equal('entry_photo_kind' in h.tickets[0].body,false);h.tickets[0].options.onEdit();h.tickets[0].options.onAttachment({attachment_id:100,kind:'lot_tag'});assert.equal(type.value,'bol','stale callback cannot change the edited form');
+  const h=await harness('receive',language);await h.pick('product');await h.pick('supplier');const type=h.field('entry_photo_kind');assert.equal(type.value,'bol');type.value='bol';type.onchange();const photo=h.field('entry_photo');photo.files=[{name:'delivery.png'}];await photo.onchange();h.submit();assert.equal(h.uploads[0].kind,'bol');assert.deepEqual(plain(h.tickets[0].options.initialAttachment),{attachment_id:88,kind:'bol'});assert.equal(h.tickets[0].options.photoKind,'bol');assert.equal('entry_photo_kind' in h.tickets[0].body,false);h.tickets[0].options.onEdit();h.tickets[0].options.onAttachment({attachment_id:100,kind:'lot_tag'});assert.equal(type.value,'bol','stale callback cannot change the edited form');
 });
 test('Receive reuploads the same attached image when its photo type changes and cannot prepare during upload',async()=>{
-  const h=await harness('receive');await h.pick('product');await h.pick('supplier');let finish;const uploads=[];h.setUpload((file,kind)=>{uploads.push({file,kind});return new Promise(resolve=>finish=resolve);});const type=h.field('entry_photo_kind'),photo=h.field('entry_photo'),file={name:'label.png'};photo.files=[file];const first=photo.onchange();assert.equal(type.disabled,true);finish({attachment_id:89,kind:'lot_tag'});await first;
+  const h=await harness('receive');await h.pick('product');await h.pick('supplier');let finish;const uploads=[];h.setUpload((file,kind)=>{uploads.push({file,kind});return new Promise(resolve=>finish=resolve);});const type=h.field('entry_photo_kind'),photo=h.field('entry_photo'),file={name:'label.png'};type.value='lot_tag';photo.files=[file];const first=photo.onchange();assert.equal(type.disabled,true);finish({attachment_id:89,kind:'lot_tag'});await first;
   assert.equal(type.disabled,false);type.value='bol';const changed=type.onchange();assert.equal(type.disabled,true);h.submit();assert.equal(h.tickets.length,0);assert.equal(uploads[1].file,file);assert.equal(uploads[1].kind,'bol');finish({attachment_id:90,kind:'bol'});await changed;h.submit();assert.deepEqual(plain(h.tickets[0].options.initialAttachment),{attachment_id:90,kind:'bol'});assert.equal(h.tickets[0].options.initialPhoto,file);
 });
 test('failed form photo type change preserves the original attachment and restores its selected type',async()=>{
-  const h=await harness('receive');await h.pick('product');await h.pick('supplier');const photo=h.field('entry_photo'),type=h.field('entry_photo_kind');photo.files=[{name:'label.png'}];await photo.onchange();h.setUpload(async()=>{throw Error('offline');});type.value='bol';await type.onchange();assert.equal(type.value,'lot_tag');h.submit();assert.deepEqual(plain(h.tickets[0].options.initialAttachment),{attachment_id:88,kind:'lot_tag'});assert.equal(h.tickets[0].options.photoKind,'lot_tag');
+  const h=await harness('receive');await h.pick('product');await h.pick('supplier');const photo=h.field('entry_photo'),type=h.field('entry_photo_kind');type.value='lot_tag';photo.files=[{name:'label.png'}];await photo.onchange();h.setUpload(async()=>{throw Error('offline');});type.value='bol';await type.onchange();assert.equal(type.value,'lot_tag');h.submit();assert.deepEqual(plain(h.tickets[0].options.initialAttachment),{attachment_id:88,kind:'lot_tag'});assert.equal(h.tickets[0].options.photoKind,'lot_tag');
 });
 test('changing languages refreshes selected records and attached photo status while keeping form values',async()=>{
   const h=await harness('receive');await h.pick('product');await h.pick('supplier');h.field('note').value='Keep this note';const photo=h.field('entry_photo');photo.files=[{name:'label.png'}];await photo.onchange();h.switchLanguage('es');assert.ok(h.find(node=>node.textContent==='Seleccionado: product · ID 1561'));assert.ok(h.find(node=>node.textContent==='Foto adjunta — incluida con el borrador y el recibo.'));assert.equal(h.field('note').value,'Keep this note');h.switchLanguage('en');assert.ok(h.find(node=>node.textContent==='Selected: product · ID 1561'));assert.ok(h.find(node=>node.textContent==='Photo attached — included with the draft and receipt.'));assert.equal(h.uploads.length,1);
@@ -645,6 +645,18 @@ for(const lang of ['en','es'])test('Ship sends paper choices separately from pro
   assert.equal('bol_reference' in b,false);assert.equal('no_signed_copy_note' in b,false);
   none.checked=false;none.onchange();assert.equal(h.field('bol_reference').required,true);
 });
+
+test('driver BOL has its own number and photo and clears on cancel',async()=>{
+  const h=await harness('ship');await h.standalone();
+  h.field('driver_bol_reference').value='D-45';
+  const photo=h.field('driver_bol_photo');photo.files=[{name:'driver.png'}];await photo.onchange();h.submit();
+  assert.equal(h.uploads[0].kind,'truck_photo');
+  assert.equal(h.tickets[0].body.driver_bol_reference,'D-45');
+  assert.equal(h.tickets[0].body.driver_bol_attachment_id,88);
+  assert.equal(h.tickets[0].options.initialAttachment,null);
+  h.tickets[0].options.onCancel();await h.standalone();h.submit();
+  assert.equal(h.tickets[1].body.driver_bol_attachment_id,undefined);
+});
 // B54: bags sold as they arrived. The Ship lot list shows the supplier lot beside the CNS lot code and finds a lot by it.
 const b54Lots=()=>[
   {lot_id:21,lot_code:'26-09-24-ABCD-001',available_lb:1250,supplier_lot:{kind:'supplier',code:'4471B'}},
@@ -733,5 +745,5 @@ test('fill-remaining from the pallets: several lines, a line with nothing on the
   assert.equal(plainOrder.find(node=>node.tag==='input'&&node.dataset.lineId===101).value,'60');
   assert.equal(plainOrder.find(node=>node.dataset.filledFromPallets!==undefined).hidden,true);
   assert.equal(plainOrder.find(node=>node.tag==='input'&&node.dataset.lineId===101).parentElement.textContent.includes('on the pallets'),false);
-  const html=fs.readFileSync('dashboard/entry.html','utf8');assert.match(html,/"entry\.js\?v=49"/);assert.match(html,/ledger-ticket\.js\?v=39"/);
+  const html=fs.readFileSync('dashboard/entry.html','utf8');assert.match(html,/"entry\.js\?v=51"/);assert.match(html,/ledger-ticket\.js\?v=39"/);
 });

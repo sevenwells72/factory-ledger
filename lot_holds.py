@@ -260,6 +260,33 @@ def exclude(cur, lots, id_key='lot_id'):
     return [lot for lot in lots if lot.get(id_key) not in held] if held else lots
 
 
+class BlockedShipment(HTTPException):
+    def __init__(self, detail, holds):
+        super().__init__(409, detail)
+        self.roots = sorted({h['root_id'] for rows in holds.values() for h in rows})
+
+
+def notify_blocked(api, exc):
+    # The failed posting has rolled back. A separate transaction keeps the
+    # notice, and a retry against the same hold cannot send a second email.
+    import logging
+    import person_notices
+    try:
+        with api.get_transaction() as cur:
+            queue_blocked(api, cur, exc)
+    except Exception:
+        logging.exception('Could not notify Michael about blocked shipment')
+
+
+def queue_blocked(api, cur, exc):
+    import person_notices
+    for root in exc.roots:
+        person_notices.notify(api, cur, to=['Michael'], kind='held_ship_attempt',
+            source_key=f'held_ship_attempt:{root}', subject='Shipment blocked by a batch hold',
+            body=exc.detail['message'], subject_es='Envío bloqueado por una retención',
+            body_es=exc.detail['message_es'], link='exceptions.html')
+
+
 def refuse(cur, lot_ids):
     """409 LOT_ON_HOLD when any of these lots is on hold (an explicit ship pick)."""
     held = open_holds(cur, lot_ids)
@@ -269,12 +296,12 @@ def refuse(cur, lot_ids):
                 (sorted(held),))
     names = ', '.join(f"{r['name']} lot {r['lot_code']}" for r in cur.fetchall())
     en, es = _why([h for rows in held.values() for h in rows])
-    raise HTTPException(409, {
+    raise BlockedShipment({
         'error_code': 'LOT_ON_HOLD', 'lot_ids': sorted(held),
         'message': f'{names} is on hold ({en}). It cannot ship until Michael '
                    'releases it. Nothing was recorded. Choose another lot.',
         'message_es': f'{names} está retenido ({es}). No se puede enviar hasta que '
-                      'Michael lo libere. No se registró nada. Elige otro lote.'})
+                      'Michael lo libere. No se registró nada. Elige otro lote.'}, held)
 
 
 CARRY_WARNING_CODE = 'PACKED_LOT_WILL_BE_HELD'

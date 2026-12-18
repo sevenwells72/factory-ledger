@@ -55,3 +55,12 @@ for(const action of ['create_customer','create_order'])test(`${action} receipt r
 for(const [code,en,es] of [['floor','Floor','Piso'],['office','Office','Oficina'],['owner','Owner','Propietario']])test(`actor role ${code} has bilingual draft and Assistant display labels`,()=>{
  const display=require('../dashboard/assistant-display.js');for(const [lang,label] of [['en',en],['es',es]]){ui.lang=lang;const html=ui.draftHtml({actor:{role:code}});assert.ok(html.includes('>'+label+'</span>'));assert.equal(display.plainLabel(code,lang),label);assert.match(html,/data-en=/);assert.match(html,/data-es=/);}
 });
+
+for(const lang of ['en','es'])test('driver paper shown separately on draft '+lang,()=>{
+ ui.lang=lang;
+ const html=ui.draftHtml({driver_bol_reference:'D-45',driver_bol_attachment_id:98765,photo:'pending'});
+ assert.match(html,/D-45/);assert.doesNotMatch(html,/98765/);
+ assert.ok(html.includes(lang==='en'?'Driver’s BOL photo':'Foto del BOL del conductor'));
+ assert.match(html,/>pending</);
+ assert.ok(html.includes(lang==='en'?'Photo attached ✓':'Foto adjunta ✓'));
+});

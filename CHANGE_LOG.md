@@ -11,17 +11,6 @@
 - **File(s) changed:** `pallet_entry.py`, `ship_tickets.py`, `main.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `tests/test_ship_from_pallets.py`, `tests/test_reprint_papers.py`, `tests/test_pilot_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** On the combined Pallets branch (pull request 445): when pallets are entered for an order, Fill all remaining quantities on the Ship form fills what is on the pallets, never more than the line has left. A Ship ticket whose pounds per product differ from the pallets is flagged: a warning while the shipment check (database change 134) is off, a refusal SHIP_NOT_AS_PALLETS at prepare and at Record once it is on, cleared by Arturo himself (change the quantity or correct the pallets), no office step. Orders with no pallets entered are untouched. The direct ship routes follow the same rule with 134 on.
 - **Why:** A rehearsal found that after a pallet came off at the door and the papers were reprinted for 5 lb, Ship still filled and recorded the ordered 10 lb, so stock and the order were wrong.
-## 2026-12-18 01:42 — Correct tracker recheck after the first review of PR 447
-- **File(s) changed:** `docs/process/MASTER-TRACKER.md`
-- **What changed:** Correct B08 to #377 and #437; update main to 23565cde and record merged #442 and #451; remove stale Ready to build wording from B59 and B74; record open review faults for #437, #435 and #440, fixes #450 and #454, and the release group 5 wait; merge origin/main. Architecture map: zero problems.
-- **Why:** Address the December 18 Claude Code review of pull request 447 without changing requirement statuses.
-
----
-
-## 2026-12-18 01:29 — Work queue brought up to date after six releases; four new questions on the waiting list
-- **File(s) changed:** `docs/process/WORK-QUEUE.md`, `docs/process/WAITING-ON-PEOPLE.md`
-- **What changed:** WORK-QUEUE.md rewritten as of 2026-12-18 1:30 AM: the five live releases, the four release groups being prepared (428, 434, 431, 445) with what each holds, what it still needs and who prepares it; every lane with what is built and what is left; the seven pull requests Codex built tonight with their review state; process jobs; who waits on whom. WAITING-ON-PEOPLE.md gains the questions of issues 438, 439, 446 and 448 and the wording of pull request 444. Replaces the draft update in pull request 376.
-- **Why:** Michael's job 5 of 2026-12-18
 
 ---
 
@@ -29,24 +18,6 @@
 - **File(s) changed:** `order_confirmation.py`, `dashboard/dashboard.js`, `dashboard/ledger-ticket.js`, `dashboard/index.html`, `dashboard/entry.html`, `dashboard/office.html`, `dashboard/exceptions.html`, `dashboard/receipt.html`, `tests/test_pickup_email_pallets.py`, `tests/test_pickup_email_ui.js`, `tests/test_pilot_ticket_ui.js`, `docs/order-drafts.md`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** Combined branch release/pallets-lane (pull request 445) merges the Pallets lane pull requests 365, 384, 380, 398, 416, 418, 421, 385, 414, 394 and 400 from main. Two fixes exist only on the combined branch: the ready-for-pickup email is refused while an order is Ready short and waits for the office, and for a short order it lists what is on the pallets instead of the ordered amount; on the Ship ticket, Check again after reprinting keeps the ticket when Factory Ledger refuses, so a supplier lot number can be corrected. Version numbers of shared page files were raised where two branches had used the same number.
 - **Why:** Michael asked for the whole Pallets lane as one release group; the two faults were found when the separate pieces came together (builder at the merge, Codex seam review).
-## 2026-12-18 00:51 — List of everything waiting on Arturo, Luz and Michael
-- **File(s) changed:** `docs/process/WAITING-ON-PEOPLE.md`
-- **What changed:** New file docs/process/WAITING-ON-PEOPLE.md: ten short questions for Arturo in order of importance, one for Luz, and thirteen open decisions for Michael with a recommendation each. Taken from the master tracker, the open question issues and board cards A31, A36, A39, A50 and A56. Nothing was sent to anyone.
-- **Why:** Michael asked on 2026-12-18 for one list of everything that waits on people
-
----
-
-## 2026-12-18 00:19 — Refresh staff guides for December 17
-- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`, `docs/operating-model/arturo-december-17.md`, `docs/operating-model/luz-december-17.md`
-- **What changed:** Update staff tasks, access and daily checks. Add separate English change sheets for Arturo and Luz with future work clearly marked.
-- **Why:** Keep staff instructions consistent with live receiving, orders, shipping, recall and dashboard changes.
-
----
-
-## 2026-12-18 00:15 — Record Michael's decisions of 2026-12-18 on questions 417, 419, 422 and 424
-- **File(s) changed:** `docs/process/DECISIONS-2026-12-18.md`
-- **What changed:** New decisions file: at the door Arturo reprints and ships a short order at once; supplier-number confirmation is refused while another lot is unidentified; order status wordings; a staging fault never undoes a Make. Documents only.
-- **Why:** Michael approved these on 2026-12-18. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
 
 ---
 
@@ -54,13 +25,6 @@
 - **File(s) changed:** `order_status.py`, `main.py`, `order_notices.py`, `order_tickets.py`, `pallet_entry.py`, `ready_short.py`, `ship_tickets.py`, `so-list.js`, `dashboard.js`, `office.js`, `office-logic.js`, `pallets.js`, `test_order_status.py`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
 - **What changed:** New order_status.py gives every order one status with English and Spanish words: Cancelled, Shipped short (closed), Shipped, not recorded, Shipped, Ready short (waiting for the office, ship as it is, or plain), Ready, Partly shipped, Open. The orders list, the order page, the Office page, the Pallets page and the refusals for closed orders take the word from the server. An open order whose lines are all shipped reads Shipped and no longer offers the Ready tick; nothing stored changes and state and the old status column are written as before. No notice text changed. The old-status filters behind demand, scheduling, the matrix export, the dispatch queue, the Dashboard home and the ship warning are left as they are. No database change
 - **Why:** Requirement B27 of the Pallets lane; Michael's decision of 2026-12-17 on the old fully shipped orders (issue 399)
-
----
-
-## 2026-12-17 22:45 — Completion mode: each lane takes database change numbers from its own range
-- **File(s) changed:** `docs/process/COMPLETION-MODE.md`
-- **What changed:** Section 4 now gives each lane its own range of database change numbers (Pallets 140 to 159, Staging 160 to 179, Small gaps 180 to 199, other 200 and up) and makes the release session resolve any clash of numbers before combining. Documents only.
-- **Why:** Codex's review found the Pallets and Staging lanes had chosen the same database change numbers. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
 
 ---
 
@@ -85,6 +49,83 @@
 
 ---
 
+## 2026-12-17 20:34 — Luz is told on weekday mornings when an open order cannot be filled by its date (B66)
+- **File(s) changed:** `stock_check.py`, `order_notices.py`, `notice_reminders.py`, `test_short_by_date_notice.py`, `test_weekly_view.py`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** New rule in the weekday reminder job: for each open order with a wanted date that is not ticked Ready and that the stock check calls short, Luz gets one notice (English and Spanish) with each short product, how much is short, the next expected delivery and the words Decide: wait, ship short, or change the date. The pounds come from the same stock check as the orders screen. A notice is sent again only when the list of short products or the date changes. No database change, no new switch: it starts with the first weekday run after release
+- **Why:** The missing part of requirement B66 in the Pallets lane (completion mode, Michael 2026-12-17)
+
+---
+
+## 2026-12-17 20:28 — B37 Give Luz the unmatched delivery photo
+- **File(s) changed:** `assistant_tools.py`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/receive-delivery.js`, `dashboard/receive-matching.js`, `receive_matching.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_pilot_entry_ui.js`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`, `tests/test_receive_matching_ui.js`, `tests/test_receive_po_matching.py`, `tests/test_update_notice.js`, `write_tickets.py`
+- **What changed:** Link Luz directly to the private receipt with the photo, including a follow-up if it arrives later. Require the BOL or a label photo with a no-paperwork note on unmatched dashboard deliveries. Preserve the explicit upload failure option and the 23:59 follow-up per December 11. Older clients retain the missing-photo task. See #388. Preserve shared paperwork for multi-product deliveries. Notify Luz about late shared photos when any posted delivery line is still unmatched.
+- **Why:** Complete the remaining B37 requirement in the master tracker.
+
+---
+
+## 2026-12-17 20:24 — B70 Keep the driver’s bill of lading separate
+- **File(s) changed:** `assistant_tools.py`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `dashboard/receipt.html`, `dashboard/receipt.js`, `ship_tickets.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_assistant_tools_schema.py`, `tests/test_pilot_display.js`, `tests/test_pilot_entry_ui.js`, `tests/test_ship_proof.py`, `tests/test_update_notice.js`
+- **What changed:** After #348 the signed document choices, number fallback and no-copy review already work. Add an optional driver number and photo on the Ship form, draft and receipt. The extra photo cannot satisfy proof or close the review. See #389. Keep release group 4 delivery and shipping features.
+- **Why:** Complete the remaining B70 requirement in the master tracker.
+
+---
+
+## 2026-12-17 20:28 — B25 Mark oats orders and receipts Yoshon off season
+- **File(s) changed:** `expected_receipt_tickets.py`, `kosher_oats.py`, `main.py`, `order_tickets.py`, `purchase_orders.py`, `receive_matching.py`, `tests/test_purchase_orders.py`, `tests/test_receive_po_matching.py`, `write_tickets.py`
+- **What changed:** Use the owner season dates and the delivery date to mark controlled oats automatically. Require a fresh receipt draft if the season changes. Keep the existing in-season choices. Handle the new purchase form and order matching in release group 4. Require review again if the season changes the oats mark on an order.
+- **Why:** Complete the remaining B25 requirement in the master tracker.
+
+---
+
+## 2026-12-17 22:46 — B23 Tell Michael when a held lot stops shipping
+- **File(s) changed:** `lot_holds.py`, `ship_tickets.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_lot_holds.py`
+- **What changed:** Keep one notice on the first blocked shipping attempt per hold, including between draft and Record, with no repeats on later days. Refresh against main without changing the reviewed code.
+- **Why:** Apply Michael’s decisions and address the review.
+
+---
+
+## 2026-12-18 01:42 — Correct tracker recheck after the first review of PR 447
+- **File(s) changed:** `docs/process/MASTER-TRACKER.md`
+- **What changed:** Correct B08 to #377 and #437; update main to 23565cde and record merged #442 and #451; remove stale Ready to build wording from B59 and B74; record open review faults for #437, #435 and #440, fixes #450 and #454, and the release group 5 wait; merge origin/main. Architecture map: zero problems.
+- **Why:** Address the December 18 Claude Code review of pull request 447 without changing requirement statuses.
+
+---
+
+## 2026-12-18 01:29 — Work queue brought up to date after six releases; four new questions on the waiting list
+- **File(s) changed:** `docs/process/WORK-QUEUE.md`, `docs/process/WAITING-ON-PEOPLE.md`
+- **What changed:** WORK-QUEUE.md rewritten as of 2026-12-18 1:30 AM: the five live releases, the four release groups being prepared (428, 434, 431, 445) with what each holds, what it still needs and who prepares it; every lane with what is built and what is left; the seven pull requests Codex built tonight with their review state; process jobs; who waits on whom. WAITING-ON-PEOPLE.md gains the questions of issues 438, 439, 446 and 448 and the wording of pull request 444. Replaces the draft update in pull request 376.
+- **Why:** Michael's job 5 of 2026-12-18
+
+---
+
+## 2026-12-18 00:51 — List of everything waiting on Arturo, Luz and Michael
+- **File(s) changed:** `docs/process/WAITING-ON-PEOPLE.md`
+- **What changed:** New file docs/process/WAITING-ON-PEOPLE.md: ten short questions for Arturo in order of importance, one for Luz, and thirteen open decisions for Michael with a recommendation each. Taken from the master tracker, the open question issues and board cards A31, A36, A39, A50 and A56. Nothing was sent to anyone.
+- **Why:** Michael asked on 2026-12-18 for one list of everything that waits on people
+
+---
+
+## 2026-12-18 00:19 — Refresh staff guides for December 17
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`, `docs/operating-model/arturo-december-17.md`, `docs/operating-model/luz-december-17.md`
+- **What changed:** Update staff tasks, access and daily checks. Add separate English change sheets for Arturo and Luz with future work clearly marked.
+- **Why:** Keep staff instructions consistent with live receiving, orders, shipping, recall and dashboard changes.
+
+---
+
+## 2026-12-18 00:15 — Record Michael's decisions of 2026-12-18 on questions 417, 419, 422 and 424
+- **File(s) changed:** `docs/process/DECISIONS-2026-12-18.md`
+- **What changed:** New decisions file: at the door Arturo reprints and ships a short order at once; supplier-number confirmation is refused while another lot is unidentified; order status wordings; a staging fault never undoes a Make. Documents only.
+- **Why:** Michael approved these on 2026-12-18. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
+
+---
+
+## 2026-12-17 22:45 — Completion mode: each lane takes database change numbers from its own range
+- **File(s) changed:** `docs/process/COMPLETION-MODE.md`
+- **What changed:** Section 4 now gives each lane its own range of database change numbers (Pallets 140 to 159, Staging 160 to 179, Small gaps 180 to 199, other 200 and up) and makes the release session resolve any clash of numbers before combining. Documents only.
+- **Why:** Codex's review found the Pallets and Staging lanes had chosen the same database change numbers. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
+
+---
+
 ## 2026-12-17 20:58 — Record Michael's sixteen decisions of 2026-12-17 on the open question issues
 - **File(s) changed:** `docs/process/DECISIONS-2026-12-17.md`, `docs/process/COMPLETION-MODE.md`
 - **What changed:** New file with Michael's decisions on question issues 383, 386, 387, 395, 399 and 401 to 411 (bill of lading contents, confirming by supplier lot, notices to Luz, staging rules, Yoshon marks, required tests check). The question desk now also reads DECISIONS files. Documents only.
@@ -96,13 +137,6 @@
 - **File(s) changed:** `CHANGE_LOG.md`, `dashboard/index.html`, `dashboard/lot-history.html`, `tests/fixtures/route_contract/routes.jsonl`
 - **What changed:** Merged main (aecc8b8f) into fix/attention-counts. Four overlaps settled by hand: all change-log entries of both sides kept; dashboard.js version is 110 (main has 109); lot history page keeps main's trace-report.js v12 and this branch's dashboard.css v49; the generated route list was rebuilt and differs from main only at GET /sales/orders. No other hand edits.
 - **Why:** Michael asked for the branch to be updated once the December 17 release was live; main had moved to version 109, so 108 would have been too low
-
----
-
-## 2026-12-17 20:34 — Luz is told on weekday mornings when an open order cannot be filled by its date (B66)
-- **File(s) changed:** `stock_check.py`, `order_notices.py`, `notice_reminders.py`, `test_short_by_date_notice.py`, `test_weekly_view.py`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
-- **What changed:** New rule in the weekday reminder job: for each open order with a wanted date that is not ticked Ready and that the stock check calls short, Luz gets one notice (English and Spanish) with each short product, how much is short, the next expected delivery and the words Decide: wait, ship short, or change the date. The pounds come from the same stock check as the orders screen. A notice is sent again only when the list of short products or the date changes. No database change, no new switch: it starts with the first weekday run after release
-- **Why:** The missing part of requirement B66 in the Pallets lane (completion mode, Michael 2026-12-17)
 
 ---
 
