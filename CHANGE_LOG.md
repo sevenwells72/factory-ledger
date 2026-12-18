@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 05:36 — B08 · One purchase match and one notice per delivery; first-review fixes for #437
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/receive-delivery.js`, `receive_delivery.py`, `receive_matching.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`, `write_tickets.py`
+- **What changed:** Match the whole delivery to one purchase at Record, preserving separate lots and one retry-safe unmatched notice; merge release group 5 and retain both after_receive arguments; load receive-delivery.js v5; keep the English/Spanish photo guidance, BOL-only receipt-link rule, supplier and product names; restore draft oats/unmatched warnings without fixing a match; cover picked purchases without PO numbers and closed picked orders. Targeted verification: 109 Python tests, 10 Node tests and architecture map pass.
+- **Why:** Complete B08 and address the six findings in Claude Code’s December 18 first review of pull request 437 without changing postings, voids or deployment state.
+
+---
+
 ## 2026-12-18 01:25 — Wording: fixes from the first review of PR #444
 - **File(s) changed:** `dashboard/counts.html`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/index.html`, `dashboard/notices.html`, `dashboard/office.html`, `dashboard/order-confirmation.html`, `dashboard/purchase-orders.html`, `dashboard/purchase-requests.html`, `dashboard/ready-check.html`, `dashboard/receipt.html`, `dashboard/supplier-joins.html`, `dashboard/to-make.html`, `dashboard/unmatched-deliveries.html`, `dashboard/weekly.html`, `dashboard/ready-check.js`, `dashboard/supplier-joins.js`, `pack_lot_list.py`
 - **What changed:** Bumped all loaders for the ten changed dashboard scripts (ledger-ui to 44 on all 14 pages), corrected five Spanish phrases, added the 23-row bilingual wording table to PR #444, and merged origin/main. Targeted tests: Pack 17, Ready-check UI 12, supplier-joins UI 1 passed; architecture map: 0 problems.

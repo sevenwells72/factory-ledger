@@ -125,7 +125,7 @@ class SupplierLotEntry(IdInput):
 
 
 class ReceivePrepareRequest(IdInput):
-    delivery_position: conint(strict=True, ge=0, le=9999) = 0
+    delivery_position: Optional[conint(strict=True, ge=0, le=9999)] = None
     note: Optional[str] = Field(None, max_length=2000)
     product_id: PositiveId
     supplier_id: Optional[PositiveId] = None
@@ -403,7 +403,7 @@ def supplier(cur, supplier_id, *, lock=False):
     return a5.real_supplier(cur, supplier_id, lock=lock)
 
 
-def validate_receive(api, cur, payload, *, lock=False):
+def validate_receive(api, cur, payload, *, lock=False, delivery_match=None):
     """ID adapter plus shared legacy preview; return draft, snapshot and post input.
 
     The ticket pins the expected receipt and the displayed physical lot code.
@@ -470,11 +470,18 @@ def validate_receive(api, cur, payload, *, lock=False):
     er_id = payload.get('expected_receipt_id')
     matching = receive_matching.active(cur)
     receive_matching.refuse_before(cur, payload)
-    if 'expected_receipt_id' not in payload:
+    if delivery_match is not None:
+        er_id = delivery_match[0]
+    elif 'expected_receipt_id' not in payload:
         if matching:
             # 111: the PO number or a picked order, never the oldest open order.
             receive_matching.check_note(payload)
-            er_id, payload['order_match'] = receive_matching.choose(cur, match_payload, product['id'], shipper['id'])
+            if 'delivery_position' in payload:
+                payload['order_match'] = ('none_of_these' if payload.get('no_order_match') else
+                                          'picked' if payload.get('order_id') else
+                                          'po_number' if payload.get('po_number') else 'no_po')
+            else:
+                er_id, payload['order_match'] = receive_matching.choose(cur, match_payload, product['id'], shipper['id'])
         else:
             match = draft.get('expected_receipt_match')
             er_id = match['id'] if match else None
@@ -483,7 +490,7 @@ def validate_receive(api, cur, payload, *, lock=False):
         # changed the PO or opened a second order with it since the draft, save the delivery
         # unmatched (Luz is told and links it) rather than guess.
         er_id = receive_matching.recheck_po_match(cur, match_payload, er_id, shipper['id'], product['id'])
-    if matching and lock and er_id and req.oats_kind and payload.get('order_match') == 'picked':
+    if delivery_match is None and matching and lock and er_id and req.oats_kind and payload.get('order_match') == 'picked':
         cur.execute('SELECT id FROM expected_receipts WHERE id=%s FOR UPDATE', (er_id,))
         ids, _ = receive_matching.purchase_oats(cur, [er_id], req.oats_kind, picked=True)
         if ids != [er_id]:
@@ -493,7 +500,9 @@ def validate_receive(api, cur, payload, *, lock=False):
         supplier_joins.query(cur, 'SELECT id, status, product_id, fl_supplier_id(supplier_id) AS supplier_id FROM expected_receipts WHERE id=%s' +
                     (' FOR UPDATE' if lock else ''), (er_id,))
         expected = cur.fetchone()
-        if (not expected or expected['status'] != 'open' or
+        # A delivery match was locked open before posting any of its lots.
+        # An earlier lot in this very transaction may have completed the line.
+        if (not expected or (expected['status'] != 'open' and delivery_match is None) or
                 expected['product_id'] != product['id'] or
                 expected['supplier_id'] != payload.get('supplier_id')):
             fail(409, 'EXPECTED_RECEIPT_NOT_OPEN', 'The expected delivery changed or is no longer open. Check the delivery list and prepare a new draft.',
@@ -793,7 +802,7 @@ def receipt_summaries(api, cur, day, *, actor_terms=None, action=None, status=No
 
 
 def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowledged, attachment_ref=None,
-                   approval=None, preparer_inactive=False, shared_photos=None):
+                   approval=None, preparer_inactive=False, shared_photos=None, delivery_match=None):
     """Re-validate under lock and post the stored payload; the one commit path.
 
     Shared by `POST /tickets/{ticket}/commit` and by A3b's owner approval of a
@@ -820,7 +829,7 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
                  message_es='La persona que preparó este borrador ya no está activa. Pide al dueño que revise el acceso.')
         if row['action'] == 'receive':
             draft, state, req, product, occurred_at, source, er_id = validate_receive(
-                api, cur, row['payload'], lock=True)
+                api, cur, row['payload'], lock=True, delivery_match=delivery_match)
             if bool(draft.get('automatic_yoshon')) != bool(row['draft'].get('automatic_yoshon')):
                 fail(409, 'OATS_SEASON_CHANGED', 'The oats season changed. Review the delivery again.')
         else:
@@ -897,7 +906,8 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
                     ticket_id=row['id'], receipt_number=receipt, product=product,
                     supplier_id=row['payload']['supplier_id'], payload=dict(row['payload'], oats_kind=req.oats_kind), er_id=er_id,
                     dashboard=row['client_source'] == 'dashboard',
-                    how=row['payload']['order_match'], photos=response['attachments'], actor_id=actor['id'],
+                    how=delivery_match[1] if delivery_match else row['payload']['order_match'],
+                    delivery_match=delivery_match, photos=response['attachments'], actor_id=actor['id'],
                     occurred_at=occurred_at, lot_code=response.get('lot_code'), shared=shared_photos is not None))
         else:
             response = actions.post(api, cur, row['action'], validated, effective_payload, request,
@@ -1076,7 +1086,7 @@ def register_routes(app, api):
                 payload['supplier_lot_code'], payload['supplier_lot_entries'] = supplier_codes.gather(
                     None if payload.get('no_supplier_lot') else payload['supplier_lot_code'], payload['supplier_lot_entries'],
                     payload.get('supplier_id'))
-            if not payload.get('delivery_position'):
+            if payload.get('delivery_position') is None:
                 payload.pop('delivery_position', None)
             for field in receive_matching.NEW_FIELDS:
                 if payload.get(field) in (None, False, ''):
@@ -1144,6 +1154,11 @@ def register_routes(app, api):
                     cur, dict(payload, oats_kind='yoshon') if draft.get('automatic_yoshon') else payload,
                     payload.get('expected_receipt_id'), payload['order_match'],
                     oats_kind='yoshon' if draft.get('automatic_yoshon') else payload.get('oats_kind'), photos=draft.get('attachments') or [])
+                if 'delivery_position' in payload:
+                    draft.pop('order_match', None)
+                    oats_warning = any(w['code'] == 'ORDER_OATS_DIFFERENT' for w in notes)
+                    notes = [w for w in notes if w['code'] in ('RECEIVE_PHOTO_REQUIRED', 'ORDER_OATS_DIFFERENT')
+                             or (oats_warning and w['code'] == 'DELIVERY_UNMATCHED')]
                 warnings.extend(notes)
             if action == 'adjust' and draft and not blockers:
                 warnings = actions.wrong_lot_warnings(cur, payload, draft, warnings)     # 118: notes only, never a block
@@ -1214,7 +1229,7 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             return receive_delivery.commit(api, cur, request, body, identity(api, request), commit_one)
 
-    def commit_one(cur, ticket, body, request, actor, shared_photos=None, direct_void=None):
+    def commit_one(cur, ticket, body, request, actor, shared_photos=None, direct_void=None, delivery_match=None):
         cur.execute('SELECT * FROM write_tickets WHERE ticket_hash=%s FOR UPDATE', (token_hash(ticket),))
         row = cur.fetchone()
         if not row:
@@ -1242,6 +1257,8 @@ def register_routes(app, api):
                  message_es='Esta confirmación no coincide con el borrador guardado. Abre el borrador actual y revisa los datos.')
         if row['status'] == 'committed':
             return {**row['response'], 'replayed': True}
+        if row['action']=='receive' and 'delivery_position' in row['payload'] and delivery_match is None:
+            fail(409, 'DELIVERY_REQUIRED', 'Record all products together.', message_es='Registra todos los productos juntos.')
         # A2 hook: enforce again at commit on the stored action, with the
         # role and active flag as they are NOW, read FOR SHARE so the row
         # cannot change between this check and the post (the lock is held
@@ -1330,7 +1347,7 @@ def register_routes(app, api):
                 row['payload'].get('attachment_ids', []) + body.attachment_ids))
         return execute_commit(api, cur, row, actor, request, effective_payload=effective_payload,
                               acknowledged=body.acknowledged_warnings, attachment_ref=body.attachment_ref,
-                              shared_photos=shared_photos,
+                              shared_photos=shared_photos, delivery_match=delivery_match,
                               preparer_inactive=actor['id'] is not None and not (current_actor and current_actor['active']))
 
     @app.get('/receipts')
