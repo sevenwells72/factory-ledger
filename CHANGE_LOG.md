@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:51 — Changelog row 424: pull request 360 (Needs Attention counts) live
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 424 recording the release of pull request 360 on 2026-12-17 10:48 PM ET (main a3c28be8, no database change, backup 2026-12-17-pre-360-a, live checks passed). Written by the releasing session on branch records/release-360 to ride in the next pull request into main.
+- **Why:** Completion mode: the releasing session writes one changelog row per release; record-only pull requests are not allowed
+
+---
+
 ## 2026-12-17 22:45 — Completion mode: each lane takes database change numbers from its own range
 - **File(s) changed:** `docs/process/COMPLETION-MODE.md`
 - **What changed:** Section 4 now gives each lane its own range of database change numbers (Pallets 140 to 159, Staging 160 to 179, Small gaps 180 to 199, other 200 and up) and makes the release session resolve any clash of numbers before combining. Documents only.
