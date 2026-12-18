@@ -45,9 +45,12 @@ def short(client, order, cases=3, note=None):
     return done.json()
 
 
-def approve(client, order, who='Luz', note=None, request_id=None, version=None):
+def approve(client, order, who='Luz', note=None, request_id=None, version=None, confirmation=None):
+    """Chooses for what the page shows now, unless a test passes the version or the confirmation of an older page."""
+    page = look(client, order)
     return client.post(f"/sales/orders/{order['id']}/pallets/ship-as-is", headers=named(who),
-                       json={'note': note, 'version': version or look(client, order).get('version', 'none'),
+                       json={'note': note, 'version': version or page.get('version', 'none'),
+                             'confirmation_id': confirmation or page.get('short_confirmation_id') or 0,
                              'client_request_id': request_id or uuid4().hex})
 
 
@@ -172,6 +175,34 @@ def test_a_stale_page_is_refused_and_nothing_is_recorded(client, db_cursor, all_
     assert approve(client, order).status_code == 201
 
 
+def test_a_choice_names_the_confirmation_the_page_showed(client, db_cursor, all_on, notices_on, order, key):
+    seen = short(client, order, note='Customer agreed to 3 cases')            # confirmation A: 3 of 4 cases
+    first = look(client, order, 'Luz')                                        # Luz opens the page and waits
+    assert first['short_confirmation_id'] and first['version'] == seen['version']
+    set_cases(client, order, key, 5)
+    assert confirm(client, order, who='Michael', note='5 now').status_code == 201      # confirmation B: 3 of 5
+    set_cases(client, order, key, 4)                                          # back to 4: B does not cover it
+    assert look(client, order)['short_confirmed'] is None
+    assert confirm(client, order, who='Michael', note='Truck is full').status_code == 201   # confirmation C: 3 of 4 again
+    now = look(client, order, 'Luz')
+    assert now['version'] == first['version'] and now['short_confirmation_id'] != first['short_confirmation_id']
+    assert now['short_confirmed']['note'] == 'Truck is full'
+    # Her old page: the same numbers, another confirmation. Refused, nothing recorded, nobody told.
+    stale = approve(client, order, version=first['version'], confirmation=first['short_confirmation_id'])
+    assert stale.status_code == 409 and code(stale) == 'SHORT_CONFIRMATION_CHANGED'
+    assert 'read the new confirmation' in stale.json()['detail']['message'] and 'lee la nueva confirmación' in stale.json()['detail']['message_es']
+    assert approvals(db_cursor, order) == [] and rows(db_cursor, kind='order_short_approved') == []
+    assert slip(client, order, key).status_code == 409
+    # The request must name a confirmation at all.
+    bare = client.post(f"/sales/orders/{order['id']}/pallets/ship-as-is", headers=named('Luz'),
+                       json={'version': now['version'], 'client_request_id': uuid4().hex})
+    assert bare.status_code == 422 and approvals(db_cursor, order) == []
+    done = approve(client, order)                                             # the page of now
+    assert done.status_code == 201
+    [row] = approvals(db_cursor, order)
+    assert row['confirmation_id'] == now['short_confirmation_id']
+
+
 def test_the_same_click_sent_twice_is_one_choice(client, db_cursor, all_on, notices_on, order):
     short(client, order)
     first = approve(client, order, request_id='same-click-0001', note='ok')
@@ -195,7 +226,7 @@ def test_refused_when_the_order_is_not_ready_short_or_not_open(client, db_cursor
     long_note = approve(client, order, note='x' * 501)
     assert long_note.status_code == 422 and code(long_note) == 'NOTE_TOO_LONG'
     missing = client.post('/sales/orders/999999999/pallets/ship-as-is', headers=named('Luz'),
-                          json={'version': 'none', 'client_request_id': uuid4().hex})
+                          json={'version': 'none', 'confirmation_id': 1, 'client_request_id': uuid4().hex})
     assert missing.status_code == 404 and code(missing) == 'ORDER_NOT_FOUND'
     db_cursor.execute("UPDATE sales_orders SET state='closed', state_reason='short_closed' WHERE id=%s", (order['id'],))
     closed = approve(client, order)
@@ -298,14 +329,143 @@ def test_recording_the_shipment_is_never_blocked_and_the_slip_of_a_recorded_ship
     assert client.get(f"/sales/orders/{order['id']}/packing-slip?receipt={receipt}", headers={'X-API-Key': key}).status_code == 401
 
 
-def test_a_fault_in_the_notice_never_undoes_the_choice(client, db_cursor, all_on, notices_on, order, monkeypatch):
+def test_the_choice_and_arturos_notice_are_one_save_and_a_retry_gives_exactly_one_notice(client, db_cursor, all_on, notices_on, order, key, monkeypatch):
     short(client, order)
+    working = ready_short._tell_arturo
 
     def broken(*a, **k):
         raise RuntimeError('TEST fault')
     monkeypatch.setattr(ready_short, '_tell_arturo', broken)
+    failed = approve(client, order, request_id='one-click-0001')
+    assert failed.status_code == 503 and code(failed) == 'SHIP_AS_IS_NOTICE_FAILED'
+    assert failed.json()['detail']['message'] == "FL could not write Arturo's notice, so nothing was recorded. Choose \"Ship as it is\" again."
+    assert 'no se registró nada' in failed.json()['detail']['message_es']
+    # Neither is on record, and the order still waits.
+    assert approvals(db_cursor, order) == [] and rows(db_cursor, kind='order_short_approved') == []
+    assert look(client, order, 'Luz')['short_waiting'] is True and slip(client, order, key).status_code == 409
+    # A notice that is silently not written (no error) refuses the choice the same way.
+    monkeypatch.setattr(ready_short, '_tell_arturo', lambda *a, **k: None)
+    assert code(approve(client, order, request_id='one-click-0001')) == 'SHIP_AS_IS_NOTICE_FAILED' and approvals(db_cursor, order) == []
+    # The same click again, with the fault gone: one choice and exactly one notice.
+    monkeypatch.setattr(ready_short, '_tell_arturo', working)
+    done = approve(client, order, request_id='one-click-0001')
+    assert done.status_code == 201 and (done.json()['replayed'], done.json()['short_arturo_told']) == (False, True)
+    again = approve(client, order, request_id='one-click-0001')
+    assert again.status_code == 201 and (again.json()['replayed'], again.json()['short_arturo_told']) == (True, True)
+    assert len(approvals(db_cursor, order)) == 1 and len(rows(db_cursor, kind='order_short_approved')) == 1
+
+
+def test_a_later_look_writes_a_missing_notice_once(client, db_cursor, all_on, notices_on, order, key):
+    short(client, order)
+    assert approve(client, order, request_id='one-click-0002').status_code == 201
+    [row] = approvals(db_cursor, order)
+    db_cursor.execute("DELETE FROM notices WHERE kind='order_short_approved'")           # the notice is gone (a fault of before)
+    # A replay of the click, the Pallets page, the order page or the orders list: each makes sure it exists.
+    for see in (lambda: approve(client, order, request_id='one-click-0002').json()['short_arturo_told'],
+                lambda: look(client, order, 'Arturo')['short_arturo_told'],
+                lambda: detail(client, order)['short_approval']['by'] == 'Luz',
+                lambda: listed(client, order)[1]['short_approval']['by'] == 'Luz'):
+        db_cursor.execute("DELETE FROM notices WHERE kind='order_short_approved'")
+        assert see() is True
+        [note] = rows(db_cursor, kind='order_short_approved')
+        assert note['recipient_name'] == 'Arturo' and note['source_key'] == f"order_short_approved:{row['id']}"
+        assert 'Luz chose ship as it is for order' in note['body'] and 'Missing on the pallets:' in note['body']
+    look(client, order)
+    look(client, order, 'Luz')
+    assert len(rows(db_cursor, kind='order_short_approved')) == 1
+
+
+def test_without_notices_the_choice_is_saved_and_the_page_does_not_say_arturo_was_told(client, db_cursor, all_on, order):
+    short(client, order)                                                      # migration 109 is not applied here
     done = approve(client, order)
-    assert done.status_code == 201 and done.json()['short_approval']['by'] == 'Luz' and len(approvals(db_cursor, order)) == 1
+    assert done.status_code == 201 and done.json()['short_approval']['by'] == 'Luz' and done.json()['short_arturo_told'] is False
+
+
+def test_a_voided_shipments_link_waits_for_the_office_like_every_other_print(client, db_cursor, all_on, order, shipping, key):
+    short(client, order)                                                      # 3 of 4 cases, confirmed
+    ship(client, order, shipping, key, 75)                                    # the three cases leave before the office chose
+    db_cursor.execute('SELECT id FROM shipments WHERE sales_order_id=%s', (order['id'],))
+    receipt, expires = f"shipment-{db_cursor.fetchone()['id']}", int(time.time()) + 300
+    link = f"/sales/orders/{order['id']}/packing-slip?" + urlencode(
+        {'receipt': receipt, 'expires': expires, 'sig': ship_tickets._sign(order['id'], receipt, expires)})
+    assert printed(client.get(link))                                          # the shipment stands
+    # The shipment is voided before the link runs out: the pallets are on the floor again, short and confirmed.
+    db_cursor.execute('SELECT transaction_id FROM sales_order_shipments WHERE sales_order_line_id=%s', (order['line']['id'],))
+    void = client.post(f"/void/{db_cursor.fetchone()['transaction_id']}", json={'reason': 'TEST wrong truck'}, headers=headers(key))
+    assert void.status_code == 200, void.text
+    assert state(db_cursor, order) == (True, 'pallets_short') and look(client, order)['short_waiting'] is True
+    refused = client.get(link)
+    assert refused.status_code == 409 and refused.json()['detail'].startswith(LOCKED)
+    assert slip(client, order, key).status_code == 409
+    assert approve(client, order).status_code == 201
+    assert printed(client.get(link)) and printed(slip(client, order, key))
+
+
+class Recorded:
+    """A cursor that notes every statement it runs."""
+
+    def __init__(self, cur, log):
+        self._cur, self._log = cur, log
+
+    def execute(self, sql, params=None):
+        self._log.append(' '.join(str(sql).split()))
+        return self._cur.execute(sql, params)
+
+    def __getattr__(self, name):
+        return getattr(self._cur, name)
+
+
+def test_the_print_holds_the_order_row_from_the_check_to_the_last_read(client, db_cursor, all_on, order, key, monkeypatch):
+    # The tests share one connection, so two real writers cannot race here. What is checked instead: the print
+    # runs in ONE transaction, its first statement takes the order row FOR SHARE, and the "ship as it is" check
+    # and every read of what is printed come after it in that same transaction. FOR SHARE conflicts with the
+    # FOR UPDATE of the pallet saves and of "ship as it is", and with the FOR NO KEY UPDATE of order saves and
+    # shipments (main._lock_sales_order), so none of them can change the order between the check and the print.
+    short(client, order)
+    approve(client, order)
+    runs, real = [], main.get_transaction
+
+    from contextlib import contextmanager
+
+    @contextmanager
+    def recording():
+        log = []
+        runs.append(log)
+        with real() as cur:
+            yield Recorded(cur, log)
+    monkeypatch.setattr(main, 'get_transaction', recording)
+    assert printed(slip(client, order, key))
+    [log] = runs                                                              # one transaction for the whole print
+    locks = [n for n, sql in enumerate(log) if 'FOR SHARE' in sql]
+    assert locks == [1] and log[1] == 'SELECT id FROM sales_orders WHERE id=%s FOR SHARE'
+    assert 'migration_markers' in log[0]                                      # only "is the rule on?" comes before it
+    check = next(n for n, sql in enumerate(log) if 'order_short_approvals' in sql)
+    header = next(n for n, sql in enumerate(log) if 'c.address AS customer_address' in sql)
+    lines = next(n for n, sql in enumerate(log) if 'FROM sales_order_lines sol' in sql)
+    pallets = max(n for n, sql in enumerate(log) if 'order_pallet_entries' in sql)
+    assert 1 < header < check < lines and check < pallets                     # the check, then what is printed
+    # A refused print takes the same lock first.
+    runs.clear()
+    remove(client, order, look(client, order)['pallets'][0]['lines'][0]['id'])
+    add(client, order, 2, pallet_number=2)
+    confirm(client, order)
+    runs.clear()
+    assert slip(client, order, key).status_code == 409
+    assert 'FOR SHARE' in runs[0][1]
+    # While the rule is off nothing is locked: the print is the one of before.
+    db_cursor.execute("DELETE FROM migration_markers WHERE name='131_ready_short_approvals'")
+    runs.clear()
+    assert printed(slip(client, order, key)) and not any('FOR SHARE' in sql for sql in runs[0])
+
+
+def test_the_pallet_saves_and_the_order_saves_take_a_lock_that_waits_for_the_print():
+    # The strengths the shared lock relies on, read from the code that takes them.
+    import inspect
+    import pallet_entry
+    assert 'FROM sales_orders WHERE id=%s FOR UPDATE' in inspect.getsource(pallet_entry._start)
+    assert 'FROM sales_orders WHERE id=%s FOR UPDATE' in inspect.getsource(ready_short.register_routes)
+    assert 'FOR NO KEY UPDATE' in inspect.getsource(main._lock_sales_order)
+    assert 'FOR SHARE' in inspect.getsource(ready_short.hold_for_print)
 
 
 def test_migration_reruns_rows_are_only_added_and_the_way_back_refuses_once_used(client, db_cursor, all_on, order, key):

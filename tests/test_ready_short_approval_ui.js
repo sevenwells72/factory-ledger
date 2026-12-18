@@ -18,7 +18,7 @@ const page = over => ({ available: true, order: { id: 7, order_number: 'SO-26121
   products: [{ product_id: 11, name: 'Granola 25 LB', unit: 'cases', case_size_lb: 25, ordered: 4, on_pallets: 3, difference: -1 }, { product_id: 12, name: 'Coconut', unit: 'lb', ordered: 100, on_pallets: 60, difference: -40 },
     { product_id: 13, name: 'Oats 50 LB', unit: 'cases', case_size_lb: 50, ordered: 2, on_pallets: 2, difference: 0 }],
   pallets: [{ pallet_number: 1, lines: [entry] }], removed: [], status: 'short', version: 'v-seen', short_confirmed: { by: 'Arturo', at: '2026-12-17T21:10:00Z', note: null }, next_pallet_number: 2,
-  ready_from_pallets: true, ready_source: 'pallets_short', ready_short_approval: true, short_waiting: true, short_approval: null, short_approver: false, can_approve_short: false, ...over });
+  ready_from_pallets: true, ready_source: 'pallets_short', ready_short_approval: true, short_waiting: true, short_approval: null, short_confirmation_id: 31, short_arturo_told: false, short_approver: false, can_approve_short: false, ...over });
 async function run(first, post, lang = 'en') {
   const content = el('div'), notice = el('div'), sent = [], notes = [], good = []; let next = 0;
   const ui = { bind() {}, el, t: (en, es) => lang === 'es' ? es : en, lang, ready: Promise.resolve(true), formatNumber: n => String(n), failure(e) { notes.push(e.message); }, notice(m, kind) { (kind === 'good' ? good : notes).push(String(m)); },
@@ -33,7 +33,7 @@ const chosen = { by: 'Luz', at: '2026-12-17T21:30:00Z', note: 'Rest follows next
 
 test('Pallets page, Luz or Michael: what is missing, one button, and the choice is sent with the version the page showed', async () => {
   const waiting = page({ short_approver: true, can_approve_short: true });
-  const p = await run(waiting, () => ({ replayed: false, ...waiting, short_waiting: false, can_approve_short: false, short_approval: chosen }));
+  const p = await run(waiting, () => ({ replayed: false, ...waiting, short_waiting: false, can_approve_short: false, short_approval: chosen, short_arturo_told: true }));
   assert.equal(p.find('office').dataset.office, 'waiting'); assert.equal(p.find('ready').textContent, 'Ready, short: waiting for the office.');
   assert.match(p.text(), /This order is going out short\. Ship it as it is\?/);
   assert.match(p.text(), /Missing on the pallets: \|  \| Granola 25 LB: 1 case \| Coconut: 40 lb \| Nothing can be printed until you choose\./);
@@ -41,14 +41,21 @@ test('Pallets page, Luz or Michael: what is missing, one button, and the choice 
   assert.equal(p.find('shipAsIs').textContent, 'Ship as it is');
   const note = p.find('asIsNote'); note.value = ' Rest follows next week '; note.oninput();
   await p.find('shipAsIs').onclick();
-  assert.deepEqual(p.sent, [['/sales/orders/7/pallets/ship-as-is', { note: 'Rest follows next week', version: 'v-seen', client_request_id: 'request-number-1' }]]);
+  assert.deepEqual(p.sent, [['/sales/orders/7/pallets/ship-as-is', { note: 'Rest follows next week', version: 'v-seen', confirmation_id: 31, client_request_id: 'request-number-1' }]]);
   assert.match(p.good[0], /Saved: ship as it is\. Arturo is told to print the papers\./);
   // After the choice: who and when, no button, and no "print" line for the office itself.
   assert.equal(p.find('office').dataset.office, 'approved'); assert.equal(p.find('shipAsIs'), undefined);
   assert.match(p.find('approved').textContent, /^Ship as it is: chosen by Luz, Dec 17, 4:30/); assert.match(p.text(), /Rest follows next week/);
   assert.equal(p.find('print'), undefined); assert.equal(p.find('ready').textContent, 'Ready, short: ship as it is.');
+  assert.equal(p.find('notTold'), undefined); assert.equal(p.notes.length, 0);
   // Without a note, none is sent.
   const q = await run(waiting, () => waiting); await q.find('shipAsIs').onclick(); assert.equal(q.sent[0][1].note, null);
+  // The page says "Arturo is told" only when FL says his notice is on record; otherwise it says to tell him.
+  const untold = await run(waiting, () => ({ ...waiting, short_waiting: false, can_approve_short: false, short_approval: chosen, short_arturo_told: false }));
+  await untold.find('shipAsIs').onclick();
+  assert.equal(untold.good.length, 0); assert.match(untold.notes[0], /^Saved: ship as it is\. FL could not send Arturo a notice\. Tell him to print the papers\.$/);
+  assert.equal(untold.find('notTold').textContent, 'FL could not send Arturo a notice. Tell him to print the papers.');
+  assert.match(read('pallets.js'), /confirmation_id:data\.short_confirmation_id/); assert.match(read('pallets.js'), /if\(r\.short_arturo_told\)/);
 });
 
 test('Pallets page, a lost answer is sent again with the same number; a refusal gets a new one', async () => {
@@ -83,7 +90,7 @@ test('Pallets page: no block while the rule is off, or when the order is not Rea
   assert.equal(match.find('office'), undefined); assert.equal(match.find('ready').textContent, 'This order is Ready to ship.');
   // Short and confirmed under an old hand tick (no ready_source): nothing to decide.
   assert.equal((await run(page({ ready_source: null, short_waiting: false, short_approver: true }), () => {})).find('office'), undefined);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML/); assert.match(read('pallets.html'), /pallets\.js\?v=3/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML/); assert.match(read('pallets.html'), /pallets\.js\?v=4/);
 });
 
 // ---- Orders list ----

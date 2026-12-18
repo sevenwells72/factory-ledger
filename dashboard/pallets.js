@@ -81,6 +81,7 @@
     const box=ui.el('section',undefined,content);box.className='notice-item '+(a?'read':'unread');box.dataset.office=a?'approved':'waiting';
     if(a){const p=ui.el('p',ui.t('Ship as it is: chosen by '+a.by+', '+when(a.at),'Enviar como está: elegido por '+a.by+', '+when(a.at)),box);p.dataset.approved='';
       if(a.note)line(box,a.note,a.note);
+      if(data.short_approver&&!data.short_arturo_told){const tell=ui.el('p',ui.t('FL could not send Arturo a notice. Tell him to print the papers.','FL no pudo enviar un aviso a Arturo. Dile que imprima los papeles.'),box);tell.dataset.notTold='';}
       if(!data.short_approver){const go=ui.el('p',ui.t('The office chose ship as it is. Print the papers.','La oficina eligió enviar como está. Imprime los papeles.'),box);go.dataset.print='';}
       return;}
     if(!data.can_approve_short){const p=ui.el('p',ui.t('Waiting for the office. Nothing can be printed yet.','En espera de la oficina. Todavía no se puede imprimir nada.'),box);p.dataset.waiting='';return;}
@@ -92,8 +93,11 @@
     const note=field(box,'Note (optional)','Nota (opcional)');note.maxLength=500;note.value=asIs.note;note.dataset.asIsNote='';note.oninput=()=>{asIs.note=note.value;asIs.key=null;};
     const actions=ui.el('div',undefined,box);actions.className='notice-actions';
     const b=button(actions,'Ship as it is','Enviar como está',true);b.dataset.shipAsIs='';
-    b.onclick=()=>send(path+'/ship-as-is',{note:asIs.note.trim()||null,version:data.version},asIs,()=>{asIs={note:'',key:null};
-      ui.notice(ui.t('Saved: ship as it is. Arturo is told to print the papers.','Guardado: enviar como está. Se avisa a Arturo que imprima los papeles.'),'good');});}
+    // The choice names the comparison and the very confirmation this page shows; FL refuses it if either is old.
+    b.onclick=()=>send(path+'/ship-as-is',{note:asIs.note.trim()||null,version:data.version,confirmation_id:data.short_confirmation_id},asIs,r=>{asIs={note:'',key:null};
+      // "Arturo is told" only when FL says his notice is on record.
+      if(r.short_arturo_told)ui.notice(ui.t('Saved: ship as it is. Arturo is told to print the papers.','Guardado: enviar como está. Se avisa a Arturo que imprima los papeles.'),'good');
+      else ui.notice(ui.t('Saved: ship as it is. FL could not send Arturo a notice. Tell him to print the papers.','Guardado: enviar como está. FL no pudo enviar un aviso a Arturo. Dile que imprima los papeles.'));});}
 
   function entryText(e,es){return e.product+' · '+amount(e.quantity,e.unit,es)+(e.on_floor>0&&e.on_floor<e.quantity-0.00005?' ('+amount(e.on_floor,e.unit,es)+(es?' aquí todavía, el resto salió':' still here, the rest left')+')':'')+' · '+(e.no_label_date?(es?'Sin fecha en la etiqueta':'No date on label'):(es?'etiqueta ':'label ')+day(e.label_date))+' · '+e.entered_by+' · '+when(e.entered_at);}
   function pallets(){

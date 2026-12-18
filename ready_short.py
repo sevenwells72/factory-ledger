@@ -11,8 +11,11 @@ is Ready with `ready_source='pallets_short'`, and Luz is told what is missing. T
 * The print lock: while such an order waits for the office, its packing slip is refused
   (`main.py::generate_packing_slip` asks `print_locked`). Only printing is locked. Recording the
   shipment stays possible: the floor is never blocked by a missing office click. The signed slip
-  link of a shipment already recorded is not locked either.
-* The notice to Arturo when the office has chosen: print the papers now.
+  link of a shipment already recorded is not locked either, while that shipment still stands. The
+  print holds the order row (shared) from the check to the last read, so both are one state.
+* The notice to Arturo when the office has chosen: print the papers now. It is written in the same save
+  as the choice (both or neither), keyed by the approval, and a later look at the order writes it if it
+  is missing.
 
 "Waiting" means: the order is open, its Ready is `pallets_short`, the confirmation still covers the
 comparison of this moment, and no approval answers that confirmation.
@@ -20,6 +23,7 @@ comparison of this moment, and no approval answers that confirmation.
 Off until the markers of 125 (pallet entry), 130 (Ready from the pallets) and 131 all exist. While
 off, everything behaves as before: no lock, no button, no extra words.
 """
+import logging
 from typing import Optional
 
 from fastapi import Depends, Request
@@ -30,6 +34,9 @@ import pallet_entry
 import person_notices
 import purchase_requests
 import ready_from_pallets
+import ship_tickets
+
+logger = logging.getLogger(__name__)
 
 MARKER = '131_ready_short_approvals'
 APPROVERS = ('Luz', 'Michael')
@@ -47,10 +54,16 @@ def active(cur):
 
 
 def _approval(cur, confirmation_id):
+    """The approval that answers this confirmation, with its row id; or None."""
     cur.execute(f'''SELECT v.id, v.note, v.approved_at, {pallet_entry._name('a')} AS name FROM order_short_approvals v
                     JOIN actors a ON a.id=v.approved_by_actor_id WHERE v.confirmation_id=%s''', (confirmation_id,))
     row = cur.fetchone()
-    return {'by': row['name'], 'at': row['approved_at'].isoformat(), 'note': row['note']} if row else None
+    return {'id': row['id'], 'by': row['name'], 'at': row['approved_at'].isoformat(), 'note': row['note']} if row else None
+
+
+def _shown(approval):
+    """The approval as the pages get it: who, when and the note."""
+    return {k: approval[k] for k in ('by', 'at', 'note')} if approval else None
 
 
 def _state(cur, order_id, status, snapshot):
@@ -65,14 +78,18 @@ def of_order(cur, order_id, order_state, ready_source):
         return {'short_waiting': False, 'short_approval': None}
     _, _, _, status, snapshot, _ = pallet_entry.compare(cur, order_id)
     confirmation, approval = _state(cur, order_id, status, snapshot)
-    return {'short_waiting': bool(confirmation and not approval), 'short_approval': approval}
+    if approval:
+        told_on_a_look(cur, order_id, approval)
+    return {'short_waiting': bool(confirmation and not approval), 'short_approval': _shown(approval)}
 
 
 def for_page(cur, order, me, status, snapshot, ready_source):
     """What the Pallets page needs, from the comparison `pallet_entry.view` already made.
-    `short_approver`: the person looking is one of the two who choose (Luz or Michael)."""
-    off = {'ready_short_approval': False, 'short_waiting': False, 'short_approval': None,
-           'short_approver': False, 'can_approve_short': False}
+    `short_approver`: the person looking is one of the two who choose (Luz or Michael).
+    `short_confirmation_id`: the "going out short" the page shows; a choice must name it.
+    `short_arturo_told`: Arturo's notice for this choice is on record."""
+    off = {'ready_short_approval': False, 'short_waiting': False, 'short_approval': None, 'short_confirmation_id': None,
+           'short_arturo_told': False, 'short_approver': False, 'can_approve_short': False}
     if not active(cur):
         return off
     approver = purchase_requests.who(cur, me) in APPROVERS
@@ -80,18 +97,59 @@ def for_page(cur, order, me, status, snapshot, ready_source):
         return {**off, 'ready_short_approval': True, 'short_approver': approver}
     confirmation, approval = _state(cur, order['id'], status, snapshot)
     waiting = bool(confirmation and not approval)
-    return {'ready_short_approval': True, 'short_waiting': waiting, 'short_approval': approval,
+    return {'ready_short_approval': True, 'short_waiting': waiting, 'short_approval': _shown(approval),
+            'short_confirmation_id': confirmation['id'] if confirmation else None,
+            'short_arturo_told': bool(approval) and told_on_a_look(cur, order['id'], approval),
             'short_approver': approver, 'can_approve_short': waiting and approver}
 
 
-def print_locked(cur, order_id):
-    """True while an open "Ready, short" order waits for the office: its packing slip is not printed."""
+def hold_for_print(cur, order_id):
+    """Hold the order row, shared, for the whole print: the check below and everything the slip prints
+    then describe one state of the order. Pallet saves and "ship as it is" take this row FOR UPDATE and
+    order saves and shipments FOR NO KEY UPDATE (`main._lock_sales_order`), so each of them waits for the
+    print or the print waits for it. The print takes no other lock, so it cannot be part of a deadlock.
+    Nothing is taken while the rule is off."""
+    if not active(cur):
+        return False
+    cur.execute('SELECT id FROM sales_orders WHERE id=%s FOR SHARE', (order_id,))
+    return cur.fetchone() is not None
+
+
+def _shipment_stands(cur, order_id, receipt):
+    """True when the signed link's shipment is one of this order and still stands (not voided)."""
+    named = ship_tickets._SHIPMENT_RECEIPT.fullmatch(receipt or '')
+    if named:
+        cur.execute('SELECT id FROM shipments WHERE id=%s AND sales_order_id=%s', (int(named.group(1)), order_id))
+    else:
+        cur.execute('''SELECT s.id FROM shipments s JOIN write_tickets t ON t.id=s.ticket_id
+                       WHERE s.sales_order_id=%s AND t.receipt_number=%s AND t.status='committed' ''', (order_id, receipt))
+    shipment = cur.fetchone()
+    if not shipment:
+        return False
+    cur.execute('''SELECT 1 FROM shipment_lines sl
+                   JOIN ledger_current_transactions t ON t.id=sl.transaction_id AND t.effective_status='posted'
+                   WHERE sl.shipment_id=%s LIMIT 1''', (shipment['id'],))
+    return cur.fetchone() is not None
+
+
+def print_locked(cur, order_id, signed_receipt=None):
+    """True while an open "Ready, short" order waits for the office: its packing slip is not printed.
+
+    `signed_receipt`: the receipt of a signed slip link. Such a link is for a shipment already recorded and
+    is not locked, but only while that shipment still stands: a voided shipment's pallets are on the floor
+    again, so its link waits for the office like every other print."""
     if not active(cur):
         return False
     cur.execute('''SELECT so.state, f.ready_source FROM sales_orders so
                    JOIN sales_order_flags f ON f.so_number=so.order_number AND f.ready WHERE so.id=%s''', (order_id,))
     row = cur.fetchone()
-    return bool(row) and of_order(cur, order_id, row['state'], row['ready_source'])['short_waiting']
+    if not row or row['state'] != 'open' or row['ready_source'] != SHORT:
+        return False
+    _, _, _, status, snapshot, _ = pallet_entry.compare(cur, order_id)
+    confirmation, approval = _state(cur, order_id, status, snapshot)
+    if not confirmation or approval:
+        return False
+    return not (signed_receipt and _shipment_stands(cur, order_id, signed_receipt))
 
 
 def ready_notice(cur, order_id):
@@ -112,14 +170,31 @@ def ready_notice(cur, order_id):
 class ShipAsIs(BaseModel):
     note: Optional[str] = Field(default=None, max_length=2000)
     version: str = Field(..., min_length=1, max_length=64)      # the comparison the person saw
+    confirmation_id: int                                        # and the "going out short" the person saw
     client_request_id: str = Field(..., min_length=8, max_length=100)
 
 
+_API = None                                  # the application module, kept by register_routes for notices made on a look
+
+
+def _notice_key(approval_id):
+    return f'order_short_approved:{approval_id}'
+
+
+def _can_tell(cur):
+    """Arturo can get a notice: notices are on (migration 109) and he is one of the named people."""
+    return person_notices.active(cur) and person_notices.recipient_actor(cur, 'Arturo') is not None
+
+
+def _told(cur, approval_id):
+    cur.execute("SELECT 1 FROM notices WHERE kind='order_short_approved' AND source_key=%s LIMIT 1", (_notice_key(approval_id),))
+    return cur.fetchone() is not None
+
+
 def _tell_arturo(api, cur, order_id, approval_id, who, note):
-    """One notice for each approval: the office chose, print the papers now."""
+    """One notice for each approval, keyed by it: the office chose, print the papers now.
+    The notice row is the queue; the email goes out afterwards, as for every notice."""
     order = order_notices.snapshot(cur, order_id)
-    if not order:
-        return
     label, place = order_notices._label(order), f"{order['customer']}, {order['order_number']}"
     short, _ = ready_from_pallets.missing(cur, order_id)
     en = [f'{who} chose ship as it is for order {label}. Print the papers now.']
@@ -130,12 +205,26 @@ def _tell_arturo(api, cur, order_id, approval_id, who, note):
     en += ['Missing on the pallets:'] + [f'- {name}: {a}' for name, a, _ in short]
     es += ['Falta en las tarimas:'] + [f'- {name}: {b}' for name, _, b in short]
     person_notices.notify(
-        api, cur, to=['Arturo'], kind='order_short_approved', source_key=f'order_short_approved:{approval_id}',
+        api, cur, to=['Arturo'], kind='order_short_approved', source_key=_notice_key(approval_id),
         subject=f'Ship as it is, print the papers: {place}', subject_es=f'Enviar como está, imprime los papeles: {place}',
         body='\n'.join(en), body_es='\n'.join(es), link=order_notices.order_link(order_id))
 
 
+def told_on_a_look(cur, order_id, approval):
+    """Whether Arturo's notice for this approval is on record; a missing one is written now (once: it is
+    keyed by the approval). In a savepoint: a look at an order never fails because of a notice."""
+    def work():
+        if not _can_tell(cur):
+            return False
+        if not _told(cur, approval['id']):
+            _tell_arturo(_API, cur, order_id, approval['id'], approval['by'], approval['note'])
+        return _told(cur, approval['id'])
+    return bool(order_notices._safely(cur, f'ship as it is {order_id}', work))
+
+
 def register_routes(app, api):
+    global _API
+    _API = api
     fail = pallet_entry.fail
 
     # Left out of the published API description on purpose: no GPT or connector may offer it.
@@ -177,6 +266,11 @@ def register_routes(app, api):
             if ready_from_pallets.source_of(cur, order['order_number'])[1] != SHORT or not confirmation:
                 fail(409, 'ORDER_NOT_READY_SHORT', 'This order is not "Ready, short": there is nothing to decide. Nothing was recorded. Refresh the page.',
                      'Este pedido no está "Listo, incompleto": no hay nada que decidir. No se registró nada. Actualiza la página.')
+            # The same numbers can be confirmed again later, by someone else or with another note: the choice
+            # answers the very confirmation the page showed.
+            if req.confirmation_id != confirmation['id']:
+                fail(409, 'SHORT_CONFIRMATION_CHANGED', 'Going out short was confirmed again since this page was opened. Nothing was recorded. Refresh the page, read the new confirmation, and choose only if it is still right.',
+                     'La salida incompleta se confirmó otra vez desde que se abrió esta página. No se registró nada. Actualiza la página, lee la nueva confirmación y elige solo si sigue siendo correcto.')
             if approval:
                 fail(409, 'SHIP_AS_IS_ALREADY_CHOSEN', f'"Ship as it is" was already chosen for these pallets by {approval["by"]}. Nothing new was recorded. Refresh the page.',
                      f'"Enviar como está" ya fue elegido para estas tarimas por {approval["by"]}. No se registró nada nuevo. Actualiza la página.')
@@ -187,7 +281,16 @@ def register_routes(app, api):
             if not saved:
                 pallet_entry._used()
             api._record_actor_write(cur, request, 'order_short_approvals', saved['id'])
-            # In a savepoint: a notice that cannot be prepared never undoes the choice.
-            order_notices._safely(cur, f'ship as it is {order_id}',
-                                  lambda: _tell_arturo(api, cur, order_id, saved['id'], who, note))
+            # The choice and Arturo's notice are one save: both are on record, or neither. A notice that
+            # cannot be written refuses the choice, so it can be sent again.
+            if _can_tell(cur):
+                try:
+                    _tell_arturo(api, cur, order_id, saved['id'], who, note)
+                    told = _told(cur, saved['id'])
+                except Exception:
+                    logger.exception('SHIP_AS_IS_NOTICE_FAILED order=%s (nothing recorded)', order_id)
+                    told = False
+                if not told:
+                    fail(503, 'SHIP_AS_IS_NOTICE_FAILED', "FL could not write Arturo's notice, so nothing was recorded. Choose \"Ship as it is\" again.",
+                         'FL no pudo escribir el aviso para Arturo, así que no se registró nada. Elige "Enviar como está" otra vez.')
             return {'replayed': False, **pallet_entry.view(cur, order_id, me)}

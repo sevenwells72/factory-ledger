@@ -17918,6 +17918,9 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
 
     try:
         with get_transaction() as cur:
+            # Card B65: the order row is held (shared) from here to the last read of this print, so the
+            # "ship as it is" check below and everything printed describe one state of the order.
+            ready_short.hold_for_print(cur, order_id)
             # ── Fetch order header + customer ──
             cur.execute("""
                 SELECT so.id, so.order_number, so.order_date, so.requested_ship_date,
@@ -17934,8 +17937,10 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
                 raise HTTPException(400, f"Order {order['order_number']} is cancelled. Check the order number and open the active order to print its packing slip. / El pedido {order['order_number']} está cancelado. Verifica el número y abre el pedido activo para imprimir la lista de empaque.")
             # Card B65 (migration 131): an open order that is "Ready, short" is not printed until the office
             # chose "ship as it is". The signed link of a shipment already recorded (the Floor GPT slip, a
-            # ticket receipt) is never locked: that shipment has left.
-            if "sig" not in request.query_params and "receipt" not in request.query_params and ready_short.print_locked(cur, order_id):
+            # ticket receipt) is not locked while that shipment still stands; once it is voided its link
+            # waits like every other print.
+            signed_link = "sig" in request.query_params or "receipt" in request.query_params
+            if ready_short.print_locked(cur, order_id, signed_receipt=request.query_params.get("receipt") if signed_link else None):
                 raise HTTPException(409, f"{ready_short.LOCKED_EN} / {ready_short.LOCKED_ES}")
 
             # ── Fetch order lines ──
