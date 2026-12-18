@@ -227,6 +227,16 @@ def test_a_search_sorts_a_fully_shipped_open_order_with_the_finished_ones(client
     assert codes == sorted(codes, reverse=True)                            # work left first, then the rest
     rest = [o['order_id'] for o in answer if o['order_status']['code'] not in order_status.LIVE]
     assert rest == sorted(rest, reverse=True)                              # the newest of the rest first
+    # The cut to `limit` comes after the sort: with room for one, it is the order that still needs work,
+    # not the earlier one that is fully shipped (the query alone would put that one first).
+    for room in (1, 2):
+        cut = client.get('/sales/orders', params={'search': name, 'limit': room}, headers=named('Luz')).json()
+        assert [o['order_id'] for o in cut['orders']] == ids[:room] and cut['count'] == room
+    assert ids[0] == later['id'] and answer[0]['order_status']['code'] in order_status.LIVE
+    # With the search and the overdue filter together the same holds.
+    db_cursor.execute("UPDATE sales_orders SET requested_ship_date = CURRENT_DATE - 30 WHERE id IN (%s, %s)", (order['id'], later['id']))
+    late = client.get('/sales/orders', params={'search': name, 'limit': 1, 'overdue_only': 'true'}, headers=named('Luz')).json()['orders']
+    assert [o['order_id'] for o in late] == [later['id']]
 
 
 def test_no_page_keeps_status_words_of_its_own():

@@ -15147,9 +15147,19 @@ def list_sales_orders(
             # Fulfillment is derived from effective ledger rows, not status.
             # Apply the overdue limit after that shared derivation so already
             # shipped orders cannot consume slots in the overdue result.
+            searching = bool(search and search.strip())
             if not overdue_only:
+                fetch = limit
+                if searching:
+                    # Card B27: a search puts the orders with work left first, and an open order that is fully
+                    # shipped counts as finished. That is known only after the pounds are read below, so the
+                    # cut to `limit` is made after sorting, not here. The query puts state-open orders first, so
+                    # fetching `limit` rows plus the number of open orders in FL brings every open match and
+                    # the newest `limit` of the rest: enough for an exact answer, and bounded.
+                    cur.execute("SELECT count(*) AS n FROM sales_orders WHERE state = 'open'")
+                    fetch = limit + cur.fetchone()["n"]
                 query += " LIMIT %s"
-                params.append(limit)
+                params.append(fetch)
             cur.execute(query, params)
             rows = cur.fetchall()
             readiness_by_order, readiness_by_line = _load_sales_order_readiness(cur, rows)
@@ -15224,8 +15234,14 @@ def list_sales_orders(
                 if order_warnings:
                     order["warnings"] = order_warnings
                 orders.append(order)
-                if len(orders) == limit:
+                if len(orders) == limit and not searching:
                     break
+            if searching:
+                # Work left first (in the order the query gave: by the date wanted), then the newest of the rest;
+                # then the cut. Ready short or not does not matter for this, so it is read only for the rows kept.
+                done = lambda o: order_status.code_of(o) not in order_status.LIVE
+                orders.sort(key=lambda o: (done(o), -o["order_id"] if done(o) else 0))
+                del orders[limit:]
             # Card B65: a "Ready, short" order waits for the office's "ship as it is" (migration 131).
             short_approval_on = ready_by_pallets and ready_short.active(cur)
             missing_notices = []
@@ -15234,12 +15250,6 @@ def list_sales_orders(
                              if short_approval_on else {"short_waiting": False, "short_approval": None})
                 # Card B27: the one status, with its words. The pages print these and keep no words of their own.
                 order["order_status"] = order_status.of(order)
-            if search and search.strip():
-                # A search goes through every order: the ones with work left first, then the newest of the
-                # rest. An open order that is fully shipped reads Shipped (B27) and goes with the rest. The
-                # sort is stable, so the orders with work left keep the order the query gave them.
-                done = lambda o: o["order_status"]["code"] not in order_status.LIVE
-                orders.sort(key=lambda o: (done(o), -o["order_id"] if done(o) else 0))
             # Arturo's notice of an approved order that is missing is made here, the order rows taken in id order.
             ready_short.recover_notices(cur, missing_notices)
             # Card B11: whether Ready comes from the pallets (migration 130).
