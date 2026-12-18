@@ -149,8 +149,11 @@ def for_pick_list(cur, lot_ids):
     also a number that begins with N/A or MULTIPLE.
     A lot that other lots were merged into (`lots.merged_into_lot_id`) holds their stock too:
     their supplier lots count as well. One label is shown only when every lot in the merge has
-    the same single number; otherwise all known numbers as pooled, with `others_not_recorded`
-    when one of the merged lots has no number on file. A lot marked unidentified is not
+    the same single number from the same supplier (one supplier lot as `_who` sees it: the same
+    number from two suppliers is two lots). Otherwise it is pooled: all known numbers, with
+    `others_not_recorded` when a merged lot has no number on file, `several_suppliers` when the
+    one number comes from more than one supplier, and `supplier_not_recorded` when the supplier
+    of a merged lot is not on file, so the lots cannot be shown to be the same. A lot marked unidentified is not
     proof of "No lot on label": a blank or UNKNOWN number and found stock are marked the same way.
     Only the choice itself counts, as the delivery's own committed entry stores it
     (`no_supplier_lot` on the receive ticket), while that delivery still stands.
@@ -173,10 +176,11 @@ def for_pick_list(cur, lot_ids):
 
 def _pick_list(cur, ids):
     # Each requested lot with every lot merged into it, directly or through another merge.
-    cur.execute("""WITH RECURSIVE m AS (
+    supplier_joins.query(cur, """WITH RECURSIVE m AS (
             SELECT id AS survivor, id AS member FROM lots WHERE id=ANY(%s)
             UNION SELECT m.survivor, l.id FROM lots l JOIN m ON l.merged_into_lot_id=m.member)
-        SELECT m.survivor, l.id, l.supplier_lot_code, l.lot_type FROM m JOIN lots l ON l.id=m.member
+        SELECT m.survivor, l.id, l.supplier_lot_code, l.lot_type, fl_supplier_id(l.supplier_id) AS supplier_id
+        FROM m JOIN lots l ON l.id=m.member
         ORDER BY m.survivor, l.id<>m.survivor, l.id""", (ids,))
     groups = {}
     for row in cur.fetchall():
@@ -203,6 +207,12 @@ def _pick_list(cur, ids):
             continue
         if len(codes) > 1 or unknown or any(pooled for _, pooled in found):
             out[survivor] = {'kind': 'pooled', 'codes': codes, **({'others_not_recorded': True} if unknown else {})}
+        elif len(members) > 1 and any(lot['supplier_id'] is None for lot in members):
+            # The supplier of a merged lot is not on file: nothing shows these are one supplier lot.
+            out[survivor] = {'kind': 'pooled', 'codes': codes, 'supplier_not_recorded': True}
+        elif len(members) > 1 and len({_who(lot) for lot in members}) > 1:
+            # One number, but not one supplier lot: two suppliers can print the same number.
+            out[survivor] = {'kind': 'pooled', 'codes': codes, 'several_suppliers': True}
         else:
             out[survivor] = {'kind': 'supplier', 'code': codes[0]}
     rest = [i for i in ids if i not in out and i not in merged]

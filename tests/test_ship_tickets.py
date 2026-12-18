@@ -353,10 +353,10 @@ def test_order_ship_duplicate_created_after_prepare_is_rechecked_at_commit(clien
     r=commit(client,older,key,acknowledged_warnings=['POSSIBLE_DUPLICATE']);assert r.status_code==200,r.text
 
 # B54: bags sold as they arrived. /ship/lots carries the supplier lot of each choice, for display and search only.
-def supplier_marked_lot(cur,product_id,qty,supplier_lot=None,*,lot_type=None,identity=None,listed=()):
+def supplier_marked_lot(cur,product_id,qty,supplier_lot=None,*,lot_type=None,identity=None,listed=(),supplier=None):
     code='B54-'+uuid4().hex[:12].upper()
-    cur.execute('INSERT INTO lots(product_id,lot_code,supplier_lot_code,lot_type,identity_status) VALUES(%s,%s,%s,%s,%s) RETURNING id',
-                (product_id,code,supplier_lot,lot_type,identity));lid=cur.fetchone()['id']
+    cur.execute('INSERT INTO lots(product_id,lot_code,supplier_lot_code,lot_type,identity_status,supplier_id) VALUES(%s,%s,%s,%s,%s,%s) RETURNING id',
+                (product_id,code,supplier_lot,lot_type,identity,supplier));lid=cur.fetchone()['id']
     for number in listed: cur.execute('INSERT INTO lot_supplier_codes(lot_id,supplier_lot_code) VALUES(%s,%s)',(lid,number))
     cur.execute("INSERT INTO transactions(type) VALUES('receive') RETURNING id");txn=cur.fetchone()['id']
     cur.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES(%s,%s,%s,%s)',(txn,product_id,lid,qty))
@@ -486,7 +486,11 @@ def test_merged_stock_is_never_shown_as_one_supplier_lot(client,db_cursor,shippi
         r=client.get('/ship/lots',params={'product_id':pid},headers=headers(key));assert r.status_code==200,r.text
         return {l['lot_id']:l for l in r.json()['lots']}
     differ,a100=lot(100,'B-200'),lot(40,'A-100')
-    same,again=lot(100,'C-300'),lot(40,'c-300')
+    db_cursor.execute('INSERT INTO suppliers(name) VALUES (%s),(%s) RETURNING id',('B54 mill '+uuid4().hex[:8],'B54 trader '+uuid4().hex[:8]));mill,trader=[r['id'] for r in db_cursor.fetchall()]
+    same,again=lot(100,'C-300',supplier=mill),lot(40,'c-300',supplier=mill)
+    two,other=lot(100,'4471B',supplier=mill),lot(40,'4471B',supplier=trader)
+    part,unnamed=lot(100,'K-1100',supplier=mill),lot(40,'K-1100')
+    neither,nor=lot(100,'L-1200'),lot(40,'L-1200')
     partly,blank=lot(100,'D-400'),lot(40)
     nothing,none=lot(100),lot(40,'UNKNOWN')
     onto_blank,e500=lot(100),lot(40,'E-500')
@@ -494,12 +498,16 @@ def test_merged_stock_is_never_shown_as_one_supplier_lot(client,db_cursor,shippi
     with_list,pooled=lot(100,'H-800'),lot(40,None,lot_type='commingled',listed=('H-800','I-900'))
     alone=lot(100,'J-1000')
     assert listed()[differ['lot_id']]['supplier_lot']=={'kind':'supplier','code':'B-200'}
-    merge(a100,differ);merge(again,same);merge(blank,partly);merge(none,nothing);merge(e500,onto_blank);merge(first,middle);merge(middle,chain);merge(pooled,with_list)
+    merge(a100,differ);merge(again,same);merge(blank,partly);merge(none,nothing);merge(e500,onto_blank);merge(first,middle);merge(middle,chain);merge(pooled,with_list);merge(other,two);merge(unnamed,part);merge(nor,neither)
     after=listed()
     def mark(l): return after[l['lot_id']].get('supplier_lot')
     assert after[differ['lot_id']]['available_lb']==140 and a100['lot_id'] not in after     # the merge itself is as before
     assert mark(differ)=={'kind':'pooled','codes':['B-200','A-100']}                          # two supplier lots: both, never one
-    assert mark(same)=={'kind':'supplier','code':'C-300'}                                     # the same number on both: still that one number
+    assert mark(same)=={'kind':'supplier','code':'C-300'}                                     # the same number from the same supplier: still that one supplier lot
+    assert mark(two)=={'kind':'pooled','codes':['4471B'],'several_suppliers':True}            # the same number from two suppliers is two supplier lots
+    assert after[two['lot_id']]['available_lb']==140
+    assert mark(part)=={'kind':'pooled','codes':['K-1100'],'supplier_not_recorded':True}      # a supplier not on file: cannot be shown to be the same
+    assert mark(neither)=={'kind':'pooled','codes':['L-1200'],'supplier_not_recorded':True}
     assert mark(partly)=={'kind':'pooled','codes':['D-400'],'others_not_recorded':True}       # an unknown part is said, not hidden
     assert mark(nothing) is None                                                              # nothing known at all: nothing shown
     assert mark(onto_blank)=={'kind':'pooled','codes':['E-500'],'others_not_recorded':True}

@@ -685,3 +685,14 @@ test('merged stock with a lot whose supplier number is not on file says so and i
   assert.deepEqual(select.children.at(-1).labels,['26-10-30-ABCD-001 · supplier lots A-100 and others not recorded (pooled) · 700 lb available','26-10-30-ABCD-001 · lotes del proveedor A-100 y otros no registrados (mezclado) · 700 lb disponibles']);
   search.value='a100';search.oninput();assert.deepEqual(select.children.map(option=>option.value),['21','26']);assert.equal(select.value,'21');
 });
+test('one number from two suppliers on merged stock is shown as pooled, and searching it leaves the chosen lot and pounds alone',async()=>{
+  const two={lot_id:27,lot_code:'26-11-06-ABCD-001',available_lb:140,supplier_lot:{kind:'pooled',codes:['4471B'],several_suppliers:true}},part={lot_id:28,lot_code:'26-11-13-ABCD-001',available_lb:90,supplier_lot:{kind:'pooled',codes:['4471B'],supplier_not_recorded:true}};
+  const h=await harness();h.setStock(async()=>({lots:[...b54Lots(),two,part]}));await h.standalone();const scope=h.manual(h.find(node=>node.dataset.shipLots)),select=h.field('shipment_lot_id',scope),search=h.field('shipment_lot_search',scope);
+  assert.deepEqual(select.children.at(-2).labels,['26-11-06-ABCD-001 · supplier lot 4471B from more than one supplier (pooled) · 140 lb available','26-11-06-ABCD-001 · lote del proveedor 4471B de más de un proveedor (mezclado) · 140 lb disponibles']);
+  assert.deepEqual(select.children.at(-1).labels,['26-11-13-ABCD-001 · supplier lot 4471B, supplier not recorded for part of it (pooled) · 90 lb available','26-11-13-ABCD-001 · lote del proveedor 4471B, proveedor no registrado en una parte (mezclado) · 90 lb disponibles']);
+  h.selectLot(24,40,scope);const pounds=h.field('shipment_lot_quantity',scope);
+  search.value='4471B';search.oninput();
+  assert.deepEqual(select.children.map(option=>option.value),['21','22','24','27','28'],'every CNS lot with that number, plus the lot already chosen');
+  assert.equal(select.value,'24');assert.equal(pounds.value,'40');
+  h.submit();assert.deepEqual(h.failures,[]);assert.deepEqual(h.tickets[0].body.lot_allocations,[{lot_id:24,quantity_lb:40}]);
+});
