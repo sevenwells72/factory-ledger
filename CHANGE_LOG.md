@@ -77,6 +77,13 @@
 
 ---
 
+## 2026-12-18 08:53 — Next-shift phone guides, station rules and teaching sheet
+- **File(s) changed:** `docs/operating-model/arturo-shift.html`, `docs/operating-model/arturo-shift.pdf`, `docs/operating-model/luz-shift.html`, `docs/operating-model/luz-shift.pdf`, `docs/operating-model/arturo-station.html`, `docs/operating-model/arturo-station.pdf`, `docs/operating-model/luz-station.html`, `docs/operating-model/luz-station.pdf`, `docs/operating-model/michael-show-and-check.html`, `docs/operating-model/michael-show-and-check.pdf`, `docs/operating-model/README.md`
+- **What changed:** Add English task pages and PDFs using fictional phone examples and link them from the operating model.
+- **Why:** Support the gradual switch-on next week with step-by-step floor and office instructions.
+
+---
+
 ## 2026-12-17 22:51 — Changelog row 424: pull request 360 (Needs Attention counts) live
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added row 424 recording the release of pull request 360 on 2026-12-17 10:48 PM ET (main a3c28be8, no database change, backup 2026-12-17-pre-360-a, live checks passed). Written by the releasing session on branch records/release-360 to ride in the next pull request into main.
