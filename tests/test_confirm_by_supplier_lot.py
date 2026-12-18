@@ -11,7 +11,7 @@ import lot_confirmation
 import supplier_codes
 from tests.test_actor_attribution import client, actors
 from tests.test_write_tickets import headers, commit, error, isolated_database
-from tests.test_ship_tickets import shipping, storage, new_order, supplier_marked_lot, received
+from tests.test_ship_tickets import shipping, storage, new_order, supplier_marked_lot, received, upload
 
 pytestmark = pytest.mark.db
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,9 +26,16 @@ def migrated(db_cursor):
     db_cursor.execute(UP)
 
 
+def identify_the_rest(cur, product_id):
+    """Every lot the seed made for the product gets its own supplier lot number: a lot without one
+    stops the method for the whole product (tested on its own below)."""
+    cur.execute("UPDATE lots SET supplier_lot_code='SEED-'||id WHERE product_id=%s AND supplier_lot_code IS NULL", (product_id,))
+
+
 @pytest.fixture
 def bag(db_cursor, shipping):
     """One lot of bags sold as they arrived, with the supplier's number on file."""
+    identify_the_rest(db_cursor, shipping['products']['food'])
     return supplier_marked_lot(db_cursor, shipping['products']['food'], 100, NUMBER)
 
 
@@ -304,6 +311,12 @@ def test_zero_stock_and_merged_lots_count_when_deciding_who_carries_a_number(cli
 def test_database_change_132_reruns_and_its_undo_refuses_once_a_number_confirmed_a_shipment(client, db_cursor, shipping, actors, migrated, bag):
     key = actors['office']['key']
     db_cursor.execute(UP)       # safe to rerun
+    db_cursor.execute('SAVEPOINT loose')
+    with pytest.raises(Exception, match='run 132 down inside BEGIN'):
+        db_cursor.execute(DOWN)     # run loose, without the header's lock timeout: refused before anything changes
+    db_cursor.execute('ROLLBACK TO SAVEPOINT loose')
+    assert lot_confirmation.supplier_lot_live(db_cursor)
+    db_cursor.execute("SET LOCAL lock_timeout='5s'")
     db_cursor.execute(DOWN)     # nothing recorded yet: the undo restores the old table
     db_cursor.execute("SELECT count(*) AS n FROM information_schema.columns WHERE table_name='transaction_lot_confirmations' AND column_name='matched_supplier_lot'")
     assert db_cursor.fetchone()['n'] == 0 and not lot_confirmation.supplier_lot_live(db_cursor)
@@ -371,7 +384,8 @@ def test_the_new_locks_come_before_any_row_lock_and_writers_take_theirs_first(db
         def __getattr__(self, name): return getattr(self.cur, name)
     spy = Spy(db_cursor)
     assert lot_confirmation.lock_for_supplier_lot_proof(spy, [{'method': 'supplier_lot'}]) is True
-    assert spy.ran[1:] == list(lot_confirmation.RECORD_LOCKS)          # after the marker read: receive, found, number writes
+    assert [r for r in spy.ran if 'advisory' in r] == list(lot_confirmation.RECORD_LOCKS)          # receive, found, number writes
+    assert 'lock_timeout' in spy.ran[2] and 'lock_timeout' in spy.ran[-1] and spy.ran[2:3] + spy.ran[-1:] != spy.ran[3:6]
     spy = Spy(db_cursor)
     assert lot_confirmation.lock_for_supplier_lot_proof(spy, [{'method': 'full_code'}, {'method': 'last4'}]) is False and spy.ran == []
     spy = Spy(db_cursor)
@@ -385,7 +399,9 @@ def test_the_new_locks_come_before_any_row_lock_and_writers_take_theirs_first(db
     assert not any('advisory' in statement for statement in spy.ran)
     # In the code, each writer takes its lock before its first row lock.
     import inspect, main, ship_tickets, supplier_lot_tickets
-    assert 'if lock: a5.lock_for_supplier_lot_proof' in inspect.getsource(ship_tickets.validate)      # Record only
+    ship = inspect.getsource(ship_tickets.validate)
+    assert 'if lock and a5.wants_supplier_lot_proof' in ship                                        # Record only
+    assert ship.index('attachments.fetch_ahead') < ship.index('a5.lock_for_supplier_lot_proof')     # photos first
     assert supplier_lot_tickets_lock_only_at_record()
     for source, lock, row_lock in ((inspect.getsource(ship_tickets.validate), 'lock_for_supplier_lot_proof', 'load_order'),
                                    (inspect.getsource(supplier_lot_tickets.validate), 'lock_number_writes', 'FOR UPDATE'),
@@ -427,6 +443,7 @@ def two_connections(isolated_database, monkeypatch):
             for role, key in keys.items():
                 cur.execute('INSERT INTO actors(name,role,key_hash,active) VALUES(%s,%s,%s,true)',
                             ('B54C ' + role + ' ' + key[-6:], role, sha256(key.encode()).hexdigest()))
+            identify_the_rest(cur, data['products']['food'])
             data['bag'] = supplier_marked_lot(cur, data['products']['food'], 100, NUMBER)
             data['other_product'] = next(pid for pid in data['products'].values() if pid != data['products']['food'])
 
@@ -598,3 +615,344 @@ def test_an_identical_prepare_during_record_waits_and_nobody_is_aborted(two_conn
     with psycopg2.connect(world['url']) as conn, conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM shipments s JOIN write_tickets t ON t.id=s.ticket_id WHERE t.id=%s", (p['ticket_id'],))
         assert cur.fetchone()[0] == 1
+
+
+# ── Second review: folded numbers, unidentified lots, placeholder words, photos, lock wait, reads ──
+VARIANTS = ['4471-B', '4471 B', '04471B', 'LOT 4471B', '4471B.', 'lot no. 4471b', 'Lote Núm 004471B', 'L#4471B', 'L4471B', 'LOT# 4471-B', '4471/b']
+
+
+@pytest.mark.parametrize('variant', VARIANTS)
+def test_the_same_number_written_another_way_on_a_second_lot_is_refused_and_not_offered(client, db_cursor, shipping, actors, migrated, bag, variant):
+    key, pid = actors['office']['key'], shipping['products']['food']
+    assert row(prepare(client, db_cursor, shipping, key, bag, None, None).json(), bag)['supplier_lot_confirm'] is True
+    other = supplier_marked_lot(db_cursor, pid, 60, variant)
+    assert supplier_codes.same_number(NUMBER, variant) and supplier_codes.lots_carrying(db_cursor, pid, NUMBER) == 2
+    assert 'supplier_lot_confirm' not in row(prepare(client, db_cursor, shipping, key, bag, None, None).json(), bag)
+    error(prepare(client, db_cursor, shipping, key, bag, 'supplier_lot', NUMBER), 422, 'SUPPLIER_LOT_ON_SEVERAL_LOTS')
+    # The other lot is refused the same way, typed exactly as it is on file.
+    error(prepare(client, db_cursor, shipping, key, other, 'supplier_lot', variant), 422, 'SUPPLIER_LOT_ON_SEVERAL_LOTS')
+    # The pick list still shows each number as it is on file.
+    listed = {l['lot_id']: l.get('supplier_lot') for l in client.get('/ship/lots', params={'product_id': pid}, headers=headers(key)).json()['lots']}
+    assert listed[bag['lot_id']] == {'kind': 'supplier', 'code': NUMBER} and listed[other['lot_id']] == {'kind': 'supplier', 'code': variant}
+
+
+@pytest.mark.parametrize('different', ['4471C', '4471', '44710B', 'B4471', '14471B', '4471B2', 'LOTUS-4471B'])
+def test_a_different_number_on_a_second_lot_does_not_stop_the_method(client, db_cursor, shipping, actors, migrated, bag, different):
+    key = actors['office']['key']
+    supplier_marked_lot(db_cursor, shipping['products']['food'], 60, different)
+    assert not supplier_codes.same_number(NUMBER, different)
+    assert prepare(client, db_cursor, shipping, key, bag, 'supplier_lot', NUMBER).status_code == 200
+
+
+def test_the_folding_rule_in_examples():
+    forms = supplier_codes.forms
+    assert forms('4471-B') == forms('4471 b') == forms('4471B.') == forms('04471B') == {'4471B'}
+    assert '4471B' in forms('LOT 4471B') and '4471B' in forms('Lote Núm. 4471B') and '4471B' in forms('LOT NO 004471B')
+    assert '4471B' in forms('L#4471B') and '4471B' in forms('L4471B')
+    assert forms('LB-12') == {'LB12'} and not supplier_codes.same_number('LB-12', 'B-12')      # L before a letter stays
+    assert forms('000') == {'0'} and forms('?') == set() and forms('') == set()
+    for word in ('TBD', 'none', 'Pending', '?', '-', ' ', 'N/A', 'unknown', 'not available', 'NULL', 'Unidentified', 'not applicable', 'MULTIPLE'):
+        assert supplier_codes.not_a_number(word), word
+    for real in ('N/A-4471B', 'MULTIPLE-7', 'TBD-1', '0', 'NONE7'):
+        assert not supplier_codes.not_a_number(real), real
+    import supplier_lot_tickets
+    assert supplier_lot_tickets.PLACEHOLDER_CODES is supplier_codes.PLACEHOLDER_CODES       # one list
+
+
+@pytest.mark.parametrize('typed', ['4471-B', '4471 B', '04471B', 'LOT 4471B', '4471B.'])
+def test_what_the_person_types_is_still_compared_strictly(client, db_cursor, shipping, actors, migrated, bag, typed):
+    error(prepare(client, db_cursor, shipping, actors['office']['key'], bag, 'supplier_lot', typed), 422, 'LOT_CONFIRMATION_MISMATCH')
+
+
+@pytest.mark.parametrize('word', ['TBD', 'NONE', 'PENDING', '?', '-', 'null', 'Not available', 'unidentified'])
+def test_a_placeholder_word_on_file_is_never_a_number(client, db_cursor, shipping, actors, migrated, word):
+    key, pid = actors['office']['key'], shipping['products']['food']
+    identify_the_rest(db_cursor, pid)
+    lot = supplier_marked_lot(db_cursor, pid, 100, word)
+    assert lot['lot_id'] not in supplier_codes.confirmable(db_cursor, [pid])
+    assert 'supplier_lot_confirm' not in row(prepare(client, db_cursor, shipping, key, lot, None, None).json(), lot)
+    error(prepare(client, db_cursor, shipping, key, lot, 'supplier_lot', word), 422, 'SUPPLIER_LOT_CONFIRMATION_NOT_ALLOWED')
+
+
+def other_blank(cur, pid, client, actors):
+    return supplier_marked_lot(cur, pid, 60)
+
+
+def other_blank_no_stock(cur, pid, client, actors):
+    cur.execute('INSERT INTO lots(product_id,lot_code) VALUES(%s,%s)', (pid, 'EMPTY-' + uuid4().hex[:8].upper()))
+
+
+def other_unknown(cur, pid, client, actors):
+    return supplier_marked_lot(cur, pid, 60, 'UNKNOWN', identity='unidentified')
+
+
+def other_tbd(cur, pid, client, actors):
+    return supplier_marked_lot(cur, pid, 60, 'TBD')
+
+
+def other_received_without_a_number(cur, pid, client, actors):
+    return received(client, cur, pid, actors['owner']['key'])[0]        # nothing typed, and not "No lot on label"
+
+
+def other_merged_with_numbers_missing(cur, pid, client, actors):
+    survivor, source = supplier_marked_lot(cur, pid, 60, 'OTHER-1'), supplier_marked_lot(cur, pid, 20)
+    r = client.post('/admin/lots/merge', json={'source_lot_id': source['lot_id'], 'target_lot_id': survivor['lot_id'],
+                                               'reason': 'B54C test: same pallet, one label lost'}, headers=headers())
+    assert r.status_code == 200, r.text
+    assert supplier_codes.for_pick_list(cur, [survivor['lot_id']])[survivor['lot_id']].get('others_not_recorded')
+
+
+@pytest.mark.parametrize('other', [other_blank, other_blank_no_stock, other_unknown, other_tbd, other_received_without_a_number,
+                                   other_merged_with_numbers_missing])
+def test_another_lot_without_a_supplier_number_stops_the_method(client, db_cursor, shipping, actors, migrated, bag, monkeypatch, other):
+    key, pid = actors['office']['key'], shipping['products']['food']
+    p = prepare(client, db_cursor, shipping, key, bag, 'supplier_lot', NUMBER)
+    assert p.status_code == 200, p.text
+    other(db_cursor, pid, client, actors)
+    assert 'supplier_lot_confirm' not in row(prepare(client, db_cursor, shipping, key, bag, None, None).json(), bag)
+    r = prepare(client, db_cursor, shipping, key, bag, 'supplier_lot', NUMBER)
+    error(r, 422, 'SUPPLIER_LOT_OTHER_LOT_UNIDENTIFIED')
+    db_cursor.execute('SELECT name FROM products WHERE id=%s', (pid,))
+    name = db_cursor.fetchone()['name']
+    assert r.json()['detail']['message'] == (f'Another lot of {name} has no supplier lot number on file yet, so this number cannot '
+                                             'prove which lot this is. Confirm with the lot code shown on the screen.')
+    assert r.json()['detail']['message_es'].startswith(f'Otro lote de {name} todavía no tiene número de lote del proveedor')
+    # At Record the draft made earlier is refused the same way, stays prepared, and the lot code still records it.
+    before = ledger(db_cursor)
+    p = p.json()
+    r = commit(client, p, key, acknowledged_warnings=[w['code'] for w in p.get('warnings') or []])
+    error(r, 422, 'SUPPLIER_LOT_OTHER_LOT_UNIDENTIFIED')
+    assert ledger(db_cursor) == before
+    db_cursor.execute('SELECT status FROM write_tickets WHERE id=%s', (p['ticket_id'],))
+    assert db_cursor.fetchone()['status'] == 'prepared'
+    r = commit(client, p, key, acknowledged_warnings=[w['code'] for w in p.get('warnings') or []],
+               lot_confirmations=[{'lot_id': bag['lot_id'], 'method': 'full_code', 'value': bag['lot_code']}])
+    assert r.status_code == 200, r.text
+    # The rule is one switch: off, the number confirms again.
+    monkeypatch.setattr(supplier_codes, 'BLOCK_ON_UNIDENTIFIED', False)
+    assert prepare(client, db_cursor, shipping, key, bag, 'supplier_lot', NUMBER).status_code == 200
+    assert row(prepare(client, db_cursor, shipping, key, bag, None, None).json(), bag)['supplier_lot_confirm'] is True
+
+
+def test_a_lot_received_as_no_lot_on_label_or_on_another_product_does_not_stop_the_method(client, db_cursor, shipping, actors, migrated, bag):
+    key, pid = actors['office']['key'], shipping['products']['food']
+    received(client, db_cursor, pid, actors['owner']['key'], no_supplier_lot=True)
+    supplier_marked_lot(db_cursor, pid, 60, None, lot_type='commingled', listed=('A-1', 'A-2'))      # pooled, every number recorded
+    other_product = next(i for i in shipping['products'].values() if i != pid)
+    supplier_marked_lot(db_cursor, other_product, 60)                                                # blank, but another product
+    assert supplier_codes.unidentified_lots(db_cursor, pid, except_lot=bag['lot_id']) == set()
+    assert row(prepare(client, db_cursor, shipping, key, bag, None, None).json(), bag)['supplier_lot_confirm'] is True
+    assert prepare(client, db_cursor, shipping, key, bag, 'supplier_lot', NUMBER).status_code == 200
+
+
+def test_the_not_confirmed_message_names_the_bag_only_when_the_number_is_on_offer(client, db_cursor, shipping, actors, migrated, bag):
+    key, pid = actors['office']['key'], shipping['products']['food']
+    def said(lot):
+        blocker = next(b for b in prepare(client, db_cursor, shipping, key, lot, None, None).json()['blockers'] if b['code'] == 'LOT_NOT_CONFIRMED')
+        return blocker['message'], blocker['message_es']
+    en, es = said(bag)
+    assert en.endswith('type last four characters, full code, or record a pallet move, or type the supplier lot number from the bag.')
+    assert es.endswith('o registra un traslado de tarima, o escribe el número de lote del proveedor de la bolsa.')
+    pooled_lot = supplier_marked_lot(db_cursor, pid, 60, None, lot_type='commingled', listed=('A-1', 'A-2'))
+    en, es = said(pooled_lot)
+    assert en.endswith('type last four characters, full code, or record a pallet move.') and 'bag' not in en
+    assert es.endswith('o registra un traslado de tarima.') and 'bolsa' not in es
+    db_cursor.execute("DELETE FROM migration_markers WHERE name='132_confirm_by_supplier_lot'")
+    en, es = said(bag)
+    assert 'bag' not in en and 'bolsa' not in es and es.startswith('Confirma el lote')
+
+
+def test_photos_are_fetched_before_the_plant_locks_and_only_once(client, db_cursor, shipping, actors, migrated, bag, monkeypatch):
+    import attachments
+    key = actors['office']['key']
+    special = set().union(*(key_of(db_cursor, statement) for statement in lot_confirmation.RECORD_LOCKS))
+    photo = upload(client, key)
+    chosen = [{'lot_id': bag['lot_id'], 'quantity_lb': 40}]
+    def draft(method, value):
+        r = client.post('/ship/prepare', headers=headers(key), json={
+            'bol_reference': 'BOL-132-' + uuid4().hex[:6], 'customer_id': shipping['customer'], 'order_reference': 'B54C',
+            'product_id': shipping['products']['food'], 'quantity_lb': 40, 'lot_allocations': chosen, 'attachment_ids': [photo['id']],
+            'lot_confirmations': [{'lot_id': bag['lot_id'], 'method': method, 'value': value}]})
+        assert r.status_code == 200, r.text
+        return r.json()
+    p = draft('supplier_lot', NUMBER)
+    reads, real = [], attachments._volume
+    def volume():
+        reads.append(bool(advisory_locks(db_cursor) & special))      # were the plant locks held when storage was read?
+        return real()
+    monkeypatch.setattr(attachments, '_volume', volume)
+    result = record(client, p, key)
+    assert reads == [False]                                          # one read of the file, before the locks
+    assert special <= advisory_locks(db_cursor)
+    assert [a['id'] for a in result['attachments']] == [photo['id']]
+    db_cursor.execute('SELECT shipment_id FROM attachments WHERE id=%s', (photo['id'],))
+    assert db_cursor.fetchone()['shipment_id'] == result['shipment_id']
+
+
+def test_a_missing_photo_is_refused_before_any_plant_lock(client, db_cursor, shipping, actors, migrated, bag, monkeypatch):
+    import attachments
+    key = actors['office']['key']
+    special = set().union(*(key_of(db_cursor, statement) for statement in lot_confirmation.RECORD_LOCKS))
+    photo = upload(client, key)
+    r = client.post('/ship/prepare', headers=headers(key), json={
+        'bol_reference': 'BOL-132-' + uuid4().hex[:6], 'customer_id': shipping['customer'], 'order_reference': 'B54C',
+        'product_id': shipping['products']['food'], 'quantity_lb': 40, 'lot_allocations': [{'lot_id': bag['lot_id'], 'quantity_lb': 40}],
+        'attachment_ids': [photo['id']], 'lot_confirmations': [{'lot_id': bag['lot_id'], 'method': 'supplier_lot', 'value': NUMBER}]})
+    assert r.status_code == 200, r.text
+    p = r.json()
+    db_cursor.execute('SELECT storage_path FROM attachments WHERE id=%s', (photo['id'],))
+    (attachments._volume() / db_cursor.fetchone()['storage_path']).unlink()
+    before = ledger(db_cursor)
+    r = commit(client, p, key, acknowledged_warnings=[w['code'] for w in p.get('warnings') or []])
+    assert r.status_code == 502 and r.json()['detail']['error_code'] == 'STORAGE_FAILED', r.text
+    assert not advisory_locks(db_cursor) & special and ledger(db_cursor) == before
+
+
+def find_rows(node, receipt):
+    if isinstance(node, dict):
+        if node.get('receipt_number') == receipt and 'detail' in node:
+            yield node
+        for value in node.values():
+            yield from find_rows(value, receipt)
+    elif isinstance(node, list):
+        for value in node:
+            yield from find_rows(value, receipt)
+
+
+def test_the_receipt_and_the_shift_summary_say_what_was_typed_and_what_is_on_file(client, db_cursor, shipping, actors, migrated, bag):
+    key = actors['office']['key']
+    by_number = record(client, prepare(client, db_cursor, shipping, key, bag, 'supplier_lot', ' 4471b ').json(), key)
+    by_code = record(client, prepare(client, db_cursor, shipping, key, bag, 'full_code', bag['lot_code']).json(), key)
+    receipt = client.get('/receipts/' + by_number['receipt_number'], headers=headers(key)).json()
+    [confirmation] = [c for t in receipt['transactions'] for c in t['lot_confirmations']]
+    assert confirmation['method'] == 'supplier_lot' and confirmation['value'] == '4471b' and confirmation['matched_supplier_lot'] == NUMBER
+    assert confirmation['confirmed_by'] == 'Confirmed by supplier lot number 4471b (on file: 4471B)'
+    assert confirmation['confirmed_by_es'] == 'Confirmado con el número de lote del proveedor 4471b (registrado: 4471B)'
+    other = client.get('/receipts/' + by_code['receipt_number'], headers=headers(key)).json()
+    [plain] = [c for t in other['transactions'] for c in t['lot_confirmations']]
+    assert plain['method'] == 'full_code' and not {'matched_supplier_lot', 'confirmed_by', 'confirmed_by_es'} & set(plain)
+    doc = client.get('/reports/shift-summary', headers=headers(key))
+    assert doc.status_code == 200, doc.text
+    [shown] = list(find_rows(doc.json(), by_number['receipt_number']))
+    assert shown['detail']['lot_confirmations'] == [{
+        'lot': shown['detail']['lot_confirmations'][0]['lot'], 'method': 'supplier_lot', 'value': '4471b', 'matched_supplier_lot': NUMBER,
+        'confirmed_by': confirmation['confirmed_by'], 'confirmed_by_es': confirmation['confirmed_by_es']}]
+    assert shown['detail']['lot_confirmations'][0]['lot']['id'] == bag['lot_id']
+    [usual] = list(find_rows(doc.json(), by_code['receipt_number']))
+    assert 'lot_confirmations' not in usual['detail']
+
+
+def test_without_database_change_132_receipts_and_the_shift_summary_read_as_before(client, db_cursor, shipping, actors, bag):
+    key = actors['office']['key']
+    done = record(client, prepare(client, db_cursor, shipping, key, bag, 'full_code', bag['lot_code']).json(), key)
+    db_cursor.execute("SELECT count(*) AS n FROM information_schema.columns WHERE table_name='transaction_lot_confirmations' AND column_name='matched_supplier_lot'")
+    assert db_cursor.fetchone()['n'] == 0 and not lot_confirmation.supplier_lot_live(db_cursor)      # the column is not there
+    receipt = client.get('/receipts/' + done['receipt_number'], headers=headers(key))
+    assert receipt.status_code == 200, receipt.text
+    [plain] = [c for t in receipt.json()['transactions'] for c in t['lot_confirmations']]
+    assert set(plain) == {'lot_id', 'method', 'value', 'actor_id', 'move_id', 'created_at'}
+    doc = client.get('/reports/shift-summary', headers=headers(key))
+    assert doc.status_code == 200, doc.text
+    [usual] = list(find_rows(doc.json(), done['receipt_number']))
+    assert 'lot_confirmations' not in usual['detail']
+
+
+def ship_body(data, qty=10):
+    return {'bol_reference': 'BOL-RACE-' + uuid4().hex[:6], 'customer_id': data['customer'], 'order_reference': 'B54C-RACE',
+            'product_id': data['products']['food'], 'quantity_lb': qty,
+            'lot_allocations': [{'lot_id': data['bag']['lot_id'], 'quantity_lb': qty}],
+            'lot_confirmations': [{'lot_id': data['bag']['lot_id'], 'method': 'supplier_lot', 'value': NUMBER}]}
+
+
+def test_a_found_entry_of_the_product_waits_for_the_record(two_connections, monkeypatch):
+    import main
+    import psycopg2
+    world = two_connections
+    http, data = world['http'], world['data']
+    body = {'occurred_at': main.get_plant_now().isoformat(), 'product_id': data['products']['food'], 'quantity': 5,
+            'reason_code': 'physical_count', 'lot_code': 'B54C-FOUND-' + uuid4().hex[:8].upper(), 'supplier_lot_code': NUMBER}
+    r = http.post('/inventory/found/prepare', json=body, headers=headers())
+    assert r.status_code == 200, r.text
+    draft = r.json()
+    shipped, found_answer, ship = held_record(world, monkeypatch, lambda: commit(
+        http, draft, None, acknowledged_warnings=[w['code'] for w in draft.get('warnings') or []]))
+    assert shipped.status_code == 200, shipped.text
+    assert found_answer.status_code == 200, found_answer.text
+    # The found lot now stands beside the bag's lot: by its number or by having none on file, the method stops.
+    again = http.post('/ship/prepare', json=ship | {'bol_reference': 'BOL-NEXT-' + uuid4().hex[:6]}, headers=headers(world['keys']['office']))
+    assert again.status_code == 422 and again.json()['detail']['error_code'] in ('SUPPLIER_LOT_ON_SEVERAL_LOTS', 'SUPPLIER_LOT_OTHER_LOT_UNIDENTIFIED'), again.text
+
+
+def stray_lot(world, number):
+    """A second lot of the product with another number, committed."""
+    import psycopg2
+    from psycopg2.extras import RealDictCursor
+    with psycopg2.connect(world['url']) as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+        return supplier_marked_lot(cur, world['data']['products']['food'], 60, number)
+
+
+def test_a_supplier_lot_correction_ticket_waits_for_the_record(two_connections, monkeypatch):
+    import psycopg2
+    world = two_connections
+    http, pid = world['http'], world['data']['products']['food']
+    stray = stray_lot(world, 'ZZ-' + uuid4().hex[:6].upper())
+
+    def product_type(value):
+        with psycopg2.connect(world['url']) as conn, conn.cursor() as cur:
+            cur.execute('SELECT type FROM products WHERE id=%s', (pid,))
+            was = cur.fetchone()[0]
+            cur.execute('UPDATE products SET type=%s WHERE id=%s', (value, pid))
+        return was
+    was = product_type('ingredient')          # supplier lot corrections are for purchased ingredients
+    try:
+        r = http.post(f"/lots/{stray['lot_id']}/supplier-lot/prepare", headers=headers(), json={
+            'supplier_lot_code': NUMBER, 'reason_code': 'data_entry_error', 'note': 'Supplier label read again.'})
+        assert r.status_code == 200, r.text
+        draft = r.json()
+        shipped, corrected, body = held_record(world, monkeypatch, lambda: commit(
+            http, draft, None, acknowledged_warnings=[w['code'] for w in draft.get('warnings') or []]))
+        assert shipped.status_code == 200, shipped.text
+        assert corrected.status_code == 200, corrected.text
+        refused_next(world, body)
+    finally:
+        product_type(was)
+
+
+def test_the_old_supplier_lot_route_waits_for_the_record(two_connections, monkeypatch):
+    world = two_connections
+    http = world['http']
+    stray = stray_lot(world, 'ZZ-' + uuid4().hex[:6].upper())
+    shipped, patched, body = held_record(world, monkeypatch, lambda: http.patch(
+        f"/lots/{stray['lot_code']}/supplier-lot", json={'supplier_lot_code': NUMBER}, headers=headers()))
+    assert shipped.status_code == 200, shipped.text
+    assert patched.status_code == 200, patched.text
+    refused_next(world, body)
+
+
+def test_when_a_receipt_holds_the_plant_lock_the_record_is_refused_and_can_be_tried_again(two_connections, monkeypatch):
+    import psycopg2
+    world = two_connections
+    http, data, key = world['http'], world['data'], world['keys']['office']
+    r = http.post('/ship/prepare', json=ship_body(data), headers=headers(key))
+    assert r.status_code == 200, r.text
+    p = r.json()
+    monkeypatch.setattr(lot_confirmation, 'PLANT_LOCK_WAIT', '300ms')
+    holder = psycopg2.connect(world['url'])
+    try:
+        with holder.cursor() as cur:
+            cur.execute('SELECT pg_advisory_xact_lock(1)')            # a receipt in progress
+        busy = commit(http, p, key, acknowledged_warnings=[w['code'] for w in p.get('warnings') or []])
+        assert busy.status_code == 409 and busy.json()['detail']['error_code'] == 'SUPPLIER_LOT_PLANT_BUSY', busy.text
+        assert busy.json()['detail']['message'] == ('A delivery or found entry is being recorded right now, so FL could not check the '
+                                                    'supplier lot number. Nothing was recorded. Tap Record again in a moment.')
+        assert busy.json()['detail']['message_es'].endswith('No se registró nada. Toca Registrar otra vez en un momento.')
+        with psycopg2.connect(world['url']) as conn, conn.cursor() as cur:
+            cur.execute('SELECT status FROM write_tickets WHERE id=%s', (p['ticket_id'],))
+            assert cur.fetchone()[0] == 'prepared'
+            cur.execute('SELECT count(*) FROM shipments WHERE ticket_id=%s', (p['ticket_id'],))
+            assert cur.fetchone()[0] == 0
+    finally:
+        holder.rollback()
+        holder.close()
+    done = commit(http, p, key, acknowledged_warnings=[w['code'] for w in p.get('warnings') or []])
+    assert done.status_code == 200, done.text                         # the same draft, once the receipt is through

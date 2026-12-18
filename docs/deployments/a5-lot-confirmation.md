@@ -216,19 +216,61 @@ the methods above and answer 422.
   `SUPPLIER_LOT_CONFIRMATION_UNAVAILABLE`, and no draft offers the choice);
 - the lot is one supplier lot by `supplier_codes.for_pick_list` (kind `supplier`): never a
   pooled lot, merged stock from different supplier lots, "No lot on label" or a placeholder
-  (422 `SUPPLIER_LOT_CONFIRMATION_NOT_ALLOWED`);
+  (422 `SUPPLIER_LOT_CONFIRMATION_NOT_ALLOWED`). A placeholder is anything
+  `supplier_codes.not_a_number` refuses: blank, the older words, a value with no letter or
+  digit (`?`, `-`), or a word of `supplier_codes.PLACEHOLDER_CODES` (TBD, NONE, PENDING ...;
+  the one list the supplier lot correction ticket also uses);
 - the typed value equals that number, trimmed and ignoring case (422
-  `LOT_CONFIRMATION_MISMATCH`, as for a wrong lot code);
-- no other lot of the same product carries the number (`supplier_codes.lots_carrying`; 422
-  `SUPPLIER_LOT_ON_SEVERAL_LOTS`). Every lot of the product that still exists counts, also
-  one with no stock left, and a merged lot through the lot that holds its stock.
+  `LOT_CONFIRMATION_MISMATCH`, as for a wrong lot code). This comparison is strict on purpose:
+  typing `4471-B` does not confirm a lot with `4471B` on file;
+- no other lot of the same product carries the number in any folded form
+  (`supplier_codes.lots_carrying`; 422 `SUPPLIER_LOT_ON_SEVERAL_LOTS`). Every lot of the
+  product that still exists counts, also one with no stock left, and a merged lot through
+  the lot that holds its stock;
+- no other lot of the same product is without a supplier lot number on file
+  (`supplier_codes.unidentified_lots`; 422 `SUPPLIER_LOT_OTHER_LOT_UNIDENTIFIED`). See below.
+
+**Folded forms** (`supplier_codes.forms`). Two numbers on two lots count as the same number
+when they share any form. Folding more only makes the method refuse.
+
+1. Letters and digits only; case and accents ignored: `4471-B`, `4471 b`, `4471B.` are `4471B`.
+2. A leading `LOT` or `LOTE` is also tried without it: `LOT 4471B`.
+3. After `LOT`/`LOTE`, a leading `NUMBER`, `NUMERO`, `NUM`, `NO` or `N` is also tried without
+   it: `LOT NO 4471B`, `Lote Núm. 4471B`.
+4. A leading `L` before a digit is also tried without it: `L#4471B`, `L4471B`.
+5. Leading zeros are dropped from every form: `04471B`.
+
+A different letter or digit anywhere else is a different number: `4471C`, `4471`, `44710B`,
+`B4471` and `14471B` do not fold with `4471B`. The Ship pick list is not folded: it shows
+each number as it is on file.
+
+**Another lot without a number** (`supplier_codes.unidentified_lots`). This is the cautious
+choice, built while the owner's answer is pending. While another lot of the product that
+still exists has no supplier lot number on file, the method is neither offered nor accepted
+for any lot of that product: the bag could be from that lot. A lot counts as without a number
+when nothing is on file for it (blank, UNKNOWN, TBD and the like, with or without stock, also
+a lot made by Make or Pack), or when it is merged stock whose other numbers were not recorded.
+A lot received as "No lot on label" does not count, nor does a pooled lot with all its
+numbers recorded. The person reads: "Another lot of {product} has no supplier lot number on
+file yet, so this number cannot prove which lot this is. Confirm with the lot code shown on
+the screen." To switch the rule off, set `supplier_codes.BLOCK_ON_UNIDENTIFIED = False`;
+nothing else decides it.
 
 The check runs at prepare and again at Record. A refusal at Record leaves the draft
 prepared, so the lot code from the screen can still confirm it. The draft marks each lot
 that qualifies (`input_plan[].supplier_lot_confirm: true`) and `dashboard/ledger-ticket.js`
-offers "Supplier lot number on the bag" only for those. Stored in
+offers "Supplier lot number on the bag" only for those; the words above the box then read
+"Type the supplier lot number from the bag". The "not confirmed" message names the bag only
+for a lot where the choice is on offer. Stored in
 `transaction_lot_confirmations`: `method='supplier_lot'`, `value` as typed,
-`matched_supplier_lot` (the number on file) and `actor_id`. Nothing about which lot is
+`matched_supplier_lot` (the number on file) and `actor_id`. Where 132's column exists the receipt read
+(`lot_confirmation.receipt_evidence`) and the shift summary read (`shift_receipts.load`) return
+`matched_supplier_lot` and `confirmed_by` / `confirmed_by_es` ("Confirmed by supplier lot
+number <typed> (on file: <matched>)") for such a confirmation; the receipt page shows the
+sentence, and the shift summary carries it in the shipment's `detail.lot_confirmations`.
+Other confirmations, and every read on a database without 132, are unchanged. (The reads look
+at the column, not the marker, so evidence already stored stays readable if the marker alone
+is removed to switch the choice off.) Nothing about which lot is
 taken, the pounds or the posting changes. Undo: `migrations/down/132_confirm_by_supplier_lot_down.sql`
 (refuses once such a confirmation exists; removing the marker alone switches the choice off).
 
@@ -249,6 +291,14 @@ correction ticket likewise takes its lock only at Record.
 | `pg_advisory_xact_lock(1)` | every receipt (ticket and old `/receive`) | a new lot, or a number added to a lot, by a receipt |
 | `pg_advisory_xact_lock(2)` | every found entry | a new lot from a found entry |
 | `lot_confirmation.NUMBER_WRITES_LOCK` | supplier lot correction ticket, `PATCH /lots/{lot_code}/supplier-lot`, `POST /lots/{lot_id}/reassign` (only with marker 132) | a corrected number, or a lot moved in from another product |
+
+The photos of such a shipment are fetched from storage and checked before the locks are
+taken (`attachments.fetch_ahead`; the bytes are reused later), so the locks cover database
+work only: a receipt can wait for one ship Record's database work, never for storage. The
+Record itself waits at most `lot_confirmation.PLANT_LOCK_WAIT` (4 seconds) for a receipt or
+found entry in progress. After that the person reads "A delivery or found entry is being
+recorded right now, so FL could not check the supplier lot number. Nothing was recorded. Tap
+Record again in a moment." (409 `SUPPLIER_LOT_PLANT_BUSY`); the draft stays prepared.
 
 Receipts, found entries and those three routes wait until the shipment has committed, then go
 through; the next confirmation by that number is refused (`SUPPLIER_LOT_ON_SEVERAL_LOTS`).

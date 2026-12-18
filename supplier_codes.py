@@ -9,6 +9,8 @@ once, and a delivery on a lot that is already there adds the numbers the lot did
 """
 
 import logging
+import re
+import unicodedata
 
 import psycopg2
 import psycopg2.errors
@@ -33,6 +35,56 @@ def missing(code):
 def no_number(code):
     """Blank, a placeholder or one of the older words, exactly: nothing a screen may show as a supplier lot."""
     return missing(code) or ' '.join((code or '').split()).upper().rstrip('. ') in WORDS
+
+
+# Words that stand for "no supplier lot", compared as letters and digits only. One list:
+# the supplier lot correction ticket refuses them, and no lot is confirmed by one (132).
+PLACEHOLDER_CODES = frozenset({'NA', 'UNKNOWN', 'UNIDENTIFIED', 'NONE', 'NULL', 'TBD',
+                               'PENDING', 'NOTAVAILABLE', 'NOTAPPLICABLE'})
+
+
+def _plain(code):
+    """Letters and digits only, upper case, accents dropped."""
+    text = unicodedata.normalize('NFKD', code or '')
+    return re.sub(r'[^A-Z0-9]', '', ''.join(c for c in text if not unicodedata.combining(c)).upper())
+
+
+def not_a_number(code):
+    """Nothing that can prove a lot (132): what `no_number` refuses, a value with no letter or digit
+    (`?`, `-`), or a placeholder word (TBD, NONE, PENDING ...). The pick list keeps `no_number`:
+    it shows what is on file."""
+    plain = _plain(code)
+    return no_number(code) or not plain or plain in PLACEHOLDER_CODES
+
+
+def forms(code):
+    """Every folded form of a supplier lot number, for the question "could these two be the same
+    number on two bags?" (132). Two numbers count as the same when they share ANY form. Folding
+    more is the cautious direction: it only makes the number refuse to prove a lot.
+      1. letters and digits only, case and accents ignored      4471-B, 4471 b, 4471B.  -> 4471B
+      2. a leading LOT or LOTE is also tried without it          LOT 4471B, Lote: 4471B  -> 4471B
+      3. after LOT/LOTE, a leading NUMBER, NUMERO, NUM, NO or N is also tried without it
+                                                                 LOT NO 4471B, LOTE NUM. 4471B
+      4. a leading L before a digit is also tried without it     L#4471B, L4471B         -> 4471B
+      5. leading zeros are dropped from every form               04471B, LOT 004471B     -> 4471B
+    A different letter or digit anywhere else is a different number: 4471B, 4471C, 4471, 44710B
+    and B4471 share no form."""
+    plain = _plain(code)
+    found = {plain}
+    for word in ('LOTE', 'LOT'):
+        if plain.startswith(word):
+            rest = plain[len(word):]
+            found.add(rest)
+            for more in ('NUMBER', 'NUMERO', 'NUM', 'NO', 'N'):
+                if rest.startswith(more):
+                    found.add(rest[len(more):])
+    if re.match(r'L\d', plain):
+        found.add(plain[1:])
+    return {form.lstrip('0') or '0' for form in found if form}
+
+
+def same_number(a, b):
+    return bool(forms(a) & forms(b))
 
 
 def by_lot(cur, lot_ids):
@@ -234,35 +286,78 @@ def _pick_list(cur, ids):
     return out
 
 
-def confirmable(cur, product_ids):
-    """{lot_id: number} for the lots a person may confirm by the supplier lot number on the bag
-    (owner, 2026-12-17): the lot is one supplier lot by the `for_pick_list` rule (never pooled,
-    merged-pooled or "No lot on label"), and no other lot of the same product carries that number.
+# 132, cautious choice pending the owner's answer: while ANOTHER lot of the product has no supplier
+# lot number on file, a number on a bag cannot prove which lot the bag is from (the bag could be
+# from that lot). Switch it off here; `unidentified_lots` is the only place that decides it.
+BLOCK_ON_UNIDENTIFIED = True
 
-    Every lot of the product that still exists counts, also one with no stock left: a bag of
-    an emptied lot can still stand in the warehouse, so its number is never proof of another lot.
-    A lot merged into another is counted through the lot that holds its stock. Numbers are
-    compared as this module compares them everywhere: trimmed, case ignored.
-    Read-only. On a database without the supplier lot tables the answer is {} (nothing confirmable)."""
+
+def _unidentified(mark):
+    """True for a lot whose supplier lot number FL does not know: nothing on file (blank, UNKNOWN,
+    TBD ...) or merged stock where some of the numbers were not recorded. A lot received as
+    "No lot on label" is known to have none and is not unidentified."""
+    if mark is None:
+        return True
+    if mark['kind'] == 'supplier':
+        return not_a_number(mark['code'])
+    return mark['kind'] == 'pooled' and bool(mark.get('others_not_recorded'))
+
+
+def _numbers(mark):
+    codes = [mark['code']] if mark['kind'] == 'supplier' else mark.get('codes') or []
+    return [code for code in codes if not not_a_number(code)]
+
+
+def _survey(cur, product_ids):
+    """{product_id: {lot_id: mark or None}} for every lot of the products that still exists (not merged)."""
     ids = sorted({i for i in product_ids if i is not None})
     if not ids:
         return {}
     cur.execute("SELECT id, product_id FROM lots WHERE product_id=ANY(%s) AND status IS DISTINCT FROM 'merged'", (ids,))
     product_of = {row['id']: row['product_id'] for row in cur.fetchall()}
     marks = for_pick_list(cur, list(product_of))
-    carried = {}
-    for lot_id, mark in marks.items():
-        for code in ([mark['code']] if mark['kind'] == 'supplier' else mark.get('codes') or []):
-            carried.setdefault((product_of[lot_id], code.strip().casefold()), set()).add(lot_id)
-    return {lot_id: mark['code'] for lot_id, mark in marks.items() if mark['kind'] == 'supplier'
-            and carried[(product_of[lot_id], mark['code'].strip().casefold())] == {lot_id}}
+    out = {}
+    for lot_id, product_id in product_of.items():
+        out.setdefault(product_id, {})[lot_id] = marks.get(lot_id)
+    return out
+
+
+def unidentified_lots(cur, product_id, *, except_lot=None, lots=None):
+    """Ids of the OTHER lots of the product that have no supplier lot number on file (see `_unidentified`).
+    Empty when the rule is switched off."""
+    if not BLOCK_ON_UNIDENTIFIED:
+        return set()
+    if lots is None:
+        lots = _survey(cur, [product_id]).get(product_id, {})
+    return {lot_id for lot_id, mark in lots.items() if lot_id != except_lot and _unidentified(mark)}
+
+
+def confirmable(cur, product_ids):
+    """{lot_id: number} for the lots a person may confirm by the supplier lot number on the bag
+    (owner, 2026-12-17): the lot is one supplier lot by the `for_pick_list` rule (never pooled,
+    merged-pooled, "No lot on label" or a placeholder word), no other lot of the same product
+    carries that number in any folded form (`forms`), and no other lot of the product is without
+    a supplier lot number on file (`unidentified_lots`).
+
+    Every lot of the product that still exists counts, also one with no stock left: a bag of
+    an emptied lot can still stand in the warehouse, so its number is never proof of another lot.
+    A lot merged into another is counted through the lot that holds its stock.
+    Read-only. On a database without the supplier lot tables the answer is {} (nothing confirmable)."""
+    out = {}
+    for product_id, lots in _survey(cur, product_ids).items():
+        for lot_id, mark in lots.items():
+            if not mark or mark['kind'] != 'supplier' or not_a_number(mark['code']):
+                continue
+            if any(same_number(mark['code'], code) for other, theirs in lots.items() if other != lot_id and theirs
+                   for code in _numbers(theirs)):
+                continue
+            if unidentified_lots(cur, product_id, except_lot=lot_id, lots=lots):
+                continue
+            out[lot_id] = mark['code']
+    return out
 
 
 def lots_carrying(cur, product_id, number):
-    """How many lots of the product carry this supplier lot number (see `confirmable`)."""
-    cur.execute("SELECT id FROM lots WHERE product_id=%s AND status IS DISTINCT FROM 'merged'", (product_id,))
-    key, count = (number or '').strip().casefold(), 0
-    for mark in for_pick_list(cur, [row['id'] for row in cur.fetchall()]).values():
-        codes = [mark['code']] if mark['kind'] == 'supplier' else mark.get('codes') or []
-        count += any(code.strip().casefold() == key for code in codes)
-    return count
+    """How many lots of the product carry this supplier lot number in any folded form (see `forms`)."""
+    lots = _survey(cur, [product_id]).get(product_id, {})
+    return sum(any(same_number(number, code) for code in _numbers(mark)) for mark in lots.values() if mark)

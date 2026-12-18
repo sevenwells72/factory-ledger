@@ -7,11 +7,11 @@ from psycopg2.extras import Json
 import exceptions_enforcement as a3b
 import lot_confirmation as a5
 import permissions
+import supplier_codes
 
 
-# Words that stand for "no supplier lot", compared as letters and digits only.
-PLACEHOLDER_CODES = frozenset({'NA', 'UNKNOWN', 'UNIDENTIFIED', 'NONE', 'NULL', 'TBD',
-                               'PENDING', 'NOTAVAILABLE', 'NOTAPPLICABLE'})
+# Words that stand for "no supplier lot", compared as letters and digits only. The one list is in supplier_codes.
+PLACEHOLDER_CODES = supplier_codes.PLACEHOLDER_CODES
 
 
 def supplier_code(value):
