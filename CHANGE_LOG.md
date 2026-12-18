@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 00:47 — Daily pouch dates and crumb bag counts
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`, `main.py`, `packing_day.py`, `tests/test_packing_day.py`, `tests/test_update_notice.js`, `ticket_actions.py`, `write_tickets.py`
+- **What changed:** Group daily packing lots, store printer and delivery details, and show repacking loss with posted-only lookup.
+- **Why:** B63 and B64, cards 04.3 to 04.5, pull request 435.
+
+---
+
 ## 2026-12-18 00:19 — Refresh staff guides for December 17
 - **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`, `docs/operating-model/arturo-december-17.md`, `docs/operating-model/luz-december-17.md`
 - **What changed:** Update staff tasks, access and daily checks. Add separate English change sheets for Arturo and Luz with future work clearly marked.
