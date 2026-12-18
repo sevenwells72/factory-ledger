@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 01:29 — Work queue brought up to date after six releases; four new questions on the waiting list
+- **File(s) changed:** `docs/process/WORK-QUEUE.md`, `docs/process/WAITING-ON-PEOPLE.md`
+- **What changed:** WORK-QUEUE.md rewritten as of 2026-12-18 1:30 AM: the five live releases, the four release groups being prepared (428, 434, 431, 445) with what each holds, what it still needs and who prepares it; every lane with what is built and what is left; the seven pull requests Codex built tonight with their review state; process jobs; who waits on whom. WAITING-ON-PEOPLE.md gains the questions of issues 438, 439, 446 and 448 and the wording of pull request 444. Replaces the draft update in pull request 376.
+- **Why:** Michael's job 5 of 2026-12-18
+
+---
+
 ## 2026-12-18 00:51 — List of everything waiting on Arturo, Luz and Michael
 - **File(s) changed:** `docs/process/WAITING-ON-PEOPLE.md`
 - **What changed:** New file docs/process/WAITING-ON-PEOPLE.md: ten short questions for Arturo in order of importance, one for Luz, and thirteen open decisions for Michael with a recommendation each. Taken from the master tracker, the open question issues and board cards A31, A36, A39, A50 and A56. Nothing was sent to anyone.
