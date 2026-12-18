@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:25 — Prompt to print the shipping papers, and Ship waits for reprinted papers after a change (B69)
+- **File(s) changed:** `bill_of_lading.py`, `packing_list.py`, `main.py`, `pallet_entry.py`, `ship_tickets.py`, `134_reprint_papers.sql`, `134_reprint_papers_down.sql`, `dashboard.js`, `pallets.js`, `so-detail.css`, `index.html`, `pallets.html`, `test_reprint_papers.py`, `test_reprint_papers_ui.js`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** Each shipping paper of an order (packing slip, bill of lading) now reads not printed yet, printed (time, person, version) or changed since printing, on the order page and the Pallets page. A Ready order whose papers are not printed or have changed shows a prompt with both print buttons. Database change 134 adds only a switch: with it, recording a shipment is refused (PAPERS_CHANGED) while a paper that was printed has changed, until it is printed again; papers never printed do not block; a fault in the check never blocks a shipment; voids are never blocked. The packing slip's data collection moved to packing_list.py unchanged. Without 133 nothing of this exists; without 134 nothing is refused
+- **Why:** Requirement B69 of the Pallets lane
+
+---
+
 ## 2026-12-17 21:37 — CNS bill of lading in two copies and a record of printed papers (B29)
 - **File(s) changed:** `bill_of_lading.py`, `133_shipping_papers.sql`, `133_shipping_papers_down.sql`, `main.py`, `packing_list.py`, `pallet_entry.py`, `permissions.py`, `dashboard.js`, `pallets.js`, `so-detail.css`, `index.html`, `pallets.html`, `test_bill_of_lading.py`, `test_bill_of_lading_ui.js`, `routes.jsonl`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
 - **What changed:** New bill of lading PDF with the content Michael decided on 2026-12-17: shipper, ship-to, order number, customer PO, date, carrier typed at printing, one line per pallet line (product, count, date on the label), totals of pallets, cases and product weight, signature lines for driver and CNS, print time, person and version; two copies in one PDF; no lot numbers. New add-only table order_paper_prints (database change 133) records every printed bill and, for a named person on the dashboard, every packing slip, with version, who, when and a fingerprint of what the paper showed. The slip footer shows who printed it and the version. Nothing is enforced yet. Without 133 nothing changes

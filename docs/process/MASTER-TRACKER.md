@@ -9,9 +9,9 @@ The one list of everything left to finish. The 81 requirements come from the Dec
 | Status | Count |
 |---|---|
 | LIVE | 38 |
-| BUILT, WAITING | 4 |
+| BUILT, WAITING | 5 |
 | PARTLY BUILT | 22 |
-| NOT STARTED | 10 |
+| NOT STARTED | 9 |
 | REPLACED | 7 |
 | **All** | **81** |
 
@@ -91,7 +91,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B66 | Notify people about order changes | PARTLY BUILT | Pallets and shipping papers | `order_notices.py` covers Ready, changes, cancellations and reminders. Ready short and missed-date risks are missing. | B27, B18, B20 |
 | B67 | Remove Ready cases from free stock | LIVE |  | `test_stock_check.py` reserves Ready quantities first using order amounts. | B11, B28 for actual counts |
 | B68 | Open a linked order for the balance | LIVE |  | Live with release group 4. `ship_balances.py` splits a confirmed short first shipment and tells Luz. Older partial orders stay unchanged. | B27, B18, #358 |
-| B69 | Prompt, log and enforce reprints | NOT STARTED | Pallets and shipping papers | `main.py` has no print version check or pallet correction before shipment. | B29, B27, B28 |
+| B69 | Prompt, log and enforce reprints | BUILT, WAITING | Pallets and shipping papers | Built on top of B29: each paper reads not printed, printed, or changed since printing; a Ready order prompts to print; with database change 134 (a switch only) a shipment waits until changed papers are printed again. Needs review, staging proof and Michael's yes. | B29, B27, B28 |
 | B70 | Record which paper was signed | PARTLY BUILT | Pallets and shipping papers | Choice of paper type (bill of lading, pickup receipt, packing slip) and its number went live on 2026-12-17 (pull request 348). Re-check what is still missing. | B19, B18, B29 |
 | B71 | Check Ready orders at day end | LIVE |  | `ready_check.py` records still there or shipped for Arturo. | B27 |
 | B72 | Tell Luz what shipped | LIVE |  | `order_notices.py` sends actual shipped lines for invoicing. | B18, B35 later |
