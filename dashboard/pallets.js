@@ -144,7 +144,9 @@
   function papers(){
     const state=data.papers;if(!state||!data.bill_of_lading_available)return;
     const box=ui.el('section',undefined,content);box.className='notice-item '+(data.papers_prompt?'unread':'read');box.dataset.papers='';
-    if(data.papers_prompt){const h=ui.el('h2',ui.t('Ready. Print the packing slip and the bill of lading.','Listo. Imprime la lista de empaque y el conocimiento de embarque.'),box);h.dataset.papersPrompt='';}
+    // With no pallet on the floor there is no bill of lading to print: the words ask for the slip only.
+    if(data.papers_prompt){const h=ui.el('h2',state.bill_of_lading?.state==='none'?ui.t('Ready. Print the packing slip.','Listo. Imprime la lista de empaque.')
+      :ui.t('Ready. Print the packing slip and the bill of lading.','Listo. Imprime la lista de empaque y el conocimiento de embarque.'),box);h.dataset.papersPrompt='';}
     else ui.el('h2',ui.t('Shipping papers','Papeles de envío'),box);
     for(const name of ['packing_slip','bill_of_lading']){const paper=state[name];if(!paper)continue;
       const words=paperWords(name,paper);const p=ui.el('p',ui.t(words[0],words[1]),box);p.dataset.paper=name;p.dataset.state=paper.state;}

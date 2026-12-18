@@ -61,7 +61,8 @@ test('Pallets page: the words in Spanish', async () => {
   assert.equal(p.find('papersEnforced').textContent, 'FL no registrará el envío hasta que se impriman de nuevo los papeles que cambiaron.');
   assert.equal(p.find('slipPrint').textContent, 'Imprimir lista de empaque'); assert.equal(p.find('papersBill').textContent, 'Imprimir conocimiento de embarque');
   assert.equal(p.find('slipPrint').className, 'primary'); assert.notEqual(p.find('papersBill').className, 'primary');   // only the paper that waits stands out
-  const none = await run([page({ pallets: [], status: 'none', papers: { packing_slip: never, bill_of_lading: { ...never, state: 'none' } }, papers_prompt: false })], { lang: 'es' });
+  const none = await run([page({ pallets: [], status: 'none', papers: { packing_slip: never, bill_of_lading: { ...never, state: 'none' } }, papers_prompt: true })], { lang: 'es' });
+  assert.equal(none.find('papersPrompt').textContent, 'Listo. Imprime la lista de empaque.');   // no pallet on the floor: no bill to ask for
   assert.deepEqual(none.lines().map(l => l[2]), ['Lista de empaque: aún no se imprime.', 'Conocimiento de embarque: nada que imprimir, no hay tarimas en el piso.']);
 });
 
@@ -166,6 +167,8 @@ test('order page: one line per paper, and the Ready words when FL says so', () =
   assert.match(printed, />Packing slip: printed at 20:10 by Arturo, version 2\.<\/span>/);
   assert.match(printed, />Bill of lading: nothing to print, no pallet is on the floor\.<\/span>/);
   assert.doesNotMatch(printed, /will not record/);                            // nothing changed: nothing is refused
+  // Ready by an older hand tick, no pallet on the floor: there is no bill to ask for.
+  assert.match(state({ papers: { packing_slip: never, bill_of_lading: { ...never, state: 'none' } }, papers_prompt: true }), /<strong class="so-papers-prompt">Ready\. Print the packing slip\.<\/strong>/);
   assert.match(state({ papers: { packing_slip: paper('shipped', 1), bill_of_lading: paper('none', 1) } }), />Packing slip: printed at 20:10 by Arturo, version 1\.<\/span>/);
 });
 

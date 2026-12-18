@@ -4192,7 +4192,8 @@
       : paper.state === 'changed' ? names[name] + ': the order changed after printing. Print it again.'
       : names[name] + ': printed ' + SOList.stamp(paper.printed_at) + ' by ' + (paper.printed_by || 'name not recorded') + ', version ' + paper.version + '.';
     let html = `<div class="so-paper-state${data.papers_prompt ? ' so-paper-state-due' : ''}" role="status">`;
-    if (data.papers_prompt) html += '<strong class="so-papers-prompt">Ready. Print the packing slip and the bill of lading.</strong>';
+    // With no pallet on the floor there is no bill of lading to print: the words ask for the slip only.
+    if (data.papers_prompt) html += '<strong class="so-papers-prompt">' + (papers.bill_of_lading?.state === 'none' ? 'Ready. Print the packing slip.' : 'Ready. Print the packing slip and the bill of lading.') + '</strong>';
     for (const name of ['packing_slip', 'bill_of_lading']) {
       const paper = papers[name];
       if (paper) html += `<span class="so-paper-line" data-paper="${escAttr(name)}" data-state="${escAttr(paper.state)}">${escHtml(words(name, paper))}</span>`;
