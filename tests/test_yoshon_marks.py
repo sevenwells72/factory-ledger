@@ -206,11 +206,17 @@ def test_no_historical_default_restriction(client, db_cursor, marked, actors):
     key = actors['floor']['key']
     made = confirmed_commit(client, prepare(client, '/make/prepare', make_body(w['regular']), key), key).json()
     assert made['lot_id'] in kosher_oats.regular_output_ids(db_cursor)
-    for marker in ('103_yoshon_receiving','126_yoshon_marks'):
-        db_cursor.execute('SAVEPOINT cutoff')
-        db_cursor.execute('UPDATE migration_markers SET applied_at=clock_timestamp() WHERE name=%s', (marker,))
-        assert made['lot_id'] not in kosher_oats.regular_output_ids(db_cursor)
-        db_cursor.execute('ROLLBACK TO cutoff')
+    # Issue 433 (Michael, 2026-12-18): a Regular oats lot counts whatever its receiving date,
+    # so an oats lot older than the Yoshon receiving step (103) still marks the batch.
+    db_cursor.execute('SAVEPOINT cutoff')
+    db_cursor.execute("UPDATE migration_markers SET applied_at=clock_timestamp() WHERE name='103_yoshon_receiving'")
+    assert made['lot_id'] in kosher_oats.regular_output_ids(db_cursor)
+    db_cursor.execute('ROLLBACK TO cutoff')
+    # A Make entered before 126 was applied is never looked at.
+    db_cursor.execute('SAVEPOINT cutoff')
+    db_cursor.execute("UPDATE migration_markers SET applied_at=clock_timestamp() WHERE name='126_yoshon_marks'")
+    assert made['lot_id'] not in kosher_oats.regular_output_ids(db_cursor)
+    db_cursor.execute('ROLLBACK TO cutoff')
 
 
 def test_ship_explains_regular_oats(client, db_cursor, marked, actors):
