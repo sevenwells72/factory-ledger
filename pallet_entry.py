@@ -178,6 +178,113 @@ def compare(cur, order_id):
     return rows, current, removed, status, snapshot, left
 
 
+# ---------------------------------------------------------------------------
+# Ship follows the pallets (rehearsal finding of 2026-12-18, issue 419)
+# ---------------------------------------------------------------------------
+SHIP_CODE = 'SHIP_NOT_AS_PALLETS'
+SHIP_AGAIN_EN, SHIP_AGAIN_ES = 'I corrected the pallets. Check again', 'Ya corregí las tarimas. Verificar otra vez'
+SHIP_LEAD_EN, SHIP_LEAD_ES = 'This ticket does not ship what is on the pallets.', 'Este envío no lleva lo que está en las tarimas.'
+SHIP_BLOCK_EN = ('Nothing is recorded until they agree. Either change the quantity on the Ship form to what is on the pallets and '
+                 f"prepare again, or correct the pallets on the Pallets page, print the papers again and tap '{SHIP_AGAIN_EN}'. "
+                 'The office is not needed.')
+SHIP_BLOCK_ES = ('No se registra nada hasta que coincidan. Cambie la cantidad en el formulario de Enviar a lo que está en las tarimas y '
+                 f"prepare de nuevo, o corrija las tarimas en la página de Tarimas, imprima los papeles de nuevo y toque '{SHIP_AGAIN_ES}'. "
+                 'No se necesita a la oficina.')
+SHIP_WARN_EN = ('Check before you record: change the quantity on the Ship form to what is on the pallets and prepare again, or correct '
+                'the pallets on the Pallets page and print the papers again. The office is not needed.')
+SHIP_WARN_ES = ('Revise antes de registrar: cambie la cantidad en el formulario de Enviar a lo que está en las tarimas y prepare de '
+                'nuevo, o corrija las tarimas en la página de Tarimas e imprima los papeles de nuevo. No se necesita a la oficina.')
+
+
+def _load(cur, order_id):
+    """The load of the order's next shipment as the papers print it: {product id: {'name', 'case', 'lb'}}, the
+    pounds of each product on the pallets on the floor (`compare`: what left with a shipment that stands no
+    longer counts). None when migration 125 is not applied or the order has no pallet line on the floor:
+    such an order ships as it always did."""
+    if not active(cur):
+        return None
+    rows, current, _removed, _status, _snapshot, _left = compare(cur, order_id)
+    if not current:
+        return None
+    return {p['product_id']: {'name': p['name'], 'case': p['case'], 'lb': Decimal(p['pallet_lb'])} for p in rows}
+
+
+def ship_fill(cur, order_id, lines):
+    """For the order answer the Ship form reads: sets `on_pallets_lb` on each line that can still ship (a
+    product by weight, not cancelled, not shipped in full): the pounds of its product on the pallets, never
+    more than the line has left. Several lines of one product share the pallets in the order of the answer,
+    each up to what it has left. Returns whether the pallets decide ("Fill all remaining quantities" then
+    fills these amounts). False, and no line is touched, without migration 125, with no pallet line on the
+    floor, or on a fault (in a savepoint: the order page never fails because of this)."""
+    def work():
+        load = _load(cur, order_id)
+        if load is None:
+            return None
+        left = {product: row['lb'] for product, row in load.items()}
+        amounts = {}
+        for line in lines:
+            if line.get('line_status') in ('cancelled', 'fulfilled') or line.get('is_service') or line.get('product_id') not in left:
+                continue
+            take = max(min(left[line['product_id']], Decimal(str(line.get('remaining_lb') or 0))), Decimal(0))
+            left[line['product_id']] -= take
+            amounts[line['line_id']] = float(take)
+        return amounts
+    amounts = order_notices._safely(cur, f'pallet amounts for Ship, order {order_id}', work)
+    if amounts is None:
+        return False
+    for line in lines:
+        if line['line_id'] in amounts:
+            line['on_pallets_lb'] = amounts[line['line_id']]
+    return True
+
+
+def _ship_amount(pounds, case_lb):
+    return ('nothing', 'nada') if pounds <= EPS else order_notices._amount(pounds, case_lb)
+
+
+def ship_check(cur, order_id, ticket_lines):
+    """Before a shipment of the order is prepared or recorded: None, or what differs between the ticket and
+    the pallets. `ticket_lines`: [{'line_id', 'quantity_lb'}] as on the ticket. Per product by weight, in
+    pounds (a case weighs what it weighed when it was entered), with the tolerance of the pallet comparison:
+    a product differs when the ticket's pounds are not the pounds on the pallets, also when one of the two is
+    nothing. An order with no pallet line on the floor is never checked.
+
+    Returns {'code': SHIP_NOT_AS_PALLETS, 'enforced', 'products', 'message', 'message_es'}. `enforced`
+    (migration 134, the shipment check): the caller refuses; otherwise the same finding is a warning. Reads
+    only, in a savepoint: a fault is logged and answers None, so the check itself never stops a shipment."""
+    def work():
+        load = _load(cur, order_id)
+        if load is None:
+            return None
+        cur.execute("""SELECT l.id, l.product_id, p.name, p.case_size_lb FROM sales_order_lines l JOIN products p ON p.id = l.product_id
+                       WHERE l.sales_order_id = %s AND NOT COALESCE(p.is_service, false)""", (order_id,))
+        of_line = {r['id']: r for r in cur.fetchall()}
+        ticket = {}
+        for line in ticket_lines or []:
+            row = of_line.get(line.get('line_id'))
+            if row:
+                load.setdefault(row['product_id'], {'name': row['name'], 'case': row['case_size_lb'], 'lb': Decimal(0)})
+                ticket[row['product_id']] = ticket.get(row['product_id'], Decimal(0)) + Decimal(str(line.get('quantity_lb') or 0))
+        differs = [{'product_id': product, 'product': row['name'], 'case_size_lb': row['case'],
+                    'on_pallets_lb': row['lb'], 'on_ticket_lb': ticket.get(product, Decimal(0))}
+                   for product, row in load.items() if abs(row['lb'] - ticket.get(product, Decimal(0))) > EPS]
+        if not differs:
+            return None
+        differs.sort(key=lambda d: (d['product'], d['product_id']))
+        enforced = bill_of_lading.enforced(cur)
+        en, es = [], []
+        for d in differs:
+            (pallets_en, pallets_es), (ticket_en, ticket_es) = (_ship_amount(d[k], d['case_size_lb']) for k in ('on_pallets_lb', 'on_ticket_lb'))
+            en.append(f"{d['product']}: on the pallets {pallets_en}, on this ticket {ticket_en}.")
+            es.append(f"{d['product']}: en las tarimas {pallets_es}, en este envío {ticket_es}.")
+        return {'code': SHIP_CODE, 'enforced': enforced,
+                'products': [{'product_id': d['product_id'], 'product': d['product'],
+                              'on_pallets_lb': float(d['on_pallets_lb']), 'on_ticket_lb': float(d['on_ticket_lb'])} for d in differs],
+                'message': ' '.join([SHIP_LEAD_EN, *en, SHIP_BLOCK_EN if enforced else SHIP_WARN_EN]),
+                'message_es': ' '.join([SHIP_LEAD_ES, *es, SHIP_BLOCK_ES if enforced else SHIP_WARN_ES])}
+    return order_notices._safely(cur, f'SHIP_PALLETS_CHECK_FAILED order {order_id}: the shipment goes on unchecked', work)
+
+
 def _version(snapshot):
     """A short mark of the comparison a page shows; a confirmation must carry the one it saw."""
     return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()[:20]

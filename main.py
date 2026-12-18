@@ -8660,6 +8660,15 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
                     "message": f"Order {order_row['order_number']} completed — no quantities remain to ship"}
         raise HTTPException(status_code=409, detail={"error_code": "ORDER_ALREADY_FULFILLED", "message": f"Order {order_row['order_number']} has no remaining lines to ship.", "order_id": order_id, "order_number": order_row['order_number'], "status": order_row['status']})
 
+    if ticket_id is None:
+        # Ship follows the pallets: the direct ship routes ask what a ship ticket asks in ship_tickets.validate.
+        # With pallets on the floor and the shipment check on (134), a shipment that is not what is on the
+        # pallets is refused; "ship all" here is the whole remainder. A fault in the check lets the shipment go.
+        not_as_pallets = pallet_entry.ship_check(cur, order_id, lines_to_ship)
+        if not_as_pallets and not_as_pallets["enforced"]:
+            raise HTTPException(409, {"error_code": not_as_pallets["code"], "products": not_as_pallets["products"],
+                                      "message": f"{not_as_pallets['message']} / {not_as_pallets['message_es']}"})
+
     if all(item['is_service'] for item in lines_to_ship) and _pending_order_ship_counts(cur, order_id)['pending_physical']:
         raise HTTPException(status_code=409, detail={
             "error_code": "PHYSICAL_LINES_PENDING",
@@ -16518,6 +16527,9 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
                 })
 
             order["lines"] = lines
+            # Ship follows the pallets: with pallets on the floor (migration 125) each line says how much of it is
+            # on them, and the Ship form's "Fill all remaining quantities" fills that instead of the remainder.
+            order["ship_from_pallets"] = pallet_entry.ship_fill(cur, order_id, lines)
             order["shipments"] = shipments
             balance_links = ship_balances.links(cur,order_id)
             if balance_links:

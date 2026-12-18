@@ -355,7 +355,7 @@ def test_the_direct_ship_routes_are_refused_too(client, db_cursor, enforce, orde
     add(client, order, 4)
     print_both(client, order)
     note(db_cursor, order, 'Changed after printing')
-    body = {'lines': [{'line_id': order['line']['id'], 'quantity_lb': 25}]}
+    body = {'lines': [{'line_id': order['line']['id'], 'quantity_lb': 100}]}   # what is on the pallets
     for path in ('/ship/commit', '/ship'):
         refused = client.post(f"/sales/orders/{order['id']}{path}", headers={'X-API-Key': key}, json={**body, 'mode': 'commit'} if path == '/ship' else body)
         assert refused.status_code == 409, refused.text
@@ -415,11 +415,10 @@ def test_the_check_only_reads_and_takes_no_lock(db_cursor, enforce):
 
 
 def test_a_void_is_never_refused(client, db_cursor, enforce, order, shipping, key):
-    add(client, order, 2)
-    add(client, order, 2, pallet_number=2)
+    add(client, order, 2)                                                     # the load of this truck: two of the four cases
     print_both(client, order)
     ship(client, order, shipping, key, 50)
-    assert states(look(client, order)) == {SLIP: 'changed', BILL: 'changed'}  # the rest waits for new papers
+    assert states(look(client, order)) == {SLIP: 'shipped', BILL: 'none'}     # every pallet left with it
     db_cursor.execute('SELECT transaction_id FROM sales_order_shipments WHERE sales_order_line_id=%s', (order['line']['id'],))
     void = client.post(f"/void/{db_cursor.fetchone()['transaction_id']}", json={'reason': 'TEST wrong truck'}, headers=headers(key))
     assert void.status_code == 200, void.text
@@ -429,11 +428,15 @@ def test_a_void_is_never_refused(client, db_cursor, enforce, order, shipping, ke
 
 # ───────────────────────── a partial shipment ─────────────────────────
 
-def test_a_partial_shipment_is_not_blocked_and_the_rest_waits_for_new_papers(client, db_cursor, enforce, order, shipping, key):
+def test_a_partial_shipment_is_not_blocked_and_the_rest_waits_for_new_papers(client, db_cursor, papers, order, shipping, key):
+    """Without the shipment check (134 off) a pallet can stay on the floor after a shipment; the check is switched
+    on below. With it on from the start, Ship follows the pallets and such a shipment is refused until the
+    pallets are the load (tests/test_ship_from_pallets.py)."""
     add(client, order, 2)
     add(client, order, 2, pallet_number=2)
     print_both(client, order)
     ship(client, order, shipping, key, 50)                                    # the first pallet leaves: recorded, not blocked
+    db_cursor.execute(UP.read_text())                                         # 134 from here on
     page = look(client, order)
     assert [p['pallet_number'] for p in page['pallets']] == [2]
     assert states(page) == {SLIP: 'changed', BILL: 'changed'}                 # a pallet is still on the floor: print again for the rest
@@ -529,13 +532,13 @@ def test_while_the_office_has_not_chosen_ship_is_not_refused_for_papers_that_can
     # Nothing is refused and the pages do not say that Ship waits: Arturo cannot reprint here.
     assert page['papers_enforced'] is False and detail(client, order, who='Arturo')['papers_enforced'] is False
     assert bill_of_lading.ship_blocker(db_cursor, order['id']) is None
-    draft = prepare(client, order, shipping, key, 25)
+    draft = prepare(client, order, shipping, key, 75)                         # what is on the pallets
     assert 'PAPERS_CHANGED' not in blockers(draft) and draft['can_commit'] is True
     if path == 'ticket':
         assert record(client, draft, key).status_code == 200                  # the ship ticket records, without the office
     else:
         direct = client.post(f"/sales/orders/{order['id']}/ship/commit", headers={'X-API-Key': key},
-                             json={'lines': [{'line_id': order['line']['id'], 'quantity_lb': 25}]})
+                             json={'lines': [{'line_id': order['line']['id'], 'quantity_lb': 75}]})
         assert direct.status_code == 200 and direct.json()['shipment_id'], direct.text
 
 
