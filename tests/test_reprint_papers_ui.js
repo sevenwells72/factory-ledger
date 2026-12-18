@@ -164,7 +164,7 @@ test('Ship ticket: a draft blocked by changed papers has "Check again", which pr
   // blocker, so the button they name ("I printed them again. Check again") is there. Nothing was recorded.
   assert.match(ticket, /else if\(codeOf\(error\)==='PAPERS_CHANGED'\)\{const d=error\.result\?\.detail\|\|\{\};prepared=\{\.\.\.prepared,can_commit:false,blockers:\[\{code:'PAPERS_CHANGED',message:d\.message,message_es:d\.message_es,papers:d\.papers\}\]\};document\.getElementById\('notice'\)\.hidden=true;render\(\);/);
   assert.ok(ticket.indexOf("else if(codeOf(error)==='PAPERS_CHANGED')") < ticket.indexOf('else if(!make){failure(error);}'));
-  for (const name of ['entry.html', 'office.html', 'exceptions.html', 'receipt.html']) assert.match(read(name), /ledger-ticket\.js\?v=36"/);
+  for (const name of ['entry.html', 'office.html', 'exceptions.html', 'receipt.html']) assert.match(read(name), /ledger-ticket\.js\?v=37"/);
 });
 
 test('Pallets page: a slip that opened without its print record says so, from FL\'s own answer, whatever the refresh does', async () => {
@@ -194,7 +194,7 @@ test('Pallets page: a slip that opened without its print record says so, from FL
   // ui.request carries the header on the file it hands back; every other caller gets the file as before.
   assert.match(read('ledger-ui.js'), /binary&&response\.ok\?response\.blob\(\)\.then\(file=>\{try\{file\.paperRecorded=response\.headers\.get\('X-FL-Paper-Recorded'\);\}catch\(error\)\{[^}]*\}return file;\}\):response\.json\(\)/);
   assert.match(read('pallets.js'), /if\(file\?\.paperRecorded==='no'\)ui\.notice\(/);
-  assert.match(read('pallets.html'), /ledger-ui\.js\?v=44"/); assert.match(read('pallets.html'), /pallets\.js\?v=14"/);
+  assert.match(read('pallets.html'), /ledger-ui\.js\?v=45"/); assert.match(read('pallets.html'), /pallets\.js\?v=14"/);
 });
 
 // ---- Order page ----

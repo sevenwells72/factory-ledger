@@ -42,6 +42,13 @@
 
 ---
 
+## 2026-12-17 21:24 — A shipment may be confirmed by typing the supplier lot number from the bag, only when exactly one lot of that product carries it
+- **File(s) changed:** `lot_confirmation.py`, `supplier_codes.py`, `ship_tickets.py`, `132_confirm_by_supplier_lot.sql`, `132_confirm_by_supplier_lot_down.sql`, `ledger-ticket.js`, `entry.html`, `exceptions.html`, `office.html`, `receipt.html`, `test_confirm_by_supplier_lot.py`, `test_pilot_ticket_ui.js`, `openapi.jsonl`, `a5-lot-confirmation.md`, `ARCHITECTURE-MAP.md`
+- **What changed:** New confirmation method supplier_lot, for shipments only: the typed number must equal the one supplier lot number of the lot being shipped, the lot must be single-source (not pooled, not merged from several, not without a number), and no other lot of that product may carry the number, with or without stock. Otherwise it refuses and tells the person to confirm with the lot code on the screen. Database change 132 lets the confirmation record store the method and the matched number; without 132 nothing changes. Which lot is taken and how stock is posted are unchanged
+- **Why:** Michael's decision of 2026-12-17 on issue 386: CNS lot codes are not written on the bags, so the printed supplier number is what Arturo has in front of him
+
+---
+
 ## 2026-12-17 20:58 — Record Michael's sixteen decisions of 2026-12-17 on the open question issues
 - **File(s) changed:** `docs/process/DECISIONS-2026-12-17.md`, `docs/process/COMPLETION-MODE.md`
 - **What changed:** New file with Michael's decisions on question issues 383, 386, 387, 395, 399 and 401 to 411 (bill of lading contents, confirming by supplier lot, notices to Luz, staging rules, Yoshon marks, required tests check). The question desk now also reads DECISIONS files. Documents only.
@@ -74,6 +81,13 @@
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `MASTER-TRACKER.md`, `WORK-QUEUE.md`
 - **What changed:** Row 422 records the release of group 3 on 2026-12-17 7:46 PM ET (main fda22007, 121 applied, TEST draft saved and discarded). Tracker rows B20, B22 and B45 are LIVE; B32, B34 and B68 become LIVE with this pull request (release group 4); totals 38 LIVE, 0 waiting. Work queue marks group 3 LIVE. Main was merged into the group 4 release branch.
 - **Why:** Completion mode: the releasing session writes one changelog row per release group and changes the tracker rows, without a record-only pull request
+
+---
+
+## 2026-12-17 19:44 — Ship lot list shows the supplier lot number and finds a lot by it (B54)
+- **File(s) changed:** `supplier_codes.py`, `ship_tickets.py`, `entry.js`, `entry.html`, `test_ship_tickets.py`, `test_pilot_entry_ui.js`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** On the Ship form each lot choice shows its supplier lot next to the CNS lot code (several numbers marked pooled; No lot on label where recorded), and a search box above the lot rows finds lots by CNS lot code or supplier lot number. GET /ship/lots gets an optional supplier_lot field. Display and search only: the lots offered, their order, the quantities and what a shipment records are unchanged. No database change
+- **Why:** Requirement B54 of the Pallets lane (completion mode, Michael 2026-12-17): Arturo reads the supplier lot off a bag sold as it arrived and picks it from the list
 
 ---
 

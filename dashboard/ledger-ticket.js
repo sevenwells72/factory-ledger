@@ -143,11 +143,15 @@
         ui.el('legend',ui.t('Confirm physical lot: '+(lot.product_name?lot.product_name+' · ':'')+lot.lot_code,'Confirma lote físico: '+(lot.product_name?lot.product_name+' · ':'')+lot.lot_code),field);
         const controls=ui.el('div',undefined,field);controls.className='lot-confirmation-controls';
         const label=ui.el('label',ui.t('Confirmation method','Método de confirmación'),controls),method=ui.el('select',undefined,label);
-        [['last4',ui.t('Last 4 characters (include hyphen)','Últimos 4 caracteres (incluye guion)')],['full_code',ui.t('Full code','Código completo')],['pallet',ui.t('Pallet — full code, moved to production','Palé — código completo, movido a producción')]].forEach(([v,t])=>{const o=ui.el('option',t,method);o.value=v;});
-        const label2=ui.el('label',ui.t('Type the code from the lot label','Escribe el código de la etiqueta'),controls),value=ui.el('input',undefined,label2);value.autocomplete='off';const prev=confirmations.find(c=>c.lot_id===lot.lot_id);if(prev){method.value=prev.method;value.value=prev.value;}
+        [['last4',ui.t('Last 4 characters (include hyphen)','Últimos 4 caracteres (incluye guion)')],['full_code',ui.t('Full code','Código completo')],['pallet',ui.t('Pallet — full code, moved to production','Palé — código completo, movido a producción')],
+          // 132: only when the draft says this lot is one supplier lot and no other lot of the product carries its number.
+          ...(lot.supplier_lot_confirm===true?[['supplier_lot',ui.t('Supplier lot number on the bag','Número de lote del proveedor en la bolsa')]]:[])].forEach(([v,t])=>{const o=ui.el('option',t,method);o.value=v;});
+        const label2=ui.el('label',undefined,controls),prompt=ui.el('span',undefined,label2),value=ui.el('input',undefined,label2);value.autocomplete='off';const prev=confirmations.find(c=>c.lot_id===lot.lot_id);if(prev){method.value=prev.method;value.value=prev.value;}
+        // 132: the words above the box follow the chosen way.
+        const ask=()=>ui.setText(prompt,method.value==='supplier_lot'?ui.t('Type the supplier lot number from the bag','Escribe el número de lote del proveedor de la bolsa'):ui.t('Type the code from the lot label','Escribe el código de la etiqueta'));ask();
         const choices=ui.el('div',undefined,field);choices.className='lot-confirmation-choices';
         const input={lot,method,value,choices,read:()=>({lot_id:lot.lot_id,method:method.value,value:value.value})};inputs.push(input);
-        for(const control of [method,value])control.oninput=()=>{choices.replaceChildren();evidenceDirty=true;record.disabled=true;};
+        for(const control of [method,value])control.oninput=()=>{ask();choices.replaceChildren();evidenceDirty=true;record.disabled=true;};
       });
       if(lots.size){const check=ui.el('button',ui.t('Check confirmations → new draft','Verificar confirmaciones → nuevo borrador'),card);check.type='button';check.onclick=async()=>{
         // Make bags (and their ambiguous last-4 check) live in make-formula.js; this list only sends typed codes.

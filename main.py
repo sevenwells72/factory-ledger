@@ -5622,6 +5622,7 @@ def update_supplier_lot(lot_code: str, req: SupplierLotUpdate, product_id: Optio
     """
     try:
         with get_transaction() as cur:
+            lot_confirmation.lock_number_writes(cur)     # 132: before the lot row lock; nothing without the marker
             # Find the lot
             query = """
                 SELECT l.id, l.lot_code, l.supplier_lot_code, l.lot_type,
@@ -6329,6 +6330,8 @@ def receive(req: ReceiveRequest, _: bool = Depends(verify_api_key), request: Req
                 receive_new_lot.check_code(normalize_lot_code_input(req.lot_code or ''))
                 draft = _receive_preview_core(cur, req, product=product)
                 if req.mode == 'commit' and draft.get('existing_lot_id'):
+                    # The lock _receive_commit_core takes first, now before this row lock (132: one order everywhere).
+                    cur.execute("SELECT pg_advisory_xact_lock(1)")
                     cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (draft['existing_lot_id'],))
                 lot_confirmation.identity_draft(sys.modules[__name__], cur, payload, draft)
                 if req.mode == "preview":
@@ -12519,6 +12522,7 @@ def reassign_lot(lot_id: int, req: LotReassignmentRequest, _: bool = Depends(ver
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                lot_confirmation.lock_number_writes(cur)     # 132: before the lot row lock; nothing without the marker
                 # Postgres forbids FOR UPDATE with GROUP BY (same bug fixed in
                 # the ship paths in 89e15ae): lock the lot row first, then
                 # aggregate on-hand in a separate query.
