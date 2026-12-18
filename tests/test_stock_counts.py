@@ -355,7 +355,7 @@ def test_the_migration_runs_twice_and_its_undo_keeps_recorded_counts(client, db_
     db_cursor.execute('ROLLBACK TO SAVEPOINT undo')
 
 
-@pytest.mark.parametrize('before,delta,expected', [(240,25,True),(250,-25,False),(250.1,25.01,False),(100,24.99,False),
+@pytest.mark.parametrize('before,delta,expected', [(240,25,True),(250,-25,False),(250.1,25.01,False),(249.9999,25,True),(100,24.99,False),
                                                    (0,25,True),(240,-25,True),(6000,501,True)])
 def test_count_email_threshold(client, db_cursor, items, actors, on, monkeypatch, before, delta, expected):
     import adjustment_alerts as alerts
