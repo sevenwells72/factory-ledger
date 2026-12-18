@@ -4109,6 +4109,9 @@
       const url = URL.createObjectURL(await response.blob());
       if (slipWindow) slipWindow.location.href = url; else location.assign(url);
       setTimeout(() => URL.revokeObjectURL(url), 60000);
+      // Card B69: FL recorded this print, so the page is read again and the slip's line says it is printed.
+      // Not while the order is being edited (a fresh read would drop what was typed). The slip is open whatever this read does.
+      if (order.papers && !state.orderDetailEditMode) await refreshOrderDetail(order.order_id).catch(() => {});
     } catch (error) {
       slipWindow?.close();
       setOrderDetailMessage(container, error.locked ? PACKING_SLIP_LOCKED : 'Couldn’t open the packing slip. Please try again.', 'error');
@@ -4174,6 +4177,30 @@
     });
     form.querySelector('.so-bill-cancel').addEventListener('click', () => { form.hidden = true; open.setAttribute('aria-expanded', 'false'); open.focus(); });
     form.addEventListener('submit', event => { event.preventDefault(); printBillOfLading(order, form, container); });
+  }
+
+  // Card B69: one line for each paper, as FL says it is: not printed yet, printed (when, by whom, which version),
+  // or changed since printing ("Print it again."). When FL says the order is Ready and a paper is waiting, the
+  // words "Ready. Print the packing slip and the bill of lading." stand above them, right under the two print
+  // buttons. Nothing is shown while migration 133 is off or for an order that is not open (FL sends no state).
+  function renderPaperState(data) {
+    const papers = data.papers;
+    if (!papers || typeof papers !== 'object') return '';
+    const names = { packing_slip: 'Packing slip', bill_of_lading: 'Bill of lading' };
+    const words = (name, paper) => paper.state === 'none' ? names[name] + ': nothing to print, no pallet is on the floor.'
+      : paper.state === 'never' ? names[name] + ': not printed yet.'
+      : paper.state === 'changed' ? names[name] + ': the order changed after printing. Print it again.'
+      : names[name] + ': printed ' + SOList.stamp(paper.printed_at) + ' by ' + (paper.printed_by || 'name not recorded') + ', version ' + paper.version + '.';
+    let html = `<div class="so-paper-state${data.papers_prompt ? ' so-paper-state-due' : ''}" role="status">`;
+    if (data.papers_prompt) html += '<strong class="so-papers-prompt">Ready. Print the packing slip and the bill of lading.</strong>';
+    for (const name of ['packing_slip', 'bill_of_lading']) {
+      const paper = papers[name];
+      if (paper) html += `<span class="so-paper-line" data-paper="${escAttr(name)}" data-state="${escAttr(paper.state)}">${escHtml(words(name, paper))}</span>`;
+    }
+    if (data.papers_enforced && Object.values(papers).some(paper => paper && paper.state === 'changed')) {
+      html += '<span class="so-paper-line so-papers-enforced">FL will not record the shipment until the changed papers are printed again.</span>';
+    }
+    return html + '</div>';
   }
 
   // "Papers printed" (card B29): every print of the bill of lading and of the packing slip that FL has on record.
@@ -4321,6 +4348,7 @@
     if (data.state === 'open' && data.fulfillment === 'unshipped' && orderExitGrant('cancel')) html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="cancel_duplicate" data-order-id="${escAttr(data.order_id)}">Cancel as duplicate</button>`;
     // The carrier's name is typed here, on the page (never in a browser prompt).
     if (billOffered && !shortWaiting) html += `<form class="so-bill-form" data-fl-write-ui hidden novalidate><label class="order-edit-field">Carrier’s name <input type="text" class="order-edit-input so-bill-carrier" maxlength="80" autocomplete="off" required></label><button type="submit" class="btn-secondary so-bill-print">Print bill of lading</button><button type="button" class="btn-secondary so-bill-cancel">Not now</button><span class="so-bill-note">Two copies print: one for CNS, one for the driver. FL keeps a record of the print.</span></form>`;
+    html += renderPaperState(data);
     html += '</div></div><div class="so-case-facts">';
     html += `<span class="so-ordered-total">${SOList.number(ordered)} lb ordered</span>`;
     const valueTotal = orderTotal(lines);

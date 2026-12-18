@@ -5,12 +5,14 @@
    or going out short is confirmed; FL decides that and the page says so. With migration 131 (card B65) an order
    that is Ready and going out short waits for the office: Luz or Michael choose "Ship as it is" here, and
    nothing can be printed until then. With migration 133 (card B29) Arturo or Michael print the bill of lading
-   from here: the carrier's name is typed on the page and FL keeps a record of the print. FL decides who may
+   from here: the carrier's name is typed on the page and FL keeps a record of the print. Card B69: FL says
+   for each paper whether it was printed and whether the order changed since; the page shows one line per
+   paper, asks to print when the order is Ready, and has both print buttons. FL decides who may
    enter, choose and print, and checks every rule; the page only shows what FL returns. */
 (() => {
   const ui=FLLedger;ui.bind();let data=null,revision=0,person=0,saving=-1;   // saving: the person whose entry is on its way
   let draft=null,removing=null,short={note:'',key:null},asIs={note:'',key:null};
-  const noBill=()=>({open:false,carrier:'',key:null,busy:false});let bill=noBill();
+  const noBill=()=>({open:false,carrier:'',key:null,busy:false});let bill=noBill(),slipBusy=false;
   const content=document.getElementById('content');
   const orderId=(()=>{try{return Number(new URLSearchParams(window.location.search).get('order'))||null;}catch(e){return null;}})();
   const path='/sales/orders/'+orderId+'/pallets';
@@ -118,8 +120,44 @@
     try{const file=await ui.request('/sales/orders/'+orderId+'/bill-of-lading',{carrier,client_request_id:holder.key},{binary:true});
       if(mine!==person){sheet?.close();return;}
       const url=URL.createObjectURL(file);if(sheet)sheet.location.href=url;else window.location.assign(url);setTimeout(()=>URL.revokeObjectURL(url),60000);
-      bill=noBill();render();ui.notice(ui.t('Bill of lading opened: two copies, one for CNS and one for the driver.','Conocimiento de embarque abierto: dos copias, una para CNS y una para el chofer.'),'good');}
+      bill=noBill();render();ui.notice(ui.t('Bill of lading opened: two copies, one for CNS and one for the driver.','Conocimiento de embarque abierto: dos copias, una para CNS y una para el chofer.'),'good');
+      reread();}   // card B69: the line of this paper now says it is printed
     catch(error){sheet?.close();if(mine!==person)return;if(error?.status>=400&&error.status<500)holder.key=null;holder.busy=false;render();ui.failure(error);}}
+  // Card B69: one line for each paper (never printed, printed when and by whom, or changed since printing),
+  // the words "Ready. Print the packing slip and the bill of lading." when FL says so, and both print buttons.
+  // FL works out every state; a pallet save answers with it, so a correction at the door shows "print again" at once.
+  const paperNames={packing_slip:['Packing slip','Lista de empaque'],bill_of_lading:['Bill of lading','Conocimiento de embarque']};
+  function paperWords(name,paper){const [en,es]=paperNames[name];
+    if(paper.state==='none')return [en+': nothing to print, no pallet is on the floor.',es+': nada que imprimir, no hay tarimas en el piso.'];
+    if(paper.state==='never')return [en+': not printed yet.',es+': aún no se imprime.'];
+    if(paper.state==='changed')return [en+': the order changed after printing. Print it again.',es+': el pedido cambió después de imprimir. Imprime de nuevo.'];
+    return [en+': printed '+when(paper.printed_at)+' by '+paper.printed_by+', version '+paper.version+'.',es+': se imprimió '+when(paper.printed_at)+' por '+paper.printed_by+', versión '+paper.version+'.'];}
+  // The page is read again after a print, quietly: the paper is open whatever this read does.
+  async function reread(){const mine=++revision;try{const r=await ui.request(path);if(mine!==revision)return;data=r;render();}catch(error){/* the next Refresh shows it */}}
+  async function printSlip(){
+    if(slipBusy)return;const mine=person;slipBusy=true;const sheet=window.open('','_blank');render();
+    try{const file=await ui.request('/sales/orders/'+orderId+'/packing-slip',undefined,{binary:true});
+      if(mine!==person){sheet?.close();return;}
+      const url=URL.createObjectURL(file);if(sheet)sheet.location.href=url;else window.location.assign(url);setTimeout(()=>URL.revokeObjectURL(url),60000);
+      slipBusy=false;render();ui.notice(ui.t('Packing slip opened.','Lista de empaque abierta.'),'good');reread();}
+    catch(error){sheet?.close();if(mine!==person)return;slipBusy=false;render();ui.failure(error);}}
+  function papers(){
+    const state=data.papers;if(!state||!data.bill_of_lading_available)return;
+    const box=ui.el('section',undefined,content);box.className='notice-item '+(data.papers_prompt?'unread':'read');box.dataset.papers='';
+    if(data.papers_prompt){const h=ui.el('h2',ui.t('Ready. Print the packing slip and the bill of lading.','Listo. Imprime la lista de empaque y el conocimiento de embarque.'),box);h.dataset.papersPrompt='';}
+    else ui.el('h2',ui.t('Shipping papers','Papeles de envío'),box);
+    for(const name of ['packing_slip','bill_of_lading']){const paper=state[name];if(!paper)continue;
+      const words=paperWords(name,paper);const p=ui.el('p',ui.t(words[0],words[1]),box);p.dataset.paper=name;p.dataset.state=paper.state;}
+    if(data.papers_enforced&&Object.values(state).some(paper=>paper?.state==='changed')){
+      const p=ui.el('p',ui.t('FL will not record the shipment until the changed papers are printed again.','FL no registrará el envío hasta que se impriman de nuevo los papeles que cambiaron.'),box);p.dataset.papersEnforced='';}
+    // While a "Ready, short" order waits for the office nothing prints (FL refuses it anyway): no buttons here.
+    if(data.short_waiting){const p=ui.el('p',ui.t('Waiting for the office. Nothing can be printed yet.','En espera de la oficina. Todavía no se puede imprimir nada.'),box);p.dataset.papersLocked='';return;}
+    const actions=ui.el('div',undefined,box);actions.className='notice-actions';
+    const slip=button(actions,'Print packing slip','Imprimir lista de empaque',data.papers_prompt&&state.packing_slip?.state!=='current');slip.dataset.slipPrint='';slip.disabled=slipBusy;slip.onclick=printSlip;
+    // The bill of lading asks for the carrier's name first: this button opens that form, just below.
+    if(data.can_write&&data.pallets.length){const b=button(actions,'Print bill of lading','Imprimir conocimiento de embarque',data.papers_prompt&&state.bill_of_lading?.state!=='current');
+      b.dataset.papersBill='';b.disabled=bill.busy;b.onclick=()=>{bill.open=true;render();content.querySelector('[data-bill-carrier]')?.focus();};}}
+
   function billOfLading(){
     if(!data.bill_of_lading_available||!data.can_write||!data.pallets.length)return;
     const box=ui.el('section',undefined,content);box.className='notice-item';box.dataset.bill='';
@@ -218,12 +256,12 @@
     const home=ui.el('a',ui.t('Back to the dashboard','Volver al panel'),bar);home.href='index.html';home.className='nav-button';home.dataset.flDashboard='';
     if(o.state!=='open'){const p=ui.el('p',ui.t('This order is closed or cancelled. Pallets can only be looked at.','Este pedido está cerrado o cancelado. Las tarimas solo se pueden ver.'),content);p.className='notice';p.dataset.readOnly='';}
     else if(!data.can_write){const p=ui.el('p',ui.t('Arturo or Michael enter the pallets. You can look.','Arturo o Michael registran las tarimas. Tú puedes ver.'),content);p.className='notice';p.dataset.readOnly='';}
-    comparison();goingShort();office();billOfLading();pallets();form();shipped();removed();
+    comparison();goingShort();office();papers();billOfLading();pallets();form();shipped();removed();
     if(saving===person)lock();}   // any redraw while an entry is on its way (a language switch) stays locked
   async function load(){if(!orderId||saving===person)return;const mine=++revision;
     try{const r=await ui.request(path);if(mine!==revision)return;data=r;hide();render();}
     catch(error){if(mine===revision){data=null;render();ui.failure(error);}}}
-  function forget(){draft=null;removing=null;short={note:'',key:null};asIs={note:'',key:null};bill=noBill();}
+  function forget(){draft=null;removing=null;short={note:'',key:null};asIs={note:'',key:null};bill=noBill();slipBusy=false;}
   function switched(){revision++;person++;data=null;forget();render();load();}
   window.addEventListener('ledger-language',render);window.addEventListener('ledger-auth',switched);
   window.addEventListener('ledger-signout',()=>{revision++;person++;data=null;forget();render();});

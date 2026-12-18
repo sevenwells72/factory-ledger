@@ -33,6 +33,10 @@
 #so-detail-content .so-case-actions .so-bill-form label { flex:1 1 220px; }
 #so-detail-content .so-case-actions .so-bill-form button { flex:0 0 auto; min-height:44px; }
 #so-detail-content .so-case-actions .so-bill-note { flex-basis:100%; font-size:13px; line-height:1.4; color:var(--text-secondary); }
+#so-detail-content .so-case-actions .so-paper-state { flex-basis:100%; display:flex; flex-direction:column; gap:4px; font-size:14px; line-height:1.4; color:var(--text-secondary); }
+#so-detail-content .so-case-actions .so-paper-state-due { padding:10px 12px; border:1px solid var(--border); border-left:4px solid var(--primary-text); border-radius:8px; }
+#so-detail-content .so-case-actions .so-papers-prompt { font-size:16px; color:var(--text); }
+#so-detail-content .so-case-actions .so-paper-line[data-state="changed"], #so-detail-content .so-case-actions .so-papers-enforced { color:var(--text); font-weight:600; }
 #so-detail-content .so-papers-list { margin:0; padding-left:18px; }
 #so-detail-content .so-papers-list li { margin:4px 0; line-height:1.4; }
 #so-detail-content :is(button,input,textarea,select,a):focus-visible { outline:2px solid var(--primary-text); outline-offset:2px; }

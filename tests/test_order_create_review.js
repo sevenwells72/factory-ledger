@@ -6,7 +6,7 @@ const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../dashboard/dashboard.js'), 'utf8');
 
 const RENDER = ['orderExitGrant', 'orderLineDroppedText', 'dropsOrderLineRest', 'decimalOf', 'decimalDivide', 'halfUpCents', 'pyRound', 'orderLineQuantities', 'orderLinePriceBasis', 'orderLineCaseSize', 'orderCasesText', 'orderLineAmount', 'orderMoney',
-  'orderTotal', 'orderLineShipped', 'orderLineCancelledText', 'renderPapersPrinted', 'renderOrderDetail'];
+  'orderTotal', 'orderLineShipped', 'orderLineCancelledText', 'renderPaperState', 'renderPapersPrinted', 'renderOrderDetail'];
 
 function functionSource(name, async = false) {
   const start = source.indexOf(`  ${async ? 'async ' : ''}function ${name}(`);
