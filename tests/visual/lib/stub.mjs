@@ -234,6 +234,12 @@ export async function installApiStub(context, tokens, state) {
     }
     // Match the list API's query semantics. Ready is the client-side tab filter.
     if (url.pathname === '/sales/orders' && Array.isArray(payload.orders)) {
+      // The Dispatch review list: the orders the check finds not ready, whatever their state.
+      if (url.searchParams.get('dispatch_review') === 'true') {
+        const check = await loadFixture('fulfillment-check.json', tokens);
+        const blocked = new Set(check.orders.filter(o => !o.dispatch_ready).map(o => o.order_id));
+        payload = { ...payload, orders: payload.orders.filter(o => blocked.has(o.order_id)), dispatch_review: true };
+      }
       const stateFilter = url.searchParams.get('state');
       const fulfillment = url.searchParams.get('fulfillment');
       const overdue = url.searchParams.get('overdue_only') === 'true';

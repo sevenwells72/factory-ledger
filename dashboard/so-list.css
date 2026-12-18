@@ -6,6 +6,10 @@
 .so-tab-count { font-variant-numeric:tabular-nums; margin-left:5px; color:var(--text-muted); }
 .so-refinement-summary { color:var(--text-muted); margin:0 0 8px; font-size:14px; }
 .so-refinement-summary:empty { display:none; }
+.so-dispatch-note { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin:12px 16px; padding:10px 12px; border:1px solid var(--border); border-left:5px solid var(--warning); border-radius:var(--radius-sm); background:var(--surface-alt); color:var(--text); font-size:14px; }
+.so-dispatch-note[hidden] { display:none; }
+.so-dispatch-note p { margin:0; flex:1 1 260px; }
+.so-dispatch-note button { min-height:44px; }
 #orders-list-view .orders-filters { align-items:flex-end; }
 #orders-list-view .so-explain-trigger { font:inherit; color:inherit; background:transparent; border:0; border-radius:4px; padding:0 3px; min-height:44px; min-width:44px; max-width:100%; text-align:inherit; cursor:help; vertical-align:middle; white-space:nowrap; }
 #orders-list-view .so-explain-trigger::before { content:none; }

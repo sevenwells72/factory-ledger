@@ -1,0 +1,22 @@
+# Decisions by Michael, 2026-12-17 (evening)
+
+Michael was shown these as recommendations by Claude and replied "answer all of the above questions for me and carry on". They are his decisions. Each answers a GitHub question issue.
+
+| Issue | About | Decision |
+|---|---|---|
+| #383 | B29, bill of lading | The CNS bill of lading shows: customer and ship-to address, CNS as shipper, order number and customer purchase order number, date, one line per pallet (product, case count, date on the label), totals of pallets and cases, total weight per product and in all, the carrier's name typed at printing, signature lines for driver and CNS, print time and version. No lot numbers; lots stay on the packing list. (Choice 2.) |
+| #386 | B54, confirming a shipment | Yes. A shipment may also be confirmed by typing the supplier lot number from the bag, only when exactly one CNS lot of that product carries that number. Build it as its own pull request with a second reviewer, because it changes how a posting is confirmed. CNS lot codes are not written on the bags, so the printed number is what Arturo has in front of him. |
+| #387 | B11, Ready comes off | Yes. Tell Luz "no longer Ready" with the reason, once each time Ready comes off. This is an approved new message to staff. |
+| #411 | B28 with short shipments | Leave it as built. After a short shipment Arturo enters the pallets for the rest on the new order when he builds them. Nothing moves automatically. |
+| #399 | B27, the 85 old orders | On the screens they simply read as Shipped under the new status, with no change to the stored records. Closing the stored records is a separate step that waits for Michael's own yes. B27 may be built on that basis. |
+| #410 | B66, short-by-date notice to Luz | First run after release: one combined email listing every short order. After that, one email per order, repeated every 14 days while the shortage lasts. This is an approved new message to staff. |
+| #401 | B26, which lot is picked at staging | Arturo picks the Factory Ledger (CNS) lot, from a list. The list must also show the supplier lot numbers and the delivery date for each lot, because the CNS lot code is NOT written on bags or pallets at CNS; it exists only in Factory Ledger. Do not assume the code is on the pallet. |
+| #402 | B26, who may record staging | Arturo and Michael. No backup person for now; the backup setting stays empty until Michael names one. |
+| #403 | B26, return above staged pounds | Save it and flag it for review. Never refuse. The floor is never blocked. |
+| #404 | B55, a Make that finds nothing staged | A note on the draft only, for the first weeks. Open a shortage only when something was staged and it ran out. Michael decides later when to make it a shortage every time. |
+| #405 | B57, weekly staging count differs | Correct the stock as well: record it as a count correction for that lot, put it on the count review list, and apply the existing highlight rules (over 500 lb, or over 10 percent of the lot and at least 25 lb). It never blocks. This follows Michael's decision of 2026-12-03 that weekly count differences correct inventory. Correcting only the staged amount is not enough. |
+| #406 | B40, two coconut bag labels from one delivery | First staged counts as first used, shown on the report as an assumption. A recall also lists the batches made while another label of the same lot was staged. No extra step for Arturo. "Older container first" is not built. |
+| #408 | B24, who sets the needs-Yoshon mark | Michael only, on the product and customer screens. The old rule (brand or extra-kosher tier) stays as a floor so nothing is missed while a mark is absent. |
+| #409 | B24, Make field and owner allowance | (1) Leave the Make screen as it is: do not add the "Making for a customer?" field. Routine Make stays product, pans, record. (2) No owner button to allow one regular-oats lot; keep it strict. The existing hold and release path covers a single case. |
+| #407 | requiring the tests check | Yes. Make the "tests" checks required before any merge into main. The session that owns this work-queue job sets it, and reports how a release is undone quickly if the checks are slow. |
+| #395 | B47, ready-for-pickup email | Build choice 2b: list only what is still to pick up. The wording itself stays undecided and the customer email switch stays off; Michael reviews the wording when he decides to turn customer emails on. |
