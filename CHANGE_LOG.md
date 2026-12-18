@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:49 — B40 Report assumed FIFO and all possible coconut labels
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `dashboard/lot-history.html`, `dashboard/trace-report.js`, `dashboard/traceability.html`, `docs/ARCHITECTURE-MAP.md`, `ingredient_staging.py`, `lot_trace.py`, `main.py`, `migrations/162_staged_coconut.sql`, `migrations/down/162_staged_coconut_down.sql`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging.py`
+- **What changed:** Keep labels present at production including backdated Makes with no remaining draw. Separate possible exposures from posted totals.
+- **Why:** Decision 406 covers every batch potentially affected.
+
+---
+
 ## 2026-12-17 22:49 — B57 Correct stock from weekly staging differences
 - **File(s) changed:** `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `docs/ARCHITECTURE-MAP.md`, `formula_entry.py`, `ingredient_staging.py`, `main.py`, `migrations/161_staging_counts.sql`, `migrations/down/161_staging_counts_down.sql`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_ingredient_staging.py`, `tests/test_named_actor_writes.py`, `ticket_actions.py`, `weekly_view.py`
 - **What changed:** Post each net lot difference once, preserve the counted quantities for review, apply weekly thresholds and allow backdating. Link count voids to staging.
