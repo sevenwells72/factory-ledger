@@ -1,8 +1,8 @@
 """Kosher oats guard (owner decisions 2026-12-01, migration 101).
 
 Which batches use which oats
-  * A batch "uses kosher oats" when it is extra_kosher OR its brand is Sunshine or
-    Setton (`uses_kosher_oats`). Those batches may use ONLY extra-kosher lots of a
+  * From migration 126, a mark on either the product or the customer calls for
+    Yoshon oats. Before 126 the extra_kosher tier and brand decide. Those batches may use ONLY extra-kosher lots of a
     kosher-controlled ingredient (products.kosher_controlled; only Oats, 11032).
   * Every other batch may use ANY oats (card 02.5, owner 2026-12-03: Yashan is a
     fact about a delivery, not a reserved stock). Its suggestions take regular
@@ -46,11 +46,11 @@ Yashan season (migration 106, cards 02.5-06/-08)
 Off until migration 101's marker exists: every function returns "no rule".
 The caller owns the transaction.
 """
-from typing import Optional
+from typing import Optional, Literal
 
 from fastapi import Depends, HTTPException, Request
 from psycopg2.extras import Json
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator
 
 import kosher_tiers as a12
 import permissions
@@ -109,16 +109,96 @@ def split(cur, violations):
 
 
 def uses_kosher_oats(product):
-    return a12.tier(product) == a12.EXTRA or (product.get('brand') or '').strip() in BRANDS
+    # Keep the existing protection for new products and later tier upgrades.
+    return bool(product.get('needs_yoshon') or product.get('customer_needs_yoshon')
+                or a12.tier(product) == a12.EXTRA or (product.get('brand') or '').strip() in BRANDS)
 
 
 def _full(cur, product):
     """Some callers resolve products without brand/tier; read them when missing."""
-    if product is None or ('brand' in product and 'kosher_tier' in product) or product.get('id') is None:
+    if product is None or 'needs_yoshon' in product or product.get('id') is None:
         return product
-    cur.execute('SELECT brand,kosher_tier FROM products WHERE id=%s', (product['id'],))
+    cur.execute('''SELECT brand,kosher_tier,(to_jsonb(p)->>'needs_yoshon')::boolean AS needs_yoshon
+                   FROM products p WHERE id=%s''', (product['id'],))
     row = cur.fetchone() or {}
-    return dict(product, brand=row.get('brand'), kosher_tier=row.get('kosher_tier'))
+    if row.get('needs_yoshon') is None and 'brand' in product and 'kosher_tier' in product:
+        return product
+    return dict(product, **row)
+
+
+from contextvars import ContextVar
+
+request_outputs = ContextVar('request_outputs', default=None)
+
+
+def regular_output_ids(cur):
+    cache = request_outputs.get()
+    if cache is None:
+        return _regular_outputs(cur)
+    if 'lots' not in cache:
+        cache['lots'] = _regular_outputs(cur)
+    return cache['lots']
+
+
+def explain_regular():
+    _fail(409, 'YOSHON_REQUIRED',
+          'This customer or product needs Yoshon in season. This lot was made with regular oats. Choose another lot.',
+          'Este cliente o producto requiere avena Yoshon en temporada. Este lote se hizo con avena regular. Elige otro lote.')
+
+
+def _regular_outputs(cur):
+    """Positive evidence of regular oats in an in-season Make, including packed descendants.
+
+    A stock Make may have no customer until Ship. Do not infer anything from a
+    missing recipe or a finished lot's tier. Every received oats lot recorded as
+    Regular counts, whatever its date (owner, 2026-12-18, issue 433); only Makes
+    recorded after migration 126 are judged. A released oats hold clears its own
+    Make only. UNION stops at an already visited lot even for reworked stock.
+    """
+    cur.execute("SELECT applied_at FROM migration_markers WHERE name='126_yoshon_marks'")
+    if not cur.fetchone() or not yashan_season.in_season(cur):
+        return []
+    import wrong_lot
+    import wrong_lot_holds
+    corrections = """
+            UNION ALL
+            SELECT c.entry_transaction_id, u.lot_id, u.quantity_lb, c.created_at
+              FROM wrong_lot_corrections c
+              JOIN ledger_current_transactions ct ON ct.id IN (c.transaction_id, c.second_transaction_id)
+                   AND ct.effective_status='posted'
+              JOIN ledger_current_transaction_lines u ON u.transaction_id=ct.id
+             WHERE c.entry_transaction_id IS NOT NULL
+    """ if wrong_lot.active(cur) else ""
+    # Include both sides of a linked correction. A full correction replaces the
+    # wrong input, a partial one leaves both lots in the recorded batch.
+    cur.execute(f"""WITH RECURSIVE lines AS MATERIALIZED (
+            SELECT eff.id, {wrong_lot_holds._DAY} AS made_on, i.lot_id, i.quantity_lb, raw.created_at
+              FROM ledger_current_transactions eff JOIN transactions raw ON raw.id=eff.id
+              JOIN ledger_current_transaction_lines i ON i.transaction_id=eff.id
+             WHERE raw.created_at >= (SELECT applied_at FROM migration_markers WHERE name='126_yoshon_marks')
+               AND eff.effective_status='posted' AND eff.type IN ('make','pack') AND i.lot_id IS NOT NULL
+        ), inputs AS (
+            SELECT id, lot_id, quantity_lb, created_at FROM lines WHERE quantity_lb<0
+            {corrections}
+        ), movements AS (
+            SELECT o.id, o.made_on, i.lot_id AS input, o.lot_id AS output, max(i.created_at) AS evidence_at
+              FROM lines o JOIN inputs i ON i.id=o.id
+             WHERE o.quantity_lb>0
+             GROUP BY o.id, o.made_on, i.lot_id, o.lot_id HAVING SUM(i.quantity_lb)<0
+        ), regular(lot_id) AS (
+            SELECT m.output FROM movements m
+              JOIN lots l ON l.id=m.input
+              JOIN products p ON p.id=l.product_id AND p.kosher_controlled
+             WHERE l.kosher_tier='regular'
+               AND l.entry_source='received'
+               AND EXISTS (SELECT 1 FROM yashan_seasons s WHERE s.replaced_at IS NULL
+                           AND s.starts_on<=m.made_on AND (s.ends_on IS NULL OR m.made_on<s.ends_on))
+               AND NOT EXISTS (SELECT 1 FROM lot_holds h WHERE h.lot_id=m.output
+                               AND h.reason_code IN ('KOSHER_OATS_NOT_YASHAN','OWNER_REHOLD','WRONG_LOT_CORRECTION') AND h.released_at >= m.evidence_at)
+            UNION
+            SELECT m.output FROM movements m JOIN regular r ON r.lot_id=m.input
+        ) SELECT lot_id FROM regular""")
+    return [r['lot_id'] for r in cur.fetchall()]
 
 
 def override_of(value):
@@ -173,7 +253,10 @@ def preferred_tier(cur, batch, ingredient_id):
     'regular' for any other batch; None when the ingredient is not controlled."""
     if not active(cur) or not _controlled(cur, [ingredient_id]):
         return None
-    return a12.EXTRA if uses_kosher_oats(_full(cur, batch)) else REGULAR
+    product = _full(cur, batch)
+    if product.get('customer_needs_yoshon') and not yashan_season.in_season(cur):
+        product = dict(product, customer_needs_yoshon=False)
+    return a12.EXTRA if uses_kosher_oats(product) else REGULAR
 
 
 def _label(batch):
@@ -274,7 +357,11 @@ def pack_source_violation(cur, source, target):
     if not active(cur):
         return None
     source, target = _full(cur, source), _full(cur, target)
-    if (target.get('brand') or '').strip() not in BRANDS or uses_kosher_oats(source):
+    # Keep the original pack-source restriction outside the oats season.
+    marked = (target.get('brand') or '').strip() in BRANDS
+    if target.get('needs_yoshon') is not None and yashan_season.in_season(cur):
+        marked = uses_kosher_oats(target)
+    if not marked or uses_kosher_oats(source):
         return None
     return {'rule': PACK_SOURCE, 'source_product_id': source['id'], 'source_name': source['name'],
             'target_product_id': target['id'], 'target_name': target['name'], 'target_brand': target.get('brand')}
@@ -283,6 +370,9 @@ def pack_source_violation(cur, source, target):
 def describe(violation, lang='en'):
     rule = violation['rule']
     if rule == PACK_SOURCE:
+        if not violation.get('target_brand'):
+            return (f"{violation['target_name']} requiere una tanda con avena Yoshon." if lang == 'es' else
+                    f"{violation['target_name']} requires a batch made with Yoshon oats.")
         if lang == 'es':
             return (f"{violation['target_name']} es de {violation['target_brand']} y debe empacarse de una tanda con avena "
                     f"Yoshon; {violation['source_name']} usa avena regular.")
@@ -514,7 +604,78 @@ def upgrade(api, cur, lot_id, reason, identity):
             'message_es': f'{label} ahora es Yoshon (aprobado por {attestation["actor_name"]}).'}
 
 
+class MarkChange(BaseModel):
+    needs_yoshon: StrictBool
+    previous: StrictBool
+
+    class Config:
+        extra = 'forbid'
+
+
+MarkKind = Literal['product', 'customer']
+
+
+def mark_editor(cur, identity):
+    owner = a12.owner(cur, identity)
+    if not owner or not owner.get('id'):
+        return False
+    cur.execute("SELECT to_regclass('public.person_choices') AS installed")
+    if cur.fetchone()['installed']:
+        cur.execute("SELECT actor_id FROM person_choices WHERE display_name='Michael'")
+        ids = [row['actor_id'] for row in cur.fetchall()]
+        if ids:
+            return ids == [owner['id']]
+    return owner['name'] == 'Michael'
+
+
+def can_edit_marks(cur, identity):
+    if not mark_editor(cur, identity):
+        return False
+    cur.execute("SELECT 1 FROM migration_markers WHERE name='126_yoshon_marks'")
+    return bool(cur.fetchone())
+
+
+def yoshon_mark(cur, identity, kind, record_id, change=None):
+    if not can_edit_marks(cur, identity):
+        _fail(403, 'YOSHON_EDITOR_REQUIRED', 'Only Michael can change Yoshon marks.',
+              'Solo Michael puede cambiar las marcas Yoshon.')
+    table = {'product': 'products', 'customer': 'customers'}[kind]
+    fields = ',brand,kosher_tier' if kind == 'product' else ''
+    cur.execute(f'SELECT id,name,needs_yoshon{fields} FROM {table} WHERE id=%s' +
+                (' FOR UPDATE' if change else ''), (record_id,))
+    row = cur.fetchone()
+    if not row:
+        _fail(404, 'YOSHON_RECORD_MISSING', 'Select the record again.', 'Selecciona el registro de nuevo.')
+    if change:
+        if change.previous != row['needs_yoshon']:
+            _fail(409, 'YOSHON_MARK_CHANGED', 'The mark changed. Select the record again.',
+                  'La marca cambió. Selecciona el registro de nuevo.')
+        if change.needs_yoshon != change.previous:
+            cur.execute(f'UPDATE {table} SET needs_yoshon=%s WHERE id=%s', (change.needs_yoshon, record_id))
+            cur.execute('''INSERT INTO yoshon_mark_changes(kind,record_id,needs_yoshon,actor_id)
+                           VALUES (%s,%s,%s,%s)''', (kind, record_id, change.needs_yoshon, identity['id']))
+            row['needs_yoshon'] = change.needs_yoshon
+    return dict(id=record_id, name=row['name'], needs_yoshon=row['needs_yoshon'],
+                protected_by_rule=kind == 'product' and uses_kosher_oats(dict(row, needs_yoshon=False)))
+
+
 def register_routes(app, api):
+    @app.get('/kosher/yoshon-marks')
+    def marks_available(request: Request, _: bool = Depends(api.verify_api_key)):
+        with api.get_transaction() as cur:
+            return {'available': can_edit_marks(cur, api._actor_identity(request))}
+
+    @app.get('/kosher/yoshon-marks/{kind}/{record_id}')
+    def read_mark(kind: MarkKind, record_id: int, request: Request, _: bool = Depends(api.verify_api_key)):
+        with api.get_transaction() as cur:
+            return yoshon_mark(cur, api._actor_identity(request), kind, record_id)
+
+    @app.post('/kosher/yoshon-marks/{kind}/{record_id}')
+    def change_mark(kind: MarkKind, record_id: int, req: MarkChange, request: Request,
+                    _: bool = Depends(api.verify_api_key)):
+        with api.get_transaction() as cur:
+            return yoshon_mark(cur, api._actor_identity(request), kind, record_id, req)
+
     @app.post('/lots/{lot_id}/kosher-upgrade')
     def kosher_upgrade(lot_id: int, req: UpgradeRequest, request: Request, _: bool = Depends(api.verify_api_key)):
         with api.get_transaction() as cur:

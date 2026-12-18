@@ -1,5 +1,33 @@
 # Change Log
 
+## 2026-12-18 08:22 — Yoshon customer mark: every received oats lot recorded as Regular counts, whatever its date (issue 433)
+- **File(s) changed:** `kosher_oats.py`, `test_yoshon_marks.py`
+- **What changed:** Removed the condition that only oats lots created after the December 10 receiving change count as regular for the customer and product Yoshon marks at Ship; batches made after database change 126 from any received Regular oats lot can no longer ship to a marked customer in season. Test for the old date limit rewritten; new test for an oats lot that predates the receiving change.
+- **Why:** Michael's decision of 2026-12-18 on issue 433 (choice 2), required before releasing pull request 434
+
+---
+
+## 2026-12-17 22:54 — B24 Let only Michael change Yoshon marks and leave Make unchanged
+- **File(s) changed:** `dashboard/office.html`, `dashboard/office.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`, `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `migrations/126_yoshon_marks.sql`, `migrations/down/126_yoshon_marks_down.sql`, `ship_tickets.py`, `stock_check.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_office_customer_ui.js`, `tests/test_office_ui.js`, `tests/test_sales_order_readiness.py`, `tests/test_update_notice.js`, `tests/test_yoshon_marks.py`, `wrong_lot_holds.py`
+- **What changed:** Audit marks under 126 in Office, preserve brand and tier protection and check repacks and competing marked and ordinary reservations. No Make customer choice or allowance button.
+- **Why:** Apply Michael’s decisions and address the review.
+
+---
+
+## 2026-12-17 22:54 — B59 Compare both count weights exactly before promising an email
+- **File(s) changed:** `adjustment_alerts.py`, `exceptions_enforcement.py`, `tests/test_stock_counts.py`
+- **What changed:** Confirm the saved count and compare both amounts in pounds. Keep the 500 lb rule and test cases, bags, decimal boundaries and unrelated corrections.
+- **Why:** Apply Michael’s decisions and address the review.
+
+---
+
+## 2026-12-17 19:37 — B74 Keep short Yoshon oats on their lot until regular pounds are confirmed
+- **File(s) changed:** `dashboard/make-formula.js`, `dashboard/entry.html`, `tests/test_pilot_ticket_ui.js`, `tests/test_yashan_season.py`
+- **What changed:** Added a bilingual choice of the actual regular lot and pounds. Tests cover the split, unchanged shortage, hold, alert and safe replay.
+- **Why:** Michael decided on December 17 that a book shortage alone is no evidence of regular oats.
+
+---
+
 ## 2026-12-18 05:15 — Release group 5 recorded: changelog row 425, tracker and work queue (rides in pull request 431)
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `MASTER-TRACKER.md`, `WORK-QUEUE.md`
 - **What changed:** Added changelog row 425 for release group 5 (pull request 428: 392, 393, 396, 397, live 2026-12-18 5:12 AM ET as main 8548a521, no database change); marked B23, B25, B37 and B70 LIVE in the master tracker (LIVE 42, BUILT, WAITING 25); work queue shows group 5 as live. Also brought this branch up to date with main (entry.html keeps both sides' scripts, entry.js version 51).
