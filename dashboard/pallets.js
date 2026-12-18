@@ -147,11 +147,12 @@
       if(mine!==person){sheet?.close();return;}
       const url=URL.createObjectURL(file);if(sheet)sheet.location.href=url;else window.location.assign(url);setTimeout(()=>URL.revokeObjectURL(url),60000);
       slipBusy=false;render();
-      // The page is read again first: for a named person FL records every slip print, so a slip that still reads
-      // "not printed" or "changed" right after this print opened without its record. Said plainly, not as a success.
-      const fresh=await reread();const after=fresh?.papers?.packing_slip?.state;
-      if(fresh?.can_print_papers&&(after==='never'||after==='changed'))ui.notice(ui.t('The packing slip opened, but FL could not record this print. Print it again in a moment.','La lista de empaque se abrió, pero FL no pudo registrar esta impresión. Imprímela de nuevo en un momento.'));
-      else ui.notice(ui.t('Packing slip opened.','Lista de empaque abierta.'),'good');}
+      // FL's own answer says whether this print is on record (`X-FL-Paper-Recorded`, carried on the file by
+      // ui.request). "no": the slip opened without its record. Said plainly, not as a success, whatever the
+      // fresh read of the page below does.
+      if(file?.paperRecorded==='no')ui.notice(ui.t('The packing slip opened, but FL could not record this print. Print it again in a moment.','La lista de empaque se abrió, pero FL no pudo registrar esta impresión. Imprímela de nuevo en un momento.'));
+      else ui.notice(ui.t('Packing slip opened.','Lista de empaque abierta.'),'good');
+      reread();}
     catch(error){sheet?.close();if(mine!==person)return;slipBusy=false;render();ui.failure(error);}}
   function papers(){
     const state=data.papers;if(!state||!data.bill_of_lading_available)return;
