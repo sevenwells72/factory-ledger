@@ -398,10 +398,18 @@ def attach_missing_photo(api, cur, row, ref, actor):
         _fail(422, 'ATTACHMENT_WRONG_CONTEXT', 'This photo belongs to another entry. Upload the photo for this delivery.', 'Esta foto pertenece a otra entrada. Sube la foto de esta entrega.')
     attachments.load(api, photo)
     cur.execute('UPDATE attachments SET transaction_id=%s WHERE id=%s', (row['transaction_id'], photo['id']))
-    cur.execute('''SELECT 1 FROM receive_matches m WHERE transaction_id=%s AND expected_receipt_id IS NULL
+    import receive_delivery
+    transactions = [row['transaction_id']]
+    if receive_delivery.installed(cur):
+        cur.execute('''SELECT sibling.transaction_id FROM receive_delivery_items owner
+                       JOIN receive_delivery_items sibling USING (delivery_id)
+                       WHERE owner.transaction_id=%s''', (row['transaction_id'],))
+        transactions = [item['transaction_id'] for item in cur.fetchall()] or transactions
+    cur.execute('''SELECT 1 FROM receive_matches m JOIN ledger_current_transactions t ON t.id=m.transaction_id
+                   WHERE m.transaction_id=ANY(%s) AND m.expected_receipt_id IS NULL AND t.effective_status='posted'
                    AND NOT EXISTS (SELECT 1 FROM receive_order_links l
                                    WHERE l.transaction_id=m.transaction_id AND l.undone_at IS NULL)''',
-                (row['transaction_id'],))
+                (transactions,))
     if cur.fetchone() and row.get('receipt_number'):
         number = row['receipt_number']
         person_notices.notify(api, cur, to=['Luz'], kind='unmatched_delivery',
