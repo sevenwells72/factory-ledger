@@ -696,3 +696,42 @@ test('one number from two suppliers on merged stock is shown as pooled, and sear
   assert.equal(select.value,'24');assert.equal(pounds.value,'40');
   h.submit();assert.deepEqual(h.failures,[]);assert.deepEqual(h.tickets[0].body.lot_allocations,[{lot_id:24,quantity_lb:40}]);
 });
+
+// Ship follows the pallets (rehearsal of 2026-12-18): with pallets on the floor FL says how much of each line is on them.
+test('fill-remaining fills what is on the pallets when FL says the pallets decide, and says so in both languages',async()=>{
+  for(const [language,label,words] of [['en','Classic Granola · remaining lb: 10 · on the pallets: 5 lb','Filled from the pallets: 5 lb. The order has 10 lb left; what is not on the pallets is not on this shipment.'],
+                                         ['es','Classic Granola · lb pendientes: 10 · en las tarimas: 5 lb','Llenado según las tarimas: 5 lb. Al pedido le quedan 10 lb; lo que no está en las tarimas no va en este envío.']]){
+    const h=await harness('ship',language);h.order.ship_from_pallets=true;Object.assign(h.order.lines[0],{remaining_lb:10,case_size_lb:5,on_pallets_lb:5});await h.pick('order');
+    const qty=h.find(node=>node.tag==='input'&&node.dataset.lineId===101),note=h.find(node=>node.dataset.filledFromPallets!==undefined);
+    assert.equal(qty.parentElement.textContent.startsWith(label),true,qty.parentElement.textContent);assert.equal(note.hidden,true);
+    h.find(node=>node.dataset.fillRemaining!==undefined).onclick();
+    assert.equal(qty.value,'5');assert.equal(note.hidden,false);assert.equal(note.textContent,words);
+    assert.deepEqual(note.labels,['Filled from the pallets: 5 lb. The order has 10 lb left; what is not on the pallets is not on this shipment.','Llenado según las tarimas: 5 lb. Al pedido le quedan 10 lb; lo que no está en las tarimas no va en este envío.']);
+    assert.equal(h.find(node=>node.tag==='input'&&node.dataset.lineId===102).value,'0');     // the pallet charge: as before
+    h.submit();assert.deepEqual(h.failures,[]);
+    assert.deepEqual(h.tickets[0].body.lines.find(line=>line.line_id===101).quantity_lb,5);assert.notEqual(h.tickets[0].body.ship_all,true);
+  }
+});
+test('fill-remaining from the pallets: several lines, a line with nothing on the pallets, never above the line, and the whole order',async()=>{
+  const h=await harness();h.order.ship_from_pallets=true;
+  Object.assign(h.order.lines[0],{remaining_lb:50,on_pallets_lb:50});
+  h.order.lines.push({line_id:105,product_id:1561,product:'Classic Granola',remaining_lb:50,on_pallets_lb:25,line_status:'open'},
+                     {line_id:106,product_id:1562,product:'Coconut',remaining_lb:40,on_pallets_lb:0,line_status:'open'},
+                     {line_id:107,product_id:1563,product:'Oats',remaining_lb:30,on_pallets_lb:45,line_status:'open'});
+  await h.pick('order');const box=id=>h.find(node=>node.tag==='input'&&node.dataset.lineId===id),note=h.find(node=>node.dataset.filledFromPallets!==undefined);
+  box(106).value='40';                                                                  // typed before: nothing of it is on a pallet
+  h.find(node=>node.dataset.fillRemaining!==undefined).onclick();
+  assert.deepEqual([101,105,106,107].map(id=>box(id).value),['50','25','','30']);
+  assert.equal(note.textContent,'Filled from the pallets: 105 lb. The order has 170 lb left; what is not on the pallets is not on this shipment.');
+  // Another order whose pallets hold all of it: the short words are gone. Then an order without pallets: as before, no words.
+  const whole=await harness();whole.order.ship_from_pallets=true;whole.order.lines[0].on_pallets_lb=60;await whole.pick('order');
+  whole.find(node=>node.dataset.fillRemaining!==undefined).onclick();
+  assert.equal(whole.find(node=>node.tag==='input'&&node.dataset.lineId===101).value,'60');
+  assert.equal(whole.find(node=>node.dataset.filledFromPallets!==undefined).textContent,'Filled from the pallets: 60 lb.');
+  const plainOrder=await harness();plainOrder.order.lines[0].on_pallets_lb=5;await plainOrder.pick('order');   // no ship_from_pallets: the number is ignored
+  plainOrder.find(node=>node.dataset.fillRemaining!==undefined).onclick();
+  assert.equal(plainOrder.find(node=>node.tag==='input'&&node.dataset.lineId===101).value,'60');
+  assert.equal(plainOrder.find(node=>node.dataset.filledFromPallets!==undefined).hidden,true);
+  assert.equal(plainOrder.find(node=>node.tag==='input'&&node.dataset.lineId===101).parentElement.textContent.includes('on the pallets'),false);
+  const html=fs.readFileSync('dashboard/entry.html','utf8');assert.match(html,/"entry\.js\?v=49"/);assert.match(html,/ledger-ticket\.js\?v=39"/);
+});

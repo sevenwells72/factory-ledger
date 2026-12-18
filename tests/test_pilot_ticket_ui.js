@@ -472,3 +472,42 @@ test('a Make or Pack draft never offers the supplier lot number',async()=>{
   const h=await harness({draft:makeDraft,canCommit:false});
   assert.equal(h.all(node=>node.tag==='option'&&node.value==='supplier_lot').length,0);
 });
+
+// Ship follows the pallets (rehearsal of 2026-12-18): the ticket says when it is not what is on the pallets.
+const NOT_AS_PALLETS={code:'SHIP_NOT_AS_PALLETS',message:'This ticket does not ship what is on the pallets. Granola: on the pallets 5 lb (1 case), on this ticket 10 lb (2 cases).',message_es:'Este envío no lleva lo que está en las tarimas. Granola: en las tarimas 5 lb (1 caja), en este envío 10 lb (2 cajas).'};
+test('a ticket that is not what is on the pallets: the blocker in both languages with its own "Check again", and Record stays off',async()=>{
+  for(const [language,words] of [['en',NOT_AS_PALLETS.message],['es',NOT_AS_PALLETS.message_es]]){
+    const answer={blockers:[NOT_AS_PALLETS]},h=await harness({language,path:'/ship/prepare',draft:{},canCommit:false,onPrepare:()=>answer});
+    const record=()=>h.find(node=>node.tag==='button'&&node.labels?.[0]==='Record'),blocker=h.find(node=>node.dataset.blocker==='SHIP_NOT_AS_PALLETS'),again=()=>h.find(node=>node.dataset.palletsAgain!==undefined);
+    assert.equal(blocker.textContent,words);assert.equal(blocker.className,'bad');assert.equal(record().disabled,true);
+    assert.deepEqual(again().labels,['I corrected the pallets. Check again','Ya corregí las tarimas. Verificar otra vez']);
+    assert.equal(h.find(node=>node.dataset.papersAgain!==undefined),undefined);
+    // The pallets are corrected on the Pallets page: FL is asked again with the same entry, and the draft can be recorded.
+    delete answer.blockers;answer.can_commit=true;
+    await again().onclick();await flush();
+    assert.equal(h.requests.at(-1).url,'/ship/prepare');assert.equal(again(),undefined);assert.equal(record().disabled,false);
+  }
+});
+test('Record refused because a pallet came off after the draft: FL\'s blockers stand on the ticket, the papers and the load together',async()=>{
+  const h=await harness({path:'/ship/prepare',draft:{},canCommit:true});
+  const papers={code:'PAPERS_CHANGED',message:'The papers changed. Print them again.',message_es:'Los papeles cambiaron. Imprímelos otra vez.',papers:['packing_slip']};
+  const refuse=detail=>{h.ui.request=async(url,body)=>{h.requests.push({url,body:plain(body)});throw Object.assign(Error(detail.message),{status:409,result:{detail}});};};
+  refuse({error_code:'PAPERS_CHANGED',message:papers.message,message_es:papers.message_es,papers:papers.papers,blockers:[papers,NOT_AS_PALLETS]});
+  await h.button('Record').onclick();await flush();
+  assert.deepEqual(h.all(node=>node.dataset.blocker!==undefined&&node.dataset.blocker!=='').map(node=>node.dataset.blocker),['PAPERS_CHANGED','SHIP_NOT_AS_PALLETS']);
+  assert.ok(h.find(node=>node.dataset.papersAgain!==undefined));assert.ok(h.find(node=>node.dataset.palletsAgain!==undefined));
+  assert.equal(h.button('Record').disabled,true);assert.deepEqual(h.failures,[]);
+  // Only the load differs (a server answer without the list still shows its words).
+  const only=await harness({path:'/ship/prepare',draft:{},canCommit:true});
+  only.ui.request=async(url,body)=>{only.requests.push({url,body:plain(body)});throw Object.assign(Error(NOT_AS_PALLETS.message),{status:409,result:{detail:{error_code:'SHIP_NOT_AS_PALLETS',message:NOT_AS_PALLETS.message,message_es:NOT_AS_PALLETS.message_es}}});};
+  await only.button('Record').onclick();await flush();
+  assert.equal(only.find(node=>node.dataset.blocker==='SHIP_NOT_AS_PALLETS').textContent,NOT_AS_PALLETS.message);
+  assert.ok(only.find(node=>node.dataset.palletsAgain!==undefined));assert.equal(only.find(node=>node.dataset.papersAgain!==undefined),undefined);
+});
+test('without the shipment check the same words are a plain note on the ticket: no tick box, Record stays on',async()=>{
+  const h=await harness({path:'/ship/prepare',draft:{},canCommit:true,onPrepare:()=>({warnings:[{...NOT_AS_PALLETS,requires_ack:false}]})});
+  const note=h.find(node=>node.dataset.warningInfo==='SHIP_NOT_AS_PALLETS');
+  assert.equal(note.textContent,NOT_AS_PALLETS.message);assert.equal(note.className,'notice');
+  assert.equal(h.find(node=>node.dataset.warning==='SHIP_NOT_AS_PALLETS'),undefined);assert.equal(h.button('Record').disabled,false);
+  assert.equal(h.find(node=>node.dataset.palletsAgain!==undefined),undefined);
+});

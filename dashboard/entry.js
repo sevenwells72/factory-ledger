@@ -213,16 +213,26 @@
           return result;
         }};shipmentLotSelectors.push(selector);return selector;
       }
-      const lines=ui.el('section');lines.className='wide';
-      choose('order','Sales order','Pedido de venta','order',()=>({}),async(selected,{background=false}={})=>{orderLines=[];lines.replaceChildren();if(!selected)return;try{const detail=await ui.request('/sales/orders/'+selected.id,undefined,{background});if(choices.order.value?.id!==selected.id)return;ui.el('h3',ui.t('Quantities to ship (lb)','Cantidades a enviar (lb)'),lines);(detail.lines||[]).filter(line=>!['cancelled','fulfilled'].includes(line.line_status)).forEach(line=>{
+      const lines=ui.el('section');lines.className='wide';let fromPallets=false,fillNote=null;
+      choose('order','Sales order','Pedido de venta','order',()=>({}),async(selected,{background=false}={})=>{orderLines=[];fromPallets=false;if(fillNote)fillNote.hidden=true;lines.replaceChildren();if(!selected)return;try{const detail=await ui.request('/sales/orders/'+selected.id,undefined,{background});if(choices.order.value?.id!==selected.id)return;
+        // Ship follows the pallets: with pallets on the floor FL says how much of each line is on them (on_pallets_lb).
+        fromPallets=detail.ship_from_pallets===true;ui.el('h3',ui.t('Quantities to ship (lb)','Cantidades a enviar (lb)'),lines);(detail.lines||[]).filter(line=>!['cancelled','fulfilled'].includes(line.line_status)).forEach(line=>{
         const section=ui.el('section',undefined,lines);section.className='wide';section.dataset.shipmentLineId=String(line.line_id);
-        const label=ui.el('label',ui.t((line.product_name||line.product||'')+' · remaining lb: '+(line.remaining_lb??'—'),(line.product_name||line.product||'')+' · lb pendientes: '+(line.remaining_lb??'—')),section),input=ui.el('input',undefined,label);input.type='number';input.step='any';input.min='0';input.dataset.lineId=line.line_id;
-        const item={id:line.line_id,input,remaining:Number(line.remaining_lb||0),service:!!(line.is_service||line.is_non_weight)};orderLines.push(item);
+        const onPallets=fromPallets&&line.on_pallets_lb!==undefined&&line.on_pallets_lb!==null?Number(line.on_pallets_lb):null;
+        const label=ui.el('label',ui.t((line.product_name||line.product||'')+' · remaining lb: '+(line.remaining_lb??'—')+(onPallets===null?'':' · on the pallets: '+ui.formatNumber(onPallets)+' lb'),(line.product_name||line.product||'')+' · lb pendientes: '+(line.remaining_lb??'—')+(onPallets===null?'':' · en las tarimas: '+ui.formatNumber(onPallets)+' lb')),section),input=ui.el('input',undefined,label);input.type='number';input.step='any';input.min='0';input.dataset.lineId=line.line_id;
+        const item={id:line.line_id,input,remaining:Number(line.remaining_lb||0),service:!!(line.is_service||line.is_non_weight),onPallets};orderLines.push(item);
         const caseLb=Number(line.case_size_lb);if(!item.service&&caseLb>0){const cases=ui.el('p',undefined,section);cases.className='muted';cases.dataset.shipCases=String(line.line_id);const sync=()=>{const lb=input.value.trim()===''?null:Number(input.value),remainingCases=item.remaining/caseLb,parts=[ui.formatNumber(remainingCases)+' cases remaining',ui.formatNumber(remainingCases)+' cajas pendientes'];if(lb!==null&&Number.isFinite(lb)){parts[0]+=' · shipping '+ui.formatNumber(lb/caseLb)+' cases';parts[1]+=' · se envían '+ui.formatNumber(lb/caseLb)+' cajas';}ui.setText(cases,ui.t(parts[0]+' ('+ui.formatNumber(caseLb)+' lb each)',parts[1]+' ('+ui.formatNumber(caseLb)+' lb c/u)'));};input.oninput=sync;item.syncCases=sync;sync();}
         if(!item.service&&line.product_id)item.lots=shippedLots(section,line.product_id,line.line_id,{background});
       });}catch(error){ui.failure(error);}},order);
       // Fills every line with what is left; each box stays editable (e.g. 9 of 10 cases on hand).
-      const fillAll=ui.el('button',ui.t('Fill all remaining quantities','Llenar todas las cantidades pendientes'),order);fillAll.type='button';fillAll.className='secondary wide';fillAll.dataset.fillRemaining='';fillAll.onclick=()=>{orderLines.forEach(line=>{if(line.service||line.remaining>0){line.input.value=String(line.remaining);line.syncCases?.();}});invalidate();};order.append(lines);
+      const fillAll=ui.el('button',ui.t('Fill all remaining quantities','Llenar todas las cantidades pendientes'),order);fillAll.type='button';fillAll.className='secondary wide';fillAll.dataset.fillRemaining='';fillAll.onclick=()=>{let filled=0,left=0;orderLines.forEach(line=>{
+        // With pallets on the floor the pallets are the load: each line gets what FL says is on them, never the whole remainder.
+        if(fromPallets&&line.onPallets!==null){const lb=Math.min(line.onPallets,line.remaining);line.input.value=lb>0?String(lb):'';filled+=Math.max(lb,0);left+=line.remaining;line.syncCases?.();}
+        else if(line.service||line.remaining>0){line.input.value=String(line.remaining);line.syncCases?.();}});
+        fillNote.hidden=!fromPallets;
+        if(fromPallets){const lb=ui.formatNumber(filled)+' lb',short=left-filled>0.000001;ui.setText(fillNote,ui.t('Filled from the pallets: '+lb+'.'+(short?' The order has '+ui.formatNumber(left)+' lb left; what is not on the pallets is not on this shipment.':''),'Llenado según las tarimas: '+lb+'.'+(short?' Al pedido le quedan '+ui.formatNumber(left)+' lb; lo que no está en las tarimas no va en este envío.':'')));}
+        invalidate();};
+      fillNote=ui.el('p',undefined,order);fillNote.className='notice wide';fillNote.dataset.filledFromPallets='';fillNote.hidden=true;order.append(lines);
       choose('customer','Customer','Cliente','customer',undefined,undefined,standalone);
       const standaloneLotArea=ui.el('section');standaloneLotArea.className='wide';
       choose('ship_product','Product to ship','Producto a enviar','product',undefined,selected=>{standaloneLots=null;standaloneLotArea.replaceChildren();if(selected)standaloneLots=shippedLots(standaloneLotArea,selected.id,null);},standalone);field('quantity_lb','lb to ship','lb a enviar','number',false,standalone);standalone.append(standaloneLotArea);field('order_reference','Shipment reference','Referencia de envío','text',false,standalone);

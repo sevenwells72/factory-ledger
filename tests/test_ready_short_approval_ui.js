@@ -116,6 +116,7 @@ test('Pallets page: corrected at the door, no office step, for everyone and in b
   const es = await run(page({ ...door, short_approver: true }), () => {}, 'es');
   assert.equal(es.find('atDoor').textContent, 'Sale incompleto, corregido en la puerta. No hace falta ningún paso de la oficina.');
   assert.equal(es.find('shipAsIs'), undefined);
+  assert.equal(es.find('ready').textContent, 'Estado del pedido: Listo, incompleto.');   // the status line in Spanish too
   // An office choice made earlier for this very confirmation still reads as chosen.
   const chosenBefore = await run(page({ ...door, short_at_door: false, short_approval: chosen }), () => {});
   assert.equal(chosenBefore.find('atDoor'), undefined); assert.ok(chosenBefore.find('approved'));
