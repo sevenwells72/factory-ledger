@@ -6,7 +6,7 @@ pytestmark = pytest.mark.db
 
 
 @pytest.mark.parametrize("crumb,typed_lot", [(True, None), (True, "CASE-STAMP-TEST"), (False, None)])
-def test_daily_pack(client, actors, db_cursor, items, crumb, typed_lot):
+def test_daily_pack_void_and_restore(client, actors, db_cursor, items, crumb, typed_lot):
     key = actors["floor"]["key"]
     source, target = items["batch"], items["finished"]
     if crumb:
@@ -29,24 +29,60 @@ def test_daily_pack(client, actors, db_cursor, items, crumb, typed_lot):
             data["target_lot_code"] = typed_lot
     else:
         data.update(source_lot_ids=ids, best_by="2030-06-01", undated=True)
+    output_code = (typed_lot or source["lot_code"]) if crumb else day
+    db_cursor.execute("INSERT INTO lots(product_id,lot_code) VALUES (%s,%s) RETURNING id", (target["id"], output_code))
+    output_id = db_cursor.fetchone()["id"]
+    db_cursor.execute("INSERT INTO transactions(type) VALUES ('receive') RETURNING id")
+    db_cursor.execute("INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,17)",
+                      (db_cursor.fetchone()["id"], target["id"], output_id))
+
+    def balances():
+        lot_ids = ids + [output_id]
+        db_cursor.execute("""SELECT l.lot_id, sum(l.quantity_lb) AS balance
+            FROM ledger_current_transaction_lines l JOIN ledger_current_transactions t ON t.id=l.transaction_id
+            WHERE l.lot_id=ANY(%s) AND t.effective_status='posted' GROUP BY l.lot_id""", (lot_ids,))
+        return dict.fromkeys(lot_ids, 0) | {r["lot_id"]: float(r["balance"]) for r in db_cursor.fetchall()}
+
+    before = balances()
     draft = prepare(client, "pack", data, key)
     assert not any(w['code']=='CASE_LOT_DIFFERS' for w in draft['warnings'])
     assert draft["can_commit"], draft
     result = commit(client, draft, key).json()
-    assert result.get("output_lot_code") == ((typed_lot or source["lot_code"]) if crumb else day), result
+    assert result.get("output_lot_code") == output_code, result
+    assert result["output_lot_id"] == output_id
     assert commit(client, draft, key).json()["replayed"]
     db_cursor.execute("SELECT lot_id,quantity_lb FROM transaction_lines WHERE transaction_id=%s", (result["transaction_id"],))
     lines = {r["lot_id"]: float(r["quantity_lb"]) for r in db_cursor.fetchall()}
     assert lines == {ids[0]: -50 if crumb else -5, second: -50 if crumb else -5,
                      result["output_lot_id"]: 90 if crumb else 10}
-    for query in (["day="+day] if crumb else ["day=2030-06-01", "undated=true"]):
+    after = balances()
+    assert after == {lot_id: balance + lines.get(lot_id, 0) for lot_id, balance in before.items()}
+    queries = ["day="+day] if crumb else ["day="+day, "day=2030-06-01", "undated=true"]
+
+    def matching_packs(query):
         found = client.get("/entry/packed?"+query, headers=headers(key))
         assert found.status_code == 200, found.text
-        row, = [r for r in found.json()["packs"] if r["receipt_number"] == result["receipt_number"]]
+        return [r for r in found.json()["packs"] if r["receipt_number"] == result["receipt_number"]]
+
+    for query in queries:
+        row, = matching_packs(query)
         assert row["sources"] == [source["lot_code"], "SECOND"]
         assert row["details"] == result["daily_pack"]
         if crumb:
             assert row["details"]["loss_lb"] == 10
+    owner = headers(actors["owner"]["key"])
+    voided = client.post(f'/void/{result["transaction_id"]}', json={"reason": "Test count correction"}, headers=owner)
+    assert voided.status_code == 200, voided.text
+    assert balances() == before
+    for query in queries:
+        assert matching_packs(query) == []
+    restored = client.post(f'/records/transactions/{result["transaction_id"]}/corrections',
+                           json={"event_type": "restore", "reason": "Test correction undone"}, headers=owner)
+    assert restored.status_code == 200, restored.text
+    assert balances() == after
+    for query in queries:
+        row, = matching_packs(query)
+        assert row["details"] == result["daily_pack"]
 
 
 @pytest.mark.parametrize("cases", [4, 5, 90])
