@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 09:26 — Record Michael's standing yes of 2026-12-18 9:25 AM
+- **File(s) changed:** `docs/process/STANDING-YES.md`
+- **What changed:** New file with Michael's standing yes, word for word.
+- **Why:** Michael will not be available and wants everything built released as fast as possible.
+
+---
+
 ## 2026-12-18 10:02 — Release group Codex night combined on main; changelog rows 428 and 429 for pull request 434 and database change 126
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/entry.html`, `dashboard/entry.js`, `main.py`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_update_notice.js`
 - **What changed:** Pull request 461 combines 435 (with 467), 437, 440 (with 466), 441, 443 and 462; 444 (with 449, the 23 wording sentences) was taken out again at 10:30 AM because Michael's approval of the sentences is not recorded (issue 479) (staff email addresses in test files replaced by made-up ones, issue 446) on main f18ffdd8: allowlists and permissions keep both sides, script versions raised where two sides changed a script, the Low stock page loads the current shared scripts, route fixture regenerated, pinned versions in tests follow the pages. Added row 428 (pull request 434 live 2026-12-18 9:41 AM as main f18ffdd8) and row 429 (migration 126 applied on production 9:44:55 AM; 2 customers and 37 products marked).
