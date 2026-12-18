@@ -14,6 +14,13 @@
 
 ---
 
+## 2026-12-17 20:40 — Pull request 360 brought up to date with main after release groups 1 to 4
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/index.html`, `dashboard/lot-history.html`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** Merged main (aecc8b8f) into fix/attention-counts. Four overlaps settled by hand: all change-log entries of both sides kept; dashboard.js version is 110 (main has 109); lot history page keeps main's trace-report.js v12 and this branch's dashboard.css v49; the generated route list was rebuilt and differs from main only at GET /sales/orders. No other hand edits.
+- **Why:** Michael asked for the branch to be updated once the December 17 release was live; main had moved to version 109, so 108 would have been too low
+
+---
+
 ## 2026-12-17 20:33 — Record of release group 4 (changelog row 423) carried in the test-isolation pull request
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added changelog row 423 (release group 4 live, pull request 377, database changes 122 to 124), written by the session that released it; the supplier's name in the TEST purchase is replaced by 'a supplier' because the repository is public
@@ -81,6 +88,48 @@
 - **File(s) changed:** `.github/workflows/tests.yml`, `docs/process/COMPLETION-MODE.md`, `docs/process/MASTER-TRACKER.md`, `docs/process/WORK-QUEUE.md`, `docs/process/PARKED-IDEAS.md`, `CLAUDE.md`, `AGENTS.md`
 - **What changed:** Added a GitHub workflow that runs the full Python suite against a throwaway Postgres 17 and the JavaScript tests on every pull request. Added the completion-mode rules Michael approved on 2026-12-17, one master tracker for the 81 requirements, a shared work queue for Claude Code and Codex, and a parked-ideas list. CLAUDE.md and AGENTS.md point to them. No application code, screen or database change.
 - **Why:** Michael approved eight process changes on 2026-12-17 to finish the existing requirements faster: scope freeze, one tracker, grouped release approvals, a midday release slot, automatic tests, one change-log entry per release, no stacked branches, fewer approval stops. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
+
+---
+
+## 2026-12-17 14:34 — A frozen orders answer ends as a failed refresh
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/visual/run-attention-counts.mjs`, `tests/test_background_session_ui.js`
+- **What changed:** Reading the two Sales Orders answers on the dashboard now stops after 15 seconds if the answer freezes partway. The load counts as failed, the out-of-date note shows, and the automatic reload can run again. Other requests are unchanged. Browser test added.
+- **Why:** Codex limited look on pull request 360: the new reload guard could otherwise wait for good
+
+---
+
+## 2026-12-17 14:28 — Shorter Spanish out-of-date note on the Needs Attention counts
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/visual/run-attention-counts.mjs`
+- **What changed:** The Spanish note now reads 'Puede no estar al día, dato: [time]'. Display text only. The browser test refuses a note of 40 characters or more (checked with a time from the same day).
+- **Why:** Design rule STATUS-011: the longer sentence repeated when several counts were old; Michael asked for a display-only fix on pull request 360
+
+---
+
+## 2026-12-17 14:00 — Automatic orders reload never replaces a running one
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/test_stock_check_ui.js`, `tests/visual/run-attention-counts.mjs`
+- **What changed:** refreshOrdersQuietly returns when an orders load is already running, so a dropped automatic reload cannot stand in for a Refresh and move 'Updated'. Unit and browser tests added.
+- **Why:** Codex read-only review, round 3 (last)
+
+---
+
+## 2026-12-17 13:53 — Updated time: only the newest refresh stamps it, after every load is done
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/visual/run-attention-counts.mjs`, `tests/test_background_session_ui.js`, `tests/test_batch_a_ui.js`, `tests/test_stock_check_ui.js`
+- **What changed:** Refresh pressed twice, or a filter tapped during a refresh, can no longer move 'Updated' before the newest load of each part has finished successfully. One shared ordering guard (beginLoad/finishLoad) replaces the three separate counters. Browser test covers both outcomes.
+- **Why:** Codex read-only review, round 2
+
+---
+
+## 2026-12-17 13:46 — Old-count notes: three gaps found by Codex closed
+- **File(s) changed:** `dashboard/dashboard.js`, `tests/visual/run-attention-counts.mjs`, `tests/test_batch_a_ui.js`, `tests/test_notes_dashboard_key.js`
+- **What changed:** A good but narrowed load (Closed receipts, another kind of note) no longer clears the out-of-date note; an older overlapping answer can no longer clear or set a failure on any dashboard load; 'Updated' stays put when Supplies loads without its incoming deliveries. Browser test covers all three.
+- **Why:** Codex read-only review, round 1
+
+---
+
+## 2026-12-17 13:41 — Needs Attention counts open exactly what they count, and old numbers say so
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/dashboard.css`, `dashboard/app-shell.css`, `dashboard/shell-layout.css`, `dashboard/so-list.css`, `dashboard/lot-history.html`, `dashboard/runs.html`, `dashboard/sankey.html`, `dashboard/process-flow.html`, `dashboard/traceability.html`, `main.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_attention_counts_browser.js`, `tests/visual/run-attention-counts.mjs`, `tests/test_sales_order_readiness.py`, `tests/test_background_session_ui.js`, `tests/test_batch_a_ui.js`, `tests/test_notes_dashboard_key.js`, `tests/test_stock_check_ui.js`, `tests/visual/README.md`, `tests/visual/lib/screens.mjs`, `tests/visual/lib/stub.mjs`
+- **What changed:** Dispatch review opens a labelled list of exactly the counted orders (new read-only filter dispatch_review on GET /sales/orders, same order set as the fulfillment check, no 200 limit) with a button back to all open orders. Overdue receipts resets status to Open, clears the search text, ticks Overdue only. Each count shows 'May be out of date, as of [time]' in English and Spanish while its own refresh is failed, at phone width and at zero too. A failed sales-order load counts in Refresh failures; 'Updated' moves only when every load succeeded; hiding an error message no longer clears a failure. Low stock empties the Supplies search box; hidden wording is 'low-stock ingredient or supply items'. New browser and API tests. No database change, not merged, not deployed.
+- **Why:** Michael approved building the confirmed findings of the 2026-12-17 read-only check of the Needs Attention counts
 
 ---
 
