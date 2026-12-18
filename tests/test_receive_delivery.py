@@ -153,7 +153,21 @@ def test_review_uses_the_actual_shared_delivery_photo(client,actors,db_cursor,de
     assert post(client,actors,truck)['replayed']
     from tests.test_receive_po_matching import notices
     notice, = notices(db_cursor, 'unmatched_delivery')
-    assert all(item['lot_code'] in notice['body'] for item in result['items'])
+    db_cursor.execute('SELECT name FROM suppliers WHERE id=%s', (delivery['supplier_id'],))
+    supplier = db_cursor.fetchone()['name']
+    for body in (notice['body'], notice['body_es']):
+        assert supplier in body
+        for product, item in zip([delivery, oats], result['items']):
+            db_cursor.execute('SELECT name FROM products WHERE id=%s', (product['product_id'],))
+            assert f"{db_cursor.fetchone()['name']} ({item['lot_code']})" in body
+    if kind == 'bol':
+        assert 'Open the receipt to see the photo.' in notice['body']
+        assert 'Abre el recibo para ver la foto.' in notice['body_es']
+        assert notice['link'] == 'receipt.html?number=' + result['receipt_number']
+    else:
+        assert 'Photo due by 23:59.' in notice['body']
+        assert 'Falta la foto para las 23:59.' in notice['body_es']
+        assert notice['link'] == 'unmatched-deliveries.html'
     assert notice['recipient_name'] == 'Luz'
     assert sum(len(photo_items(db_cursor,item['transaction_id'])) for item in result['items'])==int(kind!='bol')
     if refs:

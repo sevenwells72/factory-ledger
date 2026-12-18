@@ -148,16 +148,24 @@ def commit(api, cur, request, delivery, actor, commit_one):
         missing = [r for r in results if r.get("order_match", {}).get("matched") is False]
         if missing:
             import person_notices
+            import receive_matching
             receipt = results[0]["receipt_number"]
-            lots = ", ".join(r["lot_code"] for r in missing)
+            lots = ", ".join(f"{tickets[h]['draft']['product_name']} ({r['lot_code']})"
+                             for h, r in zip(hashes, results) if r in missing)
+            supplier = tickets[hashes[0]]['draft']['supplier_name']
+            has_bol = any(receive_matching._image(p) and p.get('kind') == 'bol'
+                          for p in results[0].get('attachments', []))
+            photo_missing = bool(results[0].get('photo_missing_exception_id'))
+            photo_en = 'Photo due by 23:59.' if photo_missing else 'Open the receipt to see the photo.'
+            photo_es = 'Falta la foto para las 23:59.' if photo_missing else 'Abre el recibo para ver la foto.'
             po = payloads[0].get("po_number") or "—"
             person_notices.notify(api, cur, to=["Luz"], kind="unmatched_delivery",
                 source_key=f"unmatched_delivery:{results[0]['transaction_id']}",
                 subject=f"Delivery {receipt} needs an order match",
                 subject_es=f"Falta vincular la entrega {receipt} a un pedido",
-                body=f"PO {po}. Saved and available. Link these lots on Unmatched deliveries: {lots}.",
-                body_es=f"PO {po}. La entrega se guardó y está disponible. Vincula estos lotes en Entregas sin pedido: {lots}.",
-                link=f"receipt.html?number={receipt}" if results[0].get("attachments") else "unmatched-deliveries.html")
+                body=f"PO {po}. Saved and available. {supplier}. {photo_en} Link these lots on Unmatched deliveries: {lots}.",
+                body_es=f"PO {po}. La entrega se guardó y está disponible. {supplier}. {photo_es} Vincula estos lotes en Entregas sin pedido: {lots}.",
+                link=f"receipt.html?number={receipt}" if has_bol else "unmatched-deliveries.html")
     return {'receipt_number': results[0]['receipt_number'], 'items': results, 'replayed': bool(previous)}
 
 
