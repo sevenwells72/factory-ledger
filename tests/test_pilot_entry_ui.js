@@ -693,7 +693,7 @@ for(const language of ['en','es'])test(`Pack switched off keeps the main control
     h.setResolver(async()=>({outcome:'match',match:{...product,label:product.name,type:'finished'}}));await h.pick('target');
     assert.equal(h.field('best_by'),undefined);assert.equal(h.field('undated'),undefined);
     for(const text of ['Count emptied 50 lb bags by delivery','Contar bolsas vaciadas de 50 lb por entrega',
-      'If no bag was emptied today, untick this and enter the pounds as before.','Si hoy no se vació ninguna bolsa, quita la marca y escribe las libras como antes.',
+      'Enter 0 for a partly used bag. This links the delivery without taking pounds. Count the bag when empty. Untick for the usual pounds entry.','Escribe 0 si usaste parte de una bolsa. Así se vincula la entrega sin descontar libras. Cuenta la bolsa cuando se vacíe. Quita la marca para ingresar libras como antes.',
       'The lot is the packing date. List all baking dates or deliveries below.','El lote es la fecha de empaque. Agrega todas las fechas de horneado o entregas abajo.',
       'Find packs by date','Buscar empaques por fecha'])assert.equal(h.find(node=>node.textContent===text),undefined,text);
     const output=h.field('target_lot_code');assert.equal(output.disabled,false);assert.equal(output.parent.hidden,false);
