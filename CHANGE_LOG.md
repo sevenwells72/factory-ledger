@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 10:02 — Release group Codex night combined on main; changelog rows 428 and 429 for pull request 434 and database change 126
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/entry.html`, `dashboard/entry.js`, `main.py`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_update_notice.js`
+- **What changed:** Pull request 461 combines 435 (with 467), 437, 440 (with 466), 441, 443, 444 (with 449) and 462 (staff email addresses in test files replaced by made-up ones, issue 446) on main f18ffdd8: allowlists and permissions keep both sides, script versions raised where two sides changed a script, the Low stock page loads the current shared scripts, route fixture regenerated, pinned versions in tests follow the pages. Added row 428 (pull request 434 live 2026-12-18 9:41 AM as main f18ffdd8) and row 429 (migration 126 applied on production 9:44:55 AM; 2 customers and 37 products marked).
+- **Why:** Michael's instruction of 2026-12-18 to release Codex's overnight pull requests as one group, code only, with 180, 181 and 182 not applied; a row for every deploy and production database change without a record-only pull request.
+
+---
+
 ## 2026-12-18 08:49 — PR 435 · Daily packing and partial graham crumb bags behind 181
 - **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`, `lot_holds.py`, `lot_trace.py`, `lot_trace_backward.py`, `main.py`, `migrations/181_packing_day.sql`, `migrations/down/181_packing_day_down.sql`, `packing_day.py`, `reconciliation.py`, `resolution.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_background_startup_ui.js`, `tests/test_packing_day.py`, `tests/test_pilot_entry_ui.js`, `tests/test_update_notice.js`, `ticket_actions.py`, `write_tickets.py`
 - **What changed:** Gate daily pouch dates, bag counts, signed zero-pound links and current-ledger tracing on 181. Preserve the case lot rule and saved facts. Cover both states, void, restore, stale tickets and the single background rules read for Pack.
