@@ -66,6 +66,7 @@ Decisions are collected and brought to him together, each with a recommendation 
 - Every new build starts from `main`. No pull request is built on top of another unreleased one.
 - If two builds must touch the same code, the second waits for the first to be released, or both go into one pull request.
 - Pull requests that are already stacked (351 to 361) are released in their existing order and not restacked.
+- **Database change numbers (owner-approved process, 2026-12-17).** Lanes were picking the same numbers. From now on each lane takes new numbers only from its own range: Pallets and shipping papers 140 to 159, Staging area 160 to 179, Small gaps 180 to 199, anything else 200 and up. Numbers already used in open pull requests stay as they are until release. The session that prepares a release group checks for two database changes with the same number before it builds the combined branch, renumbers the later one (file name, the name it records itself under, its undo file and its tests together), and says so in the release request.
 
 ## 5. Records
 
