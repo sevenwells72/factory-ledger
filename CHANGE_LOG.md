@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 01:27 — B63 and B64 · Fixes from the first review
+- **File(s) changed:** `packing_day.py`, `ticket_actions.py`, `write_tickets.py`, `dashboard/entry.js`, `dashboard/entry.html`, `tests/test_packing_day.py`, `tests/test_pilot_entry_ui.js`
+- **What changed:** Keep crumb bag packs on the typed Output lot or first delivery lot while pouches keep their packing-date lots; require acknowledgment when cases outweigh emptied bags; prove exact void and restore balances and date lookup; add bilingual manual-entry guidance and pack refusals. Bump entry.js to v50. Targeted checks: 193 Python and 258 JavaScript tests passed; architecture map passed; independent code review clean.
+- **Why:** Address the four December 18 review findings on PR #435 while the crumb stamp decision in issue #448 remains open.
+
+---
+
 ## 2026-12-18 00:51 — List of everything waiting on Arturo, Luz and Michael
 - **File(s) changed:** `docs/process/WAITING-ON-PEOPLE.md`
 - **What changed:** New file docs/process/WAITING-ON-PEOPLE.md: ten short questions for Arturo in order of importance, one for Luz, and thirteen open decisions for Michael with a recommendation each. Taken from the master tracker, the open question issues and board cards A31, A36, A39, A50 and A56. Nothing was sent to anyone.
