@@ -1,9 +1,20 @@
 # Change Log
 
+## 2026-12-18 01:29 — Work queue brought up to date after six releases; four new questions on the waiting list
+- **File(s) changed:** `docs/process/WORK-QUEUE.md`, `docs/process/WAITING-ON-PEOPLE.md`
+- **What changed:** WORK-QUEUE.md rewritten as of 2026-12-18 1:30 AM: the five live releases, the four release groups being prepared (428, 434, 431, 445) with what each holds, what it still needs and who prepares it; every lane with what is built and what is left; the seven pull requests Codex built tonight with their review state; process jobs; who waits on whom. WAITING-ON-PEOPLE.md gains the questions of issues 438, 439, 446 and 448 and the wording of pull request 444. Replaces the draft update in pull request 376.
+- **Why:** Michael's job 5 of 2026-12-18
+
+---
+
 ## 2026-12-18 01:15 — Pallets lane combined for release: pickup email follows the order status, Check again keeps the ticket
 - **File(s) changed:** `order_confirmation.py`, `dashboard/dashboard.js`, `dashboard/ledger-ticket.js`, `dashboard/index.html`, `dashboard/entry.html`, `dashboard/office.html`, `dashboard/exceptions.html`, `dashboard/receipt.html`, `tests/test_pickup_email_pallets.py`, `tests/test_pickup_email_ui.js`, `tests/test_pilot_ticket_ui.js`, `docs/order-drafts.md`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** Combined branch release/pallets-lane (pull request 445) merges the Pallets lane pull requests 365, 384, 380, 398, 416, 418, 421, 385, 414, 394 and 400 from main. Two fixes exist only on the combined branch: the ready-for-pickup email is refused while an order is Ready short and waits for the office, and for a short order it lists what is on the pallets instead of the ordered amount; on the Ship ticket, Check again after reprinting keeps the ticket when Factory Ledger refuses, so a supplier lot number can be corrected. Version numbers of shared page files were raised where two branches had used the same number.
 - **Why:** Michael asked for the whole Pallets lane as one release group; the two faults were found when the separate pieces came together (builder at the merge, Codex seam review).
+## 2026-12-18 00:51 — List of everything waiting on Arturo, Luz and Michael
+- **File(s) changed:** `docs/process/WAITING-ON-PEOPLE.md`
+- **What changed:** New file docs/process/WAITING-ON-PEOPLE.md: ten short questions for Arturo in order of importance, one for Luz, and thirteen open decisions for Michael with a recommendation each. Taken from the master tracker, the open question issues and board cards A31, A36, A39, A50 and A56. Nothing was sent to anyone.
+- **Why:** Michael asked on 2026-12-18 for one list of everything that waits on people
 
 ---
 
