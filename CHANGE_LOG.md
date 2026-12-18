@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 09:00 — Record Michael's 8:55 AM decisions of 2026-12-18 and the re-read-reviews rule
+- **File(s) changed:** `docs/process/COMPLETION-MODE.md`, `docs/process/DECISIONS-2026-12-18.md`
+- **What changed:** Section 3 of COMPLETION-MODE.md: re-read every review comment before merging into main. DECISIONS-2026-12-18.md: answers on 473, 470, 468, 463, 465, 461, the five deferred requirements and the message to Arturo.
+- **Why:** Michael answered all yes at 8:55 AM; pull request 445 was merged after a review said not to release.
+
+---
+
 ## 2026-12-18 09:26 — Record Michael's standing yes of 2026-12-18 9:25 AM
 - **File(s) changed:** `docs/process/STANDING-YES.md`
 - **What changed:** New file with Michael's standing yes, word for word.
