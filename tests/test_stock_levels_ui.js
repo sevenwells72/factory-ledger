@@ -44,7 +44,7 @@ test('Low stock starts hidden, including when navigation CSS sets display:flex; 
   assert.match(link[0], /\bid="stock-levels-link"/);
   assert.match(link[0], /\bhidden\b/);
   assert.match(link[0], /style="display:none"/);
-  assert.match(html, /dashboard\.js\?v=111/);
+  assert.match(html, /dashboard\.js\?v=124/);
 });
 
 test('the existing supplies response shows Low stock only with 180, and hides it again after undo', async () => {
