@@ -161,26 +161,140 @@ def test_a_second_correction_at_the_door_is_the_door_case_again_with_its_own_not
     assert len(rows(db_cursor, kind='order_short_at_door')) == 4              # one for each confirmation and person
 
 
-def test_a_packing_slip_alone_never_makes_a_door_case(client, db_cursor, all_on, order):
-    add(client, order, 4)
-    assert printed(slip(client, order, headers=named('Luz')))                 # the office printed a slip early, for another reason
+def test_a_packing_slip_printed_for_a_ready_load_counts_like_a_bill_of_lading(client, db_cursor, all_on, order, shipping, key):
+    """Owner, 2026-12-18, issue 429: "A packing slip printed after the order became Ready counts as 'the papers
+    were printed', the same as a bill of lading." A pickup: only the slip is printed, never a bill."""
+    assert add(client, order, 4).json()['ready_source'] == 'pallets'          # Ready: the pallets match the order
+    assert printed(slip(client, order, headers=named('Luz')))                 # whoever printed it, for whatever reason
+    assert slip_load(db_cursor, order)['covered'] == 'complete'
+    assert [(p['product_id'], p['unit'], float(p['ordered']), float(p['on_pallets'])) for p in slip_load(db_cursor, order)['products']] == [(order['food'], 'cases', 4.0, 4.0)]
     take_one_out(client, order)
+    page = confirm(client, order, note='One case stays').json()
+    assert (page['ready_source'], page['short_waiting'], page['short_at_door'], page['short_approval']) == ('pallets_short', False, True, None)
+    assert page['order_status']['code'] == 'ready_short'
+    # No office step: nobody is offered a choice, the choice is refused, nothing is locked.
+    assert look(client, order, 'Luz')['can_approve_short'] is False and code(approve(client, order)) == 'SHIP_AS_IS_NOT_NEEDED'
+    assert ready_short.print_locked(db_cursor, order['id']) is False
+    # The notice afterwards, once, to Luz and Michael; never the "waiting for your choice" notice.
+    told = rows(db_cursor, kind='order_short_at_door')
+    assert sorted(n['recipient_name'] for n in told) == ['Luz', 'Michael']
+    assert all('The papers were already printed, so nothing waits for the office.' in n['body'] and 'Note: One case stays' in n['body'] for n in told)
+    assert len(rows(db_cursor, kind='order_ready')) == 1 and rows(db_cursor, kind='order_short_approved') == []
+    look(client, order, 'Luz'); detail(client, order); client.get('/sales/orders', headers=named('Luz'))
+    assert len(rows(db_cursor, kind='order_short_at_door')) == 2
+    # With 134 on Ship is refused only until the reprint: the slip is the one paper that was printed.
+    assert states(look(client, order)) == {SLIP: 'changed', BILL: 'never'}
+    draft = prepare(client, order, shipping, key, 75)
+    assert [b['code'] for b in draft['blockers']] == ['PAPERS_CHANGED'] and draft['blockers'][0]['papers'] == [SLIP]
+    assert record(client, draft, key).status_code == 409
+    assert printed(slip(client, order, headers=named('Arturo')))              # the reprint is open, with no office step
+    assert slip_load(db_cursor, order)['covered'] == 'door'                   # the reprinted slip is itself a paper of a load ready to go
+    assert states(look(client, order))[SLIP] == 'current'
+    # A second correction at the door, after the reprint, is again the door case.
+    take_one_out(client, order, cases=2)
+    again = confirm(client, order).json()
+    assert (again['short_waiting'], again['short_at_door']) == (False, True)
+    assert printed(slip(client, order, headers=named('Arturo')))
+    shipped = record(client, prepare(client, order, shipping, key, 50), key)
+    assert shipped.status_code == 200, shipped.text
+    assert the_order(db_cursor, order['id'])['state'] == 'closed' and shipped.json()['balance_order']['id']
+    db_cursor.execute('SELECT count(*) AS n FROM order_short_approvals')
+    assert db_cursor.fetchone()['n'] == 0
+
+
+def slip_load(cur, order):
+    """The load fact of the order's newest packing slip record."""
+    cur.execute("SELECT load FROM order_paper_prints WHERE sales_order_id=%s AND document='packing_slip' ORDER BY id DESC LIMIT 1", (order['id'],))
+    return cur.fetchone()['load']
+
+
+def test_a_slip_printed_while_the_order_was_not_ready_never_counts(client, db_cursor, all_on, order):
+    add(client, order, 3)                                                     # three of four: not Ready, not confirmed
+    assert printed(slip(client, order, headers=named('Arturo')))              # days before the order became Ready
+    assert slip_load(db_cursor, order)['covered'] is None
+    assert add(client, order, 1, pallet_number=2).json()['ready_source'] == 'pallets'   # then the order becomes Ready; nothing is printed
+    off = look(client, order)['pallets'][1]['lines'][0]['id']
+    assert remove(client, order, off).status_code == 201                      # and a pallet comes off
+    page = confirm(client, order).json()
+    assert (page['short_waiting'], page['short_at_door']) == (True, False)    # no paper of a Ready load: the office step
+    assert slip(client, order, headers=named('Arturo')).status_code == 409 and look(client, order, 'Luz')['can_approve_short'] is True
+    assert rows(db_cursor, kind='order_short_at_door') == []
+
+
+def test_a_slip_printed_for_a_short_unconfirmed_load_is_no_way_around_the_office(client, db_cursor, all_on, order):
+    """The reviewer's old example with a slip instead of a bill: three of four cases entered, the slip printed
+    before confirming, the entry removed and the same three cases entered again, then confirmed."""
+    add(client, order, 3)
+    assert printed(slip(client, order, headers=named('Arturo')))
+    assert slip_load(db_cursor, order)['covered'] is None
+    take_one_out(client, order, cases=3)                                      # a new entry id, the same three cases
     page = confirm(client, order).json()
     assert (page['short_waiting'], page['short_at_door']) == (True, False)
-    assert slip(client, order, headers=named('Arturo')).status_code == 409 and rows(db_cursor, kind='order_short_at_door') == []
-    # A bill of lading on record from after the confirmation (of another load) does not count either.
-    db_cursor.execute('SELECT id FROM order_pallet_confirmations WHERE sales_order_id=%s ORDER BY id DESC LIMIT 1', (order['id'],))
-    confirmation = db_cursor.fetchone()['id']
-    db_cursor.execute("""INSERT INTO order_paper_prints(sales_order_id, document, version, pallet_version, order_fingerprint, carrier, copies,
-                                                         printed_by_actor_id, client_request_id)
-                         SELECT sales_order_id, 'bill_of_lading', 1, 'another-load', order_fingerprint, 'Fast Freight', 2, printed_by_actor_id, 'later-bill-0001'
-                         FROM order_paper_prints WHERE sales_order_id=%s LIMIT 1 RETURNING id""", (order['id'],))
-    later = db_cursor.fetchone()['id']
+    assert slip(client, order, headers=named('Arturo')).status_code == 409 and look(client, order, 'Luz')['can_approve_short'] is True
+    take_one_out(client, order, cases=2)                                      # nor with fewer cases afterwards
+    assert confirm(client, order).json()['short_at_door'] is False
+    assert rows(db_cursor, kind='order_short_at_door') == []
+
+
+def test_removing_and_entering_the_same_pallets_again_after_a_slip_is_not_a_correction(client, db_cursor, all_on, order):
+    add(client, order, 4)
+    assert printed(slip(client, order, headers=named('Arturo')))
+    take_one_out(client, order, cases=4)                                      # the same four cases under a new entry: nothing went down
+    page = look(client, order)
+    assert (page['status'], page['short_at_door'], page['short_waiting']) == ('matches', False, False)
+    db_cursor.execute('SELECT count(*) AS n FROM order_pallet_confirmations WHERE sales_order_id=%s', (order['id'],))
+    assert db_cursor.fetchone()['n'] == 0 and rows(db_cursor, kind='order_short_at_door') == []
+
+
+def test_a_slip_from_before_a_shipment_that_stands_and_the_slip_of_one_shipment_never_count(client, db_cursor, office, order, shipping, key):
+    add(client, order, 2)
+    add(client, order, 2, pallet_number=2)
+    assert printed(slip(client, order, headers=named('Arturo')))              # the whole order, four cases
+    receipt = ship(client, order, shipping, key, 25)                          # one case leaves on that slip
+    entry = look(client, order)['pallets'][-1]['lines'][0]['id']
+    assert remove(client, order, entry).status_code == 201                    # then more comes off, with no new paper
+    page = confirm(client, order).json()
+    assert (page['status'], page['short_waiting'], page['short_at_door']) == ('short', True, False)
+    # The signed slip of the shipment that left prints (its own shipment only) and leaves no record: no evidence.
+    before = len(prints(db_cursor, order, SLIP))
+    link = main.ship_tickets.signed_packing_path(order['id'], receipt['receipt_number'])[0]
+    assert printed(client.get(link))
+    assert len(prints(db_cursor, order, SLIP)) == before and look(client, order)['short_at_door'] is False
+
+
+def test_a_slip_and_a_bill_both_printed_is_the_door_case_as_before_and_a_record_without_the_fact_is_no_evidence(client, db_cursor, all_on, order):
+    add(client, order, 4)
+    print_both(client, order)
+    db_cursor.execute("SELECT document, load->>'covered' AS covered FROM order_paper_prints WHERE sales_order_id=%s ORDER BY document", (order['id'],))
+    assert [tuple(r.values()) for r in db_cursor.fetchall()] == [(BILL, 'complete'), (SLIP, 'complete')]
+    take_one_out(client, order)
+    assert confirm(client, order).json()['short_at_door'] is True
+    # Records from before the fact was kept (no `load`) never count, slip or bill.
     db_cursor.execute('ALTER TABLE order_paper_prints DISABLE TRIGGER USER')
-    db_cursor.execute('UPDATE order_paper_prints SET load=%s::jsonb WHERE id=%s', (json.dumps(
-        {'covered': 'complete', 'products': [{'product_id': order['food'], 'unit': 'cases', 'ordered': 4, 'on_pallets': 4}]}), later))
+    db_cursor.execute('UPDATE order_paper_prints SET load=NULL WHERE sales_order_id=%s', (order['id'],))
     db_cursor.execute('ALTER TABLE order_paper_prints ENABLE TRIGGER USER')
-    assert ready_short.at_door(db_cursor, order['id'], confirmation) is False
+    db_cursor.execute('SELECT id FROM order_pallet_confirmations WHERE sales_order_id=%s ORDER BY id DESC LIMIT 1', (order['id'],))
+    assert ready_short.at_door(db_cursor, order['id'], db_cursor.fetchone()['id']) is False
+    # One function decides, for both papers.
+    source = inspect.getsource(ready_short.at_door)
+    assert "r.document IN ('bill_of_lading', 'packing_slip')" in source and '_went_down' in source
+    assert 'load=slip_load(cur, order_id, pallet_version)' in inspect.getsource(bill_of_lading.record_slip)
+    assert 'ready_short.load_fact(cur, order_id, status, snapshot)' in inspect.getsource(bill_of_lading.slip_load)
+
+
+def test_a_paper_on_record_from_after_the_confirmation_does_not_count(client, db_cursor, all_on, order):
+    add(client, order, 3)
+    page = confirm(client, order).json()                                      # known short before any paper
+    assert (page['short_waiting'], page['short_at_door']) == (True, False)
+    db_cursor.execute('SELECT id, confirmed_by_actor_id FROM order_pallet_confirmations WHERE sales_order_id=%s ORDER BY id DESC LIMIT 1', (order['id'],))
+    confirmation = db_cursor.fetchone()
+    for document in (BILL, SLIP):                                             # a paper of a complete load, printed afterwards
+        db_cursor.execute("""INSERT INTO order_paper_prints(sales_order_id, document, version, pallet_version, order_fingerprint, carrier, copies,
+                                                             printed_by_actor_id, client_request_id, load)
+                             VALUES (%s, %s, 1, 'another-load', 'mark-0001', %s, 1, %s, %s, %s::jsonb)""",
+                          (order['id'], document, 'Fast Freight' if document == BILL else None, confirmation['confirmed_by_actor_id'], 'later-' + document,
+                           json.dumps({'covered': 'complete', 'products': [{'product_id': order['food'], 'unit': 'cases', 'ordered': 4, 'on_pallets': 4}]})))
+    assert ready_short.at_door(db_cursor, order['id'], confirmation['id']) is False
 
 
 def test_a_bill_printed_for_the_very_load_that_is_then_confirmed_short_is_no_door_case(client, db_cursor, all_on, order):
@@ -244,8 +358,7 @@ def test_what_the_bill_keeps_of_its_load(client, db_cursor, all_on, order):
     db_cursor.execute('SELECT load FROM order_paper_prints WHERE sales_order_id=%s ORDER BY id DESC LIMIT 1', (order['id'],))
     assert db_cursor.fetchone()['load']['covered'] == 'door'
     assert printed(slip(client, order, headers=named('Arturo')))
-    db_cursor.execute("SELECT load FROM order_paper_prints WHERE sales_order_id=%s AND document='packing_slip'", (order['id'],))
-    assert db_cursor.fetchone()['load'] is None                               # a packing slip keeps nothing and never counts
+    assert slip_load(db_cursor, order)['covered'] == 'door'                   # the packing slip keeps the same fact (issue 429)
 
 
 def test_an_order_made_larger_after_printing_is_the_offices_to_decide(client, db_cursor, all_on, order, key):

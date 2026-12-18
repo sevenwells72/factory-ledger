@@ -63,6 +63,10 @@
 
 ---
 
+## 2026-12-18 08:51 — A packing slip printed for a Ready load counts as the papers were printed (door rule, issue 429)
+- **File(s) changed:** `ready_short.py`, `bill_of_lading.py`, `ARCHITECTURE-MAP.md`, `test_short_at_door.py`, `test_reprint_papers.py`
+- **What changed:** A recorded packing slip (a named person's print of the open order's load now) keeps the same load fact a bill of lading keeps in order_paper_prints.load (bill_of_lading.slip_load, ready_short.load_fact). ready_short.at_door accepts such a slip exactly as a bill: printed before the confirmation, no standing shipment between, covered complete, approved or door, and the confirmed load is that printed load made smaller. A slip printed while the order was not Ready, a signed link, the slip of one shipment and records without the fact never count. No database change. Tests rewritten and added.
+- **Why:** Michael's decision of 2026-12-18 on issue 429: a packing slip printed after the order became Ready counts as the papers were printed, the same as a bill of lading. Without it a corrected pickup truck with only a slip would wait for the office.
 ## 2026-12-18 08:22 — Yoshon customer mark: every received oats lot recorded as Regular counts, whatever its date (issue 433)
 - **File(s) changed:** `kosher_oats.py`, `test_yoshon_marks.py`
 - **What changed:** Removed the condition that only oats lots created after the December 10 receiving change count as regular for the customer and product Yoshon marks at Ship; batches made after database change 126 from any received Regular oats lot can no longer ship to a marked customer in season. Test for the old date limit rewritten; new test for an oats lot that predates the receiving change.
