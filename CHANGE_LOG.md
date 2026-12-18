@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 08:44 — Pallets links show only when pallet entry is on; changelog row 426 for release 445
+- **File(s) changed:** `pallet_entry.py`, `ready_check.py`, `main.py`, `dashboard.js`, `ready-check.js`, `index.html`, `ready-check.html`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `test_pallet_entry.py`, `test_ready_check_ui.js`, `test_order_create_review.js`, `test_bill_of_lading_ui.js`, `test_orders_list_ui.js`, `test_ready_from_pallets_ui.js`, `test_ready_short_approval_ui.js`, `test_reprint_papers_ui.js`
+- **What changed:** The Ready check answer and GET /sales/orders/{id} carry pallet_entry (true only when migration 125 is applied; false on any fault). The Pallets link on each Ready check card and the Pallets button on the open order page show only when it is true. dashboard.js v123, ready-check.js v3. Added changelog row 426: release of pull request 445, code only, database changes 125 and 130 to 134 not applied.
+- **Why:** Pull request 445 went live on 2026-12-18 without database change 125, yet both links showed and led to a page that only says pallet entry is not switched on. The release request promised nothing of the Pallets page appears until 125 is applied.
+
+---
+
 ## 2026-12-17 22:51 — Changelog row 424: pull request 360 (Needs Attention counts) live
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added row 424 recording the release of pull request 360 on 2026-12-17 10:48 PM ET (main a3c28be8, no database change, backup 2026-12-17-pre-360-a, live checks passed). Written by the releasing session on branch records/release-360 to ride in the next pull request into main.
