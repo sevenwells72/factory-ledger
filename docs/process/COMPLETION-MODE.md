@@ -59,6 +59,7 @@ Decisions are collected and brought to him together, each with a recommendation 
 - **Evening slot:** after 6 PM, after 30 quiet minutes on the live system, started by 10:30 PM. Any release group.
 - **Midday slot:** after 30 quiet minutes. Only groups with no database change and no change to postings, voids or sign-in.
 - A group is ready when: every pull request in it starts from the live version, the automatic tests pass on the combined branch, the review is clean, and the staging proof exists where section 2 requires it.
+- **Re-read the reviews before merging (owner, 2026-12-18):** immediately before every merge into main, the releasing session re-reads every review comment posted since its release request, and does not merge while any of them says not to release.
 - After a release: check the live system, change the tracker rows to LIVE, write the change-log entries, and send Michael one short report.
 
 ## 4. Branches

@@ -72,7 +72,8 @@ def test_one_click_sends_once_and_the_marker_stays_home(pickup, client, catalog,
     assert 'Granola' in text and 'cases' in text and 'reply to this email to arrange the pickup' in text
     for private in ('Pallet Charge', 'Confidential', 'Sample phone', '$', '30', 'stock', 'unit_price', 'lot', 'Lot',
                     'River Market', '2027-05-14'):
-        assert private not in str(envelope), private
+        # The random test suffix (in the PO and the address) can itself contain '30': look past it.
+        assert private not in str(envelope).replace(catalog['suffix'], ''), private
     stored = rows(db_cursor)
     assert len(stored) == 1 and stored[0]['status'] == 'sent'
     assert stored[0]['envelope'] == {**envelope, 'kind': 'pickup'}

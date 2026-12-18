@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-18 11:00 — Record Arturo's answers of 2026-12-18 and the six corrections Michael approved
+- **File(s) changed:** `docs/process/WAITING-ON-PEOPLE.md`, `docs/process/DECISIONS-2026-12-18.md`
+- **What changed:** Arturo's answers (pumpkin seeds, monk fruit, flax, cranberries, rice flour, Sunshine paper, coconut 6086, bulk Classic #9, crumb case stamp) with what Factory Ledger shows; Michael's answers and best guesses; the six corrections he approved at 9:35 AM. Removed the questions these settle.
+- **Why:** Michael forwarded Arturo's answers and photos. The six corrections were recorded by Claude Code at 10:02 AM (comment on pull request 478).
+
+---
+
+## 2026-12-18 09:00 — Record Michael's 8:55 AM decisions of 2026-12-18 and the re-read-reviews rule
+- **File(s) changed:** `docs/process/COMPLETION-MODE.md`, `docs/process/DECISIONS-2026-12-18.md`
+- **What changed:** Section 3 of COMPLETION-MODE.md: re-read every review comment before merging into main. DECISIONS-2026-12-18.md: answers on 473, 470, 468, 463, 465, 461, the five deferred requirements and the message to Arturo.
+- **Why:** Michael answered all yes at 8:55 AM; pull request 445 was merged after a review said not to release.
+
+---
+
 ## 2026-12-18 09:26 — Record Michael's standing yes of 2026-12-18 9:25 AM
 - **File(s) changed:** `docs/process/STANDING-YES.md`
 - **What changed:** New file with Michael's standing yes, word for word.
@@ -162,6 +176,10 @@
 - **File(s) changed:** `docs/operating-model/arturo-shift.html`, `docs/operating-model/arturo-shift.pdf`, `docs/operating-model/luz-shift.html`, `docs/operating-model/luz-shift.pdf`, `docs/operating-model/arturo-station.html`, `docs/operating-model/arturo-station.pdf`, `docs/operating-model/luz-station.html`, `docs/operating-model/luz-station.pdf`, `docs/operating-model/michael-show-and-check.html`, `docs/operating-model/michael-show-and-check.pdf`, `docs/operating-model/README.md`
 - **What changed:** Add English task pages and PDFs using fictional phone examples and link them from the operating model.
 - **Why:** Support the gradual switch-on next week with step-by-step floor and office instructions.
+## 2026-12-18 08:44 — Pallets links show only when pallet entry is on; changelog row 426 for release 445
+- **File(s) changed:** `pallet_entry.py`, `ready_check.py`, `main.py`, `dashboard.js`, `ready-check.js`, `index.html`, `ready-check.html`, `ARCHITECTURE-MAP.md`, `FACTORY_LEDGER_CHANGELOG.md`, `test_pallet_entry.py`, `test_ready_check_ui.js`, `test_order_create_review.js`, `test_bill_of_lading_ui.js`, `test_orders_list_ui.js`, `test_ready_from_pallets_ui.js`, `test_ready_short_approval_ui.js`, `test_reprint_papers_ui.js`
+- **What changed:** The Ready check answer and GET /sales/orders/{id} carry pallet_entry (true only when migration 125 is applied; false on any fault). The Pallets link on each Ready check card and the Pallets button on the open order page show only when it is true. dashboard.js v123, ready-check.js v3. Added changelog row 426: release of pull request 445, code only, database changes 125 and 130 to 134 not applied.
+- **Why:** Pull request 445 went live on 2026-12-18 without database change 125, yet both links showed and led to a page that only says pallet entry is not switched on. The release request promised nothing of the Pallets page appears until 125 is applied.
 
 ---
 
