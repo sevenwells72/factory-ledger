@@ -16486,7 +16486,7 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
             order.update(ready_short.of_order(cur, order_id, row["state"], order["ready_source"])
                          if order["ready_short_approval"] else {"short_waiting": False, "short_approval": None})
             # Card B29 (migration 133): whether a bill of lading can be printed, and the papers printed so far.
-            order.update(bill_of_lading.for_order(cur, order_id))
+            order.update(bill_of_lading.for_order(cur, order_id, row["state"]))
             order['confirmation_available']=order_drafts.enabled(cur)
             return order
     except HTTPException:
@@ -17983,7 +17983,9 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
             print_record = bill_of_lading.record_slip(
                 sys.modules[__name__], cur, request, order_id, slip_recording, order['state'],
                 bill_of_lading.slip_shown(order, line_allocations, pallet_list),
-                pallet_list['pallet_version'] if pallet_list else None)
+                pallet_list['pallet_version'] if pallet_list else None,
+                # Card B69: the part of the slip that belongs to the order, without the lots forecast from today's stock.
+                order_mark=bill_of_lading.slip_order_mark(order, lines, line_allocations, pallet_list, has_shipments))
 
             # ── Build PDF ──
             buffer = io.BytesIO()

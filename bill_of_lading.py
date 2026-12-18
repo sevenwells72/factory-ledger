@@ -44,6 +44,25 @@ and the version. No lot numbers: lots stay on the packing list. No prices.
 
 Off until the markers of 125 (pallet entry) and 133 both exist. While off: no bill, no record, and the
 packing slip is exactly as it was.
+
+Card B69 (prompt, log and enforce reprints) reads the record:
+
+* `paper_state` answers, for an open order and for each paper, `never` (not printed), `current` (what the
+  paper would show now is what the last print showed), `changed` (it is not), `shipped` (the slip went with
+  a shipment recorded after it and no pallet is on the floor: nothing is left to reprint for) or `none` (the
+  bill of an order with no pallet on the floor: nothing to print), with the last print's time, person and
+  version. The bill is made again with the carrier of its last print and compared. The slip's mark has two
+  parts, `<order part>:<whole paper>`: the whole paper is `slip_shown` as before; the order part
+  (`slip_order_shown`) leaves out the lots the slip forecasts before a shipment (the oldest lots in stock
+  today), because they change when any stock moves, without the order changing. `changed` compares the
+  order part. A row from before this card has only the whole-paper mark and is compared as a whole.
+* `papers` gives the pages the state and `papers_prompt`: the order is Ready, its prints are not locked
+  (card B65) and a paper is `never` or `changed`. No notice and no email is sent.
+* `ship_blocker` (migration 134, marker `134_reprint_papers`, on only together with 125 and 133): a
+  shipment of the order is refused (`PAPERS_CHANGED`) while a paper that was printed at least once is
+  `changed`. A paper never printed does not block. It reads under the order row lock the shipment already
+  holds (prints hold that row shared, pallet saves and order saves hold it too), takes no lock of its own,
+  and a fault in it is logged and lets the shipment go. Voids and corrections never ask it.
 """
 import hashlib
 import io
@@ -69,6 +88,7 @@ import ready_short
 logger = logging.getLogger(__name__)
 
 MARKER = '133_shipping_papers'
+ENFORCE_MARKER = '134_reprint_papers'            # card B69: Ship is refused while a printed paper has changed
 PLANT_TIMEZONE = ZoneInfo('America/New_York')
 BILL, SLIP = 'bill_of_lading', 'packing_slip'
 COPIES = ('CNS', 'Driver')                      # copy 1 of 2 stays with CNS, copy 2 of 2 goes with the driver
@@ -85,6 +105,13 @@ HEADER_SQL = """SELECT so.id, so.order_number, so.status, so.state, so.customer_
     FROM sales_orders so JOIN customers c ON c.id = so.customer_id WHERE so.id = %s"""
 # The limits of the slip's record: it never waits longer than this for a lock or a statement.
 SLIP_LOCK_WAIT, SLIP_STATEMENT_LIMIT = '2s', '5s'
+# Card B69. The words of the refusal at Ship, and each paper's name in both languages.
+PAPER_NAMES = {SLIP: ('packing slip', 'lista de empaque'), BILL: ('bill of lading', 'conocimiento de embarque')}
+CHANGED_CODE = 'PAPERS_CHANGED'
+CHANGED_EN = 'The order changed after its papers were printed. Print them again, then ship.'
+CHANGED_ES = 'El pedido cambió después de imprimir los papeles. Imprímalos de nuevo y luego envíe.'
+NEVER, CURRENT, CHANGED, SHIPPED, NOTHING = 'never', 'current', 'changed', 'shipped', 'none'
+_API = None                                     # main.py, kept by register_routes: the slip's forecast needs it for a row from before B69
 
 
 def active(cur):
@@ -199,12 +226,44 @@ def slip_shown(order, lots, pallets):
             'notes': list(pallets['notes']), 'pallets': block(pallets['pallets']), 'pallets_left': block(pallets['pallets_left'])}
 
 
-def record_slip(api, cur, request, order_id, recording, order_state, shown, pallet_version):
+def _asked(line):
+    """One order line as the slip without pallets asks for it: the product and the quantity its lot lines add
+    up to (what is left to ship, or the whole line once nothing is left), with the case size its "units" are
+    counted in. The same rule `packing_list.slip_lots` applies; here without the stock."""
+    counted = line['ordered_quantity'] is not None
+    charge = line['is_service'] if counted else line['is_service'] or any(k in line['product_name'].lower() for k in packing_list.NON_WEIGHT_KEYWORDS)
+    if charge:
+        return [line['product_name'], f"{float(line['ordered_quantity'] if counted else line['quantity_lb']):g}", None]
+    whole = float(line['quantity_lb'])
+    left = whole - float(line['quantity_shipped_lb'])
+    return [line['product_name'], f"{(left if left > 0 else whole):g}", f"{float(line['case_size_lb']):g}" if line['case_size_lb'] else None]
+
+
+def slip_order_shown(order, lines, lots, pallets, shipped):
+    """The part of the packing slip that belongs to the order (card B69): everything `slip_shown` holds except
+    the lots the slip forecasts before a shipment. Those are the oldest lots in stock at that minute; they
+    change when any stock moves, and the order did not change. Once a shipment stands the slip prints the
+    lots that really left: then this is `slip_shown` itself. Without pallets the lot lines are the only rows,
+    so the lines they are made for stand in their place (`_asked`)."""
+    if shipped:
+        return slip_shown(order, lots, pallets)
+    shown = slip_shown(order, [], pallets)
+    if not pallets:
+        shown['asked'] = [_asked(line) for line in lines]
+    return shown
+
+
+def slip_order_mark(order, lines, lots, pallets, shipped):
+    return fingerprint({'slip_order': slip_order_shown(order, lines, lots, pallets, shipped)})
+
+
+def record_slip(api, cur, request, order_id, recording, order_state, shown, pallet_version, order_mark=None):
     """For the packing slip: the footer words of its print record, or None when the slip prints as before.
 
     `recording`: what `hold_for_slip` answered before the slip's first read. `shown`: `slip_shown` of the very
     values the slip fetched and prints; the record's fingerprint is made from them and nothing is read again.
-    `pallet_version` is kept beside it, in its own column, and is not part of the fingerprint. Only for an open order. The same person opening the same slip again within
+    `pallet_version` is kept beside it, in its own column, and is not part of the fingerprint. `order_mark`
+    (`slip_order_mark`, card B69) is stored in front of it, `<order part>:<whole paper>`. Only for an open order. The same person opening the same slip again within
     two minutes gets the record of before, whoever printed in between. The print lock is asked for without
     waiting: when another print of this order holds it, this slip leaves no record."""
     if not recording or order_state != 'open':
@@ -214,7 +273,7 @@ def record_slip(api, cur, request, order_id, recording, order_state, shown, pall
     def work():
         if not _lock(cur, order_id, wait=False):
             return None
-        mark = fingerprint({'slip': shown})
+        mark = (f'{order_mark}:' if order_mark else '') + fingerprint({'slip': shown})
         recent = _row(cur, """r.sales_order_id = %s AND r.document = %s AND r.printed_by_actor_id = %s AND r.order_fingerprint = %s
                               AND r.printed_at > clock_timestamp() - %s ORDER BY r.version DESC LIMIT 1""",
                       (order_id, SLIP, actor['id'], mark, SLIP_REPEAT))
@@ -236,22 +295,135 @@ def printed_papers(cur, order_id):
              'printed_at': r['printed_at'].isoformat(), 'printed_by': r['printed_by']} for r in cur.fetchall()]
 
 
-def for_order(cur, order_id):
+# ───────────────────────── card B69: the state of each paper ─────────────────────────
+
+def enforced(cur):
+    """Migration 134 is applied, with 125 and 133: Ship is refused while a printed paper has changed."""
+    cur.execute('SELECT count(*) AS n FROM migration_markers WHERE name IN (%s,%s,%s)', (pallet_entry.MARKER, MARKER, ENFORCE_MARKER))
+    return cur.fetchone()['n'] == 3
+
+
+def _last(cur, order_id, document):
+    return _row(cur, 'r.sales_order_id = %s AND r.document = %s ORDER BY r.version DESC LIMIT 1', (order_id, document))
+
+
+def _shipped_since(cur, order_id, at):
+    """A shipment of the order that stands was recorded after `at`."""
+    cur.execute("""SELECT 1 FROM shipments s JOIN shipment_lines sl ON sl.shipment_id = s.id
+                   JOIN ledger_current_transactions t ON t.id = sl.transaction_id AND t.effective_status = 'posted'
+                   WHERE s.sales_order_id = %s AND s.created_at > %s LIMIT 1""", (order_id, at))
+    return cur.fetchone() is not None
+
+
+def _paper(state, last=None):
+    return {'state': state, 'version': last['version'] if last else None, 'printed_by': last['printed_by'] if last else None,
+            'printed_at': last['printed_at'].isoformat() if last else None}
+
+
+def slip_now(cur, order_id, forecast=False):
+    """What the packing slip would show now, read by the slip's own functions: (the order part's mark, the
+    whole paper's mark or None without the forecast). None when the order is gone."""
+    order = packing_list.slip_order(cur, order_id)
+    if not order:
+        return None
+    lines, lots, shipped = packing_list.slip_lots(_API, cur, order_id, forecast=forecast)
+    pallets = packing_list.build(cur, order_id)
+    whole = fingerprint({'slip': slip_shown(order, lots, pallets)}) if forecast or shipped else None
+    return slip_order_mark(order, lines, lots, pallets, shipped), whole
+
+
+def paper_state(cur, order_id):
+    """{'packing_slip': ..., 'bill_of_lading': ...}: for each paper its state now (`never`, `current`,
+    `changed`, `shipped`, `none`) and the last print's version, person and time. Only reads. The caller
+    decides what an order that is not open gets (the pages get nothing, Ship is refused elsewhere)."""
+    cur.execute(HEADER_SQL, (order_id,))
+    header = cur.fetchone()
+    current = pallet_entry.compare(cur, order_id)[1]
+    last = _last(cur, order_id, BILL)
+    if not current:
+        bill = _paper(NOTHING, last)             # no pallet on the floor: there is no bill to print
+    elif not last:
+        bill = _paper(NEVER)
+    else:
+        same = bill_fingerprint(contents(header, current), last['carrier']) == last['order_fingerprint']
+        bill = _paper(CURRENT if same else CHANGED, last)
+    last = _last(cur, order_id, SLIP)
+    if not last:
+        slip = _paper(NEVER)
+    else:
+        order_part, _, whole = last['order_fingerprint'].rpartition(':')
+        # A row from before this card holds only the whole paper's mark: it is compared as a whole, forecast and all.
+        now = slip_now(cur, order_id, forecast=not order_part)
+        same = now is not None and (now[0] == order_part if order_part else now[1] == whole)
+        # What a shipment took changed the slip, but with no pallet on the floor nothing waits for new papers.
+        gone = not same and not current and _shipped_since(cur, order_id, last['printed_at'])
+        slip = _paper(CURRENT if same else SHIPPED if gone else CHANGED, last)
+    return {SLIP: slip, BILL: bill}
+
+
+def papers(cur, order_id, order_state):
+    """For the pages: {'papers', 'papers_prompt', 'papers_enforced'}. `papers` is `paper_state` of an open
+    order, else None. `papers_prompt`: the order is Ready, its prints are not locked (card B65: a "Ready,
+    short" order waits for the office) and a paper was never printed or has changed: the page says "Ready.
+    Print the packing slip and the bill of lading." `papers_enforced`: migration 134 is applied."""
+    if order_state != 'open':
+        return {'papers': None, 'papers_prompt': False, 'papers_enforced': enforced(cur)}
+    state = paper_state(cur, order_id)
+    cur.execute("""SELECT 1 FROM sales_orders so JOIN sales_order_flags f ON f.so_number = so.order_number AND f.ready
+                   WHERE so.id = %s""", (order_id,))
+    ready = cur.fetchone() is not None
+    waiting = any(p['state'] in (NEVER, CHANGED) for p in state.values())
+    return {'papers': state, 'papers_enforced': enforced(cur),
+            'papers_prompt': ready and waiting and not ready_short.print_locked(cur, order_id)}
+
+
+def changed_papers(cur, order_id):
+    """The papers of the order that were printed at least once and have changed since."""
+    return [name for name, paper in paper_state(cur, order_id).items() if paper['state'] == CHANGED]
+
+
+def ship_blocker(cur, order_id):
+    """Before a shipment of the order is recorded: None, or the blocker `PAPERS_CHANGED` naming the papers
+    to print again. Only with migration 134. The caller holds the order row (the shipment's own lock), so
+    no print, pallet save or order save can change the answer before the shipment is saved. Reads only, in
+    a savepoint: a fault here is logged and answers None, so the check itself never stops a shipment."""
+    def work():
+        return changed_papers(cur, order_id) if enforced(cur) else []
+    changed = order_notices._safely(cur, f'PAPERS_CHECK_FAILED order {order_id}: the shipment goes on unchecked', work)
+    if not changed:
+        return None
+    en = ' and '.join(PAPER_NAMES[name][0] for name in changed)
+    es = ' y '.join(PAPER_NAMES[name][1] for name in changed)
+    return {'code': CHANGED_CODE, 'papers': changed,
+            'message': f'{CHANGED_EN} Changed: {en}.', 'message_es': f'{CHANGED_ES} Cambió: {es}.'}
+
+
+def for_order(cur, order_id, order_state=None):
     """What the order page needs: whether the bill of lading is on, whether the order has a pallet on the
-    floor to list, and the papers printed so far. In a savepoint: a fault here never stops the order page."""
-    off = {'bill_of_lading_available': False, 'bill_of_lading_pallets': False, 'papers_printed': []}
+    floor to list, the papers printed so far and (card B69) the state of each paper. In a savepoint: a fault
+    here never stops the order page."""
+    off = {'bill_of_lading_available': False, 'bill_of_lading_pallets': False, 'papers_printed': [],
+           'papers': None, 'papers_prompt': False, 'papers_enforced': False}
 
     def work():
         if not active(cur):
             return off
         current = pallet_entry.compare(cur, order_id)[1]
-        return {'bill_of_lading_available': True, 'bill_of_lading_pallets': bool(current), 'papers_printed': printed_papers(cur, order_id)}
+        return {'bill_of_lading_available': True, 'bill_of_lading_pallets': bool(current), 'papers_printed': printed_papers(cur, order_id),
+                **papers(cur, order_id, order_state)}
     return order_notices._safely(cur, f'printed papers of order {order_id}', work) or off
 
 
-def for_page(cur):
-    """What the Pallets page needs: whether the bill of lading is on."""
-    return {'bill_of_lading_available': bool(order_notices._safely(cur, 'bill of lading switch', lambda: active(cur)))}
+def for_page(cur, order_id=None, order_state=None):
+    """What the Pallets page needs: whether the bill of lading is on and (card B69) the state of each paper.
+    In a savepoint: this page is also the answer of a pallet save, and a fault here must not undo it."""
+    off = {'bill_of_lading_available': False, 'papers': None, 'papers_prompt': False, 'papers_enforced': False}
+
+    def work():
+        if not active(cur):
+            return off
+        return {'bill_of_lading_available': True, **papers(cur, order_id, order_state)}
+    return order_notices._safely(cur, f'paper state of order {order_id}', work) or off
 
 
 # ───────────────────────── what the bill shows ─────────────────────────
@@ -421,6 +593,8 @@ class Print(BaseModel):
 
 
 def register_routes(app, api):
+    global _API
+    _API = api
     fail = pallet_entry.fail
 
     # Left out of the published API description on purpose: no GPT or connector may offer it.
