@@ -115,7 +115,11 @@
     if(!on)return {byPallets:false,showBox:true,ready,words:null,link:null};
     if(ready&&!source)return {byPallets:true,showBox:true,ready,link:null,
       words:['This Ready was ticked by hand before Ready came from the pallets. Untick it to take it off. It cannot be ticked again by hand.','Este Listo se marcó a mano antes de que Listo viniera de las tarimas. Quita la marca para retirarlo. No se puede volver a marcar a mano.']};
-    const words=source==='pallets_short'?['Ready to ship, going out short (confirmed on the Pallets page).','Listo para enviar, sale incompleto (confirmado en la página de Tarimas).']
+    // Card B65: "Ready, short" waits for the office; nothing can be printed until "Ship as it is" is chosen on the Pallets page.
+    const chosen=order&&order.short_approval;
+    const words=source==='pallets_short'&&order.short_waiting?['Ready, short: waiting for the office. Nothing can be printed until Luz or Michael chooses "Ship as it is" on the Pallets page.','Listo, incompleto: en espera de la oficina. No se puede imprimir nada hasta que Luz o Michael elijan "Enviar como está" en la página de Tarimas.']
+      :source==='pallets_short'&&chosen?['Ready, short: ship as it is (chosen by '+(chosen.by||'the office')+'). The papers can be printed.','Listo, incompleto: enviar como está (elegido por '+(chosen.by||'la oficina')+'). Los papeles se pueden imprimir.']
+      :source==='pallets_short'?['Ready to ship, going out short (confirmed on the Pallets page).','Listo para enviar, sale incompleto (confirmado en la página de Tarimas).']
       :ready?['Ready to ship: the pallets match the order.','Listo para enviar: las tarimas coinciden con el pedido.']
       :['Not ready. Ready is set from the pallets: open Pallets for this order and enter what is on each pallet.','No está listo. Listo se marca desde las tarimas: abre Tarimas en este pedido y registra lo que hay en cada tarima.'];
     return {byPallets:true,showBox:false,ready,words,link:order.state==='open'?'pallets.html?order='+encodeURIComponent(order.order_id):null};

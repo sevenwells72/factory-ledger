@@ -2,11 +2,13 @@
    on the label (or "No date on label") and the count. FL compares the pallets with what the order still has
    to ship. A wrong line is removed with a reason; an order going out short is confirmed. Only a record:
    nothing ships and no stock moves. With migration 130 (card B11) the order is Ready when its pallets match
-   or going out short is confirmed; FL decides that and the page says so. FL decides who may enter and checks
-   every rule; the page only shows what FL returns. */
+   or going out short is confirmed; FL decides that and the page says so. With migration 131 (card B65) an order
+   that is Ready and going out short waits for the office: Luz or Michael choose "Ship as it is" here, and
+   nothing can be printed until then. FL decides who may enter and who may choose, and checks every rule; the
+   page only shows what FL returns. */
 (() => {
   const ui=FLLedger;ui.bind();let data=null,revision=0,person=0,saving=-1;   // saving: the person whose entry is on its way
-  let draft=null,removing=null,short={note:'',key:null};
+  let draft=null,removing=null,short={note:'',key:null},asIs={note:'',key:null};
   const content=document.getElementById('content');
   const orderId=(()=>{try{return Number(new URLSearchParams(window.location.search).get('order'))||null;}catch(e){return null;}})();
   const path='/sales/orders/'+orderId+'/pallets';
@@ -46,7 +48,9 @@
     const box=ui.el('section',undefined,content);box.className='notice-item';
     const head=ui.el('h2',ui.t(words[0],words[1]),box);head.dataset.status=data.status;
     // Card B11: FL made this order Ready from these pallets.
-    const ready={pallets:['This order is Ready to ship.','Este pedido está listo para enviar.'],pallets_short:['Ready, going out short.','Listo, sale incompleto.']}[data.ready_source];
+    const ready={pallets:['This order is Ready to ship.','Este pedido está listo para enviar.'],
+      pallets_short:data.short_waiting?['Ready, short: waiting for the office.','Listo, incompleto: en espera de la oficina.']
+        :data.short_approval?['Ready, short: ship as it is.','Listo, incompleto: enviar como está.']:['Ready, going out short.','Listo, sale incompleto.']}[data.ready_source];
     if(ready){const p=ui.el('p',ui.t(ready[0],ready[1]),box);p.dataset.ready=data.ready_source;}
     const table=ui.el('table',undefined,box);table.dataset.comparison='';const top=ui.el('tr',undefined,ui.el('thead',undefined,table));
     for(const [en,es] of [['Product','Producto'],['Ordered','Pedido'],['On pallets','En tarimas'],['Difference','Diferencia']])ui.el('th',ui.t(en,es),top);
@@ -68,6 +72,28 @@
     const actions=ui.el('div',undefined,box);actions.className='notice-actions';
     const b=button(actions,'Confirm: going out short','Confirmar: sale incompleto',true);b.dataset.confirmShort='';
     b.onclick=()=>send(path+'/confirm-short',{note:short.note.trim()||null,version:data.version},short,()=>{short={note:'',key:null};hide();});}
+
+  // Card B65: an order that is Ready and going out short waits for the office. Luz or Michael see what is
+  // missing and one button; everyone else sees that nothing can be printed yet, and then that it can.
+  function office(){
+    if(!data.ready_short_approval||data.ready_source!=='pallets_short')return;
+    const a=data.short_approval;if(!a&&!data.short_waiting)return;
+    const box=ui.el('section',undefined,content);box.className='notice-item '+(a?'read':'unread');box.dataset.office=a?'approved':'waiting';
+    if(a){const p=ui.el('p',ui.t('Ship as it is: chosen by '+a.by+', '+when(a.at),'Enviar como está: elegido por '+a.by+', '+when(a.at)),box);p.dataset.approved='';
+      if(a.note)line(box,a.note,a.note);
+      if(!data.short_approver){const go=ui.el('p',ui.t('The office chose ship as it is. Print the papers.','La oficina eligió enviar como está. Imprime los papeles.'),box);go.dataset.print='';}
+      return;}
+    if(!data.can_approve_short){const p=ui.el('p',ui.t('Waiting for the office. Nothing can be printed yet.','En espera de la oficina. Todavía no se puede imprimir nada.'),box);p.dataset.waiting='';return;}
+    ui.el('h2',ui.t('This order is going out short. Ship it as it is?','Este pedido sale incompleto. ¿Enviarlo como está?'),box);
+    line(box,'Missing on the pallets:','Falta en las tarimas:');
+    const ul=ui.el('ul',undefined,box);ul.dataset.missing='';
+    for(const p of data.products)if(p.difference<-0.00005)ui.el('li',ui.t(p.name+': '+amount(-p.difference,p.unit),p.name+': '+amount(-p.difference,p.unit,true)),ul);
+    line(box,'Nothing can be printed until you choose. When you choose "Ship as it is", Arturo is told to print the papers.','No se puede imprimir nada hasta que elijas. Cuando elijas "Enviar como está", se avisa a Arturo que imprima los papeles.');
+    const note=field(box,'Note (optional)','Nota (opcional)');note.maxLength=500;note.value=asIs.note;note.dataset.asIsNote='';note.oninput=()=>{asIs.note=note.value;asIs.key=null;};
+    const actions=ui.el('div',undefined,box);actions.className='notice-actions';
+    const b=button(actions,'Ship as it is','Enviar como está',true);b.dataset.shipAsIs='';
+    b.onclick=()=>send(path+'/ship-as-is',{note:asIs.note.trim()||null,version:data.version},asIs,()=>{asIs={note:'',key:null};
+      ui.notice(ui.t('Saved: ship as it is. Arturo is told to print the papers.','Guardado: enviar como está. Se avisa a Arturo que imprima los papeles.'),'good');});}
 
   function entryText(e,es){return e.product+' · '+amount(e.quantity,e.unit,es)+(e.on_floor>0&&e.on_floor<e.quantity-0.00005?' ('+amount(e.on_floor,e.unit,es)+(es?' aquí todavía, el resto salió':' still here, the rest left')+')':'')+' · '+(e.no_label_date?(es?'Sin fecha en la etiqueta':'No date on label'):(es?'etiqueta ':'label ')+day(e.label_date))+' · '+e.entered_by+' · '+when(e.entered_at);}
   function pallets(){
@@ -152,12 +178,12 @@
     const home=ui.el('a',ui.t('Back to the dashboard','Volver al panel'),bar);home.href='index.html';home.className='nav-button';home.dataset.flDashboard='';
     if(o.state!=='open'){const p=ui.el('p',ui.t('This order is closed or cancelled. Pallets can only be looked at.','Este pedido está cerrado o cancelado. Las tarimas solo se pueden ver.'),content);p.className='notice';p.dataset.readOnly='';}
     else if(!data.can_write){const p=ui.el('p',ui.t('Arturo or Michael enter the pallets. You can look.','Arturo o Michael registran las tarimas. Tú puedes ver.'),content);p.className='notice';p.dataset.readOnly='';}
-    comparison();goingShort();pallets();form();shipped();removed();
+    comparison();goingShort();office();pallets();form();shipped();removed();
     if(saving===person)lock();}   // any redraw while an entry is on its way (a language switch) stays locked
   async function load(){if(!orderId||saving===person)return;const mine=++revision;
     try{const r=await ui.request(path);if(mine!==revision)return;data=r;hide();render();}
     catch(error){if(mine===revision){data=null;render();ui.failure(error);}}}
-  function forget(){draft=null;removing=null;short={note:'',key:null};}
+  function forget(){draft=null;removing=null;short={note:'',key:null};asIs={note:'',key:null};}
   function switched(){revision++;person++;data=null;forget();render();load();}
   window.addEventListener('ledger-language',render);window.addEventListener('ledger-auth',switched);
   window.addEventListener('ledger-signout',()=>{revision++;person++;data=null;forget();render();});

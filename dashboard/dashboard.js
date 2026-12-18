@@ -4094,6 +4094,7 @@
     return `${escHtml(SOList.date(order.requested_ship_date))} <span class="so-relative">${relative}</span>`;
   }
 
+  const PACKING_SLIP_LOCKED = 'This order goes out short and the office has not chosen "Ship as it is" yet. Nothing can be printed until then. Luz or Michael choose it on the Pallets page.';
   // The slip needs the signed-in person's session, which FL.fetchWithTimeout
   // attaches to GET requests; the PDF is opened from memory, never via a key in a URL.
   async function openPackingSlip(order, button, container) {
@@ -4102,13 +4103,15 @@
     setOrderDetailMessage(container, '');
     try {
       const response = await FL.fetchWithTimeout(SALES_API_BASE + '/sales/orders/' + encodeURIComponent(order.order_id) + '/packing-slip', { headers: { 'X-API-Key': await FLDashboard.key() }, timeoutMs: 30000 });
+      // 409: FL refuses the slip of a "Ready, short" order until the office chose "ship as it is" (card B65).
+      if (response.status === 409) throw Object.assign(new Error('Packing slip locked'), { status: 409, locked: true });
       if (!response.ok) throw Object.assign(new Error('Packing slip unavailable'), { status: response.status });
       const url = URL.createObjectURL(await response.blob());
       if (slipWindow) slipWindow.location.href = url; else location.assign(url);
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (error) {
       slipWindow?.close();
-      setOrderDetailMessage(container, 'Couldn’t open the packing slip. Please try again.', 'error');
+      setOrderDetailMessage(container, error.locked ? PACKING_SLIP_LOCKED : 'Couldn’t open the packing slip. Please try again.', 'error');
     } finally {
       button.disabled = false;
     }
@@ -4199,10 +4202,15 @@
     const readyByPallets = Boolean(data.ready_from_pallets);
     const readyOldTick = readyByPallets && flag.ready && !data.ready_source;
     const readyStamp = [flag.ready_by, flag.ready_at ? SOList.stamp(flag.ready_at) : ''].filter(Boolean).join(' · ');
-    const readyWord = !readyByPallets || readyOldTick ? (flag.ready ? 'Marked' : 'Not marked') : data.ready_source === 'pallets_short' ? 'Ready, going out short' : flag.ready ? 'Ready' : 'Not ready';
+    // Card B65: a "Ready, short" order waits for the office's "ship as it is" (migration 131); nothing is printed until then.
+    const shortWaiting = data.state === 'open' && data.ready_source === 'pallets_short' && Boolean(data.short_waiting);
+    const shortChosen = data.ready_source === 'pallets_short' ? data.short_approval : null;
+    const shortOffice = shortWaiting ? SOList.paragraph('Waiting for the office: nothing can be printed until Luz or Michael chooses "Ship as it is" on the Pallets page.')
+      : shortChosen ? SOList.paragraph('Ship as it is: chosen by ' + (shortChosen.by || 'the office') + (shortChosen.at ? ', ' + SOList.stamp(shortChosen.at) : '') + '. The papers can be printed.') : '';
+    const readyWord = !readyByPallets || readyOldTick ? (flag.ready ? 'Marked' : 'Not marked') : data.ready_source === 'pallets_short' ? (shortWaiting ? 'Ready, short: waiting for the office' : shortChosen ? 'Ready, short: ship as it is' : 'Ready, going out short') : flag.ready ? 'Ready' : 'Not ready';
     const readyFacts = !readyByPallets ? SOList.paragraph(flag.ready ? [flag.ready_by ? 'Marked by ' + flag.ready_by : 'Marked', flag.ready_at ? SOList.stamp(flag.ready_at) : ''].filter(Boolean).join(' · ') : 'Not marked')
       : readyOldTick ? SOList.paragraph(['Ticked by hand before Ready came from the pallets', readyStamp].filter(Boolean).join(' · ')) + SOList.paragraph('Untick to take it off. It cannot be ticked again by hand.')
-      : data.ready_source === 'pallets_short' ? SOList.paragraph(flag.ready_by ? 'Going out short, confirmed by ' + flag.ready_by + ' on the Pallets page.' : 'Going out short, confirmed on the Pallets page.') + (flag.ready_at ? SOList.paragraph('Ready since ' + SOList.stamp(flag.ready_at)) : '')
+      : data.ready_source === 'pallets_short' ? SOList.paragraph(flag.ready_by ? 'Going out short, confirmed by ' + flag.ready_by + ' on the Pallets page.' : 'Going out short, confirmed on the Pallets page.') + (flag.ready_at ? SOList.paragraph('Ready since ' + SOList.stamp(flag.ready_at)) : '') + shortOffice
       : flag.ready ? SOList.paragraph(['The pallets match the order', readyStamp].filter(Boolean).join(' · '))
       : SOList.paragraph('Not ready: the pallets do not match the order yet. Open Pallets and enter what is on each pallet.');
     const readyContent = readyFacts + (flag.note ? SOList.paragraph(flag.note) : '') + (!flag.metadataKnown ? SOList.paragraph('The recorded mark details could not be loaded. Changing the mark will try to load them again.') : '') + (data.state !== 'open' ? SOList.paragraph(readyByPallets && !readyOldTick ? 'Reopen the order to enter pallets.' : 'Reopen the order to change this mark.') : '');
@@ -4217,7 +4225,8 @@
     if (data.state === 'open' && data.fulfillment !== 'shipped') html += '<button type="button" data-fl-write-ui class="btn-secondary so-pick-sheet-btn" title="Opens a sheet to print and tape to the pallet: products and quantities left to ship, no prices.">Pick sheet</button>';
     // Pallet entry (card B28): its own page; only a record, nothing ships from there.
     if (data.state === 'open') html += `<a data-fl-write-ui class="btn-secondary so-pallets-link" href="pallets.html?order=${encodeURIComponent(data.order_id)}" title="What is on each pallet (product, label date, count), compared with this order.">Pallets</a>`;
-    if (data.state !== 'cancelled') html += `<button type="button" data-fl-write-ui class="btn-secondary so-packing-slip-btn" title="Opens a printable PDF. Before shipping it lists the oldest lots first; after shipping, the lots actually shipped.">Packing slip</button>`;
+    // While a "Ready, short" order waits for the office the slip is switched off, with the reason (FL refuses it anyway).
+    if (data.state !== 'cancelled') html += `<button type="button" data-fl-write-ui class="btn-secondary so-packing-slip-btn"${shortWaiting ? ` disabled aria-describedby="so-slip-locked-${escAttr(data.order_id)}"` : ''} title="${shortWaiting ? escAttr(PACKING_SLIP_LOCKED) : 'Opens a printable PDF. Before shipping it lists the oldest lots first; after shipping, the lots actually shipped.'}">Packing slip</button>${shortWaiting ? `<span class="so-slip-locked" id="so-slip-locked-${escAttr(data.order_id)}">${escHtml(PACKING_SLIP_LOCKED)}</span>` : ''}`;
     for (const action of (data.state === 'open' ? ['close', 'cancel'] : ['reopen']).filter(orderExitGrant)) html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="${action}" data-order-id="${escAttr(data.order_id)}">${action[0].toUpperCase() + action.slice(1)}</button>`;
     if (data.state === 'open' && data.fulfillment === 'unshipped' && orderExitGrant('cancel')) html += `<button type="button" class="btn-secondary so-detail-exit-action so-exit-action" data-action="cancel_duplicate" data-order-id="${escAttr(data.order_id)}">Cancel as duplicate</button>`;
     html += '</div></div><div class="so-case-facts">';

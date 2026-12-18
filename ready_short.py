@@ -69,16 +69,19 @@ def of_order(cur, order_id, order_state, ready_source):
 
 
 def for_page(cur, order, me, status, snapshot, ready_source):
-    """What the Pallets page needs, from the comparison `pallet_entry.view` already made."""
-    off = {'ready_short_approval': False, 'short_waiting': False, 'short_approval': None, 'can_approve_short': False}
+    """What the Pallets page needs, from the comparison `pallet_entry.view` already made.
+    `short_approver`: the person looking is one of the two who choose (Luz or Michael)."""
+    off = {'ready_short_approval': False, 'short_waiting': False, 'short_approval': None,
+           'short_approver': False, 'can_approve_short': False}
     if not active(cur):
         return off
+    approver = purchase_requests.who(cur, me) in APPROVERS
     if order['state'] != 'open' or ready_source != SHORT:
-        return {**off, 'ready_short_approval': True}
+        return {**off, 'ready_short_approval': True, 'short_approver': approver}
     confirmation, approval = _state(cur, order['id'], status, snapshot)
     waiting = bool(confirmation and not approval)
     return {'ready_short_approval': True, 'short_waiting': waiting, 'short_approval': approval,
-            'can_approve_short': waiting and purchase_requests.who(cur, me) in APPROVERS}
+            'short_approver': approver, 'can_approve_short': waiting and approver}
 
 
 def print_locked(cur, order_id):

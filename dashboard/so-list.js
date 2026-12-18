@@ -64,13 +64,16 @@
     const byPallets = Boolean(order.ready_from_pallets);
     const oldTick = byPallets && order.ready && !order.ready_source;
     const stampText = `${order.ready_by || 'floor'}${order.ready_at ? ' · ' + stamp(order.ready_at) : ''}`;
+    // Card B65: a "Ready, short" order waits for the office's "ship as it is"; nothing is printed until then.
+    const shortOffice = order.short_waiting ? paragraph('Waiting for the office: nothing can be printed until Luz or Michael chooses "Ship as it is" on the Pallets page.')
+      : order.short_approval ? paragraph(`Ship as it is: chosen by ${order.short_approval.by || 'the office'}${order.short_approval.at ? ', ' + stamp(order.short_approval.at) : ''}. The papers can be printed.`) : '';
     const readyWhy = !byPallets ? paragraph(order.ready ? `Marked by ${stampText}` : 'Not marked')
       : oldTick ? paragraph(`Ticked by hand by ${stampText}, before Ready came from the pallets.`) + paragraph('Untick to take it off. It cannot be ticked again by hand.')
-      : order.ready_source === 'pallets_short' ? paragraph(`Going out short, confirmed by ${order.ready_by || 'the floor'} on the Pallets page.`) + (order.ready_at ? paragraph('Ready since ' + stamp(order.ready_at)) : '')
+      : order.ready_source === 'pallets_short' ? paragraph(`Going out short, confirmed by ${order.ready_by || 'the floor'} on the Pallets page.`) + (order.ready_at ? paragraph('Ready since ' + stamp(order.ready_at)) : '') + shortOffice
       : order.ready ? paragraph(`The pallets match the order · ${stampText}`)
       : paragraph('Not ready: the pallets do not match the order yet. Open Pallets and enter what is on each pallet.');
     const ready = explanation('ready-' + id, byPallets ? 'Ready comes from the pallets: an order is Ready when its pallet entry matches what it still has to ship, or when going out short is confirmed.' : 'Everything on this order is produced, packed, and staged for pickup.', readyWhy);
-    const readyWord = order.ready_source === 'pallets_short' ? 'Ready, short' : order.ready ? 'Ready' : 'Not ready';
+    const readyWord = order.ready_source === 'pallets_short' ? (order.short_waiting ? 'Ready, short: waiting for the office' : order.short_approval ? 'Ready, short: ship as it is' : 'Ready, short') : order.ready ? 'Ready' : 'Not ready';
     const readyCell = !open ? ''
       : byPallets && !oldTick ? `<div class="so-ready-by-pallets" data-ready-source="${escape(order.ready_source || '')}"><button type="button" class="so-explain-trigger so-ready-state" ${ready.attrs} aria-label="Ready to ship: ${escape(order.order_number)}, ${readyWord}">${readyWord}</button><a class="so-ready-pallets-link" href="pallets.html?order=${encodeURIComponent(id)}">Pallets</a></div>${ready.content}`
       : `<label class="so-ready-target"><input class="order-ready-checkbox" type="checkbox" data-order-id="${id}" aria-label="Ready to ship: ${escape(order.order_number)}" ${ready.attrs} ${order.ready ? 'checked' : ''}${order.readyInFlight ? ' disabled' : ''}></label>${ready.content}`;
