@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 20:34 — Luz is told on weekday mornings when an open order cannot be filled by its date (B66)
+- **File(s) changed:** `stock_check.py`, `order_notices.py`, `notice_reminders.py`, `test_short_by_date_notice.py`, `test_weekly_view.py`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** New rule in the weekday reminder job: for each open order with a wanted date that is not ticked Ready and that the stock check calls short, Luz gets one notice (English and Spanish) with each short product, how much is short, the next expected delivery and the words Decide: wait, ship short, or change the date. The pounds come from the same stock check as the orders screen. A notice is sent again only when the list of short products or the date changes. No database change, no new switch: it starts with the first weekday run after release
+- **Why:** The missing part of requirement B66 in the Pallets lane (completion mode, Michael 2026-12-17)
+
+---
+
 ## 2026-12-17 19:51 — Release group 3 live (356, 351, database change 121): changelog row 422, tracker and work queue; group 4 branch updated with main
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `MASTER-TRACKER.md`, `WORK-QUEUE.md`
 - **What changed:** Row 422 records the release of group 3 on 2026-12-17 7:46 PM ET (main fda22007, 121 applied, TEST draft saved and discarded). Tracker rows B20, B22 and B45 are LIVE; B32, B34 and B68 become LIVE with this pull request (release group 4); totals 38 LIVE, 0 waiting. Work queue marks group 3 LIVE. Main was merged into the group 4 release branch.

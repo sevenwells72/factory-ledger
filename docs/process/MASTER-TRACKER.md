@@ -9,8 +9,8 @@ The one list of everything left to finish. The 81 requirements come from the Dec
 | Status | Count |
 |---|---|
 | LIVE | 38 |
-| BUILT, WAITING | 0 |
-| PARTLY BUILT | 22 |
+| BUILT, WAITING | 1 |
+| PARTLY BUILT | 21 |
 | NOT STARTED | 14 |
 | REPLACED | 7 |
 | **All** | **81** |
@@ -88,7 +88,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B63 | Trace pouches by printed date | PARTLY BUILT | Packing | `pack_lot_list.py` links source lots. Packing-day grouping, best-by search and undated flag are missing. | B07, Arturo’s print details |
 | B64 | Track crumb repack loss | PARTLY BUILT | Packing | `pack_lot_list.py` links deliveries to cases. Bag counts, loss and repack-date stamp are missing. | B07, Michael’s stamp decision |
 | B65 | Approve Ready short before printing | NOT STARTED | Pallets and shipping papers | `order_notices.py` handles Ready only. No Luz approval or print lock. | B27, B28, B18 |
-| B66 | Notify people about order changes | PARTLY BUILT | Pallets and shipping papers | `order_notices.py` covers Ready, changes, cancellations and reminders. Ready short and missed-date risks are missing. | B27, B18, B20 |
+| B66 | Notify people about order changes | BUILT, WAITING | Pallets and shipping papers | `order_notices.py` covers Ready, changes, cancellations and reminders (live). Built and waiting: the notice to Luz when an order cannot be filled by its date (weekday job, uses the stock check), and Ready short (pull requests for B11 and B65). | B27, B18, B20 |
 | B67 | Remove Ready cases from free stock | LIVE |  | `test_stock_check.py` reserves Ready quantities first using order amounts. | B11, B28 for actual counts |
 | B68 | Open a linked order for the balance | LIVE |  | Live with release group 4. `ship_balances.py` splits a confirmed short first shipment and tells Luz. Older partial orders stay unchanged. | B27, B18, #358 |
 | B69 | Prompt, log and enforce reprints | NOT STARTED | Pallets and shipping papers | `main.py` has no print version check or pallet correction before shipment. | B29, B27, B28 |
