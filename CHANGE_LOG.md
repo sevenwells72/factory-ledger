@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 21:37 — CNS bill of lading in two copies and a record of printed papers (B29)
+- **File(s) changed:** `bill_of_lading.py`, `133_shipping_papers.sql`, `133_shipping_papers_down.sql`, `main.py`, `packing_list.py`, `pallet_entry.py`, `permissions.py`, `dashboard.js`, `pallets.js`, `so-detail.css`, `index.html`, `pallets.html`, `test_bill_of_lading.py`, `test_bill_of_lading_ui.js`, `routes.jsonl`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** New bill of lading PDF with the content Michael decided on 2026-12-17: shipper, ship-to, order number, customer PO, date, carrier typed at printing, one line per pallet line (product, count, date on the label), totals of pallets, cases and product weight, signature lines for driver and CNS, print time, person and version; two copies in one PDF; no lot numbers. New add-only table order_paper_prints (database change 133) records every printed bill and, for a named person on the dashboard, every packing slip, with version, who, when and a fingerprint of what the paper showed. The slip footer shows who printed it and the version. Nothing is enforced yet. Without 133 nothing changes
+- **Why:** Requirement B29 of the Pallets lane, unblocked by Michael's decision on issue 383
+
+---
+
 ## 2026-12-17 20:13 — Going out short needs the office's Ship as it is before the packing slip prints (B65)
 - **File(s) changed:** `ready_short.py`, `131_ready_short_approvals.sql`, `131_ready_short_approvals_down.sql`, `pallet_entry.py`, `order_notices.py`, `main.py`, `permissions.py`, `pallets.js`, `so-list.js`, `dashboard.js`, `office-logic.js`, `test_ready_short_approval.py`, `test_ready_short_approval_ui.js`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
 - **What changed:** With database changes 125, 130 and 131 an order that is Ready and going out short waits for the office: Luz or Michael choose Ship as it is on the Pallets page (new add-only table order_short_approvals, one approval per confirmation). Until then the packing slip refuses to print; recording a shipment is never blocked. Arturo gets a notice to print when the office has chosen; Luz's Ready short notice says nothing prints until she chooses. Orders list, order page, Office and Pallets page show waiting or ship as it is. Without 131 nothing changes

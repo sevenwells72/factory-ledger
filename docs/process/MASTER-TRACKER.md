@@ -9,9 +9,9 @@ The one list of everything left to finish. The 81 requirements come from the Dec
 | Status | Count |
 |---|---|
 | LIVE | 38 |
-| BUILT, WAITING | 3 |
+| BUILT, WAITING | 4 |
 | PARTLY BUILT | 22 |
-| NOT STARTED | 11 |
+| NOT STARTED | 10 |
 | REPLACED | 7 |
 | **All** | **81** |
 
@@ -51,7 +51,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B26 | Ingredient staging record | NOT STARTED | Staging area | `formula_entry.py` has no staged balance, carryover or return to storage. | Arturo and owner lot choice |
 | B27 | One order status system | PARTLY BUILT | Pallets and shipping papers | `main.py` retains the Ready tick. PRs #358 and #359 fix voids but omit Ready short and old-order cleanup. | Decision on 85 old orders |
 | B28 | Enter and compare pallets | BUILT, WAITING | Pallets and shipping papers | Pull request 365 (`pallet_entry.py`, database change 125): three Codex rounds, staging proof passed 2026-12-17. Needs Michael's yes for the release. | B27 |
-| B29 | Print two bills of lading and log versions | NOT STARTED | Pallets and shipping papers | `main.py` generates packing slips only. No CNS bill or print log. | B28, document fields |
+| B29 | Print two bills of lading and log versions | BUILT, WAITING | Pallets and shipping papers | Built on top of B65 (`bill_of_lading.py`, database change 133): the CNS bill of lading in two copies with the content Michael decided on 2026-12-17, and a record of every printed bill and packing slip (version, who, when). Needs review, staging proof and Michael's yes. | B28, document fields |
 | B30 | Enter actual counts | LIVE |  | `stock_counts.py` keeps expected, counted, difference, person and time. | None |
 | B31 | Dictate purchase drafts | PARTLY BUILT | Order intake | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). PR #353 `purchase_orders.py` accepts unclear text. ChatGPT and Claude dictation do not feed it. | B16, B22 |
 | B32 | Finish purchase drafts | LIVE |  | Live with release group 4. `purchase_orders.py` lists drafts and lets the office review and finish them. | B22, B18 |
