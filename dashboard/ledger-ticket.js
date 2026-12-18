@@ -183,6 +183,9 @@
         }catch(error){const refusals=newLotRefusals(error.result);
           // Refused when saving (the lot changed since the draft): the same message and button, Record stays off.
           if(refusals.length){prepared={...prepared,can_commit:false,warnings:[],blockers:refusals};document.getElementById('notice').hidden=true;render();card.scrollIntoView?.({block:'start'});}
+          // Refused when saving because a printed paper changed (card B69): FL's words stand on the ticket with the
+          // "Check again" button they name, so the same entry goes on after the reprint. Nothing was recorded.
+          else if(codeOf(error)==='PAPERS_CHANGED'){const d=error.result?.detail||{};prepared={...prepared,can_commit:false,blockers:[{code:'PAPERS_CHANGED',message:d.message,message_es:d.message_es,papers:d.papers}]};document.getElementById('notice').hidden=true;render();card.scrollIntoView?.({block:'start'});}
           else if(!make){failure(error);}else{onFailure(error);const code=codeOf(error),detail=error.result?.detail||{};
             if(error.transport)status('bad','NOT CONFIRMED — FL did not answer, so this Make may or may not be recorded. Tap Record again: FL will not record the same Make twice.','SIN CONFIRMAR — FL no respondió; esta producción puede o no estar registrada. Toca Registrar otra vez: FL no registrará la misma producción dos veces.');
             else if(code==='MAKE_ALREADY_RECORDED'){finished=true;formulaApi=null;status('good','Already RECORDED as '+(detail.receipt_number||'—')+'. Nothing new was recorded.','Ya REGISTRADO como '+(detail.receipt_number||'—')+'. No se registró nada nuevo.',detail.receipt_number?receiptLink(detail.receipt_number):null);onRecorded({receipt_number:detail.receipt_number,replayed:true});ui.dashboardLink(host);}

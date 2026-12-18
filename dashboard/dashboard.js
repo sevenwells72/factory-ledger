@@ -4097,6 +4097,7 @@
   const PACKING_SLIP_LOCKED = 'This order goes out short and the office has not chosen "Ship as it is" yet. Nothing can be printed until then. Luz or Michael choose it on the Pallets page.';
   // The slip needs the signed-in person's session, which FL.fetchWithTimeout
   // attaches to GET requests; the PDF is opened from memory, never via a key in a URL.
+  const SLIP_NOT_RECORDED = 'The packing slip opened, but FL could not record this print. Print it again in a moment.';
   async function openPackingSlip(order, button, container) {
     const slipWindow = window.open('', '_blank');
     button.disabled = true;
@@ -4112,6 +4113,9 @@
       // Card B69: FL recorded this print, so the page is read again and the slip's line says it is printed.
       // Not while the order is being edited (a fresh read would drop what was typed). The slip is open whatever this read does.
       if (order.papers && !state.orderDetailEditMode) await refreshOrderDetail(order.order_id).catch(() => {});
+      // FL says when the slip opened without its print record (`X-FL-Paper-Recorded: no`): it is not a reprint on
+      // record, so the page says so and the slip's line above still asks for it. Said after the fresh read.
+      if (response.headers.get('X-FL-Paper-Recorded') === 'no') setOrderDetailMessage(document.getElementById('order-detail-container') || container, SLIP_NOT_RECORDED, 'error');
     } catch (error) {
       slipWindow?.close();
       setOrderDetailMessage(container, error.locked ? PACKING_SLIP_LOCKED : 'Couldn’t open the packing slip. Please try again.', 'error');

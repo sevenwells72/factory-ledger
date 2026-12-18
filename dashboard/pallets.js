@@ -136,13 +136,18 @@
     if(paper.state==='changed')return [en+': the order changed after printing. Print it again.',es+': el pedido cambió después de imprimir. Imprime de nuevo.'];
     return [en+': printed '+when(paper.printed_at)+' by '+paper.printed_by+', version '+paper.version+'.',es+': se imprimió '+when(paper.printed_at)+' por '+paper.printed_by+', versión '+paper.version+'.'];}
   // The page is read again after a print, quietly: the paper is open whatever this read does.
-  async function reread(){const mine=++revision;try{const r=await ui.request(path);if(mine!==revision)return;data=r;render();}catch(error){/* the next Refresh shows it */}}
+  async function reread(){const mine=++revision;try{const r=await ui.request(path);if(mine!==revision)return;data=r;render();return r;}catch(error){/* the next Refresh shows it */}}
   async function printSlip(){
     if(slipBusy)return;const mine=person;slipBusy=true;const sheet=window.open('','_blank');render();
     try{const file=await ui.request('/sales/orders/'+orderId+'/packing-slip',undefined,{binary:true});
       if(mine!==person){sheet?.close();return;}
       const url=URL.createObjectURL(file);if(sheet)sheet.location.href=url;else window.location.assign(url);setTimeout(()=>URL.revokeObjectURL(url),60000);
-      slipBusy=false;render();ui.notice(ui.t('Packing slip opened.','Lista de empaque abierta.'),'good');reread();}
+      slipBusy=false;render();
+      // The page is read again first: for a named person FL records every slip print, so a slip that still reads
+      // "not printed" or "changed" right after this print opened without its record. Said plainly, not as a success.
+      const fresh=await reread();const after=fresh?.papers?.packing_slip?.state;
+      if(fresh?.can_print_papers&&(after==='never'||after==='changed'))ui.notice(ui.t('The packing slip opened, but FL could not record this print. Print it again in a moment.','La lista de empaque se abrió, pero FL no pudo registrar esta impresión. Imprímela de nuevo en un momento.'));
+      else ui.notice(ui.t('Packing slip opened.','Lista de empaque abierta.'),'good');}
     catch(error){sheet?.close();if(mine!==person)return;slipBusy=false;render();ui.failure(error);}}
   function papers(){
     const state=data.papers;if(!state||!data.bill_of_lading_available)return;
