@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 20:58 — Record Michael's sixteen decisions of 2026-12-17 on the open question issues
+- **File(s) changed:** `docs/process/DECISIONS-2026-12-17.md`, `docs/process/COMPLETION-MODE.md`
+- **What changed:** New file with Michael's decisions on question issues 383, 386, 387, 395, 399 and 401 to 411 (bill of lading contents, confirming by supplier lot, notices to Luz, staging rules, Yoshon marks, required tests check). The question desk now also reads DECISIONS files. Documents only.
+- **Why:** Michael accepted Claude's recommendations for all open questions on 2026-12-17 so that building continues. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
+
+---
+
 ## 2026-12-17 20:33 — Record of release group 4 (changelog row 423) carried in the test-isolation pull request
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added changelog row 423 (release group 4 live, pull request 377, database changes 122 to 124), written by the session that released it; the supplier's name in the TEST purchase is replaced by 'a supplier' because the repository is public
