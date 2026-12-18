@@ -1,9 +1,9 @@
 # Change Log
 
-## 2026-12-18 08:28 — B36 · Pull request 440: low-stock proposals, review fixes and switched-off navigation
-- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/stock-levels.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `migrations/180_stock_levels.sql`, `migrations/down/180_stock_levels_down.sql`, `permissions.py`, `stock_levels.py`, `supplies.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_stock_levels.py`, `tests/test_stock_levels_ui.js`, `tests/test_update_notice.js`
-- **What changed:** Add low-stock proposals and individual owner approvals with named-person permissions, bilingual screens, replay protection and caller-rights views. Fold in the first-review fixes: migration and lock 180, proposals saved when notices return nothing, shared product locks, one bulk insert and repeatable undo. Merge current main. Hide the dashboard Low stock link for everyone until the 180 marker exists, using one boolean on the existing supplies inventory response; hide it on read failure, preserve the direct-page unavailable message, and raise dashboard.js to v111. Add both-state Python and JavaScript coverage and update the architecture map and route fixtures.
-- **Why:** Pull request 440 (B36) and Michael’s December 18 decision that changes to Arturo’s routine ship switched off. Consolidate all earlier B36 entries into this single entry above main’s unchanged log. Five stock-level Python tests and 14 focused JavaScript tests passed; architecture map: zero problems. Browser tests omitted as instructed.
+## 2026-12-18 08:47 — B36 · Low-stock proposals and switched-off navigation
+- **File(s) changed:** `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/stock-levels.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `migrations/180_stock_levels.sql`, `migrations/down/180_stock_levels_down.sql`, `permissions.py`, `stock_levels.py`, `supplies.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_named_actor_writes.py`, `tests/test_stock_levels.py`, `tests/test_stock_levels_ui.js`, `tests/test_update_notice.js`
+- **What changed:** Give Arturo proposals and Michael individual approvals. Preserve named actors, bilingual screens, replay protection, locks and repeatable undo. Hide Low stock until 180, including failed reads. Verify dashboard.js is at least v111 so combined releases can advance it.
+- **Why:** Apply the B36 decision, first review and the off switch. Combined release #461 raised the script to v124.
 
 ---
 
