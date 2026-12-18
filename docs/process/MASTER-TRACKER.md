@@ -8,8 +8,8 @@ The one list of everything left to finish. The 81 requirements come from the Dec
 
 | Status | Count |
 |---|---|
-| LIVE | 32 |
-| BUILT, WAITING | 7 |
+| LIVE | 38 |
+| BUILT, WAITING | 1 |
 | PARTLY BUILT | 21 |
 | NOT STARTED | 14 |
 | REPLACED | 7 |
@@ -30,7 +30,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B05 | Signed proof before shipping | LIVE |  | `ship_proof.py` requires a photo or a reason and blocks older routes. | B19 |
 | B06 | Block use above staged pounds | REPLACED |  | Michael's decision of 2026-12-09: a Make that uses more than Factory Ledger shows still saves and opens a shortage. It is never blocked. | B26 |
 | B07 | Pack without pounds per lot | LIVE |  | `pack_lot_list.py` divides case weight across listed lots. | None |
-| B08 | One receipt per delivery | PARTLY BUILT | Small gaps | PR #354 `receive_delivery.py` shares paperwork and photo, but unmatched products are flagged separately. | #353, B21 |
+| B08 | One receipt per delivery | PARTLY BUILT | Small gaps | Live with release group 4: PR #354 `receive_delivery.py` shares paperwork and photo, but unmatched products are flagged separately. | #353, B21 |
 | B09 | Accept a missing supplier lot | LIVE |  | `receipt.js` allows later entry without a chase. | None |
 | B10 | Require a written count reason | LIVE |  | `exceptions_enforcement.py` requires five typed characters. | None |
 | B11 | Set Ready from actual pallets | NOT STARTED | Pallets and shipping papers | `main.py` still uses a manual Ready flag. | B27, B28 |
@@ -38,13 +38,13 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B13 | Print ordered and shipped quantities | PARTLY BUILT | Pallets and shipping papers | `main.py` prints an order slip. Actual pallet quantities and the matching bill of lading are missing. | B28, B29 |
 | B14 | Close purchase requests on delivery | LIVE |  | `purchase_requests.py` shows Ordered and closes on first receipt. | B16, B17 |
 | B15 | Editable staff and contacts | PARTLY BUILT | Small gaps | `person_notices.py` stores contacts, but names remain fixed and there is no configurable backup. | Backup and roles |
-| B16 | Multi-product purchase orders | PARTLY BUILT | Small gaps | PR #353 `purchase_orders.py` adds buyer, method, units and lines. Finished oats lines lack Not confirmed. | Buyer and order fields |
+| B16 | Multi-product purchase orders | PARTLY BUILT | Small gaps | Live with release group 4: PR #353 `purchase_orders.py` adds buyer, method, units and lines. Finished oats lines lack Not confirmed. | Buyer and order fields |
 | B17 | Match deliveries later | LIVE |  | `receive_matching.py` shows unmatched deliveries and supports later links and undo. | B16 |
 | B18 | Email and personal inboxes | LIVE |  | `person_notices.py` handles unread notices and email. FACTORY_LEDGER_CHANGELOG.md row 375 records delivery. | B15 |
 | B19 | Require a photo or written exception | REPLACED |  | CHANGE_LOG.md, Dec 15 migration 111 allows a missing receiving photo with a follow-up. Shipping stays strict. | Paperwork rules |
-| B20 | Schedule all three reminders | BUILT, WAITING in pull request 351 |  | `notice_reminders.py` adds drafts to request and Ready reminders. | B18 |
+| B20 | Schedule all three reminders | LIVE |  | Live 2026-12-17 (release group 3). `notice_reminders.py` adds drafts to request and Ready reminders. | B18 |
 | B21 | Several supplier codes per lot | LIVE |  | `supplier_codes.py` lists codes and adds missed ones. `receipt.js` accepts a later number. | None |
-| B22 | Save both kinds of unfinished order | BUILT, WAITING in pull request 351 and 353 |  | `order_drafts.py` saves sales drafts and `purchase_orders.py` saves purchase drafts. | B16, B27 |
+| B22 | Save both kinds of unfinished order | LIVE |  | Sales drafts live 2026-12-17 (release group 3), purchase drafts with release group 4. `order_drafts.py` saves sales drafts and `purchase_orders.py` saves purchase drafts. | B16, B27 |
 | B23 | Hold and release batches | PARTLY BUILT | Small gaps | `lot_holds.py` blocks all customers and emails Michael at creation. No separate shipping-attempt alert found. | B24, B18, B01, B27 |
 | B24 | Explicit Yoshon flags | NOT STARTED | Small gaps | Decided on card 02.5 (2026-12-03): marks on both customer and product. Ready to build. | None |
 | B25 | Season dates and automatic marking | PARTLY BUILT | Small gaps | `yashan_season.py` sets dates. Orders and receipts still require an oats choice off season. | Owner dates |
@@ -54,9 +54,9 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B29 | Print two bills of lading and log versions | NOT STARTED | Pallets and shipping papers | `main.py` generates packing slips only. No CNS bill or print log. | B28, document fields |
 | B30 | Enter actual counts | LIVE |  | `stock_counts.py` keeps expected, counted, difference, person and time. | None |
 | B31 | Dictate purchase drafts | PARTLY BUILT | Order intake | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). PR #353 `purchase_orders.py` accepts unclear text. ChatGPT and Claude dictation do not feed it. | B16, B22 |
-| B32 | Finish purchase drafts | BUILT, WAITING in pull request 353 |  | `purchase_orders.py` lists drafts and lets the office review and finish them. | B22, B18 |
+| B32 | Finish purchase drafts | LIVE |  | Live with release group 4. `purchase_orders.py` lists drafts and lets the office review and finish them. | B22, B18 |
 | B33 | Report shortages and notify buyers | REPLACED |  | CHANGE_LOG.md, Dec 15 migration 114 tells both Luz and Michael and uses weekday reminders instead of one assigned buyer. | B16, B18, B20 |
-| B34 | Print a purchase order | BUILT, WAITING in pull request 353 |  | `test_purchase_orders.py` covers the printable purchase data. | B16 |
+| B34 | Print a purchase order | LIVE |  | Live with release group 4. `test_purchase_orders.py` covers the printable purchase data. | B16 |
 | B35 | Import QuickBooks purchases | NOT STARTED | Order intake | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). `extraction.py` handles uploads. No QuickBooks connection found. | B16, owner and Intuit |
 | B36 | Expected deliveries and low stock | PARTLY BUILT | Small gaps | Expected deliveries are live. Decided by Michael 2026-12-17: Arturo proposes a low-stock amount per item and Michael approves the list. WAITING ON ARTURO. | B16, accurate counts |
 | B37 | Unmatched delivery photo for Luz | PARTLY BUILT | Small gaps | `receive_matching.py` alerts Luz with a list link. It allows missing photos and omits the photo from the notice. | B17, B18, B19 |
@@ -67,7 +67,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B42 | Take oats type from the order | REPLACED |  | CHANGE_LOG.md, Dec 14 dock rule and Dec 15 migration 111 keep Arturo’s choice. A mismatch only alerts the office. | B16, B17, B25 |
 | B43 | Use only staged Yoshon lots | PARTLY BUILT | Staging area | `kosher_oats.py` checks oat type and season but has no staged quantities. | B26, B25 |
 | B44 | Save dictated sales orders as drafts | PARTLY BUILT | Order intake | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). `fl_assistant.py` prepares a real order. PR #351 `order_drafts.py` has no dictation handoff. | B22 |
-| B45 | Remind Luz then Michael | BUILT, WAITING in pull request 351 |  | `order_drafts.py` counts one and two full working days. | B22, B18, B20 |
+| B45 | Remind Luz then Michael | LIVE |  | Live 2026-12-17 (release group 3). `order_drafts.py` counts one and two full working days. | B22, B18, B20 |
 | B46 | Take orders by email or phone | PARTLY BUILT | Order intake | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). PR #351 `order_drafts.py` keeps a note and file. Forwarding, automatic reading and unclear-field flags are missing. | B22, inbound email |
 | B47 | Send customer emails | BUILT, WAITING | Small gaps | Order confirmation is live (pull request 351). The "ready for pickup" email is built (`order_confirmation.py`, same off switch, stays off; no database change) and waits for review, Michael's yes on the wording and the release. | B18 |
 | B48 | Warn about similar orders | LIVE |  | `test_similar_order_warning.py` covers matching products within three days. | None |
@@ -90,7 +90,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B65 | Approve Ready short before printing | NOT STARTED | Pallets and shipping papers | `order_notices.py` handles Ready only. No Luz approval or print lock. | B27, B28, B18 |
 | B66 | Notify people about order changes | PARTLY BUILT | Pallets and shipping papers | `order_notices.py` covers Ready, changes, cancellations and reminders. Ready short and missed-date risks are missing. | B27, B18, B20 |
 | B67 | Remove Ready cases from free stock | LIVE |  | `test_stock_check.py` reserves Ready quantities first using order amounts. | B11, B28 for actual counts |
-| B68 | Open a linked order for the balance | BUILT, WAITING in pull request 355 |  | `ship_balances.py` splits a confirmed short first shipment and tells Luz. Older partial orders stay unchanged. | B27, B18, #358 |
+| B68 | Open a linked order for the balance | LIVE |  | Live with release group 4. `ship_balances.py` splits a confirmed short first shipment and tells Luz. Older partial orders stay unchanged. | B27, B18, #358 |
 | B69 | Prompt, log and enforce reprints | NOT STARTED | Pallets and shipping papers | `main.py` has no print version check or pallet correction before shipment. | B29, B27, B28 |
 | B70 | Record which paper was signed | PARTLY BUILT | Pallets and shipping papers | Choice of paper type (bill of lading, pickup receipt, packing slip) and its number went live on 2026-12-17 (pull request 348). Re-check what is still missing. | B19, B18, B29 |
 | B71 | Check Ready orders at day end | LIVE |  | `ready_check.py` records still there or shipped for Arturo. | B27 |
