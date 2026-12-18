@@ -260,6 +260,8 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         # 116: counts and their review (the handlers let only Arturo and Michael in).
         ('GET', '/stock-counts'), ('GET', '/stock-counts/{count_id}/batches'), ('POST', '/stock-counts'),
         ('POST', '/stock-counts/{count_id}/review'),
+        ('GET', '/stock-levels'), ('POST', '/stock-levels'),
+        ('POST', '/stock-levels/{proposal_id}/approve'),
         # 117: the end-of-day check of Ready orders (the handlers let only Arturo and Michael in).
         ('GET', '/ready-check'), ('POST', '/ready-check/{order_id}'),
         # 125: pallet entry for an order (any named person looks; the handlers let only Arturo and Michael enter).
