@@ -30,6 +30,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
   - `main.py::# ADJUST ENDPOINTS`, `main.py::# VOID TRANSACTION ENDPOINT`
   - `main.py::# TRANSACTION HISTORY ENDPOINTS`, `main.py::# LOT REASSIGNMENT ENDPOINTS`, `main.py::# FOUND INVENTORY ENDPOINTS`
   - `main.py::def void_transaction`
+  - `order_shipment_sync.py` projects and reconciles order shipments. `resolution_receipts.py` binds changed orders and restores to the named owner’s VD review, confirmation and typed reason. `tests/test_order_shipment_sync.py` covers status, charges and alerts.
   - `lot_confirmation.py`, `supplier_lot_tickets.py`
 - Rules: inventory sums only `transactions.status='posted'`. Never edit or delete transactions (see `VOID_SEMANTICS_RUNBOOK.md`). Never give pooled lots a single supplier lot.
 - Hand additions: `stock_by_hand.py` (`live_at`, `receive`, `addition`, `require_paired_move`, `validate_pair`), migration `migrations/098_no_stock_by_hand.sql` and its down file. **098: Retired December 16, 2026. Do not apply without a new written decision from Michael. It blocks real counts and deliveries.** Shared posting cores and `ticket_actions.py` call the guards under lot locks. Lifetime allowance usage and paired-move identity use dedicated tables. Tests: `tests/test_no_stock_by_hand.py`; rollout: `docs/deployments/no-stock-by-hand.md`.
@@ -258,3 +259,8 @@ Example: `git grep -n 'supplier_lot' -- ':!docs' ':!audits' ':!archive' ':!*.md'
 
 ### Supplier joins (A51)
 - `supplier_joins.py` and `dashboard/supplier-joins.html`, `dashboard/supplier-joins.js`: active owner, preview then reason and press choice. `migrations/120_supplier_joins.sql` overlays supplier identity on current reads only. Undo on the page before using `migrations/down/120_supplier_joins_down.sql`. The event log survives rollback. Never repoint ledger foreign keys or historical receipt evidence.
+
+### Floor and office input feedback
+
+- `dashboard/save-feedback.js` keeps refusal messages visible and checks decimal input on dynamically added forms. `number_input.py` checks numeric strings before write requests reach the handlers.
+- Ship order matching uses `resolution.py`. Supplier marks use the read-only `/trace/lot-options` lookup in `main.py` from `dashboard/traceability.html`. Check with `tests/test_screen_input.py`.

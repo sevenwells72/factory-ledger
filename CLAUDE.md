@@ -6,6 +6,10 @@ The Oct 21 freeze ended 2026-10-27 (RESET COMPLETE). All FREEZE-LIFT-PLAN deploy
 
 Operating principles (owner, 2026-10-28): accurate inventory and traceability going forward over reconstructing history; label historical assumptions as assumptions, never as physically verified; never edit or delete transactions — correct with new records carrying a reason, receipt and named actor; record supplier lots exactly or explicitly "No lot on label"; never identify pooled inventory as one supplier lot; staff use their own production accounts; keep daily workflows simple. Inventory queries must sum only `transactions.status='posted'` lines (voided history otherwise shows false negative lots).
 
+## Completion mode (owner, 2026-12-17) — read first
+
+Factory Ledger is in completion mode. `docs/process/COMPLETION-MODE.md` holds the rules Michael approved on 2026-12-17 and wins over this file where they differ. In short: finish what is in `docs/process/MASTER-TRACKER.md` and add nothing new; take work from `docs/process/WORK-QUEUE.md`; start every branch from `main`; Michael gives one yes per release group (not per merge); one change-log entry per pull request and no record-only pull requests; talk to the other agent through pull request comments. Production database changes, stock or lot corrections, business rules, owner-only buttons and messages to staff still need Michael's own yes.
+
 **Finding code:** `docs/ARCHITECTURE-MAP.md` maps each module (inventory, receiving, production, packing, shipping, sales orders, dashboard, auth, Assistant, database, deployment) to its files, `main.py` section anchors and tests. Open it when a task needs code. It is deliberately not loaded into every session. Then follow "Working efficiently" below.
 
 ## Change Log Protocol

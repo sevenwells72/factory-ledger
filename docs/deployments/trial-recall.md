@@ -4,11 +4,10 @@ Code: `google_evidence.py`, `receiving_form.py`, `trial_recall.py`, `extraction.
 `scripts/receiving_form_sync.py`, `scripts/trial_recall_drill.py`, `scripts/google_oauth_setup.py`,
 migration `097_trial_recall.sql`.
 
-**Status: built on branch `feat/trial-recall`, NOT merged, NOT deployed, switched off.** Migration 097 was
-applied to **staging** on 2026-11-18 (owner-approved) and is **not applied to production**. The Google read-only
-sign-in was created on 2026-11-18 and is saved only on Michael's Mac; it is not set on any Railway service. Merged code changes nothing by itself: the two jobs are not started until
-their switches are set on the cron service, a receipt shows no "BOL photo" button and the owner routes answer
-503 until the migration marker exists, and no email is sent until `TRIAL_RECALL_EMAIL_ENABLED=1`.
+**Status: LIVE on production since 2026-12-17** (pull request 352, main `ceceba12`, changelog row 418). Migration 097
+is applied on production and staging. The read-only Google sign-in is set on the production services FastAPI and
+exceptions-sweep. On exceptions-sweep `RECEIVING_FORM_SYNC_ENABLED`, `TRIAL_RECALL_ENABLED` and
+`TRIAL_RECALL_EMAIL_ENABLED` are `1`; the email goes to the owner only. To switch off, remove those three variables.
 
 ## The two sources (independent evidence, never changed)
 
