@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 00:19 — Refresh staff guides for December 17
+- **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`, `docs/operating-model/arturo-december-17.md`, `docs/operating-model/luz-december-17.md`
+- **What changed:** Update staff tasks, access and daily checks. Add separate English change sheets for Arturo and Luz with future work clearly marked.
+- **Why:** Keep staff instructions consistent with live receiving, orders, shipping, recall and dashboard changes.
+
+---
+
 ## 2026-12-18 00:15 — Record Michael's decisions of 2026-12-18 on questions 417, 419, 422 and 424
 - **File(s) changed:** `docs/process/DECISIONS-2026-12-18.md`
 - **What changed:** New decisions file: at the door Arturo reprints and ships a short order at once; supplier-number confirmation is refused while another lot is unidentified; order status wordings; a staging fault never undoes a Make. Documents only.
