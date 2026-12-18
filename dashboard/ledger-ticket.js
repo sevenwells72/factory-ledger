@@ -81,6 +81,7 @@
       const view=ui.el('div',undefined,card);view.className='draft-data';view.innerHTML=path==='/make/prepare'?ui.makeDraftHtml(prepared.draft,root.matchMedia?.('(max-width: 520px)').matches!==false):ui.draftHtml(prepared.draft);
       // Make (phone): FL's own warnings already name each short lot; a warning that needs
       // no tick is shown as a note, never as a checkbox (commit checks only requires_ack).
+      if(make && prepared.draft.unstaged_lots?.length)ui.el("p",ui.t("Nothing staged for ","Nada preparado para ")+prepared.draft.unstaged_lots.join(", "),card);
       const serverShortage=(prepared.warnings||[]).some(w=>w.code==='WILL_CREATE_SHORTAGE');
       if(make&&!serverShortage)for(const shortage of prepared.draft.shortages||[]){
         const name=shortage.product_name||ui.t('this ingredient','este ingrediente'),amount=ui.formatNumber(shortage.on_hand_lb??shortage.available_lb??0);

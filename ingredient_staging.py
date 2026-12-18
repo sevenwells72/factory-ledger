@@ -50,7 +50,7 @@ def draw(cur, lot_id, pounds, *, txn=None, actor=None, key=None):
         remaining -= take
         if not remaining:
             break
-    if txn and remaining:
+    if txn and remaining and remaining < Decimal(str(pounds)):
         used = Decimal(str(pounds)).quantize(Decimal('0.0001'))
         cur.execute("""INSERT INTO staging_differences(lot_id,transaction_id,expected_lb,actual_lb)
             VALUES (%s,%s,%s,%s)""", (lot_id,txn,used-remaining,used))
@@ -200,3 +200,46 @@ def register_routes(app, api):
                 api._record_actor_write(cur, request, 'ingredient_staging', receipt)
             return {'id': receipt, 'replayed': replay, 'over_book_lb': over if req.kind == 'stage' else None,
                     'excess_return_lb': over if req.kind == 'return' else None}
+
+
+def tracked(cur):
+    cur.execute("""SELECT DISTINCT l.product_id FROM ingredient_staging s
+                   JOIN lots l ON l.id=s.lot_id WHERE s.kind='stage'""")
+    return {r['product_id'] for r in cur.fetchall()}
+
+
+def fifo(rows, placements, needed):
+    """Keep placement order even for A, B, A. Tickets require one line per lot."""
+    candidates = {r['id'] for r in rows}
+    quantities = {}
+    left = Decimal(str(needed))
+    for placement in placements:
+        lot = placement['lot_id']
+        if lot not in candidates:
+            continue
+        take = min(left, placement['remaining'])
+        quantities[lot] = quantities.get(lot, 0) + take
+        left -= take
+        if left <= 0:
+            break
+    if left and quantities:
+        quantities[lot] += left  # shortage on the lot that ran out
+    return [{'lot_id': key, 'quantity_lb': float(lb)} for key, lb in quantities.items()]
+
+
+def shortages(cur, plan, states, rules):
+    """One flag per lot. Keep the real book balance in the exception."""
+    available = {}
+    for row in layers(cur):
+        lot = row['lot_id']
+        available[lot] = available.get(lot, 0) + row['remaining']
+    limits = {s['id']: float(available.get(s['id'], 0)) for s in states if s['id'] in available}
+    books = {s['id']: float(s['on_hand_lb']) for s in states}
+    capped = [dict(s, on_hand_lb=min(s['on_hand_lb'], limits.get(s['id'], s['on_hand_lb']))) for s in states]
+    flags = rules.shortfalls(plan, capped)
+    for flag in flags:
+        lot = flag['lot_id']
+        if lot in limits and limits[lot] < books[lot]:
+            flag.update(staged_lb=limits[lot], on_hand_lb=books[lot],
+                        balance_after_lb=round(books[lot] - flag['needed_lb'], 4))
+    return flags

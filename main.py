@@ -9426,6 +9426,8 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
     trace_inputs = []  # (lot_id, 'input', -qty) mirroring each ILC row
     lot_overrides = req.get_lot_overrides()
 
+    managed = ingredient_staging.tracked(cur) if input_plan is None and ingredient_staging.active(cur) else set()
+    legacy_shortages = []
     all_formula_ids = [ing['ingredient_product_id'] for ing in formula]
     ing_names = {}
     if all_formula_ids:
@@ -9469,6 +9471,20 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
             override_code = lot_overrides[str(ing_id)]
             cur.execute("SELECT l.id, l.lot_code FROM lots l WHERE l.product_id = %s AND LOWER(l.lot_code) = LOWER(%s)", (ing_id, override_code))
             override_lot = cur.fetchone()
+        if ing_id in managed:
+            # Same staged quantities and nonblocking shortage as a Make ticket.
+            import ticket_actions
+            api = sys.modules[__name__]
+            cur.execute("SELECT id FROM lots WHERE product_id=%s ORDER BY id FOR UPDATE", (ing_id,))
+            cur.fetchall()
+            pins = {ing_id: override_lot['id']} if override_lot else {}
+            plan = ticket_actions.choose_inputs(api, cur, {ing_id: needed}, pins, staged=True, batch=product)
+            states = [ticket_actions.lot(api, cur, i['lot_id']) for i in plan]
+            legacy_shortages.extend(ingredient_staging.shortages(cur, plan, states, exceptions_enforcement))
+            consumed = _post_prepared_inputs(cur, txn_id, ing_id, needed, plan)
+            trace_inputs.extend((r['lot_id'], 'input', -r['consumed_lb']) for r in consumed)
+            consumed_by_ingredient[ing_id].update(total_consumed_lb=needed, lots=consumed)
+            continue
         if override_lot:
             cur.execute("SELECT id FROM lots WHERE id = %s FOR UPDATE", (override_lot['id'],))
             available = validate_lot_deduction(cur, override_lot['id'], override_lot['lot_code'], needed)
@@ -9557,6 +9573,10 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
         "ingredients_consumed_grouped": list(consumed_by_ingredient.values()),
         "message": f"Produced {_fmt_quantity(total_output)} lb as lot {lot_code}"
     }
+    if legacy_shortages:
+        response['shortages'] = exceptions_enforcement.record_shortages(
+            cur, txn_id, legacy_shortages, ticket_id=None, receipt_number=None, action='make',
+            actor_id=_entered_by_actor_id(request))
     if weighed_difference_pct is not None:
         response.update(weighed_output_lb=total_output, standard_output_lb=standard_output,
                         weighed_difference_pct=weighed_difference_pct)

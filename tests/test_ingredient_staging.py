@@ -124,6 +124,49 @@ def test_make_draws_once(client, floor, items, db_cursor, actors):
     assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == 100
 
 
+def test_staging_order_beats_book_order_and_shortage_saves(client, floor, items, db_cursor):
+    ing = items['ingredient']
+    db_cursor.execute('INSERT INTO lots(product_id,lot_code) VALUES (%s,%s) RETURNING id',
+                      (ing['id'], uuid4().hex.upper()))
+    second = db_cursor.fetchone()['id']
+    db_cursor.execute("INSERT INTO transactions(type) VALUES ('receive') RETURNING id")
+    txn = db_cursor.fetchone()['id']
+    db_cursor.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES (%s,%s,%s,100)',
+                      (txn, ing['id'], second))
+    post(client, floor, movement(items, 3) | {'lot_id': second})
+    post(client, floor, movement(items, 4))
+    ticket = prepare(client, 'make', body('make', items), floor)
+    assert [(r['lot_id'], r['quantity_lb']) for r in ticket['draft']['input_plan']] == [(second, 3), (ing['lot_id'], 7)]
+    flag, = ticket['draft']['shortages']
+    assert flag['short_lb'] == 3 and flag['staged_lb'] == 4 and flag['balance_after_lb'] == 93
+    result = commit(client, ticket, floor)
+    assert result.status_code == 200, result.text
+    assert not stage.layers(db_cursor)
+    db_cursor.execute("SELECT short_lb FROM shortage_flags WHERE transaction_id=%s", (result.json()['transaction_id'],))
+    assert db_cursor.fetchone()['short_lb'] == 3
+
+
+from tests.test_oat_bran_auto_substitute import sunshine, stock, payload, ticket_prepare, BRAN
+
+
+def test_staged_bran_shortage_does_not_force_substitution(client, actors, sunshine, floor, db_cursor):
+    bran = stock(db_cursor, BRAN, 100)
+    post(client, floor, movement({'ingredient': bran}, 5))
+    ticket = ticket_prepare(client, actors, payload())
+    result = commit(client, ticket, floor)
+    assert result.status_code == 200, result.text
+    assert result.json()['shortages'][0]['short_lb'] == 23
+
+
+def test_legacy_make_flags_excess(client, floor, items, db_cursor):
+    post(client, floor, movement(items, 3))
+    data = body('make', items)
+    data.pop('product_id')
+    result = client.post('/make/commit', json=data | {'product_name': items['batch']['name']}, headers=headers())
+    assert result.status_code == 200, result.text
+    assert result.json()['shortages'][0]['short_lb'] == 7
+
+
 def test_michael_and_bag_identifiers(client, floor, items, db_cursor):
     lot = items['ingredient']['lot_id']
     db_cursor.execute("""UPDATE lots SET supplier_lot_code='S-01',received_at='2026-12-01 12:00Z'
@@ -138,3 +181,16 @@ def test_michael_and_bag_identifiers(client, floor, items, db_cursor):
                          ON t.id=l.transaction_id WHERE t.type='receive' AND l.lot_id=%s""",(lot,))
     day = db_cursor.fetchone()['day']
     assert row['delivery_date'] == (day.isoformat() if day else '2026-12-01')
+
+
+def test_nothing_staged_is_only_a_draft_note(client, floor, items, db_cursor):
+    post(client, floor, movement(items, 5))
+    post(client, floor, movement(items, 5, 'return'))
+    ticket = prepare(client, 'make', body('make', items), floor)
+    assert ticket['draft']['unstaged_lots']
+    assert not ticket['draft']['shortages']
+    done = commit(client, ticket, floor)
+    assert done.status_code == 200, done.text
+    assert not stage.differences(db_cursor)
+    db_cursor.execute('SELECT 1 FROM shortage_flags WHERE transaction_id=%s', (done.json()['transaction_id'],))
+    assert not db_cursor.fetchone()
