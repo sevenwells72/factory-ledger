@@ -165,7 +165,7 @@ test('stock-rule lookup is a background read only for stock entry screens', asyn
   for (const action of ['receive','adjust','found','make','pack']) {
     const h=harness('?action='+action); h.run('entry.js'); await settle();
     const reads=h.calls.filter(call=>call.pathname==='/entry/lots?rules_only=true');
-    assert.equal(reads.length,['receive','adjust','found'].includes(action)?1:0);
+    assert.equal(reads.length,['receive','adjust','found','pack'].includes(action)?1:0);
     assert.ok(reads.every(call=>call.options.read && call.options.background));
   }
   const h=harness('?action=ship&order=17');h.run('entry.js');await settle();
