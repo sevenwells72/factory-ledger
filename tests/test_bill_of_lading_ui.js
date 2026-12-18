@@ -113,7 +113,22 @@ test('Pallets page: Spanish through the page helper, and no HTML is built from t
   await p.find('billPrint').onclick(); assert.match(p.notes[0], /^Escribe el nombre del transportista\. No se imprimió nada\.$/);
   type(p, 'Fletes Rápidos'); await p.find('billPrint').onclick();
   assert.match(p.good[0], /^Conocimiento de embarque abierto: dos copias, una para CNS y una para el chofer\.$/);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=10/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=11/);
+});
+
+test('Pallets page: a customer without an address is flagged before the click and after the print, in both languages', async () => {
+  const words = /^This customer has no address on file\. Write the delivery address on both copies by hand, and tell the office to add the address to the customer’s record\. Then print again\.$/;
+  const p = await run(page({ ship_to_missing: true }), () => 'the-pdf');
+  assert.match(p.find('shipToMissing').textContent, words);                   // before the click, beside the button
+  p.find('billOpen').onclick(); assert.match(p.find('shipToMissing').textContent, words); type(p, 'Fast Freight');
+  await p.find('billPrint').onclick();
+  assert.equal(p.opened[0].location.href, 'blob:bill-1');                     // it prints all the same
+  assert.equal(p.good.length, 0);                                             // and is not announced as a plain success
+  assert.match(p.notes[0], /^Bill of lading opened: two copies\. This customer has no address on file\. Write the delivery address on both copies by hand/);
+  const es = await run(page({ ship_to_missing: true }), () => 'the-pdf', 'es');
+  assert.equal(es.find('shipToMissing').textContent, 'Este cliente no tiene dirección registrada. Escribe a mano la dirección de entrega en las dos copias y avisa a la oficina para que la agregue al registro del cliente. Luego imprime de nuevo.');
+  assert.equal((await run(page(), () => 'the-pdf')).find('shipToMissing'), undefined);
+  assert.equal((await run(page({ ship_to_missing: false }), () => 'the-pdf')).find('shipToMissing'), undefined);
 });
 
 // ---- Order page ----
@@ -159,9 +174,13 @@ test('order page: the print is one POST with the carrier and a number, FL\'s ref
   assert.match(print, /if \(response\.status < 500\) billRequest = null;/);
   assert.match(print, /typeof error\.refusal === 'string' \? error\.refusal : 'Couldn’t open the bill of lading\. Nothing was printed\. Please try again\.'/);
   // The page is read again afterwards, so the print shows under "Papers printed".
-  assert.match(print, /await refreshOrderDetail\(order\.order_id, 'Bill of lading opened: two copies, one for CNS and one for the driver\.'\)/);
+  assert.match(print, /const opened = order\.ship_to_missing \? 'Bill of lading opened: two copies\. ' \+ SHIP_TO_MISSING : 'Bill of lading opened: two copies, one for CNS and one for the driver\.';\s+await refreshOrderDetail\(order\.order_id, opened\)/);
+  // No address on file: the form says so before the click (and the message after the print), in FL's flag's words.
+  assert.match(dashboard, /const SHIP_TO_MISSING = 'This customer has no address on file\. Write the delivery address on both copies by hand, and tell the office to add the address to the customer’s record\. Then print again\.';/);
+  assert.match(dashboard, /\$\{data\.ship_to_missing \? `<span class="so-bill-warning" role="alert">\$\{escHtml\(SHIP_TO_MISSING\)\}<\/span>` : ''\}<\/form>`;/);
+  assert.match(read('so-detail.css'), /\.so-bill-warning/);
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=116/); assert.match(index, /so-detail\.css\?v=10/);
+  assert.match(index, /dashboard\.js\?v=117/); assert.match(index, /so-detail\.css\?v=11/);
   assert.match(read('so-detail.css'), /\.so-bill-form\[hidden\] \{ display:none; \}/); assert.match(read('so-detail.css'), /\.so-papers-list/);
 });
 

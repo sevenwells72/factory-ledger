@@ -1,5 +1,6 @@
 """The CNS bill of lading and the record of printed papers (migration 133, bill_of_lading.py; B29), LOCAL test database only."""
 import inspect
+import re
 import io
 import time
 from pathlib import Path
@@ -160,8 +161,51 @@ def test_without_a_purchase_order_number_or_an_address_the_bill_says_so(client, 
     db_cursor.execute("UPDATE sales_orders SET customer_po=NULL WHERE id=%s RETURNING customer_id", (order['id'],))
     db_cursor.execute("UPDATE customers SET address=NULL WHERE id=%s", (db_cursor.fetchone()['customer_id'],))
     add(client, order, 4)
-    sheet = pages(bill(client, order))[0]
-    assert 'CUSTOMER PO Not given' in sheet and 'Address on file' in sheet     # the address words of the packing slip
+    assert look(client, order)['ship_to_missing'] is True and detail(client, order)['ship_to_missing'] is True   # the pages warn before the click
+    done = bill(client, order)
+    assert printed(done) and done.headers['x-fl-ship-to-missing'] == 'yes'     # printing is never refused for it
+    sheets = pages(done)
+    assert len(sheets) == 2
+    for sheet in sheets:                                                      # both copies: flagged, with lines to write on
+        assert 'CUSTOMER PO Not given' in sheet and 'Address on file' not in sheet
+        assert 'NO ADDRESS ON FILE: write the delivery address here' in sheet
+        assert len(re.findall('(?<!_)_{30}(?!_)', sheet)) == 2
+    # Blank is blank: spaces and empty lines are no address either.
+    db_cursor.execute("UPDATE customers SET address=' \n  ' WHERE id=(SELECT customer_id FROM sales_orders WHERE id=%s)", (order['id'],))
+    assert look(client, order)['ship_to_missing'] is True
+    assert 'NO ADDRESS ON FILE' in pages(bill(client, order))[1]
+    # The flag is part of what the bill shows: an address added later is another paper, without the flag.
+    before = prints(db_cursor, order)[-1]['order_fingerprint']
+    db_cursor.execute("UPDATE customers SET address='9 New Road' WHERE id=(SELECT customer_id FROM sales_orders WHERE id=%s)", (order['id'],))
+    assert look(client, order)['ship_to_missing'] is False and detail(client, order)['ship_to_missing'] is False
+    fixed = bill(client, order)
+    assert fixed.headers['x-fl-ship-to-missing'] == 'no' and prints(db_cursor, order)[-1]['order_fingerprint'] != before
+    assert all('9 New Road' in sheet and 'NO ADDRESS ON FILE' not in sheet and not re.search('(?<!_)_{30}(?!_)', sheet) for sheet in pages(fixed))
+
+
+def test_a_one_line_address_prints_in_full_on_both_copies(client, db_cursor, papers, order):
+    address = 'Receiving Dock 4, Building C, 1250 Industrial Parkway West, Suite 300, Springfield, NJ 07081-4417'
+    assert address.index('07081') > 60                                        # the ZIP lies beyond character 60
+    db_cursor.execute('UPDATE customers SET name=%s, address=%s WHERE id=(SELECT customer_id FROM sales_orders WHERE id=%s)',
+                      ('Sample Wholesale Foods and Bakery Supply of Northern New Jersey', address, order['id']))
+    add(client, order, 4)
+    done = bill(client, order)
+    assert printed(done) and done.headers['x-fl-ship-to-missing'] == 'no'
+    sheets = pages(done)
+    assert len(sheets) == 2
+    for sheet in sheets:                                                      # wrapped by words, nothing cut, on both copies
+        assert address in sheet and 'Sample Wholesale Foods and Bakery Supply of Northern New Jersey' in sheet
+        assert '...' not in sheet and '…' not in sheet and 'Page 1 of 1' in sheet
+    db_cursor.execute(bill_of_lading.HEADER_SQL, (order['id'],))
+    shown = bill_of_lading.contents(db_cursor.fetchone(), pallet_entry.compare(db_cursor, order['id'])[1])
+    assert ' '.join(shown['address']) == address and all(len(line) <= bill_of_lading.BLOCK_WIDTH for line in shown['address'])
+    assert shown['address_missing'] is False and len(shown['customer']) == 2
+    # A word longer than the block is broken by characters, not dropped.
+    assert bill_of_lading._wrapped('Suite ' + 'A' * 80, '...') == ['Suite ' + 'A' * 28, 'A' * 34, 'A' * 18]
+    # The fingerprint follows what is printed: the end of the line counts now.
+    one = prints(db_cursor, order)[-1]['order_fingerprint']
+    db_cursor.execute('UPDATE customers SET address=%s WHERE id=(SELECT customer_id FROM sales_orders WHERE id=%s)', (address[:-4] + '9999', order['id']))
+    assert '07081-9999' in pages(bill(client, order))[0] and prints(db_cursor, order)[-1]['order_fingerprint'] != one
 
 
 def test_a_long_bill_runs_over_pages_and_each_copy_counts_its_own(client, db_cursor, papers, shipping, key):
@@ -397,23 +441,27 @@ def test_a_drawing_that_fails_leaves_no_record(client, db_cursor, papers, order,
     assert printed(again) and again.headers['x-fl-paper-version'] == '1' and len(prints(db_cursor, order)) == 1
 
 
-def test_a_very_long_name_or_address_is_cut_and_the_bill_still_prints(client, db_cursor, papers, order):
+def test_an_absurdly_long_name_or_address_says_where_the_rest_is_and_the_bill_still_prints(client, db_cursor, papers, order):
     add(client, order, 4)
     db_cursor.execute("UPDATE sales_orders SET customer_po=%s WHERE id=%s RETURNING customer_id", ('PO-' + '7' * 90, order['id']))
     db_cursor.execute('UPDATE customers SET name=%s, address=%s WHERE id=%s', (
-        'Sample Wholesale ' + 'and Partners ' * 20, '\n'.join(f'Line {n} of a very long address ' + 'x' * 100 for n in range(1, 101)),
+        'Sample Wholesale ' + 'and Partners ' * 60, '\n'.join(f'Line {n} of a very long address ' + 'x' * 100 for n in range(1, 101)),
         db_cursor.fetchone()['customer_id']))
     done = bill(client, order)
     assert printed(done), done.text[:300]
     sheets = pages(done)
-    assert len(sheets) == 2 and all('Page 1 of 1' in sheet and 'Pallets: 1 · Cases: 4' in sheet for sheet in sheets)
-    sheet = sheets[0]
-    assert 'Line 1 of a very long address' in sheet and 'Line 5 of a very long address' in sheet and 'Line 6 of' not in sheet
-    assert 'x' * 58 not in sheet and '7' * 38 not in sheet and sheet.count('and Partners') < 20 and '...' in sheet
+    assert len(sheets) == 2 and all('Pallets: 1 · Cases: 4' in sheet for sheet in sheets)
+    for sheet in sheets:
+        # The first lines are whole (wrapped, not cut), and a visible line says the rest is in Factory Ledger.
+        assert 'Line 1 of a very long address ' + 'x' * 4 in sheet and 'Line 3 of a very long address' in sheet and 'Line 9 of' not in sheet
+        assert '... (address continues in Factory Ledger)' in sheet and '... (name continues in Factory Ledger)' in sheet
+        assert '7' * 38 not in sheet and sheet.count('and Partners') < 60
     db_cursor.execute(bill_of_lading.HEADER_SQL, (order['id'],))
     shown = bill_of_lading.contents(db_cursor.fetchone(), pallet_entry.compare(db_cursor, order['id'])[1])
-    assert len(shown['address']) == 6 and shown['address'][-1] == '...' and all(len(line) <= 60 for line in shown['address'])
-    assert len(shown['customer']) == 80 and shown['customer'].endswith('...') and len(shown['customer_po']) == 40
+    assert len(shown['address']) == 13 and shown['address'][-1] == '... (address continues in Factory Ledger)'
+    assert all(len(line) <= 34 for line in shown['address'][:-1])
+    assert ''.join(shown['address'][:4]).replace(' ', '') == ('Line 1 of a very long address ' + 'x' * 100).replace(' ', '')     # line 1 of the address, whole
+    assert len(shown['customer']) == 13 and shown['customer'][-1] == '... (name continues in Factory Ledger)' and len(shown['customer_po']) == 40
     assert len(prints(db_cursor, order)) == 1
 
 
