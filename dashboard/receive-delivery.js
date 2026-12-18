@@ -41,7 +41,7 @@
         clearLot:()=>{code.value='';},
         read(first) {
           const body = {product_id:choice.id(), cases:Number(cases.value),case_size_lb:Number(size.value)};
-          for(const key of ['supplier_id','bol_reference','po_number','no_order_match','no_paperwork_note',
+          for(const key of ['supplier_id','bol_reference','po_number','no_order_match','no_paperwork_note','photo_wont_upload',
                              'occurred_at','backfill','client_source','note'])
             if(first[key]!==undefined)body[key]=first[key];
           // A purchase without a PO number can still have both marks of one oats product.

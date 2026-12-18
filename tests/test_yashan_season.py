@@ -272,3 +272,40 @@ def test_off_season_make_screen_keeps_a_sunshine_batch_on_its_own_kind_of_oats(c
     prepared = prepare(client, '/make/prepare', make_body(w['sunshine'], batches=30, formula_entry=True),
                        actors['floor']['key'], confirm=False)
     assert oats_lots(prepared, w) == {w['ek']['id']}
+
+
+@pytest.mark.parametrize('regular_lb', [0, 27.25, 50, 65, 150])
+def test_partial_yoshon_only_records_the_confirmed_regular_pounds(
+        client, db_cursor, seasons_world, actors, regular_lb):
+    """B74: 150 lb needed, 100 lb Yoshon in stock. The book gap is not a substitution."""
+    from tests.test_formula_entry import line, consumed, record
+
+    w = seasons_world
+    _season_and_holds(db_cursor)
+    key = actors['floor']['key']
+    body = make_body(w['sunshine'], batches=30, formula_entry=True)
+    oats, yoshon, regular = w['oats']['id'], w['ek'], w['reg']
+    initial = prepare(client, '/make/prepare', body, key, confirm=False)
+    assert oats_lots(initial, w) == {yoshon['id']}
+    assert [(s['lot_id'], s['short_lb']) for s in initial['draft']['shortages']] == [(yoshon['id'], 50)]
+    if regular_lb:
+        bags = [(yoshon, 150 - regular_lb)] if regular_lb < 150 else []
+        body['ingredient_lines'] = [line(oats, *bags, (regular, regular_lb))]
+    checked = prepare(client, '/make/prepare', body, key)
+    assert checked['can_commit'], checked['blockers']
+    if regular_lb:
+        assert checked['draft']['kosher_hold']['violations'][0]['quantity_lb'] == regular_lb
+        assert commit(client, checked, key).status_code in (409, 422)
+    result = record(client, actors, checked)
+    assert result.status_code == 200, result.text
+    made = result.json()
+    tx = made['transaction_id']
+    amounts = consumed(db_cursor, tx)
+    assert amounts.get(yoshon['id'], 0) == 150 - regular_lb
+    assert amounts.get(regular['id'], 0) == regular_lb
+    assert bool(made.get('lot_hold')) == bool(regular_lb)
+    assert record(client, actors, checked).json()['replayed']
+    db_cursor.execute("SELECT count(*) AS n FROM adjustment_alerts WHERE transaction_id=%s AND kind='kosher_oats_hold'", (tx,))
+    assert db_cursor.fetchone()['n'] == int(bool(regular_lb))
+    db_cursor.execute("SELECT count(*) AS n FROM lot_holds WHERE lot_id=%s AND released_at IS NULL", (made['lot_id'],))
+    assert db_cursor.fetchone()['n'] == int(bool(regular_lb))

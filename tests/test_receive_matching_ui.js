@@ -17,14 +17,14 @@ test('PO number, picked order and None of these go to FL as typed',()=>{
 test('a BOL photo is required unless the photo will not upload',()=>{
  assert.throws(()=>plan({on:true,pick:''}),e=>/BOL photo/.test(e.en)&&/foto del BOL/.test(e.es));
  assert.throws(()=>plan({on:true,pick:'',attachment:label}),e=>/BOL photo/.test(e.en),'a label photo is not the BOL');
- assert.deepEqual(plan({on:true,pick:'',photoWontUpload:true}),{});
+ assert.deepEqual(plan({on:true,pick:'',photoWontUpload:true}),{photo_wont_upload:true});
 });
 
 test('No paperwork came needs a note and a pallet or label photo (or the photo-will-not-upload tick)',()=>{
  assert.throws(()=>plan({on:true,noPaperwork:true,note:' no ',attachment:label}),e=>/at least 5/.test(e.en));
  assert.throws(()=>plan({on:true,noPaperwork:true,note:'Driver had nothing'}),e=>/pallet or label/.test(e.en));
  assert.deepEqual(plan({on:true,noPaperwork:true,note:'Driver   had nothing',attachment:label}),{no_paperwork_note:'Driver had nothing'});
- assert.deepEqual(plan({on:true,noPaperwork:true,note:'Driver had nothing',photoWontUpload:true}),{no_paperwork_note:'Driver had nothing'});
+ assert.deepEqual(plan({on:true,noPaperwork:true,note:'Driver had nothing',photoWontUpload:true}),{photo_wont_upload:true,no_paperwork_note:'Driver had nothing'});
 });
 
 test('entry page loads the receive matching script before entry.js and entry.js still works without it',()=>{
