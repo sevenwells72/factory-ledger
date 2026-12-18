@@ -1,9 +1,9 @@
 # Change Log
 
-## 2026-12-18 08:30 — PR #435: B63 and B64 packing-day off switch (database change 181) and main merged in
-- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/entry.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`, `main.py`, `migrations/181_packing_day.sql`, `migrations/down/181_packing_day_down.sql`, `packing_day.py`, `resolution.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_packing_day.py`, `tests/test_pilot_entry_ui.js`, `tests/test_update_notice.js`, `ticket_actions.py`, `write_tickets.py`
-- **What changed:** Fold the original packing-day build and review fixes into one record: daily pouch lots and printed/undated lookup; whole crumb bags and loss, with acknowledgment when cases outweigh input; typed crumb lot or first delivery lot and the existing partial-bag path. Merge origin/main, preserve its routes and screen changes, and raise entry.js to v51. Gate all new behavior on marker 181_packing_day with repeatable up/down migrations; without it retain main Pack lots, postings, warnings and controls and refuse the three fields and date lookup bilingually, including legacy Pack routes. Supply packing_day_available through the existing rules response. Update the architecture map and on/off regressions. Checks: 95 targeted Python tests, 158 pilot UI tests, 7 non-browser update-notice tests, route contract and architecture map passed; independent review clean. Full Python and browser tests left to GitHub. No production or staging access.
-- **Why:** Michael decided on 2026-12-18 that changes to Arturo’s daily routine ship switched off. Preserve issues #448 and #432 decisions without building the later partial-bag trace-only link.
+## 2026-12-18 08:34 — B63 and B64 · Gate daily packing and preserve partial bag trace
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`, `lot_holds.py`, `lot_trace.py`, `lot_trace_backward.py`, `main.py`, `migrations/181_packing_day.sql`, `migrations/down/181_packing_day_down.sql`, `packing_day.py`, `reconciliation.py`, `resolution.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_packing_day.py`, `tests/test_pilot_entry_ui.js`, `tests/test_update_notice.js`, `ticket_actions.py`, `write_tickets.py`
+- **What changed:** Keep new Pack entry off until migration 181. Save pouch dates and crumb bag counts with the typed or first delivery lot. A zero bag count links the delivery without deducting stock. Keep recall and hold links after switch-off.
+- **Why:** Preserve #432 and #448 from #435 with the off switch in #467.
 
 ---
 
