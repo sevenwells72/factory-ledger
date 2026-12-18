@@ -267,7 +267,10 @@ def _start(api, request, cur, order_id):
 
 def _saved(cur, order_id, me):
     """After a pallet save: Ready follows the pallets (card B11; nothing until migration 130), then the page."""
-    ready_from_pallets.sync(cur, order_id, purchase_requests.who(cur, me))
+    # In a savepoint: a fault in the rule is logged and the pallet entry stands. The page is read after it,
+    # so what it says about Ready is what is on record.
+    who = purchase_requests.who(cur, me)
+    ready_from_pallets.quietly(cur, f'order {order_id}', lambda: ready_from_pallets.sync(cur, order_id, who))
     return {'replayed': False, **view(cur, order_id, me)}
 
 

@@ -187,20 +187,37 @@ def _ready_words(cur, after, who, label):
             f'{who} marcó el pedido {label} como listo para enviar. {date_es}')
 
 
-def _notify_difference(api, cur, request, before, after, key):
-    who, label = _who(request, api), _label(after)
-    link = order_link(after['id'])
+def _tell_ready(api, cur, who, before, after):
+    """Tell Luz once for each fresh Ready moment."""
     # A fresh tick has a new moment: taken off by someone else and ticked again by this save counts.
     if is_ready(after) and after['ready_at'] != (before['ready_at'] if before['ready'] else None):
         lines = [(line['name'], *_line_text(line)) for line in after['lines'].values()
                  if line['line_status'] != 'cancelled']
-        subject, subject_es, body, body_es = _ready_words(cur, after, who, label)
+        subject, subject_es, body, body_es = _ready_words(cur, after, who, _label(after))
         person_notices.notify(
             api, cur, to=['Luz'], kind='order_ready', source_key=f"order_ready:{after['id']}:{after['ready_at'].isoformat()}",
             subject=subject, subject_es=subject_es,
             body=body + '\n' + '\n'.join(f'- {name}: {en}' for name, en, _ in lines),
             body_es=body_es + '\n' + '\n'.join(f'- {name}: {es}' for name, _, es in lines),
-            link=link)      # keyed by the moment of the tick: two saves at once tell her once
+            link=order_link(after['id']))      # keyed by the moment of the tick: two saves at once tell her once
+
+
+def sync_ready(api, cur, order_id, who):
+    """`ready_from_pallets.sync` outside `watch` (a recorded, voided or restored shipment), with the
+    same notice to Luz when it makes a fresh Ready. The caller runs it in a savepoint."""
+    before = snapshot(cur, order_id) if order_id is not None and person_notices.active(cur) else None
+    result = ready_from_pallets.sync(cur, order_id, who)
+    if before is not None and result == 'on':
+        after = snapshot(cur, order_id)
+        if after:
+            _tell_ready(api, cur, who or 'Factory Ledger', before, after)
+    return result
+
+
+def _notify_difference(api, cur, request, before, after, key):
+    who, label = _who(request, api), _label(after)
+    link = order_link(after['id'])
+    _tell_ready(api, cur, who, before, after)
     # The tick as it is after the save: the save holds the order row by then, so a tick saved a moment
     # before this one counts too. Off now: it was not Ready, or this save took the tick off.
     # A Ready from the pallets that this save's change took off (the pallets no longer match) still

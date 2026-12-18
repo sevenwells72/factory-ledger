@@ -261,6 +261,27 @@ def test_a_full_shipment_takes_the_pallet_ready_off(client, db_cursor, both, ord
     assert state(db_cursor, order) == (False, None)
 
 
+def test_a_voided_full_shipment_makes_a_fresh_ready_and_luz_is_told_once(client, db_cursor, both, notices_on, order, shipping, key):
+    add(client, order, 4)
+    first = flag(db_cursor, order)['ready_at']
+    assert len(rows(db_cursor, kind='order_ready')) == 1
+    ship(client, order, shipping, key, 100)                                   # everything left: Ready comes off
+    assert state(db_cursor, order) == (False, None)
+    db_cursor.execute('SELECT transaction_id FROM sales_order_shipments WHERE sales_order_line_id=%s', (order['line']['id'],))
+    void = client.post(f"/void/{db_cursor.fetchone()['transaction_id']}", json={'reason': 'TEST wrong truck'}, headers=headers(key))
+    assert void.status_code == 200, void.text
+    # The four cases are to ship again and still on the pallets: a fresh Ready, and Luz hears it like any other.
+    again = flag(db_cursor, order)
+    assert (again['ready'], again['ready_source']) == (True, 'pallets') and again['ready_at'] != first
+    told = rows(db_cursor, kind='order_ready')
+    assert len(told) == 2 and told[-1]['recipient_name'] == 'Luz'
+    assert told[-1]['source_key'] == f"order_ready:{order['id']}:{again['ready_at'].isoformat()}"
+    assert 'match the order. Ready to ship.' in told[-1]['body'] and 'coinciden con el pedido' in told[-1]['body_es']
+    # The same check run again changes nothing and tells nobody.
+    assert ready_from_pallets.after_shipment_change(main, db_cursor, order['id'], 'Luz') is None
+    assert flag(db_cursor, order)['ready_at'] == again['ready_at'] and len(rows(db_cursor, kind='order_ready')) == 2
+
+
 def test_a_closed_order_is_left_alone_and_checked_again_when_it_reopens(client, db_cursor, both, order, key):
     add(client, order, 4)
     db_cursor.execute("UPDATE sales_orders SET state='closed', state_reason='short_closed' WHERE id=%s", (order['id'],))
@@ -285,6 +306,33 @@ def test_a_fault_in_the_rule_never_stops_a_shipment_or_an_order_save(client, db_
     ship(client, order, shipping, key, 25)
     db_cursor.execute('SELECT quantity_lb FROM sales_order_lines WHERE id=%s', (order['line']['id'],))
     assert float(db_cursor.fetchone()['quantity_lb']) == 125
+
+
+def test_a_fault_in_the_rule_never_stops_a_pallet_save_or_taking_an_old_tick_off(client, db_cursor, both, order, key, monkeypatch):
+    def broken(*a, **k):
+        raise RuntimeError('TEST fault')
+    working = ready_from_pallets.wanted
+    monkeypatch.setattr(ready_from_pallets, 'wanted', broken)
+    # A pallet entry, a removal and "going out short" are kept; the page says what is on record: not Ready.
+    saved = add(client, order, 3)
+    assert saved.status_code == 201, saved.text
+    assert (saved.json()['status'], saved.json()['ready_source']) == ('short', None)
+    done = confirm(client, order)
+    assert done.status_code == 201 and done.json()['short_confirmed'] and done.json()['ready_source'] is None
+    line = add(client, order, 1, pallet_number=2).json()
+    assert (line['status'], line['ready_source']) == ('matches', None) and state(db_cursor, order) == (False, None)
+    gone = remove(client, order, line['pallets'][1]['lines'][0]['id'])
+    assert gone.status_code == 201 and len(gone.json()['removed']) == 1
+    db_cursor.execute('SELECT count(*) n FROM order_pallet_entries WHERE sales_order_id=%s', (order['id'],))
+    assert db_cursor.fetchone()['n'] == 2
+    # An old tick comes off, and the answer says it is off.
+    old_tick(db_cursor, order)
+    off = tick(client, order, key, ready=False)
+    assert off.status_code == 200 and (off.json()['ready'], off.json()['ready_source']) == (False, None)
+    assert state(db_cursor, order) == (False, None)
+    # With the fault gone, the next save puts things right.
+    monkeypatch.setattr(ready_from_pallets, 'wanted', working)
+    assert add(client, order, 1, pallet_number=3).json()['ready_source'] == 'pallets'
 
 
 def test_migration_reruns_and_the_way_back_refuses_once_pallets_made_an_order_ready(client, db_cursor, both, order, key):

@@ -3,6 +3,8 @@
 Owner decision: an order is Ready to ship when Arturo's pallet entry matches what the order still
 has to ship, or when he confirmed that it is going out short. It is no longer a tick box.
 
+* Every caller runs `sync` in a savepoint (`quietly`, or the one in `order_notices.watch`): a
+  fault in the rule is logged and the save beside it stands.
 * `sync` is the only place that decides. It runs in the same save as every pallet entry, removal
   and "going out short", every order save that `order_notices.watch` wraps, every recorded
   shipment and every voided or restored shipment entry.
@@ -80,9 +82,9 @@ def sync(cur, order_id, who):
     return 'off'
 
 
-def _quietly(cur, what, work):
-    """Beside a shipment, a void or a restore: in a savepoint, so a fault here is logged and never
-    stops the shipment entry itself."""
+def quietly(cur, what, work):
+    """In a savepoint, so a fault in the rule is logged and never stops the save it runs beside
+    (a shipment, a void or a restore, a pallet entry, taking an old tick off)."""
     try:
         cur.execute('SAVEPOINT ready_from_pallets_sp')
     except Exception:
@@ -102,20 +104,24 @@ def _quietly(cur, what, work):
         return None
 
 
-def after_shipment_change(cur, order_id, who):
-    """After a voided or restored shipment entry: its pallets count again, or left again."""
-    return _quietly(cur, f'order {order_id}', lambda: sync(cur, order_id, who))
+def after_shipment_change(api, cur, order_id, who):
+    """After a voided or restored shipment entry: its pallets count again, or left again.
+    These saves are not inside `order_notices.watch`, so Luz's notice for a fresh Ready is sent here."""
+    import order_notices                      # order_notices imports this module
+    return quietly(cur, f'order {order_id}', lambda: order_notices.sync_ready(api, cur, order_id, who))
 
 
-def after_shipment(cur, shipment_id, who):
+def after_shipment(api, cur, shipment_id, who):
     """After a recorded shipment: what left no longer counts as on the pallets."""
+    import order_notices
+
     def work():
         if shipment_id is None or not active(cur):
             return None
         cur.execute('SELECT sales_order_id FROM shipments WHERE id=%s', (shipment_id,))
         row = cur.fetchone()
-        return sync(cur, row['sales_order_id'], who) if row else None
-    return _quietly(cur, f'shipment {shipment_id}', work)
+        return order_notices.sync_ready(api, cur, row['sales_order_id'], who) if row else None
+    return quietly(cur, f'shipment {shipment_id}', work)
 
 
 def hand_tick(cur, so_number, ready):
@@ -140,15 +146,6 @@ def hand_tick(cur, so_number, ready):
               'This order is Ready because of its pallets. To take Ready off, open Pallets for this order and correct the pallets. Nothing was changed.',
               'Este pedido está Listo por sus tarimas. Para quitar Listo, abre Tarimas en este pedido y corrige las tarimas. No se cambió nada.')
     return 'untick'
-
-
-def sources(cur):
-    """{order number: 'pallets' | 'pallets_short'} for the orders whose Ready came from the pallets,
-    or None while the rule is off."""
-    if not active(cur):
-        return None
-    cur.execute('SELECT so_number, ready_source FROM sales_order_flags WHERE ready AND ready_source IS NOT NULL')
-    return {r['so_number']: r['ready_source'] for r in cur.fetchall()}
 
 
 def source_of(cur, so_number):
