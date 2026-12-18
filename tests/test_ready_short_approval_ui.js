@@ -30,11 +30,15 @@ async function run(first, post, lang = 'en') {
   return { sent, notes, good, find, text: () => walk(content).map(n => n.textContent).join(' | ') };
 }
 const chosen = { by: 'Luz', at: '2026-12-17T21:30:00Z', note: 'Rest follows next week' };
+// Card B27: the one status as FL sends it; the pages print its words and keep none of their own.
+const STATUS = Object.fromEntries([['ready', 'Ready', 'Listo'], ['ready_short', 'Ready short', 'Listo, incompleto'],
+  ['ready_short_waiting', 'Ready short: waiting for the office', 'Listo, incompleto: en espera de la oficina'],
+  ['ready_short_approved', 'Ready short: ship as it is', 'Listo, incompleto: enviar como está']].map(([code, en, es]) => [code, { code, en, es }]));
 
 test('Pallets page, Luz or Michael: what is missing, one button, and the choice is sent with the version the page showed', async () => {
-  const waiting = page({ short_approver: true, can_approve_short: true });
-  const p = await run(waiting, () => ({ replayed: false, ...waiting, short_waiting: false, can_approve_short: false, short_approval: chosen, short_arturo_told: true }));
-  assert.equal(p.find('office').dataset.office, 'waiting'); assert.equal(p.find('ready').textContent, 'Ready, short: waiting for the office.');
+  const waiting = page({ order_status: STATUS.ready_short_waiting, short_approver: true, can_approve_short: true });
+  const p = await run(waiting, () => ({ replayed: false, ...waiting, order_status: STATUS.ready_short_approved, short_waiting: false, can_approve_short: false, short_approval: chosen, short_arturo_told: true }));
+  assert.equal(p.find('office').dataset.office, 'waiting'); assert.equal(p.find('ready').textContent, 'Order status: Ready short: waiting for the office.'); assert.equal(p.find('orderStatus').dataset.orderStatus, 'ready_short_waiting');
   assert.match(p.text(), /This order is going out short\. Ship it as it is\?/);
   assert.match(p.text(), /Missing on the pallets: \|  \| Granola 25 LB: 1 case \| Coconut: 40 lb \| Nothing can be printed until you choose\./);
   assert.doesNotMatch(p.find('missing').children.map(n => n.textContent).join(' '), /Oats/);
@@ -46,7 +50,7 @@ test('Pallets page, Luz or Michael: what is missing, one button, and the choice 
   // After the choice: who and when, no button, and no "print" line for the office itself.
   assert.equal(p.find('office').dataset.office, 'approved'); assert.equal(p.find('shipAsIs'), undefined);
   assert.match(p.find('approved').textContent, /^Ship as it is: chosen by Luz, Dec 17, 4:30/); assert.match(p.text(), /Rest follows next week/);
-  assert.equal(p.find('print'), undefined); assert.equal(p.find('ready').textContent, 'Ready, short: ship as it is.');
+  assert.equal(p.find('print'), undefined); assert.equal(p.find('ready').textContent, 'Order status: Ready short: ship as it is.');
   assert.equal(p.find('notTold'), undefined); assert.equal(p.notes.length, 0);
   // Without a note, none is sent.
   const q = await run(waiting, () => waiting); await q.find('shipAsIs').onclick(); assert.equal(q.sent[0][1].note, null);
@@ -67,7 +71,7 @@ test('Pallets page, a lost answer is sent again with the same number; a refusal 
 });
 
 test('Pallets page: a click answered as a replay for an order that has moved on gives no print words', async () => {
-  const waiting = page({ short_approver: true, can_approve_short: true });
+  const waiting = page({ order_status: STATUS.ready_short_waiting, short_approver: true, can_approve_short: true });
   // The first answer was lost; meanwhile the order changed and a new shortage was confirmed. The same click, sent
   // again, comes back as a replay with the order waiting and no current choice.
   const p = await run(waiting, () => ({ replayed: true, ...waiting, version: 'v-new', short_confirmation_id: 32, short_approval: null, short_arturo_told: false }));
@@ -99,15 +103,15 @@ test('Pallets page, Arturo: waiting for the office, then told to print; never a 
 });
 
 test('Pallets page: no block while the rule is off, or when the order is not Ready short', async () => {
-  const off = await run(page({ ready_short_approval: false, short_waiting: false }), () => {});
-  assert.equal(off.find('office'), undefined); assert.equal(off.find('ready').textContent, 'Ready, going out short.');
+  const off = await run(page({ order_status: STATUS.ready_short, ready_short_approval: false, short_waiting: false }), () => {});
+  assert.equal(off.find('office'), undefined); assert.equal(off.find('ready').textContent, 'Order status: Ready short.');
   const before130 = await run({ ...page(), ready_short_approval: undefined, short_waiting: undefined, short_approval: undefined, short_approver: undefined, can_approve_short: undefined }, () => {});
   assert.equal(before130.find('office'), undefined);
-  const match = await run(page({ status: 'matches', ready_source: 'pallets', short_confirmed: null, short_waiting: false, short_approver: true }), () => {});
-  assert.equal(match.find('office'), undefined); assert.equal(match.find('ready').textContent, 'This order is Ready to ship.');
+  const match = await run(page({ order_status: STATUS.ready, status: 'matches', ready_source: 'pallets', short_confirmed: null, short_waiting: false, short_approver: true }), () => {});
+  assert.equal(match.find('office'), undefined); assert.equal(match.find('ready').textContent, 'Order status: Ready.');
   // Short and confirmed under an old hand tick (no ready_source): nothing to decide.
   assert.equal((await run(page({ ready_source: null, short_waiting: false, short_approver: true }), () => {})).find('office'), undefined);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML/); assert.match(read('pallets.html'), /pallets\.js\?v=9/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML/); assert.match(read('pallets.html'), /pallets\.js\?v=10/);
 });
 
 // ---- Orders list ----
@@ -123,41 +127,41 @@ const cell = html => html.slice(html.indexOf('order-ready-cell'), html.indexOf('
 
 test('orders list: "waiting for the office" and "ship as it is" are different words', () => {
   const { row } = list();
-  const waiting = cell(row(order({ short_waiting: true, short_approval: null })));
-  assert.match(waiting, /so-ready-state[^>]*>Ready, short: waiting for the office<\/button>/);
-  assert.match(waiting, /aria-label="Ready to ship: SO-261216-004, Ready, short: waiting for the office"/);
+  const waiting = cell(row(order({ order_status: STATUS.ready_short_waiting, short_waiting: true, short_approval: null })));
+  assert.match(waiting, /so-ready-state[^>]*>Ready short: waiting for the office<\/button>/);
+  assert.match(waiting, /aria-label="Ready to ship: SO-261216-004, Ready short: waiting for the office"/);
   assert.match(waiting, /Waiting for the office: nothing can be printed until Luz or Michael chooses &quot;Ship as it is&quot; on the Pallets page\./);
   assert.match(waiting, /Going out short, confirmed by Arturo on the Pallets page\./); assert.match(waiting, /pallets\.html\?order=412/);
-  const done = cell(row(order({ short_waiting: false, short_approval: { by: 'Luz', at: '2026-12-17T21:30:00Z' } })));
-  assert.match(done, /so-ready-state[^>]*>Ready, short: ship as it is<\/button>/);
+  const done = cell(row(order({ order_status: STATUS.ready_short_approved, short_waiting: false, short_approval: { by: 'Luz', at: '2026-12-17T21:30:00Z' } })));
+  assert.match(done, /so-ready-state[^>]*>Ready short: ship as it is<\/button>/);
   assert.match(done, /Ship as it is: chosen by Luz, [^<]+\. The papers can be printed\./); assert.doesNotMatch(done, /Waiting for the office/);
   // The rule off (no fields in the answer): the words of before.
-  const before = cell(row(order()));
-  assert.match(before, />Ready, short<\/button>/); assert.doesNotMatch(before, /Waiting for the office|Ship as it is/);
+  const before = cell(row(order({ order_status: STATUS.ready_short })));
+  assert.match(before, />Ready short<\/button>/); assert.doesNotMatch(before, /Waiting for the office|Ship as it is/);
   // Ready because the pallets match is untouched.
-  assert.match(cell(row(order({ ready_source: 'pallets', short_waiting: false, short_approval: null }))), />Ready<\/button>/);
+  assert.match(cell(row(order({ order_status: STATUS.ready, ready_source: 'pallets', short_waiting: false, short_approval: null }))), />Ready<\/button>/);
 });
 
 // ---- Office ----
 test('Office: the Ready words say waiting for the office, or ship as it is and by whom', () => {
   const base = { order_id: 7, state: 'open', floor_ready: true, ready_from_pallets: true, ready_source: 'pallets_short' };
-  const waiting = office.readyView({ ...base, short_waiting: true, short_approval: null });
+  const waiting = office.readyView({ ...base, order_status: STATUS.ready_short_waiting, short_waiting: true, short_approval: null });
   assert.equal(waiting.showBox, false); assert.equal(waiting.link, 'pallets.html?order=7');
-  assert.match(waiting.words[0], /^Ready, short: waiting for the office\. Nothing can be printed until Luz or Michael chooses "Ship as it is" on the Pallets page\.$/);
+  assert.match(waiting.words[0], /^Ready short: waiting for the office\. Nothing can be printed until Luz or Michael chooses "Ship as it is" on the Pallets page\.$/);
   assert.match(waiting.words[1], /^Listo, incompleto: en espera de la oficina\. .*"Enviar como está" en la página de Tarimas\.$/);
-  const done = office.readyView({ ...base, short_waiting: false, short_approval: { by: 'Luz', at: '2026-12-17T21:30:00Z' } });
-  assert.equal(done.words[0], 'Ready, short: ship as it is (chosen by Luz). The papers can be printed.');
+  const done = office.readyView({ ...base, order_status: STATUS.ready_short_approved, short_waiting: false, short_approval: { by: 'Luz', at: '2026-12-17T21:30:00Z' } });
+  assert.equal(done.words[0], 'Ready short: ship as it is (chosen by Luz). The papers can be printed.');
   assert.equal(done.words[1], 'Listo, incompleto: enviar como está (elegido por Luz). Los papeles se pueden imprimir.');
   // The rule off: the words of before.
-  assert.match(office.readyView(base).words[0], /^Ready to ship, going out short/);
-  assert.match(read('office.html'), /office-logic\.js\?v=14/);
+  assert.deepEqual(office.readyView({ ...base, order_status: STATUS.ready_short }).words, ['Ready short (confirmed on the Pallets page).', 'Listo, incompleto (confirmado en la página de Tarimas).']);
+  assert.match(read('office.html'), /office-logic\.js\?v=15/);
 });
 
 // ---- Order page ----
 test('order page: the words, and the packing slip button switched off with the reason while waiting', () => {
   const dashboard = read('dashboard.js');
   assert.match(dashboard, /const shortWaiting = data\.state === 'open' && data\.ready_source === 'pallets_short' && Boolean\(data\.short_waiting\)/);
-  assert.match(dashboard, /shortWaiting \? 'Ready, short: waiting for the office' : shortChosen \? 'Ready, short: ship as it is' : 'Ready, going out short'/);
+  assert.match(dashboard, /SOList\.isReady\(data\) \? SOList\.statusWord\(data\) : 'Not ready'/);      // B27: the words are FL's status
   assert.match(dashboard, /'Ship as it is: chosen by ' \+ \(shortChosen\.by \|\| 'the office'\)/);
   // Waiting: the button is disabled and the reason is on the page (not only in a tooltip).
   assert.match(dashboard, /class="btn-secondary so-packing-slip-btn"\$\{shortWaiting \? ` disabled aria-describedby="so-slip-locked-\$\{escAttr\(data\.order_id\)\}"` : ''\} title="\$\{shortWaiting \? escAttr\(PACKING_SLIP_LOCKED\) : /);
@@ -167,6 +171,6 @@ test('order page: the words, and the packing slip button switched off with the r
   assert.match(dashboard, /if \(response\.status === 409\) throw Object\.assign\(new Error\('Packing slip locked'\), \{ status: 409, locked: true \}\)/);
   assert.match(dashboard, /error\.locked \? PACKING_SLIP_LOCKED : 'Couldn’t open the packing slip\. Please try again\.'/);
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=116/); assert.match(index, /so-list\.js\?v=15/); assert.match(index, /so-list\.css\?v=12/); assert.match(index, /so-detail\.css\?v=10/);
+  assert.match(index, /dashboard\.js\?v=117/); assert.match(index, /so-list\.js\?v=16/); assert.match(index, /so-list\.css\?v=12/); assert.match(index, /so-detail\.css\?v=10/);
   assert.match(read('so-detail.css'), /\.so-slip-locked/);
 });

@@ -51,11 +51,10 @@
       over:['Over: the pallets hold more than the order. Fix the entry.','De más: las tarimas tienen más que el pedido. Corrige el registro.']}[data.status];
     const box=ui.el('section',undefined,content);box.className='notice-item';
     const head=ui.el('h2',ui.t(words[0],words[1]),box);head.dataset.status=data.status;
-    // Card B11: FL made this order Ready from these pallets.
-    const ready={pallets:['This order is Ready to ship.','Este pedido está listo para enviar.'],
-      pallets_short:data.short_waiting?['Ready, short: waiting for the office.','Listo, incompleto: en espera de la oficina.']
-        :data.short_approval?['Ready, short: ship as it is.','Listo, incompleto: enviar como está.']:['Ready, going out short.','Listo, sale incompleto.']}[data.ready_source];
-    if(ready){const p=ui.el('p',ui.t(ready[0],ready[1]),box);p.dataset.ready=data.ready_source;}
+    // Card B27: the order's one status, in FL's words (`order_status: {code, en, es}`); this page keeps none of its own.
+    // Card B11: `data-ready` says that FL made this order Ready from these pallets, and how.
+    const status=data.order_status;
+    if(status&&status.en){const p=ui.el('p',ui.t('Order status: '+status.en+'.','Estado del pedido: '+(status.es||status.en)+'.'),box);p.dataset.orderStatus=status.code;if(data.ready_source)p.dataset.ready=data.ready_source;}
     // The pallets below are on record; only the Ready mark could not be read this time.
     if(data.ready_unavailable){const p=ui.el('p',ui.t('FL could not read whether this order is Ready. The pallets below are saved. Refresh the page in a moment.','FL no pudo leer si este pedido está listo. Las tarimas de abajo están guardadas. Actualiza la página en un momento.'),box);p.dataset.readyUnavailable='';}
     const table=ui.el('table',undefined,box);table.dataset.comparison='';const top=ui.el('tr',undefined,ui.el('thead',undefined,table));

@@ -98,7 +98,7 @@ test('cancel order line sends the typed reason, trimmed; the form asks for it (r
   const source=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.js'),'utf8');
   assert.match(source,/if\(action==='cancel_order_line'\)field\('reason','Why is this line cancelled\? \(required\)','¿Por qué se cancela esta línea\? \(requerido\)','textarea',true\);/);
   const html=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.html'),'utf8');
-  assert.match(html,/office-logic\.js\?v=14"/);assert.match(html,/office\.js\?v=23"/);
+  assert.match(html,/office-logic\.js\?v=15"/);assert.match(html,/office\.js\?v=24"/);
 });
 
 test('update order header sends only what the person changed; a cleared field goes as null', () => {
@@ -139,8 +139,8 @@ test('office form loads the header it compares against and refuses before the or
   assert.match(source, /headerLoaded=\{order_id:selected\.id,no_po:controls\.no_po\.checked\};for\(const name of \['customer_po','requested_ship_date','notes','notes_es'\]\)headerLoaded\[name\]=controls\[name\]\.value;/);
   assert.match(source, /headerLoaded=null;\n\s*\/\/ A new customer chosen for one order never carries over to the next order picked\.\n\s*if\(action==='update_order_header'&&choices\.customer\)\{choices\.customer\.input\.value='';choices\.customer\.clear\(\);\}\n\s*if\(!selected\)return;/);
   assert.match(source, /action==='update_order_header'\)\{if\(!headerLoaded\|\|headerLoaded\.order_id!==v\.order_id\)throw/);
-  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=14"/);
-  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=23"/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=15"/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=24"/);
 });
 
 test('correct a quantity after shipping: only shipped physical lines, and the photo and reason go with it', () => {
@@ -166,10 +166,16 @@ test('B11: the Ready form shows words and a Pallets link when Ready comes from t
   const not=office.readyView(order());
   assert.equal(not.showBox,false);assert.equal(not.ready,false);assert.equal(not.link,'pallets.html?order=7');
   assert.match(not.words[0],/^Not ready\. Ready is set from the pallets/);assert.match(not.words[1],/abre Tarimas en este pedido/);
-  const match=office.readyView(order({floor_ready:true,ready_source:'pallets'}));
-  assert.equal(match.showBox,false);assert.equal(match.ready,true);assert.match(match.words[0],/the pallets match the order/);assert.match(match.words[1],/las tarimas coinciden/);
-  const short=office.readyView(order({floor_ready:true,ready_source:'pallets_short'}));
-  assert.equal(short.showBox,false);assert.match(short.words[0],/going out short/);assert.match(short.words[1],/sale incompleto/);
+  // Card B27: the first words are the order's one status, as FL sends it; the page keeps none of its own.
+  const match=office.readyView(order({floor_ready:true,ready_source:'pallets',order_status:{code:'ready',en:'Ready',es:'Listo'}}));
+  assert.equal(match.showBox,false);assert.equal(match.ready,true);assert.deepEqual(match.words,['Ready: the pallets match the order.','Listo: las tarimas coinciden con el pedido.']);
+  const short=office.readyView(order({floor_ready:true,ready_source:'pallets_short',order_status:{code:'ready_short',en:'Ready short',es:'Listo, incompleto'}}));
+  assert.equal(short.showBox,false);assert.deepEqual(short.words,['Ready short (confirmed on the Pallets page).','Listo, incompleto (confirmado en la página de Tarimas).']);
+  assert.match(office.readyView(order({floor_ready:true,ready_source:'pallets'})).words[0],/^Status not loaded: /);      // an answer without the status never gets a word made up here
+  // An open order with every line shipped in full reads Shipped: no box to tick, rule on or off.
+  for(const on of [true,false]){const done=office.readyView(order({ready_from_pallets:on,floor_ready:true,order_status:{code:'shipped',en:'Shipped',es:'Enviado'}}));
+    assert.equal(done.showBox,false);assert.equal(done.link,null);assert.deepEqual(done.words,['Shipped. Nothing is left to ship on this order, so it cannot be marked Ready.','Enviado. No queda nada por enviar en este pedido, así que no se puede marcar como listo.']);}
+  assert.deepEqual(office.statusWords({order_status:{code:'open',en:'Open',es:'Abierto'}}),['Open','Abierto']);
   // A tick made by hand before the rule keeps its box, so it can be taken off.
   const old=office.readyView(order({floor_ready:true}));
   assert.equal(old.showBox,true);assert.equal(old.link,null);assert.match(old.words[0],/ticked by hand before Ready came from the pallets/);assert.match(old.words[1],/No se puede volver a marcar a mano/);
@@ -185,5 +191,13 @@ test('B11: the Ready form shows words and a Pallets link when Ready comes from t
   assert.match(source,/controls\.ready\.checked=view\.showBox\?Boolean\(mark\.ready\):view\.ready/);assert.doesNotMatch(source,/readyView\(order\)/);
   // A list row (older server) reads the same way as the order answer.
   assert.equal(office.readyView({order_id:7,state:'open',ready:true,ready_source:'pallets_short',ready_from_pallets:true}).showBox,false);assert.match(source,/ui\.t\('Pallets','Tarimas'\)/);
-  const html=fs.readFileSync('dashboard/office.html','utf8');assert.match(html,/office\.js\?v=23/);assert.match(html,/office-logic\.js\?v=14/);
+  const html=fs.readFileSync('dashboard/office.html','utf8');assert.match(html,/office\.js\?v=24/);assert.match(html,/office-logic\.js\?v=15/);
+});
+
+test('B27: the duplicate panel prints the order status FL sends, with the reason beside a cancelled order',()=>{
+  const source=fs.readFileSync('dashboard/office.js','utf8');
+  assert.match(source,/const status=logic\.statusWords\(order\),why=order\.state==='cancelled'\?reasonText\[order\.state_reason\]:null;row\('Status','Estado',ui\.t\(status\[0\]\+\(why\?' \('\+why\[0\]\+'\)':''\),status\[1\]\+\(why\?' \('\+why\[1\]\+'\)':''\)\)\);/);
+  assert.doesNotMatch(source,/row\('State','Estado'/);
+  assert.deepEqual(office.statusWords({order_status:{code:'shipped_short',en:'Shipped short (closed)',es:'Enviado incompleto (cerrado)'}}),['Shipped short (closed)','Enviado incompleto (cerrado)']);
+  assert.deepEqual(office.statusWords({}),['Status not loaded','Estado no cargado']);
 });

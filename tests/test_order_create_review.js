@@ -19,6 +19,7 @@ test('edit mode renders service counts read-only and physical pounds editable', 
   const context = vm.createContext({
     state: { orderDetailEditMode: true, orderReadyWrites: new Set() },
     SOList: { closeExplanation: noop, number: String, paragraph: String,
+      statusWord: order => order.order_status?.en || 'Status not loaded', workLeft: order => order.state === 'open' && order.order_status?.code !== 'shipped', isReady: order => String(order.order_status?.code || '').startsWith('ready'), shippedFact: () => '',
       explanation: () => ({ attrs: '', content: '' }), trigger: (id, label) => label,
       healthContent: noop, bindExplanations: noop },
     canEditOrderHeader: () => true, canEditOrderLines: () => true, canChangeOrder: () => true,
@@ -50,6 +51,7 @@ test('edit mode offers cases beside pounds and names what the price is per', () 
   const context = vm.createContext({
     state: { orderDetailEditMode: true, orderReadyWrites: new Set() },
     SOList: { closeExplanation: noop, number: String, paragraph: String,
+      statusWord: order => order.order_status?.en || 'Status not loaded', workLeft: order => order.state === 'open' && order.order_status?.code !== 'shipped', isReady: order => String(order.order_status?.code || '').startsWith('ready'), shippedFact: () => '',
       explanation: () => ({ attrs: '', content: '' }), trigger: (id, label) => label,
       healthContent: noop, bindExplanations: noop },
     canEditOrderHeader: () => true, canEditOrderLines: () => true, canChangeOrder: () => true,
@@ -221,6 +223,7 @@ function renderContext(extra = {}) {
   const context = vm.createContext({
     state: { orderDetailEditMode: true, orderReadyWrites: new Set(), orderGrants: extra.grants ?? { update_order_line: true } },
     SOList: { closeExplanation: noop, number: v => String(v), paragraph: String, stamp: v => 'at ' + v,
+      statusWord: order => order.order_status?.en || 'Status not loaded', workLeft: order => order.state === 'open' && order.order_status?.code !== 'shipped', isReady: order => String(order.order_status?.code || '').startsWith('ready'), shippedFact: () => '',
       explanation: () => ({ attrs: '', content: '' }), trigger: (id, label) => label, healthContent: noop, bindExplanations: noop },
     canEditOrderHeader: () => true, canEditOrderLines: () => true, canChangeOrder: () => extra.canChange ?? true,
     canAddOrderLines: () => true, orderGrant: action => extra.grant ? extra.grant(action) : true,

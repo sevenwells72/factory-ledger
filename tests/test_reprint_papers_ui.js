@@ -145,7 +145,7 @@ test('Pallets page: nothing while 133 is off, for an order that is not open, or 
   // Someone who may only look (Luz) can print the slip; the bill stays with Arturo or Michael, as before.
   const luz = await run([page({ can_write: false })]);
   assert.ok(luz.find('slipPrint')); assert.equal(luz.find('papersBill'), undefined);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=9/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=10/);
 });
 
 // ---- Order page ----
@@ -192,7 +192,7 @@ test('order page: nothing without a state, and the lines stand under the two pri
   const slip = dashboard.slice(dashboard.indexOf('async function openPackingSlip'), dashboard.indexOf('let billRequest'));
   assert.match(slip, /if \(order\.papers && !state\.orderDetailEditMode\) await refreshOrderDetail\(order\.order_id\)\.catch\(\(\) => \{\}\);/);
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=116/); assert.match(index, /so-detail\.css\?v=10/);
+  assert.match(index, /dashboard\.js\?v=117/); assert.match(index, /so-detail\.css\?v=10/);
   const css = read('so-detail.css');
   assert.match(css, /\.so-case-actions \.so-paper-state \{ flex-basis:100%;/); assert.match(css, /\.so-paper-line\[data-state="changed"\]/);
 });

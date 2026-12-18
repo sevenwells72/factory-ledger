@@ -85,13 +85,18 @@ test('B11: the page says when FL made the order Ready from these pallets',async(
  const lines=[entry({quantity:4})];
  const none=await run(page({lines,products:[granola(4)],status:'matches',ready_from_pallets:false,ready_source:null}));
  assert.equal(none.find('ready'),undefined);assert.doesNotMatch(none.text(),/Ready to ship/);
- const match=await run(page({lines,products:[granola(4)],status:'matches',ready_from_pallets:true,ready_source:'pallets'}));
- assert.equal(match.find('ready').dataset.ready,'pallets');assert.equal(match.find('ready').textContent,'This order is Ready to ship.');
- const short=await run(page({lines:[entry()],products:[granola(3)],status:'short',short_confirmed:{by:'Arturo',at:'2026-12-17T21:10:00Z',note:null},ready_from_pallets:true,ready_source:'pallets_short'}));
- assert.equal(short.find('ready').textContent,'Ready, going out short.');
+ const match=await run(page({lines,products:[granola(4)],status:'matches',ready_from_pallets:true,ready_source:'pallets',order_status:{code:'ready',en:'Ready',es:'Listo'}}));
+ // Card B27: the words are the order's one status, as FL sends it.
+ assert.equal(match.find('ready').dataset.ready,'pallets');assert.equal(match.find('ready').textContent,'Order status: Ready.');assert.equal(match.find('orderStatus').dataset.orderStatus,'ready');
+ const short=await run(page({lines:[entry()],products:[granola(3)],status:'short',short_confirmed:{by:'Arturo',at:'2026-12-17T21:10:00Z',note:null},ready_from_pallets:true,ready_source:'pallets_short',order_status:{code:'ready_short',en:'Ready short',es:'Listo, incompleto'}}));
+ assert.equal(short.find('ready').textContent,'Order status: Ready short.');
  // On, and these pallets do not make it Ready: nothing is claimed.
  assert.equal((await run(page({lines:[entry()],products:[granola(3)],status:'short',ready_from_pallets:true,ready_source:null}))).find('ready'),undefined);
- assert.match(read('pallets.js'),/Este pedido está listo para enviar\./);assert.match(read('pallets.js'),/Listo, sale incompleto\./);
+ // Spanish comes from FL too; the page has no status words of its own.
+ assert.match(read('pallets.js'),/ui\.t\('Order status: '\+status\.en\+'\.','Estado del pedido: '\+\(status\.es\|\|status\.en\)\+'\.'\)/);assert.doesNotMatch(read('pallets.js'),/Listo, sale incompleto|Ready, going out short\.|Ready, short: (waiting|ship)/);
+ // An order that is not Ready shows its status as well, without the Ready mark (an open order that is fully shipped reads Shipped).
+ const done=await run(page({lines,products:[granola(4)],status:'matches',ready_from_pallets:true,ready_source:null,order_status:{code:'shipped',en:'Shipped',es:'Enviado'}}));
+ assert.equal(done.find('ready'),undefined);assert.equal(done.find('orderStatus').textContent,'Order status: Shipped.');
 });
 test('B11: when the Ready mark could not be read the pallets are shown and the page says so in both languages',async()=>{
  const p=await run(page({lines:[entry()],products:[granola(3)],status:'short',ready_from_pallets:null,ready_source:null,ready_unavailable:true}));

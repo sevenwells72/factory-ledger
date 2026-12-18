@@ -14,6 +14,8 @@ function list() {
 }
 const order = over => ({ order_id: 412, order_number: 'SO-261216-004', customer: 'Sun & Stone', customer_po: '4471', requested_ship_date: '2026-12-18',
   state: 'open', fulfillment: 'unshipped', health: {}, pallet_lines: [], remaining_effective_lb: 50, ready: false, ready_source: null, ...over });
+// Card B27: the one status as FL sends it; the page prints its words.
+const STATUS = { ready: { code: 'ready', en: 'Ready', es: 'Listo' }, ready_short: { code: 'ready_short', en: 'Ready short', es: 'Listo, incompleto' } };
 const cell = html => html.slice(html.indexOf('order-ready-cell'), html.indexOf('order-identity-cell'));
 
 test('while the rule is off the list keeps the box to tick', () => {
@@ -33,11 +35,11 @@ test('with the rule on, an order that is not Ready shows "Not ready" and a Palle
 
 test('Ready from the pallets, and Ready going out short, are words with who and when', () => {
   const { row } = list();
-  const match = cell(row(order({ ready_from_pallets: true, ready: true, ready_source: 'pallets', ready_by: 'Arturo', ready_at: '2026-12-17T20:00:00Z' })));
+  const match = cell(row(order({ order_status: STATUS.ready, ready_from_pallets: true, ready: true, ready_source: 'pallets', ready_by: 'Arturo', ready_at: '2026-12-17T20:00:00Z' })));
   assert.match(match, /data-ready-source="pallets"/); assert.match(match, />Ready<\/button>/);
   assert.match(match, /The pallets match the order · Arturo/); assert.doesNotMatch(match, /type="checkbox"/);
-  const short = cell(row(order({ ready_from_pallets: true, ready: true, ready_source: 'pallets_short', ready_by: 'Arturo' })));
-  assert.match(short, /data-ready-source="pallets_short"/); assert.match(short, />Ready, short<\/button>/);
+  const short = cell(row(order({ order_status: STATUS.ready_short, ready_from_pallets: true, ready: true, ready_source: 'pallets_short', ready_by: 'Arturo' })));
+  assert.match(short, /data-ready-source="pallets_short"/); assert.match(short, />Ready short<\/button>/);
   assert.match(short, /Going out short, confirmed by Arturo on the Pallets page\./);
   // The time shown is when the order became Ready, said as such, not passed off as the confirmation time.
   assert.match(cell(row(order({ ready_from_pallets: true, ready: true, ready_source: 'pallets_short', ready_by: 'Arturo', ready_at: '2026-12-17T20:00:00Z' }))), /Ready since /); assert.match(short, /pallets\.html\?order=412/);
@@ -66,14 +68,14 @@ test('the list takes the switch from FL and the order page draws from the order 
   // No box on the order page unless the rule is off or the tick is an old one; the Pallets link stands in for it.
   assert.match(dashboard, /readyByPallets && !readyOldTick \? '' : `<label class="so-ready-target"><input type="checkbox" class="order-ready-checkbox so-detail-ready-checkbox"/);
   assert.match(dashboard, /readyByPallets && !readyOldTick && data\.state === 'open' \? `<a class="so-ready-pallets-link" href="pallets\.html\?order=/);
-  assert.match(dashboard, /'Ready, going out short'/);
+  assert.match(dashboard, /SOList\.isReady\(data\) \? SOList\.statusWord\(data\) : 'Not ready'/);   // B27: the word is FL's status
   // Going out short names the person on the confirmation (ready_by holds the confirmer), with the Ready time apart.
   assert.match(dashboard, /'Going out short, confirmed by ' \+ flag\.ready_by \+ ' on the Pallets page\.'/);
 });
 
 test('the changed scripts and styles carry new version numbers', () => {
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=116/); assert.match(index, /so-list\.js\?v=15/);
+  assert.match(index, /dashboard\.js\?v=117/); assert.match(index, /so-list\.js\?v=16/);
   assert.match(index, /so-list\.css\?v=12/); assert.match(index, /so-detail\.css\?v=10/);
-  assert.match(read('runs.html'), /so-list\.js\?v=15/); assert.match(read('pallets.html'), /pallets\.js\?v=9/);
+  assert.match(read('runs.html'), /so-list\.js\?v=16/); assert.match(read('pallets.html'), /pallets\.js\?v=10/);
 });

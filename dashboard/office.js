@@ -393,7 +393,7 @@
       row('Customer PO','PO del cliente',order.customer_po||ui.t('No PO','Sin PO'));
       const when=[order.created_date,order.created_time].filter(Boolean).join(' ');
       row('Created','Creado',ui.t(when+' · by '+(order.created_by||'(not recorded)'),when+' · por '+(order.created_by||'(no registrado)')));
-      row('State','Estado',ui.codeText(order.state,'en')+(order.state_reason?' ('+ui.codeText(order.state_reason,'en')+')':''));
+      const status=logic.statusWords(order),why=order.state==='cancelled'?reasonText[order.state_reason]:null;row('Status','Estado',ui.t(status[0]+(why?' ('+why[0]+')':''),status[1]+(why?' ('+why[1]+')':'')));   // card B27: the one status, in FL's words
       const lines=ui.el('ul',undefined,box);lines.className='duplicate-lines';
       for(const line of order.lines||[]){const qty=line.quantity!=null?line.quantity+' '+(line.unit||'')+' · ':'';ui.el('li',line.product+' — '+qty+lb(line.quantity_lb)+(line.line_status==='cancelled'?' (cancelled line)':''),lines);}
       if(!(order.lines||[]).length)ui.el('li',ui.t('No lines','Sin líneas'),lines);

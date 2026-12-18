@@ -2436,11 +2436,11 @@
     return state.ordersData.filter(order => {
       if (state.ordersTab === 'all') return true;
       if (order.state !== (['closed', 'cancelled'].includes(state.ordersTab) ? state.ordersTab : 'open')) return false;
-      // State and Fulfillment are separate: a fully shipped order stays
-      // state 'open' until someone closes it, but it belongs on Shipped only.
-      if (['open', 'ready_to_ship'].includes(state.ordersTab) && order.fulfillment === 'shipped') return false;
-      if (state.ordersTab === 'ready_to_ship' && !order.ready) return false;
-      if (state.ordersTab === 'shipped' && order.fulfillment !== 'shipped') return false;
+      // Card B27: a fully shipped order stays state 'open' until someone closes it, but its one status
+      // reads Shipped: it belongs on Shipped only.
+      if (['open', 'ready_to_ship'].includes(state.ordersTab) && !SOList.workLeft(order)) return false;
+      if (state.ordersTab === 'ready_to_ship' && !SOList.isReady(order)) return false;
+      if (state.ordersTab === 'shipped' && SOList.workLeft(order)) return false;
       if (state.ordersTab === 'overdue' && !(order.requested_ship_date < plantToday() && order.fulfillment !== 'shipped' && !order.nothing_to_ship)) return false;
       return true;
     });
@@ -2697,7 +2697,8 @@
   function updateShipByCalendarIndicators() {
     const counts = {};
     for (const order of state.ordersData) {
-      if (!order.requested_ship_date || order.state !== 'open') continue;
+      // Card B27: only orders with work left; an open order that is fully shipped reads Shipped and has no dot.
+      if (!order.requested_ship_date || !SOList.workLeft(order)) continue;
       counts[order.requested_ship_date] = (counts[order.requested_ship_date] || 0) + 1;
     }
     window.dispatchEvent(new CustomEvent('factory-ledger:ship-dates', { detail: { counts } }));
@@ -2717,7 +2718,7 @@
       return;
     }
     let html = `<div class="table-scroll"><table class="orders-table so-list-table${state.ordersTab === 'all' ? ' so-mixed' : ''}"><thead><tr>`;
-    html += '<th class="order-ready-col">Ready to ship</th><th>Order</th><th>Customer</th><th>Ship by</th><th>Fulfillment</th><th>Health</th><th class="num">Left to ship</th><th class="num">Pallets</th></tr></thead><tbody>';
+    html += '<th class="order-ready-col">Ready to ship</th><th>Order</th><th>Customer</th><th>Ship by</th><th>Status</th><th>Health</th><th class="num">Left to ship</th><th class="num">Pallets</th></tr></thead><tbody>';
     for (const order of orders) {
       html += SOList.row(order);
       html += `<tr id="order-lines-${order.order_id}" class="order-lines-row hidden" data-order-id="${order.order_id}"><td colspan="8"><div class="order-lines-content"></div></td></tr>`;
@@ -2738,7 +2739,7 @@
     // Only orders the cancel rules accept today: open and nothing shipped.
     if (open && summary.fulfillment === 'unshipped' && orderExitGrant('cancel')) html += `<button type="button" class="btn-sm so-exit-action" data-action="cancel_duplicate" data-order-id="${order.order_id}">Cancel as duplicate</button>`;
     html += '</div>';
-    if (open) html += `<div class="order-ready-drawer"><label for="ready-note-${order.order_id}">Ready to ship note</label><div class="order-ready-note-row"><input id="ready-note-${order.order_id}" type="text" class="order-ready-note-input" data-order-id="${order.order_id}" value="${escAttr(summary.note || '')}" placeholder="Optional note for the floor"><button type="button" class="btn-sm order-ready-note-save" data-order-id="${order.order_id}">Save note</button></div></div>`;
+    if (SOList.workLeft(summary)) html += `<div class="order-ready-drawer"><label for="ready-note-${order.order_id}">Ready to ship note</label><div class="order-ready-note-row"><input id="ready-note-${order.order_id}" type="text" class="order-ready-note-input" data-order-id="${order.order_id}" value="${escAttr(summary.note || '')}" placeholder="Optional note for the floor"><button type="button" class="btn-sm order-ready-note-save" data-order-id="${order.order_id}">Save note</button></div></div>`;
     const lines = order.lines || [];
     if (!lines.length) return html + '<div class="order-lines-empty">No line items on this order.</div>';
     html += '<div class="so-lines-scroll"><table class="order-lines-table"><thead><tr><th>SKU</th><th>Product</th><th class="num">Ordered</th><th class="num">Left to ship</th></tr></thead><tbody>';
@@ -4300,8 +4301,10 @@
     const flag = Object.prototype.hasOwnProperty.call(data, 'ready_note')
       ? { ready: Boolean(data.ready), ready_at: data.ready_at, ready_by: data.ready_by, note: data.ready_note, metadataKnown: true }
       : orderDetailFlag(data);
-    const stateLabel = { open: 'Open', closed: 'Closed', cancelled: 'Cancelled' }[data.state] || 'State unavailable';
-    const fulfillmentLabel = { unshipped: 'Unshipped', partial: 'Partial', shipped: 'Shipped' }[data.fulfillment] || 'Fulfillment unavailable';
+    // Card B27: one status, in FL's words (`order_status`), in place of State and Fulfillment. The pounds
+    // shipped stay beside it as a fact. An open order that is fully shipped reads Shipped and offers no Ready tick.
+    const workLeft = SOList.workLeft(data);
+    const shippedFact = SOList.shippedFact({ fulfillment: data.fulfillment, shipped_effective_lb: shipped, ordered_lb: ordered });
     const stateContent = (data.state_reason ? SOList.paragraph('Reason: ' + (SOList.reasons[data.state_reason] || data.state_reason.replaceAll('_', ' '))) : '') + SOList.paragraph(data.state_note || 'No note recorded.');
     // Card B11: when FL says Ready comes from the pallets (migration 130) there is no box to tick. The order shows
     // its state and the Pallets link; only a tick made by hand before the rule keeps its box, to untick.
@@ -4313,7 +4316,7 @@
     const shortChosen = data.ready_source === 'pallets_short' ? data.short_approval : null;
     const shortOffice = shortWaiting ? SOList.paragraph('Waiting for the office: nothing can be printed until Luz or Michael chooses "Ship as it is" on the Pallets page.')
       : shortChosen ? SOList.paragraph('Ship as it is: chosen by ' + (shortChosen.by || 'the office') + (shortChosen.at ? ', ' + SOList.stamp(shortChosen.at) : '') + '. The papers can be printed.') : '';
-    const readyWord = !readyByPallets || readyOldTick ? (flag.ready ? 'Marked' : 'Not marked') : data.ready_source === 'pallets_short' ? (shortWaiting ? 'Ready, short: waiting for the office' : shortChosen ? 'Ready, short: ship as it is' : 'Ready, going out short') : flag.ready ? 'Ready' : 'Not ready';
+    const readyWord = !readyByPallets || readyOldTick ? (flag.ready ? 'Marked' : 'Not marked') : SOList.isReady(data) ? SOList.statusWord(data) : 'Not ready';
     const readyFacts = !readyByPallets ? SOList.paragraph(flag.ready ? [flag.ready_by ? 'Marked by ' + flag.ready_by : 'Marked', flag.ready_at ? SOList.stamp(flag.ready_at) : ''].filter(Boolean).join(' · ') : 'Not marked')
       : readyOldTick ? SOList.paragraph(['Ticked by hand before Ready came from the pallets', readyStamp].filter(Boolean).join(' · ')) + SOList.paragraph('Untick to take it off. It cannot be ticked again by hand.')
       : data.ready_source === 'pallets_short' ? SOList.paragraph(flag.ready_by ? 'Going out short, confirmed by ' + flag.ready_by + ' on the Pallets page.' : 'Going out short, confirmed on the Pallets page.') + (flag.ready_at ? SOList.paragraph('Ready since ' + SOList.stamp(flag.ready_at)) : '') + shortOffice
@@ -4359,13 +4362,12 @@
     html += `<span class="so-customer-po">${data.customer_po ? 'Customer PO ' + escHtml(data.customer_po) : 'No PO'}</span>`;
     if (data.external_order_reference) html += `<span class="so-external-reference">External reference ${escHtml(data.external_order_reference)}</span>`;
     html += '</div><div class="so-dimensions">';
-    html += `<div class="so-dimension" data-dimension="state"><span class="so-dimension-label">State</span>${SOList.trigger('detail-state-' + data.order_id, escHtml(stateLabel), 'State records whether the order remains open for work or has been closed or cancelled.', stateContent, 'so-state-chip')}</div>`;
-    html += `<div class="so-dimension" data-dimension="ready"><span class="so-dimension-label">Ready to ship</span><div class="so-detail-ready-control"${readyByPallets ? ` data-ready-source="${escAttr(data.ready_source || '')}"` : ''}>${readyByPallets && !readyOldTick ? '' : `<label class="so-ready-target"><input type="checkbox" class="order-ready-checkbox so-detail-ready-checkbox" data-order-id="${escAttr(data.order_id)}" aria-label="Ready to ship: ${escAttr(data.order_number)}" ${readyExplanation.attrs}${flag.ready ? ' checked' : ''}${data.state !== 'open' || state.orderReadyWrites.has(String(data.order_id)) ? ' disabled' : ''}></label>`}<button type="button" class="so-explain-trigger so-ready-explanation" ${readyExplanation.attrs} aria-label="Ready to ship explanation">${readyWord}</button>${readyByPallets && !readyOldTick && data.state === 'open' ? `<a class="so-ready-pallets-link" href="pallets.html?order=${encodeURIComponent(data.order_id)}">Pallets</a>` : ''}${readyExplanation.content}</div></div>`;
-    html += `<div class="so-dimension" data-dimension="fulfillment"><span class="so-dimension-label">Fulfillment</span>${SOList.trigger('detail-fulfillment-' + data.order_id, fulfillmentLabel, 'Fulfillment measures shipments recorded in the ledger.', SOList.paragraph(`Ledger shows ${SOList.number(shipped)} of ${SOList.number(ordered)} lb shipped; excludes voided shipments and cancelled lines.`), 'so-fulfillment-chip')}</div>`;
+    html += `<div class="so-dimension" data-dimension="status"><span class="so-dimension-label">Status</span>${SOList.trigger('detail-status-' + data.order_id, escHtml(SOList.statusWord(data)), 'The status of this order. The pounds shipped come from the shipments recorded in the ledger.', (data.state !== 'open' ? stateContent : '') + SOList.paragraph(`Ledger shows ${SOList.number(shipped)} of ${SOList.number(ordered)} lb shipped; excludes voided shipments and cancelled lines.`), 'so-state-chip')}${shippedFact ? `<span class="so-shipped-fact">${escHtml(shippedFact)}</span>` : ''}</div>`;
+    if (data.state !== 'open' || workLeft) html += `<div class="so-dimension" data-dimension="ready"><span class="so-dimension-label">Ready to ship</span><div class="so-detail-ready-control"${readyByPallets ? ` data-ready-source="${escAttr(data.ready_source || '')}"` : ''}>${readyByPallets && !readyOldTick ? '' : `<label class="so-ready-target"><input type="checkbox" class="order-ready-checkbox so-detail-ready-checkbox" data-order-id="${escAttr(data.order_id)}" aria-label="Ready to ship: ${escAttr(data.order_number)}" ${readyExplanation.attrs}${flag.ready ? ' checked' : ''}${data.state !== 'open' || state.orderReadyWrites.has(String(data.order_id)) ? ' disabled' : ''}></label>`}<button type="button" class="so-explain-trigger so-ready-explanation" ${readyExplanation.attrs} aria-label="Ready to ship explanation">${readyWord}</button>${readyByPallets && !readyOldTick && data.state === 'open' ? `<a class="so-ready-pallets-link" href="pallets.html?order=${encodeURIComponent(data.order_id)}">Pallets</a>` : ''}${readyExplanation.content}</div></div>`;
     html += `<div class="so-dimension" data-dimension="health"><span class="so-dimension-label">Health</span>${SOList.trigger('detail-health-' + data.order_id, (level === 'quiet' ? '' : '⚠ ') + healthLabel, 'Health highlights work that needs attention based on stock and the ship-by date.', SOList.healthContent(data) || SOList.paragraph('No attention needed.'), 'so-health so-health-' + level, 'Health details: ' + healthLabel)}</div></div>`;
     if (data.state !== 'open') {
       const changed = [data.state_changed_at ? SOList.stamp(data.state_changed_at) : '', data.state_changed_by ? 'by ' + data.state_changed_by : ''].filter(Boolean).join(' ');
-      if (changed || data.related_so_id) html += `<p class="so-state-provenance">${changed ? escHtml(stateLabel + ' ' + changed) : ''}${data.related_so_id ? ` <a class="so-related-order" data-related-so-id="${escAttr(data.related_so_id)}" href="${escAttr(FLDesign.recordURL({ type: 'order', id: data.related_so_id }))}" data-order-id="${escAttr(data.related_so_id)}">Related SO ${escHtml(data.related_so_number || SOList.number(data.related_so_id))}</a>` : ''}</p>`;
+      if (changed || data.related_so_id) html += `<p class="so-state-provenance">${changed ? escHtml((data.state === 'closed' ? 'Closed' : 'Cancelled') + ' ' + changed) : ''}${data.related_so_id ? ` <a class="so-related-order" data-related-so-id="${escAttr(data.related_so_id)}" href="${escAttr(FLDesign.recordURL({ type: 'order', id: data.related_so_id }))}" data-order-id="${escAttr(data.related_so_id)}">Related SO ${escHtml(data.related_so_number || SOList.number(data.related_so_id))}</a>` : ''}</p>`;
     }
     if (!editableHeader) html += `<p class="order-edit-locked">${data.state === 'open' ? 'Header editing is unavailable after pounds have shipped.' : 'Reopen the order before editing its header.'}</p>`;
     html += renderOrderEditActions(data, editMode) + renderShippedCorrection(data, editMode);

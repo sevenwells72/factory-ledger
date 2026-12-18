@@ -56,9 +56,29 @@
   function orderName(order) {
     return [order.customer || 'Customer not recorded', order.requested_ship_date ? date(order.requested_ship_date) : 'no date wanted', 'order ' + (order.order_id ?? '—')].join(', ');
   }
+  // Card B27: one status for an order. FL sends it with its words (`order_status: {code, en, es}`); this
+  // page prints them and keeps no status words of its own. An open order with every line shipped in full
+  // reads Shipped: it is not counted as open and offers no Ready tick.
+  function statusCode(order) {
+    return order && order.order_status ? order.order_status.code : null;
+  }
+  function statusWord(order) {
+    return order && order.order_status && order.order_status.en || 'Status not loaded';
+  }
+  function workLeft(order) {
+    return Boolean(order) && order.state === 'open' && (order.order_status ? order.order_status.code !== 'shipped' : order.fulfillment !== 'shipped');
+  }
+  function isReady(order) {
+    return order && order.order_status ? String(order.order_status.code).startsWith('ready') : Boolean(order && order.ready);
+  }
+  // The pounds shipped, as a fact beside the status of an order that has shipped a part.
+  function shippedFact(order) {
+    return order.fulfillment === 'partial' ? `${number(order.shipped_effective_lb)} / ${pounds(order.ordered_lb)} shipped` : '';
+  }
   function row(order) {
     const id = order.order_id;
     const open = order.state === 'open';
+    const live = workLeft(order);
     // Card B11: when FL says Ready comes from the pallets, there is no box to tick. An order shows its
     // state and a link to its Pallets page; only a tick made by hand before the rule keeps its box, to untick.
     const byPallets = Boolean(order.ready_from_pallets);
@@ -73,8 +93,8 @@
       : order.ready ? paragraph(`The pallets match the order · ${stampText}`)
       : paragraph('Not ready: the pallets do not match the order yet. Open Pallets and enter what is on each pallet.');
     const ready = explanation('ready-' + id, byPallets ? 'Ready comes from the pallets: an order is Ready when its pallet entry matches what it still has to ship, or when going out short is confirmed.' : 'Everything on this order is produced, packed, and staged for pickup.', readyWhy);
-    const readyWord = order.ready_source === 'pallets_short' ? (order.short_waiting ? 'Ready, short: waiting for the office' : order.short_approval ? 'Ready, short: ship as it is' : 'Ready, short') : order.ready ? 'Ready' : 'Not ready';
-    const readyCell = !open ? ''
+    const readyWord = isReady(order) ? statusWord(order) : 'Not ready';
+    const readyCell = !live ? ''
       : byPallets && !oldTick ? `<div class="so-ready-by-pallets" data-ready-source="${escape(order.ready_source || '')}"><button type="button" class="so-explain-trigger so-ready-state" ${ready.attrs} aria-label="Ready to ship: ${escape(order.order_number)}, ${readyWord}">${readyWord}</button><a class="so-ready-pallets-link" href="pallets.html?order=${encodeURIComponent(id)}">Pallets</a></div>${ready.content}`
       : `<label class="so-ready-target"><input class="order-ready-checkbox" type="checkbox" data-order-id="${id}" aria-label="Ready to ship: ${escape(order.order_number)}" ${ready.attrs} ${order.ready ? 'checked' : ''}${order.readyInFlight ? ' disabled' : ''}></label>${ready.content}`;
     const identityInfo = paragraph(order.order_date ? 'Order date · ' + FLDesign.date(order.order_date) : 'Order date not recorded.') + (order.customer_po ? paragraph('Customer PO · ' + order.customer_po) : '') + (order.health?.level === 'quiet' ? healthContent(order) : '');
@@ -85,8 +105,8 @@
     const days = order.requested_ship_date ? Math.round((Date.parse(order.requested_ship_date + 'T12:00:00Z') - Date.parse(today + 'T12:00:00Z')) / 86400000) : null;
     const relative = days == null ? '' : days < 0 ? `${number(-days)} ${days === -1 ? 'day' : 'days'} ${open && order.fulfillment !== 'shipped' && !order.nothing_to_ship ? 'overdue' : 'ago'}` : days === 0 ? 'today' : `in ${number(days)} ${days === 1 ? 'day' : 'days'}`;
     const ship = trigger('ship-' + id, escape(date(order.requested_ship_date)) + (relative ? ` <span class="so-relative">${relative}</span>` : ''), 'The requested date for this order to leave the factory.', paragraph(order.requested_ship_date ? FLDesign.date(order.requested_ship_date) + ' · ' + relative : 'No ship-by date recorded.'));
-    const fulfillmentText = order.fulfillment === 'partial' ? `Partial · ${number(order.shipped_effective_lb)} / ${pounds(order.ordered_lb)}` : order.fulfillment === 'shipped' ? 'Shipped' : '—';
-    const fulfillment = trigger('fulfillment-' + id, escape(fulfillmentText), 'Fulfillment measures shipments recorded in the ledger.', paragraph(`Ledger shows ${number(order.shipped_effective_lb)} of ${pounds(order.ordered_lb)} shipped; excludes voided shipments and cancelled lines.`), 'so-fulfillment');
+    const fulfillmentText = [statusWord(order), shippedFact(order)].filter(Boolean).join(' · ');
+    const fulfillment = trigger('fulfillment-' + id, escape(fulfillmentText), 'The status of this order. The pounds shipped come from the shipments recorded in the ledger.', paragraph(`Ledger shows ${number(order.shipped_effective_lb)} of ${pounds(order.ordered_lb)} shipped; excludes voided shipments and cancelled lines.`), 'so-fulfillment');
     const level = order.health?.level;
     const health = open && ['critical','warning'].includes(level) ? trigger('health-' + id, '⚠', 'Health highlights work that needs attention based on stock and the ship-by date.', healthContent(order), 'so-health so-health-' + level, (level === 'critical' ? 'Critical' : 'Warning') + ' health for ' + order.order_number) : '';
     const remaining = trigger('remaining-' + id, pounds(order.remaining_effective_lb), 'The quantity still to ship on active order lines.', paragraph(`${pounds(order.remaining_effective_lb)} remains after effective shipments; voided shipments and cancelled lines are excluded.`));
@@ -95,9 +115,9 @@
     const pallets = trigger('pallets-' + id, escape(pallet.text), 'Pallets estimate the space needed from case quantities. Mixed pallets combine products; parentheses show the pallet equivalent.', pallet.specifics);
     const stockCell = stockWord ? `${remaining}<div class="so-stock${order.shortage_lb > 0.01 ? ' so-stock-short' : ''}">${trigger('stock-' + id, escape(stockWord), 'Orders marked Ready are counted first: the cases on their pallet are not free for other orders. Then in order of the date wanted. Batches on hold do not count.', stockContent(order), 'so-stock-word')}</div>` : remaining;
     const cells = [readyCell,identity,trigger('customer-' + id,`<span class="so-name">${escape(order.customer || '—')}</span>` + (order.customer_po ? `<span class="so-small">PO ${escape(order.customer_po)}</span>` : ''),'The customer receiving this sales order.',paragraph(order.customer || 'Customer not recorded.'),'so-customer'),ship,fulfillment,health,stockCell,pallets];
-    const names = ['Ready to ship','Order','Customer','Ship by','Fulfillment','Health','Left to ship','Pallets'];
+    const names = ['Ready to ship','Order','Customer','Ship by','Status','Health','Left to ship','Pallets'];
     const classes = ['order-ready-cell','order-identity-cell','so-customer-cell','ship-by-cell','so-fulfillment-cell','so-health-cell','num','num order-pallet-total'];
-    const sorts = [String(Boolean(order.ready)),order.order_number,order.customer,order.requested_ship_date,order.fulfillment,level,order.remaining_effective_lb,pallet.calculated];
+    const sorts = [String(Boolean(order.ready)),order.order_number,order.customer,order.requested_ship_date,statusWord(order),level,order.remaining_effective_lb,pallet.calculated];
     return `<tr class="order-row${order.overdue ? ' so-late' : ''}" data-order-id="${id}" data-state="${escape(order.state)}">` + cells.map((cell,i) => `<td class="${classes[i]}${typeof cell === 'object' ? ' so-empty-explained' : ''}" data-label="${names[i]}" data-sort-value="${escape(sorts[i])}"${typeof cell === 'object' ? ' tabindex="0" ' + cell.attrs + ' aria-label="' + names[i] + ' explanation"' : ''}>${typeof cell === 'object' ? cell.content : cell}</td>`).join('') + '</tr>';
   }
 
@@ -153,5 +173,5 @@
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && active) { const anchor = active.anchor; const focusInside = active.panel.contains(document.activeElement); closeExplanation(); if (focusInside) { anchor.focus(); closeExplanation(); } event.stopPropagation(); } });
   window.addEventListener('resize', closeExplanation);
   window.addEventListener('scroll', event => { if (active && !active.panel.contains(event.target)) closeExplanation(); }, true);
-  window.SOList = {number,row,orderName,stockText,bindExplanations,closeExplanation,explanation,trigger,healthContent,paragraph,stamp,date,reasons};
+  window.SOList = {statusCode,statusWord,workLeft,isReady,shippedFact,number,row,orderName,stockText,bindExplanations,closeExplanation,explanation,trigger,healthContent,paragraph,stamp,date,reasons};
 })();
