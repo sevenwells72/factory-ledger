@@ -9,9 +9,9 @@ The one list of everything left to finish. The 81 requirements come from the Dec
 | Status | Count |
 |---|---|
 | LIVE | 32 |
-| BUILT, WAITING | 7 |
+| BUILT, WAITING | 8 |
 | PARTLY BUILT | 22 |
-| NOT STARTED | 13 |
+| NOT STARTED | 12 |
 | REPLACED | 7 |
 | **All** | **81** |
 
@@ -33,7 +33,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B08 | One receipt per delivery | PARTLY BUILT | Small gaps | PR #354 `receive_delivery.py` shares paperwork and photo, but unmatched products are flagged separately. | #353, B21 |
 | B09 | Accept a missing supplier lot | LIVE |  | `receipt.js` allows later entry without a chase. | None |
 | B10 | Require a written count reason | LIVE |  | `exceptions_enforcement.py` requires five typed characters. | None |
-| B11 | Set Ready from actual pallets | NOT STARTED | Pallets and shipping papers | `main.py` still uses a manual Ready flag. | B27, B28 |
+| B11 | Set Ready from actual pallets | BUILT, WAITING | Pallets and shipping papers | Built on top of pull request 365 (`ready_from_pallets.py`, database change 130): Ready follows the pallets, a new hand tick is refused, old ticks stay. Needs review, staging proof and Michael's yes. | B27, B28 |
 | B12 | Hide manual reservations | LIVE |  | `test_orders_list_ui.js` hides the card except for existing reservations. | None |
 | B13 | Print ordered and shipped quantities | PARTLY BUILT | Pallets and shipping papers | `main.py` prints an order slip. Actual pallet quantities and the matching bill of lading are missing. | B28, B29 |
 | B14 | Close purchase requests on delivery | LIVE |  | `purchase_requests.py` shows Ordered and closes on first receipt. | B16, B17 |

@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 19:38 — Ready to ship is set by the pallets, not by a tick (B11)
+- **File(s) changed:** `ready_from_pallets.py`, `130_ready_from_pallets.sql`, `130_ready_from_pallets_down.sql`, `main.py`, `order_notices.py`, `pallet_entry.py`, `order_tickets.py`, `ship_tickets.py`, `dashboard.js`, `so-list.js`, `pallets.js`, `test_ready_from_pallets.py`, `test_ready_from_pallets_ui.js`, `ARCHITECTURE-MAP.md`, `WORK-QUEUE.md`, `MASTER-TRACKER.md`
+- **What changed:** With database changes 125 and 130 an open order is Ready when its pallets match what it still has to ship, or when going out short was confirmed for exactly that comparison; Ready comes off when the pallets no longer match (a line removed, the order changed, a shipment). A new tick by hand is refused with a message that points to Pallets; ticks from before stay and can only be taken off. Luz's Ready notice says the pallets match, or lists what is missing when going out short. Orders list, order page and Pallets page show Ready as text with a Pallets link. New column sales_order_flags.ready_source. Without 130 nothing changes
+- **Why:** Requirement B11 of the Pallets lane (completion mode, Michael 2026-12-17); builds on pull request 365
+
+---
+
 ## 2026-12-17 19:26 — Master tracker: Michael's decision on B41 (only Arturo is notified)
 - **File(s) changed:** `docs/process/MASTER-TRACKER.md`
 - **What changed:** B41 note: coconut bags not on the container list, or more than arrived, are saved with a warning; only Arturo gets the note, Luz is not notified. Documents only.
