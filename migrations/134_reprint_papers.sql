@@ -1,0 +1,24 @@
+-- Ship waits for new papers when the order changed after printing (card B69).
+-- Apply as the app/table owner, port 5432, in one transaction (ON_ERROR_STOP,
+-- BEGIN, SET LOCAL lock_timeout='5s', SET LOCAL statement_timeout='60s',
+-- SET LOCAL search_path=public, COMMIT).
+-- STAGING FIRST; production only with Michael's approval for that step.
+-- Needs 125 (pallet entry) and 133 (the record of printed papers): the rule
+-- switches on only when all three markers exist.
+--
+-- What it does (the application switches on with the marker):
+--   1. The marker, and nothing else. No table, column, constraint or row is
+--      added or changed.
+--
+-- With the marker, recording a shipment of a sales order is refused
+-- (PAPERS_CHANGED) while a packing slip or bill of lading of that order was
+-- printed at least once and what it would show now differs from the last
+-- print. A paper never printed does not block. Voids and corrections are not
+-- refused. Without the marker nothing is refused: the pages only show whether
+-- each paper is current and ask for a reprint (that part comes with 133).
+--
+-- Safe to rerun. No top-level DROP statement. No ledger row (transactions,
+-- transaction_lines, lots) is written. Undo: migrations/down/134_reprint_papers_down.sql
+-- removes the marker, and the refusal is off again at once.
+
+INSERT INTO migration_markers(name) VALUES ('134_reprint_papers') ON CONFLICT (name) DO NOTHING;
