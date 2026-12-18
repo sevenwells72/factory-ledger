@@ -17,6 +17,7 @@ from psycopg2.extras import Json
 from pydantic import StrictBool, Field, root_validator, validator, confloat
 
 import attachments
+import bill_of_lading
 import kosher_tiers
 import lot_holds
 import lot_confirmation as a5
@@ -175,6 +176,12 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
         order=order_tickets.load_order(cur,payload['order_id'],lock=lock)
         api._require_open_state(order['state'],order['order_number'],order['id'],'shipping')
         if order['status'] in ('new','invoiced','cancelled'): wt.fail(409,'ORDER_NOT_SHIPPABLE','Confirm an open order before shipping.')
+        # Card B69 (migration 134): a paper of this order that was printed and has changed since must be
+        # printed again first. At Record the order row is held (load_order above), so the papers read here
+        # are the papers when the shipment is saved. A fault in the check lets the shipment go (ship_blocker).
+        papers_changed=bill_of_lading.ship_blocker(cur,order['id'])
+        if papers_changed and lock:
+            wt.fail(409,papers_changed['code'],papers_changed['message'],message_es=papers_changed['message_es'],papers=papers_changed['papers'])
         if lock: api._lock_sales_order_lines(cur,order['id'])
         original=order_tickets.order_lines(cur,order['id'])
         lines=[]
@@ -252,6 +259,7 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
     if not reference:
         if lock: wt.fail(422,'BOL_REQUIRED',PAPER_ERROR[0],message_es=PAPER_ERROR[1])
         blockers.append({'code':'BOL_REQUIRED','message':PAPER_ERROR[0],'message_es':PAPER_ERROR[1]})
+    if order and papers_changed: blockers.append(papers_changed)   # B69: shown on the draft; Record refuses it above
     photo=False; proof_photo=False
     for ref in payload.get('attachment_ids',[]):
         att=attachments.verified(cur,ref,actor,ticket_id=ticket_id,kinds=('bol','truck_photo','signed_packing_slip'),claim=lock)
@@ -446,7 +454,8 @@ def commit(api,cur,row,body,actor,request,entry_timing):
         code=wt.blocker(exc)['code']
         if code in ('BOL_REQUIRED','SHIP_NOT_SAME_DAY','LOT_NOT_CONFIRMED','LOT_CONFIRMATION_MISMATCH','AMBIGUOUS_SUFFIX','UNUSED_LOT_CONFIRMATION','DUPLICATE_LOT_CONFIRMATION',
                     'ATTACHMENT_NOT_FOUND','ATTACHMENT_WRONG_ACTOR','ATTACHMENT_WRONG_CONTEXT','ATTACHMENT_KIND_INVALID','WARNING_NOT_ACKNOWLEDGED',
-                    'SHIP_PROOF_REQUIRED','PROOF_AMBIGUOUS'):   # 107: attach the photo on the same draft and Record again
+                    'SHIP_PROOF_REQUIRED','PROOF_AMBIGUOUS',    # 107: attach the photo on the same draft and Record again
+                    bill_of_lading.CHANGED_CODE):               # B69: print the papers again and Record the same draft
             return api.JSONResponse(status_code=exc.status_code,content=wt.json_value(api,{'detail':exc.detail}))
         cur.execute("UPDATE write_tickets SET status='rejected',reject_reason=%s WHERE id=%s",(Json([wt.blocker(exc)]),row['id']))
         return api.JSONResponse(status_code=409,content={'detail':{'error_code':'TICKET_STALE','message':'Draft no longer valid; prepare again.','blockers':[wt.blocker(exc)]}})

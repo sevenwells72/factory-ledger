@@ -8595,6 +8595,13 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
         raise HTTPException(400, f"Cannot ship order {order_row['order_number']} — status is 'new'. Confirm the order first.")
     if order_row['status'] in ('invoiced', 'cancelled'):
         raise HTTPException(400, f"Cannot ship {order_row['status']} order")
+    if ticket_id is None:
+        # Card B69 (migration 134): the direct ship routes ask what a ship ticket asks in
+        # ship_tickets.validate. The order row is held above. A fault in the check lets the shipment go.
+        papers_changed = bill_of_lading.ship_blocker(cur, order_id)
+        if papers_changed:
+            raise HTTPException(409, {"error_code": papers_changed["code"], "papers": papers_changed["papers"],
+                                      "message": f"{papers_changed['message']} / {papers_changed['message_es']}"})
     ship_all = (req is None) or (req.ship_all)
 
     if ship_all:
