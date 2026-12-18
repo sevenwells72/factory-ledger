@@ -68,3 +68,16 @@ test('saving one order ends lost taps on the others, and an old person’s refus
  refuse(Object.assign(Error('no'),{status:409}));await old;await q.button('shipped').onclick();assert.equal(q.sent[1][1].client_request_id,q.sent[2][1].client_request_id);
 });
 test('switched off says so',async()=>{const p=await run({available:false,message:'The Ready check is not switched on yet.',message_es:''},()=>{});assert.match(p.text(),/not switched on yet/);});
+// The Pallets link shows only when FL says pallet entry is on (`pallet_entry`, migration 125).
+test('the Pallets link of each order: absent when FL does not say, absent when off, there when on',async()=>{
+ const links=p=>p.nodes().filter(n=>n.dataset.pallets!==undefined);
+ for(const answer of [page([order()]),{...page([order()]),pallet_entry:false},{...page([order()]),pallet_entry:'yes'}]){
+  const p=await run(answer,()=>{});assert.deepEqual(links(p),[]);assert.doesNotMatch(p.text(),/Pallets/);assert.ok(p.button('in_ready_area')&&p.button('shipped'));}
+ const on=await run({...page([order(),order({id:8,order_number:'SO-261210-002'})]),pallet_entry:true},()=>({...page([order({today:answer('in_ready_area')})]),pallet_entry:false}));
+ assert.deepEqual(links(on).map(n=>[n.tag,n.textContent,n.href]),[['a','Pallets','pallets.html?order=7'],['a','Pallets','pallets.html?order=8']]);
+ // The page draws from each answer of FL: an answer that says off takes the link away.
+ await on.button('in_ready_area').onclick();assert.deepEqual(links(on),[]);
+ assert.match(read('ready-check.js'),/if\(data\.pallet_entry===true\)\{const pallets=ui\.el\('a',ui\.t\('Pallets','Tarimas'\),actions\);/);
+ assert.equal((read('ready-check.js').match(/pallets\.html/g)||[]).length,1);
+ assert.match(read('ready-check.html'),/<script defer src="ready-check\.js\?v=3"/);
+});

@@ -16560,6 +16560,8 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
             # Ship follows the pallets: with pallets on the floor (migration 125) each line says how much of it is
             # on them, and the Ship form's "Fill all remaining quantities" fills that instead of the remainder.
             order["ship_from_pallets"] = pallet_entry.ship_fill(cur, order_id, lines)
+            # Whether pallet entry (migration 125) is on: the order page shows its Pallets link only then.
+            order["pallet_entry"] = pallet_entry.entry_on(cur)
             order["shipments"] = shipments
             balance_links = ship_balances.links(cur,order_id)
             if balance_links:

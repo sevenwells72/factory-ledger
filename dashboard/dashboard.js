@@ -4464,8 +4464,9 @@
       html += '<a data-fl-write-ui class="btn-secondary" href="order-confirmation.html?kind=pickup&amp;order=' + encodeURIComponent(data.order_id) + '">Ready for pickup email / Correo de listo para recoger</a>';
     }
     if (data.state === 'open' && data.fulfillment !== 'shipped') html += '<button type="button" data-fl-write-ui class="btn-secondary so-pick-sheet-btn" title="Opens a sheet to print and tape to the pallet: products and quantities left to ship, no prices.">Pick sheet</button>';
-    // Pallet entry (card B28): its own page; only a record, nothing ships from there.
-    if (data.state === 'open') html += `<a data-fl-write-ui class="btn-secondary so-pallets-link" href="pallets.html?order=${encodeURIComponent(data.order_id)}" title="What is on each pallet (product, label date, count), compared with this order.">Pallets</a>`;
+    // Pallet entry (card B28): its own page; only a record, nothing ships from there. Shown only when FL says pallet
+    // entry is on (`pallet_entry` in the order answer, migration 125): without it the Pallets page has nothing to show.
+    if (data.state === 'open' && data.pallet_entry === true) html += `<a data-fl-write-ui class="btn-secondary so-pallets-link" href="pallets.html?order=${encodeURIComponent(data.order_id)}" title="What is on each pallet (product, label date, count), compared with this order.">Pallets</a>`;
     // While a "Ready, short" order waits for the office the slip is switched off, with the reason (FL refuses it anyway).
     if (data.state !== 'cancelled') html += `<button type="button" data-fl-write-ui class="btn-secondary so-packing-slip-btn"${shortWaiting ? ` disabled aria-describedby="so-slip-locked-${escAttr(data.order_id)}"` : ''} title="${shortWaiting ? escAttr(PACKING_SLIP_LOCKED) : 'Opens a printable PDF. Before shipping it lists the oldest lots first; after shipping, the lots actually shipped.'}">Packing slip</button>${shortWaiting ? `<span class="so-slip-locked" id="so-slip-locked-${escAttr(data.order_id)}">${escHtml(PACKING_SLIP_LOCKED)}</span>` : ''}`;
     // Bill of lading (card B29): only when FL says it is on and the order has a pallet on the floor to list. While a

@@ -24,8 +24,9 @@
     if(o.today)ui.el('p',ui.t('Today: ','Hoy: ')+said(o.today),card).dataset.today=o.today.answer;
     if(o.said_shipped_on){const p=ui.el('p',ui.t('Answered Shipped on '+day(o.said_shipped_on)+'. The shipment is not in FL yet. Record it: ','Se respondió Enviado el '+day(o.said_shipped_on)+'. El envío aún no está en FL. Regístralo: '),card);p.className='notice';const a=ui.el('a',ui.t('Open the Ship form','Abrir el formulario de envío'),p);a.href='entry.html?action=ship&order='+o.id;}
     const actions=ui.el('div',undefined,card);actions.className='notice-actions';
-    // Pallet entry (card B28): what is on the pallets against the order.
-    const pallets=ui.el('a',ui.t('Pallets','Tarimas'),actions);pallets.href='pallets.html?order='+o.id;pallets.dataset.pallets='';
+    // Pallet entry (card B28): what is on the pallets against the order. Only when FL says pallet entry is on
+    // (`pallet_entry`, migration 125): without it the Pallets page has nothing to show.
+    if(data.pallet_entry===true){const pallets=ui.el('a',ui.t('Pallets','Tarimas'),actions);pallets.href='pallets.html?order='+o.id;pallets.dataset.pallets='';}
     for(const answer of ['in_ready_area','shipped']){if(o.today?.answer===answer)continue;
       const b=ui.el('button',ui.t(words[answer][0],words[answer][1]),actions);b.type='button';b.dataset.answer=answer;if(!o.today)b.className='primary';
       b.onclick=async()=>{if(saving===person)return;const mine=saving=person;b.disabled=true;revision++;   // a list asked for before this tap is old

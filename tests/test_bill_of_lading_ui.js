@@ -180,7 +180,7 @@ test('order page: the print is one POST with the carrier and a number, FL\'s ref
   assert.match(dashboard, /\$\{data\.ship_to_missing \? `<span class="so-bill-warning" role="alert">\$\{escHtml\(SHIP_TO_MISSING\)\}<\/span>` : ''\}<\/form>`;/);
   assert.match(read('so-detail.css'), /\.so-bill-warning/);
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=122/); assert.match(index, /so-detail\.css\?v=11/);
+  assert.match(index, /dashboard\.js\?v=123/); assert.match(index, /so-detail\.css\?v=11/);
   assert.match(read('so-detail.css'), /\.so-bill-form\[hidden\] \{ display:none; \}/); assert.match(read('so-detail.css'), /\.so-papers-list/);
 });
 
