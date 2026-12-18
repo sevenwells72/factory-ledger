@@ -13,7 +13,7 @@
     const make=path==='/make/prepare',pack=path==='/pack/prepare';
     // A warning FL does not need a tick for is a note. On Pack a shortage keeps its box.
     // Wrong-lot corrections (118): plain notes; none needs a tick and none stops the entry.
-    const noteOnly=w=>w.requires_ack===false&&(w.code==='SHIP_OTHERS_RECORDED'||make||String(w.code||'').startsWith('WRONG_LOT_')||(pack&&w.code!=='WILL_CREATE_SHORTAGE'));
+    const noteOnly=w=>w.requires_ack===false&&(w.code==='SHIP_OTHERS_RECORDED'||w.code==='SHIP_NOT_AS_PALLETS'||make||String(w.code||'').startsWith('WRONG_LOT_')||(pack&&w.code!=='WILL_CREATE_SHORTAGE'));
     // Make: one status line at the top of the draft that never leaves doubt whether it was recorded.
     // A Make held for the owner's kosher approval is SAVED: say so plainly, hide the Record
     // bar and show the hold's own deadline (7 days), not the 30-minute draft expiry.
@@ -102,7 +102,12 @@
       const tapLater=make&&prepared.draft.formula_entry,otherBlockers=held?[]:(prepared.blockers||[]).filter(b=>!(tapLater&&b.code==='LOT_NOT_CONFIRMED'));
       if(prepared.can_commit!==true&&(!tapLater||otherBlockers.length)){const state=ui.el('p',ui.t('NOT recorded. Fix the items below and prepare the draft again.','NO se registró. Corrige los puntos de abajo y vuelve a preparar el borrador.'),card);state.className='bad';}
       const blockers=otherBlockers;
-      blockers.forEach(b=>{const p=ui.el('p',ui.t(ui.text(b,'en'),ui.text(b,'es')),card);p.className='bad';p.dataset.blocker=b.code||'';if(b.overridable)kosherOverride(b);if(Array.isArray(b.choices)&&b.code==='RECEIVE_OATS_KIND_REQUIRED')oatsKind(b);if(path==='/receive/prepare'&&b.receive_as_new_lot)newLotButton();});
+      blockers.forEach(b=>{const p=ui.el('p',ui.t(ui.text(b,'en'),ui.text(b,'es')),card);p.className='bad';p.dataset.blocker=b.code||'';if(b.overridable)kosherOverride(b);if(Array.isArray(b.choices)&&b.code==='RECEIVE_OATS_KIND_REQUIRED')oatsKind(b);if(path==='/receive/prepare'&&b.receive_as_new_lot)newLotButton();
+        // Card B69: the papers are printed again on the order or Pallets page; this button asks FL again and, when the papers are current, the draft can be recorded. Photo and entries are kept.
+        // The ticket stays while FL checks: if FL refuses (a supplier lot number that no longer confirms, 132), the lot controls are still there to correct it.
+        if(b.code==='PAPERS_CHANGED'){const again=ui.el('button',ui.t('I printed them again. Check again','Ya los imprimí. Verificar otra vez'),card);again.type='button';again.className='primary';again.dataset.papersAgain='';again.onclick=()=>prepare({refresh:true});}
+        // Ship follows the pallets: the pallets are corrected on the Pallets page (or the quantity on the form, then Prepare); this asks FL again with the same entry.
+        if(b.code==='SHIP_NOT_AS_PALLETS'){const again=ui.el('button',ui.t('I corrected the pallets. Check again','Ya corregí las tarimas. Verificar otra vez'),card);again.type='button';again.className='primary';again.dataset.palletsAgain='';again.onclick=()=>prepare({refresh:true});}});
       // Found Oats (migration 103) are recorded Regular; the draft says so (owner, 2026-12-09).
       const foundOats=prepared.draft.oats_found_notice;if(foundOats){const note=ui.el('p',ui.t(foundOats.message,foundOats.message_es||foundOats.message),card);note.className='notice';note.dataset.oatsFoundNotice='';}
       // Kosher oats guard (migration 101): an override FL accepted is shown on the draft, with a way back.
@@ -189,11 +194,15 @@
         ui.el('legend',ui.t('Confirm physical lot: '+(lot.product_name?lot.product_name+' · ':'')+lot.lot_code,'Confirma lote físico: '+(lot.product_name?lot.product_name+' · ':'')+lot.lot_code),field);
         const controls=ui.el('div',undefined,field);controls.className='lot-confirmation-controls';
         const label=ui.el('label',ui.t('Confirmation method','Método de confirmación'),controls),method=ui.el('select',undefined,label);
-        [['last4',ui.t('Last 4 characters (include hyphen)','Últimos 4 caracteres (incluye guion)')],['full_code',ui.t('Full code','Código completo')],['pallet',ui.t('Pallet — full code, moved to production','Palé — código completo, movido a producción')]].forEach(([v,t])=>{const o=ui.el('option',t,method);o.value=v;});
-        const label2=ui.el('label',ui.t('Type the code from the lot label','Escribe el código de la etiqueta'),controls),value=ui.el('input',undefined,label2);value.autocomplete='off';const prev=confirmations.find(c=>c.lot_id===lot.lot_id);if(prev){method.value=prev.method;value.value=prev.value;}
+        [['last4',ui.t('Last 4 characters (include hyphen)','Últimos 4 caracteres (incluye guion)')],['full_code',ui.t('Full code','Código completo')],['pallet',ui.t('Pallet — full code, moved to production','Palé — código completo, movido a producción')],
+          // 132: only when the draft says this lot is one supplier lot and no other lot of the product carries its number.
+          ...(lot.supplier_lot_confirm===true?[['supplier_lot',ui.t('Supplier lot number on the bag','Número de lote del proveedor en la bolsa')]]:[])].forEach(([v,t])=>{const o=ui.el('option',t,method);o.value=v;});
+        const label2=ui.el('label',undefined,controls),prompt=ui.el('span',undefined,label2),value=ui.el('input',undefined,label2);value.autocomplete='off';const prev=confirmations.find(c=>c.lot_id===lot.lot_id);if(prev){method.value=prev.method;value.value=prev.value;}
+        // 132: the words above the box follow the chosen way.
+        const ask=()=>ui.setText(prompt,method.value==='supplier_lot'?ui.t('Type the supplier lot number from the bag','Escribe el número de lote del proveedor de la bolsa'):ui.t('Type the code from the lot label','Escribe el código de la etiqueta'));ask();
         const choices=ui.el('div',undefined,field);choices.className='lot-confirmation-choices';
         const input={lot,method,value,choices,read:()=>({lot_id:lot.lot_id,method:method.value,value:value.value})};inputs.push(input);
-        for(const control of [method,value])control.oninput=()=>{choices.replaceChildren();evidenceDirty=true;record.disabled=true;};
+        for(const control of [method,value])control.oninput=()=>{ask();choices.replaceChildren();evidenceDirty=true;record.disabled=true;};
       });
       if(lots.size){const check=ui.el('button',ui.t('Check confirmations → new draft','Verificar confirmaciones → nuevo borrador'),card);check.type='button';check.onclick=async()=>{
         // Make bags (and their ambiguous last-4 check) live in make-formula.js; this list only sends typed codes.
@@ -229,6 +238,9 @@
         }catch(error){const refusals=newLotRefusals(error.result);
           // Refused when saving (the lot changed since the draft): the same message and button, Record stays off.
           if(refusals.length){prepared={...prepared,can_commit:false,warnings:[],blockers:refusals};document.getElementById('notice').hidden=true;render();card.scrollIntoView?.({block:'start'});}
+          // Refused when saving because a printed paper changed (card B69): FL's words stand on the ticket with the
+          // "Check again" button they name, so the same entry goes on after the reprint. Nothing was recorded.
+          else if(['PAPERS_CHANGED','SHIP_NOT_AS_PALLETS'].includes(codeOf(error))){const d=error.result?.detail||{};prepared={...prepared,can_commit:false,blockers:Array.isArray(d.blockers)&&d.blockers.length?d.blockers:[{code:codeOf(error),message:d.message,message_es:d.message_es,papers:d.papers}]};document.getElementById('notice').hidden=true;render();card.scrollIntoView?.({block:'start'});}
           else if(!make){failure(error);}else{onFailure(error);const code=codeOf(error),detail=error.result?.detail||{};
             if(error.transport)status('bad','NOT CONFIRMED — FL did not answer, so this Make may or may not be recorded. Tap Record again: FL will not record the same Make twice.','SIN CONFIRMAR — FL no respondió; esta producción puede o no estar registrada. Toca Registrar otra vez: FL no registrará la misma producción dos veces.');
             else if(code==='MAKE_ALREADY_RECORDED'){finished=true;formulaApi=null;status('good','Already RECORDED as '+(detail.receipt_number||'—')+'. Nothing new was recorded.','Ya REGISTRADO como '+(detail.receipt_number||'—')+'. No se registró nada nuevo.',detail.receipt_number?receiptLink(detail.receipt_number):null);onRecorded({receipt_number:detail.receipt_number,replayed:true});ui.dashboardLink(host);}

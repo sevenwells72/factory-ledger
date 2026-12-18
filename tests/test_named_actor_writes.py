@@ -172,6 +172,8 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/order-drafts/{draft_id}/discard'),
         ('GET', '/order-confirmations/{order_id}'), ('POST', '/order-confirmations/{order_id}/send'),
         ('POST', '/order-confirmations/{order_id}/check'),
+        ('GET', '/order-pickup-emails/{order_id}'), ('POST', '/order-pickup-emails/{order_id}/send'),
+        ('POST', '/order-pickup-emails/{order_id}/check'),
         # Dashboard packing-slip button: named staff only (not the served dashboard key).
         ('GET', '/sales/orders/{order_id}/packing-slip'),
         ('POST', '/receive/delivery'),
@@ -262,6 +264,13 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('POST', '/stock-counts/{count_id}/review'),
         # 117: the end-of-day check of Ready orders (the handlers let only Arturo and Michael in).
         ('GET', '/ready-check'), ('POST', '/ready-check/{order_id}'),
+        # 125: pallet entry for an order (any named person looks; the handlers let only Arturo and Michael enter).
+        ('GET', '/sales/orders/{order_id}/pallets'), ('POST', '/sales/orders/{order_id}/pallets'),
+        ('POST', '/sales/orders/{order_id}/pallets/{entry_id}/remove'), ('POST', '/sales/orders/{order_id}/pallets/confirm-short'),
+        # 131: "ship as it is" for a Ready, short order (the handler lets only Luz and Michael choose).
+        ('POST', '/sales/orders/{order_id}/pallets/ship-as-is'),
+        # 133: the bill of lading, printed from the pallets (any named person; the print is recorded).
+        ('POST', '/sales/orders/{order_id}/bill-of-lading'),
     }
     assert ('POST', '/products/resolve') not in main.DASHBOARD_KEY_ALLOWLIST
 

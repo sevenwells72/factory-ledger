@@ -77,10 +77,73 @@
 
 ---
 
+## 2026-12-17 22:51 — Changelog row 424: pull request 360 (Needs Attention counts) live
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 424 recording the release of pull request 360 on 2026-12-17 10:48 PM ET (main a3c28be8, no database change, backup 2026-12-17-pre-360-a, live checks passed). Written by the releasing session on branch records/release-360 to ride in the next pull request into main.
+- **Why:** Completion mode: the releasing session writes one changelog row per release; record-only pull requests are not allowed
+
+---
+
 ## 2026-12-18 08:15 — Record Michael's nine decisions of the morning of 2026-12-18
 - **File(s) changed:** `docs/process/DECISIONS-2026-12-18.md`
 - **What changed:** Added his decisions on question issues 429, 432, 433, 436, 438, 439, 446, 448 and 457. Documents only.
 - **Why:** Michael approved these on 2026-12-18. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
+
+---
+
+## 2026-12-18 02:16 — Pallets release branch: older ship routes refuse when Factory Ledger has less stock than the pallets; pickup email counts cases as the papers do
+- **File(s) changed:** `main.py`, `pallet_entry.py`, `bill_of_lading.py`, `order_confirmation.py`, `tests/test_ship_from_pallets.py`, `tests/test_pickup_email_pallets.py`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** With the shipment check on and pallets entered, the direct ship routes refuse before posting when the stock on file is less than the pallets hold (before, they posted the smaller amount). The ready-for-pickup email counts cases from the weight saved with each pallet entry, the same figures the bill of lading prints, and shows pounds when the saved weights differ.
+- **Why:** Codex's second review of the combined branch (pull request 445).
+
+---
+
+## 2026-12-18 02:03 — Ship follows the pallets: fill from the pallets, and a ticket that differs from them is flagged
+- **File(s) changed:** `pallet_entry.py`, `ship_tickets.py`, `main.py`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `tests/test_ship_from_pallets.py`, `tests/test_reprint_papers.py`, `tests/test_pilot_entry_ui.js`, `tests/test_pilot_ticket_ui.js`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** On the combined Pallets branch (pull request 445): when pallets are entered for an order, Fill all remaining quantities on the Ship form fills what is on the pallets, never more than the line has left. A Ship ticket whose pounds per product differ from the pallets is flagged: a warning while the shipment check (database change 134) is off, a refusal SHIP_NOT_AS_PALLETS at prepare and at Record once it is on, cleared by Arturo himself (change the quantity or correct the pallets), no office step. Orders with no pallets entered are untouched. The direct ship routes follow the same rule with 134 on.
+- **Why:** A rehearsal found that after a pallet came off at the door and the papers were reprinted for 5 lb, Ship still filled and recorded the ordered 10 lb, so stock and the order were wrong.
+
+---
+
+## 2026-12-18 01:15 — Pallets lane combined for release: pickup email follows the order status, Check again keeps the ticket
+- **File(s) changed:** `order_confirmation.py`, `dashboard/dashboard.js`, `dashboard/ledger-ticket.js`, `dashboard/index.html`, `dashboard/entry.html`, `dashboard/office.html`, `dashboard/exceptions.html`, `dashboard/receipt.html`, `tests/test_pickup_email_pallets.py`, `tests/test_pickup_email_ui.js`, `tests/test_pilot_ticket_ui.js`, `docs/order-drafts.md`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Combined branch release/pallets-lane (pull request 445) merges the Pallets lane pull requests 365, 384, 380, 398, 416, 418, 421, 385, 414, 394 and 400 from main. Two fixes exist only on the combined branch: the ready-for-pickup email is refused while an order is Ready short and waits for the office, and for a short order it lists what is on the pallets instead of the ordered amount; on the Ship ticket, Check again after reprinting keeps the ticket when Factory Ledger refuses, so a supplier lot number can be corrected. Version numbers of shared page files were raised where two branches had used the same number.
+- **Why:** Michael asked for the whole Pallets lane as one release group; the two faults were found when the separate pieces came together (builder at the merge, Codex seam review).
+
+---
+
+## 2026-12-17 22:47 — One order status on every screen (B27)
+- **File(s) changed:** `order_status.py`, `main.py`, `order_notices.py`, `order_tickets.py`, `pallet_entry.py`, `ready_short.py`, `ship_tickets.py`, `so-list.js`, `dashboard.js`, `office.js`, `office-logic.js`, `pallets.js`, `test_order_status.py`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** New order_status.py gives every order one status with English and Spanish words: Cancelled, Shipped short (closed), Shipped, not recorded, Shipped, Ready short (waiting for the office, ship as it is, or plain), Ready, Partly shipped, Open. The orders list, the order page, the Office page, the Pallets page and the refusals for closed orders take the word from the server. An open order whose lines are all shipped reads Shipped and no longer offers the Ready tick; nothing stored changes and state and the old status column are written as before. No notice text changed. The old-status filters behind demand, scheduling, the matrix export, the dispatch queue, the Dashboard home and the ship warning are left as they are. No database change
+- **Why:** Requirement B27 of the Pallets lane; Michael's decision of 2026-12-17 on the old fully shipped orders (issue 399)
+
+---
+
+## 2026-12-17 22:25 — Prompt to print the shipping papers, and Ship waits for reprinted papers after a change (B69)
+- **File(s) changed:** `bill_of_lading.py`, `packing_list.py`, `main.py`, `pallet_entry.py`, `ship_tickets.py`, `134_reprint_papers.sql`, `134_reprint_papers_down.sql`, `dashboard.js`, `pallets.js`, `so-detail.css`, `index.html`, `pallets.html`, `test_reprint_papers.py`, `test_reprint_papers_ui.js`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** Each shipping paper of an order (packing slip, bill of lading) now reads not printed yet, printed (time, person, version) or changed since printing, on the order page and the Pallets page. A Ready order whose papers are not printed or have changed shows a prompt with both print buttons. Database change 134 adds only a switch: with it, recording a shipment is refused (PAPERS_CHANGED) while a paper that was printed has changed, until it is printed again; papers never printed do not block; a fault in the check never blocks a shipment; voids are never blocked. The packing slip's data collection moved to packing_list.py unchanged. Without 133 nothing of this exists; without 134 nothing is refused
+- **Why:** Requirement B69 of the Pallets lane
+
+---
+
+## 2026-12-17 21:37 — CNS bill of lading in two copies and a record of printed papers (B29)
+- **File(s) changed:** `bill_of_lading.py`, `133_shipping_papers.sql`, `133_shipping_papers_down.sql`, `main.py`, `packing_list.py`, `pallet_entry.py`, `permissions.py`, `dashboard.js`, `pallets.js`, `so-detail.css`, `index.html`, `pallets.html`, `test_bill_of_lading.py`, `test_bill_of_lading_ui.js`, `routes.jsonl`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** New bill of lading PDF with the content Michael decided on 2026-12-17: shipper, ship-to, order number, customer PO, date, carrier typed at printing, one line per pallet line (product, count, date on the label), totals of pallets, cases and product weight, signature lines for driver and CNS, print time, person and version; two copies in one PDF; no lot numbers. New add-only table order_paper_prints (database change 133) records every printed bill and, for a named person on the dashboard, every packing slip, with version, who, when and a fingerprint of what the paper showed. The slip footer shows who printed it and the version. Nothing is enforced yet. Without 133 nothing changes
+- **Why:** Requirement B29 of the Pallets lane, unblocked by Michael's decision on issue 383
+
+---
+
+## 2026-12-17 21:24 — A shipment may be confirmed by typing the supplier lot number from the bag, only when exactly one lot of that product carries it
+- **File(s) changed:** `lot_confirmation.py`, `supplier_codes.py`, `ship_tickets.py`, `132_confirm_by_supplier_lot.sql`, `132_confirm_by_supplier_lot_down.sql`, `ledger-ticket.js`, `entry.html`, `exceptions.html`, `office.html`, `receipt.html`, `test_confirm_by_supplier_lot.py`, `test_pilot_ticket_ui.js`, `openapi.jsonl`, `a5-lot-confirmation.md`, `ARCHITECTURE-MAP.md`
+- **What changed:** New confirmation method supplier_lot, for shipments only: the typed number must equal the one supplier lot number of the lot being shipped, the lot must be single-source (not pooled, not merged from several, not without a number), and no other lot of that product may carry the number, with or without stock. Otherwise it refuses and tells the person to confirm with the lot code on the screen. Database change 132 lets the confirmation record store the method and the matched number; without 132 nothing changes. Which lot is taken and how stock is posted are unchanged
+- **Why:** Michael's decision of 2026-12-17 on issue 386: CNS lot codes are not written on the bags, so the printed supplier number is what Arturo has in front of him
+
+---
+
+## 2026-12-17 20:34 — Luz is told on weekday mornings when an open order cannot be filled by its date (B66)
+- **File(s) changed:** `stock_check.py`, `order_notices.py`, `notice_reminders.py`, `test_short_by_date_notice.py`, `test_weekly_view.py`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** New rule in the weekday reminder job: for each open order with a wanted date that is not ticked Ready and that the stock check calls short, Luz gets one notice (English and Spanish) with each short product, how much is short, the next expected delivery and the words Decide: wait, ship short, or change the date. The pounds come from the same stock check as the orders screen. A notice is sent again only when the list of short products or the date changes. No database change, no new switch: it starts with the first weekday run after release
+- **Why:** The missing part of requirement B66 in the Pallets lane (completion mode, Michael 2026-12-17)
 
 ---
 
@@ -175,6 +238,20 @@
 
 ---
 
+## 2026-12-17 20:13 — Going out short needs the office's Ship as it is before the packing slip prints (B65)
+- **File(s) changed:** `ready_short.py`, `131_ready_short_approvals.sql`, `131_ready_short_approvals_down.sql`, `pallet_entry.py`, `order_notices.py`, `main.py`, `permissions.py`, `pallets.js`, `so-list.js`, `dashboard.js`, `office-logic.js`, `test_ready_short_approval.py`, `test_ready_short_approval_ui.js`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** With database changes 125, 130 and 131 an order that is Ready and going out short waits for the office: Luz or Michael choose Ship as it is on the Pallets page (new add-only table order_short_approvals, one approval per confirmation). Until then the packing slip refuses to print; recording a shipment is never blocked. Arturo gets a notice to print when the office has chosen; Luz's Ready short notice says nothing prints until she chooses. Orders list, order page, Office and Pallets page show waiting or ship as it is. Without 131 nothing changes
+- **Why:** Requirement B65 of the Pallets lane (completion mode, Michael 2026-12-17); builds on B11 and B13
+
+---
+
+## 2026-12-17 20:12 — Ready for pickup email to the customer, reviewed and sent by Luz with one click (B47)
+- **File(s) changed:** `order_confirmation.py`, `order_drafts.py`, `permissions.py`, `order-confirmation.js`, `order-confirmation.html`, `dashboard.js`, `index.html`, `test_pickup_email.py`, `test_pickup_email_ui.js`, `test_named_actor_writes.py`, `routes.jsonl`, `openapi.jsonl`, `order-drafts.md`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** The order confirmation module now also writes a ready for pickup email: same review screen (kind=pickup), same rules (one reviewed attempt reserved before sending, never automatic, second copy only after confirming, uncertain result checked by the owner), same table with the kind kept inside the stored envelope, and the same off switch ORDER_CONFIRMATION_EMAIL_ENABLED, which stays off. It may be sent only for an open order that is Ready with something left to ship. New routes under /order-pickup-emails. No database change
+- **Why:** The missing part of requirement B47 (Michael, 2026-12-17); no email may reach a customer until Michael turns the switch on
+
+---
+
 ## 2026-12-17 19:51 — Release group 3 live (356, 351, database change 121): changelog row 422, tracker and work queue; group 4 branch updated with main
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `MASTER-TRACKER.md`, `WORK-QUEUE.md`
 - **What changed:** Row 422 records the release of group 3 on 2026-12-17 7:46 PM ET (main fda22007, 121 applied, TEST draft saved and discarded). Tracker rows B20, B22 and B45 are LIVE; B32, B34 and B68 become LIVE with this pull request (release group 4); totals 38 LIVE, 0 waiting. Work queue marks group 3 LIVE. Main was merged into the group 4 release branch.
@@ -182,10 +259,31 @@
 
 ---
 
+## 2026-12-17 19:44 — Ship lot list shows the supplier lot number and finds a lot by it (B54)
+- **File(s) changed:** `supplier_codes.py`, `ship_tickets.py`, `entry.js`, `entry.html`, `test_ship_tickets.py`, `test_pilot_entry_ui.js`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** On the Ship form each lot choice shows its supplier lot next to the CNS lot code (several numbers marked pooled; No lot on label where recorded), and a search box above the lot rows finds lots by CNS lot code or supplier lot number. GET /ship/lots gets an optional supplier_lot field. Display and search only: the lots offered, their order, the quantities and what a shipment records are unchanged. No database change
+- **Why:** Requirement B54 of the Pallets lane (completion mode, Michael 2026-12-17): Arturo reads the supplier lot off a bag sold as it arrived and picks it from the list
+
+---
+
+## 2026-12-17 19:38 — Ready to ship is set by the pallets, not by a tick (B11)
+- **File(s) changed:** `ready_from_pallets.py`, `130_ready_from_pallets.sql`, `130_ready_from_pallets_down.sql`, `main.py`, `order_notices.py`, `pallet_entry.py`, `order_tickets.py`, `ship_tickets.py`, `dashboard.js`, `so-list.js`, `pallets.js`, `test_ready_from_pallets.py`, `test_ready_from_pallets_ui.js`, `ARCHITECTURE-MAP.md`, `WORK-QUEUE.md`, `MASTER-TRACKER.md`
+- **What changed:** With database changes 125 and 130 an open order is Ready when its pallets match what it still has to ship, or when going out short was confirmed for exactly that comparison; Ready comes off when the pallets no longer match (a line removed, the order changed, a shipment). A new tick by hand is refused with a message that points to Pallets; ticks from before stay and can only be taken off. Luz's Ready notice says the pallets match, or lists what is missing when going out short. Orders list, order page and Pallets page show Ready as text with a Pallets link. New column sales_order_flags.ready_source. Without 130 nothing changes
+- **Why:** Requirement B11 of the Pallets lane (completion mode, Michael 2026-12-17); builds on pull request 365
+
+---
+
 ## 2026-12-17 19:34 — Completion mode: questions go to GitHub issues and an hourly question desk; no session waits in chat
 - **File(s) changed:** `docs/process/COMPLETION-MODE.md`
 - **What changed:** Added section 8: a session with a question opens a GitHub issue labelled question, keeps working with the most cautious choice, and checks back. An hourly Claude question desk answers from recorded decisions and labels the rest needs-michael. Releases, production database changes, stock corrections, owner-only buttons, messages and new business rules are never answered by the desk. Documents only.
 - **Why:** Michael asked on 2026-12-17 that all jobs run without him and that questions be answered by an agent that knows his decisions. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
+
+---
+
+## 2026-12-17 19:33 — Packing list made from the pallet entry, with ORDERED and SHIPPED columns (B13)
+- **File(s) changed:** `packing_list.py`, `main.py`, `test_packing_list.py`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** When pallet entry is on and an order has pallet lines, the packing slip prints one row per product with ORDERED and SHIPPED, a PALLETS block (pallet number, product, date on the label, count), a line when going out short was confirmed and a warning when the pallets hold more than the order. Before a shipment SHIPPED is what is on the pallets; once a shipment stands it is only what really left. Without pallet lines the slip is unchanged. No database change; the bill of lading is not part of this
+- **Why:** Requirement B13 of the Pallets lane (completion mode, Michael 2026-12-17); builds on pull request 365
 
 ---
 
@@ -221,6 +319,13 @@
 - **File(s) changed:** `docs/process/MASTER-TRACKER.md`
 - **What changed:** Replaced Claude's first-pass statuses with Codex's line-by-line check against main and pull requests 351 to 361, plus Michael's decisions of 2026-12-17 (B74, B36) and earlier decisions that replaced B06 and B81. Totals: 32 live, 6 built and waiting, 22 partly built, 15 not started, 6 replaced. Documents only.
 - **Why:** Completion mode needs one accurate list; the first pass counted several partly built requirements as live. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
+
+---
+
+## 2026-12-17 18:16 — Pallet entry for an order: per pallet the product, label date and count, compared with the order (B28)
+- **File(s) changed:** `pallet_entry.py`, `migrations/125_order_pallets.sql`, `migrations/down/125_order_pallets_down.sql`, `dashboard/pallets.html`, `dashboard/pallets.js`, `dashboard/ready-check.js`, `dashboard/dashboard.js`, `main.py`, `permissions.py`, `tests/test_pallet_entry.py`, `tests/test_pallet_entry_ui.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`
+- **What changed:** New page Pallets for an open order: Arturo or Michael enter each pallet (product, date on the label or No date on label, count); FL compares it with what the order still has to ship and shows matches, short or over; a wrong line is removed with a reason; going out short is confirmed. Three add-only tables (database change 125). Only a record: no stock, order status, Ready tick or print changes. Pallet lines from before a shipment that stands no longer count
+- **Why:** Requirement B28, the foundation of the Pallets lane (completion mode, 2026-12-17)
 
 ---
 

@@ -26,8 +26,10 @@ from pydantic import Field, confloat, root_validator, validator
 
 import order_drafts
 import order_notices
+import order_status
 import permissions
 import person_notices
+import ready_from_pallets
 import ship_proof
 import ticket_actions
 import write_tickets as wt
@@ -431,7 +433,7 @@ def validate(api, cur, action, payload, *, lock=False):
     lines = order_lines(cur, order['id'])
     ctx.update(order=order, lines=lines, state=order_snapshot(order, lines))
     if action == 'add_order_lines':
-        api._require_open_state(order['state'], order['order_number'], order['id'], 'adding lines')
+        api._require_open_state(order['state'], order['order_number'], order['id'], 'adding lines', cur=cur)
         if order['status'] in ('shipped', 'invoiced', 'cancelled'):
             fail(409, 'ORDER_LINES_LOCKED', f"Order {order['order_number']} is {order_notices.status_words(order['status'])[0]} and cannot take more lines. Check the status with the office.",
                  message_es=f"El pedido {order['order_number']} está {order_notices.status_words(order['status'])[1]} y no admite más líneas. Revisa el estado con la oficina.")
@@ -499,8 +501,10 @@ def validate(api, cur, action, payload, *, lock=False):
                 ctx['blockers'] = shipment_gate(api, cur, order, 'shipped_recorded')
     elif action == 'mark_order_ready':
         if order['state'] != 'open':
-            fail(409, 'ORDER_NOT_OPEN', f"Order {order['order_number']} is {order_notices.status_words(order['state'])[0]}. Only open orders can be marked ready. Refresh the list and check the order.",
-                 message_es=f"El pedido {order['order_number']} está {order_notices.status_words(order['state'])[1]}. Solo puedes marcar como listos los pedidos abiertos. Actualiza la lista y revisa el pedido.")
+            fail(409, 'ORDER_NOT_OPEN', f"Order {order['order_number']} is {order_status.stored_words(cur, order['id'], order['state'])[0]}. Only open orders can be marked ready. Refresh the list and check the order.",
+                 message_es=f"El pedido {order['order_number']} está {order_status.stored_words(cur, order['id'], order['state'])[1]}. Solo puedes marcar como listos los pedidos abiertos. Actualiza la lista y revisa el pedido.")
+        # Card B11 (migration 130): refused when the draft is prepared, not only when it is recorded.
+        ready_from_pallets.hand_tick(cur, order['order_number'], payload['ready'])
     elif action == 'close_order':
         ctx['blockers'] = shipment_gate(api, cur, order, payload['reason'])
     return ctx
@@ -727,6 +731,7 @@ def duplicate_summary(api, cur, order_id):
             'created_at': row['created_at'].isoformat(), 'created_date': created_date,
             'created_time': created_time, 'created_by': row['created_by'],
             'fulfillment': api.derive_fulfillment(order_readiness),
+            'order_status': order_status.read(api, cur, row['id']),       # card B27: the one status and its words
             'shipped_lb': float(order_readiness.get('shipped_effective_lb') or 0), 'lines': lines}
 
 
@@ -1196,8 +1201,8 @@ def register_routes(app, api):
             blockers = []
             if order['state'] != 'open':
                 blockers.append({'code': 'ORDER_NOT_OPEN', 'message':
-                                 f"Order {order['order_number']} is already {order_notices.status_words(order['state'])[0]}. Refresh the list and choose an open order to cancel.",
-                                 "message_es": f"El pedido {order['order_number']} ya está {order_notices.status_words(order['state'])[1]}. Actualiza la lista y elige un pedido abierto para cancelar."})
+                                 f"Order {order['order_number']} is already {order_status.in_sentence(order['state'], order['state_reason'])[0]}. Refresh the list and choose an open order to cancel.",
+                                 "message_es": f"El pedido {order['order_number']} ya está {order_status.in_sentence(order['state'], order['state_reason'])[1]}. Actualiza la lista y elige un pedido abierto para cancelar."})
             elif order['fulfillment'] != 'unshipped':
                 blockers.append({'code': 'ORDER_ALREADY_SHIPPED', 'message':
                                  f"{order['order_number']} has recorded shipments ({_lb(order['shipped_lb'])}); "
