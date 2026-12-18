@@ -3,6 +3,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
+from psycopg2.extras import execute_values
 from pydantic import BaseModel, Field
 
 import permissions
@@ -74,15 +75,15 @@ def register_routes(app, api):
                     conflict()
                 return dict(saved=len(previous))
             cur.execute("""SELECT id FROM products WHERE id=ANY(%s) AND COALESCE(active,true)
-                           AND type IN %s ORDER BY id FOR UPDATE""", (list(amounts), PRODUCT_CATEGORIES))
+                           AND type IN %s ORDER BY id FOR SHARE""", (list(amounts), PRODUCT_CATEGORIES))
             if len(cur.fetchall()) != len(amounts):
                 conflict()
-            for product_id, amount in amounts.items():
-                cur.execute("""INSERT INTO stock_level_proposals(list_id,product_id,proposed,submitted_by)
-                               VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id""",
-                            (key, product_id, amount, actor))
-                if not cur.fetchone():
-                    conflict()
+            execute_values(cur, """INSERT INTO stock_level_proposals(list_id,product_id,proposed,submitted_by)
+                                   VALUES %s ON CONFLICT DO NOTHING RETURNING id""",
+                           [(key, product_id, amount, actor) for product_id, amount in amounts.items()],
+                           page_size=len(amounts))
+            if len(cur.fetchall()) != len(amounts):
+                conflict()
             person_notices.notify(api, cur, to=['Michael'], kind='stock_levels',
                     source_key='stock_levels:'+key, subject='Low stock amounts are ready for review',
                     body='Arturo sent a list. Review each amount and approve or change it.',
