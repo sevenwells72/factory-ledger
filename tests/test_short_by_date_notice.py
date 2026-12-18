@@ -417,18 +417,39 @@ def test_a_failed_first_notice_leaves_nothing_and_the_other_reminders_go_out(cli
     assert note['subject'].endswith(': 2') and rows(db_cursor, kind=KIND) == []
 
 
-def test_more_orders_than_one_notice_holds_go_on_in_a_second_one_and_none_is_left_out(db_cursor, notices_on, shop):
+def test_more_orders_than_one_notice_holds_go_on_in_further_ones_and_none_is_left_out(db_cursor, notices_on, shop):
+    """How many notices it takes depends on how long the order ids and labels are (a database that has
+    seen many orders has longer ids), so the rule is checked, not a fixed number of parts."""
     orders = [order(shop, 'chips', 10 + n, day(n))[0] for n in range(70)]
-    assert first(db_cursor) == 2
-    one, two = rows(db_cursor, kind=FIRST)
-    assert one['subject'] == 'Orders that cannot be filled by their date: 70 (part 1 of 2)'
-    assert two['subject_es'] == 'Pedidos que no se pueden completar para su fecha: 70 (parte 2 de 2)'
-    assert all(len(n['link']) <= 500 and len(n['body']) <= 8000 and len(n['body_es']) <= 8000 for n in (one, two))
-    for n in (one, two):
-        assert n['body'].endswith('\n\nDecide for each: wait, ship short, or change the date.')
-    both = one['body'] + two['body']
-    assert all(both.count(number(db_cursor, o) + ' (') == 1 for o in orders)
+    made = first(db_cursor)
+    notes = rows(db_cursor, kind=FIRST)
+    assert made == len(notes) >= 2 and rows(db_cursor, kind=KIND) == []        # 70 marks never fit one 500-character link
+    for n, note in enumerate(notes, 1):
+        assert note['subject'] == f'Orders that cannot be filled by their date: 70 (part {n} of {made})'
+        assert note['subject_es'] == f'Pedidos que no se pueden completar para su fecha: 70 (parte {n} de {made})'
+        assert len(note['link']) <= 500 and len(note['body']) <= 8000 and len(note['body_es']) <= 8000
+        assert note['body'].startswith('These orders cannot be filled in full by their date:\n\n')
+        assert note['body'].endswith('\n\nDecide for each: wait, ship short, or change the date.')
+        assert note['body_es'].endswith('\n\nDecide para cada uno: esperar, enviar incompleto o cambiar la fecha.')
+        # The orders written in a notice are exactly the ones its link records as told.
+        marked = [int(mark.split('.')[0]) for mark in note['link'].split('&told=')[1].split('-')]
+        assert [o for o in orders if number(db_cursor, o) + ' (' in note['body']] == marked
+    told = [int(mark.split('.')[0]) for note in notes for mark in note['link'].split('&told=')[1].split('-')]
+    assert told == orders                                                      # each once, in the order of the date wanted
+    for text in (''.join(n['body'] for n in notes), ''.join(n['body_es'] for n in notes)):
+        assert all(text.count(number(db_cursor, o) + ' (') == 1 for o in orders)
     assert first(db_cursor, MONDAY + timedelta(days=1)) == 0                   # every one of them counts as told
+
+
+def test_long_order_ids_split_earlier_and_still_leave_none_out():
+    """The same split with seven-digit order ids, as after years of orders: more parts, nothing lost."""
+    found = [{'order': {'id': 1000000 + n}, 'label': f'SO-{n} (Customer)', 'wanted': date(2026, 12, 21), 'picture': 'abcdef1234',
+              'en': ['- Chips: 10 lb to ship, short 10 lb'], 'es': ['- Chips: 10 lb por enviar, faltan 10 lb']} for n in range(70)]
+    notes = order_notices._first_short_notices(found)
+    assert len(notes) == 3 and all(len(n['link']) <= 500 for n in notes)       # 70 marks of 14 characters and a hyphen
+    marks = [mark for n in notes for mark in n['link'].split('&told=')[1].split('-')]
+    assert marks == [f'{1000000 + n}.abcdef' for n in range(70)]
+    assert [n['source_key'] for n in notes] == [f'order_short_by_date_first:{k}' for k in (1, 2, 3)]
 
 
 def test_an_order_with_very_many_short_products_says_how_many_more(db_cursor, notices_on, shop):
