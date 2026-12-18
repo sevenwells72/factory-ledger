@@ -327,6 +327,23 @@ def to_make(api, cur):
     return {'items': items, 'orders_checked': len(orders), 'as_of': api.get_plant_now().isoformat()}
 
 
+def short_orders(api, cur):
+    """{order_id: [short product, ...]} from the same count as `to_make`, so a notice about an
+    order says what the orders screen and the To make list say (order_notices.short_by_date_reminders).
+    Each product: pounds still to ship on its short lines, pounds short, and the next expected
+    delivery when the item is bought."""
+    found = {}
+    for item in to_make(api, cur)['items']:
+        for row in item['orders']:
+            entry = found.setdefault(row['order_id'], {}).setdefault(item['product_id'], {
+                'product_id': item['product_id'], 'product': item['product'], 'to_ship_lb': 0.0, 'short_lb': 0.0,
+                'next_delivery': item['next_delivery']})
+            entry['to_ship_lb'] = round(entry['to_ship_lb'] + row['remaining_lb'], 2)
+            entry['short_lb'] = round(entry['short_lb'] + row['short_lb'], 2)
+    return {order_id: sorted(products.values(), key=lambda p: (p['product'], p['product_id']))
+            for order_id, products in found.items()}
+
+
 def register_routes(app, api):
     # Left out of the published API description: no GPT or connector offers it.
     @app.get('/production/to-make', include_in_schema=False)

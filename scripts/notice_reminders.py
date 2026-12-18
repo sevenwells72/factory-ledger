@@ -9,7 +9,9 @@ migration 114; nothing before its marker).
 Owner, 2026-12-15: every Monday, one short email with a link to last week's page
 goes to Michael only (`weekly_view.monday_notice`).
 Owner, 2026-12-16: Luz is reminded every weekday about orders still Ready to ship
-after 3 working days (`order_notices.ready_reminders`). This script runs every
+after 3 working days (`order_notices.ready_reminders`).
+Card B66: Luz is told once per order and shortage when an open order cannot be filled
+in full by its date wanted (`order_notices.short_by_date_reminders`). This script runs every
 rule once per plant day (`person_notices.run_reminders`), then sends the emails
 it created.
 
@@ -51,6 +53,27 @@ DRAFT_RULE = ('unfinished_orders', order_drafts.reminders)
 READY_RULE = ('ready_waiting', order_notices.ready_reminders)
 
 
+def short_by_date(cur, today):
+    """Orders that cannot be filled in full by their date. The count lives in main.py (the same one
+    the orders screen reads), so it is loaded here, only for this rule. A fault in this rule is
+    logged and leaves the other reminders as they are."""
+    try:
+        cur.execute('SAVEPOINT short_by_date_sp')
+        import main as api
+        found = order_notices.short_by_date_reminders(api, cur, today)
+        cur.execute('RELEASE SAVEPOINT short_by_date_sp')
+        return found
+    except Exception as exc:
+        # Never print a DSN or credential-bearing driver error.
+        print(f'Short-by-date reminders failed ({type(exc).__name__})', file=sys.stderr)
+        cur.execute('ROLLBACK TO SAVEPOINT short_by_date_sp')
+        cur.execute('RELEASE SAVEPOINT short_by_date_sp')
+        return []
+
+
+SHORT_RULE = ('order_short_by_date', short_by_date)
+
+
 def main(argv=None, pauses=(0, 45, 90), sleep=time.sleep):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--force', action='store_true', help='run even when it is not 8 AM on a weekday in New York')
@@ -75,7 +98,8 @@ def main(argv=None, pauses=(0, 45, 90), sleep=time.sleep):
     today = now.astimezone(permissions.PLANT_TIMEZONE).date()
     with transaction() as cur:
         counts = person_notices.run_reminders(None, cur, today,   # None: no web sender; sent below
-                                              [*person_notices.REMINDER_RULES, WEEKLY_RULE, PURCHASE_RULE, READY_RULE, DRAFT_RULE])
+                                              [*person_notices.REMINDER_RULES, WEEKLY_RULE, PURCHASE_RULE, READY_RULE, DRAFT_RULE,
+                                               SHORT_RULE])
     print(f'Reminders for {today}: ' + (', '.join(f'{k} {v}' for k, v in counts.items()) or 'no rules'))
     for pause in pauses:            # an email the service did not take is tried again this morning; after
         sleep(pause)                # that the nightly job (scripts/exceptions_sweep.py) keeps trying

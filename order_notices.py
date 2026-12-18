@@ -7,6 +7,10 @@ Michael, 2026-12-16 (build queue, number 1):
 * Luz is reminded about an order still Ready after 3 working days. The rule runs with the
   other daily reminders (scripts/notice_reminders.py), weekdays at 8 AM New York (Railway job `notice-reminders`).
 
+Card B66, the last part (audit lines A6-05.3-04 and A8-05.3-01): Luz is told when an open order
+cannot be filled in full by its date wanted, so that she decides (`short_by_date_reminders`, the
+same weekday job; no database change).
+
 Every notice goes through `person_notices.notify`, so it is recorded with the save, never gets
 in the way of it, and is off until migration 109's marker exists. `watch` compares the order
 before and after a save instead of trusting what the request asked for; order tickets and the
@@ -18,6 +22,7 @@ not Ready any more.
 """
 from contextlib import contextmanager
 from decimal import Decimal
+import hashlib
 import json
 import logging
 import re
@@ -26,6 +31,7 @@ import uuid
 
 import permissions
 import person_notices
+import stock_check
 
 logger = logging.getLogger(__name__)
 READY_REMINDER_WORKING_DAYS = 3
@@ -364,3 +370,80 @@ def ready_reminders(cur, today):
              'body': 'These orders are marked Ready to ship and nothing more was recorded:\n' + '\n'.join(en),
              'body_es': 'Estos pedidos están marcados listos para enviar y no se registró nada más:\n' + '\n'.join(es),
              'link': 'index.html?section=orders'}]
+
+
+def _short_lb(value):
+    """Pounds as the orders screen writes them beside an order ("Short 300 lb"; never below 1)."""
+    return f'{_number(max(1, round(float(value))))} lb'
+
+
+def _delivery_text(delivery):
+    """(English, Spanish) for the next expected delivery `stock_check` found, or ('', '')."""
+    if not delivery:
+        return '', ''
+    lb, when = _number(delivery['expected_lb']), delivery['expected_date']
+    source = ', '.join(x for x in (delivery.get('supplier'), delivery.get('reference_number')) if x)
+    source = f' ({source})' if source else ''
+    return (f". Next delivery expected: {lb} lb{source}, {when or 'no date yet'}",
+            f". Próxima entrega esperada: {lb} lb{source}, {when or 'aún sin fecha'}")
+
+
+def short_picture(wanted, products):
+    """A short mark for "what is short": the date wanted and which products are short, not the pounds."""
+    text = f"{wanted}|" + ','.join(str(pid) for pid in sorted({p['product_id'] for p in products}))
+    return hashlib.sha256(text.encode()).hexdigest()[:10]
+
+
+def short_by_date_reminders(api, cur, today):
+    """Daily rule (scripts/notice_reminders.py): one notice to Luz for each open order with a date
+    wanted that cannot be filled in full by that date, so that she decides.
+
+    The answer is `stock_check`'s (the "Short N lb" beside the order): stock counted once, Ready
+    orders first, then by date wanted, held batches left out. Orders ticked Ready are left out
+    (their pallet is built; Luz already has the Ready notice), and so are orders without a date.
+    A date in the past counts: the order is late and short.
+
+    One notice per order and picture: the picture is the date wanted and which products are short.
+    A changed amount tells her nothing new. A product newly short, or another date still short,
+    tells her again, at most once a day. The last notice about the order is what is compared, so
+    the same shortage that went away and came back is not told a second time. `api`: main."""
+    if not person_notices.active(cur):
+        return []
+    short = stock_check.short_orders(api, cur)
+    if not short:
+        return []
+    cur.execute("""SELECT so.id, so.order_number, c.name AS customer, so.customer_po, so.requested_ship_date
+                   FROM sales_orders so JOIN customers c ON c.id=so.customer_id
+                   LEFT JOIN sales_order_flags f ON f.so_number=so.order_number
+                   WHERE so.id=ANY(%s) AND so.state='open' AND so.requested_ship_date IS NOT NULL
+                     AND NOT COALESCE(f.ready,false)
+                   ORDER BY so.requested_ship_date, so.id""", (sorted(short),))
+    orders = cur.fetchall()
+    cur.execute("""SELECT DISTINCT ON (split_part(source_key, ':', 2)) split_part(source_key, ':', 2) AS order_id,
+                          split_part(source_key, ':', 3) AS picture
+                   FROM notices WHERE kind='order_short_by_date' AND recipient_name='Luz'
+                   ORDER BY split_part(source_key, ':', 2), id DESC""")
+    told = {row['order_id']: row['picture'] for row in cur.fetchall()}
+    out = []
+    for order in orders:
+        products, wanted = short[order['id']], order['requested_ship_date']
+        picture = short_picture(wanted, products)
+        if told.get(str(order['id'])) == picture:
+            continue
+        en, es = [], []
+        for item in products:
+            to_ship, lacking = _short_lb(item['to_ship_lb']), _short_lb(item['short_lb'])
+            next_en, next_es = _delivery_text(item['next_delivery'])
+            en.append(f"- {item['product']}: {to_ship} to ship, short {lacking}{next_en}")
+            es.append(f"- {item['product']}: {to_ship} por enviar, faltan {lacking}{next_es}")
+        label = _label(order)
+        out.append({'to': ['Luz'], 'kind': 'order_short_by_date',
+                    'source_key': f"order_short_by_date:{order['id']}:{picture}",
+                    'subject': f"Short for its date: {order['customer']}, {order['order_number']}",
+                    'subject_es': f"No alcanza para su fecha: {order['customer']}, {order['order_number']}",
+                    'body': (f'Order {label} cannot be filled in full by {wanted}.\n' + '\n'.join(en)
+                             + '\nDecide: wait, ship short, or change the date.'),
+                    'body_es': (f'El pedido {label} no se puede completar para el {wanted}.\n' + '\n'.join(es)
+                                + '\nDecide: esperar, enviar incompleto o cambiar la fecha.'),
+                    'link': order_link(order['id'])})
+    return out
