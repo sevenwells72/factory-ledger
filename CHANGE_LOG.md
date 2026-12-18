@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:47 — One order status on every screen (B27)
+- **File(s) changed:** `order_status.py`, `main.py`, `order_notices.py`, `order_tickets.py`, `pallet_entry.py`, `ready_short.py`, `ship_tickets.py`, `so-list.js`, `dashboard.js`, `office.js`, `office-logic.js`, `pallets.js`, `test_order_status.py`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** New order_status.py gives every order one status with English and Spanish words: Cancelled, Shipped short (closed), Shipped, not recorded, Shipped, Ready short (waiting for the office, ship as it is, or plain), Ready, Partly shipped, Open. The orders list, the order page, the Office page, the Pallets page and the refusals for closed orders take the word from the server. An open order whose lines are all shipped reads Shipped and no longer offers the Ready tick; nothing stored changes and state and the old status column are written as before. No notice text changed. The old-status filters behind demand, scheduling, the matrix export, the dispatch queue, the Dashboard home and the ship warning are left as they are. No database change
+- **Why:** Requirement B27 of the Pallets lane; Michael's decision of 2026-12-17 on the old fully shipped orders (issue 399)
+
+---
+
 ## 2026-12-17 22:25 — Prompt to print the shipping papers, and Ship waits for reprinted papers after a change (B69)
 - **File(s) changed:** `bill_of_lading.py`, `packing_list.py`, `main.py`, `pallet_entry.py`, `ship_tickets.py`, `134_reprint_papers.sql`, `134_reprint_papers_down.sql`, `dashboard.js`, `pallets.js`, `so-detail.css`, `index.html`, `pallets.html`, `test_reprint_papers.py`, `test_reprint_papers_ui.js`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
 - **What changed:** Each shipping paper of an order (packing slip, bill of lading) now reads not printed yet, printed (time, person, version) or changed since printing, on the order page and the Pallets page. A Ready order whose papers are not printed or have changed shows a prompt with both print buttons. Database change 134 adds only a switch: with it, recording a shipment is refused (PAPERS_CHANGED) while a paper that was printed has changed, until it is printed again; papers never printed do not block; a fault in the check never blocks a shipment; voids are never blocked. The packing slip's data collection moved to packing_list.py unchanged. Without 133 nothing of this exists; without 134 nothing is refused

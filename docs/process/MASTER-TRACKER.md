@@ -9,8 +9,8 @@ The one list of everything left to finish. The 81 requirements come from the Dec
 | Status | Count |
 |---|---|
 | LIVE | 38 |
-| BUILT, WAITING | 5 |
-| PARTLY BUILT | 22 |
+| BUILT, WAITING | 6 |
+| PARTLY BUILT | 21 |
 | NOT STARTED | 9 |
 | REPLACED | 7 |
 | **All** | **81** |
@@ -49,7 +49,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B24 | Explicit Yoshon flags | NOT STARTED | Small gaps | Decided on card 02.5 (2026-12-03): marks on both customer and product. Ready to build. | None |
 | B25 | Season dates and automatic marking | PARTLY BUILT | Small gaps | `yashan_season.py` sets dates. Orders and receipts still require an oats choice off season. | Owner dates |
 | B26 | Ingredient staging record | NOT STARTED | Staging area | `formula_entry.py` has no staged balance, carryover or return to storage. | Arturo and owner lot choice |
-| B27 | One order status system | PARTLY BUILT | Pallets and shipping papers | `main.py` retains the Ready tick. PRs #358 and #359 fix voids but omit Ready short and old-order cleanup. | Decision on 85 old orders |
+| B27 | One order status system | BUILT, WAITING | Pallets and shipping papers | Built on top of B69 (`order_status.py`, no database change): every order reads one status on the list, the order page, the Office page and the Pallets page. A fully shipped order that is still open reads Shipped; stored records are untouched (Michael, 2026-12-17). Closing those stored records and the old filters behind demand and the Dashboard home are left. Needs review and Michael's yes. | Decision on 85 old orders (made) |
 | B28 | Enter and compare pallets | BUILT, WAITING | Pallets and shipping papers | Pull request 365 (`pallet_entry.py`, database change 125): three Codex rounds, staging proof passed 2026-12-17. Needs Michael's yes for the release. | B27 |
 | B29 | Print two bills of lading and log versions | BUILT, WAITING | Pallets and shipping papers | Built on top of B65 (`bill_of_lading.py`, database change 133): the CNS bill of lading in two copies with the content Michael decided on 2026-12-17, and a record of every printed bill and packing slip (version, who, when). Needs review, staging proof and Michael's yes. | B28, document fields |
 | B30 | Enter actual counts | LIVE |  | `stock_counts.py` keeps expected, counted, difference, person and time. | None |
