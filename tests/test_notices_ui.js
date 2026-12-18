@@ -168,9 +168,10 @@ test('the badge sends the dashboard key with the chosen name, like every other d
 
 test('only Michael sees the office email form and a name change drops the pending address',async()=>{
  const h=pageHarness(),find=text=>h.find(h.content,n=>n.textContent===text);
- const choose=async name=>{
-   h.choose(name);h.pending.at(-1).resolve({available:true,unread:0,notices:[]});await h.tick();
+ const choose=async (name,edit_contact=true)=>{
+   h.choose(name);h.pending.at(-1).resolve({available:true,unread:0,notices:[],edit_contact});await h.tick();
  };
+ await choose('Michael',false);assert.equal(find('Edit Luz’s email'),null);
  for(const name of ['Luz','Miriam','Arturo']){
    await choose(name);assert.equal(find('Edit Luz’s email'),null);
  }

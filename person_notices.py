@@ -486,6 +486,11 @@ class OfficeContact(BaseModel, extra='forbid'):
     email: str
 
 
+def _contact_enabled(cur):
+    cur.execute("SELECT 1 FROM migration_markers WHERE name='182_contact_audit'")
+    return cur.fetchone() is not None
+
+
 def _office_contact(api, request, change=None):
     # 109 stores just Luz's address. Michael uses service configuration,
     # Arturo has list-only notices and Miriam has no notice routing.
@@ -496,7 +501,7 @@ def _office_contact(api, request, change=None):
                 or me['id'] != recipient_actor(cur, 'Michael')):
             _fail(403, 'OWNER_REQUIRED', 'Only Michael can manage contacts.',
                   'Solo Michael puede administrar los contactos.')
-        if not active(cur):
+        if not active(cur) or not _contact_enabled(cur):
             _fail(503, 'NOTICES_UNAVAILABLE', 'Contacts unavailable.', 'Contactos no disponibles.')
         if change is None:
             cur.execute("SELECT email FROM notice_people WHERE display_name='Luz' AND NOT use_alert_email_to")
@@ -504,7 +509,10 @@ def _office_contact(api, request, change=None):
             if not address_ok(change.email):
                 _fail(422, 'INVALID_EMAIL', 'Enter one valid email address.',
                       'Escribe una sola dirección de correo válida.')
-            cur.execute("""UPDATE notice_people SET email=%s
+            target = recipient_actor(cur, 'Luz')
+            if target is None:
+                _fail(503, 'NOTICES_UNAVAILABLE', 'Contacts unavailable.', 'Contactos no disponibles.')
+            cur.execute("""UPDATE notice_people SET email=%s, updated_at=clock_timestamp()
                            WHERE display_name='Luz' AND NOT use_alert_email_to
                              AND email IS NOT DISTINCT FROM %s RETURNING email""",
                         (change.email, change.previous))
@@ -512,6 +520,15 @@ def _office_contact(api, request, change=None):
         if not row:
             _fail(409, 'CONTACT_CHANGED', 'Reopen the contact and check the current address.',
                   'Vuelve a abrir el contacto y revisa el correo actual.')
+        if change is not None and change.previous != row['email']:
+            # The UPDATE matched the exact prior value. Fail the same transaction
+            # if recording the change fails. Never include either address in notices.
+            cur.execute('''INSERT INTO actor_write_audit
+                           (actor_id, operator_id, method, route, target_table, target_id,
+                            previous_email, new_email)
+                           VALUES (%s, %s, 'POST', '/notices/office-contact', 'notice_people',
+                                   %s, %s, %s)''',
+                        (me['id'], me['name'], target, change.previous, row['email']))
         return {'email': row['email']}
 
 
@@ -565,7 +582,9 @@ def register_routes(app, api):
             fetched = cur.fetchall()
             unread = fetched[0]['unread_total'] if fetched else 0
             rows = [_serialize(r) for r in fetched if r['id'] is not None]
-        return {'available': True, 'unread': unread, 'notices': rows}
+            can_edit = (permissions.role_of(me) == permissions.OWNER
+                        and me['id'] == recipient_actor(cur, 'Michael') and _contact_enabled(cur))
+        return {'available': True, 'unread': unread, 'notices': rows, 'edit_contact': can_edit}
 
     @app.get('/notices/count')
     def count_notices(request: Request, _: bool = Depends(api.verify_api_key)):

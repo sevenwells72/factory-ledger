@@ -1,4 +1,6 @@
 """B15 and B16. Michael’s contact and purchase decisions (#439 and #438)."""
+from pathlib import Path
+
 import pytest
 import person_notices
 import trusted_browsers
@@ -53,15 +55,37 @@ def test_only_michael_edits_the_stored_contact(client, db_cursor, on, actors):
     assert before[3]['role'] == 'office'
     db_cursor.execute("UPDATE notice_people SET email='old@example.test' WHERE display_name='Luz'")
     change = dict(previous='old@example.test', email='office@example.test')
+    up = Path('migrations/182_contact_audit.sql').read_text()
+    down = Path('migrations/down/182_contact_audit_down.sql').read_text()
+    assert not client.get('/notices', headers=owner).json()['edit_contact']
+    assert client.post(path, headers=owner, json=change).status_code == 503
+    db_cursor.execute(up)
+    db_cursor.execute(up)
+    assert client.get('/notices', headers=owner).json()['edit_contact']
     for other in [{'X-FL-Person': n} for n in ('Arturo', 'Luz', 'Miriam')] + [headers(actors['office']['key'])]:
         assert client.get(path, headers=other).status_code == 403
         assert client.post(path, headers=other, json=change).status_code == 403
     assert client.get(path, headers=owner).json() == {'email': change['previous']}
     for bad in (dict(email=''), dict(email='a@example.test,b@example.test'), dict(person='Arturo')):
         assert client.post(path, headers=owner, json=change | bad).status_code == 422
+    def history():
+        db_cursor.execute("SELECT * FROM actor_write_audit WHERE target_table='notice_people' ORDER BY id")
+        return db_cursor.fetchall()
+
+    assert not history()
     saved = client.post(path, headers=owner, json=change)
     assert saved.status_code == 200, saved.text
     assert client.post(path, headers=owner, json=change).status_code == 409
+    record, = history()
+    assert record['actor_id'] == on['michael'] and record['operator_id'] == 'Michael'
+    assert record['target_id'] == on['luz'] and record['created_at'] is not None
+    assert record['method'] == 'POST' and record['route'] == path
+    assert (record['previous_email'], record['new_email']) == (change['previous'], change['email'])
+    db_cursor.execute(down)
+    db_cursor.execute(down)
+    assert client.get(path, headers=owner).status_code == 503
+    assert client.post(path, headers=owner, json=change).status_code == 503
+    assert history() == [record]
     assert person_notices._recipients(db_cursor, 'Luz', {}) == [change['email']]
     assert person_notices._recipients(db_cursor, 'Arturo', {}) == []
     assert person_notices._recipients(db_cursor, 'Michael', {'ALERT_EMAIL_TO': 'owner@example.test'}) == ['owner@example.test']

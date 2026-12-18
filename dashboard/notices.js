@@ -1,13 +1,13 @@
 /* My notices (migration 109): the signed-in person's own list; mark read, open the link. */
 (() => {
-  const ui=FLLedger;ui.bind();let items=[],unread=0,show='all',available=true,revision=0;
+  const ui=FLLedger;ui.bind();let items=[],unread=0,show='all',available=true,canEdit=false,revision=0;
   const content=document.getElementById('content');
   const stamp=value=>{try{return new Date(value).toLocaleString(ui.lang==='es'?'es-US':'en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});}catch(e){return value;}};
   // Only a link inside the dashboard is followed (the server stores relative links).
   const safeLink=link=>typeof link==='string'&&/^[a-z0-9-]+\.html(\?[^\s"'<>]*)?$/i.test(link)?link:null;
   const words=(en,es)=>es?ui.t(en,es):ui.t(en,en);
   function officeContact(){
-    if(ui.session?.actor?.id!=='Michael')return;
+    if(!canEdit||ui.session?.actor?.id!=='Michael')return;
     const who=person,path='/notices/office-contact';
     const panel=ui.el('section',undefined,content);
     const open=ui.el('button',ui.t('Edit Luz’s email','Editar el correo de Luz'),panel);
@@ -60,16 +60,16 @@
   let person=0,readNow=new Set(),pendingReads=new Set();
   function applyRead(id){const current=items.find(n=>n.id===id);if(current&&!current.read){current.read=true;unread=Math.max(0,unread-1);}}
   async function load(){const mine=++revision,who=person;try{const r=await ui.request('/notices?show='+show+'&limit=200');if(mine!==revision||who!==person)return;
-      available=r.available!==false;items=r.notices||[];unread=r.unread||0;readNow.forEach(applyRead);document.getElementById('notice').hidden=true;render();}
+      available=r.available!==false;canEdit=r.edit_contact===true;items=r.notices||[];unread=r.unread||0;readNow.forEach(applyRead);document.getElementById('notice').hidden=true;render();}
     catch(error){if(mine!==revision||who!==person)return;ui.notice(ui.t('Could not load your notices: '+(error.message||error),'No se pudieron cargar tus avisos: '+(error.message||error)));}}
-  function switched(){person++;revision++;readNow=new Set();pendingReads=new Set();items=[];unread=0;render();load();}
+  function switched(){person++;revision++;canEdit=false;readNow=new Set();pendingReads=new Set();items=[];unread=0;render();load();}
   // A second tap while the first read is on its way is ignored.
   async function markRead(item,quiet){const id=item.id;if(item.read||pendingReads.has(id))return;const who=person;pendingReads.add(id);
     try{await ui.request('/notices/'+id+'/read',{});if(who!==person)return;readNow.add(id);applyRead(id);if(!quiet)render();}
     catch(error){if(who!==person)return;if(!quiet)ui.notice(ui.t('Could not mark it read: '+(error.message||error),'No se pudo marcar como leído: '+(error.message||error)));}
     finally{if(who===person)pendingReads.delete(id);}}
   async function readAll(){const who=person;try{await ui.request('/notices/read-all',{});if(who===person)await load();}catch(error){if(who===person)ui.notice(ui.t('Could not mark them read: '+(error.message||error),'No se pudieron marcar como leídos: '+(error.message||error)));}}
-  window.addEventListener('ledger-language',render);window.addEventListener('ledger-auth',switched);window.addEventListener('ledger-signout',()=>{person++;revision++;readNow=new Set();pendingReads=new Set();items=[];unread=0;render();});
+  window.addEventListener('ledger-language',render);window.addEventListener('ledger-auth',switched);window.addEventListener('ledger-signout',()=>{person++;revision++;canEdit=false;readNow=new Set();pendingReads=new Set();items=[];unread=0;render();});
   if(window.FLPersonSelect&&typeof window.FLPersonSelect.on==='function')window.FLPersonSelect.on(switched);
   ui.ready.then(on=>{if(on)load();}).catch(()=>{});
 })();
