@@ -9,9 +9,9 @@ The one list of everything left to finish. The 81 requirements come from the Dec
 | Status | Count |
 |---|---|
 | LIVE | 32 |
-| BUILT, WAITING | 6 |
+| BUILT, WAITING | 7 |
 | PARTLY BUILT | 22 |
-| NOT STARTED | 14 |
+| NOT STARTED | 13 |
 | REPLACED | 7 |
 | **All** | **81** |
 
@@ -50,7 +50,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B25 | Season dates and automatic marking | PARTLY BUILT | Small gaps | `yashan_season.py` sets dates. Orders and receipts still require an oats choice off season. | Owner dates |
 | B26 | Ingredient staging record | NOT STARTED | Staging area | `formula_entry.py` has no staged balance, carryover or return to storage. | Arturo and owner lot choice |
 | B27 | One order status system | PARTLY BUILT | Pallets and shipping papers | `main.py` retains the Ready tick. PRs #358 and #359 fix voids but omit Ready short and old-order cleanup. | Decision on 85 old orders |
-| B28 | Enter and compare pallets | NOT STARTED | Pallets and shipping papers | `main.py` derives pallet lines from orders. No actual pallet dates, counts or short confirmation. | B27 |
+| B28 | Enter and compare pallets | BUILT, WAITING | Pallets and shipping papers | Pull request 365 (`pallet_entry.py`, database change 125): three Codex rounds, staging proof passed 2026-12-17. Needs Michael's yes for the release. | B27 |
 | B29 | Print two bills of lading and log versions | NOT STARTED | Pallets and shipping papers | `main.py` generates packing slips only. No CNS bill or print log. | B28, document fields |
 | B30 | Enter actual counts | LIVE |  | `stock_counts.py` keeps expected, counted, difference, person and time. | None |
 | B31 | Dictate purchase drafts | PARTLY BUILT | Order intake | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). PR #353 `purchase_orders.py` accepts unclear text. ChatGPT and Claude dictation do not feed it. | B16, B22 |
@@ -63,7 +63,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B38 | Find deliveries by paperwork | LIVE |  | `receive-extras.js` searches bill, delivery and PO numbers. | B19 helps |
 | B39 | Prepare coconut containers in advance | NOT STARTED | Staging area | `expected_receipt_tickets.py` has no supplier-lot manifest for Arturo to confirm. | B16, B17, B21 |
 | B40 | Trace coconut use to supplier lots | PARTLY BUILT | Staging area | `supplier_codes.py` pools numbers. Exact use by batch and older-container priority are missing. | B26, B21, lot priority |
-| B41 | Handle unlisted or excess bags | NOT STARTED | Staging area | `supplier_codes.py` records receipts only. No staging entry, notice or overuse warning. | B26, B18, B39, owner rule |
+| B41 | Handle unlisted or excess bags | NOT STARTED | Staging area | Decided by Michael (2026-12-03 and 2026-12-17): bags not on the container list, or more bags than arrived, are saved with a warning; production continues; only Arturo gets the note, Luz is not notified. Needs B39 first. | B26, B18, B39, owner rule |
 | B42 | Take oats type from the order | REPLACED |  | CHANGE_LOG.md, Dec 14 dock rule and Dec 15 migration 111 keep Arturo’s choice. A mismatch only alerts the office. | B16, B17, B25 |
 | B43 | Use only staged Yoshon lots | PARTLY BUILT | Staging area | `kosher_oats.py` checks oat type and season but has no staged quantities. | B26, B25 |
 | B44 | Save dictated sales orders as drafts | PARTLY BUILT | Order intake | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). `fl_assistant.py` prepares a real order. PR #351 `order_drafts.py` has no dictation handoff. | B22 |
