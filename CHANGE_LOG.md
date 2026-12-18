@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 01:25 — Wording: fixes from the first review of PR #444
+- **File(s) changed:** `dashboard/counts.html`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/index.html`, `dashboard/notices.html`, `dashboard/office.html`, `dashboard/order-confirmation.html`, `dashboard/purchase-orders.html`, `dashboard/purchase-requests.html`, `dashboard/ready-check.html`, `dashboard/receipt.html`, `dashboard/supplier-joins.html`, `dashboard/to-make.html`, `dashboard/unmatched-deliveries.html`, `dashboard/weekly.html`, `dashboard/ready-check.js`, `dashboard/supplier-joins.js`, `pack_lot_list.py`
+- **What changed:** Bumped all loaders for the ten changed dashboard scripts (ledger-ui to 44 on all 14 pages), corrected five Spanish phrases, added the 23-row bilingual wording table to PR #444, and merged origin/main. Targeted tests: Pack 17, Ready-check UI 12, supplier-joins UI 1 passed; architecture map: 0 problems.
+- **Why:** Address Claude Code's December 18 first review of PR #444 on the separate codex/bilingual-copy-fixes branch, based on codex/bilingual-copy.
+
+---
+
 ## 2026-12-18 00:51 — List of everything waiting on Arturo, Luz and Michael
 - **File(s) changed:** `docs/process/WAITING-ON-PEOPLE.md`
 - **What changed:** New file docs/process/WAITING-ON-PEOPLE.md: ten short questions for Arturo in order of importance, one for Luz, and thirteen open decisions for Michael with a recommendation each. Taken from the master tracker, the open question issues and board cards A31, A36, A39, A50 and A56. Nothing was sent to anyone.
