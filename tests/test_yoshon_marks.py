@@ -206,11 +206,31 @@ def test_no_historical_default_restriction(client, db_cursor, marked, actors):
     key = actors['floor']['key']
     made = confirmed_commit(client, prepare(client, '/make/prepare', make_body(w['regular']), key), key).json()
     assert made['lot_id'] in kosher_oats.regular_output_ids(db_cursor)
-    for marker in ('103_yoshon_receiving','126_yoshon_marks'):
-        db_cursor.execute('SAVEPOINT cutoff')
-        db_cursor.execute('UPDATE migration_markers SET applied_at=clock_timestamp() WHERE name=%s', (marker,))
-        assert made['lot_id'] not in kosher_oats.regular_output_ids(db_cursor)
-        db_cursor.execute('ROLLBACK TO cutoff')
+    # Owner, 2026-12-18 (issue 433): a Regular oats lot counts whatever its date,
+    # so the receiving marker's date no longer matters.
+    db_cursor.execute('SAVEPOINT cutoff')
+    db_cursor.execute("UPDATE migration_markers SET applied_at=clock_timestamp() WHERE name='103_yoshon_receiving'")
+    assert made['lot_id'] in kosher_oats.regular_output_ids(db_cursor)
+    db_cursor.execute('ROLLBACK TO cutoff')
+    # Batches made before the release (migration 126) are still not judged.
+    db_cursor.execute('SAVEPOINT cutoff')
+    db_cursor.execute("UPDATE migration_markers SET applied_at=clock_timestamp() WHERE name='126_yoshon_marks'")
+    assert made['lot_id'] not in kosher_oats.regular_output_ids(db_cursor)
+    db_cursor.execute('ROLLBACK TO cutoff')
+
+
+def test_regular_oats_lot_received_before_the_receiving_change_counts(client, db_cursor, marked, actors):
+    """Issue 433, choice 2: an old Regular oats lot still makes a batch a marked customer cannot get."""
+    import kosher_tiers
+    w, customers = marked
+    key = actors['floor']['key']
+    # The oats lot now predates the receiving change (lot dates themselves cannot be edited).
+    db_cursor.execute("UPDATE migration_markers SET applied_at=clock_timestamp() WHERE name='103_yoshon_receiving'")
+    made = confirmed_commit(client, prepare(client, '/make/prepare', make_body(w['regular']), key), key).json()
+    assert made['lot_id'] in kosher_oats.regular_output_ids(db_cursor)
+    lots = [{'lot_id': made['lot_id']}]
+    assert kosher_tiers.sale_lots(db_cursor, w['regular']['id'], lots, customer_id=customers['Sunshine Granola']) == []
+    assert kosher_tiers.sale_lots(db_cursor, w['regular']['id'], lots, customer_id=customers['Sunshine Bakery']) == lots
 
 
 def test_ship_explains_regular_oats(client, db_cursor, marked, actors):

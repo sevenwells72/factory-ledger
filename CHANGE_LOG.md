@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 08:22 — Yoshon customer mark: every received oats lot recorded as Regular counts, whatever its date (issue 433)
+- **File(s) changed:** `kosher_oats.py`, `test_yoshon_marks.py`
+- **What changed:** Removed the condition that only oats lots created after the December 10 receiving change count as regular for the customer and product Yoshon marks at Ship; batches made after database change 126 from any received Regular oats lot can no longer ship to a marked customer in season. Test for the old date limit rewritten; new test for an oats lot that predates the receiving change.
+- **Why:** Michael's decision of 2026-12-18 on issue 433 (choice 2), required before releasing pull request 434
+
+---
+
 ## 2026-12-17 22:54 — B24 Let only Michael change Yoshon marks and leave Make unchanged
 - **File(s) changed:** `dashboard/office.html`, `dashboard/office.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`, `kosher_oats.py`, `kosher_tiers.py`, `main.py`, `migrations/126_yoshon_marks.sql`, `migrations/down/126_yoshon_marks_down.sql`, `ship_tickets.py`, `stock_check.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_office_customer_ui.js`, `tests/test_office_ui.js`, `tests/test_sales_order_readiness.py`, `tests/test_update_notice.js`, `tests/test_yoshon_marks.py`, `wrong_lot_holds.py`
 - **What changed:** Audit marks under 126 in Office, preserve brand and tier protection and check repacks and competing marked and ordinary reservations. No Make customer choice or allowance button.
