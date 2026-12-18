@@ -357,8 +357,10 @@ def test_only_a_shipment_confirmed_by_the_supplier_number_takes_the_new_locks(cl
     # Nor does a draft that only offers the choice.
     assert prepare(client, db_cursor, shipping, key, bag, None, None).status_code == 200
     assert not advisory_locks(db_cursor) & special
-    # The supplier number does, and they are the first statements of the check: before any row lock.
-    assert prepare(client, db_cursor, shipping, key, bag, 'supplier_lot', NUMBER).status_code == 200
+    # The supplier number takes none at prepare (a first look) and all three at Record.
+    p = prepare(client, db_cursor, shipping, key, bag, 'supplier_lot', NUMBER)
+    assert p.status_code == 200 and not advisory_locks(db_cursor) & special
+    record(client, p.json(), key)
     assert special <= advisory_locks(db_cursor)
 
 
@@ -383,12 +385,20 @@ def test_the_new_locks_come_before_any_row_lock_and_writers_take_theirs_first(db
     assert not any('advisory' in statement for statement in spy.ran)
     # In the code, each writer takes its lock before its first row lock.
     import inspect, main, ship_tickets, supplier_lot_tickets
+    assert 'if lock: a5.lock_for_supplier_lot_proof' in inspect.getsource(ship_tickets.validate)      # Record only
+    assert supplier_lot_tickets_lock_only_at_record()
     for source, lock, row_lock in ((inspect.getsource(ship_tickets.validate), 'lock_for_supplier_lot_proof', 'load_order'),
                                    (inspect.getsource(supplier_lot_tickets.validate), 'lock_number_writes', 'FOR UPDATE'),
                                    (inspect.getsource(main.update_supplier_lot), 'lock_number_writes', 'FOR UPDATE'),
                                    (inspect.getsource(main.reassign_lot), 'lock_number_writes', 'FOR UPDATE'),
                                    (inspect.getsource(main.receive), 'pg_advisory_xact_lock(1)', "FROM lots WHERE id=%s FOR UPDATE")):
         assert 0 <= source.index(lock) < source.index(row_lock)
+
+
+def supplier_lot_tickets_lock_only_at_record():
+    import inspect, supplier_lot_tickets
+    source = inspect.getsource(supplier_lot_tickets.validate)
+    return 'if lock:' in source and source.index('if lock:') < source.index('lock_number_writes') < source.index('FOR UPDATE')
 
 
 @pytest.fixture
@@ -528,3 +538,63 @@ def test_a_lot_moved_into_the_product_with_the_number_waits_for_the_record(two_c
         cur.execute('SELECT product_id FROM lots WHERE id=%s', (stray['lot_id'],))
         assert cur.fetchone()[0] == data['products']['food']
     refused_next(world, body)
+
+
+def test_an_identical_prepare_during_record_waits_and_nobody_is_aborted(two_connections, monkeypatch):
+    """The Record holds its ticket row and has not yet taken the plant locks. The same person sends the same
+    prepare again: it must only wait for the ticket row (it holds no plant lock), so both finish."""
+    import threading, time
+    import psycopg2
+    import main
+    world = two_connections
+    http, data, key = world['http'], world['data'], world['keys']['office']
+    body = {'bol_reference': 'BOL-SAME-' + uuid4().hex[:6], 'customer_id': data['customer'], 'order_reference': 'B54C-SAME',
+            'product_id': data['products']['food'], 'quantity_lb': 10, 'occurred_at': main.get_plant_now().isoformat(),
+            'lot_allocations': [{'lot_id': data['bag']['lot_id'], 'quantity_lb': 10}],
+            'lot_confirmations': [{'lot_id': data['bag']['lot_id'], 'method': 'supplier_lot', 'value': NUMBER}]}
+    r = http.post('/ship/prepare', json=body, headers=headers(key))
+    assert r.status_code == 200, r.text
+    p = r.json()
+    reached, release, real = threading.Event(), threading.Event(), lot_confirmation.lock_for_supplier_lot_proof
+
+    def paused(cur, confirmations):
+        if not reached.is_set():                     # the Record's call: ticket row held, plant locks not yet
+            reached.set()
+            assert release.wait(30)
+        return real(cur, confirmations)
+    monkeypatch.setattr(lot_confirmation, 'lock_for_supplier_lot_proof', paused)
+    out = {}
+
+    def run(name, call):
+        try:
+            out[name] = call()
+        except Exception as exc:                     # noqa: BLE001 - asserted on below
+            out[name] = exc
+    record_thread = threading.Thread(target=run, args=('record', lambda: commit(
+        http, p, key, acknowledged_warnings=[w['code'] for w in p.get('warnings') or []])))
+    record_thread.start()
+    assert reached.wait(30), 'the Record never reached its locks'
+    again = threading.Thread(target=run, args=('again', lambda: http.post('/ship/prepare', json=body, headers=headers(key))))
+    again.start()
+    waiting = False
+    with psycopg2.connect(world['url']) as watch, watch.cursor() as cur:
+        deadline = time.time() + 20
+        while time.time() < deadline and not waiting:
+            cur.execute("SELECT count(*) FROM pg_locks WHERE NOT granted")
+            waiting = cur.fetchone()[0] > 0
+            time.sleep(0.05)
+        cur.execute("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND granted AND objid IN (1,2) AND classid=0")
+        plant_locks_held = cur.fetchone()[0]
+    release.set()
+    record_thread.join(30)
+    again.join(30)
+    assert not record_thread.is_alive() and not again.is_alive(), 'a request never finished (deadlock or hang)'
+    assert waiting and plant_locks_held == 0          # the prepare waits for the ticket row and holds no plant lock
+    for name in ('record', 'again'):
+        assert not isinstance(out[name], Exception), f'{name}: {out[name]!r}'
+        assert 'deadlock' not in out[name].text.lower(), out[name].text
+    assert out['record'].status_code == 200, out['record'].text
+    assert out['again'].status_code == 200, out['again'].text
+    with psycopg2.connect(world['url']) as conn, conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM shipments s JOIN write_tickets t ON t.id=s.ticket_id WHERE t.id=%s", (p['ticket_id'],))
+        assert cur.fetchone()[0] == 1

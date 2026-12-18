@@ -46,8 +46,10 @@ def supplier_lot_live(cur):
 #   - a new lot from a found entry   -> every found entry takes pg_advisory_xact_lock(2)
 #   - a lot moved in from another product, or a number written by a supplier lot correction
 #                                    -> those take NUMBER_WRITES_LOCK (only with marker 132)
-# A shipment that uses the method takes all three FIRST, before any row lock, and holds them
-# to the end of its transaction (`lock_for_supplier_lot_proof`). The writers take theirs before
+# A shipment that uses the method takes all three at Record, after its own ticket row and before
+# any lot or order row lock, and holds them to the end of its transaction
+# (`lock_for_supplier_lot_proof`). Prepare takes none: its check is a first look, and an identical
+# prepare that held them while waiting for the Record's ticket row would deadlock with the Record. The writers take theirs before
 # their row locks too, so the order is the same on both sides and cannot deadlock.
 # Shipments confirmed any other way take none of them.
 # Still open, by decision: a supplier join (two suppliers declared one) or its undo recorded
@@ -58,7 +60,7 @@ RECORD_LOCKS = ('SELECT pg_advisory_xact_lock(1)', 'SELECT pg_advisory_xact_lock
 
 
 def lock_for_supplier_lot_proof(cur, confirmations):
-    """First thing a ship prepare or Record does. Nothing unless a lot is confirmed by its supplier number."""
+    """First thing a ship Record does after its ticket row. Nothing unless a lot is confirmed by its supplier number."""
     if any(c.get('method') == 'supplier_lot' for c in confirmations or []) and supplier_lot_live(cur):
         for statement in RECORD_LOCKS:
             cur.execute(statement)

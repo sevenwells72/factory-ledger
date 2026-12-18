@@ -236,9 +236,13 @@ taken, the pounds or the posting changes. Undo: `migrations/down/132_confirm_by_
 
 A ship Record already locks every existing lot row of its products before the check, so a
 number on those lots cannot change meanwhile. A number could still arrive on another lot. A
-shipment that uses method `supplier_lot` therefore takes three transaction locks first, before
-any row lock, and holds them until it commits (`lot_confirmation.lock_for_supplier_lot_proof`,
-first statement of `ship_tickets.validate`, at prepare and at Record):
+shipment that uses method `supplier_lot` therefore takes three transaction locks at Record,
+after its own ticket row and before any lot or order row lock, and holds them until it commits
+(`lot_confirmation.lock_for_supplier_lot_proof`, first statement of `ship_tickets.validate`
+when it runs for Record). Prepare takes none of them: its check is a first look, and the check
+at Record under the locks is the one that counts. (An identical prepare that held them while
+waiting for the Record's ticket row would deadlock with that Record.) The supplier lot
+correction ticket likewise takes its lock only at Record.
 
 | Lock | Who else takes it | What it stops during the Record |
 |------|-------------------|---------------------------------|

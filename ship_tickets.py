@@ -168,8 +168,10 @@ def stock_shortage(product, available_lb, needed_lb, *, order=False, api=None, c
 
 
 def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
-    # 132: before any row lock. Only a shipment confirmed by a supplier lot number takes anything here.
-    a5.lock_for_supplier_lot_proof(cur,payload.get('lot_confirmations'))
+    # 132: at Record only, before any lot or order row lock. Only a shipment confirmed by a supplier lot number
+    # takes anything here. Never at prepare: an identical prepare holding these while it waits for the Record's
+    # ticket row would deadlock with that Record. The prepare check is a first look without locks.
+    if lock: a5.lock_for_supplier_lot_proof(cur,payload.get('lot_confirmations'))
     day_warnings=same_day(api,payload,actor)
     occurred,source=api.validate_inventory_occurred_at(datetime.fromisoformat(payload['occurred_at']),payload['backfill'])
     order=None
