@@ -66,6 +66,8 @@ import bill_of_lading
 import supplier_joins
 import order_drafts
 import purchase_orders
+import ingredient_staging
+import coconut_containers
 import weekly_view
 import ship_proof
 import reconciliation
@@ -3220,9 +3222,9 @@ ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | purchase_requests.ROUTES
 # To-make list (card B52): read-only, any named person.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_check.ROUTES
 # 116: counts. The handlers let only Arturo and Michael see and review the differences.
-ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_counts.ROUTES
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ingredient_staging.ROUTES | stock_counts.ROUTES
 # 117: the end-of-day check of Ready orders. The handlers let only Arturo and Michael in.
-ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | purchase_orders.ROUTES
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | coconut_containers.ROUTES | purchase_orders.ROUTES
 # 125: pallet entry for an order (card B28). Any named person may look; the handlers let only Arturo and Michael enter.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | pallet_entry.ROUTES
 
@@ -3243,7 +3245,7 @@ SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_ti
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
                        | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES
-                       | purchase_requests.ROUTES | stock_check.ROUTES | stock_counts.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | purchase_orders.ROUTES
+                       | purchase_requests.ROUTES | stock_check.ROUTES | ingredient_staging.ROUTES | stock_counts.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | coconut_containers.ROUTES | purchase_orders.ROUTES
                        | pallet_entry.ROUTES)
 # A person tapped on an approved browser may open the BOL photo linked to a receipt.
 SELECTION_ALLOWLIST = SELECTION_ALLOWLIST | receiving_form.PHOTO_ROUTES
@@ -9487,6 +9489,8 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
     trace_inputs = []  # (lot_id, 'input', -qty) mirroring each ILC row
     lot_overrides = req.get_lot_overrides()
 
+    managed = ingredient_staging.tracked(cur) if input_plan is None and ingredient_staging.active(cur) else set()
+    legacy_shortages = []
     all_formula_ids = [ing['ingredient_product_id'] for ing in formula]
     ing_names = {}
     if all_formula_ids:
@@ -9530,6 +9534,23 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
             override_code = lot_overrides[str(ing_id)]
             cur.execute("SELECT l.id, l.lot_code FROM lots l WHERE l.product_id = %s AND LOWER(l.lot_code) = LOWER(%s)", (ing_id, override_code))
             override_lot = cur.fetchone()
+        if ing_id in managed:
+            # Same staged quantities and nonblocking shortage as a Make ticket.
+            import ticket_actions
+            api = sys.modules[__name__]
+            cur.execute("SELECT id FROM lots WHERE product_id=%s ORDER BY id FOR UPDATE", (ing_id,))
+            cur.fetchall()
+            pins = {ing_id: override_lot['id']} if override_lot else {}
+            plan = ticket_actions.choose_inputs(api, cur, {ing_id: needed}, pins, staged=True, at=occurred_at, batch=product)
+            states = [ticket_actions.lot(api, cur, i['lot_id']) for i in plan]
+            required = kosher_oats.required_tier(cur, product, ing_id)
+            if not pins and required and any(s['kosher_tier'] != required for s in states):
+                raise HTTPException(409, 'Choose the actual oats lot on Make so the hold can be recorded.')
+            legacy_shortages.extend(ingredient_staging.shortages(cur, plan, states, exceptions_enforcement, occurred_at))
+            consumed = _post_prepared_inputs(cur, txn_id, ing_id, needed, plan)
+            trace_inputs.extend((r['lot_id'], 'input', -r['consumed_lb']) for r in consumed)
+            consumed_by_ingredient[ing_id].update(total_consumed_lb=needed, lots=consumed)
+            continue
         if override_lot:
             cur.execute("SELECT id FROM lots WHERE id = %s FOR UPDATE", (override_lot['id'],))
             available = validate_lot_deduction(cur, override_lot['id'], override_lot['lot_code'], needed)
@@ -9588,6 +9609,21 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
         output_lot_id=output_lot_id, override=kosher_override, request=request, ticket_id=ticket_id,
         receipt_number=receipt_number, exclude_product_ids=[product['id']])
 
+    # Staging evidence must never undo the Make's stock or canonical trace.
+    cur.execute('SAVEPOINT make_staging_sp')
+    try:
+        ingredient_staging.consume(cur, txn_id, trace_inputs, occurred_at)
+    except Exception as exc:
+        cur.execute('ROLLBACK TO SAVEPOINT make_staging_sp')
+        logger.exception('STAGING_CONSUME_FAILED Make #%s', txn_id)
+        try:
+            ingredient_staging.record_fault(cur, txn_id, txn_row['occurred_at'], exc, logger)
+        except Exception:
+            cur.execute('ROLLBACK TO SAVEPOINT make_staging_sp')
+            logger.exception('STAGING_FAULT_RECORD_FAILED Make #%s', txn_id)
+    finally:
+        cur.execute('RELEASE SAVEPOINT make_staging_sp')
+
     # Trace emission (§4): after every transaction_lines/ILC
     # write, fail-hard. /make has no allocation side-writes.
     if trace_emit_enabled():
@@ -9616,6 +9652,10 @@ def _make_commit_core(cur, req, request, occurred_at, created_at_source, *, prod
         "ingredients_consumed_grouped": list(consumed_by_ingredient.values()),
         "message": f"Produced {_fmt_quantity(total_output)} lb as lot {lot_code}"
     }
+    if legacy_shortages:
+        response['shortages'] = exceptions_enforcement.record_shortages(
+            cur, txn_id, legacy_shortages, ticket_id=None, receipt_number=None, action='make',
+            actor_id=_entered_by_actor_id(request))
     if weighed_difference_pct is not None:
         response.update(weighed_output_lb=total_output, standard_output_lb=standard_output,
                         weighed_difference_pct=weighed_difference_pct)
@@ -10685,6 +10725,8 @@ def _append_transaction_correction(
         batch_yield.refuse_direct_correction(cur, transaction_id, event_type)
     if event_type == "restore" and current_status != "voided":
         raise HTTPException(400, f"Transaction #{transaction_id} is not voided")
+    if event_type == "restore" and transaction["type"] == "receive":
+        coconut_containers.check_restore(cur, transaction_id)
     if event_type == "restore" and transaction["type"] == "pack":
         # ...and a settling pack comes back only while that is still safe for its batch.
         batch_yield.refuse_unsafe_restore(sys.modules[__name__], cur, transaction_id)
@@ -11729,11 +11771,14 @@ def trace_supplier_lot(supplier_lot_code: str, product_id: Optional[int] = Query
             if product_id is not None:
                 query += " AND l.product_id = %s"
                 params.append(product_id)
+            possible = ingredient_staging.recall_batches(cur, supplier_lot_code, product_id)
+            # Exposure for a staged-only label is listed separately. Never add the
+            # entire container to that label's receipt and production totals.
             query += " ORDER BY lot_code"
             cur.execute(query, params)
             matched_lots = cur.fetchall()
 
-            if not matched_lots:
+            if not matched_lots and not possible:
                 raise HTTPException(status_code=404,
                     detail=f"No internal lots found for supplier lot code '{supplier_lot_code}'")
 
@@ -11846,6 +11891,9 @@ def trace_supplier_lot(supplier_lot_code: str, product_id: Optional[int] = Query
             return {
                 "supplier_lot_code": supplier_lot_code,
                 "matched_internal_lots": results,
+                **({'possible_staged_batches': possible,
+                    'staging_assumption': 'First staged, first used is an assumption. Include all labels present.'}
+                   if possible else {}),
                 "total_exposure_summary": {
                     "total_received_lb": total_received,
                     "total_in_production_lb": total_in_production,
@@ -22648,6 +22696,7 @@ purchase_requests.register_routes(app, sys.modules[__name__])
 stock_check.register_routes(app, sys.modules[__name__])
 # Counts: /stock-counts list, batches since the count before, matching count, review (migration 116).
 stock_counts.register_routes(app, sys.modules[__name__])
+ingredient_staging.register_routes(app, sys.modules[__name__])
 ready_check.register_routes(app, sys.modules[__name__])
 supplier_joins.register_routes(app, sys.modules[__name__])
 order_drafts.register_routes(app, sys.modules[__name__])

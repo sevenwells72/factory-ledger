@@ -684,7 +684,11 @@ def shortage_warnings(draft):
         before, used, short = (quantity(s[k]) for k in ('on_hand_lb', 'needed_lb', 'short_lb'))
         after = quantity(s.get('balance_after_lb', float(s['on_hand_lb']) - float(s['needed_lb'])))
         name, code = s['product_name'], s['lot_code']
-        if float(s['on_hand_lb']) > 0:
+        if 'staged_lb' in s:
+            staged = quantity(s['staged_lb'])
+            en = f'{name} lot {code} has {staged} lb staged. This entry uses {used} lb, {short} lb over.'
+            es = f'{name} lote {code} tiene {staged} lb preparadas. Se usan {used} lb, {short} lb de más.'
+        elif float(s['on_hand_lb']) > 0:
             en = (f'{name} lot {code} has {before} lb on the books; this entry uses {used} lb, '
                   f'{short} lb more than the lot has.')
             es = (f'{name} lote {code} tiene {before} lb en el sistema; esta entrada usa {used} lb, '
@@ -716,6 +720,8 @@ def record_shortages(cur, transaction_id, shortages, *, ticket_id, receipt_numbe
         detail = {'short_lb': s['short_lb'], 'needed_lb': s['needed_lb'], 'on_hand_before_lb': s['on_hand_lb'],
                   'balance_after_lb': s['balance_after_lb'], 'action': action, 'entered_by_actor_id': actor_id,
                   'clock': f'{BUSINESS_DAYS["SHORTAGE"]} business days; Mon–Fri; entry date excluded; 23:59 America/New_York'}
+        if 'staged_lb' in s:
+            detail['staged_lb'] = s['staged_lb']
         cur.execute('''INSERT INTO exceptions(kind,status,severity,product_id,lot_id,transaction_id,receipt_number,
                            ticket_id,detail,owner_actor_id,opened_at,due_at)
                        VALUES ('SHORTAGE','open','warn',%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id''',
