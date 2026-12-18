@@ -90,18 +90,25 @@ def context(api, cur, txn, *, lock=False, split=False, actor=None, event='void',
     if lock:
         api._lock_sales_order_lines(cur, oid)
     ctx = {**row, 'order_number': order['order_number'], 'txn': txn, 'targets':sorted(r['line_id'] for r in rows)}
-    if split:
-        return ctx   # The separate two-order guard has already checked both snapshots.
+    if split and not split.get('review'):
+        return ctx
+    if split and split['reopen']:
+        order=dict(order,state='open',status=split['before_order']['status'])
     events = changes(cur, order, row['created_at'])
     lines, status = plan(cur, order, ctx, txn, event == 'restore')
     affected = {l['id'] for l in lines if l['affected']}
     events = [e for e in events if not e['fields'].get('line_id') or e['fields']['line_id'] in affected]
     excess = any(l['over'] for l in lines)
-    if events or excess or (event == 'restore' and (preview or approved)):
+    if split or events or excess or (event == 'restore' and (preview or approved)):
         if not michael(cur,actor):
+            if split:
+                errors.fail(409,'BALANCE_CHANGED','The linked orders changed. Ask Michael to review both before voiding.',
+                            message_es='Cambiaron los pedidos vinculados. Pide a Michael que revise ambos antes de anular.')
             review()
         import write_tickets as wt
         data = dict(order=order, lines=lines, changes=events, status=status, event=event, txn=txn)
+        if split:
+            data['split']=split['review']
         stamp = wt.canonical_hash(wt.json_value(api, data))
         if preview:
             ctx['review_hash'] = stamp
@@ -150,6 +157,11 @@ def summary(api, data):
             return (en,es)[i]
         action = t('Restore','Restaurar') if restore else t('Void','Anular')
         parts = [f"{action} #{data['txn']} · {order['order_number']}"]
+        if data.get('split'):
+            child=data['split']['balance']
+            effect=t('Cancel linked balance','Cancelar saldo vinculado') if child['state']=='open' else t('Keep linked order','Mantener pedido vinculado')
+            parts.append(effect+' '+child['order_number']+' · '+order_notices.status_words(child['state'])[i])
+            parts.extend(f"#{l['id']} · {l['quantity_lb']} lb" for l in child['lines'])
         if data['changes']:
             parts.append(t('Changes after shipping','Cambios después del envío'))
         for change in data['changes']:

@@ -313,6 +313,13 @@ def test_commit_route_preserves_already_fulfilled_409s(db_cursor, ship_order_db)
     assert line_exc.value.status_code == 409
     assert line_exc.value.detail["error_code"] == "LINE_ALREADY_FULFILLED"
 
+    # Inside the retry window the same body must replay, even on a fulfilled order.
+    replay = commit_ship_order(request=_StubRequest(), order_id=seeded["order_id"],
+                               req=CommitShipOrderRequest(ship_all=True), _=True)
+    assert replay["idempotent_replay"] is True
+    db_cursor.execute("UPDATE ship_order_commit_receipts SET created_at=created_at-interval '11 minutes' "
+                      "WHERE sales_order_id=%s", (seeded["order_id"],))
+    assert db_cursor.rowcount == 1
     with pytest.raises(HTTPException) as order_exc:
         commit_ship_order(
             request=_StubRequest(),

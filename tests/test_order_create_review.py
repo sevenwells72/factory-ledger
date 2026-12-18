@@ -134,6 +134,11 @@ def test_legacy_stuck_partial_order_finishes_without_new_shipment(
     url = f"/sales/orders/{created['order_id']}/ship"
     stock(db_cursor, catalog[1][0], 40)
     assert client.post(url, json={'mode': 'commit', 'ship_all': True}).status_code == 200
+    # A legacy shipment predates the ten-minute retry window (088). An immediate
+    # second ship_all correctly returns its original receipt without editing state.
+    db_cursor.execute("UPDATE ship_order_commit_receipts SET created_at=created_at-interval '11 minutes' "
+                      "WHERE sales_order_id=%s", (created['order_id'],))
+    assert db_cursor.rowcount == 1
     # Persist the exact pre-fix stuck state: partial status but nothing remaining.
     db_cursor.execute('UPDATE sales_order_lines SET quantity_lb=40 WHERE id=%s', (line_id,))
     before = counts(db_cursor)

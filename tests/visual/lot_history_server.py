@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 url = os.environ.get('TEST_DATABASE_URL', 'postgresql://localhost:5432/factory_ledger_test')
 parsed = urlparse(url)
-assert parsed.hostname in ('localhost', '127.0.0.1') and parsed.path == '/factory_ledger_test'
+assert not parsed.query and parsed.hostname in ('localhost', '127.0.0.1') and parsed.path.startswith('/factory_ledger_test') and parsed.path[1:].isidentifier()
 os.environ['DATABASE_URL'] = url
 os.environ['DASHBOARD_API_KEY'] = 'lot-history-browser-key'
 os.environ['API_KEY'] = 'lot-history-browser-owner'
