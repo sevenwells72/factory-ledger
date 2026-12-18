@@ -18369,7 +18369,8 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
                 # rows, a few lots per row; the product and its two quantities stay on the first row only.
                 LOTS_PER_ROW = 5
                 lots_by_product = {}
-                for alloc in line_allocations:
+                # Grouped by product by packing_list.lots_by_product, which the print record's fingerprint reads too.
+                for alloc in (a for group in packing_list.lots_by_product(line_allocations).values() for a in group):
                     cell = []
                     lots_by_product.setdefault(alloc['product_name'], []).append(cell)
                     cell.append(Paragraph(alloc['lot_code'], style_table_cell_bold if alloc['lot_code'] == 'INSUFFICIENT' else style_table_cell))

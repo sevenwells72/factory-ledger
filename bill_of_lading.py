@@ -186,15 +186,17 @@ def slip_shown(order, lots, pallets):
     if not pallets:                              # the slip of before: one row for each lot, with its quantity
         return {'order': head, 'lots': [[a['product_name'], a['lot_code'], a.get('supplier_lot_code') if real(a) else None,
                                          a['qty_display'], a.get('batch_hint')] for a in lots]}
-    after, printed_products = pallets['after_shipment'], {row['product'] for row in pallets['rows']}
+    after, grouped = pallets['after_shipment'], packing_list.lots_by_product(lots)
     block = lambda rows: [[r['pallet_number'], r['product'], r['label_date'], r['count']] for r in rows]
+    # The rows as they are drawn: each product once, with its two quantities and, under it, its lots in the
+    # renderer's own grouping (not in the order of the order's lines). A lot's own pounds are printed only once
+    # a shipment stands; a product without a lot prints "N/A"; lots of a product with no row are not printed.
+    lot = lambda a: [a['lot_code'], a.get('supplier_lot_code') if real(a) else None,
+                     a['qty_display'].split(' \u00b7 ')[0] if real(a) and after else None, a.get('batch_hint')]
     return {'order': head, 'after_shipment': after,
-            # A lot's own pounds are printed only once a shipment stands; lots of a product with no row are not printed.
-            'lots': [[a['product_name'], a['lot_code'], a.get('supplier_lot_code') if real(a) else None,
-                      a['qty_display'].split(' \u00b7 ')[0] if real(a) and after else None, a.get('batch_hint')]
-                     for a in lots if a['product_name'] in printed_products],
-            'rows': [[row['product'], row['ordered'], row['shipped']] for row in pallets['rows']], 'notes': list(pallets['notes']),
-            'pallets': block(pallets['pallets']), 'pallets_left': block(pallets['pallets_left'])}
+            'rows': [[row['product'], row['ordered'], row['shipped'], [lot(a) for a in grouped.get(row['product'], [])] or [['N/A', None, None, None]]]
+                     for row in pallets['rows']],
+            'notes': list(pallets['notes']), 'pallets': block(pallets['pallets']), 'pallets_left': block(pallets['pallets_left'])}
 
 
 def record_slip(api, cur, request, order_id, recording, order_state, shown, pallet_version):

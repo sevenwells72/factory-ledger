@@ -91,6 +91,16 @@ def _pallet_row(e, lb):
             'count': _count(lb / e['each_lb'], e['unit'])}
 
 
+def lots_by_product(line_allocations):
+    """The slip's lot lines grouped as the slip with pallets prints them: under their product, in the order
+    they were found. The renderer (`main.py::def generate_packing_slip`) and the slip's fingerprint
+    (`bill_of_lading.slip_shown`) both read this, so they cannot drift apart."""
+    grouped = {}
+    for alloc in line_allocations:
+        grouped.setdefault(alloc['product_name'], []).append(alloc)
+    return grouped
+
+
 def build(cur, order_id):
     """What the slip prints from the pallet entry, or None when the slip stays as it was."""
     if not pallet_entry.active(cur):

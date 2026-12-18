@@ -502,11 +502,34 @@ def test_the_slip_fingerprint_is_exactly_what_the_slip_shows(client, db_cursor, 
                'pallets': [{'pallet_number': 1, 'product': 'Granola', 'label_date': 'No date on label', 'count': '4 cases'}]}
     shown = bill_of_lading.slip_shown(head, [lot, {**lot, 'product_name': 'Not on a row'}], pallets)
     assert shown == {'order': ['SO-1', '', 'TBD', '', 'Sample', 'Address on file'], 'after_shipment': False,
-                     'lots': [['Granola', 'L-1', 'S-9', None, None]], 'rows': [['Granola', '4 cases (100 lb)', '4 cases (100 lb)']], 'notes': [],
+                     'rows': [['Granola', '4 cases (100 lb)', '4 cases (100 lb)', [['L-1', 'S-9', None, None]]]], 'notes': [],
                      'pallets': [[1, 'Granola', 'No date on label', '4 cases']], 'pallets_left': []}
     assert shown == bill_of_lading.slip_shown(head, [{**lot, 'qty_display': '75 lb \u00b7 3 units'}], {**pallets, 'pallet_version': 'xyz', 'status': 'short'})
-    assert bill_of_lading.slip_shown(head, [lot], {**pallets, 'after_shipment': True})['lots'] == [['Granola', 'L-1', 'S-9', '100 lb', None]]
+    assert bill_of_lading.slip_shown(head, [lot], {**pallets, 'after_shipment': True})['rows'][0][3] == [['L-1', 'S-9', '100 lb', None]]
+    assert bill_of_lading.slip_shown(head, [], pallets)['rows'][0][3] == [['N/A', None, None, None]]
     assert bill_of_lading.slip_shown(head, [lot], None) == {'order': shown['order'], 'lots': [['Granola', 'L-1', 'S-9', '100 lb \u00b7 4 units', None]]}
+
+
+def test_the_slip_fingerprint_groups_the_lots_by_product_as_the_paper_does():
+    # Order lines A, B, A; then B is cancelled and added again: A, A, B. The paper groups the lots under their
+    # product, so both slips print the same text, and both must have the same fingerprint.
+    head = {'order_number': 'SO-1', 'order_date': None, 'requested_ship_date': None, 'notes': None, 'customer_name': 'Sample', 'customer_address': None}
+    lot = lambda product, code: {'product_name': product, 'lot_code': code, 'supplier_lot_code': None, 'qty_display': '50 lb \u00b7 2 units'}
+    pallets = {'after_shipment': False, 'status': 'matches', 'pallet_version': 'abc', 'notes': [], 'pallets_left': [], 'pallets': [],
+               'rows': [{'product_id': 1, 'product': 'A', 'ordered': '4 cases', 'shipped': '4 cases'},
+                        {'product_id': 2, 'product': 'B', 'ordered': '2 cases', 'shipped': '2 cases'}]}
+    a_b_a = bill_of_lading.slip_shown(head, [lot('A', 'A-1'), lot('B', 'B-1'), lot('A', 'A-2')], pallets)
+    a_a_b = bill_of_lading.slip_shown(head, [lot('A', 'A-1'), lot('A', 'A-2'), lot('B', 'B-1')], pallets)
+    assert a_b_a == a_a_b and bill_of_lading.fingerprint({'slip': a_b_a}) == bill_of_lading.fingerprint({'slip': a_a_b})
+    assert [(row[0], [cell[0] for cell in row[3]]) for row in a_b_a['rows']] == [('A', ['A-1', 'A-2']), ('B', ['B-1'])]
+    # Within a product the order of the lots is printed, so it counts.
+    assert a_b_a != bill_of_lading.slip_shown(head, [lot('A', 'A-2'), lot('B', 'B-1'), lot('A', 'A-1')], pallets)
+    # The renderer and the fingerprint read the same grouping.
+    assert 'packing_list.lots_by_product(line_allocations)' in inspect.getsource(main.generate_packing_slip)
+    assert 'packing_list.lots_by_product(lots)' in inspect.getsource(bill_of_lading.slip_shown)
+    # The slip without pallets prints one row for each lot in line order: there the order is on the paper.
+    assert bill_of_lading.slip_shown(head, [lot('A', 'A-1'), lot('B', 'B-1'), lot('A', 'A-2')], None) != bill_of_lading.slip_shown(
+        head, [lot('A', 'A-1'), lot('A', 'A-2'), lot('B', 'B-1')], None)
 
 
 class Watched:
