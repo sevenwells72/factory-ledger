@@ -35,3 +35,16 @@ Michael was shown these as recommendations by Claude (cloud coordinator chat) an
 | WAITING-ON-PEOPLE.md | Message to Arturo | Send it today. Michael sends it. |
 
 Also decided: the rule in `COMPLETION-MODE.md` section 3 to re-read every review comment before merging (after pull request 445 was merged eight minutes after a review said not to release).
+
+
+## Stock and lot corrections approved by Michael, December 18, 9:35 AM
+
+From Arturo's answers and Claude's best guesses (see `WAITING-ON-PEOPLE.md`). Michael answered "yes to all". Each is recorded as a new correction carrying Michael's name and the reason; no transaction is edited.
+
+1. Monk Fruit: 26-10-28-FOUND-002 from 55 lb to 0; 26-08-26-HONI-001 (Honix, supplier lot 20260305001W) from 0 to 80 lb.
+2. Flax Seed 26-10-12-DUTC-003: from 50 lb to 69 lb.
+3. Dried Cranberries 101726: from 49 lb to 75 lb; supplier lot "LOT-MFG May 21 26" (best guess on the count).
+4. Rice Flour 26-10-30-DUTC-001: from 40 lb to 75 lb.
+5. Coconut Macaroon 6086: from 10,191 lb to 10,000 lb (400 full 25 lb bags); supplier lot "6086" corrected to "6086L".
+6. Pumpkin Seeds 26-06-29-DUTC-002: from -136 lb to 13.6 lb; supplier lot "55472" corrected to "SW25066/04" (best guess that the photographed box is this lot); closes shortage 25 of December 14.
+
