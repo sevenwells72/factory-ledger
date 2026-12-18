@@ -353,3 +353,20 @@ def test_the_migration_runs_twice_and_its_undo_keeps_recorded_counts(client, db_
     with pytest.raises(psycopg2.errors.RaiseException, match='counts on record'):
         db_cursor.execute(DOWN.read_text())
     db_cursor.execute('ROLLBACK TO SAVEPOINT undo')
+
+
+@pytest.mark.parametrize('before,delta,expected', [(240,25,True),(250,-25,False),(100,24.99,False),
+                                                   (0,25,True),(240,-25,True),(6000,501,True)])
+def test_count_email_threshold(client, db_cursor, items, actors, on, monkeypatch, before, delta, expected):
+    import adjustment_alerts as alerts
+    monkeypatch.setattr(alerts, 'kick', lambda *a: None)
+    offset = before - book(items, db_cursor)
+    if offset:
+        count(client, items, before, actors['floor']['key'])
+    _, done = count(client, items, before + delta, actors['floor']['key'])
+    db_cursor.execute('SELECT * FROM adjustment_alerts WHERE transaction_id=%s', (done['transaction_id'],))
+    rows = db_cursor.fetchall()
+    assert len(rows) == int(expected)
+    if expected:
+        text = alerts.compose(alerts.facts(db_cursor, rows[0]))['text']
+        assert ('10%' in text) == (abs(delta) <= 500)

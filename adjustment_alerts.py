@@ -75,6 +75,16 @@ def _mirror(api, cur, alert):
         logger.exception('PERSON_NOTICE mirror failed kind=%s (alert and post preserved)', alert.get('kind'))
 
 
+def count_difference(cur, transaction_id, lb):
+    """Use the immutable count snapshot. Never compare with today's stock."""
+    import stock_counts
+    if lb is None or abs(lb) < 25 or not stock_counts.active(cur):
+        return False
+    cur.execute("""SELECT 1 FROM stock_counts WHERE transaction_id=%s
+                   AND abs(counted_lb - expected_lb)*10 > abs(expected_lb)""", (transaction_id,))
+    return bool(cur.fetchone())
+
+
 def queue_if_large(api, cur, transaction_id, action, product, quantity, uom=None):
     """Queue the owner email when this correction is over 500 lb. Returns True when queued.
 
@@ -90,7 +100,7 @@ def queue_if_large(api, cur, transaction_id, action, product, quantity, uom=None
     try:
         if a3b.destination_rules(cur):
             _, lb = a3b.correction_lb(api, action, product, quantity, uom)
-            if a3b.is_large(lb):
+            if a3b.is_large(lb) or (action == 'adjust' and count_difference(cur, transaction_id, lb)):
                 cur.execute('''INSERT INTO adjustment_alerts(transaction_id, action, lb) VALUES (%s,%s,%s)
                                ON CONFLICT (transaction_id) DO NOTHING''', (transaction_id, action, lb))
                 queued = True
@@ -314,6 +324,7 @@ def facts(cur, alert, env=None):
     link = f'{base}/receipt.html?number={tx["receipt_number"]}' if tx['receipt_number'] else None
     note = (tx['notes'] or '').strip()
     return {
+        'count_difference': not a3b.is_large(float(alert['lb'])),
         'transaction_id': tx['id'], 'receipt_number': tx['receipt_number'],
         'product': ', '.join(dict.fromkeys(line['product_name'] for line in lines)) or 'unknown product',
         'lot': ', '.join(dict.fromkeys(line['lot_code'] or '?' for line in lines)) or 'unknown lot',
@@ -349,6 +360,9 @@ def compose(item, env=None):
         subject = f'{tag}Large wrong-lot correction: {item["product"]}, {item["change"]}'
     intro = (f'An inventory adjustment over {int(a3b.LARGE_CORRECTION_LB)} lb was recorded. It counted in stock right away; '
              'nothing is waiting for your approval.')
+    if item.get('count_difference'):
+        intro = ('The count changed this lot by at least 25 lb and more than 10% of its previous balance. '
+                 'The correction is already recorded.')
     rows = [(label, item[key]) for label, key in _ROWS if item.get(key)]
     if not item['still_counts']:
         rows.append(('Status', 'This entry has since been voided.'))
