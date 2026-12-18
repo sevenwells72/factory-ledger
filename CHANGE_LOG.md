@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-12-17 19:34 — Completion mode: questions go to GitHub issues and an hourly question desk; no session waits in chat
+- **File(s) changed:** `docs/process/COMPLETION-MODE.md`
+- **What changed:** Added section 8: a session with a question opens a GitHub issue labelled question, keeps working with the most cautious choice, and checks back. An hourly Claude question desk answers from recorded decisions and labels the rest needs-michael. Releases, production database changes, stock corrections, owner-only buttons, messages and new business rules are never answered by the desk. Documents only.
+- **Why:** Michael asked on 2026-12-17 that all jobs run without him and that questions be answered by an agent that knows his decisions. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
+
+---
+
+## 2026-12-17 19:26 — Master tracker: Michael's decision on B41 (only Arturo is notified)
+- **File(s) changed:** `docs/process/MASTER-TRACKER.md`
+- **What changed:** B41 note: coconut bags not on the container list, or more than arrived, are saved with a warning; only Arturo gets the note, Luz is not notified. Documents only.
+- **Why:** Michael decided this on 2026-12-17. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
+
+---
+
+## 2026-12-17 19:23 — Bring the requirements audits and the 81-item build list into main
+- **File(s) changed:** `docs/audits/build-list.md`, `docs/audits/audit-1-purchasing.md to audit-8-repeating.md`
+- **What changed:** Copied the eight requirements audits and build-list.md from closed pull request 256 into docs/audits/. They define requirements B01 to B81 that docs/process/MASTER-TRACKER.md tracks. Documents only.
+- **Why:** Agents working from main could not find the build list the tracker refers to. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
+
+---
+
 ## 2026-12-17 18:35 — Master tracker: Michael's decisions on B59, B60 and the five deferred order intake items
 - **File(s) changed:** `docs/process/MASTER-TRACKER.md`
 - **What changed:** B59: email when a count correction is over 10 percent of the lot, not under 25 lb. B60: replaced, the late mark stays on every late entry. B31, B35, B44, B46 and B73 are deferred until the rest is live, not dropped. Documents only.
