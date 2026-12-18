@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 19:34 — Completion mode: questions go to GitHub issues and an hourly question desk; no session waits in chat
+- **File(s) changed:** `docs/process/COMPLETION-MODE.md`
+- **What changed:** Added section 8: a session with a question opens a GitHub issue labelled question, keeps working with the most cautious choice, and checks back. An hourly Claude question desk answers from recorded decisions and labels the rest needs-michael. Releases, production database changes, stock corrections, owner-only buttons, messages and new business rules are never answered by the desk. Documents only.
+- **Why:** Michael asked on 2026-12-17 that all jobs run without him and that questions be answered by an agent that knows his decisions. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
+
+---
+
 ## 2026-12-17 19:26 — Master tracker: Michael's decision on B41 (only Arturo is notified)
 - **File(s) changed:** `docs/process/MASTER-TRACKER.md`
 - **What changed:** B41 note: coconut bags not on the container list, or more than arrived, are saved with a warning; only Arturo gets the note, Luz is not notified. Documents only.
