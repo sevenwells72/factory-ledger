@@ -99,6 +99,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
   - Retry guard: `main.py::def _ship_order_retry_guard` (migration `migrations/088_ship_order_idempotency.sql`)
   - `ship_tickets.py` — shipping paper type, number and explicitly unnumbered papers. The order or allocated receipt supplies the internal reference. Existing BOL text fields carry the label through shipping and recall.
   - `ship_proof.py` (migration `migrations/107_ship_proof_required.sql`): with the 107 marker a ship ticket records only with a photo of the signed BOL, pickup receipt or packing slip, or "No signed copy" plus a typed note (shipment `proof_status='no_signed_copy'`, NO_SIGNED_COPY exception owned by Luz). `main.py::def ship` and `main.py::def ship_order` refuse commit mode (`ship_proof.refuse_legacy`). UI: No signed copy choice in `dashboard/entry.js`. Off until the 107 marker exists.
+  - Supplier lot on the Ship lot list (B54, display and search only): `GET /ship/lots` adds `supplier_lot` to a choice that has one (`supplier_codes.py::def for_pick_list`: one number, a pooled list, or "No lot on label"; nothing for a lot without one). `dashboard/entry.js::const shipSupplier` writes it beside the CNS lot code and `dashboard/entry.js::const shipLotMatches` lets the search box above the list find a lot by either number. The shipment still carries only the lot and its pounds.
 - Tests: `tests/test_ship_*`
 - Risk: **High**
 

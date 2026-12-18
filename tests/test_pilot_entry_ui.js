@@ -645,3 +645,37 @@ for(const lang of ['en','es'])test('Ship sends paper choices separately from pro
   assert.equal('bol_reference' in b,false);assert.equal('no_signed_copy_note' in b,false);
   none.checked=false;none.onchange();assert.equal(h.field('bol_reference').required,true);
 });
+// B54: bags sold as they arrived. The Ship lot list shows the supplier lot beside the CNS lot code and finds a lot by it.
+const b54Lots=()=>[
+  {lot_id:21,lot_code:'26-09-24-ABCD-001',available_lb:1250,supplier_lot:{kind:'supplier',code:'4471B'}},
+  {lot_id:22,lot_code:'26-10-02-ABCD-001',available_lb:500,supplier_lot:{kind:'supplier',code:'4471B'}},
+  {lot_id:23,lot_code:'26-10-09-ABCD-001',available_lb:300,supplier_lot:{kind:'no_lot'}},
+  {lot_id:24,lot_code:'26-10-16-ABCD-001',available_lb:200},
+  {lot_id:25,lot_code:'26-10-23-ABCD-001',available_lb:900,supplier_lot:{kind:'pooled',codes:['77-A','88-B']}}];
+async function b54(){const h=await harness();h.setStock(async()=>({lots:b54Lots()}));await h.standalone();const scope=h.manual(h.find(node=>node.dataset.shipLots));
+  const select=()=>h.field('shipment_lot_id',scope),search=h.field('shipment_lot_search',scope),type=text=>{search.value=text;search.oninput();},note=()=>h.find(node=>node.dataset.shipLotSearch!==undefined,scope).children[0]?.labels;
+  return {h,scope,select,search,type,note,ids:()=>select().children.map(option=>option.value)};}
+test('ship lot list shows the supplier lot beside the CNS lot code, in both languages',async()=>{
+  const {h,scope,select}=await b54(),texts=select().children.map(option=>option.labels);
+  assert.deepEqual(texts[0],['26-09-24-ABCD-001 · supplier lot 4471B · 1,250 lb available','26-09-24-ABCD-001 · lote del proveedor 4471B · 1,250 lb disponibles']);
+  assert.deepEqual(texts[2],['26-10-09-ABCD-001 · No lot on label · 300 lb available','26-10-09-ABCD-001 · Sin lote en la etiqueta · 300 lb disponibles']);
+  assert.deepEqual(texts[3],['26-10-16-ABCD-001 · 200 lb available','26-10-16-ABCD-001 · 200 lb disponibles'],'no supplier lot information: nothing extra, nothing made up');
+  assert.deepEqual(texts[4],['26-10-23-ABCD-001 · supplier lots 77-A, 88-B (pooled) · 900 lb available','26-10-23-ABCD-001 · lotes del proveedor 77-A, 88-B (mezclado) · 900 lb disponibles'],'pooled stock lists every number');
+  assert.deepEqual(select().children.map(option=>option.value),['21','22','23','24','25'],'the order FL sent (oldest first) is kept');
+  assert.deepEqual(h.find(node=>node.dataset.selectedShipLot!==undefined,scope).children[0].labels,texts[0]);
+});
+test('typing a supplier lot number finds every CNS lot that carries it and picks nothing by itself',async()=>{
+  const {h,select,type,note,ids}=await b54();h.selectLot(24,40,h.find(node=>node.dataset.shipLots));
+  type('4471b');assert.deepEqual(ids(),['21','22','24'],'both lots with that number, plus the lot already chosen');assert.equal(select().value,'24','the search never changes the chosen lot');
+  assert.match(note()[0],/^2 lots have that number/);assert.match(note()[1],/^2 lotes tienen ese número/);
+  type('88 b');assert.deepEqual(ids(),['25','24'].sort(),'a number on a pooled lot finds it');assert.match(note()[0],/^1 lot has that number/);
+  type('10-09');assert.deepEqual(ids(),['23','24'],'the CNS lot code still works');
+  type('label');assert.deepEqual(ids(),['21','22','23','24','25'],'"No lot on label" is not a number to search');assert.match(note()[0],/^No available lot/);
+  type('');assert.deepEqual(ids(),['21','22','23','24','25']);assert.equal(note(),undefined);assert.equal(select().value,'24');
+  h.submit();assert.deepEqual(h.failures,[]);assert.deepEqual(h.tickets[0].body.lot_allocations,[{lot_id:24,quantity_lb:40}],'the draft request carries only the lot and pounds, as before');
+});
+test('the lot found by its supplier number is recorded only after the person chooses it',async()=>{
+  const {h,select,type}=await b54(),scope=h.find(node=>node.dataset.shipLots);type('4471B');assert.equal(select().value,'21');
+  h.selectLot(22,40,scope);h.submit();assert.deepEqual(h.failures,[]);assert.deepEqual(h.tickets[0].body.lot_allocations,[{lot_id:22,quantity_lb:40}]);
+  assert.equal(JSON.stringify(h.tickets[0].body).includes('4471B'),false,'the supplier lot is never sent with the shipment');
+});
