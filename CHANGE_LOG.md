@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 08:41 — PR 435: daily packing and part-used crumb bags behind database switch 181
+- **File(s) changed:** `CHANGE_LOG.md`, `dashboard/entry.html`, `dashboard/entry.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`, `lot_holds.py`, `lot_trace.py`, `lot_trace_backward.py`, `main.py`, `migrations/181_packing_day.sql`, `migrations/down/181_packing_day_down.sql`, `packing_day.py`, `reconciliation.py`, `resolution.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_packing_day.py`, `tests/test_pilot_entry_ui.js`, `tests/test_update_notice.js`, `ticket_actions.py`, `write_tickets.py`
+- **What changed:** Merged current main and both upstream partial-bag commits. Marker 181 controls daily pouch lots, dates, emptied-bag counts, zero-pound posting, signed partial_lots, current-ledger recall/trace, hold propagation and reconciliation; off requests receive the same English/Spanish refusal. Recorded tickets and consumption facts remain intact: main-compatible ledger traces ignore zeros while off, legacy consumption recall keeps its saved association, and re-enabling restores trace-only links. Tests cover both states, no stock deduction for zero bags, void/restore, date lookup, replay and stale-draft refusal. Local validation: 102 Python and 172 non-browser JavaScript checks passed; architecture map and independent review clean. Consolidated to this single PR 435 entry on top of the exact main log.
+- **Why:** Michael requires routine changes to ship switched off, while preserving the part-used-bag work for issues 432 and 448 and keeping immutable recorded facts.
+
+---
+
 ## 2026-12-17 22:51 — Changelog row 424: pull request 360 (Needs Attention counts) live
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added row 424 recording the release of pull request 360 on 2026-12-17 10:48 PM ET (main a3c28be8, no database change, backup 2026-12-17-pre-360-a, live checks passed). Written by the releasing session on branch records/release-360 to ride in the next pull request into main.
