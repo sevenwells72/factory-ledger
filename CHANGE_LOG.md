@@ -1,5 +1,19 @@
 # Change Log
 
+## 2026-12-17 19:26 — Master tracker: Michael's decision on B41 (only Arturo is notified)
+- **File(s) changed:** `docs/process/MASTER-TRACKER.md`
+- **What changed:** B41 note: coconut bags not on the container list, or more than arrived, are saved with a warning; only Arturo gets the note, Luz is not notified. Documents only.
+- **Why:** Michael decided this on 2026-12-17. Written by Claude (cloud session) on his instruction; global log not written because this session is not on his Mac.
+
+---
+
+## 2026-12-17 19:23 — Bring the requirements audits and the 81-item build list into main
+- **File(s) changed:** `docs/audits/build-list.md`, `docs/audits/audit-1-purchasing.md to audit-8-repeating.md`
+- **What changed:** Copied the eight requirements audits and build-list.md from closed pull request 256 into docs/audits/. They define requirements B01 to B81 that docs/process/MASTER-TRACKER.md tracks. Documents only.
+- **Why:** Agents working from main could not find the build list the tracker refers to. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
+
+---
+
 ## 2026-12-17 19:16 — Record release group 2 (pull request 361, changelog row 421) and bring the weighed Make test repair up to date
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `WORK-QUEUE.md`
 - **What changed:** Row 421: release of 361 (357, 358, 359) on 2026-12-17 7:14 PM, merge commit b05a0a1f, no migration, TEST shipment TX 3346 recorded and voided; work queue groups 1 and 2 marked LIVE
