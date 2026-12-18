@@ -522,14 +522,12 @@ def ship_to_missing(cur, order_id):
     return bool(row and row['missing'])
 
 
-def contents(header, current):
-    """The bill as plain text ready to draw: the pallet lines, the totals and the weights. No lot, no price.
-
-    One rounding rule, so the totals are the sum of what is printed: every pallet line is first rounded
-    (pounds to four decimals), and the product counts, the case total and the weights are sums of those
-    rounded lines. A line counts cases only when it holds whole cases. A line that holds part of a case
-    (a shipment took the rest) prints its pounds, marked "part case", and adds to the pounds, not to the
-    cases: a case count on the bill is always a whole number."""
+def load(current):
+    """The pallet lines on the floor as the bill counts them: (the printed lines, {product id: {'product',
+    'cases', 'loose_lb', 'lb', 'case_weights'}}). The one place the papers turn pallet entries into cases and
+    pounds, from the case weight saved with each entry (never the catalog's weight of today); the pickup email
+    (order_confirmation.pickup_pallets) counts from the same figures. `case_weights`: the saved weights of
+    the product's whole-case lines."""
     lines, products = [], {}
     for e in sorted(current, key=lambda e: (e['pallet_number'], e['id'])):
         lb = Decimal(e['on_floor_lb']).quantize(pallet_entry.EPS)
@@ -538,12 +536,26 @@ def contents(header, current):
         count = packing_list._count(cases, 'cases') if whole else packing_list._count(lb, 'lb') + (' (part case)' if cases is not None else '')
         lines.append({'pallet_number': e['pallet_number'], 'product': e['product'], 'count': count,
                       'label_date': e['label_date'].isoformat() if e['label_date'] else packing_list.NO_DATE})
-        p = products.setdefault(e['product_id'], {'product': e['product'], 'cases': Decimal(0), 'loose_lb': Decimal(0), 'lb': Decimal(0)})
+        p = products.setdefault(e['product_id'], {'product': e['product'], 'cases': Decimal(0), 'loose_lb': Decimal(0), 'lb': Decimal(0),
+                                                  'case_weights': set()})
         if whole:
             p['cases'] += cases
+            p['case_weights'].add(Decimal(e['each_lb']))
         else:
             p['loose_lb'] += lb
         p['lb'] += lb                                            # cases times the case weight saved with the entry; pounds as entered
+    return lines, products
+
+
+def contents(header, current):
+    """The bill as plain text ready to draw: the pallet lines, the totals and the weights. No lot, no price.
+
+    One rounding rule, so the totals are the sum of what is printed: every pallet line is first rounded
+    (pounds to four decimals), and the product counts, the case total and the weights are sums of those
+    rounded lines. A line counts cases only when it holds whole cases. A line that holds part of a case
+    (a shipment took the rest) prints its pounds, marked "part case", and adds to the pounds, not to the
+    cases: a case count on the bill is always a whole number."""
+    lines, products = load(current)
     weights = sorted(products.values(), key=lambda p: p['product'])
     # The name and the whole address, wrapped to the ship-to block. `address_missing`: nothing is on file, and
     # the block says so with lines to write the address on.

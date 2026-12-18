@@ -91,3 +91,32 @@ def test_a_tick_by_hand_or_matching_pallets_is_as_before(client, db_cursor, on, 
     assert add(client, order, 3).status_code == 201
     view = get(client, path(order))
     assert view['ready'] and product_lines(view)[0].endswith(' — 4 cases')
+
+
+def test_cases_come_from_the_weight_saved_with_each_pallet_entry_like_the_bill(client, db_cursor, office, order):
+    """The review's example: two 25 lb cases are entered against the 100 lb order, the catalog's case weight
+    then becomes 50 lb, the short load is confirmed and approved. The bill lists two cases, 50 lb; so does the
+    email (it used to say one case, from today's catalog weight)."""
+    import order_confirmation
+    from tests.test_bill_of_lading import bill, text
+    assert add(client, order, 2).status_code == 201                      # two cases, saved as 25 lb each
+    db_cursor.execute('UPDATE products SET case_size_lb=50 WHERE id=%s', (order['food'],))
+    assert confirm(client, order).status_code == 201
+    assert approve(client, order).status_code == 201
+    assert status(client, order) == 'ready_short_approved'
+    printed_bill = text(bill(client, order))
+    assert '2 cases' in printed_bill and '50 lb' in printed_bill
+    lines = product_lines(get(client, path(order)))
+    assert len(lines) == 1 and lines[0].endswith(' — 2 cases'), lines
+    [counted] = order_confirmation.pickup_pallets(db_cursor, order['id'])
+    assert (counted['ordered_quantity'], counted['ordered_unit'], float(counted['quantity_lb'])) == (2, 'cases', 50)
+    # Entries of one product with different saved case weights: pounds, never a case count that mixes them.
+    db_cursor.execute('UPDATE sales_order_lines SET quantity_lb=200 WHERE id=%s', (order['line']['id'],))
+    assert add(client, order, 1, pallet_number=2).status_code == 201     # one more case, saved at today's 50 lb
+    [mixed] = order_confirmation.pickup_pallets(db_cursor, order['id'])
+    assert (mixed['ordered_quantity'], mixed['ordered_unit'], float(mixed['quantity_lb'])) == (None, 'lb', 100)
+    assert order_confirmation.products([mixed])[0].endswith(' — 100 lb')
+    # The email counts with the papers' own function, not with a calculation of its own.
+    import inspect
+    assert 'bill_of_lading.load(current)' in inspect.getsource(order_confirmation.pickup_pallets)
+    assert 'lines, products = load(current)' in inspect.getsource(__import__('bill_of_lading').contents)

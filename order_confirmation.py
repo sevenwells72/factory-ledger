@@ -146,19 +146,25 @@ def pallet_status(cur, order_id):
 
 def pickup_pallets(cur, order_id):
     """For an order that goes out short: what is on its pallets now, per product (pallet_entry.compare,
-    after posted shipments). Whole cases stay cases, otherwise pounds; a product with nothing on a
-    pallet is left out, so the email never promises more than is going out."""
+    after posted shipments), counted as the bill of lading and the packing slip count it
+    (bill_of_lading.load): from the case weight saved with each pallet entry, never the catalog's case
+    weight of today. Cases when every line of the product holds whole cases of one saved weight;
+    otherwise pounds (part cases, pounds entered, or saved weights that differ). A product with nothing
+    on a pallet is left out, so the email never promises more than is going out."""
+    import bill_of_lading
     import pallet_entry
+    rows, current = pallet_entry.compare(cur, order_id)[:2]
+    counted = bill_of_lading.load(current)[1]
     lines = []
-    for p in pallet_entry.compare(cur, order_id)[0]:
-        if p['pallet_lb'] <= LEFT_MIN:
+    for p in rows:                                             # the order of the comparison, as before
+        load = counted.get(p['product_id'])
+        if not load or load['lb'] <= LEFT_MIN:
             continue
-        whole = p['on_pallets'].quantize(Decimal(1))
-        if p['unit'] == 'cases' and whole > 0 and abs(p['on_pallets'] - whole) <= LEFT_MIN:
-            lines.append(dict(name=p['name'], ordered_quantity=int(whole), ordered_unit='cases', quantity_lb=p['pallet_lb']))
+        if load['cases'] > 0 and not load['loose_lb'] and len(load['case_weights']) == 1:
+            lines.append(dict(name=p['name'], ordered_quantity=int(load['cases']), ordered_unit='cases', quantity_lb=load['lb']))
         else:
             lines.append(dict(name=p['name'], ordered_quantity=None, ordered_unit='lb',
-                              quantity_lb=p['pallet_lb'].quantize(Decimal('0.01'))))
+                              quantity_lb=load['lb'].quantize(Decimal('0.01'))))
     return lines
 
 
