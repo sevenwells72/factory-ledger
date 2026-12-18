@@ -3,7 +3,25 @@ import re
 from fastapi import HTTPException
 
 
-def plan(payload, source, target, day):
+NEW_FIELDS = ('emptied_bags', 'best_by', 'undated')
+
+
+def enabled(cur):
+    cur.execute("SELECT 1 FROM migration_markers WHERE name='181_packing_day'")
+    return bool(cur.fetchone())
+
+
+def unavailable():
+    raise HTTPException(409, dict(error_code="PACKING_DAY_OFF",
+                                 message="This is not switched on yet.",
+                                 message_es="Esto todavía no está activado."))
+
+
+def plan(cur, payload, source, target, day):
+    if not enabled(cur):
+        if any(k in payload for k in NEW_FIELDS) or payload.get('specification', {}).get('daily_pack'):
+            unavailable()
+        return None
     bags = payload.get("emptied_bags")
     pouch = target.get("pack_format") == "bagged" or re.search(r"\d\s*[x×X]\s*\d", target["name"])
     if bags:
@@ -28,6 +46,8 @@ def plan(payload, source, target, day):
 
 
 def lookup(cur, day, undated):
+    if not enabled(cur):
+        unavailable()
     # Use the frozen specification, never infer a date from the current catalog.
     cur.execute("""
         SELECT t.receipt_number, p.id AS product_id, p.name, l.lot_code, w.payload->'cases' AS cases,

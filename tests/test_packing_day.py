@@ -1,8 +1,28 @@
 """Posted tickets, real stock and date lookup, including a failed printer."""
+from pathlib import Path
 import pytest
+import packing_day
 from tests.test_write_tickets_part2 import actors, body, client, commit, headers, items, prepare
 
 pytestmark = pytest.mark.db
+UP = Path('migrations/181_packing_day.sql')
+DOWN = Path('migrations/down/181_packing_day_down.sql')
+
+
+@pytest.fixture(autouse=True)
+def packing_day_on(db_cursor):
+    db_cursor.execute(UP.read_text())
+
+
+@pytest.fixture
+def packing_day_off(db_cursor):
+    db_cursor.execute(DOWN.read_text())
+
+
+def assert_off(detail):
+    assert detail['error_code'] == 'PACKING_DAY_OFF'
+    assert detail['message'] == 'This is not switched on yet.'
+    assert detail['message_es'] == 'Esto todavía no está activado.'
 
 
 @pytest.mark.parametrize("crumb,typed_lot", [(True, None), (True, "CASE-STAMP-TEST"), (False, None)])
@@ -127,3 +147,72 @@ def test_pack_mode_refusals_are_bilingual(client, actors, items, fields, en, es)
     draft = prepare(client, "pack", body("pack", items) | fields, actors["floor"]["key"])
     assert not draft["can_commit"]
     assert draft["blockers"] == [dict(error_code="INVALID_PACK", code="INVALID_PACK", message=en, message_es=es)]
+
+
+def test_packing_day_migration_pair_is_repeatable(db_cursor):
+    for migration, expected in [(DOWN, False), (DOWN, False), (UP, True), (UP, True)]:
+        db_cursor.execute(migration.read_text())
+        assert packing_day.enabled(db_cursor) is expected
+
+
+@pytest.mark.parametrize('typed_lot', [None, 'POUCH-STAMP-TEST'])
+def test_off_pouch_keeps_main_lot_draft_posting_and_warnings(client, actors, db_cursor, items, packing_day_off, typed_lot):
+    source, target = items['batch'], items['finished']
+    db_cursor.execute("UPDATE products SET pack_format='bagged' WHERE id=%s", (target['id'],))
+    data = body('pack', items)
+    if typed_lot:
+        data['target_lot_code'] = typed_lot
+    # The unchanged shared core is main's Pack lot rule (typed code, else first source lot).
+    expected = typed_lot or source['lot_code']
+    draft = prepare(client, 'pack', data, actors['floor']['key'])
+    assert draft['can_commit'], draft
+    assert draft['draft']['output_lot_code'] == expected
+    assert 'daily_pack' not in draft['draft']
+    assert not any(w['code'] in ('REPACK_LOSS', 'REPACK_OUTPUT_EXCEEDS_INPUT') for w in draft['warnings'])
+    result = commit(client, draft, actors['floor']['key'])
+    assert result.status_code == 200, result.text
+    assert result.json()['output_lot_code'] == expected
+    assert 'daily_pack' not in result.json()
+    db_cursor.execute("SELECT product_id,quantity_lb FROM transaction_lines WHERE transaction_id=%s ORDER BY quantity_lb",
+                      (result.json()['transaction_id'],))
+    assert [(r['product_id'], float(r['quantity_lb'])) for r in db_cursor.fetchall()] == [(source['id'], -10), (target['id'], 10)]
+
+
+@pytest.mark.parametrize('field,value', [('best_by', '2030-06-01'), ('undated', True), ('undated', False),
+                                       ('best_by', None), ('undated', None), ('emptied_bags', None),
+                                       ('emptied_bags', 'bags')])
+def test_off_fields_are_refused_bilingually(client, actors, items, packing_day_off, field, value):
+    if value == 'bags':
+        value = [dict(lot_id=items['batch']['lot_id'], bags=1)]
+    response = client.post('/pack/prepare', json=body('pack', items) | {field: value},
+                           headers=headers(actors['floor']['key']))
+    assert response.status_code == 409, response.text
+    assert_off(response.json()['detail'])
+
+
+@pytest.mark.parametrize('query', ['', '?day=2030-06-01', '?undated=true'])
+def test_off_lookup_is_refused_bilingually(client, actors, packing_day_off, query):
+    response = client.get('/entry/packed' + query, headers=headers(actors['floor']['key']))
+    assert response.status_code == 409, response.text
+    assert_off(response.json()['detail'])
+
+
+@pytest.mark.parametrize('on', [False, True])
+def test_pack_screen_gets_switch_from_existing_rules_response(client, actors, db_cursor, on):
+    db_cursor.execute((UP if on else DOWN).read_text())
+    response = client.get('/entry/lots?rules_only=true', headers=headers(actors['floor']['key']))
+    assert response.status_code == 200, response.text
+    assert response.json()['packing_day_available'] is on
+
+
+def test_turning_off_refuses_a_prepared_daily_pack(client, actors, db_cursor, items):
+    db_cursor.execute("UPDATE products SET pack_format='bagged' WHERE id=%s", (items['finished']['id'],))
+    draft = prepare(client, 'pack', body('pack', items), actors['floor']['key'])
+    assert draft['can_commit'], draft
+    db_cursor.execute(DOWN.read_text())
+    refused = commit(client, draft, actors['floor']['key'])
+    assert refused.status_code == 409, refused.text
+    assert refused.json()['detail']['error_code'] == 'TICKET_STALE'
+    assert_off(refused.json()['detail']['blockers'][0])
+    db_cursor.execute('SELECT count(*) AS n FROM transactions WHERE ticket_id=%s', (draft['ticket_id'],))
+    assert db_cursor.fetchone()['n'] == 0

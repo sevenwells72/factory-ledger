@@ -1099,6 +1099,9 @@ def register_routes(app, api):
             if not payload.get('no_supplier_lot'):
                 payload.pop('no_supplier_lot', None)  # unchanged hashes for ordinary identified receipts
         with api.get_transaction() as cur:
+            if action == 'pack' and any(k in req.model_fields_set for k in packing_day.NEW_FIELDS):
+                if not packing_day.enabled(cur):
+                    packing_day.unavailable()
             if action == 'update_supplier_lot':
                 supplier_lots.require_identifier(cur, actor, lot_id)
             blockers = []

@@ -280,7 +280,7 @@ def _validate(api, cur, action, payload, lock=False, held=False, held_reason=Non
                  message_es='El origen y el producto empacado son iguales. Revisa la tanda y elige el producto que empacaste.')
         products.extend([source, target])
         allocations = payload.get('lot_allocations')
-        daily = packing_day.plan(payload, source, target, api._plant_day(occurred_at))
+        daily = packing_day.plan(cur, payload, source, target, api._plant_day(occurred_at))
         bag_lb = None
         if daily and "emptied_bags" in daily:
             bag_lb = daily["input_lb"]
