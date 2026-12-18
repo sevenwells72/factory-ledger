@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 01:15 — Pallets lane combined for release: pickup email follows the order status, Check again keeps the ticket
+- **File(s) changed:** `order_confirmation.py`, `dashboard/dashboard.js`, `dashboard/ledger-ticket.js`, `dashboard/index.html`, `dashboard/entry.html`, `dashboard/office.html`, `dashboard/exceptions.html`, `dashboard/receipt.html`, `tests/test_pickup_email_pallets.py`, `tests/test_pickup_email_ui.js`, `tests/test_pilot_ticket_ui.js`, `docs/order-drafts.md`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Combined branch release/pallets-lane (pull request 445) merges the Pallets lane pull requests 365, 384, 380, 398, 416, 418, 421, 385, 414, 394 and 400 from main. Two fixes exist only on the combined branch: the ready-for-pickup email is refused while an order is Ready short and waits for the office, and for a short order it lists what is on the pallets instead of the ordered amount; on the Ship ticket, Check again after reprinting keeps the ticket when Factory Ledger refuses, so a supplier lot number can be corrected. Version numbers of shared page files were raised where two branches had used the same number.
+- **Why:** Michael asked for the whole Pallets lane as one release group; the two faults were found when the separate pieces came together (builder at the merge, Codex seam review).
+
+---
+
 ## 2026-12-18 00:19 — Refresh staff guides for December 17
 - **File(s) changed:** `docs/operating-model/03-guide-arturo.md`, `docs/operating-model/04-guide-luz.md`, `docs/operating-model/05-guide-michael.md`, `docs/operating-model/06-access-reference.md`, `docs/operating-model/08-standard-operating-procedures.md`, `docs/operating-model/README.md`, `docs/operating-model/arturo-december-17.md`, `docs/operating-model/luz-december-17.md`
 - **What changed:** Update staff tasks, access and daily checks. Add separate English change sheets for Arturo and Luz with future work clearly marked.
