@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 05:15 — Release group 5 recorded: changelog row 425, tracker and work queue (rides in pull request 431)
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `MASTER-TRACKER.md`, `WORK-QUEUE.md`
+- **What changed:** Added changelog row 425 for release group 5 (pull request 428: 392, 393, 396, 397, live 2026-12-18 5:12 AM ET as main 8548a521, no database change); marked B23, B25, B37 and B70 LIVE in the master tracker (LIVE 42, BUILT, WAITING 25); work queue shows group 5 as live. Also brought this branch up to date with main (entry.html keeps both sides' scripts, entry.js version 51).
+- **Why:** Michael's yes in advance of 2026-12-18 was met and group 5 was released; the completion rules forbid a record-only pull request, so the record rides here.
+
+---
+
 ## 2026-12-18 00:38 — PR 425: keep Makes saving after staging faults (decision 424)
 - **File(s) changed:** `main.py`, `ingredient_staging.py`, `migrations/160_ingredient_staging.sql`, `migrations/down/160_ingredient_staging_down.sql`, `dashboard/ingredient-staging.js`, `tests/test_ingredient_staging.py`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** Savepoint-isolate staging consumption and retain a durable staging_faults record with ingredient pounds, Make time, safe labels and error. A failed fault insert also cannot undo the Make. List unresolved effectively posted Make faults for manual entry; preserve fault-only history on 160 undo. Nine new regression cases; both requested files pass (67 tests) on a disposable localhost database; independent review clean.

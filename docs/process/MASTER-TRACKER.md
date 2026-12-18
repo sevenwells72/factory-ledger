@@ -10,8 +10,8 @@ The pull request column names the implementation or the closest related work. Fo
 
 | Status | Count |
 |---|---|
-| LIVE | 38 |
-| BUILT, WAITING | 29 |
+| LIVE | 42 |
+| BUILT, WAITING | 25 |
 | PARTLY BUILT | 5 |
 | NOT STARTED | 2 |
 | REPLACED | 7 |
@@ -47,9 +47,9 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B20 | Schedule all three reminders | LIVE |  | #311, #319, #351 | `scripts/notice_reminders.py` runs purchase, Ready and unfinished-order reminders. The third went live in release 3. | B18 |
 | B21 | Several supplier codes per lot | LIVE |  | #325 | `supplier_codes.py` lists codes and adds missed ones. `receipt.js` accepts a later number. | None |
 | B22 | Save both kinds of unfinished order | LIVE |  | #351, #353 | Sales drafts live 2026-12-17 (release group 3), purchase drafts with release group 4. `order_drafts.py` saves sales drafts and `purchase_orders.py` saves purchase drafts. | B16, B27 |
-| B23 | Hold and release batches | BUILT, WAITING | Small gaps | #258, #392 | Holds and release are live. #392 tells Michael once per hold on the first blocked shipment, including a hold imposed after drafting. | B24, B18, B01, B27 |
+| B23 | Hold and release batches | LIVE | Small gaps | #258, #392 (live 2026-12-18, release group 5) | Holds and release are live. #392 tells Michael once per hold on the first blocked shipment, including a hold imposed after drafting. | B24, B18, B01, B27 |
 | B24 | Explicit Yoshon flags | BUILT, WAITING | Small gaps | #367, #434 | Only Michael edits the marks in Office. Brand and tier rules stay. Make has no customer field or allowance button (#408, #409). Check the rehearsal lists and timing for migration 126 (#391), including the older regular lots in #433. | None |
-| B25 | Season dates and automatic marking | BUILT, WAITING | Small gaps | #264, #393 | Season dates are live. #393 applies Yoshon automatically to off-season purchase lines, expected receipts and deliveries. | Owner dates |
+| B25 | Season dates and automatic marking | LIVE | Small gaps | #264, #393 (live 2026-12-18, release group 5) | Season dates are live. #393 applies Yoshon automatically to off-season purchase lines, expected receipts and deliveries. | Owner dates |
 | B26 | Ingredient staging record | BUILT, WAITING | Staging area | #370, #425, #431 | `ingredient_staging.py` tracks placements, carryover and returns by person and lot. Arturo and Michael can record. Excess returns save with a warning (#401–403). If staging fails, Make saves and the failed work is kept for review (#424). | Arturo and owner lot choice |
 | B27 | One order status system | BUILT, WAITING | Pallets and shipping papers | #358, #359, #384, #398, #421, #445 | Release 2 repaired voids. #421 shows one status, including Shipped for the 85 old orders without changing their records (#399). #445 uses Ready and Ready short in notices. Moving the old filters is separate work (#422). | Separate filter update |
 | B28 | Enter and compare pallets | BUILT, WAITING | Pallets and shipping papers | #365 | `pallet_entry.py` records actual pallets by product, date and quantity. For a short shipment the remaining pallets belong on the new order (#411). | B27 |
@@ -61,7 +61,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B34 | Print a purchase order | LIVE |  | #353 | Release 4 includes the printable purchase order without prices, covered by `test_purchase_orders.py`. | B16 |
 | B35 | Import QuickBooks purchases | NOT STARTED | Order intake | — | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). `extraction.py` handles uploads. No QuickBooks connection found. | B16, owner and Intuit |
 | B36 | Expected deliveries and low stock | BUILT, WAITING | Small gaps | #325, #353, #440, #454 | Expected deliveries are live. Decided by Michael 2026-12-17: Arturo proposes a low-stock amount per item and Michael approves the list. WAITING ON ARTURO. Review faults in #440 remain open, with fixes in #454. | B16, accurate counts |
-| B37 | Unmatched delivery photo for Luz | BUILT, WAITING | Small gaps | #397 | Luz gets the private receipt and photo link. Failed uploads still save and open a task due at 23:59. A late shared photo also reaches Luz if a line remains unmatched (#388). | B17, B18, B19 |
+| B37 | Unmatched delivery photo for Luz | LIVE | Small gaps | #397 | Luz gets the private receipt and photo link. Failed uploads still save and open a task due at 23:59. A late shared photo also reaches Luz if a line remains unmatched (#388). | B17, B18, B19 |
 | B38 | Find deliveries by paperwork | LIVE |  | #325 | `receive-extras.js` searches bill, delivery and PO numbers. | B19 helps |
 | B39 | Prepare coconut containers in advance | BUILT, WAITING | Staging area | #413 | `coconut_containers.py` lets Luz or Michael prepare the container and labels against a purchase. Arturo confirms arrival. | B16, B17, B21 |
 | B40 | Trace coconut use to supplier lots | BUILT, WAITING | Staging area | #375 | #375 records labels at staging. First staged, first used is explicitly an assumption. Recall also includes batches exposed to other labels. Older-container priority is not implemented (#406). | B26, B21, lot priority |
@@ -94,7 +94,7 @@ No requirement is dropped or made optional without Michael's approval. "Deferred
 | B67 | Remove Ready cases from free stock | LIVE |  | #324 | `test_stock_check.py` reserves Ready quantities first using order amounts. | B11, B28 for actual counts |
 | B68 | Open a linked order for the balance | LIVE |  | #355 | Release 4 creates a linked balance order and tells Luz after a confirmed short shipment. Older partial orders stay unchanged. | B27, B18, #358 |
 | B69 | Prompt, log and enforce reprints | BUILT, WAITING | Pallets and shipping papers | #418, #445 | A separate switch controls the reprint check. #445 uses a previously printed bill of lading for the at-door exception (#419). Whether a packing slip alone counts is open in #429. | B29, B27, B28 |
-| B70 | Record which paper was signed | BUILT, WAITING | Pallets and shipping papers | #348, #396 | Release 1 added the signed paper type and number. Signed proof or a no-copy explanation already works. #396 adds the optional driver number and photo without changing proof (#389). | B19, B18, B29 |
+| B70 | Record which paper was signed | LIVE | Pallets and shipping papers | #348, #396 (live 2026-12-18, release group 5) | Release 1 added the signed paper type and number. Signed proof or a no-copy explanation already works. #396 adds the optional driver number and photo without changing proof (#389). | B19, B18, B29 |
 | B71 | Check Ready orders at day end | LIVE |  | #329 | `ready_check.py` records still there or shipped for Arturo. | B27 |
 | B72 | Tell Luz what shipped | LIVE |  | #319 | `order_notices.py` sends actual shipped lines for invoicing. | B18, B35 later |
 | B73 | Text notices | NOT STARTED | Order intake | #288 | DEFERRED by Michael on 2026-12-17 until the rest is live (not dropped). `person_notices.py` provides email and inbox only. | B15, B18, Michael chooses texts |
