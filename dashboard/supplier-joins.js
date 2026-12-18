@@ -38,7 +38,7 @@
       const form=ui.el('form',undefined,root);
       const reason=ui.el('textarea',undefined,ui.el('label',t('Reason','Motivo'),form));
       reason.required=true;reason.maxLength=1000;
-      const who=select(form,t('Who is pressing the button?','¿Quién pulsa el botón?'),[['michael','Michael'],['assistant',t('Assistant on owner instruction','Asistente autorizado por el dueño')]]);
+      const who=select(form,t('Who is pressing the button?','¿Quién presiona el botón?'),[['michael','Michael'],['assistant',t('Assistant on owner instruction','Asistente autorizado por el dueño')]]);
       const label=ui.el('label',t('Exact words of approval','Palabras exactas de autorización'),form);
       const words=ui.el('textarea',undefined,label);words.maxLength=2000;label.hidden=true;
       who.onchange=()=>{label.hidden=who.value!=='assistant';words.required=!label.hidden;};
