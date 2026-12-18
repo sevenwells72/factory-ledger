@@ -367,7 +367,8 @@ def test_ship_lot_list_shows_the_supplier_lot_exactly_as_recorded(client,db_curs
     before=client.get('/ship/lots',params={'product_id':pid,'quantity_lb':50},headers=headers(key)).json()
     same_a=supplier_marked_lot(db_cursor,pid,100,'4471b',lot_type='single_supplier',identity='identified')
     same_b=supplier_marked_lot(db_cursor,pid,110,'4471b')
-    no_lot=supplier_marked_lot(db_cursor,pid,120,None,identity='unidentified')
+    unidentified=supplier_marked_lot(db_cursor,pid,120,None,identity='unidentified')
+    unknown=supplier_marked_lot(db_cursor,pid,125,'UNKNOWN',identity='unidentified')
     nothing=supplier_marked_lot(db_cursor,pid,130)
     words=supplier_marked_lot(db_cursor,pid,140,'N/A - FOUND INVENTORY')
     blank=supplier_marked_lot(db_cursor,pid,150,'  ')
@@ -380,7 +381,7 @@ def test_ship_lot_list_shows_the_supplier_lot_exactly_as_recorded(client,db_curs
     assert after['lots']==before['lots']+[
         same_a|{'supplier_lot':{'kind':'supplier','code':'4471b'}},
         same_b|{'supplier_lot':{'kind':'supplier','code':'4471b'}},       # one supplier lot on two CNS lots: both listed
-        no_lot|{'supplier_lot':{'kind':'no_lot'}},                        # "No lot on label"
+        unidentified,unknown,                                            # marked unidentified is not proof of "No lot on label"
         nothing,words,blank,                                             # no supplier lot information: nothing shown, nothing made up
         pooled|{'supplier_lot':{'kind':'pooled','codes':['77-A','88-B']}}, # pooled stock: every number, none named as the lot's own
         moved|{'supplier_lot':{'kind':'pooled','codes':['OWN-1','LIST-2']}},
@@ -414,3 +415,44 @@ def test_ship_ticket_is_the_same_with_or_without_a_supplier_lot_on_the_chosen_lo
     r=client.post('/ship/prepare',json={'bol_reference':'BOL-B54-2','customer_id':shipping['customer'],'order_reference':'B54','product_id':pid,'quantity_lb':40,
         'lot_allocations':[{'lot_id':lot['lot_id'],'quantity_lb':40}],'lot_confirmations':[{'lot_id':lot['lot_id'],'method':'full_code','value':'4471B'}]},headers=headers(key))
     error(r,422,'LOT_CONFIRMATION_MISMATCH')
+
+def received(client,db_cursor,product_id,key,**choice):
+    """A real Receive entry through the ticket; returns the lot as /ship/lots lists it."""
+    suffix=uuid4().hex[:12].upper()
+    db_cursor.execute('INSERT INTO suppliers(name) VALUES (%s) RETURNING id',('B54 supplier '+suffix,));supplier=db_cursor.fetchone()['id']
+    b={'product_id':product_id,'supplier_id':supplier,'cases':2,'case_size_lb':25.0,'bol_reference':'B54-'+suffix,'lot_code':'B54R-'+suffix,
+       'occurred_at':main.get_plant_now().isoformat(),**choice}
+    r=client.post('/receive/prepare',json=b,headers=headers(key));assert r.status_code==200,r.text
+    p=r.json();r=commit(client,p,key,acknowledged_warnings=[w['code'] for w in p.get('warnings') or []]);assert r.status_code==200,r.text
+    return {'lot_id':r.json()['lot_id'],'lot_code':r.json()['lot_code'],'available_lb':50},r.json()['transaction_id']
+
+def test_no_lot_on_label_shows_only_for_the_explicit_receive_choice(client,db_cursor,shipping,actors):
+    pid=shipping['products']['food'];key=actors['floor']['key']
+    def marks(): 
+        r=client.get('/ship/lots',params={'product_id':pid},headers=headers(key));assert r.status_code==200,r.text
+        return {lot['lot_id']:lot.get('supplier_lot') for lot in r.json()['lots']}
+    chosen,txn=received(client,db_cursor,pid,actors['owner']['key'],no_supplier_lot=True)
+    numbered,_=received(client,db_cursor,pid,actors['owner']['key'],supplier_lot_code='4471B')
+    seen=marks()
+    assert seen[chosen['lot_id']]=={'kind':'no_lot'} and seen[numbered['lot_id']]=={'kind':'supplier','code':'4471B'}
+    db_cursor.execute('SELECT supplier_lot_code,identity_status FROM lots WHERE id=%s',(chosen['lot_id'],));row=db_cursor.fetchone()
+    # The same lot fields without the receive choice on file say nothing about the label.
+    look_alike=supplier_marked_lot(db_cursor,pid,60,row['supplier_lot_code'],identity=row['identity_status'])
+    assert marks()[look_alike['lot_id']] is None
+    # The number is found later (supplier-lot correction): the number wins over the old choice.
+    db_cursor.execute("UPDATE lots SET supplier_lot_code='LATER-9',identity_status='identified' WHERE id=%s",(chosen['lot_id'],))
+    assert marks()[chosen['lot_id']]=={'kind':'supplier','code':'LATER-9'}
+
+@pytest.mark.parametrize('change',['ALTER TABLE lot_supplier_codes RENAME TO lot_supplier_codes_gone','ALTER TABLE lots RENAME COLUMN lot_type TO lot_type_gone',
+                                   'ALTER TABLE write_tickets RENAME COLUMN result_ref TO result_ref_gone'])
+def test_ship_lot_list_still_answers_when_the_database_lacks_the_supplier_lot_schema(client,db_cursor,shipping,actors,change,caplog):
+    pid=shipping['products']['food'];key=actors['floor']['key']
+    marked=supplier_marked_lot(db_cursor,pid,100,'4471B');plain=supplier_marked_lot(db_cursor,pid,110)
+    full=client.get('/ship/lots',params={'product_id':pid,'quantity_lb':50},headers=headers(key)).json()
+    assert [lot.get('supplier_lot') for lot in full['lots']][-2:]==[{'kind':'supplier','code':'4471B'},None]
+    db_cursor.execute(change)   # rolled back by the fixture
+    r=client.get('/ship/lots',params={'product_id':pid,'quantity_lb':50},headers=headers(key));assert r.status_code==200,r.text
+    # The same choices, order and pounds, without the supplier lot; the request's transaction is still usable.
+    assert r.json()==full|{'lots':[{k:v for k,v in lot.items() if k!='supplier_lot'} for lot in full['lots']]}
+    assert r.json()['lots'][-2:]==[marked,plain]
+    assert 'Supplier lots left off the pick list' in caplog.text

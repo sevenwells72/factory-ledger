@@ -8,7 +8,14 @@ Supplier lot numbers never refuse a delivery (owner, 2026-12-16): a repeated num
 once, and a delivery on a lot that is already there adds the numbers the lot did not have.
 """
 
+import logging
+
+import psycopg2
+import psycopg2.errors
+
 import supplier_joins
+
+logger = logging.getLogger(__name__)
 PLACEHOLDERS = ('', 'N/A', 'NA', 'UNKNOWN')
 
 
@@ -128,13 +135,31 @@ def for_pick_list(cur, lot_ids):
 
     {'kind': 'supplier', 'code': X}   one supplier lot number, exactly as recorded;
     {'kind': 'pooled', 'codes': [..]} several numbers on one CNS lot: all listed, none named as the lot's own;
-    {'kind': 'no_lot'}                staff recorded that the label has no lot number.
+    {'kind': 'no_lot'}                the Receive entry on file says "No lot on label".
     A lot with no supplier lot information is left out: nothing is shown and nothing is made up.
-    A word such as MULTIPLE or N/A is no supplier lot number."""
+    A word such as MULTIPLE or N/A is no supplier lot number. A lot marked unidentified is not
+    proof of "No lot on label": a blank or UNKNOWN number and found stock are marked the same way.
+    Only the choice itself counts, as the delivery's own committed entry stores it
+    (`no_supplier_lot` on the receive ticket), while that delivery still stands.
+
+    The list never depends on this: on a database without these tables or columns the answer is {}."""
     ids = sorted({i for i in lot_ids if i is not None})
     if not ids:
         return {}
-    cur.execute('SELECT id, supplier_lot_code, lot_type, identity_status FROM lots WHERE id=ANY(%s)', (ids,))
+    cur.execute('SAVEPOINT supplier_pick_list')
+    try:
+        out = _pick_list(cur, ids)
+    except (psycopg2.errors.UndefinedTable, psycopg2.errors.UndefinedColumn) as error:
+        cur.execute('ROLLBACK TO SAVEPOINT supplier_pick_list')
+        cur.execute('RELEASE SAVEPOINT supplier_pick_list')
+        logger.warning('Supplier lots left off the pick list (database is missing a table or column): %s', error)
+        return {}
+    cur.execute('RELEASE SAVEPOINT supplier_pick_list')
+    return out
+
+
+def _pick_list(cur, ids):
+    cur.execute('SELECT id, supplier_lot_code, lot_type FROM lots WHERE id=ANY(%s)', (ids,))
     lots, several, out = cur.fetchall(), by_lot(cur, ids), {}
     for lot in lots:
         own = (lot['supplier_lot_code'] or '').strip()
@@ -146,6 +171,15 @@ def for_pick_list(cur, lot_ids):
             out[lot['id']] = {'kind': 'pooled', 'codes': codes}
         elif codes:
             out[lot['id']] = {'kind': 'supplier', 'code': codes[0]}
-        elif lot['identity_status'] == 'unidentified':
-            out[lot['id']] = {'kind': 'no_lot'}
+    rest = [i for i in ids if i not in out]
+    if rest:
+        cur.execute("""SELECT DISTINCT tl.lot_id
+            FROM write_tickets w CROSS JOIN LATERAL jsonb_array_elements_text(
+                     COALESCE(w.result_ref->'transaction_ids', '[]'::jsonb)) AS r(id)
+            JOIN ledger_current_transactions t ON t.id=(r.id)::integer AND t.effective_status='posted'
+            JOIN ledger_current_transaction_lines tl ON tl.transaction_id=t.id
+            WHERE w.action='receive' AND w.status='committed' AND w.payload->>'no_supplier_lot'='true'
+              AND tl.lot_id=ANY(%s) AND tl.quantity_lb>0""", (rest,))
+        for row in cur.fetchall():
+            out[row['lot_id']] = {'kind': 'no_lot'}
     return out
