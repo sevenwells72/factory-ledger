@@ -193,6 +193,7 @@ def test_actor_only_scope_is_approved_writes_plus_product_resolution():
         ('GET', '/verification/trial-recall/runs'), ('GET', '/verification/trial-recall/runs/{run_id}'),
         # A49: the weekly view, read-only; the handler allows Michael only.
         ('GET', '/reports/weekly'),
+        ('GET', '/coconut-containers'), ('POST', '/coconut-containers'), ('POST', '/coconut-containers/{container_id}/prepare'),
         ('GET', '/purchase-orders'), ('POST', '/purchase-orders'),
         ('GET', '/supplier-joins'), ('POST', '/supplier-joins/preview'), ('POST', '/supplier-joins/confirm'),
         # A3b: the exceptions queue is named-actor only (shared keys get nothing new).

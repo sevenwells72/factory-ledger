@@ -1,0 +1,105 @@
+"""Coconut paperwork and ordinary receipt tickets on a disposable database."""
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+import main
+from tests.test_purchase_orders import po, delivery, actors, client, headers, migrated, oats, on, people, storage
+from tests.test_write_tickets import commit
+
+pytestmark = pytest.mark.db
+PATH = '/coconut-containers'
+
+
+@pytest.fixture
+def paperwork(client, db_cursor, po, actors, on, delivery):
+    db_cursor.execute(Path('migrations/163_coconut_containers.sql').read_text())
+    db_cursor.execute("UPDATE products SET name='Coconut '||name WHERE id=%s",(delivery['product_id'],))
+    response = client.post('/purchase-orders',json=dict(po,finish=True),headers=headers(actors['office']['key']))
+    assert response.status_code == 200, response.text
+    return dict(request_id=str(uuid4()),expected_id=response.json()['expected'][0],reference='BOX-'+uuid4().hex,
+                pounds=50,labels=[dict(code='ABC01',bags=2),dict(code='009')])
+
+
+def test_paperwork_only(client, actors, paperwork, db_cursor):
+    office, floor = [headers(actors[r]['key']) for r in ('office','floor')]
+    assert client.post(PATH,json=paperwork,headers=floor).status_code == 403
+    for labels in [[],[dict(code='A'),dict(code=' a ')],[dict(code='A',bags=0)]]:
+        assert client.post(PATH,json=paperwork|dict(labels=labels),headers=office).status_code == 422
+    first = client.post(PATH,json=paperwork,headers=office)
+    assert first.status_code == 200, first.text
+    assert client.post(PATH,json=paperwork,headers=office).json()['replayed']
+    assert client.post(PATH,json=paperwork|dict(pounds=42),headers=office).status_code == 409
+    assert client.post(PATH,json=paperwork|dict(request_id=str(uuid4())),headers=office).status_code == 409
+    data = client.get(PATH,headers=floor).json()
+    assert data['pending'][0]['labels'] == [{'code':'ABC01','bags':2},{'code':'009','bags':None}]
+    assert len(data['orders']) == 1
+    db_cursor.execute("SELECT 1 FROM transactions WHERE expected_receipt_id=%s",(paperwork['expected_id'],))
+    assert not db_cursor.fetchone()
+
+
+def arrival(client, actors, paperwork):
+    office = headers(actors['office']['key'])
+    key = actors['floor']['key']
+    saved = client.post(PATH,json=paperwork,headers=office)
+    assert saved.status_code == 200, saved.text
+    path = PATH+f"/{saved.json()['id']}/prepare"
+    assert client.post(path,json={},headers=office).status_code == 403
+    ticket = client.post(path,json={},headers=headers(key))
+    assert ticket.status_code == 200, ticket.text
+    draft = ticket.json()
+    assert draft['can_commit'], draft
+    result = commit(client,draft,key,acknowledged_warnings=[w['code'] for w in draft['warnings'] if w['requires_ack']])
+    assert result.status_code == 200, result.text
+    assert commit(client,draft,key).json()['replayed']
+    assert client.post(path,json={},headers=headers(key)).status_code == 409
+    return result.json()
+
+
+def test_arrival_one_receipt(client, actors, paperwork, db_cursor):
+    result = arrival(client,actors,paperwork)
+    db_cursor.execute('SELECT * FROM coconut_arrivals WHERE transaction_id=%s',(result['transaction_id'],))
+    row = db_cursor.fetchone()
+    assert main.lot_on_hand(db_cursor,row['lot_id']) == 50
+    db_cursor.execute('SELECT supplier_lot_code FROM lot_supplier_codes WHERE lot_id=%s',(row['lot_id'],))
+    assert {r['supplier_lot_code'] for r in db_cursor.fetchall()} == {'ABC01','009'}
+    assert not client.get(PATH,headers=headers(actors['floor']['key'])).json()['pending']
+
+
+def test_arrival_two_prepared_tickets_cannot_double_post(client, actors, paperwork, db_cursor):
+    saved = client.post(PATH,json=paperwork,headers=headers(actors['office']['key'])).json()
+    path = PATH+f"/{saved['id']}/prepare"
+    key = actors['floor']['key']
+    drafts = [client.post(path,json={},headers=headers(key)).json() for _ in range(2)]
+    assert drafts[0]['ticket'] != drafts[1]['ticket']
+    results = [commit(client,t,key,acknowledged_warnings=[w['code'] for w in t['warnings'] if w['requires_ack']])
+               for t in drafts]
+    assert results[0].status_code == 200
+    assert results[1].status_code == 409
+    db_cursor.execute('SELECT count(*) AS n FROM transactions WHERE expected_receipt_id=%s',(paperwork['expected_id'],))
+    assert db_cursor.fetchone()['n'] == 1
+
+
+from tests.test_supplier_joins import pair, record
+
+
+def test_supplier_join_after_paperwork(client, paperwork, actors, pair):
+    assert client.post(PATH,json=paperwork,headers=headers(actors['office']['key'])).status_code == 200
+    result = record(client,pair)
+    assert result.status_code == 200, result.text
+    arrival(client,actors,paperwork)
+
+
+def test_void_keeps_prior_link_and_allows_replacement(client, paperwork, actors, db_cursor):
+    first = arrival(client,actors,paperwork)
+    response = client.post('/void/'+str(first['transaction_id']),json={'reason':'Arrival recorded in error'},
+                           headers=headers(actors['owner']['key']))
+    assert response.status_code == 200, response.text
+    db_cursor.execute("UPDATE expected_receipts SET status='open' WHERE id=%s",(paperwork['expected_id'],))
+    second = arrival(client,actors,paperwork)
+    assert first['transaction_id'] != second['transaction_id']
+    db_cursor.execute('SELECT count(*) AS n FROM coconut_arrivals')
+    assert db_cursor.fetchone()['n'] == 2
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException,match='replacement receipt'):
+        main._append_transaction_correction(db_cursor,first['transaction_id'],'restore','Restore',None,'Tester')

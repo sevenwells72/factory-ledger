@@ -65,6 +65,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
 
 ### Production (make), BOM, kosher, shift reports
 - Ingredient staging: `ingredient_staging.py`, migrations `migrations/160_ingredient_staging.sql`, `migrations/161_staging_counts.sql` and `migrations/162_staged_coconut.sql`, `dashboard/ingredient-staging.js`, `tests/test_ingredient_staging.py`. Staging and returns move no book stock. Weekly counts correct inventory. Coconut batch attribution assumes FIFO.
+- Coconut paperwork: `coconut_containers.py`, `migrations/163_coconut_containers.sql`, `dashboard/coconut-containers.js`, `tests/test_coconut_containers.py`. Confirmations use Receive tickets.
 - Code:
   - `main.py::# MAKE (PRODUCTION) ENDPOINTS`, `main.py::def _make_commit_core`
   - `main.py::# BOM ENDPOINTS`, `main.py::# PRODUCTION REQUIREMENTS`, `main.py::# PRODUCTION DAY SUMMARY`

@@ -61,6 +61,7 @@ import supplier_joins
 import order_drafts
 import purchase_orders
 import ingredient_staging
+import coconut_containers
 import weekly_view
 import ship_proof
 import reconciliation
@@ -3215,7 +3216,7 @@ ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | stock_check.ROUTES
 # 116: counts. The handlers let only Arturo and Michael see and review the differences.
 ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ingredient_staging.ROUTES | stock_counts.ROUTES
 # 117: the end-of-day check of Ready orders. The handlers let only Arturo and Michael in.
-ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | purchase_orders.ROUTES
+ACTOR_WRITE_ALLOWLIST = ACTOR_WRITE_ALLOWLIST | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | coconut_containers.ROUTES | purchase_orders.ROUTES
 
 
 # Simple user selection (migration 091): what a person tapped on an
@@ -3234,7 +3235,7 @@ SELECTION_ALLOWLIST = ((DASHBOARD_KEY_ALLOWLIST - SELECTION_EXCLUDED) | write_ti
                        | exceptions_enforcement.ACTOR_ROUTES | attachments.ROUTES | fl_assistant.ACTOR_ROUTES
                        | frozenset({("GET", "/sales/orders/{order_id}/packing-slip"), ("POST", "/products/resolve")})
                        | person_notices.ROUTES | receive_matching.ROUTES | weekly_view.ROUTES
-                       | purchase_requests.ROUTES | stock_check.ROUTES | ingredient_staging.ROUTES | stock_counts.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | purchase_orders.ROUTES)
+                       | purchase_requests.ROUTES | stock_check.ROUTES | ingredient_staging.ROUTES | stock_counts.ROUTES | ready_check.ROUTES | supplier_joins.ROUTES | order_drafts.ROUTES | coconut_containers.ROUTES | purchase_orders.ROUTES)
 # A person tapped on an approved browser may open the BOL photo linked to a receipt.
 SELECTION_ALLOWLIST = SELECTION_ALLOWLIST | receiving_form.PHOTO_ROUTES
 # DCC-001: the publicly served dashboard key is READ-ONLY whatever the
@@ -10649,6 +10650,8 @@ def _append_transaction_correction(
         batch_yield.refuse_direct_correction(cur, transaction_id, event_type)
     if event_type == "restore" and current_status != "voided":
         raise HTTPException(400, f"Transaction #{transaction_id} is not voided")
+    if event_type == "restore" and transaction["type"] == "receive":
+        coconut_containers.check_restore(cur, transaction_id)
     if event_type == "restore" and transaction["type"] == "pack":
         # ...and a settling pack comes back only while that is still safe for its batch.
         batch_yield.refuse_unsafe_restore(sys.modules[__name__], cur, transaction_id)
