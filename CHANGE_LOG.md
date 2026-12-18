@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 01:25 — Wording: fixes from the first review of PR #444
+- **File(s) changed:** `dashboard/counts.html`, `dashboard/entry.html`, `dashboard/exceptions.html`, `dashboard/index.html`, `dashboard/notices.html`, `dashboard/office.html`, `dashboard/order-confirmation.html`, `dashboard/purchase-orders.html`, `dashboard/purchase-requests.html`, `dashboard/ready-check.html`, `dashboard/receipt.html`, `dashboard/supplier-joins.html`, `dashboard/to-make.html`, `dashboard/unmatched-deliveries.html`, `dashboard/weekly.html`, `dashboard/ready-check.js`, `dashboard/supplier-joins.js`, `pack_lot_list.py`
+- **What changed:** Bumped all loaders for the ten changed dashboard scripts (ledger-ui to 44 on all 14 pages), corrected five Spanish phrases, added the 23-row bilingual wording table to PR #444, and merged origin/main. Targeted tests: Pack 17, Ready-check UI 12, supplier-joins UI 1 passed; architecture map: 0 problems.
+- **Why:** Address Claude Code's December 18 first review of PR #444 on the separate codex/bilingual-copy-fixes branch, based on codex/bilingual-copy.
+
+---
+
 ## 2026-12-18 01:37 — Record phone-day walkthrough coverage for PR 443
 - **File(s) changed:** `tests/test_phone_day.js`, `tests/visual/person_selection_fixture.py`, `tests/visual/run-phone-day.mjs`
 - **What changed:** Documented the isolated English and Spanish phone-day walkthrough already built in PR 443 and merged current main into its review-fix branch; no test code changed.
