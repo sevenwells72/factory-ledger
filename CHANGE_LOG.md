@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 19:16 — Record release group 2 (pull request 361, changelog row 421) and bring the weighed Make test repair up to date
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `WORK-QUEUE.md`
+- **What changed:** Row 421: release of 361 (357, 358, 359) on 2026-12-17 7:14 PM, merge commit b05a0a1f, no migration, TEST shipment TX 3346 recorded and voided; work queue groups 1 and 2 marked LIVE
+- **Why:** Michael's yes of December 17, 2026; completion mode asks for the record without a separate record-only pull request, so it rides in pull request 363
+
+---
+
 ## 2026-12-17 18:35 — Master tracker: Michael's decisions on B59, B60 and the five deferred order intake items
 - **File(s) changed:** `docs/process/MASTER-TRACKER.md`
 - **What changed:** B59: email when a count correction is over 10 percent of the lot, not under 25 lb. B60: replaced, the late mark stays on every late entry. B31, B35, B44, B46 and B73 are deferred until the rest is live, not dropped. Documents only.
