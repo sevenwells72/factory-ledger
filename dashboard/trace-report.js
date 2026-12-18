@@ -131,6 +131,11 @@
       recordSources(n);
       if(n.entry_source_notes) notes.set(n.lot_id,[lot(n),n.entry_source_notes]);
     }
+    if(data.staged_coconut?.length) report.sections.push({
+      title:'Coconut bag labels by batch',
+      note:'First staged, first used is an assumption. Recall every label present. Any excess remains unidentified. The receipt may contain other supplier lots.',
+      headers:['Make','Ingredient lot','Placement','Assumed label','All possible labels','Pounds used'],
+      rows:data.staged_coconut.map(r=>['#'+r.transaction_id,r.lot_code,r.placement?'#'+r.placement:'Unknown',r.bag_label||'Not recorded',(r.possible_labels||[]).join(', '),r.quantity_lb==null?'Unknown':qty(r.quantity_lb)])});
     if(sources.size) report.sections.push({title:'Recorded supplier-lot entries',note:'Lot-level source metadata as recorded, not an allocation to individual receipts or physical verification. Pooled inventory is not one supplier lot.',headers:['Lot / product','Supplier','Supplier lot','Recorded quantity','Recorded note'],rows:[...sources.values()]});
     if(notes.size) report.sections.push({title:'Recorded lot notes and assumptions',note:'Historical notes are recorded claims, not new physical verification.',headers:['Lot / product','Recorded note'],rows:[...notes.values()]});
     const byId = new Map(forward.lots.map(n=>[n.lot_id,n]));

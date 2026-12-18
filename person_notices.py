@@ -65,6 +65,10 @@ UNCONFIRMED_ERROR = ('No answer confirmed this email within 23 hours of the firs
 
 REMINDER_HOUR = 8                   # 8 AM New York, Monday to Friday (owner, 2026-12-11)
 REMINDER_RULES = []                 # [(name, rule(cur, plant_date) -> [notice dict, ...])]
+# Records kept in the notices table that are not notices to read: never emailed, never in a person's
+# list or unread count. `order_short_told`: this order was in Luz's combined first notice about
+# orders short by their date (order_notices._first_short_notices).
+HIDDEN_KINDS = ('order_short_told',)
 
 ROUTES = frozenset({
     ('GET', '/notices'),
@@ -521,11 +525,12 @@ def register_routes(app, api):
             # One statement, so the cards and the unread count come from the same snapshot: a read
             # committed in between can never make the count disagree with the cards.
             cur.execute(f'''WITH c AS (SELECT count(*) AS unread_total FROM notices
-                                       WHERE recipient_actor_id=%(me)s AND read_at IS NULL)
+                                       WHERE recipient_actor_id=%(me)s AND read_at IS NULL AND kind <> ALL(%(hidden)s))
                             SELECT c.unread_total, n.* FROM c LEFT JOIN LATERAL (
-                                SELECT * FROM notices WHERE recipient_actor_id=%(me)s
+                                SELECT * FROM notices WHERE recipient_actor_id=%(me)s AND kind <> ALL(%(hidden)s)
                                 {"AND read_at IS NULL" if show == 'unread' else ""}
-                                ORDER BY id DESC LIMIT %(limit)s) n ON true''', {'me': me['id'], 'limit': limit})
+                                ORDER BY id DESC LIMIT %(limit)s) n ON true''',
+                        {'me': me['id'], 'limit': limit, 'hidden': list(HIDDEN_KINDS)})
             fetched = cur.fetchall()
             unread = fetched[0]['unread_total'] if fetched else 0
             rows = [_serialize(r) for r in fetched if r['id'] is not None]
@@ -538,7 +543,8 @@ def register_routes(app, api):
             off = _unavailable(api, cur)
             if off:
                 return {'available': False, 'unread': 0}
-            cur.execute('SELECT count(*) AS n FROM notices WHERE recipient_actor_id=%s AND read_at IS NULL', (me['id'],))
+            cur.execute('SELECT count(*) AS n FROM notices WHERE recipient_actor_id=%s AND read_at IS NULL AND kind <> ALL(%s)',
+                        (me['id'], list(HIDDEN_KINDS)))
             return {'available': True, 'unread': cur.fetchone()['n']}
 
     @app.post('/notices/{notice_id}/read')
@@ -548,7 +554,8 @@ def register_routes(app, api):
             if _unavailable(api, cur):
                 _fail(503, 'NOTICES_UNAVAILABLE', 'Notices are unavailable. Contact the office directly for urgent updates.', 'Los avisos no están disponibles. Para asuntos urgentes comunícate con la oficina.')
             cur.execute('''UPDATE notices SET read_at=COALESCE(read_at, clock_timestamp())
-                           WHERE id=%s AND recipient_actor_id=%s RETURNING *''', (notice_id, me['id']))
+                           WHERE id=%s AND recipient_actor_id=%s AND kind <> ALL(%s) RETURNING *''',
+                        (notice_id, me['id'], list(HIDDEN_KINDS)))
             row = cur.fetchone()
             if not row:
                 _fail(404, 'NOTICE_NOT_FOUND', 'This notice is outside your list. Refresh your notices and check the selected name.', 'Este aviso no está en tu lista. Actualiza los avisos y revisa el nombre elegido.')
@@ -561,7 +568,8 @@ def register_routes(app, api):
             if _unavailable(api, cur):
                 _fail(503, 'NOTICES_UNAVAILABLE', 'Notices are unavailable. Contact the office directly for urgent updates.', 'Los avisos no están disponibles. Para asuntos urgentes comunícate con la oficina.')
             cur.execute('''UPDATE notices SET read_at=clock_timestamp()
-                           WHERE recipient_actor_id=%s AND read_at IS NULL''', (me['id'],))
+                           WHERE recipient_actor_id=%s AND read_at IS NULL AND kind <> ALL(%s)''',
+                        (me['id'], list(HIDDEN_KINDS)))
             return {'marked_read': cur.rowcount}
 
     @app.post('/notices/test')

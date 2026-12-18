@@ -21,6 +21,7 @@ import pack_lot_list
 import receive_matching
 import receive_new_lot
 import receive_delivery
+import coconut_containers
 import stock_counts
 import supplier_codes
 import supplier_lot_tickets as supplier_lots
@@ -146,6 +147,7 @@ class ReceivePrepareRequest(IdInput):
     po_number: Optional[str] = Field(None, max_length=100)
     order_id: Optional[PositiveId] = None
     no_order_match: StrictBool = False
+    photo_wont_upload: bool = False
     no_paperwork_note: Optional[str] = Field(None, max_length=1000)
     occurred_at: Optional[datetime] = None
     backfill: bool = False
@@ -427,7 +429,7 @@ def validate_receive(api, cur, payload, *, lock=False):
                        {'supplier_name': party['name'], 'supplier_id': party['id']})
     entries = supplier_codes.once(entries)
     fields = {k: v for k, v in payload.items()
-              if k not in ('product_id', 'supplier_id', 'expected_receipt_id', 'attachment_ids', 'order_match', 'delivery_position')
+              if k not in ('product_id', 'supplier_id', 'expected_receipt_id', 'attachment_ids', 'order_match', 'delivery_position', 'container_id')
               and k not in receive_matching.NEW_FIELDS}
     fields.update(product_name=product['name'], shipper_name=shipper['name'] if shipper else '',
                   supplier_lot_entries=entries or None, mode='preview')
@@ -440,8 +442,16 @@ def validate_receive(api, cur, payload, *, lock=False):
         prefix, seq = code.rsplit('-', 1)
         fields['lot_code'] = f"{prefix}-{int(seq) + payload['delivery_position']:03d}"
     req = api.ReceiveRequest(**fields)
+    if lock:
+        import yashan_season
+        yashan_season.lock_for_posting(cur)
+    automatic = kosher_oats.automatic_yoshon(cur, product['id'], occurred_at)
+    if automatic:
+        req.oats_kind = 'yoshon'
     # The preview sets kosher_tier/kosher_label from the Regular/Yoshon choice (103).
     draft = api._receive_preview_core(cur, req, product=product)
+    if automatic:
+        draft['automatic_yoshon'] = True
     draft.update(supplier_id=shipper['id'], supplier_name=shipper['name'])
     lots = []
     supplier_joins.query(cur, 'SELECT id, status, fl_supplier_id(supplier_id) AS supplier_id FROM lots WHERE product_id=%s AND lot_code=%s' +
@@ -454,9 +464,10 @@ def validate_receive(api, cur, payload, *, lock=False):
             fail(422, 'LOT_SUPPLIER_MISMATCH', 'This lot belongs to a different supplier; receive into a new lot.')
         lots.append({'id': lot['id'], 'status': lot['status'],
                      'on_hand_lb': api.lot_on_hand(cur, lot['id'])})
-        if not kosher_oats.receive_choice(cur, product, payload.get('oats_kind'))[1]:
+        if not kosher_oats.receive_choice(cur, product, payload.get('oats_kind'), occurred_at)[1]:
             kosher_tiers.output_matches(cur, lot['id'], product)    # saving refuses it: say so on the draft
     api._validate_lot_code_twin(cur, product['id'], draft['lot_code'])
+    match_payload = dict(payload, oats_kind=req.oats_kind) if automatic else payload
     er_id = payload.get('expected_receipt_id')
     matching = receive_matching.active(cur)
     receive_matching.refuse_before(cur, payload)
@@ -464,7 +475,7 @@ def validate_receive(api, cur, payload, *, lock=False):
         if matching:
             # 111: the PO number or a picked order, never the oldest open order.
             receive_matching.check_note(payload)
-            er_id, payload['order_match'] = receive_matching.choose(cur, payload, product['id'], shipper['id'])
+            er_id, payload['order_match'] = receive_matching.choose(cur, match_payload, product['id'], shipper['id'])
         else:
             match = draft.get('expected_receipt_match')
             er_id = match['id'] if match else None
@@ -472,10 +483,10 @@ def validate_receive(api, cur, payload, *, lock=False):
         # 111, at commit: a PO match must still be the one open order with that PO. If the office
         # changed the PO or opened a second order with it since the draft, save the delivery
         # unmatched (Luz is told and links it) rather than guess.
-        er_id = receive_matching.recheck_po_match(cur, payload, er_id, shipper['id'], product['id'])
-    if matching and lock and er_id and payload.get('oats_kind') and payload.get('order_match') == 'picked':
+        er_id = receive_matching.recheck_po_match(cur, match_payload, er_id, shipper['id'], product['id'])
+    if matching and lock and er_id and req.oats_kind and payload.get('order_match') == 'picked':
         cur.execute('SELECT id FROM expected_receipts WHERE id=%s FOR UPDATE', (er_id,))
-        ids, _ = receive_matching.purchase_oats(cur, [er_id], payload['oats_kind'], picked=True)
+        ids, _ = receive_matching.purchase_oats(cur, [er_id], req.oats_kind, picked=True)
         if ids != [er_id]:
             er_id = None
     expected = None
@@ -809,8 +820,12 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
             fail(403, 'ACTOR_INACTIVE', 'The person who prepared this draft is no longer active. Ask the owner to check access.',
                  message_es='La persona que preparó este borrador ya no está activa. Pide al dueño que revise el acceso.')
         if row['action'] == 'receive':
+            if row['payload'].get('container_id'):
+                coconut_containers.validate(cur, row['payload'], actor, lock=True)
             draft, state, req, product, occurred_at, source, er_id = validate_receive(
                 api, cur, row['payload'], lock=True)
+            if bool(draft.get('automatic_yoshon')) != bool(row['draft'].get('automatic_yoshon')):
+                fail(409, 'OATS_SEASON_CHANGED', 'The oats season changed. Review the delivery again.')
         else:
             # A hold keeps the reason it was held with, even one the list retired since.
             held = row['status'] == a3b.HELD
@@ -873,6 +888,9 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
             req.mode = 'commit'
             response = api._receive_commit_core(cur, req, request, occurred_at, source,
                 product=product, ticket_id=row['id'], receipt_number=receipt, expected_receipt_id=er_id, supplier_id=row['payload']['supplier_id'], note=effective_payload.get('note'))
+            if row['payload'].get('container_id'):
+                cur.execute('INSERT INTO coconut_arrivals(transaction_id,lot_id,container_id) VALUES (%s,%s,%s)',
+                            (response['transaction_id'],response['lot_id'],row['payload']['container_id']))
             a5.record_identity(cur, row['payload'], response, row['id'], receipt)
             a5.supplier_receipt(cur, response)
             import attachments
@@ -883,7 +901,8 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
                 # 111: how the order was found, the paperwork photo, Luz's notices.
                 response.update(receive_matching.after_receive(api, cur, transaction_id=response['transaction_id'],
                     ticket_id=row['id'], receipt_number=receipt, product=product,
-                    supplier_id=row['payload']['supplier_id'], payload=row['payload'], er_id=er_id,
+                    supplier_id=row['payload']['supplier_id'], payload=dict(row['payload'], oats_kind=req.oats_kind), er_id=er_id,
+                    dashboard=row['client_source'] == 'dashboard',
                     how=row['payload']['order_match'], photos=response['attachments'], actor_id=actor['id'],
                     occurred_at=occurred_at, lot_code=response.get('lot_code'), shared=shared_photos is not None))
         else:
@@ -943,7 +962,7 @@ def execute_commit(api, cur, row, actor, request, *, effective_payload, acknowle
         errors = errors or [blocker(exc)]
         if errors[0]['code'] == 'ATTACHMENT_WRONG_ACTOR':
             return api.JSONResponse(status_code=403, content={'detail': exc.detail})
-        if exc.status_code == 422 and errors[0]['code'] in ('LOT_NOT_CONFIRMED', 'LOT_CONFIRMATION_MISMATCH', 'AMBIGUOUS_SUFFIX', 'PALLET_MOVE_REQUIRED', 'UNUSED_LOT_CONFIRMATION', 'DUPLICATE_LOT_CONFIRMATION', 'ATTACHMENT_NOT_FOUND', 'ATTACHMENT_WRONG_CONTEXT', 'ATTACHMENT_KIND_INVALID'):
+        if exc.status_code == 422 and errors[0]['code'] in ('RECEIVE_PHOTO_REQUIRED', 'LOT_NOT_CONFIRMED', 'LOT_CONFIRMATION_MISMATCH', 'AMBIGUOUS_SUFFIX', 'PALLET_MOVE_REQUIRED', 'UNUSED_LOT_CONFIRMATION', 'DUPLICATE_LOT_CONFIRMATION', 'ATTACHMENT_NOT_FOUND', 'ATTACHMENT_WRONG_CONTEXT', 'ATTACHMENT_KIND_INVALID'):
             return api.JSONResponse(status_code=422, content={'detail': {
                 **errors[0], 'error_code': errors[0]['code'], 'message': errors[0]['message'], 'blockers': errors}})
         if not approval:
@@ -1006,7 +1025,7 @@ def issue_ticket(api, cur, *, actor, action, payload, draft, state, warnings, bl
 
 
 def register_routes(app, api):
-    def prepare(action, req, request, *, lot_id=None):
+    def prepare(action, req, request, *, lot_id=None, container_id=None):
         actor = identity(api, request)
         # A2 hook: role matrix on the ticket action (not the route), then the
         # back-dating rule — both 403 before any ticket row exists.
@@ -1016,6 +1035,8 @@ def register_routes(app, api):
         if getattr(req, 'resolves_shortage_ids', None):
             a3b.require_shortage_closer(actor)
         payload = json.loads(req.json(exclude={'client_source'}))
+        if container_id is not None:
+            payload['container_id'] = container_id
         if action == 'adjust' and not payload.get('resolves_shortage_ids'):
             payload.pop('resolves_shortage_ids', None)   # unchanged payload/hash for ordinary adjusts
         if action == 'adjust' and payload.get('counted_lb') is None:
@@ -1083,6 +1104,8 @@ def register_routes(app, api):
             try:
                 if action == 'receive':
                     draft, state, _, _, _, _, er_id = validate_receive(api, cur, payload)
+                    if container_id is not None and (draft.get('lot_exists') or er_id != payload.get('order_id')):
+                        fail(409, 'CONTAINER_CHANGED', 'Prepare a new lot for this container.')
                     payload['expected_receipt_id'] = er_id
                     payload['lot_code'] = draft['lot_code']
                     import attachments
@@ -1128,8 +1151,9 @@ def register_routes(app, api):
             if action == 'receive' and payload.get('order_match') and not blockers:
                 # 111: which order (or unmatched), the photo, and an order marked the other oats kind.
                 draft['order_match'], notes = receive_matching.draft_info(
-                    cur, payload, payload.get('expected_receipt_id'), payload['order_match'],
-                    oats_kind=payload.get('oats_kind'), photos=draft.get('attachments') or [])
+                    cur, dict(payload, oats_kind='yoshon') if draft.get('automatic_yoshon') else payload,
+                    payload.get('expected_receipt_id'), payload['order_match'],
+                    oats_kind='yoshon' if draft.get('automatic_yoshon') else payload.get('oats_kind'), photos=draft.get('attachments') or [])
                 warnings.extend(notes)
             if action == 'adjust' and draft and not blockers:
                 warnings = actions.wrong_lot_warnings(cur, payload, draft, warnings)     # 118: notes only, never a block
@@ -1156,6 +1180,8 @@ def register_routes(app, api):
             return issue_ticket(api, cur, actor=actor, action=action, payload=payload, draft=draft,
                                 state=state, warnings=warnings, blockers=blockers,
                                 client_source=req.client_source, event_time=event_time)
+
+    coconut_containers.register_routes(app, api, prepare, ReceivePrepareRequest)
 
     @app.post('/receive/prepare')
     def prepare_receive(req: ReceivePrepareRequest, request: Request, _: bool = Depends(api.verify_api_key)):

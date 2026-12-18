@@ -406,6 +406,9 @@ UNGATED_ROUTES = frozenset({
     ('POST', '/notices/test'),                     # 109: owner only, checked in the handler
     ('POST', '/receive/{transaction_id}/link'),     # 111: Luz or Michael only, checked in the handler
     ('POST', '/receive/links/{link_id}/undo'),       # 111: same
+    ('POST', '/coconut-containers'), ('POST', '/coconut-containers/{container_id}/prepare'),
+    ('POST', '/ingredient-staging'),  # named Make permission in handler
+    ('POST', '/ingredient-staging/count'),  # named count permission in handler
     ('POST', '/stock-counts'),                       # 116: a count that matches the books; who may adjust, checked in the handler
     ('POST', '/stock-counts/{count_id}/review'),     # 116: Arturo or Michael only, checked in the handler
     ('POST', '/purchase-requests'),                  # 114: Arturo only, checked in the handler
@@ -416,6 +419,11 @@ UNGATED_ROUTES = frozenset({
     ('POST', '/order-drafts/{draft_id}/discard'),
     ('POST', '/order-confirmations/{order_id}/send'),
     ('POST', '/ready-check/{order_id}'),             # 117: Arturo or Michael only, checked in the handler; a record, no stock
+    ('POST', '/sales/orders/{order_id}/pallets'),                    # 125: Arturo or Michael only, checked in the handler; a record, no stock
+    ('POST', '/sales/orders/{order_id}/pallets/{entry_id}/remove'),  # 125: same
+    ('POST', '/sales/orders/{order_id}/pallets/confirm-short'),      # 125: same
+    ('POST', '/sales/orders/{order_id}/pallets/ship-as-is'),         # 131: Luz or Michael only, checked in the handler; a record, no stock
+    ('POST', '/sales/orders/{order_id}/bill-of-lading'),             # 133: any named person; prints the bill of lading and records the print, no stock
 })
 
 

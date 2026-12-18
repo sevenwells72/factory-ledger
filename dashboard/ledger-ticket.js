@@ -81,6 +81,7 @@
       const view=ui.el('div',undefined,card);view.className='draft-data';view.innerHTML=path==='/make/prepare'?ui.makeDraftHtml(prepared.draft,root.matchMedia?.('(max-width: 520px)').matches!==false):ui.draftHtml(prepared.draft);
       // Make (phone): FL's own warnings already name each short lot; a warning that needs
       // no tick is shown as a note, never as a checkbox (commit checks only requires_ack).
+      if(make && prepared.draft.unstaged_lots?.length)ui.el("p",ui.t("Nothing staged for ","Nada preparado para ")+prepared.draft.unstaged_lots.join(", "),card);
       const serverShortage=(prepared.warnings||[]).some(w=>w.code==='WILL_CREATE_SHORTAGE');
       if(make&&!serverShortage)for(const shortage of prepared.draft.shortages||[]){
         const name=shortage.product_name||ui.t('this ingredient','este ingrediente'),amount=ui.formatNumber(shortage.on_hand_lb??shortage.available_lb??0);
@@ -101,7 +102,9 @@
       const tapLater=make&&prepared.draft.formula_entry,otherBlockers=held?[]:(prepared.blockers||[]).filter(b=>!(tapLater&&b.code==='LOT_NOT_CONFIRMED'));
       if(prepared.can_commit!==true&&(!tapLater||otherBlockers.length)){const state=ui.el('p',ui.t('NOT recorded. Fix the items below and prepare the draft again.','NO se registró. Corrige los puntos de abajo y vuelve a preparar el borrador.'),card);state.className='bad';}
       const blockers=otherBlockers;
-      blockers.forEach(b=>{const p=ui.el('p',ui.t(ui.text(b,'en'),ui.text(b,'es')),card);p.className='bad';p.dataset.blocker=b.code||'';if(b.overridable)kosherOverride(b);if(Array.isArray(b.choices)&&b.code==='RECEIVE_OATS_KIND_REQUIRED')oatsKind(b);if(path==='/receive/prepare'&&b.receive_as_new_lot)newLotButton();});
+      blockers.forEach(b=>{const p=ui.el('p',ui.t(ui.text(b,'en'),ui.text(b,'es')),card);p.className='bad';p.dataset.blocker=b.code||'';if(b.overridable)kosherOverride(b);if(Array.isArray(b.choices)&&b.code==='RECEIVE_OATS_KIND_REQUIRED')oatsKind(b);if(path==='/receive/prepare'&&b.receive_as_new_lot)newLotButton();
+        // Card B69: the papers are printed again on the order or Pallets page; this button asks FL again and, when the papers are current, the draft can be recorded. Photo and entries are kept.
+        if(b.code==='PAPERS_CHANGED'){const again=ui.el('button',ui.t('I printed them again. Check again','Ya los imprimí. Verificar otra vez'),card);again.type='button';again.className='primary';again.dataset.papersAgain='';again.onclick=()=>prepare();}});
       // Found Oats (migration 103) are recorded Regular; the draft says so (owner, 2026-12-09).
       const foundOats=prepared.draft.oats_found_notice;if(foundOats){const note=ui.el('p',ui.t(foundOats.message,foundOats.message_es||foundOats.message),card);note.className='notice';note.dataset.oatsFoundNotice='';}
       // Kosher oats guard (migration 101): an override FL accepted is shown on the draft, with a way back.
@@ -128,6 +131,53 @@
         payload.ingredient_lines=next;payload.coconut_product_id=to;confirmations=keep;
         const box=[...(card.querySelectorAll?.('.formula-ingredient')||[])].find(n=>n.dataset.productId===String(from));anchor=box?{id:String(to),top:box.getBoundingClientRect?.().top}:null;
         prepare({refresh:true,failed(){payload.ingredient_lines=old.lines;confirmations=old.confirmations;if(old.wanted===undefined)delete payload.coconut_product_id;else payload.coconut_product_id=old.wanted;restore();}});},update:(lines,next)=>{if(busy||finished||uploading)return;payload.ingredient_lines=lines;confirmations=next;const at=formulaApi.anchor();anchor=at?{id:at.dataset.productId,top:at.getBoundingClientRect?.().top}:null;prepare({refresh:true});}}):null;
+      for (const ing of formula?.ingredients || []) {
+        if (held) continue;
+        const used = payload.substitutions?.find(s=>s.note==='Confirmed from staging' && s.substitute_product_id===ing.product_id);
+        if (used) {
+          const undo=ui.el('button',ui.t('Undo substitution of '+ing.product_name,'Deshacer sustitución de '+ing.product_name),card);
+          undo.type='button';
+          undo.onclick=()=>{
+            if(busy||finished||uploading)return;
+            const old={lines:payload.ingredient_lines,swaps:payload.substitutions,confirmations};
+            const current=formulaApi.read();
+            payload.ingredient_lines=current.lines.filter(l=>l.ingredient_product_id!==ing.product_id);
+            payload.substitutions=old.swaps.filter(s=>s!==used);
+            const kept=new Set(payload.ingredient_lines.flatMap(l=>l.bags.map(b=>b.lot_id)));
+            confirmations=current.confirmations.filter(c=>kept.has(c.lot_id));
+            prepare({refresh:true,failed(){
+              payload.ingredient_lines=old.lines;payload.substitutions=old.swaps;confirmations=old.confirmations;
+            }});
+          };
+        }
+        if (!ing.other_staged_lots?.length) continue;
+        const group = ui.el('details',undefined,card);
+        ui.el('summary',ui.t(ing.product_name+' is not staged. Did you use something else?',
+          ing.product_name+' no está preparado. ¿Usaste otra cosa?'),group);
+        const label = ui.el('label',ui.t('Other staged lots','Otros lotes preparados'),group);
+        const select = ui.el('select',undefined,label);
+        ui.el('option',ui.t('Keep recipe','Conservar receta'),select).value='';
+        for(const lot of ing.other_staged_lots)
+          ui.el('option',lot.name+' · '+lot.lot_code+' · '+lot.staged_lb+' lb',select).value=lot.lot_id;
+        const confirm=ui.el('button',ui.t('Confirm substitution','Confirmar sustitución'),group);
+        confirm.type='button';
+        confirm.onclick=()=>{
+          if(busy||finished||uploading||!select.value)return;
+          const lot=ing.other_staged_lots.find(r=>r.lot_id===Number(select.value));
+          const {lines,confirmations:chosen,issue}=formulaApi.read();
+          if(issue){ui.failure(ui.problem(issue));return;}
+          const old={lines:payload.ingredient_lines,swaps:payload.substitutions,confirmations};
+          payload.ingredient_lines=lines.filter(l=>l.ingredient_product_id!==ing.product_id);
+          const kept=new Set(payload.ingredient_lines.flatMap(l=>l.bags.map(b=>b.lot_id)));
+          confirmations=chosen.filter(c=>kept.has(c.lot_id));
+          payload.substitutions=[...(old.swaps||[]),{ingredient_product_id:ing.product_id,
+            substitute_product_id:lot.product_id,lot_id:lot.lot_id,reason_code:'substituted',
+            note:'Confirmed from staging'}];
+          prepare({refresh:true,failed(){
+            payload.ingredient_lines=old.lines;payload.substitutions=old.swaps;confirmations=old.confirmations;
+          }});
+        };
+      }
       function syncUpdate(){if(!formulaApi)return;formulaApi.check.hidden=!evidenceDirty;formulaApi.check.disabled=formulaApi.invalid()>0;formulaApi.check.className=evidenceDirty?'primary':'secondary';if(updateHint)updateHint.hidden=!evidenceDirty;}
       // Formula Make: unconfirmed lots are tapped on this screen and sent with Record, so
       // "lots not confirmed" is the only draft blocker the browser may clear (FL re-checks).
@@ -141,11 +191,15 @@
         ui.el('legend',ui.t('Confirm physical lot: '+(lot.product_name?lot.product_name+' · ':'')+lot.lot_code,'Confirma lote físico: '+(lot.product_name?lot.product_name+' · ':'')+lot.lot_code),field);
         const controls=ui.el('div',undefined,field);controls.className='lot-confirmation-controls';
         const label=ui.el('label',ui.t('Confirmation method','Método de confirmación'),controls),method=ui.el('select',undefined,label);
-        [['last4',ui.t('Last 4 characters (include hyphen)','Últimos 4 caracteres (incluye guion)')],['full_code',ui.t('Full code','Código completo')],['pallet',ui.t('Pallet — full code, moved to production','Palé — código completo, movido a producción')]].forEach(([v,t])=>{const o=ui.el('option',t,method);o.value=v;});
-        const label2=ui.el('label',ui.t('Type the code from the lot label','Escribe el código de la etiqueta'),controls),value=ui.el('input',undefined,label2);value.autocomplete='off';const prev=confirmations.find(c=>c.lot_id===lot.lot_id);if(prev){method.value=prev.method;value.value=prev.value;}
+        [['last4',ui.t('Last 4 characters (include hyphen)','Últimos 4 caracteres (incluye guion)')],['full_code',ui.t('Full code','Código completo')],['pallet',ui.t('Pallet — full code, moved to production','Palé — código completo, movido a producción')],
+          // 132: only when the draft says this lot is one supplier lot and no other lot of the product carries its number.
+          ...(lot.supplier_lot_confirm===true?[['supplier_lot',ui.t('Supplier lot number on the bag','Número de lote del proveedor en la bolsa')]]:[])].forEach(([v,t])=>{const o=ui.el('option',t,method);o.value=v;});
+        const label2=ui.el('label',undefined,controls),prompt=ui.el('span',undefined,label2),value=ui.el('input',undefined,label2);value.autocomplete='off';const prev=confirmations.find(c=>c.lot_id===lot.lot_id);if(prev){method.value=prev.method;value.value=prev.value;}
+        // 132: the words above the box follow the chosen way.
+        const ask=()=>ui.setText(prompt,method.value==='supplier_lot'?ui.t('Type the supplier lot number from the bag','Escribe el número de lote del proveedor de la bolsa'):ui.t('Type the code from the lot label','Escribe el código de la etiqueta'));ask();
         const choices=ui.el('div',undefined,field);choices.className='lot-confirmation-choices';
         const input={lot,method,value,choices,read:()=>({lot_id:lot.lot_id,method:method.value,value:value.value})};inputs.push(input);
-        for(const control of [method,value])control.oninput=()=>{choices.replaceChildren();evidenceDirty=true;record.disabled=true;};
+        for(const control of [method,value])control.oninput=()=>{ask();choices.replaceChildren();evidenceDirty=true;record.disabled=true;};
       });
       if(lots.size){const check=ui.el('button',ui.t('Check confirmations → new draft','Verificar confirmaciones → nuevo borrador'),card);check.type='button';check.onclick=async()=>{
         // Make bags (and their ambiguous last-4 check) live in make-formula.js; this list only sends typed codes.
@@ -181,6 +235,9 @@
         }catch(error){const refusals=newLotRefusals(error.result);
           // Refused when saving (the lot changed since the draft): the same message and button, Record stays off.
           if(refusals.length){prepared={...prepared,can_commit:false,warnings:[],blockers:refusals};document.getElementById('notice').hidden=true;render();card.scrollIntoView?.({block:'start'});}
+          // Refused when saving because a printed paper changed (card B69): FL's words stand on the ticket with the
+          // "Check again" button they name, so the same entry goes on after the reprint. Nothing was recorded.
+          else if(codeOf(error)==='PAPERS_CHANGED'){const d=error.result?.detail||{};prepared={...prepared,can_commit:false,blockers:[{code:'PAPERS_CHANGED',message:d.message,message_es:d.message_es,papers:d.papers}]};document.getElementById('notice').hidden=true;render();card.scrollIntoView?.({block:'start'});}
           else if(!make){failure(error);}else{onFailure(error);const code=codeOf(error),detail=error.result?.detail||{};
             if(error.transport)status('bad','NOT CONFIRMED — FL did not answer, so this Make may or may not be recorded. Tap Record again: FL will not record the same Make twice.','SIN CONFIRMAR — FL no respondió; esta producción puede o no estar registrada. Toca Registrar otra vez: FL no registrará la misma producción dos veces.');
             else if(code==='MAKE_ALREADY_RECORDED'){finished=true;formulaApi=null;status('good','Already RECORDED as '+(detail.receipt_number||'—')+'. Nothing new was recorded.','Ya REGISTRADO como '+(detail.receipt_number||'—')+'. No se registró nada nuevo.',detail.receipt_number?receiptLink(detail.receipt_number):null);onRecorded({receipt_number:detail.receipt_number,replayed:true});ui.dashboardLink(host);}
@@ -188,7 +245,7 @@
         }finally{busy=false;onBusy(false);if(!finished)syncRecord();else record.disabled=true;}};
     }
     // Make: what the worker entered on the draft, so "Edit entry" + Prepare keeps it (entry.js).
-    function entries(){return formulaApi?{...formulaApi.read(),confirmations:formulaApi.selections(),coconut:formulaApi.coconut()}:null;}
+    function entries(){return formulaApi?{...formulaApi.read(),stagedSwaps:payload.substitutions?.filter(s=>s.note==='Confirmed from staging'),confirmations:formulaApi.selections(),coconut:formulaApi.coconut()}:null;}
     prepare();return {invalidate,entries,refresh:()=>prepare()};
   };
 })(window);

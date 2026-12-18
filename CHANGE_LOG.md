@@ -1,5 +1,155 @@
 # Change Log
 
+## 2026-12-17 22:25 — Prompt to print the shipping papers, and Ship waits for reprinted papers after a change (B69)
+- **File(s) changed:** `bill_of_lading.py`, `packing_list.py`, `main.py`, `pallet_entry.py`, `ship_tickets.py`, `134_reprint_papers.sql`, `134_reprint_papers_down.sql`, `dashboard.js`, `pallets.js`, `so-detail.css`, `index.html`, `pallets.html`, `test_reprint_papers.py`, `test_reprint_papers_ui.js`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** Each shipping paper of an order (packing slip, bill of lading) now reads not printed yet, printed (time, person, version) or changed since printing, on the order page and the Pallets page. A Ready order whose papers are not printed or have changed shows a prompt with both print buttons. Database change 134 adds only a switch: with it, recording a shipment is refused (PAPERS_CHANGED) while a paper that was printed has changed, until it is printed again; papers never printed do not block; a fault in the check never blocks a shipment; voids are never blocked. The packing slip's data collection moved to packing_list.py unchanged. Without 133 nothing of this exists; without 134 nothing is refused
+- **Why:** Requirement B69 of the Pallets lane
+
+---
+
+## 2026-12-17 21:37 — CNS bill of lading in two copies and a record of printed papers (B29)
+- **File(s) changed:** `bill_of_lading.py`, `133_shipping_papers.sql`, `133_shipping_papers_down.sql`, `main.py`, `packing_list.py`, `pallet_entry.py`, `permissions.py`, `dashboard.js`, `pallets.js`, `so-detail.css`, `index.html`, `pallets.html`, `test_bill_of_lading.py`, `test_bill_of_lading_ui.js`, `routes.jsonl`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** New bill of lading PDF with the content Michael decided on 2026-12-17: shipper, ship-to, order number, customer PO, date, carrier typed at printing, one line per pallet line (product, count, date on the label), totals of pallets, cases and product weight, signature lines for driver and CNS, print time, person and version; two copies in one PDF; no lot numbers. New add-only table order_paper_prints (database change 133) records every printed bill and, for a named person on the dashboard, every packing slip, with version, who, when and a fingerprint of what the paper showed. The slip footer shows who printed it and the version. Nothing is enforced yet. Without 133 nothing changes
+- **Why:** Requirement B29 of the Pallets lane, unblocked by Michael's decision on issue 383
+
+---
+
+## 2026-12-17 20:13 — Going out short needs the office's Ship as it is before the packing slip prints (B65)
+- **File(s) changed:** `ready_short.py`, `131_ready_short_approvals.sql`, `131_ready_short_approvals_down.sql`, `pallet_entry.py`, `order_notices.py`, `main.py`, `permissions.py`, `pallets.js`, `so-list.js`, `dashboard.js`, `office-logic.js`, `test_ready_short_approval.py`, `test_ready_short_approval_ui.js`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** With database changes 125, 130 and 131 an order that is Ready and going out short waits for the office: Luz or Michael choose Ship as it is on the Pallets page (new add-only table order_short_approvals, one approval per confirmation). Until then the packing slip refuses to print; recording a shipment is never blocked. Arturo gets a notice to print when the office has chosen; Luz's Ready short notice says nothing prints until she chooses. Orders list, order page, Office and Pallets page show waiting or ship as it is. Without 131 nothing changes
+- **Why:** Requirement B65 of the Pallets lane (completion mode, Michael 2026-12-17); builds on B11 and B13
+
+---
+
+## 2026-12-17 19:38 — Ready to ship is set by the pallets, not by a tick (B11)
+- **File(s) changed:** `ready_from_pallets.py`, `130_ready_from_pallets.sql`, `130_ready_from_pallets_down.sql`, `main.py`, `order_notices.py`, `pallet_entry.py`, `order_tickets.py`, `ship_tickets.py`, `dashboard.js`, `so-list.js`, `pallets.js`, `test_ready_from_pallets.py`, `test_ready_from_pallets_ui.js`, `ARCHITECTURE-MAP.md`, `WORK-QUEUE.md`, `MASTER-TRACKER.md`
+- **What changed:** With database changes 125 and 130 an open order is Ready when its pallets match what it still has to ship, or when going out short was confirmed for exactly that comparison; Ready comes off when the pallets no longer match (a line removed, the order changed, a shipment). A new tick by hand is refused with a message that points to Pallets; ticks from before stay and can only be taken off. Luz's Ready notice says the pallets match, or lists what is missing when going out short. Orders list, order page and Pallets page show Ready as text with a Pallets link. New column sales_order_flags.ready_source. Without 130 nothing changes
+- **Why:** Requirement B11 of the Pallets lane (completion mode, Michael 2026-12-17); builds on pull request 365
+
+---
+
+## 2026-12-17 19:33 — Packing list made from the pallet entry, with ORDERED and SHIPPED columns (B13)
+- **File(s) changed:** `packing_list.py`, `main.py`, `test_packing_list.py`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** When pallet entry is on and an order has pallet lines, the packing slip prints one row per product with ORDERED and SHIPPED, a PALLETS block (pallet number, product, date on the label, count), a line when going out short was confirmed and a warning when the pallets hold more than the order. Before a shipment SHIPPED is what is on the pallets; once a shipment stands it is only what really left. Without pallet lines the slip is unchanged. No database change; the bill of lading is not part of this
+- **Why:** Requirement B13 of the Pallets lane (completion mode, Michael 2026-12-17); builds on pull request 365
+
+---
+
+## 2026-12-17 18:16 — Pallet entry for an order: per pallet the product, label date and count, compared with the order (B28)
+- **File(s) changed:** `pallet_entry.py`, `migrations/125_order_pallets.sql`, `migrations/down/125_order_pallets_down.sql`, `dashboard/pallets.html`, `dashboard/pallets.js`, `dashboard/ready-check.js`, `dashboard/dashboard.js`, `main.py`, `permissions.py`, `tests/test_pallet_entry.py`, `tests/test_pallet_entry_ui.js`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`
+- **What changed:** New page Pallets for an open order: Arturo or Michael enter each pallet (product, date on the label or No date on label, count); FL compares it with what the order still has to ship and shows matches, short or over; a wrong line is removed with a reason; going out short is confirmed. Three add-only tables (database change 125). Only a record: no stock, order status, Ready tick or print changes. Pallet lines from before a shipment that stands no longer count
+- **Why:** Requirement B28, the foundation of the Pallets lane (completion mode, 2026-12-17)
+
+---
+
+## 2026-12-17 21:27 — Update Staging queue for the eight builds [skip netlify]
+- **File(s) changed:** `docs/process/WORK-QUEUE.md`
+- **What changed:** Record the decisions applied to the first six builds and the B39 and B41 pull requests.
+- **Why:** The purchase order dependency is on main and the two remaining requirements are built.
+
+---
+## 2026-12-18 00:08 — Staging lane second-review fixes
+- **File(s) changed:** `ingredient_staging.py`, `formula_entry.py`, `ticket_actions.py`, `dashboard/ingredient-staging.js`, `migrations/down/160_ingredient_staging_down.sql`, `migrations/down/161_staging_counts_down.sql`, `migrations/down/162_staged_coconut_down.sql`, `migrations/down/163_coconut_containers_down.sql`, `migrations/down/164_coconut_bag_checks_down.sql`, `tests/test_ingredient_staging.py`, `tests/test_coconut_containers.py`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging_off.js`
+- **What changed:** Fix FIFO excess allocation, skip rounded-zero draws, reconcile undrawn posted Make use before weekly stock corrections, keep whole-lot book balances in count review, preserve history while disabling migrations 160–164, retain two-decimal bags while staging is off, restrict replacement-lot validation to staging-confirmed swaps, and hide the staging form from people without recording permission. Reconciliation uses the oldest open placement plant day for ambiguous late staging and does not invent coconut batch labels. Local targeted Python: 58 passed; unchanged dd0e0696: 22 failed / 36 passed. Two browser-free JavaScript guards passed; three Chrome tests could not launch in the sandbox. Architecture map clean; second-agent review found no additional defect.
+- **Why:** Address the eight remaining second-review findings on PRs 370–375, 413 and 415 without merging, deploying, changing live data or altering the GPT schema.
+
+---
+
+## 2026-12-17 22:49 — B41 Save unlisted and excess coconut bags and notify Arturo
+- **File(s) changed:** `coconut_containers.py`, `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `docs/ARCHITECTURE-MAP.md`, `ingredient_staging.py`, `migrations/164_coconut_bag_checks.sql`, `migrations/down/164_coconut_bag_checks_down.sql`, `tests/test_coconut_containers.py`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging.py`
+- **What changed:** Store bag evidence and compare net known bags per supplier label and CNS lot. Keep each warning on replay and notify only Arturo.
+- **Why:** Michael decided work continues when the label or count disagrees with the container.
+
+---
+
+## 2026-12-17 22:49 — B39 Prepare and confirm coconut containers through Receive
+- **File(s) changed:** `coconut_containers.py`, `dashboard/coconut-containers.js`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/purchase-orders.html`, `dashboard/purchase-orders.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `migrations/163_coconut_containers.sql`, `migrations/down/163_coconut_containers_down.sql`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_coconut_containers.js`, `tests/test_coconut_containers.py`, `tests/test_coconut_containers_off.js`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`, `write_tickets.py`
+- **What changed:** Retain advance labels and optional bag counts in migration 163. Handle supplier joins, late arrivals and replacement receipts. Hide the panel until its migration is active.
+- **Why:** Luz can prepare the paperwork once and Arturo can confirm a single receipt.
+
+---
+
+## 2026-12-17 22:49 — B40 Report assumed FIFO and all possible coconut labels
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `dashboard/lot-history.html`, `dashboard/trace-report.js`, `dashboard/traceability.html`, `docs/ARCHITECTURE-MAP.md`, `ingredient_staging.py`, `lot_trace.py`, `main.py`, `migrations/162_staged_coconut.sql`, `migrations/down/162_staged_coconut_down.sql`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging.py`
+- **What changed:** Keep labels present at production including backdated Makes with no remaining draw. Separate possible exposures from posted totals.
+- **Why:** Decision 406 covers every batch potentially affected.
+
+---
+
+## 2026-12-17 22:49 — B57 Correct stock from weekly staging differences
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `docs/ARCHITECTURE-MAP.md`, `formula_entry.py`, `ingredient_staging.py`, `main.py`, `migrations/161_staging_counts.sql`, `migrations/down/161_staging_counts_down.sql`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_ingredient_staging.py`, `tests/test_named_actor_writes.py`, `ticket_actions.py`, `weekly_view.py`
+- **What changed:** Post each net lot difference once, preserve the counted quantities for review, apply weekly thresholds and allow backdating. Link count voids to staging.
+- **Why:** Decision 405 makes the weekly physical count correct inventory.
+
+---
+
+## 2026-12-17 22:49 — B56 Confirm actual staged substitutes on Make
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ledger-ticket.js`, `formula_entry.py`, `ingredient_staging.py`, `tests/test_ingredient_staging.py`, `tests/test_update_notice.js`, `ticket_actions.py`
+- **What changed:** Offer staged substitutes with explicit confirmation and show empty staging as a note.
+- **Why:** Keep actual lot evidence.
+
+---
+
+## 2026-12-17 22:49 — B43 Separate Yoshon and regular staged oats
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `dashboard/make-formula.js`, `formula_entry.py`, `ingredient_staging.py`, `main.py`, `tests/test_ingredient_staging.py`, `ticket_actions.py`
+- **What changed:** Keep oat sections and eligible FIFO selections separate, retaining staging notes.
+- **Why:** Avoid silently substituting regular oats.
+
+---
+
+## 2026-12-17 22:49 — B55 Follow staged order and note unstaged Make inputs
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/ledger-ticket.js`, `dashboard/make-formula.js`, `exceptions_enforcement.py`, `formula_entry.py`, `ingredient_staging.py`, `main.py`, `tests/test_batch_lot_balances_round_d.py`, `tests/test_ingredient_staging.py`, `ticket_actions.py`
+- **What changed:** Use staged FIFO and show a draft note when nothing is staged. Flag a short draw when staged pounds run out.
+- **Why:** Decision 404 keeps book shortages separate from missing staging.
+
+---
+
+## 2026-12-17 22:49 — B26 Record physical staging and returns for Arturo and Michael
+- **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ingredient-staging.js`, `docs/ARCHITECTURE-MAP.md`, `ingredient_staging.py`, `main.py`, `migrations/160_ingredient_staging.sql`, `migrations/down/160_ingredient_staging_down.sql`, `permissions.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_ingredient_staging.py`, `tests/test_ingredient_staging_off.js`, `tests/test_named_actor_writes.py`, `tests/test_update_notice.js`
+- **What changed:** Show supplier codes and delivery dates. Save over-book and over-return evidence, including zero balance and retries. Hide the panel until its migration is active.
+- **Why:** Decisions 401 to 403 keep inventory errors from blocking work.
+
+---
+## 2026-12-17 22:47 — One order status on every screen (B27)
+- **File(s) changed:** `order_status.py`, `main.py`, `order_notices.py`, `order_tickets.py`, `pallet_entry.py`, `ready_short.py`, `ship_tickets.py`, `so-list.js`, `dashboard.js`, `office.js`, `office-logic.js`, `pallets.js`, `test_order_status.py`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** New order_status.py gives every order one status with English and Spanish words: Cancelled, Shipped short (closed), Shipped, not recorded, Shipped, Ready short (waiting for the office, ship as it is, or plain), Ready, Partly shipped, Open. The orders list, the order page, the Office page, the Pallets page and the refusals for closed orders take the word from the server. An open order whose lines are all shipped reads Shipped and no longer offers the Ready tick; nothing stored changes and state and the old status column are written as before. No notice text changed. The old-status filters behind demand, scheduling, the matrix export, the dispatch queue, the Dashboard home and the ship warning are left as they are. No database change
+- **Why:** Requirement B27 of the Pallets lane; Michael's decision of 2026-12-17 on the old fully shipped orders (issue 399)
+
+---
+## 2026-12-17 20:28 — B37 Give Luz the unmatched delivery photo
+- **File(s) changed:** `assistant_tools.py`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/receive-delivery.js`, `dashboard/receive-matching.js`, `receive_matching.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_pilot_entry_ui.js`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`, `tests/test_receive_matching_ui.js`, `tests/test_receive_po_matching.py`, `tests/test_update_notice.js`, `write_tickets.py`
+- **What changed:** Link Luz directly to the private receipt with the photo, including a follow-up if it arrives later. Require the BOL or a label photo with a no-paperwork note on unmatched dashboard deliveries. Preserve the explicit upload failure option and the 23:59 follow-up per December 11. Older clients retain the missing-photo task. See #388. Preserve shared paperwork for multi-product deliveries. Notify Luz about late shared photos when any posted delivery line is still unmatched.
+- **Why:** Complete the remaining B37 requirement in the master tracker.
+
+---
+
+## 2026-12-17 20:24 — B70 Keep the driver’s bill of lading separate
+- **File(s) changed:** `assistant_tools.py`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/ledger-ui.js`, `dashboard/receipt.html`, `dashboard/receipt.js`, `ship_tickets.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_assistant_tools_schema.py`, `tests/test_pilot_display.js`, `tests/test_pilot_entry_ui.js`, `tests/test_ship_proof.py`, `tests/test_update_notice.js`
+- **What changed:** After #348 the signed document choices, number fallback and no-copy review already work. Add an optional driver number and photo on the Ship form, draft and receipt. The extra photo cannot satisfy proof or close the review. See #389. Keep release group 4 delivery and shipping features.
+- **Why:** Complete the remaining B70 requirement in the master tracker.
+
+---
+
+## 2026-12-17 20:28 — B25 Mark oats orders and receipts Yoshon off season
+- **File(s) changed:** `expected_receipt_tickets.py`, `kosher_oats.py`, `main.py`, `order_tickets.py`, `purchase_orders.py`, `receive_matching.py`, `tests/test_purchase_orders.py`, `tests/test_receive_po_matching.py`, `write_tickets.py`
+- **What changed:** Use the owner season dates and the delivery date to mark controlled oats automatically. Require a fresh receipt draft if the season changes. Keep the existing in-season choices. Handle the new purchase form and order matching in release group 4. Require review again if the season changes the oats mark on an order.
+- **Why:** Complete the remaining B25 requirement in the master tracker.
+
+---
+
+## 2026-12-17 22:46 — B23 Tell Michael when a held lot stops shipping
+- **File(s) changed:** `lot_holds.py`, `ship_tickets.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_lot_holds.py`
+- **What changed:** Keep one notice on the first blocked shipping attempt per hold, including between draft and Record, with no repeats on later days. Refresh against main without changing the reviewed code.
+- **Why:** Apply Michael’s decisions and address the review.
+
+---
+
+## 2026-12-17 19:37 — B74 Keep short Yoshon oats on their lot until regular pounds are confirmed
+- **File(s) changed:** `dashboard/make-formula.js`, `dashboard/entry.html`, `tests/test_pilot_ticket_ui.js`, `tests/test_yashan_season.py`
+- **What changed:** Added a bilingual choice of the actual regular lot and pounds. Tests cover the split, unchanged shortage, hold, alert and safe replay.
+- **Why:** Michael decided on December 17 that a book shortage alone is no evidence of regular oats.
+
+---
 ## 2026-12-18 00:15 — Record Michael's decisions of 2026-12-18 on questions 417, 419, 422 and 424
 - **File(s) changed:** `docs/process/DECISIONS-2026-12-18.md`
 - **What changed:** New decisions file: at the door Arturo reprints and ships a short order at once; supplier-number confirmation is refused while another lot is unidentified; order status wordings; a staging fault never undoes a Make. Documents only.
@@ -11,6 +161,13 @@
 - **File(s) changed:** `docs/process/COMPLETION-MODE.md`
 - **What changed:** Section 4 now gives each lane its own range of database change numbers (Pallets 140 to 159, Staging 160 to 179, Small gaps 180 to 199, other 200 and up) and makes the release session resolve any clash of numbers before combining. Documents only.
 - **Why:** Codex's review found the Pallets and Staging lanes had chosen the same database change numbers. Written by Claude (cloud session) on Michael's instruction; global log not written because this session is not on his Mac.
+
+---
+
+## 2026-12-17 21:24 — A shipment may be confirmed by typing the supplier lot number from the bag, only when exactly one lot of that product carries it
+- **File(s) changed:** `lot_confirmation.py`, `supplier_codes.py`, `ship_tickets.py`, `132_confirm_by_supplier_lot.sql`, `132_confirm_by_supplier_lot_down.sql`, `ledger-ticket.js`, `entry.html`, `exceptions.html`, `office.html`, `receipt.html`, `test_confirm_by_supplier_lot.py`, `test_pilot_ticket_ui.js`, `openapi.jsonl`, `a5-lot-confirmation.md`, `ARCHITECTURE-MAP.md`
+- **What changed:** New confirmation method supplier_lot, for shipments only: the typed number must equal the one supplier lot number of the lot being shipped, the lot must be single-source (not pooled, not merged from several, not without a number), and no other lot of that product may carry the number, with or without stock. Otherwise it refuses and tells the person to confirm with the lot code on the screen. Database change 132 lets the confirmation record store the method and the matched number; without 132 nothing changes. Which lot is taken and how stock is posted are unchanged
+- **Why:** Michael's decision of 2026-12-17 on issue 386: CNS lot codes are not written on the bags, so the printed supplier number is what Arturo has in front of him
 
 ---
 
@@ -28,6 +185,13 @@
 
 ---
 
+## 2026-12-17 20:34 — Luz is told on weekday mornings when an open order cannot be filled by its date (B66)
+- **File(s) changed:** `stock_check.py`, `order_notices.py`, `notice_reminders.py`, `test_short_by_date_notice.py`, `test_weekly_view.py`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** New rule in the weekday reminder job: for each open order with a wanted date that is not ticked Ready and that the stock check calls short, Luz gets one notice (English and Spanish) with each short product, how much is short, the next expected delivery and the words Decide: wait, ship short, or change the date. The pounds come from the same stock check as the orders screen. A notice is sent again only when the list of short products or the date changes. No database change, no new switch: it starts with the first weekday run after release
+- **Why:** The missing part of requirement B66 in the Pallets lane (completion mode, Michael 2026-12-17)
+
+---
+
 ## 2026-12-17 20:33 — Record of release group 4 (changelog row 423) carried in the test-isolation pull request
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added changelog row 423 (release group 4 live, pull request 377, database changes 122 to 124), written by the session that released it; the supplier's name in the TEST purchase is replaced by 'a supplier' because the repository is public
@@ -39,6 +203,13 @@
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `MASTER-TRACKER.md`, `WORK-QUEUE.md`
 - **What changed:** Row 422 records the release of group 3 on 2026-12-17 7:46 PM ET (main fda22007, 121 applied, TEST draft saved and discarded). Tracker rows B20, B22 and B45 are LIVE; B32, B34 and B68 become LIVE with this pull request (release group 4); totals 38 LIVE, 0 waiting. Work queue marks group 3 LIVE. Main was merged into the group 4 release branch.
 - **Why:** Completion mode: the releasing session writes one changelog row per release group and changes the tracker rows, without a record-only pull request
+
+---
+
+## 2026-12-17 19:44 — Ship lot list shows the supplier lot number and finds a lot by it (B54)
+- **File(s) changed:** `supplier_codes.py`, `ship_tickets.py`, `entry.js`, `entry.html`, `test_ship_tickets.py`, `test_pilot_entry_ui.js`, `test_update_notice.js`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** On the Ship form each lot choice shows its supplier lot next to the CNS lot code (several numbers marked pooled; No lot on label where recorded), and a search box above the lot rows finds lots by CNS lot code or supplier lot number. GET /ship/lots gets an optional supplier_lot field. Display and search only: the lots offered, their order, the quantities and what a shipment records are unchanged. No database change
+- **Why:** Requirement B54 of the Pallets lane (completion mode, Michael 2026-12-17): Arturo reads the supplier lot off a bag sold as it arrived and picks it from the list
 
 ---
 
