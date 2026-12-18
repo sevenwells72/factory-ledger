@@ -659,3 +659,39 @@ def test_product_lot_history_before_105_has_no_hold_fields_or_table_read(client,
     assert response.status_code == 200, response.text
     assert response.json()['lots']
     assert all('on_hold' not in lot for lot in response.json()['lots'])
+
+
+@pytest.mark.parametrize('explicit', [True, False])
+def test_blocked_ship_notifies_michael_once_after_rollback(client, db_cursor, held_world, actors, explicit, monkeypatch):
+    import person_notices
+    from tests.test_health_v3 import _seed_customer
+    _, made = _make_held(client, held_world, actors)
+    _empty(db_cursor, held_world['sun_lot']['id'], held_world['sunshine']['id'])
+    db_cursor.execute((ROOT/'migrations/109_person_notices.sql').read_text())
+    monkeypatch.setattr(person_notices, 'recipient_actor', lambda cur, name: actors['owner']['id'])
+    monkeypatch.setattr(person_notices, 'emails_to', lambda *args: [])
+    payload = dict(customer_id=_seed_customer(db_cursor)[0], product_id=held_world['sunshine']['id'],
+                   quantity_lb=5, order_reference='held test', bol_reference='BOL-X')
+    if explicit:
+        payload['lot_id'] = made['lot_id']
+    for _ in range(2):
+        response = client.post('/ship/prepare', json=payload, headers=headers(actors['owner']['key']))
+        assert response.status_code == 409, response.text
+    db_cursor.execute("SELECT recipient_name,body FROM notices WHERE kind='held_ship_attempt'")
+    notice, = db_cursor.fetchall()
+    assert notice['recipient_name'] == 'Michael' and made['lot_code'] in notice['body']
+    assert lot_holds.open_holds(db_cursor, [made['lot_id']])
+
+
+def test_new_hold_after_ship_draft_alerts_at_record(client, db_cursor, held_world, actors, monkeypatch):
+    import person_notices
+    from tests.test_ship_tickets import seed_shipping, prepared
+    data = seed_shipping(db_cursor)
+    key = actors['owner']['key']
+    draft = prepared(client, data, key, action='ship_standalone')
+    db_cursor.execute("SELECT transaction_id FROM transaction_lines WHERE lot_id=%s LIMIT 1", (data['lot_id'],))
+    lot_holds._insert(db_cursor, data['lot_id'], db_cursor.fetchone()['transaction_id'], actors['owner']['id'], {})
+    sent = []
+    monkeypatch.setattr(person_notices, 'notify', lambda *a, **kw: sent.append(kw))
+    assert commit(client, draft, key).status_code == 409
+    assert [n['kind'] for n in sent] == ['held_ship_attempt']

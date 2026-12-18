@@ -172,3 +172,19 @@ def test_print_includes_status():
     js=Path('dashboard/purchase-orders.js').read_text()
     assert "row.lastChild.className = 'noprint'" not in js
     assert "[record.states[i]],tr).className = 'noprint'" not in js
+
+
+@pytest.mark.parametrize('choice', ['', 'regular'])
+def test_off_season_purchase_and_match(client, db_cursor, actors, po, oats, choice):
+    from tests.test_yashan_season import MIGRATION, _off_season
+    db_cursor.execute(MIGRATION.read_text())
+    _off_season(client, actors)
+    po['form']['items'][1]['oats'] = choice
+    result = client.post(PATH, json=dict(po, finish=True), headers=headers(actors['office']['key']))
+    assert result.status_code == 200, result.text
+    expected = result.json()['expected'][1]
+    db_cursor.execute('SELECT oats_kind FROM expected_receipts WHERE id=%s', (expected,))
+    assert db_cursor.fetchone()['oats_kind'] == 'yoshon'
+    _, saved = receive(client, oats | {'supplier_id': po['form']['supplier']}, actors['floor']['key'],
+                       po_number=po['form']['number'], oats_kind='regular')
+    assert saved['order_match']['expected_receipt_id'] == expected

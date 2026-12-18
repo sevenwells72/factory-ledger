@@ -78,9 +78,10 @@ def void_db(_db_connection, monkeypatch):
 
 def _insert_txn(cur, txn_type, lines, status="posted", notes=None):
     """Insert a transaction with [(product_id, lot_id, qty_lb), ...] lines."""
+    # Match the view's transaction clock. The legacy timestamp is naive UTC.
     cur.execute(
         "INSERT INTO transactions (type, timestamp, status, notes) "
-        "VALUES (%s, NOW(), %s, %s) RETURNING id",
+        "VALUES (%s, NOW() AT TIME ZONE 'UTC', %s, %s) RETURNING id",
         (txn_type, status, notes),
     )
     txn_id = cur.fetchone()["id"]
