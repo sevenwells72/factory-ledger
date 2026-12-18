@@ -98,6 +98,26 @@ test('Pallets page, Arturo: waiting for the office, then told to print; never a 
   assert.match((await run(page({ can_write: true, short_waiting: false, short_approval: chosen }), () => {}, 'es')).find('print').textContent, /La oficina eligió enviar como está\. Imprime los papeles\./);
 });
 
+test('Pallets page: corrected at the door, no office step, for everyone and in both languages', async () => {
+  // Owner, 2026-12-18: the papers were printed, a pallet came off, Arturo confirmed. FL says `short_at_door`.
+  const door = { short_waiting: false, short_at_door: true, can_approve_short: false };
+  for (const who of [{ can_write: true }, { short_approver: true }]) {
+    const p = await run(page({ ...door, ...who }), () => {});
+    assert.equal(p.find('atDoor').textContent, 'Going out short, corrected at the door. No office step is needed.');
+    assert.equal(p.find('office').dataset.office, 'door');
+    assert.equal(p.find('shipAsIs'), undefined); assert.equal(p.find('asIsNote'), undefined); assert.equal(p.find('waiting'), undefined);
+    assert.equal(p.find('ready').textContent, 'Ready, going out short.');     // never "waiting for the office"
+    assert.doesNotMatch(p.text(), /waiting for the office|Nothing can be printed/i);
+  }
+  const es = await run(page({ ...door, short_approver: true }), () => {}, 'es');
+  assert.equal(es.find('atDoor').textContent, 'Sale incompleto, corregido en la puerta. No hace falta ningún paso de la oficina.');
+  assert.equal(es.find('shipAsIs'), undefined);
+  // An office choice made earlier for this very confirmation still reads as chosen.
+  const chosenBefore = await run(page({ ...door, short_at_door: false, short_approval: chosen }), () => {});
+  assert.equal(chosenBefore.find('atDoor'), undefined); assert.ok(chosenBefore.find('approved'));
+  assert.match(read('pallets.html'), /pallets\.js\?v=12/);
+});
+
 test('Pallets page: no block while the rule is off, or when the order is not Ready short', async () => {
   const off = await run(page({ ready_short_approval: false, short_waiting: false }), () => {});
   assert.equal(off.find('office'), undefined); assert.equal(off.find('ready').textContent, 'Ready, going out short.');
@@ -107,7 +127,7 @@ test('Pallets page: no block while the rule is off, or when the order is not Rea
   assert.equal(match.find('office'), undefined); assert.equal(match.find('ready').textContent, 'This order is Ready to ship.');
   // Short and confirmed under an old hand tick (no ready_source): nothing to decide.
   assert.equal((await run(page({ ready_source: null, short_waiting: false, short_approver: true }), () => {})).find('office'), undefined);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML/); assert.match(read('pallets.html'), /pallets\.js\?v=11/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML/); assert.match(read('pallets.html'), /pallets\.js\?v=12/);
 });
 
 // ---- Orders list ----
@@ -150,7 +170,12 @@ test('Office: the Ready words say waiting for the office, or ship as it is and b
   assert.equal(done.words[1], 'Listo, incompleto: enviar como está (elegido por Luz). Los papeles se pueden imprimir.');
   // The rule off: the words of before.
   assert.match(office.readyView(base).words[0], /^Ready to ship, going out short/);
-  assert.match(read('office.html'), /office-logic\.js\?v=14/);
+  // Corrected at the door (owner, 2026-12-18): ready to go, no office step, never "waiting for the office".
+  const door = office.readyView({ ...base, short_waiting: false, short_approval: null, short_at_door: true });
+  assert.equal(door.words[0], 'Ready to ship. Going out short, corrected at the door. No office step is needed.');
+  assert.equal(door.words[1], 'Listo para enviar. Sale incompleto, corregido en la puerta. No hace falta ningún paso de la oficina.');
+  assert.equal(door.showBox, false); assert.equal(door.link, 'pallets.html?order=7');
+  assert.match(read('office.html'), /office-logic\.js\?v=15/);
 });
 
 // ---- Order page ----
@@ -159,6 +184,9 @@ test('order page: the words, and the packing slip button switched off with the r
   assert.match(dashboard, /const shortWaiting = data\.state === 'open' && data\.ready_source === 'pallets_short' && Boolean\(data\.short_waiting\)/);
   assert.match(dashboard, /shortWaiting \? 'Ready, short: waiting for the office' : shortChosen \? 'Ready, short: ship as it is' : 'Ready, going out short'/);
   assert.match(dashboard, /'Ship as it is: chosen by ' \+ \(shortChosen\.by \|\| 'the office'\)/);
+  // Corrected at the door (owner, 2026-12-18): a plain line, the buttons stay on, and never the waiting words.
+  assert.match(dashboard, /const shortAtDoor = data\.state === 'open' && data\.ready_source === 'pallets_short' && !shortWaiting && !shortChosen && Boolean\(data\.short_at_door\);/);
+  assert.match(dashboard, /: shortAtDoor \? SOList\.paragraph\('Going out short, corrected at the door\. No office step is needed\.'\) : '';/);
   // Waiting: the button is disabled and the reason is on the page (not only in a tooltip).
   assert.match(dashboard, /class="btn-secondary so-packing-slip-btn"\$\{shortWaiting \? ` disabled aria-describedby="so-slip-locked-\$\{escAttr\(data\.order_id\)\}"` : ''\} title="\$\{shortWaiting \? escAttr\(PACKING_SLIP_LOCKED\) : /);
   assert.match(dashboard, /\$\{shortWaiting \? `<span class="so-slip-locked" id="so-slip-locked-\$\{escAttr\(data\.order_id\)\}">\$\{escHtml\(PACKING_SLIP_LOCKED\)\}<\/span>` : ''\}/);
@@ -167,6 +195,6 @@ test('order page: the words, and the packing slip button switched off with the r
   assert.match(dashboard, /if \(response\.status === 409\) throw Object\.assign\(new Error\('Packing slip locked'\), \{ status: 409, locked: true \}\)/);
   assert.match(dashboard, /error\.locked \? PACKING_SLIP_LOCKED : 'Couldn’t open the packing slip\. Please try again\.'/);
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=118/); assert.match(index, /so-list\.js\?v=15/); assert.match(index, /so-list\.css\?v=13/); assert.match(index, /so-detail\.css\?v=11/);
+  assert.match(index, /dashboard\.js\?v=119/); assert.match(index, /so-list\.js\?v=15/); assert.match(index, /so-list\.css\?v=13/); assert.match(index, /so-detail\.css\?v=11/);
   assert.match(read('so-detail.css'), /\.so-slip-locked/);
 });

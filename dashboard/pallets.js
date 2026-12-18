@@ -83,7 +83,11 @@
   // missing and one button; everyone else sees that nothing can be printed yet, and then that it can.
   function office(){
     if(!data.ready_short_approval||data.ready_source!=='pallets_short')return;
-    const a=data.short_approval;if(!a&&!data.short_waiting)return;
+    const a=data.short_approval;
+    // Owner, 2026-12-18: corrected at the door after the papers were printed (FL says so). No choice is offered to anyone.
+    if(!a&&data.short_at_door){const box=ui.el('section',undefined,content);box.className='notice-item read';box.dataset.office='door';
+      const p=ui.el('p',ui.t('Going out short, corrected at the door. No office step is needed.','Sale incompleto, corregido en la puerta. No hace falta ningún paso de la oficina.'),box);p.dataset.atDoor='';return;}
+    if(!a&&!data.short_waiting)return;
     const box=ui.el('section',undefined,content);box.className='notice-item '+(a?'read':'unread');box.dataset.office=a?'approved':'waiting';
     if(a){const p=ui.el('p',ui.t('Ship as it is: chosen by '+a.by+', '+when(a.at),'Enviar como está: elegido por '+a.by+', '+when(a.at)),box);p.dataset.approved='';
       if(a.note)line(box,a.note,a.note);

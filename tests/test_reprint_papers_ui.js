@@ -152,7 +152,7 @@ test('Pallets page: nothing while 133 is off, for an order that is not open, or 
   luz.find('papersBill').onclick(); assert.equal(luz.find('billCarrier').maxLength, 80); assert.ok(luz.find('billPrint'));
   const nobody = await run([page({ can_print_papers: false })]);
   assert.ok(nobody.find('slipPrint')); assert.equal(nobody.find('papersBill'), undefined); assert.equal(nobody.find('bill'), undefined);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=11/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=12/);
 });
 
 test('Ship ticket: a draft blocked by changed papers has "Check again", which prepares the same entry once more', () => {
@@ -233,7 +233,7 @@ test('order page: nothing without a state, and the lines stand under the two pri
   assert.match(slip, /if \(response\.headers\.get\('X-FL-Paper-Recorded'\) === 'no'\) setOrderDetailMessage\(document\.getElementById\('order-detail-container'\) \|\| container, SLIP_NOT_RECORDED, 'error'\);/);
   assert.ok(slip.indexOf('await refreshOrderDetail(order.order_id)') < slip.indexOf("=== 'no'"));
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=118/); assert.match(index, /so-detail\.css\?v=11/);
+  assert.match(index, /dashboard\.js\?v=119/); assert.match(index, /so-detail\.css\?v=11/);
   const css = read('so-detail.css');
   assert.match(css, /\.so-case-actions \.so-paper-state \{ flex-basis:100%;/); assert.match(css, /\.so-paper-line\[data-state="changed"\]/);
 });

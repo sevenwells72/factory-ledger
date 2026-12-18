@@ -119,6 +119,7 @@
     const chosen=order&&order.short_approval;
     const words=source==='pallets_short'&&order.short_waiting?['Ready, short: waiting for the office. Nothing can be printed until Luz or Michael chooses "Ship as it is" on the Pallets page.','Listo, incompleto: en espera de la oficina. No se puede imprimir nada hasta que Luz o Michael elijan "Enviar como está" en la página de Tarimas.']
       :source==='pallets_short'&&chosen?['Ready, short: ship as it is (chosen by '+(chosen.by||'the office')+'). The papers can be printed.','Listo, incompleto: enviar como está (elegido por '+(chosen.by||'la oficina')+'). Los papeles se pueden imprimir.']
+      :source==='pallets_short'&&order.short_at_door?['Ready to ship. Going out short, corrected at the door. No office step is needed.','Listo para enviar. Sale incompleto, corregido en la puerta. No hace falta ningún paso de la oficina.']
       :source==='pallets_short'?['Ready to ship, going out short (confirmed on the Pallets page).','Listo para enviar, sale incompleto (confirmado en la página de Tarimas).']
       :ready?['Ready to ship: the pallets match the order.','Listo para enviar: las tarimas coinciden con el pedido.']
       :['Not ready. Ready is set from the pallets: open Pallets for this order and enter what is on each pallet.','No está listo. Listo se marca desde las tarimas: abre Tarimas en este pedido y registra lo que hay en cada tarima.'];
