@@ -59,8 +59,21 @@
   function row(order) {
     const id = order.order_id;
     const open = order.state === 'open';
-    const ready = explanation('ready-' + id, 'Everything on this order is produced, packed, and staged for pickup.', paragraph(order.ready ? `Marked by ${order.ready_by || 'floor'}${order.ready_at ? ' · ' + stamp(order.ready_at) : ''}` : 'Not marked'));
-    const readyCell = open ? `<label class="so-ready-target"><input class="order-ready-checkbox" type="checkbox" data-order-id="${id}" aria-label="Ready to ship: ${escape(order.order_number)}" ${ready.attrs} ${order.ready ? 'checked' : ''}${order.readyInFlight ? ' disabled' : ''}></label>${ready.content}` : '';
+    // Card B11: when FL says Ready comes from the pallets, there is no box to tick. An order shows its
+    // state and a link to its Pallets page; only a tick made by hand before the rule keeps its box, to untick.
+    const byPallets = Boolean(order.ready_from_pallets);
+    const oldTick = byPallets && order.ready && !order.ready_source;
+    const stampText = `${order.ready_by || 'floor'}${order.ready_at ? ' · ' + stamp(order.ready_at) : ''}`;
+    const readyWhy = !byPallets ? paragraph(order.ready ? `Marked by ${stampText}` : 'Not marked')
+      : oldTick ? paragraph(`Ticked by hand by ${stampText}, before Ready came from the pallets.`) + paragraph('Untick to take it off. It cannot be ticked again by hand.')
+      : order.ready_source === 'pallets_short' ? paragraph(`Going out short, confirmed by ${stampText}.`)
+      : order.ready ? paragraph(`The pallets match the order · ${stampText}`)
+      : paragraph('Not ready: the pallets do not match the order yet. Open Pallets and enter what is on each pallet.');
+    const ready = explanation('ready-' + id, byPallets ? 'Ready comes from the pallets: an order is Ready when its pallet entry matches what it still has to ship, or when going out short is confirmed.' : 'Everything on this order is produced, packed, and staged for pickup.', readyWhy);
+    const readyWord = order.ready_source === 'pallets_short' ? 'Ready, short' : order.ready ? 'Ready' : 'Not ready';
+    const readyCell = !open ? ''
+      : byPallets && !oldTick ? `<div class="so-ready-by-pallets" data-ready-source="${escape(order.ready_source || '')}"><button type="button" class="so-explain-trigger so-ready-state" ${ready.attrs} aria-label="Ready to ship: ${escape(order.order_number)}, ${readyWord}">${readyWord}</button><a class="so-ready-pallets-link" href="pallets.html?order=${encodeURIComponent(id)}">Pallets</a></div>${ready.content}`
+      : `<label class="so-ready-target"><input class="order-ready-checkbox" type="checkbox" data-order-id="${id}" aria-label="Ready to ship: ${escape(order.order_number)}" ${ready.attrs} ${order.ready ? 'checked' : ''}${order.readyInFlight ? ' disabled' : ''}></label>${ready.content}`;
     const identityInfo = paragraph(order.order_date ? 'Order date · ' + FLDesign.date(order.order_date) : 'Order date not recorded.') + (order.customer_po ? paragraph('Customer PO · ' + order.customer_po) : '') + (order.health?.level === 'quiet' ? healthContent(order) : '');
     const expand = `<button type="button" class="order-expand-toggle" data-order-id="${id}" aria-expanded="false" aria-controls="order-lines-${id}" aria-label="Show line items and actions for ${escape(order.order_number)}"><span class="order-expand-caret">▸</span></button>`;
     let identity = expand + trigger('order-' + id, `<span class="so-short">Order ${escape(id)}</span><span class="so-small">${escape(order.order_number)}</span>`, 'The order\'s short number and its full number.', paragraph(orderName(order)) + identityInfo, 'order-link');

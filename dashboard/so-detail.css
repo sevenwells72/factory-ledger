@@ -26,6 +26,7 @@
 #so-detail-content .so-ready-target { display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; cursor:pointer; }
 #so-detail-content .order-ready-checkbox { width:20px; height:20px; margin:0; accent-color:var(--text-secondary); }
 #so-detail-content .so-ready-explanation { padding-inline:2px; }
+#so-detail-content .so-detail-ready-control .so-ready-pallets-link { margin-left:10px; }
 #so-detail-content :is(button,input,textarea,select,a):focus-visible { outline:2px solid var(--primary-text); outline-offset:2px; }
 #so-detail-content .so-state-provenance, #so-detail-content .so-allocation-note { margin:12px 0 0; color:var(--text-muted); font-size:14px; }
 #so-detail-content .so-related-order { display:inline-flex; align-items:center; min-height:44px; color:var(--primary-text); margin-left:8px; }

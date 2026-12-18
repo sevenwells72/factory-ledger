@@ -81,6 +81,18 @@ test('short: confirm going out short with an optional note; confirmed shows who 
  const q=await run(short,()=>short);await q.find('confirmShort').onclick();assert.equal(q.sent[0][1].note,null);
  for(const status of ['none','matches','over'])assert.equal((await run(page({status,lines:[entry()]}),()=>{})).find('confirmShort'),undefined,status);
 });
+test('B11: the page says when FL made the order Ready from these pallets',async()=>{
+ const lines=[entry({quantity:4})];
+ const none=await run(page({lines,products:[granola(4)],status:'matches',ready_from_pallets:false,ready_source:null}));
+ assert.equal(none.find('ready'),undefined);assert.doesNotMatch(none.text(),/Ready to ship/);
+ const match=await run(page({lines,products:[granola(4)],status:'matches',ready_from_pallets:true,ready_source:'pallets'}));
+ assert.equal(match.find('ready').dataset.ready,'pallets');assert.equal(match.find('ready').textContent,'This order is Ready to ship.');
+ const short=await run(page({lines:[entry()],products:[granola(3)],status:'short',short_confirmed:{by:'Arturo',at:'2026-12-17T21:10:00Z',note:null},ready_from_pallets:true,ready_source:'pallets_short'}));
+ assert.equal(short.find('ready').textContent,'Ready, going out short.');
+ // On, and these pallets do not make it Ready: nothing is claimed.
+ assert.equal((await run(page({lines:[entry()],products:[granola(3)],status:'short',ready_from_pallets:true,ready_source:null}))).find('ready'),undefined);
+ assert.match(read('pallets.js'),/Este pedido está listo para enviar\./);assert.match(read('pallets.js'),/Listo, sale incompleto\./);
+});
 test('people who may not enter see everything and no form or button',async()=>{
  const p=await run(page({can_write:false,products:[granola(3)],lines:[entry()],status:'short'}),()=>{});
  assert.match(p.text(),/Arturo or Michael enter the pallets\. You can look\./);assert.match(p.text(),/Granola 25 LB · 3 cases/);

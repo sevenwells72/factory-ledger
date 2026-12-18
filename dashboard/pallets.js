@@ -1,8 +1,9 @@
 /* Pallets of an order (migration 125; card B28). Arturo enters each pallet from its label: product, the date
    on the label (or "No date on label") and the count. FL compares the pallets with what the order still has
    to ship. A wrong line is removed with a reason; an order going out short is confirmed. Only a record:
-   nothing ships, no stock moves, the Ready tick does not change. FL decides who may enter and checks every
-   rule; the page only shows what FL returns. */
+   nothing ships and no stock moves. With migration 130 (card B11) the order is Ready when its pallets match
+   or going out short is confirmed; FL decides that and the page says so. FL decides who may enter and checks
+   every rule; the page only shows what FL returns. */
 (() => {
   const ui=FLLedger;ui.bind();let data=null,revision=0,person=0,saving=-1;   // saving: the person whose entry is on its way
   let draft=null,removing=null,short={note:'',key:null};
@@ -44,6 +45,9 @@
       over:['Over: the pallets hold more than the order. Fix the entry.','De más: las tarimas tienen más que el pedido. Corrige el registro.']}[data.status];
     const box=ui.el('section',undefined,content);box.className='notice-item';
     const head=ui.el('h2',ui.t(words[0],words[1]),box);head.dataset.status=data.status;
+    // Card B11: FL made this order Ready from these pallets.
+    const ready={pallets:['This order is Ready to ship.','Este pedido está listo para enviar.'],pallets_short:['Ready, going out short.','Listo, sale incompleto.']}[data.ready_source];
+    if(ready){const p=ui.el('p',ui.t(ready[0],ready[1]),box);p.dataset.ready=data.ready_source;}
     const table=ui.el('table',undefined,box);table.dataset.comparison='';const top=ui.el('tr',undefined,ui.el('thead',undefined,table));
     for(const [en,es] of [['Product','Producto'],['Ordered','Pedido'],['On pallets','En tarimas'],['Difference','Diferencia']])ui.el('th',ui.t(en,es),top);
     const body=ui.el('tbody',undefined,table);

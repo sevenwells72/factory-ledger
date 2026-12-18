@@ -2613,7 +2613,9 @@
       if (generation !== state.ordersGeneration) return;
       // A reload nobody asked for is dropped when the list came into use, or a tick was saved, while it loaded.
       if (quiet && (ordersListInUse() || writes !== (state.orderReadyWriteCount || 0))) return;
-      state.ordersData = (data.orders || []).map(order => ({ ...order, readyInFlight: state.orderReadyWrites.has(String(order.order_id)) }));
+      // Card B11: FL says whether Ready comes from the pallets (migration 130); each row draws from it.
+      state.readyFromPallets = Boolean(data.ready_from_pallets);
+      state.ordersData = (data.orders || []).map(order => ({ ...order, ready_from_pallets: state.readyFromPallets, readyInFlight: state.orderReadyWrites.has(String(order.order_id)) }));
       state.ordersCounts = counts;
       state.ordersLoaded = true;
       state.orderLinesCache = {};
@@ -4192,8 +4194,19 @@
     const stateLabel = { open: 'Open', closed: 'Closed', cancelled: 'Cancelled' }[data.state] || 'State unavailable';
     const fulfillmentLabel = { unshipped: 'Unshipped', partial: 'Partial', shipped: 'Shipped' }[data.fulfillment] || 'Fulfillment unavailable';
     const stateContent = (data.state_reason ? SOList.paragraph('Reason: ' + (SOList.reasons[data.state_reason] || data.state_reason.replaceAll('_', ' '))) : '') + SOList.paragraph(data.state_note || 'No note recorded.');
-    const readyContent = SOList.paragraph(flag.ready ? [flag.ready_by ? 'Marked by ' + flag.ready_by : 'Marked', flag.ready_at ? SOList.stamp(flag.ready_at) : ''].filter(Boolean).join(' · ') : 'Not marked') + (flag.note ? SOList.paragraph(flag.note) : '') + (!flag.metadataKnown ? SOList.paragraph('The recorded mark details could not be loaded. Changing the mark will try to load them again.') : '') + (data.state !== 'open' ? SOList.paragraph('Reopen the order to change this mark.') : '');
-    const readyExplanation = SOList.explanation('detail-ready-' + data.order_id, 'Everything on this order is produced, packed, and staged for pickup.', readyContent);
+    // Card B11: when FL says Ready comes from the pallets (migration 130) there is no box to tick. The order shows
+    // its state and the Pallets link; only a tick made by hand before the rule keeps its box, to untick.
+    const readyByPallets = Boolean(data.ready_from_pallets);
+    const readyOldTick = readyByPallets && flag.ready && !data.ready_source;
+    const readyStamp = [flag.ready_by, flag.ready_at ? SOList.stamp(flag.ready_at) : ''].filter(Boolean).join(' · ');
+    const readyWord = !readyByPallets || readyOldTick ? (flag.ready ? 'Marked' : 'Not marked') : data.ready_source === 'pallets_short' ? 'Ready, going out short' : flag.ready ? 'Ready' : 'Not ready';
+    const readyFacts = !readyByPallets ? SOList.paragraph(flag.ready ? [flag.ready_by ? 'Marked by ' + flag.ready_by : 'Marked', flag.ready_at ? SOList.stamp(flag.ready_at) : ''].filter(Boolean).join(' · ') : 'Not marked')
+      : readyOldTick ? SOList.paragraph(['Ticked by hand before Ready came from the pallets', readyStamp].filter(Boolean).join(' · ')) + SOList.paragraph('Untick to take it off. It cannot be ticked again by hand.')
+      : data.ready_source === 'pallets_short' ? SOList.paragraph(['Going out short, confirmed on the Pallets page', readyStamp].filter(Boolean).join(' · '))
+      : flag.ready ? SOList.paragraph(['The pallets match the order', readyStamp].filter(Boolean).join(' · '))
+      : SOList.paragraph('Not ready: the pallets do not match the order yet. Open Pallets and enter what is on each pallet.');
+    const readyContent = readyFacts + (flag.note ? SOList.paragraph(flag.note) : '') + (!flag.metadataKnown ? SOList.paragraph('The recorded mark details could not be loaded. Changing the mark will try to load them again.') : '') + (data.state !== 'open' ? SOList.paragraph(readyByPallets && !readyOldTick ? 'Reopen the order to enter pallets.' : 'Reopen the order to change this mark.') : '');
+    const readyExplanation = SOList.explanation('detail-ready-' + data.order_id, readyByPallets ? 'Ready comes from the pallets: an order is Ready when its pallet entry matches what it still has to ship, or when going out short is confirmed.' : 'Everything on this order is produced, packed, and staged for pickup.', readyContent);
     const level = ['critical', 'warning'].includes(data.health?.level) ? data.health.level : 'quiet';
     const healthLabel = level === 'critical' ? 'Critical' : level === 'warning' ? 'Warning' : 'Details';
     let html = '<article id="so-detail-content">';
@@ -4217,7 +4230,7 @@
     if (data.external_order_reference) html += `<span class="so-external-reference">External reference ${escHtml(data.external_order_reference)}</span>`;
     html += '</div><div class="so-dimensions">';
     html += `<div class="so-dimension" data-dimension="state"><span class="so-dimension-label">State</span>${SOList.trigger('detail-state-' + data.order_id, escHtml(stateLabel), 'State records whether the order remains open for work or has been closed or cancelled.', stateContent, 'so-state-chip')}</div>`;
-    html += `<div class="so-dimension" data-dimension="ready"><span class="so-dimension-label">Ready to ship</span><div class="so-detail-ready-control"><label class="so-ready-target"><input type="checkbox" class="order-ready-checkbox so-detail-ready-checkbox" data-order-id="${escAttr(data.order_id)}" aria-label="Ready to ship: ${escAttr(data.order_number)}" ${readyExplanation.attrs}${flag.ready ? ' checked' : ''}${data.state !== 'open' || state.orderReadyWrites.has(String(data.order_id)) ? ' disabled' : ''}></label><button type="button" class="so-explain-trigger so-ready-explanation" ${readyExplanation.attrs} aria-label="Ready to ship explanation">${flag.ready ? 'Marked' : 'Not marked'}</button>${readyExplanation.content}</div></div>`;
+    html += `<div class="so-dimension" data-dimension="ready"><span class="so-dimension-label">Ready to ship</span><div class="so-detail-ready-control"${readyByPallets ? ` data-ready-source="${escAttr(data.ready_source || '')}"` : ''}>${readyByPallets && !readyOldTick ? '' : `<label class="so-ready-target"><input type="checkbox" class="order-ready-checkbox so-detail-ready-checkbox" data-order-id="${escAttr(data.order_id)}" aria-label="Ready to ship: ${escAttr(data.order_number)}" ${readyExplanation.attrs}${flag.ready ? ' checked' : ''}${data.state !== 'open' || state.orderReadyWrites.has(String(data.order_id)) ? ' disabled' : ''}></label>`}<button type="button" class="so-explain-trigger so-ready-explanation" ${readyExplanation.attrs} aria-label="Ready to ship explanation">${readyWord}</button>${readyByPallets && !readyOldTick && data.state === 'open' ? `<a class="so-ready-pallets-link" href="pallets.html?order=${encodeURIComponent(data.order_id)}">Pallets</a>` : ''}${readyExplanation.content}</div></div>`;
     html += `<div class="so-dimension" data-dimension="fulfillment"><span class="so-dimension-label">Fulfillment</span>${SOList.trigger('detail-fulfillment-' + data.order_id, fulfillmentLabel, 'Fulfillment measures shipments recorded in the ledger.', SOList.paragraph(`Ledger shows ${SOList.number(shipped)} of ${SOList.number(ordered)} lb shipped; excludes voided shipments and cancelled lines.`), 'so-fulfillment-chip')}</div>`;
     html += `<div class="so-dimension" data-dimension="health"><span class="so-dimension-label">Health</span>${SOList.trigger('detail-health-' + data.order_id, (level === 'quiet' ? '' : '⚠ ') + healthLabel, 'Health highlights work that needs attention based on stock and the ship-by date.', SOList.healthContent(data) || SOList.paragraph('No attention needed.'), 'so-health so-health-' + level, 'Health details: ' + healthLabel)}</div></div>`;
     if (data.state !== 'open') {
