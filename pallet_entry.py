@@ -341,11 +341,14 @@ def register_routes(app, api):
         note = (req.note or '').strip() or None
         with api.get_transaction() as cur:
             me, order = _start(api, request, cur, order_id)
-            cur.execute('SELECT sales_order_id, note, confirmed_by_actor_id FROM order_pallet_confirmations WHERE client_request_id=%s',
+            cur.execute('SELECT sales_order_id, note, confirmed_by_actor_id, differences FROM order_pallet_confirmations WHERE client_request_id=%s',
                         (req.client_request_id,))
             before = cur.fetchone()
             if before:
-                if tuple(before.values()) != (order_id, note, me['id']):
+                # The same Confirm means the same comparison: a later comparison sent under this number was never confirmed.
+                was = before.pop('differences')
+                was = json.loads(was) if isinstance(was, str) else was
+                if tuple(before.values()) != (order_id, note, me['id']) or req.version != _version(was):
                     _used()
                 return {'replayed': True, **view(cur, order_id, me)}
             _open(order)

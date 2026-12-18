@@ -265,6 +265,26 @@ def test_going_out_short_is_confirmed_only_when_short(client, db_cursor, on, ord
     assert matches.status_code == 409 and code(matches) == 'PALLETS_MATCH_ORDER'
 
 
+def test_a_repeated_confirmation_is_only_the_comparison_that_was_confirmed(client, db_cursor, on, order):
+    add(client, order, 2)
+    a, request_id = look(client, order)['version'], uuid4().hex
+    assert confirm(client, order, note='Customer agreed', request_id=request_id, version=a).status_code == 201
+    add(client, order, 1, pallet_number=2)                                    # still short, another comparison
+    b = look(client, order)
+    assert b['status'] == 'short' and b['version'] != a and b['short_confirmed'] is None
+    # The exact Confirm sent again (a lost answer) is still the one confirmation, and it confirms nothing new.
+    again = confirm(client, order, note='Customer agreed', request_id=request_id, version=a)
+    assert again.status_code == 201 and again.json()['replayed'] is True and again.json()['short_confirmed'] is None
+    # The same number with the comparison of today was never confirmed.
+    other = confirm(client, order, note='Customer agreed', request_id=request_id, version=b['version'])
+    assert other.status_code == 409 and code(other) == 'REQUEST_ID_USED'
+    assert look(client, order)['short_confirmed'] is None
+    fresh = confirm(client, order, note='Customer agreed', version=b['version'])
+    assert fresh.status_code == 201 and fresh.json()['replayed'] is False and fresh.json()['short_confirmed']['note'] == 'Customer agreed'
+    db_cursor.execute('SELECT count(*) n FROM order_pallet_confirmations WHERE sales_order_id=%s', (order['id'],))
+    assert db_cursor.fetchone()['n'] == 2
+
+
 def test_a_confirmation_is_old_after_the_pallets_or_the_order_change(client, db_cursor, on, order):
     first = add(client, order, 2).json()['pallets'][0]['lines'][0]['id']
     assert confirm(client, order).json()['short_confirmed']
