@@ -123,6 +123,9 @@ PAPER_NAMES = {SLIP: ('packing slip', 'lista de empaque'), BILL: ('bill of ladin
 CHANGED_CODE = 'PAPERS_CHANGED'
 CHANGED_EN = 'The order changed after its papers were printed. Print them again, then ship.'
 CHANGED_ES = 'El pedido cambió después de imprimir los papeles. Imprímalos de nuevo y luego envíe.'
+# On a ship ticket the way on is the button beside the blocker (dashboard/ledger-ticket.js): the words name it.
+CHANGED_TICKET_EN = "The order changed after its papers were printed. Print them again, then tap 'I printed them again. Check again'."
+CHANGED_TICKET_ES = "El pedido cambió después de imprimir los papeles. Imprímalos de nuevo y luego toque 'Ya los imprimí. Verificar otra vez'."
 NEVER, CURRENT, CHANGED, SHIPPED, NOTHING = 'never', 'current', 'changed', 'shipped', 'none'
 _API = None                                     # main.py, kept by register_routes: the slip's forecast needs it for a row from before B69
 
@@ -156,15 +159,18 @@ def _row(cur, where, params):
     return cur.fetchone()
 
 
-def _lock(cur, order_id, wait=True):
-    """The print lock of one order: prints take their turn here, so each gets its own version and a
-    repeated click finds the record of the first. Only prints take it; it is released when the
-    transaction ends. `wait=False` (the packing slip): never waits, answers whether it was free."""
-    if wait:
-        cur.execute("SELECT pg_advisory_xact_lock(hashtext('order_paper_prints'), %s)", (order_id,))
-        return True
-    cur.execute("SELECT pg_try_advisory_xact_lock(hashtext('order_paper_prints'), %s) AS free", (order_id,))
-    return cur.fetchone()['free']
+# The print lock, one for each paper of an order: versions are counted for each order and each paper
+# (UNIQUE (sales_order_id, document, version)), so a bill of lading being printed never stands in the way of
+# the packing slip's record, nor the other way round. The bill keeps the key it always had.
+LOCK_KEYS = {BILL: 'order_paper_prints', SLIP: 'order_paper_prints:packing_slip'}
+
+
+def _lock(cur, order_id, document):
+    """The print lock of one paper of one order: prints of that paper take their turn here, so each gets its
+    own version and a repeated click finds the record of the first. Only prints take it; it is released when
+    the transaction ends. It waits: the packing slip asks inside `_limited`, so its wait is short and a wait
+    that is too long leaves the slip without a record, which the slip's answer then says (`slip_recorded`)."""
+    cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s), %s)', (LOCK_KEYS[document], order_id))
 
 
 def _insert(api, cur, request, order_id, document, actor_id, mark, pallet_version, carrier, copies, request_id, audit=True):
@@ -277,15 +283,15 @@ def record_slip(api, cur, request, order_id, recording, order_state, shown, pall
     values the slip fetched and prints; the record's fingerprint is made from them and nothing is read again.
     `pallet_version` is kept beside it, in its own column, and is not part of the fingerprint. `order_mark`
     (`slip_order_mark`, card B69) is stored in front of it, `<order part>:<whole paper>`. Only for an open order. The same person opening the same slip again within
-    two minutes gets the record of before, whoever printed in between. The print lock is asked for without
-    waiting: when another print of this order holds it, this slip leaves no record."""
+    two minutes gets the record of before, whoever printed in between. The slip has its own print lock (a bill
+    of lading being printed does not hold it); it waits for another slip of this order for at most SLIP_LOCK_WAIT.
+    A slip that could not be recorded says so: `slip_recorded`."""
     if not recording or order_state != 'open':
         return None
     actor = api.request_actor(request)
 
     def work():
-        if not _lock(cur, order_id, wait=False):
-            return None
+        _lock(cur, order_id, SLIP)
         mark = (f'{order_mark}:' if order_mark else '') + fingerprint({'slip': shown})
         # A record is reused only while no other paper was printed after it: an older print that shows the same
         # again (A, then B, then A) gets a new record, so the latest record always carries the mark of the slip
@@ -304,6 +310,21 @@ def record_slip(api, cur, request, order_id, recording, order_state, shown, pall
         row = _insert(api, cur, request, order_id, SLIP, actor['id'], mark, pallet_version, None, 1, f'slip-{uuid4().hex}', audit=False)
         return _printed(row) if row else None
     return _limited(cur, f'print record of the packing slip, order {order_id}', work)
+
+
+def slip_recorded(api, cur, request, order_state, print_record):
+    """What the packing slip's answer says in `X-FL-Paper-Recorded`: `yes` (this print is on record), `no` (a
+    named person printed the slip of an open order and FL could not record it: the slip carries the old footer,
+    the pages say "print it again", and the paper state still asks for it) or `not-applicable` (nothing is
+    recorded for this slip: a signed link, a key without a person, an order that is not open, 133 off)."""
+    if print_record:
+        return 'yes'
+    if 'sig' in request.query_params or 'receipt' in request.query_params or api.request_actor(request) is None or order_state != 'open':
+        return 'not-applicable'
+    if order_notices._safely(cur, 'print record switch of the packing slip', lambda: active(cur)) is False:
+        return 'not-applicable'
+    logger.warning('PAPER_NOT_RECORDED packing slip: the slip opened without a print record; the person is told to print it again')
+    return 'no'
 
 
 def printed_papers(cur, order_id):
@@ -404,9 +425,9 @@ def changed_papers(cur, order_id):
     return [name for name, paper in paper_state(cur, order_id).items() if paper['state'] == CHANGED]
 
 
-def ship_blocker(cur, order_id):
+def ship_blocker(cur, order_id, ticket=False):
     """Before a shipment of the order is recorded: None, or the blocker `PAPERS_CHANGED` naming the papers
-    to print again. Only with migration 134. The caller holds the order row (the shipment's own lock), so
+    to print again and what to do next (`ticket`: the words name the ticket's "Check again" button). Only with migration 134. The caller holds the order row (the shipment's own lock), so
     no print, pallet save or order save can change the answer before the shipment is saved. Reads only, in
     a savepoint: a fault here is logged and answers None, so the check itself never stops a shipment."""
     def work():
@@ -421,7 +442,8 @@ def ship_blocker(cur, order_id):
     en = ' and '.join(PAPER_NAMES[name][0] for name in changed)
     es = ' y '.join(PAPER_NAMES[name][1] for name in changed)
     return {'code': CHANGED_CODE, 'papers': changed,
-            'message': f'{CHANGED_EN} Changed: {en}.', 'message_es': f'{CHANGED_ES} Cambió: {es}.'}
+            'message': f'{CHANGED_TICKET_EN if ticket else CHANGED_EN} Changed: {en}.',
+            'message_es': f'{CHANGED_TICKET_ES if ticket else CHANGED_ES} Cambió: {es}.'}
 
 
 def for_order(cur, order_id, order_state=None):
@@ -687,7 +709,7 @@ def register_routes(app, api):
             mark, pallet_version = bill_fingerprint(bill, carrier), pallet_entry._version(snapshot)
             # The print lock first, the look for this click's record after it: the same click delivered twice at
             # the same moment waits here, then finds the record of the first and is one row and one version.
-            _lock(cur, order_id)
+            _lock(cur, order_id, BILL)
             row = _row(cur, 'r.client_request_id = %s', (req.client_request_id,))
             if row:
                 if (row['sales_order_id'], row['document'], row['printed_by_actor_id'], row['carrier']) != (order_id, BILL, me['id'], carrier):

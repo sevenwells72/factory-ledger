@@ -206,6 +206,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Card B69: the order page reads this header of the packing slip's answer ("FL could not record this print").
+    expose_headers=["X-FL-Paper-Recorded"],
 )
 
 # ═══════════════════════════════════════════════════════════════
@@ -17993,6 +17995,9 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
                 pallet_list['pallet_version'] if pallet_list else None,
                 # Card B69: the part of the slip that belongs to the order, without the lots forecast from today's stock.
                 order_mark=bill_of_lading.slip_order_mark(order, lines, line_allocations, pallet_list, has_shipments))
+            # A slip that should have left a record and did not must not look like a recorded reprint: it keeps
+            # the old footer below, and its answer says so, so the page tells the person to print it again.
+            paper_recorded = bill_of_lading.slip_recorded(sys.modules[__name__], cur, request, order['state'], print_record)
 
             # ── Build PDF ──
             buffer = io.BytesIO()
@@ -18286,7 +18291,8 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
                 buffer,
                 media_type="application/pdf",
                 headers={
-                    "Content-Disposition": f'inline; filename="packing_slip_{order_number}.pdf"'
+                    "Content-Disposition": f'inline; filename="packing_slip_{order_number}.pdf"',
+                    "X-FL-Paper-Recorded": paper_recorded,
                 }
             )
 
