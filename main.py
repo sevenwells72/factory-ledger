@@ -18201,8 +18201,7 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
             # is off: then the slip prints exactly as before. A record that cannot be written is None too.
             print_record = bill_of_lading.record_slip(
                 sys.modules[__name__], cur, request, order_id, slip_recording, order['state'],
-                {'order': [order[k] for k in ('order_number', 'order_date', 'requested_ship_date', 'notes', 'customer_name', 'customer_address')],
-                 'lots': line_allocations, 'pallets': pallet_list},
+                bill_of_lading.slip_shown(order, line_allocations, pallet_list),
                 pallet_list['pallet_version'] if pallet_list else None)
 
             # ── Build PDF ──

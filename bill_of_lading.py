@@ -21,8 +21,8 @@ and the version. No lot numbers: lots stay on the packing list. No prices.
   - The print lock of card B65 (`ready_short.print_locked`) refuses it exactly as it refuses the slip,
     and a cancelled order is refused as the slip refuses it. The order row is held, shared, from the
     check to the record (`ready_short.hold_for_print`), so the check, the record and the printed
-    numbers are one state of the order. The PDF is drawn after the record is saved, from what was
-    fetched, so the drawing keeps no other print waiting.
+    numbers are one state of the order. The PDF is drawn before the record is saved for good: a
+    drawing that fails undoes the record, so no version is on record without a paper.
   - A case count is always a whole number. A pallet line that holds part of a case prints its pounds
     ("part case"); the totals are the sums of the printed lines (`contents`).
 * The packing slip (`main.py::def generate_packing_slip`) asks `hold_for_slip` before its first read and
@@ -34,8 +34,9 @@ and the version. No lot numbers: lots stay on the packing list. No prices.
   The same person opening the same slip again within two minutes gets the record of before (browsers
   fetch a PDF more than once), whoever printed in between.
 * `order_fingerprint` is a short mark of exactly what that paper showed (`fingerprint`), per document:
-  for the bill, everything `contents` prints and the carrier; for the slip, its header, its lot lines
-  and its pallet blocks. Something the paper does not print never changes it. `pallet_version` is the
+  for the bill, everything `contents` prints and the carrier; for the slip, `slip_shown`: its header, its lot lines,
+  its rows and its pallet blocks as drawn. Something the paper does not print (an id, the pallet comparison,
+  a quantity the layout leaves out) never changes it. `pallet_version` is the
   pallet comparison of that moment (`pallet_entry._version`), empty when no pallet is on the floor.
   A later reader (card B69) asks "did what THIS paper shows change since it was printed" by making the
   fingerprint of the same document again and comparing. Nothing here blocks Ship or asks for a reprint:
@@ -74,6 +75,8 @@ COPIES = ('CNS', 'Driver')                      # copy 1 of 2 stays with CNS, co
 SLIP_REPEAT = timedelta(minutes=2)              # the same person opening the same unchanged slip again: one record
 CARRIER_MAX = 80
 NO_PO = 'Not given'
+# The most the header prints of a name, an address and a purchase order number; the rest is cut with "...".
+NAME_WIDTH, ADDRESS_WIDTH, ADDRESS_LINES, PO_WIDTH = 80, 60, 6, 40
 
 ROUTE = ('POST', '/sales/orders/{order_id}/bill-of-lading')
 
@@ -172,12 +175,34 @@ def hold_for_slip(api, cur, request, order_id, held):
     return bool(_limited(cur, f'holding order {order_id} for the packing slip record', work))
 
 
+def slip_shown(order, lots, pallets):
+    """Exactly what the packing slip renders, for its fingerprint: the header, the lot lines and, with pallets,
+    the ORDERED and SHIPPED rows, the notes and the pallet blocks, as `main.py::def generate_packing_slip`
+    draws them. Nothing that is not on the paper: no ids, no pallet comparison, no quantity the layout of
+    this slip leaves out."""
+    head = [order['order_number'], str(order['order_date'] or ''), str(order['requested_ship_date'] or 'TBD'), order['notes'] or '',
+            order['customer_name'] or '', order['customer_address'] or 'Address on file']
+    real = lambda a: a['lot_code'] not in ('N/A', 'INSUFFICIENT')
+    if not pallets:                              # the slip of before: one row for each lot, with its quantity
+        return {'order': head, 'lots': [[a['product_name'], a['lot_code'], a.get('supplier_lot_code') if real(a) else None,
+                                         a['qty_display'], a.get('batch_hint')] for a in lots]}
+    after, printed_products = pallets['after_shipment'], {row['product'] for row in pallets['rows']}
+    block = lambda rows: [[r['pallet_number'], r['product'], r['label_date'], r['count']] for r in rows]
+    return {'order': head, 'after_shipment': after,
+            # A lot's own pounds are printed only once a shipment stands; lots of a product with no row are not printed.
+            'lots': [[a['product_name'], a['lot_code'], a.get('supplier_lot_code') if real(a) else None,
+                      a['qty_display'].split(' \u00b7 ')[0] if real(a) and after else None, a.get('batch_hint')]
+                     for a in lots if a['product_name'] in printed_products],
+            'rows': [[row['product'], row['ordered'], row['shipped']] for row in pallets['rows']], 'notes': list(pallets['notes']),
+            'pallets': block(pallets['pallets']), 'pallets_left': block(pallets['pallets_left'])}
+
+
 def record_slip(api, cur, request, order_id, recording, order_state, shown, pallet_version):
     """For the packing slip: the footer words of its print record, or None when the slip prints as before.
 
-    `recording`: what `hold_for_slip` answered before the slip's first read. `shown`: the very values the
-    slip fetched and prints (header, lot lines, pallet blocks); the record's fingerprint is made from them
-    and nothing is read again. Only for an open order. The same person opening the same slip again within
+    `recording`: what `hold_for_slip` answered before the slip's first read. `shown`: `slip_shown` of the very
+    values the slip fetched and prints; the record's fingerprint is made from them and nothing is read again.
+    `pallet_version` is kept beside it, in its own column, and is not part of the fingerprint. Only for an open order. The same person opening the same slip again within
     two minutes gets the record of before, whoever printed in between. The print lock is asked for without
     waiting: when another print of this order holds it, this slip leaves no record."""
     if not recording or order_state != 'open':
@@ -234,6 +259,11 @@ def _count(cases, loose_lb):
     return ' + '.join(parts) or '0'
 
 
+def _cut(text, width):
+    text = ' '.join(str(text).split())
+    return text if len(text) <= width else text[:width - 3].rstrip() + '...'
+
+
 def contents(header, current):
     """The bill as plain text ready to draw: the pallet lines, the totals and the weights. No lot, no price.
 
@@ -257,9 +287,12 @@ def contents(header, current):
             p['loose_lb'] += lb
         p['lb'] += lb                                            # cases times the case weight saved with the entry; pounds as entered
     weights = sorted(products.values(), key=lambda p: p['product'])
-    address = (header['customer_address'] or 'Address on file').split('\n')
-    return {'order_number': header['order_number'], 'customer_po': (header['customer_po'] or '').strip() or NO_PO,
-            'customer': header['customer_name'] or '', 'address': address, 'lines': lines,
+    # A very long name or address is cut, with "...", so the header always fits its box on the page.
+    address = [_cut(line, ADDRESS_WIDTH) for line in (header['customer_address'] or '').splitlines() if line.strip()] or ['Address on file']
+    if len(address) > ADDRESS_LINES:
+        address = address[:ADDRESS_LINES - 1] + ['...']
+    return {'order_number': header['order_number'], 'customer_po': _cut((header['customer_po'] or '').strip(), PO_WIDTH) or NO_PO,
+            'customer': _cut(header['customer_name'] or '', NAME_WIDTH), 'address': address, 'lines': lines,
             'pallets': len({e['pallet_number'] for e in current}),
             'cases': pallet_entry._num(sum((p['cases'] for p in weights), Decimal(0))),
             'weights': [{'product': p['product'], 'count': _count(p['cases'], p['loose_lb']), 'lb': pallet_entry._num(p['lb'])} for p in weights],
@@ -438,9 +471,10 @@ def register_routes(app, api):
                 row = _insert(api, cur, request, order_id, BILL, me['id'], mark, pallet_version, carrier, len(COPIES), req.client_request_id)
                 if not row:
                     pallet_entry._used()
-        # The record is saved and the print lock and the order row are free again: the PDF is drawn from
-        # what was fetched above, so a slow drawing never keeps another print of this order waiting. If the
-        # drawing fails, the same click sent again finds its record and draws the same version.
-        return Response(content=pdf(bill, row), media_type='application/pdf', headers={
+            # The PDF is drawn before the record is saved for good: if the drawing fails, the record is undone
+            # with it, so no version is ever on record without a paper. The print lock is held for that
+            # fraction of a second; the packing slip never waits for it (it only asks whether it is free).
+            body = pdf(bill, row)
+        return Response(content=body, media_type='application/pdf', headers={
             'Content-Disposition': f'inline; filename="bill_of_lading_{header["order_number"]}_v{row["version"]}.pdf"',
             'Cache-Control': 'no-store', 'X-FL-Paper-Version': str(row['version'])})

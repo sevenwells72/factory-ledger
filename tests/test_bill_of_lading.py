@@ -355,11 +355,11 @@ def test_the_same_click_delivered_twice_at_the_same_moment_is_one_record(client,
     source = inspect.getsource(bill_of_lading.register_routes)
     assert source.index('_lock(cur, order_id)') < source.index("'r.client_request_id = %s'") < source.index('_insert(')
     assert 'pg_advisory_xact_lock' in inspect.getsource(real)
-    # The PDF is drawn after the transaction, from what was fetched: the lock is not held while it is drawn.
+    # The PDF is drawn inside the transaction, after the record is written: a drawing that fails undoes the record.
     indent = lambda line: len(line) - len(line.lstrip())
     with_line = next(line for line in source.splitlines() if 'with api.get_transaction() as cur:' in line)
     drawing = next(line for line in source.splitlines() if 'pdf(bill, row)' in line)
-    assert indent(drawing) == indent(with_line)
+    assert indent(drawing) > indent(with_line) and source.index('_insert(') < source.index('pdf(bill, row)')
 
 
 def test_the_print_lock_of_a_ready_short_order_refuses_the_bill_as_it_refuses_the_slip(client, db_cursor, papers, order, key):
@@ -378,6 +378,43 @@ def test_the_print_lock_of_a_ready_short_order_refuses_the_bill_as_it_refuses_th
     assert approve(client, order).status_code == 201
     assert printed(bill(client, order)) and printed(slip(client, order, headers=named('Arturo')))
     assert [(r['document'], r['version']) for r in prints(db_cursor, order)] == [('bill_of_lading', 1), ('bill_of_lading', 2), ('packing_slip', 1)]
+
+
+def test_a_drawing_that_fails_leaves_no_record(client, db_cursor, papers, order, monkeypatch):
+    add(client, order, 4)
+    drawing = bill_of_lading.pdf
+
+    def broken(*args, **kwargs):
+        raise RuntimeError('the page cannot be laid out')
+    monkeypatch.setattr(bill_of_lading, 'pdf', broken)
+    with pytest.raises(RuntimeError):
+        bill(client, order, request_id='drawing-failed-1')
+    assert prints(db_cursor, order) == []                                     # no version on record without a paper
+    db_cursor.execute("SELECT count(*) AS n FROM actor_write_audit WHERE target_table='order_paper_prints'")
+    assert db_cursor.fetchone()['n'] == 0
+    monkeypatch.setattr(bill_of_lading, 'pdf', drawing)
+    again = bill(client, order, request_id='drawing-failed-1')
+    assert printed(again) and again.headers['x-fl-paper-version'] == '1' and len(prints(db_cursor, order)) == 1
+
+
+def test_a_very_long_name_or_address_is_cut_and_the_bill_still_prints(client, db_cursor, papers, order):
+    add(client, order, 4)
+    db_cursor.execute("UPDATE sales_orders SET customer_po=%s WHERE id=%s RETURNING customer_id", ('PO-' + '7' * 90, order['id']))
+    db_cursor.execute('UPDATE customers SET name=%s, address=%s WHERE id=%s', (
+        'Sample Wholesale ' + 'and Partners ' * 20, '\n'.join(f'Line {n} of a very long address ' + 'x' * 100 for n in range(1, 101)),
+        db_cursor.fetchone()['customer_id']))
+    done = bill(client, order)
+    assert printed(done), done.text[:300]
+    sheets = pages(done)
+    assert len(sheets) == 2 and all('Page 1 of 1' in sheet and 'Pallets: 1 · Cases: 4' in sheet for sheet in sheets)
+    sheet = sheets[0]
+    assert 'Line 1 of a very long address' in sheet and 'Line 5 of a very long address' in sheet and 'Line 6 of' not in sheet
+    assert 'x' * 58 not in sheet and '7' * 38 not in sheet and sheet.count('and Partners') < 20 and '...' in sheet
+    db_cursor.execute(bill_of_lading.HEADER_SQL, (order['id'],))
+    shown = bill_of_lading.contents(db_cursor.fetchone(), pallet_entry.compare(db_cursor, order['id'])[1])
+    assert len(shown['address']) == 6 and shown['address'][-1] == '...' and all(len(line) <= 60 for line in shown['address'])
+    assert len(shown['customer']) == 80 and shown['customer'].endswith('...') and len(shown['customer_po']) == 40
+    assert len(prints(db_cursor, order)) == 1
 
 
 def test_the_bill_holds_the_order_row_as_the_slip_does():
@@ -450,6 +487,26 @@ def test_the_slip_fingerprint_is_exactly_what_the_slip_shows(client, db_cursor, 
     # The notes are printed on the slip (under PURCHASE ORDER): another paper again.
     db_cursor.execute("UPDATE sales_orders SET notes='PO 5512' WHERE id=%s", (order['id'],))
     assert ' · version 3' in text(slip(client, order, headers=named('Arturo')))
+    three = prints(db_cursor, order)[-1]
+    # A pallet line taken out and entered again exactly as it was: other entry ids and another pallet comparison,
+    # but the same paper. The same fingerprint, and within two minutes the same record.
+    line = look(client, order)['pallets'][0]['lines'][0]['id']
+    assert remove(client, order, line).status_code == 201 and add(client, order, 4).status_code == 201
+    assert look(client, order)['version'] != three['pallet_version']
+    assert ' · version 3' in text(slip(client, order, headers=named('Arturo'))) and len(prints(db_cursor, order)) == 3
+    # The fingerprint holds only what is drawn: no id, no comparison, and of a lot only what this layout prints.
+    lot = {'product_name': 'Granola', 'lot_code': 'L-1', 'supplier_lot_code': 'S-9', 'qty_display': '100 lb \u00b7 4 units'}
+    head = {'order_number': 'SO-1', 'order_date': None, 'requested_ship_date': None, 'notes': None, 'customer_name': 'Sample', 'customer_address': None}
+    pallets = {'after_shipment': False, 'status': 'matches', 'pallet_version': 'abc', 'notes': [], 'pallets_left': [],
+               'rows': [{'product_id': 1, 'product': 'Granola', 'ordered': '4 cases (100 lb)', 'shipped': '4 cases (100 lb)'}],
+               'pallets': [{'pallet_number': 1, 'product': 'Granola', 'label_date': 'No date on label', 'count': '4 cases'}]}
+    shown = bill_of_lading.slip_shown(head, [lot, {**lot, 'product_name': 'Not on a row'}], pallets)
+    assert shown == {'order': ['SO-1', '', 'TBD', '', 'Sample', 'Address on file'], 'after_shipment': False,
+                     'lots': [['Granola', 'L-1', 'S-9', None, None]], 'rows': [['Granola', '4 cases (100 lb)', '4 cases (100 lb)']], 'notes': [],
+                     'pallets': [[1, 'Granola', 'No date on label', '4 cases']], 'pallets_left': []}
+    assert shown == bill_of_lading.slip_shown(head, [{**lot, 'qty_display': '75 lb \u00b7 3 units'}], {**pallets, 'pallet_version': 'xyz', 'status': 'short'})
+    assert bill_of_lading.slip_shown(head, [lot], {**pallets, 'after_shipment': True})['lots'] == [['Granola', 'L-1', 'S-9', '100 lb', None]]
+    assert bill_of_lading.slip_shown(head, [lot], None) == {'order': shown['order'], 'lots': [['Granola', 'L-1', 'S-9', '100 lb \u00b7 4 units', None]]}
 
 
 class Watched:
@@ -498,7 +555,7 @@ def test_the_slip_holds_the_order_before_its_first_read_and_records_what_it_fetc
     route = inspect.getsource(main.generate_packing_slip)
     assert route.index('ready_short.hold_for_print(cur, order_id)') < route.index('bill_of_lading.hold_for_slip(') < route.index('Fetch order header')
     assert route.index('packing_list.build(cur, order_id)') < route.index('bill_of_lading.record_slip(')
-    assert "'lots': line_allocations, 'pallets': pallet_list" in route
+    assert 'bill_of_lading.slip_shown(order, line_allocations, pallet_list)' in route
     record = inspect.getsource(bill_of_lading.record_slip)
     assert 'compare(' not in record and 'sales_orders' not in record and "fingerprint({'slip': shown})" in record
     monkeypatch.setattr(main, 'request_actor', lambda request: {'id': people['arturo'], 'name': 'Arturo'})
@@ -569,6 +626,9 @@ def test_the_slip_still_prints_when_the_record_cannot_be_written(client, db_curs
 
 
 def test_migration_reruns_rows_are_only_added_and_the_way_back_refuses_once_used(client, db_cursor, papers, order):
+    # The way back takes its locks in the order a print takes them: the prints table, then the audit table.
+    down = DOWN.read_text()
+    assert 0 < down.index("'LOCK TABLE order_paper_prints IN ACCESS EXCLUSIVE MODE'") < down.index("'LOCK TABLE actor_write_audit IN ACCESS EXCLUSIVE MODE'") < down.index('SELECT EXISTS')
     db_cursor.execute(UP.read_text())                                         # safe to rerun
     db_cursor.execute(DOWN.read_text())
     db_cursor.execute(DOWN.read_text())                                       # a second run is a no-op
