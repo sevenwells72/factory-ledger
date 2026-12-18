@@ -698,3 +698,36 @@ def test_marking_an_order_before_111_is_refused(client, db_cursor, delivery, act
     if r.status_code == 200:
         assert r.json()['can_commit'] is False
         assert 'ORDER_OATS_MARK_UNAVAILABLE' in codes(r.json()['blockers'])
+
+
+@pytest.mark.parametrize('choice', [None, 'regular', 'yoshon'])
+def test_off_season_order_and_receipt_are_yoshon(client, db_cursor, oats, actors, choice):
+    from tests.test_yashan_season import MIGRATION as seasons, _off_season
+    db_cursor.execute(seasons.read_text())
+    _off_season(client, actors)
+    opt = {'oats_kind': choice} if choice else {}
+    key = actors['office']['key']
+    body = {'product_id': oats['product_id'], 'supplier_id': oats['supplier_id'],
+            'expected_qty': 500, 'reference_number': 'AUTO'} | opt
+    ticket = office_ticket(client, '/expected-receipts/prepare', body, key)
+    result = commit(client, ticket, key)
+    assert result.status_code == 200, result.text
+    er = result.json()['expected_receipt_id']
+    assert client.get(f'/expected-receipts/{er}', headers=headers(key)).json()['oats_kind'] == 'yoshon'
+    _, receipt = receive(client, oats, actors['floor']['key'], po_number='AUTO', **opt)
+    assert match_row(db_cursor, receipt['transaction_id'])['oats_kind'] == 'yoshon'
+    db_cursor.execute('SELECT kosher_tier FROM lots WHERE id=%s', (receipt['lot_id'],))
+    assert db_cursor.fetchone()['kosher_tier'] == 'extra_kosher'
+    assert not notices(db_cursor, 'order_oats_mismatch')
+
+
+def test_changed_season_requires_fresh_receipt(client, db_cursor, oats, actors):
+    from tests.test_yashan_season import MIGRATION as seasons, _off_season, _dates
+    db_cursor.execute(seasons.read_text())
+    _off_season(client, actors)
+    key = actors['floor']['key']
+    ticket = prepare(client, oats | {'oats_kind': 'regular'}, key)
+    assert ticket['draft']['automatic_yoshon']
+    _dates(client, actors, [{'starts_on': '2025-09-25'}])
+    response = commit(client, ticket, key, acknowledged_warnings=[w['code'] for w in ticket['warnings'] if w['requires_ack']])
+    assert response.status_code == 409 and 'OATS_SEASON_CHANGED' in response.text

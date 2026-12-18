@@ -240,9 +240,9 @@ def draft_info(cur, payload, er_id, how, *, oats_kind=None, photos=()):
         marked = row and row.get('oats_kind')
         if marked and oats_kind and marked != oats_kind:
             warnings.append({'code': 'ORDER_OATS_DIFFERENT', 'requires_ack': False,
-                             'message': f'The order says {_oats(marked)}; you chose {_oats(oats_kind)}. FL keeps your '
+                             'message': f'The order says {_oats(marked)}; the delivery says {_oats(oats_kind)}. FL keeps the '
                                         'choice and tells Luz and Michael.',
-                             'message_es': f'El pedido dice {_oats(marked)}; elegiste {_oats(oats_kind)}. FL guarda tu '
+                             'message_es': f'El pedido dice {_oats(marked)}; la entrega dice {_oats(oats_kind)}. FL guarda la '
                                            'elección y avisa a Luz y a Michael.'})
     note = clean(payload.get('no_paperwork_note'))
     has_bol = any(_image(p) and p.get('kind') == 'bol' for p in photos)
@@ -364,12 +364,10 @@ def oats_notice(api, cur, er_id, oats_kind, transaction_id, what, que):
                           source_key=f'order_oats_mismatch:{transaction_id}:{er_id}',
                           subject=f'Oats order {ref} says {_oats(row["oats_kind"])}, received as {_oats(oats_kind)}',
                           body=(f'{what}: the order {ref} is marked {_oats(row["oats_kind"])}; at the dock it was '
-                                f'received as {_oats(oats_kind)} from the bill of lading. The delivery keeps the '
-                                'dock choice. Check with the supplier.'),
+                                f'received as {_oats(oats_kind)}. Check with the supplier.'),
                           subject_es=f'El pedido de avena {ref} dice {_oats(row["oats_kind"])}, recibido como {_oats(oats_kind)}',
                           body_es=(f'{que}: el pedido {ref} está marcado {_oats(row["oats_kind"])}; en el muelle se '
-                                   f'recibió como {_oats(oats_kind)} según el BOL. La entrega conserva la elección del '
-                                   'muelle. Verifica con el proveedor.'),
+                                   f'recibió como {_oats(oats_kind)}. Verifica con el proveedor.'),
                           link='unmatched-deliveries.html')
 
 
