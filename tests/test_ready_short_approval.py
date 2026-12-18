@@ -579,6 +579,14 @@ def test_the_pallet_saves_and_the_order_saves_take_a_lock_that_waits_for_the_pri
     assert 'FOR SHARE' in inspect.getsource(ready_short.hold_for_print)
 
 
+def test_the_way_back_locks_its_own_table_before_the_audit_table_and_checks_after():
+    """A choice writes its own row first and the audit row second; the way back must lock in that order."""
+    code = '\n'.join(line for line in DOWN.read_text().splitlines() if not line.lstrip().startswith('--'))
+    own, audit = code.index('LOCK TABLE order_short_approvals IN ACCESS EXCLUSIVE MODE'), code.index('LOCK TABLE actor_write_audit IN ACCESS EXCLUSIVE MODE')
+    assert code.count('LOCK TABLE') == 2 and own < audit < code.index('SELECT EXISTS') < code.index('RAISE EXCEPTION')
+    assert audit < code.index('FROM actor_write_audit') < code.index('DELETE FROM migration_markers')
+
+
 def test_migration_reruns_rows_are_only_added_and_the_way_back_refuses_once_used(client, db_cursor, all_on, order, key):
     db_cursor.execute(UP.read_text())                                         # safe to rerun
     db_cursor.execute(DOWN.read_text())
