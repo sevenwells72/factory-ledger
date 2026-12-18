@@ -173,13 +173,13 @@ def test_the_numbers_are_stock_checks_answer_for_each_order(client, db_cursor, n
     answer = stock_check.short_orders(main, db_cursor)[b]
     assert sum(p['short_lb'] for p in answer) == pytest.approx(screen[b]['shortage_lb'])
     assert {p['product']: p['short_lb'] for p in answer} == {
-        line['product']: line['shortage_lb'] for line in screen[b]['pallet_lines'] if line['shortage_lb'] > 0.01}
+        line['product']: pytest.approx(line['shortage_lb']) for line in screen[b]['pallet_lines'] if line['shortage_lb'] > 0.01}
     body = notes[str(b)]['body']
     assert f"- {shop['chips']['name']}: 80 lb to ship, short 50 lb" in body
     assert f"- {shop['bar']['name']}: 45 lb to ship, short 37 lb" in body        # 45.4 and 37.4 on the screen too
     to_make = {i['product_id']: i for i in stock_check.to_make(main, db_cursor)['items']}
     for p in answer:
-        assert p['short_lb'] in [o['short_lb'] for o in to_make[p['product_id']]['orders'] if o['order_id'] == b]
+        assert [o['short_lb'] for o in to_make[p['product_id']]['orders'] if o['order_id'] == b] == [pytest.approx(p['short_lb'], abs=0.005)]
 
 
 def test_nothing_before_the_notices_exist(db_cursor, people, shop):
@@ -242,3 +242,36 @@ def test_a_shortage_that_lasts_is_told_again_after_fourteen_days(db_cursor, noti
     assert run(db_cursor, MONDAY + timedelta(days=14)) == 1     # two weeks later, still short
     assert run(db_cursor, MONDAY + timedelta(days=15)) == 0
     assert len(rows(db_cursor, kind=KIND)) == 2
+
+
+def test_amounts_are_rounded_once_from_the_unrounded_count(client, db_cursor, notices_on, shop):
+    """12.499 lb is "12 lb" on the screen: rounding to cents first and then to pounds would say 13."""
+    oid, _ = order(shop, 'chips', 12.499, day(2))
+    [found] = order_notices.short_by_date_reminders(main, db_cursor, MONDAY)
+    assert f"- {shop['chips']['name']}: 12 lb to ship, short 12 lb\n" in found['body']
+    assert f"- {shop['chips']['name']}: 12 lb por enviar, faltan 12 lb\n" in found['body_es']
+    assert listed(client, shop)[oid]['shortage_lb'] == pytest.approx(12.499)
+    [product] = stock_check.short_orders(main, db_cursor)[oid]
+    assert product['short_lb'] == pytest.approx(12.499, abs=1e-9) and product['to_ship_lb'] == pytest.approx(12.499, abs=1e-9)
+
+
+def test_tiny_shortages_that_add_up_on_the_screen_are_told_too(client, db_cursor, notices_on, shop):
+    """Two lines each 0.006 lb short: the screen adds them up and says "Short 1 lb"; so does the notice."""
+    stock(shop, 'chips', 9.994)
+    stock(shop, 'bar', 9.994)
+    oid, _ = order(shop, 'chips', 10, day(2))
+    _add_line(db_cursor, oid, shop['bar']['id'], 10)
+    screen = listed(client, shop)[oid]
+    assert screen['shortage_lb'] == pytest.approx(0.012) and screen['shortage_lb'] > 0.01
+    assert [i for i in stock_check.to_make(main, db_cursor)['items'] if i['product_id'] in (shop['chips']['id'], shop['bar']['id'])] == []
+    assert run(db_cursor) == 1
+    body = rows(db_cursor, kind=KIND)[0]['body']
+    assert f"- {shop['chips']['name']}: 10 lb to ship, short 1 lb\n" in body
+    assert f"- {shop['bar']['name']}: 10 lb to ship, short 1 lb\n" in body
+
+
+def test_one_tiny_shortage_the_screen_calls_enough_tells_nobody(client, db_cursor, notices_on, shop):
+    stock(shop, 'chips', 9.994)
+    oid, _ = order(shop, 'chips', 10, day(2))
+    assert listed(client, shop)[oid]['shortage_lb'] == pytest.approx(0.006)        # "Enough stock" on the screen
+    assert run(db_cursor) == 0 and stock_check.short_orders(main, db_cursor) == {}

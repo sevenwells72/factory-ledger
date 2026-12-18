@@ -239,17 +239,24 @@ class _Needs:
         return batches if known and not unknown else None
 
 
-def to_make(api, cur):
+def _open_orders(api, cur):
+    """(open orders in the order stock is counted for the list, {order_id: readiness},
+    {line_id: readiness line}, {line_id: product_id}): the count the orders screen shows."""
     cur.execute('''SELECT so.id, so.order_number, so.requested_ship_date, so.state, c.name AS customer,
                           COALESCE(f.ready,false) AS ready
                    FROM sales_orders so JOIN customers c ON c.id=so.customer_id
                    LEFT JOIN sales_order_flags f ON f.so_number=so.order_number
                    WHERE so.state='open' ORDER BY so.requested_ship_date NULLS LAST, so.id''')
     orders = {row['id']: row for row in cur.fetchall()}
-    _, lines = api._load_sales_order_readiness(cur, list(orders.values()))
+    by_order, lines = api._load_sales_order_readiness(cur, list(orders.values()))
     cur.execute('''SELECT sol.id, sol.product_id FROM sales_order_lines sol WHERE sol.sales_order_id=ANY(%s)''',
                 (list(orders),))
     product_of = {row['id']: row['product_id'] for row in cur.fetchall()}
+    return orders, by_order, lines, product_of
+
+
+def to_make(api, cur):
+    orders, _, lines, product_of = _open_orders(api, cur)
     cur.execute('SELECT * FROM products')     # kosher_controlled and batch_yield_factor came with 101 and 110
     products = {row['id']: dict(row) for row in cur.fetchall()}
     cur.execute('''SELECT product_id AS batch, ingredient_product_id AS product_id, quantity_lb,
@@ -328,18 +335,32 @@ def to_make(api, cur):
 
 
 def short_orders(api, cur):
-    """{order_id: [short product, ...]} from the same count as `to_make`, so a notice about an
-    order says what the orders screen and the To make list say (order_notices.short_by_date_reminders).
-    Each product: pounds still to ship on its short lines, pounds short, and the next expected
-    delivery when the item is bought."""
+    """{order_id: [short product, ...]} for every open order the orders screen calls short
+    (order_notices.short_by_date_reminders).
+
+    The same rule as "Short N lb" beside the order (`dashboard/so-list.js::stockText`): something
+    is left to ship and the order's shortage, added up over its lines, is above 0.01 lb. Every
+    line that lacks anything is kept, also one too small to be on the To make list by itself.
+    Each product: pounds still to ship on its short lines and pounds short, not rounded (the
+    text rounds once, as the screen does), and the next expected delivery when the item is bought."""
+    orders, by_order, lines, product_of = _open_orders(api, cur)
     found = {}
-    for item in to_make(api, cur)['items']:
-        for row in item['orders']:
-            entry = found.setdefault(row['order_id'], {}).setdefault(item['product_id'], {
-                'product_id': item['product_id'], 'product': item['product'], 'to_ship_lb': 0.0, 'short_lb': 0.0,
-                'next_delivery': item['next_delivery']})
-            entry['to_ship_lb'] = round(entry['to_ship_lb'] + row['remaining_lb'], 2)
-            entry['short_lb'] = round(entry['short_lb'] + row['short_lb'], 2)
+    for line_id, line in sorted(lines.items()):
+        if line['is_service'] or not line['readiness']['shortage_lb'] > 0:
+            continue
+        whole = by_order[line['sales_order_id']]
+        if not (whole['shortage_lb'] > EPSILON and whole['remaining_effective_lb'] > EPSILON):
+            continue
+        pid = product_of[line_id]
+        entry = found.setdefault(line['sales_order_id'], {}).setdefault(pid, {
+            'product_id': pid, 'product': line['product'], 'to_ship_lb': 0.0, 'short_lb': 0.0, 'next_delivery': None})
+        entry['to_ship_lb'] += line['readiness']['remaining_lb']
+        entry['short_lb'] += line['readiness']['shortage_lb']
+    if found:
+        deliveries = {item['product_id']: item['next_delivery'] for item in to_make(api, cur)['items']}
+        for products in found.values():
+            for pid, entry in products.items():
+                entry['next_delivery'] = deliveries.get(pid)
     return {order_id: sorted(products.values(), key=lambda p: (p['product'], p['product_id']))
             for order_id, products in found.items()}
 
