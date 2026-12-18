@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 19:33 — Packing list made from the pallet entry, with ORDERED and SHIPPED columns (B13)
+- **File(s) changed:** `packing_list.py`, `main.py`, `test_packing_list.py`, `ARCHITECTURE-MAP.md`, `MASTER-TRACKER.md`
+- **What changed:** When pallet entry is on and an order has pallet lines, the packing slip prints one row per product with ORDERED and SHIPPED, a PALLETS block (pallet number, product, date on the label, count), a line when going out short was confirmed and a warning when the pallets hold more than the order. Before a shipment SHIPPED is what is on the pallets; once a shipment stands it is only what really left. Without pallet lines the slip is unchanged. No database change; the bill of lading is not part of this
+- **Why:** Requirement B13 of the Pallets lane (completion mode, Michael 2026-12-17); builds on pull request 365
+
+---
+
 ## 2026-12-17 19:26 — Master tracker: Michael's decision on B41 (only Arturo is notified)
 - **File(s) changed:** `docs/process/MASTER-TRACKER.md`
 - **What changed:** B41 note: coconut bags not on the container list, or more than arrived, are saved with a warning; only Arturo gets the note, Luz is not notified. Documents only.
