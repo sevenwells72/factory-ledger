@@ -1,5 +1,7 @@
 """Ready comes from the pallets (migration 130, ready_from_pallets.py; B11), LOCAL test database only."""
 from pathlib import Path
+import re
+from uuid import uuid4
 
 import pytest
 
@@ -501,3 +503,178 @@ def test_a_fault_in_the_rule_never_stops_the_void_of_a_short_shipment(client, db
     void_short(client, db_cursor, order, child, txn, key, shipping['lot_id'])
     assert calls == [order['id']]                                             # the rule ran for the original order, and only for it
     assert state(db_cursor, order) == (True, 'pallets')                       # what was on record stays
+
+
+def db_fault(cur):
+    """A real database error: without a savepoint around it the whole transaction is lost."""
+    cur.execute('SELECT 1 FROM no_such_table_for_this_test')
+
+
+def test_a_database_fault_reading_ready_never_undoes_a_pallet_save(client, db_cursor, both, order, monkeypatch):
+    working = ready_from_pallets.source_of
+    monkeypatch.setattr(ready_from_pallets, 'source_of', lambda cur, number: db_fault(cur))
+    request_id = uuid4().hex
+    saved = add(client, order, 3, request_id=request_id)
+    assert saved.status_code == 201, saved.text
+    seen = saved.json()
+    # The pallets and their comparison are in the answer; Ready is plainly not known.
+    assert (seen['status'], seen['products'][0]['on_pallets'], seen['ready_unavailable']) == ('short', 3, True)
+    assert (seen['ready_from_pallets'], seen['ready_source']) == (None, None)
+    again = add(client, order, 3, request_id=request_id)                      # the same Save, sent again
+    assert again.status_code == 201 and again.json()['replayed'] is True and again.json()['ready_unavailable'] is True
+
+    def counts():
+        db_cursor.execute('SELECT count(*) n FROM order_pallet_entries WHERE sales_order_id=%s', (order['id'],))
+        entries = db_cursor.fetchone()['n']
+        db_cursor.execute("SELECT count(*) n FROM actor_write_audit WHERE target_table='order_pallet_entries'")
+        return entries, db_cursor.fetchone()['n']
+    assert counts() == (1, 1)
+    # Going out short and a removal are kept in the same way.
+    done = confirm(client, order)
+    assert done.status_code == 201 and done.json()['short_confirmed'] and done.json()['ready_unavailable'] is True
+    assert state(db_cursor, order) == (True, 'pallets_short')                 # the rule itself worked
+    gone = remove(client, order, seen['pallets'][0]['lines'][0]['id'])
+    assert gone.status_code == 201 and len(gone.json()['removed']) == 1 and gone.json()['ready_unavailable'] is True
+    assert look(client, order)['ready_unavailable'] is True                   # the page alone, too
+    monkeypatch.setattr(ready_from_pallets, 'source_of', working)
+    seen = look(client, order)
+    assert (seen['ready_unavailable'], seen['ready_from_pallets'], seen['ready_source']) == (False, True, None)
+
+
+def test_a_notice_that_fails_never_undoes_the_ready_worked_out_after_a_shipment_change(client, db_cursor, both, notices_on, order, shipping, key, monkeypatch):
+    add(client, order, 4)
+    ship(client, order, shipping, key, 100)
+    assert state(db_cursor, order) == (False, None)
+    working = order_notices._tell_ready
+    monkeypatch.setattr(order_notices, '_tell_ready', lambda api, cur, *a, **k: db_fault(cur))
+    db_cursor.execute('SELECT transaction_id FROM sales_order_shipments WHERE sales_order_line_id=%s', (order['line']['id'],))
+    void = client.post(f"/void/{db_cursor.fetchone()['transaction_id']}", json={'reason': 'TEST wrong truck'}, headers=headers(key))
+    assert void.status_code == 200, void.text
+    assert state(db_cursor, order) == (True, 'pallets')                       # Ready stands although its notice could not be made
+    assert len(rows(db_cursor, kind='order_ready')) == 1
+    monkeypatch.setattr(order_notices, '_tell_ready', working)
+    assert ready_from_pallets.after_shipment_change(main, db_cursor, order['id'], 'Luz') is None
+    assert len(rows(db_cursor, kind='order_ready')) == 2                      # the missed notice, once
+
+
+def not_ready(cur):
+    return rows(cur, kind='order_not_ready')
+
+
+def test_luz_is_told_once_when_a_removed_pallet_line_takes_ready_off(client, db_cursor, both, notices_on, order):
+    seen = add(client, order, 4).json()
+    moment = flag(db_cursor, order)['ready_at']
+    assert not_ready(db_cursor) == []
+    assert remove(client, order, seen['pallets'][0]['lines'][0]['id']).status_code == 201
+    assert state(db_cursor, order) == (False, None)
+    [told] = not_ready(db_cursor)
+    label = order_notices._label(order_notices.snapshot(db_cursor, order['id']))
+    assert order['number'] in label
+    assert told['recipient_name'] == 'Luz' and told['subject'] == f'No longer Ready: {label}' and told['subject_es'] == f'Ya no está listo: {label}'
+    assert told['source_key'] == f"order_not_ready:{order['id']}:{moment.isoformat()}" and told['link'] == f"pallets.html?order={order['id']}"
+    body, body_es = told['body'].split('\n'), told['body_es'].split('\n')
+    assert body[:3] == [f'Order {label} is no longer Ready to ship.',
+                        'A pallet entry was changed. No pallet is entered for what is still to ship.',
+                        'What is still to ship, and what is on the pallets:']
+    assert body[3].startswith('- ') and body[3].endswith(': ordered 4 cases, on the pallets 0 cases')
+    assert re.fullmatch(r'Changed by Arturo on \d{4}-\d\d-\d\d \d\d:\d\d\. Open Pallets for this order to see it\.', body[4]) and len(body) == 5
+    assert body_es[:3] == [f'El pedido {label} ya no está listo para enviar.',
+                           'Se cambió un registro de tarimas. No hay tarimas registradas para lo que falta por enviar.',
+                           'Lo que falta por enviar, y lo que hay en las tarimas:']
+    assert body_es[3].endswith(': pedido 4 cajas, en las tarimas 0 cajas')
+    assert re.fullmatch(r'Cambio hecho por Arturo el \d{4}-\d\d-\d\d \d\d:\d\d\. Abre Tarimas en este pedido para verlo\.', body_es[4])
+    # Nobody else hears it, and running the rule again says nothing more.
+    db_cursor.execute("SELECT DISTINCT recipient_name FROM notices WHERE kind='order_not_ready'")
+    assert [r['recipient_name'] for r in db_cursor.fetchall()] == ['Luz']
+    assert ready_from_pallets.sync(db_cursor, order['id'], 'Arturo', api=main, cause='pallets') is None
+    assert order_notices.not_ready(main, db_cursor, order['id'], 'Arturo', moment, 'pallets') == []   # the same Ready that ended: one notice
+    assert len(not_ready(db_cursor)) == 1
+    # Ready again and off again is another Ready that ended: a second notice.
+    again = add(client, order, 4, pallet_number=2).json()
+    assert again['ready_source'] == 'pallets'
+    assert add(client, order, 1, pallet_number=3).json()['status'] == 'over'
+    assert len(not_ready(db_cursor)) == 2 and 'The pallets hold more than the order asks for.' in not_ready(db_cursor)[-1]['body']
+    assert 'Las tarimas tienen más de lo que pide el pedido.' in not_ready(db_cursor)[-1]['body_es']
+
+
+def test_luz_is_told_when_an_order_change_takes_ready_off_also_when_she_made_it(client, db_cursor, both, notices_on, order, key):
+    add(client, order, 4)
+    set_cases(client, order, key, 5)                                          # the owner's key: the save is not Luz's
+    assert state(db_cursor, order) == (False, None)
+    [told] = not_ready(db_cursor)
+    assert 'The order was changed. The pallets hold less than the order, and going out short is not confirmed for these pallets.' in told['body']
+    assert ': ordered 5 cases, on the pallets 4 cases' in told['body'] and ': pedido 5 cajas, en las tarimas 4 cajas' in told['body_es']
+    assert len(rows(db_cursor, kind='ready_order_changed')) == 1              # Arturo's own notice is as before
+    set_cases(client, order, key, 4)
+    assert state(db_cursor, order) == (True, 'pallets')
+    # Luz's own save takes it off: she is told all the same (the owner said each time).
+    db_cursor.execute('UPDATE sales_order_lines SET quantity_lb=150 WHERE id=%s', (order['line']['id'],))
+    assert ready_from_pallets.sync(db_cursor, order['id'], 'Luz', api=main, cause='order') == 'off'
+    assert len(not_ready(db_cursor)) == 2 and 'Changed by Luz on ' in not_ready(db_cursor)[-1]['body']
+
+
+def test_luz_is_told_when_the_shortage_confirmation_no_longer_covers_the_pallets(client, db_cursor, both, notices_on, order):
+    add(client, order, 2)
+    confirm(client, order)
+    assert state(db_cursor, order) == (True, 'pallets_short')
+    add(client, order, 1, pallet_number=2)                                    # still short; this comparison was never confirmed
+    assert state(db_cursor, order) == (False, None)
+    [told] = not_ready(db_cursor)
+    assert 'A pallet entry was changed. The pallets hold less than the order, and going out short is not confirmed for these pallets.' in told['body']
+    assert ': ordered 4 cases, on the pallets 3 cases' in told['body']
+
+
+def test_luz_is_told_when_a_recorded_or_a_voided_shipment_takes_ready_off(client, db_cursor, both, notices_on, order, shipping, key):
+    add(client, order, 3)
+    confirm(client, order)
+    ship(client, order, shipping, key, 25)                                    # one case leaves: three to ship, two on the pallets
+    assert state(db_cursor, order) == (False, None)                           # short in another way than was confirmed
+    [told] = not_ready(db_cursor)
+    assert ('A shipment was recorded. The pallets hold less than the order, and going out short is not confirmed for these pallets.'
+            in told['body']) and 'Se registró un envío.' in told['body_es']
+    assert ': ordered 3 cases, on the pallets 2 cases' in told['body']
+    # Going out short is confirmed for what is there now; then the shipment is voided and that confirmation covers nothing.
+    assert confirm(client, order).status_code == 201 and state(db_cursor, order) == (True, 'pallets_short')
+    db_cursor.execute('SELECT transaction_id FROM sales_order_shipments WHERE sales_order_line_id=%s', (order['line']['id'],))
+    void = client.post(f"/void/{db_cursor.fetchone()['transaction_id']}", json={'reason': 'TEST wrong truck'}, headers=headers(key))
+    assert void.status_code == 200, void.text
+    assert state(db_cursor, order) == (False, None) and len(not_ready(db_cursor)) == 2
+    assert 'A shipment entry was voided or restored.' in not_ready(db_cursor)[-1]['body']
+    assert 'Se anuló o se restauró un registro de envío.' in not_ready(db_cursor)[-1]['body_es']
+    assert ': ordered 4 cases, on the pallets 3 cases' in not_ready(db_cursor)[-1]['body']
+
+
+def test_no_not_ready_notice_when_the_order_shipped_in_full_was_closed_or_was_cancelled(client, db_cursor, both, notices_on, shipping, key):
+    def new():
+        made = make_order(client, db_cursor, shipping, key)
+        db_cursor.execute('SELECT order_number FROM sales_orders WHERE id=%s', (made['id'],))
+        made['number'] = db_cursor.fetchone()['order_number']
+        add(client, made, 4)
+        assert state(db_cursor, made) == (True, 'pallets')
+        return made
+    full = new()
+    ship(client, full, shipping, key, 100)                                    # Luz has the shipment's own notice
+    assert len(rows(db_cursor, kind='order_shipped')) == 1
+    cancelled = new()
+    save(client, f"/sales/orders/{cancelled['id']}/cancel/prepare", {'reason': 'customer_cancelled', 'note': 'TEST'}, key)
+    assert len(rows(db_cursor, kind='ready_order_cancelled')) == 1            # Arturo's notice, as before
+    closed = new()
+    db_cursor.execute("UPDATE sales_orders SET state='closed', state_reason='short_closed' WHERE id=%s", (closed['id'],))
+    assert ready_from_pallets.sync(db_cursor, closed['id'], 'Luz', api=main, cause='order') is None
+    assert not_ready(db_cursor) == []
+
+
+def test_a_not_ready_notice_that_fails_never_stops_the_save_or_puts_ready_back(client, db_cursor, both, notices_on, order, monkeypatch):
+    seen = add(client, order, 4).json()
+    monkeypatch.setattr(order_notices, 'not_ready', lambda api, cur, *a, **k: db_fault(cur))
+    gone = remove(client, order, seen['pallets'][0]['lines'][0]['id'])
+    assert gone.status_code == 201 and len(gone.json()['removed']) == 1 and gone.json()['ready_source'] is None
+    assert state(db_cursor, order) == (False, None) and not_ready(db_cursor) == []
+
+
+def test_without_130_nobody_hears_not_ready(client, db_cursor, on, notices_on, order, key):
+    seen = add(client, order, 4).json()
+    assert tick(client, order, key).status_code == 200
+    assert remove(client, order, seen['pallets'][0]['lines'][0]['id']).status_code == 201
+    assert ready_from_pallets.sync(db_cursor, order['id'], 'Arturo', api=main, cause='pallets') is None
+    assert not_ready(db_cursor) == [] and flag(db_cursor, order)['ready'] is True   # the hand tick is as before

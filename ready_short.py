@@ -188,6 +188,23 @@ class ShipAsIs(BaseModel):
 _API = None                                  # the application module, kept by register_routes for notices made on a look
 
 
+def ended_choice(cur, order_id, ended_source):
+    """For Luz's "No longer Ready" notice: (English, Spanish) when the Ready that ended was going out short
+    and the office had chosen "ship as it is" for it; else None. The confirmation of a Ready, short is
+    always the order's last one, and a new confirmation would have made the order Ready again."""
+    if ended_source != SHORT or not active(cur):
+        return None
+    cur.execute('SELECT id FROM order_pallet_confirmations WHERE sales_order_id=%s ORDER BY id DESC LIMIT 1', (order_id,))
+    last = cur.fetchone()
+    approval = _approval(cur, last['id']) if last else None
+    if not approval:
+        return None
+    return (f"{approval['by']} had chosen 'ship as it is' for the shortage that was confirmed. That choice no longer applies: "
+            'a new confirmation needs a new choice.',
+            f"{approval['by']} había elegido 'enviar como está' para la salida incompleta que estaba confirmada. Esa elección ya no vale: "
+            'una nueva confirmación necesita una nueva elección.')
+
+
 def _notice_key(approval_id):
     return f'order_short_approved:{approval_id}'
 

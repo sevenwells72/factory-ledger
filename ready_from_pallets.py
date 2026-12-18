@@ -48,16 +48,19 @@ def wanted(cur, order_id):
     return ('pallets_short', confirmed['by']) if confirmed else (None, None)
 
 
-def sync(cur, order_id, who):
+def sync(cur, order_id, who, api=None, cause=None):
     """Set or take off the Ready that comes from the pallets, in the caller's transaction.
-    Returns 'on', 'off' or None (nothing changed, or the rule is off)."""
+    Returns 'on', 'off' or None (nothing changed, or the rule is off).
+
+    When it takes Ready off, Luz is told once (`order_notices.not_ready`; owner, 2026-12-17, issue 387).
+    `cause` says what kind of save ran it: 'pallets', 'order', 'shipment' or 'shipment_change'."""
     if order_id is None or not active(cur):
         return None
     cur.execute('SELECT order_number, state FROM sales_orders WHERE id=%s', (order_id,))
     order = cur.fetchone()
     if not order or order['state'] != 'open':
         return None
-    cur.execute('SELECT ready, ready_source FROM sales_order_flags WHERE so_number=%s FOR UPDATE', (order['order_number'],))
+    cur.execute('SELECT ready, ready_source, ready_at FROM sales_order_flags WHERE so_number=%s FOR UPDATE', (order['order_number'],))
     flag = cur.fetchone()
     ready = bool(flag and flag['ready'])
     source = flag['ready_source'] if ready else None
@@ -81,6 +84,10 @@ def sync(cur, order_id, who):
         return None if ready else 'on'
     cur.execute('''UPDATE sales_order_flags SET ready=false, ready_at=NULL, ready_by=%s, ready_source=NULL, updated_at=NOW()
                    WHERE so_number=%s''', (who, order['order_number']))
+    # In its own savepoint: a notice that cannot be prepared never puts the Ready back on.
+    import order_notices                      # order_notices imports this module
+    quietly(cur, f'no longer Ready notice, order {order_id}',
+            lambda: order_notices.not_ready(api, cur, order_id, who, flag['ready_at'], cause, source))
     return 'off'
 
 
@@ -110,7 +117,7 @@ def after_shipment_change(api, cur, order_id, who):
     """After a voided or restored shipment entry: its pallets count again, or left again.
     These saves are not inside `order_notices.watch`, so Luz's notice for a fresh Ready is sent here."""
     import order_notices                      # order_notices imports this module
-    return quietly(cur, f'order {order_id}', lambda: order_notices.sync_ready(api, cur, order_id, who))
+    return quietly(cur, f'order {order_id}', lambda: order_notices.sync_ready(api, cur, order_id, who, 'shipment_change'))
 
 
 def after_shipment(api, cur, shipment_id, who):
@@ -122,7 +129,7 @@ def after_shipment(api, cur, shipment_id, who):
             return None
         cur.execute('SELECT sales_order_id FROM shipments WHERE id=%s', (shipment_id,))
         row = cur.fetchone()
-        return order_notices.sync_ready(api, cur, row['sales_order_id'], who) if row else None
+        return order_notices.sync_ready(api, cur, row['sales_order_id'], who, 'shipment') if row else None
     return quietly(cur, f'shipment {shipment_id}', work)
 
 

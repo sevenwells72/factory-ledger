@@ -414,6 +414,21 @@ def test_a_voided_short_shipment_leaves_the_print_lock_as_an_ordinary_void_does(
     assert printed(slip(client, order, key)) if chosen else slip(client, order, key).status_code == 409
 
 
+@pytest.mark.parametrize('chosen', [False, True])
+def test_the_no_longer_ready_notice_says_when_an_earlier_ship_as_it_is_is_over(client, db_cursor, all_on, notices_on, order, chosen):
+    seen = short(client, order)                                               # 3 of 4 cases, confirmed: Ready, short
+    if chosen:
+        assert approve(client, order).status_code == 201
+    assert remove(client, order, seen['pallets'][0]['lines'][0]['id']).status_code == 201
+    [told] = rows(db_cursor, kind='order_not_ready')
+    en = ("Luz had chosen 'ship as it is' for the shortage that was confirmed. That choice no longer applies: "
+          'a new confirmation needs a new choice.')
+    es = ("Luz había elegido 'enviar como está' para la salida incompleta que estaba confirmada. Esa elección ya no vale: "
+          'una nueva confirmación necesita una nueva elección.')
+    assert told['recipient_name'] == 'Luz' and (en in told['body'].split('\n')) is chosen and (es in told['body_es'].split('\n')) is chosen
+    assert 'A pallet entry was changed. No pallet is entered for what is still to ship.' in told['body']
+
+
 class Recorded:
     """A cursor that notes every statement it runs."""
 

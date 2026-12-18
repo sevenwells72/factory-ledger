@@ -217,7 +217,11 @@ def view(cur, order_id, me):
         fail(404, 'ORDER_NOT_FOUND', 'FL cannot find this order. Go back to the orders list and open it again.',
              'FL no encuentra este pedido. Vuelve a la lista de pedidos y ábrelo otra vez.')
     rows, current, removed, status, snapshot, left = compare(cur, order_id)
-    ready_on, ready_source = ready_from_pallets.source_of(cur, o['order_number'])
+    # In a savepoint: this page is also the answer of a pallet save, and a fault reading the Ready mark
+    # must not undo that save. The pallets are shown and the page says that Ready could not be read.
+    ready = ready_from_pallets.quietly(cur, f'reading Ready of order {order_id}',
+                                       lambda: ready_from_pallets.source_of(cur, o['order_number']))
+    ready_on, ready_source = ready or (None, None)
     # Read once: what the page shows of "going out short" (who, when, note), the id a "ship as it is"
     # must name, and the approval looked up for it all come from this one record (card B65).
     confirmation = _confirmation(cur, order_id, status, snapshot)
@@ -237,7 +241,7 @@ def view(cur, order_id, me):
             'shipped': [_entry(e) for e in left],
             'status': status, 'version': _version(snapshot), 'short_confirmed': _public(confirmation),
             # Card B11: whether Ready comes from the pallets (migration 130) and, if this order is Ready that way, how.
-            'ready_from_pallets': ready_on, 'ready_source': ready_source,
+            'ready_from_pallets': ready_on, 'ready_source': ready_source, 'ready_unavailable': ready is None,
             # Card B65: "Ready, short" waits for the office's "ship as it is" (migration 131).
             **ready_short.for_page(cur, o, me, confirmation, ready_source),
             'next_pallet_number': min(max([e['pallet_number'] for e in current], default=0) + 1, 99)}
@@ -285,12 +289,12 @@ def _start(api, request, cur, order_id):
     return me, order
 
 
-def _saved(cur, order_id, me):
+def _saved(api, cur, order_id, me):
     """After a pallet save: Ready follows the pallets (card B11; nothing until migration 130), then the page."""
     # In a savepoint: a fault in the rule is logged and the pallet entry stands. The page is read after it,
     # so what it says about Ready is what is on record.
     who = purchase_requests.who(cur, me)
-    ready_from_pallets.quietly(cur, f'order {order_id}', lambda: ready_from_pallets.sync(cur, order_id, who))
+    ready_from_pallets.quietly(cur, f'order {order_id}', lambda: ready_from_pallets.sync(cur, order_id, who, api=api, cause='pallets'))
     return {'replayed': False, **view(cur, order_id, me)}
 
 
@@ -371,18 +375,21 @@ def register_routes(app, api):
             if not saved:
                 _used()
             api._record_actor_write(cur, request, 'order_pallet_entries', saved['id'])
-            return _saved(cur, order_id, me)
+            return _saved(api, cur, order_id, me)
 
     @app.post('/sales/orders/{order_id}/pallets/confirm-short', status_code=201, include_in_schema=False)
     def order_pallet_confirm_short(order_id: int, req: ShortConfirmation, request: Request, _: bool = Depends(api.verify_api_key)):
         note = (req.note or '').strip() or None
         with api.get_transaction() as cur, order_notices.watch(api, cur, request, order_id=order_id):
             me, order = _start(api, request, cur, order_id)
-            cur.execute('SELECT sales_order_id, note, confirmed_by_actor_id FROM order_pallet_confirmations WHERE client_request_id=%s',
+            cur.execute('SELECT sales_order_id, note, confirmed_by_actor_id, differences FROM order_pallet_confirmations WHERE client_request_id=%s',
                         (req.client_request_id,))
             before = cur.fetchone()
             if before:
-                if tuple(before.values()) != (order_id, note, me['id']):
+                # The same Confirm means the same comparison: a later comparison sent under this number was never confirmed.
+                was = before.pop('differences')
+                was = json.loads(was) if isinstance(was, str) else was
+                if tuple(before.values()) != (order_id, note, me['id']) or req.version != _version(was):
                     _used()
                 return {'replayed': True, **view(cur, order_id, me)}
             _open(order)
@@ -412,7 +419,7 @@ def register_routes(app, api):
             if not saved:
                 _used()
             api._record_actor_write(cur, request, 'order_pallet_confirmations', saved['id'])
-            return _saved(cur, order_id, me)
+            return _saved(api, cur, order_id, me)
 
     @app.post('/sales/orders/{order_id}/pallets/{entry_id}/remove', status_code=201, include_in_schema=False)
     def order_pallet_remove(order_id: int, entry_id: int, req: Removal, request: Request, _: bool = Depends(api.verify_api_key)):
@@ -449,6 +456,6 @@ def register_routes(app, api):
             if not saved:
                 _used()
             api._record_actor_write(cur, request, 'order_pallet_removals', saved['id'])
-            return _saved(cur, order_id, me)
+            return _saved(api, cur, order_id, me)
 
     ready_short.register_routes(app, api)             # card B65: POST .../pallets/ship-as-is
