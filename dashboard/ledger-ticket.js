@@ -13,7 +13,7 @@
     const make=path==='/make/prepare',pack=path==='/pack/prepare';
     // A warning FL does not need a tick for is a note. On Pack a shortage keeps its box.
     // Wrong-lot corrections (118): plain notes; none needs a tick and none stops the entry.
-    const noteOnly=w=>w.requires_ack===false&&(make||String(w.code||'').startsWith('WRONG_LOT_')||(pack&&w.code!=='WILL_CREATE_SHORTAGE'));
+    const noteOnly=w=>w.requires_ack===false&&(w.code==='SHIP_OTHERS_RECORDED'||make||String(w.code||'').startsWith('WRONG_LOT_')||(pack&&w.code!=='WILL_CREATE_SHORTAGE'));
     // Make: one status line at the top of the draft that never leaves doubt whether it was recorded.
     // A Make held for the owner's kosher approval is SAVED: say so plainly, hide the Record
     // bar and show the hold's own deadline (7 days), not the 30-minute draft expiry.
@@ -86,8 +86,17 @@
         const name=shortage.product_name||ui.t('this ingredient','este ingrediente'),amount=ui.formatNumber(shortage.on_hand_lb??shortage.available_lb??0);
         const warning=ui.el('p',ui.t('Only '+amount+' lb of '+name+' on hand — this will be recorded as a shortage.','Solo hay '+amount+' lb de '+name+' — se registrará como un faltante.'),card);warning.className='notice';warning.dataset.shortageWarning='';
       }
-      const ack=[];let evidenceDirty=false;
-      (prepared.warnings||[]).forEach(w=>{if(noteOnly(w)){const note=ui.el('p',ui.t(ui.text(w,'en'),ui.text(w,'es')),card);note.className='notice';note.dataset.warningInfo=w.code;if(w.code==='WILL_CREATE_SHORTAGE')note.dataset.shortageWarning='';return;}const label=ui.el('label',undefined,card);label.className='check notice';const input=ui.el('input',undefined,label);input.type='checkbox';input.dataset.warning=w.code;ui.el('span',ui.t(ui.text(w,'en'),ui.text(w,'es')),label);ack.push([input,w.code]);});
+      const ack=[];let evidenceDirty=false,ownerReason=null;
+      const review=(prepared.warnings||[]).find(w=>w.code==='SHIP_OWNER_CONFIRM');
+      if(review){
+        const details=ui.el('p',ui.t(review.message,review.message_es),card);
+        details.style.whiteSpace='pre-line';details.style.overflowWrap='anywhere';
+        const label=ui.el('label',ui.t('Reason for this shipment correction (required)','Motivo de esta corrección del envío (obligatorio)'),card);
+        ownerReason=ui.el('textarea',undefined,label);
+        ownerReason.name='correction_reason';ownerReason.maxLength=2000;ownerReason.required=true;
+        ownerReason.oninput=()=>syncRecord();
+      }
+      (prepared.warnings||[]).forEach(w=>{if(noteOnly(w)){const note=ui.el('p',ui.t(ui.text(w,'en'),ui.text(w,'es')),card);note.className='notice';note.dataset.warningInfo=w.code;if(w.code==='WILL_CREATE_SHORTAGE')note.dataset.shortageWarning='';return;}const label=ui.el('label',undefined,card);label.className='check notice';const input=ui.el('input',undefined,label);input.type='checkbox';input.dataset.warning=w.code;ui.el('span',w===review?ui.t('I confirm this change','Confirmo este cambio'):ui.t(ui.text(w,'en'),ui.text(w,'es')),label);if(w===review)input.onchange=()=>syncRecord();ack.push([input,w.code]);});
       // Formula Make: untapped lots are shown on each lot and counted next to Record, not as blockers.
       const tapLater=make&&prepared.draft.formula_entry,otherBlockers=held?[]:(prepared.blockers||[]).filter(b=>!(tapLater&&b.code==='LOT_NOT_CONFIRMED'));
       if(prepared.can_commit!==true&&(!tapLater||otherBlockers.length)){const state=ui.el('p',ui.t('NOT recorded. Fix the items below and prepare the draft again.','NO se registró. Corrige los puntos de abajo y vuelve a preparar el borrador.'),card);state.className='bad';}
@@ -123,7 +132,7 @@
       // Formula Make: unconfirmed lots are tapped on this screen and sent with Record, so
       // "lots not confirmed" is the only draft blocker the browser may clear (FL re-checks).
       function committable(){if(locked||(formulaApi&&formulaApi.invalid()>0))return false;if(prepared.can_commit===true)return true;if(!formulaApi||evidenceDirty||prepared.draft.already_recorded)return false;return (prepared.blockers||[]).every(b=>b.code==='LOT_NOT_CONFIRMED')&&formulaApi.pending()===0;}
-      function syncRecord(){if(formulaApi)formulaApi.check.disabled=formulaApi.invalid()>0;if(!record)return;record.disabled=finished||uploading||evidenceDirty||!committable();
+      function syncRecord(){if(formulaApi)formulaApi.check.disabled=formulaApi.invalid()>0;if(!record)return;record.disabled=finished||uploading||evidenceDirty||!committable()||!!(ownerReason&&(!ownerReason.value.trim()||!ack.find(([,code])=>code===review.code)[0].checked));
         if(pendingNote){const bad=formulaApi?formulaApi.invalid():0,n=formulaApi?formulaApi.pending():0;pendingNote.hidden=!bad&&(!n||evidenceDirty);pendingNote.className=bad?'bad':'muted';
           if(bad)ui.setText(pendingNote,ui.t('Record is off: '+bad+(bad===1?' amount is':' amounts are')+' negative. Fix '+(bad===1?'it':'them')+' first.','Registrar está apagado: '+bad+(bad===1?' cantidad es negativa':' cantidades son negativas')+'. Corrígelas primero.'));
           else ui.setText(pendingNote,ui.t(n+(n===1?' lot still needs a tap':' lots still need a tap')+' before Record.',(n===1?'Falta tocar 1 lote':'Falta tocar '+n+' lotes')+' antes de Registrar.'));}}
@@ -154,6 +163,7 @@
       card.append(actions);if(formulaApi){pendingNote=ui.el('p','');pendingNote.className='muted';pendingNote.dataset.pendingLots='';actions.append(pendingNote);updateHint=ui.el('p',ui.t('You changed a lot or pounds. Check them first, then Record.','Cambiaste un lote o libras. Verifícalos primero y luego Registra.'));updateHint.className='muted';updateHint.dataset.updateHint='';actions.append(updateHint);}
       record=ui.el('button',ui.t('Record','Registrar'),actions);record.type='button';record.className='primary';syncRecord();syncUpdate();syncHeld();
       record.onclick=async()=>{if(busy||finished||locked||uploading||record.disabled)return;busy=true;onBusy(true);record.disabled=true;const body={payload_hash:prepared.payload_hash,acknowledged_warnings:ack.filter(([input])=>input.checked).map(([,code])=>code)};
+        if(ownerReason)body.correction_reason=ownerReason.value.trim();
         if(formulaApi){body.lot_confirmations=formulaApi.selections();if(make)status('draft','Recording… do not close this page.','Registrando… no cierres esta página.');}
         if(attachment){if(path==='/receive/prepare'||photoKind==='bol')body.attachment_ids=[attachment.attachment_id];else body.attachment_id=attachment.attachment_id;}
         try{const result=await ui.request('/tickets/'+encodeURIComponent(prepared.ticket)+'/commit',body);if(finished)return;
