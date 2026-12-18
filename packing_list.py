@@ -17,6 +17,9 @@ None, and the slip stays exactly as it was, when pallet entry is off or the orde
   - A service line (a pallet charge, freight) shows its count in both columns, as the slip always did.
 * `pallets`: the pallet lines on the floor (pallet number, product, the date on the label, count).
 * `pallets_left`: the pallet lines, or the part of one, that left with a shipment that stands.
+  - A line removed after a shipment took part of it keeps that part here: it left. What was removed
+    with it is not on the floor and is printed nowhere. Its label date is not printed as read from a
+    label, because the line was removed as wrong: the block says the entry was removed instead.
 * `notes`: "going out short" when it was confirmed for this very comparison, and a warning when the
   pallets hold more than the order.
 
@@ -33,6 +36,7 @@ import pallet_entry
 PLANT_TIMEZONE = ZoneInfo('America/New_York')
 NO_DATE = 'No date on label'
 NOT_ORDERED = 'Not on the order'
+REMOVED_LABEL = 'Entry removed, label not verified'
 OVER_NOTE = 'The pallets hold more than the order. Correct the pallet entry before shipping.'
 # The same words the slip uses to spot a charge line on an order from before the unit was stored.
 NON_WEIGHT_KEYWORDS = ('pallet', 'freight', 'delivery', 'surcharge', 'charge', 'fee')
@@ -79,8 +83,9 @@ def _one(values):
 
 
 def _pallet_row(e, lb):
-    return {'pallet_number': e['pallet_number'], 'product': e['product'],
-            'label_date': e['label_date'].isoformat() if e['label_date'] else NO_DATE,
+    # A removed line was taken out as wrong: its label date is never printed as a date read from a label.
+    label = REMOVED_LABEL if e['removal_id'] else e['label_date'].isoformat() if e['label_date'] else NO_DATE
+    return {'pallet_number': e['pallet_number'], 'product': e['product'], 'label_date': label,
             'count': _count(lb / e['each_lb'], e['unit'])}
 
 
@@ -88,8 +93,10 @@ def build(cur, order_id):
     """What the slip prints from the pallet entry, or None when the slip stays as it was."""
     if not pallet_entry.active(cur):
         return None
-    _compared, current, _removed, status, snapshot, left = pallet_entry.compare(cur, order_id)
-    if not current and not left:
+    _compared, current, removed, status, snapshot, left = pallet_entry.compare(cur, order_id)
+    # A line removed after a shipment that stands took part of it: that part left, whatever was removed later.
+    removed_left = [e for e in removed if e['lb'] - e['on_floor_lb'] > pallet_entry.EPS]
+    if not current and not left and not removed_left:
         return None
     cur.execute(LINES_SQL, (order_id,))
     products = {}
@@ -138,5 +145,5 @@ def build(cur, order_id):
     place = lambda e: (e['pallet_number'], e['id'])
     return {'after_shipment': after_shipment, 'status': status, 'rows': rows, 'notes': notes,
             'pallets': [_pallet_row(e, e['on_floor_lb']) for e in sorted(current, key=place)],
-            'pallets_left': [_pallet_row(e, e['lb'] - e['on_floor_lb']) for e in sorted(current + left, key=place)
+            'pallets_left': [_pallet_row(e, e['lb'] - e['on_floor_lb']) for e in sorted(current + left + removed_left, key=place)
                              if e['lb'] - e['on_floor_lb'] > pallet_entry.EPS]}

@@ -244,3 +244,47 @@ def test_forty_shipped_lots_of_one_product_print_over_the_pages(client, db_curso
     assert all(lot in printed for lot in codes) and printed.count('(Supplier: SUP-') == 39
     # The product and its two quantities are printed once, on the first of its rows.
     assert printed.count('4 cases (100 lb)') == 1 and '3.56 cases (89 lb)' in printed
+
+
+def test_a_case_that_left_from_a_line_removed_later_stays_in_the_shipped_block(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key, cases=5)
+    old = (main.get_plant_now().date() - timedelta(days=5)).isoformat()
+    first = add(client, order, 3, label_date=old).json()                      # pallet 1: 3 cases, a label date that turns out wrong
+    add(client, order, 2, pallet_number=2)                                    # pallet 2: 2 cases
+    ship(client, order, shipping, key, 25)                                    # one case of pallet 1 left
+    assert remove(client, order, first['pallets'][0]['lines'][0]['id']).status_code == 201
+    add(client, order, 2, pallet_number=1, label_date=None, no_label_date=True)   # its 2 remaining cases, entered again
+    result = built(db_cursor, order)
+    assert result['after_shipment'] is True and columns(result)[0] == (order['food'], '5 cases (125 lb)', '1 case (25 lb)')
+    # On the floor: the two cases entered again and pallet 2. The removed remainder is nowhere.
+    assert pallets(result) == [(1, 'No date on label', '2 cases'), (2, TODAY, '2 cases')]
+    # The case that left is still in the shipped block, without the label date that was removed as wrong.
+    assert pallets(result, 'pallets_left') == [(1, packing_list.REMOVED_LABEL, '1 case')]
+    printed = text(slip(client, order, key))
+    assert '5 cases (125 lb) 1 case (25 lb)' in printed and old not in printed
+    left = printed.index('PALLETS THAT LEFT WITH A SHIPMENT')
+    assert printed.index('PALLETS STILL ON THE FLOOR, NOT SHIPPED YET') < left
+    assert 'Entry removed, label not verified 1 case' in printed[left:] and '2 cases' not in printed[left:]
+    # The shipment is voided: nothing left, the removed line is only a removed line again.
+    db_cursor.execute('SELECT transaction_id FROM sales_order_shipments WHERE sales_order_line_id=%s', (order['line']['id'],))
+    void = client.post(f"/void/{db_cursor.fetchone()['transaction_id']}", json={'reason': 'TEST wrong truck'}, headers=headers(key))
+    assert void.status_code == 200, void.text
+    result = built(db_cursor, order)
+    assert result['after_shipment'] is False and result['pallets_left'] == []
+    assert columns(result)[0] == (order['food'], '5 cases (125 lb)', '4 cases (100 lb)')
+    assert pallets(result) == [(1, 'No date on label', '2 cases'), (2, TODAY, '2 cases')]
+    printed = text(slip(client, order, key))
+    assert 'PALLETS THAT LEFT WITH A SHIPMENT' not in printed and 'Entry removed' not in printed and old not in printed
+    assert '5 cases (125 lb) 4 cases (100 lb)' in printed
+
+
+def test_a_slip_with_only_a_shipped_case_of_a_removed_line_is_still_the_pallet_slip(client, db_cursor, on, shipping, key):
+    order = make_order(client, db_cursor, shipping, key)
+    first = add(client, order, 3).json()
+    ship(client, order, shipping, key, 25)                                    # one case left
+    assert remove(client, order, first['pallets'][0]['lines'][0]['id']).status_code == 201   # no other pallet line
+    result = built(db_cursor, order)
+    assert result is not None and result['pallets'] == [] and columns(result)[0] == (order['food'], '4 cases (100 lb)', '1 case (25 lb)')
+    assert pallets(result, 'pallets_left') == [(1, packing_list.REMOVED_LABEL, '1 case')]
+    printed = text(slip(client, order, key))
+    assert 'ORDERED SHIPPED' in printed and 'PALLETS THAT LEFT WITH A SHIPMENT' in printed and 'Entry removed, label not verified 1 case' in printed
