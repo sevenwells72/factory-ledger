@@ -3,10 +3,15 @@
 -- confirmations). The table is locked before the checks, so a choice being
 -- saved at the same moment either commits first (and the check refuses) or
 -- waits. A second run is a no-op. No top-level DROP statement.
+-- Lock order: order_short_approvals first and actor_write_audit last, the order
+-- in which a choice is saved (its own row, then the audit row). The other way
+-- round could deadlock with a save in flight and abort it.
 DO $$ DECLARE found boolean; BEGIN
-    EXECUTE 'LOCK TABLE actor_write_audit IN ACCESS EXCLUSIVE MODE';
     IF to_regclass('public.order_short_approvals') IS NOT NULL THEN
         EXECUTE 'LOCK TABLE order_short_approvals IN ACCESS EXCLUSIVE MODE';
+    END IF;
+    EXECUTE 'LOCK TABLE actor_write_audit IN ACCESS EXCLUSIVE MODE';
+    IF to_regclass('public.order_short_approvals') IS NOT NULL THEN
         EXECUTE 'SELECT EXISTS (SELECT 1 FROM order_short_approvals)' INTO found;
         IF found THEN RAISE EXCEPTION '131 has "ship as it is" choices on record; keep it'; END IF;
     END IF;
