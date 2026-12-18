@@ -371,3 +371,40 @@ def test_count_email_threshold(client, db_cursor, items, actors, on, monkeypatch
     if expected:
         text = alerts.compose(alerts.facts(db_cursor, rows[0]))['text']
         assert ('10%' in text) == (abs(delta) <= 500)
+
+
+@pytest.mark.parametrize('unit,weight,quantity', [('cases',25,50), ('bags',25,2)])
+def test_count_percentage_compares_pounds(unit, weight, quantity):
+    import exceptions_enforcement as rules
+    # Weighted cases already have a delta in pounds. Bags need conversion.
+    product = {'name': 'Oats', 'uom': unit, 'case_size_lb': weight, 'pack_size_lbs': weight}
+    for balance, email in [(499, True), (500, False)]:
+        review = rules.correction_review(main, 'adjust', product, quantity, book_balance_before=balance,
+                                         reason_code='physical_count', immediate=True)
+        assert review['lb_equivalent'] == 50
+        assert bool(review.get('owner_email')) == email
+        assert ('OVER_10_PERCENT_OF_BOOK' in review['rules']) == email
+
+
+def test_case_count_draft_and_email_use_same_pounds(client, db_cursor, items, actors, on, monkeypatch):
+    import adjustment_alerts as alerts
+    monkeypatch.setattr(alerts, 'kick', lambda *a: None)
+    db_cursor.execute("UPDATE products SET uom='cases', case_size_lb=25 WHERE id=%s", (items['ingredient']['id'],))
+    draft, done = count(client, items, 75, actors['floor']['key'])
+    review = draft['draft']['correction_review']
+    assert review['owner_email'] and review['lb_equivalent'] == -25
+    db_cursor.execute('SELECT * FROM adjustment_alerts WHERE transaction_id=%s', (done['transaction_id'],))
+    assert '10%' in alerts.compose(alerts.facts(db_cursor, db_cursor.fetchone()))['text']
+
+
+def test_small_wrong_lot_never_gets_count_wording(client, db_cursor, items, actors, on):
+    from tests.test_exceptions_enforcement import adjust
+    import adjustment_alerts as alerts
+    key = actors['floor']['key']
+    ticket = prepare(client, 'adjust', adjust(items, -40, 'wrong_lot', note='Moved to the correct lot'), key)
+    result = commit(client, ticket, key).json()
+    txn = result['transaction_id']
+    db_cursor.execute('SELECT 1 FROM adjustment_alerts WHERE transaction_id=%s', (txn,))
+    assert not db_cursor.fetchone()
+    text = alerts.compose(alerts.facts(db_cursor, {'transaction_id': txn, 'lb': -40}))['text']
+    assert '10%' not in text and 'over 500' not in text

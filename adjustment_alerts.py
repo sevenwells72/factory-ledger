@@ -324,7 +324,9 @@ def facts(cur, alert, env=None):
     link = f'{base}/receipt.html?number={tx["receipt_number"]}' if tx['receipt_number'] else None
     note = (tx['notes'] or '').strip()
     return {
-        'count_difference': not a3b.is_large(float(alert['lb'])),
+        'count_difference': (not a3b.is_large(float(alert['lb']))
+                             and count_difference(cur, tx['id'], float(alert['lb']))),
+        'large': a3b.is_large(float(alert['lb'])),
         'transaction_id': tx['id'], 'receipt_number': tx['receipt_number'],
         'product': ', '.join(dict.fromkeys(line['product_name'] for line in lines)) or 'unknown product',
         'lot': ', '.join(dict.fromkeys(line['lot_code'] or '?' for line in lines)) or 'unknown lot',
@@ -360,6 +362,9 @@ def compose(item, env=None):
         subject = f'{tag}Large wrong-lot correction: {item["product"]}, {item["change"]}'
     intro = (f'An inventory adjustment over {int(a3b.LARGE_CORRECTION_LB)} lb was recorded. It counted in stock right away; '
              'nothing is waiting for your approval.')
+    if not item.get('large', True):
+        subject = f'{tag}Inventory adjustment: {item["product"]}, lot {item["lot"]}'
+        intro = 'An inventory adjustment was recorded.'
     if item.get('count_difference'):
         intro = ('The count changed this lot by at least 25 lb and more than 10% of its previous balance. '
                  'The correction is already recorded.')

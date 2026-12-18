@@ -471,8 +471,9 @@ def correction_review(api, action, product, quantity, *, book_balance_before=Non
         if book <= EPSILON:
             review['rules'].append('BOOK_BALANCE_NOT_POSITIVE')
         else:
-            review['pct_of_book'] = round(abs(float(quantity)) / book, 4)
-            if abs(float(quantity)) > LARGE_CORRECTION_PCT * book + EPSILON:
+            change = abs(lb if lb is not None else float(quantity))
+            review['pct_of_book'] = round(change / book, 4)
+            if change > LARGE_CORRECTION_PCT * book + EPSILON:
                 review['rules'].append('OVER_10_PERCENT_OF_BOOK')
     if is_large(lb):
         review['rules'].append('OVER_500_LB')
@@ -488,7 +489,7 @@ def correction_review(api, action, product, quantity, *, book_balance_before=Non
     import stock_counts
     if (immediate and action == 'adjust' and reason_code in stock_counts.COUNT_REASONS
             and lb is not None and abs(lb) >= 25 and not is_large(lb)
-            and book_balance_before is not None and abs(float(quantity))*10 > abs(float(book_balance_before))):
+            and book_balance_before is not None and abs(lb)*10 > abs(float(book_balance_before))):
         review['owner_email'] = True
         review['message'] = 'This count changes the lot by at least 25 lb and more than 10%. Michael gets an email.'
         review['message_es'] = 'Este conteo cambia el lote en al menos 25 lb y más del 10%. Michael recibe un correo.'
