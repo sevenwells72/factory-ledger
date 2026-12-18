@@ -118,8 +118,13 @@
     try{const file=await ui.request('/sales/orders/'+orderId+'/bill-of-lading',{carrier,client_request_id:holder.key},{binary:true});
       if(mine!==person){sheet?.close();return;}
       const url=URL.createObjectURL(file);if(sheet)sheet.location.href=url;else window.location.assign(url);setTimeout(()=>URL.revokeObjectURL(url),60000);
-      bill=noBill();render();ui.notice(ui.t('Bill of lading opened: two copies, one for CNS and one for the driver.','Conocimiento de embarque abierto: dos copias, una para CNS y una para el chofer.'),'good');}
+      bill=noBill();render();
+      // No address on file: the bill printed with a line to write it on. Said again here, as a warning, not as a success.
+      if(data?.ship_to_missing)ui.notice(ui.t('Bill of lading opened: two copies. '+noAddress[0],'Conocimiento de embarque abierto: dos copias. '+noAddress[1]));
+      else ui.notice(ui.t('Bill of lading opened: two copies, one for CNS and one for the driver.','Conocimiento de embarque abierto: dos copias, una para CNS y una para el chofer.'),'good');}
     catch(error){sheet?.close();if(mine!==person)return;if(error?.status>=400&&error.status<500)holder.key=null;holder.busy=false;render();ui.failure(error);}}
+  // The customer has no address on file (FL says so): the bill still prints, with a line to write the address on.
+  const noAddress=['This customer has no address on file. Write the delivery address on both copies by hand, and tell the office to add the address to the customer\u2019s record. Then print again.','Este cliente no tiene dirección registrada. Escribe a mano la dirección de entrega en las dos copias y avisa a la oficina para que la agregue al registro del cliente. Luego imprime de nuevo.'];
   function billOfLading(){
     if(!data.bill_of_lading_available||!data.can_write||!data.pallets.length)return;
     const box=ui.el('section',undefined,content);box.className='notice-item';box.dataset.bill='';
@@ -127,6 +132,7 @@
     // While a "Ready, short" order waits for the office nothing prints: the button is off, with the reason (FL refuses it anyway).
     if(data.short_waiting){const b=button(box,'Bill of lading','Conocimiento de embarque');b.disabled=true;b.dataset.billOpen='';
       const p=ui.el('p',ui.t('This order goes out short and the office has not chosen "Ship as it is" yet. Nothing can be printed until then.','Este pedido sale incompleto y la oficina aún no ha elegido "Enviar como está". No se puede imprimir nada hasta entonces.'),box);p.dataset.billLocked='';return;}
+    if(data.ship_to_missing){const p=ui.el('p',ui.t(noAddress[0],noAddress[1]),box);p.className='notice';p.dataset.shipToMissing='';}
     line(box,'Lists these pallets: product, count and the date on the label. No lot numbers. Two copies print: one for CNS, one for the driver.','Lista estas tarimas: producto, cantidad y la fecha de la etiqueta. Sin números de lote. Se imprimen dos copias: una para CNS y una para el chofer.');
     if(!bill.open){const b=button(box,'Bill of lading','Conocimiento de embarque');b.dataset.billOpen='';b.onclick=()=>{bill.open=true;render();};return;}
     const carrier=field(box,'Carrier\u2019s name','Nombre del transportista');carrier.maxLength=80;carrier.value=bill.carrier;carrier.disabled=bill.busy;carrier.dataset.billCarrier='';
