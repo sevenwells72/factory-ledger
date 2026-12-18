@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 22:46 — B23 Tell Michael when a held lot stops shipping
+- **File(s) changed:** `lot_holds.py`, `ship_tickets.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_lot_holds.py`
+- **What changed:** Keep one notice on the first blocked shipping attempt per hold, including between draft and Record, with no repeats on later days. Refresh against main without changing the reviewed code.
+- **Why:** Apply Michael’s decisions and address the review.
+
+---
+
 ## 2026-12-18 00:15 — Record Michael's decisions of 2026-12-18 on questions 417, 419, 422 and 424
 - **File(s) changed:** `docs/process/DECISIONS-2026-12-18.md`
 - **What changed:** New decisions file: at the door Arturo reprints and ships a short order at once; supplier-number confirmation is refused while another lot is unidentified; order status wordings; a staging fault never undoes a Make. Documents only.
