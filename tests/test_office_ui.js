@@ -98,7 +98,7 @@ test('cancel order line sends the typed reason, trimmed; the form asks for it (r
   const source=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.js'),'utf8');
   assert.match(source,/if\(action==='cancel_order_line'\)field\('reason','Why is this line cancelled\? \(required\)','¿Por qué se cancela esta línea\? \(requerido\)','textarea',true\);/);
   const html=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.html'),'utf8');
-  assert.match(html,/office-logic\.js\?v=13"/);assert.match(html,/office\.js\?v=21"/);
+  assert.match(html,/office-logic\.js\?v=13"/);assert.match(html,/office\.js\?v=22"/);
 });
 
 test('update order header sends only what the person changed; a cleared field goes as null', () => {
@@ -140,7 +140,7 @@ test('office form loads the header it compares against and refuses before the or
   assert.match(source, /headerLoaded=null;\n\s*\/\/ A new customer chosen for one order never carries over to the next order picked\.\n\s*if\(action==='update_order_header'&&choices\.customer\)\{choices\.customer\.input\.value='';choices\.customer\.clear\(\);\}\n\s*if\(!selected\)return;/);
   assert.match(source, /action==='update_order_header'\)\{if\(!headerLoaded\|\|headerLoaded\.order_id!==v\.order_id\)throw/);
   assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=13"/);
-  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=21"/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=22"/);
 });
 
 test('correct a quantity after shipping: only shipped physical lines, and the photo and reason go with it', () => {
@@ -178,7 +178,12 @@ test('B11: the Ready form shows words and a Pallets link when Ready comes from t
   // A hidden box is sent as Ready is now, so only the note changes.
   assert.deepEqual(office.build('mark_order_ready',{order_id:7,ready:match.ready,note:'Dock 2'}).body,{client_source:'dashboard',ready:true,note:'Dock 2'});
   const source=fs.readFileSync('dashboard/office.js','utf8');
-  assert.match(source,/const view=logic\.readyView\(order\)/);assert.match(source,/controls\.ready\.parentElement\.hidden=!view\.showBox/);
-  assert.match(source,/if\(!view\.showBox\)controls\.ready\.checked=view\.ready/);assert.match(source,/ui\.t\('Pallets','Tarimas'\)/);
-  const html=fs.readFileSync('dashboard/office.html','utf8');assert.match(html,/office\.js\?v=21/);assert.match(html,/office-logic\.js\?v=13/);
+  // Visibility and value come from one answer: the order answer, or (older server) the one list row.
+  assert.match(source,/latest=order;/);assert.match(source,/mark=\{ready:Boolean\(order\.ready\),note:order\.ready_note\}/);
+  assert.match(source,/latest=\{\.\.\.mark,ready_from_pallets:Boolean\(result\.ready_from_pallets\)\}/);
+  assert.match(source,/const view=logic\.readyView\(latest\)/);assert.match(source,/controls\.ready\.parentElement\.hidden=!view\.showBox/);
+  assert.match(source,/controls\.ready\.checked=view\.showBox\?Boolean\(mark\.ready\):view\.ready/);assert.doesNotMatch(source,/readyView\(order\)/);
+  // A list row (older server) reads the same way as the order answer.
+  assert.equal(office.readyView({order_id:7,state:'open',ready:true,ready_source:'pallets_short',ready_from_pallets:true}).showBox,false);assert.match(source,/ui\.t\('Pallets','Tarimas'\)/);
+  const html=fs.readFileSync('dashboard/office.html','utf8');assert.match(html,/office\.js\?v=22/);assert.match(html,/office-logic\.js\?v=13/);
 });

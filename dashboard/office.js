@@ -146,21 +146,26 @@
         try{const [order,options]=await Promise.all([ui.request('/sales/orders/'+selected.id,undefined,requestOptions),ui.request('/sales/orders/'+selected.id+'/office-options',undefined,requestOptions)]);
           if(generation!==orderGeneration||!form.isConnected)return;
           if(action==='mark_order_ready'){
-            let mark=String(readyIntent?.order_id)===String(selected.id)?readyIntent:null;
+            // Card B11: the box's visibility and its value come from one answer, the latest one. The order answer
+            // carries the mark, its note and where it came from; only an older server needs the list for the note,
+            // and then that list row is the one answer.
+            let mark=String(readyIntent?.order_id)===String(selected.id)?readyIntent:null,latest=order;
+            if(!mark&&Object.prototype.hasOwnProperty.call(order,'ready_note'))mark={ready:Boolean(order.ready),note:order.ready_note};
             if(!mark){
               const params=new URLSearchParams({state:order.state,limit:'200'});if(order.customer)params.set('customer',order.customer);
               const result=await ui.request('/sales/orders?'+params,undefined,requestOptions);if(generation!==orderGeneration||!form.isConnected)return;
               mark=(result.orders||[]).find(row=>String(row.order_id)===String(selected.id));
               if(!mark||!Object.prototype.hasOwnProperty.call(mark,'note'))throw ui.problem(ui.t('The ready-to-ship note could not be loaded. Choose the order again.','No se pudo cargar la nota de listo para enviar. Elige el pedido otra vez.'));
+              latest={...mark,ready_from_pallets:Boolean(result.ready_from_pallets)};
             }
-            controls.ready.checked=Boolean(mark.ready);controls.note.value=mark.note||'';readyLoaded=selected.id;readyIntent=null;
+            controls.note.value=mark.note||'';readyLoaded=selected.id;readyIntent=null;
             // Card B11: Ready comes from the pallets. No box to tick; the state in words and a Pallets link.
             // The box stays only for an old tick made by hand, to take it off. The note saves either way.
-            const view=logic.readyView(order);readyState.replaceChildren();readyState.hidden=!view.words;
+            const view=logic.readyView(latest);readyState.replaceChildren();readyState.hidden=!view.words;
             if(view.words)ui.el('span',ui.t(view.words[0],view.words[1]),readyState);
             if(view.link){const link=ui.el('a',ui.t('Pallets','Tarimas'),readyState);link.href=view.link;link.className='nav-button';link.dataset.readyPallets='';}
             if(controls.ready.parentElement)controls.ready.parentElement.hidden=!view.showBox;
-            if(!view.showBox)controls.ready.checked=view.ready;   // sent as it is: only the note changes
+            controls.ready.checked=view.showBox?Boolean(mark.ready):view.ready;   // a hidden box is sent as Ready is: only the note changes
           }
           if(controls.line_id){orderLines=order.lines||[];controls.line_id.replaceChildren();ui.el('option',ui.t('Choose line','Elige línea'),controls.line_id).value='';if(action==='correct_shipped_quantity')shippedLineChoices(order.lines);else for(const line of order.lines||[])ui.el('option','#'+line.line_id+' · '+line.product+' · '+line.quantity_lb+' lb · '+line.line_status,controls.line_id).value=line.line_id;askWhyDropped?.();}
           if(controls.status&&action==='update_order_status'){controls.status.replaceChildren();for(const status of options.statuses||[])ui.el('option',ui.t(...(reasonText[status]||[status,status])),controls.status).value=status;}

@@ -60,6 +60,8 @@ test('the list takes the switch from FL and the order page draws from the order 
   assert.match(dashboard, /state\.readyFromPallets = Boolean\(data\.ready_from_pallets\)/);
   assert.match(dashboard, /ready_from_pallets: state\.readyFromPallets/);
   assert.match(dashboard, /const readyByPallets = Boolean\(data\.ready_from_pallets\)/);
+  // Who, when, the note and the source come from the order answer alone, never joined with a cached list.
+  assert.match(dashboard, /const flag = Object\.prototype\.hasOwnProperty\.call\(data, 'ready_note'\)\s+\? \{ ready: Boolean\(data\.ready\), ready_at: data\.ready_at, ready_by: data\.ready_by, note: data\.ready_note, metadataKnown: true \}\s+: orderDetailFlag\(data\);/);
   assert.match(dashboard, /const readyOldTick = readyByPallets && flag\.ready && !data\.ready_source/);
   // No box on the order page unless the rule is off or the tick is an old one; the Pallets link stands in for it.
   assert.match(dashboard, /readyByPallets && !readyOldTick \? '' : `<label class="so-ready-target"><input type="checkbox" class="order-ready-checkbox so-detail-ready-checkbox"/);
@@ -71,7 +73,7 @@ test('the list takes the switch from FL and the order page draws from the order 
 
 test('the changed scripts and styles carry new version numbers', () => {
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=110/); assert.match(index, /so-list\.js\?v=14/);
+  assert.match(index, /dashboard\.js\?v=111/); assert.match(index, /so-list\.js\?v=14/);
   assert.match(index, /so-list\.css\?v=11/); assert.match(index, /so-detail\.css\?v=7/);
   assert.match(read('runs.html'), /so-list\.js\?v=14/); assert.match(read('pallets.html'), /pallets\.js\?v=2/);
 });
