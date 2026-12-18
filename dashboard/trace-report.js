@@ -145,12 +145,12 @@
     for (const n of forward.lots) for (const sh of n.shipments) {
       shipped.push([named(n),`Txn #${sh.transaction_id}${marks(sh)}`, date(sh.shipped_date), sh.customer_name || 'Customer not named',
         sh.sales_orders.map(o=>o.order_number).join(', ') || sh.order_reference || 'Not recorded',
-        sh.shipment_ids.join(', ') || 'Not recorded',qty(sh.quantity_lb,n.unit) + partOf(sh)]);
+        sh.shipment_ids.join(', ') || 'Not recorded',sh.bol_reference || 'Not recorded',qty(sh.quantity_lb,n.unit) + partOf(sh)]);
       if (!sh.customer_name) gap(n,'Shipment customer not named',sh.transaction_id);
     }
     for (const g of forward.gaps) gap(byId.get(g.lot_id),g.reason,g.transaction_id);
     report.sections.push({title:'Forward — shipments and customers',note:'Quantities are recorded shipments from potentially exposed lots, not the weight of the starting ingredient. References do not multiply shipped quantity.',
-      headers:['Lot / product','Transaction','Shipped (ET)','Customer','Sales order / reference','Shipment ID','Shipped quantity'],rows:shipped});
+      headers:['Lot / product','Transaction','Shipped (ET)','Customer','Sales order / reference','Shipment ID','Shipping paper','Shipped quantity'],rows:shipped});
     report.sections.push({title:'Remaining stock — every traced lot',note:'Current posted-ledger balance, including zero and negative balances.',
       headers:['Lot / product','Remaining quantity','Remaining cases'],rows:forward.lots.map(n=>[named(n),qty(n.on_hand,n.unit),n.case_size_lb ? number(n.on_hand/n.case_size_lb) : 'Not applicable'])});
     if (checks.length) report.sections.push({title:'Input checks',note:'Display only; nothing was changed.',headers:['Lot / product','Transaction','Recorded inputs','Output','Check'],rows:checks});

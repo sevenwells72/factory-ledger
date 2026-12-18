@@ -4,6 +4,7 @@ No tickets, migrations, alias learning, audit inserts or application imports.
 The caller owns the transaction. Explicit identifiers/aliases are tried first;
 ranking never breaks a tie between plausible identities.
 """
+import supplier_joins
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from functools import partial
@@ -226,8 +227,8 @@ def read_aliases(cur):
     cur.execute("SELECT to_regclass('search_aliases') AS table_name")
     if cur.fetchone()['table_name'] is None:
         return [], False
-    cur.execute('''SELECT id, kind, alias, alias_norm, expansion, product_id,
-                         customer_id, supplier_id, language, active
+    supplier_joins.query(cur, '''SELECT id, kind, alias, alias_norm, expansion, product_id,
+                         customer_id, fl_supplier_id(supplier_id) AS supplier_id, language, active
                   FROM search_aliases ORDER BY id''')
     return [dict(row) for row in cur.fetchall()], True
 
@@ -431,6 +432,7 @@ def _candidate(row, language='en'):
         'id', 'name', 'odoo_code', 'type', 'label_type', 'case_size_lb', 'pack_format', 'kosher_tier',
         'default_batch_lb', 'parent_batch_product_id', 'on_hand_lb', 'product_id',
         'lot_code', 'order_number', 'customer_po', 'customer_id', 'state', 'status',
+        'customer_name', 'requested_ship_date',
         'unit', 'quantity', 'bags_per_case', 'units_per_case', 'retail_bag_oz'
     ) if k in row}
     result.update(label=row.get('label') or row['name'], score=round(row['score'], 4),
@@ -459,7 +461,7 @@ def _candidate(row, language='en'):
     return result
 
 
-def decide(query, rows, *, truncated=False, note=None, limit=MAX_CANDIDATES, offset=0):
+def decide(query, rows, *, require_choice=False, truncated=False, note=None, limit=MAX_CANDIDATES, offset=0):
     spanish = _spanish_query(query)
     candidate = partial(_candidate, language='es' if spanish else 'en')
     if rows and '_position' in rows[0]:
@@ -472,7 +474,7 @@ def decide(query, rows, *, truncated=False, note=None, limit=MAX_CANDIDATES, off
     count = max([len(candidates)] + [int(row.get('candidate_count', 0)) for row in rows])
     plausible_count = max([len(plausible)] + [int(row.get('plausible_count', 0)) for row in rows])
     outcome = 'none' if not candidates else 'ambiguous'
-    if plausible_count == 1 and not truncated:
+    if plausible_count == 1 and not truncated and not require_choice:
         outcome = 'match'
     displayed = [candidate(row) for i, row in enumerate(candidates, 1)
                  if offset < row.get('_position', i) <= offset + limit]
@@ -520,7 +522,7 @@ PRODUCT_SOURCE = '''SELECT p.id, p.name, p.odoo_code, p.type, p.label_type,
        ARRAY(SELECT unnest(ARRAY[customer_item_code, customer_description])
              FROM customer_product_aliases WHERE customer_id = %s AND product_id = p.id) ||
        ARRAY(SELECT vendor_description FROM supplier_product_aliases
-             WHERE supplier_id = %s AND product_id = p.id) ||
+             WHERE fl_supplier_id(supplier_id) = %s AND product_id = p.id) ||
        CASE WHEN p.id = ANY(%s::int[]) THEN ARRAY[%s::text] ELSE ARRAY[]::text[] END AS exact_terms,
     CASE WHEN %s = 'order' AND (p.type = 'finished' OR p.is_service) THEN 3
          WHEN %s = 'make' AND %s = 'floor' AND p.type = 'ingredient' THEN 3
@@ -613,7 +615,7 @@ def _products(cur, req, variants, aliases):
         nine = sunshine = bare = False
         ids = literal_ids
         variants = [Variant(normalize(req.query))]
-    source = PRODUCT_SOURCE
+    source = supplier_joins.project(cur, PRODUCT_SOURCE)
     if nine and sunshine:
         source += " AND p.kosher_tier='extra_kosher'"
     if bare and c.action == 'make' and re.search(r'\bclassic\b', normalize(req.query)):
@@ -709,6 +711,10 @@ def _parties(cur, req, variants, aliases):
     if not customer:
         # Migration 042 normally deactivates these; never resolve a pseudo-vendor
         # even if an old catalog import accidentally reactivates it (§5.2).
+        if supplier_joins.enabled(cur):
+            source += ' AND p.id=fl_supplier_id(p.id)'
+            cur.execute('SELECT keep_id, name FROM current_supplier_joins JOIN suppliers ON suppliers.id=duplicate_id')
+            ids.extend(r['keep_id'] for r in cur.fetchall() if normalize(r['name']) == normalize(req.query))
         source += ' AND btrim(supplier_name_norm(p.name)) <> ALL(%s::text[])'
         params += (list(SENTINEL_SUPPLIERS),)
     # Product shorthand (SS/Sunshine, choc/chocolate) must never rewrite a
@@ -791,10 +797,25 @@ def _orders(cur, req, aliases):
                    AND (%s::int IS NULL OR o.id = %s)
                    AND (%s::text IS NULL OR o.state = %s)
                    AND (%s::text IS NULL OR o.status = %s)'''
-    params = (c.customer_id, c.customer_id, c.order_id, c.order_id, c.state, c.state, c.status, c.status)
+    if c.action == 'ship':
+        source = source.replace('o.customer_id, o.state', '''o.customer_id, c.name AS customer_name,
+                 o.requested_ship_date::text AS requested_ship_date, o.state''')
+    state = c.state or ('open' if c.action == 'ship' else None)
+    params = (c.customer_id, c.customer_id, c.order_id, c.order_id, state, state, c.status, c.status)
     rows = _search(cur, source, params, [Variant(q)], [], exact_only=True, limit=req.limit, offset=req.offset)
     if rows:
         return choose(rows)
+    if c.action == 'ship' and q:
+        # A party, partial reference or date suggests options only. Never
+        # select an order from a partial identifier on behalf of the shipper.
+        scored = f"""SELECT matches.*, 0.8::float AS score FROM ({source}) matches
+                     WHERE strpos(lower(customer_name),%s)>0 OR strpos(lower(customer_po),%s)>0
+                        OR strpos(lower(order_number),%s)>0 OR requested_ship_date=%s
+                        OR to_char(requested_ship_date::date,'MM/DD/YYYY')=%s
+                        OR to_char(requested_ship_date::date,'FMMM/FMDD/YYYY')=%s"""
+        rows = _ranked_rows(cur, scored, params+(q,)*6, limit=req.limit, offset=req.offset)
+        if rows:
+            return choose([dict(row, tier='context') for row in rows], require_choice=True)
     # Controlled phrases only: an unknown identifier never falls back to any
     # convenient open order. Resolve customer text first; retain every candidate.
     browse = q in ('', 'open orders', 'orders', 'open order', 'order')

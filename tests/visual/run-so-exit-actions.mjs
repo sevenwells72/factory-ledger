@@ -355,7 +355,7 @@ async function runPolicyChecks(page, variant, lang) {
     await page.waitForFunction(() => document.querySelector('.so-exit-dialog').getAttribute('aria-busy') === 'false');
     const message = (await page.getByRole('alert').textContent()).trim();
     assert.doesNotMatch(message, /Shipped, not recorded|Enviado, no registrado/);
-    assert.match(message, lang === 'es' ? /Tu rol no permite/ : /Your role does not allow/);
+    assert.match(message, lang === 'es' ? /Michael pueden?/ : /Michael can/);
     await dismiss(page);
     results.push({ variant, check: `${lang} ordinary ${action} role refusal names the selected action`, passed: true });
   }

@@ -90,7 +90,7 @@
     if(!actions.children.length)actions.remove&&actions.remove();}
 
   function render(){content.replaceChildren();if(!data)return;
-    if(!data.available){ui.el('p',ui.t('Purchase requests are not switched on yet.','Las solicitudes de compra aún no están activadas.'),content);return;}
+    if(!data.available){ui.el('p',ui.t('Purchase requests are unavailable. Keep the item details and contact the office.','Las solicitudes de compra no están disponibles. Conserva los datos del artículo y avisa a la oficina.'),content);return;}
     if(data.can_enter)form();
     const bar=ui.el('div',undefined,content);bar.className='notice-actions';
     const refresh=ui.el('button',ui.t('Refresh','Actualizar'),bar);refresh.type='button';refresh.onclick=load;

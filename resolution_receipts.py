@@ -12,12 +12,12 @@ import permissions
 import exceptions_enforcement as exceptions
 
 
-def start(api, cur, actor, action, payload, draft=None, state=None, client_source='api'):
+def start(api, cur, actor, action, payload, draft=None, state=None, client_source='api', warnings=None):
     import write_tickets as wt
     now = api.get_plant_now()
     payload = wt.json_value(api, {**payload, 'occurred_at': now.isoformat()})
     issued = wt.issue_ticket(api, cur, actor=actor, action=action, payload=payload,
-        draft=draft or {}, state=state or {}, warnings=[], blockers=[], client_source=client_source, event_time=now)
+        draft=draft or {}, state=state or {}, warnings=warnings or [], blockers=[], client_source=client_source, event_time=now)
     cur.execute('SELECT * FROM write_tickets WHERE id=%s', (issued['ticket_id'],))
     return cur.fetchone(), issued
 
@@ -57,6 +57,8 @@ def record_void(api, cur, transaction_id, event, actor, reason, *, ticket=None):
     receipt = begin(api, cur, 'void', actor, {'transaction_id': transaction_id, 'reason': reason},
         {'transaction_id': transaction_id, 'source_receipt_number': source, 'reason': reason}, prepared=ticket)
     note = (ticket.get('payload') or {}).get('note') if ticket else None
+    if ticket and ticket['payload'].get('order_review'):
+        event['reason'] = reason
     return finish(api, cur, receipt, {**event, **receipt, 'source_receipt_number': source, 'note': note,
         'voided_transaction_id': transaction_id, 'success': True, 'replayed': False},
         {'correction_id': str(event['correction_id']), 'voided_transaction_id': transaction_id,
@@ -68,7 +70,8 @@ def current_actor(cur, actor):
         cur.execute('SELECT role,active FROM actors WHERE id=%s FOR SHARE', (actor['id'],))
         row = cur.fetchone()
         if not row or not row['active']:
-            exceptions.fail(403, 'ACTOR_INACTIVE', 'This actor is no longer active.')
+            exceptions.fail(403, 'ACTOR_INACTIVE', 'This account is inactive. Ask the owner to check access.',
+                            message_es='Esta cuenta está inactiva. Pide al dueño que revise el acceso.')
         actor = {**actor, 'role': row['role']}
     return actor
 
@@ -81,11 +84,13 @@ def require_void(api, cur, actor, transaction_id):
                    JOIN transactions r ON r.id=t.id WHERE t.id=%s''', (transaction_id,))
     row = cur.fetchone()
     if not row:
-        exceptions.fail(404, 'TRANSACTION_NOT_FOUND', 'Transaction not found.')
+        exceptions.fail(404, 'TRANSACTION_NOT_FOUND', 'FL cannot find this entry. Check the entry number on the receipt.',
+                        message_es='FL no encuentra esta entrada. Revisa el número de entrada en el recibo.')
     # A selected owner (091) voids like floor: own posts, same plant day.
     if permissions.role_of(actor) in (permissions.FLOOR, permissions.SELECTED_OWNER, permissions.SELECTED_STAFF) and (
             row['entered_by_actor_id'] != actor['id'] or row['business_date'] != api.get_plant_now().date()):
-        exceptions.fail(403, 'VOID_OWNER_REQUIRED', 'Floor may void only their own posts on the same plant day.')
+        exceptions.fail(403, 'VOID_OWNER_REQUIRED', 'Floor staff can void only their own entries from today in New York. Ask the owner to review this receipt.',
+                        message_es='El personal de planta solo puede anular sus entradas de hoy según la hora de Nueva York. Pide al dueño que revise el recibo.')
     return row
 
 
@@ -114,9 +119,11 @@ def resolution_state(api, cur, exception_id, actor, body, *, lock=False, client_
         draft['owner_press'] = press
     if body.resolution_kind == 'counted':
         if body.counted_lb is None:
-            exceptions.fail(422, 'COUNT_REQUIRED', 'A counted resolution needs counted_lb.')
+            exceptions.fail(422, 'COUNT_REQUIRED', 'The physical count is missing. Enter the pounds actually in the lot now.',
+                            message_es='Falta el conteo físico. Escribe las libras que hay en el lote ahora.')
         if row['lot_id'] is None:
-            exceptions.fail(409, 'LOT_REQUIRED', 'This exception names no lot to count.')
+            exceptions.fail(409, 'LOT_REQUIRED', 'This item has no lot to count. Ask the office to check the entry before counting.',
+                            message_es='Este caso no tiene un lote para contar. Pide a la oficina que revise la entrada antes de contar.')
         exceptions.require_own_words(body.note)     # B10: the person's own words
         if lock:
             cur.execute('SELECT id FROM lots WHERE id=%s FOR UPDATE', (row['lot_id'],))
@@ -124,7 +131,8 @@ def resolution_state(api, cur, exception_id, actor, body, *, lock=False, client_
         cur.execute('SELECT p.* FROM products p JOIN lots l ON l.product_id=p.id WHERE l.id=%s', (row['lot_id'],))
         product = cur.fetchone()
         if not product:
-            exceptions.fail(409, 'LOT_NOT_FOUND', 'The short lot is missing.')
+            exceptions.fail(409, 'LOT_NOT_FOUND', 'FL cannot find the lot with the shortage. Check the lot number on the original entry.',
+                            message_es='FL no encuentra el lote con el faltante. Revisa el número de lote en la entrada original.')
         draft.update(counted_lb=body.counted_lb, book_before_lb=state['book_before_lb'],
                      delta_lb=round(body.counted_lb-state['book_before_lb'], 4))
         draft['correction_review'] = exceptions.correction_review(api, 'adjust', product, draft['delta_lb'],
@@ -143,6 +151,7 @@ class ResolvePrepare(exceptions.ResolveRequest):
 
 
 class VoidPrepare(BaseModel):
+    event_type: Literal['void','restore'] = 'void'
     note: Optional[str] = Field(None, max_length=2000)
     reason: str = Field(min_length=1, max_length=2000)
     client_source: Literal['mcp','dashboard','fl_assistant','api'] = 'dashboard'
@@ -176,21 +185,42 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             actor = current_actor(cur, actor)
             state = require_void(api, cur, actor, transaction_id)
-            if state['effective_status'] == 'voided':
-                exceptions.fail(409, 'TRANSACTION_VOIDED', 'This transaction is already voided.')
+            restore = body.event_type == 'restore'
+            if restore and state['effective_status'] != 'voided':
+                exceptions.fail(409,'RESTORE_NOT_VOIDED','Only a voided shipment can be restored. Refresh the receipt.',
+                                message_es='Solo se puede restaurar un envío anulado. Actualiza el recibo.')
+            if not restore and state['effective_status'] == 'voided':
+                exceptions.fail(409, 'TRANSACTION_VOIDED', 'This entry has already been voided. Check the receipt history before making another correction.',
+                                message_es='Esta entrada ya se anuló. Revisa el historial del recibo antes de hacer otra corrección.')
             import batch_yield
             batch_yield.refuse_direct_correction(cur, transaction_id, 'void')   # it follows its pack (110)
+            import order_shipment_sync as sync
+            ctx = sync.context(api, cur, transaction_id, actor=actor, preview=True, event=body.event_type)
+            checked = (ctx or {}).get('review_hash')
+            if restore and not checked:
+                exceptions.fail(403,'OWNER_SHIPMENT_ONLY','Michael can restore an order shipment here.',
+                                message_es='Michael puede restaurar aquí un envío de pedido.')
+            if checked and body.client_source in owner_press.ASSISTANT_SOURCES:
+                sync.review()
+            remaining = None if restore else sync.others(cur,ctx)
             draft = {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note,
                      'source_receipt_number': state['receipt_number']}
-            _, prepared = start(api, cur, actor, 'void', {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note},
-                                draft, dict(state), body.client_source)
+            payload = {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note}
+            warnings = [remaining] if remaining else []
+            if checked:
+                payload.update(order_review=checked,event_type=body.event_type)
+                draft.pop('reason')
+                draft['event_type'] = body.event_type
+                warnings.append(ctx['review'])
+            _, prepared = start(api,cur,actor,'void',payload,draft,dict(state),body.client_source,warnings)
             return prepared
 
 
 def commit(api, cur, row, body, actor, request):
     import write_tickets as tickets
     if body.attachment_ref or body.attachment_ids or body.lot_confirmations:
-        exceptions.fail(422, 'UNUSED_EVIDENCE', 'Resolution evidence belongs in its prepared payload.')
+        exceptions.fail(422, 'UNUSED_EVIDENCE', 'The evidence differs from the draft. Prepare a new draft with the correct evidence.',
+                        message_es='La evidencia no coincide con el borrador. Prepara otro borrador con la evidencia correcta.')
     actor = current_actor(cur, actor)
     payload = row['payload']
     if row['action'] == 'resolve_exception':
@@ -205,6 +235,23 @@ def commit(api, cur, row, body, actor, request):
         exceptions.fail(409, 'TICKET_STALE', 'The entry changed; prepare again before recording.')
     if row['action'] == 'resolve_exception':
         return exceptions.resolve_in_transaction(api, cur, payload['exception_id'], resolution, request, actor, prepared=row)
-    result = api._append_transaction_correction(cur, payload['transaction_id'], 'void', payload['reason'], None,
+    event = payload.get('event_type','void')
+    reason = payload['reason']
+    if payload.get('order_review'):
+        reason = (body.correction_reason or '').strip()
+        if not any(c.isalnum() for c in reason) or reason == 'data_entry_error':
+            exceptions.fail(422,'SHIP_OWNER_REASON','Type your reason for this shipment correction.',
+                            message_es='Escribe el motivo de esta corrección del envío.')
+        cur.execute('UPDATE write_tickets SET acknowledged=%s WHERE id=%s',
+                    (Json(body.acknowledged_warnings),row['id']))
+    result = api._append_transaction_correction(cur, payload['transaction_id'], event, reason, None,
         actor['name'], trace_operator_id=actor['name'], entered_by_actor_id=actor['id'], receipt_ticket=row, actor_identity=actor)
+    if event=='restore':
+        # VD is the correction receipt series. The event and reference identify a restore.
+        receipt = begin(api,cur,'void',actor,payload,row['draft'],prepared=row)
+        return finish(api,cur,receipt,{**result,**receipt,'success':True,'replayed':False,
+            'restored_transaction_id':payload['transaction_id'],'reason':reason,
+            'source_receipt_number':state['receipt_number']},
+            {'correction_id':result['correction_id'],'restored_transaction_id':payload['transaction_id'],
+             'transaction_ids':[],'lot_ids':[]})
     return result
