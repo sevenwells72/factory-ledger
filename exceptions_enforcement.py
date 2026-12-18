@@ -485,7 +485,14 @@ def correction_review(api, action, product, quantity, *, book_balance_before=Non
     review['reason_code'] = reason_code
     review['highlighted'] = bool(review['rules'])
     review['message'] = None
-    if review.get('owner_email'):
+    import stock_counts
+    if (immediate and action == 'adjust' and reason_code in stock_counts.COUNT_REASONS
+            and lb is not None and abs(lb) >= 25 and not is_large(lb)
+            and book_balance_before is not None and abs(float(quantity))*10 > abs(float(book_balance_before))):
+        review['owner_email'] = True
+        review['message'] = 'This count changes the lot by at least 25 lb and more than 10%. Michael gets an email.'
+        review['message_es'] = 'Este conteo cambia el lote en al menos 25 lb y más del 10%. Michael recibe un correo.'
+    elif review.get('owner_email'):
         review['message'] = (f'{product["name"]}: this correction is over {int(LARGE_CORRECTION_LB)} lb. It is recorded '
                              'right away and the owner gets an email. A photo is optional.')
         review['message_es'] = (f'{product["name"]}: esta corrección es de más de {int(LARGE_CORRECTION_LB)} lb. Se registra '

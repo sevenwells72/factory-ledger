@@ -363,7 +363,8 @@ def test_count_email_threshold(client, db_cursor, items, actors, on, monkeypatch
     offset = before - book(items, db_cursor)
     if offset:
         count(client, items, before, actors['floor']['key'])
-    _, done = count(client, items, before + delta, actors['floor']['key'])
+    draft, done = count(client, items, before + delta, actors['floor']['key'])
+    assert bool(draft['draft']['correction_review'].get('owner_email')) == expected
     db_cursor.execute('SELECT * FROM adjustment_alerts WHERE transaction_id=%s', (done['transaction_id'],))
     rows = db_cursor.fetchall()
     assert len(rows) == int(expected)
