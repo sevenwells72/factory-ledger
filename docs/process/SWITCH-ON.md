@@ -1,8 +1,8 @@
 # Switching on pallets and ingredient staging
 
-**Day 0 means code only. Leave all 11 switches off.** Before release, verify that Pallets links and staging panels are hidden with the switches off. The [review of #445](https://github.com/sevenwells72/factory-ledger/pull/445#issuecomment-7841742408) flagged visible links. Check the final build. No change to Make or to shipping an order without pallets.
+**Day 0 means code only. Leave all 11 switches off.** The [December 18 pallet release](https://github.com/sevenwells72/factory-ledger/pull/445#issuecomment-7842008614) left 125 and 130–134 off. Reload tabs once. As [reported after release](https://github.com/sevenwells72/factory-ledger/pull/445#issuecomment-7842047588), Ready check and open orders can still show a Pallets link. Until 125 it leads to an unavailable page. Ignore it. With 160–164 off, verify the staging panels stay hidden and Make works as usual.
 
-**Tell Luz and Arturo before Day 0.** “Luz, you’ll see one order status, Ready or Ready short notices, and a weekday email about orders short by their due date. The first email groups the orders. After that it’s one per order, repeated every 14 days while short. Pickup drafts are for copying only. Arturo, you can search Ship by the number on the bag.” These changes come with the code. No database switch turns them off. Customer sending stays off.
+**Tell Luz and Arturo on Day 0.** “Luz, you’ll see one order status, Ready or Ready short notices, and a weekday email about orders short by their due date. Fully shipped orders leave the Open list and date dots. The first email groups the short orders. After that it’s one per order, repeated every 14 days while short. Pickup drafts are for copying only. Arturo, you can search Ship by the number on the bag.” These changes come with the code. No database switch turns them off. Customer sending stays off.
 
 ## How to use this sheet
 
