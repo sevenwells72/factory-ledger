@@ -1,23 +1,9 @@
 # Change Log
 
-## 2026-12-18 01:01 — Verify caller rights through rollback and reapplication
-- **File(s) changed:** `tests/test_stock_levels.py`
-- **What changed:** Check the actual low stock view options in PostgreSQL in each direction.
-- **Why:** Protect the migration 108 safeguard on rollback too.
-
----
-
-## 2026-12-18 01:01 — B36 · Keep caller rights on the alert view
-- **File(s) changed:** `migrations/200_stock_levels.sql`, `migrations/down/200_stock_levels_down.sql`, `tests/test_named_actor_writes.py`
-- **What changed:** Retain security_invoker going up and down and list the three named stock-level routes in the permission contract.
-- **Why:** GitHub detected a missing migration safeguard and an outdated list of named routes.
-
----
-
-## 2026-12-18 00:49 — B36 · Arturo proposes low-stock amounts and Michael approves each item
-- **File(s) changed:** `dashboard/index.html`, `dashboard/stock-levels.html`, `dashboard/stock-levels.js`, `docs/ARCHITECTURE-MAP.md`, `main.py`, `permissions.py`, `migrations/200_stock_levels.sql`, `migrations/down/200_stock_levels_down.sql`, `stock_levels.py`, `tests/test_stock_levels.py`
-- **What changed:** Add bilingual list, Michael-only decisions, duplicate protection and a single notice per submission. Preserve earlier levels until approval.
-- **Why:** B36. The supply screen uses the product threshold and the legacy ingredient alert uses 100 lb until approved.
+## 2026-12-18 00:51 — List of everything waiting on Arturo, Luz and Michael
+- **File(s) changed:** `docs/process/WAITING-ON-PEOPLE.md`
+- **What changed:** New file docs/process/WAITING-ON-PEOPLE.md: ten short questions for Arturo in order of importance, one for Luz, and thirteen open decisions for Michael with a recommendation each. Taken from the master tracker, the open question issues and board cards A31, A36, A39, A50 and A56. Nothing was sent to anyone.
+- **Why:** Michael asked on 2026-12-18 for one list of everything that waits on people
 
 ---
 
