@@ -1,16 +1,22 @@
 """The CNS bill of lading and the record of printed papers (migration 133, bill_of_lading.py; B29), LOCAL test database only."""
+import inspect
 import io
 import time
 from pathlib import Path
 from urllib.parse import urlencode
+from decimal import Decimal
 from uuid import uuid4
 
+import psycopg2
 import pypdf
 import pytest
 
 import bill_of_lading
 import main
+import pallet_entry
+import ready_short
 import ship_tickets
+from tests import conftest
 from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
 from tests.test_pallet_entry import add, code, confirm, key, look, make_order, on, order, remove  # noqa: F401
 from tests.test_ready_check import named, ship
@@ -231,34 +237,74 @@ def test_who_may_print_a_named_person_only(client, db_cursor, papers, order, key
     assert missing.status_code == 404 and code(missing) == 'ORDER_NOT_FOUND'
 
 
-def test_the_version_counts_up_and_the_fingerprint_follows_the_order_and_the_pallets(client, db_cursor, papers, shipping, key):
+def test_the_version_counts_up_and_the_fingerprint_is_exactly_what_the_bill_shows(client, db_cursor, papers, shipping, key):
     order = make_order(client, db_cursor, shipping, key, bulk_lb=100)
     add(client, order, 3)
     assert bill(client, order).headers['x-fl-paper-version'] == '1'
-    second = bill(client, order, who='Michael', carrier='Other Lines')
-    assert second.headers['x-fl-paper-version'] == '2' and ' ET by Michael · version 2' in text(second) and 'CARRIER Other Lines' in text(second)
+    assert bill(client, order, who='Michael').headers['x-fl-paper-version'] == '2'
     one, two = prints(db_cursor, order)
-    # Nothing changed between the two prints: the same marks. The carrier is not part of them.
+    # The same paper printed twice, by two people: the same marks. Who printed and when are not part of them.
     assert (one['order_fingerprint'], one['pallet_version']) == (two['order_fingerprint'], two['pallet_version'])
-    add(client, order, 1, pallet_number=2)                                    # the pallets change
-    bill(client, order)
+    # The carrier is printed on the bill: another carrier is another paper. The pallets did not change.
+    other = bill(client, order, carrier='Other Lines')
+    assert ' ET by Arturo · version 3' in text(other) and 'CARRIER Other Lines' in text(other)
     three = prints(db_cursor, order)[-1]
-    assert three['version'] == 3 and three['order_fingerprint'] != two['order_fingerprint'] and three['pallet_version'] != two['pallet_version']
-    # The order changes (the ship-to address, then a quantity): the fingerprint changes each time.
-    db_cursor.execute('UPDATE customers SET address=%s WHERE id=(SELECT customer_id FROM sales_orders WHERE id=%s)', ('9 New Road', order['id']))
-    bill(client, order)
-    four = prints(db_cursor, order)[-1]
-    assert four['order_fingerprint'] != three['order_fingerprint'] and four['pallet_version'] == three['pallet_version']
-    db_cursor.execute('UPDATE sales_order_lines SET quantity_lb=quantity_lb+50 WHERE sales_order_id=%s AND product_id=%s', (order['id'], order['bulk']))
+    assert three['order_fingerprint'] != two['order_fingerprint'] and three['pallet_version'] == two['pallet_version']
+    bill(client, order, carrier='Other Lines')
+    assert prints(db_cursor, order)[-1]['order_fingerprint'] == three['order_fingerprint']
+    # The pallets change: both marks change.
+    add(client, order, 1, pallet_number=2)
     bill(client, order)
     five = prints(db_cursor, order)[-1]
-    assert five['order_fingerprint'] != four['order_fingerprint'] and five['version'] == 5
+    assert five['version'] == 5 and five['order_fingerprint'] not in (one['order_fingerprint'], three['order_fingerprint'])
+    assert five['pallet_version'] != two['pallet_version']
+    # The ship-to address is printed: the fingerprint changes, the pallet comparison does not.
+    db_cursor.execute('UPDATE customers SET address=%s WHERE id=(SELECT customer_id FROM sales_orders WHERE id=%s)', ('9 New Road', order['id']))
+    bill(client, order)
+    six = prints(db_cursor, order)[-1]
+    assert six['order_fingerprint'] != five['order_fingerprint'] and six['pallet_version'] == five['pallet_version']
+    # An ordered quantity is not printed on the bill (it lists what is on the pallets): the fingerprint stays,
+    # and the pallet comparison, which does hold what the order asks for, changes.
+    db_cursor.execute('UPDATE sales_order_lines SET quantity_lb=quantity_lb+50 WHERE sales_order_id=%s AND product_id=%s', (order['id'], order['bulk']))
+    bill(client, order)
+    seven = prints(db_cursor, order)[-1]
+    assert seven['order_fingerprint'] == six['order_fingerprint'] and seven['pallet_version'] != six['pallet_version'] and seven['version'] == 7
+    # The fingerprint is the mark of the printed data and the carrier, and of nothing else.
+    db_cursor.execute(bill_of_lading.HEADER_SQL, (order['id'],))
+    shown = bill_of_lading.contents(db_cursor.fetchone(), pallet_entry.compare(db_cursor, order['id'])[1])
+    assert seven['order_fingerprint'] == bill_of_lading.bill_fingerprint(shown, 'Fast Freight')
     # Each document counts its own versions.
     assert printed(slip(client, order, headers=named('Arturo')))
     assert [(r['document'], r['version']) for r in prints(db_cursor, order)][-1] == ('packing_slip', 1)
     listed = detail(client, order)['papers_printed']
-    assert [(p['document'], p['version']) for p in listed] == [('packing_slip', 1)] + [('bill_of_lading', n) for n in (5, 4, 3, 2, 1)]
+    assert [(p['document'], p['version']) for p in listed] == [('packing_slip', 1)] + [('bill_of_lading', n) for n in (7, 6, 5, 4, 3, 2, 1)]
     assert listed[0]['carrier'] is None and listed[0]['copies'] == 1
+
+
+def test_a_part_case_prints_its_pounds_and_the_totals_are_the_sum_of_the_lines(client, db_cursor, papers, shipping, key):
+    order = make_order(client, db_cursor, shipping, key)                      # 4 cases of 25 lb
+    add(client, order, 2)
+    ship(client, order, shipping, key, 37.5)                                  # a case and a half left: half a case stays on pallet 1
+    add(client, order, 1, pallet_number=2)
+    sheet = pages(bill(client, order))[0]
+    food = names(db_cursor, order)[order['food']]
+    assert f'1 {food} {TODAY} 12.5 lb (part case)' in sheet and f'2 {food} {TODAY} 1 case' in sheet and '0.5 case' not in sheet
+    assert 'Pallets: 2 · Cases: 1 · Total weight: 37.5 lb' in sheet
+    assert f'{food} 1 case + 12.5 lb 37.5' in sheet and 'TOTAL WEIGHT 37.5' in sheet
+    # Two products that each keep a third of a 3 lb case: pounds on each line, no "0.3333 cases" that add up
+    # to another number than the total. Every total is the sum of the printed lines.
+    entry = lambda i, pallet, product_id, name, unit, each, lb: {
+        'id': i, 'pallet_number': pallet, 'product_id': product_id, 'product': name, 'unit': unit, 'each_lb': Decimal(each),
+        'on_floor_lb': Decimal(lb), 'label_date': None}
+    shown = bill_of_lading.contents(
+        {'order_number': 'SO-1', 'customer_po': None, 'customer_name': 'Sample', 'customer_address': None},
+        [entry(1, 1, 1, 'Almonds 3 LB', 'cases', 3, 1), entry(2, 1, 2, 'Walnuts 3 LB', 'cases', 3, 1), entry(3, 2, 1, 'Almonds 3 LB', 'cases', 3, 6),
+         entry(4, 2, 3, 'Coconut', 'lb', 1, '40.33333')])
+    assert [line['count'] for line in shown['lines']] == ['1 lb (part case)', '1 lb (part case)', '2 cases', '40.3333 lb']
+    assert shown['cases'] == '2' and shown['pallets'] == 2 and shown['total_lb'] == '48.3333'
+    assert [(w['product'], w['count'], w['lb']) for w in shown['weights']] == [
+        ('Almonds 3 LB', '2 cases + 1 lb', '7'), ('Coconut', '40.3333 lb', '40.3333'), ('Walnuts 3 LB', '1 lb', '1')]
+    assert sum(Decimal(w['lb']) for w in shown['weights']) == Decimal(shown['total_lb'])
 
 
 def test_the_same_click_sent_twice_is_one_row_and_the_same_version(client, db_cursor, papers, order):
@@ -272,12 +318,48 @@ def test_the_same_click_sent_twice_is_one_row_and_the_same_version(client, db_cu
     # The same number for something else (another carrier, another person, another order) is refused.
     for other in (bill(client, order, request_id='same-click-0001', carrier='Someone Else'), bill(client, order, request_id='same-click-0001', who='Michael')):
         assert other.status_code == 409 and code(other) == 'REQUEST_ID_USED'
+    # Something the bill does not print changed (the order's notes):
+    # the paper on record is still the paper of now, and the click is answered again.
+    db_cursor.execute("UPDATE sales_orders SET notes='Call before delivery' WHERE id=%s", (order['id'],))
+    assert bill(client, order, request_id='same-click-0001').headers['x-fl-paper-version'] == '1'
     # The pallets changed since: the paper on record is not the paper of now, so the old click is refused.
     add(client, order, 1, pallet_number=2)
     stale = bill(client, order, request_id='same-click-0001')
     assert stale.status_code == 409 and code(stale) == 'ORDER_CHANGED_SINCE_PRINT' and stale.json()['detail']['message_es']
     assert len(prints(db_cursor, order)) == 1
     assert bill(client, order).headers['x-fl-paper-version'] == '2'
+
+
+def test_the_same_click_delivered_twice_at_the_same_moment_is_one_record(client, db_cursor, papers, order, monkeypatch):
+    add(client, order, 3)
+    assert printed(bill(client, order, request_id='first-click-0001'))
+    [first] = prints(db_cursor, order)
+    # Two deliveries of one click arrive together. This one waits for the print lock; while it waits, the other
+    # saves its record (here: written at the moment the lock is asked for). After the wait this delivery must
+    # find that record and answer with it, never "this number was used for something else".
+    real, other = bill_of_lading._lock, []
+
+    def lock_after_the_other_delivery(cur, order_id, wait=True):
+        if not other:
+            cur.execute("""INSERT INTO order_paper_prints(sales_order_id, document, version, pallet_version, order_fingerprint, carrier, copies,
+                                                          printed_by_actor_id, client_request_id)
+                           VALUES (%s,'bill_of_lading',2,%s,%s,%s,2,%s,'twin-click-0002') RETURNING id""",
+                        (order_id, first['pallet_version'], first['order_fingerprint'], first['carrier'], first['printed_by_actor_id']))
+            other.append(cur.fetchone()['id'])
+        return real(cur, order_id, wait)
+    monkeypatch.setattr(bill_of_lading, '_lock', lock_after_the_other_delivery)
+    twin = bill(client, order, request_id='twin-click-0002')
+    assert printed(twin) and twin.headers['x-fl-paper-version'] == '2' and ' · version 2' in text(twin)
+    assert [r['id'] for r in prints(db_cursor, order)] == [first['id'], other[0]]
+    # The lock is asked for before the click's record is looked for, and held until the record is saved.
+    source = inspect.getsource(bill_of_lading.register_routes)
+    assert source.index('_lock(cur, order_id)') < source.index("'r.client_request_id = %s'") < source.index('_insert(')
+    assert 'pg_advisory_xact_lock' in inspect.getsource(real)
+    # The PDF is drawn after the transaction, from what was fetched: the lock is not held while it is drawn.
+    indent = lambda line: len(line) - len(line.lstrip())
+    with_line = next(line for line in source.splitlines() if 'with api.get_transaction() as cur:' in line)
+    drawing = next(line for line in source.splitlines() if 'pdf(bill, row)' in line)
+    assert indent(drawing) == indent(with_line)
 
 
 def test_the_print_lock_of_a_ready_short_order_refuses_the_bill_as_it_refuses_the_slip(client, db_cursor, papers, order, key):
@@ -299,11 +381,9 @@ def test_the_print_lock_of_a_ready_short_order_refuses_the_bill_as_it_refuses_th
 
 
 def test_the_bill_holds_the_order_row_as_the_slip_does():
-    import inspect
     source = inspect.getsource(bill_of_lading.register_routes)
     assert 'ready_short.hold_for_print(cur, order_id)' in source and 'FOR SHARE' in source
-    assert source.index('hold_for_print') < source.index('print_locked') < source.index('_record(')
-    assert 'pg_advisory_xact_lock' in inspect.getsource(bill_of_lading._record)
+    assert source.index('hold_for_print') < source.index('print_locked') < source.index('_insert(')
 
 
 def test_a_cancelled_order_is_refused(client, db_cursor, papers, order):
@@ -329,13 +409,20 @@ def test_the_slip_leaves_a_record_for_a_named_person_and_says_so_in_its_footer(c
     # The browser fetches the PDF again, and Luz opens it again a moment later: still one record, the same version.
     again = slip(client, order, headers=named('Luz'))
     assert ' ET by Luz · version 1' in text(again) and len(prints(db_cursor, order)) == 1
-    # Another person, or a changed order, is a new version.
+    # Another person is a new version. Luz once more, still within two minutes: her record of before, no third row,
+    # although the newest row is Arturo's.
     assert ' ET by Arturo · version 2' in text(slip(client, order, headers=named('Arturo')))
+    assert ' ET by Luz · version 1' in text(slip(client, order, headers=named('Luz')))
+    assert ' ET by Arturo · version 2' in text(slip(client, order, headers=named('Arturo')))
+    assert [r['version'] for r in prints(db_cursor, order)] == [1, 2]
+    assert prints(db_cursor, order)[0]['order_fingerprint'] == prints(db_cursor, order)[1]['order_fingerprint']
+    # A changed slip is a new version.
     add(client, order, 3)
     changed = slip(client, order, headers=named('Arturo'))
     assert ' ET by Arturo · version 3' in text(changed)
-    assert prints(db_cursor, order)[-1]['pallet_version'] == look(client, order)['version']
-    # The same person and the same order more than two minutes later: a new version.
+    last = prints(db_cursor, order)[-1]
+    assert last['pallet_version'] == look(client, order)['version'] and last['order_fingerprint'] != row['order_fingerprint']
+    # The same person and the same slip more than two minutes later: a new version.
     db_cursor.execute('ALTER TABLE order_paper_prints DISABLE TRIGGER order_paper_prints_append_only')
     db_cursor.execute("UPDATE order_paper_prints SET printed_at = printed_at - interval '3 minutes' WHERE sales_order_id=%s", (order['id'],))
     db_cursor.execute('ALTER TABLE order_paper_prints ENABLE TRIGGER order_paper_prints_append_only')
@@ -343,6 +430,103 @@ def test_the_slip_leaves_a_record_for_a_named_person_and_says_so_in_its_footer(c
     # A person's own key is a named person too.
     assert ' · version 5' in text(slip(client, order, headers={'X-API-Key': key}))
     assert [r['version'] for r in prints(db_cursor, order, 'packing_slip')] == [1, 2, 3, 4, 5]
+
+
+def test_the_slip_fingerprint_is_exactly_what_the_slip_shows(client, db_cursor, papers, order, shipping):
+    add(client, order, 4)
+    slip(client, order, headers=named('Arturo'))
+    [one] = prints(db_cursor, order)
+    # The customer's purchase order number field and the carrier are not on the slip: no new paper, the same record.
+    db_cursor.execute("UPDATE sales_orders SET customer_po='PO-NEW' WHERE id=%s", (order['id'],))
+    assert ' · version 1' in text(slip(client, order, headers=named('Arturo'))) and len(prints(db_cursor, order)) == 1
+    # The lot the slip suggests is printed on it. When that lot is another one, the slip is another paper,
+    # although nothing on the order or the pallets changed.
+    assert shipping['lot_code'] in text(slip(client, order, headers=named('Arturo')))
+    db_cursor.execute("UPDATE lots SET lot_code = lot_code || '-B' WHERE id=%s", (shipping['lot_id'],))
+    changed = slip(client, order, headers=named('Arturo'))
+    assert shipping['lot_code'] + '-B' in text(changed) and ' · version 2' in text(changed)
+    two = prints(db_cursor, order)[-1]
+    assert two['order_fingerprint'] != one['order_fingerprint'] and two['pallet_version'] == one['pallet_version']
+    # The notes are printed on the slip (under PURCHASE ORDER): another paper again.
+    db_cursor.execute("UPDATE sales_orders SET notes='PO 5512' WHERE id=%s", (order['id'],))
+    assert ' · version 3' in text(slip(client, order, headers=named('Arturo')))
+
+
+class Watched:
+    """A cursor that remembers the statements sent through it."""
+    def __init__(self, cur):
+        self.cur, self.sent = cur, []
+
+    def execute(self, sql, params=None):
+        self.sent.append(' '.join(str(sql).split()))
+        return self.cur.execute(sql, params)
+
+    def __getattr__(self, name):
+        return getattr(self.cur, name)
+
+
+class Asked:
+    """A request as the slip route sees it: who asks, and how."""
+    def __init__(self, query=None):
+        self.query_params = query or {}
+
+
+def test_the_slip_holds_the_order_before_its_first_read_and_records_what_it_fetched(client, db_cursor, papers, people, order, monkeypatch):
+    # 125 and 133 without 131: card B65 holds nothing, so the slip's record holds the order row itself.
+    assert bill_of_lading.active(db_cursor) and ready_short.hold_for_print(db_cursor, order['id']) is False
+    monkeypatch.setattr(main, 'request_actor', lambda request: {'id': people['arturo'], 'name': 'Arturo'})
+    cur = Watched(db_cursor)
+    assert bill_of_lading.hold_for_slip(main, cur, Asked(), order['id'], False) is True
+    assert 'SELECT id FROM sales_orders WHERE id=%s FOR SHARE' in cur.sent
+    cur = Watched(db_cursor)
+    assert bill_of_lading.hold_for_slip(main, cur, Asked(), order['id'], True) is True       # B65 holds it already
+    assert not any('FOR SHARE' in sql for sql in cur.sent)
+    # Not recorded, and nothing held for it: a signed link, a key without a person, an order that is not there.
+    cur = Watched(db_cursor)
+    assert bill_of_lading.hold_for_slip(main, cur, Asked({'sig': 'x', 'receipt': 'y'}), order['id'], False) is False and cur.sent == []
+    assert bill_of_lading.hold_for_slip(main, db_cursor, Asked(), 999999999, False) is False
+    monkeypatch.setattr(main, 'request_actor', lambda request: None)
+    assert bill_of_lading.hold_for_slip(main, cur, Asked(), order['id'], False) is False and cur.sent == []
+    # The limits on waiting are put back after the record's work: the print itself is not limited.
+    db_cursor.execute("SELECT current_setting('lock_timeout') AS l, current_setting('statement_timeout') AS s")
+    before = db_cursor.fetchone()
+    assert bill_of_lading._limited(db_cursor, 'test', lambda: db_cursor.execute("SELECT current_setting('lock_timeout') AS l") or db_cursor.fetchone()['l']) == '2s'
+    db_cursor.execute("SELECT current_setting('lock_timeout') AS l, current_setting('statement_timeout') AS s")
+    assert db_cursor.fetchone() == before
+    # In the slip route the hold comes before the first read, and the record is made from the values that were
+    # fetched for printing: the record reads no order line, no lot and no pallet again.
+    route = inspect.getsource(main.generate_packing_slip)
+    assert route.index('ready_short.hold_for_print(cur, order_id)') < route.index('bill_of_lading.hold_for_slip(') < route.index('Fetch order header')
+    assert route.index('packing_list.build(cur, order_id)') < route.index('bill_of_lading.record_slip(')
+    assert "'lots': line_allocations, 'pallets': pallet_list" in route
+    record = inspect.getsource(bill_of_lading.record_slip)
+    assert 'compare(' not in record and 'sales_orders' not in record and "fingerprint({'slip': shown})" in record
+    monkeypatch.setattr(main, 'request_actor', lambda request: {'id': people['arturo'], 'name': 'Arturo'})
+    cur = Watched(db_cursor)
+    assert bill_of_lading.record_slip(main, cur, Asked(), order['id'], True, 'open', {'order': ['SO-1'], 'lots': [], 'pallets': None}, None).endswith('by Arturo · version 1')
+    assert not any(table in sql for sql in cur.sent for table in ('sales_order_lines', 'order_pallet_entries', 'lots', 'shipments'))
+    [row] = prints(db_cursor, order)
+    assert row['order_fingerprint'] == bill_of_lading.fingerprint({'slip': {'order': ['SO-1'], 'lots': [], 'pallets': None}})
+
+
+def test_the_slip_never_waits_for_another_print_of_the_order(client, db_cursor, papers, order):
+    add(client, order, 4)
+    # Another print of this order (a bill of lading being recorded on another connection) holds the print lock.
+    other = psycopg2.connect(conftest._TEST_URL)
+    try:
+        with other.cursor() as held:
+            held.execute("SELECT pg_advisory_lock(hashtext('order_paper_prints'), %s)", (order['id'],))
+        started = time.monotonic()
+        opened = slip(client, order, headers=named('Arturo'))
+        assert time.monotonic() - started < 5
+        assert printed(opened) and 'Generated by Factory Ledger |' in text(opened) and prints(db_cursor, order) == []
+    finally:
+        other.close()                                                         # the lock goes with the connection
+    assert ' ET by Arturo · version 1' in text(slip(client, order, headers=named('Arturo')))
+    record = inspect.getsource(bill_of_lading.record_slip)
+    assert '_lock(cur, order_id, wait=False)' in record and '_limited(' in record
+    assert 'pg_try_advisory_xact_lock' in inspect.getsource(bill_of_lading._lock)
+    assert "set_config('lock_timeout'" in inspect.getsource(bill_of_lading._limited)
 
 
 def test_no_slip_record_for_a_signed_link_a_shared_key_or_an_order_that_is_not_open(client, db_cursor, papers, order, shipping, key):
@@ -365,12 +549,12 @@ def test_the_slip_still_prints_when_the_record_cannot_be_written(client, db_curs
 
     def broken(*args, **kwargs):
         raise RuntimeError('the record cannot be written')
-    working = bill_of_lading._record
-    monkeypatch.setattr(bill_of_lading, '_record', broken)
+    working = bill_of_lading._insert
+    monkeypatch.setattr(bill_of_lading, '_insert', broken)
     opened = slip(client, order, headers=named('Arturo'))
     assert printed(opened) and 'Generated by Factory Ledger |' in text(opened) and 'version' not in text(opened)
     assert prints(db_cursor, order) == []
-    monkeypatch.setattr(bill_of_lading, '_record', working)
+    monkeypatch.setattr(bill_of_lading, '_insert', working)
     # A fault of the database inside the record (not only of the code) is undone the same way: the slip prints.
     db_cursor.execute('ALTER TABLE order_paper_prints ADD CONSTRAINT refuse_all CHECK (version < 0) NOT VALID')
     opened = slip(client, order, headers=named('Arturo'))
@@ -378,7 +562,7 @@ def test_the_slip_still_prints_when_the_record_cannot_be_written(client, db_curs
     db_cursor.execute('ALTER TABLE order_paper_prints DROP CONSTRAINT refuse_all')
     assert ' ET by Arturo · version 1' in text(slip(client, order, headers=named('Arturo')))
     # The bill of lading is different: without its record there is no bill.
-    monkeypatch.setattr(bill_of_lading, '_record', broken)
+    monkeypatch.setattr(bill_of_lading, '_insert', broken)
     with pytest.raises(RuntimeError):
         bill(client, order)
     assert prints(db_cursor, order, 'bill_of_lading') == []

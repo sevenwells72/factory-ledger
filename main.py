@@ -17950,7 +17950,11 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
         with get_transaction() as cur:
             # Card B65: the order row is held (shared) from here to the last read of this print, so the
             # "ship as it is" check below and everything printed describe one state of the order.
-            ready_short.hold_for_print(cur, order_id)
+            held_for_print = ready_short.hold_for_print(cur, order_id)
+            # Card B29 (migration 133): when this print is to be recorded (a named person, not a signed
+            # link), the order row is held the same way before the first read, also while card B65 is off,
+            # so the record describes exactly what is printed. False: nothing is recorded.
+            slip_recording = bill_of_lading.hold_for_slip(sys.modules[__name__], cur, request, order_id, held_for_print)
             # ── Fetch order header + customer ──
             cur.execute("""
                 SELECT so.id, so.order_number, so.order_date, so.requested_ship_date,
@@ -18192,9 +18196,14 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
             # entry is off or the order has no pallet line.
             pallet_list = packing_list.build(cur, order_id)
             # Card B29 (migration 133): a named person opening the slip of an open order leaves a print
-            # record (version, who, when). None for a signed link, a key without a person, or while 133
+            # record (version, who, when). Its fingerprint is made from the very values fetched above for
+            # printing; nothing is read again. None for a signed link, a key without a person, or while 133
             # is off: then the slip prints exactly as before. A record that cannot be written is None too.
-            print_record = bill_of_lading.record_slip(sys.modules[__name__], cur, request, order_id, order['state'])
+            print_record = bill_of_lading.record_slip(
+                sys.modules[__name__], cur, request, order_id, slip_recording, order['state'],
+                {'order': [order[k] for k in ('order_number', 'order_date', 'requested_ship_date', 'notes', 'customer_name', 'customer_address')],
+                 'lots': line_allocations, 'pallets': pallet_list},
+                pallet_list['pallet_version'] if pallet_list else None)
 
             # ── Build PDF ──
             buffer = io.BytesIO()

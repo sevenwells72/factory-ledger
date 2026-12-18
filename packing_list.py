@@ -146,6 +146,8 @@ def build(cur, order_id):
         notes.append(OVER_NOTE)
     place = lambda e: (e['pallet_number'], e['id'])
     return {'after_shipment': after_shipment, 'status': status, 'rows': rows, 'notes': notes,
+            # The comparison these numbers come from, for the print record (bill_of_lading.py); None with no pallet on the floor.
+            'pallet_version': pallet_entry._version(snapshot) if status != 'none' else None,
             'pallets': [_pallet_row(e, e['on_floor_lb']) for e in sorted(current, key=place)],
             'pallets_left': [_pallet_row(e, e['lb'] - e['on_floor_lb']) for e in sorted(current + left + removed_left, key=place)
                              if e['lb'] - e['on_floor_lb'] > pallet_entry.EPS]}
