@@ -21,7 +21,8 @@ open and still has something to ship. Many old orders keep the tick after shippi
 not Ready any more.
 """
 from contextlib import contextmanager
-from decimal import Decimal
+from datetime import timedelta
+from decimal import Decimal, ROUND_HALF_UP
 import hashlib
 import json
 import logging
@@ -36,6 +37,9 @@ import stock_check
 logger = logging.getLogger(__name__)
 READY_REMINDER_WORKING_DAYS = 3
 MAX_LISTED = 25
+# Short by its date: a shortage picture Luz was told about for an order is not told again for this
+# many days. After that the same picture may be sent once more, so a shortage that lasts is not forgotten.
+SHORT_REPEAT_DAYS = 14
 
 # Pounds of an order line that really left: posted shipments only, because voiding one does not
 # lower `quantity_shipped_lb`. Lines from before shipments were linked only have that counter.
@@ -372,9 +376,11 @@ def ready_reminders(cur, today):
              'link': 'index.html?section=orders'}]
 
 
-def _short_lb(value):
-    """Pounds as the orders screen writes them beside an order ("Short 300 lb"; never below 1)."""
-    return f'{_number(max(1, round(float(value))))} lb'
+def _whole_lb(value, least=0):
+    """Whole pounds as the orders screen writes them (dashboard/so-list.js `pounds`): a half pound
+    rounds up. `least=1` is the screen's rule for a shortage only ("Short 1 lb" for 0.4 lb)."""
+    pounds = max(Decimal(str(least)), Decimal(str(value or 0)))
+    return f"{int(pounds.quantize(Decimal('1'), rounding=ROUND_HALF_UP)):,} lb"
 
 
 def _delivery_text(delivery):
@@ -405,8 +411,9 @@ def short_by_date_reminders(api, cur, today):
 
     One notice per order and picture: the picture is the date wanted and which products are short.
     A changed amount tells her nothing new. A product newly short, or another date still short,
-    tells her again, at most once a day. The last notice about the order is what is compared, so
-    the same shortage that went away and came back is not told a second time. `api`: main."""
+    tells her again, at most once a day. A picture she was told about for this order in the last
+    SHORT_REPEAT_DAYS days is not told again, whatever happened in between (A short, then B, then A
+    again: two notices); after that a shortage still there is told once more. `api`: main."""
     if not person_notices.active(cur):
         return []
     short = stock_check.short_orders(api, cur)
@@ -419,20 +426,20 @@ def short_by_date_reminders(api, cur, today):
                      AND NOT COALESCE(f.ready,false)
                    ORDER BY so.requested_ship_date, so.id""", (sorted(short),))
     orders = cur.fetchall()
-    cur.execute("""SELECT DISTINCT ON (split_part(source_key, ':', 2)) split_part(source_key, ':', 2) AS order_id,
-                          split_part(source_key, ':', 3) AS picture
+    cur.execute("""SELECT split_part(source_key, ':', 2) AS order_id, split_part(source_key, ':', 3) AS picture
                    FROM notices WHERE kind='order_short_by_date' AND recipient_name='Luz'
-                   ORDER BY split_part(source_key, ':', 2), id DESC""")
-    told = {row['order_id']: row['picture'] for row in cur.fetchall()}
+                     AND split_part(source_key, ':', 4) > %s""",       # the plant date the job wrote in the key
+                ((today - timedelta(days=SHORT_REPEAT_DAYS)).isoformat(),))
+    told = {(row['order_id'], row['picture']) for row in cur.fetchall()}
     out = []
     for order in orders:
         products, wanted = short[order['id']], order['requested_ship_date']
         picture = short_picture(wanted, products)
-        if told.get(str(order['id'])) == picture:
+        if (str(order['id']), picture) in told:
             continue
         en, es = [], []
         for item in products:
-            to_ship, lacking = _short_lb(item['to_ship_lb']), _short_lb(item['short_lb'])
+            to_ship, lacking = _whole_lb(item['to_ship_lb']), _whole_lb(item['short_lb'], least=1)
             next_en, next_es = _delivery_text(item['next_delivery'])
             en.append(f"- {item['product']}: {to_ship} to ship, short {lacking}{next_en}")
             es.append(f"- {item['product']}: {to_ship} por enviar, faltan {lacking}{next_es}")

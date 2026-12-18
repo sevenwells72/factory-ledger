@@ -174,8 +174,9 @@ def test_the_numbers_are_stock_checks_answer_for_each_order(client, db_cursor, n
     assert sum(p['short_lb'] for p in answer) == pytest.approx(screen[b]['shortage_lb'])
     assert {p['product']: p['short_lb'] for p in answer} == {
         line['product']: line['shortage_lb'] for line in screen[b]['pallet_lines'] if line['shortage_lb'] > 0.01}
-    for p in answer:
-        assert f"- {p['product']}: {round(p['to_ship_lb']):,} lb to ship, short {round(p['short_lb']):,} lb" in notes[str(b)]['body']
+    body = notes[str(b)]['body']
+    assert f"- {shop['chips']['name']}: 80 lb to ship, short 50 lb" in body
+    assert f"- {shop['bar']['name']}: 45 lb to ship, short 37 lb" in body        # 45.4 and 37.4 on the screen too
     to_make = {i['product_id']: i for i in stock_check.to_make(main, db_cursor)['items']}
     for p in answer:
         assert p['short_lb'] in [o['short_lb'] for o in to_make[p['product_id']]['orders'] if o['order_id'] == b]
@@ -197,3 +198,47 @@ def test_a_fault_in_this_rule_leaves_the_other_reminders_alone(client, db_cursor
     assert counts == {KIND: 0, 'ready_waiting': 1}
     assert 'Short-by-date reminders failed (UndefinedColumn)' in capsys.readouterr().err
 
+
+
+def test_pounds_round_as_on_the_orders_screen(db_cursor, notices_on, shop):
+    """so-list.js: whole pounds, a half rounds up, and only a shortage is never written below 1 lb."""
+    stock(shop, 'chips', 20)
+    stock(shop, 'bar', 0.3)
+    oid, _ = order(shop, 'chips', 32.5, day(2))              # short 12.5: "Short 13 lb" on the screen
+    _add_line(db_cursor, oid, shop['bar']['id'], 0.4)        # 0.4 lb to ship, short 0.1
+    [found] = order_notices.short_by_date_reminders(main, db_cursor, MONDAY)
+    assert f"- {shop['chips']['name']}: 33 lb to ship, short 13 lb\n" in found['body']
+    assert f"- {shop['bar']['name']}: 0 lb to ship, short 1 lb\n" in found['body']
+    assert f"- {shop['chips']['name']}: 33 lb por enviar, faltan 13 lb\n" in found['body_es']
+    assert f"- {shop['bar']['name']}: 0 lb por enviar, faltan 1 lb\n" in found['body_es']
+    assert [order_notices._whole_lb(v) for v in (0.5, 1.5, 2.5, 1249.5, 0.4)] == ['1 lb', '2 lb', '3 lb', '1,250 lb', '0 lb']
+    assert [order_notices._whole_lb(v, least=1) for v in (0.02, 0.4, 12.5)] == ['1 lb', '1 lb', '13 lb']
+
+
+def test_a_then_b_then_a_again_is_two_notices(db_cursor, notices_on, shop):
+    oid, chips = order(shop, 'chips', 80, day(9))
+    bar = _add_line(db_cursor, oid, shop['bar']['id'], 60)
+    stock(shop, 'bar', 60)
+
+    def short(key):                                             # only this product is short
+        db_cursor.execute('UPDATE sales_order_lines SET quantity_lb=%s WHERE id=%s', (80 if key == 'chips' else 0, chips))
+        db_cursor.execute('UPDATE sales_order_lines SET quantity_lb=%s WHERE id=%s', (90 if key == 'bar' else 60, bar))
+    short('chips')
+    assert run(db_cursor, MONDAY) == 1                          # A
+    short('bar')
+    assert run(db_cursor, MONDAY + timedelta(days=1)) == 1      # B
+    short('chips')
+    assert run(db_cursor, MONDAY + timedelta(days=2)) == 0      # A again: she was told on Monday
+    short('bar')
+    assert run(db_cursor, MONDAY + timedelta(days=3)) == 0
+    assert len(rows(db_cursor, kind=KIND)) == 2
+
+
+def test_a_shortage_that_lasts_is_told_again_after_fourteen_days(db_cursor, notices_on, shop):
+    assert order_notices.SHORT_REPEAT_DAYS == 14
+    order(shop, 'chips', 80, day(30))
+    assert run(db_cursor, MONDAY) == 1
+    assert [run(db_cursor, MONDAY + timedelta(days=d)) for d in (1, 7, 13)] == [0, 0, 0]
+    assert run(db_cursor, MONDAY + timedelta(days=14)) == 1     # two weeks later, still short
+    assert run(db_cursor, MONDAY + timedelta(days=15)) == 0
+    assert len(rows(db_cursor, kind=KIND)) == 2
