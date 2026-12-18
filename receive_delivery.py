@@ -148,13 +148,10 @@ def commit(api, cur, request, delivery, actor, commit_one):
         missing = [r for r in results if r.get("order_match", {}).get("matched") is False]
         if missing:
             import person_notices
-            import receive_matching
             receipt = results[0]["receipt_number"]
             lots = ", ".join(f"{tickets[h]['draft']['product_name']} ({r['lot_code']})"
                              for h, r in zip(hashes, results) if r in missing)
             supplier = tickets[hashes[0]]['draft']['supplier_name']
-            has_bol = any(receive_matching._image(p) and p.get('kind') == 'bol'
-                          for p in results[0].get('attachments', []))
             photo_missing = bool(results[0].get('photo_missing_exception_id'))
             photo_en = 'Photo due by 23:59.' if photo_missing else 'Open the receipt to see the photo.'
             photo_es = 'Falta la foto para las 23:59.' if photo_missing else 'Abre el recibo para ver la foto.'
@@ -165,7 +162,7 @@ def commit(api, cur, request, delivery, actor, commit_one):
                 subject_es=f"Falta vincular la entrega {receipt} a un pedido",
                 body=f"PO {po}. Saved and available. {supplier}. {photo_en} Link these lots on Unmatched deliveries: {lots}.",
                 body_es=f"PO {po}. La entrega se guardó y está disponible. {supplier}. {photo_es} Vincula estos lotes en Entregas sin pedido: {lots}.",
-                link=f"receipt.html?number={receipt}" if has_bol else "unmatched-deliveries.html")
+                link="unmatched-deliveries.html" if photo_missing else f"receipt.html?number={receipt}")
     return {'receipt_number': results[0]['receipt_number'], 'items': results, 'replayed': bool(previous)}
 
 

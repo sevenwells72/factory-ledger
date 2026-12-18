@@ -132,19 +132,22 @@ def test_server_controls_add_product(client,actors,truck,db_cursor,delivery):
                           headers=headers(actors['floor']['key']))
         assert result.json()['delivery_available'] is active
 
-@pytest.mark.parametrize('kind',['bol','lot_tag',None])
-def test_review_uses_the_actual_shared_delivery_photo(client,actors,db_cursor,delivery,oats,kind):
+@pytest.mark.parametrize('kind,no_paperwork_note', [
+    ('bol', ''), ('lot_tag', ''), (None, ''), ('lot_tag', 'No paperwork came'),
+])
+def test_review_uses_the_actual_shared_delivery_photo(
+        client,actors,db_cursor,delivery,oats,kind,no_paperwork_note):
     db_cursor.execute(UP)
     key=actors['floor']['key']
     refs=[upload(client,key,kind)['id']] if kind else []
     truck=dict(id=str(uuid4()),items=[],attachment_ids=refs)
     for i,product in enumerate([delivery,dict(oats,oats_kind='regular')]):
         data=dict(product,supplier_id=delivery['supplier_id'],bol_reference='BILL-946',
-                  delivery_position=i,attachment_ids=refs)
+                  delivery_position=i,attachment_ids=refs,no_paperwork_note=no_paperwork_note)
         p=prepare(client,data,key)
         assert p['can_commit'],p['blockers']
         warnings={w['code'] for w in p['warnings']}
-        assert ('RECEIVE_PHOTO_REQUIRED' in warnings)==(kind!='bol')
+        assert ('RECEIVE_PHOTO_REQUIRED' in warnings)==(kind!='bol' and not no_paperwork_note)
         truck['items'].append(dict(ticket=p['ticket'],payload_hash=p['payload_hash'],
             acknowledged_warnings=[w['code'] for w in p['warnings'] if w['requires_ack']]))
     if refs:
@@ -160,7 +163,9 @@ def test_review_uses_the_actual_shared_delivery_photo(client,actors,db_cursor,de
         for product, item in zip([delivery, oats], result['items']):
             db_cursor.execute('SELECT name FROM products WHERE id=%s', (product['product_id'],))
             assert f"{db_cursor.fetchone()['name']} ({item['lot_code']})" in body
-    if kind == 'bol':
+    photo_missing = kind != 'bol' and not no_paperwork_note
+    assert bool(result['items'][0].get('photo_missing_exception_id')) == photo_missing
+    if not photo_missing:
         assert 'Open the receipt to see the photo.' in notice['body']
         assert 'Abre el recibo para ver la foto.' in notice['body_es']
         assert notice['link'] == 'receipt.html?number=' + result['receipt_number']
@@ -169,7 +174,7 @@ def test_review_uses_the_actual_shared_delivery_photo(client,actors,db_cursor,de
         assert 'Falta la foto para las 23:59.' in notice['body_es']
         assert notice['link'] == 'unmatched-deliveries.html'
     assert notice['recipient_name'] == 'Luz'
-    assert sum(len(photo_items(db_cursor,item['transaction_id'])) for item in result['items'])==int(kind!='bol')
+    assert sum(len(photo_items(db_cursor,item['transaction_id'])) for item in result['items'])==int(photo_missing)
     if refs:
         db_cursor.execute('SELECT transaction_id FROM attachments WHERE id=%s',(refs[0],))
         assert db_cursor.fetchone()['transaction_id']==result['items'][0]['transaction_id']
