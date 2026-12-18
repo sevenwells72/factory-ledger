@@ -60,7 +60,8 @@
  #tab-operations > [aria-labelledby="today-tile-title"] { order:-2; }
  .mobile-quick-actions { display:flex;gap:8px;flex-wrap:wrap;margin-top:10px; }
  .mobile-quick-actions button { flex:1;min-height:44px;background:var(--primary);color:white;border:0;border-radius:6px;padding:8px; }
- .attention-item:has([data-state="clear"]) { display:none; }
+ /* A zero is hidden on phones, except one that may be out of date. */
+ .attention-item:has([data-state="clear"]):not(:has([data-stale="true"])) { display:none; }
  .er-modal { height:90dvh;max-height:90dvh; }
  .er-modal .note-modal-body { overflow-y:auto;min-height:0;padding-bottom:0; }
  #er-manual-body > .form-actions { position:sticky;bottom:0;background:var(--surface);padding:12px 0 calc(12px + env(safe-area-inset-bottom));display:flex;z-index:2; }
