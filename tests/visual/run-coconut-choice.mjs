@@ -10,7 +10,7 @@ import {fileURLToPath} from 'node:url';
 
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const db = `fl_person_browser_coco_${process.pid}`, dbUrl = `postgresql://127.0.0.1:5432/${db}`;
+const db = `factory_ledger_test_ui_coco_${process.pid}`, dbUrl = `postgresql://127.0.0.1:5432/${db}`;
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fl-coconut-choice-'));
 const out = process.env.COCONUT_CHOICE_OUT || path.join(dir, 'screens'); await fs.mkdir(out, {recursive: true});
 const sh = (cmd, args) => execFileSync(cmd, args, {cwd: root, stdio: 'pipe'}).toString();
