@@ -341,21 +341,25 @@ def short_orders(api, cur):
     The same rule as "Short N lb" beside the order (`dashboard/so-list.js::stockText`): something
     is left to ship and the order's shortage, added up over its lines, is above 0.01 lb. Every
     line that lacks anything is kept, also one too small to be on the To make list by itself.
-    Each product: pounds still to ship on its short lines and pounds short, not rounded (the
-    text rounds once, as the screen does), and the next expected delivery when the item is bought."""
+    Each product: pounds still to ship on all the order's lines of that product (a line that is
+    covered counts too: two 50 lb lines with 75 lb in stock are 100 lb to ship, short 25) and
+    pounds short, not rounded (the text rounds once, as the screen does), and the next expected
+    delivery when the item is bought."""
     orders, by_order, lines, product_of = _open_orders(api, cur)
-    found = {}
+    totals = {}
     for line_id, line in sorted(lines.items()):
-        if line['is_service'] or not line['readiness']['shortage_lb'] > 0:
+        if line['is_service']:
             continue
         whole = by_order[line['sales_order_id']]
         if not (whole['shortage_lb'] > EPSILON and whole['remaining_effective_lb'] > EPSILON):
             continue
         pid = product_of[line_id]
-        entry = found.setdefault(line['sales_order_id'], {}).setdefault(pid, {
+        entry = totals.setdefault(line['sales_order_id'], {}).setdefault(pid, {
             'product_id': pid, 'product': line['product'], 'to_ship_lb': 0.0, 'short_lb': 0.0, 'next_delivery': None})
         entry['to_ship_lb'] += line['readiness']['remaining_lb']
         entry['short_lb'] += line['readiness']['shortage_lb']
+    found = {order_id: {pid: entry for pid, entry in products.items() if entry['short_lb'] > 0}
+             for order_id, products in totals.items()}
     if found:
         # Bought, as `to_make` decides it: no recipe of its own and not packed from a batch.
         cur.execute('''SELECT p.id FROM products p WHERE p.id=ANY(%s) AND p.parent_batch_product_id IS NULL
