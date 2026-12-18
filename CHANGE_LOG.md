@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-18 08:51 — A packing slip printed for a Ready load counts as the papers were printed (door rule, issue 429)
+- **File(s) changed:** `ready_short.py`, `bill_of_lading.py`, `ARCHITECTURE-MAP.md`, `test_short_at_door.py`, `test_reprint_papers.py`
+- **What changed:** A recorded packing slip (a named person's print of the open order's load now) keeps the same load fact a bill of lading keeps in order_paper_prints.load (bill_of_lading.slip_load, ready_short.load_fact). ready_short.at_door accepts such a slip exactly as a bill: printed before the confirmation, no standing shipment between, covered complete, approved or door, and the confirmed load is that printed load made smaller. A slip printed while the order was not Ready, a signed link, the slip of one shipment and records without the fact never count. No database change. Tests rewritten and added.
+- **Why:** Michael's decision of 2026-12-18 on issue 429: a packing slip printed after the order became Ready counts as the papers were printed, the same as a bill of lading. Without it a corrected pickup truck with only a slip would wait for the office.
+
+---
+
 ## 2026-12-17 22:51 — Changelog row 424: pull request 360 (Needs Attention counts) live
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Added row 424 recording the release of pull request 360 on 2026-12-17 10:48 PM ET (main a3c28be8, no database change, backup 2026-12-17-pre-360-a, live checks passed). Written by the releasing session on branch records/release-360 to ride in the next pull request into main.
