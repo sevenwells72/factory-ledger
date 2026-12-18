@@ -9,7 +9,7 @@
 //   4. A 600 lb removal with NO photo is RECORDED at once: no "waiting for owner approval", no held
 //      exception. The owner email is queued (adjustment_alerts) and the stock is already changed.
 //   5. Every reason needs the note in the person's own words, 5 characters or more (card 03.3, B10).
-// Real local FastAPI over a throwaway local PostgreSQL DB (fl_person_browser_adjust_<pid>), seeded by
+// Real local FastAPI over a throwaway local PostgreSQL DB (factory_ledger_test_ui_adjust_<pid>), seeded by
 // tests/visual/person_selection_fixture.py, with migration 096 applied to that throwaway DB only, and
 // dropped afterwards. No route stubs, no email settings (nothing is sent), never staging or production.
 import assert from 'node:assert/strict';
@@ -21,7 +21,7 @@ import {fileURLToPath} from 'node:url';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const port = Number(process.env.ADJUST_DEST_PORT || 8137), origin = `http://127.0.0.1:${port}`;
-const db = `fl_person_browser_adjust_${process.pid}`, dbUrl = `postgresql://127.0.0.1:5432/${db}`;
+const db = `factory_ledger_test_ui_adjust_${process.pid}`, dbUrl = `postgresql://127.0.0.1:5432/${db}`;
 const out = path.join(root, '.venv-test/adjust-destinations');
 const sh = (cmd, args) => execFileSync(cmd, args, {cwd: root, stdio: 'pipe'}).toString();
 const sql = query => sh('psql', ['-h', '127.0.0.1', '-d', db, '-v', 'ON_ERROR_STOP=1', '-At', '-c', query]).trim();

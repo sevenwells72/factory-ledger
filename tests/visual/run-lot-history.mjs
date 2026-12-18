@@ -14,8 +14,12 @@ await new Promise(resolve=>socket.listen(0,'127.0.0.1',resolve));
 const port=socket.address().port;
 await new Promise(resolve=>socket.close(resolve));
 const origin=`http://127.0.0.1:${port}`;
+const dbUrl=process.env.TEST_DATABASE_URL || 'postgresql://localhost:5432/factory_ledger_test';
+const parsed=new URL(dbUrl);
+assert.ok(['localhost','127.0.0.1'].includes(parsed.hostname) && !parsed.search &&
+  /^\/factory_ledger_test[a-zA-Z0-9_]*$/.test(parsed.pathname),'Local test database required');
 const proc=spawn('.venv-test/bin/python',['tests/visual/lot_history_server.py',String(port)],{
-  env:{...process.env,TEST_DATABASE_URL:'postgresql://localhost:5432/factory_ledger_test',PYTHONWARNINGS:'ignore'},stdio:['ignore','pipe','pipe']});
+  env:{...process.env,TEST_DATABASE_URL:dbUrl,PYTHONWARNINGS:'ignore'},stdio:['ignore','pipe','pipe']});
 let serverLog='';proc.stdout.on('data',d=>serverLog+=d);proc.stderr.on('data',d=>serverLog+=d);
 let browser;
 try {
@@ -26,7 +30,7 @@ try {
     await new Promise(r=>setTimeout(r,100));
   }
   assert(info,'local application started');
-  browser=await chromium.launch();
+  browser=await chromium.launch(process.env.PLAYWRIGHT_CHANNEL ? {channel:process.env.PLAYWRIGHT_CHANNEL} : {});
   for(const width of [1440,820,390]) for(const theme of ['light','dark']) {
     const context=await browser.newContext({viewport:{width,height:1000},hasTouch:true,acceptDownloads:true});
     await context.addInitScript(t=>{

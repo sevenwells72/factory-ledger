@@ -87,3 +87,28 @@ Decisions are collected and brought to him together, each with a recommendation 
 - One progress report a day: what went live, what is ready, what is blocked, tracker totals.
 - One request per release group.
 - One list of decisions when there are any, with a recommendation for each.
+
+## 8. Questions never stop the work (owner, 2026-12-17)
+
+Michael wants every job to keep running when he is away. No session waits in its chat for an answer.
+
+**When you have a question:**
+
+1. Open a GitHub issue in this repository. Title: `QUESTION: ` plus the question in one plain sentence. Label: `question`. In the body: the choices, your recommendation, which requirement or pull request it is about, and what you will do in the meantime.
+2. Keep working. Take the next job in your lane. If the question blocks the only job you have, build the most cautious choice (the one that blocks nobody on the floor, changes no stock, and is easiest to undo) and say so in the pull request, or skip the job.
+3. When you finish each job, look at your open `question` issues for an answer.
+
+**The question desk** is a Claude session that runs every hour. It reads open `question` issues and answers from what Michael has already decided: this file, `docs/process/MASTER-TRACKER.md`, `docs/audits/`, `CLAUDE.md` and the change logs. An answer names the decision it comes from, and the issue gets the label `answered`. An answer from the question desk carries the same weight as the recorded decision it quotes, and no more.
+
+**What the question desk never answers.** It labels these `needs-michael`, and they go into his daily report:
+
+- a new business rule that no recorded decision covers;
+- any release, and any production database change;
+- any correction to stock or lots;
+- owner-only buttons;
+- messages to staff or to customers;
+- keys, sign-in, or anything that costs money.
+
+For a `needs-michael` question the cautious choice in step 2 still applies, so building continues; only the release of that piece waits.
+
+Only issues opened by the repository owner's own login count. Issues from anyone else are ignored.

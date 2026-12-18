@@ -1,0 +1,102 @@
+"""One receiving transaction boundary. The individual locked tickets remain voidable."""
+import json
+from uuid import UUID
+
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+
+
+class Line(BaseModel):
+    ticket: str
+    payload_hash: str
+    acknowledged_warnings: list[str] = Field(default_factory=list)
+
+
+class Delivery(BaseModel):
+    id: UUID
+    items: list[Line] = Field(min_length=2)
+    attachment_ids: list[int] = Field(default_factory=list, max_length=5)
+
+
+def installed(cur):
+    cur.execute("SELECT 1 WHERE to_regclass('receive_delivery_items') IS NOT NULL")
+    return bool(cur.fetchone())
+
+
+def active(cur):
+    cur.execute("SELECT 1 FROM migration_markers WHERE name='123_receive_delivery'")
+    return bool(cur.fetchone()) and installed(cur)
+
+
+def commit(api, cur, request, delivery, actor, commit_one):
+    import write_tickets as wt
+    if actor['id'] is None:
+        wt.fail(403, 'ACTOR_REQUIRED', 'Choose your name first.', message_es='Elige tu nombre primero.')
+    if not active(cur):
+        wt.fail(409, 'DELIVERY_OFF', 'Use the single product form.', message_es='Usa el formulario de un producto.')
+    key = str(delivery.id)
+    fingerprint = wt.canonical_hash(delivery.model_dump(mode='json'))
+    cur.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,123))', (key,))
+    cur.execute('SELECT request_hash FROM receive_delivery_items WHERE delivery_id=%s AND position=0', (key,))
+    previous = cur.fetchone()
+    if previous and previous['request_hash'] != fingerprint:
+        wt.fail(409, 'DELIVERY_CHANGED', 'Already recorded. Check today’s receipts before starting again.',
+                message_es='Ya se registró. Revisa los recibos de hoy antes de volver a empezar.')
+    hashes = [wt.token_hash(item.ticket) for item in delivery.items]
+    cur.execute("""SELECT * FROM write_tickets WHERE ticket_hash=ANY(%s) ORDER BY id FOR UPDATE""", (hashes,))
+    tickets = {row['ticket_hash']: row for row in cur.fetchall()}
+    if len(tickets) != len(hashes) or any(
+            row['action'] != 'receive' or row['actor_id'] != actor['id']
+            or row['status'] != ('committed' if previous else 'prepared')
+            # Older reviews add the upload at Record. A reviewed photo
+            # must still be the very same one when the truck is saved.
+            or row['payload'].get('attachment_ids', []) not in ([], delivery.attachment_ids)
+            for row in tickets.values()):
+        wt.fail(409, 'DELIVERY_TICKETS', 'Check your entries and prepare all products together with one photo.',
+                message_es='Revisa tus entradas y prepara todos los productos juntos con una sola foto.')
+    shared = set()
+    for row in tickets.values():
+        p = row['payload']
+        shared.add(tuple(p.get(k) for k in ('supplier_id','bol_reference','po_number','no_paperwork_note')))
+    if len(shared) != 1:
+        wt.fail(422, 'DELIVERY_HEADER', 'Use one supplier, paper and PO for this delivery.',
+                message_es='Usa un proveedor, documento y pedido por entrega.')
+    results = []
+    for pos, line in enumerate(delivery.items):
+        body = wt.CommitRequest(payload_hash=line.payload_hash, acknowledged_warnings=line.acknowledged_warnings,
+                                attachment_ids=delivery.attachment_ids if not pos else [])
+        try:
+            row = commit_one(cur, line.ticket, body, request, actor,
+                             shared_photos=results[0]['attachments'] if pos else None)
+            if not isinstance(row, dict):
+                data = json.loads(row.body)
+                raise HTTPException(row.status_code, data.get('detail', data))
+        except HTTPException as exc:
+            error = dict(exc.detail) if isinstance(exc.detail, dict) else {'message': str(exc.detail)}
+            error.update(line=pos+1)
+            error['message'] = f"Product {pos+1}: " + error.get('message', 'Review this product.')
+            error['message_es'] = f"Producto {pos+1}: " + error.get('message_es', 'Revisa este producto.')
+            raise HTTPException(exc.status_code, error) from exc
+        if not previous:
+            cur.execute('INSERT INTO receive_delivery_items VALUES (%s,%s,%s,%s,%s)',
+                        (key, pos, row['ticket_id'], row['transaction_id'], fingerprint))
+        results.append(row)
+    return {'receipt_number': results[0]['receipt_number'], 'items': results, 'replayed': bool(previous)}
+
+
+def include(api, cur, ticket, receipt):
+    if ticket['action'] != 'receive' or not installed(cur):
+        return
+    cur.execute("""SELECT w.id,w.receipt_number,t.effective_status,w.draft->>'product_name' AS product,
+                  w.response->>'lot_code' AS lot,w.response->>'total_lb' AS lb,
+                  w.response->>'receipt_text' AS receipt_text,w.response->>'receipt_text_es' AS receipt_text_es
+                  FROM receive_delivery_items me JOIN receive_delivery_items d USING(delivery_id)
+                  JOIN write_tickets w ON w.id=d.ticket_id
+                  JOIN ledger_current_transactions t ON t.id=d.transaction_id
+                  WHERE me.ticket_id=%s ORDER BY d.position""", (ticket['id'],))
+    items = cur.fetchall()
+    if items:
+        import attachments
+        receipt['delivery'] = {'receipt_number': items[0]['receipt_number'], 'items': items}
+        if ticket['id'] != items[0]['id']:
+            receipt['attachments'] = attachments.for_receipt(cur, items[0]['id'])
