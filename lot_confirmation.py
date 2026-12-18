@@ -24,6 +24,49 @@ class LotConfirmation(BaseModel):
         extra = 'forbid'
 
 
+class ShipLotConfirmation(LotConfirmation):
+    """Shipments only (owner, 2026-12-17): also the supplier lot number printed on the bag."""
+    method: Literal['last4', 'full_code', 'scan', 'pallet', 'different_lot', 'selected', 'supplier_lot']
+
+
+# Migration 132 lets transaction_lot_confirmations store method 'supplier_lot'.
+SUPPLIER_LOT_MARKER = '132_confirm_by_supplier_lot'
+
+
+def supplier_lot_live(cur):
+    cur.execute('SELECT 1 FROM migration_markers WHERE name=%s', (SUPPLIER_LOT_MARKER,))
+    return cur.fetchone() is not None
+
+
+def verify_supplier_lot(cur, lot, evidence, allowed):
+    """The number on the bag proves the lot only on a shipment, only for a lot that is one
+    supplier lot, and only while no other lot of the product carries that number."""
+    label = f"{lot['product_name']} lot {lot['lot_code']}"
+    if not allowed:
+        fail('SUPPLIER_LOT_CONFIRMATION_SHIP_ONLY',
+             'The supplier lot number confirms a lot only on a shipment. Type or scan the lot code from the label.',
+             'El número de lote del proveedor confirma un lote solo en un envío. Escribe o escanea el código de la etiqueta.')
+    if not supplier_lot_live(cur):
+        raise HTTPException(503, {'error_code': 'SUPPLIER_LOT_CONFIRMATION_UNAVAILABLE',
+            'message': 'Confirming by the supplier lot number is not switched on yet (migration 132); nothing was recorded. Confirm with the lot code shown on the screen.',
+            'message_es': 'Confirmar con el número de lote del proveedor aún no está activado (migración 132); no se registró nada. Confirma con el código de lote que aparece en la pantalla.'})
+    typed = evidence['value'].strip().casefold()
+    number = supplier_codes.for_pick_list(cur, [lot['id']]).get(lot['id'])
+    if not number or number['kind'] != 'supplier':
+        fail('SUPPLIER_LOT_CONFIRMATION_NOT_ALLOWED',
+             f'{label} cannot be confirmed by a supplier lot number: FL has no single supplier lot number for it. Confirm with the lot code shown on the screen.',
+             f'El lote {lot["lot_code"]} de {lot["product_name"]} no se puede confirmar con un número de lote del proveedor: FL no tiene un solo número de proveedor para ese lote. Confirma con el código de lote que aparece en la pantalla.')
+    if supplier_codes.no_number(evidence['value']) or typed != number['code'].strip().casefold():
+        fail('LOT_CONFIRMATION_MISMATCH',
+             f'The supplier lot number does not match {label}. Check the bag and type the number again, or confirm with the lot code shown on the screen.',
+             f'El número de lote del proveedor no coincide con el lote {lot["lot_code"]} de {lot["product_name"]}. Revisa la bolsa y escribe el número otra vez, o confirma con el código de lote que aparece en la pantalla.')
+    if supplier_codes.lots_carrying(cur, lot['product_id'], number['code']) != 1:
+        fail('SUPPLIER_LOT_ON_SEVERAL_LOTS',
+             f'Supplier lot number {number["code"]} is on more than one lot of {lot["product_name"]}. Confirm with the lot code shown on the screen instead.',
+             f'El número de lote del proveedor {number["code"]} está en más de un lote de {lot["product_name"]}. Confirma con el código de lote que aparece en la pantalla.')
+    return dict(evidence, matched_supplier_lot=number['code'])
+
+
 def fail(code, message, message_es=None):
     detail = {'error_code': code, 'message': message}
     if message_es:
@@ -31,7 +74,9 @@ def fail(code, message, message_es=None):
     raise HTTPException(422, detail)
 
 
-def verify(api, cur, lot, evidence):
+def verify(api, cur, lot, evidence, *, supplier_lot=False):
+    if evidence['method'] == 'supplier_lot':
+        return verify_supplier_lot(cur, lot, evidence, supplier_lot)
     value = evidence['value'].strip().upper()
     code = lot['lot_code'].upper()
     method = evidence['method']
@@ -71,7 +116,7 @@ def verify(api, cur, lot, evidence):
 
 
 def validate_plan(api, cur, plan, states, confirmations, *, commit=False, allow_different_lot=False,
-                  different_lot_product_ids=None):
+                  different_lot_product_ids=None, supplier_lot=False):
     """Return annotated plan/blockers; prepare never pre-confirms a suggestion."""
     selected = {item['lot_id'] for item in plan}
     evidence = {}
@@ -96,7 +141,7 @@ def validate_plan(api, cur, plan, states, confirmations, *, commit=False, allow_
                      'This physical lot needs review before it can be used for this product. / Este lote físico necesita revisión antes de usarse para este producto.')
             exception = {'physical_tag': entry['value'].strip(), 'suggested_lot_id': lot['id'],
                          'suggested_lot_code': lot['lot_code'], 'kind': 'SHIFT_DISCREPANCY'}
-        confirmed = verify(api, cur, lot, entry) if entry and not exception else None
+        confirmed = verify(api, cur, lot, entry, supplier_lot=supplier_lot) if entry and not exception else None
         row = dict(item, product_name=lot['product_name'], lot_code=lot['lot_code'], confirmed=confirmed is not None,
                    suggested_lot={'lot_id': lot['id'], 'lot_code': lot['lot_code'], 'confirmed': False})
         row.pop('lot_exception', None)
@@ -133,6 +178,13 @@ def record_confirmations(cur, transaction_id, plan, actor_id):
         if item.get('lot_exception'):
             continue  # An explicitly unknown physical lot is never a normal confirmation.
         evidence = item['confirmation']
+        if evidence['method'] == 'supplier_lot':
+            # 132: what the person typed, and the supplier lot number on file it matched.
+            cur.execute('''INSERT INTO transaction_lot_confirmations
+                (transaction_id,lot_id,method,value,actor_id,matched_supplier_lot)
+                VALUES (%s,%s,%s,%s,%s,%s)''',
+                (transaction_id,item['lot_id'],evidence['method'],evidence['value'],actor_id,evidence['matched_supplier_lot']))
+            continue
         cur.execute('''INSERT INTO transaction_lot_confirmations
             (transaction_id,lot_id,method,value,actor_id,move_id)
             VALUES (%s,%s,%s,%s,%s,%s)''',

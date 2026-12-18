@@ -70,7 +70,7 @@ class ShipBase(wt.IdInput):
     no_paper_number: StrictBool=False
     attachment_ids: List[wt.PositiveId]=Field(default_factory=list,max_length=20)
     no_signed_copy_note: Optional[str]=Field(None,max_length=2000)   # 107: "No signed copy" + what happened
-    lot_confirmations: List[a5.LotConfirmation]=Field(default_factory=list)
+    lot_confirmations: List[a5.ShipLotConfirmation]=Field(default_factory=list)   # 132: also the supplier lot number on the bag
 
     @root_validator(pre=True)
     def aliases(cls,values):
@@ -247,7 +247,12 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
         display.append({'line_id':row.get('line_id'),'product_id':p['id'],'product':p['name'],'quantity_lb':qty,
                         'cases':qty/float(p['case_size_lb']) if p.get('case_size_lb') else None,'is_service':p['is_service'],'lots':allocated})
     evidence_plan=[{'lot_id':lid,'quantity_lb':qty} for lid,qty in sorted(totals.items())]
-    evidence,blockers=a5.validate_plan(api,cur,evidence_plan,list(states.values()),payload['lot_confirmations'],commit=lock)
+    evidence,blockers=a5.validate_plan(api,cur,evidence_plan,list(states.values()),payload['lot_confirmations'],commit=lock,supplier_lot=True)
+    if a5.supplier_lot_live(cur):
+        # 132: say on the draft which lots the number on the bag can confirm. Proof only: the lots and pounds are set above.
+        by_number=supplier_codes.confirmable(cur,[lot['product_id'] for lot in states.values()])
+        for row in evidence:
+            if row['lot_id'] in by_number: row['supplier_lot_confirm']=True
     reference=paper_reference(payload,order)
     if not reference:
         if lock: wt.fail(422,'BOL_REQUIRED',PAPER_ERROR[0],message_es=PAPER_ERROR[1])
@@ -442,7 +447,7 @@ def commit(api,cur,row,body,actor,request,entry_timing):
         if exc.status_code>=500: raise
         cur.execute('ROLLBACK TO SAVEPOINT ticket_post')
         code=wt.blocker(exc)['code']
-        if code in ('BOL_REQUIRED','SHIP_NOT_SAME_DAY','LOT_NOT_CONFIRMED','LOT_CONFIRMATION_MISMATCH','AMBIGUOUS_SUFFIX','UNUSED_LOT_CONFIRMATION','DUPLICATE_LOT_CONFIRMATION',
+        if code in ('BOL_REQUIRED','SHIP_NOT_SAME_DAY','LOT_NOT_CONFIRMED','LOT_CONFIRMATION_MISMATCH','AMBIGUOUS_SUFFIX','SUPPLIER_LOT_ON_SEVERAL_LOTS','SUPPLIER_LOT_CONFIRMATION_NOT_ALLOWED','UNUSED_LOT_CONFIRMATION','DUPLICATE_LOT_CONFIRMATION',
                     'ATTACHMENT_NOT_FOUND','ATTACHMENT_WRONG_ACTOR','ATTACHMENT_WRONG_CONTEXT','ATTACHMENT_KIND_INVALID','WARNING_NOT_ACKNOWLEDGED',
                     'SHIP_PROOF_REQUIRED','PROOF_AMBIGUOUS'):   # 107: attach the photo on the same draft and Record again
             return api.JSONResponse(status_code=exc.status_code,content=wt.json_value(api,{'detail':exc.detail}))

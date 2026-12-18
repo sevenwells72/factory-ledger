@@ -228,3 +228,37 @@ def _pick_list(cur, ids):
         for row in cur.fetchall():
             out[row['lot_id']] = {'kind': 'no_lot'}
     return out
+
+
+def confirmable(cur, product_ids):
+    """{lot_id: number} for the lots a person may confirm by the supplier lot number on the bag
+    (owner, 2026-12-17): the lot is one supplier lot by the `for_pick_list` rule (never pooled,
+    merged-pooled or "No lot on label"), and no other lot of the same product carries that number.
+
+    Every lot of the product that still exists counts, also one with no stock left: a bag of
+    an emptied lot can still stand in the warehouse, so its number is never proof of another lot.
+    A lot merged into another is counted through the lot that holds its stock. Numbers are
+    compared as this module compares them everywhere: trimmed, case ignored.
+    Read-only. On a database without the supplier lot tables the answer is {} (nothing confirmable)."""
+    ids = sorted({i for i in product_ids if i is not None})
+    if not ids:
+        return {}
+    cur.execute("SELECT id, product_id FROM lots WHERE product_id=ANY(%s) AND status IS DISTINCT FROM 'merged'", (ids,))
+    product_of = {row['id']: row['product_id'] for row in cur.fetchall()}
+    marks = for_pick_list(cur, list(product_of))
+    carried = {}
+    for lot_id, mark in marks.items():
+        for code in ([mark['code']] if mark['kind'] == 'supplier' else mark.get('codes') or []):
+            carried.setdefault((product_of[lot_id], code.strip().casefold()), set()).add(lot_id)
+    return {lot_id: mark['code'] for lot_id, mark in marks.items() if mark['kind'] == 'supplier'
+            and carried[(product_of[lot_id], mark['code'].strip().casefold())] == {lot_id}}
+
+
+def lots_carrying(cur, product_id, number):
+    """How many lots of the product carry this supplier lot number (see `confirmable`)."""
+    cur.execute("SELECT id FROM lots WHERE product_id=%s AND status IS DISTINCT FROM 'merged'", (product_id,))
+    key, count = (number or '').strip().casefold(), 0
+    for mark in for_pick_list(cur, [row['id'] for row in cur.fetchall()]).values():
+        codes = [mark['code']] if mark['kind'] == 'supplier' else mark.get('codes') or []
+        count += any(code.strip().casefold() == key for code in codes)
+    return count
