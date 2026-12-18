@@ -92,14 +92,22 @@
         const prev=bag?.lot_id&&previous.get(bag.lot_id);
         const entry={row,pick,lb,lot:{value:bag?.lot_id?String(bag.lot_id):''},code:bag?.lot_code||'',
           // Evidence FL already accepted (any method), or a tap on this screen.
-          evidence:bag?.confirmed?(prev||{lot_id:bag.lot_id,method:bag.confirmation_method||'selected',value:bag.lot_code}):null,paint};
+          evidence:bag?.confirmed?(prev||{lot_id:bag.lot_id,method:bag.confirmation_method||'selected',value:bag.lot_code}):null,paint,candidate};
         // A lot already chosen keeps its full identity even at 0 or negative book stock (FL sends it).
         const options=[...ing.candidates];if(bag?.lot_id&&!options.some(c=>c.lot_id===bag.lot_id)){const known=(ing.unstocked_lots||[]).find(l=>l.lot_id===bag.lot_id);options.unshift({...(known||{lot_id:bag.lot_id,lot_code:bag.lot_code,available_lb:null}),zero:true});}
         const choices=options.map((c,index)=>{const b=ui.el('button',lotText(c),list);b.type='button';b.setAttribute('role','radio');b.dataset.lotId=String(c.lot_id);
+          if(c.staged_lb)ui.el('span',c.staged_lb+ui.t(' lb staged',' lb preparadas'),b);
           if((ing.coconut?options.find(x=>x.product_id===c.product_id&&!x.zero)===c:index===0)&&!c.zero&&c.kosher_allowed!==false)ui.el('span',ui.t(' · oldest',' · más antiguo'),b).className='muted';if(c.kosher_allowed===false)b.dataset.kosherBlocked='';
           b.onclick=()=>choose(c);return b;});
         function candidate(){return options.find(c=>String(c.lot_id)===entry.lot.value);}
-        function choose(c){const same=String(c.lot_id)===entry.lot.value;entry.lot.value=String(c.lot_id);entry.code=c.lot_code;entry.evidence={lot_id:c.lot_id,method:'selected',value:c.lot_code};
+        function choose(c){
+          if(item.startSplit?.(entry,c))return;
+          const same=String(c.lot_id)===entry.lot.value;
+          if(!same){
+            entry.needsRegularLb=c.kosher_hold&&!!entry.lot.value;
+            if(entry.needsRegularLb){lb.value='';lb.focus?.();}
+          }
+          entry.lot.value=String(c.lot_id);entry.code=c.lot_code;entry.evidence={lot_id:c.lot_id,method:'selected',value:c.lot_code};
           // Spec D7: a different lot changes the plan (FL re-checks); the same lot is only a confirmation.
           refreshAll();if(!same)touch();}
         function paint(){const c=candidate(),ok=!!entry.evidence&&entry.lot.value!=='',amount=pounds(lb);
@@ -119,10 +127,74 @@
           else if(!short.hidden)ui.setText(short,ui.t('This lot shows only '+f(have)+' lb on the books. Using '+f(want)+' lb is '+f(extra)+' lb more than it has (recorded as a shortage on this lot); book balance after: '+f(after)+' lb. If you also used another lot, open "Change lot or pounds" and add it with its pounds.','Este lote solo tiene '+f(have)+' lb en el sistema. Usar '+f(want)+' lb son '+f(extra)+' lb más de lo que tiene (se registra como faltante en este lote); saldo en el sistema después: '+f(after)+' lb. Si también usaste otro lote, abre "Cambiar lote o libras" y agrégalo con sus libras.'));}
         confirm.onclick=()=>{if(!entry.lot.value)return;entry.evidence=entry.evidence?null:{lot_id:Number(entry.lot.value),method:'selected',value:entry.code};refreshAll();};
         lb.oninput=lb.onchange=()=>{refreshAll();touch();};
-        remove.onclick=()=>{const index=bags.indexOf(entry),moved=pounds(lb).value;bags.splice(index,1);row.remove();pick.remove();const target=bags[index-1]||bags[index];if(target&&moved&&!pounds(target.lb).invalid)target.lb.value=String(round(pounds(target.lb).value+moved));refreshAll();touch();};
+        remove.onclick=()=>{
+          const index=bags.indexOf(entry),moved=pounds(lb).value;
+          bags.splice(index,1);row.remove();pick.remove();
+          const target=bags[index-1]||bags[index];
+          // A blank row can later become regular oats. Only move weight to a known safe lot.
+          if(target&&moved&&!pounds(target.lb).invalid&&(!regular.length||target.candidate()?.kosher_tier==='extra_kosher'))
+            target.lb.value=String(round(pounds(target.lb).value+moved));
+          refreshAll();touch();
+        };
         bags.push(entry);return entry;
       }
-      ing.bags.forEach(addBag);
+      ing.bags.forEach(bag=>{
+        if(!bag.choose_actual){addBag(bag);return;}
+        edit.open=true;
+        ui.el('p',ui.t('No Yoshon oats staged. Choose the lot actually used.','No hay avena Yoshon preparada. Elige el lote usado.'),edit);
+        addBag({quantity_lb:bag.quantity_lb});
+      });
+      // B74: a short book balance is not evidence that regular oats were used.
+      // Only an explicit lot and amount can move pounds off the Yoshon line.
+      const original=bags[0],yoshon=ing.candidates.find(c=>c.kosher_tier==='extra_kosher'&&String(c.lot_id)===original?.lot.value);
+      const regular=[...ing.candidates,...(ing.unstocked_lots||[])].filter(c=>c.kosher_hold&&c.kosher_tier==='regular');
+      const planned=original&&pounds(original.lb).value;
+      if(bags.length===1&&regular.length&&yoshon&&planned>(yoshon.book_lb??yoshon.available_lb)+0.005){
+        const panel=ui.el('div',undefined,box);panel.dataset.yoshonShort='';
+        ui.el('p',ui.t('The shortage stays on the Yoshon lot. If you also used regular oats, enter the actual lot and pounds. The batch will go on hold and Michael will be notified.',
+          'El faltante queda en el lote Yoshon. Si también usaste avena regular, indica el lote y las libras reales. La tanda quedará retenida y se avisará a Michael.'),panel);
+        const select=ui.el('select',undefined,ui.el('label',ui.t('Regular oats used','Avena regular usada'),panel));
+        select.name='regular_oats_lot';
+        ui.el('option',ui.t('No regular oats','Sin avena regular'),select).value='';
+        for(const c of regular)ui.el('option',lotText(c),select).value=String(c.lot_id);
+        const label=ui.el('label',ui.t('Actual regular oats (lb)','Avena regular usada (lb)'),panel);
+        const amount=ui.el('input',undefined,label);amount.name='regular_oats_lb';amount.type='number';amount.step='0.01';amount.min='0.01';amount.max=String(planned);amount.inputMode='decimal';
+        const apply=ui.el('button',ui.t('Confirm regular oats','Confirmar avena regular'),panel);apply.type='button';apply.className='secondary';
+        const hint=ui.el('p','',panel);hint.setAttribute('role','status');
+        const pending=()=>!panel.hidden&&!!select.value;
+        item.pendingSplit=pending;
+        const sync=()=>{
+          label.hidden=apply.hidden=hint.hidden=!pending();
+          if(!pending()){amount.value='';return;}
+          const {value,invalid}=pounds(amount);
+          apply.disabled=invalid||value<=0||value>planned||round(value)!==value;
+          ui.setText(hint,apply.disabled?ui.t('Enter more than 0 and at most '+planned+' lb, up to two decimal places.',
+            'Escribe más de 0 y hasta '+planned+' lb, con un máximo de dos decimales.'):
+            ui.t(round(planned-value)+' lb Yoshon + '+value+' lb regular',round(planned-value)+' lb Yoshon + '+value+' lb regular'));
+        };
+        select.onchange=amount.oninput=()=>{sync();touch();};
+        // The ordinary lot switch must not carry the whole suggested weight onto regular oats.
+        item.startSplit=(entry,c)=>{
+          if(panel.hidden||entry!==original||!regular.includes(c))return false;
+          select.value=String(c.lot_id);select.onchange();amount.focus?.();return true;
+        };
+        item.refresh=()=>{
+          refresh();
+          panel.hidden=bags.length!==1||bags[0]!==original||original.lot.value!==String(yoshon.lot_id)||pounds(original.lb).value!==planned;
+          if(panel.hidden){select.value='';sync();}
+        };
+        apply.onclick=()=>{
+          sync();const c=regular.find(r=>String(r.lot_id)===select.value);
+          if(!c||!pending()||apply.disabled)return;
+          const lb=pounds(amount).value;
+          if(lb===planned){bags.pop();original.row.remove();original.pick.remove();}
+          else original.lb.value=String(round(planned-lb));
+          const added=addBag({lot_id:c.lot_id,lot_code:c.lot_code,quantity_lb:lb});
+          added.evidence={lot_id:c.lot_id,method:'selected',value:c.lot_code};
+          refreshAll();touch();
+        };
+        sync();
+      }
       if(!ing.bags.length&&ing.standard_lb>0)edit.open=true;
       const tools=ui.el('div',undefined,edit);tools.className='formula-tools';
       const add=ui.el('button',ui.t('Add another lot','Agregar otro lote'),tools);add.type='button';add.className='secondary';
@@ -139,7 +211,9 @@
     function pending(){return cards.flatMap(c=>kept(c.bags)).filter(b=>!b.evidence).length;}
     function invalidCount(){return cards.reduce((n,c)=>n+c.invalid(),0);}
     function read(){const lines=[];let issue=null;
-      for(const {ing,bags,reason,note,invalid} of cards){const used=kept(bags);
+      for(const {ing,bags,reason,note,invalid,pendingSplit} of cards){const used=kept(bags);
+        if(bags.some(b=>b.needsRegularLb&&!pounds(b.lb).value))issue=issue||ui.t('Enter the regular oats you used in pounds or remove that lot.','Escribe las libras de avena regular que usaste o quita ese lote.');
+        if(pendingSplit?.())issue=issue||ui.t('Confirm the regular oats or choose No regular oats.','Confirma la avena regular o elige Sin avena regular.');
         if(invalid())issue=issue||ui.t('Pounds cannot be negative ('+ing.product_name+'). Fix the amount; nothing was changed.','Las libras no pueden ser negativas ('+ing.product_name+'). Corrige la cantidad; no se cambió nada.');
         if(bags.length&&!used.length&&!invalid()&&ing.standard_lb>0&&!(ing.swap_role==='from'&&swapLb()>0))issue=issue||ui.t('Enter the pounds used for '+ing.product_name+', or tap "Not used (0 lb)".','Escribe las libras usadas de '+ing.product_name+', o toca "No se usó (0 lb)".');
         if(bags.some(b=>!b.lot.value&&pounds(b.lb).value>0))issue=issue||ui.t('Choose a lot for every pound entered ('+ing.product_name+').','Elige un lote para cada libra escrita ('+ing.product_name+').');

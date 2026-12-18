@@ -353,3 +353,69 @@ def test_the_migration_runs_twice_and_its_undo_keeps_recorded_counts(client, db_
     with pytest.raises(psycopg2.errors.RaiseException, match='counts on record'):
         db_cursor.execute(DOWN.read_text())
     db_cursor.execute('ROLLBACK TO SAVEPOINT undo')
+
+
+@pytest.mark.parametrize('before,delta,expected', [(240,25,True),(250,-25,False),(250.1,25.01,False),(249.9999,25,True),(100,24.99,False),
+                                                   (0,25,True),(240,-25,True),(6000,501,True)])
+def test_count_email_threshold(client, db_cursor, items, actors, on, monkeypatch, before, delta, expected):
+    import adjustment_alerts as alerts
+    monkeypatch.setattr(alerts, 'kick', lambda *a: None)
+    offset = before - book(items, db_cursor)
+    if offset:
+        count(client, items, before, actors['floor']['key'])
+    draft, done = count(client, items, before + delta, actors['floor']['key'])
+    assert bool(draft['draft']['correction_review'].get('owner_email')) == expected
+    db_cursor.execute('SELECT * FROM adjustment_alerts WHERE transaction_id=%s', (done['transaction_id'],))
+    rows = db_cursor.fetchall()
+    assert len(rows) == int(expected)
+    if expected:
+        text = alerts.compose(alerts.facts(db_cursor, rows[0]))['text']
+        assert ('10%' in text) == (abs(delta) <= 500)
+
+
+@pytest.mark.parametrize('unit,weight,quantity', [('cases',25,50), ('bags',25,2)])
+def test_count_percentage_compares_pounds(unit, weight, quantity):
+    import exceptions_enforcement as rules
+    # Weighted cases already have a delta in pounds. Bags need conversion.
+    product = {'name': 'Oats', 'uom': unit, 'case_size_lb': weight, 'pack_size_lbs': weight}
+    for balance, email in [(499, True), (500, False)]:
+        if unit == 'bags':
+            balance /= weight
+        review = rules.correction_review(main, 'adjust', product, quantity, book_balance_before=balance,
+                                         reason_code='physical_count', immediate=True)
+        assert review['lb_equivalent'] == 50
+        assert bool(review.get('owner_email')) == email
+        assert ('OVER_10_PERCENT_OF_BOOK' in review['rules']) == email
+
+
+def test_case_count_draft_and_email_use_same_pounds(client, db_cursor, items, actors, on, monkeypatch):
+    import adjustment_alerts as alerts
+    monkeypatch.setattr(alerts, 'kick', lambda *a: None)
+    db_cursor.execute("UPDATE products SET uom='cases', case_size_lb=25 WHERE id=%s", (items['ingredient']['id'],))
+    draft, done = count(client, items, 75, actors['floor']['key'])
+    review = draft['draft']['correction_review']
+    assert review['owner_email'] and review['lb_equivalent'] == -25
+    db_cursor.execute('SELECT * FROM adjustment_alerts WHERE transaction_id=%s', (done['transaction_id'],))
+    assert '10%' in alerts.compose(alerts.facts(db_cursor, db_cursor.fetchone()))['text']
+
+
+def test_small_wrong_lot_never_gets_count_wording(client, db_cursor, items, actors, on):
+    from tests.test_exceptions_enforcement import adjust
+    import adjustment_alerts as alerts
+    key = actors['floor']['key']
+    ticket = prepare(client, 'adjust', adjust(items, -40, 'wrong_lot', note='Moved to the correct lot'), key)
+    result = commit(client, ticket, key).json()
+    txn = result['transaction_id']
+    db_cursor.execute('SELECT 1 FROM adjustment_alerts WHERE transaction_id=%s', (txn,))
+    assert not db_cursor.fetchone()
+    text = alerts.compose(alerts.facts(db_cursor, {'transaction_id': txn, 'lb': -40}))['text']
+    assert '10%' not in text and 'over 500' not in text
+
+
+def test_small_bag_count_uses_the_same_unit_for_both_sides(client, db_cursor, items, actors, on):
+    db_cursor.execute("UPDATE products SET uom='bags', pack_size_lbs=25 WHERE id=%s", (items['ingredient']['id'],))
+    draft, done = count(client, items, 102, actors['floor']['key'])
+    review = draft['draft']['correction_review']
+    assert review['pct_of_book'] == .02 and not review.get('owner_email')
+    db_cursor.execute('SELECT 1 FROM adjustment_alerts WHERE transaction_id=%s', (done['transaction_id'],))
+    assert not db_cursor.fetchone()
