@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 20:28 — B37 Give Luz the unmatched delivery photo
+- **File(s) changed:** `assistant_tools.py`, `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/receive-delivery.js`, `dashboard/receive-matching.js`, `receive_matching.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/test_pilot_entry_ui.js`, `tests/test_receive_delivery.js`, `tests/test_receive_delivery.py`, `tests/test_receive_matching_ui.js`, `tests/test_receive_po_matching.py`, `tests/test_update_notice.js`, `write_tickets.py`
+- **What changed:** Link Luz directly to the private receipt with the photo, including a follow-up if it arrives later. Require the BOL or a label photo with a no-paperwork note on unmatched dashboard deliveries. Preserve the explicit upload failure option and the 23:59 follow-up per December 11. Older clients retain the missing-photo task. See #388. Preserve shared paperwork for multi-product deliveries. Notify Luz about late shared photos when any posted delivery line is still unmatched.
+- **Why:** Complete the remaining B37 requirement in the master tracker.
+
+---
+
 ## 2026-12-17 19:51 — Release group 3 live (356, 351, database change 121): changelog row 422, tracker and work queue; group 4 branch updated with main
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `MASTER-TRACKER.md`, `WORK-QUEUE.md`
 - **What changed:** Row 422 records the release of group 3 on 2026-12-17 7:46 PM ET (main fda22007, 121 applied, TEST draft saved and discarded). Tracker rows B20, B22 and B45 are LIVE; B32, B34 and B68 become LIVE with this pull request (release group 4); totals 38 LIVE, 0 waiting. Work queue marks group 3 LIVE. Main was merged into the group 4 release branch.
