@@ -989,6 +989,11 @@ def commit(api, cur, row, body, actor, request, entry_timing):
         with order_notices.watch(api, cur, request, order_id=payload.get('order_id'), ticket_id=row['id']):
             response = post(api, cur, action, payload, request, ctx, ticket_id=row['id'], receipt=receipt,
                             allow_duplicate_po=allow_po)
+        if (action == 'create_expected_receipt' or
+                (action == 'update_expected_receipt' and 'oats_kind' in payload['fields'])):
+            if er_tickets.reviewed_marks(row['draft']) != er_tickets.reviewed_marks(response):
+                fail(409, 'OATS_SEASON_CHANGED', 'The oats mark changed. Review the order again.',
+                     message_es='Cambió la marca de avena. Revisa el pedido de nuevo.')
         if payload.get('after_shipping'):
             response['after_shipping']['paperwork_photo'] = correction_photo(api, cur, payload, actor, ticket_id=row['id'])
             notify_shipped_correction(api, cur, ctx, payload, response, actor, row['id'], receipt)

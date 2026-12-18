@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-17 20:28 — B25 Mark oats orders and receipts Yoshon off season
+- **File(s) changed:** `expected_receipt_tickets.py`, `kosher_oats.py`, `main.py`, `order_tickets.py`, `purchase_orders.py`, `receive_matching.py`, `tests/test_purchase_orders.py`, `tests/test_receive_po_matching.py`, `write_tickets.py`
+- **What changed:** Use the owner season dates and the delivery date to mark controlled oats automatically. Require a fresh receipt draft if the season changes. Keep the existing in-season choices. Handle the new purchase form and order matching in release group 4. Require review again if the season changes the oats mark on an order.
+- **Why:** Complete the remaining B25 requirement in the master tracker.
+
+---
+
 ## 2026-12-17 22:46 — B23 Tell Michael when a held lot stops shipping
 - **File(s) changed:** `lot_holds.py`, `ship_tickets.py`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_lot_holds.py`
 - **What changed:** Keep one notice on the first blocked shipping attempt per hold, including between draft and Record, with no repeats on later days. Refresh against main without changing the reviewed code.
