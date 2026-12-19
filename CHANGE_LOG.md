@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-19 18:51 — Instruction files: stock sums leave voided entries out (effective status, not raw status)
+- **File(s) changed:** `CLAUDE.md`, `AGENTS.md`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Replaced the sentence that told sessions to sum inventory on transactions.status='posted' with the basis the app uses: current-ledger lines whose effective_status is posted (POSTED_LINES).
+- **Why:** A void is a separate record and the voided entry still reads posted. On 2026-12-19 a check on the raw status made two correct corrections of December 18 look wrong (coconut 6086 and pumpkin seeds); 59 lots differ between the two sums. Issue 482.
+
+---
+
 ## 2026-12-18 11:00 — Record Arturo's answers of 2026-12-18 and the six corrections Michael approved
 - **File(s) changed:** `docs/process/WAITING-ON-PEOPLE.md`, `docs/process/DECISIONS-2026-12-18.md`
 - **What changed:** Arturo's answers (pumpkin seeds, monk fruit, flax, cranberries, rice flour, Sunshine paper, coconut 6086, bulk Classic #9, crumb case stamp) with what Factory Ledger shows; Michael's answers and best guesses; the six corrections he approved at 9:35 AM. Removed the questions these settle.
