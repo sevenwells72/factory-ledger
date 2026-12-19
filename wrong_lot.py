@@ -275,9 +275,9 @@ def warnings(info, moved=None, balance_after=None):
     if moved:
         add('BOTH_SIDES',
             f'This one entry records both sides: {lb(info["lb"])} lb back to lot {info["recorded_lot_code"]}, and '
-            f'{lb(info["lb"])} lb taken from lot {info["used_lot_code"]}. Do not enter the second side again.',
+            f'{lb(info["lb"])} lb taken from lot {info["used_lot_code"]}. Do not enter a separate correction for the other lot.',
             f'Esta sola entrada registra los dos lados: {lb(info["lb"])} lb regresan al lote {info["recorded_lot_code"]}, y '
-            f'{lb(info["lb"])} lb salen del lote {info["used_lot_code"]}. No registres el segundo lado otra vez.')
+            f'{lb(info["lb"])} lb salen del lote {info["used_lot_code"]}. No registres otra corrección para el otro lote.')
     for code, en, es in reason_texts(info):
         add(code, en, es)
     after = moved['used_after_lb'] if moved else balance_after

@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-19 18:57 — The 23 clearer staff sentences Michael approved (issue 479), put back as their own pull request
+- **File(s) changed:** `ledger-ui.js`, `dashboard.js`, `order-confirmation.js`, `order-drafts.js`, `purchase-requests.js`, `ready-check.js`, `receipt.js`, `receive-extras.js`, `supplier-joins.js`, `wrong-lot.js`, `pack_lot_list.py`, `wrong_lot.py`, `dashboard pages (script versions)`, `tests (new words and version numbers)`
+- **What changed:** Puts back exactly the English and Spanish wording of pull request 444 (with 449) that release group 461 had taken out in e7a35f33: 23 sentences on receipts, purchases, order drafts, the Ready check, supplier joins, the wrong-lot correction and the Pack split note. No behaviour changes. Each changed script gets a new version number on every page; tests follow the new words and numbers.
+- **Why:** Michael approved the 23 sentences as written on issue 479 (December 19, 6:53 PM) and asked for a new small pull request with exactly those sentences and nothing else.
+
+---
+
 ## 2026-12-18 11:00 — Record Arturo's answers of 2026-12-18 and the six corrections Michael approved
 - **File(s) changed:** `docs/process/WAITING-ON-PEOPLE.md`, `docs/process/DECISIONS-2026-12-18.md`
 - **What changed:** Arturo's answers (pumpkin seeds, monk fruit, flax, cranberries, rice flour, Sunshine paper, coconut 6086, bulk Classic #9, crumb case stamp) with what Factory Ledger shows; Michael's answers and best guesses; the six corrections he approved at 9:35 AM. Removed the questions these settle.
