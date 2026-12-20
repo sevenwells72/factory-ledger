@@ -440,11 +440,13 @@ def test_a_sender_that_raises_leaves_the_alert_pending(client, db_cursor, items,
     assert (alert['status'], alert['attempts']) == ('pending', 1) and alert['unconfirmed_since'] is not None
 
 
+@pytest.mark.background_sender      # the real kick: without email settings it must start nothing
 def test_without_email_settings_nothing_is_claimed_and_no_thread_starts(client, db_cursor, items, actors, migrated, order, monkeypatch):
     monkeypatch.delenv('RESEND_API_KEY', raising=False)
     monkeypatch.delenv('ALERT_EMAIL_TO', raising=False)
     large_removal(client, db_cursor, items, actors, order)
     assert adjustment_alerts.kick(main) is False
+    assert adjustment_alerts._worker['thread'] is None
     assert adjustment_alerts.deliver(cursor_transaction(db_cursor), env={})['status'] == 'not_configured'
     assert [(a['status'], a['attempts']) for a in alerts(db_cursor)] == [('pending', 0)]      # waits for the nightly job
 
@@ -850,6 +852,7 @@ def test_queue_insert_error_rolls_back_only_the_savepoint(client, db_cursor, ite
     assert ticket_row(db_cursor, prepared)['status'] == 'committed' and alerts(db_cursor) == []
 
 
+@pytest.mark.background_sender      # the real thread, with its own sleep and a stand-in api
 def test_background_sender_runs_its_passes_and_stops(monkeypatch):
     monkeypatch.setenv('RESEND_API_KEY', 're_test_not_real')
     monkeypatch.setenv('ALERT_EMAIL_TO', 'owner@example.test')

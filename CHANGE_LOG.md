@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-19 19:16 — Tests: background sender threads stay off and the phone test waits for the final form
+- **File(s) changed:** `tests/conftest.py`, `tests/test_background_senders_off.py`, `tests/test_adjust_destinations.py`, `tests/visual/run-phone-day.mjs`, `pytest.ini`
+- **What changed:** Tests only, no application code. tests/conftest.py: by default no test starts the background sender thread of person_notices, adjustment_alerts or wrong_lot_holds (kick answers as before and starts nothing; a test asks for the real thread with the new background_sender marker; a thread still alive at the end of a test is waited for and fails that test), and every call to api.resend.com is refused at the HTTP transport for the whole run. New tests/test_background_senders_off.py proves both. tests/visual/run-phone-day.mjs: every entry form waits until no request is out before typing (as Pack already did), and a picker types again if the form was drawn again, with up to 60 seconds for its options.
+- **Why:** Issues 480 and 481: a sender thread left by one test woke up on the next test's shared connection and destroyed its savepoint (pull request 473 run), and the Receive form was drawn again after the phone test had typed PS-01, so the picker's options never came (20 second time-out on slow runners).
+
+---
+
 ## 2026-12-19 19:12 — Void screen warns when later entries still use the stock (issues 463 and 465)
 - **File(s) changed:** `void_warning.py`, `resolution_receipts.py`, `dashboard/ledger-ui.js`, `dashboard/ledger-ticket.js`, `dashboard/*.html (version numbers)`, `tests/test_void_warning.py`, `tests/test_void_ui.js`, `tests/test_pilot_entry_ui.js`, `tests/test_reprint_papers_ui.js`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** The void draft carries a new note, VOID_LATER_ENTRIES, when voiding would put a lot below zero: the pounds per lot, the entries that still use that stock (Ship, then Pack, then Make, then others; at most 12 listed, the rest counted), the order to void in, and that the void can still be recorded. The receipt page shows the note with a link to each of those receipts. The check only reads; it needs no tick, refuses nothing, undoes nothing and leaves the void calculation as it was. If the check itself fails the draft is prepared without the note. Script versions: ledger-ui.js 48, ledger-ticket.js 41.

@@ -78,10 +78,16 @@ const t=(en,es)=>lang==='es'?es:en;
 const sql=q=>psql(dbName,'-c',q);
 const btn=name=>page.getByRole('button',{name,exact:true});
 const field=name=>page.locator('[name="'+name+'"]');
+// A picker has no list of its own: typing starts a search and the answer fills the options. The first one failed by
+// chance on a slow runner (issue 481) because the page draws the form again when its first background reads end, which
+// emptied the box that was just typed in. open() now waits for those reads before anything is typed. Here: type once
+// and give a slow search up to 60 seconds, not 20. The box is NOT typed again: a form that empties it must fail.
 const choose=async(name,value)=>{
-  const box=page.locator('[data-picker="'+name+'"]');
-  await box.locator('input').fill(value);
-  await box.locator('.picker-options button').first().click();
+  const box=page.locator('[data-picker="'+name+'"]'),input=box.locator('input'),first=box.locator('.picker-options button').first();
+  await input.fill(value);
+  await first.waitFor({timeout:60000});
+  assert.equal(await input.inputValue(),value,'the form emptied the '+name+' box after it was typed in');
+  await first.click();
 };
 async function open(person,route){
   if(page)await page.context().close();
@@ -92,9 +98,10 @@ async function open(person,route){
   page.setDefaultTimeout(20000);
   await page.goto(base+'/dashboard/'+route);
   await btn(person).click();
-  // Pack can render twice while the initial background rules read settles.
-  // Start typing in the final form, not the temporary one shown on name change.
-  if (route === 'entry.html?action=pack') await page.waitForLoadState('networkidle');
+  // An entry form can be drawn twice: on the name change, and again when the page's first background reads
+  // (the rules, who this is) end. Start typing in the final form, not the temporary one: wait until no
+  // request is still out. Receive needs this as much as Pack does (issue 481).
+  if (route.startsWith('entry.html')) await page.waitForLoadState('networkidle',{timeout:60000});
 }
 async function post(suffix,click){
   const [r]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(suffix)),click()]);

@@ -209,6 +209,88 @@ def _isolate_actor_snapshot():
     main._reset_actor_cache()
 
 
+# ─────────────────────────────────────────────────────────────────
+# Background senders and the email service (issues 480 and 481)
+# ─────────────────────────────────────────────────────────────────
+# The web process retries emails and holds from a background thread: `kick` in each
+# module below starts it, it sleeps a few seconds and then opens its own transaction.
+# On the live system that is its own connection. In tests `get_transaction` hands out
+# the ONE shared test connection, so a thread started by one test woke up inside
+# another test and destroyed its savepoint ("savepoint ... does not exist"), and could
+# call the real email service with a test key. So, by default, no test starts one.
+_BACKGROUND_SENDERS = ("person_notices", "adjustment_alerts", "wrong_lot_holds")
+_EMAIL_SERVICE_HOSTS = ("api.resend.com",)
+
+
+def _sender_modules():
+    import importlib
+
+    return [importlib.import_module(name) for name in _BACKGROUND_SENDERS]
+
+
+def _kick_without_a_thread(module):
+    """Answers as the real `kick` does (False when this service cannot send) and starts nothing."""
+    can_send = getattr(module, "configured", None)
+
+    def kick(api, *args, **kwargs):
+        return bool(can_send()) if can_send else True
+
+    return kick
+
+
+@pytest.fixture(autouse=True)
+def _no_background_senders(request, monkeypatch):
+    """No sender thread in tests, unless the test carries `@pytest.mark.background_sender`.
+
+    A test that asks gets the real `kick`; it should pass its own `delays` and `sleep`
+    and a stand-in `api`, never the shared connection. Either way a sender thread still
+    alive at the end of a test is waited for, and fails the test that left it behind.
+    """
+    modules = _sender_modules()
+    if request.node.get_closest_marker("background_sender") is None:
+        for module in modules:
+            monkeypatch.setattr(module, "kick", _kick_without_a_thread(module))
+    yield
+    left = []
+    for module in modules:
+        thread = module._worker["thread"]
+        if thread is not None:
+            thread.join(timeout=10)
+            if thread.is_alive():
+                left.append(thread.name)
+    assert not left, f"background sender thread(s) still running after this test: {left}"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_real_email_service():
+    """Refuse every call to the email service at the HTTP transport, for the whole run.
+
+    It reads to the code as "could not reach the email service" (httpx.ConnectError).
+    A test that replaces `httpx.post` or passes its own `send` never gets this far.
+    """
+    import httpx
+
+    def refuse(request):
+        if request.url.host in _EMAIL_SERVICE_HOSTS:
+            raise httpx.ConnectError("tests never call the real email service", request=request)
+
+    real, real_async = httpx.HTTPTransport.handle_request, httpx.AsyncHTTPTransport.handle_async_request
+
+    def handle_request(self, request):
+        refuse(request)
+        return real(self, request)
+
+    async def handle_async_request(self, request):
+        refuse(request)
+        return await real_async(self, request)
+
+    patch = pytest.MonkeyPatch()
+    patch.setattr(httpx.HTTPTransport, "handle_request", handle_request)
+    patch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle_async_request)
+    yield
+    patch.undo()
+
+
 @pytest.fixture
 def legacy_shared_key_compat(request, monkeypatch):
     """Opt-in ONLY for historical shared-key contracts / fault-injection tests.
