@@ -35,8 +35,11 @@ and the version. No lot numbers: lots stay on the packing list. No prices.
   The same person opening the same slip again within two minutes gets the record of before (browsers
   fetch a PDF more than once), whoever printed in between.
 * `order_fingerprint` is a short mark of exactly what that paper showed (`fingerprint`), per document:
-  for the bill, everything `contents` prints and the carrier; for the slip, `slip_shown`: its header, its lot lines,
-  its rows and its pallet blocks as drawn. Something the paper does not print (an id, the pallet comparison,
+  for the bill, everything `contents` prints and the carrier; for the slip, `slip_shown`: its header (with the
+  customer's purchase order number, printed under PURCHASE ORDER), its lot lines,
+  its rows and its pallet blocks as drawn. A slip recorded before the slip printed the purchase order number
+  is compared with the header of that time (`_slip_same`), so it did not become "changed" when the layout did.
+  Something the paper does not print (an id, the pallet comparison,
   a quantity the layout leaves out) never changes it. `pallet_version` is the
   pallet comparison of that moment (`pallet_entry._version`), empty when no pallet is on the floor.
   A later reader (card B69) asks "did what THIS paper shows change since it was printed" by making the
@@ -233,13 +236,21 @@ def hold_for_slip(api, cur, request, order_id, held):
     return bool(_limited(cur, f'holding order {order_id} for the packing slip record', work))
 
 
-def slip_shown(order, lots, pallets):
+def slip_shown(order, lots, pallets, before_po=False):
     """Exactly what the packing slip renders, for its fingerprint: the header, the lot lines and, with pallets,
     the ORDERED and SHIPPED rows, the notes and the pallet blocks, as `main.py::def generate_packing_slip`
     draws them. Nothing that is not on the paper: no ids, no pallet comparison, no quantity the layout of
-    this slip leaves out."""
+    this slip leaves out.
+
+    The header holds the customer's purchase order number (printed under PURCHASE ORDER) and, for a customer
+    without an address, the bill's words (`NO_ADDRESS`). `before_po`: the header as slips were marked before
+    the slip printed the purchase order number (no purchase order number, "Address on file"). It is never
+    recorded any more; `paper_state` makes it only to compare a print record from that time, so such a slip
+    is not "changed" merely because the layout changed. The two headers differ in length, so a mark of one
+    kind never equals a mark of the other."""
     head = [order['order_number'], str(order['order_date'] or ''), str(order['requested_ship_date'] or 'TBD'), order['notes'] or '',
-            order['customer_name'] or '', order['customer_address'] or 'Address on file']
+            order['customer_name'] or '']
+    head += [order['customer_address'] or 'Address on file'] if before_po else [packing_list.slip_address(order, NO_ADDRESS), packing_list.slip_po(order)]
     real = lambda a: a['lot_code'] not in ('N/A', 'INSUFFICIENT')
     if not pallets:                              # the slip of before: one row for each lot, with its quantity
         return {'order': head, 'lots': [[a['product_name'], a['lot_code'], a.get('supplier_lot_code') if real(a) else None,
@@ -270,22 +281,22 @@ def _asked(line):
     return [line['product_name'], f"{(left if left > 0 else whole):g}", f"{float(line['case_size_lb']):g}" if line['case_size_lb'] else None]
 
 
-def slip_order_shown(order, lines, lots, pallets, shipped):
+def slip_order_shown(order, lines, lots, pallets, shipped, before_po=False):
     """The part of the packing slip that belongs to the order (card B69): everything `slip_shown` holds except
     the lots the slip forecasts before a shipment. Those are the oldest lots in stock at that minute; they
     change when any stock moves, and the order did not change. Once a shipment stands the slip prints the
     lots that really left: then this is `slip_shown` itself. Without pallets the lot lines are the only rows,
     so the lines they are made for stand in their place (`_asked`)."""
     if shipped:
-        return slip_shown(order, lots, pallets)
-    shown = slip_shown(order, [], pallets)
+        return slip_shown(order, lots, pallets, before_po)
+    shown = slip_shown(order, [], pallets, before_po)
     if not pallets:
         shown['asked'] = [_asked(line) for line in lines]
     return shown
 
 
-def slip_order_mark(order, lines, lots, pallets, shipped):
-    return fingerprint({'slip_order': slip_order_shown(order, lines, lots, pallets, shipped)})
+def slip_order_mark(order, lines, lots, pallets, shipped, before_po=False):
+    return fingerprint({'slip_order': slip_order_shown(order, lines, lots, pallets, shipped, before_po)})
 
 
 def slip_load(cur, order_id, pallet_version):
@@ -392,16 +403,31 @@ def _paper(state, last=None):
             'printed_at': last['printed_at'].isoformat() if last else None}
 
 
-def slip_now(cur, order_id, forecast=False):
+def slip_now(cur, order_id, forecast=False, before_po=False):
     """What the packing slip would show now, read by the slip's own functions: (the order part's mark, the
-    whole paper's mark or None without the forecast). None when the order is gone."""
+    whole paper's mark or None without the forecast). None when the order is gone. `before_po`: the marks as
+    they were made before the slip printed the purchase order number (`slip_shown`)."""
     order = packing_list.slip_order(cur, order_id)
     if not order:
         return None
     lines, lots, shipped = packing_list.slip_lots(_API, cur, order_id, forecast=forecast)
     pallets = packing_list.build(cur, order_id)
-    whole = fingerprint({'slip': slip_shown(order, lots, pallets)}) if forecast or shipped else None
-    return slip_order_mark(order, lines, lots, pallets, shipped), whole
+    whole = fingerprint({'slip': slip_shown(order, lots, pallets, before_po)}) if forecast or shipped else None
+    return slip_order_mark(order, lines, lots, pallets, shipped, before_po), whole
+
+
+def _slip_same(cur, order_id, order_part, whole):
+    """What the packing slip would show now is what its last print record marks. A record made before the slip
+    printed the purchase order number carries a mark of the header of that time: when the mark of today does
+    not match, the mark of that time is made from the order as it is now and compared too. Such a slip stays
+    `current` while nothing it showed has changed; a purchase order number changed after it is not seen until
+    the slip is printed again (its mark never held one)."""
+    for before_po in (False, True):
+        # A row from before card B69 holds only the whole paper's mark: it is compared as a whole, forecast and all.
+        now = slip_now(cur, order_id, forecast=not order_part, before_po=before_po)
+        if now is not None and (now[0] == order_part if order_part else now[1] == whole):
+            return True
+    return False
 
 
 def paper_state(cur, order_id):
@@ -424,9 +450,7 @@ def paper_state(cur, order_id):
         slip = _paper(NEVER)
     else:
         order_part, _, whole = last['order_fingerprint'].rpartition(':')
-        # A row from before this card holds only the whole paper's mark: it is compared as a whole, forecast and all.
-        now = slip_now(cur, order_id, forecast=not order_part)
-        same = now is not None and (now[0] == order_part if order_part else now[1] == whole)
+        same = _slip_same(cur, order_id, order_part, whole)
         # What a shipment took changed the slip, but with no pallet on the floor nothing waits for new papers.
         gone = not same and not current and _shipped_since(cur, order_id, last['printed_at'])
         slip = _paper(CURRENT if same else SHIPPED if gone else CHANGED, last)

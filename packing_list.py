@@ -185,13 +185,26 @@ def slip_order(cur, order_id):
     paper state of card B69 (`bill_of_lading.py::def slip_now`) both read the slip's data here."""
     cur.execute("""
         SELECT so.id, so.order_number, so.order_date, so.requested_ship_date,
-               so.status, so.notes, so.state,
+               so.status, so.notes, so.state, so.customer_po,
                c.name AS customer_name, c.address AS customer_address
         FROM sales_orders so
         JOIN customers c ON c.id = so.customer_id
         WHERE so.id = %s
     """, (order_id,))
     return cur.fetchone()
+
+
+def slip_po(order):
+    """The customer's purchase order number as the packing slip prints it under PURCHASE ORDER: '' when the
+    order has none (then the slip prints the order's note there, as it always did)."""
+    return (order.get('customer_po') or '').strip()
+
+
+def slip_address(order, missing):
+    """The customer's address as the packing slip prints it, or `missing` (the bill of lading's words) when
+    there is none; blank space is no address, as on the bill (`bill_of_lading.ship_to_missing`)."""
+    address = order['customer_address'] or ''
+    return address if address.strip() else missing
 
 
 def slip_lots(api, cur, order_id, forecast=True, only_shipment=None):

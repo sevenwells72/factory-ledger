@@ -219,6 +219,140 @@ def test_a_print_record_from_before_this_card_is_compared_as_a_whole(client, db_
     assert states(look(client, order))[SLIP] == 'changed'
 
 
+# ───────────── slips printed before the slip showed the customer's purchase order number ─────────────
+
+def slip_shown_before(order, lots, pallets):
+    """`bill_of_lading.slip_shown` exactly as it was when the slip did not print the customer's purchase order
+    number (main `2794006b`), kept here so the marks of that time can be made without the code under test."""
+    head = [order['order_number'], str(order['order_date'] or ''), str(order['requested_ship_date'] or 'TBD'), order['notes'] or '',
+            order['customer_name'] or '', order['customer_address'] or 'Address on file']
+    real = lambda a: a['lot_code'] not in ('N/A', 'INSUFFICIENT')
+    if not pallets:
+        return {'order': head, 'lots': [[a['product_name'], a['lot_code'], a.get('supplier_lot_code') if real(a) else None,
+                                         a['qty_display'], a.get('batch_hint')] for a in lots]}
+    after, grouped = pallets['after_shipment'], packing_list.lots_by_product(lots)
+    block = lambda rows: [[r['pallet_number'], r['product'], r['label_date'], r['count']] for r in rows]
+    lot = lambda a: [a['lot_code'], a.get('supplier_lot_code') if real(a) else None,
+                     a['qty_display'].split(' \u00b7 ')[0] if real(a) and after else None, a.get('batch_hint')]
+    return {'order': head, 'after_shipment': after,
+            'rows': [[row['product'], row['ordered'], row['shipped'], [lot(a) for a in grouped.get(row['product'], [])] or [['N/A', None, None, None]]]
+                     for row in pallets['rows']],
+            'notes': list(pallets['notes']), 'pallets': block(pallets['pallets']), 'pallets_left': block(pallets['pallets_left'])}
+
+
+def printed_before(cur, order, who='Arturo', whole_only=False):
+    """A print record of the packing slip as the code of before made it, for the order as it is now:
+    `<order part>:<whole paper>` (`whole_only`: a row from before card B69, the whole paper's mark alone)."""
+    header = packing_list.slip_order(cur, order['id'])
+    lines, lots, shipped = packing_list.slip_lots(main, cur, order['id'])
+    pallets = packing_list.build(cur, order['id'])
+    whole = bill_of_lading.fingerprint({'slip': slip_shown_before(header, lots, pallets)})
+    if shipped:
+        part = slip_shown_before(header, lots, pallets)
+    else:
+        part = slip_shown_before(header, [], pallets)
+        if not pallets:
+            part['asked'] = [bill_of_lading._asked(line) for line in lines]
+    mark = whole if whole_only else bill_of_lading.fingerprint({'slip_order': part}) + ':' + whole
+    cur.execute("SELECT actor_id FROM person_choices WHERE display_name=%s", (who,))
+    cur.execute("""INSERT INTO order_paper_prints(sales_order_id, document, version, pallet_version, order_fingerprint, copies, printed_by_actor_id, client_request_id)
+                   SELECT %s, 'packing_slip', COALESCE(MAX(version), 0) + 1, %s, %s, 1, %s, %s FROM order_paper_prints
+                   WHERE sales_order_id = %s AND document = 'packing_slip' RETURNING order_fingerprint""",
+                (order['id'], pallets['pallet_version'] if pallets else None, mark, cur.fetchone()['actor_id'], 'slip-before-po-' + mark, order['id']))
+    return cur.fetchone()['order_fingerprint']
+
+
+def po_and_note(cur, order, po, words, address='12 Sample Road'):
+    cur.execute('UPDATE sales_orders SET customer_po=%s, notes=%s WHERE id=%s RETURNING customer_id', (po, words, order['id']))
+    cur.execute('UPDATE customers SET address=%s WHERE id=%s', (address, cur.fetchone()['customer_id']))
+
+
+def test_the_marks_of_before_are_made_as_they_were(client, db_cursor, papers, order):
+    """`before_po=True` is the header of that time, whatever the order holds; today's header is never equal to it."""
+    for po, words, address in (('PO-1', 'Back door', '12 Sample Road'), (None, None, None), ('PO-1', None, '  ')):
+        po_and_note(db_cursor, order, po, words, address)
+        header = packing_list.slip_order(db_cursor, order['id'])
+        lines, lots, shipped = packing_list.slip_lots(main, db_cursor, order['id'])
+        assert bill_of_lading.slip_shown(header, lots, None, before_po=True) == slip_shown_before(header, lots, None)
+        assert len(bill_of_lading.slip_shown(header, lots, None)['order']) == 7 and len(slip_shown_before(header, lots, None)['order']) == 6
+        assert bill_of_lading.slip_now(db_cursor, order['id'], forecast=True, before_po=True) != bill_of_lading.slip_now(db_cursor, order['id'], forecast=True)
+
+
+@pytest.mark.parametrize('pallets', [True, False])
+@pytest.mark.parametrize('po, words, address', [('PO-7781', 'Deliver to the back door', '12 Sample Road'), ('PO-7781', None, None), (None, 'PO 5512', '12 Sample Road')])
+def test_a_slip_printed_before_the_purchase_order_number_was_on_it_is_not_changed_by_the_new_code(client, db_cursor, enforce, order, shipping, key,
+                                                                                                    pallets, po, words, address):
+    po_and_note(db_cursor, order, po, words, address)
+    if pallets:
+        add(client, order, 4)
+        assert printed(bill(client, order))
+    printed_before(db_cursor, order)                                          # the record as the code of before made it
+    # Nothing on the order changed: the slip is current, the page does not ask, and Ship is not refused.
+    page = look(client, order)
+    assert states(page)[SLIP] == 'current' and page['papers'][SLIP]['version'] == 1
+    assert page['papers_prompt'] is False and detail(client, order)['papers'][SLIP]['state'] == 'current'
+    assert bill_of_lading.changed_papers(db_cursor, order['id']) == [] and bill_of_lading.ship_blocker(db_cursor, order['id']) is None
+    draft = prepare(client, order, shipping, key, 100)
+    assert 'PAPERS_CHANGED' not in blockers(draft) and draft['can_commit'] is True
+    assert record(client, draft, key).status_code == 200
+
+
+def test_a_slip_printed_before_still_changes_with_what_it_showed_and_a_new_print_marks_the_purchase_order_number(client, db_cursor, enforce, order, shipping, key):
+    po_and_note(db_cursor, order, 'PO-7781', 'Deliver to the back door')
+    add(client, order, 4)
+    assert printed(bill(client, order))
+    before = printed_before(db_cursor, order)
+    assert states(look(client, order)) == {SLIP: 'current', BILL: 'current'}
+    # What that slip showed changes (its note): changed, and Ship is refused, as for any slip.
+    note(db_cursor, order, 'Call before delivery')
+    assert states(look(client, order))[SLIP] == 'changed' and bill_of_lading.ship_blocker(db_cursor, order['id'])['papers'] == [SLIP]
+    note(db_cursor, order, 'Deliver to the back door')                        # taken back: current again
+    assert states(look(client, order))[SLIP] == 'current'
+    # Its mark never held a purchase order number: a number changed after that print is not seen until the next print.
+    # (The bill of lading prints the number too and is marked with it: the bill says "changed".)
+    db_cursor.execute("UPDATE sales_orders SET customer_po='PO-OTHER' WHERE id=%s", (order['id'],))
+    assert states(look(client, order)) == {SLIP: 'current', BILL: 'changed'}
+    db_cursor.execute("UPDATE sales_orders SET customer_po='PO-7781' WHERE id=%s", (order['id'],))
+    # Printed again with today's code: a new version with a mark of today.
+    again = slip(client, order, headers=named('Arturo'))
+    assert 'PURCHASE ORDER PO-7781 NOTE Deliver to the back door' in text(again) and ' · version 2' in text(again)
+    last = prints(db_cursor, order, SLIP)[-1]
+    assert last['order_fingerprint'] != before
+    assert tuple(last['order_fingerprint'].split(':')) == bill_of_lading.slip_now(db_cursor, order['id'], forecast=True)
+    assert states(look(client, order))[SLIP] == 'current'
+
+
+def test_a_purchase_order_number_changed_after_the_slip_was_printed_asks_for_a_reprint(client, db_cursor, enforce, order, shipping, key):
+    po_and_note(db_cursor, order, 'PO-7781', 'Deliver to the back door')
+    add(client, order, 4)
+    print_both(client, order)
+    assert states(look(client, order)) == {SLIP: 'current', BILL: 'current'}
+    db_cursor.execute("UPDATE sales_orders SET customer_po='PO-9000' WHERE id=%s", (order['id'],))
+    page = look(client, order)
+    assert states(page) == {SLIP: 'changed', BILL: 'changed'} and page['papers_prompt'] is True
+    draft = prepare(client, order, shipping, key, 100)
+    assert draft['can_commit'] is False and next(b for b in draft['blockers'] if b['code'] == 'PAPERS_CHANGED')['papers'] == [SLIP, BILL]
+    print_both(client, order)                                                 # printed again: current, and Ship goes on
+    assert states(look(client, order)) == {SLIP: 'current', BILL: 'current'}
+    assert 'PURCHASE ORDER PO-9000' in text(slip(client, order, headers=named('Arturo')))
+    assert record(client, prepare(client, order, shipping, key, 100), key).status_code == 200
+    # A number given to an order printed without one, and a number taken away, are changes too.
+    for first, then in ((None, 'PO-1'), ('PO-1', None)):
+        other = make_order(client, db_cursor, shipping, key)
+        po_and_note(db_cursor, other, first, 'Deliver to the back door')
+        assert printed(slip(client, other, headers=named('Arturo'))) and states(look(client, other))[SLIP] == 'current'
+        db_cursor.execute('UPDATE sales_orders SET customer_po=%s WHERE id=%s', (then, other['id']))
+        assert states(look(client, other))[SLIP] == 'changed'
+
+
+def test_a_whole_paper_record_from_before_both_cards_is_not_changed_by_the_new_code(client, db_cursor, papers, order, shipping):
+    po_and_note(db_cursor, order, 'PO-7781', 'Deliver to the back door')
+    printed_before(db_cursor, order, whole_only=True)
+    assert states(look(client, order))[SLIP] == 'current'
+    older_lot(db_cursor, shipping)                                            # that paper printed the forecast, and it is compared whole
+    assert states(look(client, order))[SLIP] == 'changed'
+
+
 def test_the_slip_route_and_the_state_read_the_same_functions():
     route = inspect.getsource(main.generate_packing_slip)
     assert 'order = packing_list.slip_order(cur, order_id)' in route
@@ -227,7 +361,7 @@ def test_the_slip_route_and_the_state_read_the_same_functions():
     assert 'FROM sales_order_lines' not in route and 'POSTED_LINES' not in route          # the route keeps no copy of the rule
     now = inspect.getsource(bill_of_lading.slip_now)
     for call in ('packing_list.slip_order(cur, order_id)', 'packing_list.slip_lots(_API, cur, order_id, forecast=forecast)',
-                 'packing_list.build(cur, order_id)', 'slip_order_mark(order, lines, lots, pallets, shipped)'):
+                 'packing_list.build(cur, order_id)', 'slip_order_mark(order, lines, lots, pallets, shipped, before_po)'):
         assert call in now
     assert bill_of_lading._API is main
 
@@ -402,7 +536,7 @@ def test_a_fault_in_the_check_lets_the_shipment_go_and_is_logged(client, db_curs
 
 def test_the_check_only_reads_and_takes_no_lock(db_cursor, enforce):
     source = ''.join(inspect.getsource(f) for f in (bill_of_lading.ship_blocker, bill_of_lading.changed_papers, bill_of_lading.paper_state,
-                                                    bill_of_lading.slip_now, bill_of_lading._last, bill_of_lading._shipped_since,
+                                                    bill_of_lading.slip_now, bill_of_lading._slip_same, bill_of_lading._last, bill_of_lading._shipped_since,
                                                     packing_list.slip_order, packing_list.slip_lots))
     for word in ('FOR UPDATE', 'FOR SHARE', 'FOR NO KEY', 'LOCK TABLE', 'advisory', 'INSERT', 'UPDATE ', 'DELETE'):
         assert word not in source, word
