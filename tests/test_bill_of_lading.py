@@ -521,27 +521,31 @@ def test_the_slip_fingerprint_is_exactly_what_the_slip_shows(client, db_cursor, 
     add(client, order, 4)
     slip(client, order, headers=named('Arturo'))
     [one] = prints(db_cursor, order)
-    # The customer's purchase order number field and the carrier are not on the slip: no new paper, the same record.
-    db_cursor.execute("UPDATE sales_orders SET customer_po='PO-NEW' WHERE id=%s", (order['id'],))
+    # Opened again with nothing changed: no new paper, the same record.
     assert ' · version 1' in text(slip(client, order, headers=named('Arturo'))) and len(prints(db_cursor, order)) == 1
+    # The customer's purchase order number is printed on the slip (under PURCHASE ORDER): another paper.
+    db_cursor.execute("UPDATE sales_orders SET customer_po='PO-NEW' WHERE id=%s", (order['id'],))
+    with_po = slip(client, order, headers=named('Arturo'))
+    assert 'PURCHASE ORDER PO-NEW' in text(with_po) and ' · version 2' in text(with_po)
+    one = prints(db_cursor, order)[-1]
     # The lot the slip suggests is printed on it. When that lot is another one, the slip is another paper,
     # although nothing on the order or the pallets changed.
     assert shipping['lot_code'] in text(slip(client, order, headers=named('Arturo')))
     db_cursor.execute("UPDATE lots SET lot_code = lot_code || '-B' WHERE id=%s", (shipping['lot_id'],))
     changed = slip(client, order, headers=named('Arturo'))
-    assert shipping['lot_code'] + '-B' in text(changed) and ' · version 2' in text(changed)
+    assert shipping['lot_code'] + '-B' in text(changed) and ' · version 3' in text(changed)
     two = prints(db_cursor, order)[-1]
     assert two['order_fingerprint'] != one['order_fingerprint'] and two['pallet_version'] == one['pallet_version']
-    # The notes are printed on the slip (under PURCHASE ORDER): another paper again.
-    db_cursor.execute("UPDATE sales_orders SET notes='PO 5512' WHERE id=%s", (order['id'],))
-    assert ' · version 3' in text(slip(client, order, headers=named('Arturo')))
+    # The notes are printed on the slip (under NOTE beside a purchase order number): another paper again.
+    db_cursor.execute("UPDATE sales_orders SET notes='Back door' WHERE id=%s", (order['id'],))
+    assert ' · version 4' in text(slip(client, order, headers=named('Arturo')))
     three = prints(db_cursor, order)[-1]
     # A pallet line taken out and entered again exactly as it was: other entry ids and another pallet comparison,
     # but the same paper. The same fingerprint, and within two minutes the same record.
     line = look(client, order)['pallets'][0]['lines'][0]['id']
     assert remove(client, order, line).status_code == 201 and add(client, order, 4).status_code == 201
     assert look(client, order)['version'] != three['pallet_version']
-    assert ' · version 3' in text(slip(client, order, headers=named('Arturo'))) and len(prints(db_cursor, order)) == 3
+    assert ' · version 4' in text(slip(client, order, headers=named('Arturo'))) and len(prints(db_cursor, order)) == 4
     # The fingerprint holds only what is drawn: no id, no comparison, and of a lot only what this layout prints.
     lot = {'product_name': 'Granola', 'lot_code': 'L-1', 'supplier_lot_code': 'S-9', 'qty_display': '100 lb \u00b7 4 units'}
     head = {'order_number': 'SO-1', 'order_date': None, 'requested_ship_date': None, 'notes': None, 'customer_name': 'Sample', 'customer_address': None}
@@ -549,13 +553,61 @@ def test_the_slip_fingerprint_is_exactly_what_the_slip_shows(client, db_cursor, 
                'rows': [{'product_id': 1, 'product': 'Granola', 'ordered': '4 cases (100 lb)', 'shipped': '4 cases (100 lb)'}],
                'pallets': [{'pallet_number': 1, 'product': 'Granola', 'label_date': 'No date on label', 'count': '4 cases'}]}
     shown = bill_of_lading.slip_shown(head, [lot, {**lot, 'product_name': 'Not on a row'}], pallets)
-    assert shown == {'order': ['SO-1', '', 'TBD', '', 'Sample', 'Address on file'], 'after_shipment': False,
+    assert shown == {'order': ['SO-1', '', 'TBD', '', 'Sample', bill_of_lading.NO_ADDRESS, ''], 'after_shipment': False,
                      'rows': [['Granola', '4 cases (100 lb)', '4 cases (100 lb)', [['L-1', 'S-9', None, None]]]], 'notes': [],
                      'pallets': [[1, 'Granola', 'No date on label', '4 cases']], 'pallets_left': []}
     assert shown == bill_of_lading.slip_shown(head, [{**lot, 'qty_display': '75 lb \u00b7 3 units'}], {**pallets, 'pallet_version': 'xyz', 'status': 'short'})
     assert bill_of_lading.slip_shown(head, [lot], {**pallets, 'after_shipment': True})['rows'][0][3] == [['L-1', 'S-9', '100 lb', None]]
     assert bill_of_lading.slip_shown(head, [], pallets)['rows'][0][3] == [['N/A', None, None, None]]
     assert bill_of_lading.slip_shown(head, [lot], None) == {'order': shown['order'], 'lots': [['Granola', 'L-1', 'S-9', '100 lb \u00b7 4 units', None]]}
+
+
+def _slip_words(client, db_cursor, order, po, note, address='12 Sample Road'):
+    """The words of the packing slip of the order with this purchase order number, note and customer address."""
+    db_cursor.execute('UPDATE sales_orders SET customer_po=%s, notes=%s WHERE id=%s RETURNING customer_id', (po, note, order['id']))
+    db_cursor.execute('UPDATE customers SET address=%s WHERE id=%s', (address, db_cursor.fetchone()['customer_id']))
+    opened = slip(client, order, headers=named('Arturo'))
+    assert printed(opened)
+    return text(opened)
+
+
+def test_the_slip_prints_the_customers_purchase_order_number_and_the_note_under_its_own_label(client, db_cursor, papers, order):
+    # Both: the purchase order number under PURCHASE ORDER, the note under NOTE, in that order, before the items.
+    words = _slip_words(client, db_cursor, order, 'PO-7781', 'Deliver to the back door')
+    assert 'PURCHASE ORDER PO-7781 NOTE Deliver to the back door DATE' in words
+    # A purchase order number alone: no NOTE label.
+    words = _slip_words(client, db_cursor, order, 'PO-7781', None)
+    assert 'PURCHASE ORDER PO-7781 DATE' in words and 'NOTE' not in words
+    # A number with a sign that the PDF writer reads as markup prints as typed.
+    assert 'PURCHASE ORDER A&B <77> DATE' in _slip_words(client, db_cursor, order, 'A&B <77>', None)
+    # Spaces are no purchase order number.
+    assert 'PURCHASE ORDER Deliver to the back door DATE' in _slip_words(client, db_cursor, order, '   ', 'Deliver to the back door')
+
+
+def test_the_slip_of_an_order_without_a_purchase_order_number_is_the_slip_of_before(client, db_cursor, papers, order):
+    # No purchase order number: the note under PURCHASE ORDER, as the slip always printed it, and no NOTE label.
+    words = _slip_words(client, db_cursor, order, None, 'Deliver to the back door')
+    assert 'PURCHASE ORDER Deliver to the back door DATE' in words and 'NOTE' not in words
+    # Neither: no label at all.
+    words = _slip_words(client, db_cursor, order, None, None)
+    assert 'PURCHASE ORDER' not in words and 'NOTE' not in words
+    route = inspect.getsource(main.generate_packing_slip)
+    assert 'note_label = "NOTE" if customer_po else "PURCHASE ORDER"' in route
+
+
+def test_the_slip_of_a_customer_without_an_address_says_so_in_the_bills_words(client, db_cursor, papers, order):
+    for address in (None, '', ' \n  '):                                       # blank is blank, as on the bill
+        words = _slip_words(client, db_cursor, order, 'PO-7781', None, address=address)
+        assert words.count(bill_of_lading.NO_ADDRESS) == 2 and 'Address on file' not in words      # BILL TO and SHIP TO
+    words = _slip_words(client, db_cursor, order, 'PO-7781', None, address='9 New Road')
+    assert 'NO ADDRESS ON FILE' not in words and words.count('9 New Road') == 2
+    # The words are the bill's own, not a copy; the slip's mark holds them, so an address added later is another paper.
+    route = inspect.getsource(main.generate_packing_slip)
+    assert 'packing_list.slip_address(order, bill_of_lading.NO_ADDRESS)' in route and 'Address on file"' not in route
+    head = {'order_number': 'SO-1', 'order_date': None, 'requested_ship_date': None, 'notes': None, 'customer_name': 'Sample',
+            'customer_address': None, 'customer_po': ' PO-1 '}
+    assert bill_of_lading.slip_shown(head, [], None)['order'][-2:] == [bill_of_lading.NO_ADDRESS, 'PO-1']
+    assert bill_of_lading.slip_shown({**head, 'customer_address': '9 New Road'}, [], None)['order'][-2:] == ['9 New Road', 'PO-1']
 
 
 def test_the_slip_fingerprint_groups_the_lots_by_product_as_the_paper_does():

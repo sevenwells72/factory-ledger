@@ -18360,8 +18360,9 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
             # ── INFO ROW (4 columns) ──
             # Customer address
             cust_name = order['customer_name'] or ""
-            cust_addr = order['customer_address'] or "Address on file"
-            addr_lines = cust_addr.split('\n') if cust_addr else ["Address on file"]
+            # No address: the bill of lading's words (bill_of_lading.slip_shown marks the same).
+            cust_addr = packing_list.slip_address(order, bill_of_lading.NO_ADDRESS)
+            addr_lines = cust_addr.split('\n')
             bill_to_text = f"<b>{cust_name}</b><br/>" + "<br/>".join(addr_lines)
             ship_to_text = bill_to_text  # Mirror for now
 
@@ -18400,9 +18401,18 @@ def generate_packing_slip(request: Request, order_id: int = Depends(resolve_orde
             elements.append(Spacer(1, 0.15*inch))
 
             # ── PURCHASE ORDER ──
+            # The customer's purchase order number (sales_orders.customer_po). The order's note keeps printing:
+            # under NOTE when the order has a purchase order number, and under PURCHASE ORDER as it always did
+            # when it has none, so the slip of an order without one is the slip of before.
+            customer_po = packing_list.slip_po(order)
+            note_label = "NOTE" if customer_po else "PURCHASE ORDER"
+            if customer_po:
+                elements.append(Paragraph("PURCHASE ORDER", style_label))
+                elements.append(Paragraph(bill_of_lading.escape(customer_po), style_value))
+                elements.append(Spacer(1, 0.1*inch))
             po_ref = order['notes'] if order['notes'] else ""
             if po_ref:
-                elements.append(Paragraph("PURCHASE ORDER", style_label))
+                elements.append(Paragraph(note_label, style_label))
                 elements.append(Paragraph(po_ref, style_value))
                 elements.append(Spacer(1, 0.1*inch))
 
