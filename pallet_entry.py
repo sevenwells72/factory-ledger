@@ -392,6 +392,11 @@ def view(cur, order_id, me):
     # Read once: what the page shows of "going out short" (who, when, note), the id a "ship as it is"
     # must name, and the approval looked up for it all come from this one record (card B65).
     confirmation = _confirmation(cur, order_id, status, snapshot)
+    # Issue 490: a "Ready, short" mark from a confirmation that no longer stands is shown as not Ready
+    # (`ready_from_pallets.unconfirmed_short`, decided here from the one confirmation read above).
+    unconfirmed = ready_source == ready_short.SHORT and o['state'] == 'open' and not confirmation and status != 'matches'
+    if unconfirmed:
+        ready_source = None
     pallets = {}
     for e in current:
         pallets.setdefault(e['pallet_number'], []).append(_entry(e))
@@ -412,7 +417,7 @@ def view(cur, order_id, me):
             # Card B27: the order's one status and its words, from the same reads as the rest of this answer;
             # None if it could not be read just now.
             'order_status': ready_from_pallets.quietly(cur, f'reading the status of order {order_id}',
-                                                       lambda: order_status.read(_API, cur, order_id, short=office)),
+                                                       lambda: order_status.read(_API, cur, order_id, short={**office, 'unconfirmed': unconfirmed})),
             # Card B11: whether Ready comes from the pallets (migration 130) and, if this order is Ready that way, how.
             'ready_from_pallets': ready_on, 'ready_source': ready_source, 'ready_unavailable': ready is None,
             **office,
@@ -592,6 +597,11 @@ def register_routes(app, api):
             if _confirmed(cur, order_id, status, snapshot):
                 fail(409, 'SHORT_ALREADY_CONFIRMED', 'Going out short is already confirmed for these pallets. Nothing new was recorded. Refresh the page.',
                      'La salida incompleta ya está confirmada para estas tarimas. No se registró nada nuevo. Actualiza la página.')
+            # A Ready mark left from a confirmation that no longer stands ends here first (Luz is told "no longer
+            # Ready" for it), so the Ready of this confirmation is a new one with its own moment and notices.
+            # Nothing happens in the usual case: a short load nobody confirmed is not Ready.
+            ready_from_pallets.quietly(cur, f'order {order_id}', lambda: ready_from_pallets.sync(
+                cur, order_id, purchase_requests.who(cur, me), api=api, cause='pallets'))
             cur.execute('''INSERT INTO order_pallet_confirmations(sales_order_id, confirmed_by_actor_id, note, differences, client_request_id)
                            VALUES (%s,%s,%s,%s::jsonb,%s) ON CONFLICT (client_request_id) DO NOTHING RETURNING id''',
                         (order_id, me['id'], note, json.dumps(snapshot), req.client_request_id))

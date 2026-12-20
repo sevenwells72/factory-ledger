@@ -11,7 +11,10 @@ from pathlib import Path
 import pytest
 
 import bill_of_lading
+import main
+import order_confirmation
 import order_notices
+import order_status
 import packing_list
 import pallet_entry
 import ready_from_pallets
@@ -278,22 +281,145 @@ def test_one_function_decides_whether_a_confirmation_stands_and_every_reader_ask
         assert 'order_pallet_confirmations' not in inspect.getsource(module)
 
 
-def test_an_order_left_ready_short_on_a_confirmation_that_came_back_before_the_release_is_asked_again(client, db_cursor, all_on, order, monkeypatch):
-    """Before this change a pallet put back and taken off again brought the first confirmation back, and the order
-    stayed "Ready, short" on it. Such an order, found at the release: the page asks again at once; the Ready mark
-    is corrected by the next save of the order; the new confirmation waits for the office like any other."""
+def left_from_before(client, order, monkeypatch, papers=False):
+    """An order as the old rule left it: confirmed short, a pallet put back and taken off again, and the first
+    confirmation came back, so the order stayed "Ready, short" on it. Then the release."""
     rule = pallet_entry._pallets_changed_since
     monkeypatch.setattr(pallet_entry, '_pallets_changed_since', lambda cur, order_id, moment: False)    # as it was
     add(client, order, 3)
+    if papers:
+        add(client, order, 1, pallet_number=2)
+        print_both(client, order)
+        take_off(client, order, pallet=1)
     one = confirm(client, order).json()
     add(client, order, 1, pallet_number=2)
     before = take_off(client, order, pallet=1)
     assert before['short_confirmation_id'] == one['short_confirmation_id'] and before['ready_source'] == 'pallets_short'
     monkeypatch.setattr(pallet_entry, '_pallets_changed_since', rule)         # the release
+    return one
+
+
+def mark(cur, order):
+    cur.execute('SELECT f.ready, f.ready_source, f.ready_at FROM sales_orders so JOIN sales_order_flags f ON f.so_number=so.order_number WHERE so.id=%s', (order['id'],))
+    return cur.fetchone()
+
+
+def listed(client, order):
+    return [o for o in client.get('/sales/orders', headers=named('Luz')).json()['orders'] if o['order_id'] == order['id']][0]
+
+
+def test_a_ready_short_mark_from_before_the_release_reads_as_not_ready_everywhere(client, db_cursor, all_on, order, monkeypatch):
+    one = left_from_before(client, order, monkeypatch)
+    old = mark(db_cursor, order)
+    assert (old['ready'], old['ready_source']) == (True, 'pallets_short')
+    assert ready_from_pallets.unconfirmed_short(db_cursor, order['id']) is True
+    # Every page reads it as a short load nobody confirmed: not Ready, nothing waits, nothing to choose.
     seen = look(client, order)
-    assert (seen['status'], seen['short_confirmed'], seen['short_confirmation_id'], seen['short_waiting']) == ('short', None, None, False)
-    assert seen['can_write'] is True and code(approve(client, order, confirmation=one['short_confirmation_id'])) == 'ORDER_NOT_READY_SHORT'
-    two = confirm(client, order).json()
+    assert (seen['status'], seen['short_confirmed'], seen['short_confirmation_id'], seen['short_waiting'], seen['ready_source']) == ('short', None, None, False, None)
+    assert seen['order_status']['code'] == 'open' and seen['papers_prompt'] is False and seen['can_write'] is True
+    shown = detail(client, order)
+    assert (shown['ready'], shown['ready_source'], shown['ready_by'], shown['short_waiting'], shown['short_approval']) == (False, None, None, False, None)
+    assert shown['order_status']['code'] == 'open' and shown['papers_prompt'] is False
+    row = listed(client, order)
+    assert (row['ready'], row['ready_source'], row['short_waiting'], row['order_status']['code']) == (False, None, False, 'open')
+    assert order_status.read(main, db_cursor, order['id'])['code'] == 'open'
+    # No pickup email: the order is not Ready.
+    db_cursor.execute('SELECT order_number, state FROM sales_orders WHERE id=%s', (order['id'],))
+    assert order_confirmation.pickup_block(db_cursor, order['id'], db_cursor.fetchone(), [1], False) == 'not_ready'
+    # The office cannot answer it, and the prints are as for any short load nobody confirmed.
+    assert code(approve(client, order, confirmation=one['short_confirmation_id'])) == 'ORDER_NOT_READY_SHORT'
+    assert ready_short.print_rule(db_cursor, order['id']) == (False, None)
+    # Reading wrote nothing: the mark is as it was, and nobody was told anything.
+    assert mark(db_cursor, order) == old and count(db_cursor, 'order_not_ready') == 0 and count(db_cursor, 'order_ready') == 1
+
+
+def test_confirming_again_after_the_release_ends_the_old_ready_and_starts_a_new_one_with_its_own_notices(client, db_cursor, all_on, order, monkeypatch):
+    one = left_from_before(client, order, monkeypatch)
+    old = mark(db_cursor, order)
+    [first_ready] = rows(db_cursor, kind='order_ready')
+    two = confirm(client, order, note='TEST confirmed again after the release').json()
     assert two['short_confirmation_id'] > one['short_confirmation_id']
     assert (two['ready_source'], two['short_waiting'], two['short_approval']) == ('pallets_short', True, None)
+    new = mark(db_cursor, order)
+    assert (new['ready'], new['ready_source']) == (True, 'pallets_short') and new['ready_at'] > old['ready_at']
+    assert ready_from_pallets.unconfirmed_short(db_cursor, order['id']) is False
+    # Luz: "no longer Ready" once for the Ready that ended, then the Ready short notice of the new confirmation.
+    [ended] = rows(db_cursor, kind='order_not_ready')
+    assert ended['source_key'] == f"order_not_ready:{order['id']}:{old['ready_at'].isoformat()}" and ended['recipient_name'] == 'Luz'
+    ready_told = rows(db_cursor, kind='order_ready')
+    assert len(ready_told) == 2 and ready_told[1]['source_key'] == f"order_ready:{order['id']}:{new['ready_at'].isoformat()}"
+    assert ready_told[1]['subject'] == first_ready['subject'] and 'Note: TEST confirmed again after the release' in ready_told[1]['body']
+    assert 'Nothing can be printed until you choose "Ship as it is"' in ready_told[1]['body']
+    # Waiting for the office like any other: locked until Luz or Michael choose, and once each from here on.
     assert look(client, order, 'Luz')['can_approve_short'] is True and code(bill(client, order)) == 'PRINT_LOCKED'
+    assert listed(client, order)['order_status']['code'] == 'ready_short_waiting'
+    look(client, order); detail(client, order); assert code(confirm(client, order)) == 'SHORT_ALREADY_CONFIRMED'
+    assert count(db_cursor, 'order_not_ready') == 1 and count(db_cursor, 'order_ready') == 2
+
+
+def test_at_the_door_confirming_again_after_the_release_sends_the_door_notice_of_the_new_confirmation(client, db_cursor, all_on, order, monkeypatch):
+    one = left_from_before(client, order, monkeypatch, papers=True)
+    assert count(db_cursor, 'order_short_at_door') == 2
+    two = confirm(client, order).json()
+    assert (two['ready_source'], two['short_at_door'], two['short_waiting']) == ('pallets_short', True, False)
+    told = rows(db_cursor, kind='order_short_at_door')
+    assert sorted(n['recipient_name'] for n in told) == ['Luz', 'Luz', 'Michael', 'Michael']
+    assert {n['source_key'] for n in told[2:]} == {f"order_short_at_door:{two['short_confirmation_id']}"}
+    assert count(db_cursor, 'order_not_ready') == 2                           # the first "off" before the release, and this one
+
+
+def test_any_other_save_of_the_order_after_the_release_takes_the_old_mark_off(client, db_cursor, all_on, order, monkeypatch):
+    left_from_before(client, order, monkeypatch)
+    old = mark(db_cursor, order)
+    page = add(client, order, 1, pallet_number=3).json()                      # the pallet comes back: the pallets match
+    assert page['ready_source'] == 'pallets'
+    take_off(client, order, pallet=1)
+    assert ready(db_cursor, order) == (False, None) and count(db_cursor, 'order_not_ready') == 1
+    assert mark(db_cursor, order)['ready_at'] is None and old['ready_at'] is not None
+
+
+def lose_door_notices(monkeypatch):
+    real = ready_short.person_notices.notify
+    monkeypatch.setattr(ready_short.person_notices, 'notify',
+                        lambda *a, **k: [] if k.get('kind') == 'order_short_at_door' else real(*a, **k))
+    return real
+
+
+def test_a_late_door_notice_is_not_sent_for_a_load_that_shipped_after_the_pallets_changed_again(client, db_cursor, all_on, order, shipping, key, monkeypatch):
+    add(client, order, 3)
+    add(client, order, 1, pallet_number=2)
+    print_both(client, order)
+    take_off(client, order, pallet=1)
+    real = lose_door_notices(monkeypatch)
+    assert confirm(client, order, note='TEST first').json()['short_at_door'] is True     # its notice could not be written
+    # The pallet is put back and taken off again; nobody confirms again; the papers are printed and the load ships.
+    add(client, order, 1, pallet_number=2)
+    assert take_off(client, order, pallet=1)['short_confirmed'] is None
+    print_both(client, order)
+    shipped = record(client, prepare(client, order, shipping, key, 75), key)
+    assert shipped.status_code == 200, shipped.text
+    monkeypatch.setattr(ready_short.person_notices, 'notify', real)
+    # That load did not go out on the first confirmation: its time and note are not sent late.
+    assert client.get('/sales/orders', headers=named('Luz')).status_code == 200
+    assert ready_short.recover_door_notices(main, db_cursor) == 0 and ready_short.door_reminders(db_cursor, None) == []
+    assert rows(db_cursor, kind='order_short_at_door') == []
+
+
+def test_a_late_door_notice_is_still_sent_when_the_pallets_changed_only_after_the_load_shipped(client, db_cursor, all_on, order, shipping, key, monkeypatch):
+    add(client, order, 3)
+    add(client, order, 1, pallet_number=2)
+    print_both(client, order)
+    take_off(client, order, pallet=1)
+    real = lose_door_notices(monkeypatch)
+    assert confirm(client, order, note='TEST shipped on this one').json()['short_at_door'] is True
+    print_both(client, order)
+    assert record(client, prepare(client, order, shipping, key, 75), key).status_code == 200
+    # A pallet line entered after the truck left (stored directly: the order is closed) changes nothing about that load.
+    db_cursor.execute("""INSERT INTO order_pallet_entries(sales_order_id, pallet_number, product_id, label_date, no_label_date, quantity, unit,
+                                                          case_size_lb, entered_by_actor_id, client_request_id)
+                         SELECT sales_order_id, 9, product_id, label_date, no_label_date, 1, unit, case_size_lb, entered_by_actor_id, 'TEST-late-490-0001'
+                         FROM order_pallet_entries WHERE sales_order_id=%s ORDER BY id LIMIT 1""", (order['id'],))
+    monkeypatch.setattr(ready_short.person_notices, 'notify', real)
+    assert ready_short.recover_door_notices(main, db_cursor) == 1
+    told = rows(db_cursor, kind='order_short_at_door')
+    assert sorted(n['recipient_name'] for n in told) == ['Luz', 'Michael'] and all('Note: TEST shipped on this one' in n['body'] for n in told)

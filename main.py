@@ -15577,6 +15577,9 @@ def list_sales_orders(
             short_approval_on = ready_by_pallets and ready_short.active(cur)
             missing_notices = []
             for order in orders:
+                # Issue 490: a "Ready, short" mark whose confirmation no longer stands is shown as not Ready.
+                if order.get("ready_source") == ready_short.SHORT and ready_from_pallets.unconfirmed_short(cur, order["order_id"]):
+                    order.update(ready=False, ready_at=None, ready_by=None, ready_source=None)
                 order.update(ready_short.of_order(cur, order["order_id"], order.get("state"), order.get("ready_source"), later=missing_notices)
                              if short_approval_on else {"short_waiting": False, "short_approval": None, "short_at_door": False})
                 # Card B27: the one status, with its words. The pages print these and keep no words of their own.
@@ -16781,6 +16784,9 @@ def get_sales_order(order_id: int = Depends(resolve_order_id), _: bool = Depends
             order["ready_by"] = row["ready_by"]
             order["ready_note"] = row["ready_note"]
             order["ready_source"] = row["ready_source"] if row["ready"] else None
+            # Issue 490: a "Ready, short" mark whose confirmation no longer stands is shown as not Ready.
+            if order["ready_source"] == ready_short.SHORT and ready_from_pallets.unconfirmed_short(cur, order_id):
+                order.update(ready=False, ready_at=None, ready_by=None, ready_source=None)
             # Card B65: a "Ready, short" order waits for the office's "ship as it is" (migration 131).
             order["ready_short_approval"] = ready_by_pallets and ready_short.active(cur)
             order.update(ready_short.of_order(cur, order_id, row["state"], order["ready_source"])

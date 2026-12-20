@@ -166,6 +166,22 @@ def source_of(cur, so_number):
     return True, row['ready_source'] if row else None
 
 
+def unconfirmed_short(cur, order_id):
+    """True when the Ready mark of an open order says "going out short" while no confirmation stands for its
+    pallets now. `sync` runs in every save, so this is a mark from before the rule of 2026-12-20 (issue 490:
+    a confirmation ends when a pallet line is entered after it) or one whose `sync` failed. Readers that act
+    on "Ready, short" ask here and treat such an order as short and not confirmed: not Ready. The mark itself
+    is corrected by the next save of the order (`sync`), and Luz is told then. Reads only; False while the
+    rule is off and on any fault (in a savepoint), so no page fails because of it."""
+    def work():
+        if not active(cur):
+            return False
+        cur.execute("""SELECT 1 FROM sales_orders so JOIN sales_order_flags f ON f.so_number = so.order_number
+                       WHERE so.id = %s AND so.state = 'open' AND f.ready AND f.ready_source = 'pallets_short'""", (order_id,))
+        return cur.fetchone() is not None and wanted(cur, order_id)[0] is None
+    return quietly(cur, f'reading the going out short of order {order_id}', work) is True
+
+
 def _amount(value, unit):
     n = pallet_entry._num(value)
     one = n == '1'

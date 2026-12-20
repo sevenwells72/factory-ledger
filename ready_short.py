@@ -415,7 +415,10 @@ def recover_door_notices(api, cur):
     """Write the door notices that are missing, from the saved confirmations. A confirmation is taken when it
     is its order's last one, not older than DOOR_RECOVERY_DAYS, without an office approval, a door case by
     `at_door` (read from saved records only), and either still the confirmation of the order's comparison now
-    or followed by a shipment of the order that stands (the order went out on it; it may be closed by now).
+    or followed by a shipment of the order that stands, with no pallet line entered or taken out between the
+    confirmation and that shipment (the order went out on it; it may be closed by now). A load that shipped
+    after the pallets changed again did not go out on this confirmation (issue 490): its time and note are
+    not sent.
     Nothing but notices is written: no confirmation, Ready mark or lock is touched, and never the "waiting"
     notice. Each in a savepoint; a read of the orders list never fails because of it. Returns how many
     confirmations got a notice."""
@@ -440,7 +443,14 @@ def recover_door_notices(api, cur):
                     cur.execute("""SELECT 1 FROM shipments s JOIN shipment_lines sl ON sl.shipment_id = s.id
                                    JOIN ledger_current_transactions t ON t.id = sl.transaction_id AND t.effective_status = 'posted'
                                    JOIN order_pallet_confirmations c ON c.id = %s
-                                   WHERE s.sales_order_id = %s AND s.created_at >= c.confirmed_at LIMIT 1""", (k['id'], k['sales_order_id']))
+                                   WHERE s.sales_order_id = %s AND s.created_at >= c.confirmed_at
+                                     AND NOT EXISTS (SELECT 1 FROM order_pallet_entries e
+                                                     WHERE e.sales_order_id = s.sales_order_id
+                                                       AND e.entered_at > c.confirmed_at AND e.entered_at <= s.created_at)
+                                     AND NOT EXISTS (SELECT 1 FROM order_pallet_removals r JOIN order_pallet_entries e ON e.id = r.entry_id
+                                                     WHERE e.sales_order_id = s.sales_order_id
+                                                       AND r.removed_at > c.confirmed_at AND r.removed_at <= s.created_at)
+                                   LIMIT 1""", (k['id'], k['sales_order_id']))
                     if not cur.fetchone():
                         return False              # the pallets moved on and nothing left on this confirmation
                 before = len(_door_untold(cur, k['id']))
