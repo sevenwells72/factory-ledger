@@ -14297,7 +14297,9 @@ SALES_ORDER_READINESS_SQL = """
                 (to_jsonb(product)->>'needs_yoshon')::boolean OR
                 ((to_jsonb(product)->>'needs_yoshon') IS NOT NULL AND
                  (product.kosher_tier='extra_kosher' OR btrim(product.brand) IN ('Sunshine','Setton')))) AS needs_yoshon,
-               COALESCE(sof.ready, false) AS order_ready,
+               -- Ready orders come first in the count. A "Ready, short" mark whose confirmation no longer
+               -- stands (issue 490, `ready_from_pallets.unconfirmed_short_ids`, passed in) is not Ready.
+               (COALESCE(sof.ready, false) AND NOT (so.id = ANY(%s::integer[]))) AS order_ready,
                GREATEST(0, sol.quantity_lb - COALESCE(se.shipped_effective_lb, 0))
                    AS remaining_lb,
                COALESCE(abl.allocated_lb, 0) AS allocated_lb,
@@ -14599,14 +14601,23 @@ def _line_readiness(row: dict) -> dict:
     }
 
 
-def _load_sales_order_readiness(cur, order_rows: list) -> tuple[dict, dict]:
-    """Return ({order_id: readiness}, {line_id: readiness}) without writes."""
+def _load_sales_order_readiness(cur, order_rows: list, not_ready=None) -> tuple[dict, dict]:
+    """Return ({order_id: readiness}, {line_id: readiness}) without writes.
+
+    `not_ready`: leave it out. Only a caller that reads nothing but the pounds shipped from the answer, and
+    has already read the order's "going out short" for the same answer, passes an empty list (the one status
+    of the Pallets page, `order_status.read`): the marks are then not read a second time."""
     if not order_rows:
         return {}, {}
     order_ids = [int(row["id"]) for row in order_rows]
     held = stock_check.held_lot_ids(cur)
     regular_only = sorted(set(kosher_oats.regular_output_ids(cur)) - set(held))
-    cur.execute(SALES_ORDER_READINESS_SQL, (order_ids, regular_only, held, BALANCE_EPSILON))
+    # Issue 490: the open orders marked "Ready, short" with no standing confirmation, of ALL competing orders
+    # (not only the ones asked for), read once: they take their place in the count by date, like any order
+    # that is not Ready. Empty in the usual case, and the count is then exactly what it was.
+    if not_ready is None:
+        not_ready = sorted(ready_from_pallets.unconfirmed_short_ids(cur))
+    cur.execute(SALES_ORDER_READINESS_SQL, (order_ids, regular_only, held, not_ready, BALANCE_EPSILON))
     inputs = cur.fetchall()
 
     order_meta = {int(row["id"]): row for row in order_rows}

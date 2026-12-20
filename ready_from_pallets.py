@@ -180,7 +180,8 @@ def unconfirmed_short_ids(cur, order_ids=None):
       * pallets or orders changed while the rule (130) was switched off, then switched on again.
     Every reader that ACTS on Ready asks here (or `unconfirmed_short`) and treats such an order as short and
     not confirmed, that is not Ready: the pages and the one status, the papers prompt, the pickup email, the
-    Ready check (list and answer), the "Ready, waiting" reminder and the short-by-date notice. The mark
+    Ready check (list and answer), the "Ready, waiting" reminder, the short-by-date notice and the stock
+    count behind "Short N lb" (`main._load_sales_order_readiness`: Ready orders are counted first). The mark
     itself is corrected by the next save of the order, and Luz is told then ("no longer Ready").
 
     Reads only. One query finds the orders marked "Ready, short" (usually none or a few); only those are
