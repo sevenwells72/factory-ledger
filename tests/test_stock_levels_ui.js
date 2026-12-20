@@ -74,3 +74,11 @@ test('a failed read hides Low stock, and an obsolete response cannot reveal it',
   await h.refresh({ stock_levels_available: true }, { current: false });
   assert.equal(h.link.hidden, true);
 });
+
+test('an item with no level reads "none set", never an amount FL does not use (issue 490, item 7)', () => {
+  const page = fs.readFileSync('dashboard/stock-levels.js', 'utf8');
+  assert.doesNotMatch(page, /\?100:/);
+  assert.match(page, /const none=row\.current===null\|\|row\.current===undefined;/);
+  assert.match(page, /'Current amount: '\+\(none\?'none set':row\.current\),'Cantidad actual: '\+\(none\?'sin definir':row\.current\)/);
+  assert.match(fs.readFileSync('dashboard/stock-levels.html', 'utf8'), /stock-levels\.js\?v=2"/);
+});
