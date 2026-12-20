@@ -572,3 +572,82 @@ test('without the shipment check the same words are a plain note on the ticket: 
   assert.equal(h.find(node=>node.dataset.warning==='SHIP_NOT_AS_PALLETS'),undefined);assert.equal(h.button('Record').disabled,false);
   assert.equal(h.find(node=>node.dataset.palletsAgain!==undefined),undefined);
 });
+// Issue 490 item 2: the "no photo yet" box is not shown once the draft holds the photo it asks for.
+// FL's own words for the two warnings (ship_proof.py, receive_matching.py); neither needs a tick.
+const shipProof={code:'SHIP_PROOF_REQUIRED',requires_ack:false,message:'Attach a photo of the signed BOL, pickup receipt or packing slip, or choose "No signed copy" and type what happened. Nothing was recorded.',message_es:'Adjunta una foto del BOL, recibo de recogida o nota de empaque firmados, o elige "Sin copia firmada" y escribe qué pasó. No se registró nada.'};
+const receivePhoto={code:'RECEIVE_PHOTO_REQUIRED',requires_ack:false,message:'No photo attached. Add the photo of the BOL.',message_es:'Sin foto. Agrega la foto del BOL.'};
+const otherDay={code:'NOT_SAME_DAY',requires_ack:true,message:'Shipped on another day.',message_es:'Enviado otro día.'};
+const unmatched={code:'DELIVERY_UNMATCHED',requires_ack:false,message:'No order chosen.',message_es:'No se eligió pedido.'};
+const photoDraft=(path,warnings,extra={})=>harness({path,photoKind:'bol',result:{receipt_number:'SHP-261220-001',success:true},onPrepare:()=>({warnings}),...extra});
+const box=(h,code)=>h.find(node=>node.dataset.warning===code),shown=(h,code)=>box(h,code).parent.hidden!==true;
+const sent=async h=>{await h.button(h.ui.lang==='es'?'Registrar':'Record').onclick();return h.requests.at(-1).body;};
+for(const language of ['en','es'])test(`Ship: a photo attached on the form hides the "attach a photo" box and Record sends what an unticked box sent, in ${language}`,async()=>{
+  const h=await photoDraft('/ship/prepare',[shipProof,otherDay],{language,initialAttachment:{attachment_id:88,kind:'bol'}});
+  assert.equal(shown(h,'SHIP_PROOF_REQUIRED'),false);assert.equal(shown(h,'NOT_SAME_DAY'),true,'every other box stays');
+  assert.ok(h.find(node=>node.textContent===(language==='es'?'Foto adjunta':'Photo attached')));
+  box(h,'NOT_SAME_DAY').checked=true;
+  assert.deepEqual(await sent(h),{payload_hash:'hash-1',acknowledged_warnings:['NOT_SAME_DAY'],attachment_ids:[88]});
+});
+test('Ship: with no photo the box is there as before, ticked or not, and Record sends the tick as before',async()=>{
+  const plain=await photoDraft('/ship/prepare',[shipProof]);assert.equal(shown(plain,'SHIP_PROOF_REQUIRED'),true);
+  assert.deepEqual(await sent(plain),{payload_hash:'hash-1',acknowledged_warnings:[]});
+  const ticked=await photoDraft('/ship/prepare',[shipProof]);box(ticked,'SHIP_PROOF_REQUIRED').checked=true;
+  assert.deepEqual(await sent(ticked),{payload_hash:'hash-1',acknowledged_warnings:['SHIP_PROOF_REQUIRED']});
+});
+test('Ship: a photo added on the draft hides the box at once; a tick made before it is not sent',async()=>{
+  const h=await photoDraft('/ship/prepare',[shipProof,otherDay]);box(h,'SHIP_PROOF_REQUIRED').checked=true;box(h,'NOT_SAME_DAY').checked=true;
+  const photo=h.find(node=>node.type==='file');photo.files=[{name:'signed.png'}];await photo.onchange();
+  assert.equal(shown(h,'SHIP_PROOF_REQUIRED'),false);assert.equal(box(h,'SHIP_PROOF_REQUIRED').checked,false);assert.equal(shown(h,'NOT_SAME_DAY'),true);
+  assert.deepEqual(await sent(h),{payload_hash:'hash-1',acknowledged_warnings:['NOT_SAME_DAY'],attachment_ids:[91]});
+});
+test('Ship: a photo that did not upload leaves the box',async()=>{
+  const h=await photoDraft('/ship/prepare',[shipProof]);h.ui.upload=async()=>{throw Error('offline');};
+  const photo=h.find(node=>node.type==='file');photo.files=[{name:'signed.png'}];await photo.onchange();
+  assert.equal(shown(h,'SHIP_PROOF_REQUIRED'),true);assert.equal('attachment_ids' in await sent(h),false);
+});
+for(const language of ['en','es'])test(`Receive: the BOL photo hides the "no photo attached" box; the other notes keep their boxes, in ${language}`,async()=>{
+  const h=await photoDraft('/receive/prepare',[unmatched,receivePhoto],{language,initialAttachment:{attachment_id:88,kind:'bol'}});
+  assert.equal(shown(h,'RECEIVE_PHOTO_REQUIRED'),false);assert.equal(shown(h,'DELIVERY_UNMATCHED'),true);
+  assert.deepEqual(await sent(h),{payload_hash:'hash-1',acknowledged_warnings:[],attachment_ids:[88]});
+});
+test('Receive: "No paperwork came" with any photo hides the box',async()=>{
+  const h=await photoDraft('/receive/prepare',[receivePhoto],{photoKind:'lot_tag',payload:{no_paperwork_note:'Driver had no papers'},initialAttachment:{attachment_id:88,kind:'lot_tag'}});
+  assert.equal(shown(h,'RECEIVE_PHOTO_REQUIRED'),false);
+});
+test('Receive: a lot-tag photo where FL still wants the BOL keeps the box; changing the photo to BOL hides it',async()=>{
+  const h=await photoDraft('/receive/prepare',[receivePhoto],{photoKind:'lot_tag',initialAttachment:{attachment_id:88,kind:'lot_tag'},initialPhoto:{name:'label.png'}});
+  assert.equal(shown(h,'RECEIVE_PHOTO_REQUIRED'),true,'FL will still open a "photo missing" item, so it still says so');
+  const type=h.find(node=>node.name==='draft_photo_kind');type.value='bol';await type.onchange();
+  assert.equal(shown(h,'RECEIVE_PHOTO_REQUIRED'),false);assert.deepEqual((await sent(h)).attachment_ids,[91]);
+});
+test('Receive: with no photo the box is there as before, and one added on the draft as BOL hides it',async()=>{
+  const h=await photoDraft('/receive/prepare',[receivePhoto]);assert.equal(shown(h,'RECEIVE_PHOTO_REQUIRED'),true);
+  const photo=h.find(node=>node.type==='file');photo.files=[{name:'bol.png'}];await photo.onchange();
+  assert.deepEqual(h.uploads.map(u=>u.kind),['bol']);assert.equal(shown(h,'RECEIVE_PHOTO_REQUIRED'),false);
+});
+test('a photo warning FL does need a tick for is never hidden, and its tick is sent',async()=>{
+  const h=await photoDraft('/ship/prepare',[{...shipProof,requires_ack:true}],{initialAttachment:{attachment_id:88,kind:'bol'}});
+  assert.equal(shown(h,'SHIP_PROOF_REQUIRED'),true);box(h,'SHIP_PROOF_REQUIRED').checked=true;
+  assert.deepEqual((await sent(h)).acknowledged_warnings,['SHIP_PROOF_REQUIRED']);
+});
+// Issue 490 item 8: after a new order is recorded the screen shows the order number (SO-...) with the receipt number (ORD-...).
+const orderResult={success:true,receipt_number:'ORD-261220-001',order_id:5,order_number:'SO-261220-001'};
+const recordedLine=h=>h.find(node=>node.tag==='p'&&node.children.some(child=>child.tag==='a'&&child.textContent==='ORD-261220-001'));
+const text=node=>node.textContent+node.children.map(text).join('');
+for(const language of ['en','es'])test(`a recorded new order shows the order number beside the receipt number in ${language}`,async()=>{
+  const spanish=language==='es',h=await harness({path:'/sales/orders/prepare',language,result:orderResult});await h.button(spanish?'Registrar':'Record').onclick();
+  const line=recordedLine(h);assert.equal(text(line),spanish?'Registrado — recibo ORD-261220-001 · Número de pedido SO-261220-001':'Recorded — receipt ORD-261220-001 · Order number SO-261220-001');
+  const also=h.find(node=>node.dataset.orderNumber!==undefined);assert.equal(also.parent,line,'on the same line as the receipt number');
+  assert.deepEqual(also.children.map(node=>[node.tag,node.textContent]),[['strong','SO-261220-001']]);
+  h.switchLanguage(spanish?'en':'es');assert.equal(text(line),spanish?'Recorded — receipt ORD-261220-001 · Order number SO-261220-001':'Registrado — recibo ORD-261220-001 · Número de pedido SO-261220-001');
+  assert.equal(h.requests.length,2,'prepare and Record only: nothing more is asked of FL');assert.deepEqual(h.requests.at(-1).body,{payload_hash:'hash-1',acknowledged_warnings:[]});
+});
+test('an order approved from an uploaded customer PO shows its order number too',async()=>{
+  const h=await harness({path:'/sales/orders/extract/approve/prepare',result:orderResult});await h.button('Record').onclick();
+  assert.equal(text(recordedLine(h)),'Recorded — receipt ORD-261220-001 · Order number SO-261220-001');
+});
+test('no order number when FL sent none, and never on another entry type',async()=>{
+  const none=await harness({path:'/sales/orders/prepare',result:{success:true,receipt_number:'ORD-261220-001'}});await none.button('Record').onclick();
+  assert.equal(none.find(node=>node.dataset.orderNumber!==undefined),undefined);assert.equal(text(recordedLine(none)),'Recorded — receipt ORD-261220-001');
+  for(const path of ['/ship/prepare','/sales/orders/5/lines/prepare','/sales/orders/5/status/prepare']){const h=await harness({path,result:orderResult});await h.button('Record').onclick();assert.equal(h.find(node=>node.dataset.orderNumber!==undefined),undefined,path);}
+});

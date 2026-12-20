@@ -114,7 +114,22 @@
   if (typeof module !== 'undefined') module.exports = exports;
   if (!root.document) return;
   const $ = id => document.getElementById(id);
-  let language = localStorage.getItem('fl-assistant-language') || 'en';
+  // Issue 490 item 6: the language button sets one language for this phone or computer
+  // ('fl-language', shared with every other page). The Assistant still follows the language of
+  // the conversation, and keeps that in its own key as before, without changing the other pages.
+  // Storage that is missing or blocked never stops the page.
+  const savedLanguage = () => {
+    for (const key of ['fl-language', 'fl-assistant-language']) {
+      try { const value = localStorage.getItem(key); if (value === 'en' || value === 'es') return value; } catch (_) {}
+    }
+    return 'en';
+  };
+  const rememberLanguage = (value, device = false) => {
+    for (const key of device ? ['fl-language', 'fl-assistant-language'] : ['fl-assistant-language']) {
+      try { localStorage.setItem(key, value); } catch (_) {}
+    }
+  };
+  let language = savedLanguage();
   let credential = '', session = '', actor = null, sessionStore = '', busy = false, attachments = [], retryTurn = null;
   let lastIntent = '', held = false, recorder = null, stream = null, recordingTimer = null, micStarting = false;
   let lastTurnAt = null;
@@ -628,7 +643,7 @@
     form.append(label, input, search); node.append(list, form);
   }
   function renderCard(card, sourceText) {
-    if (card.language === 'en' || card.language === 'es') { language = card.language; localStorage.setItem('fl-assistant-language', language); applyLanguage(); }
+    if (card.language === 'en' || card.language === 'es') { language = card.language; rememberLanguage(language); applyLanguage(); }
     if (card.supersedes_draft_id) {
       const previous = drafts.get(card.supersedes_draft_id);
       if (previous) {
@@ -747,7 +762,7 @@
     closePhoneMenu();
     if (typeof requestText === 'string') {
       language = /[¿]|\bhoy\b|entradas|registr[ée]/i.test(requestText) ? 'es' : 'en';
-      localStorage.setItem('fl-assistant-language', language); applyLanguage();
+      rememberLanguage(language); applyLanguage();
     }
     setBusy(true); notice('');
     divider(new Date().toISOString());
@@ -963,7 +978,7 @@
     try { const result = await api('/assistant/session'); localStorage.setItem(sessionStore, result.session_id); location.reload(); }
     catch (error) { notice(errorText(error, language)); setBusy(false); }
   });
-  $('language').addEventListener('click', () => { language = language === 'en' ? 'es' : 'en'; localStorage.setItem('fl-assistant-language', language); applyLanguage(); });
+  $('language').addEventListener('click', () => { language = language === 'en' ? 'es' : 'en'; rememberLanguage(language, true); applyLanguage(); });
   const menu = $('header-menu'), desktopMenu = root.matchMedia?.('(min-width: 601px)');
   if (menu && desktopMenu) {
     const fitMenu = () => { menu.open = desktopMenu.matches; };

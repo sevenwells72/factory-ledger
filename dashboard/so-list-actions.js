@@ -113,6 +113,8 @@
       currentDialog = null;
     }
     let lang = options.lang || root.FLLedger?.lang;
+    // Issue 490 item 6: the language this phone or computer remembers, then the tab's own.
+    if (!lang) { try { lang = localStorage.getItem('fl-language'); } catch (_) {} }
     if (!lang) { try { lang = sessionStorage.getItem('fl-ledger-language'); } catch (_) {} }
     lang ||= document.documentElement.lang || 'en';
     const t = (en, es) => pick(en, es, lang);
