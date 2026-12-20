@@ -423,3 +423,104 @@ def test_a_late_door_notice_is_still_sent_when_the_pallets_changed_only_after_th
     assert ready_short.recover_door_notices(main, db_cursor) == 1
     told = rows(db_cursor, kind='order_short_at_door')
     assert sorted(n['recipient_name'] for n in told) == ['Luz', 'Michael'] and all('Note: TEST shipped on this one' in n['body'] for n in told)
+
+
+# ---------------------------------------------------------------------------
+# Review round 2: every reader that ACTS on Ready leaves such a mark out; the product edit path
+# ---------------------------------------------------------------------------
+def another_case_weight(cur, order, lb=50):
+    """The product is edited (the product update route runs no Ready sync): 25 lb cases become 50 lb cases, so
+    4 ordered / 3 on the pallets reads 2 ordered / 1.5 on the pallets and the confirmed comparison is gone."""
+    cur.execute('UPDATE products SET case_size_lb=%s WHERE id=%s', (lb, order['food']))
+
+
+def aged(cur, order, days=10):
+    cur.execute('''UPDATE sales_order_flags SET ready_at = ready_at - make_interval(days => %s)
+                   WHERE so_number=(SELECT order_number FROM sales_orders WHERE id=%s)''', (days, order['id']))
+
+
+def test_a_product_edit_after_release_leaves_a_mark_that_reads_as_not_ready(client, db_cursor, all_on, order):
+    add(client, order, 3)
+    assert confirm(client, order).json()['ready_source'] == 'pallets_short'
+    assert ready_from_pallets.unconfirmed_short_ids(db_cursor) == set()
+    another_case_weight(db_cursor, order)
+    assert ready(db_cursor, order) == (True, 'pallets_short')                 # no sync ran: the mark is left behind
+    assert ready_from_pallets.unconfirmed_short_ids(db_cursor) == {order['id']}
+    assert ready_from_pallets.unconfirmed_short_ids(db_cursor, [order['id'] + 1000]) == set()
+    seen, shown = look(client, order), detail(client, order)
+    assert (seen['status'], seen['short_confirmed'], seen['ready_source'], seen['order_status']['code']) == ('short', None, None, 'open')
+    assert (shown['ready'], shown['ready_source'], shown['order_status']['code'], shown['papers_prompt']) == (False, None, 'open', False)
+    assert listed(client, order)['ready'] is False
+    # The next save of the order corrects the mark and Luz is told once.
+    assert confirm(client, order).json()['ready_source'] == 'pallets_short'
+    assert count(db_cursor, 'order_not_ready') == 1 and count(db_cursor, 'order_ready') == 2
+    assert ready_from_pallets.unconfirmed_short_ids(db_cursor) == set()
+
+
+def test_the_ready_waiting_reminder_leaves_out_a_mark_with_no_standing_confirmation(client, db_cursor, all_on, order, shipping, key, monkeypatch):
+    today = main.get_plant_now().date()
+    whole = make_order(client, db_cursor, shipping, key)                      # Ready, the pallets match
+    assert add(client, whole, 4).json()['ready_source'] == 'pallets'
+    confirmed = make_order(client, db_cursor, shipping, key)                  # Ready short, and the confirmation stands
+    add(client, confirmed, 3)
+    assert confirm(client, confirmed).json()['ready_source'] == 'pallets_short'
+    left_from_before(client, order, monkeypatch)                              # Ready short on a confirmation that came back
+    for o in (whole, confirmed, order):
+        aged(db_cursor, o)
+    numbers = {}
+    for name, o in (('whole', whole), ('confirmed', confirmed), ('stale', order)):
+        db_cursor.execute('SELECT order_number FROM sales_orders WHERE id=%s', (o['id'],))
+        numbers[name] = db_cursor.fetchone()['order_number']
+    [notice] = order_notices.ready_reminders(db_cursor, today)
+    assert notice['to'] == ['Luz'] and notice['subject'] == '2 orders have been Ready for more than 3 working days'
+    assert numbers['whole'] in notice['body'] and numbers['confirmed'] in notice['body']
+    assert numbers['stale'] not in notice['body'] and numbers['stale'] not in notice['body_es']
+    # Confirmed again, the order is Ready from that moment: not three working days yet.
+    assert confirm(client, order).status_code == 201
+    [notice] = order_notices.ready_reminders(db_cursor, today)
+    assert notice['subject'].startswith('2 orders') and numbers['stale'] not in notice['body']
+    # A product edit after the release: every order of this product with a short confirmation loses it.
+    another_case_weight(db_cursor, order)                                     # all three use this product: all three marks fall
+    assert ready_from_pallets.unconfirmed_short_ids(db_cursor) == {confirmed['id'], order['id']}
+    [notice] = order_notices.ready_reminders(db_cursor, today)
+    assert notice['subject'] == '1 order has been Ready for more than 3 working days' and numbers['whole'] in notice['body']
+
+
+def test_the_ready_check_neither_lists_nor_records_an_answer_for_such_an_order(client, db_cursor, all_on, order, shipping, key):
+    from tests.test_ready_check import UP as UP_CHECK, look as check_list, say
+    db_cursor.execute(UP_CHECK.read_text())
+    valid = make_order(client, db_cursor, shipping, key)
+    add(client, valid, 3)
+    confirm(client, valid)
+    add(client, order, 3)
+    confirm(client, order)
+    assert {o['id'] for o in check_list(client)['orders']} >= {order['id'], valid['id']}
+    assert say(client, order, 'in_ready_area').status_code == 201
+    # A change to the order that ran no sync (stored directly): the confirmed comparison is gone, the mark stays.
+    db_cursor.execute('UPDATE sales_order_lines SET quantity_lb = quantity_lb + 25 WHERE id=%s', (order['line']['id'],))   # no sync ran
+    assert ready_from_pallets.unconfirmed_short_ids(db_cursor) == {order['id']}
+    listed_now = {o['id'] for o in check_list(client)['orders']}
+    assert order['id'] not in listed_now and valid['id'] in listed_now
+    refused = say(client, order, 'shipped')
+    assert refused.status_code == 409 and code(refused) == 'ORDER_NOT_READY'
+    assert say(client, valid, 'in_ready_area').status_code == 201
+    db_cursor.execute('SELECT count(*) AS n FROM ready_order_checks WHERE sales_order_id=%s', (order['id'],))
+    assert db_cursor.fetchone()['n'] == 1
+
+
+def test_the_short_by_date_notice_counts_such_an_order_as_not_ready(client, db_cursor, all_on, order, shipping, key, monkeypatch):
+    import stock_check
+    today = main.get_plant_now().date()
+    valid = make_order(client, db_cursor, shipping, key)
+    add(client, valid, 3)
+    confirm(client, valid)
+    left_from_before(client, order, monkeypatch)
+    db_cursor.execute('UPDATE sales_orders SET requested_ship_date=%s WHERE id IN (%s,%s)', (today, order['id'], valid['id']))
+    item = {'product_id': order['food'], 'product': 'TEST product', 'to_ship_lb': 100, 'short_lb': 25, 'next_delivery': None}
+    monkeypatch.setattr(stock_check, 'short_orders', lambda api, cur: {order['id']: [item], valid['id']: [item]})
+    found = order_notices.short_by_date_reminders(main, db_cursor, today)
+    text = ' '.join(n['body'] + n.get('source_key', '') for n in found)
+    db_cursor.execute('SELECT id, order_number FROM sales_orders WHERE id IN (%s,%s)', (order['id'], valid['id']))
+    number = {r['id']: r['order_number'] for r in db_cursor.fetchall()}
+    assert found and number[order['id']] in text                              # not Ready: Luz is told it is short for its date
+    assert number[valid['id']] not in text                                    # Ready (short, confirmed): left out as before
