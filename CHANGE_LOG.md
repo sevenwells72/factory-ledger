@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-19 19:00 — After packing entry (181) is switched off, part-used crumb bag links already recorded keep showing in recall, holds and reconciliation (issue 472)
+- **File(s) changed:** `packing_day.py`, `reconciliation.py`, `test_packing_day.py`
+- **What changed:** The 0 lb trace line of a signed bag-count Pack no longer loses its meaning when switch 181 is removed: forward and backward recall, hold spreading and the daily reconciliation keep reading it. New bag entries and the printed-date lookup stay refused while off. No posting, floor step or stock changes; nothing differs while 181 is on. The test that expected the links to disappear now expects them to stay and checks that a new bag entry is refused.
+- **Why:** Michael's answer on issue 472 (December 19, 6:53 PM): keep them, the behaviour at 52acee2b. A recall during a rollback must not miss the first day's cases.
+
+---
+
 ## 2026-12-19 18:57 — The 23 clearer staff sentences Michael approved (issue 479), put back as their own pull request
 - **File(s) changed:** `ledger-ui.js`, `dashboard.js`, `order-confirmation.js`, `order-drafts.js`, `purchase-requests.js`, `ready-check.js`, `receipt.js`, `receive-extras.js`, `supplier-joins.js`, `wrong-lot.js`, `pack_lot_list.py`, `wrong_lot.py`, `dashboard pages (script versions)`, `tests (new words and version numbers)`
 - **What changed:** Puts back exactly the English and Spanish wording of pull request 444 (with 449) that release group 461 had taken out in e7a35f33: 23 sentences on receipts, purchases, order drafts, the Ready check, supplier joins, the wrong-lot correction and the Pack split note. No behaviour changes. Each changed script gets a new version number on every page; tests follow the new words and numbers.

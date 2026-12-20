@@ -326,8 +326,14 @@ def test_open_bag_is_traced_until_finished(client, actors, db_cursor, items, tur
         facts = db_cursor.fetchone()['payload']
         assert facts['specification']['daily_pack']['partial_lots'] == [lot_id]
         db_cursor.execute(DOWN.read_text())
-        check(50, 5, {second: 50}, lookup=False)
-        assert recorded_partial() is None
+        # Michael, issue 472: after a switch-off the recorded link still shows in recall both
+        # ways and in reconciliation; only new bag entries and the printed-date lookup stop.
+        check(50, 5, {first: 0, second: 50}, lookup=False)
+        assert recorded_partial() == [lot_id]
+        again = client.post('/pack/prepare', headers=headers(key),
+                            json=body("pack", items) | dict(cases=1, emptied_bags=[dict(lot_id=lot_id, bags=0)]))
+        assert again.status_code == 409, again.text
+        assert_off(again.json()['detail'])
         refused = client.get('/entry/packed?day='+opened['daily_pack']['day'], headers=headers(key))
         assert refused.status_code == 409
         assert_off(refused.json()['detail'])
