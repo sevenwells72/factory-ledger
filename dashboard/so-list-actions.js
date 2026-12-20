@@ -113,7 +113,12 @@
       currentDialog = null;
     }
     let lang = options.lang || root.FLLedger?.lang;
-    if (!lang) { try { lang = sessionStorage.getItem('fl-ledger-language'); } catch (_) {} }
+    // Issue 490 item 6: the language this phone or computer remembers, then the tab's own. Only
+    // en or es counts: any other stored value is passed over, so the next place is still asked.
+    for (const [store, key] of [['localStorage', 'fl-language'], ['sessionStorage', 'fl-ledger-language']]) {
+      if (lang) break;
+      try { const value = root[store].getItem(key); if (value === 'en' || value === 'es') lang = value; } catch (_) {}
+    }
     lang ||= document.documentElement.lang || 'en';
     const t = (en, es) => pick(en, es, lang);
     const titleFor = action => t(...TITLES[action]);
