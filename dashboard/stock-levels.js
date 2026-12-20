@@ -24,8 +24,9 @@
       for(const row of items){
         const box=ui.el('article',undefined,list);box.className='notice-item';
         ui.el('h2',row.name+' · '+row.unit,box);
-        const current=row.current??(row.type==='ingredient'?100:'—');
-        ui.el('p',ui.t('Current amount: '+current,'Cantidad actual: '+current),box);
+        // No level means no warning (issue 490, item 7): say so instead of showing an amount FL does not use.
+        const none=row.current===null||row.current===undefined;
+        ui.el('p',ui.t('Current amount: '+(none?'none set':row.current),'Cantidad actual: '+(none?'sin definir':row.current)),box);
         if(row.proposal)ui.el('p',ui.t('Waiting for approval: '+row.proposed,'Pendiente de aprobación: '+row.proposed),box);
         if(!owner&&row.proposal)continue;
         const label=ui.el('label',owner?ui.t('Amount to approve','Cantidad para aprobar'):ui.t('Proposed amount','Cantidad propuesta'),box);

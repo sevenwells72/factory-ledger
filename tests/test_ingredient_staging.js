@@ -55,3 +55,38 @@ test('staging requires a coconut label and submits only weekly differences', asy
     assert.deepEqual(count.differences,[{lot_id:5,bag_label:'B',counted_lb:'0',reason:'Empty bag'}]);
   } finally {await browser.close();}
 });
+
+test('the lot list shows only lots with pounds in the book or in staging; a search finds every lot (issue 490, item 5)', async () => {
+  const browser = await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL || 'chrome'});
+  try {
+    const page = await browser.newPage({viewport:{width:390,height:844}});
+    await page.route('http://localhost/**', r=>r.fulfill({contentType:'text/html',body:'<main></main>'}));
+    await page.goto('http://localhost/');
+    await page.addScriptTag({path:'dashboard/ingredient-staging.js'});
+    await page.evaluate(()=>{
+      window.ingredientStaging({
+        el(tag,text,parent){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;parent.append(el);return el;},
+        t:en=>en,
+        async request(){
+          return {available:true,can_stage:true,lots:[
+            {name:'Flour',id:1,lot_code:'IN-BOOK',staged_lb:0,book_lb:'40.0000'},
+            {name:'Flour',id:2,lot_code:'EMPTY',staged_lb:0,book_lb:'0.0000'},
+            {name:'Flour',id:3,lot_code:'BELOW',staged_lb:0,book_lb:-5},
+            {name:'Sugar',id:4,lot_code:'STAGED-ONLY',staged_lb:12,book_lb:0}
+          ]};
+        }
+      },document.querySelector('main'),()=>{});
+    });
+    await page.getByText('Ingredient staging',{exact:true}).click();
+    await page.getByText('Search to find any other lot',{exact:false}).waitFor();
+    const values=()=>page.locator('select').first().locator('option').evaluateAll(o=>o.map(x=>x.value));
+    assert.deepEqual(await values(),['','1','4']);
+    await page.getByRole('searchbox').fill('flour');
+    assert.deepEqual(await values(),['','1','2','3']);
+    await page.getByRole('searchbox').fill('empty');
+    assert.deepEqual(await values(),['','2']);
+    await page.locator('select').first().selectOption('2');          // a lot FL reads as empty can still be chosen
+    await page.getByRole('searchbox').fill('');
+    assert.deepEqual(await values(),['','1','4']);
+  } finally { await browser.close(); }
+});

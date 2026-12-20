@@ -41,6 +41,7 @@ window.ingredientStaging = (ui, parent, invalidate) => {
       const field = (en, es, tag) => el(tag, undefined, el('label', t(en, es), form));
       const filter = field('Find ingredient or lot','Buscar ingrediente o lote','input');
       filter.type = 'search';
+      el('p', t('The list shows lots with pounds in FL or in staging. Search to find any other lot.','La lista muestra los lotes con libras en FL o en preparación. Busca para encontrar cualquier otro lote.'), form);
       const choices = [];
       const lot = field('Ingredient and lot','Ingrediente y lote','select');
       el('option', t('Choose a lot','Elige un lote'), lot).value = '';
@@ -53,7 +54,7 @@ window.ingredientStaging = (ui, parent, invalidate) => {
           t('Supplier lots ','Lotes del proveedor ') + (row.supplier_lots?.join(', ') || t('unknown','desconocidos')) +
           t(' · Delivered ',' · Entregado ') + (row.delivery_date || t('unknown','sin fecha')) + ' · ' + row.staged_lb +
           t(' lb staged',' lb preparadas') + ' / ' + row.book_lb + t(' lb total',' lb en total');
-        choices.push({text, id:row.id});
+        choices.push({text, id:row.id, held:Number(row.book_lb)>0||Number(row.staged_lb)>0});
         if (row.staged_lb > 0) {
           if (!sections.has(section)) {
             const group = el('section', undefined, area);
@@ -68,8 +69,10 @@ window.ingredientStaging = (ui, parent, invalidate) => {
       function findLots() {
         lot.length = 1;
         const query = filter.value.trim().toLowerCase();
+        // Issue 490, item 5: without a search, only lots with pounds in the book or in staging.
+        // A search still finds every lot, so a bag FL reads as empty can always be staged.
         for(const item of choices) {
-          if(item.text.toLowerCase().includes(query)) el('option',item.text,lot).value=item.id;
+          if(query ? item.text.toLowerCase().includes(query) : item.held) el('option',item.text,lot).value=item.id;
         }
         lot.onchange?.();
       }
