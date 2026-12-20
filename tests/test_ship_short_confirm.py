@@ -494,6 +494,68 @@ def test_recovery_writes_at_most_once_for_each_shipment(client, db_cursor, all_o
     assert client.get('/sales/orders', headers=named('Luz')).status_code == 200 and len(told(db_cursor)) == 2
 
 
+def test_the_draft_and_record_give_the_same_answer_for_the_same_state(client, db_cursor, all_on, shipping, key):
+    """Prepare always answers 200: a refusal is in the draft's `blockers` with `can_commit` false. Whatever the
+    draft says about this rule, Record of that draft says the same while nothing changed in between."""
+    def agree(order, lb, refused):
+        draft = prep(client, order, shipping, key, lb)
+        assert (CODE in codes(draft)) is refused and (draft['can_commit'] is False if refused else CODE not in codes(draft, 'warnings'))
+        before = shipments(db_cursor, order)
+        answer = record(client, draft, key)
+        if refused:
+            assert answer.status_code == 409 and answer.json()['detail']['error_code'] == CODE
+            assert [b['code'] for b in answer.json()['detail']['blockers']] == codes(draft)
+            assert shipments(db_cursor, order) == before and ticket(db_cursor, draft)['status'] == 'prepared'
+        else:
+            assert answer.status_code == 200, answer.text
+    short = make_order(client, db_cursor, shipping, key)
+    add(client, short, 3)
+    agree(short, 75, True)                                                   # short, not confirmed
+    confirm(client, short)
+    agree(short, 75, False)                                                  # confirmed (waiting for the office)
+    again = make_order(client, db_cursor, shipping, key)
+    add(client, again, 3)
+    confirm(client, again)
+    enter_again(client, again)
+    agree(again, 75, True)                                                   # a confirmation that ended
+    agree(make_order(client, db_cursor, shipping, key), 75, False)           # no pallets
+    whole = make_order(client, db_cursor, shipping, key)
+    add(client, whole, 4)
+    agree(whole, 100, False)                                                 # the pallets match
+    # One line in `validate` asks, with nothing that depends on whether it is the draft or Record.
+    check = inspect.getsource(ship_tickets.validate)
+    asked = next(line for line in check.splitlines() if 'ship_short.blocker(' in line)
+    assert 'if lock' not in asked and 'lock=' not in asked and check.count('ship_short.blocker(') == 1
+    assert check.index('ship_short.blocker(') < check.index('if refused and lock:') < check.index('blockers.extend(refused)')
+
+
+def test_a_record_refused_as_a_changed_plan_rejects_the_ticket_and_tells_nobody(client, db_cursor, papers, notices_on, shipping, key):
+    """With issue 497 (pull request 498): Record posts inside a savepoint, finds the posting differs from the
+    draft and undoes it. For an order that waits for the office nothing of this rule survives that: no notice,
+    no fact, nothing for recovery, and the ticket is rejected (only this rule's own refusal keeps a draft)."""
+    from tests.test_ship_posts_the_draft import issue, refused_as_changed, request
+    from tests.test_ship_pallet_lots import prep_lines
+    db_cursor.execute(UP_131.read_text())
+    w = issue(client, db_cursor, shipping, key)                              # 100 lb on the pallets of a 150 lb order, confirmed
+    assert look(client, w['order'])['short_waiting'] is True and ship_short.waiting(db_cursor, w['order']['id'])
+    draft = prep_lines(client, w['order'], shipping, key, request(w, 'a'), [w['new'], w['old']]).json()
+    assert draft['blockers'] == [] and draft['can_commit'] is True
+    assert refused_as_changed(record(client, draft, key))
+    row = ticket(db_cursor, draft)
+    assert row['status'] == 'rejected' and row['response'] is None
+    assert shipments(db_cursor, w['order']) == 0 and told(db_cursor) == []
+    assert client.get('/sales/orders', headers=named('Luz')).status_code == 200
+    assert ship_short.recover(main, db_cursor) == 0 and ready_short.door_reminders(db_cursor, None) == [] and told(db_cursor) == []
+    assert look(client, w['order'])['short_waiting'] is True                 # still waiting: nothing left
+    # A draft FL can post as shown is recorded, and that shipment is the one Luz and Michael are told about.
+    fresh = prep_lines(client, w['order'], shipping, key, request(w, ''), [w['new'], w['old']]).json()
+    done = record(client, fresh, key)
+    assert done.status_code == 200, done.text
+    assert {n['source_key'] for n in told(db_cursor)} == {f"{KIND}:{done.json()['shipment_id']}"} and len(told(db_cursor)) == 2
+    source = inspect.getsource(ship_tickets.commit)
+    assert source.index("'SHIP_PLAN_CHANGED'") < source.index('ship_short.shipped(') < source.index('ROLLBACK TO SAVEPOINT ticket_post')
+
+
 def test_one_place_decides_and_ship_asks_it():
     check, record_ = inspect.getsource(ship_tickets.validate), inspect.getsource(ship_tickets.commit)
     assert "ship_short.blocker(cur,order['id'],not_as_pallets)" in check and "ship_short.waiting(cur,order['id']) if order and lock else None" in check
