@@ -2,7 +2,7 @@
 
 Read `docs/process/COMPLETION-MODE.md` first. Take the first free job in your lane, write who and when, and mark it finished with the pull request number. Requirement numbers refer to `docs/process/MASTER-TRACKER.md`. Everything that waits on a person is in `docs/process/WAITING-ON-PEOPLE.md`.
 
-State as of December 18, 2026, 1:30 AM New York time.
+State as of December 19, 2026, 7:05 PM New York time.
 
 ## Release groups
 
@@ -15,47 +15,50 @@ State as of December 18, 2026, 1:30 AM New York time.
 | 3 | 351 with 356 (order drafts, test repairs; database change 121) | December 17, 7:46 PM (`fda22007`) |
 | 4 | 377 (353 purchase orders, 354 one receipt per delivery, 355 short shipments; database changes 122 to 124) | December 17 (`aecc8b8f`) |
 | — | 360 (Needs Attention counts) | December 17, 10:48 PM (`a3c28be8`) |
+| 5 | 428 (392 held-lot notice, 393 Yoshon mark off season, 396 driver's bill of lading, 397 unmatched delivery photo) | December 18, 5:12 AM (`8548a521`) |
+| Pallets | 445 (365, 384, 380, 398, 416, 418, 421, 385, 414, 394, 400) | December 18, 8:35 AM (`5450fccf`), code only |
+| 6, staging area | 431 (370 to 375, 413, 415, fixes 425) | December 18, 9:09 AM (`11a1342e`), code only |
+| Yoshon and counts | 434 (366, 367, 390; database change 126 applied the same morning) | December 18, 9:41 AM (`f18ffdd8`) |
+| Codex night | 461 (435 with 467, 437, 440 with 466, 441, 443, 462). 444 (wording) left out | December 18 (`0241cd52`), code only |
+| — | 473 (two Pallets links hidden while pallet entry is off) | December 18, 11:26 AM (`829f543b`) |
+| — | 474 (a packing slip printed after Ready counts as the papers, issue 429) | December 18, 11:41 AM (`e3bc6470`) |
 
-Undo proof for 121 to 124: run on staging on December 18 (3 seconds to undo, 4 to apply again, nothing lost). Written up on pull request 377.
+### Switched on
 
-### Waiting for Michael's yes, or being prepared
+| When | What | On whose word |
+|---|---|---|
+| December 18, 9:44 AM | 126 (Yoshon marks) | Michael's standing yes |
+| December 19, 6:40 to 6:45 PM | 160, 161, 162, 163, 164, 180, 181, 125, 130, 133, 131, 132, 134 | Michael's own yes of December 18 for Saturday evening |
+| December 19, 7:01 PM | 182 (contact screen, only Michael) | Michael's own yes of December 19 |
 
-| Group | Release pull request | Holds | Still needs | Who prepares it |
-|---|---|---|---|---|
-| 5 | 428 | 392 (held-lot notice), 393 (Yoshon mark off season), 396 (driver's bill of lading), 397 (unmatched delivery photo). No database change | LIVE since December 18, 5:12 AM (main `8548a521`). 366 (B74) was left out; it is in the Yoshon and counts group | "Release groups 3/4" conversation (Claude Code) |
-| Yoshon and counts | 434 (draft) | 366 (B74), 367 (B24), 390 (B59). Database change 126 | Reviews done, staging proof done, release request posted. Open: Michael's answer to issue 433; one more test run after 5 AM; bring up to date with main after group 5. Then Michael's yes | Night-jobs conversation (Claude Code) |
-| 6 | 431 (draft) | Staging lane: 370 to 375, 413, 415 and the review fixes 425. Database changes 160 to 164 | Review of 425's last open item, GitHub's tests, staging proof for 160 to 164, release request | "Release groups 3/4" conversation |
-| Pallets | 445 (draft) | 365, 384, 380, 398, 416, 418, 421 (the stack) and 385, 414, 394, 400. Database changes 125, 130 to 134 | Combined rehearsal found two faults at the door (398 with 418); fixes, GitHub's tests, staging proof, release request. Michael's answer to issue 429 | "Factory Ledger PR review" conversation (Claude Code) |
+Reports: pull request 477. The checks that evening were read-only. A walk-through of the six pallet steps passed on staging at the live version the same evening. Not yet proven together anywhere: the pallet switches with the staging-area, packing and low-stock switches. A Monday rehearsal on staging by the "Factory Ledger PR review" conversation is under way.
 
-Order: 5 first. The other three touch different screens; whichever is ready next goes next, and each later one is brought up to date with main before its request.
+### Waiting for Michael's yes
+
+| What | Pull request | Waits for |
+|---|---|---|
+| Clearer English and Spanish wording, 23 sentences | 444 (with 449) | Michael's approval of the sentences (issue 479) |
+| Customer email sending (B47) | built, off | Michael's approval of the wording (issue 395) |
 
 ## Lanes
 
-| Lane | Built | Left | Builder / reviewer |
-|---|---|---|---|
-| Pallets and shipping papers | B28 (365), B11 (384), B13 (380), B65 (398), B29 (416), B69 (418), B27 (421), B54 (385, 414), B47 (394), B66 (400). All in group 445 | The two door faults; release. Nothing released yet | Claude Code / Codex |
-| Staging | B26, B55, B43, B56, B57, B40, B39, B41 (370 to 375, 413, 415, fixes 425). All in group 431 | Last review item on 425; release | Codex / Claude Code |
-| Small gaps | B23, B25, B70, B37 (group 5). B24, B59, B74 (group 434) | See "Built tonight by Codex" | Codex / Claude Code |
-| Packing | B63 and B64 (435), built by Codex 2026-12-18 00:41 ET | Review faults open; Michael's answers to issues 432 and 448; staging proof | Codex / Claude Code |
+All four lanes (pallets and shipping papers, staging, small gaps, packing) are built, released and switched on. Nothing is left to build in them. The five deferred requirements (B31, B35, B44, B46, B73) stay deferred by Michael.
 
-### Built tonight by Codex, reviewed by Claude Code on December 18, not in any group yet
+## Open jobs
 
-| Pull request | What | State |
+| Job | Who | State |
 |---|---|---|
-| 435 | B63 and B64: find pouch packs by date, crumb repack loss | Faults found. Codex fixing on `codex/packing-day-fixes`. Needs issues 432 and 448 and a staging proof (it changes how Pack entries are calculated) |
-| 437 | B08: one purchase match per delivery, one notice to Luz | Faults found. Conflicts with group 5 (397) in six files: waits until group 5 is live, then fixes |
-| 440 | B36: Arturo proposes low-stock amounts, Michael approves | Faults found (database change must be 180, not 200). Codex fixing on `codex/stock-proposals-fixes`. Needs a staging proof |
-| 444 | Clearer English and Spanish wording, 23 sentences | Faults fixed in 449; second review open. Wording needs Michael's yes |
-| 441 | Tests for B15 and B16 | Clean; small fix under way. Questions 438 and 439 open |
-| 443 | A test that walks one day on a phone in both languages | Clean; needs its change-log entry |
-| 447 | Tracker rechecked | Clean; small corrections under way |
+| Warning on the void screen when later entries still use the stock (issues 463 and 465, Michael's decision of December 18) | Claude Code builds, the "Factory Ledger PR review" conversation reviews | Started December 19. Needs a staging proof (it touches voids) |
+| Two chance test failures (issues 480 and 481) | Claude Code, reviewed by another agent | Started December 19, tests only |
+| Monday rehearsal on staging with production's switches | "Factory Ledger PR review" conversation | Started December 19; report goes on pull request 477 |
+| Tell Luz and Arturo that Ready is set from the pallets and that the pickup email and bill of lading need pallets | Michael | Not sent; a message to staff needs his yes |
 
 ## Process jobs
 
 | Job | Who | State |
 |---|---|---|
-| Six tests that fail on main every night between midnight and 5 AM New York | Codex built 430; Claude Code reviewed it clean | Waits for a merge. A session may not merge it without Michael (issue 436) |
-| Require the "tests" check before any merge into main (Michael's yes, issue 407) | Claude Code | Waits for 430 to be merged and main to be green |
+| Six tests that fail on main every night between midnight and 5 AM New York | Codex built 430; Claude Code reviewed it clean | Done: 430 merged December 18 on Michael's decision (issue 436) |
+| Require the "tests" check before any merge into main (Michael's yes, issue 407) | Claude Code | Still open: 430 is merged, but main is not yet protected (checked December 19). Do it after the two chance test failures are fixed (issues 480, 481) |
 | Visual harness after the six releases | Claude Code | Done December 18. One changed screen, reported on 361: a failed save on Office shows its message twice. The harness's own step for the delivery form (S-45) is out of date |
 | Branches on GitHub that are merged and safe to delete | Claude Code | 316 listed on December 18; none deleted |
 | Turn on Codex automatic review; install the Claude GitHub app | Michael, once | Asked |
@@ -64,13 +67,10 @@ Order: 5 first. The other three touch different screens; whichever is ready next
 
 | Waiting | On | For |
 |---|---|---|
-| Group "Yoshon and counts" | Michael | Issue 433, then his yes |
-| Pallets group | Michael | Issue 429 |
-| 437 | Group 5 | To be live first |
-| 435 | Michael | Issues 432 and 448 |
-| 441 and the rest of B15, B16 | Michael | Issues 438 and 439 |
-| Required tests check | Michael | Issue 436 (merge of 430) |
+| Wording change 444 | Michael | Issue 479 |
+| Customer email sending (B47) | Michael | Approval of the wording (issue 395) |
 | Low-stock list (B36) | Arturo, then Michael | Arturo's amounts; Michael approves them |
-| Pouch dates (B63) | Arturo | What the pouch machine prints |
+| Pouch dates (B63) and the lot on repacked crumb cases (B64) | Arturo | What the pouch machine prints; what is stamped on the cases (issue 448) |
 | Recount corrections (cards A31, A36) | Arturo, then Michael | The count, then Michael's yes to the correction |
 | Luz's emails (card A50) | Luz | To say the first email arrived |
+| Open questions | Michael | Issues 446, 458, 472 |

@@ -4,6 +4,10 @@
 - **File(s) changed:** `tests/conftest.py`, `tests/test_background_senders_off.py`, `tests/test_adjust_destinations.py`, `tests/visual/run-phone-day.mjs`, `pytest.ini`
 - **What changed:** Tests only, no application code. tests/conftest.py: by default no test starts the background sender thread of person_notices, adjustment_alerts or wrong_lot_holds (kick answers as before and starts nothing; a test asks for the real thread with the new background_sender marker; a thread still alive at the end of a test is waited for and fails that test), and every call to api.resend.com is refused at the HTTP transport for the whole run. New tests/test_background_senders_off.py proves both. tests/visual/run-phone-day.mjs: every entry form waits until no request is out before typing (as Pack already did), and a picker types again if the form was drawn again, with up to 60 seconds for its options.
 - **Why:** Issues 480 and 481: a sender thread left by one test woke up on the next test's shared connection and destroyed its savepoint (pull request 473 run), and the Receive form was drawn again after the phone test had typed PS-01, so the picker's options never came (20 second time-out on slow runners).
+## 2026-12-19 19:06 — Records: tracker and work queue brought to the state of December 19; changelog rows 427 and 430 to 434
+- **File(s) changed:** `docs/process/MASTER-TRACKER.md`, `docs/process/WORK-QUEUE.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Tracker: 24 rows set from BUILT, WAITING to LIVE (released December 18, switched on December 19), totals LIVE 68, BUILT WAITING 1 (B47, customer email wording). Work queue rewritten: all release groups live, the switch-on table, open jobs. Changelog rows 427 (group 6), 430 (461), 431 (473), 432 (474), 433 (six stock corrections of December 18) and 434 (switch-on of December 19 with 182).
+- **Why:** Michael's instruction of December 19: one documents pull request with the owed rows and tonight's state. No record-only pull request was allowed before.
 
 ---
 
