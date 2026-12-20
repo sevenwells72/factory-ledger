@@ -100,7 +100,12 @@
       // where FL still wants the BOL keeps the box, because FL still opens a "photo missing" item.
       // Display only: FL never needs a tick for these two (requires_ack is false) and decides on the photo itself.
       const photoBoxes=[];
-      const photoAnswers=code=>!!attachment&&(code==='SHIP_PROOF_REQUIRED'||(code==='RECEIVE_PHOTO_REQUIRED'&&(photoKind==='bol'||!!payload.no_paperwork_note)));
+      // What counts is FL's own test, mirrored here: only an IMAGE is photo evidence (a PDF of the paper is
+      // not, and FL would still refuse or open the item). Ship: ship_proof.py is_proof (kind bol or
+      // signed_packing_slip, content type image/...). Receive: receive_matching.py _image and after_receive
+      // (an image of kind bol; with "No paperwork came", any image). No content type on the answer = not an image.
+      const isImage=()=>String(attachment?.content_type||'').startsWith('image/');
+      const photoAnswers=code=>!!attachment&&isImage()&&(code==='SHIP_PROOF_REQUIRED'?['bol','signed_packing_slip'].includes(photoKind):code==='RECEIVE_PHOTO_REQUIRED'&&(photoKind==='bol'||!!String(payload.no_paperwork_note||'').trim()));
       syncPhotoBoxes=()=>{for(const [label,input,code] of photoBoxes){const answered=photoAnswers(code);label.hidden=answered;if(answered)input.checked=false;}};
       const review=(prepared.warnings||[]).find(w=>w.code==='SHIP_OWNER_CONFIRM');
       if(review){

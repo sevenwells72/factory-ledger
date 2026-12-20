@@ -35,8 +35,10 @@ test('the device language wins over what an older tab still holds', () => {
 test('a tab opened before this change keeps its own language until someone chooses', () => {
   assert.equal(ledger({ local: store(), session: store({ 'fl-ledger-language': 'es' }) }).lang, 'es');
 });
-test('anything other than en or es is ignored', () => {
+test('anything other than en or es is passed over, and the next place is still asked', () => {
   assert.equal(ledger({ local: store({ 'fl-language': 'fr' }), session: store({ 'fl-ledger-language': '' }) }).lang, 'en');
+  assert.equal(ledger({ local: store({ 'fl-language': 'fr' }), session: store({ 'fl-ledger-language': 'es' }) }).lang, 'es', 'a bad device value does not hide the tab\'s own choice');
+  assert.equal(ledger({ local: store({ 'fl-language': 'es' }), session: store({ 'fl-ledger-language': 'fr' }) }).lang, 'es');
 });
 test('choosing a language is kept for the device and for the tab', () => {
   const local = store(), session = store(), ui = ledger({ local, session });
@@ -44,7 +46,7 @@ test('choosing a language is kept for the device and for the tab', () => {
   assert.deepEqual(local.data, { 'fl-language': 'es' }); assert.deepEqual(session.data, { 'fl-ledger-language': 'es' });
   assert.equal(ledger({ local, session: store() }).lang, 'es', 'the next tab starts in it');
 });
-test('storage that is refused or missing never stops the page: English, and the tab still remembers when it can', () => {
+test('storage that refuses every call, or is missing, never makes the language code throw: English, and the tab still remembers when it can', () => {
   assert.equal(ledger({ local: refused, session: refused }).lang, 'en');
   assert.equal(ledger({}).lang, 'en', 'no storage at all');
   const session = store(), ui = ledger({ local: refused, session });
@@ -63,7 +65,7 @@ test('the language button of every page goes through the shared key, and no page
   }
 });
 
-test('real browser: a language chosen on one page is the language of every page in a new tab, until changed', { timeout: 120000 }, async () => {
+test('real browser: a language chosen on one page is the language of every page in a new tab, until changed; odd and refused storage', { timeout: 120000 }, async () => {
   let chromium;
   try { ({ chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')); } catch (e) { assert.fail('playwright is required: ' + e.message); }
   const site = path.join(root, 'dashboard');
@@ -122,7 +124,25 @@ test('real browser: a language chosen on one page is the language of every page 
     const entry = await old.tab('entry.html?action=receive'); assert.deepEqual(await old.shows(entry), ['en', 'ES'], 'the other pages start as today');
     await old.context.close();
 
-    // Storage refused (private mode, blocked site data): the page still works and the button still switches.
+    // A stored value that is neither en nor es is passed over by every reader: the next place is still asked.
+    const odd = await device(() => { localStorage.setItem('fl-language', 'fr'); localStorage.setItem('fl-assistant-language', 'es'); localStorage.setItem('fl-shift-language', 'es'); sessionStorage.setItem('fl-ledger-language', 'es'); });
+    for (const name of ['entry.html?action=receive', ...OWN]) { const next = await odd.tab(name); assert.deepEqual(await odd.shows(next), ['es', 'EN'], name + ' with fl-language=fr'); await next.close(); }
+    // The order dialogs (so-list-actions.js, loaded by the dashboard) read the same two places in the same way.
+    const dialogTitle = async (deviceValue, tabValue) => {
+      const page = await odd.context.newPage(); await page.goto(origin + '/legal/privacy.html');
+      await page.evaluate(([d, t]) => { localStorage.setItem('fl-language', d); sessionStorage.setItem('fl-ledger-language', t); document.documentElement.lang = ''; }, [deviceValue, tabValue]);
+      await page.addScriptTag({ path: path.join(site, 'so-list-actions.js') });
+      const title = await page.evaluate(() => window.SOListActions.open({ id: 12, order_number: 'SO-26-012', state: 'open' }, { action: 'close', format: String, request: async () => ({}) }).querySelector('h2, h3, [id$="title"]').textContent);
+      await page.close(); return title;
+    };
+    const [english, spanish] = [await dialogTitle('en', 'es'), await dialogTitle('es', 'en')];
+    assert.notEqual(english, spanish, 'the device language decides: ' + english + ' / ' + spanish);
+    assert.equal(await dialogTitle('fr', 'es'), spanish, 'a bad device value falls through to the tab\'s own choice');
+    assert.equal(await dialogTitle('fr', 'de'), english, 'two bad values: English');
+    await odd.context.close();
+
+    // A browser that throws on merely reading window.localStorage / sessionStorage (site data blocked).
+    // The shift summary works and its button switches.
     const blocked = await device(() => {
       const deny = { get() { throw new DOMException('denied', 'SecurityError'); } };
       Object.defineProperty(window, 'localStorage', deny); Object.defineProperty(window, 'sessionStorage', deny);
@@ -135,6 +155,19 @@ test('real browser: a language chosen on one page is the language of every page 
     await page.locator('#language').click(); assert.deepEqual(await blocked.shows(page), ['es', 'EN']);
     await page.locator('#language').click(); assert.deepEqual(await blocked.shows(page), ['en', 'ES']);
     assert.deepEqual(failures, []);
+    // Ledger pages and the Assistant do NOT work in such a browser, on main either: their sign-in client
+    // (key-session.js, deviceStorage default; not changed here) reads window.localStorage unguarded and
+    // startup stops there, before the language button is wired. This only pins that the language code
+    // added for issue 490 is not what throws, and that the visible result is the one main has
+    // (same page errors, button not wired): the fault is neither fixed nor made worse here.
+    for (const [name, expected] of [['entry.html?action=receive', ['denied', 'ui.bind is not a function']], ['fl-assistant.html', ['denied']]]) {
+      const stopped = await blocked.context.newPage(); const errors = []; stopped.on('pageerror', e => errors.push(e.message));
+      await stopped.goto(origin + '/' + name); await stopped.waitForLoadState('load'); await stopped.waitForTimeout(500);
+      assert.deepEqual(errors, expected, name + ': the same page errors as on main');
+      assert.equal(await stopped.evaluate(() => { const b = document.getElementById('language'); b.click(); return document.documentElement.lang + '/' + b.textContent; }), 'en/ES', name + ': button not wired, as on main');
+      if (name.startsWith('entry')) assert.deepEqual(await stopped.evaluate(() => { const ui = window.FLLedger; ui.rememberLanguage('es'); return [ui.lang, ui.savedLanguage()]; }), ['en', 'en'], 'the language code ran to its end and still does not throw');
+      await stopped.close();
+    }
     await blocked.context.close();
 
     // The device storage refuses every write (a full or private-mode store): a ledger page works, the

@@ -578,11 +578,13 @@ const shipProof={code:'SHIP_PROOF_REQUIRED',requires_ack:false,message:'Attach a
 const receivePhoto={code:'RECEIVE_PHOTO_REQUIRED',requires_ack:false,message:'No photo attached. Add the photo of the BOL.',message_es:'Sin foto. Agrega la foto del BOL.'};
 const otherDay={code:'NOT_SAME_DAY',requires_ack:true,message:'Shipped on another day.',message_es:'Enviado otro día.'};
 const unmatched={code:'DELIVERY_UNMATCHED',requires_ack:false,message:'No order chosen.',message_es:'No se eligió pedido.'};
-const photoDraft=(path,warnings,extra={})=>harness({path,photoKind:'bol',result:{receipt_number:'SHP-261220-001',success:true},onPrepare:()=>({warnings}),...extra});
+const photoDraft=async(path,warnings,extra={})=>{const h=await harness({path,photoKind:'bol',result:{receipt_number:'SHP-261220-001',success:true},onPrepare:()=>({warnings}),...extra});
+  // FL's answer to an upload carries the content type (attachments.py public()); the phone camera gives an image.
+  h.ui.upload=async(file,kind)=>{h.uploads.push({file,kind});return {attachment_id:91,kind,content_type:file.type||'image/jpeg'};};return h;};
 const box=(h,code)=>h.find(node=>node.dataset.warning===code),shown=(h,code)=>box(h,code).parent.hidden!==true;
 const sent=async h=>{await h.button(h.ui.lang==='es'?'Registrar':'Record').onclick();return h.requests.at(-1).body;};
 for(const language of ['en','es'])test(`Ship: a photo attached on the form hides the "attach a photo" box and Record sends what an unticked box sent, in ${language}`,async()=>{
-  const h=await photoDraft('/ship/prepare',[shipProof,otherDay],{language,initialAttachment:{attachment_id:88,kind:'bol'}});
+  const h=await photoDraft('/ship/prepare',[shipProof,otherDay],{language,initialAttachment:{attachment_id:88,kind:'bol',content_type:'image/jpeg'}});
   assert.equal(shown(h,'SHIP_PROOF_REQUIRED'),false);assert.equal(shown(h,'NOT_SAME_DAY'),true,'every other box stays');
   assert.ok(h.find(node=>node.textContent===(language==='es'?'Foto adjunta':'Photo attached')));
   box(h,'NOT_SAME_DAY').checked=true;
@@ -606,16 +608,16 @@ test('Ship: a photo that did not upload leaves the box',async()=>{
   assert.equal(shown(h,'SHIP_PROOF_REQUIRED'),true);assert.equal('attachment_ids' in await sent(h),false);
 });
 for(const language of ['en','es'])test(`Receive: the BOL photo hides the "no photo attached" box; the other notes keep their boxes, in ${language}`,async()=>{
-  const h=await photoDraft('/receive/prepare',[unmatched,receivePhoto],{language,initialAttachment:{attachment_id:88,kind:'bol'}});
+  const h=await photoDraft('/receive/prepare',[unmatched,receivePhoto],{language,initialAttachment:{attachment_id:88,kind:'bol',content_type:'image/jpeg'}});
   assert.equal(shown(h,'RECEIVE_PHOTO_REQUIRED'),false);assert.equal(shown(h,'DELIVERY_UNMATCHED'),true);
   assert.deepEqual(await sent(h),{payload_hash:'hash-1',acknowledged_warnings:[],attachment_ids:[88]});
 });
 test('Receive: "No paperwork came" with any photo hides the box',async()=>{
-  const h=await photoDraft('/receive/prepare',[receivePhoto],{photoKind:'lot_tag',payload:{no_paperwork_note:'Driver had no papers'},initialAttachment:{attachment_id:88,kind:'lot_tag'}});
+  const h=await photoDraft('/receive/prepare',[receivePhoto],{photoKind:'lot_tag',payload:{no_paperwork_note:'Driver had no papers'},initialAttachment:{attachment_id:88,kind:'lot_tag',content_type:'image/png'}});
   assert.equal(shown(h,'RECEIVE_PHOTO_REQUIRED'),false);
 });
 test('Receive: a lot-tag photo where FL still wants the BOL keeps the box; changing the photo to BOL hides it',async()=>{
-  const h=await photoDraft('/receive/prepare',[receivePhoto],{photoKind:'lot_tag',initialAttachment:{attachment_id:88,kind:'lot_tag'},initialPhoto:{name:'label.png'}});
+  const h=await photoDraft('/receive/prepare',[receivePhoto],{photoKind:'lot_tag',initialAttachment:{attachment_id:88,kind:'lot_tag',content_type:'image/png'},initialPhoto:{name:'label.png'}});
   assert.equal(shown(h,'RECEIVE_PHOTO_REQUIRED'),true,'FL will still open a "photo missing" item, so it still says so');
   const type=h.find(node=>node.name==='draft_photo_kind');type.value='bol';await type.onchange();
   assert.equal(shown(h,'RECEIVE_PHOTO_REQUIRED'),false);assert.deepEqual((await sent(h)).attachment_ids,[91]);
@@ -626,9 +628,32 @@ test('Receive: with no photo the box is there as before, and one added on the dr
   assert.deepEqual(h.uploads.map(u=>u.kind),['bol']);assert.equal(shown(h,'RECEIVE_PHOTO_REQUIRED'),false);
 });
 test('a photo warning FL does need a tick for is never hidden, and its tick is sent',async()=>{
-  const h=await photoDraft('/ship/prepare',[{...shipProof,requires_ack:true}],{initialAttachment:{attachment_id:88,kind:'bol'}});
+  const h=await photoDraft('/ship/prepare',[{...shipProof,requires_ack:true}],{initialAttachment:{attachment_id:88,kind:'bol',content_type:'image/jpeg'}});
   assert.equal(shown(h,'SHIP_PROOF_REQUIRED'),true);box(h,'SHIP_PROOF_REQUIRED').checked=true;
   assert.deepEqual((await sent(h)).acknowledged_warnings,['SHIP_PROOF_REQUIRED']);
+});
+// Only an image is photo evidence for FL (ship_proof.is_proof, receive_matching._image): a PDF of the paper keeps the box.
+for(const [path,code,warning,payload] of [['/ship/prepare','SHIP_PROOF_REQUIRED',shipProof,{}],['/receive/prepare','RECEIVE_PHOTO_REQUIRED',receivePhoto,{}],['/receive/prepare','RECEIVE_PHOTO_REQUIRED',receivePhoto,{no_paperwork_note:'Driver had no papers'}]])
+ test(`${path}${payload.no_paperwork_note?' with "No paperwork came"':''}: a PDF keeps the box, on the form or added on the draft; an image then hides it`,async()=>{
+  const form=await photoDraft(path,[warning],{payload,initialAttachment:{attachment_id:88,kind:'bol',content_type:'application/pdf'}});
+  assert.equal(shown(form,code),true,'PDF attached on the form');box(form,code).checked=true;
+  assert.deepEqual(await sent(form),{payload_hash:'hash-1',acknowledged_warnings:[code],attachment_ids:[88]},'and its tick is sent as before');
+  const h=await photoDraft(path,[warning],{payload}),photo=h.find(node=>node.type==='file');
+  photo.files=[{name:'bol.pdf',type:'application/pdf'}];await photo.onchange();assert.equal(shown(h,code),true,'PDF added on the draft');
+  photo.files=[{name:'bol.jpg',type:'image/jpeg'}];await photo.onchange();assert.equal(shown(h,code),false,'image added on the draft');
+  photo.files=[{name:'bol.pdf',type:'application/pdf'}];await photo.onchange();assert.equal(shown(h,code),true,'replaced by a PDF again');
+});
+test('an attachment whose answer names no content type keeps the box (FL counts it as no image)',async()=>{
+  for(const [path,code,warning] of [['/ship/prepare','SHIP_PROOF_REQUIRED',shipProof],['/receive/prepare','RECEIVE_PHOTO_REQUIRED',receivePhoto]]){
+    const h=await photoDraft(path,[warning],{initialAttachment:{attachment_id:88,kind:'bol'}});assert.equal(shown(h,code),true,path);}
+});
+test('Ship: an image that is not the signed paper (truck photo) keeps the box',async()=>{
+  const h=await photoDraft('/ship/prepare',[shipProof],{photoKind:'truck_photo',initialAttachment:{attachment_id:88,kind:'truck_photo',content_type:'image/jpeg'}});
+  assert.equal(shown(h,'SHIP_PROOF_REQUIRED'),true);
+});
+test('Receive: a "No paperwork came" note of spaces only does not count as a note',async()=>{
+  const h=await photoDraft('/receive/prepare',[receivePhoto],{photoKind:'lot_tag',payload:{no_paperwork_note:'   '},initialAttachment:{attachment_id:88,kind:'lot_tag',content_type:'image/png'}});
+  assert.equal(shown(h,'RECEIVE_PHOTO_REQUIRED'),true);
 });
 // Issue 490 item 8: after a new order is recorded the screen shows the order number (SO-...) with the receipt number (ORD-...).
 const orderResult={success:true,receipt_number:'ORD-261220-001',order_id:5,order_number:'SO-261220-001'};
