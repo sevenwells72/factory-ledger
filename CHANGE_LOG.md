@@ -2,8 +2,22 @@
 
 ## 2026-12-19 19:12 — Void screen warns when later entries still use the stock (issues 463 and 465)
 - **File(s) changed:** `void_warning.py`, `resolution_receipts.py`, `dashboard/ledger-ui.js`, `dashboard/ledger-ticket.js`, `dashboard/*.html (version numbers)`, `tests/test_void_warning.py`, `tests/test_void_ui.js`, `tests/test_pilot_entry_ui.js`, `tests/test_reprint_papers_ui.js`, `docs/ARCHITECTURE-MAP.md`
-- **What changed:** The void draft carries a new note, VOID_LATER_ENTRIES, when voiding would put a lot below zero: the pounds per lot, the entries that still use that stock (Ship, then Pack, then Make, then others; at most 12 listed, the rest counted), the order to void in, and that the void can still be recorded. The receipt page shows the note with a link to each of those receipts. The check only reads; it needs no tick, refuses nothing, undoes nothing and leaves the void calculation as it was. If the check itself fails the draft is prepared without the note. Script versions: ledger-ui.js 47, ledger-ticket.js 41.
+- **What changed:** The void draft carries a new note, VOID_LATER_ENTRIES, when voiding would put a lot below zero: the pounds per lot, the entries that still use that stock (Ship, then Pack, then Make, then others; at most 12 listed, the rest counted), the order to void in, and that the void can still be recorded. The receipt page shows the note with a link to each of those receipts. The check only reads; it needs no tick, refuses nothing, undoes nothing and leaves the void calculation as it was. If the check itself fails the draft is prepared without the note. Script versions: ledger-ui.js 48, ledger-ticket.js 41.
 - **Why:** Michael's decision of 2026-12-18 on issues 463 and 465: warn, never refuse.
+
+---
+
+## 2026-12-19 19:00 — After packing entry (181) is switched off, part-used crumb bag links already recorded keep showing in recall, holds and reconciliation (issue 472)
+- **File(s) changed:** `packing_day.py`, `reconciliation.py`, `test_packing_day.py`
+- **What changed:** The 0 lb trace line of a signed bag-count Pack no longer loses its meaning when switch 181 is removed: forward and backward recall, hold spreading and the daily reconciliation keep reading it. New bag entries and the printed-date lookup stay refused while off. No posting, floor step or stock changes; nothing differs while 181 is on. The test that expected the links to disappear now expects them to stay and checks that a new bag entry is refused.
+- **Why:** Michael's answer on issue 472 (December 19, 6:53 PM): keep them, the behaviour at 52acee2b. A recall during a rollback must not miss the first day's cases.
+
+---
+
+## 2026-12-19 18:57 — The 23 clearer staff sentences Michael approved (issue 479), put back as their own pull request
+- **File(s) changed:** `ledger-ui.js`, `dashboard.js`, `order-confirmation.js`, `order-drafts.js`, `purchase-requests.js`, `ready-check.js`, `receipt.js`, `receive-extras.js`, `supplier-joins.js`, `wrong-lot.js`, `pack_lot_list.py`, `wrong_lot.py`, `dashboard pages (script versions)`, `tests (new words and version numbers)`
+- **What changed:** Puts back exactly the English and Spanish wording of pull request 444 (with 449) that release group 461 had taken out in e7a35f33: 23 sentences on receipts, purchases, order drafts, the Ready check, supplier joins, the wrong-lot correction and the Pack split note. No behaviour changes. Each changed script gets a new version number on every page; tests follow the new words and numbers.
+- **Why:** Michael approved the 23 sentences as written on issue 479 (December 19, 6:53 PM) and asked for a new small pull request with exactly those sentences and nothing else.
 
 ---
 
