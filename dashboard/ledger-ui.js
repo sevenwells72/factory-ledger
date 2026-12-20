@@ -198,7 +198,13 @@
   if(typeof module!=='undefined')module.exports=api;
   root.FLLedger=api;
   if(!root.document)return;
-  api.lang=sessionStorage.getItem('fl-ledger-language')||'en';
+  // Issue 490 item 6: one language for this phone or computer, kept until someone presses the
+  // language button. 'fl-language' in localStorage is shared by every page (Assistant and shift
+  // summary too); the tab's own key still serves when the device storage is refused. Storage that
+  // is missing or blocked (private mode) never stops the page: it starts in English as before.
+  api.savedLanguage=()=>{for(const read of [()=>localStorage.getItem('fl-language'),()=>sessionStorage.getItem('fl-ledger-language')]){try{const value=read();if(value==='en'||value==='es')return value;}catch(_){}}return 'en';};
+  api.rememberLanguage=lang=>{for(const write of [()=>localStorage.setItem('fl-language',lang),()=>sessionStorage.setItem('fl-ledger-language',lang)]){try{write();}catch(_){}}};
+  api.lang=api.savedLanguage();
   // t() returns a String that remembers both languages; el() keeps that text node so a
   // language switch can relabel in place (relabel) without rebuilding forms or drafts.
   const labelled=new Set();
@@ -275,7 +281,7 @@
   api.bind=()=>{
     paintPin=FLKeySessions.pinField(legacy,document.getElementById('actor-key'),{after:document.getElementById('identity')});
     const quietPin=paintPin;paintPin=()=>{if(api.selecting()){document.querySelectorAll('.fl-pin-toggle,.fl-pin-offer').forEach(n=>{n.hidden=true;});return;}quietPin();};
-    api.translate();document.getElementById('language').onclick=()=>{api.lang=api.lang==='en'?'es':'en';sessionStorage.setItem('fl-ledger-language',api.lang);api.translate();paintIdentity();root.dispatchEvent(new Event('ledger-language'));};
+    api.translate();document.getElementById('language').onclick=()=>{api.lang=api.lang==='en'?'es':'en';api.rememberLanguage(api.lang);api.translate();paintIdentity();root.dispatchEvent(new Event('ledger-language'));};
     let settled=false;api.ready.catch(()=>{}).then(()=>{settled=true;});
     document.getElementById('sign-in-form').onsubmit=async e=>{e.preventDefault();const input=document.getElementById('actor-key'),value=input.value;input.value='';
       // R13: never queue a legacy sign-in before the settings are known, in selector mode or with unknown settings.

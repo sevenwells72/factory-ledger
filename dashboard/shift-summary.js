@@ -174,7 +174,19 @@
   // A59: the published footer is inert. Keep historical notes and the original confirmation workflow.
   const confirmationPaused = $('confirm-bar').inert !== false;
   const API = apiBase(location, location.search);
-  let language = localStorage.getItem('fl-shift-language') || 'en';
+  // Issue 490 item 6: one language for this phone or computer ('fl-language', shared with every
+  // other page), kept until someone presses the language button. The page's older key still
+  // counts on a device that has not chosen since. Storage that is missing or blocked never stops the page.
+  const savedLanguage = () => {
+    for (const key of ['fl-language', 'fl-shift-language']) {
+      try { const value = localStorage.getItem(key); if (value === 'en' || value === 'es') return value; } catch (_) {}
+    }
+    return 'en';
+  };
+  const rememberLanguage = value => {
+    for (const key of ['fl-language', 'fl-shift-language']) { try { localStorage.setItem(key, value); } catch (_) {} }
+  };
+  let language = savedLanguage();
   // `generation` stamps every request with the session/view it was made for: a response that
   // comes back after a sign-out, a new sign-in or a day change is dropped, never rendered.
   // Read-only holds this marker, never the key: every request re-reads the scoped
@@ -430,7 +442,7 @@
   $('sign-in-form').addEventListener('submit', event => { event.preventDefault(); const v = $('actor-key').value.trim(); $('actor-key').value = ''; if (v) signIn(v); else notice(t('Enter your key or choose read-only.', 'Escribe tu clave o elige solo lectura.')); });
   $('read-only').addEventListener('click', () => signIn(''));
   $('sign-out').addEventListener('click', signOut);
-  $('language').addEventListener('click', () => { language = language === 'en' ? 'es' : 'en'; localStorage.setItem('fl-shift-language', language); applyLanguage(); if (key) load(); });
+  $('language').addEventListener('click', () => { language = language === 'en' ? 'es' : 'en'; rememberLanguage(language); applyLanguage(); if (key) load(); });
   $('date').max = plantToday(); $('date').value = plantToday();
   $('date').addEventListener('change', () => { if ($('date').value > plantToday()) $('date').value = plantToday(); closeNotes(); load(); });
   $('today').addEventListener('click', () => { $('date').value = plantToday(); closeNotes(); load(); });
