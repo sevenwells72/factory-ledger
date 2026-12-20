@@ -572,3 +572,13 @@ test('without the shipment check the same words are a plain note on the ticket: 
   assert.equal(h.find(node=>node.dataset.warning==='SHIP_NOT_AS_PALLETS'),undefined);assert.equal(h.button('Record').disabled,false);
   assert.equal(h.find(node=>node.dataset.palletsAgain!==undefined),undefined);
 });
+// Issue 490 (owner, 2026-12-20): Ship suggests the lots of the pallet label dates; when none matches it says so.
+const OLDEST_FIRST={code:'SHIP_LOTS_OLDEST_FIRST',requires_ack:false,message:'Granola: FL has no lot, or not enough, made on December 19 (the date on the pallet labels). For those pounds FL suggests the oldest lots, as before. Check the lot on the cases; if it is another one, choose the actual lots on the Ship form.',message_es:'Granola: FL no tiene un lote, o no tiene suficiente, hecho el 19 de diciembre (la fecha de las etiquetas de las tarimas). Para esas libras FL sugiere los lotes más antiguos, como antes. Revise el lote en las cajas; si es otro, elija los lotes reales en el formulario de Enviar.'};
+test('the suggestion fell back to the oldest lots: a plain note in both languages, no tick box, Record stays on',async()=>{
+  for(const [language,words] of [['en',OLDEST_FIRST.message],['es',OLDEST_FIRST.message_es]]){
+    const h=await harness({language,path:'/ship/prepare',draft:{},canCommit:true,onPrepare:()=>({warnings:[OLDEST_FIRST]})});
+    const note=h.find(node=>node.dataset.warningInfo==='SHIP_LOTS_OLDEST_FIRST');
+    assert.equal(note.textContent,words);assert.equal(note.className,'notice');
+    assert.equal(h.find(node=>node.dataset.warning==='SHIP_LOTS_OLDEST_FIRST'),undefined);assert.equal(h.find(node=>node.tag==='button'&&node.labels?.[0]==='Record').disabled,false);
+  }
+});

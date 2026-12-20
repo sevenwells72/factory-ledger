@@ -27,6 +27,7 @@ import order_notices
 import ship_balances
 import order_tickets
 import pallet_entry
+import pallet_lots
 import permissions
 import ready_from_pallets
 import ticket_actions
@@ -246,6 +247,13 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
     if not lines: wt.fail(409,'ORDER_ALREADY_FULFILLED','This order has nothing left to ship. Check the shipment receipts before continuing.',
                           message_es='No queda nada por enviar en este pedido. Revisa los recibos de envío antes de continuar.')
     if lock: api._lock_allocation_products(cur,[r['product_id'] for r in lines if not r['product']['is_service']])
+    # Issue 490 (owner, 2026-12-20): when every pallet of the order carries a label date, the draft suggests the lots
+    # made on those dates first (pallet_lots.py). At prepare only. The suggested lots become the line's lot_allocations,
+    # exactly as if chosen on the Ship form, and prepare() keeps them on the ticket: Record never suggests, it checks and
+    # posts the lots the ticket holds. A line the person chose lots for, and any line without a matching lot, is untouched.
+    lot_suggestion,lots_note=pallet_lots.for_ticket(api,cur,order['id'],lines) if order and not lock else ({},None)
+    for row in lines:
+        if row.get('line_id') in lot_suggestion: row['lot_allocations']=lot_suggestion[row['line_id']]
     plan=[]; states={}; display=[]; requirements=[]
     totals={}
     for row in lines:
@@ -311,6 +319,7 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
     warnings=list(day_warnings)+proof_warnings
     if order and not_as_pallets and not pallet_blocker:   # 134 off: said on the ticket, nothing refuses
         warnings.append({k:v for k,v in not_as_pallets.items() if k!='enforced'}|{'requires_ack':False})
+    if lots_note: warnings.append(lots_note)   # issue 490: no lot, or not enough, made on a label date; said on the draft
     if action!='ship_order':
         opened=api.check_open_orders_for_ship(cur,customer['id'],customer['name'])
         if opened:
@@ -337,7 +346,7 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
         warnings.append(dict(ship_balances.warning(split), balance_hash=wt.canonical_hash(split)))
     warnings+=possible_duplicate(cur,action,payload,customer['id'],draft['total_lb'])
     state={'order':order,'lines':original,'lots':list(states.values()),'plan':plan}
-    return {'balance':split,'draft':draft,'state':state,'lines':lines,'customer':customer,'order':order,'plan':plan,'evidence':evidence,'warnings':warnings,'occurred':occurred,'source':source,'fetched':fetched}
+    return {'balance':split,'draft':draft,'state':state,'lines':lines,'customer':customer,'order':order,'plan':plan,'evidence':evidence,'warnings':warnings,'occurred':occurred,'source':source,'fetched':fetched,'lot_suggestion':lot_suggestion}
 
 def possible_duplicate(cur,action,payload,customer_id,total_lb):
     clause='AND sl.sales_order_line_id=ANY(%s)' if action=='ship_order' else ''
@@ -627,6 +636,12 @@ def register_routes(app,api):
                                                                                                  message_es='Se repite una línea del envío. Suma las cantidades en una sola línea.')
             elif action=='ship_standalone': payload['lines']=[{k:payload.pop(k) for k in ('product_id','lot_id','quantity_lb','lot_allocations')}]
             ctx=validate(api,cur,action,payload,actor)
+            if ctx['lot_suggestion']:
+                # Issue 490: the lots FL suggested from the pallet label dates stay on the ticket as the line's chosen lots,
+                # and the ticket says who chose them. Any other ticket keeps its payload, and its hash, as before.
+                for line in payload['lines']:
+                    if line['line_id'] in ctx['lot_suggestion']: line['lot_allocations']=ctx['lot_suggestion'][line['line_id']]
+                payload['lot_suggestion']={'rule':pallet_lots.RULE,'line_ids':sorted(ctx['lot_suggestion'])}
             late=permissions.late_entry_warning(actor,timing)
             if late: ctx['warnings'].append(late)
             draft=ctx['draft'];draft['entry_timing']=timing

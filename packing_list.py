@@ -27,7 +27,8 @@ None, and the slip stays exactly as it was, when pallet entry is off or the orde
   the notes about the load on the floor are left out, and one note says so.
 
 A label date is a date read from a pallet label. It is never a lot code and is never printed as one;
-the LOT # column stays with the slip's own rule (oldest lots first before shipping, real lots after).
+the LOT # column stays with the slip's own rule (before shipping the lots Ship would suggest: oldest first, or with
+every pallet dated the lots made on the label dates first, `pallet_lots.py`; real lots after).
 That rule and the slip's order header live here too (`slip_order`, `slip_lots`), so the slip and the paper
 state of card B69 (`bill_of_lading.slip_now`) read the same data. This module only reads.
 """
@@ -37,6 +38,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pallet_entry
+import pallet_lots
 
 PLANT_TIMEZONE = ZoneInfo('America/New_York')
 # CNS as printed at the top of the packing slip; the bill of lading (bill_of_lading.py) names the same shipper.
@@ -308,6 +310,9 @@ def slip_lots(api, cur, order_id, forecast=True, only_shipment=None):
 
     elif forecast:
         # ── Pre-shipment: FIFO lot allocation preview ──
+        # Issue 490 (owner, 2026-12-20): when every pallet of the order carries a label date, the forecast shows the
+        # lots Ship would suggest (pallet_lots.py: lots made on the label dates first). {} for every other order.
+        by_label = pallet_lots.for_slip(api, cur, order_id, lines)
         for line in lines:
             product_name = line['product_name']
             qty_lb = float(line['quantity_lb'])
@@ -342,6 +347,7 @@ def slip_lots(api, cur, order_id, forecast=True, only_shipment=None):
                 ORDER BY COALESCE(l.received_at, l.created_at) ASC
             """, (line['product_id'],))
             lots = cur.fetchall()
+            lots = by_label.get(line['id']) or lots
 
             remaining_need = remaining_lb if remaining_lb > 0 else qty_lb
             allocated = False

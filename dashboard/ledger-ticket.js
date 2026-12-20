@@ -13,7 +13,7 @@
     const make=path==='/make/prepare',pack=path==='/pack/prepare';
     // A warning FL does not need a tick for is a note. On Pack a shortage keeps its box.
     // Wrong-lot corrections (118): plain notes; none needs a tick and none stops the entry.
-    const noteOnly=w=>w.requires_ack===false&&(w.code==='VOID_LATER_ENTRIES'||w.code==='SHIP_OTHERS_RECORDED'||w.code==='SHIP_NOT_AS_PALLETS'||make||String(w.code||'').startsWith('WRONG_LOT_')||(pack&&w.code!=='WILL_CREATE_SHORTAGE'));
+    const noteOnly=w=>w.requires_ack===false&&(w.code==='VOID_LATER_ENTRIES'||w.code==='SHIP_OTHERS_RECORDED'||w.code==='SHIP_NOT_AS_PALLETS'||w.code==='SHIP_LOTS_OLDEST_FIRST'||make||String(w.code||'').startsWith('WRONG_LOT_')||(pack&&w.code!=='WILL_CREATE_SHORTAGE'));
     // Make: one status line at the top of the draft that never leaves doubt whether it was recorded.
     // A Make held for the owner's kosher approval is SAVED: say so plainly, hide the Record
     // bar and show the hold's own deadline (7 days), not the 30-minute draft expiry.
