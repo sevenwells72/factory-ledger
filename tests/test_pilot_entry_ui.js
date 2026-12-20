@@ -63,6 +63,14 @@ test('make substitution reason comes from the fixed list and Other needs a note'
   assert.deepEqual(h.tickets[0].body.substitutions,[{ingredient_product_id:1561,substitute_product_id:1561,lot_id:11,reason_code:'other',note:'Supplier swap approved'}]);
 });
 test('blank optional note is omitted from receive request',async()=>{const h=await harness('receive');await h.pick('product');await h.pick('supplier');h.submit();assert.equal('note' in h.tickets[0].body,false);});
+test('the Ship form calls the suggestion Suggested lots and says what it follows, in both languages (issue 490)',()=>{
+  const source=fs.readFileSync('dashboard/entry.js','utf8');
+  assert.ok(source.includes("['fifo','Suggested lots','Lotes sugeridos']"));
+  assert.ok(source.includes('those made on the pallet label dates first when every pallet has a date, otherwise the oldest first'));
+  assert.ok(source.includes('primero los hechos en las fechas de las etiquetas de las tarimas cuando cada tarima tiene fecha; si no, los más antiguos primero'));
+  assert.ok(source.includes('or switch back to Suggested lots.')&&source.includes('o vuelve a Lotes sugeridos.'));
+  for(const old of ['Suggested FIFO (oldest first)','FIFO is the default','FIFO es la opción predeterminada','switch back to Suggested FIFO','vuelve a FIFO sugerido'])assert.equal(source.includes(old),false,old);
+});
 for(const language of ['en','es'])test(`standalone defaults to FIFO, exposes available lots and sends the actual chosen lot in ${language}`,async()=>{
   const h=await harness('ship',language);await h.standalone();const scope=h.find(node=>node.dataset.shipLots==='1561');
   assert.equal(h.field('shipment_lot_mode').value,'fifo');h.submit();assert.equal('lot_allocations' in h.tickets[0].body,false);h.tickets[0].options.onEdit();
@@ -793,5 +801,5 @@ test('fill-remaining from the pallets: several lines, a line with nothing on the
   assert.equal(plainOrder.find(node=>node.tag==='input'&&node.dataset.lineId===101).value,'60');
   assert.equal(plainOrder.find(node=>node.dataset.filledFromPallets!==undefined).hidden,true);
   assert.equal(plainOrder.find(node=>node.tag==='input'&&node.dataset.lineId===101).parentElement.textContent.includes('on the pallets'),false);
-  const html=fs.readFileSync('dashboard/entry.html','utf8');assert.match(html,/"entry\.js\?v=53"/);assert.match(html,/ledger-ticket\.js\?v=42"/);
+  const html=fs.readFileSync('dashboard/entry.html','utf8');assert.match(html,/"entry\.js\?v=54"/);assert.match(html,/ledger-ticket\.js\?v=43"/);
 });

@@ -27,7 +27,8 @@ None, and the slip stays exactly as it was, when pallet entry is off or the orde
   the notes about the load on the floor are left out, and one note says so.
 
 A label date is a date read from a pallet label. It is never a lot code and is never printed as one;
-the LOT # column stays with the slip's own rule (oldest lots first before shipping, real lots after).
+the LOT # column stays with the slip's own rule (before shipping the lots Ship would suggest: oldest first, or with
+every pallet dated the lots made on the label dates first, `pallet_lots.py`; real lots after).
 That rule and the slip's order header live here too (`slip_order`, `slip_lots`), so the slip and the paper
 state of card B69 (`bill_of_lading.slip_now`) read the same data. This module only reads.
 """
@@ -37,6 +38,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pallet_entry
+import pallet_lots
 
 PLANT_TIMEZONE = ZoneInfo('America/New_York')
 # CNS as printed at the top of the packing slip; the bill of lading (bill_of_lading.py) names the same shipper.
@@ -207,7 +209,7 @@ def slip_address(order, missing):
     return address if address.strip() else missing
 
 
-def slip_lots(api, cur, order_id, forecast=True, only_shipment=None):
+def slip_lots(api, cur, order_id, forecast=True, only_shipment=None, by_label_date=True):
     """(the order's lines, the slip's lot lines, whether a shipment of the order stands).
 
     The slip's own rule, moved here unchanged from `main.py::def generate_packing_slip` so the paper state of
@@ -215,7 +217,9 @@ def slip_lots(api, cur, order_id, forecast=True, only_shipment=None):
     of the oldest lots in stock. `forecast=False` leaves the forecast out (no lot lines before a shipment):
     the paper state does not depend on which lots are in stock today. `only_shipment` (card B65,
     `ready_short.print_rule`): only the lots that left on that one shipment; only the slip route passes it, for a
-    signed link while the order waits. The paper state never does: it compares the slip of the whole order."""
+    signed link while the order waits. The paper state never does: it compares the slip of the whole order.
+    `by_label_date=False`: the forecast as it was before issue 490, the oldest lots only; only the paper state asks
+    for it, to read a print record from before card B69 (`bill_of_lading._slip_same`)."""
     # ── Fetch order lines ──
     cur.execute("""
         SELECT sol.id, sol.product_id, p.name AS product_name,
@@ -308,6 +312,10 @@ def slip_lots(api, cur, order_id, forecast=True, only_shipment=None):
 
     elif forecast:
         # ── Pre-shipment: FIFO lot allocation preview ──
+        # Issue 490 (owner, 2026-12-20): when every pallet of the order carries a label date, the forecast shows the
+        # lots and pounds Ship's draft shows for what is on the pallets (pallet_lots.py::def plans, the function the
+        # draft asks too): for those lines the pounds of this shipment, not the whole line. {} for every other order.
+        by_label = pallet_lots.for_slip(api, cur, order_id) if by_label_date else {}
         for line in lines:
             product_name = line['product_name']
             qty_lb = float(line['quantity_lb'])
@@ -344,6 +352,10 @@ def slip_lots(api, cur, order_id, forecast=True, only_shipment=None):
             lots = cur.fetchall()
 
             remaining_need = remaining_lb if remaining_lb > 0 else qty_lb
+            if line['id'] in by_label:
+                lots, remaining_need = by_label[line['id']]['lots'], by_label[line['id']]['need_lb']
+                if remaining_need <= 0:
+                    continue                                    # nothing of this line is on the pallets: no lot rows
             allocated = False
             for lot in lots:
                 if remaining_need <= 0:

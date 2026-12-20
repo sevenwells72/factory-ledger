@@ -13,7 +13,7 @@
     const make=path==='/make/prepare',pack=path==='/pack/prepare';
     // A warning FL does not need a tick for is a note. On Pack a shortage keeps its box.
     // Wrong-lot corrections (118): plain notes; none needs a tick and none stops the entry.
-    const noteOnly=w=>w.requires_ack===false&&(w.code==='VOID_LATER_ENTRIES'||w.code==='SHIP_OTHERS_RECORDED'||w.code==='SHIP_NOT_AS_PALLETS'||make||String(w.code||'').startsWith('WRONG_LOT_')||(pack&&w.code!=='WILL_CREATE_SHORTAGE'));
+    const noteOnly=w=>w.requires_ack===false&&(w.code==='VOID_LATER_ENTRIES'||w.code==='SHIP_OTHERS_RECORDED'||w.code==='SHIP_NOT_AS_PALLETS'||w.code==='SHIP_LOTS_OLDEST_FIRST'||make||String(w.code||'').startsWith('WRONG_LOT_')||(pack&&w.code!=='WILL_CREATE_SHORTAGE'));
     // Issue 490 item 8: a new order (typed in Office, or approved from an uploaded customer PO) shows its
     // order number (SO-...) on the same line as the receipt number (ORD-...). FL's answer already
     // carries it; nothing is stored or asked again, and no other entry type shows it.
