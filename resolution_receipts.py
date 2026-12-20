@@ -215,6 +215,11 @@ def register_routes(app, api):
                                            'Se retirará el saldo abierto y el trabajo pendiente volverá al pedido original cerrado por faltante. Se respetarán otros cierres y cancelaciones.')
             payload = {'transaction_id': transaction_id, 'reason': body.reason, 'note': body.note}
             warnings = [remaining] if remaining else []
+            if not restore:
+                import void_warning
+                later = void_warning.check(api, cur, transaction_id)   # warns only; never refuses (issues 463, 465)
+                if later:
+                    warnings.append(later)
             if checked:
                 payload.update(order_review=checked,event_type=body.event_type)
                 draft.pop('reason')
