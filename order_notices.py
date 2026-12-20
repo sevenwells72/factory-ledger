@@ -540,13 +540,16 @@ def ready_reminders(cur, today):
     after 3 working days. Same clock as the other FL deadlines: Monday to Friday, the day of the
     tick does not count, and the third day runs to its end, so a Monday tick shows on Friday."""
     from exceptions_enforcement import business_deadline
-    cur.execute(f'''SELECT so.order_number, c.name AS customer, so.customer_po, so.requested_ship_date, f.ready_at
+    cur.execute(f'''SELECT so.id, so.order_number, c.name AS customer, so.customer_po, so.requested_ship_date, f.ready_at
                     FROM sales_orders so JOIN customers c ON c.id=so.customer_id
                     JOIN sales_order_flags f ON f.so_number=so.order_number
                     WHERE f.ready AND f.ready_at IS NOT NULL AND so.state='open' AND {WAITING_SQL}
                     ORDER BY f.ready_at, so.id''')
-    late = [r for r in cur.fetchall()
-            if business_deadline(r['ready_at'], READY_REMINDER_WORKING_DAYS).date() < today]
+    marked = cur.fetchall()
+    # Issue 490: a "Ready, short" mark whose confirmation no longer stands is not Ready, so it is not counted.
+    stale = ready_from_pallets.unconfirmed_short_ids(cur)
+    late = [r for r in marked
+            if r['id'] not in stale and business_deadline(r['ready_at'], READY_REMINDER_WORKING_DAYS).date() < today]
     if not late:
         return []
     en, es = [], []
@@ -616,8 +619,9 @@ def short_by_date_reminders(api, cur, today):
                    FROM sales_orders so JOIN customers c ON c.id=so.customer_id
                    LEFT JOIN sales_order_flags f ON f.so_number=so.order_number
                    WHERE so.id=ANY(%s) AND so.state='open' AND so.requested_ship_date IS NOT NULL
-                     AND NOT COALESCE(f.ready,false)
-                   ORDER BY so.requested_ship_date, so.id""", (sorted(short),))
+                     AND (NOT COALESCE(f.ready,false) OR so.id=ANY(%s))
+                   ORDER BY so.requested_ship_date, so.id""",
+                (sorted(short), sorted(ready_from_pallets.unconfirmed_short_ids(cur, sorted(short)))))   # issue 490: not Ready
     orders = cur.fetchall()
     since = (today - timedelta(days=SHORT_REPEAT_DAYS)).isoformat()
     cur.execute("""SELECT kind, source_key FROM notices

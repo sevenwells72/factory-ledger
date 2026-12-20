@@ -123,10 +123,17 @@ def read(api, cur, order_id, short=None):
     row = cur.fetchone()
     if not row:
         return None
-    readiness, _ = api._load_sales_order_readiness(cur, [row])
+    # Only the pounds shipped are read from this (`derive_fulfillment`); they do not depend on which order is
+    # counted first. The Pallets page has read the confirmation for this answer (`short`): not read again.
+    readiness, _ = api._load_sales_order_readiness(cur, [row], **({} if short is None else {'not_ready': []}))
     order = dict(row, fulfillment=api.derive_fulfillment(readiness[row['id']]))
     if not (order['ready'] and ready_from_pallets.active(cur)):
         order['ready_source'] = None        # as the orders list reads it: only a Ready mark has a source, only with 130
+    # Issue 490: a "Ready short" mark whose confirmation no longer stands is not Ready. The Pallets page has
+    # read the confirmation for this very answer and says so itself (`unconfirmed`); it is not read again.
+    if order['ready_source'] == SHORT and (short.get('unconfirmed') if short is not None
+                                           else ready_from_pallets.unconfirmed_short(cur, order_id)):
+        order.update(ready=False, ready_source=None)
     if short is not None:
         order.update(short_waiting=short.get('short_waiting'), short_approval=short.get('short_approval'))
     elif order['state'] == 'open' and order['ready_source'] == SHORT and ready_short.active(cur):

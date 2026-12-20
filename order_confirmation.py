@@ -194,6 +194,9 @@ def pickup_block(cur, order_id, order, lines, lock):
                 (order['order_number'],))
     if not (cur.fetchone() or {}).get('ready'):
         return 'not_ready'
+    import ready_from_pallets
+    if ready_from_pallets.unconfirmed_short(cur, order_id):
+        return 'not_ready'                    # issue 490: "Ready, short" on a confirmation that no longer stands
     cur.execute(ready_check.READY_SQL + ' AND so.id=%s', (order_id,))
     return None if cur.fetchone() else 'nothing_left'
 

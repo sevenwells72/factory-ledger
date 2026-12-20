@@ -468,7 +468,7 @@ def papers(cur, order_id, order_state):
     state = paper_state(cur, order_id)
     cur.execute("""SELECT 1 FROM sales_orders so JOIN sales_order_flags f ON f.so_number = so.order_number AND f.ready
                    WHERE so.id = %s""", (order_id,))
-    ready = cur.fetchone() is not None
+    ready = cur.fetchone() is not None and not ready_short.ready_from_pallets.unconfirmed_short(cur, order_id)   # issue 490
     waiting = any(p['state'] in (NEVER, CHANGED) for p in state.values())
     # While the prints are locked (card B65) nothing is asked for and Ship is not refused (`ship_blocker`).
     locked = ready_short.print_locked(cur, order_id)
