@@ -71,6 +71,7 @@ import ingredient_staging
 import coconut_containers
 import weekly_view
 import ship_proof
+import ship_short
 import reconciliation
 import receiving_form
 import trial_recall
@@ -8768,6 +8769,12 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
         if not_as_pallets and not_as_pallets["enforced"]:
             raise HTTPException(409, {"error_code": not_as_pallets["code"], "products": not_as_pallets["products"],
                                       "message": f"{not_as_pallets['message']} / {not_as_pallets['message_es']}"})
+        # Issue 496 (owner, 2026-12-20): pallets short of the order and "going out short" not confirmed: refused,
+        # as a ship ticket is (ship_short.py). A fault in the check lets the shipment go.
+        short_unconfirmed = ship_short.blocker(cur, order_id, not_as_pallets)
+        if short_unconfirmed:
+            raise HTTPException(409, {"error_code": short_unconfirmed["code"],
+                                      "message": f"{short_unconfirmed['message']} / {short_unconfirmed['message_es']}"})
 
     if all(item['is_service'] for item in lines_to_ship) and _pending_order_ship_counts(cur, order_id)['pending_physical']:
         raise HTTPException(status_code=409, detail={
@@ -15601,6 +15608,8 @@ def list_sales_orders(
             # here from the saved confirmation, also for an order that has shipped and closed since.
             if short_approval_on:
                 ready_short.recover_door_notices(sys.modules[__name__], cur)
+                # Issue 496: the same for a "shipped before the office chose" notice that could not be written.
+                ship_short.recover(sys.modules[__name__], cur)
             # Card B11: whether Ready comes from the pallets (migration 130).
             result = {"orders": orders, "count": len(orders), "ready_from_pallets": ready_by_pallets,
                       "ready_short_approval": short_approval_on}
@@ -18115,6 +18124,8 @@ def ship_order(
                     # against an order that is no longer on the board.
                     ship_proof.refuse_legacy(cur)   # 107: shipments need the signed-paper photo (Ship form)
                     guard = _ship_order_retry_guard(cur, order_id, req)
+                    # Issue 496: read before the posting: the order still waits for the office's "Ship as it is".
+                    short_waiting = ship_short.waiting(cur, order_id)
                     result = _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at_source,
                                                      retry_guard=guard)
                     if guard and not result.get("idempotent_replay"):
@@ -18124,6 +18135,8 @@ def ship_order(
                                                     who=actor_name(request) or "Factory Ledger")
                         # Card B11: what left no longer counts as on the pallets.
                         ready_from_pallets.after_shipment(sys.modules[__name__], cur, result["shipment_id"], actor_name(request) or "Factory Ledger")
+                        # Issue 496: Luz and Michael are told that it shipped before the office chose. Never stops the shipment.
+                        ship_short.shipped(sys.modules[__name__], cur, short_waiting, result, actor_name(request) or "Factory Ledger")
                     return result
         except HTTPException:
             raise

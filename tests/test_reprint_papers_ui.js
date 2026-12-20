@@ -162,10 +162,10 @@ test('Ship ticket: a draft blocked by changed papers has "Check again", which pr
   assert.ok(ticket.indexOf("p.dataset.blocker=b.code||''") < ticket.indexOf("b.code==='PAPERS_CHANGED'"));
   // Record refused because a paper changed after the draft was prepared: FL's words go on the ticket as that
   // blocker, so the button they name ("I printed them again. Check again") is there. Nothing was recorded.
-  // (Since the rehearsal of 2026-12-18 the same place also takes SHIP_NOT_AS_PALLETS, and FL's own list of blockers when it sends one.)
-  assert.match(ticket, /else if\(\['PAPERS_CHANGED','SHIP_NOT_AS_PALLETS'\]\.includes\(codeOf\(error\)\)\)\{const d=error\.result\?\.detail\|\|\{\};prepared=\{\.\.\.prepared,can_commit:false,blockers:Array\.isArray\(d\.blockers\)&&d\.blockers\.length\?d\.blockers:\[\{code:codeOf\(error\),message:d\.message,message_es:d\.message_es,papers:d\.papers\}\]\};document\.getElementById\('notice'\)\.hidden=true;render\(\);/);
-  assert.ok(ticket.indexOf("else if(['PAPERS_CHANGED','SHIP_NOT_AS_PALLETS'].includes(codeOf(error)))") < ticket.indexOf('else if(!make){failure(error);}'));
-  for (const name of ['entry.html', 'office.html', 'exceptions.html', 'receipt.html']) assert.match(read(name), /ledger-ticket\.js\?v=43"/);
+  // (Since the rehearsal of 2026-12-18 the same place also takes SHIP_NOT_AS_PALLETS, since issue 496 SHIP_SHORT_NOT_CONFIRMED, and FL's own list of blockers when it sends one.)
+  assert.match(ticket, /else if\(\['PAPERS_CHANGED','SHIP_NOT_AS_PALLETS','SHIP_SHORT_NOT_CONFIRMED'\]\.includes\(codeOf\(error\)\)\)\{const d=error\.result\?\.detail\|\|\{\};prepared=\{\.\.\.prepared,can_commit:false,blockers:Array\.isArray\(d\.blockers\)&&d\.blockers\.length\?d\.blockers:\[\{code:codeOf\(error\),message:d\.message,message_es:d\.message_es,papers:d\.papers\}\]\};document\.getElementById\('notice'\)\.hidden=true;render\(\);/);
+  assert.ok(ticket.indexOf("else if(['PAPERS_CHANGED','SHIP_NOT_AS_PALLETS','SHIP_SHORT_NOT_CONFIRMED'].includes(codeOf(error)))") < ticket.indexOf('else if(!make){failure(error);}'));
+  for (const name of ['entry.html', 'office.html', 'exceptions.html', 'receipt.html']) assert.match(read(name), /ledger-ticket\.js\?v=44"/);
 });
 
 test('Pallets page: a slip that opened without its print record says so, from FL\'s own answer, whatever the refresh does', async () => {

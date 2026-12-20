@@ -550,6 +550,7 @@ def test_the_check_only_reads_and_takes_no_lock(db_cursor, enforce):
 
 def test_a_void_is_never_refused(client, db_cursor, enforce, order, shipping, key):
     add(client, order, 2)                                                     # the load of this truck: two of the four cases
+    assert confirm(client, order).status_code == 201                          # issue 496: a short load ships only once confirmed
     print_both(client, order)
     ship(client, order, shipping, key, 50)
     assert states(look(client, order)) == {SLIP: 'shipped', BILL: 'none'}     # every pallet left with it

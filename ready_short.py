@@ -343,6 +343,18 @@ def ended_choice(cur, order_id, ended_source):
             'una nueva confirmación necesita una nueva elección.')
 
 
+def short_lines(cur, was):
+    """What was missing in a stored comparison (`order_pallet_confirmations.differences`), for a notice:
+    [(product, English amount, Spanish amount)], by product name. The numbers stored with the confirmation,
+    never a fresh comparison."""
+    short = [p for p in (was or {}).get('products', []) if Decimal(str(p['difference'])) < -pallet_entry.EPS]
+    cur.execute('SELECT id, name FROM products WHERE id = ANY(%s)', ([p['product_id'] for p in short],))
+    names = {r['id']: r['name'] for r in cur.fetchall()}
+    lines = sorted((names.get(p['product_id'], f"product {p['product_id']}"), p['product_id'],
+                    *ready_from_pallets._amount(-Decimal(str(p['difference'])), p['unit'])) for p in short)
+    return [(name, en, es) for name, _, en, es in lines]
+
+
 def _door_key(confirmation_id):
     return f'order_short_at_door:{confirmation_id}'
 
@@ -363,11 +375,7 @@ def _tell_door(api, cur, order_id, confirmation_id):
                     JOIN actors a ON a.id=k.confirmed_by_actor_id WHERE k.id=%s AND k.sales_order_id=%s''', (confirmation_id, order_id))
     k = cur.fetchone()
     was = k['differences'] if not isinstance(k['differences'], str) else json.loads(k['differences'])
-    short = [p for p in was.get('products', []) if Decimal(str(p['difference'])) < -pallet_entry.EPS]
-    cur.execute('SELECT id, name FROM products WHERE id = ANY(%s)', ([p['product_id'] for p in short],))
-    names = {r['id']: r['name'] for r in cur.fetchall()}
-    lines = sorted((names.get(p['product_id'], f"product {p['product_id']}"), p['product_id'],
-                    *ready_from_pallets._amount(-Decimal(str(p['difference'])), p['unit'])) for p in short)
+    lines = short_lines(cur, was)
     order = order_notices.snapshot(cur, order_id)
     label, place = order_notices._label(order), order['order_number']
     when = f"{k['confirmed_at'].astimezone(order_notices.permissions.PLANT_TIMEZONE):%Y-%m-%d %H:%M}"
@@ -380,8 +388,8 @@ def _tell_door(api, cur, order_id, confirmation_id):
     if k['note']:
         en.append(f"Note: {k['note']}")
         es.append(f"Nota: {k['note']}")
-    en += ['Missing on the pallets:'] + [f'- {name}: {a}' for name, _, a, _ in lines]
-    es += ['Falta en las tarimas:'] + [f'- {name}: {b}' for name, _, _, b in lines]
+    en += ['Missing on the pallets:'] + [f'- {name}: {a}' for name, a, _ in lines]
+    es += ['Falta en las tarimas:'] + [f'- {name}: {b}' for name, _, b in lines]
     person_notices.notify(
         api, cur, to=list(APPROVERS), kind='order_short_at_door', source_key=_door_key(confirmation_id),
         subject=f'Order {place} goes out short: corrected at the door',
@@ -464,6 +472,8 @@ def door_reminders(cur, today):
     """For the weekday job (`scripts/notice_reminders.py`): writes the missing door notices itself (they are
     keyed by their confirmation, not by the day) and hands the job nothing to add."""
     recover_door_notices(None, cur)
+    import ship_short                         # ship_short imports this module
+    ship_short.recover(None, cur)             # issue 496: "shipped before the office chose" notices still missing
     return []
 
 
@@ -489,12 +499,7 @@ def _approved_shortage(cur, approval_id):
                     JOIN order_pallet_confirmations k ON k.id=v.confirmation_id WHERE v.id=%s''', (approval_id,))
     row = cur.fetchone()
     was = row['differences'] if not isinstance(row['differences'], str) else json.loads(row['differences'])
-    short = [p for p in was.get('products', []) if Decimal(p['difference']) < -pallet_entry.EPS]
-    cur.execute('SELECT id, name FROM products WHERE id = ANY(%s)', ([p['product_id'] for p in short],))
-    names = {r['id']: r['name'] for r in cur.fetchall()}
-    lines = sorted((names.get(p['product_id'], f"product {p['product_id']}"), p['product_id'],
-                    *ready_from_pallets._amount(-Decimal(p['difference']), p['unit'])) for p in short)
-    return row['name'], row['note'], [(name, en, es) for name, _, en, es in lines]
+    return row['name'], row['note'], short_lines(cur, was)
 
 
 def _tell_arturo(api, cur, order_id, approval_id):

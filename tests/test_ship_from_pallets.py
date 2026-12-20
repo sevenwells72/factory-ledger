@@ -271,6 +271,7 @@ def test_several_lines_of_one_product_share_the_pallets_in_line_order(client, db
     add(client, order, 3)                                                     # three of the four cases
     shown = {l['line_id']: l for l in detail(client, order)['lines']}
     assert (shown[first['id']]['on_pallets_lb'], shown[second['id']]['on_pallets_lb']) == (50, 25)   # each up to what it has left
+    assert confirm(client, order).status_code == 201                          # issue 496: a short load ships only once confirmed
     both = lambda a, b: [{'line_id': first['id'], 'quantity_lb': a}, {'line_id': second['id'], 'quantity_lb': b}]
     draft = prep(client, order, shipping, key, lines=both(50, 50))
     assert flag(draft)['message'] == f'{LEAD_EN} {granola}: on the pallets 75 lb (3 cases), on this ticket 100 lb (4 cases). {BLOCK_EN}'
@@ -303,6 +304,8 @@ def test_by_the_case_and_by_the_pound_and_a_product_that_is_not_on_the_pallets(c
     said = flag(prep(client, order, shipping, key, lines=lines(100, 40)))
     assert said['message'] == f'{LEAD_EN} {coconut}: on the pallets nothing, on this ticket 40 lb. {BLOCK_EN}'
     assert said['message_es'] == f'{LEAD_ES} {coconut}: en las tarimas nada, en este envío 40 lb. {BLOCK_ES}'
+    assert codes(prep(client, order, shipping, key, lines=lines(100, 0))) == ['SHIP_SHORT_NOT_CONFIRMED']   # issue 496: short, not confirmed
+    assert confirm(client, order).status_code == 201
     assert codes(prep(client, order, shipping, key, lines=lines(100, 0))) == []   # only what is on the pallets
     # By the pound: 30.5 lb on a pallet. Compared in pounds, with the tolerance of the pallet comparison.
     assert add(client, order, 30.5, pallet_number=2, product_id=order['bulk']).status_code == 201
@@ -339,6 +342,7 @@ def test_the_direct_ship_routes_ask_the_same_with_the_shipment_check_on(client, 
 
 def test_after_a_shipment_took_every_pallet_the_rest_ships_as_before(client, db_cursor, enforce, order, shipping, key):
     add(client, order, 3)
+    assert confirm(client, order).status_code == 201                          # issue 496: a short load ships only once confirmed
     assert record(client, prep(client, order, shipping, key, 75), key).status_code == 200   # without 124 the order stays open
     shown = detail(client, order)
     assert shown['ship_from_pallets'] is False and 'on_pallets_lb' not in food_line(shown, order)   # nothing on the floor
