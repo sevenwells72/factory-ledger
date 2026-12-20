@@ -17,7 +17,7 @@ import packing_list
 import pallet_lots
 from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
 from tests.test_bill_of_lading import slip
-from tests.test_pallet_entry import add, key, look, make_order, named, on  # noqa: F401
+from tests.test_pallet_entry import add, confirm, key, look, make_order, named, on  # noqa: F401
 from tests.test_reprint_papers import SLIP, enforce, note as order_note, papers, printed, printed_before, prints, record, states  # noqa: F401
 from tests.test_sales_order_readiness import _allocate
 from tests.test_ship_tickets import ship_body, shipping, storage  # noqa: F401
@@ -97,6 +97,13 @@ def stock(cur, shipping, lot, lb):
     cur.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES(%s,%s,%s,%s)',
                 (cur.fetchone()['id'], shipping['products']['food'], lot['id'], lb - main.lot_on_hand(cur, lot['id'])))
     return lot
+
+
+def confirm_if_short(client, order):
+    """Issue 496: pallets short of the order ship only once "going out short" is confirmed. The draft made before
+    stays the draft that is recorded."""
+    if look(client, order)['status'] == 'short':
+        assert confirm(client, order).status_code == 201
 
 
 def second_line(cur, order, lb):
@@ -436,6 +443,7 @@ def test_one_product_on_two_lines_is_suggested_as_before_and_record_posts_the_dr
     assert said(draft)['requires_ack'] is False
     assert said(draft)['message'] == f'{granola} is on more than one line of this order, so FL suggests the oldest lots for it, as before. {CHECK_EN}'
     assert said(draft)['message_es'] == f'{granola} está en más de una línea de este pedido, así que FL sugiere los lotes más antiguos, como antes. {CHECK_ES}'
+    confirm_if_short(client, order)
     done = record(client, draft, key)
     assert done.status_code == 200, done.text
     assert posted_by_line(db_cursor, done.json()) == by_line(draft)
@@ -721,6 +729,7 @@ def test_the_slip_forecasts_exactly_what_the_draft_for_the_pallets_shows_and_rec
         draft = draft_of(client, order, shipping, key, ticket, stock_lots).json()
         assert by_line(draft)[first['line_id']] == [(old['id'], float(first['quantity_lb']))]
         assert slip_forecast(db_cursor, order, shipping) == slip
+    confirm_if_short(client, order)
     done = record(client, draft, key)
     assert done.status_code == 200, done.text
     assert posted_by_line(db_cursor, done.json()) == by_line(draft)

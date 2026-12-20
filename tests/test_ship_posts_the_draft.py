@@ -20,7 +20,7 @@ import pytest
 import main
 import pallet_lots
 from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
-from tests.test_pallet_entry import add, key, make_order, on  # noqa: F401
+from tests.test_pallet_entry import add, confirm, key, make_order, on  # noqa: F401
 from tests.test_reprint_papers import papers, record  # noqa: F401
 from tests.test_sales_order_readiness import _allocate
 from tests.test_ship_pallet_lots import (by_line, case_code, new_lot, opening, posted_by_line, prep_lines, second_line, stock,  # noqa: F401
@@ -180,6 +180,9 @@ def issue(client, cur, shipping, key):
     Line A ships 60 lb and holds 40 lb of OLD; line B ships 40 lb and holds 20 lb of the product."""
     w = world(client, cur, shipping, key, lines=2, tight=True, other=True, held=True)
     assert add(client, w["order"], 4).status_code == 201
+    # 100 lb on the pallets, 150 lb on the order. Since issue 496 such a load ships only once "going out short" is
+    # confirmed; unconfirmed, the draft already carries SHIP_SHORT_NOT_CONFIRMED (prepare still answers 200).
+    assert confirm(client, w["order"]).status_code == 201
     return w
 
 

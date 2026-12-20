@@ -71,6 +71,7 @@ import ingredient_staging
 import coconut_containers
 import weekly_view
 import ship_proof
+import ship_short
 import reconciliation
 import receiving_form
 import trial_recall
@@ -8768,6 +8769,15 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
         if not_as_pallets and not_as_pallets["enforced"]:
             raise HTTPException(409, {"error_code": not_as_pallets["code"], "products": not_as_pallets["products"],
                                       "message": f"{not_as_pallets['message']} / {not_as_pallets['message_es']}"})
+        # Issue 496 (owner, 2026-12-20): pallets short of the order and "going out short" not confirmed: refused,
+        # as a ship ticket is (ship_short.py). A fault in the check lets the shipment go.
+        short_unconfirmed = ship_short.blocker(cur, order_id, not_as_pallets)
+        if short_unconfirmed:
+            raise HTTPException(409, {"error_code": short_unconfirmed["code"],
+                                      "message": f"{short_unconfirmed['message']} / {short_unconfirmed['message_es']}"})
+    # Issue 496: the order still waits for the office's "Ship as it is". Read here for the direct routes, under the
+    # order row lock taken above and before anything is posted (a ship ticket reads it in ship_tickets.validate).
+    short_waiting = ship_short.waiting(cur, order_id) if ticket_id is None else None
 
     if all(item['is_service'] for item in lines_to_ship) and _pending_order_ship_counts(cur, order_id)['pending_physical']:
         raise HTTPException(status_code=409, detail={
@@ -9038,9 +9048,11 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
     new_order_status = 'shipped' if all_fully_shipped else 'partial_ship'
     cur.execute("UPDATE sales_orders SET status = %s WHERE id = %s", (new_order_status, order_id))
     logger.info(f"Ship order {order_row['order_number']}: {'fully' if all_fully_shipped else 'partially'} shipped")
-    return {"mode": "commit", "order_number": order_row['order_number'], "customer": order_row['name'],
+    # Issue 496: the answer keeps that it shipped before the office chose, so the direct route's retry receipt has it too.
+    return ship_short.keep({"mode": "commit", "order_number": order_row['order_number'], "customer": order_row['name'],
             "order_status": new_order_status, "shipment_id": shipment_id, "lines_shipped": results,
-            "message": f"Order {order_row['order_number']} {'fully' if all_fully_shipped else 'partially'} shipped"}
+            "message": f"Order {order_row['order_number']} {'fully' if all_fully_shipped else 'partially'} shipped"},
+            short_waiting, actor_name(request) or "Factory Ledger")
 
 
 @app.post("/ship")
@@ -15601,6 +15613,8 @@ def list_sales_orders(
             # here from the saved confirmation, also for an order that has shipped and closed since.
             if short_approval_on:
                 ready_short.recover_door_notices(sys.modules[__name__], cur)
+                # Issue 496: the same for a "shipped before the office chose" notice that could not be written.
+                ship_short.recover(sys.modules[__name__], cur)
             # Card B11: whether Ready comes from the pallets (migration 130).
             result = {"orders": orders, "count": len(orders), "ready_from_pallets": ready_by_pallets,
                       "ready_short_approval": short_approval_on}
@@ -18124,6 +18138,8 @@ def ship_order(
                                                     who=actor_name(request) or "Factory Ledger")
                         # Card B11: what left no longer counts as on the pallets.
                         ready_from_pallets.after_shipment(sys.modules[__name__], cur, result["shipment_id"], actor_name(request) or "Factory Ledger")
+                        # Issue 496: Luz and Michael are told that it shipped before the office chose. Never stops the shipment.
+                        ship_short.tell(sys.modules[__name__], cur, result)
                     return result
         except HTTPException:
             raise

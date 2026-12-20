@@ -396,6 +396,10 @@ def test_a_late_door_notice_is_not_sent_for_a_load_that_shipped_after_the_pallet
     add(client, order, 1, pallet_number=2)
     assert take_off(client, order, pallet=1)['short_confirmed'] is None
     print_both(client, order)
+    # Since issue 496 Ship refuses this load until it is confirmed again. A fault in that check lets the shipment go
+    # (ship_short.blocker answers None), and this guard is for a load that left that way.
+    import ship_short
+    monkeypatch.setattr(ship_short, 'blocker', lambda *args, **kwargs: None)
     shipped = record(client, prepare(client, order, shipping, key, 75), key)
     assert shipped.status_code == 200, shipped.text
     monkeypatch.setattr(ready_short.person_notices, 'notify', real)

@@ -484,7 +484,9 @@ def test_a_voided_short_shipment_opens_the_order_again_and_ready_follows_its_pal
 
 def test_a_voided_short_shipment_takes_ready_off_when_the_pallets_no_longer_cover_the_order(client, db_cursor, both, order, shipping, key):
     add(client, order, 3)                                                     # three cases on the pallets, not confirmed
-    child, txn = short_shipment(client, db_cursor, order, shipping, key)
+    # Two cases leave. (Since issue 496 a ticket for exactly the three unconfirmed cases is refused; without the
+    # shipment check, 134, a ticket that differs from the pallets is only noted.)
+    child, txn = short_shipment(client, db_cursor, order, shipping, key, lb=50)
     old_mark = "UPDATE sales_order_flags SET ready=true, ready_at=NOW(), ready_by='Arturo', ready_source='pallets' WHERE so_number=%s"
     db_cursor.execute('INSERT INTO sales_order_flags (so_number) VALUES (%s) ON CONFLICT (so_number) DO NOTHING', (order['number'],))
     db_cursor.execute(old_mark, (order['number'],))

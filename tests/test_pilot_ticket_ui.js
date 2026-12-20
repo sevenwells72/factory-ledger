@@ -572,6 +572,31 @@ test('without the shipment check the same words are a plain note on the ticket: 
   assert.equal(h.find(node=>node.dataset.warning==='SHIP_NOT_AS_PALLETS'),undefined);assert.equal(h.button('Record').disabled,false);
   assert.equal(h.find(node=>node.dataset.palletsAgain!==undefined),undefined);
 });
+// Issue 496 (owner, 2026-12-20): pallets short of the order and "going out short" not confirmed: refused, with the way to the Pallets page.
+const SHORT_NOT_CONFIRMED={code:'SHIP_SHORT_NOT_CONFIRMED',message:'This order is going out short and that is not confirmed yet. Confirm it on the Pallets page, then ship. Nothing was recorded.',message_es:'Este pedido sale incompleto y eso aún no está confirmado. Confírmalo en la página de Tarimas y luego envía. No se registró nada.',link:'pallets.html?order=7'};
+test('a short load that is not confirmed: the blocker in both languages, the link to the Pallets page and its own "Check again"',async()=>{
+  for(const [language,words] of [['en',SHORT_NOT_CONFIRMED.message],['es',SHORT_NOT_CONFIRMED.message_es]]){
+    const answer={blockers:[SHORT_NOT_CONFIRMED]},h=await harness({language,path:'/ship/prepare',draft:{order_id:7},canCommit:false,onPrepare:()=>answer});
+    const record=()=>h.find(node=>node.tag==='button'&&node.labels?.[0]==='Record'),blocker=h.find(node=>node.dataset.blocker==='SHIP_SHORT_NOT_CONFIRMED'),again=()=>h.find(node=>node.dataset.shortAgain!==undefined),link=()=>h.find(node=>node.dataset.shortPallets!==undefined);
+    assert.equal(blocker.textContent,words);assert.equal(blocker.className,'bad');assert.equal(record().disabled,true);
+    assert.deepEqual(again().labels,['I confirmed it. Check again','Ya lo confirmé. Verificar otra vez']);
+    assert.deepEqual(link().labels,['Open the Pallets page','Abrir la página de Tarimas']);
+    assert.equal(link().tag,'a');assert.equal(link().href,'pallets.html');assert.equal(link().target,'_blank');assert.equal(link().rel,'noopener');
+    assert.equal(h.find(node=>node.dataset.papersAgain!==undefined),undefined);assert.equal(h.find(node=>node.dataset.palletsAgain!==undefined),undefined);
+    // Confirmed on the Pallets page: FL is asked again with the same entry, and the draft can be recorded.
+    delete answer.blockers;answer.can_commit=true;
+    await again().onclick();await flush();
+    assert.equal(h.requests.at(-1).url,'/ship/prepare');assert.equal(again(),undefined);assert.equal(link(),undefined);assert.equal(record().disabled,false);
+  }
+});
+test('Record refused because the confirmation ended after the draft: the same words, link and button stand on the ticket',async()=>{
+  const h=await harness({path:'/ship/prepare',draft:{order_id:7},canCommit:true});
+  h.ui.request=async(url,body)=>{h.requests.push({url,body:plain(body)});throw Object.assign(Error(SHORT_NOT_CONFIRMED.message),{status:409,result:{detail:{error_code:'SHIP_SHORT_NOT_CONFIRMED',message:SHORT_NOT_CONFIRMED.message,message_es:SHORT_NOT_CONFIRMED.message_es,blockers:[SHORT_NOT_CONFIRMED]}}});};
+  await h.button('Record').onclick();await flush();
+  assert.equal(h.find(node=>node.dataset.blocker==='SHIP_SHORT_NOT_CONFIRMED').textContent,SHORT_NOT_CONFIRMED.message);
+  assert.ok(h.find(node=>node.dataset.shortAgain!==undefined));assert.ok(h.find(node=>node.dataset.shortPallets!==undefined));
+  assert.equal(h.button('Record').disabled,true);assert.deepEqual(h.failures,[]);
+});
 // Issue 490 (owner, 2026-12-20): Ship suggests the lots of the pallet label dates; when none matches it says so.
 const OLDEST_FIRST={code:'SHIP_LOTS_OLDEST_FIRST',requires_ack:false,message:'Granola: FL has no lot, or not enough, made on December 19 (the date on the pallet labels). For those pounds FL suggests the oldest lots, as before. Check the lot on the cases; if it is another one, choose the actual lots on the Ship form.',message_es:'Granola: FL no tiene un lote, o no tiene suficiente, hecho el 19 de diciembre (la fecha de las etiquetas de las tarimas). Para esas libras FL sugiere los lotes más antiguos, como antes. Revise el lote en las cajas; si es otro, elija los lotes reales en el formulario de Enviar.'};
 test('the suggestion fell back to the oldest lots: a plain note in both languages, no tick box, Record stays on',async()=>{

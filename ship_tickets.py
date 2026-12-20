@@ -22,6 +22,7 @@ import kosher_tiers
 import lot_holds
 import lot_confirmation as a5
 import ship_proof
+import ship_short
 import supplier_codes
 import order_notices
 import ship_balances
@@ -202,7 +203,9 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
         # without it the same words are a warning. Read under the same order lock; a fault lets the shipment go.
         not_as_pallets=pallet_entry.ship_check(cur,order['id'],payload['lines'])
         pallet_blocker=({k:v for k,v in not_as_pallets.items() if k!='enforced'} if not_as_pallets and not_as_pallets['enforced'] else None)
-        refused=[b for b in (papers_changed,pallet_blocker) if b]
+        # Issue 496 (owner, 2026-12-20): pallets short of the order and "going out short" not confirmed for them: refused,
+        # on the draft and at Record, until Arturo confirms on the Pallets page. A fault lets the shipment go (ship_short.py).
+        refused=[b for b in (papers_changed,pallet_blocker,ship_short.blocker(cur,order['id'],not_as_pallets)) if b]
         if refused and lock:
             wt.fail(409,refused[0]['code'],refused[0]['message'],message_es=refused[0]['message_es'],
                     **({'papers':papers_changed['papers']} if papers_changed else {}),**({'products':pallet_blocker['products']} if pallet_blocker else {}),
@@ -346,7 +349,9 @@ def validate(api,cur,action,payload,actor,*,lock=False,ticket_id=None):
         warnings.append(dict(ship_balances.warning(split), balance_hash=wt.canonical_hash(split)))
     warnings+=possible_duplicate(cur,action,payload,customer['id'],draft['total_lb'])
     state={'order':order,'lines':original,'lots':list(states.values()),'plan':plan}
-    return {'balance':split,'draft':draft,'state':state,'lines':lines,'customer':customer,'order':order,'plan':plan,'evidence':evidence,'warnings':warnings,'occurred':occurred,'source':source,'fetched':fetched,'lot_suggestion':lot_suggestion}
+    return {'balance':split,'draft':draft,'state':state,'lines':lines,'customer':customer,'order':order,'plan':plan,'evidence':evidence,'warnings':warnings,'occurred':occurred,'source':source,'fetched':fetched,'lot_suggestion':lot_suggestion,
+            # Issue 496: at Record, before anything is posted: the order still waits for the office's "Ship as it is".
+            'short_waiting':ship_short.waiting(cur,order['id']) if order and lock else None}
 
 def possible_duplicate(cur,action,payload,customer_id,total_lb):
     clause='AND sl.sales_order_line_id=ANY(%s)' if action=='ship_order' else ''
@@ -512,6 +517,8 @@ def commit(api,cur,row,body,actor,request,entry_timing):
         order_notices.shipped_order(api,cur,result,receipt=receipt,who=api.actor_name(request) or 'Factory Ledger')
         # Card B11: what left no longer counts as on the pallets.
         ready_from_pallets.after_shipment(api,cur,result.get('shipment_id'),api.actor_name(request) or 'Factory Ledger')
+        # Issue 496: it shipped while the office had not chosen "Ship as it is": Luz and Michael are told. Never stops the shipment.
+        ship_short.shipped(api,cur,ctx['short_waiting'],result,api.actor_name(request) or 'Factory Ledger')
     except HTTPException as exc:
         if exc.status_code>=500: raise
         cur.execute('ROLLBACK TO SAVEPOINT ticket_post')
@@ -522,7 +529,8 @@ def commit(api,cur,row,body,actor,request,entry_timing):
                     'ATTACHMENT_NOT_FOUND','ATTACHMENT_WRONG_ACTOR','ATTACHMENT_WRONG_CONTEXT','ATTACHMENT_KIND_INVALID','WARNING_NOT_ACKNOWLEDGED',
                     'SHIP_PROOF_REQUIRED','PROOF_AMBIGUOUS',    # 107: attach the photo on the same draft and Record again
                     bill_of_lading.CHANGED_CODE,                # B69: print the papers again and Record the same draft
-                    pallet_entry.SHIP_CODE):                    # correct the pallets and Record the same draft
+                    pallet_entry.SHIP_CODE,                     # correct the pallets and Record the same draft
+                    ship_short.CODE):                           # issue 496: confirm on the Pallets page and Record the same draft
             return api.JSONResponse(status_code=exc.status_code,content=wt.json_value(api,{'detail':exc.detail}))
         cur.execute("UPDATE write_tickets SET status='rejected',reject_reason=%s WHERE id=%s",(Json([wt.blocker(exc)]),row['id']))
         return api.JSONResponse(status_code=409,content={'detail':{'error_code':'TICKET_STALE','message':'Draft no longer valid; prepare again.','blockers':[wt.blocker(exc)]}})
