@@ -8775,6 +8775,9 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
         if short_unconfirmed:
             raise HTTPException(409, {"error_code": short_unconfirmed["code"],
                                       "message": f"{short_unconfirmed['message']} / {short_unconfirmed['message_es']}"})
+    # Issue 496: the order still waits for the office's "Ship as it is". Read here for the direct routes, under the
+    # order row lock taken above and before anything is posted (a ship ticket reads it in ship_tickets.validate).
+    short_waiting = ship_short.waiting(cur, order_id) if ticket_id is None else None
 
     if all(item['is_service'] for item in lines_to_ship) and _pending_order_ship_counts(cur, order_id)['pending_physical']:
         raise HTTPException(status_code=409, detail={
@@ -9045,9 +9048,11 @@ def _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at
     new_order_status = 'shipped' if all_fully_shipped else 'partial_ship'
     cur.execute("UPDATE sales_orders SET status = %s WHERE id = %s", (new_order_status, order_id))
     logger.info(f"Ship order {order_row['order_number']}: {'fully' if all_fully_shipped else 'partially'} shipped")
-    return {"mode": "commit", "order_number": order_row['order_number'], "customer": order_row['name'],
+    # Issue 496: the answer keeps that it shipped before the office chose, so the direct route's retry receipt has it too.
+    return ship_short.keep({"mode": "commit", "order_number": order_row['order_number'], "customer": order_row['name'],
             "order_status": new_order_status, "shipment_id": shipment_id, "lines_shipped": results,
-            "message": f"Order {order_row['order_number']} {'fully' if all_fully_shipped else 'partially'} shipped"}
+            "message": f"Order {order_row['order_number']} {'fully' if all_fully_shipped else 'partially'} shipped"},
+            short_waiting, actor_name(request) or "Factory Ledger")
 
 
 @app.post("/ship")
@@ -18124,8 +18129,6 @@ def ship_order(
                     # against an order that is no longer on the board.
                     ship_proof.refuse_legacy(cur)   # 107: shipments need the signed-paper photo (Ship form)
                     guard = _ship_order_retry_guard(cur, order_id, req)
-                    # Issue 496: read before the posting: the order still waits for the office's "Ship as it is".
-                    short_waiting = ship_short.waiting(cur, order_id)
                     result = _ship_order_commit_core(cur, request, order_id, req, occurred_at, created_at_source,
                                                      retry_guard=guard)
                     if guard and not result.get("idempotent_replay"):
@@ -18136,7 +18139,7 @@ def ship_order(
                         # Card B11: what left no longer counts as on the pallets.
                         ready_from_pallets.after_shipment(sys.modules[__name__], cur, result["shipment_id"], actor_name(request) or "Factory Ledger")
                         # Issue 496: Luz and Michael are told that it shipped before the office chose. Never stops the shipment.
-                        ship_short.shipped(sys.modules[__name__], cur, short_waiting, result, actor_name(request) or "Factory Ledger")
+                        ship_short.tell(sys.modules[__name__], cur, result)
                     return result
         except HTTPException:
             raise

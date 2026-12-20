@@ -109,15 +109,27 @@ def _tell(api, cur, shipment_id, confirmation_id, who):
     return _untold(cur, shipment_id)
 
 
+def keep(result, confirmation_id, who):
+    """The ship answer keeps the fact (`FACT`: the confirmation `waiting` answered before the posting, and who
+    shipped), when there is one and a shipment was recorded. Returns the answer."""
+    if confirmation_id and (result or {}).get('shipment_id'):
+        result[FACT] = {'confirmation_id': confirmation_id, 'by': who}
+    return result
+
+
 def shipped(api, cur, confirmation_id, result, who):
-    """After the shipment is recorded, in the same save. `confirmation_id`: what `waiting` answered before
-    the posting. Nothing happens without it. Otherwise the ship answer keeps the fact (`FACT`: the
-    confirmation and who shipped) and Luz and Michael are told. Never raises and never undoes the shipment:
-    a notice that could not be written is logged and made later by `recover`."""
-    shipment_id = (result or {}).get('shipment_id')
-    if not confirmation_id or not shipment_id:
+    """After a ship ticket's shipment is recorded, in the same save: `keep`, then `tell`."""
+    tell(api, cur, keep(result, confirmation_id, who))
+
+
+def tell(api, cur, result):
+    """After the shipment is recorded, in the same save: Luz and Michael are told when the ship answer keeps
+    the fact. Nothing happens without it. Never raises and never undoes the shipment: a notice that could not
+    be written is logged and made later by `recover`."""
+    fact, shipment_id = (result or {}).get(FACT), (result or {}).get('shipment_id')
+    if not fact or not shipment_id:
         return
-    result[FACT] = {'confirmation_id': confirmation_id, 'by': who}
+    confirmation_id, who = fact['confirmation_id'], fact['by']
     untold = order_notices._safely(cur, f'shipped before the office chose, shipment {shipment_id}',
                                    lambda: _tell(api, cur, shipment_id, confirmation_id, who))
     if untold or untold is None:
@@ -126,17 +138,25 @@ def shipped(api, cur, confirmation_id, result, who):
 
 
 def recover(api, cur):
-    """Write the notices that are missing, from the ship tickets of the last RECOVERY_DAYS days whose answer
-    kept the fact. Nothing but notices is written. Each in a savepoint; a read of the orders list never fails
-    because of it. Returns how many shipments got a notice."""
+    """Write the notices that are missing, for the shipments of the last RECOVERY_DAYS days whose answer kept
+    the fact: the answer of the ship ticket (`write_tickets.response`) or, for a direct ship route, its retry
+    receipt (`ship_order_commit_receipts.response_json`, migration 088). Only for a shipment that still stands:
+    one that was voided since gets no late "was shipped" notice. Nothing but notices is written. Each in a
+    savepoint; a read of the orders list never fails because of it. Returns how many shipments got a notice."""
     def work():
         if not ready_short.active(cur) or not person_notices.active(cur):
             return 0
-        cur.execute('''SELECT s.id, w.response -> %s AS fact FROM shipments s JOIN write_tickets w ON w.id = s.ticket_id
-                       WHERE s.created_at > now() - make_interval(days => %s) AND w.status = 'committed'
-                         AND w.response -> %s IS NOT NULL
+        cur.execute("SELECT to_regclass('public.ship_order_commit_receipts') IS NOT NULL AS direct")
+        direct = (' UNION ALL SELECT r.shipment_id, (r.response_json -> %s)::jsonb FROM ship_order_commit_receipts r'
+                  if cur.fetchone()['direct'] else '')
+        cur.execute(f'''SELECT DISTINCT ON (s.id) s.id, f.fact FROM shipments s
+                       JOIN (SELECT sh.id AS shipment_id, (w.response -> %s)::jsonb AS fact FROM shipments sh
+                             JOIN write_tickets w ON w.id = sh.ticket_id AND w.status = 'committed'{direct}) f ON f.shipment_id = s.id
+                       WHERE s.created_at > now() - make_interval(days => %s) AND f.fact IS NOT NULL
+                         AND EXISTS (SELECT 1 FROM shipment_lines sl JOIN ledger_current_transactions t
+                                       ON t.id = sl.transaction_id AND t.effective_status = 'posted' WHERE sl.shipment_id = s.id)
                          AND (SELECT count(*) FROM notices n WHERE n.kind = %s AND n.source_key = %s || s.id) < %s
-                       ORDER BY s.id''', (FACT, RECOVERY_DAYS, FACT, KIND, KIND + ':', len(ready_short.APPROVERS)))
+                       ORDER BY s.id''', (FACT, *([FACT] if direct else []), RECOVERY_DAYS, KIND, KIND + ':', len(ready_short.APPROVERS)))
         made = 0
         for row in cur.fetchall():
             fact = json.loads(row['fact']) if isinstance(row['fact'], str) else row['fact']

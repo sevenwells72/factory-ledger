@@ -9,6 +9,7 @@
 A shortage corrected at the door, one the office answered, an order with no pallets, with matching pallets,
 with an old hand tick, a ticket that differs from the pallets, and every case with a switch off: as before."""
 import inspect
+import json
 from pathlib import Path
 
 import pytest
@@ -375,6 +376,122 @@ def test_with_the_short_shipment_rule_the_direct_routes_still_refuse_first(clien
     refused = client.post(f"/sales/orders/{order['id']}/ship/commit", headers={'X-API-Key': key},
                           json={'lines': [{'line_id': order['line']['id'], 'quantity_lb': 75}]})
     assert refused.status_code == 409 and refused.json()['detail']['error_code'] == CODE and shipments(db_cursor, order) == 0
+
+
+def direct(client, order, key, lb=75):
+    return client.post(f"/sales/orders/{order['id']}/ship/commit", headers={'X-API-Key': key},
+                       json={'lines': [{'line_id': order['line']['id'], 'quantity_lb': lb}]})
+
+
+REAL_GUARD = main._ship_order_retry_guard
+
+
+def in_the_gap(monkeypatch, change):
+    """Something changes after the direct route started and before its core takes the order row."""
+    def guard(cur, order_id, req):
+        change(cur)
+        return REAL_GUARD(cur, order_id, req)
+    monkeypatch.setattr(main, '_ship_order_retry_guard', guard)
+
+
+def test_the_direct_routes_read_the_office_step_under_the_order_lock(client, db_cursor, enforce, notices_on, shipping, key, monkeypatch):
+    """Review round 1, finding 1: the fact is read in the core, after the order row is held, never before."""
+    db_cursor.execute(UP_131.read_text())
+    # The office chooses in the gap: the order did not ship before the office chose. No notice, no fact.
+    chosen = make_order(client, db_cursor, shipping, key)
+    add(client, chosen, 3)
+    confirmation = look(client, chosen)['short_confirmation_id'] if confirm(client, chosen).status_code == 201 else None
+    assert ship_short.waiting(db_cursor, chosen['id']) == confirmation and confirmation
+
+    def approve_now(cur):
+        cur.execute("""INSERT INTO order_short_approvals(sales_order_id, confirmation_id, approved_by_actor_id, client_request_id)
+                       VALUES (%s, %s, %s, 'TEST-496-gap-approval')""",
+                    (chosen['id'], confirmation, ship_short.person_notices.recipient_actor(cur, 'Luz')))
+    in_the_gap(monkeypatch, approve_now)
+    done = direct(client, chosen, key)
+    assert done.status_code == 200, done.text
+    assert FACT not in done.json() and told(db_cursor) == []
+    # Arturo confirms in the gap: the order waits for the office when it ships. The notice is written.
+    late = make_order(client, db_cursor, shipping, key)
+    add(client, late, 3)
+    assert ship_short.waiting(db_cursor, late['id']) is None                 # not confirmed when the request starts
+
+    def confirm_now(cur):
+        _, _, _, _, snapshot, _ = pallet_entry.compare(cur, late['id'])
+        cur.execute("""INSERT INTO order_pallet_confirmations(sales_order_id, confirmed_by_actor_id, differences, client_request_id)
+                       VALUES (%s, %s, %s::jsonb, 'TEST-496-gap-confirmation')""",
+                    (late['id'], ship_short.person_notices.recipient_actor(cur, 'Arturo'), json.dumps(snapshot)))
+        ship_short.ready_from_pallets.sync(cur, late['id'], 'Arturo')
+    in_the_gap(monkeypatch, confirm_now)
+    done = direct(client, late, key)
+    assert done.status_code == 200, done.text
+    assert done.json()[FACT]['confirmation_id'] and sorted(n['recipient_name'] for n in told(db_cursor)) == ['Luz', 'Michael']
+    assert {n['source_key'] for n in told(db_cursor)} == {f"{KIND}:{done.json()['shipment_id']}"}
+    core, route = inspect.getsource(main._ship_order_commit_core), inspect.getsource(main.ship_order)
+    assert 'ship_short.waiting(cur, order_id) if ticket_id is None else None' in core and 'ship_short.waiting' not in route
+    assert core.index('FOR NO KEY UPDATE OF so') < core.index('ship_short.waiting(') < core.index('INSERT INTO shipment_lines')
+
+
+def test_a_direct_route_notice_that_could_not_be_written_is_made_later_from_its_receipt(client, db_cursor, enforce, notices_on, order, shipping, key, monkeypatch):
+    """Review round 1, finding 2: the retry receipt keeps the fact, and recovery reads those receipts too."""
+    db_cursor.execute(UP_131.read_text())
+    add(client, order, 3)
+    confirm(client, order)
+    real = ship_short.person_notices.notify
+    monkeypatch.setattr(ship_short.person_notices, 'notify', lambda *a, **k: [] if k.get('kind') == KIND else real(*a, **k))
+    done = direct(client, order, key)
+    assert done.status_code == 200 and shipments(db_cursor, order) == 1 and told(db_cursor) == []
+    db_cursor.execute('SELECT response_json FROM ship_order_commit_receipts WHERE shipment_id=%s', (done.json()['shipment_id'],))
+    assert db_cursor.fetchone()['response_json'][FACT] == done.json()[FACT]
+    db_cursor.execute('SELECT ticket_id FROM shipments WHERE id=%s', (done.json()['shipment_id'],))
+    assert db_cursor.fetchone()['ticket_id'] is None                         # no ship ticket: only the receipt has the fact
+    again = direct(client, order, key)                                       # the same request again: the same shipment, still no notice
+    assert again.status_code == 200 and again.json()['idempotent_replay'] is True and told(db_cursor) == []
+    monkeypatch.setattr(ship_short.person_notices, 'notify', real)
+    assert client.get('/sales/orders', headers=named('Luz')).status_code == 200
+    notices = told(db_cursor)
+    assert sorted(n['recipient_name'] for n in notices) == ['Luz', 'Michael']
+    assert all(n['source_key'] == f"{KIND}:{done.json()['shipment_id']}" and ': 1 case' in n['body'] for n in notices)
+    assert ship_short.recover(main, db_cursor) == 0 and len(told(db_cursor)) == 2
+
+
+def test_a_shipment_voided_before_its_notice_could_be_written_gets_no_late_notice(client, db_cursor, all_on, order, shipping, key, monkeypatch):
+    """Review round 1, finding 3: recovery never says "was shipped" for a shipment that no longer stands."""
+    add(client, order, 3)
+    confirm(client, order)
+    real = ship_short.person_notices.notify
+    monkeypatch.setattr(ship_short.person_notices, 'notify', lambda *a, **k: [] if k.get('kind') == KIND else real(*a, **k))
+    done = record(client, prep(client, order, shipping, key), key)
+    assert done.status_code == 200 and done.json()[FACT] and told(db_cursor) == []
+    monkeypatch.setattr(ship_short.person_notices, 'notify', real)
+    db_cursor.execute('SELECT transaction_id FROM shipment_lines WHERE shipment_id=%s', (done.json()['shipment_id'],))
+    review = client.post(f"/void/{db_cursor.fetchone()['transaction_id']}/prepare", json={'reason': 'TEST wrong truck'}, headers=headers(key))
+    assert review.status_code == 200 and commit(client, review.json(), key).status_code == 200
+    assert client.get('/sales/orders', headers=named('Luz')).status_code == 200   # the orders list is opened
+    assert told(db_cursor) == [] and ship_short.recover(main, db_cursor) == 0
+    assert ready_short.door_reminders(db_cursor, None) == [] and told(db_cursor) == []
+
+
+def test_recovery_writes_at_most_once_for_each_shipment(client, db_cursor, all_on, order, shipping, key, monkeypatch):
+    add(client, order, 3)
+    confirm(client, order)
+    real = ship_short.person_notices.notify
+    monkeypatch.setattr(ship_short.person_notices, 'notify', lambda *a, **k: [] if k.get('kind') == KIND else real(*a, **k))
+    done = record(client, prep(client, order, shipping, key), key)
+    assert done.status_code == 200 and told(db_cursor) == []
+    monkeypatch.setattr(ship_short.person_notices, 'notify', real)
+    for _ in range(2):                                                       # the orders list read twice
+        assert client.get('/sales/orders', headers=named('Luz')).status_code == 200
+        assert sorted(n['recipient_name'] for n in told(db_cursor)) == ['Luz', 'Michael']
+    # The weekday job and the list back to back, either way round: nothing more.
+    assert ready_short.door_reminders(db_cursor, None) == []
+    assert client.get('/sales/orders', headers=named('Luz')).status_code == 200
+    assert ready_short.door_reminders(db_cursor, None) == [] and ship_short.recover(main, db_cursor) == 0
+    assert len(told(db_cursor)) == 2
+    # And when the job comes first for another shipment: one pair, then the list adds nothing.
+    db_cursor.execute('DELETE FROM notices WHERE kind=%s', (KIND,))
+    assert ready_short.door_reminders(db_cursor, None) == [] and len(told(db_cursor)) == 2
+    assert client.get('/sales/orders', headers=named('Luz')).status_code == 200 and len(told(db_cursor)) == 2
 
 
 def test_one_place_decides_and_ship_asks_it():
