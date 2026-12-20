@@ -138,9 +138,10 @@ def test_short_and_confirmed_is_ready_going_out_short(client, db_cursor, both, n
     assert add(client, order, 1, pallet_number=2).json()['ready_source'] == 'pallets'
     assert flag(db_cursor, order)['ready_at'] == moment and len(rows(db_cursor, kind='order_ready')) == 1
     # One more line makes the comparison a new one: the old confirmation no longer counts.
-    # That line is removed: the pallets are exactly the ones that were confirmed, so it is going out short again.
+    # That line is removed: the pallets show the confirmed lines again, but they changed since the confirmation
+    # (owner, 2026-12-20, issue 490), so it does not come back: not Ready until Arturo confirms again.
     remove(client, order, look(client, order)['pallets'][1]['lines'][0]['id'])
-    assert state(db_cursor, order) == (True, 'pallets_short') and flag(db_cursor, order)['ready_at'] == moment
+    assert state(db_cursor, order) == (False, None) and look(client, order)['short_confirmed'] is None
     # Other pallet lines, short again: the old confirmation does not cover them.
     remove(client, order, look(client, order)['pallets'][0]['lines'][0]['id'])
     add(client, order, 3, pallet_number=4)

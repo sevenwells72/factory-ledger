@@ -78,6 +78,9 @@ def listing(cur, today):
     now = {a['sales_order_id']: a for a in said if a['checked_on'] == today}
     cur.execute(READY_SQL + ' ORDER BY so.requested_ship_date NULLS LAST, so.id')
     ready = cur.fetchall()
+    import ready_from_pallets                 # (it imports pallet_entry, which imports this module)
+    stale = ready_from_pallets.unconfirmed_short_ids(cur)       # issue 490: "Ready, short" with no standing confirmation
+    ready = [r for r in ready if r['id'] not in stale]
     # The last answer of any day: an order called Shipped keeps its Ship link until the shipment is in FL.
     cur.execute('''SELECT DISTINCT ON (sales_order_id) sales_order_id, answer, checked_on FROM ready_order_checks
                    WHERE sales_order_id=ANY(%s) ORDER BY sales_order_id, id DESC''', ([r['id'] for r in ready],))
@@ -137,7 +140,8 @@ def register_routes(app, api):
                          'Esta respuesta ya se envió para otra cosa. Actualiza la página.')
                 return {'replayed': True, **page(cur, api.get_plant_now().date())}
             cur.execute(READY_SQL + ' AND so.id=%s', (order_id,))
-            if not cur.fetchone():
+            import ready_from_pallets
+            if not cur.fetchone() or ready_from_pallets.unconfirmed_short(cur, order_id):
                 fail(409, 'ORDER_NOT_READY', 'This order is not waiting as Ready any more. Refresh the list. Nothing was recorded.',
                      'Este pedido ya no está en espera como Listo. Actualiza la lista. No se registró nada.')
             today = api.get_plant_now().date()

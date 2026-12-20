@@ -166,6 +166,43 @@ def source_of(cur, so_number):
     return True, row['ready_source'] if row else None
 
 
+def unconfirmed_short_ids(cur, order_ids=None):
+    """The open orders (all, or those of `order_ids`) whose Ready mark says "going out short" while no
+    confirmation stands for their pallets now: a set of order ids.
+
+    `sync` is the only place that sets the mark and it runs in every pallet save, order save and shipment
+    save. The mark can still be left behind by a change that runs no `sync`:
+      * a mark from before the rule of 2026-12-20 (issue 490: a confirmation ends when a pallet line is
+        entered after it);
+      * a product edit (`main.py`, the product update route): another case weight, or a product turned into
+        a service charge, changes the confirmed comparison of every order that has it;
+      * a `sync` that failed in its savepoint (logged; the save beside it stands);
+      * pallets or orders changed while the rule (130) was switched off, then switched on again.
+    Every reader that ACTS on Ready asks here (or `unconfirmed_short`) and treats such an order as short and
+    not confirmed, that is not Ready: the pages and the one status, the papers prompt, the pickup email, the
+    Ready check (list and answer), the "Ready, waiting" reminder, the short-by-date notice and the stock
+    count behind "Short N lb" (`main._load_sales_order_readiness`: Ready orders are counted first). The mark
+    itself is corrected by the next save of the order, and Luz is told then ("no longer Ready").
+
+    Reads only. One query finds the orders marked "Ready, short" (usually none or a few); only those are
+    compared with their pallets. Empty while the rule is off and on any fault (in a savepoint), so no page,
+    notice or job fails because of it."""
+    def work():
+        if not active(cur):
+            return set()
+        cur.execute("""SELECT so.id FROM sales_orders so JOIN sales_order_flags f ON f.so_number = so.order_number
+                       WHERE so.state = 'open' AND f.ready AND f.ready_source = 'pallets_short'
+                         AND (%s::int[] IS NULL OR so.id = ANY(%s)) ORDER BY so.id""",
+                    (None if order_ids is None else list(order_ids),) * 2)
+        return {row['id'] for row in cur.fetchall() if wanted(cur, row['id'])[0] is None}
+    return quietly(cur, 'reading which Ready short marks still stand', work) or set()
+
+
+def unconfirmed_short(cur, order_id):
+    """`unconfirmed_short_ids` for one order: True when its "Ready, short" mark has no standing confirmation."""
+    return order_id in unconfirmed_short_ids(cur, [order_id])
+
+
 def _amount(value, unit):
     n = pallet_entry._num(value)
     one = n == '1'
