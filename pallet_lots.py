@@ -48,6 +48,13 @@ lots on the ticket (`posted_as_suggested`) and undoes the whole shipment if they
 stale and the person prepares again. A ticket prepared before this existed carries no such lots and is
 recorded as before. A line where no lot matched is left untouched and takes the old path end to end.
 
+Issue 497 (owner, 2026-12-20): the same check now covers EVERY Ship ticket, suggested or not. Record compares
+what it posted, per order line and lot, with the lines the confirmed draft showed (the draft saved with the
+ticket) and undoes the whole shipment when they differ in a line, a lot or the pounds (`posted_as_suggested`
+with `draft`, `drafted_lots`, `posted_lots`). Found with two lines of one product, a lot chosen by hand on
+one of them and stock so tight that the two lines compete: the draft showed 40 lb for the second line, Record
+posted 20 lb and answered that it worked.
+
 One function, `plans`, answers both the Ship draft (`for_ticket`, with the pounds on the ticket) and the
 packing slip's forecast (`for_slip` in `packing_list.py::def slip_lots`, with the pounds on the pallets,
 `pallet_entry.ship_fill`). A ticket that ships what is on the pallets asks with the same inputs, so the
@@ -66,6 +73,7 @@ Read only. Every entry point runs in a savepoint: a fault is logged and the old 
 import logging
 import re
 from datetime import date
+from decimal import Decimal
 
 import baking_date
 import kosher_tiers
@@ -358,26 +366,105 @@ def for_ticket(api, cur, order_id, lines):
     return found if found is not None else ({}, None)
 
 
-def posted_as_suggested(api, cur, payload, shipment_id):
-    """At Record, after the posting: whether every line FL suggested lots for (`lot_suggestion` on the ticket)
-    was posted from exactly those lots with exactly those pounds. A ticket without a suggestion: True."""
-    suggested = set((payload.get('lot_suggestion') or {}).get('line_ids') or [])
-    if not suggested:
-        return True
-    cur.execute("""SELECT sl.sales_order_line_id AS line_id, tl.lot_id, -SUM(tl.quantity_lb) AS lb
-                   FROM shipment_lines sl JOIN transaction_lines tl ON tl.transaction_id = sl.transaction_id AND tl.quantity_lb < 0
-                   WHERE sl.shipment_id = %s AND sl.sales_order_line_id = ANY(%s) GROUP BY 1, 2""", (shipment_id, list(suggested)))
+def posted_lots(cur, shipment_id):
+    """{(order line id, product id): {lot id: pounds}} the shipment took out of stock, the pounds as the book
+    holds them (four decimals, summed exactly). A shipment without an order has no order line (None): its pounds
+    are read per product and lot. Each ship entry is counted once, however many shipment lines point at it (a
+    standalone entry has one shipment line per lot)."""
+    cur.execute("""SELECT s.line_id, tl.product_id, tl.lot_id, -SUM(tl.quantity_lb) AS lb
+                   FROM (SELECT DISTINCT transaction_id, sales_order_line_id AS line_id FROM shipment_lines
+                         WHERE shipment_id = %s AND transaction_id IS NOT NULL) s
+                   JOIN transaction_lines tl ON tl.transaction_id = s.transaction_id AND tl.quantity_lb < 0
+                   GROUP BY 1, 2, 3""", (shipment_id,))
     posted = {}
     for row in cur.fetchall():
-        posted.setdefault(row['line_id'], {})[row['lot_id']] = float(row['lb'])
-    for line in payload['lines']:
+        posted.setdefault((row['line_id'], row['product_id']), {})[row['lot_id']] = _exact(row['lb'])
+    return posted
+
+
+def _exact(value):
+    """A number of pounds as an exact decimal, unrounded (the book's own sums are already at four decimals)."""
+    return value if isinstance(value, Decimal) else Decimal(str(value))
+
+
+def drafted_lots(api, draft):
+    """{(order line id, product id): {lot id: pounds}} the confirmed draft showed (`draft['lines'][n]['lots']`,
+    the very lines the Ship draft lists, saved with the ticket at prepare). None when the saved draft does not
+    hold them for every stock line: such a ticket is not compared.
+
+    Each row of `lots` is one row the shipment posts (one ship entry per draft line, one row per lot in it), and
+    the book keeps four decimals. So each row is rounded on its own, with the rounding of the book
+    (`api.to_decimal`: four decimals, half up, what the numeric(14,4) column does when the row is written),
+    BEFORE rows of one line or product and lot are added up. Adding the unrounded pounds first would differ from
+    the book: four bulk rows of 33.333333 lb are 133.333332 lb on the draft and 4 x 33.3333 = 133.3332 lb posted.
+
+    A value that cannot be read as a lot and its pounds raises (TypeError, ValueError, ArithmeticError): the
+    caller treats that draft as one that does not hold the lots."""
+    lines = (draft or {}).get('lines')
+    if not isinstance(lines, list):
+        return None
+    shown = {}
+    for line in lines:
+        if not isinstance(line, dict) or 'is_service' not in line:
+            return None
+        if line['is_service']:
+            continue
+        if not isinstance(line.get('lots'), list) or line.get('product_id') is None:
+            return None
+        lots = shown.setdefault((line.get('line_id'), line['product_id']), {})
+        for lot in line['lots']:
+            if not isinstance(lot, dict) or lot.get('lot_id') is None or lot.get('quantity_lb') is None:
+                return None
+            if isinstance(lot['quantity_lb'], bool) or not isinstance(lot['quantity_lb'], (int, float)):
+                raise TypeError(f"pounds {lot['quantity_lb']!r}")
+            pounds = api.to_decimal(lot['quantity_lb'])            # raises for a number that is not finite
+            if pounds > 0:
+                lots[lot['lot_id']] = lots.get(lot['lot_id'], Decimal(0)) + pounds
+    return shown
+
+
+def _same(api, want, got):
+    return set(want) == set(got) and all(abs(want[lot] - got[lot]) <= api.BALANCE_EPSILON for lot in want)
+
+
+def posted_as_suggested(api, cur, payload, shipment_id, draft=None):
+    """At Record, after the posting and before anything is kept: whether the shipment was posted as confirmed.
+
+    * Issue 497 (owner, 2026-12-20), every Ship ticket: with `draft`, the draft saved with the ticket, every stock
+      line is posted from exactly the lots and pounds that draft showed (`drafted_lots`, each row at the book's
+      rounding, against `posted_lots`, within `BALANCE_EPSILON`): no line or lot more, none less. A saved draft
+      that does not hold the lots per line, or holds values that cannot be read as lots and pounds, is not
+      compared (the second is logged): the shipment is recorded as before. Only the reading of the draft is
+      forgiven; a fault of the database is not caught here.
+    * Issue 490: every line FL suggested lots for (`lot_suggestion` on the ticket) was posted from exactly the
+      lots and pounds on the ticket. A ticket without a suggestion has nothing to compare here."""
+    posted = posted_lots(cur, shipment_id)
+    shown = None
+    if draft is not None:
+        try:
+            shown = drafted_lots(api, draft)
+        except (TypeError, ValueError, ArithmeticError, AttributeError, KeyError) as exc:
+            logger.warning('SHIP_DRAFT_NOT_COMPARED shipment %s: the saved draft cannot be read as lots and pounds (%s: %s)',
+                           shipment_id, type(exc).__name__, exc)
+    if shown is not None:
+        eps = _exact(api.BALANCE_EPSILON)
+        shown = {key: lots for key, lots in shown.items() if lots}
+        if set(shown) != set(posted) or any(
+                set(shown[key]) != set(posted[key]) or any(abs(shown[key][lot] - posted[key][lot]) > eps for lot in shown[key])
+                for key in shown):
+            return False
+    suggested = set((payload.get('lot_suggestion') or {}).get('line_ids') or [])
+    for line in payload['lines'] if suggested else ():
         if line['line_id'] not in suggested:
             continue
         want = {}
         for lot in line.get('lot_allocations') or []:
             want[lot['lot_id']] = want.get(lot['lot_id'], 0.0) + float(lot['quantity_lb'])
-        got = posted.get(line['line_id'], {})
-        if set(want) != set(got) or any(abs(want[lot] - got[lot]) > api.BALANCE_EPSILON for lot in want):
+        got = {}
+        for (line_id, _product), lots in posted.items():
+            if line_id == line['line_id']:
+                got.update({lot: float(lb) for lot, lb in lots.items()})
+        if not _same(api, want, got):
             return False
     return True
 
