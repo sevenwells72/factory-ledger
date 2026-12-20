@@ -276,11 +276,12 @@ def test_matching_pallets_and_an_old_hand_tick_print_as_before(client, db_cursor
 def test_a_changed_pallet_makes_the_choice_old_and_the_slip_locks_again(client, db_cursor, all_on, notices_on, order, key):
     short(client, order)
     assert approve(client, order).status_code == 201 and printed(slip(client, order, key))
-    # One more pallet line, taken out again: the pallets are exactly the confirmed ones, so the choice still stands.
+    # One more pallet line, taken out again: the pallets show the confirmed lines, but they changed since the
+    # confirmation (owner, 2026-12-20, issue 490): it no longer stands, so neither does the choice that answered it.
     extra = add(client, order, 1, pallet_number=2).json()
     assert extra['ready_source'] == 'pallets' and extra['short_approval'] is None and printed(slip(client, order, key))
     back = remove(client, order, extra['pallets'][1]['lines'][0]['id']).json()
-    assert (back['ready_source'], back['short_waiting']) == ('pallets_short', False) and back['short_approval']['by'] == 'Luz'
+    assert (back['ready_source'], back['short_waiting'], back['short_confirmed'], back['short_approval']) == (None, False, None, None)
     # Other pallet lines: short again, a new confirmation, and that one needs a new choice.
     remove(client, order, back['pallets'][0]['lines'][0]['id'])
     add(client, order, 2, pallet_number=3)

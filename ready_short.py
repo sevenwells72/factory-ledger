@@ -308,7 +308,8 @@ def ready_notice(cur, order_id):
     if _case(cur, order_id, confirmation, approval)[1]:
         return (DOOR_EN, DOOR_ES, link)       # (the door case has its own notice, `tell_door`; these words are a fallback)
     if approval:
-        # The order was changed and changed back: the earlier choice answers this same confirmation.
+        # The order was changed and changed back: the earlier choice answers this same confirmation. (Pallets
+        # put back and taken off again need a new confirmation and a new choice: `pallet_entry._confirmation`.)
         return (f'"Ship as it is" was already chosen for these pallets by {approval["by"]}. The papers can be printed.',
                 f'"Enviar como está" ya fue elegido para estas tarimas por {approval["by"]}. Los papeles se pueden imprimir.', link)
     return ('Nothing can be printed until you choose "Ship as it is" on the Pallets page of this order.',

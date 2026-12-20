@@ -18,7 +18,9 @@ the entry, or confirms that the order is going out short.
   before it, the oldest first. What left stays on record and no longer counts; if the shipment
   is voided, it counts again. Pallet lines entered after a shipment are not touched by it.
 * "Going out short" is kept with the comparison of that moment. Any later change to the pallets
-  or to the order makes it old, and the page asks again.
+  or to the order makes it old, and the page asks again. A pallet line entered after it ends it for
+  good, also when the pallets come back to the very same lines (owner, 2026-12-20, issue 490): see
+  `_confirmation`.
 * With migration 131 (card B65, `ready_short.py`) an order that is Ready and going out short waits for
   Luz or Michael to choose "ship as it is"; until then its packing slip is not printed.
 * With migration 133 (card B29, `bill_of_lading.py`) the bill of lading is printed from the pallets on the
@@ -330,8 +332,27 @@ def _entry(e):
             'entered_by': e['entered_by'], 'entered_at': e['entered_at'].isoformat()}
 
 
+def _pallets_changed_since(cur, order_id, moment):
+    """A pallet line of the order was entered after `moment`. Lines are only added and taken out, and a line
+    taken out never comes back (a pallet put back is a new line), so the pallets on the floor were different
+    at some point after `moment` exactly when a line was entered after it, or when a line that counted then is
+    gone (the stored comparison lists its lines, so that case no longer compares equal). Every pallet save and
+    every confirmation holds the order row and takes its time from the clock, so the order of the times is the
+    order of the saves."""
+    cur.execute('SELECT 1 FROM order_pallet_entries WHERE sales_order_id=%s AND entered_at > %s LIMIT 1', (order_id, moment))
+    return cur.fetchone() is not None
+
+
 def _confirmation(cur, order_id, status, snapshot):
-    """The last "going out short" (its row id too), only while the comparison is still the one that was confirmed."""
+    """The last "going out short" (its row id too), only while it still stands. The one place that decides:
+    Ready, the pages, the papers, the office step, the door rule and every notice ask here.
+
+    It stands while the comparison is still the one that was confirmed AND the pallets did not change after
+    it (owner, 2026-12-20, issue 490: "ask Arturo to confirm 'goes out short' again whenever the pallets
+    changed since the confirmation"). A pallet put back and taken off again shows the same numbers and the
+    same pallet lines as before, but it is not the load Arturo was looking at when he confirmed: the page
+    asks again, and the new confirmation is a new record with its own notices. An order edited away and back,
+    or a shipment voided and restored, changes no pallet line: the confirmation stands again as before."""
     if status != 'short':
         return None
     cur.execute(f'''SELECT k.id, k.differences, k.note, k.confirmed_at, {_name('a')} AS name FROM order_pallet_confirmations k
@@ -340,7 +361,9 @@ def _confirmation(cur, order_id, status, snapshot):
     if not last:
         return None
     was = last['differences'] if not isinstance(last['differences'], str) else json.loads(last['differences'])
-    return {'id': last['id'], **_who_when(last['name'], last['confirmed_at']), 'note': last['note']} if was == snapshot else None
+    if was != snapshot or _pallets_changed_since(cur, order_id, last['confirmed_at']):
+        return None
+    return {'id': last['id'], **_who_when(last['name'], last['confirmed_at']), 'note': last['note']}
 
 
 def _confirmed(cur, order_id, status, snapshot):
