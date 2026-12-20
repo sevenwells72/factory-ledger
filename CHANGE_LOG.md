@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-20 10:44 — Staging page lists only lots with pounds; Low stock page says "none set" (issue 490, items 5 and 7)
+- **File(s) changed:** `dashboard/ingredient-staging.js`, `dashboard/stock-levels.js`, `dashboard/entry.html`, `dashboard/stock-levels.html`, `tests/test_ingredient_staging.js`, `tests/test_stock_levels_ui.js`
+- **What changed:** Ingredient staging: without a search the lot list offers only lots with pounds in the book or in staging; a search still finds every lot, so a bag FL reads as empty or below zero can always be staged; one line on the page says so. Low stock page: an item with no level reads "Current amount: none set" instead of 100 for ingredients and a dash for others. Pages only: no server code, no database change, no rule about warnings changed. Script versions: ingredient-staging.js 14, stock-levels.js 2.
+- **Why:** Michael's answers of 2026-12-20 on issue 490, items 5 and 7 (both A).
+
+---
+
 ## 2026-12-19 20:19 — Packing slip prints the customer's purchase order number; a customer without an address reads as on the bill of lading
 - **File(s) changed:** `main.py`, `bill_of_lading.py`, `packing_list.py`, `tests/test_bill_of_lading.py`, `tests/test_reprint_papers.py`
 - **What changed:** main.py generate_packing_slip: under PURCHASE ORDER the slip prints sales_orders.customer_po when the order has one, and the order's note then prints under its own label NOTE; an order without a purchase order number prints its note under PURCHASE ORDER exactly as before. A customer with no address (or a blank one) prints bill_of_lading.NO_ADDRESS in BILL TO and SHIP TO, no longer 'Address on file'. packing_list.slip_order reads customer_po; new packing_list.slip_po and slip_address hold the two rules for the route and the mark. bill_of_lading.slip_shown: the slip's mark now holds the purchase order number and the address words; before_po=True makes the header as it was marked before. New bill_of_lading._slip_same (asked by paper_state): a print record is current when today's mark matches, or when the mark made the old way from the order as it is now matches, so slips printed before this change are not 'changed' and Ship is not refused for them. No database change, no page change.
