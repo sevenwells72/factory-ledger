@@ -850,6 +850,7 @@ def test_queue_insert_error_rolls_back_only_the_savepoint(client, db_cursor, ite
     assert ticket_row(db_cursor, prepared)['status'] == 'committed' and alerts(db_cursor) == []
 
 
+@pytest.mark.background_sender      # the real thread, with its own sleep and a stand-in api
 def test_background_sender_runs_its_passes_and_stops(monkeypatch):
     monkeypatch.setenv('RESEND_API_KEY', 're_test_not_real')
     monkeypatch.setenv('ALERT_EMAIL_TO', 'owner@example.test')
