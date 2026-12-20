@@ -4,6 +4,10 @@
 - **File(s) changed:** `void_warning.py`, `resolution_receipts.py`, `dashboard/ledger-ui.js`, `dashboard/ledger-ticket.js`, `dashboard/*.html (version numbers)`, `tests/test_void_warning.py`, `tests/test_void_ui.js`, `tests/test_pilot_entry_ui.js`, `tests/test_reprint_papers_ui.js`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** The void draft carries a new note, VOID_LATER_ENTRIES, when voiding would put a lot below zero: the pounds per lot, the entries that still use that stock (Ship, then Pack, then Make, then others; at most 12 listed, the rest counted), the order to void in, and that the void can still be recorded. The receipt page shows the note with a link to each of those receipts. The check only reads; it needs no tick, refuses nothing, undoes nothing and leaves the void calculation as it was. If the check itself fails the draft is prepared without the note. Script versions: ledger-ui.js 47, ledger-ticket.js 41.
 - **Why:** Michael's decision of 2026-12-18 on issues 463 and 465: warn, never refuse.
+## 2026-12-19 19:06 — Records: tracker and work queue brought to the state of December 19; changelog rows 427 and 430 to 434
+- **File(s) changed:** `docs/process/MASTER-TRACKER.md`, `docs/process/WORK-QUEUE.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Tracker: 24 rows set from BUILT, WAITING to LIVE (released December 18, switched on December 19), totals LIVE 68, BUILT WAITING 1 (B47, customer email wording). Work queue rewritten: all release groups live, the switch-on table, open jobs. Changelog rows 427 (group 6), 430 (461), 431 (473), 432 (474), 433 (six stock corrections of December 18) and 434 (switch-on of December 19 with 182).
+- **Why:** Michael's instruction of December 19: one documents pull request with the owed rows and tonight's state. No record-only pull request was allowed before.
 
 ---
 
