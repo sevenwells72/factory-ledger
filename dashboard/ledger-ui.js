@@ -47,6 +47,17 @@
   function voidChoices(receipt,enabled){
     return enabled===true?(receipt?.transactions||[]).filter(t=>Number.isInteger(t.id)&&t.allowed_actions?.includes('void')):[];
   }
+  // Void warning (issues 463, 465): one link per entry that still uses the stock. The words are FL's.
+  function voidLaterItems(warning){
+    return (warning?.entries||[]).filter(e=>e&&typeof e.receipt_number==='string'&&e.receipt_number).map(e=>({text:e.receipt_number,href:'receipt.html?number='+encodeURIComponent(e.receipt_number)}));
+  }
+  function voidLaterLinks(parent,warning){
+    const items=voidLaterItems(warning);
+    if(!items.length)return null;
+    const line=api.el('p',api.t('Open: ','Abrir: '),parent);line.className='notice';line.dataset.voidLaterLinks='';
+    items.forEach((item,i)=>{if(i)line.append(' · ');const a=api.el('a',item.text,line);a.href=item.href;a.target='_blank';a.rel='noopener';});
+    return line;
+  }
   function voidRequest(transactionId,note=''){
     if(!Number.isInteger(transactionId)||transactionId<=0)throw Error('The entry number is invalid. Check it on the receipt. / El número de entrada no es válido. Revísalo en el recibo.');
     return {path:'/void/'+transactionId+'/prepare',body:{reason:'data_entry_error',client_source:'dashboard',...(note.trim()?{note:note.trim()}:{})}};
@@ -183,7 +194,7 @@
     if(codeFields.has(field)&&codeLabels[String(value).toLowerCase()])return '<span data-en="'+esc(codeText(value,'en'))+'" data-es="'+esc(codeText(value,'es'))+'">'+esc(codeText(value,api.lang))+'</span>';
     return esc(codeFields.has(field)?codeText(value,api.lang):(typeof value==='number'||/^(?:quantity|quantity_lb|cases|cases_received|batches|counted_lb|.*_lb|unit_price|amount|total)$/.test(field||'')&&value!==null&&value!==''&&Number.isFinite(Number(value)))?formatNumber(value):value);
   }
-  const api={pressText,noSignedCopyReasons,receiveLotCodes,receiveLotHtml,correctionReasons,adjustReasons,adjustNoteRequired,removalDestinations,removalReasons,removalNoteReasons,additionReasons,orderDestination,noteRequiredReasons,formatNumber,exceptionLabel,exceptionQueue,openingStock,esc,text,errorText,recorded,decisionOutcome,resolutionChoices,decisionRequest,noteRequired,ownWordsMin,voidChoices,voidRequest,receiptState,transportText,groups,dataHtml,draftHtml,makeDraftHtml,receiptData,autoSubstitutionsHtml,plantTime,codeText};
+  const api={voidLaterItems,voidLaterLinks,pressText,noSignedCopyReasons,receiveLotCodes,receiveLotHtml,correctionReasons,adjustReasons,adjustNoteRequired,removalDestinations,removalReasons,removalNoteReasons,additionReasons,orderDestination,noteRequiredReasons,formatNumber,exceptionLabel,exceptionQueue,openingStock,esc,text,errorText,recorded,decisionOutcome,resolutionChoices,decisionRequest,noteRequired,ownWordsMin,voidChoices,voidRequest,receiptState,transportText,groups,dataHtml,draftHtml,makeDraftHtml,receiptData,autoSubstitutionsHtml,plantTime,codeText};
   if(typeof module!=='undefined')module.exports=api;
   root.FLLedger=api;
   if(!root.document)return;
