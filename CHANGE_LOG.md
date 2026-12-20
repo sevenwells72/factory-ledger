@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-19 19:06 — Records: tracker and work queue brought to the state of December 19; changelog rows 427 and 430 to 434
+- **File(s) changed:** `docs/process/MASTER-TRACKER.md`, `docs/process/WORK-QUEUE.md`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Tracker: 24 rows set from BUILT, WAITING to LIVE (released December 18, switched on December 19), totals LIVE 68, BUILT WAITING 1 (B47, customer email wording). Work queue rewritten: all release groups live, the switch-on table, open jobs. Changelog rows 427 (group 6), 430 (461), 431 (473), 432 (474), 433 (six stock corrections of December 18) and 434 (switch-on of December 19 with 182).
+- **Why:** Michael's instruction of December 19: one documents pull request with the owed rows and tonight's state. No record-only pull request was allowed before.
+
+---
+
 ## 2026-12-19 18:51 — Instruction files: stock sums leave voided entries out (effective status, not raw status)
 - **File(s) changed:** `CLAUDE.md`, `AGENTS.md`, `docs/ARCHITECTURE-MAP.md`
 - **What changed:** Replaced the sentence that told sessions to sum inventory on transactions.status='posted' with the basis the app uses: current-ledger lines whose effective_status is posted (POSTED_LINES).
