@@ -313,8 +313,9 @@ def slip_lots(api, cur, order_id, forecast=True, only_shipment=None, by_label_da
     elif forecast:
         # ── Pre-shipment: FIFO lot allocation preview ──
         # Issue 490 (owner, 2026-12-20): when every pallet of the order carries a label date, the forecast shows the
-        # lots Ship would suggest (pallet_lots.py: lots made on the label dates first). {} for every other order.
-        by_label = pallet_lots.for_slip(api, cur, order_id, lines) if by_label_date else {}
+        # lots and pounds Ship's draft shows for what is on the pallets (pallet_lots.py::def plans, the function the
+        # draft asks too): for those lines the pounds of this shipment, not the whole line. {} for every other order.
+        by_label = pallet_lots.for_slip(api, cur, order_id) if by_label_date else {}
         for line in lines:
             product_name = line['product_name']
             qty_lb = float(line['quantity_lb'])
@@ -349,9 +350,12 @@ def slip_lots(api, cur, order_id, forecast=True, only_shipment=None, by_label_da
                 ORDER BY COALESCE(l.received_at, l.created_at) ASC
             """, (line['product_id'],))
             lots = cur.fetchall()
-            lots = by_label.get(line['id']) or lots
 
             remaining_need = remaining_lb if remaining_lb > 0 else qty_lb
+            if line['id'] in by_label:
+                lots, remaining_need = by_label[line['id']]['lots'], by_label[line['id']]['need_lb']
+                if remaining_need <= 0:
+                    continue                                    # nothing of this line is on the pallets: no lot rows
             allocated = False
             for lot in lots:
                 if remaining_need <= 0:

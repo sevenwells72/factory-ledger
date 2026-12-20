@@ -24,10 +24,10 @@ choose other lots on the Ship form, and nothing about how a shipment or a void i
   without a year `DEC 15`) is of an UNKNOWN day: that lot is never matched, FL does not guess. Only a code
   that names no date at all (`LOT 7`) is made on the plant day of the posted Make or Pack that put stock
   into it. A lot with neither is never matched.
-* Only when the product is on ONE line of the ticket (review of 2026-12-20). With two lines of one product
-  the recording of one line can change what the other may take (a reservation set free, stock a chosen
-  line uses), so FL could not promise that Record posts the draft: such a product is suggested as before,
-  and the note says the oldest lots are suggested.
+* Only when the product is on ONE stock line of the ORDER (review of 2026-12-20). With two lines of one
+  product the recording of one line can change what the other may take (a reservation set free, stock a
+  chosen line uses), so FL could not promise that Record posts the draft: such a product is suggested as
+  before, on the draft and on the slip alike, and the note says the oldest lots are suggested.
 * Only stock Ship could take anyway: the same list the oldest-first suggestion reads
   (`api.available_lots_for_product`, posted stock, other orders' reservations left alone) through the
   same filter (`kosher_tiers.sale_lots`: no lot on hold, Yoshon and extra-kosher rules). A matching lot
@@ -45,12 +45,18 @@ lots on the ticket (`posted_as_suggested`) and undoes the whole shipment if they
 stale and the person prepares again. A ticket prepared before this existed carries no such lots and is
 recorded as before. A line where no lot matched is left untouched and takes the old path end to end.
 
-The packing slip's forecast (`packing_list.py::def slip_lots`) asks `for_slip`, which plans with the same
-function (`line_plan`), so the LOT # column shows what Ship would suggest. The forecast lots are not part
-of the slip's order mark (`bill_of_lading.py::def slip_order_shown`), so a slip already printed does not
-read "changed" because of this. A print record from before card B69 holds only the whole paper's mark,
-forecast included: `bill_of_lading.py::def _slip_same` compares it with the oldest-first forecast of that
-time too (`slip_lots(..., by_label_date=False)`).
+One function, `plans`, answers both the Ship draft (`for_ticket`, with the pounds on the ticket) and the
+packing slip's forecast (`for_slip` in `packing_list.py::def slip_lots`, with the pounds on the pallets,
+`pallet_entry.ship_fill`). A ticket that ships what is on the pallets asks with the same inputs, so the
+slip's LOT # column shows the lots and pounds of that draft: for a line `plans` answers, the pounds of this
+shipment only (the balance that stays adds no lot), the suggested lots, or, where nothing is suggested,
+the lots of Ship's own function. They may differ only where they must: the person chose other lots on the
+Ship form after the slip was printed; the ticket ships other pounds than the pallets carry; and an order
+the rule is off for (an undated pallet, no pallet), where the slip keeps its old forecast to the letter.
+The forecast lots are not part of the slip's order mark (`bill_of_lading.py::def slip_order_shown`), so a
+slip already printed does not read "changed" because of this. A print record from before card B69 holds
+only the whole paper's mark, forecast included: `bill_of_lading.py::def _slip_same` compares it with the
+forecast of that time too (`slip_lots(..., by_label_date=False)`: the old loop, untouched).
 
 Read only. Every entry point runs in a savepoint: a fault is logged and the old suggestion stands.
 """
@@ -227,53 +233,102 @@ def note(products):
                           'label_dates': [day.isoformat() for day in p['label_dates']]} for p in products]}
 
 
+def plans(api, cur, order_id, pounds=None):
+    """THE one function behind the Ship draft and the packing slip's forecast (review of 2026-12-20, round 2).
+
+    None when the rule is off for the order (`label_dates`). Otherwise {'lines': {order line id: plan}, 'open':
+    {product id: {label date: pounds no lot of that date was found for}}}, one plan per stock line of the order
+    whose product is on the dated pallets (a line with no pounds to ship: `need_lb` 0 and no lots).
+
+    `pounds`: {order line id: pounds to ship}. None: the pounds on the pallets (`pallet_entry.ship_fill`, what
+    "Fill all remaining quantities" fills on the Ship form). The slip passes None; the Ship draft passes the
+    pounds on its ticket. A ticket that ships what is on the pallets therefore asks with the very same inputs,
+    and both show the same lots and pounds.
+
+    A plan: {'product_id', 'product', 'need_lb', 'suggested', 'matched_lb', 'lots': [{'lot_id', 'lot_code',
+    'quantity_lb'}]}.
+    * `suggested` True: lots of the label dates first (`line_plan`), covering the whole of `need_lb` and passing
+      the check a person's chosen lots pass. Only when the product is on ONE stock line of the ORDER: with two
+      lines of one product nothing is suggested, for the draft and for the slip alike.
+    * `suggested` False: `lots` is what Ship suggests without this rule, from Ship's own function
+      (`main.py::def _sales_order_ship_plan`, the line's reserved lots, then the oldest it may take), for
+      `need_lb`; [] when that function refuses."""
+    wanted = label_dates(cur, order_id)
+    if wanted is None:
+        return None
+    cur.execute("""SELECT sol.id AS line_id, sol.product_id, p.name, sol.line_status, COALESCE(p.is_service, false) AS is_service,
+                          sol.quantity_lb - sol.quantity_shipped_lb AS remaining_lb
+                   FROM sales_order_lines sol JOIN products p ON p.id = sol.product_id
+                   WHERE sol.sales_order_id = %s AND sol.line_status != 'cancelled' ORDER BY sol.id""", (order_id,))
+    lines = [dict(row) for row in cur.fetchall()]
+    on_order = {}
+    for line in lines:
+        if not line['is_service']:
+            on_order[line['product_id']] = on_order.get(line['product_id'], 0) + 1
+    if pounds is None:
+        pallet_entry.ship_fill(cur, order_id, lines)
+        pounds = {line['line_id']: line.get('on_pallets_lb') for line in lines}
+    eps, found = api.BALANCE_EPSILON, {}
+    for line in lines:
+        pid, line_id = line['product_id'], line['line_id']
+        need = float(pounds.get(line_id) or 0)
+        if line['is_service'] or pid not in wanted:
+            continue
+        plan = {'product_id': pid, 'product': line['name'], 'need_lb': max(need, 0.0), 'suggested': False, 'matched_lb': 0.0, 'lots': []}
+        found[line_id] = plan
+        if need <= eps:
+            continue                                            # nothing of this line ships: no lots
+        if on_order[pid] == 1:
+            tried = line_plan(api, cur, pid, line_id, need, wanted[pid])
+            if tried['matched_lb'] > eps and tried['short_lb'] <= eps:
+                picked = [{'lot_id': lot['lot_id'], 'quantity_lb': lot['quantity_lb']} for lot in tried['lots']]
+                try:
+                    checked = api._sales_order_ship_plan(cur, pid, line_id, need, lock=False, persist_expired=False,
+                                                         lot_allocations=picked, require_full=True)
+                    if float(checked['actual_ship_lb']) + eps >= need:
+                        plan.update(suggested=True, matched_lb=tried['matched_lb'], lots=tried['lots'])
+                        wanted[pid] = tried['wanted_left']
+                except Exception as exc:                        # a refusal in plain Python; no statement failed
+                    if not hasattr(exc, 'status_code'):
+                        raise
+                    logger.warning('SHIP_LABEL_LOTS_SKIPPED order %s line %s: %s', order_id, line_id, getattr(exc, 'detail', exc))
+        if not plan['suggested']:
+            try:
+                usual = api._sales_order_ship_plan(cur, pid, line_id, need, lock=False, persist_expired=False)
+                plan['lots'] = [{'lot_id': lot['lot_id'], 'lot_code': lot['lot_code'], 'quantity_lb': float(lot['quantity_lb'])}
+                                for lot in usual['lots']]
+            except Exception as exc:
+                if not hasattr(exc, 'status_code'):
+                    raise
+    return {'lines': found, 'open': wanted}
+
+
 def for_ticket(api, cur, order_id, lines):
     """For a Ship draft of an order (prepare only): ({line id: [{'lot_id', 'quantity_lb'}]}, note or None).
 
-    `lines`: the ticket's lines as `ship_tickets.validate` holds them. A line gets lots here only when it is
-    stock, it is the ONLY line of its product on the ticket, the person chose no lots for it, its product is on
-    the dated pallets, at least one pound was placed on a lot of a label date, the plan covers the whole line,
-    and the plan passes the very check a person's chosen lots pass. Every other line is left alone and is
-    suggested as before; nothing here can turn a request that was accepted before into a refusal.
-    ({}, None) when the rule is off for the order, and on any fault."""
+    `lines`: the ticket's lines as `ship_tickets.validate` holds them. `plans` is asked with the pounds of the
+    ticket's stock lines; a line gets its lots only when its plan is `suggested` and the person chose no lots
+    for it. Every other line is left alone and is suggested as before; nothing here can turn a request that was
+    accepted before into a refusal. ({}, None) when the rule is off for the order, and on any fault."""
     def work():
-        wanted = label_dates(cur, order_id)
-        if wanted is None:
-            return {}, None
         stock_lines = [row for row in lines if not row['product']['is_service']]
-        on_ticket = {}
-        for row in stock_lines:
-            on_ticket[row['product_id']] = on_ticket.get(row['product_id'], 0) + 1
+        found = plans(api, cur, order_id, {row['line_id']: float(row['quantity_lb']) for row in stock_lines})
+        if found is None:
+            return {}, None
         chosen, asked, matched, names = {}, {}, {}, {}
         for row in stock_lines:
-            pid = row['product_id']
-            if row.get('lot_allocations') is not None or pid not in wanted:
+            plan = found['lines'].get(row['line_id'])
+            if row.get('lot_allocations') is not None or plan is None:
                 continue
-            need = float(row['quantity_lb'])
+            pid = plan['product_id']
             names[pid] = row['product']['name']
-            asked[pid] = asked.get(pid, 0.0) + need
-            if on_ticket[pid] != 1:
-                continue                                        # two lines of one product: suggested as before
-            plan = line_plan(api, cur, pid, row['line_id'], need, wanted[pid])
-            if plan['matched_lb'] <= api.BALANCE_EPSILON or plan['short_lb'] > api.BALANCE_EPSILON:
-                continue
-            picked = [{'lot_id': lot['lot_id'], 'quantity_lb': lot['quantity_lb']} for lot in plan['lots']]
-            try:
-                checked = api._sales_order_ship_plan(cur, pid, row['line_id'], need, lock=False, persist_expired=False,
-                                                     lot_allocations=picked, require_full=True)
-            except Exception as exc:                            # a refusal in plain Python; no statement failed
-                if not hasattr(exc, 'status_code'):
-                    raise
-                logger.warning('SHIP_LABEL_LOTS_SKIPPED order %s line %s: %s', order_id, row['line_id'], getattr(exc, 'detail', exc))
-                continue
-            if float(checked['actual_ship_lb']) + api.BALANCE_EPSILON < need:
-                continue
-            chosen[row['line_id']] = picked
-            wanted[pid] = plan['wanted_left']
-            matched[pid] = plan['matched_lb']
+            asked[pid] = asked.get(pid, 0.0) + plan['need_lb']
+            if plan['suggested']:
+                chosen[row['line_id']] = [{'lot_id': lot['lot_id'], 'quantity_lb': lot['quantity_lb']} for lot in plan['lots']]
+                matched[pid] = matched.get(pid, 0.0) + plan['matched_lb']
         fell = []
         for pid in sorted(asked, key=lambda p: (names[p], p)):
-            open_days = sorted(day for day, pounds in wanted[pid].items() if pounds > api.BALANCE_EPSILON)
+            open_days = sorted(day for day, left in found['open'][pid].items() if left > api.BALANCE_EPSILON)
             if asked[pid] - matched.get(pid, 0.0) > api.BALANCE_EPSILON and open_days:
                 fell.append({'product_id': pid, 'product': names[pid], 'label_dates': open_days})
         return chosen, (note(fell) if fell else None)
@@ -305,33 +360,23 @@ def posted_as_suggested(api, cur, payload, shipment_id):
     return True
 
 
-def for_slip(api, cur, order_id, lines):
-    """For the packing slip's forecast before a shipment: {order line id: [{'lot_code', 'supplier_lot_code',
-    'available'}]}, the lots Ship would suggest for that line (`line_plan`), `available` being the pounds
-    suggested from the lot. Only lines whose product is on the dated pallets, on one line of the order, and
-    for which a lot of a label date was found; the slip keeps its own oldest-first forecast for every other
-    line. `lines`: the slip's order lines (`packing_list.slip_lots`). {} when the rule is off for the order, and on any fault."""
+def for_slip(api, cur, order_id):
+    """For the packing slip's forecast before a shipment: {order line id: {'need_lb', 'lots': [{'id', 'lot_code',
+    'supplier_lot_code', 'available'}]}}: for every line `plans` answers for the pounds on the pallets, the
+    pounds of this shipment and the lots and pounds Ship's draft shows for them (`available`: the pounds from
+    the lot). The slip keeps its own forecast for every other line. {} when the rule is off for the order, and
+    on any fault."""
     def work():
-        wanted = label_dates(cur, order_id)
-        if wanted is None:
+        found = plans(api, cur, order_id)
+        if found is None:
             return {}
-        shown, open_lines = {}, {}
-        for line in lines:                                      # as Ship: only a product on one line of the order
-            if not line['is_service']:
-                open_lines[line['product_id']] = open_lines.get(line['product_id'], 0) + 1
-        for line in lines:
-            pid = line['product_id']
-            whole = float(line['quantity_lb'])
-            rest = whole - float(line['quantity_shipped_lb'])
-            if line['is_service'] or pid not in wanted or open_lines.get(pid) != 1:
-                continue
-            plan = line_plan(api, cur, pid, line['id'], rest if rest > 0 else whole, wanted[pid])
-            if plan['matched_lb'] <= api.BALANCE_EPSILON:
-                continue
+        shown = {}
+        for line_id, plan in found['lines'].items():
             cur.execute('SELECT id, supplier_lot_code FROM lots WHERE id = ANY(%s)', ([lot['lot_id'] for lot in plan['lots']],))
             supplier = {row['id']: row['supplier_lot_code'] for row in cur.fetchall()}
-            shown[line['id']] = [{'id': lot['lot_id'], 'lot_code': lot['lot_code'], 'supplier_lot_code': supplier.get(lot['lot_id']),
-                                  'available': lot['quantity_lb']} for lot in plan['lots']]
+            shown[line_id] = {'need_lb': plan['need_lb'],
+                              'lots': [{'id': lot['lot_id'], 'lot_code': lot['lot_code'], 'supplier_lot_code': supplier.get(lot['lot_id']),
+                                        'available': lot['quantity_lb']} for lot in plan['lots']]}
         return shown
     found = order_notices._safely(cur, f'SLIP_LABEL_LOTS_FAILED order {order_id}: the oldest lots are forecast', work)
     return found or {}

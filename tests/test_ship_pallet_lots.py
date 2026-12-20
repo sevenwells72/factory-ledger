@@ -432,11 +432,12 @@ def test_one_product_on_two_lines_is_suggested_as_before_and_record_posts_the_dr
     done = record(client, draft, key)
     assert done.status_code == 200, done.text
     assert posted_by_line(db_cursor, done.json()) == by_line(draft)
-    # The packing slip of an order with the product on two lines to ship: the forecast of before as well.
+    # The plan of an order with the product on two lines: nothing suggested, Ship's own lots for the pallet pounds.
     again = make_order(client, db_cursor, shipping, key)
-    second_line(db_cursor, again, 50)
+    extra = second_line(db_cursor, again, 50)
     add(client, again, 4)
-    assert pallet_lots.for_slip(main, db_cursor, again['id'], packing_list.slip_lots(main, db_cursor, again['id'])[0]) == {}
+    found = pallet_lots.plans(main, db_cursor, again['id'])['lines']
+    assert [(line, plan['suggested'], plan['need_lb']) for line, plan in sorted(found.items())] == [(again['line']['id'], False, 100.0), (extra, False, 0.0)]
 
 
 @pytest.mark.parametrize('chosen_first', [True, False])
@@ -625,3 +626,122 @@ def test_a_lot_of_the_label_date_made_with_regular_oats_is_never_suggested_to_a_
     db_cursor.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES(%s,%s,%s,500)', (db_cursor.fetchone()['id'], pid, good))
     lots, said = suggested('Sunshine Granola')
     assert lots == [(good, 30.0)] and said is None
+
+
+# ───────────────────────── the slip and the draft are the same (review round 2) ─────────────────────────
+
+def slip_forecast(cur, order, shipping):
+    """[(lot code, pounds)] the slip forecasts for Granola, in its order; a missing-stock row as ('INSUFFICIENT', lb)."""
+    cur.execute('SELECT name FROM products WHERE id=%s', (shipping['products']['food'],))
+    name = cur.fetchone()['name']
+    _lines, lots, shipped = packing_list.slip_lots(main, cur, order['id'])
+    assert shipped is False
+    return [(a['lot_code'], float(a['qty_display'].split(' lb')[0])) for a in lots if a['product_name'] == name]
+
+
+def on_the_pallets(client, order):
+    """[{'line_id', 'quantity_lb'}] of "Fill all remaining quantities" on the Ship form: what is on the pallets."""
+    page = client.get(f"/sales/orders/{order['id']}", headers=named('Arturo'))
+    assert page.status_code == 200, page.text
+    assert page.json()['ship_from_pallets'] is True
+    return [{'line_id': l['line_id'], 'quantity_lb': l['on_pallets_lb']} for l in page.json()['lines'] if l.get('on_pallets_lb')]
+
+
+def draft_of(client, order, shipping, key, ticket, lots):
+    """The answer to preparing `ticket`, with exactly the lots the draft shows confirmed by their full codes."""
+    first = prep_lines(client, order, shipping, key, ticket, [])
+    if first.status_code != 200:
+        return first
+    used = {lot['lot_id'] for line in first.json()['draft']['lines'] for lot in line['lots']}
+    return prep_lines(client, order, shipping, key, ticket, [lot for lot in lots if lot['id'] in used])
+
+
+GRID = [(lines, cases, dates, match, extra)
+        for lines in (1, 2)
+        for cases in (2, 4, 6)                                 # the pallets carry part of the first line, all of it, more
+        for dates in (1, 2)
+        for match in ('enough', 'too_little', 'none')
+        for extra in ('plain', 'hand_choice', 'undated_pallet', 'reserved_elsewhere')]
+
+
+@pytest.mark.parametrize('lines, cases, dates, match, extra', GRID)
+def test_the_slip_forecasts_exactly_what_the_draft_for_the_pallets_shows_and_record_posts_it(client, db_cursor, papers, shipping, key, today, monkeypatch,
+                                                                                               lines, cases, dates, match, extra):
+    yesterday = today - timedelta(days=1)
+    old = opening(db_cursor, shipping)
+    stock_lots = [old]
+    new = None
+    if match != 'none':
+        new = new_lot(db_cursor, shipping, case_code(today), 500 if match == 'enough' else 30)
+        stock_lots.append(new)
+    if dates == 2:
+        stock_lots.append(new_lot(db_cursor, shipping, case_code(yesterday), 40, days_old=1))
+    codes = {lot['id']: lot['code'] for lot in stock_lots}
+    order = make_order(client, db_cursor, shipping, key)                      # 100 lb of Granola
+    if lines == 2:
+        second_line(db_cursor, order, 100)
+    if extra == 'reserved_elsewhere':
+        other = make_order(client, db_cursor, shipping, key)
+        _allocate(db_cursor, other['id'], other['line']['id'], other['food'], 20, lot_id=(new or old)['id'])
+    if dates == 1:
+        assert add(client, order, cases).status_code == 201
+    else:
+        assert add(client, order, cases // 2).status_code == 201
+        assert add(client, order, cases // 2, pallet_number=2, label_date=yesterday.isoformat()).status_code == 201
+    if extra == 'undated_pallet':
+        assert add(client, order, 1, pallet_number=3, label_date=None, no_label_date=True).status_code == 201
+    ticket = on_the_pallets(client, order)
+    assert sum(l['quantity_lb'] for l in ticket) == min(25 * (cases + (extra == 'undated_pallet')), 100 * lines)
+    slip = slip_forecast(db_cursor, order, shipping)
+    answer = draft_of(client, order, shipping, key, ticket, stock_lots)
+    assert answer.status_code == 200, answer.text                             # stock is there in every case of the grid
+    draft = answer.json()
+    shown = [(codes[lot['lot_id']], float(lot['quantity_lb'])) for line in draft['draft']['lines'] if not line['is_service'] for lot in line['lots']]
+    if extra == 'undated_pallet':
+        # Allowed to differ: the rule is off, and both are to the letter what they were before (the slip's own
+        # forecast reads the oldest lots for the whole of each line and knows no reservation).
+        with monkeypatch.context() as patch:
+            old_suggestion(patch)
+            assert slip_forecast(db_cursor, order, shipping) == slip
+            assert by_line(draft_of(client, order, shipping, key, ticket, stock_lots).json()) == by_line(draft)
+        assert kept(db_cursor, draft)[1] is None
+    else:
+        assert slip == shown, (slip, shown)
+    if extra == 'hand_choice':
+        # Allowed to differ: the slip was printed before the person chose; it shows what FL suggested (above).
+        first = ticket[0]
+        ticket = [dict(first, lot_allocations=[{'lot_id': old['id'], 'quantity_lb': first['quantity_lb']}]), *ticket[1:]]
+        draft = draft_of(client, order, shipping, key, ticket, stock_lots).json()
+        assert by_line(draft)[first['line_id']] == [(old['id'], float(first['quantity_lb']))]
+        assert slip_forecast(db_cursor, order, shipping) == slip
+    done = record(client, draft, key)
+    assert done.status_code == 200, done.text
+    assert posted_by_line(db_cursor, done.json()) == by_line(draft)
+
+
+def test_the_two_cases_of_review_round_2(client, db_cursor, papers, shipping, key, today):
+    old = stock(db_cursor, shipping, opening(db_cursor, shipping), 200)
+    new = new_lot(db_cursor, shipping, case_code(today), 200)
+    # 1. Two 100 lb lines of the product, one 100 lb dated pallet, a ticket that ships the first line only: the
+    #    product is twice on the ORDER, so the draft and the slip both show the oldest lot, and the draft says so.
+    two = make_order(client, db_cursor, shipping, key)
+    second_line(db_cursor, two, 100)
+    add(client, two, 4)
+    draft = prep_lines(client, two, shipping, key, [{'line_id': two['line']['id'], 'quantity_lb': 100}], [old]).json()
+    assert by_line(draft) == {two['line']['id']: [(old['id'], 100.0)]} and said(draft) is not None and kept(db_cursor, draft)[1] is None
+    assert slip_forecast(db_cursor, two, shipping) == [(old['code'], 100.0)]          # and nothing for the line that stays
+    # 2. One 200 lb line, 100 lb on the dated pallets: the slip lists the label-date lot for the 100 lb that ship,
+    #    and no lot for the 100 lb that stay.
+    one = make_order(client, db_cursor, shipping, key, cases=8)
+    add(client, one, 4)
+    draft = prep_lines(client, one, shipping, key, [{'line_id': one['line']['id'], 'quantity_lb': 100}], [new]).json()
+    assert by_line(draft) == {one['line']['id']: [(new['id'], 100.0)]} and said(draft) is None
+    assert slip_forecast(db_cursor, one, shipping) == [(new['code'], 100.0)]
+    # The paper itself prints, with the pallets and that one lot.
+    from tests.test_bill_of_lading import pages
+    paper = slip(client, one, headers=named('Arturo'))
+    assert printed(paper)
+    text = ' '.join(pages(paper))
+    assert new['code'] in text and old['code'] not in text
+    paper = slip(client, two, headers=named('Arturo'))
+    assert printed(paper) and old['code'] in ' '.join(pages(paper))
