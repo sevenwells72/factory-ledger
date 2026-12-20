@@ -465,6 +465,9 @@ def commit(api,cur,row,body,actor,request,entry_timing):
         cur.execute('SELECT DISTINCT lot_id FROM transaction_lines WHERE transaction_id=ANY(%s) AND lot_id IS NOT NULL ORDER BY lot_id',(txns,))
         actual_lots=[r['lot_id'] for r in cur.fetchall()]
         if set(actual_lots)!=set(r['lot_id'] for r in ctx['evidence']): wt.fail(422,'LOT_NOT_CONFIRMED','The shipping plan changed; confirm the actual lots.')
+        # Issue 490, second guard: a line FL suggested lots for is posted from exactly those lots and pounds, or the
+        # whole shipment is undone here and the draft is stale (the words of the check above; the person prepares again).
+        if not pallet_lots.posted_as_suggested(api,cur,payload,sid): wt.fail(409,'SHIP_PLAN_CHANGED','The shipping plan changed; confirm the actual lots.')
         for txn in txns:
             cur.execute('SELECT DISTINCT lot_id FROM transaction_lines WHERE transaction_id=%s AND quantity_lb<0',(txn,))
             consumed={r['lot_id'] for r in cur.fetchall()}

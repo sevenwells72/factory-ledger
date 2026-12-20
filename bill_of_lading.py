@@ -403,14 +403,15 @@ def _paper(state, last=None):
             'printed_at': last['printed_at'].isoformat() if last else None}
 
 
-def slip_now(cur, order_id, forecast=False, before_po=False):
+def slip_now(cur, order_id, forecast=False, before_po=False, by_label_date=True):
     """What the packing slip would show now, read by the slip's own functions: (the order part's mark, the
     whole paper's mark or None without the forecast). None when the order is gone. `before_po`: the marks as
-    they were made before the slip printed the purchase order number (`slip_shown`)."""
+    they were made before the slip printed the purchase order number (`slip_shown`). `by_label_date=False`:
+    with the forecast as it was before issue 490 (the oldest lots only)."""
     order = packing_list.slip_order(cur, order_id)
     if not order:
         return None
-    lines, lots, shipped = packing_list.slip_lots(_API, cur, order_id, forecast=forecast)
+    lines, lots, shipped = packing_list.slip_lots(_API, cur, order_id, forecast=forecast, by_label_date=by_label_date)
     pallets = packing_list.build(cur, order_id)
     whole = fingerprint({'slip': slip_shown(order, lots, pallets, before_po)}) if forecast or shipped else None
     return slip_order_mark(order, lines, lots, pallets, shipped, before_po), whole
@@ -424,9 +425,12 @@ def _slip_same(cur, order_id, order_part, whole):
     the slip is printed again (its mark never held one)."""
     for before_po in (False, True):
         # A row from before card B69 holds only the whole paper's mark: it is compared as a whole, forecast and all.
-        now = slip_now(cur, order_id, forecast=not order_part, before_po=before_po)
-        if now is not None and (now[0] == order_part if order_part else now[1] == whole):
-            return True
+        # Its forecast was made before issue 490 (the oldest lots only), so the forecast of that time is compared
+        # too: such a slip does not read "changed" merely because the forecast now follows the pallet label dates.
+        for by_label_date in ((True,) if order_part else (True, False)):
+            now = slip_now(cur, order_id, forecast=not order_part, before_po=before_po, by_label_date=by_label_date)
+            if now is not None and (now[0] == order_part if order_part else now[1] == whole):
+                return True
     return False
 
 

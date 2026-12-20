@@ -209,7 +209,7 @@ def slip_address(order, missing):
     return address if address.strip() else missing
 
 
-def slip_lots(api, cur, order_id, forecast=True, only_shipment=None):
+def slip_lots(api, cur, order_id, forecast=True, only_shipment=None, by_label_date=True):
     """(the order's lines, the slip's lot lines, whether a shipment of the order stands).
 
     The slip's own rule, moved here unchanged from `main.py::def generate_packing_slip` so the paper state of
@@ -217,7 +217,9 @@ def slip_lots(api, cur, order_id, forecast=True, only_shipment=None):
     of the oldest lots in stock. `forecast=False` leaves the forecast out (no lot lines before a shipment):
     the paper state does not depend on which lots are in stock today. `only_shipment` (card B65,
     `ready_short.print_rule`): only the lots that left on that one shipment; only the slip route passes it, for a
-    signed link while the order waits. The paper state never does: it compares the slip of the whole order."""
+    signed link while the order waits. The paper state never does: it compares the slip of the whole order.
+    `by_label_date=False`: the forecast as it was before issue 490, the oldest lots only; only the paper state asks
+    for it, to read a print record from before card B69 (`bill_of_lading._slip_same`)."""
     # ── Fetch order lines ──
     cur.execute("""
         SELECT sol.id, sol.product_id, p.name AS product_name,
@@ -312,7 +314,7 @@ def slip_lots(api, cur, order_id, forecast=True, only_shipment=None):
         # ── Pre-shipment: FIFO lot allocation preview ──
         # Issue 490 (owner, 2026-12-20): when every pallet of the order carries a label date, the forecast shows the
         # lots Ship would suggest (pallet_lots.py: lots made on the label dates first). {} for every other order.
-        by_label = pallet_lots.for_slip(api, cur, order_id, lines)
+        by_label = pallet_lots.for_slip(api, cur, order_id, lines) if by_label_date else {}
         for line in lines:
             product_name = line['product_name']
             qty_lb = float(line['quantity_lb'])

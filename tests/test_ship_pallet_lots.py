@@ -6,7 +6,7 @@ that date first, in the amount the pallets with that date carry, and the rest ol
 lot, or not enough, was made on a label date the draft says so. One pallet without a date, no pallet, or no
 pallet entry at all: exactly the old suggestion. The person's own choice still wins, Record posts what the
 draft showed, and the packing slip forecasts the same lots without ever reading "changed" for it."""
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -18,10 +18,12 @@ import pallet_lots
 from tests.test_actor_attribution import client, actors  # noqa: F401  (fixtures)
 from tests.test_bill_of_lading import slip
 from tests.test_pallet_entry import add, key, look, make_order, named, on  # noqa: F401
-from tests.test_reprint_papers import SLIP, enforce, papers, printed, prints, record, states  # noqa: F401
+from tests.test_reprint_papers import SLIP, enforce, note as order_note, papers, printed, printed_before, prints, record, states  # noqa: F401
+from tests.test_sales_order_readiness import _allocate
 from tests.test_ship_tickets import ship_body, shipping, storage  # noqa: F401
 from tests.test_trusted_browsers import migrated, people  # noqa: F401
 from tests.test_write_tickets import headers, ticket_row
+from tests.test_yoshon_marks import marked, seasons_world, world  # noqa: F401
 
 pytestmark = pytest.mark.db
 ROOT = Path(__file__).resolve().parents[1]
@@ -87,6 +89,45 @@ def prep(client, order, shipping, key, lb=100, lots=(), at=None, **line):
     return r.json()
 
 
+def stock(cur, shipping, lot, lb):
+    """The lot holds exactly `lb` (the seeded opening lot starts with 2,000 lb)."""
+    cur.execute("INSERT INTO transactions(type) VALUES('adjust') RETURNING id")
+    cur.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES(%s,%s,%s,%s)',
+                (cur.fetchone()['id'], shipping['products']['food'], lot['id'], lb - main.lot_on_hand(cur, lot['id'])))
+    return lot
+
+
+def second_line(cur, order, lb):
+    """A second line of Granola on the order (a customer who orders one product on two lines)."""
+    cur.execute("""INSERT INTO sales_order_lines(sales_order_id, product_id, quantity_lb, unit_price, ordered_quantity, ordered_unit, ordered_case_weight_lb, amount)
+                   SELECT sales_order_id, product_id, %s, unit_price, %s / ordered_case_weight_lb, ordered_unit, ordered_case_weight_lb, 0
+                   FROM sales_order_lines WHERE id=%s RETURNING id""", (lb, lb, order['line']['id']))
+    return cur.fetchone()['id']
+
+
+def prep_lines(client, order, shipping, key, lines, lots):
+    """The answer to preparing a Ship draft of several lines, each of `lots` confirmed by its full code."""
+    body = ship_body(shipping, lines=lines)
+    body['lot_confirmations'] = [{'lot_id': lot['id'], 'method': 'full_code', 'value': lot['code']} for lot in lots]
+    return client.post(f"/sales/orders/{order['id']}/ship/prepare", headers=headers(key), json=body)
+
+
+def by_line(draft):
+    """{line id: [(lot id, pounds)]} the draft shows."""
+    return {l['line_id']: sorted((x['lot_id'], float(x['quantity_lb'])) for x in l['lots']) for l in draft['draft']['lines'] if not l['is_service']}
+
+
+def posted_by_line(cur, receipt):
+    """{line id: [(lot id, pounds)]} the shipment took out."""
+    cur.execute("""SELECT sl.sales_order_line_id AS line, tl.lot_id, -sum(tl.quantity_lb) AS lb FROM shipment_lines sl
+                   JOIN transaction_lines tl ON tl.transaction_id = sl.transaction_id AND tl.quantity_lb < 0
+                   WHERE sl.shipment_id = %s GROUP BY 1, 2""", (receipt['shipment_id'],))
+    out = {}
+    for row in cur.fetchall():
+        out.setdefault(row['line'], []).append((row['lot_id'], float(row['lb'])))
+    return {line: sorted(lots) for line, lots in out.items()}
+
+
 def offered(draft):
     """[(lot id, pounds)] the draft shows for the Granola line, in its order."""
     line = next(l for l in draft['draft']['lines'] if not l['is_service'])
@@ -128,27 +169,59 @@ def forecast(cur, order, shipping):
 
 # ───────────────────────── what "made on that date" means ─────────────────────────
 
-def test_the_day_a_lot_code_names(today):
-    day = today.replace(month=12, day=19)
-    assert pallet_lots.code_day(case_code(day), today) == day                 # DEC 19 2026, on a bulk case
-    assert pallet_lots.code_day(day.strftime('B%y-%m%d-001'), today) == day     # the batch code FL makes up
-    assert pallet_lots.code_day(day.isoformat(), today) == day                # the daily Pack's pouch lot
-    assert pallet_lots.code_day('DEC 19', day + timedelta(days=3)) == day     # no year: the year nearest the lot
-    # A receiving or found code carries the day the stock came in, never a production day; a plain code none.
-    assert pallet_lots.code_day(day.strftime('%y-%m-%d-ABCD-001'), today) is None
-    assert pallet_lots.code_day(day.strftime('%y-%m-%d-FOUND-001'), today) is None
-    assert pallet_lots.code_day('LOT 7', today) is None and pallet_lots.code_day('2026-13-45', today) is None
+UNKNOWN = pallet_lots.UNKNOWN
+SHAPES = [                                       # the shapes of lot codes on record (review of 2026-12-20)
+    ('DEC 19 2026', date(2026, 12, 19)),         # on a bulk case: the day it was baked
+    ('B26-1214-001', date(2026, 12, 14)),        # the batch code FL makes up
+    ('2026-04-13', date(2026, 4, 13)),           # the daily Pack's pouch lot
+    ('APR 10 2026 Lot', date(2026, 4, 10)), ('APR 12 2026 Lote', date(2026, 4, 12)), ('LOT FEB 24 2026', date(2026, 2, 24)),
+    ('FEB-03-2026', date(2026, 2, 3)), ('FEB-02-26', date(2026, 2, 2)), ('dec 1 2026', date(2026, 12, 1)),
+    ('BB021627', UNKNOWN), ('BB022427 Lot', UNKNOWN),                           # best-by: never a production day
+    ('26-02-05-FOUND-006', UNKNOWN), ('26-12-10-ABCD-001', UNKNOWN),            # the day stock came in
+    ('020526', UNKNOWN), ('612141', UNKNOWN), ('261212585122', UNKNOWN), ('SW2605619', UNKNOWN),   # digits: never guessed
+    ('26-02-25', UNKNOWN), ('DEC 15', UNKNOWN),                                 # year first or no year: never guessed
+    ('FEB 30 2026', UNKNOWN), ('2026-13-45', UNKNOWN), ('DEC192026', UNKNOWN), ('DEC 19 2026 B', UNKNOWN),
+    ('LOT 7', None), ('TRIAL', None), ('', None),                               # no date at all
+]
 
 
-def test_made_on_the_code_first_then_the_posted_make_or_pack(db_cursor, shipping, today):
+@pytest.mark.parametrize('code, day', SHAPES)
+def test_the_day_a_lot_code_names(code, day):
+    assert pallet_lots.code_day(code) == day
+
+
+def void(cur, txn):
+    cur.execute("""INSERT INTO ledger_corrections(target_table, target_id, event_type, previous_values, replacement_values, reason)
+                   VALUES ('transactions', %s, 'void', '{}', '{}', 'test void')""", (txn,))
+    cur.execute('SELECT effective_status FROM ledger_current_transactions WHERE id=%s', (txn,))
+    assert cur.fetchone()['effective_status'] == 'voided'
+
+
+def test_made_on_the_code_first_and_the_posted_make_or_pack_only_for_a_code_without_a_date(db_cursor, shipping, today):
     yesterday = today - timedelta(days=1)
-    by_code = new_lot(db_cursor, shipping, case_code(yesterday), 10, made=today)          # packed today, the case says yesterday
+    by_code = new_lot(db_cursor, shipping, 'LOT ' + case_code(yesterday), 10, made=today)   # packed today, the case says yesterday
     by_pack = new_lot(db_cursor, shipping, 'LOT 7', 10, made=today)
     by_make = new_lot(db_cursor, shipping, 'LOT 8', 10, made=yesterday, kind='make')
-    received = new_lot(db_cursor, shipping, today.strftime('%y-%m-%d-ABCD-001'), 10, made=today, kind='receive')
-    days = pallet_lots.made_days(db_cursor, [by_code['id'], by_pack['id'], by_make['id'], received['id'], shipping['lot_id']])
-    assert days == {by_code['id']: {yesterday}, by_pack['id']: {today}, by_make['id']: {yesterday}, received['id']: set(),
-                    shipping['lot_id']: set()}
+    best_by = new_lot(db_cursor, shipping, 'BB021627', 10, made=today)                     # a date FL cannot read: unknown day
+    no_year = new_lot(db_cursor, shipping, today.strftime('%b %d').upper(), 10, made=today)
+    arrival = new_lot(db_cursor, shipping, today.strftime('%y-%m-%d-ABCD-001'), 10, made=today)
+    received = new_lot(db_cursor, shipping, 'LOT 9', 10)
+    ids = [lot['id'] for lot in (by_code, by_pack, by_make, best_by, no_year, arrival, received)]
+    assert pallet_lots.made_days(db_cursor, ids) == {by_code['id']: {yesterday}, by_pack['id']: {today}, by_make['id']: {yesterday},
+                                                     best_by['id']: set(), no_year['id']: set(), arrival['id']: set(), received['id']: set()}
+    # A Pack that was voided made nothing.
+    void(db_cursor, by_pack['txn'])
+    assert pallet_lots.made_days(db_cursor, [by_pack['id']]) == {by_pack['id']: set()}
+
+
+def test_a_lot_whose_code_names_another_day_or_an_unreadable_one_is_not_offered_for_the_day_it_was_packed(client, db_cursor, papers, order, shipping, key, today):
+    old = opening(db_cursor, shipping)
+    new_lot(db_cursor, shipping, 'LOT ' + case_code(today - timedelta(days=1)), 500, made=today)   # LOT FEB 24 2026, packed Feb 25
+    new_lot(db_cursor, shipping, 'BB021627', 500, made=today)
+    new_lot(db_cursor, shipping, today.strftime('%b %d').upper(), 500, made=today)                  # DEC 15: no year
+    add(client, order, 4)                                                     # labelled today
+    draft = prep(client, order, shipping, key, lots=[old])
+    assert offered(draft) == [(old['id'], 100.0)] and said(draft) is not None and kept(db_cursor, draft) == (None, None)
 
 
 # ───────────────────────── the Ship draft ─────────────────────────
@@ -332,12 +405,118 @@ def test_a_fault_in_the_suggestion_leaves_the_old_one(client, db_cursor, papers,
     assert forecast(db_cursor, order, shipping) == [(old['code'], 100.0)]
 
 
+# ───────────────────────── Record posts the draft (review of 2026-12-20) ─────────────────────────
+
+def test_one_product_on_two_lines_is_suggested_as_before_and_record_posts_the_draft(client, db_cursor, papers, shipping, key, today, monkeypatch):
+    """Review finding 1. The old lot has 60 lb, the lot of the label date 100 lb of which another order reserved 40.
+    Line A ships 60 lb and holds 40 lb of the old lot; line B ships 40 lb and holds 20 lb of the product. A lot
+    suggested for one line would set A's reservation free at Record and the other line would be posted from other
+    lots than the draft showed. So nothing is suggested for a product on two lines."""
+    old = stock(db_cursor, shipping, opening(db_cursor, shipping), 60)
+    new = new_lot(db_cursor, shipping, case_code(today), 100)
+    other = make_order(client, db_cursor, shipping, key)
+    _allocate(db_cursor, other['id'], other['line']['id'], other['food'], 40, lot_id=new['id'])
+    order = make_order(client, db_cursor, shipping, key)
+    a, b = order['line']['id'], second_line(db_cursor, order, 50)
+    _allocate(db_cursor, order['id'], a, order['food'], 40, lot_id=old['id'])
+    _allocate(db_cursor, order['id'], b, order['food'], 20)
+    add(client, order, 4)
+    lines = [{'line_id': a, 'quantity_lb': 60}, {'line_id': b, 'quantity_lb': 40}]
+    with monkeypatch.context() as patch:
+        old_suggestion(patch)
+        before = prep_lines(client, order, shipping, key, lines, [new, old]).json()
+    draft = prep_lines(client, order, shipping, key, lines, [new, old]).json()
+    assert by_line(draft) == by_line(before) == {a: [(old['id'], 40.0), (new['id'], 20.0)], b: [(old['id'], 20.0), (new['id'], 20.0)]}
+    assert kept(db_cursor, draft) == (None, None)
+    assert said(draft)['message'].endswith(REST_EN) and said(draft)['requires_ack'] is False     # and the draft says so
+    done = record(client, draft, key)
+    assert done.status_code == 200, done.text
+    assert posted_by_line(db_cursor, done.json()) == by_line(draft)
+    # The packing slip of an order with the product on two lines to ship: the forecast of before as well.
+    again = make_order(client, db_cursor, shipping, key)
+    second_line(db_cursor, again, 50)
+    add(client, again, 4)
+    assert pallet_lots.for_slip(main, db_cursor, again['id'], packing_list.slip_lots(main, db_cursor, again['id'])[0]) == {}
+
+
+@pytest.mark.parametrize('chosen_first', [True, False])
+def test_a_choice_on_one_line_never_makes_the_other_line_of_the_product_a_refusal(client, db_cursor, papers, shipping, key, today, monkeypatch, chosen_first):
+    """Review finding 2. The lot of the label date has 100 lb, the old lot 200 lb. The person chooses 60 lb of the
+    label-date lot on one line; the other line is suggested as before (the old lot), in either order of the lines."""
+    old = stock(db_cursor, shipping, opening(db_cursor, shipping), 200)
+    new = new_lot(db_cursor, shipping, case_code(today), 100)
+    order = make_order(client, db_cursor, shipping, key)
+    a, b = order['line']['id'], second_line(db_cursor, order, 100)
+    add(client, order, 4)
+    chosen = {'line_id': a, 'quantity_lb': 60, 'lot_allocations': [{'lot_id': new['id'], 'quantity_lb': 60}]}
+    plain = {'line_id': b, 'quantity_lb': 60}
+    lines = [chosen, plain] if chosen_first else [plain, chosen]
+    with monkeypatch.context() as patch:
+        old_suggestion(patch)
+        before = prep_lines(client, order, shipping, key, lines, [new, old])
+    answer = prep_lines(client, order, shipping, key, lines, [new, old])
+    assert before.status_code == answer.status_code == 200, answer.text
+    assert by_line(answer.json()) == by_line(before.json()) == {a: [(new['id'], 60.0)], b: [(old['id'], 60.0)]}
+    assert ticket_row(db_cursor, answer.json())['payload'].get('lot_suggestion') is None
+    done = record(client, answer.json(), key)
+    assert done.status_code == 200, done.text
+    assert posted_by_line(db_cursor, done.json()) == by_line(answer.json())
+
+
+def test_a_line_that_holds_another_lot_is_suggested_the_label_date_lot_and_record_posts_the_draft(client, db_cursor, papers, order, shipping, key, today):
+    """One line of the product, with a reservation on the old lot: Record posts exactly the suggested lots, and
+    lets go of the reservation only beyond what the line still has to ship (as for a lot chosen by hand)."""
+    old = opening(db_cursor, shipping)
+    new = new_lot(db_cursor, shipping, case_code(today), 500)
+    _allocate(db_cursor, order['id'], order['line']['id'], order['food'], 40, lot_id=old['id'])
+    add(client, order, 4)
+    draft = prep(client, order, shipping, key, lb=50, lots=[new])
+    assert offered(draft) == [(new['id'], 50.0)] and said(draft) is None
+    done = record(client, draft, key)
+    assert done.status_code == 200, done.text
+    assert posted_by_line(db_cursor, done.json()) == {order['line']['id']: [(new['id'], 50.0)]}
+    db_cursor.execute("SELECT lot_id, quantity_lb FROM sales_order_allocations WHERE sales_order_line_id=%s AND status='active'", (order['line']['id'],))
+    assert [(r['lot_id'], float(r['quantity_lb'])) for r in db_cursor.fetchall()] == [(old['id'], 40.0)]   # 50 lb still to ship
+
+
+def test_record_undoes_a_shipment_that_was_not_posted_as_suggested(client, db_cursor, papers, order, shipping, key, today, monkeypatch):
+    """The second guard. `posted_as_suggested` reads the posting; when it differs Record keeps nothing and the
+    draft is stale, in the words Ship already has."""
+    old = opening(db_cursor, shipping)
+    new = new_lot(db_cursor, shipping, case_code(today), 60)
+    add(client, order, 4)
+    draft = prep(client, order, shipping, key, lots=[new, old])
+    assert offered(draft) == [(new['id'], 60.0), (old['id'], 40.0)]
+    payload = ticket_row(db_cursor, draft)['payload']
+    with monkeypatch.context() as patch:
+        patch.setattr(pallet_lots, 'posted_as_suggested', lambda *a, **k: False)
+        refused = record(client, draft, key)
+    assert refused.status_code == 409 and refused.json()['detail']['error_code'] == 'TICKET_STALE', refused.text
+    blocker = refused.json()['detail']['blockers'][0]
+    assert blocker['code'] == 'SHIP_PLAN_CHANGED' and blocker['message'] == 'The shipping plan changed; confirm the actual lots.'
+    db_cursor.execute('SELECT count(*) AS n FROM shipments WHERE sales_order_id=%s', (order['id'],))
+    assert db_cursor.fetchone()['n'] == 0 and main.lot_on_hand(db_cursor, new['id']) == 60
+    # The real check, on a real posting.
+    again = prep(client, order, shipping, key, lots=[new, old])
+    done = record(client, again, key)
+    assert done.status_code == 200, done.text
+    sid = done.json()['shipment_id']
+    assert pallet_lots.posted_as_suggested(main, db_cursor, payload, sid) is True
+    assert pallet_lots.posted_as_suggested(main, db_cursor, {'lines': payload['lines']}, sid) is True      # nothing was suggested
+    for wrong in ([{'lot_id': new['id'], 'quantity_lb': 50}, {'lot_id': old['id'], 'quantity_lb': 50}],    # other pounds
+                  [{'lot_id': new['id'], 'quantity_lb': 100}],                                              # a lot less
+                  [{'lot_id': old['id'], 'quantity_lb': 100}]):                                             # another lot
+        lines = [dict(line, lot_allocations=wrong) if line['line_id'] == order['line']['id'] else line for line in payload['lines']]
+        assert pallet_lots.posted_as_suggested(main, db_cursor, dict(payload, lines=lines), sid) is False
+
+
 def test_record_and_the_posting_code_do_not_know_the_suggestion():
     """The suggestion is made at prepare only. Record (`validate(lock=True)`) and the posting code never ask it."""
     source = (ROOT / 'ship_tickets.py').read_text()
     assert source.count('pallet_lots.for_ticket(') == 1
     assert 'pallet_lots.for_ticket(api,cur,order[\'id\'],lines) if order and not lock else ({},None)' in source
     assert 'pallet_lots' not in (ROOT / 'main.py').read_text()
+    assert source.count('pallet_lots.posted_as_suggested(') == 1               # Record only compares what it posted
 
 
 # ───────────────────────── the packing slip ─────────────────────────
@@ -378,3 +557,71 @@ def test_a_slip_already_printed_does_not_read_changed_because_the_forecast_diffe
     draft = prep(client, order, shipping, key, lots=[new])
     assert 'PAPERS_CHANGED' not in [b['code'] for b in draft['blockers']]
     assert offered(draft) == [(new['id'], 100.0)]
+
+
+@pytest.mark.parametrize('before_po', [True, False])
+def test_a_slip_record_from_before_card_b69_does_not_read_changed_because_the_forecast_differs(client, db_cursor, enforce, order, shipping, key, today, monkeypatch, before_po):
+    """Review finding 4. A print record from before card B69 holds only the mark of the whole paper, forecast and
+    all, and that forecast was the oldest lot. It is compared with the forecast of that time too, with and
+    without the purchase order number (pull request 491)."""
+    old = opening(db_cursor, shipping)
+    new = new_lot(db_cursor, shipping, case_code(today), 500)
+    add(client, order, 4)
+    with monkeypatch.context() as patch:
+        old_suggestion(patch)
+        assert forecast(db_cursor, order, shipping) == [(old['code'], 100.0)]
+        if before_po:
+            printed_before(db_cursor, order, whole_only=True)                 # the header of that time
+        else:
+            whole = bill_of_lading.slip_now(db_cursor, order['id'], forecast=True)[1]
+            version = packing_list.build(db_cursor, order['id'])['pallet_version']
+            db_cursor.execute("SELECT actor_id FROM person_choices WHERE display_name='Arturo'")
+            db_cursor.execute("""INSERT INTO order_paper_prints(sales_order_id, document, version, pallet_version, order_fingerprint, copies, printed_by_actor_id, client_request_id)
+                                 VALUES(%s, 'packing_slip', 1, %s, %s, 1, %s, 'whole-only-490')""",
+                              (order['id'], version, whole, db_cursor.fetchone()['actor_id']))
+    assert ':' not in prints(db_cursor, order, SLIP)[-1]['order_fingerprint']
+    assert forecast(db_cursor, order, shipping) == [(new['code'], 100.0)]      # the forecast of now differs
+    assert states(look(client, order))[SLIP] == 'current'
+    assert bill_of_lading.ship_blocker(db_cursor, order['id']) is None
+    draft = prep(client, order, shipping, key, lots=[new])
+    assert 'PAPERS_CHANGED' not in [b['code'] for b in draft['blockers']]
+    # What the paper showed still counts: the order's note changes, and the slip reads changed.
+    order_note(db_cursor, order, 'Deliver to the back door')
+    assert states(look(client, order))[SLIP] == 'changed'
+    assert bill_of_lading.ship_blocker(db_cursor, order['id']) is not None
+
+
+# ───────────────────────── the Yoshon rule ─────────────────────────
+
+def test_a_lot_of_the_label_date_made_with_regular_oats_is_never_suggested_to_a_customer_who_needs_yoshon(client, db_cursor, marked, actors, today, monkeypatch):
+    """The Yoshon rule itself is the real one (`kosher_tiers.sale_lots`, the marks of 126, a batch made on a
+    ticket with regular oats); only the pallet label dates are given here, the pallet screen is not part of it."""
+    from tests.test_health_v3 import _add_line, _seed_order
+    from tests.test_kosher_oats_guard import confirmed_commit, make_body, prepare
+    from tests.test_stock_check import day
+    w, customers = marked
+    pid, key = w['regular']['id'], actors['floor']['key']
+    regular = confirmed_commit(client, prepare(client, '/make/prepare', make_body(w['regular']), key), key).json()['lot_id']
+    assert pallet_lots.made_days(db_cursor, [regular]) == {regular: {today}}        # made today, with regular oats
+    monkeypatch.setattr(pallet_lots, 'label_dates', lambda cur, order_id: {pid: {today: 30.0}})
+
+    def suggested(customer, lb=30):
+        order, _ = _seed_order(db_cursor, customers[customer], w['token'], ship_date=day(1))
+        line = _add_line(db_cursor, order, pid, lb)
+        row = {'line_id': line, 'product_id': pid, 'quantity_lb': float(lb), 'product': {'id': pid, 'name': w['regular']['name'], 'is_service': False}}
+        lots, said = pallet_lots.for_ticket(main, db_cursor, order, [row])
+        return [(lot['lot_id'], float(lot['quantity_lb'])) for lot in lots.get(line, [])], said
+
+    # The only lot of the label date is the regular one: a marked customer is suggested the oldest lots, as before.
+    lots, said = suggested('Sunshine Granola')
+    assert lots == [] and said['code'] == CODE
+    # A customer without the mark is suggested it.
+    lots, said = suggested('Sunshine Bakery', lb=5)
+    assert lots == [(regular, 5.0)] and said is None
+    # A lot of the label date that the marked customer may get: that one, never the regular one.
+    db_cursor.execute("INSERT INTO lots(product_id, lot_code, received_at) VALUES(%s, %s, now() + interval '1 minute') RETURNING id", (pid, case_code(today)))
+    good = db_cursor.fetchone()['id']
+    db_cursor.execute("INSERT INTO transactions(type) VALUES('receive') RETURNING id")
+    db_cursor.execute('INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb) VALUES(%s,%s,%s,500)', (db_cursor.fetchone()['id'], pid, good))
+    lots, said = suggested('Sunshine Granola')
+    assert lots == [(good, 30.0)] and said is None

@@ -360,7 +360,7 @@ def test_the_slip_route_and_the_state_read_the_same_functions():
     assert 'order_mark=bill_of_lading.slip_order_mark(order, lines, line_allocations, pallet_list, has_shipments)' in route
     assert 'FROM sales_order_lines' not in route and 'POSTED_LINES' not in route          # the route keeps no copy of the rule
     now = inspect.getsource(bill_of_lading.slip_now)
-    for call in ('packing_list.slip_order(cur, order_id)', 'packing_list.slip_lots(_API, cur, order_id, forecast=forecast)',
+    for call in ('packing_list.slip_order(cur, order_id)', 'packing_list.slip_lots(_API, cur, order_id, forecast=forecast, by_label_date=by_label_date)',
                  'packing_list.build(cur, order_id)', 'slip_order_mark(order, lines, lots, pallets, shipped, before_po)'):
         assert call in now
     assert bill_of_lading._API is main
