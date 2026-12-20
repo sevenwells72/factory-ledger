@@ -78,18 +78,15 @@ const t=(en,es)=>lang==='es'?es:en;
 const sql=q=>psql(dbName,'-c',q);
 const btn=name=>page.getByRole('button',{name,exact:true});
 const field=name=>page.locator('[name="'+name+'"]');
-// A picker has no list of its own: typing starts a search and the answer fills the options. Two things made the
-// first one fail by chance on a slow runner (issue 481): the page draws the form again when its first background
-// reads end, which empties the box that was just typed in, and the search itself can be slow. So: type, wait for
-// the options, and type again only if the box was emptied by a new form. Up to 60 seconds, not 20.
+// A picker has no list of its own: typing starts a search and the answer fills the options. The first one failed by
+// chance on a slow runner (issue 481) because the page draws the form again when its first background reads end, which
+// emptied the box that was just typed in. open() now waits for those reads before anything is typed. Here: type once
+// and give a slow search up to 60 seconds, not 20. The box is NOT typed again: a form that empties it must fail.
 const choose=async(name,value)=>{
   const box=page.locator('[data-picker="'+name+'"]'),input=box.locator('input'),first=box.locator('.picker-options button').first();
-  const until=Date.now()+60000;
-  for(;;){
-    if(await input.inputValue()!==value)await input.fill(value);
-    try{await first.waitFor({timeout:5000});break;}
-    catch(error){if(Date.now()>until)throw error;}
-  }
+  await input.fill(value);
+  await first.waitFor({timeout:60000});
+  assert.equal(await input.inputValue(),value,'the form emptied the '+name+' box after it was typed in');
   await first.click();
 };
 async function open(person,route){
