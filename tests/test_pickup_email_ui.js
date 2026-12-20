@@ -36,7 +36,7 @@ async function open(search, data, lang = 'en') {
 }
 
 test('the page loads the raised script version and the order page links both emails', () => {
-  assert.match(read('order-confirmation.html'), /<script defer src="order-confirmation\.js\?v=2"/);
+  assert.match(read('order-confirmation.html'), /<script defer src="order-confirmation\.js\?v=3"/);
   const dash = read('dashboard.js');
   assert.match(dash, /href="order-confirmation\.html\?order='/);
   const link = dash.split('\n').findIndex(line => line.includes('order-confirmation.html?kind=pickup&amp;order='));

@@ -66,7 +66,7 @@
       list.replaceChildren();
       list.hidden = false;
       ui.el('h2', ui.t('Needs details', 'Faltan datos'), list);
-      if (!result.drafts.length) ui.el('p', ui.t('No unfinished orders.', 'No hay pedidos pendientes.'), list);
+      if (!result.drafts.length) ui.el('p', ui.t('No unfinished orders.', 'No hay borradores de pedidos por terminar.'), list);
       for (const row of result.drafts) {
         const card = ui.el('article', undefined, list);
         card.className = 'panel';

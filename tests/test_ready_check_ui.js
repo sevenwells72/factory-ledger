@@ -20,7 +20,7 @@ test('each order has the two answers; a tap records one and redraws from what FL
  const p=await run(page([order()]),()=>page([order({today:answer('in_ready_area')})],[{day:'2026-12-16',order_id:7,order_number:'SO-261210-001',customer:'Setton',...answer('in_ready_area')}]));
  assert.match(p.text(),/Setton · Dec 18/);assert.match(p.text(),/Still to check today: 1 of 1/);
  await p.button('in_ready_area').onclick();assert.deepEqual(p.sent,[['/ready-check/7',{answer:'in_ready_area',client_request_id:'request-number-1'}]]);
- assert.match(p.text(),/Today: Still in the ready area · Arturo · 4:05/);assert.match(p.text(),/Every Ready order is checked today/);assert.ok(p.button('shipped'));assert.equal(p.button('in_ready_area'),undefined);
+ assert.match(p.text(),/Today: Still in the ready area · Arturo · 4:05/);assert.match(p.text(),/All Ready orders have been checked today/);assert.ok(p.button('shipped'));assert.equal(p.button('in_ready_area'),undefined);
 });
 test('Shipped stays on the list with a link to the Ship form',async()=>{
  const p=await run(page([order({said_shipped_on:'2026-12-15'})]),()=>{});
@@ -47,7 +47,7 @@ test('Refresh waits while an answer is being saved, so the saved answer shows',a
 });
 test('the next day the page asks FL again by itself',async()=>{
  const old={...page([order({today:answer('in_ready_area')})]),day:'2026-01-01'};const p=await run([old,page([order()])],()=>{});
- assert.match(p.text(),/Every Ready order is checked today/);p.on.visibilitychange();await tick();assert.match(p.text(),/Still to check today: 1 of 1/);p.on.minute();await tick();assert.equal(p.asked.length,2);
+ assert.match(p.text(),/All Ready orders have been checked today/);p.on.visibilitychange();await tick();assert.match(p.text(),/Still to check today: 1 of 1/);p.on.minute();await tick();assert.equal(p.asked.length,2);
 });
 test('after a refresh a lost tap gets a new number',async()=>{
  const p=await run([page([order()]),page([order({today:answer('in_ready_area','Michael')})])],()=>{throw Error('lost');});
@@ -79,5 +79,5 @@ test('the Pallets link of each order: absent when FL does not say, absent when o
  await on.button('in_ready_area').onclick();assert.deepEqual(links(on),[]);
  assert.match(read('ready-check.js'),/if\(data\.pallet_entry===true\)\{const pallets=ui\.el\('a',ui\.t\('Pallets','Tarimas'\),actions\);/);
  assert.equal((read('ready-check.js').match(/pallets\.html/g)||[]).length,1);
- assert.match(read('ready-check.html'),/<script defer src="ready-check\.js\?v=3"/);
+ assert.match(read('ready-check.html'),/<script defer src="ready-check\.js\?v=4"/);
 });

@@ -3,11 +3,12 @@ import re
 from fastapi import HTTPException
 
 
-# Current-ledger zero lines are inert as on main while off. Switching off never changes the
-# signed ticket or ledger facts; enabling restores their trace-only meaning.
+# Only a signed bag-count ticket gives a zero line recall meaning; other zero lines stay inert.
+# Such a ticket can only be signed while 181 is on. Its link keeps its meaning after a
+# switch-off (Michael, issue 472): recall both ways, holds and reconciliation still show it.
+# While off, new bag entries and the printed-date lookup are refused elsewhere.
 # The caller supplies current ledger lines as tl, or original lines at posting.
 PARTIAL_LINE = """(tl.quantity_lb=0
- AND EXISTS (SELECT 1 FROM migration_markers WHERE name='181_packing_day')
  AND EXISTS (
     SELECT 1 FROM transactions raw JOIN write_tickets w ON w.id=raw.ticket_id
     WHERE raw.id=tl.transaction_id AND raw.type='pack' AND w.action='pack'
