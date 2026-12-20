@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-19 18:57 — The 23 clearer staff sentences Michael approved (issue 479), put back as their own pull request
+- **File(s) changed:** `ledger-ui.js`, `dashboard.js`, `order-confirmation.js`, `order-drafts.js`, `purchase-requests.js`, `ready-check.js`, `receipt.js`, `receive-extras.js`, `supplier-joins.js`, `wrong-lot.js`, `pack_lot_list.py`, `wrong_lot.py`, `dashboard pages (script versions)`, `tests (new words and version numbers)`
+- **What changed:** Puts back exactly the English and Spanish wording of pull request 444 (with 449) that release group 461 had taken out in e7a35f33: 23 sentences on receipts, purchases, order drafts, the Ready check, supplier joins, the wrong-lot correction and the Pack split note. No behaviour changes. Each changed script gets a new version number on every page; tests follow the new words and numbers.
+- **Why:** Michael approved the 23 sentences as written on issue 479 (December 19, 6:53 PM) and asked for a new small pull request with exactly those sentences and nothing else.
+
+---
+
 ## 2026-12-19 19:06 — Records: tracker and work queue brought to the state of December 19; changelog rows 427 and 430 to 434
 - **File(s) changed:** `docs/process/MASTER-TRACKER.md`, `docs/process/WORK-QUEUE.md`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** Tracker: 24 rows set from BUILT, WAITING to LIVE (released December 18, switched on December 19), totals LIVE 68, BUILT WAITING 1 (B47, customer email wording). Work queue rewritten: all release groups live, the switch-on table, open jobs. Changelog rows 427 (group 6), 430 (461), 431 (473), 432 (474), 433 (six stock corrections of December 18) and 434 (switch-on of December 19 with 182).

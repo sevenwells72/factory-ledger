@@ -195,7 +195,7 @@ test('Pallets page: a slip that opened without its print record says so, from FL
   // ui.request carries the header on the file it hands back; every other caller gets the file as before.
   assert.match(read('ledger-ui.js'), /binary&&response\.ok\?response\.blob\(\)\.then\(file=>\{try\{file\.paperRecorded=response\.headers\.get\('X-FL-Paper-Recorded'\);\}catch\(error\)\{[^}]*\}return file;\}\):response\.json\(\)/);
   assert.match(read('pallets.js'), /if\(file\?\.paperRecorded==='no'\)ui\.notice\(/);
-  assert.match(read('pallets.html'), /ledger-ui\.js\?v=46"/); assert.match(read('pallets.html'), /pallets\.js\?v=14"/);
+  assert.match(read('pallets.html'), /ledger-ui\.js\?v=47"/); assert.match(read('pallets.html'), /pallets\.js\?v=14"/);
 });
 
 // ---- Order page ----
@@ -246,7 +246,7 @@ test('order page: nothing without a state, and the lines stand under the two pri
   assert.match(slip, /if \(response\.headers\.get\('X-FL-Paper-Recorded'\) === 'no'\) setOrderDetailMessage\(document\.getElementById\('order-detail-container'\) \|\| container, SLIP_NOT_RECORDED, 'error'\);/);
   assert.ok(slip.indexOf('await refreshOrderDetail(order.order_id)') < slip.indexOf("=== 'no'"));
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=125/); assert.match(index, /so-detail\.css\?v=11/);
+  assert.match(index, /dashboard\.js\?v=126/); assert.match(index, /so-detail\.css\?v=11/);
   const css = read('so-detail.css');
   assert.match(css, /\.so-case-actions \.so-paper-state \{ flex-basis:100%;/); assert.match(css, /\.so-paper-line\[data-state="changed"\]/);
 });
