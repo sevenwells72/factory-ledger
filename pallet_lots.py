@@ -34,6 +34,9 @@ choose other lots on the Ship form, and nothing about how a shipment or a void i
   with too little takes what it has.
 * When a product has a label date and no lot, or not enough, made on it, the draft says so
   (`SHIP_LOTS_OLDEST_FIRST`, a note that needs no tick) and those pounds are suggested oldest first.
+  The note gives each product the sentence that is true for it (`note`): no lot, or not enough, of the
+  label date; the product is on more than one line of the order; or, for any other reason nothing was
+  suggested, only that the oldest lots are suggested. An inner fault says nothing.
 
 How the suggestion reaches the shipment. `ship_tickets.py::def validate` asks `for_ticket` at prepare only
 (never at Record). The lots it answers are written into the ticket as the line's `lot_allocations`, the
@@ -73,10 +76,11 @@ logger = logging.getLogger(__name__)
 
 CODE = 'SHIP_LOTS_OLDEST_FIRST'
 RULE = 'pallet_label_dates'
-REST_EN = ('For those pounds FL suggests the oldest lots, as before. Check the lot on the cases; if it is another one, '
-           'choose the actual lots on the Ship form.')
-REST_ES = ('Para esas libras FL sugiere los lotes más antiguos, como antes. Revise el lote en las cajas; si es otro, '
-           'elija los lotes reales en el formulario de Enviar.')
+THOSE_EN, CHECK_EN = 'For those pounds FL suggests the oldest lots, as before.', 'Check the lot on the cases; if it is another one, choose the actual lots on the Ship form.'
+THOSE_ES, CHECK_ES = 'Para esas libras FL sugiere los lotes más antiguos, como antes.', 'Revise el lote en las cajas; si es otro, elija los lotes reales en el formulario de Enviar.'
+REST_EN, REST_ES = f'{THOSE_EN} {CHECK_EN}', f'{THOSE_ES} {CHECK_ES}'
+# Why a product with dated pallets got the oldest lots, and the sentence that is true for it.
+NO_LOT, TWO_LINES, OTHER = 'label_date', 'two_lines', 'other'
 
 UNKNOWN = 'unknown'                 # the code carries a date or digits FL cannot read as the production day
 _MONTH = 'JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUNE?|JULY?|AUG(?:UST)?|SEP(?:T|TEMBER)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?'
@@ -222,14 +226,28 @@ def _days(days, lang):
 
 
 def note(products):
-    """The draft's note: for these products the suggestion fell back to the oldest lots.
-    `products`: [{'product_id', 'product', 'label_dates': [date, ...]}]."""
-    en = [f"{p['product']}: FL has no lot, or not enough, made on {_days(p['label_dates'], 'en')} (the date on the pallet labels)."
-          for p in products]
+    """The draft's note: for these products the suggestion fell back to the oldest lots, each with the sentence
+    that is true for its reason. `products`: [{'product_id', 'product', 'reason', 'label_dates': [date, ...]}].
+    * NO_LOT: no lot, or not enough, made on the label dates (also when the label-date lots covered only part).
+    * TWO_LINES: the product is on more than one line of the order, so nothing was suggested for it.
+    * OTHER: nothing was suggested for another reason (the lots found do not cover the line, or the plan did not
+      pass the check a person's chosen lots pass): only that the oldest lots are suggested."""
+    dated = [p for p in products if p['reason'] == NO_LOT]
+    en = [f"{p['product']}: FL has no lot, or not enough, made on {_days(p['label_dates'], 'en')} (the date on the pallet labels)." for p in dated]
     es = [f"{p['product']}: FL no tiene un lote, o no tiene suficiente, hecho el {_days(p['label_dates'], 'es')} "
-          '(la fecha de las etiquetas de las tarimas).' for p in products]
-    return {'code': CODE, 'requires_ack': False, 'message': ' '.join([*en, REST_EN]), 'message_es': ' '.join([*es, REST_ES]),
-            'products': [{'product_id': p['product_id'], 'product': p['product'],
+          '(la fecha de las etiquetas de las tarimas).' for p in dated]
+    if dated:
+        en.append(THOSE_EN)
+        es.append(THOSE_ES)
+    for p in products:
+        if p['reason'] == TWO_LINES:
+            en.append(f"{p['product']} is on more than one line of this order, so FL suggests the oldest lots for it, as before.")
+            es.append(f"{p['product']} está en más de una línea de este pedido, así que FL sugiere los lotes más antiguos, como antes.")
+        elif p['reason'] == OTHER:
+            en.append(f"FL suggests the oldest lots for {p['product']}, as before.")
+            es.append(f"FL sugiere los lotes más antiguos para {p['product']}, como antes.")
+    return {'code': CODE, 'requires_ack': False, 'message': ' '.join([*en, CHECK_EN]), 'message_es': ' '.join([*es, CHECK_ES]),
+            'products': [{'product_id': p['product_id'], 'product': p['product'], 'reason': p['reason'],
                           'label_dates': [day.isoformat() for day in p['label_dates']]} for p in products]}
 
 
@@ -245,8 +263,8 @@ def plans(api, cur, order_id, pounds=None):
     pounds on its ticket. A ticket that ships what is on the pallets therefore asks with the very same inputs,
     and both show the same lots and pounds.
 
-    A plan: {'product_id', 'product', 'need_lb', 'suggested', 'matched_lb', 'lots': [{'lot_id', 'lot_code',
-    'quantity_lb'}]}.
+    A plan: {'product_id', 'product', 'need_lb', 'suggested', 'matched_lb', 'reason', 'lots': [{'lot_id',
+    'lot_code', 'quantity_lb'}]}. `reason`: why pounds of the line get the oldest lots, for the note (`note`).
     * `suggested` True: lots of the label dates first (`line_plan`), covering the whole of `need_lb` and passing
       the check a person's chosen lots pass. Only when the product is on ONE stock line of the ORDER: with two
       lines of one product nothing is suggested, for the draft and for the slip alike.
@@ -274,19 +292,22 @@ def plans(api, cur, order_id, pounds=None):
         need = float(pounds.get(line_id) or 0)
         if line['is_service'] or pid not in wanted:
             continue
-        plan = {'product_id': pid, 'product': line['name'], 'need_lb': max(need, 0.0), 'suggested': False, 'matched_lb': 0.0, 'lots': []}
+        plan = {'product_id': pid, 'product': line['name'], 'need_lb': max(need, 0.0), 'suggested': False, 'matched_lb': 0.0, 'lots': [],
+                'reason': TWO_LINES if on_order[pid] != 1 else OTHER}
         found[line_id] = plan
         if need <= eps:
             continue                                            # nothing of this line ships: no lots
         if on_order[pid] == 1:
             tried = line_plan(api, cur, pid, line_id, need, wanted[pid])
+            if tried['matched_lb'] <= eps:
+                plan['reason'] = NO_LOT                          # no lot of a label date that this line may take
             if tried['matched_lb'] > eps and tried['short_lb'] <= eps:
                 picked = [{'lot_id': lot['lot_id'], 'quantity_lb': lot['quantity_lb']} for lot in tried['lots']]
                 try:
                     checked = api._sales_order_ship_plan(cur, pid, line_id, need, lock=False, persist_expired=False,
                                                          lot_allocations=picked, require_full=True)
                     if float(checked['actual_ship_lb']) + eps >= need:
-                        plan.update(suggested=True, matched_lb=tried['matched_lb'], lots=tried['lots'])
+                        plan.update(suggested=True, matched_lb=tried['matched_lb'], lots=tried['lots'], reason=NO_LOT)
                         wanted[pid] = tried['wanted_left']
                 except Exception as exc:                        # a refusal in plain Python; no statement failed
                     if not hasattr(exc, 'status_code'):
@@ -315,7 +336,7 @@ def for_ticket(api, cur, order_id, lines):
         found = plans(api, cur, order_id, {row['line_id']: float(row['quantity_lb']) for row in stock_lines})
         if found is None:
             return {}, None
-        chosen, asked, matched, names = {}, {}, {}, {}
+        chosen, asked, matched, names, reason = {}, {}, {}, {}, {}
         for row in stock_lines:
             plan = found['lines'].get(row['line_id'])
             if row.get('lot_allocations') is not None or plan is None:
@@ -323,14 +344,15 @@ def for_ticket(api, cur, order_id, lines):
             pid = plan['product_id']
             names[pid] = row['product']['name']
             asked[pid] = asked.get(pid, 0.0) + plan['need_lb']
+            reason[pid] = plan['reason']
             if plan['suggested']:
                 chosen[row['line_id']] = [{'lot_id': lot['lot_id'], 'quantity_lb': lot['quantity_lb']} for lot in plan['lots']]
                 matched[pid] = matched.get(pid, 0.0) + plan['matched_lb']
         fell = []
         for pid in sorted(asked, key=lambda p: (names[p], p)):
             open_days = sorted(day for day, left in found['open'][pid].items() if left > api.BALANCE_EPSILON)
-            if asked[pid] - matched.get(pid, 0.0) > api.BALANCE_EPSILON and open_days:
-                fell.append({'product_id': pid, 'product': names[pid], 'label_dates': open_days})
+            if asked[pid] - matched.get(pid, 0.0) > api.BALANCE_EPSILON and (open_days or reason[pid] != NO_LOT):
+                fell.append({'product_id': pid, 'product': names[pid], 'reason': reason[pid], 'label_dates': open_days})
         return chosen, (note(fell) if fell else None)
     found = order_notices._safely(cur, f'SHIP_LABEL_LOTS_FAILED order {order_id}: the oldest lots are suggested', work)
     return found if found is not None else ({}, None)

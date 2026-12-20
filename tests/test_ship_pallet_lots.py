@@ -32,6 +32,8 @@ REST_EN = ('For those pounds FL suggests the oldest lots, as before. Check the l
            'choose the actual lots on the Ship form.')
 REST_ES = ('Para esas libras FL sugiere los lotes más antiguos, como antes. Revise el lote en las cajas; si es otro, '
            'elija los lotes reales en el formulario de Enviar.')
+CHECK_EN = 'Check the lot on the cases; if it is another one, choose the actual lots on the Ship form.'
+CHECK_ES = 'Revise el lote en las cajas; si es otro, elija los lotes reales en el formulario de Enviar.'
 MONTHS_ES = ('enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre')
 
 
@@ -255,7 +257,7 @@ def test_a_matching_lot_with_too_little_gives_what_it_has_then_the_oldest_and_th
     assert note['requires_ack'] is False and draft['can_commit'] is True
     assert note['message'] == f'{granola}: FL has no lot, or not enough, made on {en} (the date on the pallet labels). {REST_EN}'
     assert note['message_es'] == f'{granola}: FL no tiene un lote, o no tiene suficiente, hecho el {es} (la fecha de las etiquetas de las tarimas). {REST_ES}'
-    assert note['products'] == [{'product_id': order['food'], 'product': granola, 'label_dates': [today.isoformat()]}]
+    assert note['products'] == [{'product_id': order['food'], 'product': granola, 'reason': 'label_date', 'label_dates': [today.isoformat()]}]
     # Record posts exactly what the draft showed, with no tick for the note.
     done = record(client, draft, key)
     assert done.status_code == 200, done.text
@@ -305,7 +307,7 @@ def test_no_lot_of_the_label_date_falls_back_to_the_oldest_and_says_so(client, d
     assert said(draft) == {'code': CODE, 'requires_ack': False,
                            'message': f'{granola}: FL has no lot, or not enough, made on {en} (the date on the pallet labels). {REST_EN}',
                            'message_es': f'{granola}: FL no tiene un lote, o no tiene suficiente, hecho el {es} (la fecha de las etiquetas de las tarimas). {REST_ES}',
-                           'products': [{'product_id': order['food'], 'product': granola, 'label_dates': [today.isoformat()]}]}
+                           'products': [{'product_id': order['food'], 'product': granola, 'reason': 'label_date', 'label_dates': [today.isoformat()]}]}
     # Nothing matched, so the ticket is the ticket of before: no chosen lots on it, the same payload and hash.
     assert kept(db_cursor, draft) == (None, None)
     old_suggestion(monkeypatch)
@@ -428,7 +430,12 @@ def test_one_product_on_two_lines_is_suggested_as_before_and_record_posts_the_dr
     draft = prep_lines(client, order, shipping, key, lines, [new, old]).json()
     assert by_line(draft) == by_line(before) == {a: [(old['id'], 40.0), (new['id'], 20.0)], b: [(old['id'], 20.0), (new['id'], 20.0)]}
     assert kept(db_cursor, draft) == (None, None)
-    assert said(draft)['message'].endswith(REST_EN) and said(draft)['requires_ack'] is False     # and the draft says so
+    # And the draft says why, truly: a lot of the label date is there; the product is on two lines.
+    db_cursor.execute('SELECT name FROM products WHERE id=%s', (order['food'],))
+    granola = db_cursor.fetchone()['name']
+    assert said(draft)['requires_ack'] is False
+    assert said(draft)['message'] == f'{granola} is on more than one line of this order, so FL suggests the oldest lots for it, as before. {CHECK_EN}'
+    assert said(draft)['message_es'] == f'{granola} está en más de una línea de este pedido, así que FL sugiere los lotes más antiguos, como antes. {CHECK_ES}'
     done = record(client, draft, key)
     assert done.status_code == 200, done.text
     assert posted_by_line(db_cursor, done.json()) == by_line(draft)
@@ -745,3 +752,73 @@ def test_the_two_cases_of_review_round_2(client, db_cursor, papers, shipping, ke
     assert new['code'] in text and old['code'] not in text
     paper = slip(client, two, headers=named('Arturo'))
     assert printed(paper) and old['code'] in ' '.join(pages(paper))
+
+
+# ───────────────────────── every reason, its own true words ─────────────────────────
+
+DAY = date(2026, 10, 16)
+WORDS = [
+    # no lot of the label date, or the label-date lots covered only part of the pounds
+    ('label_date', 'Granola: FL has no lot, or not enough, made on October 16 (the date on the pallet labels). '
+                   'For those pounds FL suggests the oldest lots, as before. ' + CHECK_EN,
+                   'Granola: FL no tiene un lote, o no tiene suficiente, hecho el 16 de octubre (la fecha de las etiquetas de las tarimas). '
+                   'Para esas libras FL sugiere los lotes más antiguos, como antes. ' + CHECK_ES),
+    # the product is on more than one line of the order
+    ('two_lines', 'Granola is on more than one line of this order, so FL suggests the oldest lots for it, as before. ' + CHECK_EN,
+                  'Granola está en más de una línea de este pedido, así que FL sugiere los lotes más antiguos, como antes. ' + CHECK_ES),
+    # the lots found do not cover the line, or the plan did not pass the check of chosen lots
+    ('other', 'FL suggests the oldest lots for Granola, as before. ' + CHECK_EN,
+              'FL sugiere los lotes más antiguos para Granola, como antes. ' + CHECK_ES),
+]
+
+
+@pytest.mark.parametrize('reason, en, es', WORDS)
+def test_each_reason_for_the_oldest_lots_has_its_own_true_words(reason, en, es):
+    said = pallet_lots.note([{'product_id': 7, 'product': 'Granola', 'reason': reason, 'label_dates': [DAY]}])
+    assert (said['message'], said['message_es']) == (en, es)
+    assert said['code'] == CODE and said['requires_ack'] is False and said['products'][0]['reason'] == reason
+
+
+def test_several_products_each_keep_their_own_words():
+    said = pallet_lots.note([{'product_id': 1, 'product': 'Granola', 'reason': 'label_date', 'label_dates': [DAY]},
+                             {'product_id': 2, 'product': 'Coconut', 'reason': 'two_lines', 'label_dates': [DAY]},
+                             {'product_id': 3, 'product': 'Oats', 'reason': 'other', 'label_dates': []}])
+    assert said['message'] == ('Granola: FL has no lot, or not enough, made on October 16 (the date on the pallet labels). '
+                               'For those pounds FL suggests the oldest lots, as before. '
+                               'Coconut is on more than one line of this order, so FL suggests the oldest lots for it, as before. '
+                               'FL suggests the oldest lots for Oats, as before. ' + CHECK_EN)
+
+
+def test_the_reason_the_plan_gives_in_each_case(client, db_cursor, papers, order, shipping, key, today, monkeypatch):
+    """Which reason `plans` gives, and that the draft's note carries it: no lot of the date; the label-date lot
+    gives only part; the plan does not pass the check of chosen lots; an inner fault (nothing is said)."""
+    old = opening(db_cursor, shipping)
+    add(client, order, 4)
+    line = order['line']['id']
+    reason = lambda: pallet_lots.plans(main, db_cursor, order['id'])['lines'][line]
+    assert (reason()['suggested'], reason()['reason']) == (False, 'label_date')            # no lot made today
+    new = new_lot(db_cursor, shipping, case_code(today), 30)
+    assert (reason()['suggested'], reason()['reason']) == (True, 'label_date')             # 30 lb of it, 70 lb oldest
+    draft = prep(client, order, shipping, key, lots=[new, old])
+    assert said(draft)['products'][0]['reason'] == 'label_date' and said(draft)['message'].endswith(REST_EN)
+    # The plan does not pass the check a person's chosen lots pass: nothing suggested, and only that is said.
+    real = main._sales_order_ship_plan
+
+    def refuses_chosen(*a, **k):
+        if k.get('lot_allocations') is not None and not k.get('lock'):
+            raise main.HTTPException(409, {'error_code': 'INSUFFICIENT_STOCK', 'message': 'test'})
+        return real(*a, **k)
+    with monkeypatch.context() as patch:
+        patch.setattr(main, '_sales_order_ship_plan', refuses_chosen)
+        assert (reason()['suggested'], reason()['reason']) == (False, 'other')
+        draft = prep(client, order, shipping, key, lots=[old])
+        db_cursor.execute('SELECT name FROM products WHERE id=%s', (order['food'],))
+        granola = db_cursor.fetchone()['name']
+        assert offered(draft) == [(old['id'], 100.0)] and kept(db_cursor, draft) == (None, None)
+        assert said(draft)['message'] == f'FL suggests the oldest lots for {granola}, as before. {CHECK_EN}'
+        assert said(draft)['message_es'] == f'FL sugiere los lotes más antiguos para {granola}, como antes. {CHECK_ES}'
+    # An inner fault: the old suggestion and no note at all.
+    with monkeypatch.context() as patch:
+        patch.setattr(pallet_lots, 'made_days', lambda *a, **k: 1 / 0)
+        draft = prep(client, order, shipping, key, lots=[old])
+        assert offered(draft) == [(old['id'], 100.0)] and said(draft) is None
