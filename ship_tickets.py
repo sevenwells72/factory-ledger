@@ -433,6 +433,14 @@ def commit(api,cur,row,body,actor,request,entry_timing):
     cur.execute('SAVEPOINT ticket_post')
     try:
         ctx=validate(api,cur,row['action'],payload,actor,lock=True,ticket_id=row['id'])
+        if row['action'] == 'ship_order':
+            # validate(lock=True) holds this order through posting. Only the saved
+            # review can tell us who the operator saw before the order was edited.
+            reviewed = (row['draft'] or {}).get('customer_id')
+            if type(reviewed) is not int or reviewed != ctx['order']['customer_id']:
+                wt.fail(409, 'SHIP_CUSTOMER_CHANGED',
+                        'The customer changed or could not be verified. Review the order and prepare a new shipment. Nothing was recorded.',
+                        message_es='El cliente cambió o no se pudo verificar. Revisa el pedido y prepara otro envío. No se registró nada.')
         def balance_hash(warnings):
             return next((w.get('balance_hash') for w in warnings if w['code']=='SHIP_SHORT_SPLIT'),None)
         if balance_hash(row['warnings']) != balance_hash(ctx['warnings']):
