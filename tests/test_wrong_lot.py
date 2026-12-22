@@ -684,6 +684,20 @@ def test_two_deliveries_of_one_supplier_lot_count_a_shipment_once(client, db_cur
     record(client, ingredient.body(entry=False), actors['floor']['key'])
     doc = client.get('/trace/supplier-lot/SAME-' + ingredient.rc, headers=READ).json()
     assert [(s['transaction_id'], s['link']) for s in doc['affected_shipments']] == [(ingredient.shipped, 'linked')]
+    assert [s['transaction_id'] for s in doc['customer_exposure']['shipments']] == [ingredient.shipped]
+
+
+def test_supplier_correction_is_evidence_not_an_extra_shipment(client, db_cursor, actors, on):
+    world = World(db_cursor, 'finished')
+    db_cursor.execute("UPDATE lots SET supplier_lot_code='BOTH-' || %s WHERE id=ANY(%s)",
+                      (world.rc, [world.r[1], world.u[1]]))
+    record(client, world.body(), actors['floor']['key'])
+    exposure = client.get('/trace/supplier-lot/BOTH-' + world.rc, headers=READ).json()['customer_exposure']
+    [shipment] = exposure['shipments']
+    [correction] = exposure['corrected_shipment_links']
+    assert shipment['transaction_id'] == correction['transaction_id'] == world.entry
+    assert correction['lot_id'] == world.u[1] and 'do not add' in correction['scope']
+    assert exposure['review_required']
 
 
 def test_a_possible_link_stays_possible_down_the_line(client, db_cursor, actors, on):

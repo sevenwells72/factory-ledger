@@ -21,7 +21,7 @@ def supplier_entries(cur, lot_id):
             for r in cur.fetchall()]
 
 
-def forward(cur, lot_id, api, corrections=None):
+def forward(cur, lot_id, api, corrections=None, *, additional_roots=()):
     """Complete closure in a fixed number of set-based queries, independent of lot count.
 
     Materialize current posted make/pack lines once. UNION (not UNION ALL)
@@ -34,6 +34,7 @@ def forward(cur, lot_id, api, corrections=None):
     that entry is not known, the two lots are linked both ways and what is reached only through
     such a link is marked "possible".
     """
+    roots = list(dict.fromkeys([lot_id, *additional_roots]))
     if corrections is None:
         corrections=wrong_lot.corrections(cur,api)
     corrections=corrections or []
@@ -67,7 +68,7 @@ def forward(cur, lot_id, api, corrections=None):
             UNION
             SELECT * FROM unnest(%s::integer[], %s::integer[])
         ), reachable(lot_id) AS (
-            SELECT %s::integer
+            SELECT unnest(%s::integer[])
             UNION
             SELECT s.to_id FROM reachable r JOIN step s ON s.from_id=r.lot_id
         )
@@ -75,7 +76,7 @@ def forward(cur, lot_id, api, corrections=None):
         FROM edges e JOIN reachable r ON r.lot_id=e.source_lot_id
         LEFT JOIN lots l ON l.id=e.lot_id LEFT JOIN products p ON p.id=e.product_id
         ORDER BY e.timestamp,e.transaction_id,e.source_lot_id,e.lot_id
-    """, ([l[0] for l in links],[l[1] for l in links],lot_id))
+    """, ([l[0] for l in links],[l[1] for l in links],roots))
     edges=[dict(r) for r in cur.fetchall()]
     adjacency={}
     for e in edges:
@@ -83,7 +84,7 @@ def forward(cur, lot_id, api, corrections=None):
     # Recorded and corrected steps first; whatever is left was reached only through a "possible" link.
     visited, ordered, possible = set(), [], set()
     for certain in (True, False):
-        pending = deque([lot_id] if certain else ordered)
+        pending = deque(roots if certain else ordered)
         walked = set()
         while pending:
             current=pending.popleft()
@@ -237,6 +238,48 @@ def forward(cur, lot_id, api, corrections=None):
     if shown:
         graph['wrong_lot_corrections']=shown
     return graph
+
+
+def supplier_exposure(cur, matched, staged, api):
+    """One walk for all roots, preserving the original direct-weight summary."""
+    direct = {lot['lot_id'] for lot in matched}
+    roots = sorted(direct)
+    if staged:
+        # These labels are evidence about a particular Make, not the entire raw lot.
+        cur.execute("""SELECT DISTINCT i.lot_id
+            FROM ledger_current_transaction_lines i
+            JOIN ledger_current_transactions t ON t.id=i.transaction_id
+            WHERE t.id=ANY(%s) AND t.type='make' AND t.effective_status='posted'
+              AND i.quantity_lb>0 AND i.lot_id IS NOT NULL ORDER BY i.lot_id""",
+                    ([row['transaction_id'] for row in staged],))
+        roots.extend(row['lot_id'] for row in cur.fetchall())
+    graph = forward(cur, roots[0], api, additional_roots=roots[1:]) if roots else None
+    gaps = graph['gaps'][:] if graph else [{'reason': 'No output lot identified for the staged label'}]
+    recipients, corrected_links, pooled = [], [], []
+    for lot in graph['lots'] if graph else ():
+        codes = {lot['supplier_lot_code'], *(e['supplier_lot_code'] for e in lot['supplier_lot_entries'])}
+        if (lot['lot_type'] == 'commingled' or len(lot['supplier_lot_entries']) > 1 or
+                len(codes - {None, ''}) > 1 or 'pooled' in (lot['entry_source_notes'] or '').lower()):
+            pooled.append(lot['lot_id'])
+        for shipment in lot['shipments']:
+            row = dict(shipment, lot_id=lot['lot_id'], lot_code=lot['lot_code'],
+                       product_name=lot['product_name'], pooled=lot['lot_id'] in pooled)
+            if shipment.get('corrected'):
+                # This is an attribution of existing pounds, never a second shipment.
+                corrected_links.append(dict(row, scope='correction to recorded pounds, do not add'))
+            else:
+                recipients.append(dict(row, scope='direct' if lot['lot_id'] in direct else 'potential downstream'))
+            if not shipment.get('customer_name') or shipment.get('review_required'):
+                gaps.append({'transaction_id': shipment['transaction_id'],
+                             'reason': 'Check the recipient against the signed shipping paper'})
+    recipients.sort(key=lambda row: (row['transaction_id'], row['lot_id']))
+    return {'shipments': recipients, 'corrected_shipment_links': corrected_links,
+            'pooled_lot_ids': pooled, 'gaps': gaps,
+            'review_required': bool(gaps or staged or pooled or (graph and graph.get('wrong_lot_corrections'))
+                                    or any(row['scope'] != 'direct' for row in recipients)),
+            'basis': ('The summary counts direct shipments only. Check every recipient including corrected shipment links. '
+                      'Downstream, pooled, partial-bag and staged links are possible exposure. '
+                      'Do not attribute case weight or a pooled lot to a single supplier label.')}
 
 
 def report(cur, lot, direction, api):
