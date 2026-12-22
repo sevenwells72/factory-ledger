@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-22 18:50 — Require a fresh shipping review when the order customer changes
+- **File(s) changed:** `ship_tickets.py`, `tests/test_ship_tickets.py`
+- **What changed:** Compare the saved customer ID with the locked order before allocating a receipt or posting inventory. Missing review IDs require a new draft.
+- **Why:** Prevent a shipment changing customers between review and recording without disturbing retries of a committed ticket.
+
+---
+
 ## 2026-12-20 17:24 — Ship is refused for an unconfirmed short load; a shipment before the office chose is flagged (issue 496)
 - **File(s) changed:** `ship_short.py`, `ship_tickets.py`, `main.py`, `ready_short.py`, `dashboard/ledger-ticket.js`, `dashboard/entry.html`, `dashboard/office.html`, `dashboard/exceptions.html`, `dashboard/receipt.html`, `docs/ARCHITECTURE-MAP.md`, `tests/test_ship_short_confirm.py`, `tests/test_pilot_ticket_ui.js`, `tests/test_reprint_papers_ui.js`, `tests/test_pilot_entry_ui.js`, `tests/test_ship_from_pallets.py`, `tests/test_ship_pallet_lots.py`, `tests/test_ready_from_pallets.py`, `tests/test_reprint_papers.py`, `tests/test_short_confirm_again.py`
 - **What changed:** New ship_short.py. (1) A shipment of an order whose pallets are short of the order is refused with SHIP_SHORT_NOT_CONFIRMED (409, English and Spanish, link to the order's Pallets page) while no 'going out short' confirmation stands for those pallets: a blocker on the Ship draft, refused again at Record (the same draft is kept), and on the direct ship routes. On with markers 125 and 130; asked only when the ticket ships what is on the pallets. (2) An order that is confirmed short and still waits for the office's 'Ship as it is' (markers 125, 130, 131) is not refused: when its shipment is recorded, Luz and Michael get one notice (kind order_shipped_before_choice, keyed by the shipment), the ship answer keeps shipped_before_office_choice, and a notice that could not be written is made later by the orders list read or the weekday job. ready_short.short_lines is the one builder of the missing-amount lines for the three notices. The Ship ticket page shows the refusal with 'Open the Pallets page' and 'I confirmed it. Check again' (ledger-ticket.js pin 43 to 44). Existing tests that shipped an unconfirmed short load now confirm first. No database change; no posting is calculated differently.
