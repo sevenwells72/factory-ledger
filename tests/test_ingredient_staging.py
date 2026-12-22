@@ -512,7 +512,8 @@ def test_make_saves_after_staging_undo_with_history(client, floor, items, db_cur
 
 
 def staging_count(client, floor, items, db_cursor, actual, label=None):
-    data = dict(request_id=str(uuid4()), snapshot=stage.snapshot(stage.layers(db_cursor)),
+    snapshot = client.get('/ingredient-staging', headers=headers(floor)).json()['snapshot']
+    data = dict(request_id=str(uuid4()), snapshot=snapshot,
                 differences=[dict(lot_id=items['ingredient']['lot_id'], bag_label=label,
                                   counted_lb=actual, reason='Open bags recounted')])
     response = client.post('/ingredient-staging/count', headers=headers(floor), json=data)
@@ -776,3 +777,214 @@ def test_count_explanation_does_not_invent_coconut_batch_label(client, floor, it
     staging_count(client, floor, items, db_cursor, 8, label='READ-ON-BAG')
     assert not stage.batch_labels(db_cursor, [txn])
     assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == 90
+
+
+def set_ingredient_book(cur, items, pounds):
+    lot = items['ingredient']['lot_id']
+    cur.execute("INSERT INTO transactions(type,notes) VALUES ('adjust','Fixture balance') RETURNING id")
+    txn = cur.fetchone()['id']
+    cur.execute("""INSERT INTO transaction_lines(transaction_id,product_id,lot_id,quantity_lb)
+                   SELECT %s,product_id,id,%s FROM lots WHERE id=%s""", (txn, pounds-100, lot))
+
+
+def test_overbook_staging_count_keeps_observation_for_whole_lot_review(client, floor, items, db_cursor):
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    lot = items['ingredient']['lot_id']
+    set_ingredient_book(db_cursor, items, 5)
+    assert post(client, floor, movement(items, 20))['over_book_lb'] == 15
+    data = dict(request_id=str(uuid4()), snapshot=stage.snapshot(stage.layers(db_cursor)),
+                differences=[dict(lot_id=lot, counted_lb=0, reason='Nothing in staging')])
+    for replayed in (False, True):
+        response = client.post('/ingredient-staging/count', headers=headers(floor), json=data)
+        assert response.status_code == 200
+        saved = response.json()
+        assert saved['replayed'] is replayed
+        assert main.lot_on_hand(db_cursor, lot) == 5
+        assert not stage.layers(db_cursor, lot_id=lot)
+        assert saved['pending_lot_ids'] == [lot]
+        db_cursor.execute('SELECT 1 FROM staging_corrections WHERE count_id=%s', (saved['id'],))
+        assert not db_cursor.fetchone()
+        listing = client.get('/stock-counts', headers=headers(floor)).json()
+        review, = listing['staging_reviews']
+        assert (review['count_id'], review['lot_id']) == (saved['id'], lot)
+        assert (review['book_lb'], review['staged_lb'], review['observed_lb'], review['delta_lb']) == (5, 20, 0, -20)
+        assert review['reason'] == 'Nothing in staging'
+        assert not listing['counts']
+
+
+def test_whole_lot_count_resolves_once_and_void_reopens_review(client, floor, actors, items, db_cursor):
+    from tests.test_stock_counts import count, same
+
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    lot = items['ingredient']['lot_id']
+    set_ingredient_book(db_cursor, items, 5)
+    post(client, floor, movement(items, 20))
+    first = staging_count(client, floor, items, db_cursor, 0)
+
+    def reviews(show='open'):
+        return client.get('/stock-counts?show='+show, headers=headers(floor)).json()['staging_reviews']
+
+    # Revising the observation cannot add back stock that was never deducted.
+    second = staging_count(client, floor, items, db_cursor, 3)
+    assert [r['count_id'] for r in reviews()] == [second, first]
+    assert main.lot_on_hand(db_cursor, lot) == 5
+    prepared, done = count(client, items, 4, floor)
+    assert commit(client, prepared, floor).json()['replayed']
+    assert main.lot_on_hand(db_cursor, lot) == 4
+    assert not reviews()
+    assert len({r['resolved_by_count'] for r in reviews('all')}) == 1
+    txn = done['transaction_id']
+    owner = headers(actors['owner']['key'])
+    void = client.post(f'/void/{txn}', json={'reason': 'Counted the wrong shelf'}, headers=owner)
+    assert void.status_code == 200
+    assert [r['count_id'] for r in reviews()] == [second, first]
+    assert main.lot_on_hand(db_cursor, lot) == 5
+    assert sum(r['remaining'] for r in stage.layers(db_cursor)) == 3
+    # A real whole-lot count can also match and resolve without an adjustment.
+    matched = same(client, items, 5)
+    assert matched.status_code == 201
+    assert not reviews()
+    assert {r['resolved_by_count'] for r in reviews('all')} == {matched.json()['count']['id']}
+    assert main.lot_on_hand(db_cursor, lot) == 5
+
+
+def test_pending_lot_does_not_block_normal_lot_or_its_void_and_restore(client, floor, actors, items, db_cursor):
+    from tests.test_write_tickets_part2 import seed
+
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    other = seed(db_cursor)
+    lot, normal = items['ingredient']['lot_id'], other['ingredient']['lot_id']
+    for item, pounds in ((items, 5), (other, 30)):
+        set_ingredient_book(db_cursor, item, pounds)
+        post(client, floor, movement(item, 20))
+    data = dict(request_id=str(uuid4()), snapshot=stage.snapshot(stage.layers(db_cursor)),
+                differences=[dict(lot_id=l, counted_lb=0, reason='Empty shelf') for l in (lot, normal)])
+    response = client.post('/ingredient-staging/count', headers=headers(floor), json=data)
+    assert response.json()['pending_lot_ids'] == [lot]
+    assert main.lot_on_hand(db_cursor, lot) == 5
+    assert main.lot_on_hand(db_cursor, normal) == 10
+    row, = client.get('/stock-counts', headers=headers(floor)).json()['counts']
+    assert (row['lot_id'], row['expected_lb'], row['counted_lb']) == (normal, 30, 10)
+    for event, book, staged in [('void', 30, 20), ('restore', 10, 0)]:
+        response = client.post(f"/records/transactions/{row['transaction_id']}/corrections",
+                               json={'event_type': event, 'reason': 'Rechecked the shelf'}, headers=headers(actors['owner']['key']))
+        assert response.status_code == 200
+        assert main.lot_on_hand(db_cursor, normal) == book
+        assert sum(r['remaining'] for r in stage.layers(db_cursor, lot_id=normal)) == staged
+        assert not stage.layers(db_cursor, lot_id=lot)
+        assert main.lot_on_hand(db_cursor, lot) == 5
+
+
+@pytest.mark.parametrize('added,expected_book,pending', [(4, 5, True), (5, 0, False)])
+def test_net_labels_and_partial_make_before_deferring(client, floor, items, db_cursor, added, expected_book, pending):
+    for name in ('161_staging_counts', '162_staged_coconut'):
+        db_cursor.execute(Path('migrations', name+'.sql').read_text())
+    lot = items['ingredient']['lot_id']
+    db_cursor.execute("UPDATE products SET name='Coconut '||name WHERE id=%s", (items['ingredient']['id'],))
+    set_ingredient_book(db_cursor, items, 15)
+    post(client, floor, movement(items, 20) | {'bag_label': 'A'})
+    made = body('make', items) | {'occurred_at': (main.get_plant_now()-timedelta(hours=1)).isoformat()}
+    assert commit(client, prepare(client, 'make', made, floor), floor).status_code == 200
+    assert main.lot_on_hand(db_cursor, lot) == 5
+    data = dict(request_id=str(uuid4()), snapshot=stage.snapshot(stage.layers(db_cursor)),
+                differences=[dict(lot_id=lot, bag_label='A', counted_lb=0, reason='A used up'),
+                             dict(lot_id=lot, bag_label='B', counted_lb=added, reason='B still here')])
+    result = client.post('/ingredient-staging/count', headers=headers(floor), json=data).json()
+    assert result['pending_lot_ids'] == ([lot] if pending else [])
+    assert main.lot_on_hand(db_cursor, lot) == expected_book
+    assert [(r['bag_label'], r['remaining']) for r in stage.layers(db_cursor)] == [('B', added)]
+    if pending:
+        row, = client.get('/stock-counts', headers=headers(floor)).json()['staging_reviews']
+        assert (row['staged_lb'], row['observed_lb'], row['delta_lb']) == (20, 4, -6)
+
+
+@pytest.mark.parametrize('matched', [True, False])
+def test_whole_lot_draft_from_before_a_staging_review_is_stale(client, floor, items, db_cursor, matched):
+    from tests.test_stock_counts import body as full_count, same
+
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    set_ingredient_book(db_cursor, items, 5)
+    post(client, floor, movement(items, 20))
+    if matched:
+        draft = client.post('/adjust/prepare', headers=headers(floor), json=full_count(items, 5))
+        seen = draft.json()['detail']['movements']
+    else:
+        ticket = prepare(client, 'adjust', full_count(items, 3), floor)
+    staging_count(client, floor, items, db_cursor, 0)
+    result = same(client, items, 5, movements=seen) if matched else commit(client, ticket, floor)
+    assert result.status_code == 409 and 'COUNT_BOOK_CHANGED' in result.text
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == 5
+    assert len(client.get('/stock-counts', headers=headers(floor)).json()['staging_reviews']) == 1
+
+
+def weekly_draft(client, floor, items, pounds):
+    view = client.get('/ingredient-staging', headers=headers(floor)).json()
+    return dict(request_id=str(uuid4()), snapshot=view['snapshot'],
+                differences=[dict(lot_id=items['ingredient']['lot_id'], counted_lb=pounds,
+                                  reason='Rechecked location')])
+
+
+@pytest.mark.parametrize('resolution', ['match', 'adjust', 'void'])
+def test_stale_weekly_form_cannot_double_count_a_recount(client, floor, items, db_cursor, actors, resolution):
+    from tests.test_stock_counts import count, same
+
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    set_ingredient_book(db_cursor, items, 5)
+    post(client, floor, movement(items, 20))
+    staging_count(client, floor, items, db_cursor, 0)
+    data = weekly_draft(client, floor, items, 3)
+    if resolution == 'match':
+        assert same(client, items, 5).status_code == 201
+    else:
+        _, done = count(client, items, 3, floor)
+        if resolution == 'void':
+            data = weekly_draft(client, floor, items, 3)
+            res = client.post(f"/void/{done['transaction_id']}", headers=headers(actors['owner']['key']),
+                              json={'reason': 'Wrong shelf'})
+            assert res.status_code == 200
+    result = client.post('/ingredient-staging/count', headers=headers(floor), json=data)
+    assert result.status_code == 409
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == (3 if resolution == 'adjust' else 5)
+    assert not stage.layers(db_cursor)
+
+
+def test_count_below_staged_amount_waits_for_location_then_new_whole_count(client, floor, items, db_cursor):
+    from tests.test_stock_counts import same
+
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    set_ingredient_book(db_cursor, items, 5)
+    post(client, floor, movement(items, 20))
+    staging_count(client, floor, items, db_cursor, 10)
+    assert same(client, items, 5).status_code == 201
+    assert len(client.get('/stock-counts', headers=headers(floor)).json()['staging_reviews']) == 1
+    saved = client.post('/ingredient-staging/count', headers=headers(floor), json=weekly_draft(client, floor, items, 5))
+    assert saved.status_code == 200
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == 5
+    assert sum(r['remaining'] for r in stage.layers(db_cursor)) == 5
+    assert client.get('/stock-counts', headers=headers(floor)).json()['staging_reviews']
+    assert same(client, items, 5).status_code == 201
+    assert not client.get('/stock-counts', headers=headers(floor)).json()['staging_reviews']
+
+
+@pytest.mark.parametrize('source_pending', [True, False])
+def test_merge_waits_for_whole_lot_count_on_either_lot(client, floor, actors, items, db_cursor, source_pending):
+    from tests.test_stock_counts import count
+
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    set_ingredient_book(db_cursor, items, 5)
+    post(client, floor, movement(items, 20))
+    staging_count(client, floor, items, db_cursor, 0)
+    lot = items['ingredient']['lot_id']
+    db_cursor.execute('INSERT INTO lots(product_id,lot_code) VALUES (%s,%s) RETURNING id',
+                      (items['ingredient']['id'], uuid4().hex.upper()))
+    other = db_cursor.fetchone()['id']
+    data = dict(source_lot_id=lot if source_pending else other, target_lot_id=other if source_pending else lot,
+                reason='Two labels on the same shelf')
+    owner = headers(actors['owner']['key'])
+    refused = client.post('/admin/lots/merge', json=data, headers=owner)
+    assert refused.status_code == 409 and 'STAGING_RECOUNT_REQUIRED' in refused.text
+    assert main.lot_on_hand(db_cursor, lot) == 5
+    count(client, items, 4, floor)
+    assert client.post('/admin/lots/merge', json=data, headers=owner).status_code == 200
+    assert main.lot_on_hand(db_cursor, data['target_lot_id']) == 4
+    assert not client.get('/stock-counts', headers=headers(floor)).json()['staging_reviews']

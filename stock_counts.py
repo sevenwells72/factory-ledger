@@ -82,7 +82,17 @@ def _movements(cur, lot_id):
                                OR (c.target_table='transaction_lines' AND c.target_id IN (SELECT id FROM lines))) AS corrections''',
                 (lot_id,) * 4)
     row = cur.fetchone()
-    return f"{row['lines']}:{row['posted']}:{row['corrections']}"
+    version = f"{row['lines']}:{row['posted']}:{row['corrections']}"
+    # Opening a review deliberately posts nothing. Invalidate both matching
+    # drafts and Adjust tickets prepared before that physical observation.
+    cur.execute("SELECT to_regclass('staging_counts') AS relation")
+    if cur.fetchone()['relation']:
+        cur.execute("""SELECT max(id) AS latest FROM staging_counts
+            WHERE expected->'deferred' @> jsonb_build_array(jsonb_build_object('lot_id',%s))""", (lot_id,))
+        latest = cur.fetchone()['latest']
+        if latest:
+            version += f":{latest}"
+    return version
 
 
 def _changed(lot_code):
@@ -226,6 +236,52 @@ def listing(cur, show, limit=300):
     return [_view(r, streaks) for r in rows]
 
 
+def staging_reviews(cur, show='open', *, lot_ids=None, count_id=None):
+    """Staging alone cannot establish a whole-lot count. Resolve only with a later
+    named Count (including a match). Voiding or moving its correction reopens
+    the review, without reversing a separate physical staging observation."""
+    cur.execute("SELECT to_regclass('staging_counts') AS relation")
+    if not cur.fetchone()['relation']:
+        return []
+    # Accept a real count even if staging still exceeds the whole lot. Keep
+    # review open until the location is reconciled and counted again. Later
+    # staging moves must not retroactively qualify the inconsistent count.
+    import ingredient_staging
+    placed = ingredient_staging.layer_query(cur, ' AND s.lot_id=c.lot_id AND s.recorded_at<=c.entered_at',
+                                           ' AND d.recorded_at<=c.entered_at')
+    cur.execute(f"""SELECT s.id AS count_id,s.recorded_at,a.name AS counted_by,
+                          p.name AS item,l.lot_code,d.*,resolved.id AS resolved_by_count
+        FROM staging_counts s
+        CROSS JOIN LATERAL jsonb_to_recordset(s.expected->'deferred') AS d(
+            lot_id int,book_lb numeric,staged_lb numeric,observed_lb numeric,delta_lb numeric,reason text)
+        JOIN lots l ON l.id=d.lot_id JOIN products p ON p.id=l.product_id
+        JOIN actors a ON a.id=s.actor_id
+        LEFT JOIN LATERAL (
+            SELECT c.id FROM stock_counts c
+            LEFT JOIN transactions t ON t.id=c.transaction_id
+            LEFT JOIN ledger_current_transactions ct ON ct.id=c.transaction_id
+            WHERE c.lot_id=d.lot_id AND c.entered_by_actor_id IS NOT NULL
+              AND c.entered_at>s.recorded_at AND c.counted_at>s.recorded_at
+              AND c.counted_lb >= (SELECT coalesce(sum(m.remaining),0) FROM ({placed}) m WHERE m.remaining>0)
+              AND ((c.transaction_id IS NULL AND c.client_request_id IS NOT NULL)
+                OR (t.reason_code='stock_count' AND t.ticket_id IS NOT NULL
+                    AND ct.effective_status='posted' AND EXISTS (
+                        -- A later approved merge carries the correction to the
+                        -- surviving lot. An unrelated line reassignment does not.
+                        WITH RECURSIVE successors(id) AS (
+                            SELECT d.lot_id UNION
+                            SELECT m.merged_into_lot_id FROM lots m JOIN successors n ON m.id=n.id
+                            WHERE m.status='merged' AND m.merged_into_lot_id IS NOT NULL)
+                        SELECT 1 FROM ledger_current_transaction_lines i JOIN successors n ON n.id=i.lot_id
+                        WHERE i.transaction_id=t.id)))
+            ORDER BY c.entered_at,c.id LIMIT 1
+        ) resolved ON true
+        WHERE (%s OR resolved.id IS NULL) AND (%s OR d.lot_id=ANY(%s::int[]))
+          AND (%s OR s.id=%s) ORDER BY s.id DESC,d.lot_id""",
+        (show == 'all', lot_ids is None, lot_ids, count_id is None, count_id))
+    return [dict(row) for row in cur.fetchall()]
+
+
 def batches(cur, count_id, limit=200):
     """Every make or pack that used the item between the count before and this count. The count before is
     this lot's own earlier count, or the last one of the item on an earlier day, whichever is later."""
@@ -323,7 +379,8 @@ def register_routes(app, api):
             if not active(cur):
                 return {'available': False, 'counts': [], 'message': 'Counts are not switched on yet.',
                         'message_es': 'Los conteos aún no están activados.'}
-            return {'available': True, 'show': show, 'in_a_row': IN_A_ROW, 'counts': listing(cur, show)}
+            return {'available': True, 'show': show, 'in_a_row': IN_A_ROW, 'counts': listing(cur, show),
+                    'staging_reviews': staging_reviews(cur, show)}
 
     @app.get('/stock-counts/{count_id}/batches', include_in_schema=False)
     def stock_count_batches(count_id: int, request: Request, _: bool = Depends(api.verify_api_key)):

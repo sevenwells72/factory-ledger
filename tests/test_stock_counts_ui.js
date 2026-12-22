@@ -43,3 +43,17 @@ test('the entry form sends the counted amount alone, and a matching count is off
  assert.match(entry,/if\(action==='count'\)\{path='\/adjust\/prepare';body\.lot_id=choices\.lot\.id\(\);\}/);
  assert.match(entry,/v!=='count'\|\|countsOn!==false/);assert.match(ticket,/codeOf\(error\)==='COUNT_MATCHES'/);assert.match(ticket,/ui\.request\('\/stock-counts',\{lot_id:payload\.lot_id,counted_lb:payload\.counted_lb,movements:detail\.movements/);
 });
+
+test('an unresolved staging observation directs staff to Count without a dismiss button',async()=>{
+ const staging={item:'Rolled Oats',lot_code:'L-1',count_id:5,recorded_at:'2026-12-22T12:00:00Z',counted_by:'Arturo',
+  book_lb:5,staged_lb:20,observed_lb:0,delta_lb:-20,reason:'Empty shelf',resolved_by_count:null};
+ const render=review=>run({'/stock-counts?show=open':{available:true,counts:[],staging_reviews:[review]}});
+ const page=await render(staging);
+ assert.match(page.text(),/Staged 20 lb · found 0 lb · Empty shelf/);
+ assert.match(page.text(),/Whole lot in FL at the time 5 lb · change not posted -20 lb/);
+ assert.doesNotMatch(page.text(),/Nothing to review|Mark as reviewed/);
+ assert.equal(page.nodes().find(n=>n.tag==='a').href,'entry.html?action=count');
+ const done=await render({...staging,resolved_by_count:10});
+ assert.match(done.text(),/Resolved by whole-lot count #10/);
+ assert.doesNotMatch(done.text(),/Pending/);
+});

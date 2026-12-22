@@ -89,8 +89,8 @@ window.ingredientStaging = (ui, parent, invalidate) => {
         el('summary', t('Weekly count','Conteo semanal'),weekly);
         el('p', data.last_count ? t('Last count ','Último conteo ')+data.last_count :
           t('No previous count','Sin conteo anterior'),weekly);
-        el('p',t('Differences correct stock. Enter actual pounds only where different. Leave matches blank.',
-          'Las diferencias corrigen el inventario. Escribe las libras reales solo si hay diferencias. Deja en blanco si coincide.'),weekly);
+        el('p',t('Enter actual pounds only where different. Leave matches blank. Differences correct stock unless FL asks for a whole-lot count.',
+          'Escribe las libras reales solo si hay diferencias. Deja en blanco si coincide. Las diferencias corrigen el inventario salvo que FL pida contar el lote completo.'),weekly);
         const countForm = el('form',undefined,weekly);
         const fields = [];
         function add(row) {
@@ -130,6 +130,12 @@ window.ingredientStaging = (ui, parent, invalidate) => {
             if(!panel.isConnected)return;
             invalidate();
             status.textContent=t('Saved count #','Conteo guardado #')+done.id;
+            if(done.pending_lot_ids?.length){
+              const lots=data.lots.filter(r=>done.pending_lot_ids.includes(r.id)).map(r=>r.name+' · '+r.lot_code);
+              status.textContent+=t('. Staging saved. Stock unchanged for these lots. Count each whole lot. ',
+                '. Preparación guardada. Inventario sin cambios para estos lotes. Cuenta cada lote completo. ')+lots.join(', ')+' ';
+              el('a',t('Open Counts','Abrir Conteos'),status).href='counts.html';
+            }
             await load();
           } catch(error){status.textContent=error.message;submit.disabled=false;}
         };

@@ -40,9 +40,19 @@ def effective_movements(cur):
     return 'ingredient_staging'
 
 
+def layer_query(cur, where, cutoff):
+    """Effective remainder per placement. Callers supply fixed SQL predicates."""
+    source = effective_movements(cur)
+    return f"""SELECT s.*, l.product_id, s.pounds - COALESCE((
+        SELECT sum(d.pounds) FROM {source} d
+        LEFT JOIN ledger_current_transactions t ON t.id=d.transaction_id
+        WHERE d.placement=s.id AND (d.transaction_id IS NULL OR t.effective_status='posted'){cutoff}),0) AS remaining
+        FROM {source} s JOIN lots l ON l.id=s.lot_id
+        WHERE s.kind='stage'{where}"""
+
+
 def layers(cur, at=None, *, lot_id=None, historical=False):
     where = " AND s.lot_id=%s" if lot_id is not None else ""
-    source = effective_movements(cur)
     params = []
     cutoff = ""
     if historical and at:
@@ -50,12 +60,7 @@ def layers(cur, at=None, *, lot_id=None, historical=False):
         params.append(at)
     if lot_id is not None:
         params.append(lot_id)
-    cur.execute(f"""SELECT s.*, l.product_id, s.pounds - COALESCE((
-        SELECT sum(d.pounds) FROM {source} d
-        LEFT JOIN ledger_current_transactions t ON t.id=d.transaction_id
-        WHERE d.placement=s.id AND (d.transaction_id IS NULL OR t.effective_status='posted'){cutoff}),0) AS remaining
-        FROM {source} s JOIN lots l ON l.id=s.lot_id
-        WHERE s.kind='stage'{where}""", params)
+    cur.execute(layer_query(cur, where, cutoff), params)
     def when(row):
         return row.get('happened_at') or row['recorded_at']
     rows = sorted(cur.fetchall(), key=lambda r: (when(r), r['id']))
@@ -233,9 +238,12 @@ class Count(BaseModel, extra='forbid'):
     differences: list[Difference]
 
 
-def snapshot(rows):
+def snapshot(rows, reviews=()):
     from hashlib import sha256
     text = '|'.join(f"{r['id']}={r['remaining']}" for r in rows)
+    # A full Count can turn the very same staging change into a second debit
+    # or credit, even if nothing has moved in staging since the form opened.
+    text += ''.join(f"|review:{r['count_id']}:{r['lot_id']}:{r['resolved_by_count']}" for r in reviews)
     return sha256(text.encode()).hexdigest()
 
 
@@ -244,7 +252,7 @@ def counting(cur):
     return bool(cur.fetchone())
 
 
-def count_adjustment(api, cur, request, actor, count, lot, delta, reasons):
+def count_adjustment(api, cur, request, actor, count, lot, book, delta, reason):
     """Post one net lot difference. The physical count covers staging, not the rest of storage."""
     import stock_counts
     import adjustment_alerts
@@ -252,8 +260,7 @@ def count_adjustment(api, cur, request, actor, count, lot, delta, reasons):
     cur.execute("""SELECT p.id,p.name,p.type,p.uom,l.lot_code FROM products p
                    JOIN lots l ON l.product_id=p.id WHERE l.id=%s""", (lot,))
     product = cur.fetchone()
-    book = Decimal(str(api.lot_on_hand(cur, lot)))
-    note = f"Staging count #{count} — " + " / ".join(reasons)
+    note = f"Staging count #{count} — " + reason
     cur.execute("""INSERT INTO transactions(type, timestamp, occurred_at, adjust_reason, adjust_reason_es,
                    notes, operator_id, entered_by_actor_id, reason_code)
                    VALUES ('adjust',clock_timestamp(),clock_timestamp(),'Weekly staging count',
@@ -299,6 +306,7 @@ def undrawn_makes(cur, current, lot):
 
 def weekly(api, cur, request, req, actor):
     from psycopg2.extras import Json
+    import stock_counts
     key = str(req.request_id)
     cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', (key,))
     cur.execute('SELECT * FROM staging_counts WHERE request_id=%s', (key,))
@@ -307,7 +315,8 @@ def weekly(api, cur, request, req, actor):
     if old:
         if old['actor_id'] != actor or old['submission'] != data:
             raise HTTPException(409, 'Count request already used.')
-        return {'id': old['id'], 'replayed': True}
+        reviews = stock_counts.staging_reviews(cur, count_id=old['id'])
+        return {'id': old['id'], 'replayed': True, 'pending_lot_ids': [r['lot_id'] for r in reviews]}
     ids = sorted({r.lot_id for r in req.differences})
     if len({(r.lot_id,r.bag_label) for r in req.differences}) != len(req.differences):
         raise HTTPException(422, 'Count each lot once.')
@@ -322,8 +331,9 @@ def weekly(api, cur, request, req, actor):
     if len(selected) != len(ids):
         raise HTTPException(409, 'Choose an ingredient lot.')
     current = layers(cur)
-    if req.snapshot != snapshot(current):
-        raise HTTPException(409, 'Staging changed during the count. Refresh and check the differences.')
+    reviews = stock_counts.staging_reviews(cur, 'all')
+    if req.snapshot != snapshot(current, reviews):
+        raise HTTPException(409, 'Staging or a count changed. Refresh and check the differences.')
     expected = {}
     by_label = {}
     for row in current:
@@ -336,43 +346,66 @@ def weekly(api, cur, request, req, actor):
         evidence['placements'] = [
             {'id': r['id'], 'lot_id': r['lot_id'], 'bag_label': r.get('bag_label'),
              'remaining_lb': str(r['remaining'])} for r in current]
-    cur.execute("""INSERT INTO staging_counts(request_id,actor_id,expected,submission)
-        VALUES (%s,%s,%s,%s) RETURNING id""",
-                (key, actor, Json(evidence), Json(data)))
-    count = cur.fetchone()['id']
+    # Plan the movements first so the immutable count includes every deferred
+    # lot after netting all its labels and subtracting only unexplained losses.
+    draws, additions = [], []
+    observed = expected.copy()
     changes = {lot: Decimal(0) for lot in ids}
     undrawn = {lot: undrawn_makes(cur, current, lot) for lot in ids}
     for diff in req.differences:
         before = (by_label.get((diff.lot_id, diff.bag_label), 0) if diff.bag_label
                   else expected.get(diff.lot_id, 0))
         delta = diff.counted_lb - before
+        observed[diff.lot_id] = observed.get(diff.lot_id, 0) + delta
         if delta < 0:
             missing = -delta
             for make in undrawn[diff.lot_id]:
                 explained = min(missing, make['undrawn_lb'])
                 if not explained:
                     continue
-                draw(cur, diff.lot_id, explained, txn=make['transaction_id'], actor=actor,
-                     count=count, label=diff.bag_label)
+                draws.append((diff, explained, make['transaction_id']))
                 make['undrawn_lb'] -= explained
                 missing -= explained
             # Only the unexplained difference changes book stock.
             changes[diff.lot_id] -= missing
             if missing:
-                draw(cur, diff.lot_id, missing, actor=actor, count=count, label=diff.bag_label)
-        elif delta > 0 and diff.bag_label:
+                draws.append((diff, missing, None))
+        elif delta > 0:
+            additions.append((diff, delta))
+            changes[diff.lot_id] += delta
+
+    # A later staging-only recount cannot settle the earlier discrepancy.
+    # In particular, finding the missing bags must not credit undebited stock.
+    open_lots = {r['lot_id'] for r in reviews if r['resolved_by_count'] is None}
+    adjustments, deferred = [], []
+    for lot, delta in changes.items():
+        if not delta:
+            continue
+        book = Decimal(str(api.lot_on_hand(cur, lot)))
+        reason = ' / '.join(d.reason for d in req.differences if d.lot_id == lot)
+        if book + delta < 0 or lot in open_lots:
+            deferred.append(dict(lot_id=lot, book_lb=str(book), staged_lb=str(expected.get(lot, 0)),
+                                 observed_lb=str(observed[lot]), delta_lb=str(delta), reason=reason))
+        else:
+            adjustments.append((lot, book, delta, reason))
+    if deferred:
+        evidence['deferred'] = deferred
+    cur.execute("""INSERT INTO staging_counts(request_id,actor_id,expected,submission)
+        VALUES (%s,%s,%s,%s) RETURNING id""",
+                (key, actor, Json(evidence), Json(data)))
+    count = cur.fetchone()['id']
+    for diff, pounds, txn in draws:
+        draw(cur, diff.lot_id, pounds, txn=txn, actor=actor, count=count, label=diff.bag_label)
+    for diff, delta in additions:
+        if diff.bag_label:
             cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,actor_id,count_id,bag_label)
                 VALUES ('stage',%s,%s,%s,%s,%s)""", (diff.lot_id, delta, actor, count, diff.bag_label))
-        elif delta > 0:
+        else:
             cur.execute("""INSERT INTO ingredient_staging(kind,lot_id,pounds,actor_id,count_id)
                 VALUES ('stage',%s,%s,%s,%s)""", (diff.lot_id, delta, actor, count))
-        if delta > 0:
-            changes[diff.lot_id] += delta
-    for lot, delta in changes.items():
-        if delta:
-            count_adjustment(api, cur, request, actor, count, lot, delta,
-                             [d.reason for d in req.differences if d.lot_id == lot])
-    return {'id': count, 'replayed': False}
+    for lot, book, delta, reason in adjustments:
+        count_adjustment(api, cur, request, actor, count, lot, book, delta, reason)
+    return {'id': count, 'replayed': False, 'pending_lot_ids': [d['lot_id'] for d in deferred]}
 
 
 
@@ -445,6 +478,7 @@ def register_routes(app, api):
 
     @app.get('/ingredient-staging', include_in_schema=False)
     def listing(request: Request, _: bool = Depends(api.verify_api_key)):
+        import stock_counts
         with api.get_transaction() as cur:
             if not active(cur):
                 return {'available': False}
@@ -458,6 +492,7 @@ def register_routes(app, api):
                 cur.execute("""SELECT max(recorded_at AT TIME ZONE 'America/New_York')::date AS day, max(recorded_at) AS stamp FROM staging_counts""")
                 latest = cur.fetchone()
                 last, since = latest['day'], latest['stamp']
+            reviews = stock_counts.staging_reviews(cur, 'all') if enabled else []
             current = layers(cur)
             balances = {}
             codes = {}
@@ -486,7 +521,7 @@ def register_routes(app, api):
             describe_lots(cur, lots)
             return {'bag_checks': labels and coconut_containers.checks_enabled(cur),
                     'faults': faults(cur),
-                    'differences': differences(cur, since), 'snapshot': snapshot(current), 'available': True, 'labels': labels,
+                    'differences': differences(cur, since), 'snapshot': snapshot(current, reviews), 'available': True, 'labels': labels,
                     'can_stage': allowed, 'counting': enabled, 'last_count': last, 'lots': lots}
 
     @app.post('/ingredient-staging', include_in_schema=False)
