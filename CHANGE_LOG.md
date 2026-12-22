@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-22 18:50 — Require a fresh shipping review when the order customer changes
+- **File(s) changed:** `ship_tickets.py`, `tests/test_ship_tickets.py`
+- **What changed:** Compare the saved customer ID with the locked order before allocating a receipt or posting inventory. Missing review IDs require a new draft.
+- **Why:** Prevent a shipment changing customers between review and recording without disturbing retries of a committed ticket.
+
+---
+
 ## 2026-12-22 18:50 — Include downstream customers in supplier lot searches
 - **File(s) changed:** `docs/ARCHITECTURE-MAP.md`, `lot_trace.py`, `main.py`, `tests/test_supplier_exposure.py`, `tests/test_wrong_lot.py`, `tests/test_ingredient_staging.py`
 - **What changed:** Trace all matching receipt and staged output lots together. Keep direct totals separate and flag pooled stock, missing links and correction evidence.

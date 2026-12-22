@@ -522,3 +522,54 @@ def test_merged_stock_never_says_no_lot_on_label(client,db_cursor,shipping,actor
     r=client.post('/admin/lots/merge',json={'source_lot_id':other['lot_id'],'target_lot_id':chosen['lot_id'],'reason':'B54 test: same pallet, two labels'},headers=headers());assert r.status_code==200,r.text
     r=client.get('/ship/lots',params={'product_id':pid},headers=headers(key));assert r.status_code==200,r.text
     assert 'supplier_lot' not in next(l for l in r.json()['lots'] if l['lot_id']==chosen['lot_id'])
+
+
+def test_order_customer_edit_between_review_and_record(isolated_database, monkeypatch):
+    """A different office session can change the order after the floor has reviewed it."""
+    from secrets import token_hex
+    actor = token_hex(24)
+    with psycopg2.connect(isolated_database) as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+        data = seed_shipping(cur)
+        cur.execute("INSERT INTO actors(name,role,key_hash,active) VALUES(%s,'office',%s,true)",
+                    ('Ship review '+data['suffix'], sha256(actor.encode()).hexdigest()))
+
+    @contextmanager
+    def connection():
+        conn = psycopg2.connect(isolated_database)
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+    monkeypatch.setattr(main, 'get_db_connection', connection)
+    main._reset_actor_cache()
+    with TestClient(main.app) as http:
+        draft = prepared(http, data, actor)
+        order_id = draft['draft']['order_id']
+        assert draft['draft']['customer_id'] == data['customer']
+        with connection() as conn, conn.cursor() as office:
+            office.execute("INSERT INTO customers(name,active) VALUES(%s,true) RETURNING id",
+                           ('New receiver '+data['suffix'],))
+            changed = office.fetchone()[0]
+            office.execute("UPDATE sales_orders SET customer_id=%s WHERE id=%s", (changed, order_id))
+        refused = commit(http, draft, actor)
+        assert refused.status_code == 409
+        assert refused.json()['detail']['blockers'][0]['code'] == 'SHIP_CUSTOMER_CHANGED'
+        with connection() as conn, conn.cursor(cursor_factory=RealDictCursor) as check:
+            check.execute("""SELECT status,receipt_number FROM write_tickets WHERE id=%s""", (draft['ticket_id'],))
+            assert dict(check.fetchone()) == {'status':'rejected', 'receipt_number':None}
+            check.execute("SELECT 1 FROM shipments WHERE sales_order_id=%s", (order_id,))
+            assert not check.fetchall()
+            check.execute("SELECT 1 FROM sales_order_lines WHERE sales_order_id=%s AND quantity_shipped_lb>0", (order_id,))
+            assert not check.fetchall()
+            assert main.lot_on_hand(check, data['lot_id']) == 2000
+        fresh = http.post(f'/sales/orders/{order_id}/ship/prepare', json=ship_body(data, ship_all=True),
+                          headers=headers(actor)).json()
+        assert fresh['draft']['customer_id'] == changed
+        done = commit(http, fresh, actor)
+        assert done.status_code == 200
+        assert commit(http, fresh, actor).json() == done.json() | {'replayed':True}
+        with connection() as conn, conn.cursor(cursor_factory=RealDictCursor) as check:
+            check.execute("SELECT customer_id FROM shipments WHERE sales_order_id=%s", (order_id,))
+            assert [r['customer_id'] for r in check.fetchall()] == [changed]
+            assert main.lot_on_hand(check, data['lot_id']) == 1950
