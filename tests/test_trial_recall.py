@@ -1748,3 +1748,19 @@ def test_only_old_product_is_no_eligible_lot(plant):
 def test_the_product_date_and_a_later_start_date():
     assert trial_recall.MADE_CUTOFF in (CUTOFF, trial_recall.date(2026, 11, 20))
     assert trial_recall.made_since(trial_recall.date(2026, 12, 1)) == trial_recall.date(2026, 12, 1)
+
+
+def test_corrected_customer_and_paper_reach_the_drill(plant):
+    import main
+    chain, read = clean(plant)
+    main._append_transaction_correction(plant.cur, chain['ship'], 'amend', 'verified paper',
+        {'customer_name': 'Corrected recipient', 'order_reference': 'PO-amended',
+         'bol_reference': 'Replacement', 'occurred_at': '2026-12-02T03:30:00+00:00'}, 'test')
+    analysis, email = drill(plant, read)
+    [shipment] = analysis['forward']['traces'][0]['shipments']
+    assert shipment['customer'] == 'Corrected recipient'
+    assert shipment['business_date'] == '2026-12-01'
+    assert 'PO-amended' in shipment['order_numbers']
+    assert 'Corrected recipient' in email['text'] and plant.name('Market') not in email['text']
+    [fact] = trial_recall.chain_facts(plant.cur, [chain['case_lot']], CUTOFF)['shipments']
+    assert fact['bol'] == 'Replacement' and fact['customer_name'] == 'Corrected recipient'

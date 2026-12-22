@@ -108,6 +108,7 @@ FLAGS = {
     'SHIPMENT_CUSTOMER_UNKNOWN': (BLOCKS, 'Shipment with no identifiable customer'),
     'MISSING_SUPPLIER_LOT': (RECEIVING, 'Ingredient lot with no supplier lot'),
     'RECEIVING_EVIDENCE_MISSING': (RECEIVING, 'No receiving Form row for an ingredient lot'),
+    'SHIPMENT_REVIEW': (WARNING, 'Verify the corrected shipment against the signed paper'),
     'SHIPMENT_NO_BOL': (WARNING, 'Shipment with no BOL'),
     'SHARED_KEY_POSTING': (WARNING, 'Entry made with the shared login (no named person)'),
 }
@@ -229,22 +230,23 @@ def summarize_forward(cur, graph):
     order_ids = {order['sales_order_id'] for node in graph['lots'] for shipment in node['shipments']
                  for order in (shipment.get('sales_orders') or [])}
     orders = _order_customers(cur, order_ids)
-    cur.execute("""SELECT t.id, tx.business_date FROM ledger_current_transactions t JOIN transactions tx ON tx.id = t.id
-                   WHERE t.effective_status = 'posted' AND t.id = ANY(%s)""",
-                (sorted({shipment['transaction_id'] for node in graph['lots'] for shipment in node['shipments']}),))
-    left_on = {row['id']: row['business_date'] for row in _dicts(cur)}
     shipments = []
     for node in graph['lots']:
         for shipment in node['shipments']:
             numbers = [order['order_number'] for order in (shipment.get('sales_orders') or [])]
-            customer = (shipment.get('customer_name') or '').strip() or next(
-                (orders[order['sales_order_id']]['customer_name'] for order in (shipment.get('sales_orders') or [])
-                 if order['sales_order_id'] in orders), None)
+            customer = (shipment.get('customer_name') or '').strip()
+            if not customer and not shipment.get('recipient_unresolved'):
+                linked = {orders[o['sales_order_id']]['customer_name'] for o in shipment.get('sales_orders', [])
+                          if o['sales_order_id'] in orders}
+                if len(linked) == 1:
+                    customer = linked.pop()
+            if shipment.get('order_reference') and shipment['order_reference'] not in numbers:
+                numbers.append(shipment['order_reference'])
             shipments.append({
                 'transaction_id': shipment['transaction_id'], 'shipped_date': shipment.get('shipped_date'),
-                'business_date': left_on.get(shipment['transaction_id']),     # shipped_date is the day it was typed in
-                'customer': customer, 'order_numbers': numbers or ([shipment['order_reference']]
-                                                                   if shipment.get('order_reference') else []),
+                'business_date': shipment.get('business_date'), 'review_reasons': shipment.get('review_reasons', []),
+                'recipient_unresolved': bool(shipment.get('recipient_unresolved')),
+                'customer': customer or None, 'order_numbers': numbers,
                 'lot_id': node['lot_id'], 'lot_code': node['lot_code'], 'product_id': node['product_id'],
                 'product_name': node['product_name'], 'quantity_lb': float(shipment['quantity_lb']),
                 'possible': bool(node.get('possible')), 'corrected': bool(shipment.get('corrected')),
@@ -439,8 +441,9 @@ def chain_facts(cur, lot_ids, cutoff):
              f'{lot["lot_code"]}: what was really used from this lot is not settled.',
              lot_id=row['lot_id'], exception_id=row['id'])
     cur.execute("""
-        SELECT t.id AS transaction_id, tx.receipt_number, tx.business_date, t.customer_name,
-               t.bol_reference AS entry_bol, s.id AS shipment_id, s.bol_reference AS shipment_bol, s.proof_status,
+        SELECT t.id AS transaction_id, tx.receipt_number, t.business_date AS original_day, t.customer_name,
+               t.occurred_at AS original_time,t.effective_record AS shipment_record,
+               t.bol_reference, s.id AS shipment_id, s.bol_reference AS shipment_bol, s.proof_status,
                EXISTS (SELECT 1 FROM attachments a WHERE a.shipment_id = s.id
                        AND a.kind IN ('bol', 'signed_packing_slip')) AS has_photo
         FROM ledger_current_transactions t
@@ -452,11 +455,14 @@ def chain_facts(cur, lot_ids, cutoff):
         ORDER BY t.id""", (lot_ids,))
     shipments = _dicts(cur)
     for row in shipments:
-        row['bol'] = (row['shipment_bol'] or row['entry_bol'] or '').strip() or None
+        lot_trace.apply_shipment_record(row)
+        row['entry_bol'] = row['bol_reference']
+        paper = row['entry_bol'] if row.get('paper_amended') else row['shipment_bol'] or row['entry_bol']
+        row['bol'] = (paper or '').strip() or None
         if row['bol'] is None:
             flag('SHIPMENT_NO_BOL',
                  f'Shipment {row["receipt_number"] or "entry #" + str(row["transaction_id"])} on '
-                 f'{row["business_date"].isoformat()}'
+                 f'{row["business_date"] or "unknown date"}'
                  + (f' to {row["customer_name"]}' if row['customer_name'] else '')
                  + ' has no BOL number' + ('' if row['has_photo'] else ' and no BOL photo') + '.',
                  transaction_id=row['transaction_id'], shipment_id=row['shipment_id'])
@@ -1178,6 +1184,15 @@ def _unknown_customers(shipments, chain):
         if shipment['lot_id'] in old and _older_shipment(shipment, old[shipment['lot_id']]):
             continue
         key = (shipment['transaction_id'], shipment['lot_id'])
+        if shipment.get('review_reasons') and key not in seen:
+            seen.add(key)
+            unresolved = shipment.get('recipient_unresolved') or not (shipment.get('customer') or '').strip()
+            kind = 'SHIPMENT_CUSTOMER_UNKNOWN' if unresolved else 'SHIPMENT_REVIEW'
+            flags.append({'kind': kind, 'blocks': unresolved,
+                          'title': FLAGS[kind][1],
+                          'message': f'Shipment entry #{shipment["transaction_id"]}. ' + ' '.join(shipment['review_reasons']),
+                          'refs': {'transaction_id': shipment['transaction_id'], 'lot_id': shipment['lot_id']}})
+            continue
         if (shipment.get('customer') or '').strip() or key in seen:
             continue
         seen.add(key)

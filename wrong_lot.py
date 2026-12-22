@@ -60,7 +60,9 @@ def lb(value):
 # 1. The entry that was recorded wrong
 # ---------------------------------------------------------------------------
 _ENTRIES = """
-    SELECT t.id AS transaction_id, t.type, t.timestamp, t.effective_status, t.customer_name, t.order_reference,
+    SELECT t.id AS transaction_id, t.type, t.timestamp, t.effective_status,
+           t.effective_record->>'customer_name' AS customer_name,
+           t.effective_record->>'order_reference' AS order_reference,
            raw.receipt_number AS own_receipt, w.receipt_number AS ticket_receipt, raw.business_date,
            -SUM(i.quantity_lb) AS quantity_lb,
            (SELECT jsonb_agg(jsonb_build_object('lot_id', o.lot_id, 'lot_code', l.lot_code, 'product_id', o.product_id,
@@ -75,7 +77,7 @@ _ENTRIES = """
     JOIN transactions raw ON raw.id=t.id
     LEFT JOIN write_tickets w ON w.id=raw.ticket_id
     WHERE i.quantity_lb<0 AND t.effective_status='posted' AND t.type = ANY(%(types)s) AND {where}
-    GROUP BY t.id, t.type, t.timestamp, t.effective_status, t.customer_name, t.order_reference,
+    GROUP BY t.id, t.type, t.timestamp, t.effective_status, t.effective_record,
              raw.receipt_number, w.receipt_number, raw.business_date
 """
 
