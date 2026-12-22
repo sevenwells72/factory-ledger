@@ -9,7 +9,8 @@
   const supplierLot = n => (n.lot_type === 'commingled' || (n.supplier_lot_entries || []).length > 1 || /pooled/i.test(n.entry_source_notes || '')) ? 'Pooled inventory — no single supplier lot' + (codes => codes.length ? ` (${codes.join(', ')})` : '')([...new Set([n.supplier_lot_code, ...(n.supplier_lot_entries || []).map(e => e.supplier_lot_code)].filter(Boolean))]) : n.supplier_lot_code || 'Not recorded';
   // Wrong-lot corrections (118): what is said next to a recorded line, shipment or lot.
   const other = n => n.other_lot?.lot_code || 'not known';
-  const marks = x => (x.wrong_lot || []).map(n => x.corrected ? ` · CORRECTED (${n.receipt_number || '#' + n.transaction_id}): really used here, recorded as lot ${other(n)}`
+  const references = sh => [...new Set([...(sh.sales_orders || []).map(o=>o.order_number),sh.order_number,sh.order_reference].filter(Boolean))].join(', ');
+  const marks = x => (x.review_required ? ' · VERIFY AGAINST SIGNED PAPER' : '') + (x.wrong_lot || []).map(n => x.corrected ? ` · CORRECTED (${n.receipt_number || '#' + n.transaction_id}): really used here, recorded as lot ${other(n)}`
     : n.link === 'corrected' ? ` · CORRECTED (${n.receipt_number || '#' + n.transaction_id}): ${number(n.quantity_lb)} lb really came from lot ${other(n)}`
     : n.link === 'possible' ? ` · POSSIBLE (${n.receipt_number || '#' + n.transaction_id}): may really be lot ${other(n)}`
     : ` · OTHER LOT NOT KNOWN (${n.receipt_number || '#' + n.transaction_id}): ${number(n.quantity_lb)} lb`).join('');
@@ -149,8 +150,9 @@
     const shipped=[];
     for (const n of forward.lots) for (const sh of n.shipments) {
       shipped.push([named(n),`Txn #${sh.transaction_id}${marks(sh)}`, date(sh.shipped_date), sh.customer_name || 'Customer not named',
-        sh.sales_orders.map(o=>o.order_number).join(', ') || sh.order_reference || 'Not recorded',
+        references(sh) || 'Not recorded',
         sh.shipment_ids.join(', ') || 'Not recorded',sh.bol_reference || 'Not recorded',qty(sh.quantity_lb,n.unit) + partOf(sh)]);
+      for (const reason of sh.review_reasons || []) gap(n,reason,sh.transaction_id);
       if (!sh.customer_name) gap(n,'Shipment customer not named',sh.transaction_id);
     }
     for (const g of forward.gaps) gap(byId.get(g.lot_id),g.reason,g.transaction_id);
@@ -171,7 +173,7 @@
     return `LOT TRACEABILITY AUDIT REPORT\n${r.title}\n${r.product}\nGenerated: ${r.generated}\n${r.holdsOpen ? `ON HOLD: ${r.holdsOpen} traced lot${r.holdsOpen === 1 ? '' : 's'} cannot ship until released.\n` : ''}${r.wrongLots ? `WRONG-LOT CORRECTIONS: ${r.wrongLots}. Both lots are included; look for CORRECTED and POSSIBLE.\n` : ''}Trace gaps: ${r.gaps.length}\n` +
       r.sections.map(s=>`\n${s.title.toUpperCase()}\n${s.note || ''}\n${s.rows.length ? s.rows.map(row=>row.map((v,i)=>`${s.headers[i]}: ${v}`).join('\n')).join('\n\n') : 'No records in this section.'}\n`).join('');
   }
-  const api={build,html,text,link,esc,qty,supplierLot,marks,inputsByLot};
+  const api={build,html,text,link,esc,qty,supplierLot,marks,references,inputsByLot};
   if(typeof module!=='undefined')module.exports=api;
   root.FLTraceReport=api;
 })(typeof window==='undefined'?globalThis:window);

@@ -4,6 +4,9 @@ Lot IDs are identities. Transactions are edges: identical repeated makes must
 remain separate. Forward exposure is conservative (all stock sharing a lot),
 not an assertion of physically verified ingredient allocation.
 """
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
 import supplier_joins
 from collections import deque
 
@@ -19,6 +22,88 @@ def supplier_entries(cur, lot_id):
                    WHERE e.lot_id=%s ORDER BY e.id""", (lot_id,))
     return [dict(r, quantity_lb=float(r['quantity_lb']) if r['quantity_lb'] is not None else None)
             for r in cur.fetchall()]
+
+
+# Shared by the four direct trace reads. t is the current transaction and so
+# the linked order. No join here is allowed to multiply a ledger line.
+SHIPMENT_FIELDS = """
+    t.effective_record AS shipment_record, t.business_date AS original_day,
+    t.occurred_at AS original_time,
+    ARRAY(SELECT DISTINCT c.name FROM customers c
+          WHERE c.id=so.customer_id OR c.id IN (
+             SELECT x.customer_id FROM shipment_lines sl
+             JOIN sales_order_lines z ON z.id=sl.sales_order_line_id
+             JOIN sales_orders x ON x.id=z.sales_order_id
+             WHERE sl.transaction_id=t.id)) AS linked_customers,
+    ARRAY(SELECT DISTINCT c.name FROM shipments s JOIN customers c ON c.id=s.customer_id
+          WHERE s.transaction_id=t.id OR s.id IN (
+             SELECT shipment_id FROM shipment_lines WHERE transaction_id=t.id)) AS shipment_customers,
+    CASE WHEN nullif(trim(t.effective_record->>'customer_name'),'') IS NULL THEN
+        EXISTS (SELECT 1 FROM ledger_corrections a WHERE a.target_table='transactions'
+                AND a.target_id=t.id AND a.event_type='amend'
+                AND (a.previous_values->>'customer_name') IS DISTINCT FROM
+                    (a.replacement_values->>'customer_name')) ELSE false END AS recipient_changed,
+"""
+
+
+def apply_shipment_record(row, api=None):
+    """Project the current amendment without changing signed timestamps or historical rows."""
+    record = row.pop('shipment_record')
+    original_day = row.pop('original_day')
+    original_time = row.pop('original_time')
+    original_name = row.get('customer_name')
+    original_bol = row.get('bol_reference')
+    checks = []
+    ambiguous = False
+    for field in ('customer_name', 'order_reference', 'bol_reference'):
+        value = record.get(field, row.get(field))
+        if value is not None and not isinstance(value, str):
+            value = None
+            checks.append('Invalid ' + field.replace('_', ' '))
+            if field == 'customer_name':
+                ambiguous = True
+        row[field] = value
+    if original_bol != row['bol_reference']:
+        row['paper_amended'] = True
+    names = row.pop('linked_customers', None) or []
+    if len(set(names)) > 1 or (names and row['customer_name'] and row['customer_name'] not in names):
+        ambiguous = True
+        checks.append('Recipient differs from the linked order. Check signed shipping papers.')
+    snapshots = row.pop('shipment_customers', None) or []
+    if snapshots and row['customer_name'] and set(snapshots) != {row['customer_name']}:
+        checks.append('Recipient differs from the shipment as first recorded. Verify the amended paper.')
+    changed = row.pop('recipient_changed', False)
+    if not (row['customer_name'] or '').strip() and (original_name or changed):
+        ambiguous = True
+        checks.append('Shipment recipient was cleared. Check signed shipping papers.')
+    # JSON timestamps carry an offset. Compare instants, since a session can use a different zone.
+    try:
+        raw = record.get('occurred_at')
+        occurred = datetime.fromisoformat(raw) if raw else None
+        if occurred:
+            occurred.astimezone(ZoneInfo('America/New_York'))  # reject dates outside the local range
+        if (occurred is not None and occurred.tzinfo is None) or (occurred is None and original_time is not None):
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        occurred = None
+        checks.append('Check the amended shipment time.')
+    try:
+        day = date.fromisoformat(record.get('business_date'))
+        if day == original_day and occurred and occurred != original_time:
+            day = occurred.astimezone(ZoneInfo('America/New_York')).date()
+    except (TypeError, ValueError, OverflowError):
+        day = None
+        checks.append('Check the amended shipment date.')
+    row['business_date'] = day
+    if api is not None:
+        row['entered_at'] = row['shipped_at']
+        row.update(api._trace_stamp('shipped', occurred))
+        if row['shipped_date'] != (day.isoformat() if day else None):
+            row['shipped_date'] = day.isoformat() if day else None
+            row['shipped_time'] = None
+    if checks:
+        row.update(review_required=True, review_reasons=checks, recipient_unresolved=ambiguous)
+    return row
 
 
 def forward(cur, lot_id, api, corrections=None):
@@ -156,31 +241,41 @@ def forward(cur, lot_id, api, corrections=None):
     cur.execute("""
         WITH shipped AS MATERIALIZED (
             SELECT i.lot_id,t.id AS transaction_id,t.timestamp AS shipped_at,
+                   t.effective_record AS shipment_record,t.business_date AS original_day,t.occurred_at AS original_time,
                    t.customer_name,t.order_reference,t.bol_reference,i.product_id,-SUM(i.quantity_lb) AS quantity_lb
             FROM ledger_current_transactions t
             JOIN ledger_current_transaction_lines i ON i.transaction_id=t.id
             WHERE t.effective_status='posted' AND t.type='ship' AND i.quantity_lb<0 AND i.lot_id=ANY(%s)
-            GROUP BY i.lot_id,t.id,t.timestamp,t.customer_name,t.order_reference,t.bol_reference,i.product_id
+            GROUP BY i.lot_id,t.id,t.timestamp,t.effective_record,t.business_date,t.occurred_at,t.customer_name,t.order_reference,t.bol_reference,i.product_id
         ), order_refs AS (
-            SELECT sos.transaction_id,sol.product_id,so.id AS sales_order_id,so.order_number
+            SELECT sos.transaction_id,sol.product_id,so.id AS sales_order_id,so.order_number,so.customer_id
             FROM sales_order_shipments sos JOIN sales_order_lines sol ON sol.id=sos.sales_order_line_id
             JOIN sales_orders so ON so.id=sol.sales_order_id
             WHERE sos.transaction_id IN (SELECT transaction_id FROM shipped)
             UNION
-            SELECT sl.transaction_id,sl.product_id,so.id,so.order_number
+            SELECT sl.transaction_id,sl.product_id,so.id,so.order_number,so.customer_id
             FROM shipment_lines sl JOIN sales_order_lines sol ON sol.id=sl.sales_order_line_id
             JOIN sales_orders so ON so.id=sol.sales_order_id
             WHERE sl.transaction_id IN (SELECT transaction_id FROM shipped)
         ), orders AS (
-            SELECT transaction_id,product_id,jsonb_agg(jsonb_build_object(
+            SELECT transaction_id,product_id,array_agg(DISTINCT c.name) AS linked_customers,
+                jsonb_agg(jsonb_build_object(
                 'sales_order_id',sales_order_id,'order_number',order_number) ORDER BY sales_order_id) AS sales_orders
-            FROM order_refs GROUP BY transaction_id,product_id
+            FROM order_refs LEFT JOIN customers c ON c.id=order_refs.customer_id GROUP BY transaction_id,product_id
         ), refs AS (
             SELECT transaction_id,product_id,array_agg(DISTINCT shipment_id ORDER BY shipment_id) AS shipment_ids
             FROM shipment_lines WHERE transaction_id IN (SELECT transaction_id FROM shipped)
             GROUP BY transaction_id,product_id
         )
-        SELECT sh.*,COALESCE(o.sales_orders,'[]'::jsonb) AS sales_orders,
+        SELECT sh.*,o.linked_customers,
+               ARRAY(SELECT DISTINCT c.name FROM shipments s JOIN customers c ON c.id=s.customer_id
+                     WHERE s.transaction_id=sh.transaction_id OR s.id=ANY(r.shipment_ids)) AS shipment_customers,
+               CASE WHEN nullif(trim(sh.shipment_record->>'customer_name'),'') IS NULL THEN
+                   EXISTS (SELECT 1 FROM ledger_corrections a WHERE a.target_table='transactions'
+                           AND a.target_id=sh.transaction_id AND a.event_type='amend'
+                           AND (a.previous_values->>'customer_name') IS DISTINCT FROM
+                               (a.replacement_values->>'customer_name')) ELSE false END AS recipient_changed,
+               COALESCE(o.sales_orders,'[]'::jsonb) AS sales_orders,
                COALESCE(r.shipment_ids,'{}'::integer[]) AS shipment_ids
         FROM shipped sh LEFT JOIN orders o USING(transaction_id,product_id)
         LEFT JOIN refs r USING(transaction_id,product_id)
@@ -191,7 +286,7 @@ def forward(cur, lot_id, api, corrections=None):
     for r in cur.fetchall():
         source=r.pop('lot_id')
         r['quantity_lb']=float(r['quantity_lb'])
-        r.update(api._trace_stamp('shipped',r['shipped_at']))
+        apply_shipment_record(r, api)
         recorded_shipments[(source,r['transaction_id'])]=r
         if source in visited:
             shipment=dict(r)

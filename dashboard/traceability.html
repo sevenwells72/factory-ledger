@@ -327,7 +327,7 @@ svg text { font-family: var(--font); }
 <link rel="stylesheet" href="interaction.css?v=2">
   <link rel="stylesheet" href="shell-layout.css?v=7">
 <script src="design-controls.js?v=12"></script>
-<script src="trace-report.js?v=13"></script>
+<script src="trace-report.js?v=14"></script>
 <link rel="stylesheet" href="lot-history.css?v=1">
 <link rel="stylesheet" href="ledger-forms.css?v=18"><script defer src="receipt-shell.js?v=10"></script><link rel="stylesheet" href="wallpaper.css?v=2">
 </head>
@@ -913,7 +913,7 @@ function addCustomerNodes(lotNodeId, shipments, lotId, layer) {
     const c = customers[name] || (customers[name] = { name, totalQty: 0, orders: [], txnIds: [], date: '', notes: '' });
     c.notes += FLTraceReport.marks(sh);
     c.totalQty += sh.quantity_lb;
-    const order = sh.order_number || sh.order_reference;
+    const order = FLTraceReport.references(sh);
     if (order && !c.orders.includes(order)) c.orders.push(order);
     c.txnIds.push(sh.transaction_id);
     c.date = sh.shipped_date;
@@ -987,7 +987,7 @@ function renderCompleteForward(forward, append=false) {
       for (const sh of n.shipments) {
         const sid=`ship-${n.lot_id}-${sh.transaction_id}${sh.corrected ? '-corrected' : ''}`;
         addNode({id:sid,type:'customer',label:sh.customer_name||'Customer not named',
-          sublabel:sh.sales_orders.map(o=>o.order_number).join(', ')||sh.order_reference||'',
+          sublabel:FLTraceReport.references(sh),
           detail:`Txn #${sh.transaction_id} · ${fmtQty(sh.quantity_lb,n.unit)}${FLTraceReport.marks(sh)}`,quantity:sh.quantity_lb,layer:layer+1});
         addLink(id,sid,sh.quantity_lb,'confirmed');
       }
