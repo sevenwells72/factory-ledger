@@ -384,3 +384,50 @@ def test_ordinary_pin_and_fifo_respect_marked_reservation(db_cursor, marked, mon
     main._sales_order_ship_plan(db_cursor, pid, marked_line, 10, require_full=True)
     assert next(l for l in main.available_lots_for_product(db_cursor, pid, ordinary)
                 if l['lot_id'] == eligible['id'])['takeable'] == 0
+
+
+def test_found_regular_oats_follow_make_pack_and_order(client, db_cursor, marked, actors):
+    from tests.test_kosher_oats_guard import _empty
+    from tests.test_write_tickets import commit
+    from fastapi import HTTPException
+    import main
+    import kosher_tiers
+    w, customers = marked
+    actor = actors['floor']['key']
+    season = client.put('/kosher/yashan-seasons', headers=headers(actors['owner']['key']),
+                        json={'seasons': [{'starts_on': '2025-09-25'}], 'note': 'In season throughout this test'})
+    assert season.status_code == 200 and season.json()['in_season']
+    for source in ('reg', 'ek'):
+        _empty(db_cursor, w[source]['id'], w['oats']['id'])
+    payload = {'product_id': w['oats']['id'], 'quantity': 20, 'reason_code': 'physical_count',
+               'occurred_at': main.get_plant_now().isoformat()}
+    ticket = prepare(client, '/inventory/found/prepare', payload, actor)
+    assert ticket['draft']['kosher_tier'] == 'regular'
+    found = commit(client, ticket, actor, acknowledged_warnings=[x['code'] for x in ticket['warnings']])
+    assert found.status_code == 200
+    make = prepare(client, '/make/prepare', make_body(w['regular']), actor)
+    assert oats_lots(make, w) == {found.json()['lot_id']}
+    made = confirmed_commit(client, make, actor).json()
+    pack = pack_body(w, 'regular', 'cns', cases=1, source_lot_ids=[made['lot_id']])
+    packed = confirmed_commit(client, prepare(client, '/pack/prepare', pack, actor), actor).json()
+    output = packed['lot_id']
+    assert {made['lot_id'], output} <= set(kosher_oats.regular_output_ids(db_cursor))
+    pid, lots = w['cns']['id'], [{'lot_id': output}]
+    restricted = customers['Setton Farms']
+    assert not kosher_tiers.sale_lots(db_cursor, pid, lots, customer_id=restricted)
+    assert kosher_tiers.sale_lots(db_cursor, pid, lots, customer_id=customers['Sunshine Bakery']) == lots
+    order, _ = _seed_order(db_cursor, restricted, w['token'], ship_date=day(1))
+    line = _add_line(db_cursor, order, pid, 1)
+    with pytest.raises(HTTPException) as err:
+        main._validate_allocation_addition(db_cursor, {'product_id':pid, 'line_id':line, 'quantity_lb':1},
+                                           1, lot_id=output)
+    assert err.value.detail['error_code'] == 'YOSHON_REQUIRED'
+    with pytest.raises(HTTPException) as err:
+        main._sales_order_ship_plan(db_cursor, pid, line, 1, require_full=True)
+    assert 'regular oats' in err.value.detail['message']
+    with pytest.raises(HTTPException) as manual:
+        main._sales_order_ship_plan(db_cursor, pid, line, 1, require_full=True,
+                                    lot_allocations=[{'lot_id': output, 'quantity_lb': 1}])
+    assert manual.value.detail['error_code'] == 'YOSHON_REQUIRED'
+    _off_season(client, actors)
+    assert kosher_tiers.sale_lots(db_cursor, pid, lots, customer_id=restricted) == lots

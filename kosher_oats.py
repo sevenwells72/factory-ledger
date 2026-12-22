@@ -150,7 +150,7 @@ def _regular_outputs(cur):
     """Positive evidence of regular oats in an in-season Make, including packed descendants.
 
     A stock Make may have no customer until Ship. Do not infer anything from a
-    missing recipe or a finished lot's tier. Every received oats lot recorded as
+    missing recipe or a finished lot's tier. Every controlled oats lot recorded as
     Regular counts, whatever its date (owner, 2026-12-18, issue 433); only Makes
     recorded after migration 126 are judged. A released oats hold clears its own
     Make only. UNION stops at an already visited lot even for reworked stock.
@@ -190,7 +190,6 @@ def _regular_outputs(cur):
               JOIN lots l ON l.id=m.input
               JOIN products p ON p.id=l.product_id AND p.kosher_controlled
              WHERE l.kosher_tier='regular'
-               AND l.entry_source='received'
                AND EXISTS (SELECT 1 FROM yashan_seasons s WHERE s.replaced_at IS NULL
                            AND s.starts_on<=m.made_on AND (s.ends_on IS NULL OR m.made_on<s.ends_on))
                AND NOT EXISTS (SELECT 1 FROM lot_holds h WHERE h.lot_id=m.output
