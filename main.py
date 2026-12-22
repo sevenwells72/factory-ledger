@@ -1710,6 +1710,13 @@ def _shrink_overallocated_products(
 def _coalesce_lot_allocations(cur, product_id: int, source_lot_id: int, target_lot_id: int) -> list:
     """Move live pins to a surviving lot without violating the live unique key."""
     _lock_allocation_product(cur, product_id)
+    # Check both lots under the same locks as Weekly, before moving any pins.
+    pending = stock_counts.staging_reviews(cur, lot_ids=[source_lot_id, target_lot_id])
+    if pending:
+        code = pending[0]['lot_code']
+        stock_counts.fail(409, 'STAGING_RECOUNT_REQUIRED',
+                          f'Check staging and save a whole-lot Count for {code} before merging.',
+                          f'Revisa la preparación y guarda un conteo del lote completo {code} antes de fusionar.')
     cur.execute(
         """SELECT * FROM sales_order_allocations
              WHERE product_id = %s AND lot_id = %s AND status = 'active'

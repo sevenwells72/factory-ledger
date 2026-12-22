@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-22 18:55 — Hold unsupported staging deductions for a whole-lot recount
+- **File(s) changed:** `dashboard/counts.html`, `dashboard/counts.js`, `dashboard/entry.html`, `dashboard/ingredient-staging.js`, `ingredient_staging.py`, `main.py`, `stock_counts.py`, `tests/test_ingredient_staging.js`, `tests/test_ingredient_staging.py`, `tests/test_stock_counts_ui.js`
+- **What changed:** Keep the physical observation when a weekly discrepancy would put a lot below zero. Show a pending review in Counts and defer unsupported adjustments for that lot until a named whole-lot recount, with stale-form, replay, void and lot-merge checks.
+- **Why:** A location count alone cannot establish a whole-lot loss bigger than all recorded inventory. Ordinary, supported differences still post.
+
+---
+
 ## 2026-12-22 18:54 — Use amended shipment details in recall reports
 - **File(s) changed:** `dashboard/lot-history.html`, `dashboard/trace-report.js`, `dashboard/traceability.html`, `lot_trace.py`, `main.py`, `tests/test_lot_history_trace.py`, `tests/test_trace_report.js`, `tests/test_trial_recall.py`, `trial_recall.py`, `wrong_lot.py`, `tests/test_recall_amendments.py`
 - **What changed:** Read corrected customer, shipping paper, reference and plant day on the trace screens, legacy lookups and recall drill. Flag a disputed recipient, preserve explicit clears and show date-only or historical paper discrepancies for review.
