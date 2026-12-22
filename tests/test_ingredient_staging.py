@@ -281,6 +281,17 @@ def test_coconut_trace_keeps_labels_separate(client, floor, actors, db_cursor, c
     assert {r['transaction_id'] for r in recall.json()['possible_staged_batches']} == {done['transaction_id']}
     assert recall.json()['total_exposure_summary']['total_in_production_lb'] == 0
     assert not stage.recall_batches(db_cursor,'NOT-STAGED',None)
+    from tests.test_trace_batch_input_tree import post as trace_post
+    db_cursor.execute('SAVEPOINT staged_recall')
+    trace_post(db_cursor, 'ship', '2026-12-20 15:00',
+               [((coco['batch'], done['lot_id']), -1)], customer_name='Staged buyer')
+    trace_post(db_cursor, 'ship', '2026-12-20 15:00',
+               [((coco['macaroon'], coco['mac']['id']), -1)], customer_name='Unrelated raw buyer')
+    result = client.get('/trace/supplier-lot/ALSO', headers=headers()).json()
+    assert result['total_exposure_summary']['total_shipped_to_customers_lb'] == 0
+    assert [s['customer_name'] for s in result['customer_exposure']['shipments']] == ['Staged buyer']
+    assert result['customer_exposure']['review_required']
+    db_cursor.execute('ROLLBACK TO SAVEPOINT staged_recall')
     report = client.get('/dashboard/api/lot-report/' + done['lot_code'],
                         params={'direction': 'backward', 'product_id': coco['batch']}, headers=headers())
     assert report.status_code == 200, report.text

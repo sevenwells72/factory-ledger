@@ -12011,6 +12011,7 @@ def trace_supplier_lot(supplier_lot_code: str, product_id: Optional[int] = Query
             return {
                 "supplier_lot_code": supplier_lot_code,
                 "matched_internal_lots": results,
+                "customer_exposure": lot_trace.supplier_exposure(cur, matched_lots, possible, sys.modules[__name__]),
                 **({'possible_staged_batches': possible,
                     'staging_assumption': 'First staged, first used is an assumption. Include all labels present.'}
                    if possible else {}),
