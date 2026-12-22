@@ -111,6 +111,17 @@ def test_shipment_reference_fanout_does_not_multiply_ledger_quantity(client,db_c
     [ship]=data['customer_shipments']
     assert ship['shipment_ids']==[sid] and ship['sales_orders']==[{'sales_order_id':oid,'order_number':'LH-ORDER'}]
     assert data['forward_trace']['lots'][0]['shipments']==[ship]
+    import trial_recall
+    for name in ('New receiver', None):
+        main._append_transaction_correction(db_cursor, tid, 'amend', 'check correction',
+                                            {'customer_name': name}, 'test')
+        graph = trace(client, case, 'LH-SHIPPED')['forward_trace']
+        [conflict] = graph['lots'][0]['shipments']
+        assert conflict['customer_name'] == name and conflict['review_required']
+        summary = trial_recall.summarize_forward(db_cursor, graph)
+        [shipment] = summary['shipments']
+        assert shipment['customer'] == name
+        assert trial_recall._unknown_customers([shipment], {})[0]['blocks']
 
 
 @pytest.mark.db

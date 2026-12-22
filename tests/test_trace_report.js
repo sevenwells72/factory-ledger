@@ -117,3 +117,17 @@ test('a re-hold reads as put back on hold by the owner, with the note typed',()=
   assert(!JSON.stringify(section.rows).includes('OWNER_REHOLD'),'never the raw code');
   const html=report.html(data);assert(html.includes('&lt;i&gt;possible')&&!html.includes('<i>possible'),'the note stays text');
 });
+
+
+test('corrected shipment references and review flags survive screen and text',()=>{
+  const data=structuredClone(fixture);
+  data.forward_trace.lots[0].shipments=[{transaction_id:551,customer_name:'Adjusted receiver',
+    shipped_date:'2026-12-01',sales_orders:[{order_number:'Linked order'}],order_reference:'Amended ref',
+    shipment_ids:[911],quantity_lb:10,review_required:true,review_reasons:['Check signed paper']}];
+  const model=report.build(data,'backward');
+  for (const render of [report.text,report.html]) {
+    const result=render(model);
+    for (const phrase of ['Linked order','Amended ref','VERIFY AGAINST SIGNED PAPER','Adjusted receiver','Check signed paper'])
+      assert(result.includes(phrase));
+  }
+});

@@ -11456,6 +11456,7 @@ def trace_batch(lot_code: str, product_id: Optional[int] = Query(None), _: bool 
                 SELECT t.id as transaction_id, t.timestamp as shipped_at,
                        ABS(tl.quantity_lb) as quantity_lb,
                        t.customer_name, t.order_reference, t.bol_reference,
+               """ + lot_trace.SHIPMENT_FIELDS + """
                        so.id as sales_order_id,
                        so.order_number,
                        s.id as shipment_id
@@ -11476,20 +11477,9 @@ def trace_batch(lot_code: str, product_id: Optional[int] = Query(None), _: bool 
 
             customer_shipments = []
             for sh in shipment_rows:
-                sh_date, sh_time = format_timestamp(sh['shipped_at'])
-                customer_shipments.append({
-                    "transaction_id": sh['transaction_id'],
-                    "bol_reference": sh['bol_reference'],
-                    "shipped_at": sh['shipped_at'].isoformat() if sh['shipped_at'] else None,
-                    "shipped_date": sh_date,
-                    "shipped_time": sh_time,
-                    "quantity_lb": float(sh['quantity_lb']),
-                    "customer_name": sh['customer_name'],
-                    "order_reference": sh['order_reference'],
-                    "sales_order_id": sh['sales_order_id'],
-                    "order_number": sh['order_number'],
-                    "shipment_id": sh['shipment_id']
-                })
+                lot_trace.apply_shipment_record(sh, sys.modules[__name__])
+                sh['quantity_lb'] = float(sh['quantity_lb'])
+                customer_shipments.append(sh)
 
             total_shipped = sum(s['quantity_lb'] for s in customer_shipments)
 
@@ -11613,6 +11603,7 @@ def _trace_ingredient_backward(cur, lot_row, corrections=True):
         SELECT t.id as transaction_id, t.timestamp as shipped_at,
                ABS(tl.quantity_lb) as quantity_lb,
                t.customer_name, t.order_reference, t.bol_reference,
+               """ + lot_trace.SHIPMENT_FIELDS + """
                so.id as sales_order_id,
                so.order_number,
                s.id as shipment_id
@@ -11633,20 +11624,9 @@ def _trace_ingredient_backward(cur, lot_row, corrections=True):
 
     shipments_out = []
     for sh in shipments:
-        sh_date, sh_time = format_timestamp(sh['shipped_at'])
-        shipments_out.append({
-            "transaction_id": sh['transaction_id'],
-            "bol_reference": sh['bol_reference'],
-            "shipped_at": sh['shipped_at'].isoformat() if sh['shipped_at'] else None,
-            "shipped_date": sh_date,
-            "shipped_time": sh_time,
-            "quantity_lb": float(sh['quantity_lb']),
-            "customer_name": sh['customer_name'],
-            "order_reference": sh['order_reference'],
-            "sales_order_id": sh['sales_order_id'],
-            "order_number": sh['order_number'],
-            "shipment_id": sh['shipment_id']
-        })
+        lot_trace.apply_shipment_record(sh, sys.modules[__name__])
+        sh['quantity_lb'] = float(sh['quantity_lb'])
+        shipments_out.append(sh)
 
     total_shipped = sum(s['quantity_lb'] for s in shipments_out)
 
@@ -11762,6 +11742,7 @@ def trace_ingredient(lot_code: str, product_id: Optional[int] = Query(None), _: 
                 SELECT t.id as transaction_id, t.timestamp as shipped_at,
                        ABS(tl.quantity_lb) as quantity_lb,
                        t.customer_name, t.order_reference, t.bol_reference,
+               """ + lot_trace.SHIPMENT_FIELDS + """
                        so.id as sales_order_id,
                        so.order_number,
                        s.id as shipment_id
@@ -11782,20 +11763,9 @@ def trace_ingredient(lot_code: str, product_id: Optional[int] = Query(None), _: 
 
             direct_shipments = []
             for sh in shipments:
-                sh_date, sh_time = format_timestamp(sh['shipped_at'])
-                direct_shipments.append({
-                    "transaction_id": sh['transaction_id'],
-                    "bol_reference": sh['bol_reference'],
-                    "shipped_at": sh['shipped_at'].isoformat() if sh['shipped_at'] else None,
-                    "shipped_date": sh_date,
-                    "shipped_time": sh_time,
-                    "quantity_lb": float(sh['quantity_lb']),
-                    "customer_name": sh['customer_name'],
-                    "order_reference": sh['order_reference'],
-                    "sales_order_id": sh['sales_order_id'],
-                    "order_number": sh['order_number'],
-                    "shipment_id": sh['shipment_id']
-                })
+                lot_trace.apply_shipment_record(sh, sys.modules[__name__])
+                sh['quantity_lb'] = float(sh['quantity_lb'])
+                direct_shipments.append(sh)
 
             total_shipped = sum(s['quantity_lb'] for s in direct_shipments)
 
@@ -11954,6 +11924,7 @@ def trace_supplier_lot(supplier_lot_code: str, product_id: Optional[int] = Query
                     SELECT t.id as transaction_id, t.timestamp as shipped_at,
                            ABS(tl.quantity_lb) as quantity_lb,
                            t.customer_name, t.order_reference, t.bol_reference,
+                           """ + lot_trace.SHIPMENT_FIELDS + """
                            so.order_number
                     FROM ledger_current_transaction_lines tl
                     JOIN ledger_current_transactions t ON t.id = tl.transaction_id
@@ -11969,17 +11940,9 @@ def trace_supplier_lot(supplier_lot_code: str, product_id: Optional[int] = Query
                 shipments = cur.fetchall()
                 customer_shipments = []
                 for sh in shipments:
-                    sh_date, sh_time = format_timestamp(sh['shipped_at'])
-                    customer_shipments.append({
-                        "transaction_id": sh['transaction_id'],
-                        "bol_reference": sh['bol_reference'],
-                        "shipped_at": sh['shipped_at'].isoformat() if sh['shipped_at'] else None,
-                        "shipped_date": sh_date,
-                        "shipped_time": sh_time,
-                        "quantity_lb": float(sh['quantity_lb']),
-                        "customer_name": sh['customer_name'],
-                        "order_number": sh['order_number']
-                    })
+                    lot_trace.apply_shipment_record(sh, sys.modules[__name__])
+                    sh['quantity_lb'] = float(sh['quantity_lb'])
+                    customer_shipments.append(sh)
                 lot_shipped_total = sum(s['quantity_lb'] for s in customer_shipments)
 
                 # A pooled internal lot can have more than one source for the searched code.

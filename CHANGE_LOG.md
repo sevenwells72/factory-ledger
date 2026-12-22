@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-22 18:54 — Use amended shipment details in recall reports
+- **File(s) changed:** `dashboard/lot-history.html`, `dashboard/trace-report.js`, `dashboard/traceability.html`, `lot_trace.py`, `main.py`, `tests/test_lot_history_trace.py`, `tests/test_trace_report.js`, `tests/test_trial_recall.py`, `trial_recall.py`, `wrong_lot.py`, `tests/test_recall_amendments.py`
+- **What changed:** Read corrected customer, shipping paper, reference and plant day on the trace screens, legacy lookups and recall drill. Flag a disputed recipient, preserve explicit clears and show date-only or historical paper discrepancies for review.
+- **Why:** The current ledger view keeps original columns alongside amendments. Filtering voids alone left recipients stale.
+
+---
+
 ## 2026-12-22 18:50 — Require a fresh shipping review when the order customer changes
 - **File(s) changed:** `ship_tickets.py`, `tests/test_ship_tickets.py`
 - **What changed:** Compare the saved customer ID with the locked order before allocating a receipt or posting inventory. Missing review IDs require a new draft.
