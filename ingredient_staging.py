@@ -238,12 +238,23 @@ class Count(BaseModel, extra='forbid'):
     differences: list[Difference]
 
 
-def snapshot(rows, reviews=()):
+def snapshot(rows, reviews=(), *, cur=None):
     from hashlib import sha256
     text = '|'.join(f"{r['id']}={r['remaining']}" for r in rows)
     # A full Count can turn the very same staging change into a second debit
     # or credit, even if nothing has moved in staging since the form opened.
     text += ''.join(f"|review:{r['count_id']}:{r['lot_id']}:{r['resolved_by_count']}" for r in reviews)
+    if cur is not None:
+        # Include ordinary whole-lot counts too, even a match with no posting.
+        # Weekly can add a previously unstaged ingredient, so cover every lot.
+        cur.execute("""SELECT c.id,ct.effective_status FROM stock_counts c
+            JOIN products p ON p.id=c.product_id
+            LEFT JOIN transactions t ON t.id=c.transaction_id
+            LEFT JOIN ledger_current_transactions ct ON ct.id=c.transaction_id
+            WHERE p.type='ingredient' AND (c.client_request_id IS NOT NULL
+                OR (t.reason_code='stock_count' AND t.ticket_id IS NOT NULL))
+            ORDER BY c.id""")
+        text += ''.join(f"|count:{r['id']}:{r['effective_status']}" for r in cur.fetchall())
     return sha256(text.encode()).hexdigest()
 
 
@@ -332,7 +343,7 @@ def weekly(api, cur, request, req, actor):
         raise HTTPException(409, 'Choose an ingredient lot.')
     current = layers(cur)
     reviews = stock_counts.staging_reviews(cur, 'all')
-    if req.snapshot != snapshot(current, reviews):
+    if req.snapshot != snapshot(current, reviews, cur=cur):
         raise HTTPException(409, 'Staging or a count changed. Refresh and check the differences.')
     expected = {}
     by_label = {}
@@ -494,6 +505,7 @@ def register_routes(app, api):
                 last, since = latest['day'], latest['stamp']
             reviews = stock_counts.staging_reviews(cur, 'all') if enabled else []
             current = layers(cur)
+            shown = snapshot(current, reviews, cur=cur if enabled else None)
             balances = {}
             codes = {}
             for row in current:
@@ -521,7 +533,7 @@ def register_routes(app, api):
             describe_lots(cur, lots)
             return {'bag_checks': labels and coconut_containers.checks_enabled(cur),
                     'faults': faults(cur),
-                    'differences': differences(cur, since), 'snapshot': snapshot(current, reviews), 'available': True, 'labels': labels,
+                    'differences': differences(cur, since), 'snapshot': shown, 'available': True, 'labels': labels,
                     'can_stage': allowed, 'counting': enabled, 'last_count': last, 'lots': lots}
 
     @app.post('/ingredient-staging', include_in_schema=False)

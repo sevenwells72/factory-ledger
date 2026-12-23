@@ -282,6 +282,27 @@ def staging_reviews(cur, show='open', *, lot_ids=None, count_id=None):
     return [dict(row) for row in cur.fetchall()]
 
 
+def check_merged_recount_void(cur, transaction_id):
+    """Check the proposed void under the product locks, before committing it.
+    A second valid whole-lot count can still keep the review closed."""
+    cur.execute("SELECT to_regclass('staging_counts') AS relation")
+    if not cur.fetchone()['relation']:
+        return
+    # A voided Make can restore staged pounds above the whole-lot count.
+    # Its staging draws still name the original lots even after a merge.
+    cur.execute("""SELECT c.lot_id FROM stock_counts c JOIN lots l ON l.id=c.lot_id
+        JOIN transactions t ON t.id=c.transaction_id
+        WHERE c.transaction_id=%s AND l.status='merged'
+          AND t.reason_code='stock_count' AND t.ticket_id IS NOT NULL
+        UNION SELECT i.lot_id FROM ingredient_staging i JOIN lots l ON l.id=i.lot_id
+        WHERE i.transaction_id=%s AND i.kind='use' AND l.status='merged'""", (transaction_id, transaction_id))
+    original = [r['lot_id'] for r in cur.fetchall()]
+    if original and staging_reviews(cur, lot_ids=original):
+        fail(409, 'STAGING_RECOUNT_MERGED',
+             'Voiding this entry would reopen a staging review on a merged lot. Count the surviving lot instead.',
+             'Anular este registro reabriría una revisión de preparación de un lote fusionado. Cuenta el lote que quedó.')
+
+
 def batches(cur, count_id, limit=200):
     """Every make or pack that used the item between the count before and this count. The count before is
     this lot's own earlier count, or the last one of the item on an earlier day, whichever is later."""
