@@ -90,3 +90,34 @@ test('the lot list shows only lots with pounds in the book or in staging; a sear
     assert.deepEqual(await values(),['','1','4']);
   } finally { await browser.close(); }
 });
+
+test('weekly count receipt distinguishes saved staging from an unposted change',async()=>{
+  const browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL || 'chrome'});
+  try {
+    const page=await browser.newPage({viewport:{width:390,height:844}});
+    await page.route('http://localhost/**',r=>r.fulfill({contentType:'text/html',body:'<main></main>'}));
+    await page.goto('http://localhost/');
+    await page.addScriptTag({path:'dashboard/ingredient-staging.js'});
+    await page.evaluate(()=>window.ingredientStaging({
+      el(tag,text,parent){
+        const node=document.createElement(tag);
+        node.textContent=text||'';
+        parent.append(node);
+        return node;
+      },
+      t:en=>en,
+      async request(path,body){
+        if(body)return {id:17,pending_lot_ids:[5]};
+        return {available:true,can_stage:true,counting:true,snapshot:'shown',
+          lots:[{name:'Oats',id:5,lot_code:'YY',staged_lb:20,book_lb:5}]};
+      }
+    },document.querySelector('main'),()=>{}));
+    await page.getByText('Ingredient staging',{exact:true}).click();
+    await page.getByText('Weekly count',{exact:true}).click();
+    await page.getByLabel('Actual lb').fill('0');
+    await page.getByLabel('Reason for difference').fill('Empty shelf');
+    await page.getByText('Save weekly count').click();
+    assert.equal(await page.getByRole('link',{name:'Open Counts'}).getAttribute('href'),'counts.html');
+    assert.match(await page.getByRole('status').textContent(),/Saved count #17.*Stock unchanged.*Oats · YY/);
+  } finally {await browser.close();}
+});

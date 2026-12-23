@@ -22,6 +22,25 @@
     if(found.batches.some(b=>b.entered_after_count))line(host,'A batch entered after the count took its ingredients out of the corrected amount. Count this item again.','Una producción registrada después del conteo descontó sus ingredientes de la cantidad ya corregida. Cuenta este artículo otra vez.').dataset.late='';
     if(found.more)line(host,'Only the newest 200 are shown.','Solo se muestran las 200 más recientes.');}
 
+  function stagingReview(r){
+    const card=ui.el('article',undefined,content);
+    card.className='notice-item '+(r.resolved_by_count?'read':'unread');
+    ui.el('h2',r.item+' · '+r.lot_code,card);
+    line(card,'Staging count #'+r.count_id+' · '+when(r.recorded_at)+' · '+r.counted_by,
+      'Conteo de preparación #'+r.count_id+' · '+when(r.recorded_at)+' · '+r.counted_by);
+    line(card,'Staged '+lb(r.staged_lb)+' · found '+lb(r.observed_lb)+' · '+r.reason,
+      'En preparación '+lb(r.staged_lb)+' · se encontró '+lb(r.observed_lb)+' · '+r.reason);
+    line(card,'Whole lot in FL at the time '+lb(r.book_lb)+' · change not posted '+lb(r.delta_lb,true),
+      'Lote completo en FL en ese momento '+lb(r.book_lb)+' · cambio sin aplicar '+lb(r.delta_lb,true));
+    if(r.resolved_by_count){
+      line(card,'Resolved by whole-lot count #'+r.resolved_by_count,'Resuelto por conteo del lote completo #'+r.resolved_by_count);
+      return;
+    }
+    line(card,'Pending. First check Weekly count and correct the staging amount if needed. It cannot exceed the whole lot. Then count storage and staging together. Save the total even if it matches FL.',
+      'Pendiente. Primero revisa el conteo semanal y corrige la cantidad en preparación si hace falta. No puede superar el lote completo. Luego cuenta el almacén y la preparación juntos. Guarda el total aunque coincida con FL.');
+    ui.el('a',ui.t('Record a whole-lot count','Registrar un conteo del lote completo'),card).href='entry.html?action=count';
+  }
+
   function count(c){
     const card=ui.el('article',undefined,content);card.className='notice-item '+(c.status==='not_reviewed'?'unread':'read');card.dataset.countId=c.id;
     ui.el('h2',c.item+' · '+lb(c.difference_lb,true),card);
@@ -51,7 +70,9 @@
     const refresh=ui.el('button',ui.t('Refresh','Actualizar'),bar);refresh.type='button';refresh.onclick=()=>{opened.clear();load();};
     const toggle=ui.el('button',show==='open'?ui.t('Show every count','Mostrar todos los conteos'):ui.t('Show only what is not reviewed','Mostrar solo lo que falta revisar'),bar);toggle.type='button';toggle.dataset.toggleShow='';
     toggle.onclick=()=>{show=show==='open'?'all':'open';opened.clear();load();};
-    if(!data.counts.length)ui.el('p',show==='open'?ui.t('Nothing to review.','Nada que revisar.'):ui.t('No counts yet.','Aún no hay conteos.'),content);
+    const reviews=data.staging_reviews||[];
+    reviews.forEach(stagingReview);
+    if(!data.counts.length&&!reviews.length)ui.el('p',show==='open'?ui.t('Nothing to review.','Nada que revisar.'):ui.t('No counts yet.','Aún no hay conteos.'),content);
     [...data.counts].sort((a,b)=>show==='open'?Number(b.flagged)-Number(a.flagged):0).forEach(count);}
   async function load(){const mine=++revision;try{const r=await ui.request('/stock-counts?show='+show);if(mine!==revision)return;data=r;document.getElementById('notice').hidden=true;render();}
     catch(error){if(mine===revision){data=null;render();ui.failure(error);}}}
