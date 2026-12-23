@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-23 13:57 — Released pull request 505 (side menu English only); changelog row 445
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** Added row 445 for the production release of pull request 505 (main 71b7999f, Netlify only). Row 444 stays reserved for pull request 499.
+- **Why:** Release record required after a go-live
+
+---
+
 ## 2026-12-23 13:39 — Dashboard side menu is English only
 - **File(s) changed:** `dashboard/index.html`
 - **What changed:** Removed the Spanish half of every label, hover title and screen-reader label in the dashboard side menu. Links, badges and sign-in gating unchanged. Other pages keep their EN/ES button.
