@@ -135,8 +135,44 @@ def office_chat(client, actors):
     return r.json()['session_id'], h
 
 
+@pytest.mark.parametrize('text', [
+    'Create an order for Setton Farms, purchase order 4512, 20 cases Classic Granola 25 lb',
+    'Crea un pedido para Setton Farms, pedido de compra 4512, 20 cajas Classic Granola 25 lb',
+    'New order for Restaurant Depot, purchase order number 88123: 40 cases CQ granola',
+    'Nuevo pedido para Restaurant Depot, pedido de compra número 88123: 40 cajas CQ granola',
+    'Crea un pedido para Setton, pedido de compra 4512, 20 cajas',
+    'Create an order for Setton, purchase order 4512, 20 cases',
+    'Create a purchase order for customer Setton Farms',
+    'Crea un pedido de compra para el cliente Setton',
+])
+def test_customer_purchase_reference_continues_to_sales_order_creation(text):
+    assert office_handoff(text) is None
+
+
+@pytest.mark.parametrize('text,action,code', [
+    ('Cancel SO-261201-001, customer purchase order 4512', 'cancel_order', 'SO-261201-001'),
+    ('Cancela SO-261201-001, pedido de compra del cliente 4512', 'cancel_order', 'SO-261201-001'),
+    ('Change the date on SO-261201-001 purchase order 4512 to Friday', 'update_order_line', 'SO-261201-001'),
+    ('Cambia la fecha de SO-261201-001 pedido de compra 4512 al viernes', 'update_order_line', 'SO-261201-001'),
+    ('Cancel customer purchase order 4512', 'cancel_order', None),
+    ('Cancela el pedido de compra del cliente 4512', 'cancel_order', None),
+])
+def test_customer_purchase_reference_keeps_office_action_and_sales_order(text, action, code):
+    result = office_handoff(text, 'es' if 'pedido' in text else 'en')
+    expected = '/dashboard/office.html?action=' + action
+    if code:
+        expected += '&order=' + code
+    assert result['actions'][0]['href'] == expected
+
+
 @pytest.mark.parametrize('text,step,label', [
     ('Create a purchase order', 'New purchase order', 'Purchase orders'),
+    ('New purchase order', 'New purchase order', 'Purchase orders'),
+    ('Nuevo pedido de compra', 'Nuevo pedido de compra', 'Pedidos de compra'),
+    ('Cancel purchase order TEST-DEC23', 'Cancel order', 'Purchase orders'),
+    ('Cancela el pedido de compra TEST-DEC23', 'Cancelar pedido', 'Pedidos de compra'),
+    ('Edit purchase order TEST-DEC23', 'Edit order', 'Purchase orders'),
+    ('Edita el pedido de compra TEST-DEC23', 'Editar pedido', 'Pedidos de compra'),
     ('Change purchase order 123', 'Edit order', 'Purchase orders'),
     ('Cancel purchase order 123', 'Cancel order', 'Purchase orders'),
     ('Crea un pedido de compra', 'Nuevo pedido de compra', 'Pedidos de compra'),

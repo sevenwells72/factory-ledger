@@ -94,17 +94,20 @@ def office_handoff(text, language='en'):
     es = language == 'es'
     text = normalize_order_code(text)
     words = plain_words(text)
-    create = re.search(r'\b(?:create|add|new|crea(?:r|lo|la)?|agrega(?:r|lo|la)?|anad[ea](?:lo|la)?|anadir|nueva|nuevo|registra(?:r|lo|la)?)\b', words)
-    # A supplier reference is not a sales order ID. Let the user choose the
-    # purchase order on its own page, even if the message includes a number.
-    if re.search(r'\b(?:purchase\s+orders?|pedidos?\s+de\s+compra)\b', words):
+    create_verb = r'(?:create|add|new|crea(?:r|lo|la)?|agrega(?:r|lo|la)?|anad[ea](?:lo|la)?|anadir|nueva|nuevo|registra(?:r|lo|la)?)'
+    # A customer order may mention the customer's purchase order number.
+    # Keep explicit sales references on the existing sales and Office paths.
+    sales = re.search(r'\b(?:so-\w+|customers?|clientes?)\b', words)
+    purchase = r'(?:purchase\s+orders?|pedidos?\s+de\s+compra)\b'
+    if not sales and re.search(r'\b' + purchase, words):
         if re.search(r'\b(?:' + ORDER_END['cancel_order'] + r')\b', words):
             message = ('Abra el pedido de compra y elija Cancelar pedido.' if es else
                        'Open the purchase order and choose Cancel order.')
         elif re.search(r'\b(?:change|update|modify|edit|(?:cambi|modific|edit|actualiz)(?:a|ar|e)|modifique)\b', words):
             message = ('Abra el pedido de compra y elija Editar pedido.' if es else
                        'Open the purchase order and choose Edit order.')
-        elif create or re.search(r'\b(?:cree|agregue|registre)\b', words):
+        elif re.search(r'\b(?:' + create_verb + r'|cree|agregue|registre)\s+'
+                       r'(?:(?:a|the|un|el|una|la)\s+)?' + purchase, words):
             message = ('En Pedidos de compra, elija Nuevo pedido de compra.' if es else
                        'In Purchase orders, choose New purchase order.')
         else:
@@ -129,6 +132,7 @@ def office_handoff(text, language='en'):
     expected = re.search(r'\b(?:expected deliver(?:y|ies)|expected receipt|entrega esperada|entregas esperadas)\b', words)
     future = re.search(r'\b(?:is sending|will send|will deliver|is delivering|esta enviando|va a enviar|enviara|va a entregar|entregara|va a mandar|mandara)\b', words)
     goods = re.search(r'\b(?:cases?|cajas?|bags?|bolsas?|lb|lbs|pounds?|libras?|pallets?|tarimas?)\b', words)
+    create = re.search(r'\b' + create_verb + r'\b', words)
     if (expected and create) or (future and goods):
         return {'kind': 'handoff', 'message': ('Cree el pedido de compra en la pantalla Oficina.' if es else
             'Create the purchase order on the Office screen.'), 'actions': [{
