@@ -10951,6 +10951,8 @@ def _append_transaction_correction(
                 [int(row["product_id"]) for row in cur.fetchall()],
                 operator_id,
             )
+            if transaction["type"] in ("adjust", "make"):
+                stock_counts.check_merged_recount_void(cur, transaction_id)
     elif event_type == "restore" and transaction["type"] == "ship":
         result["allocations_reshipped"] = _restore_ship_allocations(
             cur, transaction_id, operator_id, prepared_restore

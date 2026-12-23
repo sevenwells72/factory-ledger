@@ -988,3 +988,60 @@ def test_merge_waits_for_whole_lot_count_on_either_lot(client, floor, actors, it
     assert client.post('/admin/lots/merge', json=data, headers=owner).status_code == 200
     assert main.lot_on_hand(db_cursor, data['target_lot_id']) == 4
     assert not client.get('/stock-counts', headers=headers(floor)).json()['staging_reviews']
+
+
+@pytest.mark.parametrize('matched', [False, True])
+def test_whole_count_invalidates_weekly_draft_even_without_pending_review(client, floor, items, db_cursor, matched):
+    from tests.test_stock_counts import count, same
+
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    post(client, floor, movement(items, 20))
+    data = weekly_draft(client, floor, items, 10)
+    if matched:
+        assert same(client, items, 100).status_code == 201
+    else:
+        count(client, items, 90, floor)
+    result = client.post('/ingredient-staging/count', headers=headers(floor), json=data)
+    assert main.lot_on_hand(db_cursor, items['ingredient']['lot_id']) == (100 if matched else 90)
+    assert result.status_code == 409
+    assert sum(r['remaining'] for r in stage.layers(db_cursor)) == 20
+
+
+@pytest.mark.parametrize('via_corrections', [False, True])
+@pytest.mark.parametrize('void_target', ['count', 'make'])
+def test_void_cannot_reopen_staging_review_on_merged_source(client, floor, actors, items, db_cursor,
+                                                           via_corrections, void_target):
+    from tests.test_stock_counts import count, same
+
+    db_cursor.execute(Path('migrations/161_staging_counts.sql').read_text())
+    set_ingredient_book(db_cursor, items, 15 if void_target == 'make' else 5)
+    post(client, floor, movement(items, 20))
+    if void_target == 'make':
+        done = commit(client, prepare(client, 'make', body('make', items), floor), floor).json()
+        assert sum(r['remaining'] for r in stage.layers(db_cursor)) == 10
+    staging_count(client, floor, items, db_cursor, 0)
+    assert client.get('/stock-counts', headers=headers(floor)).json()['staging_reviews']
+    if void_target == 'make':
+        assert same(client, items, 5).status_code == 201
+        expected = 5
+    else:
+        _, done = count(client, items, 4, floor)
+        expected = 4
+    txn = done['transaction_id']
+    db_cursor.execute('INSERT INTO lots(product_id,lot_code) VALUES (%s,%s) RETURNING id',
+                      (items['ingredient']['id'], uuid4().hex.upper()))
+    survivor = db_cursor.fetchone()['id']
+    merge = dict(source_lot_id=items['ingredient']['lot_id'], target_lot_id=survivor,
+                 reason='Two labels on the same shelf')
+    owner = headers(actors['owner']['key'])
+    assert client.post('/admin/lots/merge', json=merge, headers=owner).status_code == 200
+    if via_corrections:
+        result = client.post(f'/records/transactions/{txn}/corrections',
+                             json={'event_type': 'void', 'reason': 'Wrong quantity'}, headers=owner)
+    else:
+        result = client.post(f'/void/{txn}', json={'reason': 'Wrong quantity'}, headers=owner)
+    assert not client.get('/stock-counts', headers=headers(floor)).json()['staging_reviews']
+    assert result.status_code == 409 and 'STAGING_RECOUNT_MERGED' in result.text
+    assert main.lot_on_hand(db_cursor, survivor) == expected
+    assert not stage.layers(db_cursor)
+    assert same(client, {'ingredient': {'lot_id': survivor}}, expected).status_code == 201
