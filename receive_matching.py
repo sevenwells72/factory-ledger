@@ -103,8 +103,8 @@ def refuse_before(cur, payload):
 
 def require_oats_mark(cur):
     if not active(cur):
-        _fail(422, 'ORDER_OATS_MARK_UNAVAILABLE', 'Marking an order Regular or Yoshon is not switched on yet.',
-              'Marcar un pedido como Regular o Yoshon aún no está activado.')
+        _fail(422, 'ORDER_OATS_MARK_UNAVAILABLE', 'Marking a purchase order Regular or Yoshon is not switched on yet.',
+              'Marcar un pedido de compra como Regular o Yoshon aún no está activado.')
 
 
 def check_note(payload):
@@ -190,19 +190,19 @@ def choose(cur, payload, product_id, supplier_id):
     A picked order wins; otherwise a typed PO number that matches exactly one open
     order of this supplier for this product; otherwise unmatched."""
     if payload.get('order_id') is not None and payload.get('no_order_match'):
-        _fail(422, 'ORDER_CHOICE_AMBIGUOUS', 'Pick an order OR "None of these", not both. Nothing was recorded.',
-              'Elige un pedido O "Ninguno de estos", no ambos. No se registró nada.')
+        _fail(422, 'ORDER_CHOICE_AMBIGUOUS', 'Pick a purchase order OR "None of these", not both. Nothing was recorded.',
+              'Elige un pedido de compra O "Ninguno de estos", no ambos. No se registró nada.')
     if payload.get('order_id') is not None:
         supplier_joins.query(cur, 'SELECT id,status,product_id,fl_supplier_id(supplier_id) AS supplier_id FROM expected_receipts WHERE id=%s', (payload['order_id'],))
         row = cur.fetchone()
         if not row or row['status'] != 'open' or row['supplier_id'] != supplier_id:
             _fail(422, 'ORDER_NOT_OPEN_FOR_SUPPLIER',
-                  'That order is not an open order of this supplier. Pick another or "None of these". Nothing was recorded.',
-                  'Ese pedido no es un pedido abierto de este proveedor. Elige otro o "Ninguno de estos". No se registró nada.')
+                  'This supplier has no such open purchase order. Pick another or "None of these". Nothing was recorded.',
+                  'Este proveedor no tiene ese pedido de compra abierto. Elige otro o "Ninguno de estos". No se registró nada.')
         if row['product_id'] != product_id:
             _fail(422, 'ORDER_PRODUCT_MISMATCH',
-                  'That order is for another item. Pick the order line for this item, or "None of these". Nothing was recorded.',
-                  'Ese pedido es de otro artículo. Elige la línea de este artículo, o "Ninguno de estos". No se registró nada.')
+                  'That purchase order is for another item. Pick the line for this item, or "None of these". Nothing was recorded.',
+                  'Ese pedido de compra es de otro artículo. Elige la línea de este artículo, o "Ninguno de estos". No se registró nada.')
         ids, _ = purchase_oats(cur, [row['id']], payload.get('oats_kind'), picked=True)
         return (ids[0] if len(ids)==1 else None), 'picked'
     # "None of these" is Arturo's explicit choice: it wins over a typed PO (kept as evidence).
@@ -226,13 +226,13 @@ def draft_info(cur, payload, er_id, how, *, oats_kind=None, photos=()):
             en = 'No open line has this oats mark. FL will save the delivery unmatched and leave the other line open.'
             es = 'Ninguna línea abierta tiene esta marca de avena. FL guardará la entrega sin vincular y dejará abierta la otra línea.'
         elif how == 'po_number':
-            en = (f'No open order of this supplier for this item has PO {po}. FL will save the delivery as '
-                  'unmatched and tell Luz; she links it to its order.')
-            es = (f'Ningún pedido abierto de este proveedor para este artículo tiene el PO {po}. FL guardará la '
-                  'entrega sin pedido y avisará a Luz; ella la vinculará a su pedido.')
+            en = (f'No open purchase order of this supplier for this item has PO {po}. FL will save the delivery as '
+                  'unmatched and tell Luz; she links it to its purchase order.')
+            es = (f'Ningún pedido de compra abierto de este proveedor para este artículo tiene el PO {po}. FL guardará la '
+                  'entrega sin vincular y avisará a Luz para que la vincule al pedido de compra.')
         else:
-            en = 'No order chosen. FL will save the delivery as unmatched and tell Luz; she links it to its order.'
-            es = 'No se eligió pedido. FL guardará la entrega sin pedido y avisará a Luz; ella la vinculará a su pedido.'
+            en = 'No purchase order chosen. FL will save the delivery as unmatched and tell Luz; she links it to its purchase order.'
+            es = 'No se eligió pedido de compra. FL guardará la entrega sin vincular y avisará a Luz para que la vincule al pedido de compra.'
         warnings.append({'code': 'DELIVERY_UNMATCHED', 'message': en, 'message_es': es, 'requires_ack': False})
     if notice_id:
         cur.execute('SELECT oats_kind FROM expected_receipts WHERE id=%s', (notice_id,))
@@ -240,9 +240,9 @@ def draft_info(cur, payload, er_id, how, *, oats_kind=None, photos=()):
         marked = row and row.get('oats_kind')
         if marked and oats_kind and marked != oats_kind:
             warnings.append({'code': 'ORDER_OATS_DIFFERENT', 'requires_ack': False,
-                             'message': f'The order says {_oats(marked)}; the delivery says {_oats(oats_kind)}. FL keeps the '
+                             'message': f'The purchase order says {_oats(marked)}; the delivery says {_oats(oats_kind)}. FL keeps the '
                                         'choice and tells Luz and Michael.',
-                             'message_es': f'El pedido dice {_oats(marked)}; la entrega dice {_oats(oats_kind)}. FL guarda la '
+                             'message_es': f'El pedido de compra dice {_oats(marked)}; la entrega dice {_oats(oats_kind)}. FL guarda la '
                                            'elección y avisa a Luz y a Michael.'})
     note = clean(payload.get('no_paperwork_note'))
     has_bol = any(_image(p) and p.get('kind') == 'bol' for p in photos)
@@ -345,12 +345,12 @@ def after_receive(api, cur, *, transaction_id, ticket_id, receipt_number, produc
         dicho = f'PO escrito: {po}. ' if po else ''
         person_notices.notify(api, cur, to=['Luz'], kind='unmatched_delivery',
                               source_key=f'unmatched_delivery:{transaction_id}',
-                              subject=f'Delivery not matched to an order: {what}',
-                              body=f'{said}This delivery is saved and usable, but not linked to an order. '
+                              subject=f'Delivery not matched to a purchase order: {what}',
+                              body=f'{said}This delivery is saved and usable, but not linked to a purchase order. '
                                    f'Lot {lot_code}. {photo_en} Link it on the Unmatched deliveries page.',
-                              subject_es=f'Entrega sin pedido: {que}',
+                              subject_es=f'Entrega sin pedido de compra: {que}',
                               body_es=f'{dicho}Esta entrega está guardada y se puede usar, pero no está vinculada a '
-                                      f'un pedido. Lote {lot_code}. {photo_es} Vincúlala en la página Entregas sin pedido.',
+                                      f'un pedido de compra. Lote {lot_code}. {photo_es} Vincúlala en la página Entregas sin pedido.',
                               link='unmatched-deliveries.html' if missing else receipt_link)
     notice_id = er_id or (delivery_match[2] if delivery_match else unmatched_oats(cur, payload, how))
     if notice_id:
@@ -369,11 +369,11 @@ def oats_notice(api, cur, er_id, oats_kind, transaction_id, what, que):
     ref = row['reference_number'] or f'#{er_id}'
     person_notices.notify(api, cur, to=['Luz', 'Michael'], kind='order_oats_mismatch',
                           source_key=f'order_oats_mismatch:{transaction_id}:{er_id}',
-                          subject=f'Oats order {ref} says {_oats(row["oats_kind"])}, received as {_oats(oats_kind)}',
-                          body=(f'{what}: the order {ref} is marked {_oats(row["oats_kind"])}; at the dock it was '
+                          subject=f'Oats purchase order {ref} says {_oats(row["oats_kind"])}, received as {_oats(oats_kind)}',
+                          body=(f'{what}: the purchase order {ref} is marked {_oats(row["oats_kind"])}; at the dock it was '
                                 f'received as {_oats(oats_kind)}. Check with the supplier.'),
-                          subject_es=f'El pedido de avena {ref} dice {_oats(row["oats_kind"])}, recibido como {_oats(oats_kind)}',
-                          body_es=(f'{que}: el pedido {ref} está marcado {_oats(row["oats_kind"])}; en el muelle se '
+                          subject_es=f'El pedido de compra de avena {ref} dice {_oats(row["oats_kind"])}, recibido como {_oats(oats_kind)}',
+                          body_es=(f'{que}: el pedido de compra {ref} está marcado {_oats(row["oats_kind"])}; en el muelle se '
                                    f'recibió como {_oats(oats_kind)}. Verifica con el proveedor.'),
                           link='unmatched-deliveries.html')
 
@@ -413,9 +413,9 @@ def attach_missing_photo(api, cur, row, ref, actor):
         person_notices.notify(api, cur, to=['Luz'], kind='unmatched_delivery',
                               source_key=f"unmatched_photo:{row['transaction_id']}",
                               subject=f'Delivery photo added to {number}',
-                              body='Open the receipt to see the photo. Link the order on Unmatched deliveries.',
+                              body='Open the receipt to see the photo. Link the purchase order on Unmatched deliveries.',
                               subject_es=f'Foto de entrega agregada a {number}',
-                              body_es='Abre el recibo para ver la foto. Vincula el pedido en Entregas sin pedido.',
+                              body_es='Abre el recibo para ver la foto. Vincula el pedido de compra en Entregas sin pedido.',
                               link=f'receipt.html?number={number}')
     return dict(attachments.public(photo), transaction_id=row['transaction_id'])
 
@@ -450,8 +450,8 @@ def link(api, cur, transaction_id, er_id, me, note=None):
         _fail(409, 'DELIVERY_VOIDED', 'This delivery was voided. Check its receipt and choose the current delivery.',
               'Esta entrega se anuló. Revisa el recibo y elige la entrega vigente.')
     if match['expected_receipt_id'] is not None:
-        _fail(409, 'DELIVERY_ALREADY_MATCHED', 'This delivery was matched at receiving. Check the order on the delivery receipt.',
-              'Esta entrega ya se vinculó al recibirla. Revisa el pedido en el recibo de entrega.')
+        _fail(409, 'DELIVERY_ALREADY_MATCHED', 'This delivery was matched at receiving. Check the purchase order on the delivery receipt.',
+              'Esta entrega ya se vinculó al recibirla. Revisa el pedido de compra en el recibo de entrega.')
     cur.execute('SELECT id FROM receive_order_links WHERE transaction_id=%s AND undone_at IS NULL FOR UPDATE',
                 (transaction_id,))
     if cur.fetchone():
@@ -462,14 +462,14 @@ def link(api, cur, transaction_id, er_id, me, note=None):
     # Owner decision 2026-12-15: an open order, or one already closed (it stays closed).
     # A cancelled order never takes a delivery.
     if not order or order['status'] not in ('open', 'closed'):
-        _fail(409, 'EXPECTED_RECEIPT_NOT_OPEN', 'Link only to an open or closed order, not a cancelled one.',
-              'Vincula solo a un pedido abierto o cerrado, no a uno cancelado.')
+        _fail(409, 'EXPECTED_RECEIPT_NOT_OPEN', 'Link only to an open or closed purchase order, not a cancelled one.',
+              'Vincula solo a un pedido de compra abierto o cerrado, no a uno cancelado.')
     was_closed = order['status'] == 'closed'
     if supplier_joins.current(cur, order['supplier_id']) != supplier_joins.current(cur, match['supplier_id']):
-        _fail(422, 'ORDER_OTHER_SUPPLIER', 'The order is for another supplier. Choose an order from the supplier on this delivery.',
-              'El pedido es de otro proveedor. Elige un pedido del proveedor de esta entrega.')
+        _fail(422, 'ORDER_OTHER_SUPPLIER', 'The purchase order is for another supplier. Choose an order from the supplier on this delivery.',
+              'El pedido de compra es de otro proveedor. Elige un pedido del proveedor de esta entrega.')
     if order['product_id'] != match['product_id']:
-        _fail(422, 'ORDER_PRODUCT_MISMATCH', 'The order is for another item. Choose an order for the product received.', 'El pedido es de otro artículo. Elige un pedido del producto recibido.')
+        _fail(422, 'ORDER_PRODUCT_MISMATCH', 'The purchase order is for another item. Choose an order for the product received.', 'El pedido de compra es de otro artículo. Elige un pedido del producto recibido.')
     cur.execute('''INSERT INTO receive_order_links(transaction_id,expected_receipt_id,linked_by_actor_id,link_note,
                                                     order_was_closed)
                    VALUES (%s,%s,%s,%s,%s) RETURNING id,linked_at''',
@@ -493,9 +493,9 @@ def undo(api, cur, link_id, me, note):
     cur.execute('SELECT * FROM receive_order_links WHERE id=%s FOR UPDATE', (link_id,))
     row = cur.fetchone()
     if not row:
-        _fail(404, 'LINK_NOT_FOUND', 'FL cannot find this link. Refresh the delivery list and check the order number.', 'FL no encuentra el vínculo. Actualiza la lista de entregas y revisa el número de pedido.')
+        _fail(404, 'LINK_NOT_FOUND', 'FL cannot find this link. Refresh the delivery list and check the purchase order number.', 'FL no encuentra el vínculo. Actualiza la lista de entregas y revisa el número de pedido de compra.')
     if row['undone_at'] is not None:
-        _fail(409, 'LINK_ALREADY_UNDONE', 'This link was already removed. Refresh the delivery list to see the current order.', 'Ya se quitó el vínculo. Actualiza la lista de entregas para ver el pedido actual.')
+        _fail(409, 'LINK_ALREADY_UNDONE', 'This link was already removed. Refresh the delivery list to see the current purchase order.', 'Ya se quitó el vínculo. Actualiza la lista de entregas para ver el pedido de compra actual.')
     cur.execute('SELECT id,status,expected_qty,auto_closed_at FROM expected_receipts WHERE id=%s FOR UPDATE',
                 (row['expected_receipt_id'],))
     order = cur.fetchone()
@@ -541,6 +541,7 @@ def link_choices(cur, supplier_id, product_id):
 def _orders(cur, extra, params, status_sql, order_sql):
     supplier_joins.query(cur, f'''SELECT er.id,er.product_id,p.name AS product_name,er.reference_number,er.expected_qty,
                            er.expected_date,er.oats_kind,er.status,
+                           (p.uom='each' OR p.type IN ('packaging','consumable')) AS each,
                            COALESCE((SELECT SUM(tl.quantity_lb) FROM transactions t
                                      JOIN ledger_current_transactions ct ON ct.id=t.id AND ct.effective_status='posted'
                                      JOIN ledger_current_transaction_lines tl ON tl.transaction_id=t.id
@@ -553,7 +554,7 @@ def _orders(cur, extra, params, status_sql, order_sql):
 
 def _order(r):
     expected, received = float(r['expected_qty']), float(r['received_qty'] or 0)
-    return {'id': r['id'], 'product_id': r['product_id'], 'product_name': r['product_name'],
+    return {**({'each': True} if r.get('each') else {}), 'id': r['id'], 'product_id': r['product_id'], 'product_name': r['product_name'],
             'reference_number': r['reference_number'], 'expected_qty': expected, 'received_qty': received,
             'remaining': max(expected - received, 0.0),
             'expected_date': r['expected_date'].isoformat() if r['expected_date'] else None,
@@ -734,10 +735,10 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             if not active(cur):
                 _fail(409, 'RECEIVE_MATCHING_UNAVAILABLE', 'PO matching is unavailable. Keep the paperwork and ask the office to check the delivery.',
-                      'No se pueden vincular pedidos ahora. Conserva los documentos y pide a la oficina que revise la entrega.')
+                      'No se pueden vincular pedidos de compra ahora. Conserva los documentos y pide a la oficina que revise la entrega.')
             if not _may_link(cur, me):
-                _fail(403, 'LUZ_OR_MICHAEL_ONLY', 'Only Luz or Michael link deliveries to orders.',
-                      'Solo Luz o Michael vinculan entregas a pedidos.')
+                _fail(403, 'LUZ_OR_MICHAEL_ONLY', 'Only Luz or Michael link deliveries to purchase orders.',
+                      'Solo Luz o Michael vinculan entregas a pedidos de compra.')
             result = fn(cur, me)
             api._record_actor_write(cur, request, 'receive_order_links', result['link_id'])
             return result

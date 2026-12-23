@@ -4637,7 +4637,7 @@
     const latest = beginLoad('er-error');
     const container = document.getElementById('er-table-container');
     const status = document.getElementById('er-status-filter').value;
-    if (!state.erLoaded || status !== state.erScope) container.innerHTML = '<div class="loading-indicator">Loading expected receipts...</div>';
+    if (!state.erLoaded || status !== state.erScope) container.innerHTML = '<div class="loading-indicator">Loading purchase orders...</div>';
     try {
       const params = new URLSearchParams({ status, limit: '500' });
       const data = await fetchSalesAPI('/expected-receipts?' + params.toString(), { headers });
@@ -4650,7 +4650,7 @@
     } catch (e) {
       if (!latest()) return;
       container.innerHTML = '';
-      showLoadError('er-error', 'Failed to load expected receipts', e, refreshExpectedReceipts);
+      showLoadError('er-error', 'Failed to load purchase orders', e, refreshExpectedReceipts);
     }
   }
 
@@ -4688,7 +4688,7 @@
     if (rows.length === 0) {
       container.innerHTML = `<div class="orders-empty">
         <div class="orders-empty-icon">&#128666;</div>
-        No expected receipts match your filters.
+        No purchase orders match your filters.
       </div>`;
       return;
     }
@@ -4714,7 +4714,7 @@
         html += `<td class="er-actions">
           <button type="button" class="btn-sm er-edit-btn" data-er-id="${r.id}" title="Edit qty / date / reference / notes">Edit</button>
           <button type="button" class="btn-sm er-close-btn" data-er-id="${r.id}" title="Mark as closed (nothing more expected)">Close</button>
-          <button type="button" class="btn-sm er-cancel-btn" data-er-id="${r.id}" title="Cancel this expected receipt">Cancel</button>
+          <button type="button" class="btn-sm er-cancel-btn" data-er-id="${r.id}" title="Cancel this purchase order">Cancel</button>
         </td>`;
       } else {
         html += '<td class="er-actions"></td>';
@@ -4850,11 +4850,12 @@
 
   async function openErModal(record) {
     await FLDashboard.ready;
+    if(record?.purchase_id)return location.assign(FLReceipts.page('purchase-orders.html',{order:record.purchase_id}));
     if(FLDashboard.writesEnabled)return location.assign(FLReceipts.page('office.html',{action:record?'update_expected_receipt':'create_expected_receipt',...(record?{expected:record.id}:{})}));
     state.erEditing = record || null;
     hideError('er-modal-error');
-    document.getElementById('er-save-btn').textContent = record ? 'Save Receipt Changes' : 'Create Expected Receipt';
-    document.getElementById('er-modal-title').textContent = record ? `Edit Expected Receipt #${record.id}` : 'New Expected Receipt';
+    document.getElementById('er-save-btn').textContent = record ? 'Save purchase order changes' : 'Create purchase order';
+    document.getElementById('er-modal-title').textContent = record ? `Edit purchase order #${record.id}` : 'New purchase order';
     erResetIntake();
     // Dropzone only on create — edit mode changes one existing record.
     document.getElementById('er-dropzone').classList.toggle('hidden', !!record);
@@ -5295,7 +5296,7 @@
           ${intake.matchStale ? '<button type="button" id="er-review-rematch" class="btn-sm">Retry matching</button>' : ''}
           <button type="button" id="er-review-back" class="btn-sm">Start over</button>
           <button type="button" id="er-review-approve" class="btn-refresh er-approve-btn${forceArmed ? ' er-force-armed' : ''}" ${ready && !intake.matching && !intake.matchStale ? '' : 'disabled'}>
-            ${forceArmed ? `Create anyway — duplicates exist` : `Approve — create ${included.length} expected receipt(s)`}
+            ${forceArmed ? `Create anyway — duplicates exist` : `Approve — create ${included.length} purchase order(s)`}
           </button>
         </span>
       </div>`;
@@ -5482,7 +5483,7 @@
       } else {
         showError('er-review-error', d.message || e.message);
         btn.disabled = false;
-        btn.textContent = `Approve — create ${included.length} expected receipt(s)`;
+        btn.textContent = `Approve — create ${included.length} purchase order(s)`;
       }
     }
   }
@@ -6234,12 +6235,12 @@
 
   function renderSupplyExpectedReceiptDetail(product) {
     if (state.supplies.expectedReceiptsError) {
-      return `<section class="supply-incoming-detail" aria-label="Incoming expected receipts"><h3>Incoming expected receipts</h3><div class="supply-lot-state supply-lot-error" role="alert">Could not load incoming expected receipts: ${escHtml(state.supplies.expectedReceiptsError)}</div></section>`;
+      return `<section class="supply-incoming-detail" aria-label="Incoming purchase orders"><h3>Incoming purchase orders</h3><div class="supply-lot-state supply-lot-error" role="alert">Could not load incoming purchase orders: ${escHtml(state.supplies.expectedReceiptsError)}</div></section>`;
     }
     const receipts = openExpectedReceiptsForProduct(product.product_id);
     if (receipts.length === 0) return '';
-    return '<section class="supply-incoming-detail" aria-label="Incoming expected receipts"><h3>Incoming expected receipts</h3><div class="supply-lot-list">' + receipts.map(receipt =>
-      `<article class="supply-lot-card supply-incoming-card" aria-label="Expected receipt ${escAttr(receipt.reference_number || String(receipt.id))}">` +
+    return '<section class="supply-incoming-detail" aria-label="Incoming purchase orders"><h3>Incoming purchase orders</h3><div class="supply-lot-list">' + receipts.map(receipt =>
+      `<article class="supply-lot-card supply-incoming-card" aria-label="Purchase order ${escAttr(receipt.reference_number || String(receipt.id))}">` +
         renderSupplyFieldList([
           ['Supplier', escHtml(receipt.supplier_name || '\u2014')],
           ['Quantity remaining', `<span class="supply-lot-remaining">${fmtWt(receipt.remaining)} lb</span>`, 'supply-detail-field-quantity'],
@@ -6774,7 +6775,7 @@
 
   // `refresh` is the key of the load each count comes from (REFRESH_ERROR_IDS).
   const ATTENTION_METRICS = [
-    { key: 'erOverdue',       refresh: 'er-error',                 compute: attnOverdueReceipts, noun: 'overdue expected receipt' },
+    { key: 'erOverdue',       refresh: 'er-error',                 compute: attnOverdueReceipts, noun: 'overdue purchase order' },
     { key: 'ordersOverdue',   refresh: 'orders-error',             compute: attnOverdueOrders,   noun: 'overdue sales order' },
     { key: 'dispatchBlocked', refresh: 'dispatchAttention',        compute: attnDispatchBlocked, noun: 'order needing dispatch review' },
     { key: 'lowStock',        refresh: 'supplies-inventory-error', compute: attnLowStock,        noun: 'low-stock ingredient or supply item' },

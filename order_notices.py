@@ -583,8 +583,8 @@ def _delivery_text(delivery):
     lb, when = _number(delivery['expected_lb']), delivery['expected_date']
     source = ', '.join(x for x in (delivery.get('supplier'), delivery.get('reference_number')) if x)
     source = f' ({source})' if source else ''
-    return (f". Next delivery expected: {lb} lb{source}, {when or 'no date yet'}",
-            f". Próxima entrega esperada: {lb} lb{source}, {when or 'aún sin fecha'}")
+    return (f". Next purchase order: {lb} lb{source}, {when or 'no date yet'}",
+            f". Próximo pedido de compra: {lb} lb{source}, {when or 'aún sin fecha'}")
 
 
 def short_picture(wanted, products):

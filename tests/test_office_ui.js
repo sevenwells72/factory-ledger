@@ -98,7 +98,7 @@ test('cancel order line sends the typed reason, trimmed; the form asks for it (r
   const source=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.js'),'utf8');
   assert.match(source,/if\(action==='cancel_order_line'\)field\('reason','Why is this line cancelled\? \(required\)','¿Por qué se cancela esta línea\? \(requerido\)','textarea',true\);/);
   const html=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.html'),'utf8');
-  assert.match(html,/office-logic\.js\?v=16"/);assert.match(html,/office\.js\?v=25"/);
+  assert.match(html,/office-logic\.js\?v=17"/);assert.match(html,/office\.js\?v=26"/);
 });
 
 test('update order header sends only what the person changed; a cleared field goes as null', () => {
@@ -139,8 +139,8 @@ test('office form loads the header it compares against and refuses before the or
   assert.match(source, /headerLoaded=\{order_id:selected\.id,no_po:controls\.no_po\.checked\};for\(const name of \['customer_po','requested_ship_date','notes','notes_es'\]\)headerLoaded\[name\]=controls\[name\]\.value;/);
   assert.match(source, /headerLoaded=null;\n\s*\/\/ A new customer chosen for one order never carries over to the next order picked\.\n\s*if\(action==='update_order_header'&&choices\.customer\)\{choices\.customer\.input\.value='';choices\.customer\.clear\(\);\}\n\s*if\(!selected\)return;/);
   assert.match(source, /action==='update_order_header'\)\{if\(!headerLoaded\|\|headerLoaded\.order_id!==v\.order_id\)throw/);
-  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=16"/);
-  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=25"/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=17"/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=26"/);
 });
 
 test('correct a quantity after shipping: only shipped physical lines, and the photo and reason go with it', () => {
@@ -191,7 +191,7 @@ test('B11: the Ready form shows words and a Pallets link when Ready comes from t
   assert.match(source,/controls\.ready\.checked=view\.showBox\?Boolean\(mark\.ready\):view\.ready/);assert.doesNotMatch(source,/readyView\(order\)/);
   // A list row (older server) reads the same way as the order answer.
   assert.equal(office.readyView({order_id:7,state:'open',ready:true,ready_source:'pallets_short',ready_from_pallets:true}).showBox,false);assert.match(source,/ui\.t\('Pallets','Tarimas'\)/);
-  const html=fs.readFileSync('dashboard/office.html','utf8');assert.match(html,/office\.js\?v=25/);assert.match(html,/office-logic\.js\?v=16/);
+  const html=fs.readFileSync('dashboard/office.html','utf8');assert.match(html,/office\.js\?v=26/);assert.match(html,/office-logic\.js\?v=17/);
 });
 
 test('B27: the duplicate panel prints the order status FL sends, with the reason beside a cancelled order',()=>{

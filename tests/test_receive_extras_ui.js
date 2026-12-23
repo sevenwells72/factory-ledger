@@ -51,7 +51,7 @@ test('the Receive screen lists expected deliveries and finds a past one',async()
 test('a failed load or search says so, in Spanish too',async()=>{
  const u=ui(async()=>{throw Error('offline');},'es'),box=u.deliveries(el('div'));await tick();await tick();
  walk(box).find(n=>n.dataset.findDelivery!==undefined).value='7712';await walk(box).find(n=>n.textContent==='Buscar').onclick();
- const t=walk(box).map(n=>n.textContent).join(' | ');assert.match(t,/No se pudieron cargar las entregas esperadas/);assert.match(t,/No se pudo buscar/);
+ const t=walk(box).map(n=>n.textContent).join(' | ');assert.match(t,/No se pudieron cargar los pedidos de compra/);assert.match(t,/No se pudo buscar/);
 });
 
 test('the entry page loads it before entry.js, and every screen names all the numbers',()=>{

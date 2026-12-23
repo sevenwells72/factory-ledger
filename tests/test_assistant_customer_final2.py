@@ -199,9 +199,9 @@ def test_spanish_expected_deliveries_have_plain_reply_and_office_link_without_mo
         client, actors, monkeypatch, text):
     calls = model(monkeypatch)
     card = only_card(turn(client, own_chat(client, actors), text, language='es'), 'handoff')
-    assert card['message'] == 'Cree la entrega esperada en la pantalla Oficina.'
+    assert card['message'] == 'Cree el pedido de compra en la pantalla Oficina.'
     assert card['actions'] == [{'href': '/dashboard/office.html?action=create_expected_receipt',
-                                'label': 'Crear entrega esperada'}]
+                                'label': 'Crear pedido de compra'}]
     assert calls == []
 
 

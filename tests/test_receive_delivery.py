@@ -231,9 +231,9 @@ def test_delivery_draft_keeps_oats_warning_without_pinning_match(
         if i == 0:
             warnings = {w['code']: w for w in p['warnings']}
             warning = warnings['ORDER_OATS_DIFFERENT']
-            assert warning['message'] == (f'The order says {marked.title()}; the delivery says {chosen.title()}. '
+            assert warning['message'] == (f'The purchase order says {marked.title()}; the delivery says {chosen.title()}. '
                                           'FL keeps the choice and tells Luz and Michael.')
-            assert warning['message_es'] == (f'El pedido dice {marked.title()}; la entrega dice {chosen.title()}. '
+            assert warning['message_es'] == (f'El pedido de compra dice {marked.title()}; la entrega dice {chosen.title()}. '
                                              'FL guarda la elección y avisa a Luz y a Michael.')
             assert 'FL guardará la entrega sin vincular' in warnings['DELIVERY_UNMATCHED']['message_es']
             assert 'FL will save the delivery unmatched' in warnings['DELIVERY_UNMATCHED']['message']

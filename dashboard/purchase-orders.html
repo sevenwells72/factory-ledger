@@ -1,17 +1,25 @@
-<!doctype html><html lang="en"><head><script src="dashboard-runtime.js?v=8"></script><script defer src="save-feedback.js?v=2"></script><script defer src="update-notice.js?v=1"></script><script src="person-select.js?v=3"></script><link rel="stylesheet" href="person-select.css?v=2"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Purchase orders · Factory Ledger</title><link rel="stylesheet" href="ledger-forms.css?v=18"><script defer src="key-session.js?v=7"></script><script defer src="ledger-ui.js?v=49"></script><script defer src="coconut-containers.js?v=1"></script><script defer src="purchase-orders.js?v=3"></script><link rel="stylesheet" href="weekly.css?v=1"><link rel="stylesheet" href="wallpaper.css?v=2">
+<!doctype html><html lang="en"><head><script src="dashboard-runtime.js?v=8"></script><script defer src="save-feedback.js?v=2"></script><script defer src="update-notice.js?v=1"></script><script src="person-select.js?v=3"></script><link rel="stylesheet" href="person-select.css?v=2"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Purchase orders · Factory Ledger</title><link rel="stylesheet" href="ledger-forms.css?v=18"><script defer src="key-session.js?v=7"></script><script defer src="ledger-ui.js?v=50"></script><script defer src="coconut-containers.js?v=2"></script><script defer src="purchase-orders.js?v=4"></script><link rel="stylesheet" href="weekly.css?v=1"><link rel="stylesheet" href="wallpaper.css?v=2">
 <style>
 #content {max-width:56rem;margin:auto;display:grid;gap:.8rem}
 #content fieldset {display:grid;gap:.6rem;min-width:0;border:1px solid #9ba9b6;border-radius:.65rem;padding:1rem}
 #content .panel {display:grid;gap:.75rem}
 #content table {border-collapse:collapse;width:100%;overflow-wrap:anywhere}
 #content td,#content th {text-align:left;padding:.6rem .25rem;border-bottom:1px solid #bac8d4}
-#content button {white-space:normal}
+#content button {white-space:normal;overflow-wrap:anywhere;min-height:44px}
+#content>* {min-width:0;overflow-wrap:anywhere}
+#content .matches:empty,#content .pack-weight:empty,#content [hidden] {display:none!important}
+#content .matches,.pack-weight {display:grid;gap:.45rem}
+#content .matches button {text-align:left}
+#content .pack-weight:not(:empty) {padding:.8rem;border-left:4px solid #347566;background:#edf7f4;color:#183149}
+#content fieldset section {border-top:1px solid #bac8d4;padding-top:.7rem}
+#content fieldset p {margin:.35rem 0}
+#content legend {max-width:100%}
 #content .paper {background:white;color:#183149;padding:1.5rem;border-radius:12px;overflow-wrap:anywhere}
 @media screen and (max-width: 32rem) {
  #content .paper {padding:1rem}
  #content table,#content tbody {display:block}
  #content thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
- #content tr {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:.65rem 0;border-top:1px solid #bac8d4}
+ #content tr {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:.65rem 0;border-top:1px solid #bac8d4}
  #content td {border:0;padding:.16rem 0;font-size:.93rem}
  #content td:first-child {grid-column:1/-1;font-weight:700}
  #content td:not(:first-child)::before {content:attr(data-label);display:block;font-size:.77rem;color:#466079;margin-bottom:.16rem}

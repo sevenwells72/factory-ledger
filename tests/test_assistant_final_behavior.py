@@ -291,7 +291,7 @@ def test_spanish_kosher_and_ingredient_refusals_preserve_plain_reason():
 
 @pytest.mark.parametrize('code,reason_word', [
     ('LOT_MERGED', 'activo'), ('LOT_SUPPLIER_MISMATCH', 'proveedor'),
-    ('EXPECTED_RECEIPT_NOT_OPEN', 'entrega'), ('INVALID_PACK', 'diferentes'),
+    ('EXPECTED_RECEIPT_NOT_OPEN', 'pedido de compra'), ('INVALID_PACK', 'diferentes'),
     ('INVALID_OUTPUT', 'tanda'), ('INPUT_PLAN_CHANGED', 'cambiaron'),
     ('PRIVATE_LABEL_MERGE', 'marca privada'), ('RECIPE_MISSING', 'receta'),
     ('UNUSED_LOT_SELECTION', 'ingredientes'), ('PALLET_MOVE_REQUIRED', 'producción'),

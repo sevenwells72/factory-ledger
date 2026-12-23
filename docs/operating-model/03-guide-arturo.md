@@ -53,10 +53,10 @@ Choose the entry type → fill in the form → **Prepare draft** → read the dr
 
 Type numbers without commas. Use a period for a decimal. If a message says the entry was not recorded, read it before closing it and correct the problem. If you did not see a receipt number, check **Today's entries** before trying again.
 
-### Match the truck to a purchase
+### Match the truck to a purchase order
 
-1. Open **Purchase orders** to see finished purchases. Check each product against the paperwork. You can look up earlier deliveries by paper number on **Receive**.
-2. Start a new **Receive** for each delivery. Enter the supplier, first product, quantity and paper number. Use the purchase number on the bill of lading or pick the supplier's open order. Choose **None of these** if none fits. Luz can link it later.
+1. Open **Purchase orders** to view **Finished purchase orders**. Ask the office for changes. Check each product against the paperwork. You can look up earlier deliveries by paper number on **Receive**.
+2. Start a new **Receive** for each delivery. Enter the supplier, first product, quantity and paper number. Check **Open purchase orders**. Under the chosen product and supplier compare the PO number, amount still due, date and oats mark. Tap **Yes, use this order** or **No, not this order**. For several orders choose the matching one or **None of these**. Changing either choice clears the match. You can leave the question unanswered and type the PO from the bill of lading. A delivery can be recorded without a match. Luz can link it later.
 3. Take a photo of the bill of lading. If no paper came, explain and photograph the pallet or label. If the photo will not upload, select that option and add it by 11:59 that night.
 
 ### Check and record the products
@@ -171,7 +171,7 @@ Search by the supplier number. If you see more than one match, check the label a
 
 - **Toca tu nombre** al abrir. No hay clave. Revisa que el nombre sea el tuyo antes de registrar.
 - **El Floor GPT ya no registra nada.** Usa Registrar entrada o el Asistente FL.
-- **Recibir:** foto del BOL siempre. Varios lotes del proveedor: **Agregar otro lote del proveedor**, cada número una vez. Número de PO del BOL, o elige el pedido, o "Ninguno". Avena: si el BOL dice Kosher o Yoshon, elige **Yoshon**; si no dice ninguno, **Regular**.
+- **Recibir:** foto del BOL siempre. Varios lotes del proveedor: **Agregar otro lote del proveedor**, cada número una vez. En **Pedidos de compra abiertos**, elige producto y proveedor y compara número, cantidad pendiente, fecha y avena. Pulsa **Sí, usar este pedido** o **No, no es este pedido**. Si hay varios, elige uno o **Ninguno de estos**. Cambiar de proveedor o producto borra la selección. También puedes dejar la pregunta sin responder y escribir el PO del BOL. Puedes recibir sin coincidencia y Luz puede vincular la entrega después. Solo la oficina modifica los pedidos de compra. Avena: si el BOL dice Kosher o Yoshon, elige **Yoshon**; si no dice ninguno, **Regular**.
 - **Producir:** mira la etiqueta y toca cada lote. Si la avena no es la correcta para Sunshine o Setton, la tanda se guarda **EN ESPERA** hasta que Michael la libere.
 - **Coco en la granola:** FL empieza con el coco de la última producción. Si abriste el otro, toca **MACAROON** o **MEDIUM** y luego el lote.
 - **Empacar:** agrega todos los lotes usados y deja las libras en blanco; FL las reparte. En coco, deja marcado "termina la tanda" si ya no queda nada.

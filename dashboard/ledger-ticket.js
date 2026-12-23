@@ -29,7 +29,11 @@
     function codeOf(error){const d=error?.result?.detail||error?.result||{};return d.error_code||d.code||'';}
     function receiptLink(number){return box=>{const a=ui.el('a',number,box);a.href=FLReceipts.link(number);};}
     const card=ui.el('section',undefined,host);card.className='panel';
-    function editButton(){const cancel=ui.el('button',ui.t('Cancel','Cancelar'),card);cancel.type='button';cancel.className='secondary';cancel.onclick=()=>{if(busy||uploading||finished)return;finished=true;card.remove();document.getElementById('notice').hidden=true;if(onCancel)onCancel();else if(onEdit)onEdit();};if(onEdit){const edit=ui.el('button',ui.t('Edit entry','Editar entrada'),card);edit.type='button';edit.onclick=()=>{if(!busy&&!uploading&&!finished)onEdit();};}}
+    const cancellingPurchase=/^\/expected-receipts\/\d+\/cancel\/prepare$/.test(path);
+    const productOnly=()=>prepared?.draft?.single_product===true;
+    function editButton(){const cancel=ui.el('button',cancellingPurchase?
+      (productOnly()?ui.t('Go back, keep the product','Volver y conservar el producto'):ui.t('Go back, keep the order','Volver y conservar el pedido')):
+      ui.t('Cancel','Cancelar'),card);cancel.type='button';cancel.className='secondary';cancel.onclick=()=>{if(busy||uploading||finished)return;finished=true;card.remove();document.getElementById('notice').hidden=true;if(onCancel)onCancel();else if(onEdit)onEdit();};if(onEdit){const edit=ui.el('button',ui.t('Edit entry','Editar entrada'),card);edit.type='button';edit.onclick=()=>{if(!busy&&!uploading&&!finished)onEdit();};}}
     function failure(error){ui.failure(error);onFailure(error);}
     function invalidate(){finished=true;card.replaceChildren();ui.el('p',ui.t('Draft cleared. Prepare again after signing in.','Borrador borrado. Prepara de nuevo tras iniciar sesión.'),card);}
     window.addEventListener('ledger-signout',invalidate,{once:true});
@@ -80,10 +84,13 @@
       b.onclick=()=>{if(busy||finished||uploading)return;delete payload.lot_code;onNewLot();prepare();};}
     function render(){card.replaceChildren();statusBox=null;held=false;recordBar=null;expiryLine=null;
       if(make){const done=prepared.draft.already_recorded;if(done?.receipt_number&&done.status==='committed')status('good','Already RECORDED as '+done.receipt_number+'. Nothing new will be recorded.','Ya REGISTRADO como '+done.receipt_number+'. No se registrará nada nuevo.',receiptLink(done.receipt_number));else if(done?.status==='awaiting_approval')waitingForOwner(done.hold_expires_at);else status('draft','NOT RECORDED YET — this is a draft. Inventory changes only when you tap Record.','AÚN NO REGISTRADO — esto es un borrador. El inventario cambia solo cuando tocas Registrar.');}
-      editButton();ui.el('h2',ui.t('Draft — review before recording','Borrador — revisa antes de registrar'),card);ui.el('p',ui.t('Recording as '+(prepared.actor?.name||prepared.draft.actor?.name||'—'),'Registrando como '+(prepared.actor?.name||prepared.draft.actor?.name||'—')),card);expiryLine=ui.el('p',ui.t('Expires: '+ui.plantTime(prepared.expires_at,'en'),'Vence: '+ui.plantTime(prepared.expires_at,'es')),card);expiryLine.dataset.draftExpires='';
+      editButton();ui.el('h2',cancellingPurchase?ui.t('Review cancellation','Revisar cancelación'):ui.t('Draft — review before recording','Borrador — revisa antes de registrar'),card);ui.el('p',ui.t('Recording as '+(prepared.actor?.name||prepared.draft.actor?.name||'—'),'Registrando como '+(prepared.actor?.name||prepared.draft.actor?.name||'—')),card);expiryLine=ui.el('p',ui.t('Expires: '+ui.plantTime(prepared.expires_at,'en'),'Vence: '+ui.plantTime(prepared.expires_at,'es')),card);expiryLine.dataset.draftExpires='';
       if(prepared.draft.count)countLines(prepared.draft.count);
       ui.wrongLotSides?.(card,prepared.draft,true);
-      const view=ui.el('div',undefined,card);view.className='draft-data';view.innerHTML=path==='/make/prepare'?ui.makeDraftHtml(prepared.draft,root.matchMedia?.('(max-width: 520px)').matches!==false):ui.draftHtml(prepared.draft);
+      const view=ui.el('div',undefined,card);view.className='draft-data';if(cancellingPurchase && prepared.can_commit && typeof prepared.draft.single_product!=='boolean'){
+        ui.el('p',ui.t('Refresh before cancelling.','Actualiza antes de cancelar.'),view);return;
+      }
+      view.innerHTML=path==='/make/prepare'?ui.makeDraftHtml(prepared.draft,root.matchMedia?.('(max-width: 520px)').matches!==false):ui.draftHtml(prepared.draft);
       // Make (phone): FL's own warnings already name each short lot; a warning that needs
       // no tick is shown as a note, never as a checkbox (commit checks only requires_ack).
       if(make && prepared.draft.unstaged_lots?.length)ui.el("p",ui.t("Nothing staged for ","Nada preparado para ")+prepared.draft.unstaged_lots.join(", "),card);
@@ -241,7 +248,9 @@
       photo.onchange=()=>uploadPhoto(photo.files?.[0],photoType?.value||photoKind);
       }
       card.append(actions);if(formulaApi){pendingNote=ui.el('p','');pendingNote.className='muted';pendingNote.dataset.pendingLots='';actions.append(pendingNote);updateHint=ui.el('p',ui.t('You changed a lot or pounds. Check them first, then Record.','Cambiaste un lote o libras. Verifícalos primero y luego Registra.'));updateHint.className='muted';updateHint.dataset.updateHint='';actions.append(updateHint);}
-      record=ui.el('button',ui.t('Record','Registrar'),actions);record.type='button';record.className='primary';syncRecord();syncUpdate();syncHeld();
+      record=ui.el('button',cancellingPurchase?
+        (productOnly()?ui.t('Cancel this product','Cancelar este producto'):ui.t('Cancel this order','Cancelar este pedido')):
+        ui.t('Record','Registrar'),actions);record.type='button';record.className='primary';syncRecord();syncUpdate();syncHeld();
       if(deliveryLine){
         record.hidden=true;
         deliveryLine(()=>busy||finished||locked||record.disabled||!record.isConnected||!prepared?.can_commit?null:{

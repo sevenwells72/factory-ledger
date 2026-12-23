@@ -113,10 +113,10 @@ def office_handoff(text, language='en'):
     goods = re.search(r'\b(?:cases?|cajas?|bags?|bolsas?|lb|lbs|pounds?|libras?|pallets?|tarimas?)\b', words)
     create = re.search(r'\b(?:create|add|new|crea(?:r|lo|la)?|agrega(?:r|lo|la)?|anad[ea](?:lo|la)?|anadir|nueva|nuevo|registra(?:r|lo|la)?)\b', words)
     if (expected and create) or (future and goods):
-        return {'kind': 'handoff', 'message': ('Cree la entrega esperada en la pantalla Oficina.' if es else
-            'Create the expected delivery on the Office screen.'), 'actions': [{
+        return {'kind': 'handoff', 'message': ('Cree el pedido de compra en la pantalla Oficina.' if es else
+            'Create the purchase order on the Office screen.'), 'actions': [{
             'href': '/dashboard/office.html?action=create_expected_receipt',
-            'label': 'Crear entrega esperada' if es else 'Create expected delivery'}]}
+            'label': 'Crear pedido de compra' if es else 'Create purchase order'}]}
     return None
 
 

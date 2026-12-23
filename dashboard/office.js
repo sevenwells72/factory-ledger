@@ -111,7 +111,7 @@
     if(!available.length){ui.el('p',ui.t('Sign in with permission for this action.','Inicia sesión con permiso para esta acción.'),content);return;}
     if(!available.some(([key])=>key===action))action=available[0][0];
     const starts=ui.el('nav',undefined,content);starts.className='office-start toolbar';starts.setAttribute('aria-label',ui.t('Start here','Empieza aquí'));
-    for(const [key,en,es] of [['create_order','New order','Pedido nuevo'],['create_customer','New customer','Cliente nuevo'],['create_expected_receipt','Expected delivery','Entrega esperada'],...markScreens]){
+    for(const [key,en,es] of [['create_order','New order','Pedido nuevo'],['create_customer','New customer','Cliente nuevo'],['create_expected_receipt','Purchase order','Pedido de compra'],...markScreens]){
       if(!available.some(([value])=>value===key))continue;
       const start=ui.el('button',ui.t(en,es),starts);start.type='button';start.dataset.officeStart=key;if(action===key){start.className='primary';start.setAttribute('aria-current','true');}start.onclick=()=>{action=key;render();};
     }
@@ -263,11 +263,20 @@
     }
     if(action==='create_expected_receipt'){choices.product=picker(fields,'product','Product','Producto','product');expectedQuantity();field('notes','Notes','Notas','textarea');}
     if(['update_expected_receipt','cancel_expected_receipt'].includes(action)){
-      const input=field('expected_receipt_id','Expected delivery #','Entrega esperada #','number',true);input.step='1';
-      const button=ui.el('button',ui.t('Load expected delivery','Cargar entrega esperada'),fields);button.type='button';const view=ui.el('div',undefined,fields);view.className='wide';
+      const input=field('expected_receipt_id','Purchase order #','Pedido de compra #','number',true);input.step='1';
+      const button=ui.el('button',ui.t('Load purchase order','Cargar pedido de compra'),fields);button.type='button';const view=ui.el('div',undefined,fields);view.className='wide';
       input.oninput=()=>{expectedLoaded=null;view.replaceChildren();};
-      button.onclick=async({background=false}={})=>{expectedLoaded=null;const id=input.value;try{const result=await ui.request('/expected-receipts/'+encodeURIComponent(id),undefined,{background});if(input.value!==id||!form.isConnected)return;expectedLoaded=Number(id);const record=result.expected_receipt||result;view.innerHTML=ui.draftHtml(record);for(const key of ['expected_qty','expected_date','reference_number','notes','oats_kind'])if(controls[key])controls[key].value=record[key]??'';}catch(error){ui.failure(error);}};
-      if(action==='update_expected_receipt'){field('expected_qty','Expected lb','lb esperadas','number',true);field('expected_date','Expected date (blank clears)','Fecha esperada (vacío borra)','date');field('reference_number','Reference (blank clears)','Referencia (vacío borra)');field('notes','Notes (blank clears)','Notas (vacío borra)','textarea');select('status','Delivery state','Estado de entrega',[['','Keep open','Mantener abierta'],['closed','Close delivery','Cerrar entrega']]);select('oats_kind','Oats order: Regular or Yoshon (Choose keeps it)','Pedido de avena: Regular o Yoshon (Elige lo mantiene)',[['regular','Regular oats','Avena regular'],['yoshon','Yoshon oats','Avena Yoshon']]);}
+      button.onclick=async({background=false}={})=>{expectedLoaded=null;const id=input.value;try{const result=await ui.request('/expected-receipts/'+encodeURIComponent(id),undefined,{background});if(input.value!==id||!form.isConnected)return;const record=result.expected_receipt||result;
+        if(!record.purchase_count)throw ui.problem(ui.t('Purchase orders are updating. Refresh in a minute.','Se están actualizando los pedidos de compra. Vuelve a cargar en un minuto.'));
+        if(action==='update_expected_receipt' && record.purchase_id){
+          for(const key of ['expected_qty','expected_date','reference_number','notes','oats_kind'])controls[key].disabled=true;
+          controls.status.value='closed';
+        }else if(action==='update_expected_receipt'){
+          for(const key of ['expected_qty','expected_date','reference_number','notes','oats_kind'])controls[key].disabled=false;
+          controls.status.value='';
+        }
+        expectedLoaded=Number(id);view.innerHTML=ui.draftHtml(record);for(const key of ['expected_qty','expected_date','reference_number','notes','oats_kind'])if(controls[key])controls[key].value=record[key]??'';}catch(error){ui.failure(error);}};
+      if(action==='update_expected_receipt'){field('expected_qty','Expected lb','lb esperadas','number',true);field('expected_date','Expected date (blank clears)','Fecha esperada (vacío borra)','date');field('reference_number','Reference (blank clears)','Referencia (vacío borra)');field('notes','Notes (blank clears)','Notas (vacío borra)','textarea');select('status','Purchase order status','Estado del pedido de compra',[['','Keep open','Mantener abierto'],['closed','Close','Cerrar']]);select('oats_kind','Oats order: Regular or Yoshon (Choose keeps it)','Pedido de avena: Regular o Yoshon (Elige lo mantiene)',[['regular','Regular oats','Avena regular'],['yoshon','Yoshon oats','Avena Yoshon']]);}
       if(initial.get('expected')){input.value=initial.get('expected');initial.delete('expected');button.onclick(initialRead);}
     }
     if(['create_order','add_order_lines','approve_so','approve_er'].includes(action)){
@@ -330,7 +339,7 @@
         });
       };
     }
-    const prepare=ui.el('button',action==='create_customer'?ui.t('Prepare customer','Preparar cliente'):ui.t('Prepare draft','Preparar borrador'),form);prepare.type='submit';prepare.className='primary';
+    const prepare=ui.el('button',action==='cancel_expected_receipt'?ui.t('Review cancellation','Revisar cancelación'):action==='create_customer'?ui.t('Prepare customer','Preparar cliente'):ui.t('Prepare draft','Preparar borrador'),form);prepare.type='submit';prepare.className='primary';
     form.addEventListener('input',invalidate);
     const busy=flag=>{for(const start of starts.children)start.disabled=flag;selector.disabled=flag;document.getElementById('language').disabled=flag;document.getElementById('sign-out').disabled=flag;prepare.disabled=flag||customerOpen;};
     let bindDraft;
@@ -356,7 +365,7 @@
         if(action==='update_order_header'){if(!headerLoaded||headerLoaded.order_id!==v.order_id)throw ui.problem(ui.t('Choose and load the sales order first.','Elige y carga el pedido primero.'));v.loaded=headerLoaded;}
         if(action==='mark_order_ready'&&readyLoaded!==v.order_id)throw ui.problem(ui.t('Choose and load the sales order first.','Elige y carga el pedido primero.'));
         if(controls.document_id&&documentLoaded!==Number(v.document_id))throw ui.problem(ui.t('Load and review the extracted document first.','Carga y revisa el documento primero.'));
-        if(controls.expected_receipt_id&&expectedLoaded!==Number(v.expected_receipt_id))throw ui.problem(ui.t('Load the expected delivery first.','Carga la entrega esperada primero.'));
+        if(controls.expected_receipt_id&&expectedLoaded!==Number(v.expected_receipt_id))throw ui.problem(ui.t('Load the purchase order first.','Carga el pedido de compra primero.'));
         if(lineHost){
           if(!rows.length)throw ui.problem(ui.t('The order has no lines to save. Add a product and its quantity.','No hay líneas para guardar. Agrega un producto y su cantidad.'));
           v.lines=[];
