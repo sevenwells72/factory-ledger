@@ -801,5 +801,5 @@ test('fill-remaining from the pallets: several lines, a line with nothing on the
   assert.equal(plainOrder.find(node=>node.tag==='input'&&node.dataset.lineId===101).value,'60');
   assert.equal(plainOrder.find(node=>node.dataset.filledFromPallets!==undefined).hidden,true);
   assert.equal(plainOrder.find(node=>node.tag==='input'&&node.dataset.lineId===101).parentElement.textContent.includes('on the pallets'),false);
-  const html=fs.readFileSync('dashboard/entry.html','utf8');assert.match(html,/"entry\.js\?v=54"/);assert.match(html,/ledger-ticket\.js\?v=44"/);
+  const html=fs.readFileSync('dashboard/entry.html','utf8');assert.match(html,/"entry\.js\?v=55"/);assert.match(html,/ledger-ticket\.js\?v=45"/);
 });

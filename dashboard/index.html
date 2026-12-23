@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="so-list.css?v=13">
   <link rel="stylesheet" href="so-list-actions.css?v=1">
   <link rel="stylesheet" href="so-detail.css?v=11">
-  <script src="design-controls.js?v=12"></script>
+  <script src="design-controls.js?v=13"></script>
 <link rel="stylesheet" href="ledger-forms.css?v=18"><script defer src="receipt-shell.js?v=10"></script><link rel="stylesheet" href="wallpaper.css?v=2">
   <link rel="stylesheet" href="app-shell.css?v=4">
 </head>
@@ -212,7 +212,7 @@
     <button class="tab" data-tab="activity">Activity</button>
     <button class="tab" data-tab="notes">Notes</button>
     <button class="tab" data-tab="orders">Sales Orders</button>
-    <button class="tab" data-tab="expected">Expected Receipts</button>
+    <button class="tab" data-tab="expected">Purchase orders by product</button>
     <button class="tab" data-tab="supplies">Supplies</button>
   </nav>
 
@@ -539,13 +539,13 @@
         <span id="er-summary" class="er-summary"></span>
       </div>
       <div class="orders-toolbar-actions">
-        <button id="er-new-btn" class="btn-refresh" title="Record an expected delivery">New Expected Receipt…</button>
-        <button id="er-refresh-btn" class="btn-refresh" title="Refresh expected receipts">Refresh</button>
+        <button id="er-new-btn" class="btn-refresh" title="Record a purchase order">New purchase order…</button>
+        <button id="er-refresh-btn" class="btn-refresh" title="Refresh purchase orders">Refresh</button>
       </div>
     </div>
     <section class="section" id="section-expected">
       <div class="section-header">
-        <h2>Expected Receipts</h2>
+        <h2>Purchase orders by product</h2>
         <span class="section-hint">Incoming deliveries. Remaining = expected quantity &minus; received quantity. Receipts auto-link by product + supplier, oldest expected date first.</span>
       </div>
       <div id="er-table-container"></div>
@@ -668,10 +668,10 @@
   </dialog>
 
   <!-- Expected Receipt Create / Edit Modal -->
-  <div id="er-modal-overlay" class="panel-overlay hidden" role="dialog" aria-label="Expected receipt editor">
+  <div id="er-modal-overlay" class="panel-overlay hidden" role="dialog" aria-label="Purchase order editor">
     <div class="note-modal er-modal">
       <div class="panel-header">
-        <h3 id="er-modal-title">New Expected Receipt</h3>
+        <h3 id="er-modal-title">New purchase order</h3>
         <button id="er-modal-close" class="btn-close" aria-label="Close">&times;</button>
       </div>
       <div class="note-modal-body">
@@ -725,7 +725,7 @@
         <p id="er-save-help" role="status">Select a product, supplier, and positive quantity to save.</p>
         <div id="er-modal-error" class="error-msg hidden"></div>
         <div class="form-actions">
-          <button id="er-save-btn" class="btn-refresh" aria-describedby="er-save-help" disabled>Create Expected Receipt</button>
+          <button id="er-save-btn" class="btn-refresh" aria-describedby="er-save-help" disabled>Create purchase order</button>
           <button id="er-cancel-btn" class="btn-sm">Cancel</button>
         </div>
         </div><!-- /er-manual-body -->
@@ -845,7 +845,7 @@
   <script src="so-list-actions.js?v=8"></script>
   <script src="archive.js?v=1"></script>
   <script src="pick-sheet.js?v=6"></script>
-  <script src="dashboard.js?v=126"></script>
+  <script src="dashboard.js?v=127"></script>
   <!-- Phone tab bar (<600px only). Short two-line bilingual labels; More
        opens the sidebar drawer. The Exceptions badge stays hidden until a
        page dispatches an `fl-exceptions-count` event with a known count. -->
@@ -857,7 +857,7 @@
     <button type="button" class="fl-tabbar-item" id="fl-tabbar-more" aria-controls="fl-sidebar" aria-expanded="false"><svg class="fl-svg" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg><span class="fl-tabbar-en">More</span><span class="fl-tabbar-es" lang="es">Más</span></button>
   </nav>
 
-  <script src="shell.js?v=6"></script>
+  <script src="shell.js?v=7"></script>
   <script src="notices-badge.js?v=4"></script>
   <script src="weekly-link.js?v=1"></script>
 </body>

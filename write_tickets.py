@@ -417,8 +417,8 @@ def supplier(cur, supplier_id, *, lock=False):
 def validate_receive(api, cur, payload, *, lock=False, delivery_match=None):
     """ID adapter plus shared legacy preview; return draft, snapshot and post input.
 
-    The ticket pins the expected receipt and the displayed physical lot code.
-    A closed expected receipt must not silently redirect to a different one.
+    The ticket pins the purchase order and the displayed physical lot code.
+    A closed purchase order must not silently redirect to a different one.
     """
     occurred_at, source = api.validate_inventory_occurred_at(
         datetime.fromisoformat(payload['occurred_at']), payload['backfill'])
@@ -516,8 +516,8 @@ def validate_receive(api, cur, payload, *, lock=False, delivery_match=None):
         if (not expected or (expected['status'] != 'open' and delivery_match is None) or
                 expected['product_id'] != product['id'] or
                 expected['supplier_id'] != payload.get('supplier_id')):
-            fail(409, 'EXPECTED_RECEIPT_NOT_OPEN', 'The expected delivery changed or is no longer open. Check the delivery list and prepare a new draft.',
-                 message_es='La entrega prevista cambió o ya no está abierta. Revisa la lista de entregas y prepara otro borrador.')
+            fail(409, 'EXPECTED_RECEIPT_NOT_OPEN', 'The purchase order changed or is no longer open. Check the delivery list and prepare a new draft.',
+                 message_es='El pedido de compra cambió o ya no está abierto. Revisa la lista de entregas y prepara otro borrador.')
         match = api.fetch_expected_receipt(cur, er_id)
         draft['expected_receipt_match'] = {k: match[k] for k in
             ('id', 'expected_qty', 'remaining', 'expected_date', 'reference_number')}

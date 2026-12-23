@@ -45,9 +45,18 @@ test('the receive form shows the PO box only when FL says it is on, and lists th
  await form.reload();
  assert.equal(requests[0],'/receive/open-orders?supplier_id=9&product_id=3');
  assert.equal(box.hidden,false);
- const options=walk(box).filter(n=>n.tag==='option').map(o=>[o.value,o.textContent]);
- assert.deepEqual(options.map(o=>o[0]),['','4','none']);
- assert.match(options[1][1],/PO PO-4 · Oats · 500 lb still expected · Yoshon/);
+ const buttons=()=>walk(box).filter(n=>n.tag==='button');
+ assert.deepEqual(buttons().map(o=>o.value),['4','none']);
+ assert.match(walk(box).map(n=>n.textContent).join(' '),/500 lb still expected.*Yoshon/);
+ const delivery=()=>{const data={};form.apply(data,bol);return data;};
+ assert.deepEqual(delivery(),{});
+ buttons()[0].onclick();assert.deepEqual(delivery(),{order_id:4});
+ answer.orders.push({id:8,remaining:60});await form.reload();
+ assert.deepEqual(delivery(),{});
+ assert.deepEqual(buttons().map(o=>o.value),['4','8','none']);
+ buttons()[2].onclick();assert.deepEqual(delivery(),{no_order_match:true});
+ answer.orders=[];await form.reload();assert.deepEqual(delivery(),{});
+ assert.ok(walk(box).some(n=>/No open purchase orders/.test(n.textContent)));
  answer={available:false,orders:[]};await form.reload();assert.equal(box.hidden,true);
 });
 

@@ -180,7 +180,7 @@ test('Office: the Ready words say waiting for the office, or ship as it is and b
   assert.equal(door.words[0], 'Ready short. Going out short, corrected at the door. No office step is needed.');
   assert.equal(door.words[1], 'Listo, incompleto. Sale incompleto, corregido en la puerta. No hace falta ningún paso de la oficina.');
   assert.equal(door.showBox, false); assert.equal(door.link, 'pallets.html?order=7');
-  assert.match(read('office.html'), /office-logic\.js\?v=16/);
+  assert.match(read('office.html'), /office-logic\.js\?v=17/);
 });
 
 // ---- Order page ----
@@ -200,6 +200,6 @@ test('order page: the words, and the packing slip button switched off with the r
   assert.match(dashboard, /if \(response\.status === 409\) throw Object\.assign\(new Error\('Packing slip locked'\), \{ status: 409, locked: true \}\)/);
   assert.match(dashboard, /error\.locked \? PACKING_SLIP_LOCKED : 'Couldn’t open the packing slip\. Please try again\.'/);
   const index = read('index.html');
-  assert.match(index, /dashboard\.js\?v=126/); assert.match(index, /so-list\.js\?v=16/); assert.match(index, /so-list\.css\?v=13/); assert.match(index, /so-detail\.css\?v=11/);
+  assert.match(index, /dashboard\.js\?v=127/); assert.match(index, /so-list\.js\?v=16/); assert.match(index, /so-list\.css\?v=13/); assert.match(index, /so-detail\.css\?v=11/);
   assert.match(read('so-detail.css'), /\.so-slip-locked/);
 });

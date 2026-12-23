@@ -144,3 +144,15 @@ def test_two_meanings_for_one_product_name(pair, client, db_cursor, delivery):
         main.upsert_supplier_alias(db_cursor, party, 'Demo blend', delivery['product_id'], party, 'bag', 'Demo')
     response = client.post('/supplier-joins/preview', json=pair, headers=OWNER)
     assert response.status_code == 409 and 'Demo blend' in response.text
+
+
+def test_purchase_order_typeahead_keeps_one_supplier(pair, client, db_cursor):
+    db_cursor.execute("UPDATE suppliers SET name='A1 Bakery Supply' WHERE id=%s", (pair['keep_id'],))
+    db_cursor.execute("UPDATE suppliers SET name='A1 Baker' WHERE id=%s", (pair['duplicate_id'],))
+    assert record(client, pair).status_code == 200
+    for query in ('A1 Baker', 'A1 Bakery'):
+        answer = client.post('/resolve', json=dict(kind='supplier', query=query,
+                            context=dict(action='receive', group='office')), headers=OWNER).json()
+        choices = answer.get('candidates') or [answer['match']]
+        assert [c['id'] for c in choices] == [pair['keep_id']]
+        assert choices[0]['label'] == 'A1 Bakery Supply'

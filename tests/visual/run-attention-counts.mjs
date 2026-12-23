@@ -131,7 +131,7 @@ try {
     // 2. Overdue receipts clears the leftover status and search text.
     assert.equal(await count(page, 'erOverdue'), '3');
     await page.evaluate(() => document.querySelector('.tab[data-tab="expected"]').click());
-    await page.locator('[aria-label="Expected receipt status"] [data-value="closed"]').click();
+    await page.locator('[aria-label="Purchase order status"] [data-value="closed"]').click();
     await page.waitForFunction(() => document.querySelectorAll('.er-row').length === 1);
     await page.locator('#er-text-filter').fill('Supplier 2');
     await page.waitForFunction(() => document.querySelectorAll('.er-row').length === 0);
@@ -139,7 +139,7 @@ try {
     await home(page); await press(page, 'erOverdue');
     await page.waitForFunction(() => document.querySelectorAll('.er-row').length === 3);
     assert.equal(await page.locator('#er-status-filter').inputValue(), 'open');
-    assert.equal(await page.locator('[aria-label="Expected receipt status"] [data-value="open"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('[aria-label="Purchase order status"] [data-value="open"]').getAttribute('aria-pressed'), 'true');
     assert.equal(await page.locator('#er-text-filter').inputValue(), '');
     assert.equal(await page.locator('#er-overdue-only').isChecked(), true);
     assert.equal(await count(page, 'erOverdue'), '3');
@@ -199,7 +199,7 @@ try {
     // A good but narrowed load (Closed receipts, another kind of note) cannot refresh the
     // count, so the note stays until a load that covers it.
     for (const [key, tab, narrow, widen, source] of [
-      ['erOverdue', 'expected', '[aria-label="Expected receipt status"] [data-value="closed"]', '[aria-label="Expected receipt status"] [data-value="open"]', '/expected-receipts'],
+      ['erOverdue', 'expected', '[aria-label="Purchase order status"] [data-value="closed"]', '[aria-label="Purchase order status"] [data-value="open"]', '/expected-receipts'],
       ['todosDue', 'notes', '.notes-filter-btn[data-cat="reminder"]', '.notes-filter-btn[data-cat="all"]', '/dashboard/api/notes'],
     ]) {
       const note = chip(page, key).locator('[data-att-stale]'), before = await count(page, key);

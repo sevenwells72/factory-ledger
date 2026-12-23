@@ -57,7 +57,7 @@
     let preferences={};try{preferences=JSON.parse(localStorage.getItem(preferenceKey)||'{}');}catch(_){}
     const persist=()=>{try{localStorage.setItem(preferenceKey,JSON.stringify(preferences));}catch(_){}};
     const bar=document.createElement('div');bar.className='table-tools';
-    const title=salesList?'Sales Orders':table.closest('#order-detail-container')?'Order lines':table.closest('#tab-expected')?'Expected Receipts':table.closest('#tab-supplies')?'Supplies':table.closest('section')?.querySelector('h2,h3')?.textContent || 'Records';
+    const title=salesList?'Sales Orders':table.closest('#order-detail-container')?'Order lines':table.closest('#tab-expected')?'Purchase orders by product':table.closest('#tab-supplies')?'Supplies':table.closest('section')?.querySelector('h2,h3')?.textContent || 'Records';
     const label=document.createElement('label');label.textContent=salesList?'Sort ':'Sort '+title+' ';const select=document.createElement('select');label.append(select);bar.append(label);
     const original=document.createElement('option');original.value='';original.textContent=salesList?'Default: order list priority':table.classList.contains('activity-table')?'Default: source date order':'Default: source order';select.append(original);
     const direction=document.createElement('button');direction.type='button';direction.textContent='Ascending';direction.disabled=true;bar.append(direction);
@@ -103,11 +103,11 @@
     else if(preferences.sort!==undefined && [...select.options].some(o=>o.value===String(preferences.sort))){select.value=preferences.sort;sort();}
   }
   function init(){
-    [['global-search','Search all records'],['orders-customer-search','Search all orders'],['supplies-search','Search supplies'],['er-text-filter','Filter expected receipts'],['er-supplier-filter','Find supplier by name or ID'],['lotSearch','Trace a lot'],['notes-search','Filter notes'],['recent-search','Filter recent entries']].forEach(x=>field(...x));
+    [['global-search','Search all records'],['orders-customer-search','Search all orders'],['supplies-search','Search supplies'],['er-text-filter','Filter purchase orders'],['er-supplier-filter','Find supplier by name or ID'],['lotSearch','Trace a lot'],['notes-search','Filter notes'],['recent-search','Filter recent entries']].forEach(x=>field(...x));
     document.querySelectorAll('.site-nav-toggle').forEach(b=>b.innerHTML=F.icon('menu'));
     document.querySelectorAll('.btn-close').forEach(b=>b.innerHTML=F.icon('close'));
     document.querySelectorAll('.graph-ctrl-btn').forEach(b=>{const label=b.getAttribute('aria-label')||'';if(label==='Zoom in'||label==='Zoom out')b.innerHTML=F.icon(label==='Zoom in'?'plus':'minus');});
-    segments('er-status-filter','Expected receipt status');segments('daily-entries-mode','Activity date basis');
+    segments('er-status-filter','Purchase order status');segments('daily-entries-mode','Activity date basis');
     const scan=()=>{document.querySelectorAll('table.orders-table,table.activity-table,table.inv-table,table.flow-relationships').forEach(tableControls);document.querySelectorAll('.order-expand-caret:not([data-vector])').forEach(el=>{el.dataset.vector='true';el.innerHTML=F.icon('chevron');});};
     let pending=false;new MutationObserver(()=>{if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;scan();});}}).observe(document.body,{childList:true,subtree:true});scan();
     document.addEventListener('click',()=>{document.querySelectorAll('.clearable-field').forEach(row=>{row.querySelector('.field-clear').hidden=!row.querySelector('input').value;});});

@@ -720,7 +720,7 @@ def test_metadata_receipts_are_listed_outside_the_sections_never_as_adjustments(
     assert o['refs']['order_id'] == order['order_id'] and o['refs']['order_number'] and o['refs']['order_number'] in o['line_en']
     assert o['line_en'].startswith(f'{order["receipt_number"]}  order created  ') and 'pedido creado' in o['line_es'] and o['line'] == o['line_en']
     e = other[er['receipt_number']]
-    assert e['kind'] == 'expected_receipt' and e['refs']['expected_receipt_ids'] == [er['expected_receipt_id']] and 'expected receipt created' in e['line_en']
+    assert e['kind'] == 'expected_receipt' and e['refs']['expected_receipt_ids'] == [er['expected_receipt_id']] and 'purchase order created' in e['line_en']
     assert office_doc['other_receipts']['label_en'].startswith('OTHER ENTRIES') and office_doc['other_receipts']['label'] == office_doc['other_receipts']['label_en']
     floor_doc = summary(client, floor)
     m = {r['receipt_number']: r for r in floor_doc['other_receipts']['rows']}[moved['receipt_number']]

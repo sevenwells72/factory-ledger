@@ -6371,7 +6371,7 @@ def _receive_commit_core(cur, req: ReceiveRequest, request, occurred_at,
     response["expected_receipt"] = expected_receipt_summary
     if expected_receipt_summary:
         response["message"] += (
-            f"; linked to expected receipt #{expected_receipt_summary['id']}"
+            f"; linked to purchase order #{expected_receipt_summary['id']}"
             + (" (now closed)" if expected_receipt_summary["auto_closed"] else
                f" ({expected_receipt_summary['remaining']:g} lb still expected)")
         )
@@ -6626,6 +6626,8 @@ def _serialize_expected_receipt(row: dict, today: Optional[date] = None) -> dict
         "created_at": row["created_at"].isoformat() if row.get("created_at") else None,
         "created_by": row["created_by"],
         "updated_at": row["updated_at"].isoformat() if row.get("updated_at") else None,
+        **({"purchase_id": row["purchase_id"], "purchase_count": row["purchase_count"]}
+           if row.get("purchase_id") else {}),
         "source_document_id": row.get("source_document_id"),
         **({"oats_kind": row["oats_kind"]} if "oats_kind" in row else {}),
     }
@@ -6634,9 +6636,16 @@ def _serialize_expected_receipt(row: dict, today: Optional[date] = None) -> dict
 def expected_receipt_select_sql(cur) -> str:
     """EXPECTED_RECEIPT_SELECT_SQL; after 111 the received pounds also count live late
     links (receive_order_links) and the order's Regular/Yoshon mark is read."""
+    sql = supplier_joins.project(cur, EXPECTED_RECEIPT_SELECT_SQL)
+    cur.execute("SELECT to_regclass('public.purchase_order_items') AS installed")
+    if cur.fetchone()['installed']:
+        sql = sql.replace("er.source_document_id,", """er.source_document_id, poi.purchase_id::text,
+            (SELECT count(*) FROM purchase_order_items pi WHERE pi.purchase_id=poi.purchase_id) AS purchase_count,""")
+        sql = sql.replace("FROM expected_receipts er", """FROM expected_receipts er
+            LEFT JOIN purchase_order_items poi ON poi.expected_id=er.id""")
     if not receive_matching.active(cur):
-        return supplier_joins.project(cur, EXPECTED_RECEIPT_SELECT_SQL)
-    sql = supplier_joins.project(cur, EXPECTED_RECEIPT_SELECT_SQL).replace("WHERE t.expected_receipt_id = er.id", "WHERE " + receive_matching.received_filter(cur))
+        return sql
+    sql = sql.replace("WHERE t.expected_receipt_id = er.id", "WHERE " + receive_matching.received_filter(cur))
     return sql.replace("er.source_document_id,", "er.source_document_id, er.oats_kind,", 1)
 
 
@@ -6827,7 +6836,7 @@ def create_expected_receipt(req: ExpectedReceiptCreate, request: Request, _: boo
     if req.expected_qty is None or req.expected_qty <= 0:
         raise HTTPException(status_code=422, detail={"error_code": "INVALID_QUANTITY", "message": 'The expected weight is missing or invalid. Enter more than zero pounds.', "message_es": 'Falta el peso previsto o no es válido. Escribe una cantidad de libras mayor que cero.'})
     if not req.product_id and not (req.product_name and req.product_name.strip()):
-        raise HTTPException(status_code=422, detail={"error_code": "PRODUCT_REQUIRED", "message": 'The expected delivery has no product. Search by name and choose the item.', "message_es": 'Falta el producto de la entrega prevista. Busca por nombre y elige el artículo.'})
+        raise HTTPException(status_code=422, detail={"error_code": "PRODUCT_REQUIRED", "message": 'The purchase order has no product. Search by name and choose the item.', "message_es": 'Falta el producto del pedido de compra. Busca por nombre y elige el artículo.'})
 
     with get_transaction() as cur:
         if req.product_id:
@@ -6910,7 +6919,7 @@ def get_expected_receipt(expected_receipt_id: int, _: bool = Depends(verify_api_
     with get_transaction() as cur:
         record = fetch_expected_receipt(cur, expected_receipt_id)
         if not record:
-            raise HTTPException(status_code=404, detail={"error_code": "EXPECTED_RECEIPT_NOT_FOUND", "message": f'FL cannot find expected delivery {expected_receipt_id}. Refresh the delivery list and check the number.', "message_es": f'FL no encuentra la entrega prevista {expected_receipt_id}. Actualiza la lista de entregas y revisa el número.'})
+            raise HTTPException(status_code=404, detail={"error_code": "EXPECTED_RECEIPT_NOT_FOUND", "message": f'FL cannot find purchase order {expected_receipt_id}. Refresh the delivery list and check the number.', "message_es": f'FL no encuentra el pedido de compra {expected_receipt_id}. Actualiza la lista de entregas y revisa el número.'})
         cur.execute(
             """SELECT t.id AS transaction_id, t.timestamp, t.bol_reference, t.shipper_name,
                       ct.effective_status,
@@ -6939,10 +6948,11 @@ def get_expected_receipt(expected_receipt_id: int, _: bool = Depends(verify_api_
             for r in cur.fetchall()
         ]
     record["linked_receipts"] = receipts
+    record.setdefault("purchase_count", 1)
     return record
 
 
-def _update_expected_receipt_core(cur, expected_receipt_id, req):
+def _update_expected_receipt_core(cur, expected_receipt_id, req, actor=None):
     data = req.dict(exclude_unset=True)
     if not data:
         raise HTTPException(status_code=422, detail={"error_code": "NO_FIELDS", "message": "No fields to update"})
@@ -6952,16 +6962,40 @@ def _update_expected_receipt_core(cur, expected_receipt_id, req):
     cur.execute("SELECT id, status, product_id FROM expected_receipts WHERE id = %s FOR UPDATE", (expected_receipt_id,))
     er = cur.fetchone()
     if not er:
-        raise HTTPException(status_code=404, detail={"error_code": "EXPECTED_RECEIPT_NOT_FOUND", "message": f"Expected receipt {expected_receipt_id} not found"})
+        raise HTTPException(status_code=404, detail={"error_code": "EXPECTED_RECEIPT_NOT_FOUND", "message": f"Purchase order {expected_receipt_id} not found", "message_es": f"No se encontró el pedido de compra {expected_receipt_id}."})
     if er["status"] != "open":
         raise HTTPException(
             status_code=409,
             detail={
                 "error_code": "EXPECTED_RECEIPT_NOT_OPEN",
-                "message": f"Expected receipt {expected_receipt_id} is {er['status']}; only open records can be edited or closed/cancelled.",
+                "message": f"Purchase order {expected_receipt_id} is {er['status']}; only open records can be edited or closed/cancelled.",
+                "message_es": "Solo se pueden editar, cerrar o cancelar pedidos de compra abiertos.",
                 "status": er["status"],
             },
         )
+    before = fetch_expected_receipt(cur, expected_receipt_id)
+    delivered = Decimal(str(before['received_qty']))
+    if new_status == 'cancelled' and delivered:
+        purchase_orders.fail('Some was delivered. Use Close instead of Cancel.',
+                             'Ya se entregó una parte. Usa Cerrar en vez de Cancelar.', 409)
+    if 'expected_qty' in field_edits and field_edits['expected_qty'] is not None:
+        quantity = Decimal(str(field_edits['expected_qty']))
+        if not quantity.is_finite() or quantity >= 10**10 or quantity != quantity.quantize(Decimal('.0001')):
+            purchase_orders.fail('Check the quantity.', 'Revisa la cantidad.')
+        if quantity < delivered:
+            purchase_orders.below(delivered)
+    if before.get('purchase_id'):
+        purchase_orders.access(cur, actor or {}, True)
+        # Old pages submit every field even for Close. Never let a stale form
+        # overwrite the order, split its reference, or change the oats mark.
+        for key, value in field_edits.items():
+            proposed = value.isoformat() if isinstance(value, date) else value
+            if (proposed or None) != (before.get(key) or None):
+                purchase_orders.fail('Use Edit order on the purchase order.',
+                                     'Usa Editar pedido en el pedido de compra.', 409)
+        field_edits = {}
+        if not new_status:
+            purchase_orders.fail('Open the purchase order to edit it.', 'Abre el pedido de compra para editarlo.', 409)
     sets, params = [], []
     if "expected_qty" in field_edits:
         q = field_edits["expected_qty"]
@@ -6987,20 +7021,24 @@ def _update_expected_receipt_core(cur, expected_receipt_id, req):
     cur.execute(f"UPDATE expected_receipts SET {', '.join(sets)} WHERE id = %s", params)
     record = fetch_expected_receipt(cur, expected_receipt_id)
 
+    if before.get('purchase_id'):
+        purchase_orders.history(cur, before['purchase_id'], actor, [
+            dict(id=expected_receipt_id, product=record['product_name'],
+                 old=dict(status=before['status']), new=dict(status=new_status))])
     changed = sorted(field_edits.keys()) + (["status"] if new_status else [])
     return {
         "expected_receipt_id": expected_receipt_id,
         "expected_receipt": record,
         "changed_fields": changed,
-        "message": f"Expected receipt {expected_receipt_id} " + (f"{new_status}" if new_status else "updated"),
+        "message": f"Purchase order {expected_receipt_id} " + (f"{new_status}" if new_status else "updated"),
     }
 
 
 @app.patch("/expected-receipts/{expected_receipt_id}")
-def update_expected_receipt(expected_receipt_id: int, req: ExpectedReceiptUpdate, _: bool = Depends(verify_api_key)):
+def update_expected_receipt(expected_receipt_id: int, req: ExpectedReceiptUpdate, request: Request, _: bool = Depends(verify_api_key)):
     """Edit an open expected receipt; omitted fields untouched, null clears."""
     with get_transaction() as cur:
-        return _update_expected_receipt_core(cur, expected_receipt_id, req)
+        return _update_expected_receipt_core(cur, expected_receipt_id, req, _actor_identity(request))
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -8031,7 +8069,7 @@ def run_purchase_document_extraction(document_id: int, request: Request, _: bool
     if not doc:
         raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f'FL cannot find purchase document {document_id}. Refresh the document list and check its number.', "message_es": f'FL no encuentra el documento de compra {document_id}. Actualiza la lista y revisa el número.'})
     if doc["status"] == "approved":
-        raise HTTPException(status_code=409, detail={"error_code": "DOCUMENT_ALREADY_APPROVED", "message": f'Document {document_id} is already approved. Check the expected deliveries before uploading it again.', "message_es": f'Ya se aprobó el documento {document_id}. Revisa las entregas previstas antes de volver a subirlo.'})
+        raise HTTPException(status_code=409, detail={"error_code": "DOCUMENT_ALREADY_APPROVED", "message": f'Document {document_id} is already approved. Check the purchase orders before uploading it again.', "message_es": f'Ya se aprobó el documento {document_id}. Revisa los pedidos de compra antes de volver a subirlo.'})
     if doc["status"] == "upload_failed":
         # Audit fix 12: there is no object behind this row — extraction can't
         # succeed; the fix is a fresh upload.
@@ -8096,7 +8134,7 @@ def _approve_extracted_receipts_core(cur, req, request):
     if not doc:
         raise HTTPException(status_code=404, detail={"error_code": "DOCUMENT_NOT_FOUND", "message": f'FL cannot find purchase document {req.document_id}. Refresh the document list and check its number.', "message_es": f'FL no encuentra el documento de compra {req.document_id}. Actualiza la lista y revisa el número.'})
     if doc["status"] == "approved":
-        raise HTTPException(status_code=409, detail={"error_code": "DOCUMENT_ALREADY_APPROVED", "message": f'Document {req.document_id} is already approved. Check the expected deliveries before uploading it again.', "message_es": f'Ya se aprobó el documento {req.document_id}. Revisa las entregas previstas antes de volver a subirlo.'})
+        raise HTTPException(status_code=409, detail={"error_code": "DOCUMENT_ALREADY_APPROVED", "message": f'Document {req.document_id} is already approved. Check the purchase orders before uploading it again.', "message_es": f'Ya se aprobó el documento {req.document_id}. Revisa los pedidos de compra antes de volver a subirlo.'})
     if doc["status"] != "extracted":
         # Audit fix 12: only a successfully extracted document is
         # reviewable — 'uploaded'/'upload_failed'/'extraction_failed'
@@ -8123,7 +8161,7 @@ def _approve_extracted_receipts_core(cur, req, request):
         raise HTTPException(
             status_code=409,
             detail={"error_code": "DUPLICATE_REFERENCE",
-                    "message": f"Supplier '{supplier['name']}' already has expected receipt(s) with reference '{req.reference_number}'. Pass force=true to create anyway.",
+                    "message": f"Supplier '{supplier['name']}' already has purchase order(s) with reference '{req.reference_number}'. Pass force=true to create anyway.",
                     "existing": duplicates},
         )
 
@@ -8158,7 +8196,7 @@ def _approve_extracted_receipts_core(cur, req, request):
         "created_count": len(created),
         "aliases_saved": aliases_saved,
         "duplicate_overridden": bool(duplicates and req.force),
-        "message": f"Created {len(created)} expected receipt(s) from document {req.document_id}",
+        "message": f"Created {len(created)} purchase order(s) from document {req.document_id}",
     }
 
 

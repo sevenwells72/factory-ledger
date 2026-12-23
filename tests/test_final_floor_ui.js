@@ -28,7 +28,8 @@ test('only quota errors suppress retry',()=>{
 });
 test('Office handoffs allow only the intended local screens',()=>{
   assert.equal(assistant.safeOfficeLink('/dashboard/office.html?action=cancel_order&order=SO-261016-001'),'/dashboard/office.html?action=cancel_order&order=SO-261016-001');
-  for(const href of ['https://example.com','javascript:alert(1)','//example.com','/dashboard/office.html.evil'])assert.equal(assistant.safeOfficeLink(href),null);
+  assert.equal(assistant.safeOfficeLink('/dashboard/purchase-orders.html'),'/dashboard/purchase-orders.html');
+  for(const href of ['https://example.com','javascript:alert(1)','//example.com','/dashboard/office.html.evil','/dashboard/purchase-orders.html.evil'])assert.equal(assistant.safeOfficeLink(href),null);
 });
 test('overdue exceptions stay first, newest unresolved next, then opening stock and history',()=>{
   const rows=[

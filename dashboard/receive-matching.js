@@ -28,29 +28,69 @@
     return ui.t(ref+' · '+order.product_name+' · '+open+' lb still expected'+oats,ref+' · '+order.product_name+' · faltan '+open+' lb'+oats);
   }
   function attach(ui){
-    ui.receiveMatching=function({fields,invalidate,supplier,product,deliveryAvailable=()=>{}}){
+    ui.receiveMatching=function({fields,orderHost,invalidate,supplier,product,deliveryAvailable=()=>{}}){
       const box=ui.el('div',undefined,fields);box.className='wide fields receive-matching';box.hidden=true;box.dataset.receiveMatching='';
       const hint=ui.el('p',ui.t('A photo of the BOL is required on every delivery.','Se requiere una foto del BOL en cada entrega.'),box);hint.className='wide muted';
       const poLabel=ui.el('label',ui.t('PO number on the BOL (if it shows one)','Número de PO en el BOL (si lo muestra)'),box);const po=ui.el('input',undefined,poLabel);po.name='po_number';po.maxLength=100;po.autocomplete='off';
-      const pickLabel=ui.el('label',ui.t('Or pick the order','O elige el pedido'),box);const pick=ui.el('select',undefined,pickLabel);pick.name='order_pick';
-      const pickStatus=ui.el('p','',box);pickStatus.className='wide muted';pickStatus.setAttribute('role','status');
+      const choices=orderHost||ui.el('div',undefined,box);
+      choices.setAttribute('aria-live','polite');
       const npLabel=ui.el('label',ui.t('No paperwork came','No llegaron papeles'),box);npLabel.className='check wide';const np=ui.el('input',undefined,npLabel);np.type='checkbox';np.name='no_paperwork';
       const noteLabel=ui.el('label',ui.t('What happened? Then attach a photo of the pallet or label (Luz is told)','¿Qué pasó? Luego adjunta una foto de la tarima o la etiqueta (se avisa a Luz)'),box);noteLabel.className='wide';noteLabel.hidden=true;const note=ui.el('textarea',undefined,noteLabel);note.name='no_paperwork_note';note.maxLength=1000;
       const wontLabel=ui.el('label',ui.t('The photo will not upload: save without it (a "photo missing" item opens for you, due 23:59 today; Luz is told)','La foto no sube: guardar sin ella (se abre un pendiente de "falta foto" para ti, para las 23:59 de hoy; se avisa a Luz)'),box);wontLabel.className='check wide';const wont=ui.el('input',undefined,wontLabel);wont.type='checkbox';wont.name='photo_wont_upload';
       np.onchange=()=>{noteLabel.hidden=!np.checked;if(!np.checked)note.value='';invalidate();};
       let on=false,generation=0,available=[];
-      function fill(orders){available=orders;pick.replaceChildren();const first=ui.el('option',ui.t('Choose an order (optional)','Elige un pedido (opcional)'),pick);first.value='';
-        for(const order of orders){const option=ui.el('option',orderLabel(order,ui),pick);option.value=String(order.id);}
-        const none=ui.el('option',ui.t('None of these','Ninguno de estos'),pick);none.value='none';
-        ui.setText(pickStatus,orders.length?'':ui.t('This supplier has no open order for this item. Type the PO number if the BOL shows one.','Este proveedor no tiene pedido abierto para este artículo. Escribe el número de PO si el BOL lo muestra.'));}
-      async function reload(){const mine=++generation;const s=supplier(),p=product();pick.replaceChildren();deliveryAvailable(false);if(!s?.id)return;
-        try{const params=new URLSearchParams({supplier_id:String(s.id)});if(p?.id)params.set('product_id',String(p.id));
-          const result=await ui.request('/receive/open-orders?'+params,undefined,{background:true,read:true});if(mine!==generation)return;
+      let picked='';
+      function fill(orders,s){
+        available=orders;choices.replaceChildren();choices.hidden=false;
+        if(!orders.length){
+          ui.el('p',ui.t('No open purchase orders for this product and supplier.','No hay pedidos de compra abiertos para este producto y proveedor.'),choices);
+          return;
+        }
+        const single=orders.length===1, buttons=[];
+        function offer(host,label,id){
+          const b=ui.el('button',label,host);b.type='button';b.value=String(id);
+          buttons.push(b);b.setAttribute('aria-pressed','false');
+          b.onclick=()=>{
+            picked=picked===b.value?'':b.value;
+            for(const option of buttons)option.setAttribute('aria-pressed',String(option.value===picked));
+            invalidate();
+          };
+        }
+        if(!single)ui.el('strong',ui.t('Open purchase orders','Pedidos de compra abiertos'),choices);
+        for(const o of orders){
+          const item=ui.el('section',undefined,choices);
+          const ref=o.reference_number?'PO '+o.reference_number:'#'+o.id;
+          const amount=ui.formatNumber(Number(o.remaining))+(o.each?ui.t(' each',' unidades'):' lb');
+          ui.el('strong',single?ui.t('Open order found: '+ref+', '+amount+'. Is this it?',
+            'Pedido abierto: '+ref+', '+amount+'. ¿Es este?'):ref,item);
+          const name=s.name||s.label||'';
+          const date=o.expected_date||'—', mark=o.oats_kind==='yoshon'?'Yoshon':o.oats_kind?'Regular':'—';
+          ui.el('p',ui.t(name+' · '+amount+' still expected · Expected date: '+date+' · Oats: '+mark,
+            name+' · Faltan '+amount+' · Fecha prevista: '+date+' · Avena: '+mark),item);
+          offer(item,single?ui.t('Yes, use this order','Sí, usar este pedido'):ui.t('Use '+ref,'Usar '+ref),o.id);
+        }
+        offer(choices,single?ui.t('No, not this order','No, no es este pedido'):ui.t('None of these','Ninguno de estos'),'none');
+      }
+      async function reload(){
+        const mine=++generation,s=supplier(),p=product();
+        picked='';available=[];choices.replaceChildren();choices.hidden=true;deliveryAvailable(false);
+        if(!s?.id)return;
+        try{
+          const params=new URLSearchParams({supplier_id:String(s.id)});
+          if(p?.id)params.set('product_id',String(p.id));
+          const result=await ui.request('/receive/open-orders?'+params,undefined,{background:true,read:true});
+          if(mine!==generation)return;
           deliveryAvailable(result.delivery_available===true);
-          on=result.available===true;box.hidden=!on;if(on)fill(result.orders||[]);}
-        catch(error){if(mine!==generation)return;on=true;box.hidden=false;ui.setText(pickStatus,ui.t('Could not load the open orders. You can still type the PO number.','No se pudieron cargar los pedidos abiertos. Aún puedes escribir el número de PO.'));}}
-      return {reload,get pickedReference(){return available.find(o=>String(o.id)===pick.value)?.reference_number;},get on(){return on;},apply(body,attachment){
-        try{Object.assign(body,plan({on,po:po.value,pick:pick.value,noPaperwork:np.checked,note:note.value,photoWontUpload:wont.checked,attachment}));}
+          on=result.available===true;box.hidden=!on;if(on && p?.id)fill(result.orders||[],s);
+        }catch(error){
+          if(mine!==generation)return;
+          on=true;box.hidden=false;if(!p?.id)return;choices.hidden=false;
+          ui.setText(choices,ui.t('Could not load purchase orders. You can still type the PO number.',
+            'No se pudieron cargar los pedidos de compra. Aún puedes escribir el número de PO.'));
+        }
+      }
+      return {reload,get pickedReference(){return available.find(o=>String(o.id)===picked)?.reference_number;},get on(){return on;},apply(body,attachment){
+        try{Object.assign(body,plan({on,po:po.value,pick:picked,noPaperwork:np.checked,note:note.value,photoWontUpload:wont.checked,attachment}));}
         catch(refusal){if(refusal&&refusal.en)throw ui.problem(ui.t(refusal.en,refusal.es));throw refusal;}}};
     };
   }

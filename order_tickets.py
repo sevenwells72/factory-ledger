@@ -965,6 +965,9 @@ def commit(api, cur, row, body, actor, request, entry_timing):
         if ctx['blockers']:
             fail(409, ctx['blockers'][0]['code'], ctx['blockers'][0]['message'], blockers=ctx['blockers'])
         state_changed = wt.canonical_hash(wt.json_value(api, ctx['state'])) != row['state_hash']
+        if state_changed and action in ('update_expected_receipt', 'cancel_expected_receipt'):
+            fail(409, 'PURCHASE_CHANGED', 'The purchase order changed. Load it again before continuing.',
+                 message_es='Cambió el pedido de compra. Vuelve a cargarlo antes de continuar.')
         if action == 'reopen_order':
             current = api._require_order_reopen_policy(cur, actor, ctx['order'], payload.get('note'))
             if current != row['draft']['status']:

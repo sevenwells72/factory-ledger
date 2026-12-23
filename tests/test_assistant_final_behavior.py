@@ -135,6 +135,59 @@ def office_chat(client, actors):
     return r.json()['session_id'], h
 
 
+@pytest.mark.parametrize('text', [
+    'Create an order for Setton Farms, purchase order 4512, 20 cases Classic Granola 25 lb',
+    'Crea un pedido para Setton Farms, pedido de compra 4512, 20 cajas Classic Granola 25 lb',
+    'New order for Restaurant Depot, purchase order number 88123: 40 cases CQ granola',
+    'Nuevo pedido para Restaurant Depot, pedido de compra número 88123: 40 cajas CQ granola',
+    'Crea un pedido para Setton, pedido de compra 4512, 20 cajas',
+    'Create an order for Setton, purchase order 4512, 20 cases',
+    'Create a purchase order for customer Setton Farms',
+    'Crea un pedido de compra para el cliente Setton',
+])
+def test_customer_purchase_reference_continues_to_sales_order_creation(text):
+    assert office_handoff(text) is None
+
+
+@pytest.mark.parametrize('text,action,code', [
+    ('Cancel SO-261201-001, customer purchase order 4512', 'cancel_order', 'SO-261201-001'),
+    ('Cancela SO-261201-001, pedido de compra del cliente 4512', 'cancel_order', 'SO-261201-001'),
+    ('Change the date on SO-261201-001 purchase order 4512 to Friday', 'update_order_line', 'SO-261201-001'),
+    ('Cambia la fecha de SO-261201-001 pedido de compra 4512 al viernes', 'update_order_line', 'SO-261201-001'),
+    ('Cancel customer purchase order 4512', 'cancel_order', None),
+    ('Cancela el pedido de compra del cliente 4512', 'cancel_order', None),
+])
+def test_customer_purchase_reference_keeps_office_action_and_sales_order(text, action, code):
+    result = office_handoff(text, 'es' if 'pedido' in text else 'en')
+    expected = '/dashboard/office.html?action=' + action
+    if code:
+        expected += '&order=' + code
+    assert result['actions'][0]['href'] == expected
+
+
+@pytest.mark.parametrize('text,step,label', [
+    ('Create a purchase order', 'New purchase order', 'Purchase orders'),
+    ('New purchase order', 'New purchase order', 'Purchase orders'),
+    ('Nuevo pedido de compra', 'Nuevo pedido de compra', 'Pedidos de compra'),
+    ('Cancel purchase order TEST-DEC23', 'Cancel order', 'Purchase orders'),
+    ('Cancela el pedido de compra TEST-DEC23', 'Cancelar pedido', 'Pedidos de compra'),
+    ('Edit purchase order TEST-DEC23', 'Edit order', 'Purchase orders'),
+    ('Edita el pedido de compra TEST-DEC23', 'Editar pedido', 'Pedidos de compra'),
+    ('Change purchase order 123', 'Edit order', 'Purchase orders'),
+    ('Cancel purchase order 123', 'Cancel order', 'Purchase orders'),
+    ('Crea un pedido de compra', 'Nuevo pedido de compra', 'Pedidos de compra'),
+    ('Cambia el pedido de compra 123', 'Editar pedido', 'Pedidos de compra'),
+    ('Edita el pedido de compra 123', 'Editar pedido', 'Pedidos de compra'),
+    ('Cancela el pedido de compra 123', 'Cancelar pedido', 'Pedidos de compra'),
+])
+def test_purchase_order_actions_open_purchasing_without_provider(client, office_chat, monkeypatch, text, step, label):
+    requests = model(monkeypatch)
+    result = card(turn(client, office_chat, text), 'handoff')
+    assert not requests
+    assert step in result['message']
+    assert result['actions'] == [{'href': '/dashboard/purchase-orders.html', 'label': label}]
+
+
 @pytest.mark.parametrize('text,action,spanish', [
     ('Change order SO-261015-001 to 3 cases', 'update_order_line', False),
     ('Cambia el pedido SO-261015-001 a 3 cajas', 'update_order_line', True),
@@ -291,7 +344,7 @@ def test_spanish_kosher_and_ingredient_refusals_preserve_plain_reason():
 
 @pytest.mark.parametrize('code,reason_word', [
     ('LOT_MERGED', 'activo'), ('LOT_SUPPLIER_MISMATCH', 'proveedor'),
-    ('EXPECTED_RECEIPT_NOT_OPEN', 'entrega'), ('INVALID_PACK', 'diferentes'),
+    ('EXPECTED_RECEIPT_NOT_OPEN', 'pedido de compra'), ('INVALID_PACK', 'diferentes'),
     ('INVALID_OUTPUT', 'tanda'), ('INPUT_PLAN_CHANGED', 'cambiaron'),
     ('PRIVATE_LABEL_MERGE', 'marca privada'), ('RECIPE_MISSING', 'receta'),
     ('UNUSED_LOT_SELECTION', 'ingredientes'), ('PALLET_MOVE_REQUIRED', 'producción'),

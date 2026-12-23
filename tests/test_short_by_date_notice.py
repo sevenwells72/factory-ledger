@@ -163,8 +163,8 @@ def test_the_next_expected_delivery_is_the_one_stock_check_gives(db_cursor, late
     assert run(cur) == 1
     note = rows(cur, kind=KIND)[0]
     tail = f"500 lb (Mill {shop['token']}, PO-500), {day(6)}"
-    assert f'short 80 lb. Next delivery expected: {tail}\n' in note['body']
-    assert f'faltan 80 lb. Próxima entrega esperada: {tail}\n' in note['body_es']
+    assert f'short 80 lb. Next purchase order: {tail}\n' in note['body']
+    assert f'faltan 80 lb. Próximo pedido de compra: {tail}\n' in note['body_es']
     cur.execute('UPDATE expected_receipts SET expected_date=NULL WHERE product_id=%s', (shop['chips']['id'],))
     cur.execute('DELETE FROM notices WHERE kind=%s', (KIND,))
     [found] = order_notices.short_by_date_reminders(main, cur, MONDAY)
@@ -307,8 +307,8 @@ def test_tiny_shortages_of_bought_items_still_show_their_next_delivery(db_cursor
     monkeypatch.setattr(stock_check, 'to_make', lambda *a: pytest.fail('the stock is counted once'))
     [found] = order_notices.short_by_date_reminders(main, cur, MONDAY)
     mill = 'Mill ' + shop['token']
-    assert f"- {shop['chips']['name']}: 10 lb to ship, short 1 lb. Next delivery expected: 40 lb ({mill}, PO-40), {day(6)}\n" in found['body']
-    assert f"- {shop['bag']['name']}: 10 lb to ship, short 1 lb. Next delivery expected: 60 lb ({mill}, PO-60), {day(6)}\n" in found['body']
+    assert f"- {shop['chips']['name']}: 10 lb to ship, short 1 lb. Next purchase order: 40 lb ({mill}, PO-40), {day(6)}\n" in found['body']
+    assert f"- {shop['bag']['name']}: 10 lb to ship, short 1 lb. Next purchase order: 60 lb ({mill}, PO-60), {day(6)}\n" in found['body']
     assert f"- {shop['bar']['name']}: 10 lb to ship, short 1 lb\n" in found['body']
 
 

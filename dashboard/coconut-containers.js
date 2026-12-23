@@ -17,8 +17,8 @@ window.coconutContainers = (ui, parent, arrive) => {
   }
   function editor(orders) {
     const form = el('form',undefined,area);
-    const order = field(form,'Open coconut purchase','Compra de coco abierta','select');
-    el('option', t('Choose a purchase','Elige una compra'),order).value='';
+    const order = field(form,'Open coconut purchase order','Pedido de compra de coco abierto','select');
+    el('option', t('Choose a purchase order','Elige un pedido de compra'),order).value='';
     for(const o of orders) {
       el('option',[o.reference_number||'#'+o.id,o.supplier,o.product,o.expected_date,o.expected_qty+' lb']
         .filter(Boolean).join(' · '),order).value=o.id;

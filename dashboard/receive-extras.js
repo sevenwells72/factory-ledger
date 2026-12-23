@@ -51,13 +51,13 @@
     // The two read-only lists above the Receive form.
     ui.deliveries=function(host){
       const box=ui.el('section',undefined,host);box.className='panel';box.dataset.deliveries='';
-      const coming=ui.el('details',undefined,box);coming.open=true;ui.el('summary',ui.t('Expected deliveries','Entregas esperadas'),coming);
+      const coming=ui.el('details',undefined,box);coming.open=true;ui.el('summary',ui.t('Open purchase orders','Pedidos de compra abiertos'),coming);
       const comingStatus=ui.el('p',ui.t('Loading…','Cargando…'),coming);comingStatus.className='muted';comingStatus.setAttribute('role','status');const comingList=ui.el('ul',undefined,coming);
       (async()=>{try{const data=await ui.request('/expected-receipts?status=open',undefined,{read:true,background:true});const {list,later}=soon(data.expected_receipts,data.as_of);
           for(const r of list){const when=!r.expected_date?ui.t('no date given','sin fecha'):r.is_overdue?ui.t('was expected '+day(r.expected_date),'se esperaba el '+day(r.expected_date)):day(r.expected_date);
             ui.el('li',[when,r.product_name,lb(r.remaining),r.supplier_name,r.reference_number?'PO '+r.reference_number:''].filter(Boolean).join(' · '),comingList);}
           ui.setText(comingStatus,(list.length?'':ui.t('Nothing expected in the next 7 days. ','Nada esperado en los próximos 7 días. '))+(later?ui.t(later===1?'1 more is expected later.':later+' more are expected later.',later===1?'Se espera 1 más después.':'Se esperan '+later+' más después.'):''));
-        }catch(_){ui.setText(comingStatus,ui.t('Could not load the expected deliveries.','No se pudieron cargar las entregas esperadas.'));}})();
+        }catch(_){ui.setText(comingStatus,ui.t('Could not load the purchase orders.','No se pudieron cargar los pedidos de compra.'));}})();
       const find=ui.el('details',undefined,box);ui.el('summary',ui.t('Find a delivery by its paperwork number','Buscar una entrega por el número del documento'),find);
       const label=ui.el('label',ui.t('BOL, delivery or PO number','Número de BOL, entrega o PO'),find),input=ui.el('input',undefined,label);input.type='search';input.autocomplete='off';input.dataset.findDelivery='';
       const go=ui.el('button',ui.t('Find','Buscar'),find);go.type='button';const status=ui.el('p','',find);status.setAttribute('role','status');const results=ui.el('ul',undefined,find);let asked=0;

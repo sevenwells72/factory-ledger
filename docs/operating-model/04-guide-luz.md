@@ -20,7 +20,7 @@ Use the dashboard for orders and purchases. The **FL Assistant** can also prepar
 | | Luz | Miriam |
 |---|---|---|
 | Customers; new orders; change an order's lines and header; cancel or close an order (Arturo cannot, so he will ask you) | Yes | Yes |
-| Expected deliveries: add, change, cancel | Yes | Yes |
+| Purchase orders: add, change, cancel | Yes | Yes |
 | Correct an ordered quantity **after it shipped** | Yes | No (Luz or Michael) |
 | Link an unmatched delivery to its order | Yes | No (Luz or Michael) |
 | Close a "photo missing" item of a delivery with a typed reason | Yes | No (Michael, Luz or Arturo) |
@@ -105,12 +105,14 @@ Arturo sees orders but cannot change them, and he cannot cancel, close or reopen
 ### Luz only: the ordered quantity was wrong and it already shipped
 Open the order → correct the shipped line. You need a **photo of the paperwork** and a **reason**, and Michael gets an email. This changes the ordered quantity and the amount of that line. It does not change the shipment, the stock or the price.
 
-### Place a purchase with a supplier
+### Place or change a purchase order
 
-1. Open **Purchase orders** and choose **New purchase**. **Save draft** works even if it is blank. Return through **Drafts to finish**.
-2. Select one supplier and name the buyer. Copy the purchase number exactly. Enter the date, how you placed the order and a note if known.
-3. Add each product, quantity and unit. Separate Regular and Yoshon oats. Lines with the same oats mark combine when finished, in pounds if the units differ.
-4. Review and choose **Finish purchase**. Arturo can now see it. Print the finished purchase without prices or internal notes. Each product has its own expected delivery. Do not add it again under **Expected delivery**. Earlier expected deliveries still work.
+1. Open **Purchase orders → New purchase order**. Type a supplier and choose the match. Enter the PO number, expected date, buyer and how you ordered. **Save draft** works even with missing details. Reopen it under **Drafts to finish**.
+2. Choose each product from the matches. Enter the quantity and unit. For cases, boxes or bags check the pounds per unit against the supplier's paperwork. Confirm the suggestion or type the correct weight. Check the total pounds. Count items sold by **Each** in whole units.
+3. Keep Regular and Yoshon oats separate. Rows with the same mark combine, in pounds if units or weights differ. Check the details, then choose **Finish purchase order**. Print excludes prices, private notes and history.
+4. Under **Finished purchase orders**, check the status. Use **Edit order** for the PO number (all products), date or quantity (open products). You cannot go below the amount delivered. Matching it closes that product. Check the updated list if another change arrived.
+5. **Cancel order** shows what will happen to each product and names waiting containers. Check delivered and remaining amounts. Undelivered products will be cancelled. Partly delivered products will close and stay in stock. Closed or cancelled rows stay as they are. Add an optional note, then choose **Cancel this order** or **Go back, keep the order**.
+6. **Purchase orders by product** lists the same lines. Edit opens the order, or the older form for a standalone line. To stop just one product use Cancel before anything arrives, or Close after a delivery. Check the order history before trying again.
 
 ### Match a delivery
 
@@ -152,8 +154,14 @@ La encargada de oficina recibe un aviso y un correo la mañana hábil siguiente 
 
 En **Correo de confirmación**, revisa el mensaje y la dirección. El envío está desactivado. La nota y el archivo originales son privados.
 
-En **Pedidos de compra → Nueva compra**, pulsa **Guardar borrador** aunque falten datos. Vuelve a **Borradores por terminar**. Elige proveedor, indica quién pidió y agrega cada producto con cantidad y unidad. Separa la avena Regular de la Yoshon. Al finalizar, se suma la avena de la misma marca en una línea, en libras si las unidades difieren. Añade número, medio, fecha prevista y nota si los sabes. Revisa antes de pulsar **Finalizar compra**. Cada línea crea una entrega prevista. Abre la compra terminada para imprimir sin precios. Las entregas anteriores siguen funcionando.
+En **Pedidos de compra → Nuevo pedido de compra**, escribe el proveedor y cada producto y elige una coincidencia de la lista. Indica el número de PO, la fecha prevista, quién pidió y el medio. Usa **Guardar borrador** y vuelve a **Borradores por terminar** si faltan datos.
 
-Abre un recibo para ver la entrega completa. Revisa los productos sin vincular y vincula cada uno con su propia entrega prevista. La misma foto cubre todas las líneas. Comprueba el producto antes de corregir o anular.
+Escribe la cantidad y la unidad. Para cajones, cajas o sacos, confirma el peso sugerido o escribe otro. Revisa el total en libras. Usa cantidades enteras para unidades. Separa la avena Regular de la Yoshon. Se suman las líneas de la misma marca, en libras si difieren los pesos o las unidades. Pulsa **Finalizar pedido de compra**. La impresión omite precios, notas internas e historial.
+
+En **Pedidos de compra finalizados**, revisa el estado y el historial. **Editar pedido** cambia el número de PO para todos los productos y la fecha o cantidad para los pendientes. No bajes de lo recibido. Si la cantidad coincide, se cierra ese producto. Si algo cambió, revisa de nuevo.
+
+**Cancelar pedido** muestra lo recibido, lo pendiente y los contenedores en espera. Se cancelan los productos sin entregas y se cierran los que ya tienen entregas, sin quitar existencias. No cambian los ya cerrados o cancelados. Añade una nota opcional y pulsa **Cancelar este pedido** o **Volver y conservar el pedido**. En **Pedidos de compra por producto**, cancela solo una línea sin entregas o ciérrala si ya llegó una parte. Editar abre el pedido o el formulario anterior si la línea no pertenece a un pedido.
+
+Abre un recibo para ver la entrega completa. Revisa los productos sin vincular y vincula cada uno con la línea correcta del pedido de compra. La misma foto cubre todas las líneas. Comprueba el producto antes de corregir o anular.
 
 Un primer envío parcial cierra el pedido original y abre otro con los productos pendientes. Abre el aviso para comparar ambos. Usa el pedido nuevo para el próximo envío o cancélalo con motivo. No vuelvas a crearlo. Los pedidos ya enviados en parte siguen igual. Una anulación puede cancelar un saldo intacto y devolver lo pendiente al original.

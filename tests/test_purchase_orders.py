@@ -188,3 +188,242 @@ def test_off_season_purchase_and_match(client, db_cursor, actors, po, oats, choi
     _, saved = receive(client, oats | {'supplier_id': po['form']['supplier']}, actors['floor']['key'],
                        po_number=po['form']['number'], oats_kind='regular')
     assert saved['order_match']['expected_receipt_id'] == expected
+
+def finish(client, po, h):
+    result = client.post(PATH, json={'purchase': dict(po, finish=True)}, headers=h)
+    assert result.status_code == 200, result.text
+    return read_order(client, po, h)
+
+
+def read_order(client, po, h):
+    response = client.get(PATH, params={'order': po['id'], 'batch': 1}, headers=h)
+    assert response.status_code == 200, response.text
+    return response.json()['orders'][0]
+
+
+def change(row, **kwargs):
+    return dict(id=row['id'], version=row['version'], operation='edit', number=row['form']['number'],
+                expected=row['form']['expected'],
+                quantities={str(i['id']): i['quantity'] for i in row['form']['items'] if i['status']=='open'}) | kwargs
+
+
+def test_cancel_mixed_stale_retry_history(client, po, actors, delivery, db_cursor):
+    office, floor = [headers(actors[r]['key']) for r in ('office','floor')]
+    po['form']['items'][0]['quantity'] = '100'
+    third = seed(db_cursor)
+    po['form']['items'].append(dict(product=third['product_id'], unit='lb', quantity='50'))
+    original = finish(client, po, office)
+    assert original['status'] == 'open'
+    stale = change(original, operation='cancel')
+    assert client.post(PATH, json=stale, headers=floor).status_code == 403
+    receive(client, delivery, actors['floor']['key'], po_number=po['form']['number'])
+    assert client.post(PATH, json=stale, headers=office).status_code == 409
+    partial = read_order(client, po, office)
+    assert partial['status'] == 'partial' and partial['states'] == ['open']*3
+    receive(client, third | {'supplier_id': delivery['supplier_id']}, actors['floor']['key'],
+            po_number=po['form']['number'])
+    latest = read_order(client, po, office)
+    assert latest['states'] == ['open','open','closed']
+    request = change(latest, operation='cancel', note='Truck was short')
+    assert client.post(PATH, json=request, headers=office).status_code == 200
+    assert client.post(PATH, json=request, headers=office).status_code == 409
+    result = read_order(client, po, office)
+    assert result['states'] == ['closed','cancelled','closed'] and result['status'] == 'closed'
+    assert [result[k] for k in ('saved_at','finished_at')] == [original[k] for k in ('saved_at','finished_at')]
+    event, = result['form']['history']
+    assert event['actor_id'] == actors['office']['id'] and event['note'] == request['note']
+    assert len(event['changes']) == 2
+    assert 'history' not in read_order(client, po, floor)['form']
+    db_cursor.execute('SELECT auto_closed_at FROM expected_receipts WHERE id=%s',(result['form']['items'][0]['id'],))
+    assert db_cursor.fetchone()['auto_closed_at'] is None
+
+
+def test_edit_and_old_routes(client, po, actors, delivery, db_cursor):
+    from tests.test_receive_po_matching import order
+    h = headers(actors['office']['key'])
+    po['form']['items'][0]['quantity'] = '100'
+    first = finish(client, po, h)
+    a,b = [i['id'] for i in first['form']['items']]
+    receive(client, delivery, actors['floor']['key'], order_id=a)
+    old = f'/expected-receipts/{a}'
+    assert client.get(old,headers=h).json()['purchase_id'] == po['id']
+    for bad in [dict(reference_number='Different'),dict(expected_qty=49),dict(status='cancelled')]:
+        assert client.patch(old,json=bad,headers=h).status_code in (409,422)
+    assert client.patch(f'/expected-receipts/{b}',json=dict(status='cancelled'),headers=h).status_code==200
+    current = read_order(client,po,h)
+    edit = change(current,expected='2027-04-05',number='QP-9402')
+    for too_small in ('0', '49'):
+        edit['quantities'][str(a)] = too_small
+        refused = client.post(PATH, json=edit, headers=h)
+        assert refused.status_code == 422 and '50 lb' in refused.text
+    edit['quantities'][str(a)]='70'
+    order(db_cursor,delivery,'DUPLICATE')
+    assert client.post(PATH,json=edit|dict(number=' duplicate '),headers=h).status_code==409
+    assert client.post(PATH,json=edit,headers=h).status_code==200
+    assert client.post(PATH,json=edit,headers=headers(actors['owner']['key'])).status_code==409
+    after=read_order(client,po,h)
+    one,two=after['form']['items']
+    assert one['number']==two['number']=='QP-9402'
+    assert one['expected']=='2027-04-05' and two['expected']=='2027-03-02'
+    assert one['total']=='70' and two['status']=='cancelled'
+    assert client.post(PATH,json=change(after,quantities={str(a):'50'}),headers=h).status_code==200
+    assert read_order(client,po,h)['states']==['closed','cancelled']
+
+
+@pytest.mark.parametrize('undo',['undo','void','keep'])
+def test_late_delivery(client, db_cursor, po, actors, delivery, undo):
+    from tests.test_purchase_requests import void
+    h = headers(actors['office']['key'])
+    po['form']['items'][0]['quantity']='120'
+    before=finish(client,po,h)
+    er=before['form']['items'][0]['id']
+    _,saved=receive(client,delivery,actors['floor']['key'])
+    txn=saved['transaction_id']
+    link=client.post(f'/receive/{txn}/link',json={'expected_receipt_id':er},headers=h).json()
+    assert read_order(client,po,h)['status']=='partial'
+    if undo=='undo':
+        assert client.post(f"/receive/links/{link['link_id']}/undo",json={'note':'Wrong order'},headers=h).status_code==200
+    elif undo=='void':
+        assert void(client,txn).status_code==200
+    current=read_order(client,po,h)
+    assert client.post(PATH,json=change(current,operation='cancel'),headers=h).status_code==200
+    assert read_order(client,po,h)['status']==('closed' if undo=='keep' else 'cancelled')
+
+
+def test_pack_weight_proof_and_conflict(client,po,actors,delivery,db_cursor):
+    from tests.test_purchase_requests import void
+    h=headers(actors['office']['key'])
+    item=po['form']['items'][0]
+    product=item['product']
+    def options():
+        return client.get(PATH,params={'product':product},headers=h).json()
+    def deliver(weight):
+        return receive(client,delivery,actors['floor']['key'],case_size_lb=weight,lot_code=uuid4().hex[:12],
+                       bol_reference=uuid4().hex[:12])[1]['transaction_id']
+    assert options()['suggestions']=={}
+    deliver(1)
+    txn=deliver(25)
+    assert options()['suggestions']['cases']['weight']=='25'
+    assert void(client,txn).status_code==200
+    assert options()['suggestions']=={}
+    db_cursor.execute('UPDATE products SET case_size_lb=10,bags_per_case=2 WHERE id=%s',(product,))
+    assert options()['suggestions']['boxes']==dict(weight='10',source='product')
+    assert 'bags' not in options()['suggestions']
+    deliver(30)
+    proof=options()['suggestions']['cases']
+    assert proof['weight']=='30' and proof['source'].startswith('delivery:')
+    item.update(unit='cases',quantity='10',weight='30')
+    assert client.post(PATH,json=dict(po,finish=True),headers=h).status_code==422
+    item['confirmation']=dict(proof,product=product,unit='boxes')
+    assert client.post(PATH,json=dict(po,finish=True),headers=h).status_code==422
+    item['confirmation']['unit']='cases'
+    deliver(20)
+    assert options()['suggestions']=={}
+    stale = client.post(PATH, json=dict(po, finish=True), headers=h)
+    assert stale.status_code == 422
+    detail = stale.json()['detail']
+    assert detail['error_code'] == 'PURCHASE_WEIGHT_CHANGED' and detail['line'] == 1
+    assert 'Line 1' in detail['message'] and 'Línea 1' in detail['message_es']
+    item['confirmation']['source']='typed'
+    row=finish(client,po,h)
+    line=row['form']['items'][0]
+    assert line['total']=='300' and line['confirmation']==item['confirmation']
+    edit=change(row)
+    edit['quantities'][str(line['id'])]='3'
+    assert client.post(PATH,json=edit,headers=h).status_code==200
+    assert read_order(client,po,h)['form']['items'][0]['total']=='90'
+
+
+def test_purchase_request_returns_after_cancellation(client,po,actors,db_cursor,delivery,monkeypatch):
+    from tests.test_purchase_requests import MIGRATION, made, one
+    monkeypatch.setenv('PERSON_SELECT_ENABLED','1')
+    db_cursor.execute(MIGRATION.read_text())
+    request=made(client,delivery)
+    h=headers(actors['office']['key'])
+    row=finish(client,po,h)
+    assert one(client,request['id'])['status']=='ordered'
+    assert client.post(PATH,json=change(row,operation='cancel'),headers=h).status_code==200
+    assert one(client,request['id'])['status']=='not_ordered'
+
+
+def test_by_product_confirmation_cannot_cancel_an_edited_line(client, po, actors):
+    from tests.test_receive_po_matching import office_ticket, commit
+    key = actors['office']['key']
+    h = headers(key)
+    row = finish(client, po, h)
+    line = row['form']['items'][0]
+    path = f"/expected-receipts/{line['id']}/cancel/prepare"
+    ticket = office_ticket(client, path, {}, key)
+    assert ticket['can_commit']
+    draft = ticket['draft']
+    assert draft['single_product'] is True
+    assert 'status' not in draft['expected_receipt']
+    assert draft['summary'] == 'This product will be cancelled when you click the button below.'
+    assert client.post(PATH, json=change(row, number='NEW-PO'), headers=headers(actors['owner']['key'])).status_code == 200
+    assert commit(client, ticket, key).status_code == 409
+    assert read_order(client, po, h)['states'] == ['open', 'open']
+    assert commit(client, office_ticket(client, path, {}, key), key).status_code == 200
+    updated = read_order(client, po, h)
+    assert updated['states'] == ['cancelled', 'open']
+    assert len(updated['form']['history']) == 2
+
+
+@pytest.mark.parametrize('number', ['TEST-PO-GROUP4', 'TEST-DEC23'])
+def test_old_draft_and_finished_order(client, po, db_cursor, actors, number):
+    from psycopg2.extras import Json
+    h = headers(actors['office']['key'])
+    form = po['form']
+    form.update(number=number)
+    item = form['items'][0]
+    item.update(quantity='2', unit='cases')
+    db_cursor.execute("""INSERT INTO purchase_orders(id,revision,form,saved_by)
+                         VALUES (%s,1,%s,%s)""", (po['id'], Json(form), actors['office']['id']))
+    po['revision'] = 1
+    assert read_order(client, po, h)['form'] == form
+    assert client.post(PATH, json=dict(po, finish=True), headers=h).status_code == 422
+    item.update(weight='30', confirmation=dict(weight='30', source='typed', product=item['product'], unit='cases'))
+    finish(client, po, h)
+    # A finished order saved by the previous server has the original conversion only.
+    db_cursor.execute("""UPDATE purchase_orders SET form=form #- '{items,0,weight}' #- '{items,0,confirmation}'
+                         WHERE id=%s""", (po['id'],))
+    row = read_order(client, po, h)
+    assert row['form']['items'][0]['factor'] == '30'
+    db_cursor.execute('UPDATE expected_receipts SET expected_qty=55 WHERE id=%s',
+                      (row['form']['items'][0]['id'],))
+    row = read_order(client, po, h)
+    assert client.post(PATH, json=change(row, expected='2027-05-05'), headers=h).status_code == 200
+    row = read_order(client, po, h)
+    assert row['form']['items'][0]['total'] == '55'
+    assert client.post(PATH, json=change(row, operation='cancel'), headers=h).status_code == 200
+    listed = client.get(PATH, headers=headers(actors['floor']['key'])).json()['orders'][0]
+    assert listed['form']['number'] == number and listed['status'] == 'cancelled'
+    assert not {'note','history'}.intersection(listed['form'])
+
+
+def test_closed_line_gets_new_number_only(client, po, db_cursor, actors, delivery):
+    h = headers(actors['owner']['key'])
+    row = finish(client, po, h)
+    receive(client, delivery, actors['floor']['key'], order_id=row['form']['items'][0]['id'])
+    current = read_order(client, po, h)
+    assert current['states'] == ['closed','open']
+    edit = change(current, number='NEW-PO', expected='2027-04-01')
+    assert client.post(PATH, json=edit, headers=h).status_code == 200
+    closed, opened = read_order(client, po, h)['form']['items']
+    assert closed == current['form']['items'][0] | {'number': 'NEW-PO'}
+    assert opened['number'] == 'NEW-PO' and opened['expected'] == '2027-04-01'
+
+
+def test_each_has_no_weight_or_pack_choices(client, po, db_cursor, actors):
+    h = headers(actors['office']['key'])
+    item = po['form']['items'][0]
+    db_cursor.execute("UPDATE products SET uom='each' WHERE id=%s", (item['product'],))
+    options = client.get(PATH, params={'product': item['product']}, headers=h).json()
+    assert options == dict(units=['each'], suggestions={})
+    assert client.post(PATH, json=dict(po, finish=True), headers=h).status_code == 422
+    item.update(unit='each', quantity='10')
+    row = finish(client, po, h)
+    saved = row['form']['items'][0]
+    assert saved['unit'] == 'each' and saved['total'] == '10' and not saved['confirmation']
+    choices = client.get('/receive/open-orders', params=dict(
+        product_id=item['product'], supplier_id=po['form']['supplier']), headers=headers(actors['floor']['key']))
+    assert choices.json()['orders'][0]['each'] is True

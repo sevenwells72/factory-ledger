@@ -176,3 +176,15 @@ def test_all_staging_undos_disable_and_preserve_populated_history(client, actors
     for name in names:
         db_cursor.execute(Path('migrations', name+'.sql').read_text())
     assert history() == before
+
+
+def test_waiting_container_cancel(client, actors, paperwork, po):
+    from tests.test_purchase_orders import change, read_order
+    office = headers(actors['office']['key'])
+    row = read_order(client, po, office)
+    assert client.post(PATH, json=paperwork, headers=office).status_code == 200
+    assert client.post('/purchase-orders', json=change(row, operation='cancel'), headers=office).status_code == 409
+    latest = read_order(client, po, office)
+    assert latest['form']['items'][0]['containers'] == [paperwork['reference']]
+    assert client.post('/purchase-orders', json=change(latest, operation='cancel'), headers=office).status_code == 200
+    assert not client.get(PATH, headers=office).json()['pending']

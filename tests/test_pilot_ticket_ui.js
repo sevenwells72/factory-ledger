@@ -711,3 +711,25 @@ test('no order number when FL sent none, and never on another entry type',async(
   assert.equal(none.find(node=>node.dataset.orderNumber!==undefined),undefined);assert.equal(text(recordedLine(none)),'Recorded — receipt ORD-261220-001');
   for(const path of ['/ship/prepare','/sales/orders/5/lines/prepare','/sales/orders/5/status/prepare']){const h=await harness({path,result:orderResult});await h.button('Record').onclick();assert.equal(h.find(node=>node.dataset.orderNumber!==undefined),undefined,path);}
 });
+
+test('only purchase cancellation replaces the shared draft buttons, in both languages', async()=>{
+  for(const path of ['/make/prepare','/pack/prepare','/ship/prepare','/sales/orders/8/cancel/prepare']){
+    const h=await harness({path});
+    assert.ok(h.button('Cancel') && h.button('Record'));
+    h.switchLanguage('es');
+    assert.ok(h.button('Cancelar') && h.button('Registrar'));
+  }
+  const path='/expected-receipts/8/cancel/prepare';
+  for(const single_product of [false,true]){
+    const h=await harness({path,draft:{single_product}});
+    assert.ok(h.button(single_product?'Go back, keep the product':'Go back, keep the order'));
+    assert.ok(h.button(single_product?'Cancel this product':'Cancel this order'));
+    assert.equal(h.button('Record'),undefined);
+    h.switchLanguage('es');
+    h.button(single_product?'Volver y conservar el producto':'Volver y conservar el pedido').onclick();
+    assert.equal(h.requests.length,1);
+  }
+  const old=await harness({path,draft:{status:'cancelled'}});
+  assert.equal(old.button('Cancel this order'),undefined);
+  assert.equal(old.button('Record'),undefined);
+});

@@ -4,6 +4,7 @@
 //   node tests/visual/run-order-page-save.mjs
 // Needs local PostgreSQL, .venv-test and Playwright (PLAYWRIGHT_CHANNEL=chrome uses the installed
 // Chrome). No hosted database, no other origin: every other address is aborted.
+import { checkPurchases } from './purchase-orders.mjs';
 import { checkOrderDrafts } from './order-drafts.mjs';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
@@ -346,7 +347,7 @@ try {
     await psql(dbName,'-1','-f',path.join(root,'migrations',name+'.sql'));
   }
   await page.goto(base+'/dashboard/purchase-orders.html');
-  await page.getByRole('button',{name:/New purchase|Nueva compra/}).click();
+  await page.getByRole('button',{name:/New purchase order|Nuevo pedido de compra/}).click();
   const qty=page.locator('input[inputmode=decimal]').first();
   await qty.click();await page.keyboard.type('12,5');
   await page.keyboard.press('Escape');
@@ -355,6 +356,7 @@ try {
   await warning.waitFor();
   assert.match(await warning.textContent(),/point for decimals|punto para decimales/);
   assert.equal(await qty.inputValue(),'12,5');
+  await checkPurchases(browser,base,call,query=>psql(dbName,'-c',query));
   assert.deepEqual(errors, []);
   for (const name of parts) console.log('  ok: ' + name);
   console.log(`PASS: order page save, ${parts.length} of 9 parts`);

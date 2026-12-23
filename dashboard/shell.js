@@ -93,7 +93,7 @@
     sections.forEach(([key,label])=>nav.append(destination(key,label)));
     const more=document.createElement('details');more.className='mobile-more';const summary=document.createElement('summary');summary.textContent='More';more.append(summary);
     const menu=document.createElement('div');menu.className='mobile-more-menu';
-    [['recent','Recent Entries'],['notes','Notes'],['expected','Expected Receipts']].forEach(([key,label])=>menu.append(destination(key,label)));
+    [['recent','Recent Entries'],['notes','Notes'],['expected','Purchase orders by product']].forEach(([key,label])=>menu.append(destination(key,label)));
     // Sibling pages resolve next to this page, so they also work where the dashboard is served under /dashboard/.
     [['shift-summary.html','Shift Summary',false],['fl-assistant.html','FL Assistant',true]].forEach(([url,label,signedIn])=>{const a=document.createElement('a');a.href=new URL(url,location.href).href;a.textContent=label;if(signedIn)a.dataset.flWriteUi='';menu.append(a);});
     [['history.html?v=1','Ledger History'],['sankey.html?v=3','Material Flow'],['process-flow.html?v=4','Production Lines'],['traceability.html?v=4','Traceability']].forEach(([url,label])=>{const a=document.createElement('a');a.href='/'+url;a.textContent=label;menu.append(a);});
@@ -103,7 +103,7 @@
     }
     if(dashboard){
       const actions=document.createElement('div');actions.className='mobile-quick-actions';
-      [['er-new-btn','Expected receipt'],['supply-request-btn','Supply request'],['notes-add-btn','New note']].forEach(([id,label])=>{const target=document.getElementById(id);if(!target)return;const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',()=>target.click());actions.append(b);});
+      [['er-new-btn','Purchase order'],['supply-request-btn','Supply request'],['notes-add-btn','New note']].forEach(([id,label])=>{const target=document.getElementById(id);if(!target)return;const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',()=>target.click());actions.append(b);});
       document.getElementById('today-tile').before(actions);
       document.getElementById('tab-operations').prepend(document.querySelector('.today-tile-section'));
     }

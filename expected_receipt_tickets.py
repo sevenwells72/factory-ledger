@@ -92,9 +92,10 @@ def validate(api, cur, action, payload, *, lock=False):
                 (payload['expected_receipt_id'],))
     row = cur.fetchone()
     if not row:
-        wt.fail(404, 'EXPECTED_RECEIPT_NOT_FOUND', 'Expected receipt not found.')
+        wt.fail(404, 'EXPECTED_RECEIPT_NOT_FOUND', 'Purchase order not found.', message_es='No se encontró el pedido de compra.')
     if row['status'] != 'open':
-        wt.fail(409, 'EXPECTED_RECEIPT_NOT_OPEN', 'Only open expected receipts can be edited or cancelled.')
+        wt.fail(409, 'EXPECTED_RECEIPT_NOT_OPEN', 'Only open purchase orders can be edited or cancelled.',
+                message_es='Solo se pueden editar o cancelar pedidos de compra abiertos.')
     ctx['state'] = dict(row)
     return ctx
 
@@ -111,7 +112,7 @@ def post(api, cur, action, payload, request, ctx, *, ticket_id, allow_duplicate)
                 payload.get('expected_date'), payload.get('reference_number'), payload.get('notes'),
                 api.caller_source_tag(request), source_document_id=payload.get('source_document_id'))
             result = {'expected_receipt_id': record['id'], 'expected_receipt': record,
-                      'message': f"Expected receipt #{record['id']} created"}
+                      'message': f"Purchase order #{record['id']} created"}
         if ticket_id is not None:
             cur.execute('UPDATE expected_receipts SET ticket_id=%s WHERE id=ANY(%s)',
                         (ticket_id, result_ids(result)))
@@ -131,7 +132,7 @@ def post(api, cur, action, payload, request, ctx, *, ticket_id, allow_duplicate)
         return result
     fields = ({'status': 'cancelled'} if action == 'cancel_expected_receipt'
               else {k: payload[k] for k in payload['fields']})
-    return api._update_expected_receipt_core(cur, payload['expected_receipt_id'], api.ExpectedReceiptUpdate(**fields))
+    return api._update_expected_receipt_core(cur, payload['expected_receipt_id'], api.ExpectedReceiptUpdate(**fields), api._actor_identity(request))
 
 
 def result_ids(response):
@@ -151,12 +152,21 @@ def draft_from(action, response):
         draft.pop('expected_receipt_id', None)
         for record in ([draft['expected_receipt']] if 'expected_receipt' in draft else draft.get('created', [])):
             record.pop('id', None)
-        draft['message'] = 'Expected delivery will be recorded at commit.'
-        draft['summary'] = 'Record expected delivery' if 'created' not in draft else f"Record {draft['created_count']} expected deliveries"
-        draft['summary_es'] = 'Registrar entrega esperada'
+        draft['message'] = 'Purchase order will be recorded at commit.'
+        draft['summary'] = 'Record purchase order' if 'created' not in draft else f"Record {draft['created_count']} purchase orders"
+        draft['summary_es'] = 'Registrar pedido de compra'
+    elif action == 'cancel_expected_receipt':
+        record = dict(response['expected_receipt'])
+        product = record.get('purchase_count', 1) > 1
+        record.pop('status', None)
+        draft = dict(expected_receipt=record, single_product=product,
+                     summary=('This product' if product else 'This order') +
+                             ' will be cancelled when you click the button below.',
+                     summary_es=('Este producto' if product else 'Este pedido') +
+                                ' se cancelará cuando pulses el botón de abajo.')
     else:
         draft['summary'] = response['message']
-        draft['summary_es'] = 'Actualizar entrega esperada'
+        draft['summary_es'] = 'Actualizar pedido de compra'
     return draft
 
 
@@ -164,8 +174,8 @@ def warnings_for(cur, action, payload, ctx):
     warnings = []
     if ctx.get('duplicates'):
         warnings.append({'code': 'DUPLICATE_REFERENCE', 'requires_ack': not payload.get('force', False),
-                         'message': 'This supplier already has expected receipts with this reference. Confirm to create anyway.',
-                         'message_es': 'Este proveedor ya tiene entregas esperadas con esta referencia. Confirme para crear de todos modos.',
+                         'message': 'This supplier already has purchase orders with this reference. Confirm to create anyway.',
+                         'message_es': 'Este proveedor ya tiene pedidos de compra con esta referencia. Confirme para crear de todos modos.',
                          'refs': {'existing': ctx['duplicates']}})
     if action == 'create_expected_receipt' and 'document_id' not in payload:
         # Same committed intent within 24h, across actors; different actors cannot silently double-post.
@@ -176,8 +186,8 @@ def warnings_for(cur, action, payload, ctx):
         row = cur.fetchone()
         if row:
             warnings.append({'code': 'POSSIBLE_DUPLICATE', 'requires_ack': True,
-                             'message': f"An identical expected delivery was recorded as {row['receipt_number']}.",
-                             'message_es': f"Una entrega idéntica se registró como {row['receipt_number']}.",
+                             'message': f"An identical purchase order was recorded as {row['receipt_number']}.",
+                             'message_es': f"Un pedido de compra idéntico se registró como {row['receipt_number']}.",
                              'refs': {'receipt_number': row['receipt_number']}})
     return warnings
 

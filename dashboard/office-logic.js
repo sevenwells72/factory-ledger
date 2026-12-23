@@ -15,9 +15,9 @@
     ['cancel_order','Cancel order','Cancelar pedido'],
     ['cancel_duplicate','Cancel as duplicate','Cancelar como duplicado'],
     ['reopen_order','Reopen order','Reabrir pedido'],
-    ['create_expected_receipt','Create expected delivery','Crear entrega esperada'],
-    ['update_expected_receipt','Update expected delivery','Modificar entrega esperada'],
-    ['cancel_expected_receipt','Cancel expected delivery','Cancelar entrega esperada'],
+    ['create_expected_receipt','Create purchase order','Crear pedido de compra'],
+    ['update_expected_receipt','Update purchase order','Modificar pedido de compra'],
+    ['cancel_expected_receipt','Cancel purchase order','Cancelar pedido de compra'],
     ['approve_so','Approve extracted customer PO','Aprobar PO de cliente extraída'],
     ['approve_er','Approve extracted supplier document','Aprobar documento de proveedor extraído']
   ];

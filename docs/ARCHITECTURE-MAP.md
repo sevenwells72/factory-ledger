@@ -49,7 +49,7 @@ Pointer syntax: file::text means search that file for that exact text (a section
 
 ### Receiving and expected receipts
 - Multiple products on one receipt: `receive_delivery.py`, `write_tickets.py`, `migrations/123_receive_delivery.sql`, `dashboard/receive-delivery.js`, `tests/test_receive_delivery.py`. Shared evidence belongs to the first line. All ticket checks run inside the same transaction.
-- Purchasing form and draft list: `purchase_orders.py`, `dashboard/purchase-orders.js`, `migrations/122_purchase_orders.sql`, `tests/test_purchase_orders.py`. Each finished item uses the normal expected receipt core.
+- Purchasing form and draft list: `purchase_orders.py`, `dashboard/purchase-orders.js`, `migrations/122_purchase_orders.sql`, `tests/test_purchase_orders.py`. Each finished item uses the normal expected receipt core. Purchase order edits and cancellation: `purchase_orders.py::def change_order` (live rows, revision check, private history), `purchase_orders.py::def options` (posted case weights), `main.py::def _update_expected_receipt_core` (single-product safeguards). Browser: `tests/visual/purchase-orders.mjs` via `tests/visual/run-order-page-save.mjs`.
 - Code:
   - `main.py::# RECEIVE ENDPOINTS`, `main.py::def _receive_preview_core`, `main.py::def _receive_commit_core`
   - `expected_receipt_tickets.py`, `extraction.py`, `attachments.py`, `assistant_receive.py`

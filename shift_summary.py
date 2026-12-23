@@ -28,7 +28,7 @@ Boundaries kept deliberately (named here so the review can check them):
     ORIGINAL quantities/detail, `effective_status: voided` and flag `VOIDED`
     (`voided_by_receipt_number: null` — no receipt names the void). Voided
     lines never enter LOT BALANCES TOUCHED TODAY.
-  * Receipts of the metadata ticket actions (orders `ORD-`, expected receipts
+  * Receipts of the metadata ticket actions (orders `ORD-`, purchase orders
     `ER-`, lot moves `LOT-`) are not ledger postings and no §2 section lists
     them; they are reported under the additive top-level `other_receipts`
     block so the day's `GET /receipts` set is fully accounted for. They are
@@ -87,9 +87,9 @@ _OTHER_LABELS = {
     'update_order_status': ('order status updated', 'estado del pedido actualizado'),
     'mark_order_ready': ('order marked ready', 'pedido marcado listo'), 'cancel_order': ('order cancelled', 'pedido cancelado'),
     'close_order': ('order closed', 'pedido cerrado'), 'reopen_order': ('order reopened', 'pedido reabierto'),
-    'create_expected_receipt': ('expected receipt created', 'recepción esperada creada'),
-    'update_expected_receipt': ('expected receipt updated', 'recepción esperada actualizada'),
-    'cancel_expected_receipt': ('expected receipt cancelled', 'recepción esperada cancelada'),
+    'create_expected_receipt': ('purchase order created', 'pedido de compra creado'),
+    'update_expected_receipt': ('purchase order updated', 'pedido de compra actualizado'),
+    'cancel_expected_receipt': ('purchase order cancelled', 'pedido de compra cancelado'),
     'move_lot': ('lot moved', 'lote movido'),
 }
 
@@ -868,8 +868,8 @@ def not_entered_yet(cur, catalog, day):
                      'expected': {'quantity': er['expected_qty'], 'unit': 'lb', 'date': er['expected_date'].isoformat(),
                                   'supplier': {'id': er['supplier_id'], 'name': er['supplier_name']} if er['supplier_id'] else None},
                      'status': er['status'], '_sort': (0 if overdue else 1, er['expected_date'], p['name']),
-                     **pair(f'expected receipt {ref} ({p["name"]}, {when_en}) — no RCV receipt',
-                            f'recepción esperada {ref} ({p["name"]}, {when_es}) — sin recibo RCV', 'line')})
+                     **pair(f'purchase order {ref} ({p["name"]}, {when_en}) — no RCV receipt',
+                            f'pedido de compra {ref} ({p["name"]}, {when_es}) — sin recibo RCV', 'line')})
     # Runs are "entered" when a committed MK/PK receipt for the run's product happened on the
     # planned date (any actor — expectations are plant-wide, §2.3). One receipt covers one run,
     # lowest run id first; what is left is listed.
@@ -1158,8 +1158,8 @@ def build(api, cur, *, day, actor, caller, lang='en'):
         'receipts_today': len(receipt_rows), 'summary_hash': None, 'confirmation': confirmation,
         # Additive (fix round 2026-10-13): the day's metadata receipts, so the GET /receipts set is fully
         # accounted for. Outside `receipts_today` and outside the hash (§1.3 covers the seven receipt sections).
-        'other_receipts': {**pair('OTHER ENTRIES (orders, expected receipts, lot moves)',
-                                  'OTRAS ENTRADAS (pedidos, recepciones esperadas, movimientos de lote)', 'label'),
+        'other_receipts': {**pair('OTHER ENTRIES (orders, purchase orders, lot moves)',
+                                  'OTRAS ENTRADAS (pedidos, pedidos de compra, movimientos de lote)', 'label'),
                            **pair('none', 'ninguno', 'empty'), 'count': len(other_rows), 'rows': other_rows},
         'direct_make_substitutions': {
             **pair('DIRECT MAKES — OAT SUBSTITUTIONS', 'PRODUCCIÓN DIRECTA — SUSTITUCIONES CON AVENA', 'label'),
