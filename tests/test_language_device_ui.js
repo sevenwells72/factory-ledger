@@ -189,7 +189,7 @@ test('real browser: a language chosen on one page is the language of every page 
 test('every page loads the new version of the scripts that changed', () => {
   const pages = fs.readdirSync(path.join(root, 'dashboard')).filter(name => name.endsWith('.html'));
   const loads = {};
-  for (const [script, version, count] of [['ledger-ui.js', 50, 16], ['ledger-ticket.js', 45, 4], ['fl-assistant.js', 26, 1], ['shift-summary.js', 18, 1], ['so-list-actions.js', 8, 1]]) {
+  for (const [script, version, count] of [['ledger-ui.js', 50, 16], ['ledger-ticket.js', 45, 4], ['fl-assistant.js', 27, 1], ['shift-summary.js', 18, 1], ['so-list-actions.js', 8, 1]]) {
     loads[script] = pages.filter(name => new RegExp('(^|[^a-z-])' + script.replace('.', '\\.') + '\\?v=').test(read(name)));
     assert.equal(loads[script].length, count, script + ' is on ' + loads[script].join(', '));
     for (const name of loads[script]) assert.ok(new RegExp('"' + script.replace('.', '\\.') + '\\?v=' + version + '"').test(read(name)), name + ' loads ' + script + '?v=' + version);

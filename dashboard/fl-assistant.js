@@ -89,7 +89,7 @@
     return 'failed';
   }
   const assistantOffline = value => { const data = value?.result || value, detail = data?.detail || data; return ['ASSISTANT_QUOTA_EXHAUSTED','ASSISTANT_DISABLED'].includes(detail?.error_code || detail?.code); };
-  const safeOfficeLink = href => /^\/dashboard\/(?:entry|office|receipt|exceptions)\.html(?:[?#]|$)/.test(String(href || '')) ? href : null;
+  const safeOfficeLink = href => /^\/dashboard\/(?:entry|office|receipt|exceptions|purchase-orders)\.html(?:[?#]|$)/.test(String(href || '')) ? href : null;
   // After a refused Record. A shipment refused for its signed-paper proof (migration 107) cannot be fixed
   // on the same draft: the Assistant binds photos when the draft is made. Say so, instead of "try again".
   function recordRetryHint(error) {

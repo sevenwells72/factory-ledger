@@ -5,17 +5,20 @@ import { randomUUID } from 'node:crypto';
 
 export async function checkPurchases(browser,base,call,sql){
   const supplier=Number(await sql("INSERT INTO suppliers(name,short_code) VALUES('A1 Bakery Supply','ABKS') RETURNING id"));
-  const product=Number(await sql("INSERT INTO products(name,odoo_code,type,uom,active) VALUES('Raisins','PO-RAI','ingredient','lb',true) RETURNING id"));
-  const receive=async (code,order_id)=>{
+  const receive=async (product,code,order_id)=>{
     const draft=await call('/receive/prepare',{product_id:product,supplier_id:supplier,order_id,
       cases:1,case_size_lb:30,bol_reference:code,supplier_lot_code:code,lot_code:code,photo_wont_upload:true},'Arturo');
     assert.ok(draft.can_commit,JSON.stringify(draft.blockers));
     await call('/tickets/'+draft.ticket+'/commit',{payload_hash:draft.payload_hash,
       acknowledged_warnings:draft.warnings.filter(w=>w.requires_ack).map(w=>w.code)},'Arturo');
   };
-  await receive('TEST-RAI-01');
   for(const width of [390,1440])for(const lang of ['en','es']){
     const t=(en,es)=>lang==='es'?es:en;
+    // Separate products keep the delivery history independent in each run.
+    const productName='Raisins '+width+' '+lang.toUpperCase();
+    const initialWeight=lang==='en'?30:25;
+    const product=Number(await sql(`INSERT INTO products(name,odoo_code,type,uom,active,case_size_lb)
+      VALUES('${productName}','RAI-${width}-${lang}','ingredient','lb',true,${initialWeight}) RETURNING id`));
     const context=await browser.newContext({viewport:{width,height:width===390?844:1000},hasTouch:width===390,timezoneId:'America/New_York'});
     await context.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
     await context.addInitScript(l=>localStorage.setItem('fl-language',l),lang);
@@ -34,7 +37,7 @@ export async function checkPurchases(browser,base,call,sql){
       await page.goto(base+'/dashboard/purchase-orders.html');
       await btn('Luz','Luz').click();
       await btn('New purchase order','Nuevo pedido de compra').click();
-      for(const [label,spanish,query] of [['Supplier','Proveedor','A1 Baker'],['Product','Producto','Raisin']]){
+      for(const [label,spanish,query] of [['Supplier','Proveedor','A1 Baker'],['Product','Producto',productName]]){
         const input=field(label,spanish);
         await input.fill(query);
         await page.locator('.matches button').first().waitFor();
@@ -46,7 +49,7 @@ export async function checkPurchases(browser,base,call,sql){
       await field('Who ordered','Quién pidió').fill('Luz');
       await field('Quantity','Cantidad').fill('10');
       await page.getByRole('combobox',{name:t('Unit','Unidad'),exact:true}).selectOption('cases');
-      await page.getByText(/× 30 lb = 300 lb/).waitFor();
+      await page.getByText('× '+initialWeight+' lb = '+(10*initialWeight)+' lb').waitFor();
       const confirmed=field('Confirm this weight','Confirmar este peso');
       assert.equal(await confirmed.isChecked(),false);
       await confirmed.check();
@@ -55,6 +58,19 @@ export async function checkPurchases(browser,base,call,sql){
       assert.equal(await confirmed.isChecked(),false);
       await unit.selectOption('cases');
       assert.equal(await confirmed.isChecked(),false);
+      await confirmed.check();
+      // The source changes even when the delivery and catalog weights agree.
+      await page.getByText(t(/saved on the product/,/guardado en el producto/)).waitFor();
+      await receive(product,'TEST-SOURCE-'+width+lang.toUpperCase());
+      page.once('dialog',dialog=>dialog.accept());
+      await btn('Finish purchase order','Finalizar pedido de compra').click();
+      await page.getByText(t(/from the .* delivery/,/de la entrega del/)).waitFor();
+      await page.getByText(/× 30 lb = 300 lb/).waitFor();
+      assert.equal(await confirmed.isChecked(),false);
+      assert.equal(await field('Quantity','Cantidad').inputValue(),'10');
+      assert.equal(await field('PO number','Número de pedido').inputValue(),number);
+      assert.equal((await call('/purchase-orders')).orders.some(o=>o.form.number===number),false);
+      await shot('weight-refreshed');
       await confirmed.check();
       await shot('weight');
       page.once('dialog',dialog=>dialog.accept());
@@ -76,7 +92,7 @@ export async function checkPurchases(browser,base,call,sql){
       await dock.goto(base+'/dashboard/entry.html?action=receive');
       await dock.getByRole('button',{name:'Arturo',exact:true}).click();
       await dock.waitForLoadState('networkidle');
-      for(const [field,query] of [['product','Raisins'],['supplier','A1 Bakery Supply']]){
+      for(const [field,query] of [['product',productName],['supplier','A1 Bakery Supply']]){
         const box=dock.locator('[data-picker='+field+']');
         await box.locator('input').fill(query);
         await box.locator('.picker-options button').first().click();
@@ -92,7 +108,7 @@ export async function checkPurchases(browser,base,call,sql){
       assert.equal(await match.locator('button').count(),0);
       const chooseRaisins=async()=>{
         const picker=dock.locator('[data-picker=product]');
-        await picker.locator('input').fill('Raisins');
+        await picker.locator('input').fill(productName);
         await picker.locator('.picker-options button').first().click();
       };
       const other=randomUUID();
@@ -109,7 +125,7 @@ export async function checkPurchases(browser,base,call,sql){
       // The old by-product page must describe a pending cancellation without
       // changing the line, even if the staff member goes back to the order.
       await page.goto(base+'/dashboard/office.html?action=cancel_expected_receipt&expected='+order.form.items[0].id);
-      await page.locator('#office-form').getByText('Raisins',{exact:true}).first().waitFor();
+      await page.locator('#office-form').getByText(productName,{exact:true}).first().waitFor();
       await btn('Review cancellation','Revisar cancelación').click();
       await btn('Cancel this order','Cancelar este pedido').waitFor();
       await page.getByText(t('This order will be cancelled when you click the button below.',
@@ -119,7 +135,7 @@ export async function checkPurchases(browser,base,call,sql){
       await page.goto(base+'/dashboard/purchase-orders.html?order='+order.id);
       await btn('Cancel order','Cancelar pedido').click();
       await shot('cancel');
-      await receive('TEST-RAI-'+width+lang.toUpperCase(),order.form.items[0].id);
+      await receive(product,'TEST-RAI-'+width+lang.toUpperCase(),order.form.items[0].id);
       await btn('Cancel this order','Cancelar este pedido').click();
       await page.getByText(/Will be closed|Se cerrará/).waitFor();
       await shot('cancel-updated');

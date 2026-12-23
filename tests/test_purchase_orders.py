@@ -319,7 +319,11 @@ def test_pack_weight_proof_and_conflict(client,po,actors,delivery,db_cursor):
     item['confirmation']['unit']='cases'
     deliver(20)
     assert options()['suggestions']=={}
-    assert client.post(PATH,json=dict(po,finish=True),headers=h).status_code==422
+    stale = client.post(PATH, json=dict(po, finish=True), headers=h)
+    assert stale.status_code == 422
+    detail = stale.json()['detail']
+    assert detail['error_code'] == 'PURCHASE_WEIGHT_CHANGED' and detail['line'] == 1
+    assert 'Line 1' in detail['message'] and 'Línea 1' in detail['message_es']
     item['confirmation']['source']='typed'
     row=finish(client,po,h)
     line=row['form']['items'][0]

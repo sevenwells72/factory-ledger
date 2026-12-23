@@ -141,6 +141,11 @@
       update();
     }
     refresh();
+    return async () => {
+      resetWeight();
+      await refresh();
+      return weightBox.querySelector('input');
+    };
   }
   function changes(record,cancel,stale=false){
     clear(); active=record;
@@ -270,12 +275,14 @@
     field(form,f,'channel',t('How · phone, text, email','Medio · teléfono, mensaje, correo'));
     field(form,f,'note',t('Internal note','Nota interna'));
     const items = el('div',undefined,form);
+    const refreshWeights=[];
     function draw() {
+      refreshWeights.length=0;
       items.replaceChildren();
       f.items.forEach((item,index) => {
         const box = el('fieldset',undefined,items);
         el('legend',t('Line ','Línea ')+(index+1),box);
-        productLine(box,item);
+        refreshWeights.push(productLine(box,item));
         button(box,t('Remove line','Quitar línea'),()=>{ f.items.splice(index,1); draw(); });
       });
     }
@@ -287,7 +294,15 @@
       try {
         await ui.request(path,{purchase:{id:record.id,revision:record.revision,form:discard_reason?{}:f,finish,discard_reason}});
         if (active === record) await (finish?openOrder(record.id):load());
-      } catch(e) { if (active === record) {form.disabled = false; ui.failure(e);} }
+      } catch(e) {
+        if(active!==record || !form.isConnected)return;
+        ui.failure(e);
+        const detail=e.result?.detail;
+        const weight=finish && detail?.error_code==='PURCHASE_WEIGHT_CHANGED'
+          ? await refreshWeights[detail.line-1]?.() : null;
+        form.disabled=false;
+        weight?.focus();
+      }
     }
     if(record.revision)button(form,t('Discard draft','Descartar borrador'),()=>{
       const why=prompt(t('Why discard this draft?','¿Por qué descartas este borrador?'));

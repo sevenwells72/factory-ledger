@@ -135,6 +135,23 @@ def office_chat(client, actors):
     return r.json()['session_id'], h
 
 
+@pytest.mark.parametrize('text,step,label', [
+    ('Create a purchase order', 'New purchase order', 'Purchase orders'),
+    ('Change purchase order 123', 'Edit order', 'Purchase orders'),
+    ('Cancel purchase order 123', 'Cancel order', 'Purchase orders'),
+    ('Crea un pedido de compra', 'Nuevo pedido de compra', 'Pedidos de compra'),
+    ('Cambia el pedido de compra 123', 'Editar pedido', 'Pedidos de compra'),
+    ('Edita el pedido de compra 123', 'Editar pedido', 'Pedidos de compra'),
+    ('Cancela el pedido de compra 123', 'Cancelar pedido', 'Pedidos de compra'),
+])
+def test_purchase_order_actions_open_purchasing_without_provider(client, office_chat, monkeypatch, text, step, label):
+    requests = model(monkeypatch)
+    result = card(turn(client, office_chat, text), 'handoff')
+    assert not requests
+    assert step in result['message']
+    assert result['actions'] == [{'href': '/dashboard/purchase-orders.html', 'label': label}]
+
+
 @pytest.mark.parametrize('text,action,spanish', [
     ('Change order SO-261015-001 to 3 cases', 'update_order_line', False),
     ('Cambia el pedido SO-261015-001 a 3 cajas', 'update_order_line', True),

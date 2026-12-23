@@ -167,7 +167,10 @@ def pounds(cur, item, product, pos):
         if proof.source != 'typed':
             suggestion = options(cur, item.product)['suggestions'].get(item.unit)
             if suggestion != dict(weight=item.weight, source=proof.source):
-                fail('Weight suggestion changed. Check it again.', 'Cambió el peso sugerido. Revísalo otra vez.')
+                raise HTTPException(422, dict(
+                    error_code='PURCHASE_WEIGHT_CHANGED', line=pos,
+                    message=f'Line {pos}: the suggested weight or its source changed. Check the weight again.',
+                    message_es=f'Línea {pos}: cambió el peso sugerido o su origen. Revisa el peso otra vez.'))
         try:
             if not re.fullmatch(r'(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)', item.weight.strip()):
                 raise InvalidOperation
