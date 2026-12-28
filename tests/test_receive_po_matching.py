@@ -645,6 +645,31 @@ def test_open_orders_for_the_receive_form(client, db_cursor, on, delivery, actor
     assert [o['id'] for o in r['orders']] == [a] and r['orders'][0]['remaining'] == 100
 
 
+def test_product_alone_lists_each_open_order_and_current_supplier(client, db_cursor, on, delivery, actors):
+    path = '/receive/open-orders'
+    floor = headers(actors['floor']['key'])
+    assert client.get(path, headers=floor).status_code == 422
+    params = {'product_id': delivery['product_id']}
+    assert client.get(path, params=params, headers=floor).json()['orders'] == []
+    first = order(db_cursor, delivery, 'A', qty=100, oats_kind='regular')
+    db_cursor.execute("INSERT INTO suppliers(name) VALUES ('Second Mill') RETURNING id")
+    other = db_cursor.fetchone()['id']
+    second = order(db_cursor, delivery, 'B', qty=75, supplier_id=other, oats_kind='yoshon')
+    db_cursor.execute("UPDATE expected_receipts SET expected_date='2027-01-03' WHERE id=%s", (second,))
+    for status in ('closed', 'cancelled'):
+        extra = order(db_cursor, delivery, status)
+        db_cursor.execute('UPDATE expected_receipts SET status=%s WHERE id=%s', (status, extra))
+    db_cursor.execute("INSERT INTO products(name,odoo_code,type,uom) VALUES ('Other product','OTHER-P','ingredient','lb') RETURNING id")
+    order(db_cursor, delivery, 'OTHER', product_id=db_cursor.fetchone()['id'])
+    orders = client.get(path, params=params, headers=floor).json()['orders']
+    assert [(o['id'], o['supplier_id'], o['oats_kind']) for o in orders] == [
+        (second, other, 'yoshon'), (first, delivery['supplier_id'], 'regular')]
+    assert orders[0]['supplier_name'] == 'Second Mill'
+    assert orders[0]['reference_number'] == 'B' and orders[0]['remaining'] == 75
+    assert orders[0]['expected_date'] == '2027-01-03'
+    assert client.get(path, params=dict(params, supplier_id=other), headers=floor).json()['orders'] == orders[:1]
+
+
 # ---------------------------------------------------------------------------
 # Oats mark on orders
 # ---------------------------------------------------------------------------

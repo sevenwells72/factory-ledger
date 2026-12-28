@@ -78,3 +78,37 @@ test('unmatched deliveries page: Luz sees the order choice and Link; others see 
  assert.equal(walk(arturo.content).some(n=>n.tag==='button'&&n.dataset.linkDelivery===''),false);
  assert.ok(walk(arturo.content).some(n=>/Only Luz or Michael/.test(n.textContent)));
 });
+
+test('product search ignores stale answers and keeps None of these through supplier selection and a lookup failure',async()=>{
+ const requests=[];
+ const ui={el,t:en=>en,formatNumber:String,request:path=>new Promise((resolve,reject)=>requests.push({path,resolve,reject}))};
+ vm.runInNewContext(read('receive-matching.js'),{window:{FLLedger:ui},URLSearchParams});
+ let product={id:10},supplier=null;
+ const fields=el('div');
+ const form=ui.receiveMatching({fields,invalidate(){},product:()=>product,supplier:()=>supplier,
+   supplierPicker:{set(c){supplier=c;},clear(){supplier=null;form.reload('supplier');}}});
+ const button=id=>walk(fields).find(n=>n.tag==='button'&&n.value===String(id));
+ const body=()=>{const data={};form.apply(data,bol);return data;};
+ const stale=form.reload();
+ product={id:11};
+ const current=form.reload();
+ assert.equal(requests[1].path,'/receive/open-orders?product_id=11');
+ const answer={available:true,orders:[{id:5,supplier_id:2,supplier_name:'Mill',remaining:60,reference_number:'881'}]};
+ requests[1].resolve(answer);await current;
+ requests[0].resolve({available:true,orders:[]});await stale;
+ assert.deepEqual(body(),{});
+ button(5).onclick();
+ assert.equal(supplier.id,2);assert.equal(form.pickedReference,'881');
+ assert.deepEqual(body(),{order_id:5});
+ button('none').onclick();
+ assert.equal(supplier,null);
+ requests[2].resolve(answer);await new Promise(r=>setImmediate(r));
+ walk(fields).find(n=>n.name==='po_number').value='881';
+ supplier={id:2};
+ const filtered=form.reload('supplier');
+ assert.equal(requests[3].path,'/receive/open-orders?supplier_id=2&product_id=11');
+ requests[3].reject(new Error('offline'));await filtered;
+ assert.deepEqual(body(),{po_number:'881',no_order_match:true});
+ button('none').onclick();
+ assert.deepEqual(body(),{po_number:'881'});
+});

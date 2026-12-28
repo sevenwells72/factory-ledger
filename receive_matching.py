@@ -519,14 +519,17 @@ def undo(api, cur, link_id, me, note):
 # 4. Lists
 # ---------------------------------------------------------------------------
 def open_orders(cur, supplier_id, product_id=None, *, closed=False):
-    """Orders of this supplier (and item). The dock only ever sees open orders; Luz's late-link
-    list also offers every closed one (owner decision 2026-12-15), newest first, after the open ones.
-    No cap: the list is already one supplier and one item, and a cap would hide an old order that
-    the server would still accept (Codex review of 90c34e4)."""
-    params = [supplier_id]
+    """All open orders for the product, supplier or both, without a cap.
+    Only the supplier-specific late-link list also asks for closed orders."""
+    if supplier_id is None and (product_id is None or closed):
+        return []
+    params = []
     extra = ''
+    if supplier_id is not None:
+        extra += ' AND s.id=%s'
+        params.append(supplier_id)
     if product_id is not None:
-        extra = ' AND er.product_id=%s'
+        extra += ' AND er.product_id=%s'
         params.append(product_id)
     if closed:
         return _orders(cur, extra, params, "er.status='closed'",
@@ -540,14 +543,15 @@ def link_choices(cur, supplier_id, product_id):
 
 def _orders(cur, extra, params, status_sql, order_sql):
     supplier_joins.query(cur, f'''SELECT er.id,er.product_id,p.name AS product_name,er.reference_number,er.expected_qty,
-                           er.expected_date,er.oats_kind,er.status,
+                           er.expected_date,er.oats_kind,er.status,s.id AS supplier_id,s.name AS supplier_name,
                            (p.uom='each' OR p.type IN ('packaging','consumable')) AS each,
                            COALESCE((SELECT SUM(tl.quantity_lb) FROM transactions t
                                      JOIN ledger_current_transactions ct ON ct.id=t.id AND ct.effective_status='posted'
                                      JOIN ledger_current_transaction_lines tl ON tl.transaction_id=t.id
                                      WHERE {received_filter(cur)}),0) AS received_qty
                     FROM expected_receipts er JOIN products p ON p.id=er.product_id
-                    WHERE {status_sql} AND fl_supplier_id(er.supplier_id)=%s{extra}
+                    JOIN suppliers s ON s.id=fl_supplier_id(er.supplier_id)
+                    WHERE {status_sql}{extra}
                     {order_sql}''', params)
     return [_order(r) for r in cur.fetchall()]
 
@@ -555,6 +559,7 @@ def _orders(cur, extra, params, status_sql, order_sql):
 def _order(r):
     expected, received = float(r['expected_qty']), float(r['received_qty'] or 0)
     return {**({'each': True} if r.get('each') else {}), 'id': r['id'], 'product_id': r['product_id'], 'product_name': r['product_name'],
+            'supplier_id': r['supplier_id'], 'supplier_name': r['supplier_name'],
             'reference_number': r['reference_number'], 'expected_qty': expected, 'received_qty': received,
             'remaining': max(expected - received, 0.0),
             'expected_date': r['expected_date'].isoformat() if r['expected_date'] else None,
@@ -702,9 +707,11 @@ def _off():
 
 def register_routes(app, api):
     @app.get('/receive/open-orders')
-    def receive_open_orders(request: Request, supplier_id: int = Query(..., gt=0),
+    def receive_open_orders(request: Request, supplier_id: Optional[int] = Query(None, gt=0),
                             product_id: Optional[int] = Query(None, gt=0), _: bool = Depends(api.verify_api_key)):
         _me(api, request)
+        if supplier_id is None and product_id is None:
+            _fail(422, 'ORDER_FILTER_REQUIRED', 'Choose a product or supplier.', 'Elige un producto o proveedor.')
         with api.get_transaction() as cur:
             import receive_delivery
             delivery_available=receive_delivery.active(cur)
