@@ -106,13 +106,21 @@ def resolution_state(api, cur, exception_id, actor, body, *, lock=False, client_
     if lock:
         exceptions.lock_resolution(cur, exception_id)
     row = exceptions._one(cur, exception_id)
-    exceptions.require_resolution(row, actor, body.resolution_kind, cur)
+    supplement = exceptions.pack_sources.followup(row, body)
+    if not supplement:
+        exceptions.require_resolution(row, actor, body.resolution_kind, cur)
     press = owner_press.check(cur, row['kind'], body.resolution_kind, body, client_source=client_source)
     exceptions.waiver_reason(row, body.resolution_kind, body.note)
     no_copy = exceptions.no_signed_copy_reason(row, body)
     state = {'status': row['status'], 'detail': row['detail'], 'resolution_kind': row['resolution_kind']}
     draft = {'exception_id': exception_id, 'kind': row['kind'], 'resolution_kind': body.resolution_kind,
              'source_receipt_number': row['receipt_number'], 'note': body.note}
+    unknown = exceptions.pack_sources.validate(cur, row, body, actor)
+    if unknown:
+        draft.update(unknown)
+        state.update(unknown)
+        if supplement:
+            state['previous_review'] = exceptions.pack_sources.latest(cur, exception_id)
     if no_copy:
         draft.update(reason_code=no_copy['reason_code'], reason=no_copy['reason'], reason_es=no_copy['reason_es'])
     if press:
@@ -146,7 +154,7 @@ def resolution_state(api, cur, exception_id, actor, body, *, lock=False, client_
     return draft, state
 
 
-class ResolvePrepare(exceptions.ResolveRequest):
+class ResolvePrepare(exceptions.ResolveWithSources):
     client_source: Literal['mcp','dashboard','fl_assistant','api'] = 'dashboard'
 
 
@@ -172,7 +180,7 @@ def register_routes(app, api):
             actor = current_actor(cur, actor)
             draft, state = resolution_state(api, cur, exception_id, actor, body, client_source=body.client_source)
             # The press choice and the No signed copy reason are in the payload only when given; other payloads keep their shape.
-            skipped = {'client_source', 'attachment_id'} | {f for f in (*owner_press.FIELDS, 'reason_code') if getattr(body, f) is None}
+            skipped = {'client_source', 'attachment_id'} | {f for f in (*owner_press.FIELDS, 'reason_code', 'source_version', 'source_exclusions', 'possible_source_lot_ids') if getattr(body, f) is None}
             _, prepared = start(api, cur, actor, 'resolve_exception',
                 {'exception_id': exception_id, **body.model_dump(exclude=skipped)},
                 draft, state, body.client_source)
@@ -238,7 +246,7 @@ def commit(api, cur, row, body, actor, request):
     payload = row['payload']
     if row['action'] == 'resolve_exception':
         data = {k:v for k,v in payload.items() if k not in ('exception_id','occurred_at')}
-        resolution = exceptions.ResolveRequest(**data)
+        resolution = exceptions.ResolveWithSources(**data)
         _, state = resolution_state(api, cur, payload['exception_id'], actor, resolution, lock=True,
                                     client_source=row['client_source'])
     else:

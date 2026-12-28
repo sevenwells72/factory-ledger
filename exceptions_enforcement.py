@@ -53,11 +53,12 @@ from typing import Literal, Optional
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException, Query, Request
-from pydantic import model_validator, BaseModel, Field, field_validator
+from pydantic import StrictInt, model_validator, BaseModel, Field, field_validator
 from psycopg2.extras import Json
 
 import owner_press
 import permissions
+import pack_sources
 import stock_by_hand
 import stock_counts
 
@@ -953,6 +954,12 @@ class ResolveRequest(BaseModel):
         extra = 'forbid'
 
 
+class ResolveWithSources(ResolveRequest):
+    source_version: Optional[str] = Field(None, min_length=64, max_length=64)
+    source_exclusions: Optional[dict[int, str]] = None
+    possible_source_lot_ids: Optional[list[StrictInt]] = Field(None, min_length=1)
+
+
 class DecisionRequest(BaseModel):
     attachment_ref: Optional[str] = Field(None, min_length=1, max_length=500)
     attachment_id: Optional[int] = Field(None, gt=0)
@@ -1215,7 +1222,7 @@ def _allowed_actions(row, actor, *, unverified=True):
             if (kind not in OWNER_RESOLUTIONS or owner) and (kind != UNVERIFIED or unverified)]
 
 
-def _view(cur, row, actor=None, *, unverified=None, presses=None, press_on=None):
+def _view(cur, row, actor=None, *, unverified=None, presses=None, press_on=None, source_detail=False):
     item = dict(row)
     # Only the recorded opening-balance source marks a historical stock item.
     item['is_opening_stock'] = (item.get('kind') == 'UNIDENTIFIED_LOT' and
@@ -1229,6 +1236,13 @@ def _view(cur, row, actor=None, *, unverified=None, presses=None, press_on=None)
     item.update((owner_press.for_exceptions(cur, [row]) if presses is None else presses).get(row['id'], {}))
     # Closed on a note alone (owner decision 2026-11-05): never shown as verified.
     item['unverified'] = item.get('resolution_kind') == UNVERIFIED
+    if item['unverified'] and item['kind'] == 'SHORTAGE':
+        item['source_review'] = pack_sources.latest(cur, item['id'])
+        if actor and permissions.allowed('approve_exception', permissions.role_of(actor)):
+            cur.execute("SELECT 1 FROM ledger_current_transactions t JOIN products p ON p.id=%s "
+                        "WHERE t.id=%s AND t.type='pack' AND t.effective_status='posted' AND p.type='batch'",
+                        (row['product_id'], row['transaction_id']))
+            item['can_review_sources'] = bool(cur.fetchone())
     item['overdue'] = bool(item['due_at'] and item['status'] in ('open', 'escalated')
                            and item['due_at'] < datetime.now(PLANT_TIMEZONE))
     if item['kind'] == 'WRONG_LOT_REVIEW' and (item['detail'] or {}).get('holds'):
@@ -1248,6 +1262,15 @@ def _view(cur, row, actor=None, *, unverified=None, presses=None, press_on=None)
         claimed = round(sum(float(c['claimed_lb']) for c in claims), 4)
         short = float(flag['short_lb']) if flag else None
         item['evidence'] = {'claimed_lb': claimed, 'remaining_lb': None if short is None else round(short - claimed, 4), 'claims': claims}
+        if (flag and actor and permissions.allowed('approve_exception', permissions.role_of(actor))
+                and (item.get('can_review_sources') or (source_detail and UNVERIFIED in item['allowed_actions']))):
+            lots, ok, version = pack_sources.review_snapshot(cur, row, flag['short_lb'], item.get('source_review'))
+            saved = item.get('source_review') or (item.get('detail') or {}).get('resolution') or {}
+            if saved.get('possible_source_lots'):
+                item['source_review_stale'] = not pack_sources.review_current(lots, ok, saved)
+            if source_detail:
+                item['possible_sources'] = lots
+                item['source_version'] = version
     return item
 
 
@@ -1411,16 +1434,24 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
         fail(409, 'WRONG_LOT_NEEDS_BOTH_LOTS',
              'This stays on the list until it is fixed: total stock is still wrong. Void the correction and enter it again with both lots.',
              message_es='Esto queda en la lista hasta que se corrija: el inventario total sigue mal. Anula la corrección y regístrala otra vez con los dos lotes.')
-    require_resolution(row, actor, body.resolution_kind, cur)
+    supplement = pack_sources.followup(row, body)
+    if not supplement:
+        require_resolution(row, actor, body.resolution_kind, cur)
     press = owner_press.check(cur, row['kind'], body.resolution_kind, body,
                               client_source=prepared['client_source'] if prepared else None)
     note = waiver_reason(row, body.resolution_kind, body.note)
     no_copy = no_signed_copy_reason(row, body)
+    unknown = pack_sources.validate(cur, row, body, actor)
     # Evidence: a shortage closes on a matching correction or receipt, never on a note
     # alone — except the explicit 'unverified' close (owner decision 2026-11-05).
     resolution_ticket_id, patch, closes = None, {}, True
     if row['kind'] in EVIDENCE_KINDS:
         resolution_ticket_id, patch, closes = shortage_evidence(api, cur, request, actor, row, body)
+        if supplement:
+            api._record_actor_write(cur, request, 'exceptions', exception_id)
+            return pack_sources.record_review(api, cur, row, actor, body, unknown, prepared)
+        if unknown:
+            patch['resolution'].update(unknown)
     elif no_copy:
         patch = {'resolution': no_copy}
     elif row['kind'] == 'NO_SIGNED_COPY':
@@ -1524,10 +1555,12 @@ def register_routes(app, api):
     def get_exception(exception_id: int, request: Request, _: bool = Depends(api.verify_api_key)):
         permissions.require('list_exceptions', who(request))
         with api.get_transaction() as cur:
-            return _view(cur, _one(cur, exception_id), who(request))
+            row, actor = _one(cur, exception_id), who(request)
+            item = _view(cur, row, actor, source_detail=True)
+            return item
 
     @app.post('/exceptions/{exception_id}/resolve')
-    def resolve_exception(exception_id: int, body: ResolveRequest, request: Request, _: bool = Depends(api.verify_api_key)):
+    def resolve_exception(exception_id: int, body: ResolveWithSources, request: Request, _: bool = Depends(api.verify_api_key)):
         actor = who(request)
         require_resolver(actor)
         with api.get_transaction() as cur:
@@ -1672,7 +1705,7 @@ def register_routes(app, api):
         if len(' '.join(body.note.split())) < 5:
             fail(422, 'RELEASE_NOTE_REQUIRED', 'Type why these batches may ship (at least 5 characters).',
                  message_es='Escribe por qué se pueden enviar estas tandas (al menos 5 caracteres).')
-        one = ResolveRequest(resolution_kind='released', note=body.note, pressed_by=body.pressed_by, go_ahead_words=body.go_ahead_words)
+        one = ResolveWithSources(resolution_kind='released', note=body.note, pressed_by=body.pressed_by, go_ahead_words=body.go_ahead_words)
         with api.get_transaction() as cur:
             actor = _release_all_owner(cur, actor)
             return wrong_lot_holds.release_all(cur, exception_id, body.hold_ids, lambda item_id: resolve_in_transaction(

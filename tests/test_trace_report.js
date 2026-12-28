@@ -117,3 +117,12 @@ test('a re-hold reads as put back on hold by the owner, with the note typed',()=
   assert(!JSON.stringify(section.rows).includes('OWNER_REHOLD'),'never the raw code');
   const html=report.html(data);assert(html.includes('&lt;i&gt;possible')&&!html.includes('<i>possible'),'the note stays text');
 });
+
+test('the wider recall names all packs, cases, unresolved weight and possible lots',()=>{
+  const data=structuredClone(fixture);
+  data.forward_trace.wider_recall=[{exception_id:7,unresolved_lb:93,possible_source_lots:[{lot_code:'X1'},{lot_code:'X2'}],
+    finished_lot:'F1',pack_ids:[41,42],cases:120,packed_lb:3000}];
+  const result=report.build(data,'forward');
+  for(const text of [report.text(result),report.html(result)])
+    for(const word of ['source not known','93 lb','X1, X2','#41, #42','120','3,000 lb'])assert.ok(text.toLowerCase().includes(word.toLowerCase()),word);
+});

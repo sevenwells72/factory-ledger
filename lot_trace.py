@@ -9,6 +9,7 @@ from collections import deque
 
 import wrong_lot
 import packing_day
+import pack_sources
 
 
 def supplier_entries(cur, lot_id):
@@ -21,7 +22,7 @@ def supplier_entries(cur, lot_id):
             for r in cur.fetchall()]
 
 
-def forward(cur, lot_id, api, corrections=None):
+def forward(cur, lot_id, api, corrections=None, *, shortages=None):
     """Complete closure in a fixed number of set-based queries, independent of lot count.
 
     Materialize current posted make/pack lines once. UNION (not UNION ALL)
@@ -34,11 +35,16 @@ def forward(cur, lot_id, api, corrections=None):
     that entry is not known, the two lots are linked both ways and what is reached only through
     such a link is marked "possible".
     """
+    # Hold callers pass only certain corrections. Never propagate holds over a possible source.
+    if shortages is None:
+        shortages = pack_sources.packs(cur) if corrections is None else []
     if corrections is None:
         corrections=wrong_lot.corrections(cur,api)
     corrections=corrections or []
     corrected=[c for c in corrections if c['link']=='corrected']
     links=[]        # (from lot, to lot, 'corrected' | 'possible')
+    for pack in shortages:
+        links.extend((source, pack['output_id'], 'possible') for source in pack['source_ids'])
     for c in corrections:
         if c['link']=='possible':
             a,b=c['recorded_lot']['lot_id'],c['used_lot']['lot_id']
@@ -156,11 +162,13 @@ def forward(cur, lot_id, api, corrections=None):
     cur.execute("""
         WITH shipped AS MATERIALIZED (
             SELECT i.lot_id,t.id AS transaction_id,t.timestamp AS shipped_at,
-                   t.customer_name,t.order_reference,t.bol_reference,i.product_id,-SUM(i.quantity_lb) AS quantity_lb
+                   t.effective_record->>'customer_name' AS customer_name,
+                   t.effective_record->>'customer_name' IS DISTINCT FROM t.customer_name AS amended,
+                   t.order_reference,t.bol_reference,i.product_id,-SUM(i.quantity_lb) AS quantity_lb
             FROM ledger_current_transactions t
             JOIN ledger_current_transaction_lines i ON i.transaction_id=t.id
             WHERE t.effective_status='posted' AND t.type='ship' AND i.quantity_lb<0 AND i.lot_id=ANY(%s)
-            GROUP BY i.lot_id,t.id,t.timestamp,t.customer_name,t.order_reference,t.bol_reference,i.product_id
+            GROUP BY i.lot_id,t.id,t.timestamp,t.customer_name,t.effective_record,t.order_reference,t.bol_reference,i.product_id
         ), order_refs AS (
             SELECT sos.transaction_id,sol.product_id,so.id AS sales_order_id,so.order_number
             FROM sales_order_shipments sos JOIN sales_order_lines sol ON sol.id=sos.sales_order_line_id
@@ -175,12 +183,18 @@ def forward(cur, lot_id, api, corrections=None):
             SELECT transaction_id,product_id,jsonb_agg(jsonb_build_object(
                 'sales_order_id',sales_order_id,'order_number',order_number) ORDER BY sales_order_id) AS sales_orders
             FROM order_refs GROUP BY transaction_id,product_id
-        ), refs AS (
-            SELECT transaction_id,product_id,array_agg(DISTINCT shipment_id ORDER BY shipment_id) AS shipment_ids
+        ), shipment_refs AS (
+            SELECT transaction_id,product_id,shipment_id
             FROM shipment_lines WHERE transaction_id IN (SELECT transaction_id FROM shipped)
-            GROUP BY transaction_id,product_id
+            UNION
+            SELECT sh.transaction_id,sh.product_id,s.id FROM shipped sh JOIN shipments s USING(transaction_id)
+        ), refs AS (
+            SELECT sr.transaction_id,sr.product_id,array_agg(sr.shipment_id ORDER BY sr.shipment_id) AS shipment_ids,
+                   CASE WHEN count(DISTINCT s.customer_id)=1 THEN max(c.name) END AS current_customer
+            FROM shipment_refs sr JOIN shipments s ON s.id=sr.shipment_id
+            LEFT JOIN customers c ON c.id=s.customer_id GROUP BY sr.transaction_id,sr.product_id
         )
-        SELECT sh.*,COALESCE(o.sales_orders,'[]'::jsonb) AS sales_orders,
+        SELECT sh.*,r.current_customer,COALESCE(o.sales_orders,'[]'::jsonb) AS sales_orders,
                COALESCE(r.shipment_ids,'{}'::integer[]) AS shipment_ids
         FROM shipped sh LEFT JOIN orders o USING(transaction_id,product_id)
         LEFT JOIN refs r USING(transaction_id,product_id)
@@ -190,11 +204,16 @@ def forward(cur, lot_id, api, corrections=None):
     recorded_shipments={}
     for r in cur.fetchall():
         source=r.pop('lot_id')
+        current = r.pop('current_customer')
+        if not r.pop('amended') and current and (r['customer_name'] or '').strip():
+            r['customer_name'] = current
         r['quantity_lb']=float(r['quantity_lb'])
         r.update(api._trace_stamp('shipped',r['shipped_at']))
         recorded_shipments[(source,r['transaction_id'])]=r
         if source in visited:
             shipment=dict(r)
+            if source in possible:
+                shipment['possible'] = True
             notes=wrong_lot.input_notes(corrections,source,r['transaction_id'])
             if notes:
                 shipment['wrong_lot']=notes
@@ -234,6 +253,10 @@ def forward(cur, lot_id, api, corrections=None):
     graph={'start_lot_id':lot_id,'lots':[by_id[i] for i in ordered],'consumption':result_edges,'gaps':gaps,
             'quantity_basis':'Recorded consumption per transaction; downstream lots are potential exposure, not allocated ingredient weight.'}
     shown=[c for c in corrections if any(i in visited for i in wrong_lot.lot_ids(c))]
+    # A possibility is not a consumption line. Include every pack of the same finished lot.
+    wider = [pack_sources.scope(p) for p in shortages if p['sources'] and p['output_id'] in visited]
+    if wider:
+        graph['wider_recall'] = wider
     if shown:
         graph['wrong_lot_corrections']=shown
     return graph
@@ -241,7 +264,7 @@ def forward(cur, lot_id, api, corrections=None):
 
 def report(cur, lot, direction, api):
     items=wrong_lot.corrections(cur,api)
-    graph=forward(cur,lot['id'],api,corrections=items)
+    graph=forward(cur,lot['id'],api,corrections=items,shortages=pack_sources.packs(cur))
     start=graph['lots'][0]
     result={'report_version':1,'complete':True,'direction':direction,'lot_id':lot['id'],
             'product_id':lot['product_id'],'batch_lot_code':lot['lot_code'],'product_name':lot['product_name'],

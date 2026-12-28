@@ -59,6 +59,7 @@ from psycopg2.extras import Json
 import extraction
 import google_evidence
 import lot_trace
+import pack_sources
 import lot_holds
 import wrong_lot
 from lot_trace_backward import BackwardTrace
@@ -101,6 +102,7 @@ FLAGS = {
     'MADE_REMOVED_BY_ADJUSTMENT': (BLOCKS, 'Made product removed by adjustment, never packed or shipped'),
     'ORDER_SHIPPED_NOT_RECORDED': (BLOCKS, 'Order closed "shipped, not recorded"'),
     'UNKNOWN_ADJUSTMENT_INTO_PRODUCT': (BLOCKS, 'Stock added with reason "unknown" went into product'),
+    'WIDER_RECALL': (WARNING, 'Source not known, wider recall required'),
     'NEGATIVE_BALANCE': (BLOCKS, 'Lot below zero'),
     'LOT_ATTRIBUTION_UNRESOLVED': (BLOCKS, 'Lot attribution not resolved'),
     'TRACE_GAP': (BLOCKS, 'A consumed lot has no identified output lot'),
@@ -260,6 +262,7 @@ def summarize_forward(cur, graph):
               'output_lot_code': edge.get('batch_lot_code'), 'output_product': edge.get('batch_product'),
               'output_quantity': edge['output_quantity']} for edge in graph['consumption']]
     return _plain({
+        'wider_recall': graph.get('wider_recall', []),
         'wrong_lot_corrections': graph.get('wrong_lot_corrections', []),
         'start_lot_id': graph['start_lot_id'],
         'lots': [{'lot_id': n['lot_id'], 'lot_code': n['lot_code'], 'product_id': n['product_id'],
@@ -330,9 +333,15 @@ def chain_facts(cur, lot_ids, cutoff):
 
     Older lots (see _older) are only named in 'old_lots' and raise nothing.
     """
-    every = sorted(set(lot_ids))
+    # A forward search may arrive via a possible batch, never passing the negative lot.
+    # Check the original shortage and every candidate even on that path.
+    reached = set(lot_ids)
+    packs = [p for p in pack_sources.packs(cur) if p['output_id'] in reached or p['lot_id'] in reached
+             or reached.intersection(p['source_ids'])]
+    every = sorted(reached.union(*(set(p['source_ids']) | {p['lot_id'], p['output_id']} for p in packs)))
     dates = stock_dates(cur, every) if every else {}
-    old = [i for i in every if _older(dates.get(i), cutoff)]
+    affected = {i for p in packs for i in (p['lot_id'], p['output_id'])}
+    old = [i for i in every if i not in affected and _older(dates.get(i), cutoff)]
     lot_ids = [i for i in every if i not in old]
     if not lot_ids:
         return {'lots': [], 'flags': [], 'shipments': [], 'old_lots': _old_lots(cur, old, dates, cutoff)}
@@ -369,6 +378,28 @@ def chain_facts(cur, lot_ids, cutoff):
     def moved(lot, kind, side):
         return lot['moves'].get(kind, (0.0, 0.0))[side]
 
+    covered = {}
+    for pack in packs:
+        if pack['output_id'] not in lots:
+            continue
+        resolution = pack['resolution'] or {}
+        valid = (pack['status'] == 'resolved' and pack['resolution_kind'] == 'unverified'
+                 and pack['sources'] and resolution.get('source_known') is False and pack['short_lb']
+                 and resolution.get('unresolved_lb') == float(pack['short_lb'])
+                 and pack['confirmed'])
+        if not valid:
+            flag('LOT_ATTRIBUTION_UNRESOLVED',
+                 f'Pack #{pack["transaction_id"]} has a shortage without a complete list of possible source lots.',
+                 exception_id=pack['id'], lot_id=pack['lot_id'])
+            continue
+        scope = pack_sources.scope(pack)
+        covered.setdefault(pack['lot_id'], {})[pack['id']] = scope['unresolved_lb']
+        names = ', '.join(l['lot_code'] for l in pack['sources'])
+        amount = f'{scope["cases"]:g} cases' if scope['cases'] else lb(scope['packed_lb'])
+        flag('WIDER_RECALL', f'Pack #{pack["transaction_id"]}: source of {lb(scope["unresolved_lb"])} not known. '
+             f'Possible batches: {names}. Include all {amount} of finished lot {pack["lot_code"]} and all shipments.',
+             **scope)
+
     for lot in lots.values():
         lot['unit'] = 'lb' if lot['product_type'] in ('batch', 'finished') else TraceApi.ledger_quantity_unit(lot['uom'])
         lot['quantity_in'] = sum(pair[0] for pair in lot['moves'].values())
@@ -380,7 +411,9 @@ def chain_facts(cur, lot_ids, cutoff):
         lot['received'] = moved(lot, 'receive', 0)
         lot['adjusted_in'], lot['adjusted_out'] = moved(lot, 'adjust', 0), moved(lot, 'adjust', 1)
         name = f'{lot["product_name"]} lot {lot["lot_code"]}'
-        if lot['on_hand'] < -0.00005:
+        # Only the exact documented deficit can be explained this way. Keep the signed balance.
+        explained = round(sum(covered.get(lot['lot_id'], {}).values()), 4)
+        if lot['on_hand'] < -0.00005 and lot['on_hand'] != -explained:
             flag('NEGATIVE_BALANCE', f'{name} is at {lb(lot["on_hand"])}: more was taken out than the books '
                                      f'ever put in.', lot_id=lot['lot_id'])
         gone = lot['adjusted_out'] - moved_to_other_lot.get(lot['lot_id'], 0.0)
@@ -429,17 +462,23 @@ def chain_facts(cur, lot_ids, cutoff):
              + (' and more.' if len(shared) > 12 else '.'),
              transaction_ids=[row['transaction_id'] for row in shared])
     cur.execute("""SELECT id, kind, status, lot_id, receipt_number FROM exceptions
-                   WHERE status IN ('open', 'escalated') AND lot_id = ANY(%s)
-                     AND kind IN ('SHORTAGE', 'UNIDENTIFIED_LOT', 'NEGATIVE_BALANCE')
+                   WHERE (status IN ('open', 'escalated') OR
+                          (kind='SHORTAGE' AND resolution_kind='unverified' AND EXISTS (
+                            SELECT 1 FROM ledger_current_transactions t
+                            WHERE t.id=exceptions.transaction_id AND t.effective_status='posted')))
+                     AND lot_id = ANY(%s) AND kind IN ('SHORTAGE', 'UNIDENTIFIED_LOT', 'NEGATIVE_BALANCE')
                    ORDER BY id""", (lot_ids,))
     for row in _dicts(cur):
         lot = lots[row['lot_id']]
+        if row['id'] in covered.get(row['lot_id'], {}):
+            continue
+        label = 'Unverified' if row['status'] == 'resolved' else 'Open'
         flag('LOT_ATTRIBUTION_UNRESOLVED',
-             f'Open exception #{row["id"]} ({row["kind"].replace("_", " ").lower()}) on {lot["product_name"]} lot '
+             f'{label} exception #{row["id"]} ({row["kind"].replace("_", " ").lower()}) on {lot["product_name"]} lot '
              f'{lot["lot_code"]}: what was really used from this lot is not settled.',
              lot_id=row['lot_id'], exception_id=row['id'])
     cur.execute("""
-        SELECT t.id AS transaction_id, tx.receipt_number, tx.business_date, t.customer_name,
+        SELECT t.id AS transaction_id, tx.receipt_number, tx.business_date, t.effective_record->>'customer_name' AS customer_name,
                t.bol_reference AS entry_bol, s.id AS shipment_id, s.bol_reference AS shipment_bol, s.proof_status,
                EXISTS (SELECT 1 FROM attachments a WHERE a.shipment_id = s.id
                        AND a.kind IN ('bol', 'signed_packing_slip')) AS has_photo
@@ -460,6 +499,31 @@ def chain_facts(cur, lot_ids, cutoff):
                  + (f' to {row["customer_name"]}' if row['customer_name'] else '')
                  + ' has no BOL number' + ('' if row['has_photo'] else ' and no BOL photo') + '.',
                  transaction_id=row['transaction_id'], shipment_id=row['shipment_id'])
+    if covered:
+        # A transaction number alone does not identify the shipment. Some shipments link
+        # through their product lines rather than directly through shipments.transaction_id.
+        cur.execute('''
+            SELECT DISTINCT t.id FROM ledger_current_transactions t
+            JOIN ledger_current_transaction_lines i ON i.transaction_id=t.id
+            WHERE t.effective_status='posted' AND t.type='ship' AND i.quantity_lb<0
+              AND i.lot_id=ANY(%s) AND (nullif(trim(t.effective_record->>'customer_name'),'') IS NULL
+                OR NOT EXISTS (SELECT 1 FROM shipments s WHERE s.transaction_id=t.id OR EXISTS (
+                    SELECT 1 FROM shipment_lines sl WHERE sl.shipment_id=s.id
+                      AND sl.transaction_id=t.id AND sl.product_id=i.product_id))
+                OR (SELECT count(DISTINCT s.customer_id)>1 OR bool_or(
+                        s.customer_id IS NOT NULL AND nullif(trim(c.name),'') IS NULL
+                        OR so.customer_id IS NOT NULL AND so.customer_id<>s.customer_id
+                        OR (t.effective_record->>'customer_name'=t.customer_name AND EXISTS (
+                            SELECT 1 FROM customers old WHERE old.name=t.customer_name AND old.id<>s.customer_id)))
+                    FROM shipments s LEFT JOIN customers c ON c.id=s.customer_id
+                    LEFT JOIN sales_orders so ON so.id=s.sales_order_id
+                    WHERE s.transaction_id=t.id OR EXISTS (
+                        SELECT 1 FROM shipment_lines sl WHERE sl.shipment_id=s.id
+                          AND sl.transaction_id=t.id AND sl.product_id=i.product_id)))
+        ''', (lot_ids,))
+        for row in _dicts(cur):
+            flag('TRACE_GAP', f'Shipment entry #{row["id"]} in the wider recall lacks an identified shipment '
+                 'or customer.', transaction_id=row['id'])
     # What went out on an order closed before MADE_CUTOFF was made before it. Bought goods count from the cutoff.
     finished = {}
     for lot in lots.values():
@@ -663,7 +727,9 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
         wrong_lot.annotate_tree(cur, origin, corrections, other_origin)
         made_lots, ingredients, unexplained = {}, {}, []
 
-        def walk(node_origin, made_lot):
+        counted_inputs = set()
+
+        def walk(node_origin, made_lot, possible=False):
             # A production step with no ingredient lots recorded (or a trail cut short) leaves the
             # ingredients of that lot unknown: remembered per lot, so it can never look complete.
             for step in node_origin.get('transactions', []):
@@ -674,16 +740,19 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                                         'date': step.get('produced_date'),
                                         'reason': 'cycle' if node_origin.get('truncated') else 'no_inputs'})
                 # Include both sides without adding inferred use to recorded pounds.
-                for item in (source for original in step.get('inputs', [])
-                             for source in [original, *original.get('other_lots', [])]):
+                for position, item in ((n, source) for n, original in enumerate(step.get('inputs', []))
+                                       for source in [original, *original.get('other_lots', [])]):
                     source = item.get('origin') or {}
+                    maybe = possible or item.get('link') == 'possible'
                     if source.get('kind') == 'made':
                         # A made lot can also hold stock that was received or found straight into it:
                         # kept, so the verdict never looks complete while part of a batch has no known inputs.
                         made_lots.setdefault(item['lot_id'], dict(
                             {key: item.get(key) for key in ('lot_id', 'lot_code', 'product_id', 'product_name')},
                             also_received=source.get('also_received') or []))
-                        walk(source, item)
+                        batch = made_lots[item['lot_id']]
+                        batch['possible'] = maybe and batch.get('possible', True)
+                        walk(source, item, maybe)
                     else:
                         entry = ingredients.setdefault(item['lot_id'], dict(
                             {key: item.get(key) for key in ('lot_id', 'lot_code', 'product_id', 'product_name',
@@ -698,7 +767,12 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                                       for r in (source.get('receipts') or []) if r.get('transaction_id') is not None]))
                         if item.get('link'):
                             entry.setdefault('links', []).append(item['link'])
-                        entry['used'] += float(item.get('quantity') or 0)
+                        entry['possible'] = maybe and entry.get('possible', True)
+                        # Two packs of one batch can revisit the same make. Count each input once.
+                        key = (step['transaction_id'], position, item['lot_id'])
+                        if not maybe and key not in counted_inputs:
+                            counted_inputs.add(key)
+                            entry['used'] += float(item.get('quantity') or 0)
 
         walk(origin, lot)
         # Check the origins of both finished lots for a corrected shipment.
@@ -1461,6 +1535,10 @@ def analyse(data):
             seen.add(text)
             unique.append(text)
     all_flags = (result['forward'].get('flags') or []) + (result['backward'].get('flags') or [])
+    wider = {f['refs']['exception_id']: f['refs']['unresolved_lb']
+             for f in all_flags if f['kind'] == 'WIDER_RECALL'}
+    if wider and answer == 'yes':
+        result['recall_answer'] = f'YES, with a wider recall: source of {lb(sum(wider.values()))} not known'
     result.update(full_recall_possible=answer, reasons=unique, receiving_gaps=receiving_gaps,
                   flag_count=len(all_flags))
     return result
@@ -1548,7 +1626,7 @@ def _link_label(line):
 def render_email(analysis, run_at):
     day = run_at.astimezone(PLANT_TIMEZONE)
     forward, backward = analysis['forward'], analysis['backward']
-    answer = _ANSWER_WORDS[analysis['full_recall_possible']]
+    answer = analysis.get('recall_answer') or _ANSWER_WORDS[analysis['full_recall_possible']]
     email = _Email()
     email.line(f'Trial recall, {day.strftime("%a %b")} {day.day}, {day.year}. Full recall possible: {answer}.', bold=True)
     email.line(f'Forward test: {_RESULT_WORDS[forward["result"]]}. Backward test: {_RESULT_WORDS[backward["result"]]}. '
@@ -1598,10 +1676,10 @@ def render_email(analysis, run_at):
             for receipt in item['receipts']:
                 _photo_note(email, receipt)
             if not item['receipts']:
-                rows.append([item['product_name'], item['lot_code'], '', item.get('first_in') or 'no date',
+                rows.append([_link_label(item) + item['product_name'], item['lot_code'], '', item.get('first_in') or 'no date',
                              item.get('evidence', ''), '', ''])
             for receipt in item['receipts']:
-                rows.append([item['product_name'], item['lot_code'],
+                rows.append([_link_label(item) + item['product_name'], item['lot_code'],
                              receipt['receipt_number'] or f'#{receipt["transaction_id"]}',
                              receipt.get('business_date') or 'no date', receipt.get('evidence', ''),
                              ' '.join(r['sheet_row_url'] or f'row {r["row_number"]}' for r in receipt['form_rows']),
@@ -1657,12 +1735,15 @@ def render_email(analysis, run_at):
             start = trace['lots'][0]
             email.line(f'From {start["product_name"]} lot {start["lot_code"]}: {len(trace["lots"]) - 1} lot(s) made '
                        f'from it, {len(trace["shipments"])} shipment(s), {len(trace["customers"])} customer(s).', bold=True)
+            for scope in trace.get('wider_recall', []):
+                email.line(f'POSSIBLE exposure of all {lb(scope["packed_lb"])} of lot {scope["finished_lot"]} '
+                           f'from packs {", ".join(map(str, scope["pack_ids"]))}. No source quantity assigned.')
             if trace['steps']:
                 email.table(['Date', 'Entry', 'Used', 'From lot', 'Into', 'Output lot'],
                             [[s['date'] or '', f'{s["type"]} #{s["transaction_id"]}', _amount(s['used'], s['unit']),
                               _link_label(s) + (s['source_lot_code'] or ''), s['output_product'] or 'no output recorded',
                               s['output_lot_code'] or ''] for s in trace['steps']])
-            else:
+            elif not trace.get('wider_recall'):
                 email.line('Not used in any make or pack yet.')
             if trace['shipments']:
                 email.table(['Shipped', 'Customer', 'Order', 'Product', 'Lot', 'Quantity'],

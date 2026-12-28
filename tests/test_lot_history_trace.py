@@ -175,8 +175,8 @@ def test_forward_query_count_is_fixed_and_independent_of_reachable_lots(db_curso
     result=lot_trace.forward(counted,source[1],main)
     assert len(result['lots'])==fanout+1
     assert len(result['consumption'])==fanout
-    # Five, plus the look for wrong-lot corrections (118): one when the table is absent, two when it is there.
-    assert counted.count in (6,7), 'Forward SQL count must not grow with reachable lots'
+    # Five, one for pack shortages, plus the look for wrong-lot corrections (118): one when the table is absent, two when it is there.
+    assert counted.count in (7,8), 'Forward SQL count must not grow with reachable lots'
 
 
 @pytest.mark.db

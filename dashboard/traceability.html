@@ -327,7 +327,7 @@ svg text { font-family: var(--font); }
 <link rel="stylesheet" href="interaction.css?v=2">
   <link rel="stylesheet" href="shell-layout.css?v=7">
 <script src="design-controls.js?v=13"></script>
-<script src="trace-report.js?v=13"></script>
+<script src="trace-report.js?v=14"></script>
 <link rel="stylesheet" href="lot-history.css?v=1">
 <link rel="stylesheet" href="ledger-forms.css?v=18"><script defer src="receipt-shell.js?v=10"></script><link rel="stylesheet" href="wallpaper.css?v=2">
 </head>
@@ -973,9 +973,13 @@ function renderCompleteForward(forward, append=false) {
   const prefix = n => (n.product_type === 'ingredient' ? 'ing-' : 'batch-') + n.lot_id;
   const byId = new Map(forward.lots.map(n=>[n.lot_id,n]));
   const layers = new Map([[forward.start_lot_id,append ? 0 : 1]]);
+  const possible=[];
+  for(const scope of forward.wider_recall||[])for(const lot of scope.possible_source_lots){
+    if(byId.has(lot.lot_id))possible.push({source_lot_id:lot.lot_id,lot_id:scope.finished_lot_id});
+  }
   // API lots are breadth-first; cycles retain edges without increasing depth.
   for (const n of forward.lots) {
-    for (const e of forward.consumption.filter(e=>e.source_lot_id===n.lot_id)) {
+    for (const e of forward.consumption.concat(possible).filter(e=>e.source_lot_id===n.lot_id)) {
       if (e.lot_id != null && !layers.has(e.lot_id)) layers.set(e.lot_id,(layers.get(n.lot_id)||0)+1);
     }
   }
@@ -988,8 +992,8 @@ function renderCompleteForward(forward, append=false) {
         const sid=`ship-${n.lot_id}-${sh.transaction_id}${sh.corrected ? '-corrected' : ''}`;
         addNode({id:sid,type:'customer',label:sh.customer_name||'Customer not named',
           sublabel:sh.sales_orders.map(o=>o.order_number).join(', ')||sh.order_reference||'',
-          detail:`Txn #${sh.transaction_id} · ${fmtQty(sh.quantity_lb,n.unit)}${FLTraceReport.marks(sh)}`,quantity:sh.quantity_lb,layer:layer+1});
-        addLink(id,sid,sh.quantity_lb,'confirmed');
+          detail:`${sh.possible?'POSSIBLE · ':''}Txn #${sh.transaction_id} · ${fmtQty(sh.quantity_lb,n.unit)}${FLTraceReport.marks(sh)}`,quantity:sh.quantity_lb,layer:layer+1});
+        addLink(id,sid,sh.quantity_lb,sh.possible?'legacy':'confirmed');
       }
     }
     const stock=`remaining-${n.lot_id}`;
@@ -999,6 +1003,7 @@ function renderCompleteForward(forward, append=false) {
   for (const e of forward.consumption) if (e.lot_id!=null) {
     addLinkSum(prefix(byId.get(e.source_lot_id)),prefix(byId.get(e.lot_id)),e.quantity_used,'confirmed',e.unit);
   }
+  for(const e of possible)addLink(prefix(byId.get(e.source_lot_id)),prefix(byId.get(e.lot_id)),0,'legacy');
 }
 
 function addNode(node) {

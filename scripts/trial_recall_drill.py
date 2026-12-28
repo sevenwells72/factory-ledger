@@ -135,7 +135,7 @@ def main(argv=None):
         finally:
             guard.close()
     print(f'Trial recall run {run_id}: forward {analysis["forward"]["result"]}, backward '
-          f'{analysis["backward"]["result"]}, full recall possible {analysis["full_recall_possible"]}, '
+          f'{analysis["backward"]["result"]}, full recall possible {analysis.get("recall_answer") or analysis["full_recall_possible"]}, '
           f'email {delivery["status"]}')
     return 2 if delivery['status'] == 'failed' else 0
 
