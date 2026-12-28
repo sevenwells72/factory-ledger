@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-28 11:23 — Receiving Form matches for split receipts and packaging
+- **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `tests/test_receiving_form.py`
+- **What changed:** Require a unique same-day product and weight for the shared bill fallback, retain lot warnings, recognize the sugarless wording with exact evidence and list clear tape with packaging.
+- **Why:** False mismatches obscured genuine receiving gaps in practice recalls.
+
+---
+
 ## 2026-12-28 11:05 — Weekly email: two sentences corrected
 - **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** The Monday email says a line shows the reason if one was given, and to open the Receipt link if the line has one, in English and Spanish. Changelog row 446 records pull request 507.
