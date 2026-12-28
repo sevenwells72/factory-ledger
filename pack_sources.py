@@ -21,15 +21,17 @@ def candidates(cur, row):
               AND i.product_id=%s AND i.lot_id=%s AND i.quantity_lb<0
             GROUP BY t.id,t.business_date,i.product_id,i.lot_id
         ), movements AS (
-            SELECT i.lot_id,t.business_date,t.id,t.type,i.quantity_lb
+            SELECT i.lot_id,t.business_date,t.id,t.type,i.quantity_lb,i.id AS line_id,
+                   t.latest_correction_id AS make_revision,i.latest_correction_id AS line_revision
             FROM pack k JOIN ledger_current_transaction_lines i ON i.product_id=k.product_id
             JOIN ledger_current_transactions t ON t.id=i.transaction_id AND t.effective_status='posted'
         ), batches AS (
             SELECT l.id AS lot_id,l.lot_code,l.status,
                    coalesce(sum(m.quantity_lb) FILTER (
                        WHERE (m.business_date,m.id)<(k.business_date,k.id)),0) AS pounds,
-                   array_agg(DISTINCT m.business_date ORDER BY m.business_date) FILTER (
-                       WHERE m.type='make' AND m.quantity_lb>0 AND m.business_date<=k.business_date) AS dates,
+                   jsonb_agg(jsonb_build_array(m.id,m.business_date,m.quantity_lb,m.line_id,
+                                               m.make_revision,m.line_revision) ORDER BY m.id,m.line_id) FILTER (
+                       WHERE m.type='make' AND m.quantity_lb>0 AND m.business_date<=k.business_date) AS production,
                    array_agg(DISTINCT m.id ORDER BY m.id) FILTER (
                        WHERE m.type='make' AND m.quantity_lb>0 AND m.business_date<=k.business_date) AS makes
             FROM pack k JOIN lots l ON l.product_id=k.product_id
@@ -50,17 +52,26 @@ def candidates(cur, row):
         WHERE b.lot_id<>k.lot_id ORDER BY b.lot_id
     """, (row['transaction_id'], row['product_id'], row['lot_id'], row['short_lb'], row['id']))
     rows = cur.fetchall()
-    return ([dict(lot_id=r['lot_id'], lot_code=r['lot_code'], book_lb=float(r['pounds']),
-                  # Never infer a production date from a label, a count or a lot creation timestamp.
-                  made_on=r['dates'][0].isoformat() if len(r['dates'] or []) == 1 else None,
-                  makes=r['makes'] or [], has_inputs=r['has_inputs'], status=r['status']) for r in rows],
-            bool(rows and rows[0]['deficit_ok']))
+    lots = []
+    for r in rows:
+        # Never infer a production date from a label, a count or a lot creation timestamp.
+        dates = {record[1] for record in r['production'] or []}
+        lots.append(dict(lot_id=r['lot_id'], lot_code=r['lot_code'], book_lb=float(r['pounds']),
+                         made_on=dates.pop() if len(dates) == 1 else None,
+                         makes=r['makes'] or [], has_inputs=r['has_inputs'], status=r['status']))
+    return lots, bool(rows and rows[0]['deficit_ok']), [r['production'] for r in rows]
 
 
-def source_version(lots, previous):
-    """Detect changes between the owner's preview and save, including edits with the same lot IDs."""
-    payload = json.dumps([lots, (previous or {}).get('receipt_number')], sort_keys=True)
-    return hashlib.sha256(payload.encode()).hexdigest()
+def review_snapshot(cur, row, short_lb, previous):
+    """Use the same evidence for display and save, even when dates stay ambiguous."""
+    lots, ok, production = candidates(cur, dict(row, short_lb=short_lb))
+    # The original closure and each subsequent review have their own immutable receipt.
+    state = {k: row[k] for k in ('id', 'transaction_id', 'product_id', 'lot_id', 'status',
+                                 'resolution_kind', 'resolution_receipt_number')}
+    state.update(short_lb=str(short_lb), deficit_ok=ok, latest_review=(previous or {}).get('receipt_number'),
+                 lots=lots, production=production)
+    payload = json.dumps(state, sort_keys=True)
+    return lots, ok, hashlib.sha256(payload.encode()).hexdigest()
 
 
 def followup(row, body):
@@ -89,12 +100,15 @@ def validate(cur, row, body, actor):
                         message_es='Los lotes posibles solo aplican a un faltante de empaque sin verificar.')
     cur.execute("SELECT short_lb FROM shortage_flags WHERE exception_id=%s", (row['id'],))
     flag = cur.fetchone()
-    lots, ok = candidates(cur, dict(row, short_lb=flag['short_lb'])) if flag else ([], False)
+    # Direct saves and ticket commits hold the exception row lock before reading this snapshot.
+    lots, ok, version = (review_snapshot(cur, row, flag['short_lb'], latest(cur, row['id']))
+                         if flag else ([], False, None))
+    if not body.source_version or body.source_version != version:
+        exceptions.fail(409, 'SOURCE_REVIEW_CHANGED',
+                        'Nothing was saved. Review the shortage and batch list again before saving.',
+                        message_es='No se guardó nada. Revisa de nuevo el faltante y la lista de tandas antes de guardar.')
     reasons = {i: reason.strip() for i, reason in (body.source_exclusions or {}).items()}
     included = body.possible_source_lot_ids
-    if body.source_version is not None and body.source_version != source_version(lots, latest(cur, row['id'])):
-        exceptions.fail(409, 'SOURCE_REVIEW_CHANGED', 'The batch records changed. Review them again.',
-                        message_es='Cambiaron los datos de las tandas. Revísalos de nuevo.')
     if (not ok or not included or not all(reasons.values())
             or sorted([*included, *reasons]) != [l['lot_id'] for l in lots]):
         exceptions.fail(409, 'SOURCE_LIST_INCOMPLETE',
@@ -152,7 +166,7 @@ def packs(cur):
     """)
     result = []
     for row in cur.fetchall():
-        lots, ok = candidates(cur, row)
+        lots, ok, _ = candidates(cur, row)
         resolution = latest(cur, row['id']) or row['resolution'] or {}
         included = resolution.get('possible_source_lots') or []
         current = review_current(lots, ok, resolution)

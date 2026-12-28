@@ -1264,13 +1264,13 @@ def _view(cur, row, actor=None, *, unverified=None, presses=None, press_on=None,
         item['evidence'] = {'claimed_lb': claimed, 'remaining_lb': None if short is None else round(short - claimed, 4), 'claims': claims}
         if (flag and actor and permissions.allowed('approve_exception', permissions.role_of(actor))
                 and (item.get('can_review_sources') or (source_detail and UNVERIFIED in item['allowed_actions']))):
-            lots, ok = pack_sources.candidates(cur, dict(row, short_lb=flag['short_lb']))
+            lots, ok, version = pack_sources.review_snapshot(cur, row, flag['short_lb'], item.get('source_review'))
             saved = item.get('source_review') or (item.get('detail') or {}).get('resolution') or {}
             if saved.get('possible_source_lots'):
                 item['source_review_stale'] = not pack_sources.review_current(lots, ok, saved)
             if source_detail:
                 item['possible_sources'] = lots
-                item['source_version'] = pack_sources.source_version(lots, item.get('source_review'))
+                item['source_version'] = version
     return item
 
 

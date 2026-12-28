@@ -10,7 +10,7 @@ import wrong_lot
 from tests.test_actor_attribution import actors, client  # noqa: F401
 from tests.test_shortage_unverified_close import migrated, ledger_state, resolve
 from tests.test_trial_recall import drill
-from tests.test_write_tickets import headers, commit
+from tests.test_write_tickets import headers, commit, error, isolated_database  # noqa: F401
 from tests.trial_recall_kit import Plant, day, sheet
 
 pytestmark = pytest.mark.db
@@ -18,6 +18,10 @@ pytestmark = pytest.mark.db
 
 @pytest.fixture
 def case(db_cursor, migrated, actors):
+    return make_case(db_cursor, actors['owner']['key'])
+
+
+def make_case(db_cursor, key):
     p = Plant(db_cursor)
     batch = p.product('Mix', 'batch')
     finished = p.product('Cases', 'finished')
@@ -40,12 +44,104 @@ def case(db_cursor, migrated, actors):
     late = p.ship(out, 500, day(14), 'Test B')
     return SimpleNamespace(p=p, eid=flag['exception_id'], out=out, original=original, others=others, batch=batch,
                            ingredients=ingredients, packs=[first, last], ships=[early, late], makes=makes,
-                           key=actors['owner']['key'], body=dict(resolution_kind='unverified',
+                           key=key, body=dict(resolution_kind='unverified',
                            note='The source is unknown. Include all of these lots.', possible_source_lot_ids=others))
 
 
+def source_view(client, case):
+    return client.get(f'/exceptions/{case.eid}', headers=headers(case.key)).json()
+
+
+def reviewed(client, case):
+    return dict(case.body, source_version=source_view(client, case)['source_version'])
+
+
+@pytest.mark.parametrize('route', ['resolve', 'resolve/prepare'])
+def test_missing_source_version_cannot_bypass_changed_date(client, case, route):
+    lot = case.others[0]
+    body = dict(reviewed(client, case), possible_source_lot_ids=case.others[1:],
+                source_exclusions={str(lot): 'Made before cutoff'})
+    case.p.post('make', [(case.ingredients[0], -25), (lot, 25)], day(12))
+    assert source_view(client, case)['possible_sources'][0]['made_on'] is None
+    path = f'/exceptions/{case.eid}/{route}'
+    error(client.post(path, headers=headers(case.key), json=body), 409, 'SOURCE_REVIEW_CHANGED')
+    del body['source_version']
+    refused = client.post(path, headers=headers(case.key), json=body)
+    error(refused, 409, 'SOURCE_REVIEW_CHANGED')
+    assert 'review' in refused.json()['detail']['message'].lower()
+    assert source_view(client, case)['status'] == 'open'
+
+
+def test_older_session_cannot_replace_another_owners_review(client, case):
+    older = dict(reviewed(client, case), note='First tab')
+    newer = dict(reviewed(client, case), note='Second tab')
+    saved = resolve(client, case.eid, case.key, **newer)
+    assert saved.status_code == 200
+    error(resolve(client, case.eid, case.key, **older), 409, 'SOURCE_REVIEW_CHANGED')
+    closed = source_view(client, case)
+    assert closed['resolution_note'] == newer['note'] and not closed['source_review']
+    assert closed['resolution_receipt_number'] == saved.json()['resolution_receipt_number']
+    # A new review is allowed only after reading the closure. It invalidates that version too.
+    followup = reviewed(client, case)
+    assert resolve(client, case.eid, case.key, **followup).status_code == 200
+    error(resolve(client, case.eid, case.key, **followup), 409, 'SOURCE_REVIEW_CHANGED')
+
+
+def test_change_to_production_record_even_when_date_stays_unclear(client, case, db_cursor):
+    # Another output later on pack day does not affect the pre-pack book balance.
+    tx = case.p.post('make', [(case.ingredients[0], -25), (case.others[0], 25)], day(13))
+    before = source_view(client, case)
+    assert before['possible_sources'][0]['made_on'] is None
+    db_cursor.execute("""INSERT INTO ledger_corrections
+        (target_table, target_id, event_type, previous_values, replacement_values, reason)
+        SELECT 'transaction_lines', id, 'amend', '{"quantity_lb":25}', '{"quantity_lb":24}', 'Correct weight'
+        FROM transaction_lines WHERE transaction_id=%s AND quantity_lb>0""", (tx,))
+    assert source_view(client, case)['possible_sources'] == before['possible_sources']
+    body = dict(case.body, source_version=before['source_version'])
+    error(resolve(client, case.eid, case.key, **body), 409, 'SOURCE_REVIEW_CHANGED')
+
+
+def test_prepared_review_cannot_replace_an_ordinary_close(client, case):
+    draft = client.post(f'/exceptions/{case.eid}/resolve/prepare', json=reviewed(client, case),
+                        headers=headers(case.key))
+    assert draft.status_code == 200
+    closed = resolve(client, case.eid, case.key, resolution_kind='unverified', note='Still unknown')
+    assert closed.status_code == 200
+    error(commit(client, draft.json(), case.key), 409, 'SOURCE_REVIEW_CHANGED')
+    assert not source_view(client, case)['source_review']
+
+
+def test_simultaneous_source_saves_record_only_one_review(isolated_database, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from fastapi.testclient import TestClient
+    import psycopg2
+    from psycopg2.extras import RealDictCursor
+    from tests.test_exceptions_enforcement import Race, race_actors
+    from tests.test_shortage_unverified_close import MIGRATION
+
+    keys, _, _ = race_actors(isolated_database)
+    with psycopg2.connect(isolated_database) as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(MIGRATION.read_text())
+        case = make_case(cur, keys['owner'])
+    race = Race(isolated_database)
+    monkeypatch.setattr(main, 'get_db_connection', race.connection)
+    main._reset_actor_cache()
+    with TestClient(main.app) as http:
+        body = reviewed(http, case)
+        race.on = True
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: resolve(http, case.eid, case.key, **body), range(2)))
+        race.on = False
+        winner, loser = sorted(results, key=lambda r: r.status_code)
+        assert winner.status_code == 200, winner.text
+        error(loser, 409, 'SOURCE_REVIEW_CHANGED')
+        assert not source_view(http, case)['source_review']
+    main._reset_actor_cache()
+
+
 def close(client, case):
-    result = resolve(client, case.eid, case.key, **case.body)
+    body = reviewed(client, case) if 'possible_source_lot_ids' in case.body else case.body
+    result = resolve(client, case.eid, case.key, **body)
     assert result.status_code == 200, result.text
     return result.json()
 
@@ -61,9 +157,10 @@ def test_unknown_close_is_owner_only_and_requires_all_lots(client, case, actors,
             assert 'possible_sources' not in view
             assert resolve(client, case.eid, key, **case.body).status_code == 403
             assert client.post(path + '/resolve/prepare', headers=headers(key), json=case.body).status_code == 403
+    body = reviewed(client, case)
     for ids in [[], case.others[:-1], case.others*2, case.others+[case.original], case.others+[case.out]]:
-        assert resolve(client, case.eid, case.key, **dict(case.body, possible_source_lot_ids=ids)).status_code in (409, 422)
-    assert resolve(client, case.eid, case.key, **dict(case.body, note='  ')).status_code == 422
+        assert resolve(client, case.eid, case.key, **dict(body, possible_source_lot_ids=ids)).status_code in (409, 422)
+    assert resolve(client, case.eid, case.key, **dict(body, note='  ')).status_code == 422
     before = [ledger_state(db_cursor, lot) for lot in [case.original, *case.others, case.out]]
     view = close(client, case)
     assert view['resolution_receipt_number'].startswith('XR-')
@@ -101,7 +198,7 @@ def test_every_possible_source_and_ingredient_reaches_whole_finished_lot(client,
 
 def test_trial_requires_complete_scope_even_after_close(client, case, db_cursor):
     assert drill(case.p, sheet())[0]['full_recall_possible'] == 'no'
-    prepared = client.post(f'/exceptions/{case.eid}/resolve/prepare', json=case.body, headers=headers(case.key))
+    prepared = client.post(f'/exceptions/{case.eid}/resolve/prepare', json=reviewed(client, case), headers=headers(case.key))
     assert prepared.status_code == 200, prepared.text
     assert prepared.json()['draft']['unresolved_lb'] == 93
     result = commit(client, prepared.json(), case.key)
@@ -154,7 +251,7 @@ def test_forward_trial_without_shipments_and_later_shipments(client, case):
 
 
 def test_ticket_refuses_list_that_changed_before_commit(client, case):
-    prepared = client.post(f'/exceptions/{case.eid}/resolve/prepare', json=case.body, headers=headers(case.key))
+    prepared = client.post(f'/exceptions/{case.eid}/resolve/prepare', json=reviewed(client, case), headers=headers(case.key))
     assert prepared.status_code == 200, prepared.text
     case.p.void(case.makes[2])
     assert commit(client, prepared.json(), case.key).status_code == 409
@@ -177,7 +274,7 @@ def test_never_omit_a_possible_batch(client, case, kind):
         lot = case.others.pop()
         other = case.p.lot(case.p.product('Other cases', 'finished'))
         case.p.post('pack', [(lot, -500), (other, 500)], day(12))
-    assert resolve(client, case.eid, case.key, **case.body).status_code == 409
+    assert resolve(client, case.eid, case.key, **reviewed(client, case)).status_code == 409
     case.others.append(lot)
     close(client, case)
     assert drill(case.p, sheet())[0]['full_recall_possible'] == 'yes'
@@ -187,7 +284,7 @@ def test_owner_must_record_each_exclusion(client, case, db_cursor):
     late_batch(case, 14)   # made after pack day
     lot = case.others.pop()
     case.body['source_exclusions'] = {str(lot): '   '}
-    assert resolve(client, case.eid, case.key, **case.body).status_code in (409, 422)
+    assert resolve(client, case.eid, case.key, **reviewed(client, case)).status_code in (409, 422)
     case.body['source_exclusions'][str(lot)] = 'Sealed at another site'
     view = close(client, case)
     assert view['detail']['resolution']['excluded_source_lots'][0]['reason'] == 'Sealed at another site'
@@ -225,7 +322,7 @@ def test_followup_is_new_owner_record_and_leaves_original_intact(client, case, d
     path = f'/exceptions/{case.eid}'
     before = [ledger_state(db_cursor, lot) for lot in [case.original, *case.others, case.out]]
     if prepared:
-        ticket = client.post(path+'/resolve/prepare', headers=headers(case.key), json=case.body)
+        ticket = client.post(path+'/resolve/prepare', headers=headers(case.key), json=reviewed(client, case))
         assert ticket.status_code == 200, ticket.text
         assert commit(client, ticket.json(), case.key).status_code == 200
     else:
@@ -273,7 +370,7 @@ def test_live_customer_identity(client, case, db_cursor, change):
 def test_earlier_batch_record_with_only_later_activity_is_not_lost(client, case):
     lot = case.p.lot(case.batch, received_at=day(11))
     case.p.post('adjust', [(lot, 25)], day(15))
-    assert resolve(client, case.eid, case.key, **case.body).status_code == 409
+    assert resolve(client, case.eid, case.key, **reviewed(client, case)).status_code == 409
     case.others.append(lot)
     close(client, case)
     assert drill(case.p, sheet())[0]['full_recall_possible'] == 'no'
