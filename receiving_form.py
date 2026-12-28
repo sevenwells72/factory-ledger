@@ -470,6 +470,19 @@ class ProductMatcher:
             return False
         return True
 
+    def known_receipt_lot(self, code):
+        """An earlier delivery can contradict a Form lot even outside the matching window."""
+        if self.cur is None:
+            return False
+        if not hasattr(self, '_receipt_lots'):
+            self.cur.execute("""SELECT DISTINCT l.lot_code FROM ledger_current_transactions t
+                                JOIN ledger_current_transaction_lines i ON i.transaction_id=t.id
+                                JOIN lots l ON l.id=i.lot_id
+                                WHERE t.type='receive' AND t.effective_status='posted' AND i.quantity_lb>0""")
+            self._receipt_lots = {key for r in _dicts(self.cur)
+                                  for key in (lot_key(r['lot_code']), short_lot_key(r['lot_code'])) if key}
+        return lot_key(code) in self._receipt_lots
+
     def lookup(self, text):
         if text not in self.cache:
             found = {'match_id': None, 'candidate_ids': frozenset()}
@@ -554,6 +567,13 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
                                   f'{row["submitted_date"].isoformat()}.' for line, days in far[found_far:])
             else:
                 unresolved.append(f'No FL receipt uses lot {lot}.')
+    paper = index.by_bol.get(_bol_key(row.get('bol_number')), [])
+    if paper and near:
+        # A recognised lot on another delivery is a contradiction, not a spelling difference.
+        on_paper = [(line, days) for line, days in near if line in paper]
+        if not on_paper or (len(row['lots']) > 1 and len(on_paper) != len(near)):
+            return result([], ['The Form lot points to a different receipt than the BOL. Not linked.'])
+        near = on_paper
     via_bol = shared_bol = False
     # One sheet lot sometimes labels the whole truck. Permit its *own* other
     # products only with a unique paper and explicit product matches.
@@ -567,7 +587,12 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
             near = [(c, (c['business_date'] - row['submitted_date']).days) for c in truck]
             via_bol = True
     if not near and len(row['lots']) <= 1:
-        candidates = index.by_bol.get(_bol_key(row.get('bol_number')), [])
+        candidates = paper
+        if candidates and row['lots']:
+            code = row['lots'][0]
+            if (far or index.get(lot_key(code)) or index.short.get(lot_key(code))
+                    or isinstance(matcher, ProductMatcher) and matcher.known_receipt_lot(code)):
+                return result([], [f'Lot {code} belongs to another receipt. Not linked by BOL.'])
         if candidates and (any(c.get('repeated_bol') for c in candidates)
                            or len({c.get('delivery_id', c['transaction_id']) for c in candidates}) != 1):
             # A reused number alone (including a duplicate outside the cutoff) is insufficient.
@@ -594,6 +619,10 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
     for line, days in near:
         for position, entry in enumerate(row['products']):
             sugarless = entry['name'].casefold() == 'chocolate sugarless'
+            if via_bol and entry['total_lb'] is not None and (
+                    entry['total_lb'] != line['quantity'] or
+                    not re.search(r'(?<![a-z])(?:lbs?|pounds?)(?![a-z])', line.get('uom', 'lb') or '', re.I)):
+                continue
             if shared_bol or sugarless:
                 if (days or line.get('uom') != 'lb' or entry['total_lb'] is None
                         or entry['total_lb'] != line['quantity']):
@@ -623,6 +652,11 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
             reasons.append(f'"{linked[key]}" and "{entry["text"]}" on the Form both fit the one FL receipt '
                            f'{_receipt_name(line)} ({line["product_name"]}). Check that FL holds the whole delivery.')
             return
+        if (paper and entry['total_lb'] is not None and entry['total_lb'] != line['quantity']
+                and re.search(r'(?<![a-z])(?:lbs?|pounds?)(?![a-z])', line.get('uom') or '', re.I)):
+            # Preserve the known lot for the drill's three-way comparison, but flag the nightly list.
+            reasons.append(f'Form has {entry["total_lb"]:g} lb, receipt {_receipt_name(line)} '
+                           f'has {line["quantity"]:g} lb. Check the quantity.')
         linked[key] = entry['text']
         links.append({
             'transaction_id': line['transaction_id'], 'receipt_number': line['receipt_number'],
@@ -687,36 +721,30 @@ def _delivery_number(text):
 
 
 def match_rows(rows, index, matcher):
-    """match_row for every row, then across rows: {row_number: outcome}.
-
-    Two rows with different BOL numbers are two deliveries. When both reach one FL receipt line, FL may
-    hold only one of them: the row with the receipt's own BOL number keeps the link, the others lose it
-    and are listed. When no row has that number, none is linked. The same BOL sent twice is one delivery.
-    """
+    """One line can prove at most one row. Keep only an unambiguous paperwork claim."""
     outcomes = {row['row_number']: match_row(row, index, matcher) for row in rows}
     fl_bol = {(line['transaction_id'], line['lot_id']): _delivery_number(line.get('bol_reference'))
               for lines in index.values() for line in lines}
     claims = {}
     for row in rows:
         bol = _delivery_number(row.get('bol_number'))
-        for link in outcomes[row['row_number']]['links'] if bol else ():
-            claims.setdefault((link['transaction_id'], link['lot_id']), {}).setdefault(bol, []).append(row)
-    for key, by_bol in claims.items():
-        if len(by_bol) < 2:
+        for link in outcomes[row['row_number']]['links']:
+            key = (link['transaction_id'], link['lot_id'])
+            claims.setdefault(key, []).append((row['row_number'], bol, link))
+    for key, contenders in claims.items():
+        if len(contenders) < 2:
             continue
-        for bol, claimants in by_bol.items():
-            if bol == fl_bol.get(key):
+        proven = [n for n, bol, _ in contenders if bol and bol == fl_bol.get(key)]
+        for n, _, link in contenders:
+            if proven == [n]:
                 continue
-            for row in claimants:
-                outcome = outcomes[row['row_number']]
-                link, = [x for x in outcome['links'] if (x['transaction_id'], x['lot_id']) == key]
-                others = sorted({r['row_number'] for other, found in by_bol.items() if other != bol for r in found})
-                outcome['links'].remove(link)
-                outcome['reasons'].append(
-                    f'FL receipt {_receipt_name(link)} ({link["product_name"]}) also fits Form row '
-                    f'{", ".join(map(str, others))}, which has a different BOL number. Not linked: check that FL '
-                    f'holds both deliveries.')
-                outcome['status'] = 'partly_matched' if outcome['links'] else 'unmatched'
+            outcome = outcomes[n]
+            others = ', '.join(str(i) for i, _, _ in contenders if i != n)
+            outcome['links'].remove(link)
+            outcome['reasons'].append(
+                f'FL receipt {_receipt_name(link)} ({link["product_name"]}) also fits Form row {others}. '
+                'Not linked: one receipt line cannot prove both deliveries.')
+            outcome['status'] = 'partly_matched' if outcome['links'] else 'unmatched'
     return outcomes
 
 

@@ -780,7 +780,7 @@ def shelf_match(cells, *lines):
 
 def test_a_bol_match_accepts_the_only_purchased_product_the_wording_can_mean():
     def arrived(product, name):
-        return dict(line(8, 17, '26-11-12-ZORA-001', product, day(1), name), bol_reference='FICT-44')
+        return dict(line(8, 17, '26-11-12-ZORA-001', product, day(1), name, 480), bol_reference='FICT-44')
 
     def typed(name):
         return form_row(day(1), '', [name + '-40lbs-12'], bol='FICT-44', name='Sky')
@@ -899,8 +899,8 @@ def test_two_deliveries_never_share_one_fl_receipt_line():
     assert statuses == ['matched', 'unmatched']
     assert 'Form row 2' in found[3]['reasons'][0] and 'both deliveries' in found[3]['reasons'][0]
     assert outcomes(None, 'FICT-44', 'FICT-45')[0] == ['unmatched', 'unmatched']     # nobody can tell which one it is
-    assert outcomes('FICT-44', 'FICT-44', 'BOL: fict 44')[0] == ['matched', 'matched']    # one delivery, sent twice
-    assert outcomes('FICT-44', 'FICT-44', '')[0] == ['matched', 'matched']
+    assert outcomes('FICT-44', 'FICT-44', 'BOL: fict 44')[0] == ['unmatched', 'unmatched']    # duplicate claims
+    assert outcomes('FICT-44', 'FICT-44', '')[0] == ['matched', 'unmatched']
 
 
 class DeliveryCatalog(Shelf):
@@ -966,3 +966,49 @@ def test_row_171_clear_tape_and_stretch_wrap_only():
     supplies = ['Clear tape-1lbs-15', 'Stretch Wrap-1lbs-40']
     assert delivery_match('', supplies, 'T-171')['status'] == receiving_form.PACKAGING
     assert delivery_match('', supplies + ['Flax seeds-25lbs-5'], 'T-171')['status'] == 'unmatched'
+
+
+@pytest.mark.parametrize('lots', [('X', 'Y'), ('X', 'X'), ('DUTV-002', 'DUTV-002')])
+def test_review_one_line_cannot_prove_two_form_rows(lots):
+    lines = [delivery_line(3, 300, 'DUTV-001', 'T-170'), delivery_line(4, 125, 'DUTV-002', 'T-170')]
+    rows = receiving_form.parse_rows([HEADER] + [
+        form_row(day(1), lot, ['Flax seeds-25lbs-5'], bol='T-170', hour=9+n) for n, lot in enumerate(lots)])
+    found = receiving_form.match_rows(rows, receiving_form.receipt_index(lines), DeliveryCatalog())
+    assert [r['status'] for r in found.values()] == ['unmatched', 'unmatched']
+    assert all(r['reasons'] and not r['links'] for r in found.values())
+
+
+@pytest.mark.parametrize('date', [day(-10), day(1)])
+def test_review_conflicting_lot_belongs_to_another_receipt(date):
+    other = dict(delivery_line(4, 125, 'OTHER-001', 'OTHER-90'), business_date=date, transaction_id=23, lot_id=23)
+    result = delivery_match('OTHER-001', ['Flax seeds-25lbs-5'], 'T-170',
+                            delivery_line(3, 300, 'DUTV-001', 'T-170'),
+                            delivery_line(4, 125, 'DUTV-002', 'T-170'), other)
+    assert result['status'] == 'unmatched' and not result['links'] and result['reasons']
+
+
+def test_review_wrong_weight_is_not_a_unique_bol_match():
+    flax = dict(delivery_line(4, 126, 'DUTV-002', 'T-170'), repeated_bol=False)
+    result = delivery_match('UNKNOWN', ['Flax seeds-25lbs-5'], 'T-170', flax)
+    assert result['status'] == 'unmatched' and not result['links']
+
+
+@pytest.mark.db
+def test_review_lot_conflict_also_checks_receipts_before_cutoff(plant):
+    product = plant.product('Cocoa')
+    old, _ = plant.receive(product, 500, day(-10), bol='OLD-1')
+    plant.receive(product, 500, day(1), bol='NEW-2')
+    read = sheet(plant.form_row(day(1), old, ['Cocoa-50lbs-10'], bol='NEW-2'))
+    assert receiving_form.sync(plant.cur, read, dry_run=True)['rows_linked'] == 0
+
+
+def test_pound_labelled_bags_are_ledger_pounds_on_a_unique_bol():
+    flax = dict(delivery_line(4, 125, 'DUTV-002', 'T-170'), uom='25 lb bag', repeated_bol=False)
+    for line, expected in [(flax, 'matched'), (dict(flax, quantity=126), 'unmatched')]:
+        assert delivery_match('UNKNOWN', ['Flax seeds-25lbs-5'], 'T-170', line)['status'] == expected
+
+
+def test_even_a_confirmed_lot_cannot_hide_wrong_pounds_on_unique_bol():
+    flax = dict(delivery_line(4, 126, 'DUTV-002', 'T-170'), repeated_bol=False)
+    result = delivery_match('DUTV-002', ['Flax seeds-25lbs-5'], 'T-170', flax)
+    assert result['status'] == 'partly_matched' and '125' in result['reasons'][0]
