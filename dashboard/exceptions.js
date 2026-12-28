@@ -42,11 +42,17 @@
       for(const item of closedUnverified){const row=ui.el('article',undefined,group);row.className='exception-row';row.dataset.exceptionId=item.id;const desc=ui.el('div',undefined,row);
         const h=ui.el('h3',ui.exceptionLabel(item.kind,ui.lang)+' #'+item.id+' ',desc);unverifiedBadge(h);
         ui.el('p',[item.product?.name,item.lot?.lot_code].filter(Boolean).join(' · '),desc);if(item.resolution_note)ui.el('p',item.resolution_note,desc);
-        const source=item.detail?.resolution;
+        const source=item.source_review||item.detail?.resolution;
+        if(item.source_review)ui.el('p',[source.receipt_number,source.actor_name,source.note].join(' · '),desc);
+        for(const x of source?.excluded_source_lots||[])ui.el('p',ui.t('Excluded ','Excluido ')+x.lot_code+' · '+x.reason,desc);
         if(source?.possible_source_lots?.length)ui.el('p',ui.t('Source not known. Unresolved weight in lb and possible lots','Origen desconocido. Peso sin aclarar en lb y lotes posibles')+' · '+source.unresolved_lb+' lb · '+source.possible_source_lots.map(l=>l.lot_code).join(', '),desc);
         ui.el('div',ui.t('Closed by: ','Cerrada por: ')+(item.resolved_by?.name||'—'),row);
         ui.el('div',item.resolved_at?new Date(item.resolved_at).toLocaleString(ui.lang==='es'?'es-US':'en-US',{timeZone:'America/New_York'}):'',row);
         const cell=ui.el('div',undefined,row);if(item.resolution_receipt_number){const a=ui.el('a',item.resolution_receipt_number,cell);a.href=FLReceipts.link(item.resolution_receipt_number);}
+        if(item.can_review_sources){
+          const review=ui.el('button',ui.t('Review possible batches','Revisar tandas posibles'),cell);
+          review.dataset.reviewSources=item.id;review.onclick=()=>open(item.id);
+        }
       }}
     renderReleased();renderOwnerPressed();
   }
@@ -147,8 +153,8 @@
     resolution.scrollIntoView({block:'start'});}
   const byReceipt=list=>{const number=new URLSearchParams(location.search).get('receipt');return number?list.filter(r=>(r.receipt_number||r.ticket_receipt_number)===number):list;};
   async function load({background=false}={}){try{const result=await ui.request('/exceptions?status=open&limit=1000',undefined,{background});rows=byReceipt(result.exceptions||[]);
-    // Read-only list of shortages closed without a count; a failure here never hides the open queue.
-    try{const closed=await ui.request('/exceptions?status=resolved&resolution_kind=unverified&limit=50',undefined,{background:true});closedUnverified=byReceipt((closed.exceptions||[]).filter(r=>r.resolution_kind==='unverified'));}catch{closedUnverified=[];}
+    // Keep earlier closures available for owner follow-up without hiding the open queue.
+    try{const closed=await ui.request('/exceptions?status=resolved&resolution_kind=unverified&limit=50',undefined,{background:true});const history=closed.count===50?await ui.request('/exceptions?status=resolved&resolution_kind=unverified&limit=1000',undefined,{background:true}):closed;closedUnverified=byReceipt((history.exceptions||[]).filter(r=>r.resolution_kind==='unverified'));}catch{closedUnverified=[];}
     try{const who=await ui.request('/auth/whoami',undefined,{background:true});canRehold=Boolean(who.permissions?.rehold_lot);
       const list=canRehold?await ui.request('/exceptions?status=resolved&resolution_kind=released&kind='+HOLD_KINDS.join(',')+'&limit=1000',undefined,{background:true}):{exceptions:[]};releasedCut=(list.exceptions||[]).length>=1000;
       released=byReceipt((list.exceptions||[]).filter(r=>HOLD_KINDS.includes(r.kind)&&r.resolution_kind==='released'));}catch{canRehold=false;released=[];}
@@ -166,26 +172,39 @@
     heldBatches(panel,item,true);
     const detail=ui.el('div',undefined,panel);if(item.kind!=='WRONG_LOT_HOLD')detail.innerHTML=ui.draftHtml(item.detail);
     const form=ui.el('form',undefined,panel);form.className='fields';
-    const choices=ui.resolutionChoices(item);
+    const followup=item.can_review_sources===true;
+    const choices=followup?['unverified']:ui.resolutionChoices(item);
     if(!choices.length){const p=ui.el('p',ui.t('You cannot resolve this one. The owner decides it.','No puedes resolver esta. La decide el propietario.'),panel);p.className='neutral';form.remove();return;}
-    const label=ui.el('label',ui.t('Resolution','Resolución'),form),kind=ui.el('select',undefined,label);label.title=G.field('resolution',ui.lang);const receivePhoto=item.kind==='RECEIVE_PHOTO_MISSING',noCopy=item.kind==='NO_SIGNED_COPY';choices.forEach(k=>{const own=receivePhoto&&k==='waived'?['Waive (type why)','Eximir (escribe por qué)']:noCopy&&k==='photo_attached'?['Add the photo of the signed paper','Agregar la foto del papel firmado']:noCopy&&k==='acknowledged'?['Close without a photo (reason and note)','Cerrar sin foto (motivo y nota)']:labels[k];const o=ui.el('option',own?ui.t(...own):k,kind);o.value=k;});
+    const label=ui.el('label',ui.t('Resolution','Resolución'),form),kind=ui.el('select',undefined,label);label.title=G.field('resolution',ui.lang);const receivePhoto=item.kind==='RECEIVE_PHOTO_MISSING',noCopy=item.kind==='NO_SIGNED_COPY';choices.forEach(k=>{const own=followup?['Add a batch review','Agregar revisión de tandas']:receivePhoto&&k==='waived'?['Waive (type why)','Eximir (escribe por qué)']:noCopy&&k==='photo_attached'?['Add the photo of the signed paper','Agregar la foto del papel firmado']:noCopy&&k==='acknowledged'?['Close without a photo (reason and note)','Cerrar sin foto (motivo y nota)']:labels[k];const o=ui.el('option',own?ui.t(...own):k,kind);o.value=k;});
     ui.el('small',both(G.field,'resolution'),label).className='field-help';
     const guide=ui.el('div',undefined,form);guide.className='wide option-guide';guide.setAttribute('aria-live','polite');
     const fields=ui.el('div',undefined,form);fields.className='wide fields';
     function field(name,en,es,type='text',help=name){const l=ui.el('label',ui.t(en,es),fields),i=ui.el(type==='textarea'?'textarea':'input',undefined,l);i.name=name;if(type!=='textarea')i.type=type;
       const text=both(G.field,help);l.title=String(text);const small=ui.el('small',text,l);small.className='field-help';return i;}
     let note,count,receipt,photo,code,reason,press,unknown;
+    let exclusions=[];
     const sourceNames=(item.possible_sources||[]).map(l=>l.lot_code).join(', ');
-    function renderGuide(){guide.replaceChildren();const help=['en','es'].map(lang=>G.option(kind.value,lang,item.kind));if(!help[0])return;
+    function renderGuide(){guide.replaceChildren();
+      if(followup){ui.el('p',ui.t('This adds a new receipt. The original closure and stock stay unchanged.', 'Esto agrega un recibo. El cierre original y el inventario se conservan.'),guide);return;}
+      const help=['en','es'].map(lang=>G.option(kind.value,lang,item.kind));if(!help[0])return;
       for(const [key,en,es] of [['use','Use when: ','Úsalo cuando: '],['example','Example: ','Ejemplo: '],['effect','This will: ','Esto hará: ']]){const p=ui.el('p',undefined,guide);p.dataset.guide=key;ui.el('strong',ui.t(en,es),p);ui.el('span',ui.t(help[0][key],help[1][key]),p);}}
     function update(){fields.replaceChildren();renderGuide();const required=ui.noteRequired(kind.value);const words=ui.ownWordsMin(kind.value);note=words?field('note','Why is it off? In your own words (required)','¿Por qué no cuadra? Con tus propias palabras (obligatoria)','textarea','note'):required?field('note','Note (required)','Nota (obligatoria)','textarea',kind.value==='unverified'?'note_unverified':'note'):field('note','Note (optional)','Nota (opcional)','textarea');note.required=required;if(words)note.minLength=words;if((receivePhoto&&kind.value==='waived')||kind.value==='released')note.minLength=5;count=receipt=photo=code=reason=press=null;
-      unknown=null;
+      unknown=null;exclusions=[];
       if(kind.value==='unverified'&&sourceNames){
         const l=ui.el('label',undefined,fields);l.className='wide';
         unknown=ui.el('input',undefined,l);unknown.type='checkbox';unknown.name='unknown_source';
-        ui.el('span',ui.t('Source not known. I confirm these are all possible other batches.', 'Origen desconocido. Confirmo que estas son todas las demás tandas posibles.'),l);
-        ui.el('strong',' '+sourceNames,l);
-        ui.el('small',ui.t('The shortage stays unresolved. Include the whole finished lot in any recall of these batches. Leave unchecked if the list is incomplete.', 'El faltante sigue sin aclarar. Incluye todo el lote terminado en cualquier retiro de estas tandas. No marques la casilla si la lista está incompleta.'),l);
+        unknown.required=followup;
+        ui.el('span',ui.t('Source not known. I have reviewed every batch through pack day, including zero balances.', 'Origen desconocido. Revisé cada tanda hasta el día del empaque, incluso las de saldo cero.'),l);
+        const list=ui.el('div',undefined,fields);list.className='wide';
+        ui.el('p',ui.t('Leave a reason blank to include that batch. To exclude it, explain why it was impossible. Pounds are the book balance before packing.', 'Deja el motivo en blanco para incluir la tanda. Para excluirla, explica por qué era imposible. Las libras son el saldo registrado antes de empacar.'),list);
+        for(const lot of item.possible_sources){
+          const label=ui.el('label',lot.lot_code+' · '+lot.book_lb+' lb',list);
+          if(lot.has_inputs===false)ui.el('small',ui.t('No complete batch input record. Recall stays NO if included.', 'Faltan datos de los ingredientes. Si se incluye, el retiro queda en NO.'),label);
+          const reason=ui.el('input',undefined,label);reason.name='exclude_'+lot.lot_id;reason.type='text';reason.maxLength=500;
+          reason.placeholder=String(ui.t('Reason to exclude (optional)','Motivo para excluir (opcional)'));
+          exclusions.push({lot,reason});
+        }
+        if(!followup)ui.el('small',ui.t('The shortage stays unresolved. Include the whole finished lot in any recall of these batches. Leave unchecked if the list is incomplete.', 'El faltante sigue sin aclarar. Incluye todo el lote terminado en cualquier retiro de estas tandas. No marques la casilla si la lista está incompleta.'),l);
       }
       if(item.press_choice_required&&['approved','released'].includes(kind.value))press=pressField(fields);
       if(noCopy){fields.replaceChildren();
@@ -199,26 +218,34 @@
       preview.replaceChildren();
     }
     const button=tipped(form,'button',ui.t('Review resolution','Revisar resolución'),'review');button.type='submit';button.className='primary';const preview=ui.el('div',undefined,panel);kind.onchange=update;update();form.oninput=()=>preview.replaceChildren();
-    const confirm=values=>{const p=ui.el('p',undefined,preview);p.className='notice confirm-line';p.dataset.confirm=kind.value;ui.el('strong',both(G.confirmLine,item,kind.value,values),p);};
+    const confirm=values=>{const p=ui.el('p',undefined,preview);p.className='notice confirm-line';p.dataset.confirm=kind.value;ui.el('strong',followup?ui.t('Record a new review without changing the original closure.', 'Registrar una nueva revisión sin cambiar el cierre original.'):both(G.confirmLine,item,kind.value,values),p);};
     form.onsubmit=async event=>{event.preventDefault();button.disabled=true;preview.replaceChildren();try{
       // B76: the server refuses a release note under 5 characters; say so now, not after Confirm.
       if(kind.value==='released'&&note.value.split(/\s+/).filter(Boolean).join(' ').length<5)throw ui.problem(ui.t('Type why this batch may ship (at least 5 characters).','Escribe por qué se puede enviar esta tanda (al menos 5 caracteres).'));
       if(kind.value==='identified'){confirm({supplier_lot_code:code.value.trim()});const host=ui.el('div',undefined,preview);ui.ticketCard(host,'/lots/'+item.lot.id+'/supplier-lot/prepare',{supplier_lot_code:code.value,reason_code:reason.value,...(note.value.trim()?{note:note.value}:{}),client_source:'dashboard'},{onRecorded:result=>{form.remove();const ids=result.resolved_exception_ids||[];const p=ui.el('p',ids.length?ui.t('Resolved exception ','Excepción resuelta ')+ids.map(id=>'#'+id).join(', '):ui.t('No open exception was closed by this correction.','Esta corrección no cerró ninguna excepción abierta.'),preview);p.className='neutral';p.dataset.resolved=ids.join(',');load();}});return;}
       const extra={};if(count)extra.counted_lb=Number(count.value);if(receipt)extra.receipt_number=receipt.value;if(noCopy&&reason)extra.reason_code=reason.value;
       if(photo?.files[0])extra.attachment_id=(await ui.upload(photo.files[0],kind.value==='photo_attached'?'bol':'correction_photo')).attachment_id;
-      if(unknown?.checked)extra.possible_source_lot_ids=item.possible_sources.map(l=>l.lot_id);
+      const excluded=exclusions.filter(x=>x.reason.value?.trim());
+      if((followup||excluded.length)&&!unknown?.checked)throw ui.problem(ui.t('Confirm the batch review first.', 'Confirma la revisión de tandas primero.'));
+      if(unknown?.checked){
+        extra.possible_source_lot_ids=exclusions.filter(x=>!x.reason.value?.trim()).map(x=>x.lot.lot_id);
+        if(!extra.possible_source_lot_ids.length)throw ui.problem(ui.t('Include at least one possible batch.', 'Incluye al menos una tanda posible.'));
+        if(excluded.length)extra.source_exclusions=Object.fromEntries(excluded.map(x=>[x.lot.lot_id,x.reason.value.trim()]));
+      }
       if(press)Object.assign(extra,press());
       const {action,body}=ui.decisionRequest(kind.value,note.value,extra);
       // Use FL's compatible explicit decision routes; its response identifies the XR action receipt.
       // Show the latest FL snapshot and exact submitted evidence before the decision.
-      const current=await ui.request('/exceptions/'+item.id);if(!ui.resolutionChoices(current).includes(kind.value)){selected=current;renderForm();await load();return;}
+      const current=await ui.request('/exceptions/'+item.id);if(followup?!current.can_review_sources:!ui.resolutionChoices(current).includes(kind.value)){selected=current;renderForm();await load();return;}
       confirm({counted_lb:extra.counted_lb,receipt_number:extra.receipt_number,reason:noCopy&&reason?reason.selectedOptions?.[0]?.textContent:undefined});
       ui.el('h3',ui.t('Review — no decision recorded yet','Revisa — aún no se ha registrado la decisión'),preview);const data=ui.el('div',undefined,preview);data.innerHTML=(current.kind==='WRONG_LOT_HOLD'?'':ui.draftHtml(current.detail))+ui.draftHtml(body.resolution_kind&&labels[body.resolution_kind]?{...body,resolution_kind:String(ui.t(...labels[body.resolution_kind]))}:body);
       if(extra.possible_source_lot_ids){
         if(JSON.stringify(current.possible_sources)!==JSON.stringify(item.possible_sources)){
           selected=current;renderForm();throw ui.problem(ui.t('Possible lots changed. Review again.', 'Cambiaron los lotes posibles. Revisa de nuevo.'));
         }
-        ui.el('p',ui.t('Source not known. No stock change. Unresolved weight and possible lots','Origen desconocido. Sin cambios de inventario. Peso sin aclarar y lotes posibles')+' · '+item.shortage_flag.short_lb+' lb · '+sourceNames,preview).className='notice';
+        for(const x of excluded)ui.el('p',ui.t('Excluded ','Excluido ')+x.lot.lot_code+' · '+x.reason.value.trim(),preview);
+        const included=item.possible_sources.filter(l=>extra.possible_source_lot_ids.includes(l.lot_id));
+        ui.el('p',ui.t('Source not known. No stock change. Unresolved weight and possible lots','Origen desconocido. Sin cambios de inventario. Peso sin aclarar y lotes posibles')+' · '+item.shortage_flag.short_lb+' lb · '+included.map(l=>l.lot_code).join(', '),preview).className='notice';
       }
       if(extra.pressed_by){const p=ui.el('p',extra.pressed_by==='assistant'?ui.t('Will be recorded as: pressed by assistant on Michael’s instruction. Michael’s words: “'+extra.go_ahead_words+'”','Se registrará como: presionado por un asistente por instrucción de Michael. Palabras de Michael: “'+extra.go_ahead_words+'”'):ui.t('Will be recorded as: pressed by Michael himself.','Se registrará como: presionado por Michael mismo.'),preview);p.className='notice';p.dataset.pressPreview=extra.pressed_by;}
       const record=tipped(preview,'button',ui.t('Confirm resolution','Confirmar resolución'),'confirm');record.className='primary';const chosen=kind.value;record.onclick=async()=>{record.disabled=true;

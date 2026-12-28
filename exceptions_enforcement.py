@@ -955,6 +955,7 @@ class ResolveRequest(BaseModel):
 
 
 class ResolveWithSources(ResolveRequest):
+    source_exclusions: Optional[dict[int, str]] = None
     possible_source_lot_ids: Optional[list[StrictInt]] = Field(None, min_length=1)
 
 
@@ -1234,6 +1235,13 @@ def _view(cur, row, actor=None, *, unverified=None, presses=None, press_on=None)
     item.update((owner_press.for_exceptions(cur, [row]) if presses is None else presses).get(row['id'], {}))
     # Closed on a note alone (owner decision 2026-11-05): never shown as verified.
     item['unverified'] = item.get('resolution_kind') == UNVERIFIED
+    if item['unverified'] and item['kind'] == 'SHORTAGE':
+        item['source_review'] = pack_sources.latest(cur, item['id'])
+        if actor and permissions.allowed('approve_exception', permissions.role_of(actor)):
+            cur.execute("SELECT 1 FROM ledger_current_transactions t JOIN products p ON p.id=%s "
+                        "WHERE t.id=%s AND t.type='pack' AND t.effective_status='posted' AND p.type='batch'",
+                        (row['product_id'], row['transaction_id']))
+            item['can_review_sources'] = bool(cur.fetchone())
     item['overdue'] = bool(item['due_at'] and item['status'] in ('open', 'escalated')
                            and item['due_at'] < datetime.now(PLANT_TIMEZONE))
     if item['kind'] == 'WRONG_LOT_REVIEW' and (item['detail'] or {}).get('holds'):
@@ -1416,7 +1424,9 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
         fail(409, 'WRONG_LOT_NEEDS_BOTH_LOTS',
              'This stays on the list until it is fixed: total stock is still wrong. Void the correction and enter it again with both lots.',
              message_es='Esto queda en la lista hasta que se corrija: el inventario total sigue mal. Anula la corrección y regístrala otra vez con los dos lotes.')
-    require_resolution(row, actor, body.resolution_kind, cur)
+    supplement = pack_sources.followup(row, body)
+    if not supplement:
+        require_resolution(row, actor, body.resolution_kind, cur)
     press = owner_press.check(cur, row['kind'], body.resolution_kind, body,
                               client_source=prepared['client_source'] if prepared else None)
     note = waiver_reason(row, body.resolution_kind, body.note)
@@ -1427,6 +1437,9 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
     resolution_ticket_id, patch, closes = None, {}, True
     if row['kind'] in EVIDENCE_KINDS:
         resolution_ticket_id, patch, closes = shortage_evidence(api, cur, request, actor, row, body)
+        if supplement:
+            api._record_actor_write(cur, request, 'exceptions', exception_id)
+            return pack_sources.record_review(api, cur, row, actor, body, unknown, prepared)
         if unknown:
             patch['resolution'].update(unknown)
     elif no_copy:
@@ -1534,7 +1547,7 @@ def register_routes(app, api):
         with api.get_transaction() as cur:
             row, actor = _one(cur, exception_id), who(request)
             item = _view(cur, row, actor)
-            if (UNVERIFIED in item['allowed_actions'] and item.get('shortage_flag')
+            if ((UNVERIFIED in item['allowed_actions'] or item.get('can_review_sources')) and item.get('shortage_flag')
                     and permissions.allowed('approve_exception', permissions.role_of(actor))):
                 item['possible_sources'] = pack_sources.options(cur, dict(row, short_lb=item['shortage_flag']['short_lb']))
             return item

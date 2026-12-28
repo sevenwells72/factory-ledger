@@ -336,10 +336,12 @@ def chain_facts(cur, lot_ids, cutoff):
     # A forward search may arrive via a possible batch, never passing the negative lot.
     # Check the original shortage and every candidate even on that path.
     reached = set(lot_ids)
-    packs = [p for p in pack_sources.packs(cur) if p['output_id'] in reached or p['lot_id'] in reached]
+    packs = [p for p in pack_sources.packs(cur) if p['output_id'] in reached or p['lot_id'] in reached
+             or reached.intersection(p['source_ids'])]
     every = sorted(reached.union(*(set(p['source_ids']) | {p['lot_id'], p['output_id']} for p in packs)))
     dates = stock_dates(cur, every) if every else {}
-    old = [i for i in every if _older(dates.get(i), cutoff)]
+    affected = {i for p in packs for i in (p['lot_id'], p['output_id'])}
+    old = [i for i in every if i not in affected and _older(dates.get(i), cutoff)]
     lot_ids = [i for i in every if i not in old]
     if not lot_ids:
         return {'lots': [], 'flags': [], 'shipments': [], 'old_lots': _old_lots(cur, old, dates, cutoff)}
@@ -384,7 +386,7 @@ def chain_facts(cur, lot_ids, cutoff):
         valid = (pack['status'] == 'resolved' and pack['resolution_kind'] == 'unverified'
                  and pack['sources'] and resolution.get('source_known') is False and pack['short_lb']
                  and resolution.get('unresolved_lb') == float(pack['short_lb'])
-                 and pack_sources.options(cur, pack) == pack['sources'])
+                 and pack['confirmed'])
         if not valid:
             flag('LOT_ATTRIBUTION_UNRESOLVED',
                  f'Pack #{pack["transaction_id"]} has a shortage without a complete list of possible source lots.',
@@ -476,7 +478,7 @@ def chain_facts(cur, lot_ids, cutoff):
              f'{lot["lot_code"]}: what was really used from this lot is not settled.',
              lot_id=row['lot_id'], exception_id=row['id'])
     cur.execute("""
-        SELECT t.id AS transaction_id, tx.receipt_number, tx.business_date, t.customer_name,
+        SELECT t.id AS transaction_id, tx.receipt_number, tx.business_date, t.effective_record->>'customer_name' AS customer_name,
                t.bol_reference AS entry_bol, s.id AS shipment_id, s.bol_reference AS shipment_bol, s.proof_status,
                EXISTS (SELECT 1 FROM attachments a WHERE a.shipment_id = s.id
                        AND a.kind IN ('bol', 'signed_packing_slip')) AS has_photo
@@ -504,15 +506,20 @@ def chain_facts(cur, lot_ids, cutoff):
             SELECT DISTINCT t.id FROM ledger_current_transactions t
             JOIN ledger_current_transaction_lines i ON i.transaction_id=t.id
             WHERE t.effective_status='posted' AND t.type='ship' AND i.quantity_lb<0
-              AND i.lot_id=ANY(%s) AND (nullif(trim(t.customer_name),'') IS NULL
-                OR t.effective_record->>'customer_name' IS DISTINCT FROM t.customer_name
+              AND i.lot_id=ANY(%s) AND (nullif(trim(t.effective_record->>'customer_name'),'') IS NULL
                 OR NOT EXISTS (SELECT 1 FROM shipments s WHERE s.transaction_id=t.id OR EXISTS (
                     SELECT 1 FROM shipment_lines sl WHERE sl.shipment_id=s.id
                       AND sl.transaction_id=t.id AND sl.product_id=i.product_id))
-                OR EXISTS (SELECT 1 FROM shipments s JOIN customers c ON c.id=s.customer_id
-                    WHERE c.name IS DISTINCT FROM t.customer_name AND (s.transaction_id=t.id OR EXISTS (
-                      SELECT 1 FROM shipment_lines sl WHERE sl.shipment_id=s.id
-                        AND sl.transaction_id=t.id AND sl.product_id=i.product_id))))
+                OR (SELECT count(DISTINCT s.customer_id)>1 OR bool_or(
+                        s.customer_id IS NOT NULL AND nullif(trim(c.name),'') IS NULL
+                        OR so.customer_id IS NOT NULL AND so.customer_id<>s.customer_id
+                        OR (t.effective_record->>'customer_name'=t.customer_name AND EXISTS (
+                            SELECT 1 FROM customers old WHERE old.name=t.customer_name AND old.id<>s.customer_id)))
+                    FROM shipments s LEFT JOIN customers c ON c.id=s.customer_id
+                    LEFT JOIN sales_orders so ON so.id=s.sales_order_id
+                    WHERE s.transaction_id=t.id OR EXISTS (
+                        SELECT 1 FROM shipment_lines sl WHERE sl.shipment_id=s.id
+                          AND sl.transaction_id=t.id AND sl.product_id=i.product_id)))
         ''', (lot_ids,))
         for row in _dicts(cur):
             flag('TRACE_GAP', f'Shipment entry #{row["id"]} in the wider recall lacks an identified shipment '
@@ -720,6 +727,8 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
         wrong_lot.annotate_tree(cur, origin, corrections, other_origin)
         made_lots, ingredients, unexplained = {}, {}, []
 
+        counted_inputs = set()
+
         def walk(node_origin, made_lot, possible=False):
             # A production step with no ingredient lots recorded (or a trail cut short) leaves the
             # ingredients of that lot unknown: remembered per lot, so it can never look complete.
@@ -731,8 +740,8 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                                         'date': step.get('produced_date'),
                                         'reason': 'cycle' if node_origin.get('truncated') else 'no_inputs'})
                 # Include both sides without adding inferred use to recorded pounds.
-                for item in (source for original in step.get('inputs', [])
-                             for source in [original, *original.get('other_lots', [])]):
+                for position, item in ((n, source) for n, original in enumerate(step.get('inputs', []))
+                                       for source in [original, *original.get('other_lots', [])]):
                     source = item.get('origin') or {}
                     maybe = possible or item.get('link') == 'possible'
                     if source.get('kind') == 'made':
@@ -741,8 +750,8 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                         made_lots.setdefault(item['lot_id'], dict(
                             {key: item.get(key) for key in ('lot_id', 'lot_code', 'product_id', 'product_name')},
                             also_received=source.get('also_received') or []))
-                        if maybe:
-                            made_lots[item['lot_id']]['possible'] = True
+                        batch = made_lots[item['lot_id']]
+                        batch['possible'] = maybe and batch.get('possible', True)
                         walk(source, item, maybe)
                     else:
                         entry = ingredients.setdefault(item['lot_id'], dict(
@@ -758,9 +767,11 @@ def load(cur, sheet, *, api=None, cutoff=CUTOFF, rng=None):
                                       for r in (source.get('receipts') or []) if r.get('transaction_id') is not None]))
                         if item.get('link'):
                             entry.setdefault('links', []).append(item['link'])
-                        if maybe:
-                            entry['possible'] = True
-                        else:
+                        entry['possible'] = maybe and entry.get('possible', True)
+                        # Two packs of one batch can revisit the same make. Count each input once.
+                        key = (step['transaction_id'], position, item['lot_id'])
+                        if not maybe and key not in counted_inputs:
+                            counted_inputs.add(key)
                             entry['used'] += float(item.get('quantity') or 0)
 
         walk(origin, lot)

@@ -106,7 +106,9 @@ def resolution_state(api, cur, exception_id, actor, body, *, lock=False, client_
     if lock:
         exceptions.lock_resolution(cur, exception_id)
     row = exceptions._one(cur, exception_id)
-    exceptions.require_resolution(row, actor, body.resolution_kind, cur)
+    supplement = exceptions.pack_sources.followup(row, body)
+    if not supplement:
+        exceptions.require_resolution(row, actor, body.resolution_kind, cur)
     press = owner_press.check(cur, row['kind'], body.resolution_kind, body, client_source=client_source)
     exceptions.waiver_reason(row, body.resolution_kind, body.note)
     no_copy = exceptions.no_signed_copy_reason(row, body)
@@ -117,6 +119,8 @@ def resolution_state(api, cur, exception_id, actor, body, *, lock=False, client_
     if unknown:
         draft.update(unknown)
         state.update(unknown)
+        if supplement:
+            state['previous_review'] = exceptions.pack_sources.latest(cur, exception_id)
     if no_copy:
         draft.update(reason_code=no_copy['reason_code'], reason=no_copy['reason'], reason_es=no_copy['reason_es'])
     if press:
@@ -176,7 +180,7 @@ def register_routes(app, api):
             actor = current_actor(cur, actor)
             draft, state = resolution_state(api, cur, exception_id, actor, body, client_source=body.client_source)
             # The press choice and the No signed copy reason are in the payload only when given; other payloads keep their shape.
-            skipped = {'client_source', 'attachment_id'} | {f for f in (*owner_press.FIELDS, 'reason_code', 'possible_source_lot_ids') if getattr(body, f) is None}
+            skipped = {'client_source', 'attachment_id'} | {f for f in (*owner_press.FIELDS, 'reason_code', 'source_exclusions', 'possible_source_lot_ids') if getattr(body, f) is None}
             _, prepared = start(api, cur, actor, 'resolve_exception',
                 {'exception_id': exception_id, **body.model_dump(exclude=skipped)},
                 draft, state, body.client_source)

@@ -219,3 +219,25 @@ test('source not known is opt-in and reviews all possible lots before sending', 
     assert.deepEqual(h.sent()[0].body.possible_source_lot_ids, checked ? [7, 8] : undefined);
   }
 });
+
+test('owner can review a closed pack and explain a zero-balance exclusion', async () => {
+  const item = {id: 55, kind: 'SHORTAGE', status: 'resolved', resolution_kind: 'unverified',
+    allowed_actions: [], can_review_sources: true, detail: {action: 'pack'}, shortage_flag: {short_lb: 93},
+    possible_sources: [{lot_id: 7, lot_code: 'B-7', book_lb: 500}, {lot_id: 8, lot_code: 'B-8', book_lb: 0}]};
+  const h = page(p => p.includes('resolution_kind=unverified') ? {exceptions: [item]} :
+    p === '/exceptions/55' ? item : {exceptions: [], permissions: {}});
+  h.run('exceptions.js'); await settle();
+  const action = descendants(h.get('content')).find(n => n.dataset.reviewSources);
+  assert.ok(action);
+  await action.onclick(); await settle();
+  const form = () => descendants(h.get('resolution'));
+  assert.ok(form().some(n => n.textContent?.includes("B-8 · 0 lb")));
+  form().find(n => n.name === 'note').value = 'Source unknown';
+  form().find(n => n.name === 'unknown_source').checked = true;
+  form().find(n => n.name === 'exclude_8').value = 'Sealed elsewhere';
+  await form().find(n => n.tag === 'form').onsubmit({preventDefault() {}});
+  await form().find(n => n.textContent === 'Confirm resolution').onclick();
+  const body = clone(h.calls.find(c => c.body).body);
+  assert.deepEqual(body.possible_source_lot_ids, [7]);
+  assert.deepEqual(body.source_exclusions, {'8': 'Sealed elsewhere'});
+});

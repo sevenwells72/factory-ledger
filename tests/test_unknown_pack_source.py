@@ -159,3 +159,138 @@ def test_ticket_refuses_list_that_changed_before_commit(client, case):
     case.p.void(case.makes[2])
     assert commit(client, prepared.json(), case.key).status_code == 409
     assert client.get(f'/exceptions/{case.eid}', headers=headers(case.key)).json()['status'] == 'open'
+
+
+def late_batch(case, on=13):
+    p = case.p
+    ingredient, _ = p.receive(p.product('Late input'), 500, day(10))
+    lot = p.lot(case.batch, received_at=day(16))
+    p.post('make', [(ingredient, -500), (lot, 500)], day(on), typed_in=day(16))
+    return lot, ingredient
+
+
+@pytest.mark.parametrize('kind', ['same_day', 'zero'])
+def test_never_omit_a_possible_batch(client, case, kind):
+    if kind == 'same_day':
+        lot, _ = late_batch(case)
+    else:
+        lot = case.others.pop()
+        other = case.p.lot(case.p.product('Other cases', 'finished'))
+        case.p.post('pack', [(lot, -500), (other, 500)], day(12))
+    assert resolve(client, case.eid, case.key, **case.body).status_code == 409
+    case.others.append(lot)
+    close(client, case)
+    assert drill(case.p, sheet())[0]['full_recall_possible'] == 'yes'
+
+
+def test_owner_must_record_each_exclusion(client, case, db_cursor):
+    late_batch(case, 14)   # made after pack day
+    lot = case.others.pop()
+    case.body['source_exclusions'] = {str(lot): '   '}
+    assert resolve(client, case.eid, case.key, **case.body).status_code in (409, 422)
+    case.body['source_exclusions'][str(lot)] = 'Sealed at another site'
+    view = close(client, case)
+    assert view['detail']['resolution']['excluded_source_lots'][0]['reason'] == 'Sealed at another site'
+    assert len(lot_trace.forward(db_cursor, lot, main)['lots']) == 1
+    assert drill(case.p, sheet())[0]['full_recall_possible'] == 'yes'
+
+
+@pytest.mark.parametrize('state', ['open', 'ordinary', 'backdated'])
+def test_possible_batch_always_reaches_cases_and_blocks_until_reviewed(client, case, db_cursor, state):
+    lot, ingredient = case.others[0], case.ingredients[1]
+    label = 'Input 1'
+    if state == 'ordinary':
+        assert resolve(client, case.eid, case.key, resolution_kind='unverified', note='Still unknown').status_code == 200
+    elif state == 'backdated':
+        close(client, case)
+        lot, ingredient = late_batch(case, 11)
+        label = 'Late input'
+    read = sheet(case.p.form_row(day(10), ingredient, [label+'-50lbs-10']))
+    analysis = drill(case.p, read)[0]
+    assert analysis['forward']['trace_result'] == 'fail' and analysis['full_recall_possible'] == 'no'
+    graph = lot_trace.forward(db_cursor, lot, main)
+    [out] = [n for n in graph['lots'] if n['lot_id'] == case.out and n['possible']]
+    assert [s['transaction_id'] for s in out['shipments']] == case.ships
+    assert graph['wider_recall'][0]['cases'] == 120
+    if state == 'backdated':
+        case.others.append(lot)
+        close(client, case)
+        assert drill(case.p, read)[0]['full_recall_possible'] == 'yes'
+
+
+@pytest.mark.parametrize('prepared', [True, False])
+def test_followup_is_new_owner_record_and_leaves_original_intact(client, case, db_cursor, actors, prepared):
+    original = resolve(client, case.eid, case.key, resolution_kind='unverified', note='Still unknown').json()
+    case.p.post('adjust', [(case.original, 93)], day(16), reason_code='physical_count')
+    path = f'/exceptions/{case.eid}'
+    before = [ledger_state(db_cursor, lot) for lot in [case.original, *case.others, case.out]]
+    if prepared:
+        ticket = client.post(path+'/resolve/prepare', headers=headers(case.key), json=case.body)
+        assert ticket.status_code == 200, ticket.text
+        assert commit(client, ticket.json(), case.key).status_code == 200
+    else:
+        close(client, case)
+    assert resolve(client, case.eid, actors['floor']['key'], **case.body).status_code == 403
+    current = client.get(path, headers=headers(case.key)).json()
+    for key in ('resolution_receipt_number', 'resolved_at', 'resolution_note', 'detail', 'resolved_by'):
+        assert original[key] == current[key]
+    assert current['source_review']['receipt_number'] != current['resolution_receipt_number']
+    assert current['source_review']['note'] == case.body['note']
+    assert [x['lot_id'] for x in current['possible_sources']] == case.others
+    assert [ledger_state(db_cursor, lot) for lot in [case.original, *case.others, case.out]] == before
+    result = drill(case.p, sheet())[0]
+    assert 'wider recall' in result.get('recall_answer', ''), result['reasons']
+
+
+def test_certain_ingredient_dominates_possible(client, case):
+    case.p.post('make', [(case.ingredients[0], -100), (case.others[0], 100)], day(11))
+    close(client, case)
+    [shared] = [i for i in drill(case.p, sheet())[0]['backward']['ingredients'] if i['lot_id'] == case.ingredients[0]]
+    assert shared['used'] == 2907 and not shared.get('possible')
+
+
+@pytest.mark.parametrize('change', ['amended', 'renamed', 'blank'])
+def test_live_customer_identity(client, case, db_cursor, change):
+    close(client, case)
+    if change == 'renamed':
+        db_cursor.execute("INSERT INTO customers(name) VALUES (%s) RETURNING id", (case.p.name('New name'),))
+        db_cursor.execute("UPDATE shipments SET customer_id=%s WHERE transaction_id=%s",
+                          (db_cursor.fetchone()['id'], case.ships[0]))
+    else:
+        db_cursor.execute("""INSERT INTO ledger_corrections (target_table,target_id,event_type,previous_values,
+                              replacement_values,reason) VALUES ('transactions',%s,'amend','{"customer_name":"Test A"}',
+                              jsonb_build_object('customer_name',%s::text),'Correct customer')""",
+                          (case.ships[0], 'Test Corrected' if change == 'amended' else ' '))
+    analysis = drill(case.p, sheet())[0]
+    if change == 'blank':
+        assert analysis['full_recall_possible'] == 'no'
+    else:
+        assert analysis['full_recall_possible'] == 'yes', analysis['reasons']
+        assert analysis['backward']['own']['shipments'][0]['customer'] == (
+            'Test Corrected' if change == 'amended' else case.p.name('New name'))
+
+
+def test_earlier_batch_record_with_only_later_activity_is_not_lost(client, case):
+    lot = case.p.lot(case.batch, received_at=day(11))
+    case.p.post('adjust', [(lot, 25)], day(15))
+    assert resolve(client, case.eid, case.key, **case.body).status_code == 409
+    case.others.append(lot)
+    close(client, case)
+    assert drill(case.p, sheet())[0]['full_recall_possible'] == 'no'
+
+
+def test_cannot_certify_a_batch_with_no_ingredients_on_forward_path(client, case):
+    lot = case.p.lot(case.batch)
+    case.p.post('make', [(lot, 250)], day(12))
+    case.others.append(lot)
+    close(client, case)
+    row = sheet(case.p.form_row(day(10), case.ingredients[1], ['Input 1-50lbs-10']))
+    assert drill(case.p, row)[0]['forward']['trace_result'] == 'fail'
+
+
+def test_conflicting_customer_identities_fail_closed(client, case, db_cursor):
+    close(client, case)
+    db_cursor.execute("INSERT INTO customers (name) VALUES ('Test A'),('Another account') RETURNING id")
+    _, other = db_cursor.fetchall()
+    db_cursor.execute("UPDATE shipments SET customer_id=%s WHERE transaction_id=%s", (other['id'], case.ships[0]))
+    assert drill(case.p, sheet())[0]['full_recall_possible'] == 'no'

@@ -162,11 +162,13 @@ def forward(cur, lot_id, api, corrections=None, *, shortages=None):
     cur.execute("""
         WITH shipped AS MATERIALIZED (
             SELECT i.lot_id,t.id AS transaction_id,t.timestamp AS shipped_at,
-                   t.customer_name,t.order_reference,t.bol_reference,i.product_id,-SUM(i.quantity_lb) AS quantity_lb
+                   t.effective_record->>'customer_name' AS customer_name,
+                   t.effective_record->>'customer_name' IS DISTINCT FROM t.customer_name AS amended,
+                   t.order_reference,t.bol_reference,i.product_id,-SUM(i.quantity_lb) AS quantity_lb
             FROM ledger_current_transactions t
             JOIN ledger_current_transaction_lines i ON i.transaction_id=t.id
             WHERE t.effective_status='posted' AND t.type='ship' AND i.quantity_lb<0 AND i.lot_id=ANY(%s)
-            GROUP BY i.lot_id,t.id,t.timestamp,t.customer_name,t.order_reference,t.bol_reference,i.product_id
+            GROUP BY i.lot_id,t.id,t.timestamp,t.customer_name,t.effective_record,t.order_reference,t.bol_reference,i.product_id
         ), order_refs AS (
             SELECT sos.transaction_id,sol.product_id,so.id AS sales_order_id,so.order_number
             FROM sales_order_shipments sos JOIN sales_order_lines sol ON sol.id=sos.sales_order_line_id
@@ -187,10 +189,12 @@ def forward(cur, lot_id, api, corrections=None, *, shortages=None):
             UNION
             SELECT sh.transaction_id,sh.product_id,s.id FROM shipped sh JOIN shipments s USING(transaction_id)
         ), refs AS (
-            SELECT transaction_id,product_id,array_agg(shipment_id ORDER BY shipment_id) AS shipment_ids
-            FROM shipment_refs GROUP BY transaction_id,product_id
+            SELECT sr.transaction_id,sr.product_id,array_agg(sr.shipment_id ORDER BY sr.shipment_id) AS shipment_ids,
+                   CASE WHEN count(DISTINCT s.customer_id)=1 THEN max(c.name) END AS current_customer
+            FROM shipment_refs sr JOIN shipments s ON s.id=sr.shipment_id
+            LEFT JOIN customers c ON c.id=s.customer_id GROUP BY sr.transaction_id,sr.product_id
         )
-        SELECT sh.*,COALESCE(o.sales_orders,'[]'::jsonb) AS sales_orders,
+        SELECT sh.*,r.current_customer,COALESCE(o.sales_orders,'[]'::jsonb) AS sales_orders,
                COALESCE(r.shipment_ids,'{}'::integer[]) AS shipment_ids
         FROM shipped sh LEFT JOIN orders o USING(transaction_id,product_id)
         LEFT JOIN refs r USING(transaction_id,product_id)
@@ -200,6 +204,9 @@ def forward(cur, lot_id, api, corrections=None, *, shortages=None):
     recorded_shipments={}
     for r in cur.fetchall():
         source=r.pop('lot_id')
+        current = r.pop('current_customer')
+        if not r.pop('amended') and current and (r['customer_name'] or '').strip():
+            r['customer_name'] = current
         r['quantity_lb']=float(r['quantity_lb'])
         r.update(api._trace_stamp('shipped',r['shipped_at']))
         recorded_shipments[(source,r['transaction_id'])]=r
