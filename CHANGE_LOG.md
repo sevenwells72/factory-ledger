@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-28 11:05 — Weekly email: two sentences corrected
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`, `FACTORY_LEDGER_CHANGELOG.md`
+- **What changed:** The Monday email says a line shows the reason if one was given, and to open the Receipt link if the line has one, in English and Spanish. Changelog row 446 records pull request 507.
+- **Why:** Codex's review of 507 found that some lines have no reason or no receipt; Michael approved both fixes on 2026-12-28
+
+---
+
 ## 2026-12-28 10:43 — Monday weekly email explains itself
 - **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
 - **What changed:** The Monday email to Michael now says what it is, why it comes, how to work through the Week page in six steps and when the review is done, in English and Spanish. Same recipient, schedule and link; no list of entries inside.
