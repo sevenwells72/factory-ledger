@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-28 10:43 — Monday weekly email explains itself
+- **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`
+- **What changed:** The Monday email to Michael now says what it is, why it comes, how to work through the Week page in six steps and when the review is done, in English and Spanish. Same recipient, schedule and link; no list of entries inside.
+- **Why:** Michael asked on 2026-12-28 for an email anyone can understand on first reading
+
+---
+
 ## 2026-12-23 18:07 — Keep customer PO references on the sales order path in the Assistant
 - **File(s) changed:** `assistant_intents.py`, `tests/test_assistant_final_behavior.py`
 - **What changed:** English and Spanish requests with a sales order code or customer wording keep the existing Office routing. Creating a supplier purchase order requires a direct request for one. Added regression cases for both kinds of orders.

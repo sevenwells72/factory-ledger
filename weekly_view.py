@@ -29,7 +29,8 @@ Only Michael may open it; tapping his name is enough. The handler decides, so sh
 (which the route gate lets read everything) are refused too.
 
 The Monday email (`monday_notice`) is one rule of the daily reminder script
-(scripts/notice_reminders.py): a link to last week, to Michael only, no list inside.
+(scripts/notice_reminders.py): what the page is for, how to work through it and a link to
+last week, to Michael only, no list inside.
 """
 import logging
 import re
@@ -728,9 +729,64 @@ def build(api, cur, monday, now):
             'open_now': waiting, 'count': len(rows), 'highlighted': sum(r['highlighted'] for r in rows), 'rows': rows}
 
 
+# The Monday email: (English, Spanish), one paragraph each. The steps name what the page and
+# Exceptions really show ("Highlighted", "Receipt", "Open Exceptions"); change them together.
+MONDAY_TEXT = (
+    ('This is your weekly review from Factory Ledger. It comes every Monday morning and covers the week that ended '
+     'yesterday, Monday to Sunday.',
+     'Esta es su revisión semanal de Factory Ledger. Llega cada lunes por la mañana y cubre la semana que terminó '
+     'ayer, de lunes a domingo.'),
+    ('WHY YOU GET IT', 'POR QUÉ LA RECIBE'),
+    ('The Week page lists what was corrected, changed or did not go as planned: stock corrections, voided entries, '
+     'Makes and Packs that differed from the plan, unfinished batches, order changes and review items. Each line '
+     'shows who did it, when, and the reason they gave. The point is to catch mistakes early and to notice a problem '
+     'that keeps coming back.',
+     'La página Semana muestra lo que se corrigió, se cambió o no salió como estaba previsto: correcciones de '
+     'inventario, entradas anuladas, producciones y empaques distintos de lo previsto, lotes sin terminar, cambios '
+     'en pedidos y asuntos de revisión. Cada línea muestra quién lo hizo, cuándo y el motivo que dio. El objetivo es '
+     'detectar errores pronto y notar un problema que se repite.'),
+    ('HOW TO WORK THROUGH THE PAGE', 'CÓMO REVISAR LA PÁGINA'),
+    ('1. Open the page with the link below. Start with the lines marked "Highlighted". Each one '
+     'says why it is marked, for example a correction over 500 lb. Some weeks have none.',
+     '1. Abra la página con el enlace de abajo. Empiece por las líneas marcadas "Resaltado". Cada una '
+     'dice por qué está marcada, por ejemplo una corrección de más de 500 lb. Algunas semanas no hay ninguna.'),
+    ('2. Read the reason on every other line too. A line that is not highlighted can still carry an important note. '
+     'If a note says not to ship something, tell Arturo and Luz right away: a note alone does not stop a shipment.',
+     '2. Lea también el motivo de todas las demás líneas. Una línea sin resaltar puede tener una nota importante. Si '
+     'una nota dice que algo no se debe enviar, avise a Arturo y a Luz de inmediato: una nota por sí sola no detiene '
+     'un envío.'),
+    ('3. If something is unclear, open the Receipt link on that line to see the full entry, then ask the person named '
+     'on the line.',
+     '3. Si algo no está claro, abra el enlace Recibo de esa línea para ver la entrada completa y pregunte a la '
+     'persona que aparece en la línea.'),
+    ('4. If an entry is wrong, have it corrected or voided in Factory Ledger. The Week page is only for reading; '
+     'nothing can be changed there.',
+     '4. Si una entrada está mal, pida que se corrija o se anule en Factory Ledger. La página Semana es solo para '
+     'leer; ahí no se puede cambiar nada.'),
+    ('5. Near the top, select "Open Exceptions" to see the review items that are open now. Start with the ones past '
+     'their date. Use "Explain" to see what happened and "Resolve" to close an item. If you are not sure what '
+     'happened, leave it open and find out first.',
+     '5. Cerca del principio, seleccione "Abrir Excepciones" para ver los asuntos de revisión abiertos ahora. Empiece '
+     'por los vencidos. Use "Explicar" para ver qué pasó y "Resolver" para cerrar un asunto. Si no está seguro de qué '
+     'pasó, déjelo abierto y averígüelo primero.'),
+    ('6. Look for repeats: the same product, person or reason more than once. Use "Week before" to compare.',
+     '6. Busque repeticiones: el mismo producto, persona o motivo más de una vez. Use "Semana anterior" para '
+     'comparar.'),
+    ('WHEN YOU ARE DONE', 'CUÁNDO TERMINA'),
+    ('You are done when you have read every line, you understand each highlighted one, and someone is working on every '
+     'review item past its date. There is no button to press at the end.',
+     'Termina cuando ha leído todas las líneas, entiende cada línea resaltada y alguien está atendiendo cada asunto '
+     'vencido. No hay que presionar ningún botón al final.'),
+    ('Only Michael can open the Week page. If this email was forwarded to you, go through the page together with '
+     'Michael.',
+     'Solo Michael puede abrir la página Semana. Si le reenviaron este correo, revise la página junto con Michael.'),
+)
+
+
 def monday_notice(cur, today):
-    """Reminder rule (scripts/notice_reminders.py): Monday mornings, one short email to Michael
-    with a link to the week that ended yesterday. The list itself is never in the email."""
+    """Reminder rule (scripts/notice_reminders.py): Monday mornings, one email to Michael:
+    what the page is for, how to work through it (MONDAY_TEXT), and a link to the week that ended
+    yesterday. The list itself is never in the email."""
     if today.weekday() != 0:
         return []
     week = today - timedelta(days=7)
@@ -738,8 +794,8 @@ def monday_notice(cur, today):
     return [{'to': ['Michael'], 'kind': 'weekly_view', 'source_key': 'weekly-view',
              'subject': f'Factory Ledger: your week, {first[0]} to {last[0]}',
              'subject_es': f'Factory Ledger: su semana, del {first[1]} al {last[1]}',
-             'body': 'Your weekly page is ready: corrections, differences and closed review items.',
-             'body_es': 'Su página semanal está lista: correcciones, diferencias y asuntos de revisión cerrados.',
+             'body': '\n\n'.join(en for en, _ in MONDAY_TEXT),
+             'body_es': '\n\n'.join(es for _, es in MONDAY_TEXT),
              'link': f'weekly.html?week={week.isoformat()}'}]
 
 

@@ -591,7 +591,14 @@ def test_the_monday_email_goes_to_michael_once_with_a_link_and_no_list(client, d
     [email] = box.sent
     assert email['to'] == ['owner@example.test', 'second@example.test']       # ALERT_EMAIL_TO, nobody else
     assert email['subject'] == 'Factory Ledger: your week, Dec 14 to Dec 20'
-    assert 'https://fl.example.test/weekly.html?week=2026-12-14' in email['text'] and len(email['text']) < 400
+    assert 'https://fl.example.test/weekly.html?week=2026-12-14' in email['text']
+    # It explains itself: why it comes, how to work through the page, when it is done. Still no list.
+    for words in ('WHY YOU GET IT', 'HOW TO WORK THROUGH THE PAGE', 'WHEN YOU ARE DONE', 'a note alone does not stop a shipment'):
+        assert words in email['text'] and words in email['html']
+    for step in range(1, 7):
+        assert f'<p style="font:14px sans-serif">{step}. ' in email['html']                  # each step on its own line
+    assert notice['body'] == '\n\n'.join(en for en, _ in weekly_view.MONDAY_TEXT)              # the same every week
+    assert notice['body_es'].count('\n\n') == notice['body'].count('\n\n')
     assert person_notices.deliver(transaction, env=ENV, send=box)['status'] == 'nothing_pending'
 
 
