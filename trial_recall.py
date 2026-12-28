@@ -1135,7 +1135,7 @@ def compare_receipt(row, receipt, bol_lines, bol_readable):
                 'bol_reason': bol_reason if bol_readable else None,
                 'note': bol_reason if bol_readable and bol_reason else None})
     # Internal lot (the Form and FL carry it; a supplier's BOL does not)
-    fallback = (receipt.get('basis') or {}).get('lot') == receiving_form.BOL_FALLBACK
+    fallback = (receipt.get('basis') or {}).get('lot') in receiving_form.BOL_MATCHES
     short_lot = (receipt.get('basis') or {}).get('lot') == receiving_form.LOT_WITHOUT_SEQUENCE
     out.append({'field': 'Internal lot', 'sheet': row['lot_text'], 'bol': 'not printed on a supplier BOL',
                 'fl': receipt['lot_code'], 'status': 'warning' if fallback else AGREE,
@@ -1313,7 +1313,7 @@ def analyse(data):
                            if receipts else [])
         problems = []
         notes = [receiving_form.lot_warning(row, r) for r in receipts
-                 if r['basis']['lot'] == receiving_form.BOL_FALLBACK]
+                 if r['basis']['lot'] in receiving_form.BOL_MATCHES]
         if not receipts:
             receiving = FAIL
             problems.append('No FL receipt could be matched to this Form row: '
@@ -1423,8 +1423,8 @@ def analyse(data):
             for receipt in item['receipts']:
                 label = receipt['receipt_number'] or f'entry #{receipt["transaction_id"]}'
                 for form in receipt['form_rows']:
-                    if form['basis']['lot'] == receiving_form.BOL_FALLBACK:
-                        notes.append(receiving_form.lot_warning(form, item))
+                    if form['basis']['lot'] in receiving_form.BOL_MATCHES:
+                        notes.append(receiving_form.lot_warning(form, dict(item, basis=form['basis'])))
                 if receipt['before_cutoff'] or receipt.get('older_lot'):
                     receipt['evidence'] = 'before cutoff - not tested'
                 elif receipt['kind'] != 'received':

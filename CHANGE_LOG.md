@@ -7,6 +7,13 @@
 
 ---
 
+## 2026-12-28 12:29 — Receiving Form matches for split receipts and packaging
+- **File(s) changed:** `receiving_form.py`, `tests/test_receiving_form.py`, `trial_recall.py`
+- **What changed:** Require one receipt line per form claim. Reject conflicting lots and wrong paperwork weights. Match split receipts and sugarless chips on exact evidence, retain lot warnings and list clear tape with packaging.
+- **Why:** Genuine receiving gaps must stay visible when receipts share a bill.
+
+---
+
 ## 2026-12-28 11:05 — Weekly email: two sentences corrected
 - **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** The Monday email says a line shows the reason if one was given, and to open the Receipt link if the line has one, in English and Spanish. Changelog row 446 records pull request 507.
