@@ -1,9 +1,9 @@
 # Change Log
 
-## 2026-12-28 11:23 — Receiving Form matches for split receipts and packaging
-- **File(s) changed:** `receiving_form.py`, `trial_recall.py`, `tests/test_receiving_form.py`
-- **What changed:** Require a unique same-day product and weight for the shared bill fallback, retain lot warnings, recognize the sugarless wording with exact evidence and list clear tape with packaging.
-- **Why:** False mismatches obscured genuine receiving gaps in practice recalls.
+## 2026-12-28 12:29 — Receiving Form matches for split receipts and packaging
+- **File(s) changed:** `receiving_form.py`, `tests/test_receiving_form.py`, `trial_recall.py`
+- **What changed:** Require one receipt line per form claim. Reject conflicting lots and wrong paperwork weights. Match split receipts and sugarless chips on exact evidence, retain lot warnings and list clear tape with packaging.
+- **Why:** Genuine receiving gaps must stay visible when receipts share a bill.
 
 ---
 
