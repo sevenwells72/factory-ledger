@@ -635,21 +635,37 @@ def other_lots(cur, items, lot_id, transaction_id, lot_origin):
     return result
 
 
-def annotate_tree(cur, origin, items, lot_origin, _path=frozenset()):
-    """Name the other lot on every input of a backward tree that a correction concerns, in place."""
-    if not items:
+def annotate_tree(cur, origin, items, lot_origin, _path=frozenset(), shortages=None):
+    """Include possible inputs without changing recorded use or attributing pounds."""
+    if shortages is None:
+        import pack_sources
+        shortages = pack_sources.packs(cur)
+    if not items and not shortages:
         return
     for txn in (origin or {}).get('transactions') or []:
         for node in txn.get('inputs') or []:
-            notes = input_notes(items, node.get('lot_id'), txn['transaction_id'])
-            if notes and node['lot_id'] not in _path:
-                node['wrong_lot'] = notes
-                others = other_lots(cur, items, node['lot_id'], txn['transaction_id'], lot_origin)
+            lot_id = node.get('lot_id')
+            notes = input_notes(items, lot_id, txn['transaction_id'])
+            if lot_id not in _path:
+                others = []
+                if notes:
+                    node['wrong_lot'] = notes
+                    others = other_lots(cur, items, lot_id, txn['transaction_id'], lot_origin)
+                for pack in shortages:
+                    if pack['transaction_id'] != txn['transaction_id'] or pack['lot_id'] != lot_id:
+                        continue
+                    for source in pack['source_ids']:
+                        if source in _path or any(o['lot_id'] == source for o in others):
+                            continue
+                        row = lot_row(cur, source)
+                        if row:
+                            others.append(dict(row, link='possible', corrected_lb=None,
+                                               unresolved_lb=float(pack['short_lb']), origin=lot_origin(cur, row)))
                 if others:
                     node['other_lots'] = others
                 for other in others:
-                    annotate_tree(cur, other['origin'], items, lot_origin, _path | {node['lot_id'], other['lot_id']})
-            annotate_tree(cur, node.get('origin'), items, lot_origin, _path)
+                    annotate_tree(cur, other['origin'], items, lot_origin, _path | {lot_id, other['lot_id']}, shortages)
+            annotate_tree(cur, node.get('origin'), items, lot_origin, _path, shortages)
 
 
 def in_tree(items, origin):
@@ -704,8 +720,11 @@ def lookup(cur, api, own_lot_ids, inputs=(), summary=None):
                              everything downstream of these lots through recorded and corrected
                              entries, to the customer; link = linked, corrected or possible
     `inputs`: [(lot_id, transaction_id)] the lots a batch used. Recorded figures are not changed."""
+    import pack_sources
+    shortages = [p for p in pack_sources.packs(cur) if p['sources']]
+    wider = {}
     items = corrections(cur, api)
-    if not items:
+    if not items and not shortages:
         return {}
     found, linked, own = {}, [], [i for i in own_lot_ids if i is not None]
     for lot_id in own:
@@ -714,10 +733,12 @@ def lookup(cur, api, own_lot_ids, inputs=(), summary=None):
     import lot_trace
     batches, shipments = {}, {}
     for lot_id in own:
-        graph = lot_trace.forward(cur, lot_id, api, corrections=items)
-        if not graph.get('wrong_lot_corrections'):
+        graph = lot_trace.forward(cur, lot_id, api, corrections=items, shortages=shortages)
+        if not graph.get('wrong_lot_corrections') and not graph.get('wider_recall'):
             continue
-        found.update({c['transaction_id']: c for c in graph['wrong_lot_corrections']})
+        for scope in graph.get('wider_recall', []):
+            wider[scope['exception_id'], scope['finished_lot_id']] = scope
+        found.update({c['transaction_id']: c for c in graph.get('wrong_lot_corrections', [])})
         lots = {n['lot_id']: n for n in graph['lots']}
         # Reached only through a "possible" link = possible, also when the entry itself was corrected. The same
         # line reached from two starting lots is one row, and the surer of its two marks counts.
@@ -742,7 +763,7 @@ def lookup(cur, api, own_lot_ids, inputs=(), summary=None):
     for lot_id, transaction_id in inputs:
         found.update({n['transaction_id']: by_id[n['transaction_id']] for n in input_notes(items, lot_id, transaction_id)})
     found.update({c['transaction_id']: c for c in upstream(cur, items, own)})
-    if not found:
+    if not found and not wider:
         return {}
     known = set(own) | {lot_id for lot_id, _ in inputs}
     # From an input on to the lot really used, which can have been corrected again.
@@ -756,6 +777,8 @@ def lookup(cur, api, own_lot_ids, inputs=(), summary=None):
     for row in possible:        # a possible batch was itself made from lots that may have been corrected
         found.update({c['transaction_id']: c for c in in_tree(items, row.get('input_tree'))})
     result = {'wrong_lot_corrections': [found[key] for key in sorted(found)]}
+    if wider:
+        result['wider_recall'] = list(wider.values())
     if possible:
         result['possible_lots'] = possible
     if batches or shipments:

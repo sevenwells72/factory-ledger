@@ -22,7 +22,7 @@
       example:['The make was entered twice. The duplicate was voided on its receipt page.','La producción se registró dos veces. El duplicado se anuló en su página de recibo.'],
       effect:['Changes no stock. Closes the exception. FL refuses if that entry is not voided yet.','No cambia el inventario. Cierra la excepción. FL lo rechaza si esa entrada aún no está anulada.']},
     unverified:{
-      use:['You cannot count it now and no other fix fits, but you know what happened.','No puedes contarlo ahora y ninguna otra solución aplica, pero sabes qué pasó.'],
+      use:['You cannot count it now and no other fix fits. If the source is unknown, say so in the note.','No puedes contarlo ahora y ninguna otra solución aplica. Si desconoces el origen, indícalo en la nota.'],
       example:['The lot was used up and the empty bag thrown out before anyone counted. Arturo saw it was empty.','El lote se terminó y la bolsa vacía se tiró antes de contarlo. Arturo vio que estaba vacía.'],
       effect:['Changes no stock: the lot keeps its book balance. Closes the exception and marks it Unverified for the owner to review.','No cambia el inventario: el lote conserva su saldo en el sistema. Cierra la excepción y la marca Sin verificar para que el dueño la revise.']},
     identified:{
@@ -75,7 +75,7 @@
     resolution:['Pick the fix that matches what really happened.','Elige la solución que coincide con lo que de verdad pasó.'],
     counted_lb:['Weight of THIS lot left right now. Enter 0 if it is empty.','Peso de ESTE lote que queda ahora. Escribe 0 si está vacío.'],
     note:['What happened and how you know.','Qué pasó y cómo lo sabes.'],
-    note_unverified:['Required. What happened, how you know, and who checked.','Obligatoria. Qué pasó, cómo lo sabes y quién revisó.'],
+    note_unverified:['Required. Say who checked, what they found and what is still unknown.','Obligatoria. Indica quién revisó, qué encontró y qué sigue sin saberse.'],
     photo:['Add one when it helps: the scale, the empty pallet. It is optional, also for a change over 500 lb.','Agrega una cuando ayude: la báscula, la tarima vacía. Es opcional, también si el cambio es de más de 500 lb.'],
     photo_signed:['A clear photo of the signed BOL, pickup receipt or packing slip.','Una foto clara del BOL, recibo de recogida o nota de empaque firmados.'],
     note_no_copy:['What you found out and who told you (at least 5 characters).','Qué averiguaste y quién te lo dijo (al menos 5 caracteres).'],

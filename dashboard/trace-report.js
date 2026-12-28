@@ -138,6 +138,12 @@
       rows:data.staged_coconut.map(r=>['#'+r.transaction_id,r.lot_code,r.placement?'#'+r.placement:'Unknown',r.bag_label||'Not recorded',(r.possible_labels||[]).join(', '),r.quantity_lb==null?'Unknown':qty(r.quantity_lb)])});
     if(sources.size) report.sections.push({title:'Recorded supplier-lot entries',note:'Lot-level source metadata as recorded, not an allocation to individual receipts or physical verification. Pooled inventory is not one supplier lot.',headers:['Lot / product','Supplier','Supplier lot','Recorded quantity','Recorded note'],rows:[...sources.values()]});
     if(notes.size) report.sections.push({title:'Recorded lot notes and assumptions',note:'Historical notes are recorded claims, not new physical verification.',headers:['Lot / product','Recorded note'],rows:[...notes.values()]});
+    if (forward.wider_recall?.length) report.sections.unshift({
+      title:'Wider recall required · source not known',
+      note:'The unresolved pounds are still short. The possible lots are alternatives. No pounds have been assigned to them. Include all cases and shipments of the finished lot.',
+      headers:['Exception','Unresolved','Possible source lots','Finished lot','Pack entries','All cases','All packed pounds'],
+      rows:forward.wider_recall.map(s=>['#'+s.exception_id,qty(s.unresolved_lb),s.possible_source_lots.map(l=>l.lot_code).join(', '),
+        s.finished_lot,s.pack_ids.map(id=>'#'+id).join(', '),s.cases==null?'Unknown':number(s.cases),qty(s.packed_lb)])});
     const byId = new Map(forward.lots.map(n=>[n.lot_id,n]));
     const shownConsumption=new Set();
     report.sections.push({title:'Forward — every consuming make and pack', note:forward.quantity_basis + ' Each input amount is shown once per consuming transaction; other output rows explicitly refer to that same consumption.',

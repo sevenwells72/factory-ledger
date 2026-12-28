@@ -201,3 +201,21 @@ test('the FL Assistant list of today\'s entries shows it too, in both languages'
   assert.match(read({ sections: [{ key: 'made', label_en: 'MADE', rows: [{ line_en: 'MK-1 made', owner_press: exact }] }] }), /MK-1 made\. Pressed by assistant/);
   assert.match(read({ receipt_number: 'MK-1', action: 'make', transactions: [], owner_press: summary }), /"Pressed by assistant .*Summary, not exact words/);
 });
+
+test('source not known is opt-in and reviews all possible lots before sending', async () => {
+  const item = {id: 55, kind: 'SHORTAGE', status: 'open', allowed_actions: ['unverified'],
+    detail: {action: 'pack', short_lb: 93}, shortage_flag: {short_lb: 93},
+    possible_sources: [{lot_id: 7, lot_code: 'B-7'}, {lot_id: 8, lot_code: 'B-8'}]};
+  for (const checked of [false, true]) {
+    const h = await openForm(item);
+    const box = h.form().find(n => n.name === 'unknown_source');
+    assert.ok(box && !box.checked);
+    box.checked = checked;
+    h.note().value = 'Could not verify source';
+    await h.review();
+    assert.deepEqual(h.sent(), []);
+    if (checked) assert.ok(h.form().some(n => n.textContent?.includes('93 lb · B-7, B-8')));
+    await h.confirm().onclick();
+    assert.deepEqual(h.sent()[0].body.possible_source_lot_ids, checked ? [7, 8] : undefined);
+  }
+});

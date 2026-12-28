@@ -53,11 +53,12 @@ from typing import Literal, Optional
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException, Query, Request
-from pydantic import model_validator, BaseModel, Field, field_validator
+from pydantic import StrictInt, model_validator, BaseModel, Field, field_validator
 from psycopg2.extras import Json
 
 import owner_press
 import permissions
+import pack_sources
 import stock_by_hand
 import stock_counts
 
@@ -953,6 +954,10 @@ class ResolveRequest(BaseModel):
         extra = 'forbid'
 
 
+class ResolveWithSources(ResolveRequest):
+    possible_source_lot_ids: Optional[list[StrictInt]] = Field(None, min_length=1)
+
+
 class DecisionRequest(BaseModel):
     attachment_ref: Optional[str] = Field(None, min_length=1, max_length=500)
     attachment_id: Optional[int] = Field(None, gt=0)
@@ -1416,11 +1421,14 @@ def resolve_in_transaction(api, cur, exception_id, body, request, actor, *, prep
                               client_source=prepared['client_source'] if prepared else None)
     note = waiver_reason(row, body.resolution_kind, body.note)
     no_copy = no_signed_copy_reason(row, body)
+    unknown = pack_sources.validate(cur, row, body, actor)
     # Evidence: a shortage closes on a matching correction or receipt, never on a note
     # alone — except the explicit 'unverified' close (owner decision 2026-11-05).
     resolution_ticket_id, patch, closes = None, {}, True
     if row['kind'] in EVIDENCE_KINDS:
         resolution_ticket_id, patch, closes = shortage_evidence(api, cur, request, actor, row, body)
+        if unknown:
+            patch['resolution'].update(unknown)
     elif no_copy:
         patch = {'resolution': no_copy}
     elif row['kind'] == 'NO_SIGNED_COPY':
@@ -1524,10 +1532,15 @@ def register_routes(app, api):
     def get_exception(exception_id: int, request: Request, _: bool = Depends(api.verify_api_key)):
         permissions.require('list_exceptions', who(request))
         with api.get_transaction() as cur:
-            return _view(cur, _one(cur, exception_id), who(request))
+            row, actor = _one(cur, exception_id), who(request)
+            item = _view(cur, row, actor)
+            if (UNVERIFIED in item['allowed_actions'] and item.get('shortage_flag')
+                    and permissions.allowed('approve_exception', permissions.role_of(actor))):
+                item['possible_sources'] = pack_sources.options(cur, dict(row, short_lb=item['shortage_flag']['short_lb']))
+            return item
 
     @app.post('/exceptions/{exception_id}/resolve')
-    def resolve_exception(exception_id: int, body: ResolveRequest, request: Request, _: bool = Depends(api.verify_api_key)):
+    def resolve_exception(exception_id: int, body: ResolveWithSources, request: Request, _: bool = Depends(api.verify_api_key)):
         actor = who(request)
         require_resolver(actor)
         with api.get_transaction() as cur:
@@ -1672,7 +1685,7 @@ def register_routes(app, api):
         if len(' '.join(body.note.split())) < 5:
             fail(422, 'RELEASE_NOTE_REQUIRED', 'Type why these batches may ship (at least 5 characters).',
                  message_es='Escribe por qué se pueden enviar estas tandas (al menos 5 caracteres).')
-        one = ResolveRequest(resolution_kind='released', note=body.note, pressed_by=body.pressed_by, go_ahead_words=body.go_ahead_words)
+        one = ResolveWithSources(resolution_kind='released', note=body.note, pressed_by=body.pressed_by, go_ahead_words=body.go_ahead_words)
         with api.get_transaction() as cur:
             actor = _release_all_owner(cur, actor)
             return wrong_lot_holds.release_all(cur, exception_id, body.hold_ids, lambda item_id: resolve_in_transaction(
