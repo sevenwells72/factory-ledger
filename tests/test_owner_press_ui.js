@@ -205,7 +205,7 @@ test('the FL Assistant list of today\'s entries shows it too, in both languages'
 test('source not known is opt-in and reviews all possible lots before sending', async () => {
   const item = {id: 55, kind: 'SHORTAGE', status: 'open', allowed_actions: ['unverified'],
     detail: {action: 'pack', short_lb: 93}, shortage_flag: {short_lb: 93},
-    possible_sources: [{lot_id: 7, lot_code: 'B-7'}, {lot_id: 8, lot_code: 'B-8'}]};
+    possible_sources: [{lot_id: 7, lot_code: 'B-7', made_on:'2026-11-20'}, {lot_id: 8, lot_code: 'B-8', made_on:'2026-11-19'}]};
   for (const checked of [false, true]) {
     const h = await openForm(item);
     const box = h.form().find(n => n.name === 'unknown_source');
@@ -223,7 +223,7 @@ test('source not known is opt-in and reviews all possible lots before sending', 
 test('owner can review a closed pack and explain a zero-balance exclusion', async () => {
   const item = {id: 55, kind: 'SHORTAGE', status: 'resolved', resolution_kind: 'unverified',
     allowed_actions: [], can_review_sources: true, detail: {action: 'pack'}, shortage_flag: {short_lb: 93},
-    possible_sources: [{lot_id: 7, lot_code: 'B-7', book_lb: 500}, {lot_id: 8, lot_code: 'B-8', book_lb: 0}]};
+    possible_sources: [{lot_id: 7, lot_code: 'B-7', made_on:'2026-11-20', book_lb: 500}, {lot_id: 8, lot_code: 'B-8', made_on:'2026-11-19', book_lb: 0}]};
   const h = page(p => p.includes('resolution_kind=unverified') ? {exceptions: [item]} :
     p === '/exceptions/55' ? item : {exceptions: [], permissions: {}});
   h.run('exceptions.js'); await settle();
@@ -240,4 +240,69 @@ test('owner can review a closed pack and explain a zero-balance exclusion', asyn
   const body = clone(h.calls.find(c => c.body).body);
   assert.deepEqual(body.possible_source_lot_ids, [7]);
   assert.deepEqual(body.source_exclusions, {'8': 'Sealed elsewhere'});
+});
+
+test('a date cutoff excludes only earlier makes, and unclear dates need a separate decision', async () => {
+  const item = {id: 57, kind: 'SHORTAGE', status: 'open', allowed_actions: ['unverified'],
+    detail: {action: 'pack'}, shortage_flag: {short_lb: 93}, source_version: 'v1',
+    possible_sources: ['2026-11-01', '2026-11-19', '2026-11-20', '2026-11-22', null].map(
+      (made_on, i) => ({lot_id: i+1, lot_code: 'Batch '+(i+1), made_on, book_lb: 0}))};
+  const h = await openForm(item);
+  const input = name => h.form().find(n => n.name === name);
+  h.note().value = 'Source unknown';
+  input('source_cutoff').value = '2026-11-20';
+  input('cutoff_reason').value = ' ';
+  input('apply_cutoff').onclick();
+  assert.equal(input('exclude_1').value, '');
+  input('cutoff_reason').value = 'From a separate production run';
+  input('apply_cutoff').onclick();
+  assert.equal(input('exclude_1').value, input('cutoff_reason').value);
+  assert.equal(input('exclude_3').value, '');
+  assert.equal(input('exclude_5').value, '');
+  input('source_cutoff').value = '2026-11-19';
+  input('apply_cutoff').onclick();
+  assert.equal(input('exclude_2').value, '');
+  input('source_cutoff').value = '2026-11-20';
+  input('unknown_source').checked = true;
+  await h.review();
+  assert.match(h.notices.at(-1)[0], /Apply the date/);
+  input('apply_cutoff').onclick();
+  input('unknown_source').checked = true;
+  await h.review();
+  assert.equal(h.confirm(), undefined);
+  input('unclear_reason').value = 'Confirmed offsite';
+  input('exclude_unclear').onclick();
+  input('unknown_source').checked = true;
+  await h.review();
+  assert.ok(h.form().some(n => n.textContent?.includes('2 kept · 3 excluded')));
+  await h.confirm().onclick();
+  const {body} = h.sent()[0];
+  assert.deepEqual(body.possible_source_lot_ids, [3,4]);
+  assert.deepEqual(body.source_exclusions, {'1': 'From a separate production run', '2': 'From a separate production run', '5': 'Confirmed offsite'});
+  assert.equal(body.source_version, 'v1');
+});
+
+test('review restores saved reasons, flags changed and removed records and requires fresh confirmation', async () => {
+  const kept = {lot_id: 3, lot_code: 'Keep', made_on: '2026-11-20', book_lb: 20};
+  const excluded = {lot_id: 4, lot_code: 'Previous', made_on: '2026-11-10', book_lb: 0, reason: 'Separate run'};
+  const item = {id: 59, kind: 'SHORTAGE', status: 'resolved', resolution_kind: 'unverified', can_review_sources: true,
+    detail: {action:'pack'}, allowed_actions: [], shortage_flag:{short_lb:93}, resolution_note:'Old close',
+    source_review:{note:'Owner review', possible_source_lots:[kept, {lot_id:6,lot_code:'Gone'}], excluded_source_lots:[excluded]},
+    possible_sources:[kept, {...excluded, book_lb:10}, {lot_id:5, lot_code:'Late', made_on:null}]};
+  const h = page(p => p.includes('resolution_kind=unverified') ? {exceptions:[item]} :
+    p === '/exceptions/59' ? item : {exceptions:[], permissions:{}});
+  h.run('exceptions.js'); await settle();
+  await descendants(h.get('content')).find(n=>n.dataset.reviewSources).onclick();
+  const form=()=>descendants(h.get('resolution'));
+  const input=name=>form().find(n=>n.name===name);
+  assert.equal(input('note').value,'Owner review');
+  assert.equal(input('exclude_4').value,'Separate run');
+  assert.ok(!input('unknown_source').checked);
+  for(const code of ['Previous','Gone','Late'])assert.ok(form().some(n=>n.dataset.sourceChange&&n.textContent.includes(code)));
+  input('keep_unclear').onclick();
+  await form().find(n=>n.tag==='form').onsubmit({preventDefault(){}});
+  assert.ok(!form().some(n=>n.textContent==='Confirm resolution'));
+  input('unknown_source').checked=true;
+  await form().find(n=>n.tag==='form').onsubmit({preventDefault(){}});
+  assert.ok(form().some(n=>n.textContent?.includes('2 kept · 1 excluded')));
 });

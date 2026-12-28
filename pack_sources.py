@@ -1,4 +1,7 @@
 """Unknown source of a pack shortage. Recall evidence only, never an inventory allocation."""
+import hashlib
+import json
+
 import permissions
 
 
@@ -25,6 +28,8 @@ def candidates(cur, row):
             SELECT l.id AS lot_id,l.lot_code,l.status,
                    coalesce(sum(m.quantity_lb) FILTER (
                        WHERE (m.business_date,m.id)<(k.business_date,k.id)),0) AS pounds,
+                   array_agg(DISTINCT m.business_date ORDER BY m.business_date) FILTER (
+                       WHERE m.type='make' AND m.quantity_lb>0 AND m.business_date<=k.business_date) AS dates,
                    array_agg(DISTINCT m.id ORDER BY m.id) FILTER (
                        WHERE m.type='make' AND m.quantity_lb>0 AND m.business_date<=k.business_date) AS makes
             FROM pack k JOIN lots l ON l.product_id=k.product_id
@@ -46,12 +51,16 @@ def candidates(cur, row):
     """, (row['transaction_id'], row['product_id'], row['lot_id'], row['short_lb'], row['id']))
     rows = cur.fetchall()
     return ([dict(lot_id=r['lot_id'], lot_code=r['lot_code'], book_lb=float(r['pounds']),
+                  # Never infer a production date from a label, a count or a lot creation timestamp.
+                  made_on=r['dates'][0].isoformat() if len(r['dates'] or []) == 1 else None,
                   makes=r['makes'] or [], has_inputs=r['has_inputs'], status=r['status']) for r in rows],
             bool(rows and rows[0]['deficit_ok']))
 
 
-def options(cur, row):
-    return candidates(cur, row)[0]
+def source_version(lots, previous):
+    """Detect changes between the owner's preview and save, including edits with the same lot IDs."""
+    payload = json.dumps([lots, (previous or {}).get('receipt_number')], sort_keys=True)
+    return hashlib.sha256(payload.encode()).hexdigest()
 
 
 def followup(row, body):
@@ -83,6 +92,9 @@ def validate(cur, row, body, actor):
     lots, ok = candidates(cur, dict(row, short_lb=flag['short_lb'])) if flag else ([], False)
     reasons = {i: reason.strip() for i, reason in (body.source_exclusions or {}).items()}
     included = body.possible_source_lot_ids
+    if body.source_version is not None and body.source_version != source_version(lots, latest(cur, row['id'])):
+        exceptions.fail(409, 'SOURCE_REVIEW_CHANGED', 'The batch records changed. Review them again.',
+                        message_es='Cambiaron los datos de las tandas. Revísalos de nuevo.')
     if (not ok or not included or not all(reasons.values())
             or sorted([*included, *reasons]) != [l['lot_id'] for l in lots]):
         exceptions.fail(409, 'SOURCE_LIST_INCOMPLETE',
@@ -103,6 +115,15 @@ def record_review(api, cur, row, actor, body, evidence, prepared):
     return xr.finish(api, cur, receipt, dict(receipt, status='resolved', resolution_kind='unverified',
                      resolution_receipt_number=receipt['receipt_number'], source_review=review, replayed=False),
                      {'exception_id': row['id'], 'transaction_ids': [], 'lot_ids': []})
+
+
+def review_current(lots, ok, resolution):
+    """Use the same full comparison on the review screen and in the recall."""
+    included = resolution.get('possible_source_lots') or []
+    excluded = resolution.get('excluded_source_lots') or []
+    reviewed = included + [{k: v for k, v in l.items() if k != 'reason'} for l in excluded]
+    return bool(ok and included and all(l.get('reason', '').strip() for l in excluded)
+                and sorted(reviewed, key=lambda l: l['lot_id']) == lots)
 
 
 def packs(cur):
@@ -134,10 +155,7 @@ def packs(cur):
         lots, ok = candidates(cur, row)
         resolution = latest(cur, row['id']) or row['resolution'] or {}
         included = resolution.get('possible_source_lots') or []
-        excluded = resolution.get('excluded_source_lots') or []
-        reviewed = included + [{k: v for k, v in l.items() if k != 'reason'} for l in excluded]
-        current = (ok and included and all(l.get('reason', '').strip() for l in excluded)
-                   and sorted(reviewed, key=lambda l: l['lot_id']) == lots)
+        current = review_current(lots, ok, resolution)
         # A stale or missing confirmation restores the conservative scope immediately.
         sources = included if current else lots
         if included and not current:

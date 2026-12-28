@@ -37,14 +37,20 @@
     }}
     if(recent.length){const section=ui.el('section',undefined,content);section.className='panel';ui.el('h2',ui.t('Needs follow-up','Necesita seguimiento')+' · '+recent.length,section);renderRows(recent,section);}
     if(opening.length){const group=ui.el('details',undefined,content);group.className='panel opening-stock';ui.el('summary',ui.t('Opening-stock items','Elementos del inventario inicial')+' · '+opening.length,group);renderRows(opening,group);}
-    if(closedUnverified.length){const group=ui.el('details',undefined,content);group.className='panel closed-unverified';ui.el('summary',ui.t('Closed without a count','Cerradas sin conteo')+' · '+closedUnverified.length,group);
+    if(closedUnverified.length){const group=ui.el('details',undefined,content);group.className='panel closed-unverified';group.open=closedUnverified.some(x=>x.source_review_stale);ui.el('summary',ui.t('Closed without a count','Cerradas sin conteo')+' · '+closedUnverified.length,group);
       ui.el('p',ui.t('These shortages were closed without a count. Stock was not checked. The owner reviews them.','Estos faltantes se cerraron sin conteo. No se revisó el inventario. El dueño los revisa.'),group).className='muted';
       for(const item of closedUnverified){const row=ui.el('article',undefined,group);row.className='exception-row';row.dataset.exceptionId=item.id;const desc=ui.el('div',undefined,row);
         const h=ui.el('h3',ui.exceptionLabel(item.kind,ui.lang)+' #'+item.id+' ',desc);unverifiedBadge(h);
         ui.el('p',[item.product?.name,item.lot?.lot_code].filter(Boolean).join(' · '),desc);if(item.resolution_note)ui.el('p',item.resolution_note,desc);
         const source=item.source_review||item.detail?.resolution;
         if(item.source_review)ui.el('p',[source.receipt_number,source.actor_name,source.note].join(' · '),desc);
-        for(const x of source?.excluded_source_lots||[])ui.el('p',ui.t('Excluded ','Excluido ')+x.lot_code+' · '+x.reason,desc);
+        if(item.source_review_stale)ui.el('p',ui.t('Batch list changed. Recall stays NO until you review again.',
+          'Cambió la lista de tandas. El retiro sigue en NO hasta que vuelvas a revisar.'),desc).className='press-warning';
+        if(source?.excluded_source_lots?.length){
+          const history=ui.el('details',undefined,desc);
+          ui.el('summary',ui.t('Previous exclusions','Exclusiones anteriores')+' · '+source.excluded_source_lots.length,history);
+          for(const x of source.excluded_source_lots)ui.el('p',x.lot_code+' · '+x.reason,history);
+        }
         if(source?.possible_source_lots?.length)ui.el('p',ui.t('Source not known. Unresolved weight in lb and possible lots','Origen desconocido. Peso sin aclarar en lb y lotes posibles')+' · '+source.unresolved_lb+' lb · '+source.possible_source_lots.map(l=>l.lot_code).join(', '),desc);
         ui.el('div',ui.t('Closed by: ','Cerrada por: ')+(item.resolved_by?.name||'—'),row);
         ui.el('div',item.resolved_at?new Date(item.resolved_at).toLocaleString(ui.lang==='es'?'es-US':'en-US',{timeZone:'America/New_York'}):'',row);
@@ -165,12 +171,167 @@
   function inView(){document.getElementById('notice').scrollIntoView?.({block:'center'});}
   function refused(error){ui.failure(error);inView();}
   async function open(id){try{selected=await ui.request('/exceptions/'+id);renderForm();resolution.scrollIntoView({block:'start'});}catch(error){ui.failure(error);}}
+  // Only the server's standing make dates qualify for a bulk exclusion.
+  function sourceReview(item,fields,note,preview){
+    const {el,t}=ui, lots=item.possible_sources;
+    const saved=item.source_review||item.detail?.resolution;
+    const previous=new Map([...(saved?.possible_source_lots||[]),...(saved?.excluded_source_lots||[])].map(l=>[l.lot_id,l]));
+    if(item.can_review_sources)note.value=item.source_review?.note||item.resolution_note||'';
+    const host=el('section',undefined,fields);host.className='wide source-review';
+    el('h3',t('Possible batches','Tandas posibles'),host);
+    el('p',t('Review every batch through pack day, including zero balances. Pounds shown are the book balance before packing. No stock will change.',
+      'Revisa todas las tandas hasta el día de empaque, incluso con saldo cero. Las libras son el saldo registrado antes de empacar. No cambiará el inventario.'),host);
+    const changes=el('div',undefined,host);
+    const rows=lots.map(lot=>{
+      const prior=previous.get(lot.lot_id);
+      const changed=previous.size&&(!prior||Object.keys(lot).some(k=>JSON.stringify(prior[k])!==JSON.stringify(lot[k])));
+      return {lot,prior,changed};
+    });
+    function change(kind,text){
+      const line=el('p',text,changes);line.dataset.sourceChange=kind;line.className='press-warning';
+    }
+    for(const prior of previous.values())if(!lots.some(l=>l.lot_id===prior.lot_id)){
+      change('removed',t('No longer listed · ','Ya no figura · ')+prior.lot_code+(prior.reason?' · '+prior.reason:''));
+    }
+    const describe=lot=>lot.lot_code+' · '+lot.book_lb+' lb · '+(lot.made_on||t('Date unclear','Fecha incierta'));
+    for(const {lot,prior,changed} of rows)if(changed){
+      change(prior?'changed':'new',prior?t('Changed · ','Cambió · ')+describe(prior)+' → '+describe(lot)+
+        ' · '+t('Make entries','Entradas de producción')+' '+(prior.makes||[]).join(', ')+' → '+(lot.makes||[]).join(', '):
+        t('New · ','Nueva · ')+describe(lot));
+    }
+    if(item.source_review_stale||changes.children.length)el('strong',t('Review these changes and confirm again.','Revisa estos cambios y vuelve a confirmar.'),changes);
+    const clear=rows.filter(r=>r.lot.made_on), uncertain=rows.filter(r=>!r.lot.made_on);
+    const controls=el('div',undefined,host);controls.className='source-actions';
+    let unapplied=()=>false;
+    const totals=el('strong',undefined,host);totals.setAttribute('aria-live','polite');
+    const warning=el('p',undefined,host);warning.setAttribute('role','alert');
+    function input(parent,name,title,type='text'){
+      const label=el('label',title,parent),field=el('input',undefined,label);
+      field.name=name;field.type=type;
+      if(type==='text')field.maxLength=500;
+      return field;
+    }
+    function action(parent,name,title,fn){
+      const button=el('button',title,parent);button.name=name;button.type='button';
+      button.onclick=()=>{preview.replaceChildren();confirmed.checked=false;ui.setText(warning,'');fn();count();};
+    }
+    function draw(list,parent){
+      for(const row of list){
+        const {lot,prior}=row;
+        const box=el('div',undefined,parent);box.className='source-row'+(row.changed?' press-warning':'');
+        el('strong',describe(lot),box);
+        if(lot.has_inputs===false)el('small',t('No complete input record. Keeping this lot means NO.','Faltan ingredientes registrados. Si se incluye, el retiro queda en NO.'),box);
+        if(!lot.made_on){
+          const label=el('label',t('Choose for this lot','Elige para este lote'),box);
+          row.choice=el('select',undefined,label);row.choice.name='unclear_'+lot.lot_id;
+          for(const [value,en,es] of [['','Choose','Elige'],['keep','Keep','Incluir'],['exclude','Exclude','Excluir']]){
+            el('option',t(en,es),row.choice).value=value;
+          }
+          if(prior&&!row.changed)row.choice.value=prior.reason?'exclude':'keep';
+        }
+        row.reason=input(box,'exclude_'+lot.lot_id,t('Reason to exclude','Motivo para excluir'));
+        row.reason.value=prior?.reason||'';
+        if(row.choice)row.choice.onchange=()=>{if(row.choice.value==='keep')row.reason.value='';count();};
+      }
+    }
+    if(clear.length){
+      const cutoff=input(controls,'source_cutoff',t('Exclude lots made before','Excluir lotes producidos antes del'),'date');
+      const reason=input(controls,'cutoff_reason',t('Shared reason for earlier lots','Motivo común para lotes anteriores'));
+      let appliedDate='',appliedReason='';
+      unapplied=()=>cutoff.value!==appliedDate||reason.value.trim()!==appliedReason;
+      action(controls,'apply_cutoff',t('Apply to earlier lots','Aplicar a los lotes anteriores'),()=>{
+        if(!cutoff.value||!reason.value.trim()){
+          ui.setText(warning,t('Enter a date and a reason first.','Primero escribe una fecha y un motivo.'));return;
+        }
+        appliedDate=cutoff.value;appliedReason=reason.value.trim();
+        for(const row of clear){
+          if(row.bulk!==undefined&&row.reason.value===row.bulk)row.reason.value=row.before;
+          delete row.bulk;
+          if(row.lot.made_on<cutoff.value){
+            row.before=row.reason.value;row.bulk=reason.value.trim();row.reason.value=row.bulk;
+          }
+        }
+      });
+    }
+    if(uncertain.length){
+      const group=el('section',undefined,host);group.className='source-unclear';
+      el('h4',t('Unclear production dates','Fechas de producción inciertas')+' · '+uncertain.length,group);
+      el('p',t('The date rule skips these lots. Choose for each one or decide together below.',
+        'La regla por fecha omite estos lotes. Elige por separado o decide para todos aquí.'),group);
+      action(group,'keep_unclear',t('Keep all unclear lots','Incluir todos con fecha incierta'),()=>{
+        for(const row of uncertain){row.choice.value='keep';row.reason.value='';}
+      });
+      const reason=input(group,'unclear_reason',t('Shared reason for unclear lots','Motivo común para fechas inciertas'));
+      action(group,'exclude_unclear',t('Exclude all unclear lots with this reason','Excluir todos con fecha incierta por este motivo'),()=>{
+        if(!reason.value.trim()){ui.setText(warning,t('Explain why these lots can be excluded.','Explica por qué se pueden excluir.'));return;}
+        for(const row of uncertain){row.choice.value='exclude';row.reason.value=reason.value.trim();}
+      });
+      draw(uncertain,group);
+    }
+    if(clear.length){
+      const details=el('details',undefined,host);details.open=clear.length<=10;
+      el('summary',t('Dated lots','Lotes con fecha')+' · '+clear.length,details);
+      el('p',t('Leave the reason blank to keep a lot. Clear a reason to undo an exclusion.',
+        'Deja el motivo en blanco para incluir un lote. Borra el motivo para quitar una exclusión.'),details);
+      draw(clear,details);
+    }
+    const confirmed=input(host,'unknown_source',t('Source not known. I reviewed all choices and reasons.',
+      'Origen desconocido. Revisé todas las decisiones y los motivos.'),'checkbox');
+    confirmed.required=!!item.can_review_sources;
+    if(!confirmed.required)el('small',t('Leave unchecked to close without confirming a list. The shortage stays unresolved.',
+      'Deja sin marcar para cerrar sin confirmar la lista. El faltante sigue sin aclarar.'),host);
+    function split(){
+      const kept=[],excluded=[],pending=[];
+      for(const row of rows){
+        const reason=row.reason.value.trim();
+        if(row.choice&&row.choice.value!==(reason?'exclude':'keep'))pending.push(row);
+        else (reason?excluded:kept).push(row);
+      }
+      return {kept,excluded,pending};
+    }
+    const summary=(k,e)=>t(k+' kept · '+e+' excluded',k+' incluidos · '+e+' excluidos');
+    function count(){
+      const {kept,excluded,pending}=split();
+      ui.setText(totals,summary(kept.length,excluded.length)+(pending.length?' · '+pending.length+t(' pending',' pendientes'):''));
+    }
+    count();
+    host.oninput=event=>{if(event.target!==confirmed)confirmed.checked=false;count();};
+    return {
+      collect(extra){
+        const {kept,excluded,pending}=split();
+        if(unapplied())throw ui.problem(t('Apply the date and reason before reviewing.','Aplica la fecha y el motivo antes de revisar.'));
+        if(!confirmed.checked){
+          if(item.can_review_sources||rows.some(r=>r.reason.value.trim()||r.choice?.value))
+            throw ui.problem(t('Confirm the batch review first.','Confirma la revisión de tandas primero.'));
+          return;
+        }
+        if(pending.length)throw ui.problem(t('Choose for every unclear lot and explain each exclusion.',
+          'Decide para cada lote sin fecha clara y explica cada exclusión.'));
+        if(!kept.length)throw ui.problem(t('Keep at least one possible batch.','Incluye al menos una tanda posible.'));
+        extra.possible_source_lot_ids=kept.map(r=>r.lot.lot_id);
+        if(item.source_version)extra.source_version=item.source_version;
+        if(excluded.length)extra.source_exclusions=Object.fromEntries(excluded.map(r=>[r.lot.lot_id,r.reason.value.trim()]));
+      },
+      show(){
+        const {kept,excluded}=split();
+        const box=el('section',undefined,preview);box.className='source-review';
+        el('h3',summary(kept.length,excluded.length),box);
+        el('p',t('Unresolved','Sin aclarar')+' · '+item.shortage_flag.short_lb+' lb'+
+          (kept.length<=3?' · '+kept.map(r=>r.lot.lot_code).join(', '):''),box);
+        for(const [name,list] of [[t('Kept','Incluidos'),kept],[t('Excluded','Excluidos'),excluded]]){
+          el('h4',name+' · '+list.length,box);
+          const ul=el('ul',undefined,box);
+          for(const {lot,reason} of list)el('li',describe(lot)+(reason.value.trim()?' · '+reason.value.trim():''),ul);
+        }
+      }
+    };
+  }
   function renderForm(){resolution.replaceChildren();const item=selected;if(!item)return;
     const panel=ui.el('section',undefined,resolution);panel.className='panel';ui.el('h2',ui.t('Resolve ','Resolver ')+ui.exceptionLabel(item.kind,ui.lang)+' #'+item.id,panel);
     const why=ui.el('p',both(G.explain,item),panel);why.className='neutral exception-explain';
     if(item.kind==='WRONG_LOT_HOLD'){const p=ui.el('p',ui.t(item.detail.message,item.detail.message_es),panel);p.className='notice';}
     heldBatches(panel,item,true);
-    const detail=ui.el('div',undefined,panel);if(item.kind!=='WRONG_LOT_HOLD')detail.innerHTML=ui.draftHtml(item.detail);
+    const detail=ui.el('div',undefined,panel);if(item.kind!=='WRONG_LOT_HOLD'&&!item.can_review_sources)detail.innerHTML=ui.draftHtml(item.detail);
     const form=ui.el('form',undefined,panel);form.className='fields';
     const followup=item.can_review_sources===true;
     const choices=followup?['unverified']:ui.resolutionChoices(item);
@@ -181,31 +342,13 @@
     const fields=ui.el('div',undefined,form);fields.className='wide fields';
     function field(name,en,es,type='text',help=name){const l=ui.el('label',ui.t(en,es),fields),i=ui.el(type==='textarea'?'textarea':'input',undefined,l);i.name=name;if(type!=='textarea')i.type=type;
       const text=both(G.field,help);l.title=String(text);const small=ui.el('small',text,l);small.className='field-help';return i;}
-    let note,count,receipt,photo,code,reason,press,unknown;
-    let exclusions=[];
-    const sourceNames=(item.possible_sources||[]).map(l=>l.lot_code).join(', ');
+    let note,count,receipt,photo,code,reason,press,sources;
     function renderGuide(){guide.replaceChildren();
       if(followup){ui.el('p',ui.t('This adds a new receipt. The original closure and stock stay unchanged.', 'Esto agrega un recibo. El cierre original y el inventario se conservan.'),guide);return;}
       const help=['en','es'].map(lang=>G.option(kind.value,lang,item.kind));if(!help[0])return;
       for(const [key,en,es] of [['use','Use when: ','Úsalo cuando: '],['example','Example: ','Ejemplo: '],['effect','This will: ','Esto hará: ']]){const p=ui.el('p',undefined,guide);p.dataset.guide=key;ui.el('strong',ui.t(en,es),p);ui.el('span',ui.t(help[0][key],help[1][key]),p);}}
     function update(){fields.replaceChildren();renderGuide();const required=ui.noteRequired(kind.value);const words=ui.ownWordsMin(kind.value);note=words?field('note','Why is it off? In your own words (required)','¿Por qué no cuadra? Con tus propias palabras (obligatoria)','textarea','note'):required?field('note','Note (required)','Nota (obligatoria)','textarea',kind.value==='unverified'?'note_unverified':'note'):field('note','Note (optional)','Nota (opcional)','textarea');note.required=required;if(words)note.minLength=words;if((receivePhoto&&kind.value==='waived')||kind.value==='released')note.minLength=5;count=receipt=photo=code=reason=press=null;
-      unknown=null;exclusions=[];
-      if(kind.value==='unverified'&&sourceNames){
-        const l=ui.el('label',undefined,fields);l.className='wide';
-        unknown=ui.el('input',undefined,l);unknown.type='checkbox';unknown.name='unknown_source';
-        unknown.required=followup;
-        ui.el('span',ui.t('Source not known. I have reviewed every batch through pack day, including zero balances.', 'Origen desconocido. Revisé cada tanda hasta el día del empaque, incluso las de saldo cero.'),l);
-        const list=ui.el('div',undefined,fields);list.className='wide';
-        ui.el('p',ui.t('Leave a reason blank to include that batch. To exclude it, explain why it was impossible. Pounds are the book balance before packing.', 'Deja el motivo en blanco para incluir la tanda. Para excluirla, explica por qué era imposible. Las libras son el saldo registrado antes de empacar.'),list);
-        for(const lot of item.possible_sources){
-          const label=ui.el('label',lot.lot_code+' · '+lot.book_lb+' lb',list);
-          if(lot.has_inputs===false)ui.el('small',ui.t('No complete batch input record. Recall stays NO if included.', 'Faltan datos de los ingredientes. Si se incluye, el retiro queda en NO.'),label);
-          const reason=ui.el('input',undefined,label);reason.name='exclude_'+lot.lot_id;reason.type='text';reason.maxLength=500;
-          reason.placeholder=String(ui.t('Reason to exclude (optional)','Motivo para excluir (opcional)'));
-          exclusions.push({lot,reason});
-        }
-        if(!followup)ui.el('small',ui.t('The shortage stays unresolved. Include the whole finished lot in any recall of these batches. Leave unchecked if the list is incomplete.', 'El faltante sigue sin aclarar. Incluye todo el lote terminado en cualquier retiro de estas tandas. No marques la casilla si la lista está incompleta.'),l);
-      }
+      sources=kind.value==='unverified'&&item.possible_sources?.length?sourceReview(item,fields,note,preview):null;
       if(item.press_choice_required&&['approved','released'].includes(kind.value))press=pressField(fields);
       if(noCopy){fields.replaceChildren();
         if(kind.value==='acknowledged'){const l=ui.el('label',ui.t('Why is there no signed copy? (required)','¿Por qué no hay copia firmada? (obligatorio)'),fields);reason=ui.el('select',undefined,l);reason.name='reason_code';reason.required=true;ui.el('option',ui.t('Choose','Elige'),reason).value='';for(const [v,en,es] of ui.noSignedCopyReasons)ui.el('option',ui.t(en,es),reason).value=v;ui.el('small',both(G.field,'no_copy_reason'),l).className='field-help';
@@ -225,27 +368,20 @@
       if(kind.value==='identified'){confirm({supplier_lot_code:code.value.trim()});const host=ui.el('div',undefined,preview);ui.ticketCard(host,'/lots/'+item.lot.id+'/supplier-lot/prepare',{supplier_lot_code:code.value,reason_code:reason.value,...(note.value.trim()?{note:note.value}:{}),client_source:'dashboard'},{onRecorded:result=>{form.remove();const ids=result.resolved_exception_ids||[];const p=ui.el('p',ids.length?ui.t('Resolved exception ','Excepción resuelta ')+ids.map(id=>'#'+id).join(', '):ui.t('No open exception was closed by this correction.','Esta corrección no cerró ninguna excepción abierta.'),preview);p.className='neutral';p.dataset.resolved=ids.join(',');load();}});return;}
       const extra={};if(count)extra.counted_lb=Number(count.value);if(receipt)extra.receipt_number=receipt.value;if(noCopy&&reason)extra.reason_code=reason.value;
       if(photo?.files[0])extra.attachment_id=(await ui.upload(photo.files[0],kind.value==='photo_attached'?'bol':'correction_photo')).attachment_id;
-      const excluded=exclusions.filter(x=>x.reason.value?.trim());
-      if((followup||excluded.length)&&!unknown?.checked)throw ui.problem(ui.t('Confirm the batch review first.', 'Confirma la revisión de tandas primero.'));
-      if(unknown?.checked){
-        extra.possible_source_lot_ids=exclusions.filter(x=>!x.reason.value?.trim()).map(x=>x.lot.lot_id);
-        if(!extra.possible_source_lot_ids.length)throw ui.problem(ui.t('Include at least one possible batch.', 'Incluye al menos una tanda posible.'));
-        if(excluded.length)extra.source_exclusions=Object.fromEntries(excluded.map(x=>[x.lot.lot_id,x.reason.value.trim()]));
-      }
+      sources?.collect(extra);
       if(press)Object.assign(extra,press());
       const {action,body}=ui.decisionRequest(kind.value,note.value,extra);
       // Use FL's compatible explicit decision routes; its response identifies the XR action receipt.
       // Show the latest FL snapshot and exact submitted evidence before the decision.
       const current=await ui.request('/exceptions/'+item.id);if(followup?!current.can_review_sources:!ui.resolutionChoices(current).includes(kind.value)){selected=current;renderForm();await load();return;}
       confirm({counted_lb:extra.counted_lb,receipt_number:extra.receipt_number,reason:noCopy&&reason?reason.selectedOptions?.[0]?.textContent:undefined});
-      ui.el('h3',ui.t('Review — no decision recorded yet','Revisa — aún no se ha registrado la decisión'),preview);const data=ui.el('div',undefined,preview);data.innerHTML=(current.kind==='WRONG_LOT_HOLD'?'':ui.draftHtml(current.detail))+ui.draftHtml(body.resolution_kind&&labels[body.resolution_kind]?{...body,resolution_kind:String(ui.t(...labels[body.resolution_kind]))}:body);
+      ui.el('h3',ui.t('Review — no decision recorded yet','Revisa — aún no se ha registrado la decisión'),preview);const data=ui.el('div',undefined,preview);if(extra.possible_source_lot_ids)ui.el('p',note.value,data);
+      else data.innerHTML=(current.kind==='WRONG_LOT_HOLD'?'':ui.draftHtml(current.detail))+ui.draftHtml(body.resolution_kind&&labels[body.resolution_kind]?{...body,resolution_kind:String(ui.t(...labels[body.resolution_kind]))}:body);
       if(extra.possible_source_lot_ids){
-        if(JSON.stringify(current.possible_sources)!==JSON.stringify(item.possible_sources)){
+        if(current.source_version!==item.source_version||JSON.stringify(current.possible_sources)!==JSON.stringify(item.possible_sources)){
           selected=current;renderForm();throw ui.problem(ui.t('Possible lots changed. Review again.', 'Cambiaron los lotes posibles. Revisa de nuevo.'));
         }
-        for(const x of excluded)ui.el('p',ui.t('Excluded ','Excluido ')+x.lot.lot_code+' · '+x.reason.value.trim(),preview);
-        const included=item.possible_sources.filter(l=>extra.possible_source_lot_ids.includes(l.lot_id));
-        ui.el('p',ui.t('Source not known. No stock change. Unresolved weight and possible lots','Origen desconocido. Sin cambios de inventario. Peso sin aclarar y lotes posibles')+' · '+item.shortage_flag.short_lb+' lb · '+included.map(l=>l.lot_code).join(', '),preview).className='notice';
+        sources.show();
       }
       if(extra.pressed_by){const p=ui.el('p',extra.pressed_by==='assistant'?ui.t('Will be recorded as: pressed by assistant on Michael’s instruction. Michael’s words: “'+extra.go_ahead_words+'”','Se registrará como: presionado por un asistente por instrucción de Michael. Palabras de Michael: “'+extra.go_ahead_words+'”'):ui.t('Will be recorded as: pressed by Michael himself.','Se registrará como: presionado por Michael mismo.'),preview);p.className='notice';p.dataset.pressPreview=extra.pressed_by;}
       const record=tipped(preview,'button',ui.t('Confirm resolution','Confirmar resolución'),'confirm');record.className='primary';const chosen=kind.value;record.onclick=async()=>{record.disabled=true;

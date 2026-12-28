@@ -294,3 +294,40 @@ def test_conflicting_customer_identities_fail_closed(client, case, db_cursor):
     _, other = db_cursor.fetchall()
     db_cursor.execute("UPDATE shipments SET customer_id=%s WHERE transaction_id=%s", (other['id'], case.ships[0]))
     assert drill(case.p, sheet())[0]['full_recall_possible'] == 'no'
+
+
+def test_owner_sees_business_dates_and_ambiguous_dates_stay_unclear(client, case):
+    backdated, _ = late_batch(case, 12)
+    unclear = case.p.lot(case.batch, received_at=day(9))
+    case.p.post('make', [(case.ingredients[1], -20), (case.others[0], 20)], day(13))
+    view = client.get(f'/exceptions/{case.eid}', headers=headers(case.key)).json()
+    dates = {x['lot_id']: x['made_on'] for x in view['possible_sources']}
+    assert dates[backdated] == day(12).isoformat()
+    assert dates[case.others[1]] == day(11).isoformat()
+    assert dates[unclear] is None and dates[case.others[0]] is None
+
+
+def test_exclusions_are_per_lot_and_confirmation_rechecks_the_same_ids(client, case):
+    path = f'/exceptions/{case.eid}'
+    def get():
+        return client.get(path, headers=headers(case.key)).json()
+    ids = case.others[:2]
+    reasons = {str(i): 'Separate run in another building' for i in ids}
+    body = dict(case.body, possible_source_lot_ids=case.others[2:], source_exclusions=reasons,
+                source_version=get()['source_version'])
+    case.p.post('make', [(case.ingredients[0], -25), (ids[0], 25)], day(12))
+    assert resolve(client, case.eid, case.key, **body).status_code == 409
+    body['source_version'] = get()['source_version']
+    saved = resolve(client, case.eid, case.key, **body)
+    assert saved.status_code == 200
+    earlier = get()
+    assert earlier['source_review_stale'] is False
+    excluded = earlier['detail']['resolution']['excluded_source_lots']
+    assert {str(x['lot_id']): x['reason'] for x in excluded} == reasons
+    assert excluded[0]['made_on'] is None and excluded[1]['made_on'] == day(11).isoformat()
+    late_batch(case)
+    newer = get()
+    assert newer['source_review_stale'] is True
+    assert newer['source_version'] != earlier['source_version']
+    assert newer['detail']['resolution']['excluded_source_lots'] == excluded
+    assert drill(case.p, sheet())[0]['full_recall_possible'] == 'no'

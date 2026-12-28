@@ -955,6 +955,7 @@ class ResolveRequest(BaseModel):
 
 
 class ResolveWithSources(ResolveRequest):
+    source_version: Optional[str] = Field(None, min_length=64, max_length=64)
     source_exclusions: Optional[dict[int, str]] = None
     possible_source_lot_ids: Optional[list[StrictInt]] = Field(None, min_length=1)
 
@@ -1221,7 +1222,7 @@ def _allowed_actions(row, actor, *, unverified=True):
             if (kind not in OWNER_RESOLUTIONS or owner) and (kind != UNVERIFIED or unverified)]
 
 
-def _view(cur, row, actor=None, *, unverified=None, presses=None, press_on=None):
+def _view(cur, row, actor=None, *, unverified=None, presses=None, press_on=None, source_detail=False):
     item = dict(row)
     # Only the recorded opening-balance source marks a historical stock item.
     item['is_opening_stock'] = (item.get('kind') == 'UNIDENTIFIED_LOT' and
@@ -1261,6 +1262,15 @@ def _view(cur, row, actor=None, *, unverified=None, presses=None, press_on=None)
         claimed = round(sum(float(c['claimed_lb']) for c in claims), 4)
         short = float(flag['short_lb']) if flag else None
         item['evidence'] = {'claimed_lb': claimed, 'remaining_lb': None if short is None else round(short - claimed, 4), 'claims': claims}
+        if (flag and actor and permissions.allowed('approve_exception', permissions.role_of(actor))
+                and (item.get('can_review_sources') or (source_detail and UNVERIFIED in item['allowed_actions']))):
+            lots, ok = pack_sources.candidates(cur, dict(row, short_lb=flag['short_lb']))
+            saved = item.get('source_review') or (item.get('detail') or {}).get('resolution') or {}
+            if saved.get('possible_source_lots'):
+                item['source_review_stale'] = not pack_sources.review_current(lots, ok, saved)
+            if source_detail:
+                item['possible_sources'] = lots
+                item['source_version'] = pack_sources.source_version(lots, item.get('source_review'))
     return item
 
 
@@ -1546,10 +1556,7 @@ def register_routes(app, api):
         permissions.require('list_exceptions', who(request))
         with api.get_transaction() as cur:
             row, actor = _one(cur, exception_id), who(request)
-            item = _view(cur, row, actor)
-            if ((UNVERIFIED in item['allowed_actions'] or item.get('can_review_sources')) and item.get('shortage_flag')
-                    and permissions.allowed('approve_exception', permissions.role_of(actor))):
-                item['possible_sources'] = pack_sources.options(cur, dict(row, short_lb=item['shortage_flag']['short_lb']))
+            item = _view(cur, row, actor, source_detail=True)
             return item
 
     @app.post('/exceptions/{exception_id}/resolve')

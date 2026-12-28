@@ -27,3 +27,18 @@
 .ledger-page .press-choice>label[hidden] {display:none}
 .ledger-page .press-line {margin:6px 0;max-width:72ch;overflow-wrap:anywhere;white-space:pre-line}
 @media(max-width:640px){.ledger-page .press-choice {grid-template-columns:minmax(0,1fr)}}
+/* Owner review of possible batches. Long lot codes and reasons wrap at phone width. */
+.ledger-page .source-review {min-width:0;overflow-wrap:anywhere;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.ledger-page .source-review :is(h3,h4,p,ul) {margin:0}
+.ledger-page .source-review li {padding:4px 0}
+.ledger-page .source-review summary {min-height:44px;padding:10px 0;cursor:pointer;font-weight:700}
+.ledger-page .source-review [role=alert]:empty {display:none}
+.ledger-page .source-review [role=alert] {color:var(--fl-amber)}
+.ledger-page .source-actions,.ledger-page .source-unclear {display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr);background:var(--fl-neutral-bg);border:1px solid var(--fl-neutral-line);padding:12px;border-radius:10px}
+.ledger-page .source-row {display:grid;gap:6px;border-top:1px solid var(--border);padding:12px 0;min-width:0;grid-template-columns:minmax(0,1fr)}
+.ledger-page .source-row.press-warning {padding:12px}
+.ledger-page .source-review :is(button,input,select,label) {max-width:100%;min-width:0;box-sizing:border-box;white-space:normal}
+.ledger-page .source-review button {min-height:44px;height:auto}
+.ledger-page .source-review label:has([name=unknown_source]) {display:flex;gap:10px;align-items:center}
+.ledger-page .source-review [name=unknown_source] {width:22px;min-width:22px;height:22px;min-height:22px}
+.ledger-page .source-review ul {max-height:42vh;overflow-y:auto;padding-left:24px}

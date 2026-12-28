@@ -180,7 +180,7 @@ def register_routes(app, api):
             actor = current_actor(cur, actor)
             draft, state = resolution_state(api, cur, exception_id, actor, body, client_source=body.client_source)
             # The press choice and the No signed copy reason are in the payload only when given; other payloads keep their shape.
-            skipped = {'client_source', 'attachment_id'} | {f for f in (*owner_press.FIELDS, 'reason_code', 'source_exclusions', 'possible_source_lot_ids') if getattr(body, f) is None}
+            skipped = {'client_source', 'attachment_id'} | {f for f in (*owner_press.FIELDS, 'reason_code', 'source_version', 'source_exclusions', 'possible_source_lot_ids') if getattr(body, f) is None}
             _, prepared = start(api, cur, actor, 'resolve_exception',
                 {'exception_id': exception_id, **body.model_dump(exclude=skipped)},
                 draft, state, body.client_source)
