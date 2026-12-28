@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-28 11:23 — Wider recall for a pack shortage with unknown source
+- **File(s) changed:** `dashboard/exceptions-guide.js`, `dashboard/exceptions.html`, `dashboard/exceptions.js`, `dashboard/lot-history.html`, `dashboard/trace-report.js`, `dashboard/traceability.html`, `docs/ARCHITECTURE-MAP.md`, `exceptions_enforcement.py`, `lot_trace.py`, `pack_sources.py`, `resolution_receipts.py`, `scripts/trial_recall_drill.py`, `tests/test_lot_history_trace.py`, `tests/test_owner_press_ui.js`, `tests/test_trace_report.js`, `tests/test_unknown_pack_source.py`, `trial_recall.py`, `wrong_lot.py`, `dashboard/exceptions-guide.js`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`
+- **What changed:** The owner can confirm the full list of possible batch lots on an unverified close. The ledger stays unchanged. Show the unresolved pounds and trace the entire finished lot and its shipments as possible. Recheck the list and shipment coverage before a qualified YES.
+- **Why:** A shortage with an unknown source needs conservative recall coverage without assigning pounds to another batch.
+
+---
+
 ## 2026-12-28 11:05 — Weekly email: two sentences corrected
 - **File(s) changed:** `weekly_view.py`, `tests/test_weekly_view.py`, `FACTORY_LEDGER_CHANGELOG.md`
 - **What changed:** The Monday email says a line shows the reason if one was given, and to open the Receipt link if the line has one, in English and Spanish. Changelog row 446 records pull request 507.
