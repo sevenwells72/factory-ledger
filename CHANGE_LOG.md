@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-28 12:29 — Receiving Form matches for split receipts and packaging
+- **File(s) changed:** `receiving_form.py`, `tests/test_receiving_form.py`, `trial_recall.py`
+- **What changed:** Require one receipt line per form claim. Reject conflicting lots and wrong paperwork weights. Match split receipts and sugarless chips on exact evidence, retain lot warnings and list clear tape with packaging.
+- **Why:** Genuine receiving gaps must stay visible when receipts share a bill.
+
+---
+
 ## 2026-12-28 12:27 — Receive lists open orders by product and shows readable choices in either theme (#511)
 - **File(s) changed:** `dashboard/entry.html`, `dashboard/entry.js`, `dashboard/receive-matching.js`, `docs/process/WORK-QUEUE.md`, `receive_matching.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_pilot_entry_ui.js`, `tests/test_receive_matching_ui.js`, `tests/test_receive_po_matching.py`, `tests/test_supplier_joins.py`, `tests/test_update_notice.js`, `tests/visual/purchase-orders.mjs`
 - **What changed:** Let the order lookup return current suppliers for a product, fill the supplier only on an explicit order choice, clear stale selections and keep None of these unmatched when selecting a supplier. Use theme colors for both button states. Added lookup, joined-name, form and browser coverage.
