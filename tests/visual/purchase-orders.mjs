@@ -157,4 +157,92 @@ export async function checkPurchases(browser,base,call,sql){
       throw e;
     }finally{await context.close();}
   }
+  await checkReceiveChoices(browser,base,sql);
+}
+
+// Real order search and supplier picker on the disposable local app.
+async function checkReceiveChoices(browser,base,sql){
+  await sql(`INSERT INTO suppliers(name) VALUES ('North Mill'),('Lake Foods');
+    INSERT INTO products(name,odoo_code,type,uom,active) VALUES
+      ('Rolled Oats','DOCK-01','ingredient','lb',true),('Oat Bran','DOCK-02','ingredient','lb',true);
+    INSERT INTO expected_receipts(product_id,supplier_id,reference_number,expected_qty,expected_date,oats_kind)
+      SELECT p.id,s.id,v.ref,v.qty,v.due::date,v.mark FROM (VALUES
+        ('DOCK-01','North Mill','7210',1250,'2027-01-04','regular'),
+        ('DOCK-01','Lake Foods','7211',625,'2027-01-05','yoshon'),
+        ('DOCK-02','Lake Foods','7212',450,'2027-01-06','regular')
+      ) v(code,mill,ref,qty,due,mark) JOIN products p ON p.odoo_code=v.code JOIN suppliers s ON s.name=v.mill`);
+  for(const width of [390,1440])for(const lang of ['en','es']){
+    const context=await browser.newContext({viewport:{width,height:width===390?844:1000},hasTouch:width===390});
+    try{
+      await context.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
+      await context.addInitScript(l=>localStorage.setItem('fl-language',l),lang);
+      const page=await context.newPage();
+      page.setDefaultTimeout(8500);
+      await page.goto(base+'/dashboard/entry.html?action=receive');
+      await page.getByRole('button',{name:'Arturo',exact:true}).click();
+      // Choosing a person rebuilds the form. Wait for that render before typing.
+      await page.waitForLoadState('networkidle');
+      const match=page.locator('.purchase-match'), supplier=page.locator('[data-picker=supplier] input');
+      const choose=async(field,query)=>{
+        const box=page.locator('[data-picker='+field+']');
+        await box.locator('input').fill(query);
+        await box.locator('input').press('Enter');
+        await box.locator('.picker-options button').filter({hasText:query}).first().click().catch(async error=>{
+          throw Error([width,lang,query,await box.innerText(),error.message].join(' / '));
+        });
+      };
+      const check=async(name)=>{
+        for(const colorScheme of ['light','dark']){
+          await page.emulateMedia({colorScheme});
+          const ratios=await match.locator('button:visible').evaluateAll(buttons=>buttons.map(b=>{
+            const light=rgb=>rgb.match(/\d+/g).slice(0,3).map(n=>Number(n)/255)
+              .map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
+              .reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],.05);
+            const style=getComputedStyle(b),ratio=light(style.color)/light(style.backgroundColor);
+            return Math.max(ratio,1/ratio);
+          }));
+          assert.ok(ratios.length && ratios.every(r=>r>=4.5),name+' '+colorScheme+' '+ratios);
+          assert.ok(await match.evaluate(e=>e.scrollWidth<=e.clientWidth && document.documentElement.scrollWidth<=innerWidth));
+          if(process.env.SHOTS){
+            const scroll=await page.evaluate(()=>window.scrollY);
+            const top=await page.locator('[data-picker=product]').boundingBox(), bottom=await match.boundingBox();
+            await page.screenshot({path:path.join(process.env.SHOTS,`orders-${name}-${lang}-${width}-${colorScheme}.png`),
+              fullPage:true,clip:{x:top.x-8,y:scroll+top.y-6,width:bottom.width+16,height:bottom.y+bottom.height-top.y+12}});
+          }
+        }
+      };
+      await choose('product','Rolled Oats');
+      await match.getByText(/Lake Foods.*Yoshon/).waitFor();
+      assert.match(await match.innerText(),/North Mill.*Regular/);
+      assert.equal(await supplier.inputValue(),'');
+      assert.equal(await match.locator('[aria-pressed=true]').count(),0);
+      await check('all');
+      await match.locator('button').filter({hasText:'7211'}).click();
+      assert.equal(await supplier.inputValue(),'Lake Foods');
+      assert.doesNotMatch(await match.innerText(),/North Mill/);
+      await match.locator('button[value=none]').click();
+      await match.locator('[value=none][aria-pressed=true]').waitFor();
+      assert.equal(await supplier.inputValue(),'');
+      await choose('supplier','North Mill');
+      await match.locator('[value=none][aria-pressed=true]').waitFor();
+      assert.doesNotMatch(await match.innerText(),/Lake Foods/);
+      await match.locator('section button').click();
+      await choose('supplier','Lake Foods');
+      await match.getByText(/Lake Foods.*Yoshon/).waitFor();
+      assert.equal(await match.locator('[aria-pressed=true]').count(),0);
+      await match.locator('section button').click();
+      await choose('product','Oat Bran');
+      await match.getByText(/7212/).waitFor();
+      assert.equal(await match.locator('[aria-pressed=true]').count(),0);
+      await supplier.fill('');
+      await match.getByText(/7212/).waitFor();
+      assert.equal(await supplier.inputValue(),'');
+      assert.equal(await match.locator('[aria-pressed=true]').count(),0);
+      await check('single');
+      await match.locator('section button').click();
+      assert.equal(await supplier.inputValue(),'Lake Foods');
+      assert.equal(await match.locator('section [aria-pressed=true]').count(),1);
+      await check('selected');
+    }finally{await context.close();}
+  }
 }

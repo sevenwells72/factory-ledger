@@ -76,6 +76,9 @@ def test_current_orders_search_and_undo(pair, client, db_cursor, delivery):
     assert keep in [s['id'] for s in suppliers] and old not in [s['id'] for s in suppliers]
     assert receive_matching.po_matches(db_cursor, 'EX101', keep, delivery['product_id']) == [er]
     assert receive_matching.open_orders(db_cursor, keep)[0]['id'] == er
+    options = client.get('/receive/open-orders', params={'product_id': delivery['product_id']}, headers=OWNER)
+    assert [(o['id'], o['supplier_id'], o['supplier_name']) for o in options.json()['orders']] == [
+        (er, keep, 'Cedar Sample Mill')]
     undo = dict(pair, undo_of=r.json()['id'])
     assert record(client, undo).status_code == 200
     assert main.resolve_supplier(db_cursor, name)['id'] == old
