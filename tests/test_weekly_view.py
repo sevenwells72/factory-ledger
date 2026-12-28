@@ -593,7 +593,8 @@ def test_the_monday_email_goes_to_michael_once_with_a_link_and_no_list(client, d
     assert email['subject'] == 'Factory Ledger: your week, Dec 14 to Dec 20'
     assert 'https://fl.example.test/weekly.html?week=2026-12-14' in email['text']
     # It explains itself: why it comes, how to work through the page, when it is done. Still no list.
-    for words in ('WHY YOU GET IT', 'HOW TO WORK THROUGH THE PAGE', 'WHEN YOU ARE DONE', 'a note alone does not stop a shipment'):
+    for words in ('WHY YOU GET IT', 'HOW TO WORK THROUGH THE PAGE', 'WHEN YOU ARE DONE', 'a note alone does not stop a shipment',
+                  'the reason, if one was given', 'open the Receipt link if the line has one'):     # not every line has them
         assert words in email['text'] and words in email['html']
     for step in range(1, 7):
         assert f'<p style="font:14px sans-serif">{step}. ' in email['html']                  # each step on its own line

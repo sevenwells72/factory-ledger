@@ -739,12 +739,12 @@ MONDAY_TEXT = (
     ('WHY YOU GET IT', 'POR QUÉ LA RECIBE'),
     ('The Week page lists what was corrected, changed or did not go as planned: stock corrections, voided entries, '
      'Makes and Packs that differed from the plan, unfinished batches, order changes and review items. Each line '
-     'shows who did it, when, and the reason they gave. The point is to catch mistakes early and to notice a problem '
-     'that keeps coming back.',
+     'shows who did it, when, and the reason, if one was given. The point is to catch mistakes early and to notice a '
+     'problem that keeps coming back.',
      'La página Semana muestra lo que se corrigió, se cambió o no salió como estaba previsto: correcciones de '
      'inventario, entradas anuladas, producciones y empaques distintos de lo previsto, lotes sin terminar, cambios '
-     'en pedidos y asuntos de revisión. Cada línea muestra quién lo hizo, cuándo y el motivo que dio. El objetivo es '
-     'detectar errores pronto y notar un problema que se repite.'),
+     'en pedidos y asuntos de revisión. Cada línea muestra quién lo hizo, cuándo y el motivo, si se dio uno. El '
+     'objetivo es detectar errores pronto y notar un problema que se repite.'),
     ('HOW TO WORK THROUGH THE PAGE', 'CÓMO REVISAR LA PÁGINA'),
     ('1. Open the page with the link below. Start with the lines marked "Highlighted". Each one '
      'says why it is marked, for example a correction over 500 lb. Some weeks have none.',
@@ -755,10 +755,9 @@ MONDAY_TEXT = (
      '2. Lea también el motivo de todas las demás líneas. Una línea sin resaltar puede tener una nota importante. Si '
      'una nota dice que algo no se debe enviar, avise a Arturo y a Luz de inmediato: una nota por sí sola no detiene '
      'un envío.'),
-    ('3. If something is unclear, open the Receipt link on that line to see the full entry, then ask the person named '
-     'on the line.',
-     '3. Si algo no está claro, abra el enlace Recibo de esa línea para ver la entrada completa y pregunte a la '
-     'persona que aparece en la línea.'),
+    ('3. If something is unclear, open the Receipt link if the line has one, then ask the person named on the line.',
+     '3. Si algo no está claro, abra el enlace Recibo si la línea tiene uno y pregunte a la persona que aparece en '
+     'la línea.'),
     ('4. If an entry is wrong, have it corrected or voided in Factory Ledger. The Week page is only for reading; '
      'nothing can be changed there.',
      '4. Si una entrada está mal, pida que se corrija o se anule en Factory Ledger. La página Semana es solo para '
