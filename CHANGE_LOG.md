@@ -1,9 +1,9 @@
 # Change Log
 
-## 2026-12-28 12:32 — Wider recall for a pack shortage with unknown source
-- **File(s) changed:** `dashboard/exceptions-guide.js`, `dashboard/exceptions.html`, `dashboard/exceptions.js`, `dashboard/lot-history.html`, `dashboard/trace-report.js`, `dashboard/traceability.html`, `docs/ARCHITECTURE-MAP.md`, `exceptions_enforcement.py`, `lot_trace.py`, `pack_sources.py`, `resolution_receipts.py`, `scripts/trial_recall_drill.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_lot_history_trace.py`, `tests/test_owner_press_ui.js`, `tests/test_trace_report.js`, `tests/test_unknown_pack_source.py`, `trial_recall.py`, `wrong_lot.py`
-- **What changed:** Include zero balances and late records in pack source reviews. Save exclusions with reasons and follow-ups on new receipts. Trace entire finished lots and later shipments even before confirmation, keep certain ingredients certain and check current customers. Stock stays unchanged.
-- **Why:** A shortage with an unknown source must block recall until its possible sources and all affected shipments can be identified.
+## 2026-12-28 13:15 — Wider recall for a pack shortage with unknown source
+- **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `dashboard/exceptions-guide.js`, `dashboard/exceptions.css`, `dashboard/exceptions.html`, `dashboard/exceptions.js`, `dashboard/lot-history.html`, `dashboard/trace-report.js`, `dashboard/traceability.html`, `docs/ARCHITECTURE-MAP.md`, `exceptions_enforcement.py`, `lot_trace.py`, `pack_sources.py`, `resolution_receipts.py`, `scripts/trial_recall_drill.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_lot_history_trace.py`, `tests/test_owner_press_ui.js`, `tests/test_pack_source_review_browser.js`, `tests/test_trace_report.js`, `tests/test_unknown_pack_source.py`, `tests/visual/run-pack-source-review.mjs`, `trial_recall.py`, `wrong_lot.py`
+- **What changed:** Trace the whole finished lot and later shipments without moving stock. The owner can exclude earlier batches by date, review unclear dates separately, preview both lists and renew a stale review from saved reasons on a new receipt. Check the reviewed evidence again before saving.
+- **Why:** An unknown pack shortage needs a complete recall list. The owner must be able to review long lists while keeping the original decision and identifying every change.
 
 ---
 
