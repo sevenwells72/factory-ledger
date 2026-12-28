@@ -9,7 +9,7 @@ Nightly (`sync`, run by scripts/receiving_form_sync.py):
 
   * read the tab, save each row as it was seen (a changed row is saved again as
     a new version; nothing is ever updated);
-  * match each row to its FL receipt by date and product plus a lot or unique BOL. A clear
+  * match each row to its FL receipt by date and product plus a lot or a unique receipt on the BOL. A clear
     match stores a link record (Form row + Drive file id) for the receipt;
   * anything else is never guessed: it goes on the owner's list
     "Receiving form row with no matching FL receipt", with the reason.
@@ -292,6 +292,8 @@ def load_receipts(cur, since):
 
 
 BOL_FALLBACK = 'unique BOL, date and product'
+SHARED_BOL = 'unique receipt by BOL, date, product and quantity'
+BOL_MATCHES = (BOL_FALLBACK, SHARED_BOL)
 PACKAGING = 'packaging, not tested'
 ONLY_PURCHASED = 'only_purchased_product'     # the one purchased product whose name has every word on the Form
 # Photos Factory Ledger itself holds of a delivery. With one of these, the Form's photo is not shown.
@@ -373,7 +375,7 @@ MADE_HERE = ('batch', 'finished')   # what the plant makes; only a purchased pro
 
 _PACKAGING_NAMES = frozenset({
     'empty cartons', 'empty boxes', 'empty bags', 'packing tape', 'cardboard boxes', 'plastic bags', 'shipping labels',
-    'packing boxes', 'stretch wrap', 'shrink wrap', 'corrugated boxes', 'pallet wrap', 'cajas vacías',
+    'packing boxes', 'clear tape', 'stretch wrap', 'shrink wrap', 'corrugated boxes', 'pallet wrap', 'cajas vacías',
     'bolsas vacías', 'cinta de empaque'})
 
 
@@ -552,7 +554,7 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
                                   f'{row["submitted_date"].isoformat()}.' for line, days in far[found_far:])
             else:
                 unresolved.append(f'No FL receipt uses lot {lot}.')
-    via_bol = False
+    via_bol = shared_bol = False
     # One sheet lot sometimes labels the whole truck. Permit its *own* other
     # products only with a unique paper and explicit product matches.
     if near and len(row['products']) > 1 and len(row['lots']) == 1:
@@ -568,7 +570,12 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
         candidates = index.by_bol.get(_bol_key(row.get('bol_number')), [])
         if candidates and (any(c.get('repeated_bol') for c in candidates)
                            or len({c.get('delivery_id', c['transaction_id']) for c in candidates}) != 1):
-            return result([], ['More than one FL delivery has that BOL number. Not linked.'])
+            # A reused number alone (including a duplicate outside the cutoff) is insufficient.
+            # Only split receipts on the actual Form date can qualify, one exact weight per product.
+            candidates = [c for c in candidates if c['business_date'] == row['submitted_date']]
+            if len({c['transaction_id'] for c in candidates}) < 2:
+                return result([], ['More than one FL delivery has that BOL number. Not linked.'])
+            shared_bol = True
         for line in candidates:
             days = (line['business_date'] - row['submitted_date']).days
             if abs(days) <= min(tolerance, 1):
@@ -586,8 +593,22 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
     fits, fitted_lines = {}, set()
     for line, days in near:
         for position, entry in enumerate(row['products']):
-            basis = matcher.basis(entry['name'], line['product_id'], line['product_name'])
-            if via_bol:
+            sugarless = entry['name'].casefold() == 'chocolate sugarless'
+            if shared_bol or sugarless:
+                if (days or line.get('uom') != 'lb' or entry['total_lb'] is None
+                        or entry['total_lb'] != line['quantity']):
+                    continue
+            if sugarless:
+                # A Form-only alias. Do not teach the resolver or reinterpret BOL photo text.
+                bol = _bol_key(row.get('bol_number'))
+                if (not bol or bol != _bol_key(line.get('bol_reference'))
+                        or _name_key(line['product_name']) != _name_key('Chocolate Chips – Sugar Free')
+                        or line.get('product_type') != 'ingredient'):
+                    continue
+                basis = 'sugarless_form_alias'
+            else:
+                basis = matcher.basis(entry['name'], line['product_id'], line['product_name'])
+            if via_bol and not sugarless:
                 # No lot confirms this receipt, so the name must mean this product and no other purchased one.
                 basis = matcher.delivery_basis(entry['name'], line['product_id'], basis)
             if basis:
@@ -608,7 +629,7 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
             'lot_id': line['lot_id'], 'lot_code': line['lot_code'], 'product_id': line['product_id'],
             'product_name': line['product_name'], 'business_date': line['business_date'].isoformat(),
             'quantity': line['quantity'], 'form_product': entry['text'],
-            'basis': {'lot': (BOL_FALLBACK if via_bol else
+            'basis': {'lot': (SHARED_BOL if shared_bol else BOL_FALLBACK if via_bol else
                               LOT_WITHOUT_SEQUENCE if (line['transaction_id'], line['lot_id']) in short_lines
                               else 'same lot code'),
                       'date_difference_days': days, 'product': basis}})
@@ -645,7 +666,8 @@ def match_row(row, index, matcher, tolerance=DATE_TOLERANCE_DAYS):
                            f'confirm it. Not linked.')
         else:
             open_lines[key] = (line, days)
-    if len(open_entries) == 1 and len(open_lines) == 1:
+    if (len(open_entries) == 1 and len(open_lines) == 1
+            and open_entries[0]['name'].casefold() != 'chocolate sugarless'):
         line, days = next(iter(open_lines.values()))
         link(open_entries[0], line, days, PRODUCT_NOT_CONFIRMED)
     else:
@@ -699,8 +721,9 @@ def match_rows(rows, index, matcher):
 
 
 def lot_warning(row, receipt):
+    basis = (receipt.get('basis') or {}).get('lot', BOL_FALLBACK)
     return (f'Warning: Form row {row["row_number"]} lot {row["lot_text"] or "(blank)"} differs from '
-            f'FL lot {receipt["lot_code"]}. Linked by unique BOL, date and product.')
+            f'FL lot {receipt["lot_code"]}. Linked by {basis}.')
 
 
 def start_date(env=None):
@@ -758,7 +781,7 @@ def sync(cur, sheet, *, env=None, sheet_id=SHEET_ID, tab=TAB, dry_run=False):
         if outcome['status'] == PACKAGING:
             packaging.append(dict(describe_row(row, sheet_id, sheet.get('gid')), status=PACKAGING))
         for link in outcome['links']:
-            if link['basis']['lot'] == BOL_FALLBACK:
+            if link['basis']['lot'] in BOL_MATCHES:
                 lot_warnings.append(lot_warning(row, link))
         if outcome['links']:
             linked_rows += 1
