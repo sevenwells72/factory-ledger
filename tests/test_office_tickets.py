@@ -90,3 +90,26 @@ def test_order_choices_obey_owner_and_immutable_cutoff(client,catalog,actors,mon
         assert ('shipped_not_recorded' in data['close_reasons'])==(role=='owner')
     monkeypatch.setenv('ORDER_LEGACY_CLOSE_CUTOFF',main.get_plant_now().date().isoformat())
     assert 'shipped_not_recorded' not in client.get(path,headers=headers(actors['owner']['key'])).json()['close_reasons']
+
+
+@pytest.mark.parametrize('unit,quantity,price,total', [('lb', 1000, 1.89, 1890), ('cases', 40, 45, 1800)])
+def test_reviewed_po_keeps_price_unit_and_customer_wording(client, db_cursor, catalog, actors,
+                                                          unit, quantity, price, total):
+    body = document_body(db_cursor, catalog)
+    line = body['lines'][0]
+    line.update(quantity_lb=1000, quantity=quantity, unit=unit, unit_price=price,
+                case_size_lb=25 if unit == 'cases' else None)
+    key = office(actors)
+    draft = prepare(client, '/sales/orders/extract/approve/prepare', body, key)
+    assert draft['draft']['lines'][0]['amount'] == total
+    assert main.find_customer_alias(db_cursor, body['customer_id'], None, line['customer_description']) is None
+    result = commit(client, draft, key)
+    assert result.status_code == 200, result.text
+    db_cursor.execute('''SELECT ordered_unit, ordered_quantity, quantity_lb, amount
+                         FROM sales_order_lines WHERE sales_order_id=%s''', (result.json()['order_id'],))
+    row = db_cursor.fetchone()
+    assert (row['ordered_unit'], row['ordered_quantity'], row['quantity_lb'], row['amount']) == (
+        unit, quantity, 1000, total)
+    alias = main.find_customer_alias(db_cursor, body['customer_id'], None, line['customer_description'])
+    assert alias['product_id'] == line['product_id']
+    assert main.find_customer_alias(db_cursor, -1, None, line['customer_description']) is None

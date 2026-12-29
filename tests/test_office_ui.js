@@ -33,7 +33,7 @@ test('missing receipt is neutral and ticket outcomes remain fail closed',()=>{
 });
 
 const vm=require('node:vm'),source=fs.readFileSync('dashboard/dashboard.js','utf8');
-for(const [name,args] of [['erSetStatus',[4,'cancelled',{}]],['openErModal',[{id:4}]],['saveEr',[]],['erApprove',[]],['soApprove',[]]])test('flag-on legacy '+name+' opens the office ticket screen without a direct write',async()=>{
+for(const [name,args] of [['erSetStatus',[4,'cancelled',{}]],['openErModal',[{id:4}]],['saveEr',[]],['erApprove',[]]])test('flag-on legacy '+name+' opens the office ticket screen without a direct write',async()=>{
  const start=source.indexOf('  async function '+name+'('),code=source.slice(start,source.indexOf('\n  }',start)+4),visited=[];
  const context=vm.createContext({FLDashboard:{ready:Promise.resolve(true),writesEnabled:true},FLReceipts:{page:(page,params)=>({page,params})},location:{assign:value=>visited.push(value)},state:{currentOrderDetail:{order_id:3},erEditing:{id:4},erIntake:{documentId:5},soIntake:{documentId:6}},fetchSalesAPI:()=>{throw Error('Direct route called');}});
  vm.runInContext(code,context);await context[name](...args);assert.equal(visited.length,1);assert.equal(visited[0].page,'office.html');
@@ -98,7 +98,7 @@ test('cancel order line sends the typed reason, trimmed; the form asks for it (r
   const source=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.js'),'utf8');
   assert.match(source,/if\(action==='cancel_order_line'\)field\('reason','Why is this line cancelled\? \(required\)','¿Por qué se cancela esta línea\? \(requerido\)','textarea',true\);/);
   const html=fs.readFileSync(require('node:path').join(__dirname,'../dashboard/office.html'),'utf8');
-  assert.match(html,/office-logic\.js\?v=17"/);assert.match(html,/office\.js\?v=26"/);
+  assert.match(html,/office-logic\.js\?v=17"/);assert.match(html,/office\.js\?v=27"/);
 });
 
 test('update order header sends only what the person changed; a cleared field goes as null', () => {
@@ -140,7 +140,7 @@ test('office form loads the header it compares against and refuses before the or
   assert.match(source, /headerLoaded=null;\n\s*\/\/ A new customer chosen for one order never carries over to the next order picked\.\n\s*if\(action==='update_order_header'&&choices\.customer\)\{choices\.customer\.input\.value='';choices\.customer\.clear\(\);\}\n\s*if\(!selected\)return;/);
   assert.match(source, /action==='update_order_header'\)\{if\(!headerLoaded\|\|headerLoaded\.order_id!==v\.order_id\)throw/);
   assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office-logic\.js\?v=17"/);
-  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=26"/);
+  assert.match(fs.readFileSync('dashboard/office.html', 'utf8'), /office\.js\?v=27"/);
 });
 
 test('correct a quantity after shipping: only shipped physical lines, and the photo and reason go with it', () => {
@@ -191,7 +191,7 @@ test('B11: the Ready form shows words and a Pallets link when Ready comes from t
   assert.match(source,/controls\.ready\.checked=view\.showBox\?Boolean\(mark\.ready\):view\.ready/);assert.doesNotMatch(source,/readyView\(order\)/);
   // A list row (older server) reads the same way as the order answer.
   assert.equal(office.readyView({order_id:7,state:'open',ready:true,ready_source:'pallets_short',ready_from_pallets:true}).showBox,false);assert.match(source,/ui\.t\('Pallets','Tarimas'\)/);
-  const html=fs.readFileSync('dashboard/office.html','utf8');assert.match(html,/office\.js\?v=26/);assert.match(html,/office-logic\.js\?v=17/);
+  const html=fs.readFileSync('dashboard/office.html','utf8');assert.match(html,/office\.js\?v=27/);assert.match(html,/office-logic\.js\?v=17/);
 });
 
 test('B27: the duplicate panel prints the order status FL sends, with the reason beside a cancelled order',()=>{
@@ -200,4 +200,27 @@ test('B27: the duplicate panel prints the order status FL sends, with the reason
   assert.doesNotMatch(source,/row\('State','Estado'/);
   assert.deepEqual(office.statusWords({order_status:{code:'shipped_short',en:'Shipped short (closed)',es:'Enviado incompleto (cerrado)'}}),['Shipped short (closed)','Enviado incompleto (cerrado)']);
   assert.deepEqual(office.statusWords({}),['Status not loaded','Estado no cargado']);
+});
+
+test('a reviewed PO transfers approved lines to Office without calling the direct approval route',async()=>{
+  const start=source.indexOf('  async function soApprove('),code=source.slice(start,source.indexOf('\n  }',start)+4);
+  const logic=require('../dashboard/intake-logic.js'),visited=[],storage=new Map();
+  const line=logic.soBuildReviewLine({description:'Sample granola',quantity:3,unit:'cs',unit_price:45,
+    match_source:'exact',product:{product_id:9,case_size_lb:25}});
+  const intake={customerId:4,customerPo:'000123',documentId:6,lines:[line,{...line,include:false}]};
+  const context=vm.createContext({FLDashboard:{ready:Promise.resolve(true),writesEnabled:true},
+    FLReceipts:{page:(page,params)=>({page,params})},location:{assign:value=>visited.push(value)},
+    state:{soIntake:intake},ERIntake:logic,document:{getElementById:()=>({})},hideError(){},
+    crypto:{randomUUID:()=> 'test-review'},sessionStorage:{setItem:(key,value)=>storage.set(key,value)},
+    fetchSalesAPI:()=>{throw Error('Direct route called');}});
+  vm.runInContext(code,context);
+  await context.soApprove();assert.equal(visited.length,0);
+  line.approved=true;await context.soApprove();
+  assert.equal(visited[0].page,'office.html');
+  const saved=JSON.parse(storage.get('fl-reviewed-po'));
+  assert.equal(visited[0].params.review,saved.review);
+  const request=office.build('approve_so',saved.payload);
+  assert.equal(request.path,'/sales/orders/extract/approve/prepare');
+  assert.equal(request.body.customer_po,'000123');
+  assert.deepEqual(request.body.lines,[logic.soApproveLinePayload(line)]);
 });

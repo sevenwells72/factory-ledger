@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Factory Dashboard</title>
-  <link rel="stylesheet" href="dashboard.css?v=49">
+  <link rel="stylesheet" href="dashboard.css?v=50">
   <link rel="stylesheet" href="lot-history.css?v=1">
   <link rel="stylesheet" href="mini-calendar.css?v=5">
   <link rel="stylesheet" href="interaction.css?v=2">
@@ -744,19 +744,22 @@
         <h3 id="so-modal-title">New Sales Order</h3>
         <button id="so-modal-close" class="btn-close" aria-label="Close">&times;</button>
       </div>
-      <div class="note-modal-body">
-        <div id="so-dropzone" class="er-dropzone">
-          <input type="file" id="so-file-input" class="er-file-input-hidden"
-                 accept="image/png,image/jpeg,application/pdf" aria-label="Customer PO upload">
-          <div class="er-dropzone-inner">
-            <strong>Have the customer's purchase order?</strong>
-            <span>Drop, paste (&#8984;V), or
-              <button type="button" id="so-file-browse" class="er-browse-link">browse</button>
-              — PNG / JPG / PDF; the PO is extracted and matched for your review. Nothing is created until you approve.</span>
+      <div class="so-workspace">
+        <aside id="so-preview" aria-label="Original customer PO"></aside>
+        <div class="note-modal-body">
+          <div id="so-dropzone" class="er-dropzone">
+            <input type="file" id="so-file-input" class="er-file-input-hidden"
+                   accept="image/png,image/jpeg,application/pdf" aria-label="Customer PO upload">
+            <div class="er-dropzone-inner">
+              <strong>Have the customer's purchase order?</strong>
+              <span>Drop, paste (&#8984;V), or
+                <button type="button" id="so-file-browse" class="er-browse-link">browse</button>
+                — PNG / JPG / PDF; the PO is extracted and matched for your review. Nothing is created until you approve.</span>
+            </div>
+            <div id="so-extract-status" class="er-extract-status hidden"></div>
           </div>
-          <div id="so-extract-status" class="er-extract-status hidden"></div>
+          <div id="so-review-body" class="hidden"></div>
         </div>
-        <div id="so-review-body" class="hidden"></div>
       </div>
     </div>
   </div>
@@ -840,12 +843,12 @@
   <script src="fetch-timeout.js?v=4"></script>
   <script src="mini-calendar.js?v=10"></script>
   <script src="pallet-calculations.js?v=1"></script>
-  <script src="intake-logic.js?v=12"></script>
+  <script src="intake-logic.js?v=13"></script>
   <script src="so-list.js?v=16"></script>
   <script src="so-list-actions.js?v=8"></script>
   <script src="archive.js?v=1"></script>
   <script src="pick-sheet.js?v=6"></script>
-  <script src="dashboard.js?v=127"></script>
+  <script src="dashboard.js?v=128"></script>
   <!-- Phone tab bar (<600px only). Short two-line bilingual labels; More
        opens the sidebar drawer. The Exceptions badge stays hidden until a
        page dispatches an `fl-exceptions-count` event with a known count. -->

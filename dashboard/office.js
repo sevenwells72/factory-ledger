@@ -118,6 +118,34 @@
     const label=ui.el('label',ui.t('Office action','Acción de oficina'),content),selector=ui.el('select',undefined,label);selector.id='office-action';
     for(const [key,en,es] of available){ui.el('option',ui.t(en,es),selector).value=key;}
     selector.value=action;selector.onchange=()=>{action=selector.value;render();};
+    if(action==='approve_so' && initial.has('review')){
+      // The dashboard has already reviewed the lines. Prepare the normal
+      // Office ticket once, after permissions load, without reloading the PO.
+      const review=initial.get('review'),documentId=initial.get('document');
+      initial.delete('review');initial.delete('document');
+      let saved;
+      try{
+        saved=JSON.parse(sessionStorage.getItem('fl-reviewed-po')||'null');
+        if(saved?.review===review)sessionStorage.removeItem('fl-reviewed-po');
+      }catch(_){}
+      if(!saved || saved.review!==review || String(saved.payload?.document_id)!==documentId){
+        ui.notice(ui.t('This review is no longer available. Reopen the PO from Sales Orders.','Esta revisión ya no está disponible. Vuelve a abrir la orden en Pedidos de venta.'));
+        return;
+      }
+      document.dispatchEvent(new Event('change'));
+      const request=logic.build(action,saved.payload);
+      const edit=()=>{
+        try{
+          sessionStorage.setItem('fl-edit-po',JSON.stringify({review,intake:saved.intake}));
+          location.assign(FLReceipts.page('index.html',{section:'orders',editPO:review}));
+        }catch(_){ui.notice(ui.t('Allow storage in this tab to edit the PO.','Permite el almacenamiento en esta pestaña para editar la orden.'));}
+      };
+      controller=ui.ticketCard(draft,request.path,request.body,{
+        receiptPrefix:request.prefix,allowPhoto:false,onEdit:edit,onCancel:()=>render(),
+        onBusy:flag=>{for(const start of starts.children)start.disabled=flag;selector.disabled=flag;document.getElementById('language').disabled=flag;document.getElementById('sign-out').disabled=flag;}
+      });
+      return;
+    }
     if(action==='mark_product'||action==='mark_customer'){markScreen(action.slice(5));return;}
     if(action==='cancel_duplicate'){duplicatePanel(content,{background},flag=>{for(const start of starts.children)start.disabled=flag;selector.disabled=flag;document.getElementById('language').disabled=flag;document.getElementById('sign-out').disabled=flag;});return;}
     const form=ui.el('form',undefined,content);form.id='office-form';form.className='panel';
