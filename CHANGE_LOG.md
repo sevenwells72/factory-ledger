@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-29 12:37 — Review customer PO products, weights and prices before creating orders (#512)
+- **File(s) changed:** `dashboard/dashboard.css`, `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/intake-logic.js`, `dashboard/office.html`, `dashboard/office.js`, `docs/ARCHITECTURE-MAP.md`, `docs/design/audit/pr-screenshots/customer-po/change-1440.png`, `docs/design/audit/pr-screenshots/customer-po/review-1440.png`, `docs/design/audit/pr-screenshots/customer-po/review-390.png`, `docs/process/WORK-QUEUE.md`, `main.py`, `tests/test_bill_of_lading_ui.js`, `tests/test_er_intake_logic.js`, `tests/test_office_tickets.py`, `tests/test_office_ui.js`, `tests/test_order_create_review.js`, `tests/test_orders_list_ui.js`, `tests/test_ready_from_pallets_ui.js`, `tests/test_ready_short_approval_ui.js`, `tests/test_reprint_papers_ui.js`, `tests/test_update_notice.js`, `tests/visual/run-customer-po.mjs`, `tests/visual/run-integrated-intake.mjs`
+- **What changed:** Prefill one clear product for confirmation, show the original PO and calculated weight and price, and require approval per included line. Carry the reviewed values into the Office draft and remember customer wording on Record. Added screenshots and tests.
+- **Why:** The old review confused pounds with case size, hid weight until a suggestion was picked and lost edits on the way to Office.
+
+---
+
 ## 2026-12-28 13:15 — Wider recall for a pack shortage with unknown source
 - **File(s) changed:** `FACTORY_LEDGER_CHANGELOG.md`, `dashboard/exceptions-guide.js`, `dashboard/exceptions.css`, `dashboard/exceptions.html`, `dashboard/exceptions.js`, `dashboard/lot-history.html`, `dashboard/trace-report.js`, `dashboard/traceability.html`, `docs/ARCHITECTURE-MAP.md`, `exceptions_enforcement.py`, `lot_trace.py`, `pack_sources.py`, `resolution_receipts.py`, `scripts/trial_recall_drill.py`, `tests/fixtures/route_contract/openapi.jsonl`, `tests/fixtures/route_contract/routes.jsonl`, `tests/test_lot_history_trace.py`, `tests/test_owner_press_ui.js`, `tests/test_pack_source_review_browser.js`, `tests/test_trace_report.js`, `tests/test_unknown_pack_source.py`, `tests/visual/run-pack-source-review.mjs`, `trial_recall.py`, `wrong_lot.py`
 - **What changed:** Trace the whole finished lot and later shipments without moving stock. The owner can exclude earlier batches by date, review unclear dates separately, preview both lists and renew a stale review from saved reasons on a new receipt. Check the reviewed evidence again before saving.

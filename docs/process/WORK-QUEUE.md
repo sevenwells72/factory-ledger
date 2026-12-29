@@ -48,7 +48,7 @@ All four lanes (pallets and shipping papers, staging, small gaps, packing) are b
 
 | Job | Who | State |
 |---|---|---|
-| Review Customer PO line approval and pricing (Michael) | Codex, December 29, 12:30 PM New York | In progress |
+| Review Customer PO line approval and pricing (Michael) | Codex, December 29, 12:30 PM New York | Built in #512. Awaiting Michael’s approval |
 | Receive orders by product and readable order choices in both themes (Michael) | Codex, December 28, 12:22 PM New York | Built in #511. Awaiting review and Michael’s GO LIVE |
 | Warning on the void screen when later entries still use the stock (issues 463 and 465, Michael's decision of December 18) | Claude Code builds, the "Factory Ledger PR review" conversation reviews | Started December 19. Needs a staging proof (it touches voids) |
 | Two chance test failures (issues 480 and 481) | Claude Code, reviewed by another agent | Started December 19, tests only |
