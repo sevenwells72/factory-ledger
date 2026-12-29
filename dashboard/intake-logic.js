@@ -3,11 +3,10 @@
    Pure functions only — no DOM, no fetch — so the review screen's state rules
    are testable under node:test (tests/test_er_intake_logic.js) exactly like
    pallet-calculations.js. dashboard.js owns rendering and wiring; every state
-   transition on a review line goes through here. The ER API is unchanged;
-   the sales-order flow reuses the same state machine by normalizing its match
-   lines into the shared field names (so* functions at the bottom).
+   transition on a review line goes through here. Sales orders use the
+   so* functions below with an explicit approval for each line.
 
-   Audit finding 1 (P1): a fuzzy match is a SUGGESTION, never a selection.
+   Expected receipts only: a fuzzy match is a SUGGESTION, never a selection.
    `chosen` is set only for alias/exact matches or an explicit human pick;
    fuzzy products land in `suggested` and are rendered as a pre-highlighted
    candidate. Pounds are computed only when `chosen` is set. */
@@ -330,85 +329,125 @@
     return `${supplierId || ''}|${ref}`;
   }
 
-  /* ── Sales-order intake (docs/designs/sales-order-intake.md) ──
-     The SO flow reuses the whole state machine above by mapping its match
-     response into the shared field names: description → vendor_description,
-     case_size_lb → lb_per_unit, case_size_source → lb_source ('product' →
-     'case_size' so product-derived conversions die with a product change),
-     quantity_lb → expected_qty_lb. customer_item_code and unit_price ride
-     along untouched. */
-
-  const SO_LB_UNITS = LB_UNITS;
+  // Sales review keeps the input unit separate from the price. For example,
+  // staff can count cases while the customer pays by the pound.
   const SO_CASE_UNITS = ['case', 'cases', 'cs', 'box', 'boxes', 'ctn', 'carton', 'cartons'];
 
-  function soNormalizeMatchLine(ml) {
-    // An lb-unit line converts at 1 lb per unit — exactly how the ER match
-    // response models it — so a product pick (and clearChosen → re-pick)
-    // recomputes its pounds instead of losing them. The conversion survives
-    // product changes (unit_is_lb is not product-dependent).
-    const isLb = SO_LB_UNITS.includes(normalizeUnit(ml.unit) || '');
-    return {
-      ...ml,
-      vendor_description: ml.description,
-      lb_per_unit: ml.case_size_lb != null ? ml.case_size_lb : (isLb ? 1 : null),
-      lb_source: ml.case_size_source === 'product' ? 'case_size' : (ml.case_size_source || 'none'),
-      expected_qty_lb: ml.quantity_lb != null ? ml.quantity_lb : null,
-    };
-  }
-
-  function soBuildReviewLine(ml) {
-    return buildReviewLine(soNormalizeMatchLine(ml));
-  }
-
-  function soMergeRematch(prevLines, matchLines, opts) {
-    return mergeRematch(prevLines, matchLines, soBuildReviewLine, opts);
-  }
-
-  /* Owner ruling 5: a price is stored only when its basis is unambiguous —
-     per-case on a cases line, per-lb on an lb line. Anything else (no unit,
-     'ea', 'pallet', …) renders a "price basis unclear" tag and sends null. */
   function soPriceBasis(unit) {
-    const u = normalizeUnit(unit) || '';
-    if (SO_LB_UNITS.includes(u)) return 'per_lb';
-    if (SO_CASE_UNITS.includes(u)) return 'per_case';
+    if (unitIsLb(unit)) return 'per_lb';
+    if (SO_CASE_UNITS.includes(normalizeUnit(unit))) return 'per_case';
     return 'unclear';
   }
 
-  function applyUnitPriceChange(line, price) {
-    if (line.matching) return line; // locked while a match request is in flight
-    const v = Number(price);
-    line.unit_price = price !== '' && v >= 0 && isFinite(v) ? v : null;
-    return line;
-  }
-
-  /* Ruling 2: warn — never block — when a chosen private-label product has no
-     prior sales to this customer. prior_sales === null (unknown, e.g. an ER
-     pick) never warns. */
-  function soPrivateLabelWarning(line) {
-    return Boolean(line.chosen && line.chosen.label_type === 'private_label'
-      && line.chosen.prior_sales === false);
-  }
-
-  /* The /sales/orders/extract/approve line payload for an included,
-     approvable line. The conversion (case_size_lb) is sent for alias learning
-     only when it explains the approved pounds — same invariant as ER. */
-  function soApproveLinePayload(line) {
-    // An lb line's 1-lb-per-unit conversion is a display device, never a
-    // learnable case size — teaching case_size_lb=1 could corrupt a future
-    // cases line through the alias.
-    const isLb = SO_LB_UNITS.includes(normalizeUnit(line.unit) || '');
-    const sendConversion = Boolean(line.save_alias) && !isLb && aliasConversionConsistent(line);
+  function soBuildReviewLine(ml) {
+    const basis = soPriceBasis(ml.unit);
+    // The server only returns a fuzzy product for a clear winner in this
+    // customer's prior sales. Never promote the first candidate on its own.
+    const chosen = ['alias', 'exact', 'fuzzy'].includes(ml.match_source) ? ml.product : null;
     return {
-      product_id: line.chosen.product_id,
-      quantity_lb: line.qty_lb,
-      quantity: line.quantity,
-      unit: line.unit,
-      case_size_lb: sendConversion ? line.lb_per_unit : null,
-      unit_price: soPriceBasis(line.unit) === 'unclear' ? null
-        : (line.unit_price != null ? line.unit_price : null),
+      customer_item_code: ml.customer_item_code, vendor_description: ml.description,
+      candidates: ml.candidates || [], chosen, quantity: ml.quantity,
+      unit: basis === 'per_lb' ? 'lb' : basis === 'per_case' ? 'cases' : null,
+      priceBasis: basis, unit_price: ml.unit_price ?? null,
+      caseSize: Number(chosen?.case_size_lb) || null,
+      include: true, save_alias: Boolean(ml.description?.trim() || ml.customer_item_code?.trim()),
+      approved: false, editing: false,
+    };
+  }
+
+  function soMergeRematch(prevLines, matchLines, opts) {
+    return matchLines.map((ml, i) => {
+      const prev = prevLines[i];
+      if (!prev) return soBuildReviewLine(ml);
+      if (opts?.preserveResolved) return { ...prev, matching: false };
+      // New customer: keep quantity edits, but re-check every product and
+      // require approval again, even when the new customer buys the same SKU.
+      return { ...soBuildReviewLine(ml), include: prev.include, save_alias: prev.save_alias,
+        quantity: prev.quantity, unit: prev.unit, priceBasis: prev.priceBasis, unit_price: prev.unit_price };
+    });
+  }
+
+  function soChange(line, changes) {
+    if (line.matching) return;
+    if ('chosen' in changes) {
+      line.caseSize = Number(changes.chosen?.case_size_lb) || null;
+      line.search = '';
+    }
+    Object.assign(line, changes, { approved: false });
+  }
+
+  function soPrivateLabelWarning(line) {
+    return line.chosen?.label_type === 'private_label' && line.chosen.prior_sales === false;
+  }
+
+  const soNumber = n => n.toLocaleString('en-US', { maximumFractionDigits: 4 });
+  const money = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD'});
+  const positive = n => Number.isFinite(n) && n > 0;
+  const fourPlaces = n => Number.isFinite(n) && Number.isSafeInteger(Math.round(n * 10000)) && Number(n.toFixed(4)) === n;
+
+  function soReview(line) {
+    const {chosen, quantity, unit, caseSize, priceBasis, unit_price: price} = line;
+    const problems = [];
+    const cases = unit === 'cases';
+    const byCase = price == null ? cases : priceBasis === 'per_case';
+    if (!chosen?.product_id) problems.push('Choose a product');
+    else if (line.search?.trim()) problems.push('Choose a search result or clear the product search');
+    if (!cases && unit !== 'lb') problems.push('Choose Cases or Pounds');
+    if (!positive(quantity) || !fourPlaces(quantity)) problems.push('Enter a positive quantity with up to 4 decimals');
+    if (chosen && (cases || byCase) && (!positive(caseSize) || !fourPlaces(caseSize)))
+      problems.push('Enter pounds per case');
+    if (price != null) {
+      if (!fourPlaces(price) || price < 0) problems.push('Enter a nonnegative price with up to 4 decimals');
+      if (!['per_lb', 'per_case'].includes(priceBasis)) problems.push('Choose price per lb or per case');
+    }
+    const lb = cases ? quantity * caseSize : unit === 'lb' ? quantity : null;
+    const pounds = positive(lb) ? Math.round(lb * 10000) / 10000 : null;
+    const count = cases ? quantity : positive(caseSize) && pounds ? pounds / caseSize : null;
+    const wholeCases = positive(count) && Math.abs(count - Math.round(count)) < 1e-9;
+    if (byCase && price != null && positive(count) && !wholeCases)
+      problems.push('Use whole cases for a per-case price');
+    if (!problems.length && (!positive(pounds) || !fourPlaces(pounds))) problems.push('Check the order weight in pounds');
+    if (problems.length) return { problems, pounds, summary: '' };
+
+    const pricedQty = byCase ? (wholeCases ? Math.round(count) : count) : pounds;
+    const breakdown = cases || wholeCases
+      ? `${soNumber(wholeCases ? Math.round(count) : count)} ${count === 1 ? 'case' : 'cases'} x ${soNumber(caseSize)} lb = ` : '';
+    // Both inputs have at most four decimal places. Multiply scaled integers
+    // and round half up once, just like the order form's decimal calculation.
+    const scaled = n => BigInt(Math.round(n * 10000));
+    const cents = price == null ? null : (scaled(pricedQty) * scaled(price) + 500000n) / 1000000n;
+    const total = cents == null ? '' : ', ' + money.format(Number(cents) / 100);
+    return { problems, pounds, pricedQty, byCase,
+      summary: `${breakdown}${soNumber(pounds)} lb of ${chosen.name}${total}` };
+  }
+
+  function soBlockers(intake) {
+    if (intake.matching) return ['Checking the customer and PO number…'];
+    if (intake.matchStale) return ['Retry matching before continuing'];
+    const missing = [];
+    if (!intake.customerId) missing.push('Choose a customer');
+    if (!intake.customerPo.trim()) missing.push('Enter the customer PO number');
+    if (!intake.lines.some(l => l.include)) missing.push('Include at least one line');
+    intake.lines.forEach((l, i) => {
+      if (!l.include) return;
+      const problems = soReview(l).problems;
+      if (problems.length) missing.push(`Line ${i + 1}: ${problems.join(', ')}`);
+      else if (!l.approved) missing.push(`Approve line ${i + 1}`);
+    });
+    return missing;
+  }
+
+  function soApproveLinePayload(line) {
+    const review = soReview(line);
+    if (!line.approved || review.problems.length || !line.include) throw Error('Review this line before creating the order.');
+    // The order contract prices the stored quantity in its stored unit.
+    // Remembering a name is optional and must never change that calculation.
+    return {
+      product_id: line.chosen.product_id, quantity_lb: review.pounds,
+      quantity: review.pricedQty, unit: review.byCase ? 'cases' : 'lb',
+      case_size_lb: review.byCase ? line.caseSize : null, unit_price: line.unit_price,
       customer_item_code: line.customer_item_code || null,
-      customer_description: line.vendor_description,
-      save_alias: Boolean(line.save_alias),
+      customer_description: line.vendor_description, save_alias: line.save_alias,
     };
   }
 
@@ -434,11 +473,12 @@
     normalizeUnit,
     unitIsLb,
     roundLb,
-    soNormalizeMatchLine,
+    soReview,
+    soChange,
+    soBlockers,
     soBuildReviewLine,
     soMergeRematch,
     soPriceBasis,
-    applyUnitPriceChange,
     soPrivateLabelWarning,
     soApproveLinePayload,
   };

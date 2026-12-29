@@ -15,7 +15,7 @@ await fs.mkdir(output, {recursive:true});
 const server = await startStaticServer(path.join(root,'dashboard'));
 const browser = await chromium.launch({headless:true,channel:process.env.BROWSER_CHANNEL || 'chrome'});
 const results=[];
-const product={product_id:9,name:'Fixture Granola 10 LB',odoo_code:'1614',label_type:'house',prior_sales:true};
+const product={product_id:9,case_size_lb:10,name:'Fixture Granola 10 LB',odoo_code:'1614',label_type:'house',prior_sales:true};
 const line={vendor_description:'Fixture granola 10 lb case',description:'Fixture granola 10 lb case',customer_item_code:'CQ-77',quantity:3,unit:'CASE',unit_price:32.5,match_source:'exact',confidence:1,product,candidates:[],lb_per_unit:10,lb_source:'case_size',expected_qty_lb:30,case_size_lb:10,case_size_source:'product',quantity_lb:30};
 try {
  for(const width of [1440,390]) for(const theme of ['light','dark']) {
@@ -93,6 +93,9 @@ try {
     const target=kind==='er'?'expected':'orders';
     await page.locator(`[data-tab="${target}"]`).first().click({force:true});
    }
+   // Expected receipts now normally route to Office. Exercise the legacy
+   // receipt modal only in this stubbed fixture. Sales uses the live UI mode.
+   if(kind==='er')await page.evaluate(()=>{FLDashboard.writesEnabled=false;});
    await open.click();await page.locator(`#${kind}-modal-overlay`).waitFor({state:'visible'});
    if(width===390)assert.equal(await page.locator('.mobile-nav').isVisible(),false);
    const upload=page.locator(`#${kind}-file-input`);
@@ -100,6 +103,10 @@ try {
    await page.locator(`#${kind}-review-body .er-line-card`).first().waitFor();
    assert.equal(await page.locator(`#${kind}-review-body .er-line-card`).count(),3);
    const approve=page.locator(`#${kind}-review-approve`);
+   if(kind==='so'){
+    assert.equal(await approve.isEnabled(),false);
+    for(const button of await page.locator('.so-line-approve').all())await button.click();
+   }
    assert.equal(await approve.isEnabled(),true);
    const modal=page.locator(`#${kind}-modal-overlay .er-modal`);
    await modal.locator('.note-modal-body').evaluate(el=>{el.scrollTop=el.scrollHeight;});

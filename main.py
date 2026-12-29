@@ -8379,6 +8379,16 @@ def _approve_extracted_sales_order_core(cur, req, request):
         req.notes, None, core_lines,
         order_date=req.order_date, customer_po=customer_po,
         source_document_id=req.document_id, request=request,
+        # Preserve the reviewed pricing unit and amount using the same
+        # contract as typed orders. Legacy callers may omit the unit or
+        # override pounds independently of the case count. Keep those
+        # approvals on the original path so reviewed pounds always win.
+        save_contract=all(
+            line.unit == "lb" or (
+                line.unit == "cases" and line.quantity and line.case_size_lb
+                and abs(line.quantity * line.case_size_lb - line.quantity_lb) <= 0.00005
+            ) for line in req.lines
+        ),
     )
     warnings.extend(result["warnings"])
 

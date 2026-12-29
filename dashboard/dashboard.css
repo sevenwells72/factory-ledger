@@ -3150,3 +3150,57 @@ tr.archived-row:hover > td { opacity: .8; }
 .archive-confirm p span { color: var(--text-muted); }
 .archive-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .archive-confirm-ok { background: transparent; border: 2px solid var(--primary-text); color: var(--primary-text); font-weight: 700; }
+
+/* Customer PO review. Only the form scrolls when a paper is alongside it. */
+#so-modal-overlay { align-items: center; justify-content: center; }
+.so-workspace { min-height: 0; display: flex; flex-direction: column; }
+#so-preview { display: none; }
+.so-modal.er-reviewing { width: 660px; max-width: 96vw; }
+.so-modal.er-reviewing .note-modal-body { min-width: 0; scroll-padding-bottom: 150px; }
+.so-modal .er-review-header .form-group:first-child { grid-column: auto; }
+.so-modal .er-review-header input[type=date] { max-width: 100%; }
+.so-modal .er-review-header { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+.so-modal .er-review-doc-meta a { color: var(--primary-text); }
+.so-po-line { padding: 16px; line-height: 1.45; overflow-wrap: anywhere; }
+.so-po-top, .so-po-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.so-po-top { justify-content: space-between; }
+.so-po-status { background: var(--badge-amber-bg); color: var(--badge-amber-text); padding: 3px 10px; border-radius: 20px; font-weight: 600; }
+.so-po-status.is-approved { color: var(--badge-green-text); background: var(--badge-green-bg); }
+.so-po-original, .so-remember { color: var(--text-secondary); margin-top: 10px; }
+.so-summary { font-size: 18px; font-weight: 600; line-height: 1.45; margin: 10px 0; }
+.so-summary:empty { display: none; }
+.so-po-actions { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+.so-po-actions label { margin-right: auto; }
+.so-po-actions label, .so-remember { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.so-po-line input[type=checkbox] { width: 17px; height: 17px; flex-shrink: 0; accent-color: var(--primary); }
+.so-po-line button, .so-modal .er-review-footer button { min-height: 40px; white-space: normal; }
+.so-picker, .so-po-fields { margin-top: 12px; }
+.so-picker button { margin: 6px 6px 0 0; }
+.so-po-fields { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; }
+.so-po-fields label, .so-picker label { display: grid; gap: 4px; font-weight: 600; min-width: 0; }
+.so-po-fields input, .so-po-fields select, .so-picker input, .so-po-fields output {
+  font: inherit; font-weight: 400; width: 100%; min-width: 0; padding: 8px; min-height: 42px;
+  color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.so-po-fields output, .so-po-fields input[readonly] { background: var(--row-header); font-weight: 600; }
+.so-po-problems, .so-modal .er-review-blockers { color: var(--badge-amber-text); font-weight: 600; }
+.so-po-problems:not(:empty) { margin-top: 10px; }
+.so-ready { flex: 1 1 190px; font-size: 14px; }
+.so-modal .er-review-blockers { max-height: 14vh; overflow: auto; }
+.so-modal .er-review-footer > span { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (min-width: 1040px) {
+  .so-modal.er-reviewing { width: min(94vw, 1440px); height: 90vh; }
+  .so-modal.er-reviewing .so-workspace { flex: 1; display: grid; grid-template-columns: 45% 55%; grid-template-rows: minmax(0,1fr); }
+  .so-modal.er-reviewing #so-preview { display: block; padding: 16px; overflow: auto; background: var(--bg); border-right: 1px solid var(--border); }
+  #so-preview img, #so-preview iframe { width: 100%; border: 0; display: block; }
+  #so-preview iframe { height: 100%; }
+}
+@media (max-width: 600px) {
+  .so-modal.er-reviewing .so-workspace { flex: 1; }
+  .so-po-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .so-po-line { padding: 12px; }
+  .so-po-actions { gap: 6px; }
+  .so-po-actions label { font-size: 14px; }
+  .so-po-line button, .so-modal .er-review-footer button { min-height: 44px; padding: 6px 10px; }
+  .so-modal .er-review-footer .er-approve-btn { flex: 1; }
+}
