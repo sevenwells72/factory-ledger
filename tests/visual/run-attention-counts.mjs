@@ -88,7 +88,7 @@ try {
   for (const width of [390, 1440]) {
     const { page, down, old, half, hold, errors, close } = await open(width);
 
-    // 1. Dispatch review opens exactly the counted orders.
+    // 1. Orders to check before shipping opens exactly the counted orders.
     assert.equal(await count(page, 'dispatchBlocked'), String(COUNTED));
     await press(page, 'dispatchBlocked');
     await page.waitForFunction(n => document.querySelectorAll('.order-row').length === n, COUNTED);
@@ -97,8 +97,8 @@ try {
     assert.ok(ids.includes(4), 'the shipped order whose records disagree is in the list');
     const note = page.locator('#orders-dispatch-note');
     assert.ok(await note.isVisible());
-    assert.match(await note.textContent(), /Showing only orders that need dispatch review[\s\S]*Solo se muestran los pedidos que necesitan revisión de despacho/);
-    assert.equal(await page.locator('[data-orders-tab][aria-selected="true"]').textContent(), `Dispatch review ${COUNTED}`);
+    assert.match(await note.textContent(), /Showing only orders to check before shipping[\s\S]*Solo se muestran los pedidos que necesitan revisión de despacho/);
+    assert.equal(await page.locator('[data-orders-tab][aria-selected="true"]').textContent(), `Orders to check before shipping ${COUNTED}`);
     assert.doesNotMatch(await page.locator('#orders-refinement-summary').textContent(), /first 200/);
     await noSideways(page, 'dispatch list');
     await page.evaluate(() => scrollTo(0, 0));
