@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-30 14:36 — Restore Low stock and protect unsaved work in the dashboard preview (#514)
+- **File(s) changed:** `dashboard/`, `tests/`, `docs/ARCHITECTURE-MAP.md`, `docs/design/FL-Design-Standards-MASTER.md`, `docs/process/WORK-QUEUE.md`
+- **What changed:** Home opens the low supplies behind its count. Dashboard sections keep edits in place. Before leaving unsaved orders, notes or entries, the preview asks in English or Spanish. Added nine browser tests with simulated saves. FL_NEW_LAYOUT stays false.
+- **Why:** Staff need to see low supplies and be able to check another section without losing what they typed.
+
+---
+
 ## 2026-12-30 11:33 — Preview the grouped dashboard, Home and Stock (#513)
 - **File(s) changed:** `dashboard/`, `main.py`, `stock_check.py`, `netlify.toml`, `tests/`, `docs/design/`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`
 - **What changed:** Added grouped navigation, calendar, language switch, Home checks and production by family, four Stock views and Arturo’s floor shortcuts. Added a shared layout default and URL preview. Keep late or undated purchase orders visible beside warnings, keep held and negative inventory visible, and open the full sales board overdue count. Extended read queries, updated design guidance and tests, and checked bilingual previews with a synthetic catalog. Fixed a pickup test that mistook a date for a price.
