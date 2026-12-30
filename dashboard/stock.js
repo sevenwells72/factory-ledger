@@ -72,11 +72,12 @@
   }
   function explain(cell,item){
     if(item.source)add(cell,'div',item.source.product+' · '+lb(item.source.free_lb)+t(' available',' disponibles'));
+    if(!item.source&&item.how==='make')add(cell,'div',sourceFor(model.catalog.get(item.product_id)));
     if(item.how==='buy')add(cell,'div',t('Next delivery · ','Próxima entrega · ')+delivery(item.next_delivery));
     else if(item.ingredients==='unknown')add(cell,'div',t('Incomplete recipe. Cannot check every ingredient.','Receta incompleta. No se pueden revisar todos los ingredientes.'));
     else if(item.ingredients==='enough')add(cell,'div',item.batches===0&&!item.leftover_lb||item.how==='repack'?
       t('Enough to pack','Alcanza para empacar'):t('Enough ingredients','Ingredientes suficientes'));
-    if(item.batches>0)add(cell,'div',n(item.batches)+t(' batches to make',' lotes por producir'));
+    if(item.batches>0)add(cell,'div',n(item.batches)+(item.batches===1?t(' batch to make',' lote por producir'):t(' batches to make',' lotes por producir')));
     if(item.leftover_lb)add(cell,'div',lb(item.leftover_lb)+t(' from planned batches above',' de los lotes planeados arriba'));
     if(item.planned_lb)add(cell,'div',lb(item.planned_lb)+t(' on a planned run',' en producción planeada'));
     for(const m of item.missing){
@@ -179,14 +180,15 @@
           if(p.case_size_lb>0&&p.kind==='finished'){
             const qty=Math.floor(total/p.case_size_lb+1e-9);
             cases.textContent=n(qty);
-            const count=api.palletsForCases(p.case_size_lb,qty);
-            if(count!=null)pallets.textContent=n(count);
+            pallets.textContent=api.fmtPallets(qty,p.panel,p.case_size_lb);
           }
           if(p.lots.length){
             const box=details(lots,t('Details','Detalles')+' ('+p.lots.length+')');
             for(const lot of p.lots){
               const link=add(box,'button',lot.code+' · '+lb(lot.lb)+(lot.held?t(' · ON HOLD',' · RETENIDO'):'')+
                 (lot.received_at?' · '+new Date(lot.received_at).toLocaleDateString(locale(),{timeZone:'America/New_York'}):''),'lot-link');
+              if(lot.tier)link.append(' · '+lot.tier);
+              if(lot.hold_why)link.append(' · '+t(lot.hold_why,lot.hold_why_es||lot.hold_why));
               link.dataset.lot=lot.code;link.dataset.productId=p.product_id;
             }
           }
@@ -218,6 +220,13 @@
     }
     body=add(panel,'div',null,'stock-body');render();
     root.FLPersonSelect?.on(()=>{view=null;render();});
+    // Preserve live To make updates without closing an order, lot or Manage menu.
+    function refreshVisible(){
+      if(!document.hidden&&page.classList.contains('active')&&!api.busy()&&
+         !body.contains(document.activeElement)&&!body.querySelector('details[open]'))load();
+    }
+    document.addEventListener('visibilitychange',refreshVisible);
+    setInterval(refreshVisible,120000);
     const levels=$('#stock-levels-link');
     new MutationObserver(()=>{if($('.stock-levels'))$('.stock-levels').hidden=levels.hidden;}).observe(levels,{attributes:true});
   }

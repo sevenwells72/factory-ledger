@@ -16,7 +16,7 @@
     newTab:['Open the new version in a new tab','Abrir la versión nueva en otra pestaña'],
     blocked:['The browser did not open a new tab. Open this address in a new tab yourself:','El navegador no abrió otra pestaña. Abre esta dirección en otra pestaña:']
   };
-  const both=([en,es])=>en+' / '+es;
+  const both=([en,es])=>root.FLLayout?root.FLLayout.t(en,es):en+' / '+es;
 
   // Versioned assets in this page's own folder (script src, stylesheet href) as {path: raw}.
   // Other folders, other sites and protocol-relative paths never count.

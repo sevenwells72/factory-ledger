@@ -78,7 +78,9 @@
       for(const [items,kind] of [[day.batches,'make'],[day.finished_goods,'pack']]){
         for(const item of items){
           const make=kind==='make',count=make?item.batch_count:item.unit_count;
-          const unit=make?(/coconut/i.test(item.product_name)?t('pans','bandejas'):t('batches','lotes')):t('cases','cajas');
+          const unit=make?(/coconut/i.test(item.product_name)?
+            (count===1?t('pan','bandeja'):t('pans','bandejas')):(count===1?t('batch','lote'):t('batches','lotes'))):
+            (count===1?t('case','caja'):t('cases','cajas'));
           const amount=count>0?count.toLocaleString(locale())+' '+unit:Number(item.total_lbs).toLocaleString(locale())+' lb';
           rows.push({kind,item,amount,label:make?t('made','producido'):t('packed','empacado')});
         }
@@ -116,7 +118,6 @@
     }
     if(!models.some(m=>m.day.date===state.selectedProductionDate&&m.rows.length))state.selectedProductionDate=null;
     select(container,false);
-    if(!month&&!state.calendarOffset)layout.recorded?.(models[0].rows);
   }
   layout.home={init,attention,production,recentDays,date};
 })(globalThis);

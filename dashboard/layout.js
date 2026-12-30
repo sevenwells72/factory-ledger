@@ -56,6 +56,10 @@
   html.dataset.theme=read('dashboard-theme')||'dark';
   const file=location.pathname.split('/').pop().replace(/\.html$/,'');
   const main=!file||file==='index';
+  if(main&&/^#section-(finished-goods|batches|ingredients)$/.test(location.hash)){
+    params.set('section','stock');params.set('view','all');
+    const url=new URL(location.href);url.search=params;history.replaceState({},'',url);
+  }
   if(file==='to-make'){
     params.set('section','stock');params.set('view','fill');
     location.replace('./?'+params+location.hash);return;
@@ -90,7 +94,7 @@
     const health=$('#health-badge');
     let active='';
     const levels=$('#stock-levels-link');
-    if(levels) $('#tab-supplies').append(levels);
+    if(levels&&main&&nav.contains(levels)) $('.tab-bar').append(levels);
     nav.replaceChildren();
     const links=doc.createElement('nav'); links.className='fl-nav'; links.ariaLabel=t('Pages','Páginas');nav.append(links);
     function expand(key){
@@ -114,9 +118,13 @@
         const a=doc.createElement('a');
         a.href='./'+url;a.textContent=t(english,spanish);
         if(url===path){active=key;b.classList.add('active');a.setAttribute('aria-current','page');}
-        if(url==='notices.html')a.insertAdjacentHTML('beforeend','<span class="fl-nav-badge" data-fl-notices-count hidden></span>');
+        if(url==='notices.html'){
+          const badge=doc.createElement('span');badge.className='fl-nav-badge';badge.dataset.flNoticesCount='';
+          badge.hidden=!counts.alerts;badge.textContent=counts.alerts||'';a.append(badge);
+        }
         if(url.endsWith('health')&&health){
-          a.append(health);health.hidden=false;
+          a.removeAttribute('href');
+          a.append(health);health.hidden=false;health.ariaLabel=t(english,spanish);
           a.addEventListener('click',e=>{e.preventDefault();if(e.target!==health&&!health.contains(e.target))health.click();$('#fl-drawer-close').click();});
         }
         if(url.endsWith('new')&&main)a.onclick=e=>{e.preventDefault();$('#fl-drawer-close').click();$('#so-new-btn').click();};
@@ -128,7 +136,7 @@
         expand(rail||b.ariaExpanded!=='true'?key:active);
       };
     }
-    if(health&&!health.isConnected){health.hidden=true;nav.append(health);}
+    if(health&&!links.contains(health)){health.hidden=true;nav.append(health);}
     expand(active);
     const bottom=$('#fl-tabbar');
     bottom.replaceChildren();
@@ -148,8 +156,63 @@
     root.FLLayout.expand=expand;
 
   }
+  // Translate only static interface labels. Product names, free text, receipts,
+  // customer data and option values must survive a language change verbatim.
+  function pageLabels(){
+    const translations={
+      'Ledger History':'Historial del libro','Recent Entries':'Entradas recientes','Business date':'Fecha de operación',
+      'Type':'Tipo','All types':'Todos los tipos','Production':'Producción','Packing':'Empaque','Receiving':'Recepción',
+      'Shipping':'Envíos','Adjustment':'Ajuste','Load history':'Cargar historial',
+      'Browse transactions by business date, including their corrections. This history is separate from the Recent Entries feed, which is ordered by when events were entered.':'Consulta las operaciones y sus correcciones por fecha de operación. Entradas recientes las ordena por fecha de registro.',
+      'Latest ledger transactions and corrections, newest entered first.':'Operaciones y correcciones en orden de registro, las más recientes primero.',
+      'Browse ledger history by date →':'Ver historial por fecha →','Daily Entries':'Entradas del día','Day:':'Día:',
+      'By event date':'Por fecha de operación','By entry date':'Por fecha de registro','All':'Todos','To-Dos':'Tareas',
+      'Reminders':'Recordatorios','New Note…':'Nueva nota…','Notes':'Notas','Open':'Abiertos','Ready to ship':'Listos para enviar',
+      'Overdue':'Atrasados','Shipped':'Enviados','Closed':'Cerrados','Cancelled':'Cancelados','Product':'Producto',
+      'Wanted from':'Desde','Wanted to':'Hasta','Clear filters':'Borrar filtros','New Sales Order':'Nuevo pedido de venta',
+      'Export CSV':'Exportar CSV','Export Matrix (xlsx)':'Exportar matriz (xlsx)','← Back to Orders':'← Volver a pedidos',
+      'New purchase order…':'Nueva orden de compra…','Purchase orders by product':'Órdenes de compra por producto',
+      'Ingredients, packaging, and consumables with FIFO lot detail and low-stock alerts.':'Ingredientes, envases y consumibles con lotes en orden de entrada y avisos de inventario bajo.',
+      'Request Supply':'Solicitar suministro','Ingredients':'Ingredientes','Packaging':'Envases','Supply Requests':'Solicitudes de suministros',
+      'Supplies':'Suministros','Item name':'Artículo','Unit':'Unidad','Quantity':'Cantidad','Note':'Nota','Requested by':'Solicitante',
+      'Other':'Otro','Name':'Nombre','Submit Request':'Enviar solicitud','Cancel':'Cancelar','Ledger health checks':'Estado del sistema',
+      'Retry health checks':'Volver a comprobar','New purchase order':'Nueva orden de compra','Supplier':'Proveedor',
+      'Expected qty (lb)':'Cantidad prevista (lb)','Expected date':'Fecha prevista','Reference #':'Referencia',
+      'Create purchase order':'Crear orden de compra','New Note':'Nueva nota','Category':'Categoría','Title':'Título','Details':'Detalles',
+      'Priority':'Prioridad','Low':'Baja','High':'Alta','Due Date':'Vencimiento','Pin to':'Fijar a','None':'Ninguno','Lot':'Lote',
+      'Customer':'Cliente','Create Note':'Crear nota','Lot Detail':'Detalles del lote','Production Runs':'Corridas de producción',
+      'New run':'Nueva corrida','This week':'Esta semana','Retry loading runs':'Volver a cargar las corridas','Go back':'Volver','Save':'Guardar',
+      'Production Lines':'Líneas de producción','Refresh Production Lines':'Actualizar líneas de producción','Material Flow':'Flujo de materiales',
+      'Period':'Período','Last 7 days':'Últimos 7 días','Last 30 days':'Últimos 30 días','Last 90 days':'Últimos 90 días',
+      'Year to date':'Este año','Custom range':'Otro período','Top products':'Productos principales','Top customers':'Clientes principales',
+      'Top ingredients':'Ingredientes principales','Traceability':'Trazabilidad','Forward →':'Hacia adelante →','← Backward':'← Hacia atrás',
+      'Trace':'Rastrear','Fit':'Ajustar','Show full chain':'Ver toda la cadena','Print / Save PDF':'Imprimir o guardar PDF',
+      'Download Text Report':'Descargar informe de texto','Back to inventory':'Volver al inventario','Lot history':'Historial de lotes',
+      'Every recorded lot, including depleted stock. Newest first. Select a lot to open its trace report.':'Todos los lotes, incluso los agotados, del más reciente al más antiguo. Selecciona uno para ver su rastreo.',
+      'Retry':'Reintentar','Trace a lot':'Rastrear un lote','Ingredient Lot':'Lote de ingrediente','Batch':'Lote','Finished Goods':'Productos terminados',
+      'Data Gap':'Datos faltantes','Confirmed':'Confirmado','Legacy':'Anterior','All orders':'Todos los pedidos',
+      'Search all orders':'Buscar en todos los pedidos','Search supplies':'Buscar suministros','Filter purchase orders':'Filtrar órdenes de compra'
+    };
+    if(html.lang==='es'&&!$('#language')){
+      for(const element of doc.querySelectorAll('h1,h2,h3,h4,button,label,summary,option[value],p,.legend-item,.record-link,.lot-history-action')){
+        if(element.closest('[data-en],.fl-sidebar,.fl-topbar,#floor-home,#tab-stock,.fl-person-overlay'))continue;
+        for(const node of element.childNodes){
+          if(node.nodeType!==Node.TEXT_NODE)continue;
+          const key=node.data.trim();
+          if(Object.hasOwn(translations,key))node.data=node.data.replace(key,translations[key]);
+        }
+      }
+      if($('#lotSearch'))$('#lotSearch').placeholder='Buscar por lote, lote del proveedor o producto…';
+    }
+    for(const element of doc.querySelectorAll('[title="Dashboard / Panel"]'))element.title=t('Home','Inicio');
+    if($('#backDashboard'))$('#backDashboard').textContent=t('Home','Inicio');
+  }
   function top(){
     const lang=$('#language')||doc.createElement('button');
+    for(const [selector,en,es] of [['#fl-menu-btn','Menu','Menú'],['#fl-search-open','Search','Buscar'],['#fl-search-close','Close search','Cerrar búsqueda'],['#fl-drawer-close','Close menu','Cerrar menú']]){
+      $(selector+' .shell-sr').textContent=t(en,es);
+    }
+    $('#fl-tabbar').ariaLabel=t('Quick navigation','Navegación rápida');
     if(!lang.id){
       lang.type='button';lang.id='layout-language';
       lang.onclick=()=>{save('fl-language',t('es','en'));location.reload();};
@@ -182,18 +245,30 @@
     if(banner)banner.textContent=banner.textContent.split(' / ')[html.lang==='es'?1:0]||banner.textContent;
   }
   function start(){
-    top(); renderMenu();
+    pageLabels();top();renderMenu();
     drawer.addEventListener('change',()=>renderMenu(new URLSearchParams(location.search).get('section')));
     root.addEventListener('fl-tab-change',e=>renderMenu(e.detail));
     root.FLPersonSelect?.on(()=>renderMenu(new URLSearchParams(location.search).get('section')));
-    root.addEventListener('ledger-language',()=>{
+    new MutationObserver(()=>{
+      if(!main)html.lang=read('fl-language')==='es'?'es':'en';
       renderMenu();$('.fl-record-long').textContent=$('.fl-record-short').textContent=t('Record entry','Registrar');
       $('#global-search').placeholder=t('Search','Buscar');
       $('#refresh-btn').textContent=t('Refresh','Actualizar');
-    });
-    const notices=$('.tab-bar [data-fl-notices-count]')||$('[data-fl-notices-count]');
+      $('.rc-label').textContent=new Date().toLocaleDateString(locale(),{weekday:'short',month:'short',day:'numeric',timeZone:'America/New_York'});
+      $('.reference-calendar-panel p').textContent=t('Dots mark dates when orders are due to ship.','Los puntos marcan las fechas de envío de pedidos.');
+      $('.fl-person-change').textContent=root.FLPersonSelect?t('Change user','Cambiar usuario'):t('Home','Inicio');
+      if($('#fl-user-menu button:last-child'))$('#fl-user-menu button:last-child').textContent=t('Use classic layout','Usar diseño anterior');
+      $('#theme-toggle').textContent=html.dataset.theme==='dark'?t('Light mode','Modo claro'):t('Dark mode','Modo oscuro');
+      $('[data-mini-calendar]')?._miniCalendarRender?.();
+    }).observe($('#language')||$('#layout-language'),{childList:true});
+    const notices=main?$('.tab-bar [data-fl-notices-count]'):doc.createElement('span');
+    if(!main){notices.dataset.flNoticesCount='';notices.hidden=true;const box=doc.createElement('div');box.hidden=true;box.append(notices);doc.body.append(box);}
     if(notices){
-      const update=()=>count('alerts',notices.hidden?0:parseInt(notices.textContent,10));
+      const update=()=>{
+        count('alerts',notices.hidden?0:parseInt(notices.textContent,10));
+        const link=$('.layout-list [data-fl-notices-count]');
+        if(link){link.textContent=notices.textContent;link.hidden=notices.hidden;}
+      };
       new MutationObserver(update).observe(notices,{attributes:true,childList:true});update();
     }
     if(main&&params.get('show')){
@@ -229,7 +304,8 @@
       fallback.innerHTML='<span class="fl-person-name"></span><a class="fl-person-change" href="./">'+t('Home','Inicio')+'</a>';
       fallback.firstChild.textContent=person()||t('User','Usuario');host.append(fallback);
     }
-    if($('#theme-toggle'))$('#theme-toggle').hidden=true;
+    const oldTheme=$('#theme-toggle');
+    if(oldTheme){oldTheme.hidden=true;oldTheme.id='tool-theme-toggle';}
     html.dataset.flShell='';doc.body.classList.add('fl-app','layout-tool');
     if(read('fl-sidebar')==='collapsed')html.dataset.flSidebar='collapsed';
     doc.body.prepend(source.querySelector('.fl-icon-sprite'),sidebar,source.querySelector('#fl-scrim'),bar,source.querySelector('#fl-tabbar'));

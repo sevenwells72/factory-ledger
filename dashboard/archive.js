@@ -7,6 +7,7 @@
   'use strict';
 
   const PREF = 'fl-show-archived:';
+  const label = (en, es) => root.FLLayout ? root.FLLayout.t(en, es) : en + ' / ' + es;
   const OWNER = 'Michael';
   const ICON_ARCHIVE = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.5" d="M2 3.5h12v3H2zM3 6.5v6h10v-6M6.5 9h3"/></svg>';
   const ICON_RESTORE = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.5" d="M3 8a5 5 0 1 0 1.5-3.5M3 2.5v3h3"/></svg>';
@@ -29,10 +30,10 @@
   function errorText(status, body) {
     const detail = body && (body.detail || body.error_detail);
     if (detail && typeof detail === 'object' && detail.message) {
-      return detail.message_es ? `${detail.message} / ${detail.message_es}` : detail.message;
+      return detail.message_es ? label(detail.message, detail.message_es) : detail.message;
     }
     if (typeof detail === 'string') return `HTTP ${status}: ${detail}`;
-    return `HTTP ${status}: request failed. Nothing changed. / No se cambió nada.`;
+    return label(`HTTP ${status}: request failed. Nothing changed.`, `HTTP ${status}: No se cambió nada.`);
   }
 
   function withArchivedQuery(path, show) {
@@ -49,16 +50,16 @@
     const name = esc(item.name);
     let html = item.archived ? tag() : '';
     if (item.archived) {
-      html += `<button type="button" class="archive-row-btn archive-restore" data-archive-restore="${item.product_id}" data-archive-name="${name}" title="Unarchive / Restaurar" aria-label="Unarchive ${name} / Restaurar">${ICON_RESTORE}</button>`;
+      html += `<button type="button" class="archive-row-btn archive-restore" data-archive-restore="${item.product_id}" data-archive-name="${name}" title="${label('Unarchive','Restaurar')}" aria-label="${label('Unarchive','Restaurar')} ${name}">${ICON_RESTORE}</button>`;
     } else {
-      html += `<button type="button" class="archive-row-btn" data-archive-one="${item.product_id}" data-archive-name="${name}" title="Archive / Archivar" aria-label="Archive ${name} / Archivar">${ICON_ARCHIVE}</button>`;
+      html += `<button type="button" class="archive-row-btn" data-archive-one="${item.product_id}" data-archive-name="${name}" title="${label('Archive','Archivar')}" aria-label="${label('Archive','Archivar')} ${name}">${ICON_ARCHIVE}</button>`;
     }
     return html;
   }
 
   function rowCheckbox(listKey, item, canArchive) {
     if (!canArchive || item.archived || item.product_id == null) return '';
-    return `<input type="checkbox" class="archive-select" data-archive-list="${esc(listKey)}" data-product-id="${item.product_id}" data-archive-name="${esc(item.name)}" aria-label="Select ${esc(item.name)} / Seleccionar">`;
+    return `<input type="checkbox" class="archive-select" data-archive-list="${esc(listKey)}" data-product-id="${item.product_id}" data-archive-name="${esc(item.name)}" aria-label="${label('Select','Seleccionar')} ${esc(item.name)}">`;
   }
 
   function rowClass(item) { return item.archived ? ' archived-row' : ''; }
@@ -80,9 +81,9 @@
   function toolbar(listKey) {
     const on = showArchived(listKey);
     let html = `<div class="archive-toolbar" data-archive-toolbar="${esc(listKey)}">`;
-    html += `<label class="archive-toggle"><input type="checkbox" data-archive-toggle="${esc(listKey)}"${on ? ' checked' : ''}> Show archived / Mostrar archivados</label>`;
+    html += `<label class="archive-toggle"><input type="checkbox" data-archive-toggle="${esc(listKey)}"${on ? ' checked' : ''}> ${label('Show archived','Mostrar archivados')}</label>`;
     if (canArchive()) {
-      html += `<button type="button" class="btn-sm archive-bulk-btn" data-archive-bulk="${esc(listKey)}" disabled>Archive selected / Archivar seleccionados</button>`;
+      html += `<button type="button" class="btn-sm archive-bulk-btn" data-archive-bulk="${esc(listKey)}" disabled>${label('Archive selected','Archivar seleccionados')}</button>`;
     }
     return html + '</div>';
   }
@@ -96,8 +97,9 @@
       overlay.className = 'archive-confirm-overlay';
       overlay.innerHTML = `<div class="archive-confirm" role="dialog" aria-modal="true" aria-labelledby="archive-confirm-text">
         <p id="archive-confirm-text"><strong>${esc(text.en)}</strong><br><span lang="es">${esc(text.es)}</span></p>
-        <div class="archive-confirm-actions"><button type="button" class="btn-sm" data-archive-cancel>Cancel / Cancelar</button>
+        <div class="archive-confirm-actions"><button type="button" class="btn-sm" data-archive-cancel>${label('Cancel','Cancelar')}</button>
         <button type="button" class="btn-sm archive-confirm-ok" data-archive-ok>${esc(okLabel)}</button></div></div>`;
+      if (root.FLLayout) overlay.querySelector('#archive-confirm-text').textContent = label(text.en,text.es);
       const done = value => { overlay.remove(); doc.removeEventListener('keydown', onKey); resolve(value); };
       const onKey = event => { if (event.key === 'Escape') done(false); };
       overlay.addEventListener('click', event => {
@@ -122,7 +124,7 @@
 
   async function run(ids, names, restore, onDone, onError) {
     const ok = await confirmDialog(confirmText(names, restore),
-      restore ? 'Unarchive / Restaurar' : 'Archive / Archivar');
+      restore ? label('Unarchive','Restaurar') : label('Archive','Archivar'));
     if (!ok) return;
     try {
       await post(restore ? '/admin/products/unarchive' : '/admin/products/archive', ids);

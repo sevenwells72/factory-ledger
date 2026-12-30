@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
-<head><script src="dashboard-runtime.js?v=8"></script><script src="layout.js?v=1"></script><script defer src="save-feedback.js?v=2"></script><script defer src="update-notice.js?v=1"></script>
+<head><script src="dashboard-runtime.js?v=8"></script><script src="layout.js?v=1"></script><script defer src="save-feedback.js?v=2"></script><script defer src="update-notice.js?v=2"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Factory Ledger — Lot Traceability</title>
@@ -549,14 +549,14 @@ function showSupplierOptions(result) {
   if(!result.lots.length)return;
   const list=document.createDocumentFragment();
   const label=document.createElement('div');label.className='search-group-label';
-  label.textContent='Matching lots / Lotes que coinciden';list.append(label);
+  label.textContent=(globalThis.FLLayout?.t('Matching lots','Lotes que coinciden')??'Matching lots / Lotes que coinciden');list.append(label);
   for(const lot of result.lots){
     const option=document.createElement('button');option.type='button';option.className='search-item';
     option.style.cssText='width:100%;color:inherit;text-align:left;background:transparent;white-space:normal';
     option.textContent=(lot.internal?'':lot.supplier_lot_code+' → ')+lot.lot_code+' · '+lot.product_name;
     option.onclick=()=>selectLot(lot.lot_code,lot.product_id);list.append(option);
   }
-  if(result.more)list.append('Narrow your search / Precisa la búsqueda');
+  if(result.more)list.append((globalThis.FLLayout?.t('Narrow your search','Precisa la búsqueda')??'Narrow your search / Precisa la búsqueda'));
   if(!dropdown.querySelector('.lot-code'))dropdown.replaceChildren();
   dropdown.prepend(list);dropdown.classList.add('open');
 }
@@ -589,7 +589,7 @@ async function filterLots(q) {
     const result=await supplierOptions(q);
     if(generation===lookupGeneration && searchInput.value.trim()===q)showSupplierOptions(result);
   }catch{
-    if(generation===lookupGeneration)dropdown.append(' Supplier search unavailable. Retry. / Búsqueda de proveedor no disponible. Intenta de nuevo.');
+    if(generation===lookupGeneration)dropdown.append((globalThis.FLLayout?.t(' Supplier search unavailable. Retry.','Búsqueda de proveedor no disponible. Intenta de nuevo.')??' Supplier search unavailable. Retry. / Búsqueda de proveedor no disponible. Intenta de nuevo.'));
   }
 }
 
@@ -634,7 +634,7 @@ async function runTrace() {
     let result;
     try{result=await supplierOptions(original);}catch{
       if(searchInput.value.trim()!==original||selectedProductId)return;
-      note.textContent='Supplier search unavailable. Checking our lot number only. / Búsqueda del proveedor no disponible. Solo se busca nuestro número de lote.';
+      note.textContent=(globalThis.FLLayout?.t('Supplier search unavailable. Checking our lot number only.','Búsqueda del proveedor no disponible. Solo se busca nuestro número de lote.')??'Supplier search unavailable. Checking our lot number only. / Búsqueda del proveedor no disponible. Solo se busca nuestro número de lote.');
       result={lots:[]};
     }
     if(searchInput.value.trim()!==original||selectedProductId)return;
@@ -642,7 +642,7 @@ async function runTrace() {
     const choices=new Map(exact.map(l=>[l.lot_id,l]));
     if(choices.size>1 || (result.more && exact.length===result.lots.length)){
       ++lookupGeneration;dropdown.replaceChildren();
-      showSupplierOptions({lots:[...choices.values()],more:result.more});setStatus('error','Choose the correct lot. / Elige el lote correcto.');return;
+      showSupplierOptions({lots:[...choices.values()],more:result.more});setStatus('error',(globalThis.FLLayout?.t('Choose the correct lot.','Elige el lote correcto.')??'Choose the correct lot. / Elige el lote correcto.'));return;
     }
     if(exact.length){lotCode=exact[0].lot_code;selectLot(lotCode,exact[0].product_id);}
   }

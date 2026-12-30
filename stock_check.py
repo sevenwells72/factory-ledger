@@ -68,12 +68,15 @@ def _stock(cur, products, lots=None):
     rows, held_ids = cur.fetchall(), set(held_lot_ids(cur))
     regular_outputs = set(kosher_oats.regular_output_ids(cur))
     usable, held = defaultdict(lambda: defaultdict(float)), defaultdict(float)
+    held_details = []
     for row in rows:
         lb = float(row['lb'])
         if lots is not None:
             lots[row['product_id']].append({
                 'code': row['lot_code'], 'lb': lb, 'held': row['lot_id'] in held_ids,
                 'received_at': row['received_at'], 'tier': row['kosher_tier']})
+            if row['lot_id'] in held_ids:
+                held_details.append((row['lot_id'], lots[row['product_id']][-1]))
         if row['lot_id'] in held_ids and lb > 0:
             held[row['product_id']] += lb
             continue
@@ -81,6 +84,8 @@ def _stock(cur, products, lots=None):
         if row['lot_id'] in regular_outputs:
             kind = 'regular_output'
         usable[row['product_id']][kind] += lb
+    if held_details:
+        lot_holds.flag_pairs(cur, held_details)
     return usable, held
 
 
@@ -293,6 +298,9 @@ def _overview(api, cur, products, formulas, needs, owed, usable, held, lots, ord
     ids = {pid for pid, p in products.items() if p['type'] in ('ingredient', 'finished', 'batch')
            and not p.get('is_service')}
     deliveries = _deliveries(cur, {pid for pid in ids if products[pid]['type'] == 'ingredient'})
+    # Configuration is only a hint for exceptional pallet sizes. It never selects the rows.
+    panels = {name: panel.get('id') for panel in (api._load_dashboard_config() or {}).get('finished_goods_panels', [])
+              for name in panel.get('skus', [])}
     catalog = []
     for pid in sorted(ids, key=lambda i: products[i]['name'].casefold()):
         p = products[pid]
@@ -304,7 +312,8 @@ def _overview(api, cur, products, formulas, needs, owed, usable, held, lots, ord
             family = api._production_family_from_name(products[parent]['name'])
         catalog.append({
             'product_id': pid, 'name': p['name'], 'sku': p['odoo_code'], 'kind': p['type'],
-            'family': family, 'archived': p['active'] is False, 'case_size_lb': p['case_size_lb'],
+            'family': family, 'panel': panels.get(p['name']), 'archived': p['active'] is False,
+            'case_size_lb': p['case_size_lb'] or p.get('default_case_weight_lb'),
             'parent': parent, 'recipe': recipe, 'batch_lb': needs.output(p) if recipe else None,
             'on_hand_lb': round(sum(usable.get(pid, {}).values()), 4),
             'held_lb': round(held.get(pid, 0), 4), 'lots': lots.get(pid, []),
