@@ -1,9 +1,9 @@
 # Change Log
 
 ## 2026-12-30 11:33 — Preview the grouped dashboard, Home and Stock (#513)
-- **File(s) changed:** `dashboard/`, `stock_check.py`, `tests/`, `docs/design/`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`
-- **What changed:** Added an opt-in layout with grouped navigation, a calendar and language switch, Home checks and recent production, four Stock views and Arturo’s floor shortcuts. Extended the existing To make read with optional stock details. Updated design guidance, route coverage and browser tests. Fixed a pickup test that mistook a date for a price. Verified narrow screens and gave Spanish Stock filters a full row on phones.
-- **Why:** Michael approved a redesign exception so staff can see shortages and buying needs and get to existing tasks directly. The classic layout stays on by default. No database or posting changes.
+- **File(s) changed:** `dashboard/`, `main.py`, `stock_check.py`, `netlify.toml`, `tests/`, `docs/design/`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`
+- **What changed:** Added grouped navigation, calendar, language switch, Home checks and production by family, four Stock views and Arturo’s floor shortcuts. Added a shared layout default and URL preview. Keep late or undated purchase orders visible beside warnings, keep held and negative inventory visible, and open the full sales board overdue count. Extended read queries, updated design guidance and tests, and checked bilingual previews with a synthetic catalog. Fixed a pickup test that mistook a date for a price.
+- **Why:** Michael approved a redesign exception so staff can see shortages and buying needs and reach existing tasks directly. Classic stays on by default. No database or posting changes.
 
 ---
 
