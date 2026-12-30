@@ -87,6 +87,10 @@ async function capture(device,lang,theme){
     assert.equal(await page.locator('.stock-views [aria-pressed=true]').getAttribute('data-view'),mobile?'follow':'fill');
     for(const view of ['fill','buy','follow','all']){
       await page.locator('.stock-views [data-view='+view+']').click();
+      if(view==='all'&&width<=520){
+        const family=page.locator('.stock-tools select').last();
+        assert.ok((await family.boundingBox()).width>width*0.7,'Family filter needs room for Spanish');
+      }
       await shot(view);
     }
     assert.equal(await page.locator('.stock-grid tbody tr').count(),catalog.length);

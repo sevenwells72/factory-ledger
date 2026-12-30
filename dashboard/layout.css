@@ -146,7 +146,7 @@ html[data-layout=new] {
   & .stock-tools :is(input:not([type=checkbox]),select) {flex:1 1 150px;max-width:100%}
   & .stock-tools input[type=search] {flex:2 1 260px}
   @media(max-width:520px) {
-    & .stock-tools select {flex-basis:100%;width:100%}
+    & #tab-stock .stock-tools select {flex:1 0 100%;width:100%;white-space:nowrap}
   }
   & .stock-tools details[open] {flex-basis:100%}
   & .stock-body:not(:has(.stock-tools details[open])) .stock-admin {display:none}

@@ -2,7 +2,7 @@
 
 ## 2026-12-30 11:33 — Preview the grouped dashboard, Home and Stock (#513)
 - **File(s) changed:** `dashboard/`, `stock_check.py`, `tests/`, `docs/design/`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`
-- **What changed:** Added an opt-in layout with grouped navigation, a calendar and language switch, Home checks and recent production, four Stock views and Arturo’s floor shortcuts. Extended the existing To make read with optional stock details. Updated design guidance, route coverage and browser tests. Fixed a pickup test that mistook a date for a price.
+- **What changed:** Added an opt-in layout with grouped navigation, a calendar and language switch, Home checks and recent production, four Stock views and Arturo’s floor shortcuts. Extended the existing To make read with optional stock details. Updated design guidance, route coverage and browser tests. Fixed a pickup test that mistook a date for a price. Verified narrow screens and gave Spanish Stock filters a full row on phones.
 - **Why:** Michael approved a redesign exception so staff can see shortages and buying needs and get to existing tasks directly. The classic layout stays on by default. No database or posting changes.
 
 ---
