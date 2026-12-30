@@ -25,7 +25,7 @@ async function run(first,post,search='?order=7'){
 
 test('the page loads its script, never writes HTML, and is reached from the order page and the Ready check',()=>{
  assert.match(read('pallets.html'),/<script defer src="pallets\.js\?v=\d+"/);assert.doesNotMatch(read('pallets.js'),/innerHTML/);
- assert.match(read('pallets.html'),/<script defer src="update-notice\.js\?v=1"><\/script>/);assert.match(read('pallets.html'),/href="index\.html"/);
+ assert.match(read('pallets.html'),/<script defer src="update-notice\.js\?v=2"><\/script>/);assert.match(read('pallets.html'),/href="index\.html"/);
  assert.match(read('ready-check.js'),/pallets\.html\?order='\+o\.id/);assert.match(read('dashboard.js'),/pallets\.html\?order=/);
 });
 test('the order, the comparison in words and the pallets are shown',async()=>{

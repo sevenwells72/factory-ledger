@@ -35,7 +35,9 @@ test('dashboard search labels a held lot ON HOLD',()=>{
   const source=fs.readFileSync('dashboard/shell.js','utf8');
   const label=source.match(/\(data\.lots\|\|\[\]\)\.map\(l=>\(\{type:'lot',id:l\.product_id,name:l\.lot_code,label:([^}]+)\}\)\)/);
   assert.ok(label,'the lot result label is built in one place');
-  const build=vm.runInNewContext('(l=>'+label[1]+')');
+  const build=vm.runInNewContext('(l=>'+label[1]+')',{t:en=>en});
+  const spanish=vm.runInNewContext('(l=>'+label[1]+')',{t:(en,es)=>es});
+  assert.equal(spanish({lot_code:'TEST',product_name:'Granola',on_hold:true,hold_possible:true}),'Lote: TEST — Granola — RETENIDO (solo posible)');
   assert.equal(build({lot_code:'B261208-004',product_name:'Sunshine Granola',on_hold:true}),'Lot: B261208-004 — Sunshine Granola — ON HOLD');
   assert.equal(build({lot_code:'B261207-001',product_name:'Sunshine Granola'}),'Lot: B261207-001 — Sunshine Granola');
 });

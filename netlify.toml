@@ -21,3 +21,9 @@
   [headers.values]
     Cache-Control = "public, max-age=300"
     X-Content-Type-Options = "nosniff"
+
+# Always read the shared dashboard default from the current publish.
+[[headers]]
+  for = "/layout-default.js"
+  [headers.values]
+    Cache-Control = "no-store, must-revalidate"

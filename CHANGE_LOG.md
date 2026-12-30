@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-30 11:33 — Preview the grouped dashboard, Home and Stock (#513)
+- **File(s) changed:** `dashboard/`, `main.py`, `stock_check.py`, `netlify.toml`, `tests/`, `docs/design/`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`
+- **What changed:** Added grouped navigation, calendar, language switch, Home checks and production by family, four Stock views and Arturo’s floor shortcuts. Added a shared layout default and URL preview. Keep late or undated purchase orders visible beside warnings, keep held and negative inventory visible, and open the full sales board overdue count. Extended read queries, updated design guidance and tests, and checked bilingual previews with a synthetic catalog. Fixed a pickup test that mistook a date for a price.
+- **Why:** Michael approved a redesign exception so staff can see shortages and buying needs and reach existing tasks directly. Classic stays on by default. No database or posting changes.
+
+---
+
 ## 2026-12-29 12:37 — Review customer PO products, weights and prices before creating orders (#512)
 - **File(s) changed:** `dashboard/dashboard.css`, `dashboard/dashboard.js`, `dashboard/index.html`, `dashboard/intake-logic.js`, `dashboard/office.html`, `dashboard/office.js`, `docs/ARCHITECTURE-MAP.md`, `docs/design/audit/pr-screenshots/customer-po/change-1440.png`, `docs/design/audit/pr-screenshots/customer-po/review-1440.png`, `docs/design/audit/pr-screenshots/customer-po/review-390.png`, `docs/process/WORK-QUEUE.md`, `main.py`, `tests/test_bill_of_lading_ui.js`, `tests/test_er_intake_logic.js`, `tests/test_office_tickets.py`, `tests/test_office_ui.js`, `tests/test_order_create_review.js`, `tests/test_orders_list_ui.js`, `tests/test_ready_from_pallets_ui.js`, `tests/test_ready_short_approval_ui.js`, `tests/test_reprint_papers_ui.js`, `tests/test_update_notice.js`, `tests/visual/run-customer-po.mjs`, `tests/visual/run-integrated-intake.mjs`
 - **What changed:** Prefill one clear product for confirmation, show the original PO and calculated weight and price, and require approval per included line. Carry the reviewed values into the Office draft and remember customer wording on Record. Added screenshots and tests.

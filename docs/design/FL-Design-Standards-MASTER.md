@@ -25,7 +25,7 @@ Five extraction threads processed Apple HIG pages in parallel and each assigned 
 ### NAV-001 — Get people directly to the task; the entry screen shows status at a glance and offers one-tap access to the most frequent actions
 - **Rule:** The interface stays out of the way. No splash, onboarding wall, or preamble between opening the app and working. Design for sessions as short as one minute: on open, the user sees what needs attention and can start their most common task in one tap. Where the platform offers entry shortcuts (home-screen quick actions, pinned dashboard tiles, bookmarkable deep links), expose the top 2–4 tasks there.
 - **Meaning:** People use an operational tool to get something done and leave; every screen between them and the task is friction.
-- **Factory Ledger:** Mobile home: today's status strip + big buttons for Receive / Pack / Ship / Log Coconut. Desktop: dashboard opens to Today So Far with direct links to open SOs and expected receipts. Deep links so a WhatsApp message can open a specific SO (see SEARCH-008).
+- **Factory Ledger:** Home opens with Needs attention, Production and two Stock counts. Today leads the last two production days. Combine intervening days without production on one line. Show family totals in the family colors and keep pounds, batches, pans and cases separate. Show individual products under View details. Arturo’s tablet and phone start with Pack, Make, Ship and Receive, then Count, Adjust and Found inventory, followed by Orders to ship, What to pack next and Recorded today. Entry shortcuts open the existing forms.
 - **Platform:** Both (Mobile primary) · **Importance:** High · **Type:** Strong recommendation
 - **Audit:** From a cold open, how many taps to the most frequent task for each role? Is anything shown before the user can act that isn't required?
 - **Sources:** M2 NAV-001 · Related: NOTIFY-011
@@ -47,7 +47,7 @@ Five extraction threads processed Apple HIG pages in parallel and each assigned 
 - **Sources:** M2 NAV-003 + C LAYOUT-002 (view-heading clause)
 
 ### NAV-004 — Tabs and segmented controls switch between related views of one subject; primary navigation moves between sections
-- **Rule:** Use a tab strip or segmented control only to divide closely related views of the same record, dataset, or task. Move between separate areas of the system with primary navigation (sidebar/main tabs on desktop; bottom tab bar on mobile). On desktop, switch views inside the main content area with a tab view; reserve segmented controls for toolbars, filter bars, and side panels, where they read as a local filter.
+- **Rule:** The dashboard uses grouped sidebar navigation on desktop and a drawer on smaller screens. The selected group opens on arrival. Opening a group closes its neighbor. Keep positive counts on closed groups and the collapsed rail. The shared bar contains search, Record entry, today’s calendar, language and the person menu with theme choice. Show one language at a time. Preserve existing addresses, including links from email.
 - **Meaning:** A tab strip signals enclosure — everything inside is about the same thing. Using it to hop between unrelated areas hides the app's structure and breaks back-navigation expectations; a small segmented control in the content area reads as a filter, not a section change.
 - **Factory Ledger:** SO detail: Lines · Allocations · Shipments · History → tabs. "Open | Allocated | Shipped" views of one order list → segmented. Receiving, Packing, Shipping, Trace, Reports → primary navigation, never a tab strip or segmented control. "Day | Week | Month" in the Production Board toolbar → segmented.
 - **Platform:** Both · **Importance:** High · **Type:** Strong recommendation
@@ -63,9 +63,9 @@ Five extraction threads processed Apple HIG pages in parallel and each assigned 
 - **Sources:** C NAV-002
 
 ### NAV-006 — Tab and segment labels are short, predictive nouns in Title Case
-- **Rule:** Label each tab or segment with a noun or short noun phrase that lets users predict the contents or state before selecting it. Verbs belong on buttons; a verb is acceptable only when the pane *is* an action ("Receive").
+- **Rule:** Label each tab or segment with a noun or short noun phrase that lets users predict the contents or state before selecting it. Verbs belong on buttons; a verb is acceptable only when the pane *is* an action ("Receive"). The dashboard uses More for secondary destinations and full questions on Stock buttons so staff can identify the decision each view supports.
 - **Meaning:** Nouns say "show me this"; verbs imply something will run. A good label removes trial-and-error clicking.
-- **Factory Ledger:** "Lots | SKUs," not "Show Lots | Show SKUs." "Day | Week," not "View Day." "Allocations," "Trace" — never "More," "Other," "Info."
+- **Factory Ledger:** Use short labels like Lots and SKUs where they are clear. Keep all four Stock views together. Default to Can I fill my orders? for office users and Follow each product for Arturo.
 - **Platform:** Both · **Importance:** Medium · **Type:** Strong recommendation
 - **Audit:** Can a first-time user say what's behind each tab/segment from its label alone, and are all labels nouns?
 - **Sources:** C NAV-003 + B ACTION-017
@@ -138,12 +138,12 @@ Five extraction threads processed Apple HIG pages in parallel and each assigned 
 - **Audit:** Pick any control type — does it look and behave the same on every screen? Are there two different patterns for the same job?
 - **Sources:** M2 LAYOUT-002 · Instances: FEEDBACK-005, INPUT-013, ACTION-006, DATA-007
 
-### LAYOUT-003 — The layout adapts to size, orientation, text size, and label length while staying recognizable; destinations and positions don't change across platforms
-- **Rule:** Define behavior for compact (phone-width) and regular (tablet/desktop) sizes, both orientations, large text, and longer localized labels (Spanish runs ~20–30% longer). Across all of these, the same elements stay in recognizably the same places. Top-level destinations are identical in name and order on the desktop sidebar and the mobile tab bar (the tab bar carries the 4–5 most-used floor destinations plus "More"). Transitions use natural motion so users can follow what moved, appeared, or closed.
+### LAYOUT-003 — Adapt navigation and content to the person, screen and orientation
+- **Rule:** Keep the same groups in the sidebar and drawer for office users. Arturo has a shorter sidebar. On his tablet and phone use Home, Stock, Orders, Alerts and More along the bottom with Production in More. Keep actions at least 48 CSS pixels high. Support both orientations and Spanish labels without horizontal scrolling. The menu never grants access.
 - **Meaning:** Someone who learned the desktop should not be lost on the phone; rotating a device or narrowing a window shouldn't scramble the screen.
-- **Factory Ledger:** Lot detail: phone = single column; tablet landscape = two columns; desktop = table + side panel. Nav order Orders · Receiving · Production · Shipping · Trace everywhere. A record's status chip in the same relative spot on both platforms. Buttons and headers accommodate Spanish labels.
+- **Factory Ledger:** Stack Stock rows with their field labels on narrow screens. Use buttons for kind and family on computers and tablets. Hide zero balances by default and keep holds and negative balances visible. Let the last row scroll above the bottom menu. Keep search, filter and lot controls reachable.
 - **Platform:** Both · **Importance:** Critical · **Type:** Hard rule
-- **Audit:** Does this screen render correctly and recognizably at phone, tablet, and desktop widths, in both orientations, with large text and Spanish labels? Are top-level destinations identical in name and order on desktop and mobile?
+- **Audit:** Check both languages and themes on a computer, a tablet in each orientation and a phone. Verify menu contents for each person, including Michael’s Week and Join suppliers.
 - **Sources:** M2 LAYOUT-003 + D LAYOUT-008 + D NAV-002 · Related: ACCESS-001, LAYOUT-013, LAYOUT-014
 
 ### LAYOUT-004 — Establish a clear visual hierarchy: the most important information gets room and is apparent at a glance; nonessential detail goes elsewhere
@@ -277,7 +277,7 @@ Five extraction threads processed Apple HIG pages in parallel and each assigned 
 ### LAYOUT-020 — Never move content under the user
 - **Rule:** Don't change layout, reorder items, or resize elements while the user is viewing or interacting, unless it is a direct response to their explicit action. Background refreshes must not shift items the user may be about to tap: buffer live updates ("3 new entries — tap to refresh") or append without shifting visible rows.
 - **Meaning:** Layout shifts cause mis-taps and lost place; in a ledger a mis-tap is a wrong transaction.
-- **Factory Ledger:** If the lot list auto-refreshes while Arturo is choosing a lot to consume, a new row inserting at the top moves his target and he consumes the wrong lot. Same for the Recent Entries feed and Today So Far tile.
+- **Factory Ledger:** If the lot list auto-refreshes while Arturo is choosing a lot to consume, a new row inserting at the top moves his target and he consumes the wrong lot. Same for the Recent Entries feed and Production card.
 - **Platform:** Both (Critical on Mobile) · **Importance:** Critical · **Type:** Hard rule
 - **Audit:** Can any background refresh or async load move, reorder, or resize an item the user is about to tap?
 - **Sources:** C LAYOUT-003 · Constrains: FEEDBACK-007, FEEDBACK-010
@@ -669,7 +669,7 @@ Five extraction threads processed Apple HIG pages in parallel and each assigned 
 ### FEEDBACK-007 — Refresh data automatically without shifting content under the user; offer manual refresh; show last-updated time where staleness could cause a wrong transaction
 - **Rule:** Keep operational lists current without user action (push or polling), but never move items the user may be about to tap (LAYOUT-020) — buffer updates behind a "N new — tap to refresh" cue or append without shifting. Provide manual refresh (pull-down on mobile, button/shortcut on desktop). If the refresh control has a label, use it for value ("Updated 2 min ago"), not instructions.
 - **Meaning:** In a multi-user system, stale views cause duplicate or conflicting transactions; users shouldn't be responsible for every update, but a refresh that moves their target causes a wrong entry.
-- **Factory Ledger:** SO lists, Expected Receipts, Today So Far, and the production board stay in sync between Luz and Arturo. "Last synced 3:42 PM" so a user on flaky Wi-Fi knows how fresh the data is.
+- **Factory Ledger:** SO lists, Expected Receipts, Home, and the production board stay in sync between Luz and Arturo. "Last synced 3:42 PM" so a user on flaky Wi-Fi knows how fresh the data is.
 - **Platform:** Both · **Importance:** High · **Type:** Strong recommendation
 - **Audit:** Does every operational list update without manual action, without displacing on-screen items? Is last-sync time visible where staleness could cause a wrong transaction?
 - **Sources:** M1 FEEDBACK-007 (expanded by C LAYOUT-003) · Related: DATA-012
@@ -1045,7 +1045,7 @@ Five extraction threads processed Apple HIG pages in parallel and each assigned 
 ### ACCESS-008 — Meet WCAG AA contrast (4.5:1 body, 3:1 large text) in light, dark, and increased-contrast modes, including under overlays and on colored fills
 - **Rule:** Avoid color pairs colorblind users can't separate (red/green of similar luminance). Content that scrolls under translucent bars is legible at rest. Text on images or busy backgrounds gets bold weight or a backing shape, not a shadow. Button labels contrast with both the button fill and surrounding content — on already-colorful content, prefer neutral label colors. If legibility fails, fix in order: larger size, more contrast, a more legible typeface.
 - **Meaning:** Low contrast is the most common legibility failure and the easiest to measure.
-- **Factory Ledger:** Status chip text on colored fills meets AA in both modes; "Today So Far" numbers on tinted tiles; text over scanned-label photos gets a backing shape; on status-colored order cards, button text stays neutral.
+- **Factory Ledger:** Status chip text on colored fills meets AA in both modes; Production numbers on tinted tiles; text over scanned-label photos gets a backing shape; on status-colored order cards, button text stays neutral.
 - **Platform:** Both · **Importance:** Critical · **Type:** Hard rule
 - **Audit:** Does every text/icon element meet the contrast target in light, dark, and high-contrast modes, including over overlays, images, and colored fills?
 - **Sources:** D ACCESS-003 + B ACCESS-001 · Related: LAYOUT-008
@@ -1159,7 +1159,7 @@ Five extraction threads processed Apple HIG pages in parallel and each assigned 
 ### NOTIFY-011 — Important information is findable on app entry, independent of any transient channel
 - **Rule:** Never let a notification, badge, toast, or sound be the only way to learn something important. The home/dashboard surfaces it.
 - **Meaning:** Users disable notifications, miss banners, or share devices; the app is the source of truth for "what needs attention."
-- **Factory Ledger:** Today So Far / dashboard shows open holds, overdue receipts, missed pickups, and failed syncs even if every push was ignored.
+- **Factory Ledger:** Show a large Home tile for each positive check. Only fresh, successful zero counts fold into the expandable clear line. A failed check stays visible with a load error, even after a previous zero. Pending and stale checks never count as clear. Show product shortages and ingredients to order now or check in Stock. An undated or past-due purchase order cannot clear a buying warning. Keep the existing Low stock proposal and approval page reachable from buying.
 - **Platform:** Both · **Importance:** High · **Type:** Hard rule
 - **Audit:** With all notifications disabled, can a user discover every pending attention item within one screen of opening the app?
 - **Sources:** M1 NOTIFY-011 · Related: NAV-001
@@ -1279,7 +1279,7 @@ Five extraction threads processed Apple HIG pages in parallel and each assigned 
 ### CHART-002 — Keep charts simple and reveal detail progressively
 - **Rule:** Don't pack every series in. Offer levels of detail or subsets the user can choose; interactive charts start with a simple default and offer richer modes.
 - **Meaning:** A first-time viewer should read the main point in 3 seconds.
-- **Factory Ledger:** Today So Far tile shows one number and a sparkline; tapping opens the full chart with per-item breakdown and date range controls.
+- **Factory Ledger:** Production card shows one number and a sparkline; tapping opens the full chart with per-item breakdown and date range controls.
 - **Platform:** Both · **Importance:** High · **Type:** Strong recommendation
 - **Audit:** Can a first-time viewer read the chart's main point in 3 seconds, with more detail available on demand?
 - **Sources:** A CHART-002 · Related: NAV-012

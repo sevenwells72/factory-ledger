@@ -617,6 +617,7 @@
     'supplies-inventory-error',
     'supply-requests-error',
     'today-tile',
+    'stock-overview',
     'dispatchAttention',
   ]);
 
@@ -920,6 +921,7 @@
       const m = String(d.getMonth() + 1).padStart(2, '0');
       return `month=${y}-${m}`;
     }
+    if (globalThis.FLLayout) return 'days=31';
     const days = 5;
     const offset = state.calendarOffset * days;
     if (offset === 0) return `days=${days}`;
@@ -943,7 +945,7 @@
     if (state.calendarMode === 'month') {
       const now = new Date();
       const d = new Date(now.getFullYear(), now.getMonth() + state.calendarOffset, 1);
-      label.textContent = d.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+      label.textContent = globalThis.FLLayout ? d.toLocaleString(globalThis.FLLayout.locale(), {month:'long'}) : d.toLocaleString('en-US', { month: 'long', year: 'numeric' });
       toggleBtn.textContent = '5-Day View';
     } else {
       if (state.calendarOffset === 0) {
@@ -968,6 +970,22 @@
       const params = getCalendarParams();
       const data = await fetchAPI('/production?' + params, { headers });
       if (!latest()) return;
+      // Page back by production days, not calendar days. The API caps rolling
+      // reads at 31 days. Fetch whole earlier months only when needed.
+      if (globalThis.FLLayout && state.calendarMode === 'rolling') {
+        const today = plantToday();
+        let cursor = new Date(Date.parse(today) - 30 * 86400000);
+        const dates = new Map(data.days.map(d => [d.date, d]));
+        while (globalThis.FLLayout.home.recentDays([...dates.values()], today, state.calendarOffset).length < 3
+               && cursor.getUTCFullYear() >= 2026) {
+          const month = cursor.toISOString().slice(0, 7);
+          const page = await fetchAPI('/production?month=' + month, { headers });
+          if (!latest()) return;
+          page.days.forEach(d => dates.set(d.date, d));
+          cursor = new Date(Date.parse(month + '-01') - 86400000);
+        }
+        data.days = [...dates.values()];
+      }
       renderProductionCalendar(data, container);
       markRefreshed('production-error');
     } catch (e) {
@@ -979,6 +997,7 @@
 
   function renderProductionCalendar(data, container) {
     const days = data.days || [];
+    if (globalThis.FLLayout) return globalThis.FLLayout.home.production(days, plantToday(), state, container, productionTraceRow, updateProductionDaySelection, {getProductCategory,productionBatchCount,productionUnitCount});
     if (state.calendarMode === 'month') {
       container.classList.add('month-view');
     } else {
@@ -1077,6 +1096,7 @@
   }
 
   function productionDetailDate(day) {
+    if(globalThis.FLLayout)return globalThis.FLLayout.home.date(day.date,true);
     const parsed = new Date(`${day.date}T12:00:00`);
     if (Number.isNaN(parsed.getTime())) return day.date;
     return parsed.toLocaleDateString('en-US', {
@@ -1374,10 +1394,19 @@
     html += '</div>';
 
     html += '<div class="production-detail-grid">';
-    for (const family of model.summary.families) html += renderProductionDetailFamily(family);
+    if(model.trace) html+=model.trace();
+    else for (const family of model.summary.families) html += renderProductionDetailFamily(family);
     html += '</div>';
 
     detail.innerHTML = html;
+    if (model.trace && document.documentElement.lang === 'es') {
+      detail.querySelector('.production-detail-eyebrow').textContent='Detalle de producción';
+      const close=detail.querySelector('.production-detail-close');
+      close.ariaLabel=close.textContent='Cerrar';
+      detail.querySelector('.production-view-toggle').ariaLabel='Detalle de ingredientes';
+      detail.querySelector('[data-view=summary]').textContent='Resumen';
+      detail.querySelector('[data-view=full]').textContent='Trazabilidad completa';
+    }
     detail.classList.remove('hidden');
     applyProductionDetailView(detail, readProductionDetailView());
     detail.querySelectorAll('.production-view-toggle button').forEach(button => {
@@ -2523,7 +2552,7 @@
 
   function getFilteredOrders() {
     return state.ordersData.filter(order => {
-      // The server already picked exactly the orders behind the Dispatch review count.
+      // The server already picked exactly the orders behind the orders to check before shipping count.
       if (['all', 'dispatch_review'].includes(state.ordersTab)) return true;
       if (order.state !== (['closed', 'cancelled'].includes(state.ordersTab) ? state.ordersTab : 'open')) return false;
       // Card B27: a fully shipped order stays state 'open' until someone closes it, but its one status
@@ -2531,6 +2560,7 @@
       if (['open', 'ready_to_ship'].includes(state.ordersTab) && !SOList.workLeft(order)) return false;
       if (state.ordersTab === 'ready_to_ship' && !SOList.isReady(order)) return false;
       if (state.ordersTab === 'shipped' && SOList.workLeft(order)) return false;
+      if (globalThis.FLLayout && state.ordersTab === 'overdue') return order.overdue === true;
       if (state.ordersTab === 'overdue' && !(order.requested_ship_date < plantToday() && order.fulfillment !== 'shipped' && !order.nothing_to_ship)) return false;
       return true;
     });
@@ -2692,7 +2722,10 @@
     const dispatchReview = state.ordersTab === 'dispatch_review';
     if (dispatchReview) params.set('dispatch_review', 'true');
     else if (state.ordersTab !== 'all') params.set('state', ['closed', 'cancelled'].includes(state.ordersTab) ? state.ordersTab : 'open');
-    if (state.ordersTab === 'overdue') params.set('overdue_only', 'true');
+    if (state.ordersTab === 'overdue') {
+      params.set('overdue_only', 'true');
+      if (globalThis.FLLayout) params.set('complete_overdue', 'true');
+    }
     for (const [name, value] of Object.entries(ordersFilters())) if (value) params.set(name, value);
     const scope = state.ordersTab + ':' + params;
     if (scope !== state.ordersScope) {
@@ -2708,11 +2741,16 @@
       // A reload nobody asked for is dropped when the list came into use, or a tick was saved, while it loaded.
       if (quiet && (ordersListInUse() || writes !== (state.orderReadyWriteCount || 0))) { finishLoad('orders-error'); return; }
       // A server that does not know this filter would answer with its ordinary list.
-      if (dispatchReview && data.dispatch_review !== true) throw new Error('Dispatch review list unavailable');
+      if (dispatchReview && data.dispatch_review !== true) throw new Error('Orders to check before shipping unavailable');
       // Card B11: FL says whether Ready comes from the pallets (migration 130); each row draws from it.
       state.readyFromPallets = Boolean(data.ready_from_pallets);
       state.ordersData = (data.orders || []).map(order => ({ ...order, ready_from_pallets: state.readyFromPallets, readyInFlight: state.orderReadyWrites.has(String(order.order_id)) }));
       state.ordersCounts = counts;
+      // The two reads can straddle a shipment. Prefer the complete, unfiltered
+      // rows in front of the operator over a count taken a moment earlier.
+      if (globalThis.FLLayout && state.ordersTab === 'overdue' && !Object.values(ordersFilters()).some(Boolean)) {
+        state.ordersCounts.overdue = getFilteredOrders().length;
+      }
       state.ordersLoaded = true;
       markRefreshed('orders-error');
       // The whole dispatch list is the newest count there is, so the count always equals the rows.
@@ -2817,7 +2855,7 @@
     const container = document.getElementById('orders-table-container');
     const orders = getFilteredOrders();
     document.getElementById('orders-table-tools').replaceChildren();
-    const cap = state.ordersTab !== 'dispatch_review' && state.ordersData.length >= 200;
+    const cap = state.ordersTab !== 'dispatch_review' && !(globalThis.FLLayout && state.ordersTab === 'overdue') && state.ordersData.length >= 200;
     const refined = Object.values(ordersFilters()).some(Boolean);
     const summary = cap ? `Showing ${SOList.number(orders.length)} from the first 200 loaded orders. Search or filter to find more; tab counts include all orders.` : refined ? `Showing ${SOList.number(orders.length)} matching orders. Tab counts include all orders.` : '';
     document.getElementById('orders-refinement-summary').textContent = summary;
@@ -3222,7 +3260,7 @@
     if (messages[detail.error_code]) return messages[detail.error_code];
     // FL's own words for the newer refusals (person not allowed, reason missing, shipped part).
     if (typeof detail.message === 'string' && detail.message.trim()) return detail.message + (detail.message_es ? ' / ' + detail.message_es : '');
-    return (error?.status === 403 ? 'You cannot change this order. Luz, Miriam or Michael can. / No puedes cambiar este pedido. Luz, Miriam o Michael pueden hacerlo.' : 'The save was not confirmed. Refresh the order and check what was saved before trying again. / No se confirmó el cambio. Actualiza el pedido y revisa qué se guardó antes de intentarlo otra vez.');
+    return (error?.status === 403 ? (globalThis.FLLayout?.t('You cannot change this order. Luz, Miriam or Michael can.','No puedes cambiar este pedido. Luz, Miriam o Michael pueden hacerlo.')??'You cannot change this order. Luz, Miriam or Michael can. / No puedes cambiar este pedido. Luz, Miriam o Michael pueden hacerlo.') : (globalThis.FLLayout?.t('The save was not confirmed. Refresh the order and check what was saved before trying again.','No se confirmó el cambio. Actualiza el pedido y revisa qué se guardó antes de intentarlo otra vez.')??'The save was not confirmed. Refresh the order and check what was saved before trying again. / No se confirmó el cambio. Actualiza el pedido y revisa qué se guardó antes de intentarlo otra vez.'));
   }
 
   function setOrderDetailMessage(container, message, kind) {
@@ -3482,10 +3520,10 @@
       return answer;
     };
     const draft = await post(path, { client_source: 'dashboard', ...body }, true);
-    if (!draft || !draft.ticket || !draft.payload_hash) throw new Error('No draft came back. Refresh the order, check the line and prepare the change again. / No llegó el borrador. Actualiza el pedido, revisa la línea y vuelve a preparar el cambio.');
+    if (!draft || !draft.ticket || !draft.payload_hash) throw new Error((globalThis.FLLayout?.t('No draft came back. Refresh the order, check the line and prepare the change again.','No llegó el borrador. Actualiza el pedido, revisa la línea y vuelve a preparar el cambio.')??'No draft came back. Refresh the order, check the line and prepare the change again. / No llegó el borrador. Actualiza el pedido, revisa la línea y vuelve a preparar el cambio.'));
     const stop = (draft.blockers || [])[0] || (draft.warnings || []).find(w => w.requires_ack !== false);
     if (stop || draft.can_commit !== true) {
-      const error = new Error((stop && stop.message) || 'The change could not be prepared. Refresh the order and review the edited fields. / No se pudo preparar el cambio. Actualiza el pedido y revisa los campos que cambiaste.');
+      const error = new Error((stop && stop.message) || (globalThis.FLLayout?.t('The change could not be prepared. Refresh the order and review the edited fields.','No se pudo preparar el cambio. Actualiza el pedido y revisa los campos que cambiaste.')??'The change could not be prepared. Refresh the order and review the edited fields. / No se pudo preparar el cambio. Actualiza el pedido y revisa los campos que cambiaste.'));
       error.orderEditMessage = error.message;
       throw error;
     }
@@ -3513,7 +3551,7 @@
       }
     }
     if (!result || typeof result.receipt_number !== 'string' || !result.receipt_number || result.success === false || result.held) {
-      throw new Error('No receipt came back. Refresh the order and check the saved values before trying again. / No llegó el recibo. Actualiza el pedido y revisa los datos guardados antes de volver a intentarlo.');
+      throw new Error((globalThis.FLLayout?.t('No receipt came back. Refresh the order and check the saved values before trying again.','No llegó el recibo. Actualiza el pedido y revisa los datos guardados antes de volver a intentarlo.')??'No receipt came back. Refresh the order and check the saved values before trying again. / No llegó el recibo. Actualiza el pedido y revisa los datos guardados antes de volver a intentarlo.'));
     }
     return result;
   }
@@ -3567,13 +3605,13 @@
       const nextQty = !qtyInput || qtyInput.value === '' ? null : Number(qtyInput.value);
       const nextPrice = priceInput.value === '' ? null : Number(priceInput.value);
       if (nextQty != null && !(Number.isFinite(nextQty) && nextQty > 0)) return { error: 'Enter a quantity greater than zero.' };
-      if (nextPrice != null && !(Number.isFinite(nextPrice) && nextPrice >= 0)) return { error: 'The price is invalid. Enter zero or a positive number. / El precio no es válido. Escribe cero o un número positivo.' };
+      if (nextPrice != null && !(Number.isFinite(nextPrice) && nextPrice >= 0)) return { error: (globalThis.FLLayout?.t('The price is invalid. Enter zero or a positive number.','El precio no es válido. Escribe cero o un número positivo.')??'The price is invalid. Enter zero or a positive number. / El precio no es válido. Escribe cero o un número positivo.') };
       if (nextQty != null && beyondFourPlaces(qtyInput.value)) return { error: 'Pounds can have at most 4 decimal places.' };
       if (nextPrice != null && beyondFourPlaces(priceInput.value)) return { error: 'Price can have at most 4 decimal places.' };
       if (nextQty != null && nextQty !== Number(original.quantity_lb || 0)) body.quantity_lb = nextQty;
       const originalPrice = original.case_price == null ? null : Number(original.case_price);
       if (nextPrice !== originalPrice && !priceInput.disabled) {
-        if (nextPrice == null) return { error: 'The price cannot be blank. Enter the agreed price or restore the previous price. / Falta el precio. Escribe el precio acordado o recupera el anterior.' };
+        if (nextPrice == null) return { error: (globalThis.FLLayout?.t('The price cannot be blank. Enter the agreed price or restore the previous price.','Falta el precio. Escribe el precio acordado o recupera el anterior.')??'The price cannot be blank. Enter the agreed price or restore the previous price. / Falta el precio. Escribe el precio acordado o recupera el anterior.') };
         body.unit_price = nextPrice;
       }
       if (body.quantity_lb != null && dropsOrderLineRest(row, original, body.quantity_lb)) {
@@ -3640,7 +3678,7 @@
     if (added.error) return setOrderDetailMessage(container, added.error, 'error');
     const cancels = cancelled.cancels, newLines = added.lines;
     const total = lines.length + cancels.length + (newLines.length ? 1 : 0) + (header ? 1 : 0);
-    if (!total) return setOrderDetailMessage(container, 'Nothing was changed. Edit a field before saving or leave the form. / El pedido sigue igual. Cambia un campo para guardar o sal del formulario.', 'error');
+    if (!total) return setOrderDetailMessage(container, (globalThis.FLLayout?.t('Nothing was changed. Edit a field before saving or leave the form.','El pedido sigue igual. Cambia un campo para guardar o sal del formulario.')??'Nothing was changed. Edit a field before saving or leave the form. / El pedido sigue igual. Cambia un campo para guardar o sal del formulario.'), 'error');
 
     const button = container.querySelector('.order-save-btn');
     state.orderEditSaving = true;
@@ -4449,19 +4487,19 @@
     html += '<header class="order-detail-header so-case-summary"><div class="so-case-heading"><div>';
     html += `<h2 class="order-number">${escHtml(data.order_number || 'Sales order')}</h2>`;
     for (const link of data.balance_links || []) {
-      const label = link.is_balance ? 'Order for the remaining items / Pedido de artículos pendientes' : 'Original order / Pedido original';
-      const undone = link.undone ? ' · Split reversed / División anulada' : '';
+      const label = link.is_balance ? (globalThis.FLLayout?.t('Order for the remaining items','Pedido de artículos pendientes')??'Order for the remaining items / Pedido de artículos pendientes') : (globalThis.FLLayout?.t('Original order','Pedido original')??'Original order / Pedido original');
+      const undone = link.undone ? (globalThis.FLLayout?.t(' · Split reversed','División anulada')??' · Split reversed / División anulada') : '';
       html += `<p class="order-customer">${label} · <a href="${escHtml(link.href)}">${escHtml(link.order_number)}</a>${link.external_order_reference?' · '+escHtml(link.external_order_reference):''}${undone}</p>`;
     }
     if (data.customer) html += `<p class="order-customer">${escHtml(SOList.orderName(data))}</p>`;
     html += '</div><div class="so-case-actions">';
     if (data.confirmation_available && orderGrant('update_order_header')) {
-      html += '<a data-fl-write-ui class="btn-secondary" href="order-confirmation.html?order=' + encodeURIComponent(data.order_id) + '">Confirmation email / Correo de confirmación</a>';
+      html += '<a data-fl-write-ui class="btn-secondary" href="order-confirmation.html?order=' + encodeURIComponent(data.order_id) + '">'+(globalThis.FLLayout?.t('Confirmation email','Correo de confirmación')??'Confirmation email / Correo de confirmación')+'</a>';
     }
     // The "ready for pickup" email: only while the order is open, marked Ready and not fully shipped,
     // and not while a "Ready short" order waits for the office (nothing goes out until it chooses).
     if (data.confirmation_available && orderGrant('update_order_header') && data.state === 'open' && flag.ready && data.fulfillment !== 'shipped' && !shortWaiting) {
-      html += '<a data-fl-write-ui class="btn-secondary" href="order-confirmation.html?kind=pickup&amp;order=' + encodeURIComponent(data.order_id) + '">Ready for pickup email / Correo de listo para recoger</a>';
+      html += '<a data-fl-write-ui class="btn-secondary" href="order-confirmation.html?kind=pickup&amp;order=' + encodeURIComponent(data.order_id) + '">'+(globalThis.FLLayout?.t('Ready for pickup email','Correo de listo para recoger')??'Ready for pickup email / Correo de listo para recoger')+'</a>';
     }
     if (data.state === 'open' && data.fulfillment !== 'shipped') html += '<button type="button" data-fl-write-ui class="btn-secondary so-pick-sheet-btn" title="Opens a sheet to print and tape to the pallet: products and quantities left to ship, no prices.">Pick sheet</button>';
     // Pallet entry (card B28): its own page; only a record, nothing ships from there. Shown only when FL says pallet
@@ -6455,7 +6493,7 @@
     if (state.supplies.movedTo) {
       const box = document.createElement('div'); box.className = 'orders-empty';
       const link = document.createElement('a'); link.href = state.supplies.movedTo;
-      link.textContent = 'Supply requests are now Purchase requests / Ahora son Solicitudes de compra';
+      link.textContent = (globalThis.FLLayout?.t('Supply requests are now Purchase requests','Ahora son Solicitudes de compra')??'Supply requests are now Purchase requests / Ahora son Solicitudes de compra');
       box.append(link); container.replaceChildren(box);
       return;
     }
@@ -6801,7 +6839,7 @@
   const ATTENTION_METRICS = [
     { key: 'erOverdue',       refresh: 'er-error',                 compute: attnOverdueReceipts, noun: 'overdue purchase order' },
     { key: 'ordersOverdue',   refresh: 'orders-error',             compute: attnOverdueOrders,   noun: 'overdue sales order' },
-    { key: 'dispatchBlocked', refresh: 'dispatchAttention',        compute: attnDispatchBlocked, noun: 'order needing dispatch review' },
+    { key: 'dispatchBlocked', refresh: 'dispatchAttention',        compute: attnDispatchBlocked, noun: 'order to check before shipping' },
     { key: 'lowStock',        refresh: 'supplies-inventory-error', compute: attnLowStock,        noun: 'low-stock ingredient or supply item' },
     { key: 'supplyRequests',  refresh: 'supply-requests-error',    compute: attnSupplyRequests,  noun: 'open supply request' },
     { key: 'todosDue',        refresh: 'notes-error',              compute: attnTodosDue,        noun: 'to-do due today or overdue' },
@@ -6883,6 +6921,7 @@
       chip.setAttribute('aria-label', `${phrase}${suffix}. Open the view.`);
       chip.title = `${phrase}${suffix}`;
     }
+    globalThis.FLLayout?.home.attention(ATTENTION_METRICS,state.attention);
   }
 
   // Each chip resolves to the view — and the filter state — in which the item
@@ -6965,9 +7004,9 @@
     const run = state.refreshRun = (state.refreshRun || 0) + 1;
     const btn = document.getElementById('refresh-btn');
     btn.classList.add('loading');
-    btn.textContent = 'Refreshing...';
+    btn.textContent = globalThis.FLLayout?.t('Refreshing…','Actualizando…')||'Refreshing...';
 
-    const ops = [
+    const ops = globalThis.FLLayout ? [refreshProductionCalendar(options), globalThis.FLLayout.stock?.load()] : [
       refreshTodayTile(options),
       refreshProductionCalendar(options),
       refreshFinishedGoods(options),
@@ -6975,6 +7014,7 @@
       refreshIngredients(options),
     ];
 
+    if(globalThis.FLLayout)ops.push(globalThis.FLLayout.entered(fetchAPI,plantToday(),()=>run===state.refreshRun));
     // Always load activity data too (even if tab not visible) so it's ready
     ops.push(refreshShipments(options));
     ops.push(refreshReceipts(options));
@@ -7002,22 +7042,24 @@
         hour: 'numeric', minute: '2-digit', second: '2-digit',
         hour12: true
       }) + ' ET';
-      document.getElementById('last-refreshed').textContent = 'Updated: ' + ts;
+      document.getElementById('last-refreshed').textContent = (globalThis.FLLayout?.t('Updated: ','Actualizado: ')||'Updated: ') + ts;
     }
     btn.classList.remove('loading');
-    btn.textContent = 'Refresh';
+    btn.textContent = globalThis.FLLayout?.t('Refresh','Actualizar')||'Refresh';
   }
 
   // ── Init ──
   function init() {
     initStickyOffsets();
     initTheme();
+    globalThis.FLLayout?.stock.init({fetchSalesAPI,beginLoad,markRefreshed,setRefreshFailed,fmtPallets,bindLotLinks,busy:()=>state.loads?.['stock-overview']?.pending});
     initTabs();
     initNotes();
     initOrders();
     initExpectedReceipts();
     initSalesOrderIntake();
     initSupplies();
+    globalThis.FLLayout?.home.init();
     initAttentionStrip();
     initHealthDetails();
 

@@ -2072,6 +2072,13 @@ def test_an_order_with_nothing_left_to_ship_is_never_late_or_not_ready(db_cursor
     assert {r["order_id"] for r in listed} == set(late + unfinished)
     assert client.get("/sales/orders/counts").json()["overdue"] - before == len(late + unfinished)
 
+    # Arturo opens the whole overdue bucket, with the same charge-only rule,
+    # even when the normal limit would cut it off after one order.
+    floor = client.get("/sales/orders", params={"customer": token, "state": "open",
+                       "overdue_only": True, "complete_overdue": True, "limit": 1}).json()["orders"]
+    assert {row["order_id"] for row in floor} == set(late + unfinished)
+    assert len(floor) == client.get("/sales/orders/counts").json()["overdue"] - before
+
 
 @pytest.mark.db
 def test_overdue_filter_preserves_explicit_legacy_status_filter(db_cursor, client):

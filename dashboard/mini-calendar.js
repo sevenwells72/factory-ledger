@@ -44,9 +44,9 @@
     const first = monthStart(date);
     const daysInMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
     const blanks = first.getDay();
-    let html = `<div class="mini-calendar-month"><div class="mini-calendar-title">${MONTH_FMT.format(first)}</div>`;
+    let html = `<div class="mini-calendar-month"><div class="mini-calendar-title">${window.FLLayout?first.toLocaleDateString(window.FLLayout.locale(),{month:'long',year:'numeric'}):MONTH_FMT.format(first)}</div>`;
     html += '<div class="mini-calendar-grid">';
-    for (const label of DOW_LABELS) {
+    for (const label of window.FLLayout?.locale()==='es-US'?['D','L','M','X','J','V','S']:DOW_LABELS) {
       html += `<div class="mini-calendar-dow">${label}</div>`;
     }
     for (let i = 0; i < blanks; i += 1) {
@@ -82,6 +82,7 @@
   }
 
   function isCompact() {
+    if(window.FLLayout)return false;
     return Boolean(COMPACT_QUERY && COMPACT_QUERY.matches);
   }
 
@@ -167,6 +168,12 @@
       root.classList.toggle('is-compact', isCompact());
       if (isCompact()) renderCompact(root, centerDate, ui);
       else renderStrip(root, centerDate);
+      if(window.FLLayout?.locale()==='es-US'){
+        root.querySelector('[data-calendar-nav="-1"]').ariaLabel='Mes anterior';
+        root.querySelector('[data-calendar-nav="1"]').ariaLabel='Mes siguiente';
+        root.querySelector('.mini-calendar-months').ariaLabel='Calendario de tres meses';
+        root.querySelectorAll('[data-ship-count][title]').forEach(d=>{d.title=d.dataset.shipCount+' pedidos para enviar el '+d.dataset.date;});
+      }
     }
 
     render();
@@ -245,10 +252,11 @@
     }
   }
 
-  document.addEventListener('DOMContentLoaded', () => {
+  function startCalendar() {
     document.querySelectorAll('[data-mini-calendar]').forEach(initMiniCalendar);
     fetchShipDateCounts();
-  });
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',startCalendar);else startCalendar();
 
   window.addEventListener(SHIP_DATES_EVENT, event => {
     setShipDateCounts(event.detail && event.detail.counts);

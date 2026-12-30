@@ -31,6 +31,7 @@ from the ledger each time they are read.
 import supplier_joins
 import math
 from collections import defaultdict
+from datetime import timedelta
 
 from fastapi import Depends
 
@@ -56,10 +57,10 @@ def held_lot_ids(cur):
     return [row['lot_id'] for row in cur.fetchall()]
 
 
-def _stock(cur, products):
+def _stock(cur, products, lots=None):
     """({product_id: {oats kind: lb}}, {product_id: lb on hold}). A product's lots are
     added up whole, so a lot below zero lowers what is free. Held lots with stock are left out."""
-    cur.execute('''SELECT l.product_id, l.id AS lot_id, l.kosher_tier, SUM(tl.quantity_lb) AS lb
+    cur.execute('''SELECT l.product_id, l.id AS lot_id, l.lot_code, l.kosher_tier, l.received_at, SUM(tl.quantity_lb) AS lb
                    FROM ledger_current_transaction_lines tl
                    JOIN ledger_current_transactions t ON t.id=tl.transaction_id AND t.effective_status='posted'
                    JOIN lots l ON l.id=tl.lot_id
@@ -67,8 +68,15 @@ def _stock(cur, products):
     rows, held_ids = cur.fetchall(), set(held_lot_ids(cur))
     regular_outputs = set(kosher_oats.regular_output_ids(cur))
     usable, held = defaultdict(lambda: defaultdict(float)), defaultdict(float)
+    held_details = []
     for row in rows:
         lb = float(row['lb'])
+        if lots is not None:
+            lots[row['product_id']].append({
+                'code': row['lot_code'], 'lb': lb, 'held': row['lot_id'] in held_ids,
+                'received_at': row['received_at'], 'tier': row['kosher_tier']})
+            if row['lot_id'] in held_ids:
+                held_details.append((row['lot_id'], lots[row['product_id']][-1]))
         if row['lot_id'] in held_ids and lb > 0:
             held[row['product_id']] += lb
             continue
@@ -76,6 +84,8 @@ def _stock(cur, products):
         if row['lot_id'] in regular_outputs:
             kind = 'regular_output'
         usable[row['product_id']][kind] += lb
+    if held_details:
+        lot_holds.flag_pairs(cur, held_details)
     return usable, held
 
 
@@ -133,6 +143,7 @@ class _Needs:
         # What is left of batches this list still asks for, and what those batches are short of.
         self.left, self.left_short, self.left_unknown = defaultdict(float), {}, set()
         self.used_left = 0.0
+        self.drawn_now = 0.0
         codes = {p['odoo_code']: p['id'] for p in products.values()
                  if p['odoo_code'] in (oat_bran.BRAN_CODE, oat_bran.OATS_CODE) and p['active'] is not False}
         self.bran, self.oats = codes.get(oat_bran.BRAN_CODE), codes.get(oat_bran.OATS_CODE)
@@ -211,7 +222,10 @@ class _Needs:
         then whole batches. Adds each use of an ingredient to `missing` (see total); returns
         the number of batches, or None when FL cannot tell."""
         yoshon = yoshon or ('needs_yoshon' in self.products[pid] and kosher_oats.uses_kosher_oats(self.products[pid]) and yashan_season.in_season(self.cur))
+        wanted_lb = lb
         lb = self.draw(pid, lb, yoshon=yoshon)
+        if not path:  # Only existing source stock, never a planned leftover or nested ingredient.
+            self.drawn_now += wanted_lb - lb
         unknown = False
         # Leftovers from a planned regular batch cannot cover a Yoshon order.
         # Ordinary orders can still use either kind. Keep the shortage with its batch.
@@ -271,8 +285,50 @@ def _open_orders(api, cur):
     return orders, by_order, lines, product_of
 
 
-def to_make(api, cur):
-    orders, _, lines, product_of = _open_orders(api, cur)
+def _overview(api, cur, products, formulas, needs, owed, usable, held, lots, orders, by_order, packable):
+    """Additional read model for Stock. Keep To make's demand and lot decisions intact."""
+    today = api._factory_today()
+    cur.execute('''SELECT tl.product_id, -SUM(tl.quantity_lb) AS used_lb
+                   FROM ledger_current_transaction_lines tl
+                   JOIN ledger_current_transactions t ON t.id=tl.transaction_id
+                   WHERE t.effective_status='posted' AND t.type IN ('make','pack')
+                     AND tl.quantity_lb < 0 AND t.business_date BETWEEN %s AND %s
+                   GROUP BY tl.product_id''', (today - timedelta(days=29), today))
+    used = {r['product_id']: float(r['used_lb']) for r in cur.fetchall()}
+    ids = {pid for pid, p in products.items() if p['type'] in ('ingredient', 'finished', 'batch')
+           and not p.get('is_service')}
+    deliveries = _deliveries(cur, {pid for pid in ids if products[pid]['type'] == 'ingredient'})
+    # Configuration is only a hint for exceptional pallet sizes. It never selects the rows.
+    panels = {name: panel.get('id') for panel in (api._load_dashboard_config() or {}).get('finished_goods_panels', [])
+              for name in panel.get('skus', [])}
+    catalog = []
+    for pid in sorted(ids, key=lambda i: products[i]['name'].casefold()):
+        p = products[pid]
+        recipe = [line['product_id'] for line in formulas.get(pid, [])
+                  if not line['excluded'] and line['product_id'] in ids]
+        parent = p['parent_batch_product_id']
+        family = api._production_family_from_name(p['name'])
+        if family == 'other' and parent in products:
+            family = api._production_family_from_name(products[parent]['name'])
+        catalog.append({
+            'product_id': pid, 'name': p['name'], 'sku': p['odoo_code'], 'kind': p['type'],
+            'family': family, 'panel': panels.get(p['name']), 'archived': p['active'] is False,
+            'case_size_lb': p['case_size_lb'] or p.get('default_case_weight_lb'),
+            'parent': parent, 'recipe': recipe, 'batch_lb': needs.output(p) if recipe else None,
+            'on_hand_lb': round(sum(usable.get(pid, {}).values()), 4),
+            'held_lb': round(held.get(pid, 0), 4), 'lots': lots.get(pid, []),
+            'owed_lb': round(owed.get(pid, 0), 2), 'used_lb': used.get(pid, 0),
+            'deliveries': deliveries.get(pid, []), 'packable_lb': packable.get(pid, 0)
+        })
+    due = [order['requested_ship_date'] for oid, order in orders.items()
+           if order['requested_ship_date'] and not api.so_nothing_to_ship(by_order[oid])]
+    # Overdue is supplied by the sales board, never independently counted here.
+    return {'catalog': catalog, 'today': today.isoformat(),
+            'next_due': min((d for d in due if d >= today), default=None)}
+
+
+def to_make(api, cur, *, stock=False):
+    orders, by_order, lines, product_of = _open_orders(api, cur)
     cur.execute('SELECT * FROM products')     # kosher_controlled and batch_yield_factor came with 101 and 110
     products = {row['id']: dict(row) for row in cur.fetchall()}
     cur.execute('''SELECT product_id AS batch, ingredient_product_id AS product_id, quantity_lb,
@@ -304,7 +360,9 @@ def to_make(api, cur):
                                'remaining_lb': round(numbers['remaining_lb'], 2),
                                'short_lb': round(numbers['shortage_lb'], 2)})
 
-    usable, held = _stock(cur, products)
+    lots = defaultdict(list) if stock else None
+    packable = {}
+    usable, held = _stock(cur, products, lots)
     needs = _Needs(cur, products, formulas, usable, owed)
     ranked = sorted(short.items(), key=lambda kv: (kv[1]['first_date'] is None, kv[1]['first_date'] or 0,
                                                    products[kv[0]]['name'])) if short else []
@@ -314,7 +372,7 @@ def to_make(api, cur):
         case = float(product['case_size_lb'] or 0)
         source = pid if formulas.get(pid) else product['parent_batch_product_id']
         missing, batches, free_before = {}, None, None
-        needs.used_left = 0.0
+        needs.used_left = needs.drawn_now = 0.0
         if source is None:
             how, status = 'buy', 'buy'
             buy.add(pid)
@@ -337,6 +395,9 @@ def to_make(api, cur):
                 lacking += needs.draw(source, item['short_lb'] - marked)
                 needs.add(missing, source, item['short_lb'], lacking, None)
                 status = 'short' if lacking > EPSILON else 'enough'
+            if stock and source != pid:
+                drawn = needs.drawn_now if how == 'make' else item['short_lb'] - lacking
+                packable[pid] = round(max(0, drawn), 4)
         lacking = {i: n for i, n in needs.total(missing).items() if n['short'] > EPSILON}
         buy.update(pid for pid, kind in lacking)
         items.append({
@@ -358,7 +419,10 @@ def to_make(api, cur):
         for row in item['missing']:
             row['next_delivery'] = _next(deliveries, row['product_id'], row['kind'])
             row['yoshon_only'] = row.pop('kind') == a12.EXTRA
-    return {'items': items, 'orders_checked': len(orders), 'as_of': api.get_plant_now().isoformat()}
+    result = {'items': items, 'orders_checked': len(orders), 'as_of': api.get_plant_now().isoformat()}
+    if stock:
+        result.update(_overview(api, cur, products, formulas, needs, owed, usable, held, lots, orders, by_order, packable))
+    return result
 
 
 def short_orders(api, cur):
@@ -403,7 +467,7 @@ def short_orders(api, cur):
 def register_routes(app, api):
     # Left out of the published API description: no GPT or connector offers it.
     @app.get('/production/to-make', include_in_schema=False)
-    def production_to_make(_: bool = Depends(api.verify_api_key)):
+    def production_to_make(stock: bool = False, _: bool = Depends(api.verify_api_key)):
         """Read only: what all open orders together are short, per product (card B52)."""
         with api.get_transaction() as cur:
-            return to_make(api, cur)
+            return to_make(api, cur, stock=stock)
