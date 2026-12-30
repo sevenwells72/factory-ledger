@@ -84,6 +84,8 @@
     const nav=$('.fl-sidebar-scroll');
     const health=$('#health-badge');
     let active='';
+    const levels=$('#stock-levels-link');
+    if(levels) $('#tab-supplies').append(levels);
     nav.replaceChildren();
     const links=doc.createElement('nav'); links.className='fl-nav'; links.ariaLabel=t('Pages','Páginas');nav.append(links);
     function expand(key){

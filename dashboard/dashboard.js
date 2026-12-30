@@ -7034,6 +7034,7 @@
   function init() {
     initStickyOffsets();
     initTheme();
+    window.FLLayout?.stock.init({fetchSalesAPI,beginLoad,markRefreshed,setRefreshFailed,palletsForCases,bindLotLinks});
     initTabs();
     initNotes();
     initOrders();

@@ -359,3 +359,36 @@ def test_the_coconut_split_comes_after_a_mix_inside_the_granola_took_its_share(c
     _add_line(cur, order_id, bar['id'], 14)
     item = next(i for i in to_make(client) if i['product_id'] == bar['id'])
     assert (item['ingredients'], item['missing']) == ('enough', [])
+
+
+def test_stock_uses_the_same_shortages_and_includes_unconfigured_stock(client, shop):
+    stock(shop, 'batch', 20)
+    stock(shop, 'bar', 10)
+    stock(shop, 'chips', 80)
+    stock(shop, 'oats', 400)
+    order(shop, 'bar', 45, day(2))
+    order(shop, 'bag', 30, day(3))
+    response = client.get('/production/to-make?stock=true', headers=headers())
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result['items'] == to_make(client)
+    catalog = {row['product_id']: row for row in result['catalog']}
+    assert {shop[k]['id'] for k in ('bar', 'batch', 'chips', 'oats')} <= catalog.keys()
+    assert catalog[shop['bar']['id']]['packable_lb'] == 20
+    assert catalog[shop['bag']['id']]['packable_lb'] == 0
+    assert catalog[shop['chips']['id']]['lots'][0]['lb'] == 80
+    assert all(row['kind'] in ('finished', 'ingredient', 'batch') for row in catalog.values())
+
+
+def test_stock_use_counts_only_effective_make_and_pack_inputs(client, shop):
+    from tests.test_void_semantics import _insert_txn
+
+    lot = stock(shop, 'oats', 150)
+    pid = shop['oats']['id']
+    for kind, amount in [('make', 15), ('pack', 9), ('adjust', 4), ('make', 22)]:
+        tx = _insert_txn(shop['cur'], kind, [(pid, lot['id'], -amount)])
+    main.void_transaction(tx, main.VoidRequest(reason='test stock use'), True)
+    result = client.get('/production/to-make?stock=true', headers=headers()).json()
+    item = next(row for row in result['catalog'] if row['product_id'] == pid)
+    assert item['used_lb'] == 24
+    assert item['on_hand_lb'] == 122
