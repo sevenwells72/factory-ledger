@@ -321,9 +321,10 @@ def _overview(api, cur, products, formulas, needs, owed, usable, held, lots, ord
             'deliveries': deliveries.get(pid, []), 'packable_lb': packable.get(pid, 0)
         })
     due = [order['requested_ship_date'] for oid, order in orders.items()
-           if order['requested_ship_date'] and by_order.get(oid, {}).get('remaining_effective_lb', 0) > EPSILON]
-    return {'catalog': catalog, 'next_due': min((d for d in due if d >= today), default=None),
-            'overdue': sum(d < today for d in due)}
+           if order['requested_ship_date'] and not api.so_nothing_to_ship(by_order[oid])]
+    # Overdue is supplied by the sales board, never independently counted here.
+    return {'catalog': catalog, 'today': today.isoformat(),
+            'next_due': min((d for d in due if d >= today), default=None)}
 
 
 def to_make(api, cur, *, stock=False):

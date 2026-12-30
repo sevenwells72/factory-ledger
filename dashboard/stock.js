@@ -2,11 +2,14 @@
    No shortage or allocation is calculated by the browser. */
 (function(root){
   'use strict';
-  function buying(catalog) {
+  function buying(catalog,today) {
     return catalog.filter(p=>p.kind==='ingredient'&&!p.archived).map(p=>{
       const days=p.used_lb>0?30*Math.max(0,p.on_hand_lb)/p.used_lb:Infinity;
-      const status=p.deliveries.length?'ordered':days<=14?'now':days<=30?'soon':'';
-      return {...p,days,status};
+      const incoming=p.deliveries.filter(d=>d.expected_date&&d.expected_date>=today);
+      const checkOrder=!incoming.length&&p.deliveries.length>0;
+      const status=incoming.length?'ordered':days<=14?'now':days<=30?'soon':'';
+      const needsAction=status==='now'||(status==='soon'&&checkOrder);
+      return {...p,days,status,checkOrder,needsAction,deliveries:incoming.length?incoming:p.deliveries};
     }).sort((a,b)=>a.days-b.days||a.name.localeCompare(b.name));
   }
   function groups(data) {
@@ -15,9 +18,44 @@
     const ids=new Set(short.map(item=>item.product_id));
     const enough=data.catalog.filter(p=>p.owed_lb>0&&!ids.has(p.product_id));
     const extra=data.catalog.filter(p=>!p.archived&&p.kind==='finished'&&!p.owed_lb&&(p.on_hand_lb||p.held_lb||p.lots.length));
-    return {catalog,short,enough,extra,buy:buying(data.catalog)};
+    return {catalog,short,enough,extra,buy:buying(data.catalog,data.today)};
   }
-  if(typeof module!=='undefined'){module.exports={groups,buying};return;}
+  const balance=p=>p.on_hand_lb+p.held_lb;
+  const exceptional=p=>p.held_lb!==0||p.on_hand_lb<0||p.lots.some(l=>l.held||l.lb<0);
+  const hasStock=p=>p.on_hand_lb!==0||exceptional(p);
+  function inventoryRows(catalog,filters,archived=false){
+    const query=(filters.search||'').toLowerCase().trim();
+    return catalog.filter(p=>(!p.archived||archived||exceptional(p))&&
+      (filters.zero||hasStock(p))&&(!filters.kind||filters.kind===p.kind)&&(!filters.family||filters.family===p.family)&&
+      [p.name,p.sku,...p.lots.map(l=>l.code)].some(v=>v&&v.toLowerCase().includes(query)))
+      .sort((a,b)=>balance(b)-balance(a)||a.name.localeCompare(b.name));
+  }
+  function recipeGroups(catalog,showEmpty){
+    const active=catalog.filter(p=>!p.archived);
+    const sections={granola:[],coconut:[],other:[]};
+    const byParent=new Map();
+    for(const p of active){
+      if(p.kind!=='finished'||!p.parent)continue;
+      if(!byParent.has(p.parent))byParent.set(p.parent,[]);
+      byParent.get(p.parent).push(p);
+    }
+    let waiting=0;
+    for(const p of active){
+      if(p.kind!=='batch'&&!p.recipe.length&&!byParent.has(p.product_id))continue;
+      const children=byParent.get(p.product_id)||[];
+      // A finished item with a direct formula is already packed, never add it
+      // again to the pounds of batch waiting to be packed.
+      const direct=p.kind==='finished'&&p.recipe.length>0;
+      const goods=(direct?[p,...children]:children).filter(c=>showEmpty||hasStock(c));
+      const section=['granola','coconut'].includes(p.family)?p.family:'other';
+      const pounds=direct?0:p.on_hand_lb;
+      if(section==='granola'&&p.kind==='batch')waiting+=pounds;
+      if(showEmpty||hasStock(p)||goods.length)sections[section].push({p,goods,pounds,direct});
+    }
+    for(const rows of Object.values(sections))rows.sort((a,b)=>b.pounds-a.pounds||a.p.name.localeCompare(b.p.name));
+    return {sections,waiting};
+  }
+  if(typeof module!=='undefined'){module.exports={groups,buying,inventoryRows,recipeGroups};return;}
   const layout=root.FLLayout;
   if(!layout)return;
   const {t,locale}=layout;
@@ -112,7 +150,7 @@
   }
   function buy(){
     const link=add(body,'a',t('Set low stock amounts','Definir mínimos de inventario'),'stock-levels');
-    link.href='stock-levels.html';link.hidden=$('#stock-levels-link').hidden;
+    link.href=layout.url('stock-levels.html');link.hidden=$('#stock-levels-link').hidden;
     const labels={now:t('Order now','Pedir ahora'),soon:t('Order soon','Pedir pronto'),ordered:t('On order','Ya pedido')};
     for(const slow of [false,true]){
       add(body,'h3',slow?t('Little or no recent use','Poco o ningún uso reciente'):t('Ingredients','Ingredientes'));
@@ -121,42 +159,73 @@
           name.textContent=p.name;on.textContent=lb(p.on_hand_lb)+hold(p.held_lb);use.textContent=lb(p.used_lb);
           days.textContent=Number.isFinite(p.days)?'≈ '+n(Math.round(p.days*10)/10):t('No use','Sin uso');
           if(p.status)add(action,'strong',labels[p.status],p.status==='now'?'stock-urgent':'');
+          if(p.checkOrder)add(action,'div',t('Check the open order','Revisar la orden abierta'),'stock-check-order');
           for(const d of p.deliveries)add(action,'div',delivery(d));
         });
     }
   }
-  function follow(){
-    const active=data.catalog.filter(p=>!p.archived);
-    const recipes=active.filter(p=>p.recipe.length||p.kind==='batch'||active.some(c=>c.parent===p.product_id));
-    table(body,[t('Recipe','Receta'),t('Waiting to pack','Por empacar'),t('Packed','Empacado')],recipes,(p,name,batch,packed)=>{
-      name.textContent=p.name;
-      if(p.family==='coconut'){
-        for(const id of p.recipe){
-          const raw=model.catalog.get(id);
-          if(raw?.family==='coconut')add(name,'small',raw.name+' · '+lb(raw.on_hand_lb)+hold(raw.held_lb));
-        }
-        add(batch,'div',t('Packed right after making','Se empaca al terminar de producir'));
-      }
-      if(p.family!=='coconut'||p.on_hand_lb||p.held_lb){
-        add(batch,'div',lb(p.on_hand_lb)+hold(p.held_lb));
-        if(p.batch_lb>0)add(batch,'div','≈ '+n(Math.round(10*p.on_hand_lb/p.batch_lb)/10)+t(' batches',' lotes'));
-      }
-      const goods=active.filter(c=>c.parent===p.product_id&&c.kind==='finished');
-      if(p.kind==='finished'&&p.recipe.length)goods.push(p);
-      for(const c of goods)add(packed,'div',c.name+' · '+amount(c,c.on_hand_lb)+hold(c.held_lb));
-      if(!goods.length)packed.textContent=t('No linked finished goods','Sin productos vinculados');
-    });
+  function switchButton(parent,label,pressed,change){
+    const button=add(parent,'button',label,'stock-choice');
+    button.type='button';button.ariaPressed=String(pressed);
+    button.onclick=()=>{button.ariaPressed=String(button.ariaPressed!=='true');change(button.ariaPressed==='true');};
+    return button;
   }
-  const filters={search:'',kind:'',family:''};
+  let showEmptyRecipes=false;
+  function follow(){
+    const summary=add(body,'div',null,'stock-recipe-summary');
+    const total=add(summary,'strong');
+    switchButton(summary,t('Show empty recipes and products','Mostrar recetas y productos sin inventario'),showEmptyRecipes,
+      value=>{showEmptyRecipes=value;draw();});
+    const grid=add(body,'div');
+    function draw(){
+      const {sections,waiting}=recipeGroups(data.catalog,showEmptyRecipes);
+      total.textContent=t('Granola batch waiting to pack ','Granola por empacar ');
+      add(total,'span',lb(waiting));
+      grid.replaceChildren();
+      for(const [family,rows] of Object.entries(sections)){
+        add(grid,'h3',families[family],'production-category-label category-'+family);
+        table(grid,[t('Recipe','Receta'),t('Waiting to pack','Por empacar'),t('Packed','Empacado')],rows,({p,goods,pounds,direct},name,batch,packed)=>{
+          name.textContent=p.name;
+          if(p.family==='coconut'){
+            for(const id of p.recipe){
+              const raw=model.catalog.get(id);
+              if(raw?.family==='coconut')add(name,'small',raw.name+' · '+lb(raw.on_hand_lb)+hold(raw.held_lb));
+            }
+          }
+          if(direct||p.family==='coconut')add(batch,'div',t('Packed right after making','Se empaca al terminar de producir'));
+          if(!direct&&(p.family!=='coconut'||pounds||p.held_lb)){
+            add(batch,'div',lb(pounds)+hold(p.held_lb));
+            if(p.batch_lb>0)add(batch,'div','≈ '+n(Math.round(10*pounds/p.batch_lb)/10)+t(' batches',' lotes'));
+          }
+          for(const c of goods)add(packed,'div',c.name+' · '+amount(c,c.on_hand_lb)+hold(c.held_lb));
+          if(!goods.length)packed.textContent=t('None packed','Sin empacar');
+        });
+      }
+    }
+    draw();
+  }
+  const filters={search:'',kind:'',family:'',zero:false};
   function all(){
     const tools=add(body,'div',null,'stock-tools');
     const input=add(tools,'input');input.type='search';input.value=filters.search;
     input.placeholder=input.ariaLabel=t('Search product, SKU or lot','Buscar producto, SKU o lote');
     input.oninput=()=>{filters.search=input.value;draw();};
+    switchButton(tools,t('Show items with no stock','Mostrar artículos sin inventario'),filters.zero,value=>{filters.zero=value;draw();});
+    const sets=add(body,'div',null,'stock-filters');
     for(const [key,label,options] of [['kind',t('All kinds','Todos los tipos'),kind],['family',t('All families','Todas las familias'),families]]){
-      const select=add(tools,'select');select.ariaLabel=label;select.add(new Option(label,''));
-      for(const [value,text] of Object.entries(options))select.add(new Option(text,value));
-      select.value=filters[key];select.onchange=()=>{filters[key]=select.value;draw();};
+      const select=add(sets,'select');select.ariaLabel=label;
+      const group=add(sets,'div');group.role='group';group.ariaLabel=label;
+      function choose(value){
+        select.value=filters[key]=value;
+        for(const button of group.children)button.ariaPressed=String(button.value===value);
+        draw();
+      }
+      for(const [value,text] of [['',label],...Object.entries(options)]){
+        select.add(new Option(text,value));
+        const button=add(group,'button',text,'stock-choice');button.type='button';button.value=value;
+        button.ariaPressed=String(value===filters[key]);button.onclick=()=>choose(value);
+      }
+      select.value=filters[key];select.onchange=()=>choose(select.value);
     }
     const manage=details(tools,t('Manage','Administrar'));
     manage.insertAdjacentHTML('beforeend',FLArchive.toolbar('stock'));
@@ -164,19 +233,18 @@
     const grid=add(body,'div');
     function draw(){
       grid.replaceChildren();
-      const query=filters.search.toLowerCase().trim();
-      const rows=data.catalog.filter(p=>(!p.archived||FLArchive.showArchived('stock'))&&
-        (!filters.kind||filters.kind===p.kind)&&(!filters.family||filters.family===p.family)&&
-        [p.name,p.sku,...p.lots.map(l=>l.code)].some(v=>v&&v.toLowerCase().includes(query)));
+      const rows=inventoryRows(data.catalog,filters,FLArchive.showArchived('stock'));
       table(grid,[t('Product','Producto')+' · '+rows.length,t('Kind','Tipo'),t('Pounds','Libras'),t('Cases','Cajas'),t('Pallets','Tarimas'),t('Lots','Lotes')],
         rows,(p,name,type,pounds,cases,pallets,lots)=>{
-          const owner=FLArchive.canArchive(),total=p.on_hand_lb+p.held_lb;
+          const owner=FLArchive.canArchive(),total=balance(p);
           name.textContent=p.name;
           if(p.sku)add(name,'small',p.sku);
           const controls=add(name,'span',null,'stock-admin');
           controls.innerHTML=FLArchive.rowCheckbox('stock',p,owner)+FLArchive.rowControls('stock',p,owner);
           type.textContent=kind[p.kind]+' · '+families[p.family];
           pounds.textContent=n(total)+hold(p.held_lb);
+          if(p.on_hand_lb<0)pounds.className='stock-urgent';
+          if(p.on_hand_lb<0&&p.held_lb)add(pounds,'small',t('Available ','Disponible ')+lb(p.on_hand_lb));
           if(p.case_size_lb>0&&p.kind==='finished'){
             const qty=Math.floor(total/p.case_size_lb+1e-9);
             cases.textContent=n(qty);
@@ -192,7 +260,7 @@
               link.dataset.lot=lot.code;link.dataset.productId=p.product_id;
             }
           }
-          add(lots,'a',t('Lot history','Historial de lotes')).href='lot-history.html?product_id='+encodeURIComponent(p.product_id);
+          add(lots,'a',t('Lot history','Historial de lotes')).href=layout.url('lot-history.html?product_id='+encodeURIComponent(p.product_id));
         });
       api.bindLotLinks(grid);
       FLArchive.bind(body,'stock',()=>{if(FLArchive.showArchived('stock')!==archived){archived=!archived;draw();}else load();},message=>add(tools,'p',message));
@@ -236,9 +304,10 @@
       const result=await api.fetchSalesAPI('/production/to-make?stock=true',{headers:{'X-FL-Background':'1'},bodyTimeoutMs:15000});
       if(!latest())return false;
       if(!Array.isArray(result.catalog)||!Array.isArray(result.items))throw Error('Stock unavailable');
+      if(!result.today)result.today=new Date(result.as_of).toLocaleDateString('en-CA',{timeZone:'America/New_York'});
       model=groups(result);data=result;unavailable=false;
       $('#count-fill').textContent=model.short.length;
-      $('#count-buy').textContent=model.buy.filter(p=>p.status==='now').length;
+      $('#count-buy').textContent=model.buy.filter(p=>p.needsAction).length;
       layout.count('stock',model.short.length);
       layout.floorStock?.(data,model);
       render();api.markRefreshed('stock-overview');return true;

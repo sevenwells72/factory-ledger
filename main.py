@@ -15434,6 +15434,7 @@ def list_sales_orders(
     state: Optional[str] = None,
     customer: Optional[str] = None,
     overdue_only: bool = False,
+    complete_overdue: bool = Query(False, include_in_schema=False),
     search: Optional[str] = Query(default=None, max_length=200, description="Every word must match the customer, a product, the order number or the customer PO"),
     product: Optional[str] = Query(default=None, max_length=200, description="Product name or code on a line that is not cancelled"),
     date_from: Optional[date] = Query(default=None, description="Date wanted on or after"),
@@ -15563,6 +15564,9 @@ def list_sales_orders(
             rows = cur.fetchall()
             readiness_by_order, readiness_by_line = _load_sales_order_readiness(cur, rows)
 
+            # The dashboard opens the entire overdue badge, including orders beyond
+            # its ordinary first page. Other callers keep their requested limit.
+            complete_list = dispatch_review or (overdue_only and complete_overdue)
             orders = []
             for r in rows:
                 total = float(r['total_lb'] or 0)
@@ -15635,14 +15639,14 @@ def list_sales_orders(
                 if order_warnings:
                     order["warnings"] = order_warnings
                 orders.append(order)
-                if len(orders) == limit and not searching and not dispatch_review:
+                if len(orders) == limit and not searching and not complete_list:
                     break
             if searching:
                 # Work left first (in the order the query gave: by the date wanted), then the newest of the rest;
                 # then the cut. Ready short or not does not matter for this, so it is read only for the rows kept.
                 done = lambda o: order_status.code_of(o) not in order_status.LIVE
                 orders.sort(key=lambda o: (done(o), -o["order_id"] if done(o) else 0))
-                if not dispatch_review:           # the dispatch list is the whole counted set: never cut
+                if not complete_list:
                     del orders[limit:]
             # Card B65: a "Ready, short" order waits for the office's "ship as it is" (migration 131).
             short_approval_on = ready_by_pallets and ready_short.active(cur)

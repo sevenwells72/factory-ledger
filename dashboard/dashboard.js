@@ -997,7 +997,7 @@
 
   function renderProductionCalendar(data, container) {
     const days = data.days || [];
-    if (globalThis.FLLayout) return globalThis.FLLayout.home.production(days, plantToday(), state, container, productionTraceRow, updateProductionDaySelection);
+    if (globalThis.FLLayout) return globalThis.FLLayout.home.production(days, plantToday(), state, container, productionTraceRow, updateProductionDaySelection, {getProductCategory,productionBatchCount,productionUnitCount});
     if (state.calendarMode === 'month') {
       container.classList.add('month-view');
     } else {
@@ -2560,6 +2560,7 @@
       if (['open', 'ready_to_ship'].includes(state.ordersTab) && !SOList.workLeft(order)) return false;
       if (state.ordersTab === 'ready_to_ship' && !SOList.isReady(order)) return false;
       if (state.ordersTab === 'shipped' && SOList.workLeft(order)) return false;
+      if (globalThis.FLLayout && state.ordersTab === 'overdue') return order.overdue === true;
       if (state.ordersTab === 'overdue' && !(order.requested_ship_date < plantToday() && order.fulfillment !== 'shipped' && !order.nothing_to_ship)) return false;
       return true;
     });
@@ -2721,7 +2722,10 @@
     const dispatchReview = state.ordersTab === 'dispatch_review';
     if (dispatchReview) params.set('dispatch_review', 'true');
     else if (state.ordersTab !== 'all') params.set('state', ['closed', 'cancelled'].includes(state.ordersTab) ? state.ordersTab : 'open');
-    if (state.ordersTab === 'overdue') params.set('overdue_only', 'true');
+    if (state.ordersTab === 'overdue') {
+      params.set('overdue_only', 'true');
+      if (globalThis.FLLayout) params.set('complete_overdue', 'true');
+    }
     for (const [name, value] of Object.entries(ordersFilters())) if (value) params.set(name, value);
     const scope = state.ordersTab + ':' + params;
     if (scope !== state.ordersScope) {
@@ -2742,6 +2746,11 @@
       state.readyFromPallets = Boolean(data.ready_from_pallets);
       state.ordersData = (data.orders || []).map(order => ({ ...order, ready_from_pallets: state.readyFromPallets, readyInFlight: state.orderReadyWrites.has(String(order.order_id)) }));
       state.ordersCounts = counts;
+      // The two reads can straddle a shipment. Prefer the complete, unfiltered
+      // rows in front of the operator over a count taken a moment earlier.
+      if (globalThis.FLLayout && state.ordersTab === 'overdue' && !Object.values(ordersFilters()).some(Boolean)) {
+        state.ordersCounts.overdue = getFilteredOrders().length;
+      }
       state.ordersLoaded = true;
       markRefreshed('orders-error');
       // The whole dispatch list is the newest count there is, so the count always equals the rows.
@@ -2846,7 +2855,7 @@
     const container = document.getElementById('orders-table-container');
     const orders = getFilteredOrders();
     document.getElementById('orders-table-tools').replaceChildren();
-    const cap = state.ordersTab !== 'dispatch_review' && state.ordersData.length >= 200;
+    const cap = state.ordersTab !== 'dispatch_review' && !(globalThis.FLLayout && state.ordersTab === 'overdue') && state.ordersData.length >= 200;
     const refined = Object.values(ordersFilters()).some(Boolean);
     const summary = cap ? `Showing ${SOList.number(orders.length)} from the first 200 loaded orders. Search or filter to find more; tab counts include all orders.` : refined ? `Showing ${SOList.number(orders.length)} matching orders. Tab counts include all orders.` : '';
     document.getElementById('orders-refinement-summary').textContent = summary;

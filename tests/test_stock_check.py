@@ -371,6 +371,8 @@ def test_stock_uses_the_same_shortages_and_includes_unconfigured_stock(client, s
     response = client.get('/production/to-make?stock=true', headers=headers())
     assert response.status_code == 200, response.text
     result = response.json()
+    assert result['today'] == main._factory_today().isoformat()
+    assert 'overdue' not in result  # One source: the sales board.
     assert result['items'] == to_make(client)
     catalog = {row['product_id']: row for row in result['catalog']}
     assert {shop[k]['id'] for k in ('bar', 'batch', 'chips', 'oats')} <= catalog.keys()

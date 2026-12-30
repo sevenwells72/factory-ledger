@@ -12,7 +12,32 @@
     if(offset<0)return older.slice(2+(-offset-1)*3,2-offset*3);
     return [days.find(day=>day.date===today)||{date:today,batches:[],finished_goods:[]},...older.slice(0,2)];
   }
-  if(typeof module!=='undefined'){module.exports={checkState,recentDays};return;}
+  // A missing conversion stays in pounds, separate from every counted unit.
+  function familyTotals(day,helpers){
+    const totals=new Map(),rows=[];
+    const order=['granola','coconut','graham','chips','sprinkles','other'];
+    for(const [items,kind] of [[day.batches,'make'],[day.finished_goods,'pack']]){
+      for(const item of items){
+        let family=helpers.getProductCategory(item);
+        if(family==='other'){
+          const name=item.product_name||'';
+          if(/sprinkle/i.test(name))family='sprinkles';
+          else if(/chip/i.test(name))family='chips';
+        }
+        const count=kind==='make'?helpers.productionBatchCount(item):helpers.productionUnitCount(item);
+        const counted=Number.isFinite(count)&&count>0;
+        const unit=!counted?'lb':kind==='pack'?'case':family==='coconut'?'pan':'batch';
+        const value=counted?count:Number(item.total_lbs);
+        const key=[kind,family,unit].join('/');
+        if(!totals.has(key))totals.set(key,{kind,family,unit,value:0});
+        totals.get(key).value+=value;
+        rows.push({item,kind,family,unit,value});
+      }
+    }
+    const groups=[...totals.values()].sort((a,b)=>a.kind.localeCompare(b.kind)||order.indexOf(a.family)-order.indexOf(b.family));
+    return {groups,rows};
+  }
+  if(typeof module!=='undefined'){module.exports={checkState,recentDays,familyTotals};return;}
   const layout=root.FLLayout;
   if(!layout)return;
   const {t,locale}=layout;
@@ -26,8 +51,8 @@
     $('#attention-strip').insertAdjacentHTML('beforeend','<li id="clear-line" hidden><details><summary></summary><ul></ul></details></li>');
     $('#section-production').insertAdjacentHTML('afterend','<section class="section" id="home-stock"><h2>'+t('Stock','Inventario')+'</h2></section>');
     for(const [view,label] of [['fill',t('Products short for open orders','Productos que faltan para pedidos abiertos')],
-      ['buy',t('Ingredients to order now','Ingredientes para pedir ahora')]]){
-      const link=document.createElement('a');link.href='./?section=stock&view='+view;
+      ['buy',t('Ingredients to order now or check','Ingredientes para pedir ahora o revisar')]]){
+      const link=document.createElement('a');link.href=layout.url('./?section=stock&view='+view);
       link.innerHTML='<strong id="count-'+view+'">…</strong><span>'+label+'</span><span aria-hidden="true">›</span>';
       $('#home-stock').append(link);
     }
@@ -60,12 +85,26 @@
       chip.ariaLabel=chip.title=label.textContent+' · '+count.textContent+(old?' · '+old.querySelector('[data-'+document.documentElement.lang+']').textContent:'');
       const group={ordersOverdue:'sales',erOverdue:'purchasing',todosDue:'more'}[key];
       if(group)layout.count(group,status==='attention'?value:null);
-      if(key==='ordersOverdue')layout.count('ship',status==='attention'?value:null);
+      if(key==='ordersOverdue'){
+        const loaded=status==='clear'||status==='attention';
+        layout.count('ship',loaded?value:null);
+        layout.floorOverdue(loaded?value:count.textContent);
+      }
     }
     clear.hidden=!total;
     clear.querySelector('summary').textContent=total+' '+(total===1?t('other check is clear','revisión sin pendientes'):t('other checks are clear','revisiones sin pendientes'));
   }
-  function production(days,today,state,container,traceRow,select){
+  const families={granola:'Granola',coconut:t('Coconut','Coco'),graham:'Graham',chips:t('Chips','Chispas'),sprinkles:t('Sprinkles','Grageas'),other:t('Other','Otros')};
+  function verb(kind,family){
+    const ending={granola:'a',chips:'as',sprinkles:'as',other:'os'}[family]||'o';
+    return kind==='make'?t('made','producid'+ending):t('packed','empacad'+ending);
+  }
+  function amount({unit,value}){
+    const units={lb:'lb',pan:value===1?t('pan','bandeja'):t('pans','bandejas'),
+      batch:value===1?t('batch','lote'):t('batches','lotes'),case:value===1?t('case','caja'):t('cases','cajas')};
+    return value.toLocaleString(locale(),{maximumFractionDigits:3})+' '+units[unit];
+  }
+  function production(days,today,state,container,traceRow,select,helpers){
     const month=state.calendarMode==='month', shown=month?days:recentDays(days,today,state.calendarOffset);
     $('#cal-toggle').textContent=month?t('Recent days','Días recientes'):t('Month view','Ver mes');
     if(!month)$('#cal-range-label').textContent='';
@@ -74,17 +113,7 @@
     container.replaceChildren();
     container.classList.toggle('month-view',month);
     for(const day of shown){
-      const rows=[];
-      for(const [items,kind] of [[day.batches,'make'],[day.finished_goods,'pack']]){
-        for(const item of items){
-          const make=kind==='make',count=make?item.batch_count:item.unit_count;
-          const unit=make?(/coconut/i.test(item.product_name)?
-            (count===1?t('pan','bandeja'):t('pans','bandejas')):(count===1?t('batch','lote'):t('batches','lotes'))):
-            (count===1?t('case','caja'):t('cases','cajas'));
-          const amount=count>0?count.toLocaleString(locale())+' '+unit:Number(item.total_lbs).toLocaleString(locale())+' lb';
-          rows.push({kind,item,amount,label:make?t('made','producido'):t('packed','empacado')});
-        }
-      }
+      const {groups,rows}=familyTotals(day,helpers);
       const model={day,summary:{hasProduction:!!rows.length},rows};
       models.push(model);
       const card=document.createElement(rows.length?'button':'div');
@@ -92,17 +121,21 @@
       const title=document.createElement('strong');
       title.textContent=(day.date===today?t('Today, ','Hoy, '):'')+date(day.date,true);
       card.append(title);
-      for(const row of rows){
+      for(const row of groups){
         const line=document.createElement('span'),qty=document.createElement('b');
-        line.className='home-output';qty.textContent=row.amount;
-        line.append(row.item.product_name+' · '+row.label,qty);card.append(line);
+        const label=document.createElement('span');
+        line.className='home-output';
+        label.className='production-category-label category-'+row.family;
+        label.textContent=families[row.family]+' '+verb(row.kind,row.family);
+        qty.textContent=amount(row);
+        line.append(label,qty);card.append(line);
       }
       if(rows.length){
         card.classList.add('day-card-trigger');card.dataset.productionDate=day.date;
         card.setAttribute('aria-controls','production-calendar-detail');
         card.insertAdjacentHTML('beforeend','<span class="day-card-detail-hint">'+t('View details','Ver detalles')+'</span>');
         card.onclick=()=>{state.selectedProductionDate=state.selectedProductionDate===day.date?null:day.date;select(container,true);};
-        model.trace=()=>rows.map(({item,kind,amount,label})=>traceRow({productId:item.product_id,name:item.product_name,sku:item.sku},kind,label+' · '+amount)).join('');
+        model.trace=()=>rows.map(row=>traceRow({productId:row.item.product_id,name:row.item.product_name,sku:row.item.sku},row.kind,verb(row.kind,row.family)+' · '+amount(row))).join('');
       }else card.append(t('No production yet','Sin producción aún'));
       container.append(card);
     }
