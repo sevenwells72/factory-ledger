@@ -65,6 +65,13 @@ async function capture(device,lang,theme){
   try{
     await page.goto(server.origin+'/?layout=new');
     await page.waitForFunction(()=>document.querySelector('#count-fill')?.textContent==='1'&&!document.querySelector('#refresh-btn.loading'));
+    if(mobile){
+      const actions=await page.locator('.floor-primary a,.floor-secondary a').evaluateAll(links=>
+        links.map(a=>[new URL(a.href).searchParams.get('action'),a.getBoundingClientRect().height]));
+      assert.deepEqual(actions.map(([action])=>action),['pack','make','ship','receive','count','adjust','found']);
+      assert.ok(actions.every(([,height])=>height>=48));
+      assert.equal(await page.locator('#list-alerts #health-badge').count(),0);
+    }
     await shot('home');
     await page.locator('.reference-calendar summary').click();
     assert.equal(await page.locator('.mini-calendar-month').count(),3);
@@ -95,6 +102,10 @@ async function capture(device,lang,theme){
           if(file==='to-make.html')assert.match(page.url(),/section=stock&view=fill/);
           console.log(file,'loaded');
         }
+        await page.goto(server.origin+'/?section=orders&show=new');
+        await page.waitForSelector('#so-modal-overlay:not(.hidden)');
+        await page.goto(server.origin+'/?section=operations&show=health');
+        await page.waitForSelector('dialog[open]');
         await page.goto(server.origin+'/?layout=classic');
         assert.equal(await page.locator('html').getAttribute('data-layout'),null);
         await page.goto(server.origin+'/?layout=new');

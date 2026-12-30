@@ -121,7 +121,7 @@
     const drawerQuery=window.FLLayout?.drawer||media('(max-width: 899px)'),phoneQuery=media('(max-width: 599px)');
     // Storage can throw (private mode, blocked site data); the sidebar must still work.
     const remember=value=>{try{localStorage.setItem('fl-sidebar',value);}catch(e){}};
-    function paintCollapse(){const collapsed=root.dataset.flSidebar==='collapsed';collapse.setAttribute('aria-expanded',String(!collapsed));collapse.querySelector('.shell-sr').textContent=collapsed?'Expand sidebar':'Collapse sidebar';}
+    function paintCollapse(){const collapsed=root.dataset.flSidebar==='collapsed';collapse.setAttribute('aria-expanded',String(!collapsed));collapse.querySelector('.shell-sr').textContent=collapsed?(window.FLLayout?.t('Expand sidebar','Expandir menú')||'Expand sidebar'):(window.FLLayout?.t('Collapse sidebar','Contraer menú')||'Collapse sidebar');}
     collapse.addEventListener('click',()=>{if(root.dataset.flSidebar==='collapsed'){delete root.dataset.flSidebar;remember('expanded');}else{root.dataset.flSidebar='collapsed';remember('collapsed');}paintCollapse();});
     paintCollapse();
 

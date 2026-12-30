@@ -85,6 +85,9 @@
     const id=person(), groups=menu(id), floor=id==='Arturo';
     html.toggleAttribute('data-floor',floor);
     const mobile=floor&&drawer.matches;
+    // A collapsed desktop preference must never shrink a tablet drawer on rotation.
+    if(drawer.matches)delete html.dataset.flSidebar;
+    else if(read('fl-sidebar')==='collapsed')html.dataset.flSidebar='collapsed';
     if(mobile){
       groups.more.push(...groups.production);
       delete groups.production;
