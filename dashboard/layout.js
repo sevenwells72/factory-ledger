@@ -1,5 +1,4 @@
-/* The preview is local to this browser. Nothing about the selected person,
-   the API destination or permission checks depends on this preference. */
+/* The site default and an explicit preview URL affect presentation only. */
 (function (root) {
   'use strict';
   const sections = {
@@ -38,18 +37,28 @@
         [['Week','Semana','weekly.html'],['Join suppliers','Unir proveedores','supplier-joins.html']] : []),
         ['FL Assistant','Asistente FL','fl-assistant.html']]};
   }
-  if (typeof module !== 'undefined') { module.exports={menu,sections}; return; }
+  function useNewLayout(enabled,choice) {
+    return choice==='new'||(enabled===true&&choice!=='classic');
+  }
+  if (typeof module !== 'undefined') { module.exports={menu,sections,useNewLayout}; return; }
   const doc=root.document, html=doc.documentElement, params=new URLSearchParams(location.search);
-  let preview=false;
   function read(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
   function save(key,value) { try { localStorage.setItem(key,value); } catch (_) {} }
   const choice=params.get('layout');
-  if(choice==='new'||choice==='classic') {
-    save('fl-layout',choice);
+  // Never restore a previous browser's opt-in after a site-wide rollback.
+  try {localStorage.removeItem('fl-layout');} catch (_) {}
+  const preview=useNewLayout(root.FL_NEW_LAYOUT,choice);
+  const personal=choice==='new'&&root.FL_NEW_LAYOUT!==true;
+  if(choice==='new'&&!personal) {
     params.delete('layout');
-    const clean=new URL(location.href); clean.search=params; history.replaceState(history.state,'',clean);
+    const clean=new URL(location.href);clean.search=params;history.replaceState(history.state,'',clean);
   }
-  preview=choice==='new'||(choice!=='classic'&&read('fl-layout')==='new');
+  function url(path){
+    if(!personal)return path;
+    const target=new URL(path,location.href);
+    target.searchParams.set('layout','new');
+    return target.href;
+  }
   if(!preview)return;
   html.dataset.layout='new';
   html.lang=read('fl-language')==='es'?'es':'en';
@@ -112,14 +121,14 @@
       b.className='fl-nav-link';b.dataset.group=key;b.title=title;b.ariaLabel=title;
       b.innerHTML=icon(symbol)+'<span class="fl-label">'+title+'</span>'+badge(key)+(href?'':icon('chevron-down'));
       links.append(b);
-      if(href)b.href='./'+href;
+      if(href)b.href=url('./'+href);
       if(path===href){b.setAttribute('aria-current','page');active=key;}
       if(!items.length)continue;
       const list=doc.createElement('div');list.className='layout-list';list.id='list-'+key;
       b.setAttribute('aria-controls',list.id);links.append(list);
       for(const [english,spanish,url] of items){
         const a=doc.createElement('a');
-        a.href='./'+url;a.textContent=t(english,spanish);
+        a.href=root.FLLayout.url('./'+url);a.textContent=t(english,spanish);
         if(url===path){active=key;b.classList.add('active');a.setAttribute('aria-current','page');}
         if(url==='notices.html'){
           const badge=doc.createElement('span');badge.className='fl-nav-badge';badge.dataset.flNoticesCount='';
@@ -145,11 +154,11 @@
     bottom.replaceChildren();
     if(mobile){
       for(const [key,label] of [['home',t('Home','Inicio')],['stock',t('Stock','Inventario')],['ship',t('Orders','Pedidos')],['alerts',t('Alerts','Alertas')],['more',t('More','Más')]]){
-        const href=sections[key][3]||(key==='ship'?'?section=orders':null);
+        const href=sections[key][3]||(key==='ship'?'?section=orders&show=overdue':null);
         const item=doc.createElement(href?'a':'button');
         item.innerHTML=icon(sections[key][2])+label+badge(key);
         if(active===key)item.setAttribute('aria-current','page');
-        if(href)item.href='./'+href;
+        if(href)item.href=url('./'+href);
         else item.onclick=()=>{expand(key);$('#fl-menu-btn').click();};
         bottom.append(item);
       }
@@ -226,7 +235,14 @@
     if(user){
       user.append(theme);
       const reset=doc.createElement('button');reset.textContent=t('Use classic layout','Usar diseño anterior');
-      reset.onclick=()=>{save('fl-layout','classic');location.reload();};user.append(reset);
+      reset.onclick=()=>{
+        const target=new URL(location.href);
+        target.searchParams.set('layout','classic');
+        if(target.searchParams.get('section')==='stock'){
+          target.searchParams.delete('section');target.searchParams.delete('view');
+        }
+        location.assign(target);
+      };user.append(reset);
     }
     function themeLabel(){
       theme.textContent=html.dataset.theme==='dark'?t('Light mode','Modo claro'):t('Dark mode','Modo oscuro');
@@ -241,7 +257,7 @@
     $('#refresh-btn').textContent=t('Refresh','Actualizar');
     $('.fl-record-long').textContent=t('Record entry','Registrar');
     $('.fl-record-short').textContent=t('Record entry','Registrar');
-    $('#global-search').placeholder=t('Search','Buscar');
+    $('#global-search').placeholder=t('Search SKU, lot, order, customer, receipt…','Buscar SKU, lote, pedido, cliente, recibo…');
     $('.rc-label').textContent=new Date().toLocaleDateString(locale(),{weekday:'short',month:'short',day:'numeric',timeZone:'America/New_York'});
     $('.reference-calendar-panel p').textContent=t('Dots mark dates when orders are due to ship.','Los puntos marcan las fechas de envío de pedidos.');
     const banner=$('#fl-environment-banner');
@@ -249,13 +265,26 @@
   }
   function start(){
     pageLabels();top();renderMenu();
+    for(const link of doc.querySelectorAll('#fl-topbar .fl-record-btn,#fl-sidebar .fl-brand')){
+      link.href=url(link.href);
+    }
+    if(!main){
+      // The same board count also belongs on the bottom menu of a tool page.
+      (async()=>{
+        const api=root.FLDashboard;
+        const response=await root.FL.fetchWithTimeout(api.base+'/sales/orders/counts',{
+          headers:{'X-API-Key':await api.key(),'X-FL-Background':'1'}
+        });
+        if(response.ok)count('ship',(await response.json()).overdue);
+      })().catch(()=>count('ship',null));
+    }
     drawer.addEventListener('change',()=>renderMenu(new URLSearchParams(location.search).get('section')));
     root.addEventListener('fl-tab-change',e=>renderMenu(e.detail));
     root.FLPersonSelect?.on(()=>renderMenu(new URLSearchParams(location.search).get('section')));
     new MutationObserver(()=>{
       if(!main)html.lang=read('fl-language')==='es'?'es':'en';
       renderMenu();$('.fl-record-long').textContent=$('.fl-record-short').textContent=t('Record entry','Registrar');
-      $('#global-search').placeholder=t('Search','Buscar');
+      $('#global-search').placeholder=t('Search SKU, lot, order, customer, receipt…','Buscar SKU, lote, pedido, cliente, recibo…');
       $('#refresh-btn').textContent=t('Refresh','Actualizar');
       $('.rc-label').textContent=new Date().toLocaleDateString(locale(),{weekday:'short',month:'short',day:'numeric',timeZone:'America/New_York'});
       $('.reference-calendar-panel p').textContent=t('Dots mark dates when orders are due to ship.','Los puntos marcan las fechas de envío de pedidos.');
@@ -280,7 +309,7 @@
       const url=new URL(location.href);url.searchParams.delete('show');history.replaceState({},'',url);
     }
   }
-  root.FLLayout={t,locale,count,person,drawer,main,start,icon,badge};
+  root.FLLayout={url,t,locale,count,person,drawer,main,start,icon,badge};
   // Reuse the actual shell controls, including the receipt lookup and calendar.
   // Import only static markup. The dashboard itself never executes on a tool page.
   async function toolPage(){
