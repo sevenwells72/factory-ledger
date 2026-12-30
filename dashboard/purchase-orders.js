@@ -8,6 +8,7 @@
   const units = () => ({lb:'lb', oz:'oz', cases:t('Cases','Cajones'), boxes:t('Boxes','Cajas'),
     bags:t('Bags','Sacos'), each:t('Each','Unidades')});
   const marks = {regular:'Regular', yoshon:'Yoshon'};
+  const weightLabels = new WeakMap();
   function button(parent, text, action) {
     const b = el('button',text,parent);
     b.type = 'button'; b.onclick = action;
@@ -67,7 +68,6 @@
   const baseUnit=i=>i.unit==='each'?t('each','unidades'):'lb';
   function productLine(box,item) {
     let details, generation=0;
-    const packs={cases:t('lb per case','lb por cajón'),boxes:t('lb per box','lb por caja'),bags:t('lb per bag','lb por saco')};
     picker(box,item,'product',t('Product','Producto'),()=>{
       item.unit=''; item.oats=''; oats.value=''; resetWeight(); refresh();
     });
@@ -96,6 +96,7 @@
     }
     function drawWeight(){
       weightBox.replaceChildren();
+      const packs={cases:t('lb per case','lb por cajón'),boxes:t('lb per box','lb por caja'),bags:t('lb per bag','lb por saco')};
       const u=item.unit;
       if(!packs[u])return;
       const suggestion=details.suggestions[u];
@@ -138,6 +139,7 @@
       };
       quantity.oninput=()=>{item.quantity=quantity.value;update();};
       weightBox.className='pack-weight';
+      if(globalThis.FLLayout)weightLabels.set(info,update);
       update();
     }
     refresh();
@@ -151,6 +153,8 @@
     clear(); active=record;
     const f=record.form, form=el('fieldset',undefined,root);
     form.className='noprint';
+    // Changing language replaces this editor with the finished order.
+    if(globalThis.FLLayout)form.dataset.guardLanguage='';
     el('legend',t('Purchase order','Pedido de compra')+' · '+f.number+' · '+f.name,form);
     if(stale)el('p',t('The purchase order changed. Check these updated amounts before confirming again.',
       'Cambió el pedido de compra. Revisa las cantidades actualizadas antes de confirmar otra vez.'),form).className='notice';
@@ -292,7 +296,8 @@
         }
         const {box,legend,refresh} = rows.get(item);
         if (!box.parentNode) items.append(box);
-        legend.textContent=t('Line ','Línea ')+(index+1);
+        if(globalThis.FLLayout)ui.setText(legend,t('Line '+(index+1),'Línea '+(index+1)));
+        else legend.textContent=t('Line ','Línea ')+(index+1);
         refreshWeights.push(refresh);
       });
     }
@@ -352,6 +357,15 @@
   }
   window.addEventListener('ledger-auth',start);
   window.addEventListener('ledger-signout',clear);
-  window.addEventListener('ledger-language',()=>active ? show(active) : load());
+  window.addEventListener('ledger-language',()=>{
+    if(globalThis.FLLayout && active && !active.finished_at){
+      // Ledger already relabeled the controls in place. Keep them and their
+      // original values, and reformat only the calculated weight messages.
+      for(const info of root.querySelectorAll('.pack-weight small'))weightLabels.get(info)?.();
+      return;
+    }
+    if(active)show(active);
+    else load();
+  });
   ui.ready.then(ok=>{if(ok && ui.session.token)start();}).catch(ui.failure);
 })();

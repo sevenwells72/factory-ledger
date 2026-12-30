@@ -14,6 +14,13 @@
   let draft=null,removing=null,short={note:'',key:null},asIs={note:'',key:null};
   const noBill=()=>({open:false,carrier:'',key:null,busy:false});let bill=noBill(),slipBusy=false;
   const content=document.getElementById('content');
+  // The controls are replaced on every redraw. Compare the in-memory draft
+  // with its original defaults, and track each note and reason independently.
+  let initialDraft;
+  window.FLLayout?.work?.watch(content,()=>{
+    if(short.note||asIs.note||removing?.reason)return true;
+    return !!draft&&['pallet','product','date','noDate','quantity'].some(key=>draft[key]!==initialDraft[key]);
+  });
   const orderId=(()=>{try{return Number(new URLSearchParams(window.location.search).get('order'))||null;}catch(e){return null;}})();
   const path='/sales/orders/'+orderId+'/pallets';
   const newKey=()=>window.crypto?.randomUUID?.()||'pl-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12);
@@ -211,7 +218,10 @@
   function form(){
     if(!data.can_write)return;
     const waiting=data.products.filter(p=>p.ordered>0);if(!waiting.length)return;
-    if(!draft)draft=blank();
+    if(!draft){
+      draft=blank();
+      if(window.FLLayout)initialDraft={...draft};
+    }
     const box=ui.el('section',undefined,content);box.className='panel';box.dataset.addForm='';
     ui.el('h2',ui.t('Add to a pallet','Agregar a una tarima'),box);
     const touch=()=>{draft.key=null;};

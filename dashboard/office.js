@@ -4,6 +4,7 @@
   const ui=FLLedger,logic=FLOffice;ui.bind();
   const content=document.getElementById('content'),draft=document.getElementById('resolution');
   const initial=new URLSearchParams(location.search);
+  const work=globalThis.FLLayout?.work;
   function todayLink(){const link=document.getElementById('today-entries-link');if(link)link.href='receipt.html?view=today&lang='+encodeURIComponent(ui.lang||'en');}
   todayLink();
   let action=initial.get('action')||'create_order',grants={},controller,revision=0,authRevision=0,readyIntent=null,selectedCustomer=null;
@@ -81,10 +82,14 @@
       const path='/kosher/yoshon-marks/'+kind+'/'+item.id;
       function show(data,saved){
         if(version!==sequence||!pane.isConnected)return;
+        // Finding an item is not a mark change. Only a confirmed save or
+        // loading the next item establishes a clean checkbox.
+        work?.saved(pane);
         details.replaceChildren();
         ui.el('h3',data.name,details);
         const label=ui.el('label',ui.t('Needs Yoshon in season','Requiere Yoshon en temporada'),details);
         const box=ui.el('input',undefined,label);box.type='checkbox';box.checked=data.needs_yoshon;
+        work?.watch(box,()=>box.checked);
         if(data.protected_by_rule)ui.el('p',ui.t('The brand or kosher tier requires Yoshon even if you clear this mark.',
           'La marca comercial o el nivel kosher requiere Yoshon aunque quites esta selección.'),details);
         const save=ui.el('button',ui.t('Save mark','Guardar marca'),details);
@@ -94,8 +99,18 @@
         save.onclick=async()=>{
           if(save.disabled||version!==sequence||!pane.isConnected)return;
           choice.setDisabled(true);save.disabled=box.disabled=true;
-          try{show(await ui.request(path,{previous:data.needs_yoshon,needs_yoshon:box.checked}),true);}
-          catch(error){if(version===sequence&&pane.isConnected){details.replaceChildren();ui.failure(error);}}
+          try{
+            const result=await ui.request(path,{previous:data.needs_yoshon,needs_yoshon:box.checked});
+            if(work && (String(result?.id)!==String(item.id)||result?.needs_yoshon!==box.checked))
+              throw ui.problem(ui.t('Mark not confirmed. Select the record again.','Marca sin confirmar. Selecciona el registro de nuevo.'));
+            show(result,true);
+          }catch(error){
+            if(version===sequence&&pane.isConnected){
+              // The error screen replaces the checkbox, so keep its warning on the pane.
+              work?.mark(pane);
+              details.replaceChildren();ui.failure(error);
+            }
+          }
           finally{choice.setDisabled(false);}
         };
       }
@@ -133,15 +148,24 @@
         return;
       }
       document.dispatchEvent(new Event('change'));
+      // The one-time handoff is now the only copy of the person's corrections.
+      // This selector belongs to this review only. Cancel or changing actions
+      // removes it, even though the shared ticket host stays on the page.
+      if(work){
+        work.mark(selector);
+        selector.dataset.guardLanguage='';
+      }
       const request=logic.build(action,saved.payload);
       const edit=()=>{
         try{
           sessionStorage.setItem('fl-edit-po',JSON.stringify({review,intake:saved.intake}));
-          location.assign(FLReceipts.page('index.html',{section:'orders',editPO:review}));
+          const target=FLReceipts.page('index.html',{section:'orders',editPO:review});
+          location.assign(globalThis.FLLayout?.url(target) || target);
         }catch(_){ui.notice(ui.t('Allow storage in this tab to edit the PO.','Permite el almacenamiento en esta pestaña para editar la orden.'));}
       };
       controller=ui.ticketCard(draft,request.path,request.body,{
         receiptPrefix:request.prefix,allowPhoto:false,onEdit:edit,onCancel:()=>render(),
+        onRecorded:()=>work?.saved(selector),
         onBusy:flag=>{for(const start of starts.children)start.disabled=flag;selector.disabled=flag;document.getElementById('language').disabled=flag;document.getElementById('sign-out').disabled=flag;}
       });
       return;
@@ -509,6 +533,7 @@
     }
     const lbTotal=rows=>(rows||[]).reduce((sum,row)=>sum+Number(row.quantity_lb||0),0);
     function succeeded(saved,duplicateCode,originalCode){
+      work?.saved(panel);
       pending=null;done=true;outcome.replaceChildren();const good=ui.el('div',undefined,outcome);good.className='good';
       const released=(saved.reservations_released||[]).length;
       ui.el('strong',ui.t('Cancelled '+duplicateCode+' as a duplicate of '+originalCode+'.','Cancelado '+duplicateCode+' como duplicado de '+originalCode+'.'),good);
@@ -532,6 +557,8 @@
       if(busy||done)return;
       if(pending){setBusy(true);try{await commitPending();}catch(error){ui.failure(error);showFailure(error);}finally{setBusy(false);}return;}
       if(!check||logic.duplicateBlockers(check,original).length)return;
+      // Even a prefilled cancellation needs protection until the receipt arrives.
+      work?.mark(panel);
       const duplicateCode=check.order.order_number,originalCode=original.order_number,shown=check.reservations||{count:0,quantity_lb:0};
       setBusy(true);outcome.replaceChildren();ui.el('p',ui.t('Cancelling '+duplicateCode+'…','Cancelando '+duplicateCode+'…'),outcome).className='neutral';
       try{

@@ -1878,6 +1878,16 @@
     return input.value;
   }
 
+  // A direct link and an in-page shortcut describe the same plant calendar day.
+  function setDailyEntriesScope(params) {
+    const day = params.get('day');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) return;
+    document.getElementById('daily-entries-date').value = day;
+    const mode = document.getElementById('daily-entries-mode');
+    mode.value = params.get('mode') === 'entered' ? 'entered' : 'event';
+    return mode;
+  }
+
   async function refreshDailyEntries({ headers } = {}) {
     const latest = beginLoad('daily-entries-error');
     hideError('daily-entries-error');
@@ -6143,7 +6153,8 @@
       try {
         const review = crypto.randomUUID();
         sessionStorage.setItem('fl-reviewed-po', JSON.stringify({review, payload, intake}));
-        location.assign(FLReceipts.page('office.html', {action:'approve_so', document:intake.documentId, review}));
+        const target = FLReceipts.page('office.html', {action:'approve_so', document:intake.documentId, review});
+        location.assign(globalThis.FLLayout?.url(target) || target);
       } catch (_) {
         showError('so-review-error', 'Could not open the draft. Allow storage in this tab and try again.');
         btn.disabled = false;
@@ -7157,12 +7168,18 @@
       try { openSearchRecord(JSON.parse(params.get('searchRecord')), BACKGROUND_READ); } catch (_) { /* Ignore invalid incoming selections. */ }
     }
 
-    // Shareable day scope: inputs remain literal calendar dates.
-    if (/^\d{4}-\d{2}-\d{2}$/.test(params.get('day') || '')) {
-      document.getElementById('daily-entries-date').value=params.get('day');
-      document.getElementById('daily-entries-mode').value=params.get('mode')==='entered'?'entered':'event';
-      refreshDailyEntries(BACKGROUND_READ);
-    }
+    if (setDailyEntriesScope(params)) refreshDailyEntries(BACKGROUND_READ);
+    if (globalThis.FLLayout) FLLayout.showDay = target => {
+      const mode = setDailyEntriesScope(target);
+      if (!mode) return;
+      const route = new URL(location.href);
+      route.searchParams.set('day', target.get('day'));
+      route.searchParams.set('mode', mode.value);
+      history.replaceState({}, '', route);
+      document.querySelector('[data-panel="daily-entries-list"]:not(.expanded)')?.click();
+      // The same change event updates the visible mode buttons and reloads the list.
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+    };
     initNoteReference();
     initSupplierFilter();
 

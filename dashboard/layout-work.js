@@ -6,7 +6,7 @@
   if(!layout)return;
   const doc=root.document;
   const editors='#order-detail-container,#so-modal-overlay,#er-modal-overlay,#note-modal-overlay,'+
-    '.order-ready-note-row,#supply-request-modal-overlay,#content form,#content fieldset,#resolution';
+    '.order-ready-note-row,#supply-request-modal-overlay,#duplicate-cancel,#content form,#content fieldset,#resolution';
   const fields='input,textarea,select';
   const original=new WeakMap(), changed=new Set(), watches=new Map();
   const value=field=>field.type==='checkbox'||field.type==='radio'?field.checked:field.value;
@@ -76,9 +76,12 @@
     const dialog=event.target.closest('.panel-overlay');
     // A tap outside a modal lands on its backdrop, not the menu behind it.
     const closing=dialog&&(event.target===dialog||event.target.closest('.btn-close,[id$="-cancel-btn"]'));
+    // Only the one-time Office review and finished PO changes opt in.
+    // Stop the click before Ledger changes the language on this device.
+    const translating=event.target.closest('#language')&&doc.querySelector('[data-guard-language]');
     const leaving=event.target.closest('.fl-person-change,#layout-language,[data-office-start]')||
       (!layout.main&&event.target.closest('#refresh-btn'));
-    if((closing||leaving)&&!mayLeave(closing?dialog:doc)){
+    if((closing||leaving||translating)&&!mayLeave(closing?dialog:translating||doc)){
       event.preventDefault();
       event.stopImmediatePropagation();
     }

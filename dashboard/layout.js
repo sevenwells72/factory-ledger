@@ -280,6 +280,7 @@
           $('#fl-drawer-close').click();
           tab.click();
           if(section==='stock'&&target.searchParams.has('view'))root.FLLayout.stock.select(target.searchParams.get('view'));
+          if(section==='activity'&&target.searchParams.has('day'))root.FLLayout.showDay(target.searchParams);
           const show=target.searchParams.get('show');
           if(show==='overdue')root.FLLayout.showOverdue();
           if(show==='new'&&$('#so-modal-overlay').classList.contains('hidden'))$('#so-new-btn').click();

@@ -249,3 +249,29 @@ test('An untouched form leaves silently, but a line removed after a draft save i
   warned();
   assert.equal(await page.locator('#office-form input[name=quantity]').count(),1);
 });
+
+// Additional flows share the same offline server, browser and network boundary.
+for(const name of ['office','purchase','dates','pallets']){
+  require('./layout-cases/'+name+'.cjs')({test,assert,visit});
+}
+
+test('With the switch off, ordinary addresses keep classic navigation and leave the preview warnings inactive',async t=>{
+  const {page}=await visit(t,'/');
+  for(const path of ['/','/office.html','/purchase-orders.html','/pallets.html','/entry.html']){
+    await page.evaluate(()=>localStorage.setItem('fl-layout','new'));
+    await page.goto(server.origin+path);
+    assert.deepEqual(await page.evaluate(()=>[window.FL_NEW_LAYOUT,!!window.FLLayout,document.documentElement.dataset.layout==='new']),
+      [false,false,false],path);
+    if(path==='/office.html'){
+      await page.fill('#office-form [name=customer_po]','SAMPLE');
+      await page.click('[data-office-start=create_order]');
+      assert.equal(await page.inputValue('#office-form [name=customer_po]'),'');
+    }
+    if(path==='/purchase-orders.html'){
+      await page.getByRole('button',{name:'New purchase order'}).click();
+      await page.getByLabel('Internal note').fill('Example');
+      await page.getByRole('button',{name:'Back to list'}).click();
+      await page.getByRole('button',{name:'New purchase order'}).waitFor();
+    }
+  }
+});
