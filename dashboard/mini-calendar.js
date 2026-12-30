@@ -245,10 +245,11 @@
     }
   }
 
-  document.addEventListener('DOMContentLoaded', () => {
+  function startCalendar() {
     document.querySelectorAll('[data-mini-calendar]').forEach(initMiniCalendar);
     fetchShipDateCounts();
-  });
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',startCalendar);else startCalendar();
 
   window.addEventListener(SHIP_DATES_EVENT, event => {
     setShipDateCounts(event.detail && event.detail.counts);

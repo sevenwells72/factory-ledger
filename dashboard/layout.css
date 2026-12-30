@@ -1,0 +1,80 @@
+/* Preview rules only. The current layout remains the fallback. */
+html[data-layout=new] {
+  --fl-side-w: 252px;
+  --fl-topbar-h: 64px;
+  & .fl-app :is(.tab-bar,.fl-tabbar,.fl-topbar-brand,.site-nav,.receipt-tools,.mobile-nav) {display:none}
+  & .fl-app :is(.fl-sidebar,.fl-topbar,.fl-tabbar) {font: 16px/1.35 system-ui; box-sizing:border-box}
+  & :is(.fl-sidebar,.fl-topbar) * {box-sizing:border-box}
+  & .fl-sidebar :is(button,a), & .fl-topbar :is(button,a,summary) {min-height:48px}
+  & .fl-sidebar .fl-nav-link {
+    position:relative; width:100%; border:0; background:transparent; text-align:left;
+    font:600 16px/1.25 system-ui; padding:10px; border-radius:10px; cursor:pointer; color:white;
+  }
+  & .fl-nav-link .fl-label {flex:1}
+  & .fl-nav-link[aria-expanded=true] .fl-svg:last-child {transform:rotate(180deg)}
+  & .fl-sidebar .fl-nav-link:is(:hover,.active,[aria-current], [aria-expanded=true]) {background:var(--fl-header-hover)}
+  & .fl-sidebar .fl-nav-link:is(.active,[aria-current]) {box-shadow:inset 3px 0 var(--fl-header-focus)}
+  & .layout-list {border-left:1px solid var(--fl-header-line);margin:3px 0 6px 19px;padding-left:8px}
+  & .layout-list a {display:flex;align-items:center;gap:6px;padding:6px 10px;color:white;font-size:15px;text-decoration:none;border-radius:8px}
+  & .layout-list a:is(:hover,[aria-current]) {background:var(--fl-header-hover);text-decoration:underline}
+  & .fl-nav-badge:not([hidden]) {background:var(--fl-header-focus);color:#19372b;padding:2px 6px;line-height:1.3;border-radius:20px;font-weight:bold;font-size:13px}
+  & .fl-sidebar .btn-refresh, & .fl-user-menu button, & #layout-language, & .fl-topbar #language {
+    background:var(--fl-header-control);color:white;border:1px solid var(--fl-header-line);border-radius:10px;cursor:pointer;
+    padding:6px 12px;font:600 15px system-ui;
+  }
+  & .fl-user-menu button {display:block;width:100%;text-align:left}
+  & .fl-sidebar-foot {text-align:center}
+  & .fl-sidebar-foot .refresh-ts {color:white;font-size:13px}
+  & .fl-topbar .reference-calendar summary {display:flex;align-items:center;width:auto;padding:0 12px;cursor:pointer;white-space:nowrap}
+  & .fl-topbar .rc-label {position:static;clip-path:none;width:auto;height:auto;font-size:14px}
+  & .reference-calendar-panel {position:absolute;top:100%;right:8px;max-height:75vh;overflow:auto;padding:14px;border-radius:12px;box-shadow:var(--fl-shadow);z-index:332}
+  & .fl-search {position:relative}
+  & .fl-topbar #global-search {width:100%;border-radius:12px;border:1px solid var(--fl-control-line);font-size:16px}
+  & .fl-topbar .search-dropdown {position:absolute;top:100%;left:0;right:0;z-index:334;max-height:60vh;overflow:auto}
+  & .fl-topbar .shell-search-result {width:100%;text-align:left}
+  & .layout-tool {max-width:none;margin:0;box-sizing:border-box}
+  & .layout-tool .fl-topbar {max-width:none;margin:0}
+  & .layout-tool :is(.fl-topbar,.fl-sidebar) [hidden], & .layout-tool .hidden {display:none!important}
+  & .layout-tool .shell-sr {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  & .layout-tool > header:not(.fl-topbar), & .layout-tool > .header {position:static}
+  & .layout-tool .ledger-brand {display:none}
+  & .fl-topbar .fl-user-menu {background:var(--fl-shell-solid);color:white;min-width:205px}
+  & .fl-topbar .fl-user-menu button:hover {background:var(--fl-header-hover)}
+  & .fl-topbar .fl-user-menu .fl-person-change {color:white}
+  & .fl-topbar .fl-user-menu .fl-user-menu-who {color:white}
+  & .fl-topbar .fl-user-btn {color:white}
+  & .fl-topbar .fl-record-btn {color:#19372b}
+  & .fl-topbar .fl-record-short {font-size:14px}
+  & .fl-topbar .fl-topbar-tools {display:flex}
+  @media (min-width:1025px) {
+    &[data-fl-sidebar=collapsed] .layout-list, &[data-fl-sidebar=collapsed] .fl-nav-link .fl-svg:last-child {display:none}
+    &[data-fl-sidebar=collapsed] .fl-nav-badge {position:absolute;right:0;top:0;font-size:11px}
+  }
+  @media (max-width:1024px), (pointer:coarse) and (max-width:1440px) {
+    & body.fl-app {padding-left:0}
+    & .fl-sidebar {width:min(320px,90vw);left:-330px;visibility:hidden;z-index:320}
+    &[data-fl-drawer=open] .fl-sidebar {visibility:visible;left:0}
+    & .fl-sidebar .fl-sidebar-collapse {display:none}
+    & .fl-drawer-close, & .fl-menu-btn {display:inline-flex!important}
+    & .fl-scrim {position:fixed;inset:0;background:#0007;z-index:310}
+    & .fl-sidebar .fl-label {position:static;width:auto;height:auto;clip-path:none}
+    & .fl-sidebar-head {flex-direction:row}
+    & .fl-sidebar .fl-brand {flex:1}
+    & .fl-sidebar .fl-nav-link {gap:12px}
+    & .fl-topbar .reference-calendar-panel {position:fixed;top:68px;left:6px;right:6px;width:auto}
+  }
+  @media (max-width:740px) {
+    & .fl-topbar {gap:4px;padding:6px}
+    & .fl-topbar .fl-search:not(.is-searching) {display:none}
+    & .fl-topbar .fl-search-open {display:inline-flex}
+    & .fl-topbar.is-searching .fl-search {display:flex;position:absolute;inset:0;background:var(--fl-shell-solid);z-index:5}
+    & .fl-topbar.is-searching .fl-search-close {display:inline-flex}
+    & .fl-topbar :is(.fl-user-name,.fl-user-caret,.fl-record-btn .fl-svg,.reference-calendar summary .fl-svg) {display:none}
+    & .fl-topbar .fl-record-btn {display:flex;padding:0 8px;border-radius:10px}
+    & .fl-topbar .reference-calendar summary, & .fl-topbar #language, & .fl-topbar #layout-language {padding:0 5px}
+    & .fl-topbar .rc-label {font-size:12px;white-space:normal;max-width:74px;text-align:center}
+    & .fl-topbar .fl-icon-btn {width:40px;min-width:40px}
+    & .fl-topbar .fl-user-btn {padding:0 4px;min-width:40px}
+    & .fl-topbar .fl-record-short {max-width:54px;white-space:normal;text-align:center}
+  }
+}

@@ -2,6 +2,7 @@
 (() => {
   'use strict';
   function init() {
+    const t=window.FLLayout?.t||((en)=>en);
     const dashboard = !!document.getElementById('tab-operations');
     // index.html opts into the sidebar + top-bar shell; other pages keep the
     // page header and the bottom mobile nav below.
@@ -27,9 +28,9 @@
       localTrace.closest('.search-row').before(label);
     }
     const results = document.getElementById('search-results');
-    input.setAttribute('aria-label', 'Search all records'); input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-label', t('Search all records','Buscar en todos los registros')); input.setAttribute('role', 'combobox');
     input.setAttribute('aria-autocomplete','list'); input.setAttribute('aria-controls','search-results'); input.setAttribute('aria-expanded','false');
-    results.setAttribute('role','listbox'); results.setAttribute('aria-label','Matching records');
+    results.setAttribute('role','listbox'); results.setAttribute('aria-label',t('Matching records','Resultados'));
     const announce = document.createElement('div'); announce.className='shell-sr'; announce.setAttribute('role','status'); input.after(announce);
     let generation=0, timer, active=-1, choices=[];
     // Receipt numbers (write_tickets.PREFIXES: RCV-261013-001, ADJ-…, MK-…)
@@ -55,7 +56,7 @@
     input.addEventListener('input',()=>{
       close();clearTimeout(timer); const query=input.value.trim();if(query.length<2){announce.textContent='Enter at least two characters to search.';return;}
       const receipt=receiptNumber();
-      if(receipt){choices=[{type:'receipt',number:receipt,label:'Open receipt / Abrir recibo '+receipt}];results.replaceChildren();active=-1;
+      if(receipt){choices=[{type:'receipt',number:receipt,label:t('Open receipt ','Abrir recibo ')+receipt}];results.replaceChildren();active=-1;
         const button=document.createElement('button');button.type='button';button.className='shell-search-result';button.id='global-result-0';button.setAttribute('role','option');button.setAttribute('aria-selected','false');button.textContent=choices[0].label;button.addEventListener('click',()=>select(choices[0]));results.append(button);
         announce.textContent='Press Enter to open receipt '+receipt;results.classList.remove('hidden');input.setAttribute('aria-expanded','true');return;}
       const request= generation; announce.textContent='Searching…';
@@ -63,15 +64,15 @@
         try {
           const response=await FL.fetchWithTimeout('https://fastapi-production-b73a.up.railway.app/dashboard/api/search?q='+encodeURIComponent(query));
           if(!response.ok)throw Error('Search unavailable'); const data=await response.json(); if(request!==generation)return;
-          choices=[...(data.products||[]).map(p=>({type:'product',id:p.product_id,name:p.name,label:'Product: '+p.name})),
-            ...(data.lots||[]).map(l=>({type:'lot',id:l.product_id,name:l.lot_code,label:'Lot: '+l.lot_code+' — '+l.product_name+(l.on_hold?' — ON HOLD'+(l.hold_possible?' (only possible / solo posible)':''):'')})),
-            ...(data.orders||[]).map(o=>({type:'order',id:o.order_id,label:'Order: '+o.order_number+' — '+o.customer})),
-            ...(data.customers||[]).map(c=>({type:'customer',name:c.name,label:'Customer: '+c.name}))];
+          choices=[...(data.products||[]).map(p=>({type:'product',id:p.product_id,name:p.name,label:t('Product: ','Producto: ')+p.name})),
+            ...(data.lots||[]).map(l=>({type:'lot',id:l.product_id,name:l.lot_code,label:t('Lot: ','Lote: ')+l.lot_code+' — '+l.product_name+(l.on_hold?t(' — ON HOLD',' — RETENIDO')+(l.hold_possible?t(' (only possible)',' (solo posible)'):''):'')})),
+            ...(data.orders||[]).map(o=>({type:'order',id:o.order_id,label:t('Order: ','Pedido: ')+o.order_number+' — '+o.customer})),
+            ...(data.customers||[]).map(c=>({type:'customer',name:c.name,label:t('Customer: ','Cliente: ')+c.name}))];
           results.replaceChildren(); active=-1;
           choices.forEach((record,i)=>{const button=document.createElement('button');button.type='button';button.className='shell-search-result';button.id='global-result-'+i;button.setAttribute('role','option');button.setAttribute('aria-selected','false');button.textContent=record.label;button.addEventListener('click',()=>select(record));results.append(button);});
-          if(!choices.length) results.textContent='No matching records.';
+          if(!choices.length) results.textContent=t('No matching records.','Sin resultados.');
           announce.textContent=choices.length+' matching records';results.classList.remove('hidden');input.setAttribute('aria-expanded','true');
-        } catch(e) {if(request!==generation)return;results.textContent='Search unavailable. Edit the query to retry.';results.classList.remove('hidden');input.setAttribute('aria-expanded','true');announce.textContent=results.textContent;}
+        } catch(e) {if(request!==generation)return;results.textContent=t('Search unavailable. Edit the query to retry.','No se pudo buscar. Cambia la búsqueda para reintentar.');results.classList.remove('hidden');input.setAttribute('aria-expanded','true');announce.textContent=results.textContent;}
       },250);
     });
     input.addEventListener('keydown',event=>{
@@ -84,7 +85,7 @@
     const incomingQuery=new URLSearchParams(location.search).get('query');if(incomingQuery){input.value=incomingQuery;input.dispatchEvent(new Event('input'));}
     document.addEventListener('click',event=>{if(!event.target.closest('.search-wrapper'))close();});
     document.addEventListener('keydown',event=>{if(event.key==='Escape')document.querySelectorAll('.reference-calendar[open],.mobile-more[open]').forEach(el=>el.open=false);});
-    if(appShell)initAppShell(input,close);
+    if(appShell){initAppShell(input,close);window.FLLayout?.start();}
     else {
     const nav=document.createElement('nav');nav.className='mobile-nav';nav.setAttribute('aria-label','Primary');
     const sections=[['operations','Operations'],['activity','Activity'],['orders','Sales Orders'],['supplies','Supplies']];
@@ -117,7 +118,7 @@
     const topbar=document.getElementById('fl-topbar'),menuButton=document.getElementById('fl-menu-btn'),moreButton=document.getElementById('fl-tabbar-more');
     const collapse=document.getElementById('fl-sidebar-collapse'),drawerClose=document.getElementById('fl-drawer-close');
     const media=query=>typeof window.matchMedia==='function'?window.matchMedia(query):{matches:false,addEventListener(){}};
-    const drawerQuery=media('(max-width: 899px)'),phoneQuery=media('(max-width: 599px)');
+    const drawerQuery=window.FLLayout?.drawer||media('(max-width: 899px)'),phoneQuery=media('(max-width: 599px)');
     // Storage can throw (private mode, blocked site data); the sidebar must still work.
     const remember=value=>{try{localStorage.setItem('fl-sidebar',value);}catch(e){}};
     function paintCollapse(){const collapsed=root.dataset.flSidebar==='collapsed';collapse.setAttribute('aria-expanded',String(!collapsed));collapse.querySelector('.shell-sr').textContent=collapsed?'Expand sidebar':'Collapse sidebar';}
@@ -137,7 +138,7 @@
     // calendar and health chip move into the drawer. Moving the nodes keeps
     // their listeners and ids (setHealthScore, initHealthDetails).
     const wideSlot=document.querySelector('[data-fl-wide-slot]'),phoneSlot=document.querySelector('[data-fl-phone-slot]');
-    function place(){const target=phoneQuery.matches?phoneSlot:wideSlot;[document.querySelector('.reference-calendar'),document.getElementById('health-badge')].forEach(node=>{if(!node||node.parentElement===target)return;if(node.open)node.open=false;target.append(node);});}
+    function place(){if(window.FLLayout)return;const target=phoneQuery.matches?phoneSlot:wideSlot;[document.querySelector('.reference-calendar'),document.getElementById('health-badge')].forEach(node=>{if(!node||node.parentElement===target)return;if(node.open)node.open=false;target.append(node);});}
     phoneQuery.addEventListener('change',place);place();
 
     // Phone search: an icon that expands the field across the top bar.
@@ -161,7 +162,7 @@
       const menu=document.createElement('div');menu.className='fl-user-menu';menu.id='fl-user-menu';menu.hidden=true;
       const signed=document.createElement('p');signed.className='fl-user-menu-who';menu.append(signed,change);
       who.classList.add('shell-sr');chip.prepend(toggle);chip.append(menu);
-      const paint=()=>{const display=(people&&people.person&&people.person.display_name)||who.textContent||'';avatar.textContent=display.charAt(0).toUpperCase();name.textContent=display;toggle.setAttribute('aria-label','User / Usuario: '+display);signed.textContent=display;};
+      const paint=()=>{const display=(people&&people.person&&people.person.display_name)||who.textContent||'';avatar.textContent=display.charAt(0).toUpperCase();name.textContent=display;toggle.setAttribute('aria-label',display);signed.textContent=display;};
       if(people&&typeof people.on==='function')people.on(()=>{paint();setMenu(false);});
       paint();
       function setMenu(open){menu.hidden=!open;toggle.setAttribute('aria-expanded',String(open));}
@@ -182,5 +183,6 @@
     const badge=document.querySelector('[data-fl-exceptions-count]');
     if(badge)window.addEventListener('fl-exceptions-count',e=>{const n=Number(e.detail);badge.hidden=!(Number.isFinite(n)&&n>0);badge.textContent=n>99?'99+':String(n);});
   }
+  if(window.FLLayout&&!window.FLLayout.main&&!document.getElementById('fl-topbar')){window.FLLayout.initShell=init;return;}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();

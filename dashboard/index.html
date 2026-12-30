@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" data-fl-shell>
-<head><script src="dashboard-runtime.js?v=8"></script><script defer src="save-feedback.js?v=2"></script><script defer src="update-notice.js?v=1"></script><script src="person-select.js?v=3"></script><link rel="stylesheet" href="person-select.css?v=2">
+<head><script src="dashboard-runtime.js?v=8"></script><script src="layout.js?v=1"></script><script defer src="save-feedback.js?v=2"></script><script defer src="update-notice.js?v=1"></script><script src="person-select.js?v=3"></script><link rel="stylesheet" href="person-select.css?v=2">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Factory Dashboard</title>
@@ -15,6 +15,7 @@
   <script src="design-controls.js?v=13"></script>
 <link rel="stylesheet" href="ledger-forms.css?v=18"><script defer src="receipt-shell.js?v=10"></script><link rel="stylesheet" href="wallpaper.css?v=2">
   <link rel="stylesheet" href="app-shell.css?v=4">
+  <link rel="stylesheet" href="layout.css?v=1">
 </head>
 <body class="fl-app">
   <!-- Restore the collapsed sidebar before first paint. Storage can be blocked
@@ -272,7 +273,7 @@
              aria-describedby="attention-strip-note">
             <svg class="att-icon" aria-hidden="true" focusable="false"><use href="#i-lock"></use></svg>
             <span class="att-count" data-att-count>&mdash;</span>
-            <span class="att-label">Dispatch review</span>
+            <span class="att-label">Orders to check before shipping</span>
             <svg class="att-flag" aria-hidden="true" focusable="false"><use href="#i-alert"></use></svg>
             <span class="att-state sr-only" data-att-state>Not loaded yet</span>
             <span class="att-stale" data-att-stale hidden><span data-en></span><span lang="es" data-es></span></span>
@@ -472,7 +473,7 @@
     <div id="orders-list-view">
       <div class="so-tabs" role="tablist" aria-label="Sales orders">
         <button type="button" role="tab" id="so-tab-all" data-orders-tab="all" aria-controls="section-orders" aria-selected="false" tabindex="-1" hidden>All orders <span class="so-tab-count"></span></button>
-        <button type="button" role="tab" id="so-tab-dispatch_review" data-orders-tab="dispatch_review" aria-controls="section-orders" aria-selected="false" tabindex="-1" hidden>Dispatch review <span class="so-tab-count"></span></button>
+        <button type="button" role="tab" id="so-tab-dispatch_review" data-orders-tab="dispatch_review" aria-controls="section-orders" aria-selected="false" tabindex="-1" hidden>Orders to check before shipping <span class="so-tab-count"></span></button>
         <button type="button" role="tab" id="so-tab-open" data-orders-tab="open" aria-controls="section-orders" aria-selected="true" tabindex="0">Open <span class="so-tab-count"></span></button>
         <button type="button" role="tab" id="so-tab-ready_to_ship" data-orders-tab="ready_to_ship" aria-controls="section-orders" aria-selected="false" tabindex="-1">Ready to ship <span class="so-tab-count"></span></button>
         <button type="button" role="tab" id="so-tab-overdue" data-orders-tab="overdue" aria-controls="section-orders" aria-selected="false" tabindex="-1">Overdue <span class="so-tab-count"></span></button>
@@ -500,7 +501,7 @@
 
       <section class="section" id="section-orders" role="tabpanel" aria-labelledby="so-tab-open">
         <div id="orders-dispatch-note" class="so-dispatch-note" role="status" hidden>
-          <p><strong>Showing only orders that need dispatch review.</strong> <span lang="es">Solo se muestran los pedidos que necesitan revisión de despacho.</span></p>
+          <p><strong>Showing only orders to check before shipping.</strong> <span lang="es">Solo se muestran los pedidos que necesitan revisión de despacho.</span></p>
           <button type="button" id="orders-dispatch-clear" class="btn-secondary">Show all open orders / <span lang="es">Ver todos los pedidos abiertos</span></button>
         </div>
         <p id="orders-refinement-summary" class="so-refinement-summary" aria-live="polite"></p>
@@ -841,7 +842,7 @@
   <link rel="stylesheet" href="key-session.css?v=2">
   <script src="key-session.js?v=7"></script>
   <script src="fetch-timeout.js?v=4"></script>
-  <script src="mini-calendar.js?v=10"></script>
+  <script src="mini-calendar.js?v=11"></script>
   <script src="pallet-calculations.js?v=1"></script>
   <script src="intake-logic.js?v=13"></script>
   <script src="so-list.js?v=16"></script>
@@ -860,7 +861,7 @@
     <button type="button" class="fl-tabbar-item" id="fl-tabbar-more" aria-controls="fl-sidebar" aria-expanded="false"><svg class="fl-svg" aria-hidden="true" focusable="false"><use href="#i-more"></use></svg><span class="fl-tabbar-en">More</span><span class="fl-tabbar-es" lang="es">Más</span></button>
   </nav>
 
-  <script src="shell.js?v=7"></script>
+  <script src="shell.js?v=8"></script>
   <script src="notices-badge.js?v=4"></script>
   <script src="weekly-link.js?v=1"></script>
 </body>
