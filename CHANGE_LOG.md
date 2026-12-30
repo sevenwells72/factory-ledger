@@ -1,9 +1,9 @@
 # Change Log
 
-## 2026-12-30 14:36 — Restore Low stock and protect unsaved work in the dashboard preview (#514)
+## 2026-12-30 15:13 — Restore Low stock and protect unsaved work in the dashboard preview (#514)
 - **File(s) changed:** `dashboard/`, `tests/`, `docs/ARCHITECTURE-MAP.md`, `docs/design/FL-Design-Standards-MASTER.md`, `docs/process/WORK-QUEUE.md`
-- **What changed:** Home opens the low supplies behind its count. Dashboard sections keep edits in place. Before leaving unsaved orders, notes or entries, the preview asks in English or Spanish. Added nine browser tests with simulated saves. FL_NEW_LAYOUT stays false.
-- **Why:** Staff need to see low supplies and be able to check another section without losing what they typed.
+- **What changed:** Home opens the low supplies behind its count. Recorded today opens the linked date by entry time. Dashboard sections retain edits. The preview guards unsaved orders, notes, entries and pallets in English and Spanish. It keeps reviewed PO corrections and purchase order drafts, and clears Office warnings on confirmed saves. Added 25 browser tests with synthetic data. FL_NEW_LAYOUT stays false.
+- **Why:** Staff need to see low supplies, reach the right day and check another section without losing work or getting warnings for saved changes.
 
 ---
 
