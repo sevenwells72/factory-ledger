@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const dashboard = path.resolve(__dirname,'../dashboard');
 const read = file => fs.readFileSync(path.join(dashboard,file),'utf8');
-const {menu,sections} = require('../dashboard/layout.js');
-const {checkState,recentDays} = require('../dashboard/home.js');
-const {groups,buying} = require('../dashboard/stock.js');
+const {menu,sections,useNewLayout} = require('../dashboard/layout.js');
+const {checkState,recentDays,familyTotals} = require('../dashboard/home.js');
+const {groups,buying,inventoryRows,recipeGroups} = require('../dashboard/stock.js');
 
 for (const person of ['Michael','Luz','Miriam','Arturo',null]) {
   test('Dashboard navigation for '+(person || 'unselected user'),()=>{
@@ -60,8 +60,8 @@ test('Production includes today and skips empty days when paging backwards',()=>
   assert.deepEqual(recentDays(days,'2026-01-10',-1).map(d=>d.date.slice(-2)),['04','03','02']);
 });
 test('Ingredient coverage uses unrounded days, includes both cutoffs and excludes open POs from order now',()=>{
-  const catalog=[0,14,14.01,30,30.01,38,1].map((lb,i)=>({kind:'ingredient',on_hand_lb:lb,used_lb:i===5?0:30,deliveries:i===6?[{}]:[]}));
-  assert.deepEqual(buying(catalog).map(i=>i.status),['now','ordered','now','soon','soon','','']);
+  const catalog=[0,14,14.01,30,30.01,38,1].map((lb,i)=>({kind:'ingredient',on_hand_lb:lb,used_lb:i===5?0:30,deliveries:i===6?[{expected_date:'2027-02-01'}]:[]}));
+  assert.deepEqual(buying(catalog,'2027-02-01').map(i=>i.status),['now','ordered','now','soon','soon','','']);
 });
 test('Stock uses the original shortage and includes unconfigured products with only held stock',()=>{
   const items=[{product_id:1,short_lb:0.45}];
@@ -70,4 +70,79 @@ test('Stock uses the original shortage and includes unconfigured products with o
   assert.strictEqual(result.short[0],items[0]);
   assert.deepEqual(result.enough,[catalog[1]]);
   assert.deepEqual(result.extra,[catalog[2]]);
+});
+
+test('The shared switch defaults safely to classic when missing and supports a personal preview',()=>{
+  assert.match(read('layout-default.js'),/FL_NEW_LAYOUT = (?:false|true);/);
+  for(const page of fs.readdirSync(dashboard).filter(file=>file.endsWith('.html')&&read(file).includes('layout.js?v='))){
+    assert.match(read(page),/layout-default\.js\?v=\d+"><\/script><script src="layout\.js\?v=/,page);
+  }
+  assert.equal(useNewLayout(undefined,null),false);
+  assert.equal(useNewLayout(true,null),true);
+  assert.equal(useNewLayout(true,'classic'),false);
+  assert.equal(useNewLayout(false,null),false);
+  assert.equal(useNewLayout(false,'new'),true);
+  assert.equal(useNewLayout('false',null),false);
+});
+
+test('A stale or undated PO cannot clear a buying warning or its Home count',()=>{
+  const today='2027-01-01',past='2026-12-31',future='2027-01-06';
+  const item=(days,...dates)=>({kind:'ingredient',name:'Test',on_hand_lb:days,used_lb:30,
+    deliveries:dates.map(expected_date=>({expected_date,expected_lb:23}))});
+  for(const [days,dates,status,check,action] of [
+    [6,[past],'now',true,true],[18,[null],'soon',true,true],[18,[past,null],'soon',true,true],
+    [14,[today],'ordered',false,false],[2,[past,future],'ordered',false,false],
+    [30,[],'soon',false,false],[31,[null],'',true,false],[2,[],'now',false,true]
+  ]){
+    const [row]=buying([item(days,...dates)],today);
+    assert.deepEqual([row.status,row.checkOrder,row.needsAction],[status,check,action]);
+    if(check)assert.deepEqual(row.deliveries.map(d=>d.expected_date),dates);
+    if(status==='ordered')assert.ok(row.deliveries.every(d=>d.expected_date>=today));
+  }
+});
+
+test('Default inventory keeps held, negative and offsetting balances and sorts by total pounds',()=>{
+  const stock=(name,on_hand_lb,held_lb=0,lots=[])=>({name,on_hand_lb,held_lb,lots,kind:'batch',family:'granola'});
+  const catalog=[stock('Empty',0),stock('Held',0,35),stock('Negative',-9),stock('Available',14),
+    {...stock('Offset',0,0,[{lb:-2,code:'TEST-A'},{lb:2,code:'TEST-B'}]),archived:true},stock('Both',15,5)];
+  assert.deepEqual(inventoryRows(catalog,{}).map(p=>p.name),['Held','Both','Available','Offset','Negative']);
+  assert.equal(inventoryRows(catalog,{zero:true}).length,catalog.length);
+  assert.equal(inventoryRows(catalog,{search:'test-b',kind:'batch',family:'granola'}).length,1);
+  assert.equal(inventoryRows(catalog,{kind:'ingredient'}).length,0);
+});
+
+test('Follow groups waiting batches separately from direct packs, held goods and empty recipes',()=>{
+  const row=(product_id,on_hand_lb,extra={})=>({product_id,on_hand_lb,name:String(product_id),kind:'batch',
+    family:'granola',recipe:[],held_lb:0,lots:[],...extra});
+  const catalog=[row(1,12),row(2,0),row(3,32),row(4,0,{parent:1,kind:'finished'}),
+    row(5,0,{family:'coconut'}),row(6,0,{parent:5,kind:'finished',family:'coconut',held_lb:7}),
+    row(7,9,{family:'graham'}),row(8,100,{recipe:[20],kind:'finished'})];
+  const {sections,waiting}=recipeGroups(catalog,false);
+  assert.equal(waiting,44);
+  assert.deepEqual(sections.granola.map(r=>r.pounds),[32,12,0]);
+  assert.equal(sections.granola[1].goods.length,0);
+  assert.equal(sections.coconut[0].goods[0].product_id,6);
+  assert.equal(sections.other.length,1);
+  const all=recipeGroups(catalog,true).sections.granola;
+  assert.equal(all.length,4);
+  assert.equal(all[1].goods.length,1);
+});
+
+test('Family totals never combine pounds, pans, batches and cases',()=>{
+  const day={batches:[{family:'granola',count:2},{family:'granola',count:3},{family:'coconut',count:8}],
+    finished_goods:[{family:'granola',count:11},{family:'granola',count:8},{family:'granola',total_lbs:37}]};
+  const {groups,rows}=familyTotals(day,{getProductCategory:p=>p.family,productionBatchCount:p=>p.count,productionUnitCount:p=>p.count});
+  assert.deepEqual(groups.map(g=>[g.family,g.unit,g.value]),[
+    ['granola','batch',5],['coconut','pan',8],['granola','case',19],['granola','lb',37]]);
+  assert.equal(rows.length,6);
+});
+
+test('Browser checks rollback, overdue Home and badge against the opened rows, and both stock filter layouts',{timeout:90000},async()=>{
+  const {promisify}=require('node:util');
+  const {execFile}=require('node:child_process');
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'fl-layout-'));
+  try{
+    await promisify(execFile)(process.execPath,['tests/visual/dashboard-preview.mjs',dir],
+      {cwd:path.dirname(dashboard),env:{...process.env,CHECK_LAYOUT:'1'},timeout:80000});
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

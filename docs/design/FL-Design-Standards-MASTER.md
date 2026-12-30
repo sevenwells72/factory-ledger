@@ -25,7 +25,7 @@ Five extraction threads processed Apple HIG pages in parallel and each assigned 
 ### NAV-001 — Get people directly to the task; the entry screen shows status at a glance and offers one-tap access to the most frequent actions
 - **Rule:** The interface stays out of the way. No splash, onboarding wall, or preamble between opening the app and working. Design for sessions as short as one minute: on open, the user sees what needs attention and can start their most common task in one tap. Where the platform offers entry shortcuts (home-screen quick actions, pinned dashboard tiles, bookmarkable deep links), expose the top 2–4 tasks there.
 - **Meaning:** People use an operational tool to get something done and leave; every screen between them and the task is friction.
-- **Factory Ledger:** Home opens with Needs attention, Production and two Stock counts. Today leads the last two production days. Combine intervening days without production on one line. Arturo’s tablet and phone start with Pack, Make, Ship and Receive, then Count, Adjust and Found inventory, followed by Orders to ship, What to pack next and Recorded today. Entry shortcuts open the existing forms.
+- **Factory Ledger:** Home opens with Needs attention, Production and two Stock counts. Today leads the last two production days. Combine intervening days without production on one line. Show family totals in the family colors and keep pounds, batches, pans and cases separate. Show individual products under View details. Arturo’s tablet and phone start with Pack, Make, Ship and Receive, then Count, Adjust and Found inventory, followed by Orders to ship, What to pack next and Recorded today. Entry shortcuts open the existing forms.
 - **Platform:** Both (Mobile primary) · **Importance:** High · **Type:** Strong recommendation
 - **Audit:** From a cold open, how many taps to the most frequent task for each role? Is anything shown before the user can act that isn't required?
 - **Sources:** M2 NAV-001 · Related: NOTIFY-011
@@ -141,7 +141,7 @@ Five extraction threads processed Apple HIG pages in parallel and each assigned 
 ### LAYOUT-003 — Adapt navigation and content to the person, screen and orientation
 - **Rule:** Keep the same groups in the sidebar and drawer for office users. Arturo has a shorter sidebar. On his tablet and phone use Home, Stock, Orders, Alerts and More along the bottom with Production in More. Keep actions at least 48 CSS pixels high. Support both orientations and Spanish labels without horizontal scrolling. The menu never grants access.
 - **Meaning:** Someone who learned the desktop should not be lost on the phone; rotating a device or narrowing a window shouldn't scramble the screen.
-- **Factory Ledger:** Stack Stock rows with their field labels on narrow screens. Let the last row scroll above the bottom menu. Keep search, filter and lot controls reachable.
+- **Factory Ledger:** Stack Stock rows with their field labels on narrow screens. Use buttons for kind and family on computers and tablets. Hide zero balances by default and keep holds and negative balances visible. Let the last row scroll above the bottom menu. Keep search, filter and lot controls reachable.
 - **Platform:** Both · **Importance:** Critical · **Type:** Hard rule
 - **Audit:** Check both languages and themes on a computer, a tablet in each orientation and a phone. Verify menu contents for each person, including Michael’s Week and Join suppliers.
 - **Sources:** M2 LAYOUT-003 + D LAYOUT-008 + D NAV-002 · Related: ACCESS-001, LAYOUT-013, LAYOUT-014
@@ -1159,7 +1159,7 @@ Five extraction threads processed Apple HIG pages in parallel and each assigned 
 ### NOTIFY-011 — Important information is findable on app entry, independent of any transient channel
 - **Rule:** Never let a notification, badge, toast, or sound be the only way to learn something important. The home/dashboard surfaces it.
 - **Meaning:** Users disable notifications, miss banners, or share devices; the app is the source of truth for "what needs attention."
-- **Factory Ledger:** Show a large Home tile for each positive check. Only fresh, successful zero counts fold into the expandable clear line. A failed check stays visible with a load error, even after a previous zero. Pending and stale checks never count as clear. Show product shortages and ingredients to order now in Stock. Keep the existing Low stock proposal and approval page reachable from buying.
+- **Factory Ledger:** Show a large Home tile for each positive check. Only fresh, successful zero counts fold into the expandable clear line. A failed check stays visible with a load error, even after a previous zero. Pending and stale checks never count as clear. Show product shortages and ingredients to order now or check in Stock. An undated or past-due purchase order cannot clear a buying warning. Keep the existing Low stock proposal and approval page reachable from buying.
 - **Platform:** Both · **Importance:** High · **Type:** Hard rule
 - **Audit:** With all notifications disabled, can a user discover every pending attention item within one screen of opening the app?
 - **Sources:** M1 NOTIFY-011 · Related: NAV-001
